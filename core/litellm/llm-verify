@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Verify every LiteLLM alias resolves, and report which model served it."""
+import io
+import json, sys, time, urllib.request
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+def _master_key():
+    """The gateway key, from the file that owns it. Never a literal: this tool is copied to the mirror.
+
+    It used to be `KEY = "sk-..."` right here, and the mirror carried it to the cloud account in clear
+    text. Every other tool on this box reads it from `/etc/litellm/.env` (0600), and so does this one now.
+    """
+    for line in io.open("/etc/litellm/.env", encoding="utf-8"):
+        if line.startswith("LITELLM_MASTER_KEY="):
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    raise SystemExit("no LITELLM_MASTER_KEY in /etc/litellm/.env - refusing to verify without a key, "
+                     "because every lane would look dead")
+
+
+KEY = _master_key()
+# `plan` and `plan-paid` are lanes too, and until 2026-09-10 this list did not name them. `plan`,
+# `plan-fb1` and `plan-paid-fb1` answered `500 ... Missing credentials` for as long as nobody looked
+# at them, and 86% of that day's refusals were on this lane: a lane the verifier does not ask
+# about is a lane nobody proves. Lane heads first, so a failure shows in the first two rows.
+ALIASES = ["plan", "plan-paid",
+           "reasoning", "review", "bulk", "mistral", "devstral",
+           "agent", "fast", "code", "gemini", "vision", "smart-reserve"]
+
+for a in ALIASES:
+    body = json.dumps({"model": a, "messages": [{"role": "user", "content": "say ok"}]}).encode()
+    req = urllib.request.Request("http://localhost:4000/v1/chat/completions", data=body,
+                                 headers={"Authorization": f"Bearer {KEY}",
+                                          "Content-Type": "application/json"})
+    t0 = time.time()
+    try:
+        d = json.loads(urllib.request.urlopen(req, timeout=150).read())
+        served, note = d.get("model", "?"), ""
+    except Exception as e:
+        served, note = "FAIL", str(e)[:70]
+    print(f"{a:<14} {served:<44} {time.time()-t0:5.1f}s {note}")

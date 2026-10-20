@@ -1,0 +1,380 @@
+# -*- coding: utf-8 -*-
+"""One request's walk through its fallbacks has a wall clock.
+
+Measured on the live gateway (LXC 104, litellm 1.99.0):
+
+  * One streamed hard-reasoning request to `code-fb3`, 2026-09-23 23:36:40-23:53:00 EEST, took 980 s and
+    ended with no answer: five links, each bounded on its own (stream_deadline.py cuts a link that has not
+    answered by its row's `timeout`), and nothing bounding the sum.
+  * Nothing in LiteLLM 1.99 bounds it either. `router_settings.timeout` and a row's `timeout` reach httpx as a
+    per-read timeout of one attempt; `max_fallbacks` counts links, not seconds; `num_retries: 2` and the
+    `retry_policy` multiply every link. `grep wait_for router.py router_utils/fallback_event_handlers.py`
+    is empty.
+
+Whose patience the bound is taken from - the room's, because a room is the caller that pays for it:
+
+  * the agent server's LLM client (openhands-sdk 1.49.3 in `agent-canvas`, read from the running
+    container): `timeout` 300 s per attempt, `num_retries` 5, `retry_min_wait` 8, `retry_max_wait` 64,
+    `stream` False. After 300 s the room has hung up and is already sending its next attempt; anything the
+    gateway still does for the first one is work nobody reads, on a quota the retry needs.
+  * the chain gets 300 - 30 - 30 = 240 s from its first attempt (`CHAIN_DEADLINE_SECONDS`): the last 30 s
+    are margin for the answer to travel back and for the proxy's own pre-call work, and 30 s were once held
+    back for rpm_gate's wait (deleted; lane_wait.py now waits INSIDE this budget - its bound is
+    min(deadline, start + 240 s) - 20 s - so the figure is kept until a measured change). 240 s is also two of the
+    120 s link timeouts the agent lanes carry, so a head plus one full link still fit.
+  * the bridge's own stall rungs (`STALL_ERROR_SECONDS` 600, `STALL_SILENT_SECONDS` 2700) are far looser and
+    are not what binds.
+
+What it does, per request (one `rig_chain` record in the request's metadata, a few floats, so the spend log
+can carry it):
+
+  * the first attempt stamps the clock. Every later attempt - a retry inside a link or a new link - passes
+    through `Router.make_call`, and once less than `CHAIN_MIN_LINK_SECONDS` (20 s: model-repair's own
+    patience for a tool call) is left, that attempt is not opened: the request ends with the last error a
+    real attempt raised (same class and status, message prefixed with what the clock did), or a Timeout when
+    there is none. The clone carries no `failed_deployment_id`, so ending the walk cools nothing down.
+  * a retry that the router would sleep before is not slept before once the clock has stopped it.
+  * every attempt's timeout is capped at what is left of the budget (`Router._get_timeout`), so a link opened
+    at 200 s cannot hold the request past 240 s. The head's first attempt starts with 240 s left, so a
+    120 s row is untouched; only a row asking for more than the budget (the 300 s local rows) is shortened.
+    The row's timeout is first taken from config.yaml (`live_timeout.py`: `model-plan --adapt` moves it with
+    the deployment's measured latency without a restart) and THEN capped here, so the planner's value can
+    never outlive the remaining budget - the cap is the last step, whatever any other module adds.
+  * a stream: stream_deadline.py asks `chain_deadline_of()` and cuts a stream that has not produced an answer
+    by the chain deadline - head or link - into the same fallback path, which then stops here. A stream that
+    has started answering is never cut.
+
+It never refuses a first attempt and changes nothing for a request that finishes inside the budget.
+"""
+import collections
+import os
+import sys
+import time
+import uuid
+
+import litellm
+from litellm.integrations.custom_logger import CustomLogger
+from litellm.router import Router
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import live_timeout
+except Exception:                                                 # noqa: BLE001 - the rows' own timeouts stand
+    live_timeout = None
+
+CHAIN_SECONDS = float(os.environ.get("CHAIN_DEADLINE_SECONDS", "240"))
+LEAD_SECONDS = float(os.environ.get("LEAD_DEADLINE_SECONDS", "900"))
+MIN_LINK_SECONDS = float(os.environ.get("CHAIN_MIN_LINK_SECONDS", "20"))
+KEY = "rig_chain"
+_LAST = collections.OrderedDict()          # request id -> the last exception a real attempt raised
+_LAST_MAX = 512
+_PENDING_CUT = collections.OrderedDict()   # request id -> (group, model, timeout) of the attempt now running under a hang-lowered row timeout
+
+
+def _say(text):
+    try:
+        sys.stderr.write("chain_deadline: %s\n" % text)
+        sys.stderr.flush()
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
+
+
+def _metadata(kwargs):
+    """The request's own metadata dict. None when the call carries none: no clock is invented for it, since
+    adding a `metadata` argument to a call that had none could reach a provider function that refuses it."""
+    for name in ("litellm_metadata", "metadata"):
+        found = kwargs.get(name)
+        if isinstance(found, dict):
+            return found
+    return None
+
+
+def budget_for(kwargs):
+    """The wall clock of the request: `CHAIN_SECONDS`, or `LEAD_SECONDS` for the lane `lead` and its links.
+
+    The `lead` lane (the presiding service for planning and review) is one single-shot answer from a
+    slow strong model with a 300 s timeout per call. The room's 240 s patience (the reason for the figure above)
+    is not the caller's there - the rig's own splitter or reviewer waits - so the lane gets room for three of its
+    own attempts. Every other lane is untouched.
+    """
+    try:
+        model = str((kwargs or {}).get("model") or "").split("/")[-1]
+        if model == "lead" or (model.startswith("lead-fb") and model[7:].isdigit()):
+            return LEAD_SECONDS
+    except Exception:                                             # noqa: BLE001 - the room's budget it is
+        pass
+    return CHAIN_SECONDS
+
+
+def _state(kwargs, create=False):
+    metadata = _metadata(kwargs)
+    if metadata is None:
+        return None
+    state = metadata.get(KEY)
+    ok = (isinstance(state, dict) and isinstance(state.get("deadline"), (int, float))
+          and isinstance(state.get("start"), (int, float)) and isinstance(state.get("id"), str))
+    if not ok:
+        if not create:
+            return None
+        now = time.time()
+        state = {"id": uuid.uuid4().hex[:16], "start": now, "deadline": now + budget_for(kwargs), "attempts": 0}
+        metadata[KEY] = state
+    return state
+
+
+def chain_clock(kwargs, create=False):
+    """The request's `rig_chain` record (`start`, `deadline`, `attempts`), or None. `create` stamps it now.
+    For lane_wait.py, which needs the clock before the first link is opened."""
+    return _state(kwargs, create)
+
+
+def chain_deadline_of(litellm_params):
+    """The absolute deadline stamped on this call's request, or None. For stream_deadline.py."""
+    try:
+        metadata = (litellm_params or {}).get("metadata") or (litellm_params or {}).get("litellm_metadata")
+        state = (metadata or {}).get(KEY) or {}
+        value = state.get("deadline")
+        return float(value) if isinstance(value, (int, float)) else None
+    except Exception:                                             # noqa: BLE001 - unknown means "no clock"
+        return None
+
+
+def _remember(state, error):
+    if state is None or error is None or getattr(error, "_rig_chain_stop", False):
+        return
+    _LAST[state["id"]] = error
+    _LAST.move_to_end(state["id"])
+    while len(_LAST) > _LAST_MAX:
+        _LAST.popitem(last=False)
+
+
+def _clone(error, note):
+    """The same exception class and fields, without `failed_deployment_id`, message prefixed."""
+    cls = error.__class__
+    clone = cls.__new__(cls)
+    try:
+        clone.__dict__.update(getattr(error, "__dict__", {}) or {})
+    except Exception:                                             # noqa: BLE001
+        pass
+    clone.__dict__.pop("failed_deployment_id", None)
+    text = str(getattr(error, "message", None) or error)
+    clone.args = ("%s; last error: %s" % (note, text),)
+    if hasattr(error, "message"):
+        clone.message = "%s; last error: %s" % (note, text)
+    return clone
+
+
+def _stopped(state, kwargs):
+    elapsed = time.time() - state["start"]
+    note = ("chain_deadline: %.0f s of this request's %.0f s spent after %d attempt(s), %.0f s left - "
+            "not opening %s" % (elapsed, state["deadline"] - state["start"], state.get("attempts") or 0,
+                                max(0.0, state["deadline"] - time.time()), kwargs.get("model") or "another link"))
+    last = _LAST.get(state["id"])
+    error = None
+    if last is not None:
+        try:
+            error = _clone(last, note)
+        except Exception:                                         # noqa: BLE001 - fall back to a plain Timeout
+            error = None
+    if error is None:
+        error = litellm.Timeout(message=note, model=str(kwargs.get("model") or ""), llm_provider="")
+    try:
+        error._rig_chain_stop = True
+    except Exception:                                             # noqa: BLE001
+        pass
+    if not state.get("said"):
+        state["said"] = True
+        _say("%s (%s)" % (note, type(error).__name__))
+    return error
+
+
+_original_make_call = Router.make_call
+_original_get_timeout = Router._get_timeout
+_original_sleep = Router._time_to_sleep_before_retry
+_original_common = Router.async_function_with_fallbacks_common_utils
+
+
+async def _make_call(self, original_function, *args, **kwargs):
+    state = None
+    try:
+        state = _state(kwargs, create=True)
+    except Exception:                                             # noqa: BLE001 - no clock, plain call
+        state = None
+    if state is not None:
+        if (state.get("attempts") or 0) > 0 and time.time() > state["deadline"] - MIN_LINK_SECONDS:
+            raise _stopped(state, kwargs)
+        state["attempts"] = (state.get("attempts") or 0) + 1
+        _stamp_link_start(kwargs)
+    try:
+        result = await _original_make_call(self, original_function, *args, **kwargs)
+    except Exception as error:
+        _remember(state, error)
+        _say_hang_cut(state, error, kwargs)
+        raise
+    if state is not None:
+        _PENDING_CUT.pop(state["id"], None)
+    return result
+
+
+def _stamp_link_start(kwargs):
+    """Tag the request's spend-log row with when THIS attempt began (`spend_logs_metadata.rig_link_start`, epoch seconds).
+    The row's `startTime` is the request's, so a fallback's `endTime - startTime` includes every link before it
+    (the same model measured p50 19 s as a head and 155 s as the third link). The row ends when the answer does, so
+    `endTime - rig_link_start` is the answering link's own time - for a stream too, whose `make_call` returns early.
+    A later attempt overwrites it: the row belongs to the attempt that ended the request. latency_plan.LINK_SECONDS
+    is the one SQL that reads it."""
+    try:
+        meta = _metadata(kwargs)
+        if isinstance(meta, dict):
+            tag = meta.get("spend_logs_metadata")
+            if not isinstance(tag, dict):
+                tag = meta["spend_logs_metadata"] = {}
+            tag["rig_link_start"] = round(time.time(), 3)
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
+
+
+def _say_hang_cut(state, error, kwargs=None):
+    """One `hang-cut:` line when this attempt ended in a timeout the hang rule had lowered under the row's base
+    (see live_timeout.hang_cut_line): the spend log shows nothing of it, so no other evidence exists. A timeout at the row's
+    time-box (`model_info.adapt.box`, the planner's cut of a lane's head: live_timeout.box_cut) gets a `box-cut:` line and a stamp on
+    the request's spend-log metadata (`rig_box_cuts`), which the answering fallback's row carries: `model-reliability` counts them."""
+    try:
+        pending = _PENDING_CUT.pop(state["id"], None) if state is not None else None
+        if pending is None or getattr(error, "_rig_chain_stop", False):
+            return
+        if not (isinstance(error, (litellm.Timeout, TimeoutError)) or "Timeout" in type(error).__name__):
+            return
+        line = live_timeout.hang_cut_line(*pending)
+        if line:
+            _say(line)
+        cut = live_timeout.box_cut(*pending)
+        if cut:
+            _stamp_box_cut(kwargs, cut)
+            _say("box-cut: group=%s model=%s timeout=%g" % (pending[0], pending[1], float(pending[2])))
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
+
+
+def _stamp_box_cut(kwargs, cut):
+    """Append `{model, seconds}` to `spend_logs_metadata.rig_box_cuts` of the request. The nested dict is shared by every attempt of the request
+    (a fallback copies the metadata one level deep), so the row of the link that answers carries the cuts of the links before it."""
+    meta = _metadata(kwargs) if kwargs is not None else None
+    if not isinstance(meta, dict):
+        return
+    tag = meta.get("spend_logs_metadata")
+    if not isinstance(tag, dict):
+        tag = meta["spend_logs_metadata"] = {}
+    cuts = tag.get("rig_box_cuts")
+    if not isinstance(cuts, list):
+        cuts = tag["rig_box_cuts"] = []
+    cuts.append(dict(cut))
+
+
+def _get_timeout(self, kwargs, data):
+    value = _original_get_timeout(self, kwargs=kwargs, data=data)
+    cut = None
+    try:
+        # The row's own value, as config.yaml has it now (model-plan --adapt), unless the caller set one.
+        if live_timeout is not None and value == (data or {}).get("timeout"):
+            meta = _metadata(kwargs) or {}
+            row = live_timeout.row_timeout(meta.get("deployment_model_name"), meta.get("deployment"))
+            if row is not None:
+                value = row
+                cut = (meta.get("deployment_model_name"), meta.get("deployment"), row)
+    except Exception:                                             # noqa: BLE001 - keep the row's own value
+        pass
+    try:
+        state = _state(kwargs)
+        if state is None:
+            return value
+        _PENDING_CUT.pop(state["id"], None)
+        left = state["deadline"] - time.time()
+        if left <= 0:
+            left = 1.0
+        capped = value is None or (isinstance(value, (int, float)) and float(value) > left)
+        # The spend log carries `spend_logs_metadata` on every row: tag the attempt whose timeout the chain's own
+        # budget shortened, so `model-plan --adapt` does not charge that timeout to the deployment (latency_plan).
+        meta = _metadata(kwargs)
+        if isinstance(meta, dict):
+            tag = meta.get("spend_logs_metadata")
+            if capped and isinstance(tag, dict):
+                tag["rig_capped"] = True
+            elif capped:
+                meta["spend_logs_metadata"] = {"rig_capped": True}
+            elif isinstance(tag, dict):
+                tag.pop("rig_capped", None)
+        if capped:
+            return left
+        if cut is not None and (live_timeout.hang_cut_line(*cut) or live_timeout.box_cut(*cut)):      # the row's own (lowered or boxed) timeout is the one in force
+            _PENDING_CUT[state["id"]] = cut
+            while len(_PENDING_CUT) > _LAST_MAX:
+                _PENDING_CUT.popitem(last=False)
+    except Exception:                                             # noqa: BLE001 - keep the row's own value
+        pass
+    return value
+
+
+def _time_to_sleep_before_retry(self, e, *args, **kwargs):
+    if getattr(e, "_rig_chain_stop", False):
+        return 0
+    return _original_sleep(self, e, *args, **kwargs)
+
+
+async def _common_utils(self, e, *args, **kwargs):
+    try:
+        call_kwargs = kwargs.get("kwargs")
+        if call_kwargs is None and len(args) >= 7:
+            call_kwargs = args[6]
+        if isinstance(call_kwargs, dict):
+            _remember(_state(call_kwargs), e)
+    except Exception:                                             # noqa: BLE001
+        pass
+    return await _original_common(self, e, *args, **kwargs)
+
+
+# The OpenAI SDK retries a timed-out call twice on its own.
+# Measured on LXC 104 against a server that never answers, a 5 s `timeout` took three connections per link on
+# `nvidia_nim/...` and one on `openrouter/...` and `mistral/...`: LiteLLM drops `max_retries` for the
+# providers it routes through its OpenAI handler (a row's `max_retries: 0` and a call's `max_retries=0` both
+# left the client at 2). So a 120 s NIM row cost 360 s inside ONE Router.make_call, which this module neither
+# counts nor clamps: 327 of the 1,059 chain_deadline stops of 10-01..10-03 read "362 s ... after 1 attempt".
+# The Router has num_retries and fallbacks for a failed attempt; the SDK's retries only hide time from them.
+try:
+    from litellm.llms.openai.openai import OpenAIChatCompletion
+    _original_get_client = OpenAIChatCompletion._get_openai_client
+
+    def _get_openai_client(self, *args, **kwargs):
+        if len(args) > 5:                       # (is_async, api_key, api_base, api_version, timeout, max_retries)
+            args = args[:5] + (0,) + args[6:]
+        else:
+            kwargs["max_retries"] = 0
+        return _original_get_client(self, *args, **kwargs)
+
+    if not getattr(_original_get_client, "_rig_no_sdk_retries", False):
+        _get_openai_client._rig_no_sdk_retries = True
+        OpenAIChatCompletion._get_openai_client = _get_openai_client
+except Exception as _error:                                       # noqa: BLE001 - the clamp still works
+    _say("could not switch off the OpenAI SDK's own retries: %s" % _error)
+
+if not getattr(_original_make_call, "_rig_chain_deadline", False):
+    for fn in (_make_call, _get_timeout, _time_to_sleep_before_retry, _common_utils):
+        fn._rig_chain_deadline = True
+    Router.make_call = _make_call
+    Router._get_timeout = _get_timeout
+    Router._time_to_sleep_before_retry = _time_to_sleep_before_retry
+    Router.async_function_with_fallbacks_common_utils = _common_utils
+
+
+class ChainDeadline(CustomLogger):
+    """Registered only so the proxy imports this module; the work is the Router wrappers above."""
+
+
+handler = ChainDeadline()
+_say("loaded: %.0f s per request, a new attempt needs %.0f s left" % (CHAIN_SECONDS, MIN_LINK_SECONDS))
+
+# A timeout/rpm/tpm written to config.yaml must not change a deployment's id (live_timeout.keep_ids_stable).
+try:
+    live_timeout.keep_ids_stable(Router)
+except Exception as _error:                                       # noqa: BLE001 - the router keeps its own ids
+    _say("could not keep deployment ids stable across timeout/rpm/tpm writes: %s" % _error)

@@ -1,0 +1,487 @@
+#!/bin/bash
+# install.sh — put the gateway and its watchdogs on this host.
+#
+# What it installs: LiteLLM behind a systemd unit, the policy and the catalogue, the `model-*` tools and
+# their timers, and a Postgres database for the spend log. The spend log is not optional decoration - four
+# of the watchdogs read it, and without it they cannot tell a spent allowance from a broken model. `--no-db`
+# leaves it out anyway, for a host that only wants a proxy.
+#
+# It asks for **one** provider key. Everything else can be added later from the panel or by hand, and the
+# script says which providers exist and what each is good for.
+#
+# Every step is idempotent: re-running is safe, and the first thing anybody does after a failure is run it
+# again.
+#
+#   bash install.sh                          interactive
+#   bash install.sh --unattended             no questions; reads keys from the environment
+#   bash install.sh --no-db                  no Postgres, no spend log, no history-based watchdogs
+#   bash install.sh --prefix /usr/local      where the tools go (default /usr/local)
+#   bash install.sh --destdir /tmp/root      lay the files under /tmp/root and stop: nothing is installed,
+#                                            enabled or started, and root is not needed (a smoke test, a package)
+#
+# What goes where is install/manifest.tsv: this script holds no list of files.
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PREFIX="/usr/local"
+UNATTENDED=0
+# Off by default: `DATABASE_URL` makes LiteLLM load Prisma, which is a separate install and a migration on
+# boot. A first run should produce a working gateway in minutes; the spend log - and the watchdogs that read
+# it - is a deliberate second step.
+WITH_DB=0
+ETC="/etc/litellm"
+SYSTEMD="/etc/systemd/system"
+DESTDIR=""
+MANIFEST="$HERE/install/manifest.tsv"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --unattended) UNATTENDED=1 ;;
+        --no-db) WITH_DB=0 ;;
+        --with-db) WITH_DB=1 ;;
+        --prefix) shift; PREFIX="${1:-/usr/local}" ;;
+        --destdir) shift; DESTDIR="${1:-}"; [ -n "$DESTDIR" ] || { echo "--destdir needs a directory"; exit 2; } ;;
+        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \?//'; exit 0 ;;
+        *) echo "unknown argument: $1"; exit 2 ;;
+    esac
+    shift
+done
+
+step() { printf '\n== %s\n' "$1"; }
+note() { printf '   %s\n' "$1"; }
+die()  { printf '\n[!!] %s\n' "$1"; exit 1; }
+
+# ---------------------------------------------------------------- the manifest
+# install/manifest.tsv: src, dest, mode, role, enable - TAB separated, '#' comments (its header says what each is).
+TAB=$'\t'
+manifest_rows() { awk -F"$TAB" '!/^[ \t]*(#|$)/' "$MANIFEST"; }
+
+# {prefix} {etc} {lib} {systemd} in a destination, then under DESTDIR.
+expand() {
+    local path="$1"
+    path="${path//\{prefix\}/$PREFIX}"
+    path="${path//\{etc\}/$ETC}"
+    path="${path//\{lib\}/$PREFIX/lib/free-llm}"
+    path="${path//\{systemd\}/$SYSTEMD}"
+    printf '%s%s' "$DESTDIR" "$path"
+}
+
+# The units whose `enable` column is $1, by file name.
+units_enabled() {
+    manifest_rows | awk -F"$TAB" -v want="$1" '$4 == "unit" && $5 == want { n = split($2, p, "/"); print p[n] }'
+}
+
+# Every row except the planner's, laid as the manifest says; a seed is written only when the host has none.
+# The planner is one atomically swapped release (lay_planner).
+lay_files() {
+    local src dest mode role enable path kept=0 summary=""
+    declare -A count=()
+    [ -f "$MANIFEST" ] || die "no install manifest: expected install/manifest.tsv in the tree"
+    while IFS="$TAB" read -r src dest mode role enable; do
+        [ -f "$HERE/$src" ] || die "the manifest names $src, which is not in the tree"
+        case "$role" in planner|launcher) continue ;; esac
+        path="$(expand "$dest")"
+        if [ "$role" = "seed" ] && [ -e "$path" ]; then
+            kept=$((kept + 1)); continue
+        fi
+        install -D -m "$mode" "$HERE/$src" "$path"
+        count[$role]=$(( ${count[$role]:-0} + 1 ))
+    done < <(manifest_rows)
+    for role in tool module lib unit data seed; do
+        [ -n "${count[$role]:-}" ] && summary="$summary $role ${count[$role]},"
+    done
+    note "laid:${summary%,}${kept:+; $kept host file(s) kept}"
+}
+
+# The planner (model-plan, modelplan/, the launcher) is one release, swapped atomically by `modelplan-install`,
+# which reads a tree laid out like the rig's `devtools-stacks/litellm/`: the rows of role planner and launcher
+# are staged into one.
+lay_planner() {
+    local src dest mode role enable stage ref launcher="" out libdir
+    libdir="$(expand '{lib}')"
+    stage="$(mktemp -d)"
+    while IFS="$TAB" read -r src dest mode role enable; do
+        case "$role" in
+            planner) install -D -m 644 "$HERE/$src" "$stage/devtools-stacks/$src" ;;
+            launcher) install -D -m 755 "$HERE/$src" "$stage/devtools-stacks/$src"; launcher="$(expand "$dest")" ;;
+        esac
+    done < <(manifest_rows)
+    [ -n "$launcher" ] || { rm -rf "$stage"; return 0; }
+    # Named by what is in it, so a re-run says "already installed".
+    ref="$(cd "$stage" && find devtools-stacks -type f -print0 | sort -z | xargs -0 md5sum | md5sum | cut -c1-32)"
+    if ! out="$(FREE_LLM_LIB="$libdir" "$(expand "$PREFIX/bin/modelplan-install")" --ref "$ref" \
+            --source-dir "$stage" --root "$libdir" --launcher-path "$launcher" --install-launcher 2>&1)"; then
+        printf '%s\n' "$out" | sed 's/^/   /'
+        rm -rf "$stage"
+        die "the planner could not be installed"
+    fi
+    printf '%s\n' "$out" | sed 's/^/   /'
+    rm -rf "$stage"
+}
+
+if [ -n "$DESTDIR" ]; then
+    step "laying the files under $DESTDIR"
+    lay_files
+    lay_planner
+    note "nothing was installed, enabled or started"
+    exit 0
+fi
+
+[ "$(id -u)" = "0" ] || die "this needs root: it writes /etc/litellm and installs systemd units"
+
+# ---------------------------------------------------------------- 1. what is already here
+step "looking at what is already installed"
+HAVE_LITELLM=0
+command -v litellm >/dev/null 2>&1 && { HAVE_LITELLM=1; note "litellm: $(litellm --version 2>/dev/null | head -1)"; }
+[ -f "$ETC/providers.yaml" ] && note "policy: $ETC/providers.yaml exists and will be kept"
+[ -f "$ETC/.env" ] && note "keys: $ETC/.env exists and will be kept"
+systemctl is-active --quiet litellm 2>/dev/null && note "the service is running; it will be restarted at the end"
+
+# ---------------------------------------------------------------- 2. packages
+step "packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq >/dev/null 2>&1 || note "apt-get update complained; carrying on with what is cached"
+PKGS="python3 python3-pip python3-venv python3-yaml curl jq openssl"
+[ "$WITH_DB" = "1" ] && PKGS="$PKGS postgresql"
+apt-get install -y -qq $PKGS >/dev/null 2>&1 || die "the packages could not be installed"
+note "installed: $PKGS"
+
+if [ "$HAVE_LITELLM" = "0" ]; then
+    # `uv` keeps LiteLLM and its 200 dependencies out of the system python, which matters on a host that
+    # also runs the tools: a broken pip upgrade must not take the watchdogs with it.
+    if ! command -v uv >/dev/null 2>&1; then
+        curl -fsSL https://astral.sh/uv/install.sh | sh >/dev/null 2>&1 || die "uv could not be installed"
+        export PATH="$HOME/.local/bin:$PATH"
+    fi
+    note "installing litellm (this is the slow part)"
+    if [ "$WITH_DB" = "1" ]; then
+        # Prisma is what LiteLLM uses for the spend log, and it is not part of `[proxy]`: without it the
+        # proxy refuses to start as soon as DATABASE_URL is set.
+        uv tool install "litellm[proxy]" --with prisma >/dev/null 2>&1 || die "litellm could not be installed"
+    else
+        uv tool install "litellm[proxy]" >/dev/null 2>&1 || die "litellm could not be installed"
+    fi
+    ln -sf "$HOME/.local/bin/litellm" "$PREFIX/bin/litellm" 2>/dev/null || true
+fi
+command -v litellm >/dev/null 2>&1 || die "litellm is still not on the path"
+note "litellm: $(litellm --version 2>/dev/null | head -1)"
+
+# ---------------------------------------------------------------- 3. the database for the spend log
+if [ "$WITH_DB" = "1" ]; then
+    step "the spend log"
+    systemctl enable --now postgresql >/dev/null 2>&1
+    if su - postgres -c "psql -lqt" 2>/dev/null | cut -d'|' -f1 | grep -qw litellm; then
+        note "the database litellm already exists"
+    else
+        PWORD="$(openssl rand -hex 16)"
+        su - postgres -c "psql -q -c \"CREATE USER litellm WITH PASSWORD '$PWORD';\"" >/dev/null 2>&1
+        su - postgres -c "createdb -O litellm litellm" >/dev/null 2>&1 || die "the database could not be created"
+        mkdir -p "$ETC"
+        printf 'DATABASE_URL="postgresql://litellm:%s@127.0.0.1:5432/litellm"\n' "$PWORD" >> "$ETC/.env"
+        note "created, and DATABASE_URL written into $ETC/.env"
+    fi
+
+    # LiteLLM talks to Postgres through Prisma, and Prisma needs two things done once per host: the client
+    # generated, and the schema pushed. Neither happens on its own - measured on a clean container, the
+    # proxy refused to boot with "Unable to find Prisma binaries", and after that with
+    # "table public.LiteLLM_VerificationToken does not exist".
+    #
+    # The generator binary (`prisma-client-py`) sits in the same bin directory as the `prisma` CLI and is
+    # not on PATH, which is why the PATH is set explicitly here.
+    # `readlink -f`: uv symlinks only the tool's own entrypoints into ~/.local/bin, and prisma is not one
+    # of them. The environment that holds both is where that symlink points.
+    LITELLM_BIN="$(dirname "$(readlink -f "$(command -v litellm 2>/dev/null || echo /usr/local/bin/litellm)")")"
+    SCHEMA="$(find "$LITELLM_BIN/.." -name schema.prisma -path "*litellm/proxy*" 2>/dev/null | head -1)"
+    if [ -n "$SCHEMA" ] && [ -x "$LITELLM_BIN/prisma" ]; then
+        db_ok=1
+        db_step=""
+        PATH="$LITELLM_BIN:$PATH" "$LITELLM_BIN/prisma" generate --schema "$SCHEMA"             >/tmp/prisma-generate.log 2>&1 || { db_ok=0; db_step="generate"; }
+        if [ "$db_ok" = "1" ]; then
+            set -a; . "$ETC/.env"; set +a
+            if [ -z "${DATABASE_URL:-}" ]; then
+                # The password lives only in .env: if the database exists and the URL is gone, nobody can
+                # reconstruct it, and continuing quietly hides the only thing a person can fix.
+                db_ok=0
+                db_step="lookup: the database exists but DATABASE_URL is not in $ETC/.env"
+            else
+                PATH="$LITELLM_BIN:$PATH" "$LITELLM_BIN/prisma" db push --schema "$SCHEMA"                     --accept-data-loss --skip-generate >/tmp/prisma-push.log 2>&1                     || { db_ok=0; db_step="db push"; }
+            fi
+        fi
+        if [ "$db_ok" = "1" ]; then
+            note "prisma client generated and the schema pushed"
+        else
+            # A gateway that will not boot is worse than one with no spend log: comment the URL out, say so,
+            # and let the rest of the install produce something that answers.
+            sed -i 's/^DATABASE_URL=/# DATABASE_URL disabled by install.sh (prisma setup failed): /' \
+                "$ETC/.env"
+            WITH_DB=0
+            note "[!!] prisma $db_step failed; the spend log is off and the gateway will start without it"
+            for logfile in /tmp/prisma-generate.log /tmp/prisma-push.log; do
+                [ -s "$logfile" ] && note "     $(basename "$logfile"): $(grep -iE 'error|not found|refused' "$logfile" | tail -1 | cut -c1-140)"
+            done
+            note "     the watchdogs that read history will say so; fix prisma and re-run with --with-db"
+        fi
+    else
+        sed -i 's/^DATABASE_URL=/# DATABASE_URL disabled by install.sh (no prisma found): /' "$ETC/.env"
+        WITH_DB=0
+        note "[!!] no prisma CLI or schema found next to litellm; continuing without the spend log"
+    fi
+fi
+
+# ---------------------------------------------------------------- 4. the tools, the policy, the units
+step "the tools"
+mkdir -p "$ETC"
+# install/manifest.tsv says what goes where: a tool into $PREFIX/bin; a module into $ETC, which is the proxy's
+# PYTHONPATH (the callbacks it loads, and the modules the tools import beside themselves); a helper into
+# $PREFIX/lib/free-llm; the registry and the rating set into $ETC; a seed (the policy, hooks.env) into $ETC
+# only when the host has none; a unit into systemd. The planner is one release, swapped atomically.
+#
+# The proxy loads its callbacks from PYTHONPATH=/etc/litellm, which is why the modules are there and not in
+# the tools directory. Without them the free heads return their entire thinking process as the answer, a
+# provider's own retry-after can hold a deployment out for weeks, a local model's context window is invisible
+# to the pre-call check, a stream can hang past its row's timeout, and a fallback chain has no wall clock.
+# `model-bootstrap` wires the ones a first config needs into `litellm_settings.callbacks` below.
+lay_files
+lay_planner
+[ -f "$ETC/providers.yaml" ] || die "no policy to start from: expected policy/providers.example.yaml in the tree"
+
+step "the schedule"
+systemctl daemon-reload
+note "$(units_enabled yes | grep -c '\.timer$') timers and $(units_enabled yes | grep -c '\.service$') services will be enabled once the gateway answers"
+
+# ---------------------------------------------------------------- 5. the keys
+step "a provider key"
+MASTER="$(grep -oP '(?<=^LITELLM_MASTER_KEY=")[^"]+' "$ETC/.env" 2>/dev/null | head -1)"
+if [ -z "$MASTER" ]; then
+    MASTER="sk-$(openssl rand -hex 16)"
+    printf 'LITELLM_MASTER_KEY="%s"\n' "$MASTER" >> "$ETC/.env"
+    note "a master key was generated; it stays in $ETC/.env and never leaves this host"
+fi
+
+# The registry is the product, not our private note: every provider tool reads it. It was laid with the rest
+# above, so it is there before anything asks a question about keys.
+if [ -f "$ETC/providers-registry.json" ]; then
+    note "provider registry: $(python3 -c '
+import io, json, sys
+data = json.load(io.open(sys.argv[1], encoding="utf-8"))
+free = sum(1 for item in data["providers"] if item.get("access") == "free_tier")
+print("%d providers, %d with a free tier" % (len(data["providers"]), free))
+' "$ETC/providers-registry.json")"
+fi
+
+# Which environment variables could hold a provider key: asked of the registry, so a new provider does not
+# need this file edited. Falls back to the names we know if the registry is missing.
+key_names() {
+    python3 - "$ETC/providers-registry.json" <<'PY' 2>/dev/null || echo "NVIDIA_NIM_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY MISTRAL_API_KEY GROQ_API_KEY"
+import io, json, sys
+try:
+    data = json.load(io.open(sys.argv[1], encoding="utf-8"))
+except OSError:
+    raise SystemExit(1)
+names = []
+for item in data.get("providers") or []:
+    for name in item.get("env") or []:
+        if name.endswith(("_API_KEY", "_API_TOKEN", "_TOKEN")) and name not in names:
+            names.append(name)
+print(" ".join(names))
+PY
+}
+
+have_any_key() {
+    for name in $(key_names); do
+        grep -qE "^${name}=\"[^\"]+\"" "$ETC/.env" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+if have_any_key; then
+    note "a provider key is already present"
+elif [ "$UNATTENDED" = "1" ]; then
+    wrote=0
+    # Every key name the registry knows, so a run holding LLM7_API_KEY is not told it holds
+    # nothing - and so a new provider needs no edit here.
+    for name in $(key_names); do
+        value="$(printenv "$name" || true)"
+        [ -n "$value" ] && { printf '%s="%s"\n' "$name" "$value" >> "$ETC/.env"; note "$name taken from the environment"; wrote=1; }
+    done
+    [ "$wrote" = "1" ] || note "no key in the environment: the gateway will start with nothing to route to"
+else
+    # The menu is the registry, printed. Hardcoding seven providers is how LLM7 - the one that needs no
+    # card at all - stayed invisible while the registry grew to 49.
+    python3 - "$ETC/providers-registry.json" <<'PY'
+import io, json, sys, textwrap
+try:
+    data = json.load(io.open(sys.argv[1], encoding="utf-8"))
+except OSError:
+    data = {"providers": []}
+rows = [item for item in data["providers"]
+        if item.get("access") == "free_tier" and (item.get("env") or []) and item.get("api_base") is not None]
+print()
+print("   Which provider do you have a key for? Every one of these has a free tier:")
+print()
+for number, item in enumerate(rows, 1):
+    why = (item.get("why") or "").split(";")[0].split(" - ")[0].strip()
+    print("    %2d  %-18s %s" % (number, item["name"][:18], textwrap.shorten(why, 74)))
+print("     0  none for now       (the gateway starts, with nothing to route to)")
+print()
+print("   %d more providers are in the registry - paid, subscription or cloud - and the panel can add"
+      % (len(data["providers"]) - len(rows)))
+print("   them later without touching this file.")
+io.open("/tmp/install-key-choices", "w", encoding="utf-8").write(
+    "\\n".join("%d %s" % (n, (item.get("env") or [""])[0]) for n, item in enumerate(rows, 1)))
+PY
+    printf '   choice [1]: '; read -r choice || choice=1
+    VAR="$(awk -v want="${choice:-1}" '$1 == want { print $2 }' /tmp/install-key-choices)"
+    [ "${choice:-1}" = "0" ] && VAR=""
+    if [ -z "$VAR" ] && [ "${choice:-1}" != "0" ]; then
+        VAR="$(awk 'NR == 1 { print $2 }' /tmp/install-key-choices)"
+    fi
+    rm -f /tmp/install-key-choices
+    if [ -n "$VAR" ]; then
+        printf '   %s: ' "$VAR"; read -r keyvalue || keyvalue=""
+        [ -n "$keyvalue" ] && printf '%s="%s"\n' "$VAR" "$keyvalue" >> "$ETC/.env"
+    fi
+fi
+chmod 600 "$ETC/.env"
+
+# ---------------------------------------------------------------- 6. the catalogue and the plan
+step "the catalogue"
+set -a; . "$ETC/.env"; set +a
+if [ -x "$PREFIX/bin/model-catalog" ]; then
+    "$PREFIX/bin/model-catalog" 2>&1 | tail -3 | sed 's/^/   /'
+else
+    note "model-catalog is not in the tree; skipping"
+fi
+
+# `model-catalog` has a reader per provider and does not cover the newer ones. Discovery asks each provider
+# we hold a key for about its own models - which on a clean host is the only way a basket appears at all.
+# One GET each; measured on a container holding a single LLM7 key, this is the difference between six lanes
+# and "no config was produced".
+if [ -x "$PREFIX/bin/provider-discover" ]; then
+    "$PREFIX/bin/provider-discover" --all --write 2>&1 | grep -vE "^$" | tail -8 | sed 's/^/   /'
+fi
+
+step "the routes"
+if [ -x "$PREFIX/bin/model-plan" ] && [ -f "$ETC/config.yaml" ]; then
+    "$PREFIX/bin/model-plan" --apply --write 2>&1 | grep -iE "Wrote|restart|led by" | tail -4 | sed 's/^/   /'
+fi
+if [ ! -f "$ETC/config.yaml" ]; then
+    # Nothing has been measured yet, so there is nothing for the planner to sort by: every tier reports
+    # "0 models pass the conditions". `model-bootstrap` writes a config from what the providers claim, and
+    # `model-guard` replaces those claims with measurements within the hour.
+    note "nothing measured yet - writing a starter config from what the providers claim"
+    "$PREFIX/bin/model-bootstrap" 2>&1 | tail -9 | sed 's/^/   /'
+fi
+[ -f "$ETC/config.yaml" ] || die "no config was produced. $PREFIX/bin/model-bootstrap --show says why"
+
+step "starting it"
+for unit in $(units_enabled proxy); do
+    systemctl enable --now "$unit" >/dev/null 2>&1
+done
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 3
+    code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/health/readiness || true)"
+    [ "$code" = "200" ] && break
+done
+note "health/readiness: ${code:-no answer}"
+
+if [ "${code:-}" != "200" ]; then
+    die "the gateway did not come up. journalctl -u litellm -n 40"
+fi
+
+# ---------------------------------------------------------------- 7. prove both protocols
+step "answering as both an OpenAI and an Anthropic endpoint"
+oa="$(curl -s -o /tmp/free-llm-oa.json -w '%{http_code}' http://127.0.0.1:4000/v1/models \
+      -H "Authorization: Bearer $MASTER")"
+an="$(curl -s -o /tmp/free-llm-an.json -w '%{http_code}' -X POST http://127.0.0.1:4000/v1/messages \
+      -H "x-api-key: $MASTER" -H "anthropic-version: 2023-06-01" -H "Content-Type: application/json" \
+      -d '{"model":"lane","max_tokens":20,"messages":[{"role":"user","content":"say ready"}]}')"
+# `lane` is written by `model-bootstrap` and re-pointed by `model-guard`; if it is somehow absent, say which
+# lane did answer rather than reporting a bare 400.
+if [ "$an" != "200" ]; then
+    an2="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4000/v1/messages \
+          -H "x-api-key: $MASTER" -H "anthropic-version: 2023-06-01" -H "Content-Type: application/json" \
+          -d '{"model":"code","max_tokens":20,"messages":[{"role":"user","content":"say ready"}]}')"
+    note "the alias lane answered $an; the lane code answered $an2"
+    an="$an2"
+fi
+note "GET  /v1/models    -> $oa"
+note "POST /v1/messages  -> $an"
+if [ "$an" != "200" ] || [ "$oa" != "200" ]; then
+    # A non-200 here is usually the provider, not the install. Say which, in the gateway's own words.
+    why="$(python3 - <<'PY' 2>/dev/null
+import json
+for path in ("/tmp/free-llm-an.json", "/tmp/free-llm-oa.json"):
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        continue
+    message = ((data.get("error") or {}).get("message") if isinstance(data, dict) else None)
+    if message:
+        print(str(message)[:180])
+        break
+PY
+)"
+    [ -n "$why" ] && note "the gateway said: $why"
+    note "a spent daily allowance and a lane with no deployment both look like this, and neither is a"
+    note "broken install: model-guard --dry-run measures the lanes, provider-audit checks the providers."
+fi
+
+# ---------------------------------------------------------------- 8. a key for a workstation
+step "the watchdogs"
+# Installed above, started here: a timer that fires into a proxy which is not up yet writes an alarming
+# journal entry for nothing. The gateway answered a moment ago, so now they can run.
+# Which units: the manifest's `yes` rows. A unit it marks `no` (measured-rating, ollama-watchdog) is laid down
+# and left off; `systemctl enable --now <unit>` turns it on.
+started=0
+for unit in $(units_enabled yes); do
+    if systemctl enable --now "$unit" >/dev/null 2>&1; then
+        started=$((started + 1))
+    else
+        note "[!!] $unit could not be enabled"
+    fi
+done
+note "$started timers and services enabled"
+systemctl list-timers --no-pager 2>/dev/null | sed -n '2,4p' | sed 's/^/   /'
+
+step "a key for your agents"
+if [ "$WITH_DB" != "1" ]; then
+    # Virtual keys are rows in LiteLLM's database. Without it there is one key - the master key - and it
+    # opens everything, which is why it must not travel to a laptop.
+    note "no spend-log database, so there are no per-agent keys yet."
+    note "the master key in $ETC/.env works from this host; run install.sh --with-db to get keys you can"
+    note "hand out (free lanes only, its own ceiling, revocable)."
+elif [ -x "$PREFIX/bin/workstation-key" ]; then
+    # The proxy was started before the database existed on a first `--with-db` run, so it holds no Prisma
+    # connection and every key call answers "Database not connected". One restart, then wait for it.
+    systemctl restart litellm >/dev/null 2>&1 || true
+    for _ in $(seq 1 40); do
+        sleep 3
+        [ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:4000/health/readiness)" = "200" ] \
+            && break
+    done
+    "$PREFIX/bin/workstation-key" 2>&1 | sed 's/^/   /'
+else
+    note "workstation-key is not in the tree; use the master key only on this host"
+fi
+
+cat <<DONE
+
+== done
+
+   endpoint      http://$(hostname -I 2>/dev/null | awk '{print $1}'):4000
+   policy        $ETC/providers.yaml
+   keys          $ETC/.env  (0600, and the master key never leaves this host)
+   timers        systemctl list-timers 'model-*'
+
+   From an agent:
+
+     export ANTHROPIC_BASE_URL=http://$(hostname -I 2>/dev/null | awk '{print $1}'):4000
+     export ANTHROPIC_AUTH_TOKEN=<the workstation key above>
+     export ANTHROPIC_MODEL=lane
+     claude
+
+   Add more providers:  provider-audit        what is configured and whether it answers
+                        provider-discover --all   what each one serves
+
+DONE

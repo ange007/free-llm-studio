@@ -1,0 +1,149 @@
+# -*- coding: utf-8 -*-
+"""A deployment's `timeout` bounds how long a streamed call may go without an answer.
+
+Measured on the live gateway (LXC 104, litellm 1.99.0), 2026-09-23:
+
+  * `code-fb2` (`nvidia_nim/z-ai/glm-5.3`, `timeout: 120`) served pilot room `9d187aa5` in 469 s and 316 s,
+    first token at 2.5 s and 14.5 s. Over two days 29 of 98 successful glm-5.3 calls took longer than 120 s.
+  * Why `timeout` does not bind: LiteLLM hands it to httpx as a *per-read* timeout, and there is no wall
+    clock anywhere on the call (`grep wait_for router.py main.py llms/openai/openai.py` is empty). A
+    streamed glm-5.3 call sends `reasoning_content` chunks the whole time it thinks - measured straight
+    against NIM, one streamed call: headers at 0.3 s, 915 reads, the longest gap between two reads 1.1 s,
+    80 s in all for 3,000 reasoning tokens. A read never waits 120 s, so the timeout never fires, and the
+    room waits for as long as the model thinks.
+  * LiteLLM's own `LITELLM_MAX_STREAMING_DURATION_SECONDS` is one number for every deployment, raises a
+    408 that `_handle_stream_fallback_error` re-raises to the client without a fallback, and cuts an answer
+    that is already streaming. None of that is what a chain needs.
+
+So this module adds the wall clock, per deployment, and only where a chain can still use it: on a chain
+link (a group named `<lane>-fbN` - why not a head is under LINKS_ONLY below), when a stream has been open
+longer than its deployment's own `timeout` and has produced no answer yet - no
+`content`, no `tool_calls` - it ends with `MidStreamFallbackError(is_pre_first_chunk=True)`, which
+`Router._acompletion_streaming_iterator` answers by walking the group's fallbacks, the same way it answers
+a provider failing before its first chunk. Once the answer has started it is never cut: the client has
+text it cannot un-receive, and the router would re-raise instead of falling back anyway.
+
+What it does not do: a non-streamed call is still bounded by httpx alone (per read, which for a
+non-streamed body is effectively the whole wait); and the router does not count this ending as a
+deployment failure, so it does not drive a cooldown - every such call pays the deployment's `timeout` once.
+It never refuses a request and never touches one whose deployment declares no `timeout`.
+"""
+import os
+import re
+import sys
+import time
+
+import litellm
+from litellm.exceptions import MidStreamFallbackError
+from litellm.integrations.custom_logger import CustomLogger
+from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import live_timeout
+except Exception:                                                 # noqa: BLE001 - the rows' own timeouts stand
+    live_timeout = None
+
+_original = CustomStreamWrapper.__anext__
+
+# LINKS_ONLY. The deadline binds on a chain link (`code-fb2`), not on a lane head or a by-name group.
+# Measured the first 16 minutes it bound everywhere (2026-09-23 20:46:55 UTC, 44,996-token
+# step on `code`): the head nemotron-3-super was cut at 120 s, its own standby twin on OpenRouter at 120 s,
+# and `code-fb2` answered at 261 s - where the head had answered the two steps before it in 85 s and 117 s.
+# A head is the lane's best model and the step's likeliest answer; cutting it throws the thinking away and
+# restarts from zero on a worse one. A link is where the call already arrived by failing, and a link that
+# thinks past its row's timeout is what held a pilot room for 469 s.
+LINK = re.compile(r"-fb\d+$")
+
+
+def _say(text):
+    try:
+        sys.stderr.write("stream_deadline: %s\n" % text)
+        sys.stderr.flush()
+    except Exception:                                             # noqa: BLE001 - never break a request
+        pass
+
+
+def _router():
+    try:
+        from litellm.proxy.proxy_server import llm_router
+        return llm_router
+    except Exception:                                             # noqa: BLE001
+        return None
+
+
+def _deadline_of(wrapper):
+    """The deployment's own `timeout` in seconds, 0 when it declares none or cannot be found."""
+    cached = getattr(wrapper, "_rig_deadline", None)
+    if cached is not None:
+        return cached
+    seconds = 0.0
+    try:
+        params = wrapper.logging_obj.model_call_details.get("litellm_params") or {}
+        info = params.get("model_info") or {}
+        model_id = info.get("id") if isinstance(info, dict) else None
+        router = _router()
+        deployment = router.get_deployment(model_id=model_id) if (router is not None and model_id) else None
+        # A chain link only (`<lane>-fbN`): see LINKS_ONLY.
+        if deployment is not None and LINK.search(str(getattr(deployment, "model_name", "") or "")):
+            value = getattr(deployment.litellm_params, "timeout", None)
+            if live_timeout is not None:         # the row as config.yaml has it now (model-plan --adapt)
+                value = live_timeout.row_timeout(getattr(deployment, "model_name", ""),
+                                                 getattr(deployment.litellm_params, "model", "")) or value
+            if isinstance(value, (int, float)) and value > 0:
+                seconds = float(value)
+                if live_timeout is not None:     # a deadline the hang rule lowered under the row's base is named when it fires
+                    wrapper._rig_hang_cut = live_timeout.hang_cut_line(
+                        getattr(deployment, "model_name", ""), getattr(deployment.litellm_params, "model", ""), seconds)
+    except Exception:                                             # noqa: BLE001 - unknown means "no deadline"
+        seconds = 0.0
+    wrapper._rig_deadline = seconds
+    return seconds
+
+
+def _answering(wrapper):
+    """True once any chunk carried answer text or a tool call (reasoning alone is not an answer)."""
+    for chunk in getattr(wrapper, "chunks", None) or []:
+        choices = getattr(chunk, "choices", None) or []
+        if not choices:
+            continue
+        delta = getattr(choices[0], "delta", None)
+        if delta is None:
+            continue
+        if delta.get("content") or delta.get("tool_calls") or delta.get("function_call"):
+            return True
+    return False
+
+
+async def _bounded(self):
+    if not getattr(self, "_rig_answering", False):
+        deadline = _deadline_of(self)
+        if deadline > 0:
+            elapsed = time.time() - getattr(self, "_stream_created_time", time.time())
+            if elapsed > deadline:
+                if _answering(self):
+                    self._rig_answering = True
+                else:
+                    message = ("no answer after %.0f s against this deployment's timeout of %.0f s "
+                               "(stream_deadline); moving to the fallbacks" % (elapsed, deadline))
+                    _say("%s: %s" % (self.model, message))
+                    if getattr(self, "_rig_hang_cut", None):
+                        _say(self._rig_hang_cut)
+                    raise MidStreamFallbackError(
+                        message=message, model=self.model or "", llm_provider=self.custom_llm_provider or "",
+                        original_exception=litellm.Timeout(message=message, model=self.model or "",
+                                                           llm_provider=self.custom_llm_provider or ""),
+                        generated_content="", is_pre_first_chunk=True)
+    return await _original(self)
+
+
+_bounded._rig_stream_deadline = True
+if not getattr(_original, "_rig_stream_deadline", False):
+    CustomStreamWrapper.__anext__ = _bounded
+
+
+class StreamDeadline(CustomLogger):
+    """Registered only so the proxy imports this module; the work is the wrapper above."""
+
+
+handler = StreamDeadline()

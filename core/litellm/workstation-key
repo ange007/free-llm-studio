@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Issue a key for a workstation: the free lanes only, its own ceiling, and not the master key.
+
+The master key opens every route including the paid ones and has no limit - it stays on the gateway host,
+which is the rule we already follow for the panel. A workstation gets a virtual key instead:
+
+* **models**: the free lanes and the Anthropic aliases in front of them, `lane` first - that is what the
+  launchers set as the model, because it is the alias `model-guard` re-points at whatever it last measured
+  as working. The paid lanes (`plan-paid`, `review-paid`, anything on the opencode purse) are simply not on
+  the list, so an agent left looping on a laptop cannot spend real money.
+* **rpm**: 60. A coding agent in a tight loop is the one thing that empties a free daily allowance in an
+  hour, and the rig's own rooms share that allowance.
+* **budget**: 2 USD a month. Free models bill zero, so this is a tripwire rather than a limit - if it ever
+  moves, something is routing to a paid model and the key stops instead of the invoice growing.
+
+    workstation-key                 issue (or describe) the key aliased `workstation`
+    workstation-key --name pc       one key per machine, so one can be revoked without the others
+    workstation-key --refresh       bring an existing key's model list up to date
+    workstation-key --revoke        delete it
+
+The secret is printed once and not stored here: `/key/info` can always show what a key is *allowed* to do,
+and a lost key is re-issued rather than recovered. That is also why `--refresh` cannot print it again - it
+updates the permissions of a key whose secret only the workstation has.
+"""
+import argparse
+import io
+import json
+import urllib.error
+import urllib.request
+
+PROXY = "http://127.0.0.1:4000"
+
+MODELS = ["lane", "agent", "reasoning", "code", "review", "plan", "fast", "bulk",
+          "claude-opus-5", "claude-sonnet-5", "claude-fable-5",
+          "claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5",
+          "claude-haiku-4-5-20251001", "claude-3-5-haiku-20241022", "claude-3-5-sonnet-20241022"]
+RPM = 60
+BUDGET = 2.0
+WINDOW = "30d"
+
+
+def master():
+    for line in io.open("/etc/litellm/.env", encoding="utf-8"):
+        if line.startswith("LITELLM_MASTER_KEY="):
+            return line.split("=", 1)[1].strip().strip('"')
+    raise SystemExit("  [!!] no master key on this host")
+
+
+def call(path, body=None, method="GET"):
+    request = urllib.request.Request(
+        PROXY + path, data=json.dumps(body).encode() if body is not None else None, method=method,
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + master()})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return json.load(response), ""
+    except urllib.error.HTTPError as error:
+        return None, "HTTP %s: %s" % (error.code, error.read().decode("utf-8", "replace")[:200])
+    except Exception as error:                                    # noqa: BLE001
+        return None, str(error)[:200]
+
+
+def find(alias):
+    """The row for this alias, or None.
+
+    `return_full_object` is not optional: without it the listing is a list of token hashes, every row fails
+    the alias test, and the tool concludes the key does not exist - then `/key/generate` refuses the
+    duplicate alias with a bare 400. That was the actual behaviour before this was fixed.
+
+    Paged, because the endpoint caps `size` at 100 and answers 422 above it - and this gateway holds one key
+    per room, so a hundred is a page and not the whole list.
+    """
+    for page in range(1, 21):
+        listing, error = call("/key/list?return_full_object=true&size=100&page=%d" % page)
+        if error:
+            return None, error
+        rows = listing.get("keys") if isinstance(listing, dict) else None
+        if not rows:
+            return None, ""
+        for row in rows:
+            if isinstance(row, dict) and row.get("key_alias") == alias:
+                return row, ""
+    return None, ""
+
+
+def describe(row):
+    print("  alias     %s" % row.get("key_alias"))
+    print("  models    %s" % ", ".join(row.get("models") or []) or "all")
+    print("  rpm       %s | budget %s USD / %s | spent %s"
+          % (row.get("rpm_limit"), row.get("max_budget"), row.get("budget_duration"), row.get("spend")))
+    missing = [name for name in MODELS if name not in (row.get("models") or [])]
+    if missing:
+        print("  [!!] the key cannot reach: %s" % ", ".join(missing))
+        print("       `workstation-key --refresh` brings it up to date without changing the secret")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--name", default="workstation",
+                        help="alias for this machine's key (default: workstation)")
+    parser.add_argument("--refresh", action="store_true",
+                        help="update an existing key's models, rate and budget")
+    parser.add_argument("--revoke", action="store_true", help="delete the key")
+    args = parser.parse_args()
+
+    row, error = find(args.name)
+    if error:
+        raise SystemExit("  [!!] the key list could not be read: %s" % error)
+
+    if args.revoke:
+        if not row:
+            raise SystemExit("  no key aliased `%s`" % args.name)
+        done, error = call("/key/delete", {"keys": [row.get("token")]}, "POST")
+        if error:
+            raise SystemExit("  [!!] the key could not be revoked: %s" % error)
+        # Exit 0 on success: `SystemExit("text")` prints the text and exits 1, which an installer would read
+        # as a failure and stop on.
+        print("  revoked `%s`" % args.name)
+        return 0
+
+    if row and args.refresh:
+        done, error = call("/key/update", {"key": row.get("token"), "models": MODELS,
+                                           "rpm_limit": RPM, "max_budget": BUDGET,
+                                           "budget_duration": WINDOW}, "POST")
+        if error:
+            raise SystemExit("  [!!] the key could not be updated: %s" % error)
+        print("  `%s` updated: %d models, rpm %d, budget %s USD / %s"
+              % (args.name, len(MODELS), RPM, BUDGET, WINDOW))
+        print("  the secret is unchanged - nothing to re-paste on the workstation")
+        return 0
+
+    if row:
+        print("  a key aliased `%s` already exists (%s…)" % (args.name, str(row.get("token"))[:12]))
+        describe(row)
+        print("  --refresh to update it, --revoke to delete it, --name <machine> for a second one")
+        return 0
+
+    made, error = call("/key/generate", {
+        "key_alias": args.name,
+        "models": MODELS,
+        "rpm_limit": RPM,
+        "max_budget": BUDGET,
+        "budget_duration": WINDOW,
+        "metadata": {"why": "coding agents on a workstation: free lanes only, no paid routes"},
+    }, "POST")
+    if error:
+        raise SystemExit("  [!!] the key could not be issued: %s" % error)
+    print("  key: %s" % made.get("key"))
+    print("  models: %d free lanes and aliases | rpm %d | budget %s USD / %s"
+          % (len(MODELS), RPM, BUDGET, WINDOW))
+    print("  printed once and not stored: put it in client.env on the workstation now")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

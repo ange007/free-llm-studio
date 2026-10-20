@@ -1,0 +1,126 @@
+#!/bin/bash
+# Per-model usage and latency from LiteLLM's spend log.
+# Usage: llm-stats [hours]          (default 24)
+#        llm-stats --stall [hours]  the no-stall numbers of the gateway
+if [ "${1:-}" = "--stall" ]; then
+  H="${2:-24}"
+  # Three numbers, read-only (spend log, journal). Say "no lines" rather than 0% when the log has none.
+  #  1. caller-visible 429s per hour (the access log - request level) with the `lane_wait:` waited / gave up
+  #     counts; the router's own "No deployments available" line (router.py:6538) is printed only as a
+  #     secondary figure, labelled "per fallback level": litellm writes one per hop, ~3.5 per failed request.
+  #  2. the 429 share per model (prefix and model, NOT custom_llm_provider, which tags gemini/openrouter rows
+  #     as nvidia_nim); any pool over 20% for the window is flagged.
+  #  3. the share of room completions that failed - the same access-log 429 share, per hour, over all
+  #     /chat/completions (a day above 5% outside an all-providers-out event is the trigger of the proposed
+  #     quota_gate hold-off task).
+  journalctl -u litellm --since "-${H}h" --no-pager -o short-iso 2>/dev/null | python3 -c '
+import collections, re, sys
+hours = collections.OrderedDict()
+def row(key):
+    return hours.setdefault(key, collections.Counter())
+ACCESS = re.compile(r"\"POST /chat/completions HTTP/1\.1\" (\d{3})")
+for line in sys.stdin:
+    key = line[:13]
+    found = ACCESS.search(line)
+    if found:
+        row(key)["all"] += 1
+        if found.group(1) == "429":
+            row(key)["429"] += 1
+    elif "lane_wait: waited" in line:
+        row(key)["waited"] += 1
+    elif "lane_wait: gave up" in line:
+        row(key)["gave"] += 1
+    elif "quota_gate: hold released" in line:
+        row(key)["released"] += 1
+    elif "quota_gate: hold " in line:
+        row(key)["hold"] += 1
+    elif "router.py:6538" in line and "No deployments available" in line:
+        row(key)["level"] += 1
+print("-- 1+3. caller-visible 429 per hour (access log) and lane_wait --")
+print("%-14s %8s %6s %7s %8s %9s %6s %9s %s" % ("hour", "posts", "429", "share", "waited", "gave up", "holds", "released", "router 6538 (per fallback level)"))
+if not hours:
+    print("   no lines")
+for key, c in hours.items():
+    share = ("%.1f%%" % (100.0 * c["429"] / c["all"])) if c["all"] else "no lines"
+    print("%-14s %8d %6d %7s %8d %9d %6d %9d %d" % (key, c["all"], c["429"], share, c["waited"], c["gave"], c["hold"], c["released"], c["level"]))
+total, bad = sum(c["all"] for c in hours.values()), sum(c["429"] for c in hours.values())
+print("window: %d completions, %d answered 429 (%s)" % (total, bad, ("%.1f%%" % (100.0 * bad / total)) if total else "no lines"))
+'
+  echo
+  echo "-- 2. 429 share per model, last $H h (prefix and model; > 20% flagged) --"
+  su - postgres -c "psql -d litellm -P pager=off -c \"
+SELECT split_part(model,'/',1) AS prefix, model, count(*) AS attempts,
+       count(*) FILTER (WHERE metadata->'error_information'->>'error_code' = '429') AS n429,
+       round(100.0 * count(*) FILTER (WHERE metadata->'error_information'->>'error_code' = '429') / count(*), 1) AS pct_429,
+       CASE WHEN count(*) >= 20 AND 100.0 * count(*) FILTER (WHERE metadata->'error_information'->>'error_code' = '429') / count(*) > 20
+            THEN '<-- over 20%' ELSE '' END AS flag
+FROM \\\"LiteLLM_SpendLogs\\\"
+WHERE \\\"startTime\\\" > (now() AT TIME ZONE 'UTC') - interval '$H hours' AND position('/' in model) > 0
+GROUP BY 1, 2 HAVING count(*) >= 5 ORDER BY attempts DESC LIMIT 25;
+\""
+  exit 0
+fi
+H="${1:-24}"
+su - postgres -c "psql -d litellm -P pager=off -c \"
+SELECT
+  COALESCE(NULLIF(model_group,''), model)          AS alias,
+  model                                            AS served_model,
+  count(*)                                         AS calls,
+  count(*) FILTER (WHERE status <> 'success')      AS failed,
+  round(avg(EXTRACT(EPOCH FROM (\\\"endTime\\\" - \\\"startTime\\\")))::numeric, 1) AS avg_s,
+  round(max(EXTRACT(EPOCH FROM (\\\"endTime\\\" - \\\"startTime\\\")))::numeric, 1) AS max_s,
+  sum(prompt_tokens)                               AS tok_in,
+  sum(completion_tokens)                           AS tok_out,
+  round(sum(spend)::numeric, 4)                    AS est_cost
+FROM \\\"LiteLLM_SpendLogs\\\"
+WHERE \\\"startTime\\\" > (now() AT TIME ZONE 'UTC') - interval '$H hours'
+GROUP BY 1, 2
+ORDER BY calls DESC;
+\""
+echo
+echo "-- quota pressure (calls per provider AND endpoint, last $H h) --"
+# the endpoint names the service, not the protocol: `custom_llm_provider` said `openai` for both
+# opencode.ai (313 calls, the paid subscription) and api.llm7.io (2 calls, a free 1200/day account) on
+# 2026-09-22. Host only, never the path - groq's own endpoint is api.groq.com/openai/v1.
+su - postgres -c "psql -d litellm -P pager=off -c \"
+SELECT COALESCE(NULLIF(custom_llm_provider,''),'(none)')  AS provider,
+       COALESCE(NULLIF(split_part(regexp_replace(COALESCE(api_base,''),'^https?://',''),'/',1),''),'-')
+                                                          AS endpoint,
+       count(*)                                           AS calls,
+       count(*) FILTER (WHERE status <> 'success')         AS failed,
+       sum(prompt_tokens + completion_tokens)             AS tokens
+FROM \\\"LiteLLM_SpendLogs\\\"
+WHERE \\\"startTime\\\" > (now() AT TIME ZONE 'UTC') - interval '$H hours'
+GROUP BY 1, 2 ORDER BY calls DESC;
+\""
+echo "-- the caps these are measured against, read from /etc/litellm/providers.yaml --"
+# Read rather than remembered. The line that used to sit here said "Google Gemini ~500 req" and
+# "Mistral generous", against a policy that says gemini 20/day and mistral 2000 - a footer that
+# contradicts the file is worse than no footer when someone is reading it next to a 429.
+python3 - <<'POLICY_EOF'
+import io
+try:
+    import yaml
+    rules = yaml.safe_load(io.open("/etc/litellm/providers.yaml", encoding="utf-8").read()) or {}
+except Exception as error:                                        # noqa: BLE001
+    raise SystemExit("   (the policy could not be read: %s)" % str(error)[:80])
+
+
+def table(name, label):
+    rows = rules.get(name) or {}
+    if not rows:
+        print("   %-22s (none declared)" % label)
+        return
+    body = ", ".join("%s %s" % (k, v) for k, v in sorted(rows.items(), key=lambda kv: str(kv[0])))
+    print("   %-22s %s" % (label, body))
+
+
+table("capacity", "per provider, a day")
+table("model_capacity", "per model, a day")
+table("provider_rpm", "per provider, a minute")
+table("model_rpm", "per model, a minute")
+table("provider_request_cap", "per provider, requests")
+paused = rules.get("paused") or {}
+if paused:
+    print("   %-22s %s" % ("paused", ", ".join(sorted(paused))))
+POLICY_EOF

@@ -1,0 +1,320 @@
+# -*- coding: utf-8 -*-
+"""A request whose whole lane is out of capacity waits for the earliest return instead of failing at once
+(design and independent
+review in docs/research/2026-10-04-gateway-no-stall-design{,-review}.md - the review wins where they differ).
+
+Measured on the gateway 2026-10-03/04 (LXC 104, litellm 1.99.0): 3,125 of 7,950 `POST /chat/completions` (39%)
+were answered 429 in the flood night, and the room's SDK answered each with up to five more attempts after a
+blind 8-64 s backoff. LiteLLM never waits: `should_retry_this_error` raises as soon as no healthy deployment
+exists, and "Try again in 60 seconds" is the configured cooldown, not the time left.
+
+What this does. ONE class-level wrap, `Router.acompletion` - the proxy calls it once per chat request and the
+fallback recursion never goes through it (`async_function_with_fallbacks` is re-entered on every hop, so a wrap
+there would sleep mid-chain; that was the design's seam bug, found by the review). When the walk of the whole
+chain has failed:
+
+  * the earliest instant any link of the chain can take the request is computed from what the router and the
+    gateway already know: a cooling deployment's `timestamp + cooldown_time` (router.cooldown_cache), a spent
+    provider's return time (quota_gate.spent_now). A link that is neither cooling nor spent (a router `rpm`
+    ceiling, a provider's 429 not yet cooled) has no known return: a short 2/4/8/15/30 s backoff stands in;
+  * if that instant is inside the bound, the request sleeps to it and the chain is walked again with the same
+    kwargs (the `rig_chain` record in the metadata survives, so chain_deadline still counts attempts and still
+    refuses a link with under 20 s left);
+  * otherwise the request ends at once with one `LaneOutOfQuota` (a 429): "all providers for lane X are out of
+    quota until <ISO T>" - when T is known (every link cooling or spent); with the original error when it is not.
+
+The bound is `min(rig_chain deadline, rig_chain start + CHAIN_SECONDS) - CHAIN_MIN_LINK_SECONDS`: the room's
+patience is 300 s per attempt (openhands-sdk), and the bridge key `oh-telegram-*`, which may wait too, is also
+admitted to `lead` whose own budget is 900 s. Never derived from that 900: a wait bounded only by the request's
+own deadline could hold a 300 s client for 880 s.
+
+Who waits: the callers a host lists in the setting `LANE_WAIT_CALLERS` (shell-style patterns for the key
+alias, separated by commas or spaces; read through lib/env.py, so the environment or hooks.env), non-streaming
+chat completions only. The default is `*`: every authenticated key waits, an alias-less one (the master key)
+included, and the wait is bounded as below. A host whose clients give up sooner than the bound narrows it to
+the callers whose patience is known - a client whose own timeout is shorter would hold a request nobody reads.
+Anything that is not a chat completion gets the answer it got before. A started stream is never re-run because
+no stream waits.
+
+Stagger. 45 sleepers waking in the same second would hit the returning link together. Waiters take one
+`asyncio.Lock` per lane (FIFO), re-read the earliest return, and are released one per `LANE_WAIT_STAGGER`
+seconds; a waiter whose link was cooled again by the one before it goes back to sleep without walking.
+A cancelled task cancels the sleep (`CancelledError` is a BaseException and is never caught here); but the proxy cancels a
+NON-streaming request only when it is torn down, not on a client hang-up, so a client that left keeps its waiter until the
+bound (one walk nobody reads). The shared bridge key also makes direct `review-static` / `arbiter` calls with a 150 s client
+timeout: those lanes never wait (`NO_WAIT_LANES`).
+
+One journal line per request that waited or gave up (`lane_wait: ...`); no second set of books.
+
+This replaces `rpm_gate.py` (498 lines, deleted in the same change). rpm_gate decided before the call, once, and
+only when every link looked out of budget, so it never saw a chain that went bad during the walk; its own
+journal shows 21 waits and 6 give-ups in 24 h against thousands of completions, and "500 eligible, 0 waited"
+since the 10:06 restart. A router `rpm` ceiling is covered here: a link at its limit is filtered by the router,
+the walk fails, and the backoff above polls until the minute window frees.
+"""
+import asyncio
+import os
+import random
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import callers                                               # noqa: E402  (which key aliases a host lets through: its settings)
+import lane_chain                                            # noqa: E402  (a lane and the groups its fallbacks reach)
+
+try:
+    import litellm
+    from litellm.integrations.custom_logger import CustomLogger
+    from litellm.router import Router
+    _BASE_ERROR = litellm.RateLimitError
+except Exception:                                            # noqa: BLE001 - tests import the pure helpers without litellm
+    litellm = None
+    Router = None
+    _BASE_ERROR = Exception
+
+    class CustomLogger(object):                              # type: ignore[no-redef]
+        pass
+
+CHAIN_SECONDS = float(os.environ.get("CHAIN_DEADLINE_SECONDS", "240"))
+MIN_LINK_SECONDS = float(os.environ.get("CHAIN_MIN_LINK_SECONDS", "20"))
+# Seconds between two released waiters of one lane, and the random spread on top of a sleep's end.
+STAGGER = float(os.environ.get("LANE_WAIT_STAGGER", "1.0"))
+JITTER = float(os.environ.get("LANE_WAIT_JITTER", "1.0"))
+# Stand-in for "no return time is known" (a router rpm ceiling, a provider 429 not yet cooled): poll after these.
+BACKOFF = (2.0, 4.0, 8.0, 15.0, 30.0)
+MAX_WALKS = 8                       # walks of one request, the first included
+
+# Which key aliases may wait: shell patterns (`room-*`, `oh-telegram-*`) from the host's setting, read at each request so a
+# changed hooks.env needs no restart. `*` is the default: every key waits, bounded. A host whose callers are known to give
+# up sooner than the bound (a client with a short timeout) lists only the callers it knows.
+WAIT_CALLERS_SETTING = "LANE_WAIT_CALLERS"
+DEFAULT_WAIT_CALLERS = "*"
+# Lanes a caller reaches directly with a client timeout shorter than the bound (the bridge's calls to review lanes: 150 s).
+NO_WAIT_LANES = tuple(w for w in os.environ.get("LANE_WAIT_NO_WAIT_LANES", "review-static,arbiter").split(",") if w)
+# 4xx other than these is the request's own fault: no capacity coming back changes the answer.
+RETRYABLE_4XX = (408, 429)
+
+_now = time.time
+_sleep = asyncio.sleep
+_LANES = {}                         # lane -> asyncio.Lock, one FIFO queue per lane
+
+
+def _say(text):
+    try:
+        sys.stderr.write("lane_wait: %s\n" % text)
+        sys.stderr.flush()
+    except Exception:                                        # noqa: BLE001 - never break a request
+        pass
+
+
+def wait_callers():
+    """The patterns of the key aliases that may wait (setting `LANE_WAIT_CALLERS`, default `*`)."""
+    return callers.patterns(WAIT_CALLERS_SETTING, DEFAULT_WAIT_CALLERS)
+
+
+def waits_allowed(key_alias):
+    """Whether a caller may wait: its key alias fits one of the host's `LANE_WAIT_CALLERS` patterns."""
+    return callers.fits(wait_callers(), key_alias)
+
+
+chain_of = lane_chain.chain_of                              # the chain of a lane, read from the router's fallbacks (lane_chain.py)
+
+
+def bound_of(state):
+    """Latest instant a wait may end: min(deadline, start + CHAIN_SECONDS) - MIN_LINK_SECONDS, or None.
+
+    CHAIN_SECONDS is the room's patience, so the `lead` budget (900 s) is deliberately not what limits it."""
+    try:
+        return min(float(state["deadline"]), float(state["start"]) + CHAIN_SECONDS) - MIN_LINK_SECONDS
+    except Exception:                                        # noqa: BLE001 - no clock, no wait
+        return None
+
+
+def returns(router, alias, now, spent=None):
+    """`[(deployment id, instant or None)]` for every deployment of the lane's chain: when it can take a request.
+
+    An instant for a cooling deployment (router cooldown cache) or a provider known to be spent
+    (`quota_gate`); None for one that is neither - it is available as far as those books say, so whatever
+    stopped it (an rpm ceiling, a provider 429 not yet counted) has no known end."""
+    deployments = []
+    for group in chain_of(router, alias):
+        deployments.extend(d for d in (router.get_model_list(model_name=group) or []) if isinstance(d, dict))
+    ids = [str((d.get("model_info") or {}).get("id") or "") for d in deployments]
+    cooling = {}
+    try:
+        for model_id, info in router.cooldown_cache.get_active_cooldowns([i for i in ids if i], None) or []:
+            stamp = float(info.get("timestamp") or 0)
+            length = float(info.get("cooldown_time") or getattr(router, "cooldown_time", 0) or 0)
+            cooling[model_id] = stamp + length
+    except Exception:                                        # noqa: BLE001 - unreadable: nobody is known to cool
+        cooling = {}
+    out = []
+    for model_id, deployment in zip(ids, deployments):
+        when = cooling.get(model_id)
+        if when is None and spent:
+            try:
+                import quota_gate
+                provider, _free = quota_gate.provider_of(deployment)
+                if not quota_gate.keep(deployment, spent):
+                    when = float(spent[provider][0])
+            except Exception:                                # noqa: BLE001
+                when = None
+        out.append((model_id, when if (when is None or when > now) else None))
+    return out
+
+
+def earliest(rows):
+    """`(instant, precise)`: the earliest return, and whether every link had a known one. `(None, False)` when
+    the chain has no deployment at all (nothing to wait for)."""
+    if not rows:
+        return None, False
+    known = [when for _id, when in rows if when is not None]
+    if len(known) == len(rows):
+        return min(known), True
+    return None, False
+
+
+def client_error(error):
+    code = getattr(error, "status_code", None)
+    return isinstance(code, int) and 400 <= code < 500 and code not in RETRYABLE_4XX
+
+
+def rate_limited(error):
+    code = getattr(error, "status_code", None)
+    if code == 429:
+        return True
+    return type(error).__name__ in ("RateLimitError", "RouterRateLimitError", "RouterRateLimitErrorBasic")
+
+
+def iso(epoch):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+
+class LaneOutOfQuota(_BASE_ERROR):
+    """A 429 that says when the lane is back: every link is cooling or spent and the earliest return is past
+    what the request may wait."""
+
+    def __init__(self, lane, until):
+        self.lane, self.until = lane, until
+        text = "all providers for lane %s are out of quota until %s" % (lane, iso(until))
+        if litellm is not None:
+            super().__init__(message=text, llm_provider="gateway", model=str(lane))
+        else:
+            super().__init__(text)
+
+
+def _lane_lock(alias):
+    lock = _LANES.get(alias)
+    if lock is None:
+        lock = _LANES[alias] = asyncio.Lock()
+    return lock
+
+
+def _spent_now():
+    try:
+        import quota_gate
+        return quota_gate.spent_now(_now())
+    except Exception:                                        # noqa: BLE001 - no verdict, nothing is spent
+        return {}
+
+
+async def _walk_again(router, alias, error, state, walked):
+    """Decide what follows a failed walk: sleep to the earliest return (and return), or raise.
+
+    Raises `error` itself when there is nothing to wait for or the wait does not fit, `LaneOutOfQuota` when
+    the return is known and past the bound."""
+    if getattr(error, "_rig_chain_stop", False) or client_error(error) or walked >= MAX_WALKS:
+        raise error
+    bound = bound_of(state)
+    if bound is None:
+        raise error
+    now = _now()
+    rows = returns(router, alias, now, _spent_now())
+    when, precise = earliest(rows)
+    if not precise:
+        if not rows or not rate_limited(error):
+            raise error                                      # a real failure with links left: not capacity
+        when = now + BACKOFF[min(walked - 1, len(BACKOFF) - 1)]
+        if when > bound:
+            raise error
+    elif when > bound:
+        raise LaneOutOfQuota(alias, when)
+    while True:
+        delay = when - _now()
+        if delay > 0:
+            await _sleep(delay + random.uniform(0, JITTER))
+        async with _lane_lock(alias):
+            now = _now()
+            when_now, precise_now = earliest(returns(router, alias, now, _spent_now()))
+            if now + STAGGER > bound:                        # a long queue must not carry a waiter past its bound
+                if precise_now and when_now > now:
+                    raise LaneOutOfQuota(alias, when_now)
+                raise error
+            if not precise_now or when_now <= now:
+                await _sleep(STAGGER)                        # one released waiter per stagger tick
+                return
+            when = when_now
+            if when > bound:
+                raise LaneOutOfQuota(alias, when)
+
+
+def _install():
+    try:
+        import room_sticky                                   # noqa: F401  - its wrap goes on FIRST, so this one is the outer: a walk that
+    except Exception:                                        # noqa: BLE001  fails is walked again over the whole lane, and each walk
+        pass                                                 # starts at the link the room is pinned to (room_sticky.py); absent: no pin
+    original = Router.acompletion
+
+    async def acompletion(self, model, messages, stream=False, **kwargs):
+        who, state = None, None
+        try:
+            if not stream:
+                meta = kwargs.get("metadata") or kwargs.get("litellm_metadata") or {}
+                who = str(meta.get("user_api_key_alias") or kwargs.get("user_api_key_alias") or "")
+                if waits_allowed(who) and re.sub(r"-fb\d+$", "", str(model)) not in NO_WAIT_LANES:
+                    import chain_deadline
+                    state = chain_deadline.chain_clock(dict(kwargs, model=model), create=True)
+        except Exception:                                    # noqa: BLE001 - no clock, no wait
+            state = None
+        if state is None:
+            return await original(self, model, messages, stream=stream, **kwargs)
+        started, walked = _now(), 0
+        while True:
+            walked += 1
+            try:
+                answer = await original(self, model, messages, stream=stream, **kwargs)
+            except Exception as error:                       # CancelledError is not an Exception: it propagates
+                try:
+                    await _walk_again(self, str(model), error, state, walked)
+                except LaneOutOfQuota as gone:
+                    _say("gave up: %s, %s asked %d time(s) over %.0f s - out of quota until %s"
+                         % (model, who, walked, _now() - started, iso(gone.until)))
+                    raise
+                except Exception:
+                    if walked > 1:
+                        _say("gave up: %s, %s after %.0f s and %d walk(s): %s"
+                             % (model, who, _now() - started, walked, type(error).__name__))
+                    raise
+                continue
+            if walked > 1:
+                _say("waited: %s, %s was answered after %.1f s and %d walk(s)"
+                     % (model, who, _now() - started, walked))
+            return answer
+
+    if not getattr(original, "_rig_lane_wait", False):
+        acompletion._rig_lane_wait = True
+        acompletion._rig_wraps = original
+        Router.acompletion = acompletion
+
+
+class LaneWait(CustomLogger):
+    """Registered only so the proxy imports this module; the work is the one Router wrap above."""
+
+
+if Router is not None:
+    _install()
+    _say("loaded: waits are bounded by min(rig_chain deadline, start + %.0f s) - %.0f s, for callers %s"
+         % (CHAIN_SECONDS, MIN_LINK_SECONDS, ",".join(wait_callers()) or "(none)"))
+
+handler = LaneWait()

@@ -1,0 +1,174 @@
+# The policy: every key in `providers.yaml`, and what it buys
+
+`/etc/litellm/providers.yaml` is the one file a person edits. `config.yaml` — the thing LiteLLM actually
+loads — is **generated** from it by `model-plan`, so editing the config is editing something that gets
+overwritten. Start from [`policy/providers.example.yaml`](../policy/providers.example.yaml); `install.sh`
+copies it into place on a first run and never touches it again.
+
+Two halves of the file behave differently and it matters:
+
+* **what a person decides** — which providers are allowed, what a lane is optimising for, what a quality
+  floor is, what costs money. Yours to edit.
+* **what the watchdogs write** — `deny`, `paused`, and the dated notes beside them. Every entry carries a
+  reason and a date. Do not hand-edit these; the tool that wrote one is the tool that knows when to lift it.
+
+Everything below is read by a tool in this repository. Where a key is absent, the tool says what it assumed.
+
+## Which providers are in play
+
+| key | what it does |
+|---|---|
+| `enabled` | the only providers considered at all. A provider with a key but not listed here is invisible. |
+| `free_providers` | providers whose models may take the free-model quality relief (see `quality_relief`). |
+| `paid` | a map of `provider: true/false`. **Everything here starts `false`.** |
+| `paid_tiers` | lanes allowed to lead with a paid model at all. |
+| `paid_fallback_only` | lanes where a paid model may appear, but never first. |
+| `flat_rate_providers` | a subscription rather than per-token billing: cost per step is not the metric. |
+| `local_models`, `local_floor`, `local_latency_ms` | the model everything falls back to when nothing else answers. Never rate-limited, always slow. |
+| `midchain_unsafe` | providers that must not sit in the middle of a chain — typically ones whose failure mode is a long hang rather than an error. |
+
+**The one mistake in this file that arrives as an invoice** is a paid provider *absent* from `paid:`.
+Absent is treated as free capacity. `provider-audit` checks for exactly that and says so.
+
+## Where a provider's models may be used
+
+The `lanes:` block holds one setting per provider (its allowance basket) and per price class; `lane_policy.py` is
+the one reader of it.
+
+```yaml
+lanes:
+  openrouter:
+    free: all             # where its FREE models may be used
+    paid: strong_last     # where its PRICED models may be used (an unknown price counts as priced)
+    order: 2              # its place among the `lead` / `last-chance` providers (1 first); absent = the back
+```
+
+A class takes `all` (every lane), `strong_last` (`lead` and `last-chance` only, no room lane), `last`
+(`last-chance` only) or `off`. A basket `lanes:` does not name is read the old way, from `paid:`, `lead:` and
+`last_chance:`, so a policy migrates one provider at a time. `roles:` overrides a field of a lane's role
+(`roles: {code: {floor_q: 0.3}}`; the fields are listed in `litellm/lane_roles.py`). `measured_rating_shadow`
+(default `true`) keeps `measured-rating` a record-only run; `measured_rating_included_daily` is the daily calls it may
+spend per subscription account.
+
+## What a lane is asking for
+
+Under `tiers:`, one block per lane. Three keys are read:
+
+| key | meaning |
+|---|---|
+| `want` | `quality`, `speed`, `balance` or `throughput` — what the sort optimises for. |
+| `min_quality` | the floor a model must clear to **lead** the lane. `model-guard` may lower this one step, once per window, and puts it back. |
+| `rating_category` | which score to sort by — `agentic` for anything that calls tools. |
+| `max_step_seconds` | above this a model may answer and still be useless: an iteration limit arrives before an acceptance does. |
+| `request_tokens` | the request size this lane is judged at. `fast` and `bulk` are judged small on purpose. |
+
+## What makes a candidate acceptable at all
+
+| key | meaning |
+|---|---|
+| `min_context` | a window smaller than this cannot hold a real request. |
+| `step_context_tokens` | the size a step is assumed to be when nothing has been measured. |
+| `min_tool_rate`, `min_tool_rate_tail` | the share of requests that must come back as a real tool call — full rate for a chain head, `_tail` for the rest of the chain. |
+| `require_tool_calls` | the lanes where a model that writes a tool call as prose is a failure, not a style. |
+| `min_steps_per_minute` | throughput floor. |
+| `tail_step_seconds` | the latency a fallback may have, as opposed to a head. |
+| `prefer_rating_above` | above this rating, quality wins over speed in a tie. |
+| `quality_relief` | how far the floor may bend for a **free** model, because the alternative is nothing. |
+| `max_step_cost` | dollars per step, for anything paid. |
+| `smart_first_tiers` | lanes where the strongest model leads even if a faster one would also pass. |
+| `chain_depth` | how many links a chain gets. |
+| `primary_share` | the share of a lane's traffic the head is expected to carry — used to size capacity. |
+| `volume_reserve` | `{tiers: [...], min_capacity: N}`: lanes that must keep a reserve of daily capacity, so a burst does not empty the allowance the other lanes share. |
+| `outcome_rank` | `off`, `shadow` (default) or `apply`: what a route's rooms achieved (`model-outcomes.json`: merged rooms per lane; `route-verdicts.json`: first-round review verdicts per model) orders routes of **equal rating**, and a route **clearly worse** than the rest of its lane (at least `outcome_min_rooms` rooms, Wilson gap) loses the head to a peer inside the 5-point rating band; a better class never lifts a route over a higher rating, and a rating outside the band always leads. Shadow prints the table and the heads it would change and moves nothing. `outcome_min_rooms` (default 8) is the evidence a route needs, `outcomes_fresh_hours` / `route_verdicts_fresh_hours` how old a file may be. |
+
+
+A model with no measured tool call (`tool_call: false`) is excluded from every lane by default, whether
+or not that lane is in `require_tool_calls` - the agent works by calling tools, and a model that only
+talks about one is not a usable fallback. A lane whose role says `tools: false` in
+[`litellm/lane_roles.py`](../litellm/lane_roles.py) is the exception: `review-static` (a static reviewer, one
+completion over a pre-assembled bundle) and `arbiter` (judges disputed findings) never call a tool in the
+loop, so a model that cannot is still eligible for them. Everything else about a candidate - FIM exclusion,
+`deny`, `midchain_unsafe`, capacity - still applies unchanged.
+
+`arbiter` alone (its role's `strict_rating`) additionally never admits a model with no quality rating at
+all, even through the "proven at our size" bypass every other lane - `review-static` included - still has.
+Measured live: `quality_relief` plus a high-capacity free model can drop a demanding lane's floor to the
+`<= 60` line that bypass reads unconditionally, and an unrated model then answers one correctness probe and
+out-scores a real 65-90-rated one on `arbiter`'s own composite score. `review-static`'s floor (55) already
+sits under that line regardless of relief, so it keeps the bypass - closing it there too costs it deployment
+diversity for no gain `arbiter` needs.
+
+A local (Ollama) deployment is judged on its *real* window - one shared context size, set by host memory,
+whatever the model's own catalogue entry claims - not on the claimed context alone (`local_window_fits` in
+`litellm/modelplan/local.py`; `litellm/local_window.py` makes the router's pre-call check read the same
+number). `local_floor` names the model every lane may fall back to.
+
+## Capacity, and why it is per provider rather than per model
+
+A daily allowance is usually a **provider's**, not a model's: NVIDIA NIM serves most of a large catalogue on
+one quota, so when it is spent, three lanes with three different names stop at once.
+
+| key | meaning |
+|---|---|
+| `capacity` | requests per day, per provider. |
+| `provider_rpm`, `provider_tpm`, `provider_request_cap` | per minute and per day, per provider. |
+| `model_rpm`, `model_tpm`, `model_capacity`, `model_request_cap` | the same, for the models that have their own limit. A substring matches a family (`gemma`, `gemini`). |
+| `unknown_capacity_grace` | what to assume for a model nothing is known about, rather than refusing to route to it. |
+| `probe_watch_below` | below this remaining capacity, stop spending it on probes. |
+| `opencode_purse` | the paid subscription's window, read by `quota-watch`. |
+| `paid_daily_usd` | `{account: dollars}`: the most the owner lets an account charge in a UTC day, at list price from the spend log. `quota-watch` (every five minutes) turns it into a window of the quota state; when today's spend reaches it the quota gate holds the account out of every lane until 00:00 UTC. Written by `provider-apply` (`usd_day` on the panel); no entry, no ceiling. |
+
+## Which routes the tool-call bench measures
+
+A lane that works by calling tools takes a model only once a tool call has been shown for it, and the nightly bench measured only
+what was already in the config. A good model in no lane was never asked and so never admitted. `model-context-bench --candidates N`
+closes that: besides the config pass it measures the `N` best-rated routes that **a room lane (or `lead`) would take if a tool call
+were shown for them** and for which no verdict is current. No new policy key: the planner's own gates decide (`modelplan.candidates`
+runs `eligible` and `lead_eligible` on a copy of each row with the tool evidence granted, so the lane's `min_quality`, its request
+size, `deny`, `agent_unfit`, `exclude_providers`, the key, the provider's request cap and `lanes:` all apply as they do to a lane).
+
+| what | rule |
+|---|---|
+| stale | a verdict (the gateway's `tools_ok`, else the provider's own `tools_ok_direct`) older than `--stale` days (default 14), or with no date, is renewed like a missing one. This is the age of every rated candidate, not only of the config's rows. |
+| paid | a route whose price is not zero is a candidate only where `lanes:` / `paid:` lets that account spend (`priced_blocked`, the planner's rule); the bench's own `priced_refusal` is the last guard before a request. |
+| pace and allowance | a provider whose allowance is spent or paced out today (the note a direct call would be refused with, `skipped: today's pace ...`) is reported skipped with that note and takes no slot; the batch is then weighed against the day's allowance by `budget_gate`, as the config pass is. |
+| failing | a route whose tool call was measured failing is in no lane and is not a candidate; a provider that says it takes no tools is not either. |
+| not served | a route neither path can ask because the provider answers 404/410, or a 400 that says there is no such model or provider (`has no provider supported`), is dated in its bench record (`not_served_when`, `_count`, `_note`) or read from `probe.json`'s verdict, and is asked again after 2, 7, 21 and then 60 days with each consecutive finding. A verdict obtained since lifts the mark. |
+
+The planner reads the answer where it always read it, `bench-big.json`. Since a candidate is by definition in no deployment, the
+gateway cannot be asked about it (`tools_ok` stays unwritten, `unrouted`) and the bench's answer is `tools_ok_direct`: the planner now
+counts a direct call that came back as tool evidence where the gateway has no verdict (a gateway verdict always outranks it, and a direct
+failure bars nothing), in the room lanes' tool check and in `lead`'s. Once the route stands in a lane the config pass asks it through the
+gateway. `--dry-run` prints the choice and the gate's answer for each route and calls no model.
+
+## What the watchdogs write
+
+| key | written by | how it is lifted |
+|---|---|---|
+| `deny` | `model-guard`, `model-refusals`, `model-daily-cap`, `model-prune` | each entry carries its reason and date; the tool that set it clears it — a daily cap next day, a refusal when a padded probe answers. |
+| `paused` | `model-daily-cap`, `quota-watch` | with the evidence: "4818 attempts today against a documented 1000 a day". `policy-drift` checks that a pause is actually being honoured. |
+| `pin_head` | a person, with `until:` | a pin only works if the model also clears the lane's `min_quality`. That cost a month once. `litellm-unpin` lifts one whose free window has closed. |
+| `agent_unfit` | a person, from experience | **the most expensive knowledge in this file.** A model here answers every probe perfectly and cannot carry a hundred-step task. No probe can find this; only a task that ran can. |
+
+**How the first automated deny gets written:** `model-guard`, `model-refusals`, `model-daily-cap` and
+`litellm-unpin` (when it re-denies a model whose pin expired) locate `deny:` in the policy text and splice
+the new entry under it, as text rather than through `yaml.safe_dump` - every existing entry carries its own
+`#` comments, and a dump round-trip throws those away. [`policy/providers.example.yaml`](../policy/providers.example.yaml)
+ships `deny: {}`, flow style; each of the four writers normalizes that to block style before it
+looks for the splice point, so a fresh install can record its first deny without any manual edit to the
+policy first. Each also anchors the search on a line start (`^deny:`), not just the bytes `deny:`
+anywhere in the file - `model-daily-cap` once matched a comment merely mentioning `deny:` and spliced an
+entry into the wrong section entirely; all four carry that anchor.
+
+## Checking your own edits
+
+```bash
+policy-drift        # is the applied config still obeying the policy?
+chain-audit         # does every live chain satisfy the rules the policy claims to enforce?
+provider-audit      # is each provider real, is its key variable the one the planner reads, is paid marked paid
+model-plan          # what the planner would do, changing nothing
+```
+
+`policy-drift` exists because two decisions were being silently ignored at once: a `paused` provider whose
+thirteen deployments were still in the config — 926 attempts, 0 successes in ten hours — and an
+`agent_unfit` model holding six routing positions including a group primary.

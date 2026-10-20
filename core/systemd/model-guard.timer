@@ -1,0 +1,10 @@
+[Unit]
+Description=One agent lane per pass; a bad answer escalates to a full sweep
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=45min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

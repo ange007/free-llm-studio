@@ -1,0 +1,151 @@
+# -*- coding: utf-8 -*-
+"""A row's `timeout` is read from the planner's own file at call time, so a changed timeout needs no restart.
+
+`model-plan --adapt` (every 5 minutes, from quota-replan) sets each chain row's `timeout` from what the
+deployment's last 30 minutes of answers took (`latency_plan.py`). The row in /etc/litellm/config.yaml is the
+state - there is no second file - but the running router copied its rows at start, and restarting the gateway
+every time a timeout moves would cut requests in flight. LiteLLM 1.99.0 has no hot update for a row: its
+`/model/update` needs the database store, and `Router.set_model_list` re-registers every deployment (new
+ids, cooldowns forgotten). Since `Router._get_timeout` already runs once per attempt (chain_deadline.py wraps
+it), the cheapest honest in-place path is to look the row up there: `(group, litellm model)` -> `timeout`,
+from config.yaml, re-read when its mtime changes and at most once per `READ_EVERY` seconds.
+
+Fails open: a file that is missing, unreadable or without the row gives None and the row's own in-memory
+value stands. `litellm-reload` treats `timeout` (and `model_info.adapt`) as a soft change, so a timeout-only
+write never causes a restart; a restart that happens anyway loads the same values natively.
+"""
+import os
+import time
+
+# litellm_params the planner moves in config.yaml while the gateway runs (timeout: --adapt every 5 min; rpm/tpm:
+# the traffic shares, litellm-reload's SOFT_PARAMS). They must not be part of a deployment's id, see keep_ids_stable.
+VOLATILE_PARAMS = ("timeout", "rpm", "tpm")
+
+CONFIG = os.environ.get("LIVE_TIMEOUT_CONFIG", "/etc/litellm/config.yaml")
+READ_EVERY = float(os.environ.get("LIVE_TIMEOUT_READ_EVERY", "20"))
+
+_index = {}                         # (model_name, litellm model) -> timeout
+_bases = {}                         # (model_name, litellm model) -> the row's configured timeout (model_info.adapt.base)
+_boxes = {}                         # (model_name, litellm model) -> the row's time-box (model_info.adapt.box: the planner's cut for a lane's head)
+_stamp = None                       # (mtime, size) the index was built from
+_checked = 0.0
+
+
+def index_of(config):
+    """{(model_name, litellm model): timeout} from a parsed config; the largest where a row repeats."""
+    out = {}
+    for row in (config or {}).get("model_list") or []:
+        if not isinstance(row, dict):
+            continue
+        params = row.get("litellm_params") or {}
+        value = params.get("timeout")
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+            continue
+        key = (str(row.get("model_name") or ""), str(params.get("model") or ""))
+        out[key] = max(float(value), out.get(key, 0.0))
+    return out
+
+
+def bases_of(config):
+    """{(model_name, litellm model): adapt.base} from a parsed config, for the rows that carry one."""
+    out = {}
+    for row in (config or {}).get("model_list") or []:
+        if not isinstance(row, dict):
+            continue
+        base = ((row.get("model_info") or {}).get("adapt") or {}).get("base")
+        if isinstance(base, (int, float)) and not isinstance(base, bool) and base > 0:
+            params = row.get("litellm_params") or {}
+            out[(str(row.get("model_name") or ""), str(params.get("model") or ""))] = float(base)
+    return out
+
+
+def boxes_of(config):
+    """{(model_name, litellm model): adapt.box} from a parsed config, for the rows the planner cut at a time-box."""
+    out = {}
+    for row in (config or {}).get("model_list") or []:
+        if not isinstance(row, dict):
+            continue
+        box = ((row.get("model_info") or {}).get("adapt") or {}).get("box")
+        if isinstance(box, (int, float)) and not isinstance(box, bool) and box > 0:
+            params = row.get("litellm_params") or {}
+            out[(str(row.get("model_name") or ""), str(params.get("model") or ""))] = float(box)
+    return out
+
+
+def _reload():
+    global _index, _bases, _boxes, _stamp
+    stat = os.stat(CONFIG)
+    stamp = (stat.st_mtime, stat.st_size)
+    if stamp == _stamp:
+        return
+    import yaml
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    with open(CONFIG, encoding="utf-8") as handle:
+        config = yaml.load(handle, Loader=loader)                 # noqa: S506 - SafeLoader
+    _index, _bases, _boxes = index_of(config), bases_of(config), boxes_of(config)
+    _stamp = stamp
+
+
+def row_timeout(group, model, now=None):
+    """The `timeout` config.yaml gives the row `(group, model)`, or None."""
+    global _checked
+    now = time.time() if now is None else now
+    try:
+        if now - _checked >= READ_EVERY:
+            _checked = now
+            _reload()
+        return _index.get((str(group or ""), str(model or "")))
+    except Exception:                                             # noqa: BLE001 - the row's own value stands
+        return None
+
+
+def hang_cut_line(group, model, timeout):
+    """The one journal line for a link that timed out under a timeout the hang rule lowered below its row's
+    configured base (latency_plan.hang_timeout), else None. The spend log cannot say it happened (one row per
+    request, and the fallback that answered is a success), so this line is the only evidence of it:
+    `grep hang-cut:`. Read after `row_timeout`, which refreshes the index."""
+    base = _bases.get((str(group or ""), str(model or "")))
+    if base is None or timeout is None or float(timeout) >= base:
+        return None
+    return "hang-cut: group=%s model=%s timeout=%g base=%g" % (group, model, float(timeout), base)
+
+
+def box_cut(group, model, timeout):
+    """`{"model", "seconds"}` for a call of the row `(group, model)` that ended at `timeout` when that is the row's time-box (`model_info.adapt.box`), else
+    None. A timeout shorter than the box was shortened by the chain's own budget: that is no cut of the box. Read after `row_timeout`, which refreshes
+    the index. The one record of such a cut that reaches the spend log: the answering fallback's row carries it (`rig_box_cuts`), because the cut link
+    leaves no failure row of its own."""
+    box = _boxes.get((str(group or ""), str(model or "")))
+    if box is None or timeout is None or abs(float(timeout) - box) > 0.5:
+        return None
+    return {"model": str(model), "seconds": int(round(box))}
+
+
+def stable_id_params(litellm_params):
+    """`litellm_params` without the rows' volatile numbers: what a deployment's id is made of."""
+    return {k: v for k, v in (litellm_params or {}).items() if k not in VOLATILE_PARAMS}
+
+
+def keep_ids_stable(router_class):
+    """Make a deployment's id independent of `VOLATILE_PARAMS`.
+
+    Measured 2026-10-10 on 104: `model-plan --adapt` rewrote the timeout of condense, bulk-fb2 and fast-fb2 at
+    23:58:52 (proxy up since 23:57:01); from 00:12:17 the gateway answered `400 Invalid model name ...
+    model=condense`, and /v1/models lacked those three names while config.yaml has them (15:51 and 16:19: the
+    same for `reasoning`). LiteLLM's scheduled reconcile (`ProxyConfig._delete_deployment`, every
+    `proxy_config_reload_interval_seconds`) re-reads config.yaml, computes every row's id with
+    `Router.generate_model_id` - which hashes ALL litellm_params, timeout and rpm/tpm included - and deletes each
+    router deployment whose id is not in that list; nothing re-adds a config row. So every "soft" write deleted
+    the changed rows from the running router: a group of one row vanished (400), a longer chain lost links
+    silently. Leaving the volatile keys out of the hash at both call sites keeps the id the router was built
+    with equal to the one the reconcile computes, and the soft change stays soft.
+    """
+    original = router_class.generate_model_id
+    if getattr(original, "_rig_stable_ids", False):
+        return
+
+    def generate_model_id(model_group, litellm_params):
+        return original(model_group, stable_id_params(litellm_params))
+
+    generate_model_id._rig_stable_ids = True
+    router_class.generate_model_id = staticmethod(generate_model_id)

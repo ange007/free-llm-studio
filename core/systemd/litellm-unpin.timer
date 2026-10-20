@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily check for expired model pins
+
+[Timer]
+# Early in the morning: paying starts at the provider's date, so the check must run before the first task of the day.
+OnCalendar=*-*-* 04:20:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

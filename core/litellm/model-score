@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Score a model on four checkable tasks, calling its provider directly.
+
+`oh-model-bench` scores aliases through the proxy, which is the right thing when you want to know how a
+configured route behaves — and the wrong thing when choosing between models, because an alias is a chain and
+its score belongs to whatever answered. That is why the catalog's «our bench» column carried the `fast`
+alias's 3/4 over to `gemini-3.5-flash-lite` and the planner then promoted a lite model into `plan`.
+
+Same four tasks, same checks, one model at a time, straight at the provider:
+
+  code   a function that has to run and return the right values
+  bug    an off-by-one in PHP, answered with the line number only
+  json   an exact output format, nothing around it
+  logic  one deterministic reasoning step
+
+The JS checks (code, algo, fim, patch) need a runtime. Local `node` is used when this host has one. Otherwise they run
+in the `agent-canvas` container of the host that SK_MCP_URL (the environment, else the gateway's hooks.env) points at,
+over ssh, when that is reachable. SK_MCP_URL is optional: unset, and with no local node, it means "no JS checks" - the
+tool says so once, still scores bug, json and logic, and reports the JS tasks as unchecked rather than failed. Scoring
+a model zero because our harness is short a tool would be a lie in the direction that matters most.
+
+`--dry-run` calls no provider and writes nothing: it lists the JS checks and the runtime they would use.
+
+Results go to /etc/litellm/bench.json keyed `provider|model`, which is what the catalog now reads.
+"""
+import argparse
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_base, "gateway_store.py")):
+        sys.path.insert(0, _base)
+        break
+import gateway_store                   # noqa: E402  (the one door to bench.json: read, lock, atomic write)
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
+import provider_map                # noqa: E402  (which headers an endpoint requires: `serving_headers`)
+sys.path.insert(0, "/etc/litellm")      # this host is provisioned on its own: its libs (filestore, envfile) sit beside the proxy config
+for _base in (os.environ.get("FREE_LLM_LIB") or "", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
+              "/usr/local/lib/free-llm"):
+    if _base and os.path.isfile(os.path.join(_base, "env.py")):
+        sys.path.insert(0, _base)
+        break
+import env                         # noqa: E402  (a host setting: environment, then hooks.env, then the default)
+
+
+def _devtools_host():
+    """The host that runs the JS checks - "" rather than a guess when SK_MCP_URL names none.
+
+    Nothing else names this host: `SK_MCP_URL` (the serverkit-mcp endpoint, on the same box as `agent-canvas`,
+    the JS runtime this file dials over ssh) already carries it, so the hostname is read out of that URL instead
+    of adding a second fact that could drift from the first. There is deliberately no fallback address: a rig
+    with no `SK_MCP_URL` must not ssh into somebody else's box looking for `agent-canvas`, and it is not an
+    error either - `js_runner()` already treats "no runtime reachable" as a normal outcome, so the checks that
+    need no JS runtime keep working and the JS ones read as unchecked, as they do when node is simply missing.
+    """
+    host = urllib.parse.urlparse(env.setting("SK_MCP_URL", "") or "").hostname
+    return host or ""
+
+
+DEVTOOLS_HOST = _devtools_host()
+_DEVTOOLS_HOST_WARNED = False
+
+
+def _warn_no_devtools_host_once():
+    global _DEVTOOLS_HOST_WARNED
+    if not _DEVTOOLS_HOST_WARNED:
+        print("model-score: no JS checks - SK_MCP_URL is not set (environment or hooks.env) and there is no local node; "
+              "code, algo, fim and patch will read as unchecked rather than failed", file=sys.stderr)
+        _DEVTOOLS_HOST_WARNED = True
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+ENV = "/etc/litellm/.env"
+OUT = gateway_store.store_path("bench")
+
+ENDPOINTS = {
+    "nim": ("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_NIM_API_KEY"),
+    "google": ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+               "GEMINI_API_KEY"),
+    "mistral": ("https://api.mistral.ai/v1/chat/completions", "MISTRAL_API_KEY"),
+    "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY"),
+    # opencode-go is not listed: its URL and key name (OPENCODE_GO_API_KEY) come from the registry.
+    "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY"),
+    "ollama": ("http://localhost:11434/v1/chat/completions", ""),
+}
+
+PHP = """1 <?php
+2 function total(array $a): int {
+3     $sum = 0;
+4     for ($i = 0; $i <= count($a); $i++) {
+5         $sum += $a[$i];
+6     }
+7     return $sum;
+8 }"""
+
+ALGO = ("Write a JavaScript function g(intervals) that merges overlapping intervals. Input is an array of "
+        "[start, end] pairs in any order; return them sorted by start with overlapping and touching "
+        "intervals merged. Output ONLY the function source, no markdown, no explanation.")
+
+FIM = ("Complete this JavaScript function by replacing the line marked /* MISSING */ with the code that "
+       "makes it work. Output ONLY the complete function source, no markdown.\n\n"
+       "function h(words) {\n"
+       "  // returns an object mapping each word length to the sorted list of words of that length\n"
+       "  const out = {};\n"
+       "  for (const w of words) {\n"
+       "    /* MISSING */\n"
+       "  }\n"
+       "  for (const k of Object.keys(out)) out[k].sort();\n"
+       "  return out;\n"
+       "}")
+
+PATCH = ("This JavaScript function is wrong: p([1,2,3,4], 2) returns 3 but must return 6 — it should sum "
+         "the k largest numbers, not return the k-th one. Return ONLY the corrected complete function "
+         "source, no markdown.\n\n"
+         "function p(arr, k) {\n"
+         "  const s = [...arr].sort((a, b) => b - a);\n"
+         "  return s[k - 1];\n"
+         "}")
+
+TASKS = [
+    ("code",
+     "Write a JavaScript function f(arr, k) returning the k-th largest UNIQUE number in arr, or null "
+     "if there are fewer than k unique numbers. Output ONLY the function source, no markdown, no "
+     "explanation."),
+    ("algo", ALGO),
+    ("fim", FIM),
+    ("patch", PATCH),
+    ("bug",
+     "Below is PHP with line numbers. Exactly one line has an off-by-one bug. Reply with ONLY that "
+     "line number.\n\n" + PHP),
+    ("json",
+     'Reply with ONLY this JSON object and nothing else: {"sum": <the value of 2+2>, "lang": "uk"}'),
+    ("logic",
+     "Today is Wednesday. What day of the week is it 100 days later? Reply with only the day name in "
+     "English."),
+]
+
+
+def key(var):
+    if not var:
+        return "local"
+    try:
+        return subprocess.check_output(
+            ["bash", "-c", "grep -m1 -E '^%s=' %s | cut -d= -f2- | tr -d '\"'" % (var, ENV)]
+        ).decode().strip()
+    except subprocess.CalledProcessError:
+        return ""
+
+
+_PROBE_ENDPOINTS = {}
+
+
+def endpoint_for(provider):
+    """(url, key variable) for a service, or None: this table first, then the prober's registry.
+
+    The table above lists 8 services and the registry 45. On 2026-09-20 the weekly apply's scoring died
+    here with `KeyError: 'llm7'`, and bench.json has not been written since 2026-09-04.
+    """
+    if provider in ENDPOINTS:
+        return ENDPOINTS[provider]
+    if "table" not in _PROBE_ENDPOINTS:
+        table = {}
+        try:
+            printed = subprocess.check_output([sys.executable, "/usr/local/bin/model-probe", "--endpoints"],
+                                              stderr=subprocess.DEVNULL, timeout=60)
+            for name, pair in (json.loads(printed.decode("utf-8")) or {}).items():
+                if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                    table[name] = (pair[0], pair[1])
+        except Exception:                                         # noqa: BLE001 - then only the table above
+            table = {}
+        _PROBE_ENDPOINTS["table"] = table
+    return _PROBE_ENDPOINTS["table"].get(provider)
+
+
+def _spent_note(provider, model):
+    """Why a direct call to this provider must not be made now (its allowance is spent), else "".
+    `quota_gate.py` is the one reader of that state; no module or no verdict is "ask"."""
+    try:
+        import importlib.util
+        for base in ("/etc/litellm", os.path.dirname(os.path.abspath(__file__))):
+            path = os.path.join(base, "quota_gate.py")
+            if os.path.isfile(path):
+                spec = importlib.util.spec_from_file_location("quota_gate_for_score", path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                hit = module.provider_spent(provider, model)
+                return ("skipped: %s - not asked until %s" % (
+                    hit[1], time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(hit[0])))) if hit else ""
+    except Exception:                                         # noqa: BLE001
+        pass
+    return ""
+
+
+def ask(provider, model, prompt, timeout, max_tokens=900):
+    pair = endpoint_for(provider)
+    if not pair:
+        return "", 0, "unknown service %s" % provider
+    url, keyvar = pair
+    # A spent band is not asked
+    skipped = _spent_note(provider, model)
+    if skipped:
+        return "", 0, skipped
+    # Cloudflare bans the default Python-urllib signature with 403 "error code: 1010" —
+    # measured against opencode.ai, where the same call from curl returns 200.
+    headers = {"Content-Type": "application/json", "User-Agent": "openhands-rig/1.0"}
+    headers.update(provider_map.serving_headers(url))      # what this endpoint requires (a session label, where it routes by one)
+    k = key(keyvar)
+    if keyvar:
+        headers["Authorization"] = "Bearer " + k
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}],
+                       "max_tokens": max_tokens, "temperature": 0}).encode()
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers),
+                                    timeout=timeout) as resp:
+            d = json.loads(resp.read().decode())
+        ms = int((time.time() - t0) * 1000)
+        msg = ((d.get("choices") or [{}])[0].get("message") or {})
+        return (msg.get("content") or "").strip(), ms, None
+    except urllib.error.HTTPError as e:
+        return "", int((time.time() - t0) * 1000), "HTTP %s" % e.code
+    except Exception as e:
+        return "", int((time.time() - t0) * 1000), type(e).__name__
+
+
+def js_runner():
+    """Where a JavaScript snippet can be executed, or None. Local first, then the sandbox container."""
+    for cmd in ("node", "nodejs"):
+        if subprocess.run(["bash", "-c", "command -v %s" % cmd],
+                          capture_output=True).returncode == 0:
+            return ("local", cmd)
+    if not DEVTOOLS_HOST:
+        _warn_no_devtools_host_once()
+        return None
+    probe = subprocess.run(
+        ["bash", "-c", "ssh -o BatchMode=yes -o ConnectTimeout=5 root@" + DEVTOOLS_HOST + " "
+                       "'docker exec agent-canvas node -e \"process.exit(0)\"' 2>/dev/null"],
+        capture_output=True)
+    if probe.returncode == 0:
+        return ("remote", "agent-canvas")
+    return None
+
+
+RUNNER = None
+
+
+def check_code(answer):
+    """True/False if we could run it, None if there is no runtime to run it with."""
+    global RUNNER
+    if RUNNER is None:
+        RUNNER = js_runner() or ("none", "")
+    kind, how = RUNNER
+    if kind == "none":
+        return None
+    code = re.sub(r"^```[a-z]*|```$", "", answer, flags=re.M).strip()
+    if "function" not in code and "=>" not in code:
+        return False
+    harness = (code + "\nconst r=[f([3,1,3,5,2],2), f([9,9,9],1), f([1,2],5)];"
+                      "console.log(JSON.stringify(r));")
+    path = "/tmp/score_case.js"
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(harness)
+    if kind == "local":
+        run = subprocess.run([how, path], capture_output=True, text=True, timeout=60)
+    else:
+        run = subprocess.run(
+            ["bash", "-c", ("cat %s | ssh -o BatchMode=yes root@" + DEVTOOLS_HOST + " "
+                           "'cat > /tmp/score_case.js && docker cp /tmp/score_case.js "
+                           "agent-canvas:/tmp/score_case.js >/dev/null && "
+                           "docker exec agent-canvas node /tmp/score_case.js'") % path],
+            capture_output=True, text=True, timeout=90)
+    try:
+        got = json.loads((run.stdout or "").strip() or "[]")
+    except ValueError:
+        return False
+    return got[:2] == [3, 9] and len(got) > 2 and got[2] in (None, "null")
+
+
+def _run_js(code, harness):
+    """Run a snippet plus a harness and return the parsed JSON it printed, or None."""
+    global RUNNER
+    if RUNNER is None:
+        RUNNER = js_runner() or ("none", "")
+    kind, how = RUNNER
+    if kind == "none":
+        return None
+    code = re.sub(r"^```[a-z]*|```$", "", code, flags=re.M).strip()
+    if "function" not in code and "=>" not in code:
+        return False
+    path = "/tmp/score_case.js"
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(code + "\n" + harness)
+    if kind == "local":
+        run = subprocess.run([how, path], capture_output=True, text=True, timeout=60)
+    else:
+        run = subprocess.run(
+            ["bash", "-c", ("cat %s | ssh -o BatchMode=yes root@" + DEVTOOLS_HOST + " "
+                           "'cat > /tmp/score_case.js && docker cp /tmp/score_case.js "
+                           "agent-canvas:/tmp/score_case.js >/dev/null && "
+                           "docker exec agent-canvas node /tmp/score_case.js'") % path],
+            capture_output=True, text=True, timeout=90)
+    out = (run.stdout or "").strip()
+    if not out:
+        # the snippet ran and printed nothing: it threw. That is a failed task, not an unverifiable one —
+        # returning None here reported broken answers as «no way to check», which flatters them.
+        return False
+    try:
+        return json.loads(out)
+    except ValueError:
+        return False
+
+
+def check_algo(answer):
+    got = _run_js(answer, "console.log(JSON.stringify(g([[5,6],[1,3],[2,4],[8,9]])));")
+    if got in (None, False):
+        return got
+    return got == [[1, 4], [5, 6], [8, 9]]
+
+
+def check_fim(answer):
+    got = _run_js(answer, "console.log(JSON.stringify(h(['bb','a','cc','dd','e'])));")
+    if got in (None, False):
+        return got
+    return got == {"1": ["a", "e"], "2": ["bb", "cc", "dd"]}
+
+
+def check_patch(answer):
+    got = _run_js(answer, "console.log(JSON.stringify([p([1,2,3,4],2), p([5],1), p([2,2,2],3)]));")
+    if got in (None, False):
+        return got
+    return got == [7, 5, 6]
+
+
+def check_bug(answer):
+    nums = re.findall(r"\b(\d+)\b", answer)
+    return bool(nums) and nums[0] == "4"
+
+
+def check_json(answer):
+    m = re.search(r"\{.*\}", answer, re.S)
+    if not m:
+        return False
+    try:
+        d = json.loads(m.group(0))
+    except ValueError:
+        return False
+    return d.get("sum") == 4 and d.get("lang") == "uk"
+
+
+def check_logic(answer):
+    return "friday" in answer.lower()
+
+
+CHECKS = {"code": check_code, "algo": check_algo, "fim": check_fim, "patch": check_patch,
+          "bug": check_bug, "json": check_json, "logic": check_logic}
+JS_CHECKS = ("code", "algo", "fim", "patch")      # the checks that run the model's snippet; the others need no runtime
+
+
+def dry_run(specs):
+    """List what a run would do - the JS checks and the runtime that would execute them - without asking any provider."""
+    kind, how = js_runner() or ("none", "")
+    print("model-score --dry-run: no provider is called, nothing is written")
+    for spec in specs:
+        print("  would score %s on %d tasks: %s" % (spec, len(TASKS), " ".join(name for name, _ in TASKS)))
+    print("JS checks: %s" % " ".join(name for name, _ in TASKS if name in JS_CHECKS))
+    if kind == "local":
+        print("JS runtime: local %s" % how)
+    elif kind == "remote":
+        print("JS runtime: %s on %s (over ssh)" % (how, DEVTOOLS_HOST))
+    else:
+        print("JS runtime: none - no JS checks (set SK_MCP_URL, or install node here); the JS tasks read as unchecked")
+    return 0
+
+
+def score_model(provider, model, timeout):
+    if not endpoint_for(provider):
+        # Not a failure of the model: nobody here knows where to send the question.
+        return {"score": 0, "checked": 0, "marks": "", "latency": 0,
+                "notes": ["unknown service %s: not scored" % provider]}
+    marks, total_ms, notes, checked = [], 0, [], 0
+    got = 0
+    for name, prompt in TASKS:
+        answer, ms, err = ask(provider, model, prompt, timeout)
+        total_ms += ms
+        if err and err.startswith("skipped:"):
+            # a spent allowance was not asked: nothing was measured, so nothing is scored against the model
+            marks.append("?")
+            notes.append("%s: %s" % (name, err))
+            continue
+        if err:
+            # A provider error is a failure of the model for our purposes: a task that times out or gets
+            # rate-limited produced no answer, and «1 of 1» would read as a perfect score for a model that
+            # answered one question out of four. Only an unrunnable check counts as unverifiable.
+            marks.append("!")
+            checked += 1
+            notes.append("%s: %s" % (name, err))
+            continue
+        verdict = CHECKS[name](answer)
+        if verdict is None:
+            marks.append("?")
+            notes.append("%s: nothing to check it with" % name)
+            continue
+        checked += 1
+        got += 1 if verdict else 0
+        marks.append("+" if verdict else "-")
+    return {"score": got, "checked": checked, "marks": "".join(marks),
+            "latency": total_ms, "notes": notes}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("models", nargs="+", help="service:model")
+    ap.add_argument("--timeout", type=int, default=120, help="timeout per task, in seconds")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="list the tasks, the JS checks and their runtime; call no provider, write nothing")
+    args = ap.parse_args()
+    if args.dry_run:
+        return dry_run(args.models)
+
+    print("%-46s %-6s %6s %9s  %s" % ("model", "score", "of", "ms total", "notes"))
+    for spec in args.models:
+        if ":" not in spec:
+            print("  %s — expected service:model" % spec)
+            continue
+        provider, model = spec.split(":", 1)
+        if not endpoint_for(provider):
+            print("  %s — unknown service" % spec)
+            continue
+        r = score_model(provider, model, args.timeout)
+        record = dict(r, when=time.strftime("%Y-%m-%d %H:%M", time.localtime()), ts=int(time.time()))
+        print("%-46s %-6s %6s %9s  %s %s" % (
+            spec[:46], "%d/%d" % (r["score"], r["checked"] or 0), r["marks"], r["latency"],
+            "; ".join(r["notes"])[:60], ""))
+        key = "%s|%s" % (provider, model)
+        gateway_store.update_json(OUT, lambda store: store.update({key: record}), {})
+    print("\nWrote %s" % OUT)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

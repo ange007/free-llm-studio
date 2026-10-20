@@ -1,0 +1,97 @@
+# Lanes, not models
+
+A client asks for `code`. It does not ask for `nvidia/nemotron-3-ultra-550b`, and it must not: the model
+behind a lane changes whenever the measurement changes, which is the entire point. A free provider withdraws
+a model without notice, a quota empties, a model starts answering `HTTP 200` with tokens that are not text —
+and the name a client sends keeps working through all of it.
+
+## The lanes
+
+| lane | for | judged on |
+|---|---|---|
+| `reasoning` | the hard turn: a plan, a design decision, a long diff | quality at full request size, with tools |
+| `code` | ordinary agent work, the default | tool-call rate and latency at full size |
+| `review` | reading a change and judging it | quality; one call, so speed matters least |
+| `plan` | planning and short reasoning | quality, with a `max_step_seconds` ceiling |
+| `fast` | titles, summaries, one-liners | speed only, judged at a small request size |
+| `bulk` | mass, unattended, tolerant of a bad answer | throughput |
+| `plan-paid` | the same work when the free lanes are on limit; no free model is expected here | quality, and cost per step |
+
+A lane's name is a **role**, and what a role needs is one table, `litellm/lane_roles.py` (`ROLES`; a policy
+`roles:` block overrides a field, and the legacy keys `require_tool_calls`, `smart_first_tiers`, `paid_tiers`,
+`paid_fallback_only` and `volume_reserve.tiers` still decide their field for every lane). Beside the lanes above
+it knows `strong` (a loop lane judged on the agentic rating), `review-static` and `arbiter` (a few single calls
+whose answer decides something; `arbiter` never admits a model with no rating) and `condense` (one small
+completion). Each role says how it runs (`loop`, `decisive`, `single_shot`), whether a model must call tools
+reliably, where a priced deployment may stand (`any`, only behind every free one, or `no`), and how its head is
+chosen among routes within a few points of the best rating: `code` takes the fastest of them, `review` and
+`reasoning` the strongest.
+
+Two more lanes exist only when you mark providers for them, through the `lanes:` block of the policy (see
+[policy.md](policy.md)):
+
+* **`lead`** — a strong model for few, high-value calls (splitting a task, reviewing a diff). The strongest free
+  models fill it when nothing is marked.
+* **`last-chance`** — the one rung where pay-as-you-go money, or a free allowance too small for ordinary work,
+  may be spent. It appears in no other lane; `last-chance-scrub` removes a marked provider from any other lane,
+  and the planner refuses to write a config that has one there.
+
+Both lanes are guarded by a proxy callback that admits a caller by the **alias of its key**: `lead` by a key
+aliased `rig-lead` (more names through the `LEAD_CALLER_ALIASES` environment variable of the proxy),
+`last-chance` by a key aliased `rung-last-chance` and nothing else. Mint such a key in LiteLLM with
+`key_alias` set to that name; any other caller, the master key included, gets `403`.
+
+Each lane is a chain: a primary plus fallbacks. `model-plan` builds them under two rules that exist because
+of specific failures — **never the same provider twice in a row** (a fallback that shares the primary's
+quota is not a fallback), and **the same model through a different provider first**, because an identical
+model at another host is the closest substitute there is.
+
+## Two aliases, for clients that cannot follow a moving name
+
+* **`lane`** — re-pointed by `model-guard` at whatever it last measured as working, and never at a model in
+  `agent_unfit`. This is the name a client should use unless it has a reason not to. Typing `code` into a
+  shell profile is how a workstation ends up on a lane the gateway moved off hours ago.
+* **the Anthropic tier names** — `claude-opus-5`, `claude-sonnet-5`, `claude-fable-5`, `claude-haiku-4-5` and the 4.5/3.5
+  spellings map onto `reasoning`, `code` and `fast`, so an unmodified Anthropic client works. The table
+  lives in `router_settings.model_group_alias`, and `model-plan` rewrites only
+  `router_settings.fallbacks`, so it survives every re-plan.
+
+## How a model earns a place
+
+Four kinds of evidence, and they are not interchangeable:
+
+1. **a public rating** — `quality-index-build` writes `/etc/litellm/quality-index.json` from a published
+   leaderboard. It is a starting point and nothing more: a rating without a latency measurement is what put
+   a model rated 51 into `plan` while it was taking 100 seconds to begin answering.
+2. **our own latency and correctness** — `model-score` runs four checkable tasks straight at the provider,
+   one model at a time, and writes `/etc/litellm/bench.json`. Straight at the provider on purpose: scoring
+   an alias scores whatever answered, and an alias is a chain.
+3. **behaviour at size** — `model-context-bench` sends a real ~30k-token payload with a checkable answer and
+   writes `/etc/litellm/bench-big.json`. This is the one that separates "works" from "works on a toy
+   prompt": a model benched at 0.53 s per solved task on small prompts took 250–280 s per call at 60k,
+   because the provider answered 429 and the proxy retried until one got through.
+4. **what happened in production** — `model-health` sorts the spend log's failures by cause and writes
+   `/etc/litellm/health.json`. Only failures the model or its endpoint caused count against it; a rate
+   limit is not a refusal.
+
+And one kind of evidence no probe can produce:
+
+**`agent_unfit`.** A model that returns a real tool call in 1.4 seconds and abandons a task in four minutes.
+Three long tasks proved it in one evening; every probe passed. So it is carried in the policy as knowledge,
+with a date and a sentence, and the planner never leads a lane with it.
+
+## What a lane can be, in a verdict
+
+`model-guard` writes one of five verdicts per lane into `/etc/litellm/guard.json` (see
+[contract.md](contract.md) §3), and the distinction between the last three is the useful part:
+
+| verdict | meaning |
+|---|---|
+| `ok` | answered a full-size request with a real tool call, quickly enough |
+| `slow` | answered correctly, too late to finish a long task |
+| `prose` | wrote the tool call as text — a success to a status counter, a failure to an agent |
+| `garbage` | answered `200` with tokens that are not text |
+| `dead` | did not answer |
+
+A lane can also be **on limit**: nothing is wrong with it, the allowance is spent, and `paused_until`
+carries the provider's own reset time. That is a thing to wait for, not to retry harder at.

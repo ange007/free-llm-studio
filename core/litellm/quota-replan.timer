@@ -1,0 +1,10 @@
+[Unit]
+Description=Every 5 minutes: is a spent or paused provider due back? Re-plan once if so
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

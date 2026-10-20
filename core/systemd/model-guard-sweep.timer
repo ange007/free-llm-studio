@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily full sweep of the agent lanes
+
+[Timer]
+OnCalendar=*-*-* 04:55:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
