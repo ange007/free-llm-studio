@@ -981,6 +981,7 @@ model_list:
     drop_params: true
     extra_headers:
       x-opencode-session: rig
+      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
@@ -995,6 +996,7 @@ model_list:
     drop_params: true
     extra_headers:
       x-opencode-session: rig
+      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
@@ -1009,6 +1011,7 @@ model_list:
     drop_params: true
     extra_headers:
       x-opencode-session: rig
+      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
@@ -1098,6 +1101,7 @@ model_list:
     drop_params: true
     extra_headers:
       x-opencode-session: rig
+      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
@@ -1112,6 +1116,7 @@ model_list:
     drop_params: true
     extra_headers:
       x-opencode-session: rig
+      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
@@ -1126,6 +1131,7 @@ model_list:
     drop_params: true
     extra_headers:
       x-opencode-session: rig
+      User-Agent: free-llm-rig/1.0
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:

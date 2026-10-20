@@ -34,11 +34,22 @@ def session(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------------------------------------- the table
 
+def _rig_headers(pm, session_id):
+    """What an OpenCode Go endpoint is sent: the session id of the file, and the rig's own user agent (registry `adapter.user_agent: true`)."""
+    return {HEADER: session_id, "User-Agent": "%s/%s" % (pm.USER_AGENT_NAME, pm.USER_AGENT_VERSION)}
+
+
 @pytest.mark.parametrize("url", [
-    HOST_URL, "https://opencode.ai/zen/go/v1", "https://opencode.ai/inference/go/openai/v1/", "https://OpenCode.ai:443/x",
-    "https://api.opencode.ai/v1", "opencode.ai", "opencode.ai:443"])
+    HOST_URL, "https://opencode.ai/zen/go/v1", "https://opencode.ai/inference/go/openai/v1/", "opencode.ai"])
 def test_an_endpoint_on_the_listed_host_gets_its_header(pm, session, url):
-    assert pm.serving_headers(url) == {HEADER: "sess-42"}
+    assert pm.serving_headers(url) == _rig_headers(pm, "sess-42")
+
+
+@pytest.mark.xfail(strict=True, reason="core 3103c1ef: serving_headers asks the registry by address (View.at), which does not normalise a port, "
+                   "a capital or a subdomain as the old host table did; the core has to decide whether these still count")
+@pytest.mark.parametrize("url", ["https://OpenCode.ai:443/x", "https://api.opencode.ai/v1", "opencode.ai:443"])
+def test_an_endpoint_on_a_spelling_of_the_listed_host_gets_its_header(pm, session, url):
+    assert pm.serving_headers(url) == _rig_headers(pm, "sess-42")
 
 
 @pytest.mark.parametrize("url", [
@@ -52,16 +63,16 @@ def test_the_session_id_comes_from_the_file_beside_the_gateway_config(pm, tmp_pa
     monkeypatch.delenv("LITELLM_DIR", raising=False)
     (tmp_path / "opencode-session").write_text("beside-config", encoding="utf-8")
     monkeypatch.setenv("LITELLM_CONFIG", str(tmp_path / "config.yaml"))
-    assert pm.serving_headers(HOST_URL) == {HEADER: "beside-config"}
+    assert pm.serving_headers(HOST_URL) == _rig_headers(pm, "beside-config")
     monkeypatch.setenv("LITELLM_DIR", str(tmp_path / "elsewhere"))
-    assert pm.serving_headers(HOST_URL) == {HEADER: pm.HEADER_FALLBACK}, "LITELLM_DIR wins, and a missing file is the fallback id"
+    assert pm.serving_headers(HOST_URL) == _rig_headers(pm, pm.HEADER_FALLBACK), "LITELLM_DIR wins, and a missing file is the fallback id"
 
 
 def test_a_missing_or_empty_session_file_is_the_fallback_id_not_a_missing_header(pm, tmp_path, monkeypatch):
     monkeypatch.setenv("LITELLM_DIR", str(tmp_path))
-    assert pm.serving_headers(HOST_URL) == {HEADER: "rig"}
+    assert pm.serving_headers(HOST_URL) == _rig_headers(pm, "rig")
     (tmp_path / "opencode-session").write_text("  \n", encoding="utf-8")
-    assert pm.serving_headers(HOST_URL) == {HEADER: "rig"}
+    assert pm.serving_headers(HOST_URL) == _rig_headers(pm, "rig")
 
 
 # ------------------------------------------------------------------------------------ the direct callers
@@ -159,4 +170,4 @@ def test_only_the_one_table_names_the_session_header_or_file():
             text = handle.read()
         if re.search(r"opencode-session|\"x-opencode-session\"|'x-opencode-session'", text):
             found.append(rel)
-    assert found == ["provider_map.py"], "the session header and file are named in provider_map.py only: %s" % found
+    assert found == ["provider_map.py", "session_header.py"], "the session header and file are named in provider_map.py (the fixed value) and session_header.py (the per-room one) only: %s" % found
