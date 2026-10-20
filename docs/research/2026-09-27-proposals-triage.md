@@ -43,25 +43,25 @@ summary is repeated here.
 
 | id | why |
 |---|---|
-| `rig-model-2026-09-15-mistral-large-2512-is-not-in-our-subscription-tier` | config.yaml re-plan (`ceaafe4`, 09-24) removed the model; re-verified absent |
+| `rig-model-2026-09-15-mistral-large-2512-is-not-in-our-subscription-tier` | config.yaml re-plan (`ceaafe4` (archive: «fix: the gateway's limits are the providers' own, per model»), 09-24) removed the model; re-verified absent |
 | `rig-model-2026-09-15-reasoning-paid-value-is-outside-the-minimax-m3-deny` | same commit removed the whole `reasoning-paid-value` block |
 | `room-delegation-02-the-bridge-ships-subagent-definitions-that-cannot-run` | `room-delegation-04`'s 09-22 live proof satisfies its acceptance |
 | `room-delegation-04-the-subagent-runs-and-gets-the-encrypted-key` | already `status: resolved` in-file with a live 09-22 proof; just never moved |
-| `rig-autodispatch-2026-09-22-the-budget-gate-cannot-refuse-and-never-learns-which-lane` | file's own "Fixed, 2026-09-22" section, dry-run proofs, `e6bbcdd`/`a936bb0` |
-| `rig-bridge-2026-09-22-a-lane-that-dies-inside-a-fallback-chain-is-never-waited-for` | `4a42c3d` added both wordings, one to lane-wait, one to quota-switch, deliberately |
+| `rig-autodispatch-2026-09-22-the-budget-gate-cannot-refuse-and-never-learns-which-lane` | file's own "Fixed, 2026-09-22" section, dry-run proofs, `e6bbcdd` (archive: «fix: the budget gate refuses per lane, and can refuse at all»)/`a936bb0` (archive: «fix: two small, safe pieces of the budget-gate finding») |
+| `rig-bridge-2026-09-22-a-lane-that-dies-inside-a-fallback-chain-is-never-waited-for` | `4a42c3d` (archive: «fix: two more wordings for a lane that cannot answer, split by what…») added both wordings, one to lane-wait, one to quota-switch, deliberately |
 | `rig-canvas-2026-09-21-a-room-cut-off-mid-call-stays-running-and-cannot-be-revived` | `stall_watch()` installed and proven live, per the file's own record |
-| `rig-canvas-2026-09-22-the-model-list-call-sends-the-encrypted-key` | `feb7f8e` + `6388f65` activation: 401s 265/day → 0, measured |
+| `rig-canvas-2026-09-22-the-model-list-call-sends-the-encrypted-key` | `feb7f8e` (archive: «fix: the model-info call decrypts its key too») + `6388f65` (archive: «canvas 1.18.0 -› 1.21.0, and the model-info cipher shim is live») activation: 401s 265/day → 0, measured |
 | `rig-canvas-2026-09-16-a-room-can-run-13-hours-and-315-calls-with-no-commit-and-nothing-notices` | scoped to analysis-only by its own acceptance; delivered and acted on the same night |
-| `rig-autodispatch-2026-09-22-the-purse-guard-blocks-free-work-too` | fixed same day, `7fc99d3`, still the current behaviour on re-read |
+| `rig-autodispatch-2026-09-22-the-purse-guard-blocks-free-work-too` | fixed same day, `7fc99d3` (archive: «fix: the purse only blocks when free capacity is gone too»), still the current behaviour on re-read |
 | `rig-apphost-2026-09-22-a-demo-stack-answers-on-its-port-and-not-through-traefik` | file's own "Status" section: fixed, proven with matching status/bytes/md5 on the LAN |
 | `rig-model-2026-09-22-six-subscription-routes-outlive-the-step-off-paid` | fixed and proven on the real 2026-09-22 step-off |
 | `rig-model-2026-09-23-two-hundred-rated-models-are-lost-to-name-matching` | fixed and proven on 104; 201/210 rated vs a 150 threshold |
-| `rig-model-2026-09-24-openrouter-free-suffixed-deployments-hang-the-router-on-a-mapping-error` | `b529159` installed 09-26, repo synced by `d56037f` 09-27 |
+| `rig-model-2026-09-24-openrouter-free-suffixed-deployments-hang-the-router-on-a-mapping-error` | `b529159` (archive: «patch: three gateway fixes, proven against real litellm, not yet…») installed 09-26, repo synced by `d56037f` (archive: «sync: the repo copies of three gateway files catch up with what…») 09-27 |
 | `rig-portability-2026-09-22-five-scripts-bypass-etc-rig-conf` | file's own "Status" section: all five fixed, md5 parity on three live hosts |
 | `overseer-opus-2026-09-13-the-401s-are-the-panels-own-key-blob-not-a-deployment-credential` | same root cause as the canvas close above |
-| `overseer-opus-2026-09-13-the-weekly-replan-ran-on-a-post-reboot-view-and-pinned-two-lanes-to-a-paid-provider` | resolved same day, `07bba1b` |
+| `overseer-opus-2026-09-13-the-weekly-replan-ran-on-a-post-reboot-view-and-pinned-two-lanes-to-a-paid-provider` | resolved same day, `07bba1b` (archive: «rig-model-36: the weekly plan refuses a catalogue it knows is…») |
 | `overseer-opus-2026-09-13-00-summary-this-pass-against-the-rig-overseer-drafts` | its adjudications are all resolved; its process ask is what this triage pass and the new panel review page now do |
-| `rig-tools-01-rooms-are-told-about-code-index` | `8a56319`, DISPATCH_NOTES carries the text, still present today |
+| `rig-tools-01-rooms-are-told-about-code-index` | `8a56319` (archive: «rooms are told about code-index, and thirty steps is now a fair ask»), DISPATCH_NOTES carries the text, still present today |
 | `rig-tools-2026-09-22-nothing-can-answer-where-is-this-class` | `code-index` is built exactly to this analysis's spec |
 
 ## Recommended for the queue
@@ -76,7 +76,7 @@ drafts this pass actually read in depth and judged still true.
    tier-switch, no condense) and no minted room key. Blocks: any review that dies on a missing lane gets
    no recovery at all.
 2. **`rig-bridge-2026-09-24-the-bridge-does-no-room-work-without-a-bot-token`** — partly covered
-   (`d0724a9`): a tokenless rig now merges/refuses from the panel and shows the result. Comments, the
+   (`d0724a9` (archive: «fix: the panel is where a room's card lives, and a merge says what…»)): a tokenless rig now merges/refuses from the panel and shows the result. Comments, the
    Rooms-tab review button, `mergeok` reaching `close_task_on_verdict()`, the conflict collector and
    stale-decision visibility are all still unproven per the file's own "Status" note.
 3. **`rig-bridge-2026-09-27-a-running-room-has-no-ceiling-once-given-more-steps`** — fresh finding
@@ -90,7 +90,7 @@ drafts this pass actually read in depth and judged still true.
 5. **`rig-host-2026-09-22-the-canvas-can-start-bound-to-an-empty-directory`** — no fix found. A silent
    wrong-filesystem start is still possible on any 109 reboot that races the NFS mount.
 6. **`rig-model-2026-09-22-a-half-hour-cap-cannot-guard-a-twenty-a-day-quota`** — only a secondary
-   mitigation landed (`already_parked()`, fewer redundant restarts, `99547ef`); the core ask (a pre-call
+   mitigation landed (`already_parked()`, fewer redundant restarts, `99547ef` (archive: «fix: the gateway restarts for what the proxy reads, not for every…»)); the core ask (a pre-call
    hook or proportional sampling that bounds spend at the allowance instead of 17x it) is unbuilt.
 7. **`rig-model-2026-09-22-the-allowance-counter-cannot-see-a-real-quota-refusal`** — the cooldown half
    is closed (`usage.json` carries `cooldowns`, `budget_ok()` refuses a cooled lane by name); the counter
@@ -120,7 +120,7 @@ drafts this pass actually read in depth and judged still true.
 **Worth a ten-minute check before treating as closed** (not closed here; "probably fixed" is not enough)
 
 14. **`rig-canvas-2026-09-15-the-canvas-model-info-probe-fails-254-times-a-day-and-says-nothing`** — the
-    same call site (`_get_model_info_from_litellm_proxy`) that `feb7f8e`/`6388f65` fixed for the canvas's
+    same call site (`_get_model_info_from_litellm_proxy`) that `feb7f8e` (archive: «fix: the model-info call decrypts its key too»)/`6388f65` (archive: «canvas 1.18.0 -› 1.21.0, and the model-info cipher shim is live») fixed for the canvas's
     own `/v1/model/info` polling is also what `_candidate_vision_profiles()` hits; very likely fixed as a
     side effect, but this file's specific before/after (zero rows from one call to the vision sweep) was
     never itself re-measured, and the keyless third of its original 254 may not be touched by a
@@ -143,7 +143,7 @@ drafts this pass actually read in depth and judged still true.
 20. `rig-canvas-2026-09-23-rooms-outside-bridge-and-panel-keep-the-vendored-base` — unbuilt; a pilot
     harness bypasses the working-branch rule.
 21. `rig-panel-2026-09-15-a-saved-provider-that-can-never-answer-still-reads-as-saved` — the underlying
-    `copilot-signin` bug it also names is separately fixed (`62254c5`); the card's own display/dating
+    `copilot-signin` bug it also names is separately fixed (`62254c5` (archive: «rig-panel-75: two real bugs caught by the owner actually trying it…»)); the card's own display/dating
     problem (stale results from a different button rendered as current) is unbuilt.
 22. `room-delegation-03-the-reviewer-stays-a-separate-conversation` — no fix found for its acceptance
     (a reviewer whose creation fails on a briefly-unavailable lane is retried or falls back).
@@ -197,7 +197,7 @@ pick a slice; severity is each file's own self-assigned value, not re-judged her
 - **rig-model** (43 remaining): 1 critical already covered above is not repeated; the rest span
   fallback-chain races, planner/repair-pin churn, per-service limit shapes, bench/quality-index upkeep,
   and several `2026-09-23` gateway-restart/repair findings that may share a root cause with the fixed
-  `litellm-reload` digest work (`99547ef`) but were not individually checked against it this pass.
+  `litellm-reload` digest work (`99547ef` (archive: «fix: the gateway restarts for what the proxy reads, not for every…»)) but were not individually checked against it this pass.
 - **rig-host** (17 remaining): deploy-idempotency, hypervisor-only tooling, the pie-js/kontrl worktree
   and NFS-adjacent findings not already covered above.
 - **rig-panel** (13 remaining, excluding the four 2026-09-26/27 protected ones): provider-card and
@@ -225,9 +225,9 @@ rejected or superseded by default — they are simply not re-verified today.
 
 | commit | closes |
 |---|---|
-| `72d4ca5` | 9 closes: gateway/bridge/canvas/subagent |
-| `b060565` | 2 closes: purse guard, demo-stack routing |
-| `cf3a7fe` | 3 closes: subscription step-off, model ratings, openrouter mapping |
-| `469b50b` | 4 closes: rig-portability, three overseer-opus drafts |
-| `4022ec9` | 1 close: code-index dispatch notes |
-| `65a9b96` | 1 close: symbol-index design doc |
+| `72d4ca5` (archive: «triage: close 9 (done 9) - already-fixed…») | 9 closes: gateway/bridge/canvas/subagent |
+| `b060565` (archive: «triage: close 2 (done 2) - purse guard and demo-stack routing already…») | 2 closes: purse guard, demo-stack routing |
+| `cf3a7fe` (archive: «triage: close 3 (done 3) - subscription step-off, model ratings…») | 3 closes: subscription step-off, model ratings, openrouter mapping |
+| `469b50b` (archive: «triage: close 4 (done 4) - rig-portability and three stale…») | 4 closes: rig-portability, three overseer-opus drafts |
+| `4022ec9` (archive: «triage: close 1 (done 1) - rooms are told about code-index») | 1 close: code-index dispatch notes |
+| `65a9b96` (archive: «triage: close 1 (done 1) - the symbol-index design doc is built and…») | 1 close: symbol-index design doc |

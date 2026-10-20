@@ -6,7 +6,7 @@ severity: normal
 status: proposed
 depends_on: [rig-model-2026-10-04-provider-map-s01-one-map-for-the-gates]
 evidence:
-  - "docs/research/2026-10-04-provider-specific-code-audit.md rows 9-13: strip_thinking.py CACHE_KEY_PROVIDERS (f793579), EMPTY_TURN_PROVIDERS (4d4508c), REASONING_PREAMBLE_FAMILIES (baaf2b2)."
+  - "docs/research/2026-10-04-provider-specific-code-audit.md rows 9-13: strip_thinking.py CACHE_KEY_PROVIDERS (f793579 (archive: «gateway: Mistral deployments get prompt_cache_key = room id (cache…»)), EMPTY_TURN_PROVIDERS (4d4508c (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…»)), REASONING_PREAMBLE_FAMILIES (baaf2b2 (archive: «fix: nemotron's plain-text reasoning preamble leaked past…»))."
 priority: P2
 estimate_h: 4
 triage: "Name tuples still in strip_thinking.py:61,241,252,291 (provider/family names in code, violates policy) (2026-10-13)"
@@ -23,7 +23,7 @@ Replace the two lane names in `AGENT_TIERS` with the lane list read from the con
 not name-keyed) and is listed in the adapter table for visibility.
 
 ## Acceptance
-- Behaviour unchanged for the three recorded cases (the fixtures of f793579, 4d4508c, baaf2b2) in a unit test.
+- Behaviour unchanged for the three recorded cases (the fixtures of f793579 (archive: «gateway: Mistral deployments get prompt_cache_key = room id (cache…»), 4d4508c (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…»), baaf2b2 (archive: «fix: nemotron's plain-text reasoning preamble leaked past…»)) in a unit test.
 - Removing the Mistral adapter object turns both Mistral rules off; adding it to another provider turns them on, with no code change.
 - `grep -nE 'mistral|nemotron' strip_thinking.py` shows comments only.
 

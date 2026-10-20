@@ -51,6 +51,6 @@ Not proven live: that the three rungs reach a real reviewer through `room.inject
 
 ## Closed 2026-10-19
 
-On `installed` (291b762b, d9696155; merge 8962aea5, 2026-10-18; code installed as release f8f4cf43 in `/usr/local/lib/free-llm/.rigcore-releases/` on CT 109): rigcore/supervise/reviewpace.py (budget rungs at 50/75/90 %, reviewer wording),
+On `installed` (291b762b (archive: «review: a reviewer is paced, a step-limit end is a void round…»), d9696155 (archive: «review: a reviewer that a message resumed is not stopped at its step…»); merge 8962aea5 (archive: «Merge branch 'fix/reviewer-submits' into ship/rvs»), 2026-10-18; code installed as release f8f4cf43 (archive: «Merge branch 'fix/paused-room-reason' into ship/pr») in `/usr/local/lib/free-llm/.rigcore-releases/` on CT 109): rigcore/supervise/reviewpace.py (budget rungs at 50/75/90 %, reviewer wording),
 void round on `MaxIterationsReached` with the last test run carried into the next brief, repeated-test loop nudge; tests/test_reviewer_submits.py (the 180df90e shape). Acceptance is the four code/test clauses. Live
 still unproven for a reviewer specifically: no reviewer has run since the install, so none has been paced yet (the same `nudges.nudge_budget` path is live for work rooms: three conversations on CT 109 carry `budget_told` 1-3 in the bridge state).

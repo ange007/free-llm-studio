@@ -4,7 +4,7 @@ project: free-llm
 source: audit
 severity: minor
 evidence:
-  - "review-server `POST /api/dash/task` at 6467fc9 accepts only `action=dispatch` with a `task` and a
+  - "review-server `POST /api/dash/task` at 6467fc9 (archive: «fix: a room ends with a card the owner can open») accepts only `action=dispatch` with a `task` and a
     `project`, i.e. an existing `docs/TASKS/<task>.md`. There is no free-form 'new room with this brief'."
   - "Telegram `/new <text>` (and the project picker `np:`/`nn:`) is the other way to start work. For a user
     without Telegram, the remaining way is the canvas web UI, which the panel links to (`CANVAS_UI`)."

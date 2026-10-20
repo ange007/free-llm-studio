@@ -128,7 +128,7 @@ Rule (one function, in `quota_state`, next to `step_tokens`, `quota_state.py:231
 
 Enforcement, two places, one number:
 
-1. Planner admission. `request_tokens_for(tier, pol)` (`:2472`) returns `room_min_window` for room lanes. `eligible()` (`:2666`), `over_request_cap`, `local_window_fits` and the pin gate (`312bc37`) all already call it, so head, fallbacks, pins, twins and standby are covered by construction. The `request_tokens` yaml entries for room lanes and `LEAD_TIER` / `LAST_CHANCE_TIER` (`:1641`, `:1803`) are deleted.
+1. Planner admission. `request_tokens_for(tier, pol)` (`:2472`) returns `room_min_window` for room lanes. `eligible()` (`:2666`), `over_request_cap`, `local_window_fits` and the pin gate (`312bc37` (archive: «fix: a pin passes the gates of the lane it leads, and a pin that…»)) all already call it, so head, fallbacks, pins, twins and standby are covered by construction. The `request_tokens` yaml entries for room lanes and `LEAD_TIER` / `LAST_CHANCE_TIER` (`:1641`, `:1803`) are deleted.
 2. Rung and route chooser. The planner writes `model_info.room_min_window` for every lane in `config.yaml`, next to the `max_input_tokens` the canvas already reads. Then:
    - `review-server` `first_rung` caller (`:1887-1899`) already fetches `/model/info`. Today it only checks that the lane name exists. It additionally requires `max_input_tokens >= room_min_window`.
    - `rigcore.lanes.usable_worker_lanes` (`lanes.py:410`) applies the same filter, so `pick_lane` cannot rotate onto a short lane.
@@ -198,7 +198,7 @@ Live verification (read-only first):
 
 ## Independent review (2026-10-07, Opus, no prior context)
 
-Reviewed at `b472fa6d` against the code at that commit and live data on 104/109 (read-only).
+Reviewed at `b472fa6d` (archive: «docs: plan for ranking the code lane by coding rating and our own…») against the code at that commit and live data on 104/109 (read-only).
 
 **Verdict: GO-with-changes.** The core move (judge `code` on `coding`, not `agentic`) is right, cheap and well
 evidenced. The window rule uses the wrong number and enforces it in three places. The evidence multiplier is not

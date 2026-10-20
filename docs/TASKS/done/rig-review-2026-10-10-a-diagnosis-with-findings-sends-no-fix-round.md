@@ -18,4 +18,4 @@ The reviewer brief uses `diagnosis` for "the diff and the task describe differen
 
 ## Closed 2026-10-11
 
-Fixed by 6af1b816 (commit subject: 'a diagnosis with a blocker is changes'); a diagnosis with no findings still goes to the owner. Verified from the commit.
+Fixed by 6af1b816 (archive: «fix: a reviewed room gets its fix round - recommend the attempt with…») (commit subject: 'a diagnosis with a blocker is changes'); a diagnosis with no findings still goes to the owner. Verified from the commit.

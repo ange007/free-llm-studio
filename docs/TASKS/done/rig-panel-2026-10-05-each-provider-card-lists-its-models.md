@@ -3,9 +3,9 @@
 Owner, 2026-10-05: the panel is missing an expandable list of models under each provider, with their ratings etc.
 
 All the data already exists, in one place per fact. The page only reads it:
-- `model-catalog.json`: id, context, max output, modalities, price/free (see the pricing task `rig-model-2026-10-05-a-models-price-comes-from-its-provider-and-the-paid-switch-only-gates-paid-models`), the quality index (overall + categories, `rating_source`), and `*_inherited_from` (6b2d83b).
+- `model-catalog.json`: id, context, max output, modalities, price/free (see the pricing task `rig-model-2026-10-05-a-models-price-comes-from-its-provider-and-the-paid-switch-only-gates-paid-models`), the quality index (overall + categories, `rating_source`), and `*_inherited_from` (6b2d83b (archive: «feat: a model's tools, context, output limit and modalities are…»)).
 - `model-limits.json` (`plan_limits`): learned limits per window, usable on this plan (yes/no), tools verdict (measured / inherited / refused).
-- `plan-membership.json` (6640a5f): which lanes each model is in, or the coded reason it is in none.
+- `plan-membership.json` (6640a5f (archive: «feat: one quota state, one lane-membership setting, a /providers card…»)): which lanes each model is in, or the coded reason it is in none.
 - `quota-state.json`: the provider's allowance and resets.
 - the spend log via `llm-stats` / `model-health`: calls, failures and 429 share over 24 h; latency p90 (`latency_plan`).
 

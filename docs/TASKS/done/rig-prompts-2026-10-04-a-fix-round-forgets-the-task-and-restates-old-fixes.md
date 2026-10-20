@@ -78,7 +78,7 @@ stacked rounds median, max 22,821 chars, no task).
 `tests/test_a_fix_round_states_the_task_and_this_round_only.py` (8): round 3 holds neither earlier round and
 starts with `TASK vicus-prod-47`, rounds replace each other, migration through the branch, a chat task keeps its
 own text, panel line comments are numbered, the round blocks a same-cycle hint, successor texts and the
-unclosed-items goal use the block, the heir slot is filled. On the pre-fix code (`e659e6e` + these tests):
+unclosed-items goal use the block, the heir slot is filled. On the pre-fix code (`e659e6e` (archive: «docs: model instructions by role - inventory, contradictions with…») + these tests):
 8 of 8 fail.
 
 **Install, in this order** (on 109, from a checkout of the merged branch):

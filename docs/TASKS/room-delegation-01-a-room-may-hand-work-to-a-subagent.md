@@ -51,7 +51,7 @@ rewritten_on: 2026-09-21
 owner_decision: "2026-09-28: deferred with room-delegation-00"
 priority: P1
 estimate_h: 6
-triage: "Round trip proven on disposable runs (done twins room-delegation-02/04; 1671d34c, 229999ea). Missing: the real multi-part task vs no-delegation control (parent tokens, wall-clock); owner deferred 2026-09-28 (2026-10-18)"
+triage: "Round trip proven on disposable runs (done twins room-delegation-02/04; 1671d34c (archive: «sub-agents work, and a room is now told it can use them»), 229999ea (archive: «In-room sub-agents carry the rig's role contracts: scope, stage 0 red…»)). Missing: the real multi-part task vs no-delegation control (parent tokens, wall-clock); owner deferred 2026-09-28 (2026-10-18)"
 ---
 
 # A room does not need a second room to delegate
@@ -153,4 +153,4 @@ the model already sees in its schema.
 
 ## Triage note (2026-10-13)
 
-Narrowed scope (triage 2026-10-13): 1671d34c enabled task_tool_set and oh-subagents definitions; acceptance (measured delegated run vs control) has no done twin
+Narrowed scope (triage 2026-10-13): 1671d34c (archive: «sub-agents work, and a room is now told it can use them») enabled task_tool_set and oh-subagents definitions; acceptance (measured delegated run vs control) has no done twin

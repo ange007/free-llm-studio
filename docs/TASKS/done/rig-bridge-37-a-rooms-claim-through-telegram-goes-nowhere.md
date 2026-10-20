@@ -99,7 +99,7 @@ Evidence it was never installed rather than lost afterwards:
 
 - `bridge.py.bak-task-outcome` exists beside the live file - the script did run.
 - Hunks 1-3 are present in both the live file and the committed mirror; hunk 4 is in neither.
-- Every revision of `devtools-stacks/oh-telegram/bridge.py` since `ef488f0` (rig-canvas-28, the commit that
+- Every revision of `devtools-stacks/oh-telegram/bridge.py` since `ef488f0` (archive: «rig-canvas-28: a room can state its own outcome, as data») (rig-canvas-28, the commit that
   added the tool) greps to exactly **one** occurrence of `capture_outcome(cid)` - the `def` line. The call
   site has never existed in any committed revision.
 - The anchor hunk 4 wanted was present and unchanged in the live file the whole time, so it would have

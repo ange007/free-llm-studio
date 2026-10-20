@@ -33,7 +33,7 @@ acceptance: "(1) The next unexpected reset of 105 leaves its reason somewhere re
 generated_by: operator
 priority: P1
 estimate_h: 2
-triage: "rig-serial-log plus unit and test shipped (8357a8c1), install on serv1 unverified; guest journald sync drop-in only in docs/research/2026-10-13-vm105-recovery.md; no balloon-vs-e2e peak check, no e2e gate, no reset proof (2026-10-18)"
+triage: "rig-serial-log plus unit and test shipped (8357a8c1 (archive: «rig-apphost-guard: start/reset the app host from the hypervisor…»)), install on serv1 unverified; guest journald sync drop-in only in docs/research/2026-10-13-vm105-recovery.md; no balloon-vs-e2e peak check, no e2e gate, no reset proof (2026-10-18)"
 ---
 
 # VM 105 reset itself and left no trace

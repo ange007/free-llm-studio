@@ -21,7 +21,7 @@ evidence:
   - "The cause is mechanical and recurring, not a one-off mistake. This checkout lives on a WSL/UNC mount
     (`//wsl.localhost/Ubuntu-24.04/...`) where a plain `chmod` does not reach the index, so the bit is lost
     on almost every write. It was re-lost and re-fixed **three separate times inside this one session**
-    (`fd807fe` and `0ac06c7` on `review-server`, `7d5f529` on `rig-hv-pull`), each time by the only method
+    (`fd807fe` (archive: «fix: restore the executable bit on review-server lost to a stray mode…») and `0ac06c7` (archive: «fix: restore the executable bit on review-server lost to my own edit») on `review-server`, `7d5f529` (archive: «set the executable bit on rig-hv-pull») on `rig-hv-pull`), each time by the only method
     that works here - `git update-index --chmod=+x`. The same mount also produced an 8-file mode-only diff
     that blocked a merge on 2026-09-15 and had to be stashed out of the way, with zero content changes in
     it."

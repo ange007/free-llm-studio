@@ -295,7 +295,7 @@ found the ssh key, before the first `git add`.
 | | rig | core |
 |---|---|---|
 | working copy | `Domains/free-llm` | `Domains/free-llm-core` |
-| first commit | `b32c6fb` — 841 files, 155 846 insertions | `0642c6f` — 101 files |
+| first commit | `b32c6fb` (archive) — 841 files, 155 846 insertions | `0642c6f` — 101 files |
 | bare mirror | `/srv/git/free-rig.git` | `/srv/git/free-llm.git` |
 | audit | `secrets: 0` over the staged files | `secrets: 0`, `private references: 0` |
 

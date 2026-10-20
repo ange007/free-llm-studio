@@ -10,4 +10,4 @@
 
 ## Closed 2026-10-11
 
-Fixed by 0bad5d3d (litellm-usage-push no longer carries a missing, empty or non-JSON file; the target keeps its last good copy); tests/test_litellm_usage_push_carries_only_good_files.py covers the missing, empty and non-JSON source.
+Fixed by 0bad5d3d (archive: «fix: the usage push no longer carries a missing, empty or non-JSON…») (litellm-usage-push no longer carries a missing, empty or non-JSON file; the target keeps its last good copy); tests/test_litellm_usage_push_carries_only_good_files.py covers the missing, empty and non-JSON source.

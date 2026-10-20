@@ -28,7 +28,7 @@ generated_by: owner-report
 proposed_on: 2026-09-22
 priority: P1
 estimate_h: 4
-triage: "2026-10-19: mechanism on installed (d7151ee7, 4abaedb0; feat/room-sees-budget): nudges.nudge_budget tells a working room its step and call share at BUDGET_RUNGS (50, 75, 90 percent); live on CT 109 three conversations carry budget_told 1 to 3 (limit 300). Awaiting live proof: the acceptance asks for a live room answering the question mid-run and a dispatched task whose room lands a source change after the nudge instead of dying at the cap; neither has been read"
+triage: "2026-10-19: mechanism on installed (d7151ee7 (archive: «rig: tell a working room where it stands against its step limit and…»), 4abaedb0 (archive: «rig: room budget message - person text in the catalogue, unique…»); feat/room-sees-budget): nudges.nudge_budget tells a working room its step and call share at BUDGET_RUNGS (50, 75, 90 percent); live on CT 109 three conversations carry budget_told 1 to 3 (limit 300). Awaiting live proof: the acceptance asks for a live room answering the question mid-run and a dispatched task whose room lands a source change after the nudge instead of dying at the cap; neither has been read"
 ---
 
 # A room cannot see how much budget it has left

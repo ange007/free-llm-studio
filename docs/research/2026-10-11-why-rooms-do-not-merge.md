@@ -1,6 +1,6 @@
 # Why rooms do not merge (2026-10-11)
 
-Analysis only. Code read at `f4ac6b4f` (the installed line). Live evidence was read on 109 at about 20:00 UTC:
+Analysis only. Code read at `f4ac6b4f` (archive: «file: VM 105 reset - the host's own memory headroom at the time») (the installed line). Live evidence was read on 109 at about 20:00 UTC:
 the panel `GET /api/dash/rooms` (40 conversations, 38 of them work), every goal record (`rigcore.records.iter_goals`, 70
 records, with chat ids stripped), the canvas events of the reviewer and heir rooms that still exist, and 30 h of journal from
 `goal-watch-run`, `rig-worktree-gc`, `rig-autodispatch`, `room-outcome-audit` and `oh-telegram`. Nothing on any host was

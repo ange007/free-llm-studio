@@ -34,4 +34,4 @@ than a suite and must be labelled so, but it is a measurement.
 
 ## Closed 2026-10-11
 
-Fixed by 49ce0017: rigcore/gate/tests.py (line ~410) runs the project's build script when it has no test script, else the validate tool's syntax check over the changed files, records test_scope accordingly and exempts a suite-less project from the 'partial scope refuses' rule.
+Fixed by 49ce0017 (archive: «fix: a library project with no test script can now turn the merge…»): rigcore/gate/tests.py (line ~410) runs the project's build script when it has no test script, else the validate tool's syntax check over the changed files, records test_scope accordingly and exempts a suite-less project from the 'partial scope refuses' rule.

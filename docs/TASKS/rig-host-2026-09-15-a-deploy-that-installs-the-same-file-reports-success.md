@@ -39,7 +39,7 @@ generated_by: measurement
 proposed_on: 2026-09-15
 priority: P1
 estimate_h: 3
-triage: "rig-ship (12667434) stages from the commit and md5-checks, but an identical file is only skipped as already live; the refusal plus marker check exists only in one-off rig/.deploy-refuses-a-no-op.py, with no shared helper or test (2026-10-18)"
+triage: "rig-ship (12667434 (archive: «rig-ship: one command to ship a commit to the live rig (plan, md5…»)) stages from the commit and md5-checks, but an identical file is only skipped as already live; the refusal plus marker check exists only in one-off rig/.deploy-refuses-a-no-op.py, with no shared helper or test (2026-10-18)"
 ---
 
 # The backup and the file it backed up were the same bytes

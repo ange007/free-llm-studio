@@ -11,7 +11,7 @@ generated_by: rig-overseer
 proposed_on: 2026-09-19
 priority: P2
 estimate_h: 1
-triage: "cause found 2026-10-18: client_faults.day is 24 h rolling and .window the widest fast step (360 min), the digest printed them as today and in the window (litellm/model-health:100-102,563-581,593), so the counters are consistent and only the labels misled. 2026-10-19: the digest now labels the 24 h window (overseer_facts.py, installed with merge ff0bc1c8); the width of the second window waits on the core change in rig-model-2026-10-19-client-faults-name-the-window-they-count and the first two nightly passes; fix tracked in rig-overseer-2026-10-18-the-digest-states-four-facts-wrongly-and-the-pass-files-them-as-faults"
+triage: "cause found 2026-10-18: client_faults.day is 24 h rolling and .window the widest fast step (360 min), the digest printed them as today and in the window (litellm/model-health:100-102,563-581,593), so the counters are consistent and only the labels misled. 2026-10-19: the digest now labels the 24 h window (overseer_facts.py, installed with merge ff0bc1c8 (archive: «Merge branch 'fix/overseer-drafts' into ship/ov»)); the width of the second window waits on the core change in rig-model-2026-10-19-client-faults-name-the-window-they-count and the first two nightly passes; fix tracked in rig-overseer-2026-10-18-the-digest-states-four-facts-wrongly-and-the-pass-files-them-as-faults"
 ---
 
 # Reconcile fault counter: 13 today vs 0 in rolling window

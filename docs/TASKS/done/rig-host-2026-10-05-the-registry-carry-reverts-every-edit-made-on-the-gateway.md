@@ -12,12 +12,12 @@ evidence:
     $MIRROR/docs/providers-registry.json` and `pct push 104 ... /etc/litellm/providers-registry.json` on every run (step 1, lines 32-34
     of devtools-stacks/host-scripts/provider-request-carry). The source is the MEGA mirror's `docs/` copy, which in 109 is the file of
     2026-10-03 22:33 (md5 1b879a02...); the same mirror's devtools-stacks/litellm copy is the same stale file."
-  - "The live file therefore lacks what `provider_map` reads since b525c8b: `route_prefix` (ollama, the generic `openai/` entry),
+  - "The live file therefore lacks what `provider_map` reads since b525c8b (archive: «provider_map: one reader of the registry for the gates, the planner…»): `route_prefix` (ollama, the generic `openai/` entry),
     `owns_bare_prefix`, `hosts`, `store_basket` and the `adapter` blocks (google `day_zone`, ollama `num_ctx`, `reset: calendar_month`),
     plus `discover: copilot`, and carries ModelScope's `api_base` `.cn` with `access: account_blocked` (repo: `.ai`, `free_with_account`,
-    commit 9ca8057). Neither `provider-discover --write` nor any other gateway tool writes this file; they only read it."
-  - "The repo has two copies of the registry (docs/ and devtools-stacks/litellm/); commit 9ca8057 changed only the second, so
-    tests/test_provider_fields.py::test_the_two_registry_copies_are_identical failed at origin/main 856ced3."
+    commit 9ca8057 (archive: «fix: ModelScope points at the international API; the account is no…»)). Neither `provider-discover --write` nor any other gateway tool writes this file; they only read it."
+  - "The repo has two copies of the registry (docs/ and devtools-stacks/litellm/); commit 9ca8057 (archive: «fix: ModelScope points at the international API; the account is no…») changed only the second, so
+    tests/test_provider_fields.py::test_the_two_registry_copies_are_identical failed at origin/main 856ced3 (archive: «chore: delete 290 spent one-off scripts in rig/; a one-off install…»)."
 acceptance: "After one carry cycle (2 minutes) `md5sum /etc/litellm/providers-registry.json` on 104 equals the repo's
   devtools-stacks/litellm/providers-registry.json, a manual edit made there is not undone, and there is ONE registry file in the repo."
 generated_by: tools-inherited investigation
@@ -48,4 +48,4 @@ Install order: `rig/quota-one-state-hypervisor.py` FIRST (or the old carry rever
 
 ## Closed 2026-10-11
 
-Fixed by 6640a5f3 (the registry-carry fix) and the quota/lane-membership work: there is ONE registry file in the repo (devtools-stacks/litellm/providers-registry.json) and its md5 equals /etc/litellm/providers-registry.json on 104 (4e2ab2b892b77475379a82295ff4e98d, checked 2026-10-11).
+Fixed by 6640a5f3 (archive: «feat: one quota state, one lane-membership setting, a /providers card…») (the registry-carry fix) and the quota/lane-membership work: there is ONE registry file in the repo (devtools-stacks/litellm/providers-registry.json) and its md5 equals /etc/litellm/providers-registry.json on 104 (4e2ab2b892b77475379a82295ff4e98d, checked 2026-10-11).

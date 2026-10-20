@@ -58,4 +58,4 @@ the code-reading argument above in its place.
 
 ## Closed 2026-10-11
 
-Fixed by 5d9d01e0: bridge.py topic_alive() caches a positive answer for TOPIC_ALIVE_TTL and passes quiet=('NOT_MODIFIED',) to tg(); a deleted topic is still detected (TOPIC_ID_INVALID) and revived. Verified live: docker logs oh-telegram --since 3h on 109 holds 0 NOT_MODIFIED lines.
+Fixed by 5d9d01e0 (archive: «feat: the review list groups by project/task, says why a card waits…»): bridge.py topic_alive() caches a positive answer for TOPIC_ALIVE_TTL and passes quiet=('NOT_MODIFIED',) to tg(); a deleted topic is still detected (TOPIC_ID_INVALID) and revived. Verified live: docker logs oh-telegram --since 3h on 109 holds 0 NOT_MODIFIED lines.

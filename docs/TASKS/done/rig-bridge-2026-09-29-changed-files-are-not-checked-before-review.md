@@ -134,8 +134,8 @@ except sk-run/sk-validate.py on 105 (app host).
 
 **Two other agents landed live/origin changes to these same files while this task was in flight** -
 handled per the skill (verified anchor-compatible, merged, never overwritten): `sk-run` carries
-origin/main's `00753a1` ("a demo named app hijacks the live apps' nginx"); `review-server` carries
-`7193f5a` ("the notice feed says a thing once"); `review-server`'s live copy also independently carries
+origin/main's `00753a1` (archive) ("a demo named app hijacks the live apps' nginx"); `review-server` carries
+`7193f5a` (archive) ("the notice feed says a thing once"); `review-server`'s live copy also independently carries
 a third, still-uncommitted agent's UX fix (nested-clickable-rows) that this task's own repo commit
 deliberately does NOT include (that stays their own commit; the live file already has it, and this
 task's own patch script's `OLD_MD5` check would refuse to run against it rather than silently reverting
@@ -191,7 +191,7 @@ themselves were exercised live only for eslint (kontrl, vicus, via `lint_gate_ru
 running organically on real rooms during this task, e.g. "lint: чисто" on kontrl's own branch,
 "autofix: жоден лінтер не налаштований" on poster-gen/libs/@foundation, which have none).
 
-Commit: `4332c83` on `origin/main` (via a temp worktree, rebased twice past other agents' concurrent
+Commit: `4332c83` (archive: «feat: the gate checks changed files before review, and lints them…») on `origin/main` (via a temp worktree, rebased twice past other agents' concurrent
 commits, pushed without force).
 
 Filed here (not left in `proposed/`) because the core acceptance - the gate runs validate/lint before

@@ -86,7 +86,7 @@ healthy). Installed via an anchored, idempotent patch script,
 `rig/.a-canvas-restart-leaves-every-running-room-paused-for-hours.py`.
 
 - **Tests (failing first):** `tests/test_canvas_lane_follow_resumes_canvas_restart_paused_rooms.py` (12
-  cases, including a pre-fix proof against origin/main's HEAD at the time, `640a4d2`, showing the old
+  cases, including a pre-fix proof against origin/main's HEAD at the time, `640a4d2` (archive: «docs: move rig-core step 02 (common) to done»), showing the old
   file has no such function at all) and
   `tests/test_oh_provision_guards_agent_canvas_while_a_room_runs.py` (6 cases, executing the real
   `bash oh-provision` in its default dry run against a scratch mirror with `docker`/`curl` stubbed on

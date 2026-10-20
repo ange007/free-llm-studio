@@ -13,7 +13,7 @@ evidence:
   - "Restoring the brace (59e1564, plus merging future at 02285ec) gave 38/38 files and 450/450 tests.
     That is a one-character fix the rooms never made, because their fix rounds were told 'red' and a
     passed count, not the first load error."
-  - "4d9cae1 (the summary names test files that failed to load) postdates this run's record."
+  - "4d9cae1 (archive: «fix: a merge conflicting only on a generated file resolves itself…») (the summary names test files that failed to load) postdates this run's record."
 acceptance: "when a gate run has test files that failed to load, the fix round's message and the review
   bundle carry the first load error verbatim (file:line and message, for example `history.ts:187 Expected
   identifier but found end of file`), capped at ~20 lines; proven by a test on a captured vitest

@@ -66,4 +66,4 @@ This file sat in kontrl/docs/TASKS (arrived with kontrl commit e0cf616, one of t
 
 ## Closed 2026-10-13 (triage): obsolete
 
-Reason: 2026-09-04 measurement stale; heads now chosen by `head_order` modelplan/ordering.py:90 (e17bff5d); cited chains gone
+Reason: 2026-09-04 measurement stale; heads now chosen by `head_order` modelplan/ordering.py:90 (e17bff5d (archive: «fix: room lanes are headed by rated models, a 429 no longer drops a…»)); cited chains gone

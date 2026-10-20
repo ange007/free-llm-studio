@@ -11,7 +11,7 @@ acceptance: "(1) --apply without --write writes nothing outside config.yaml.prop
 generated_by: operator
 priority: P1
 estimate_h: 2
-triage: "Preview asks no model and stores no verdict (a0f38a53, test_a_plan_preview_asks_no_model_and_writes_no_store); probe cap is a fixed 5/day (plan_limits.PROBES_PER_DAY), not a band-share setting; no 3-day measure (2026-10-18)"
+triage: "Preview asks no model and stores no verdict (a0f38a53 (archive: «model-plan: a preview asks no model and persists no verdict»), test_a_plan_preview_asks_no_model_and_writes_no_store); probe cap is a fixed 5/day (plan_limits.PROBES_PER_DAY), not a band-share setting; no 3-day measure (2026-10-18)"
 ---
 
 # A plan preview writes and probes, and probes spend the rooms' quota

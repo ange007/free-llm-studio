@@ -22,7 +22,7 @@ Fixed in the same turn; see `triage`.
 
 ## Closed 2026-10-19
 
-On `installed` (merge 816393d5 into ship/batchA, 2026-10-19; code 26ad3744, 67b8275f): rigcore/merge/breaker.py, `decide._automerge_breaker_hold`, `AUTOMERGE_DAILY_CAP` default 0
+On `installed` (merge 816393d5 (archive: «Merge branch 'feat/automerge-breaker' into ship/batchA») into ship/batchA, 2026-10-19; code 26ad3744 (archive: «automerge: stop on a consequence (a per-project breaker), not on a…»), 67b8275f (archive: «tests: the capped-hold test names its own cap now that the default is…»)): rigcore/merge/breaker.py, `decide._automerge_breaker_hold`, `AUTOMERGE_DAILY_CAP` default 0
 (rigcore/common/config.py:434), panel action `automerge_reset` (panel/pageactions.py) and rig-ops `automerge_reset` (rig/mcp/rig_ops.py), OPERATOR.md rule (lines ~714-737),
 tests/test_automerge_breaker_replaces_the_daily_count.py and tests/test_a_reset_breaker_re_trips_on_the_same_rooms.py. Every clause of the acceptance is a code/test clause. Live: no breaker has been tripped
 yet (nothing to read), so the trip-on-a-real-regression path is proven by the tests only. Not done (stated in the triage): a panel list of tripped projects; a revert made by hand outside the rig is not seen.

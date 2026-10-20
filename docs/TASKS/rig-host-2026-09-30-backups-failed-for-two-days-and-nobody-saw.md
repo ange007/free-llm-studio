@@ -28,7 +28,7 @@ generated_by: measurement
 proposed_on: 2026-09-30
 priority: P1
 estimate_h: 2
-triage: "Items 1-2 done and tested (75e7e87c, 95d0f5d5); off-site copy code and tests exist (8f3320bd, ef380ff8) but live install and owner decision unverified; panel last-backup-per-guest strip (3) not built (2026-10-18)"
+triage: "Items 1-2 done and tested (75e7e87c (archive: «fix: a backup failure names the guest and the error; a daily storage…»), 95d0f5d5 (archive: «fix: a full thin pool can no longer pass silently»)); off-site copy code and tests exist (8f3320bd (archive: «feat: state backup - restic per host, manifests per component, a…»), ef380ff8 (archive: «fix: state backup pre-install review - off-site copy reaches the…»)) but live install and owner decision unverified; panel last-backup-per-guest strip (3) not built (2026-10-18)"
 ---
 
 # Backups failed for two days and nobody saw

@@ -2,7 +2,7 @@
 severity: moderate
 priority: P1
 estimate_h: 12
-triage: "Sub-agent defs carry ServerKit tools and bill the parent room (e105138b, 1e21d063, test_subagents_run_what_they_can); no capability classes, no runner lane in modelplan/, one-call test_run/install/build only a plan (2026-10-18)"
+triage: "Sub-agent defs carry ServerKit tools and bill the parent room (e105138b (archive: «canvas: trimmed test output for every room, sub-agents that can run…»), 1e21d063 (archive: «fix: a sub-agent's LLM calls bill the parent room's key, not the…»), test_subagents_run_what_they_can); no capability classes, no runner lane in modelplan/, one-call test_run/install/build only a plan (2026-10-18)"
 ---
 
 # Models get roles by capability class, and sub-agents get a runner lane

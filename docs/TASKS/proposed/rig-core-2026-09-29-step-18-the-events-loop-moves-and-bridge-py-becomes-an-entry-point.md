@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-17-the-telegram-adapter-moves-to-rigcore-telegram
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 4.2): loop 10 functions 833 lines (events_loop 480, hook_server 71, refresh_state 58, main 59); 12 of
   43 recent commits touched events_loop, mostly to wire a new periodic pass.'
 acceptance: events_loop, hook_server, refresh_state and main live in rigcore/loop.py, bridge.py is under 80 lines

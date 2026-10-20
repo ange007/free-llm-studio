@@ -19,7 +19,7 @@ proposed_on: 2026-10-11
 The canvas condenser summarises half of a room's view once the room passes its 45k ceiling. That request is
 7.8-11.1k tokens (measured on 104 on 2026-10-11). The planner sizes `condense` at 4000 tokens, so it fills the
 chain with 6k-window models that refuse every canvas summary. When the few large links are rate-limited, no link
-can serve the call. Before commit 9f69221e this kept a room silent for about an hour per condensation (95f97f28,
+can serve the call. Before commit 9f69221e (archive: «fix: a condense lane that cannot summarise no longer blocks a room…») this kept a room silent for about an hour per condensation (95f97f28,
 2026-10-11). Since that commit, the canvas falls back to the room's own model after one lane try. Rooms no longer
 stall, but every summary now costs a room-lane call, which is exactly what the lane exists to avoid
 (rig-canvas-2026-10-04-the-weakest-model-decides-what-the-room-remembers).
@@ -34,7 +34,7 @@ stall, but every summary now costs a room-lane call, which is exactly what the l
 3. Fix the comment at model-plan's DEFAULT_TIERS so it states the measured size.
 
 ## Out of scope
-- The canvas-side fallback (done in 9f69221e; keep it as the safety net).
+- The canvas-side fallback (done in 9f69221e (archive: «fix: a condense lane that cannot summarise no longer blocks a room…»); keep it as the safety net).
 
 ## Depends on
 None.

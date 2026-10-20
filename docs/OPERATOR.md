@@ -843,7 +843,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   and `git-guard` (which refuses only at `reference-transaction`) let files and index switch. It looks like MEGA
   or crash damage but every staged blob equals a stale `mirror/task/...` ref.
 - Apply: save the staged diff as a patch before restoring the staged paths to HEAD. The fix lives on branch
-  `fix/room-escape`, installed 2026-10-14 (`installed` = cbbc7296 at that time).
+  `fix/room-escape`, installed 2026-10-14 (`installed` = cbbc7296 (archive: «Test: a released path is judged gone only when the .worktrees root is…») at that time).
 
 ### A remover asks the room's live status, and says every removal of a tree a conversation still references
 - Rule: no remover deletes the worktree of a room the canvas says is running, or paused while its heir is pending, and

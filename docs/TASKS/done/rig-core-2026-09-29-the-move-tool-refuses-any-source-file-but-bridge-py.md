@@ -82,8 +82,8 @@ is nothing to roll back. Step 32's own task file is left in `docs/TASKS/proposed
 
 ## Closed 2026-09-29
 
-Route 2 (extend `_movelib.py`/`_legacy.py`), across three commits: `403d004` (the scaffolding + tool
-changes), `449fd7d` (a real bug the rehearsal itself found: review-server's own pre-existing
+Route 2 (extend `_movelib.py`/`_legacy.py`), across three commits: `403d004` (archive: «feat: the move tool can now cut a function out of review-server too») (the scaffolding + tool
+changes), `449fd7d` (archive: «fix: review-server's own sys.path insert shadowed its own new rigcore…») (a real bug the rehearsal itself found: review-server's own pre-existing
 `sys.path.insert(0, ...)` for `room_keys` shadowed its own new rigcore imports). No `_legacy.py`
 change was needed after all - a genuinely separate module, `rigcore/_legacy_panel.py`, sidesteps the
 single-slot clobber entirely rather than extending the existing one to be source-aware internally.
@@ -120,7 +120,7 @@ Proof:
   `uses_log_and_gate`), and `check_move` passing with `extra_source_paths`. Plus
   `test_move_refuses_when_review_servers_own_shim_anchor_is_missing`, reproducing the original bug
   this task opened on.
-- **A real rehearsal, on 109 itself**, both commits' own final state (`449fd7d`), a real `git clone`:
+- **A real rehearsal, on 109 itself**, both commits' own final state (`449fd7d` (archive: «fix: review-server's own sys.path insert shadowed its own new rigcore…»)), a real `git clone`:
   `python rig/rigcore-move --names mcp_answer --to devtools-stacks/rig-core/rigcore/panel/mcp_demos.py
   --source devtools-stacks/host-scripts/review-server` - dry-run showed a plan (the exact command the
   original refusal was measured against); applied for real; `rig/rigcore-move-check HEAD --source
@@ -134,7 +134,7 @@ Proof:
   - Reverted by hand immediately after (`git checkout --` for review-server/moves.json, the
     `rigcore/panel/` directory deleted) - `git status --short` clean before moving on. Nothing about
     the move itself was committed, pushed, or installed anywhere.
-- The `449fd7d` bug itself was found and confirmed by direct reproduction on 109, not by inference:
+- The `449fd7d` (archive: «fix: review-server's own sys.path insert shadowed its own new rigcore…») bug itself was found and confirmed by direct reproduction on 109, not by inference:
   with the bare `insert(0, ...)` still in place and the rehearsal move applied, tier 1 alone measured
   **77 failed/43 errors** (every `conftest.load_review_server()` caller, plus a collection error in
   the fully standalone `tests/test_review_server_folding.py`); with the fix and the same move applied,

@@ -10,7 +10,7 @@ generated_by: rig-overseer
 proposed_on: 2026-09-25
 status: rejected
 closed_on: 2026-10-18
-triage: "By design. model-guard fingerprints a lane by head model and litellm_params and probes each fingerprint once (fingerprint() docstring, 717d3303 'probes each (model + params) once, not once per lane'); a second probe would send the identical request. The row is filed per lane with answered_by, and when a lane carries real calls those are the evidence (guard.json of 2026-10-18: code, review and reasoning evidence 'traffic', plan 'probe 46k'). The digest line that reads as a gap: rig-overseer-2026-10-18-the-digest-states-four-facts-wrongly-and-the-pass-files-them-as-faults (2026-10-18)"
+triage: "By design. model-guard fingerprints a lane by head model and litellm_params and probes each fingerprint once (fingerprint() docstring, 717d3303 (archive: «fix: model-guard probes each (model + params) once, not once per lane») 'probes each (model + params) once, not once per lane'); a second probe would send the identical request. The row is filed per lane with answered_by, and when a lane carries real calls those are the evidence (guard.json of 2026-10-18: code, review and reasoning evidence 'traffic', plan 'probe 46k'). The digest line that reads as a gap: rig-overseer-2026-10-18-the-digest-states-four-facts-wrongly-and-the-pass-files-them-as-faults (2026-10-18)"
 ---
 
 # Make plan lane probe its own deployment instead of copying code lane
@@ -33,4 +33,4 @@ The plan lane explicitly uses the same head+params as code lane and is marked "n
 
 ## Closed 2026-10-18 (triage): by design: one probe answers lanes with an identical request
 
-By design. model-guard fingerprints a lane by head model and litellm_params and probes each fingerprint once (fingerprint() docstring, 717d3303 'probes each (model + params) once, not once per lane'); a second probe would send the identical request. The row is filed per lane with answered_by, and when a lane carries real calls those are the evidence (guard.json of 2026-10-18: code, review and reasoning evidence 'traffic', plan 'probe 46k'). The digest line that reads as a gap: rig-overseer-2026-10-18-the-digest-states-four-facts-wrongly-and-the-pass-files-them-as-faults
+By design. model-guard fingerprints a lane by head model and litellm_params and probes each fingerprint once (fingerprint() docstring, 717d3303 (archive: «fix: model-guard probes each (model + params) once, not once per lane») 'probes each (model + params) once, not once per lane'); a second probe would send the identical request. The row is filed per lane with answered_by, and when a lane carries real calls those are the evidence (guard.json of 2026-10-18: code, review and reasoning evidence 'traffic', plan 'probe 46k'). The digest line that reads as a gap: rig-overseer-2026-10-18-the-digest-states-four-facts-wrongly-and-the-pass-files-them-as-faults

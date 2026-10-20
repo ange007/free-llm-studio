@@ -18,7 +18,7 @@ evidence:
     a spot that does not follow it."
   - "`devtools-stacks/openhands-canvas/skills/cross-project-work/SKILL.md:6` (and its duplicate at
     `devtools-stacks/openhands/skills/SKILL.md`) still carries `спільний, залежність, рефактор` etc. in
-    its `triggers:` list. Commit `98fbdc0` fixed the identical bug on the English side of this exact
+    its `triggers:` list. Commit `98fbdc0` (archive: «fix: a trigger word lives in the rig's own boilerplate, and…») fixed the identical bug on the English side of this exact
     file (`shared`, `dependency`, `both`, `refactor` were firing on the rig's own English boilerplate)
     and left the Ukrainian equivalents untouched. No proven live misfire today (`DISPATCH_NOTES`/
     `DISPATCH_BRIEF` are English-only), but the corpus is known to carry Ukrainian task-file prose
@@ -34,7 +34,7 @@ acceptance: "goal-watch.py's redrive note goes through the same DEFAULT_LANG gat
   it from there); DISPATCH_BRIEF's 'need more information' heading is English-only, with the Ukrainian
   spelling only added via brief_language() when DEFAULT_LANG=uk (matching every other room-facing string
   in that file); and cross-project-work's Ukrainian trigger words are re-checked against the same test
-  98fbdc0 used (does the word appear in the rig's own English+Ukrainian boilerplate) before being kept
+  98fbdc0 (archive: «fix: a trigger word lives in the rig's own boilerplate, and…») used (does the word appear in the rig's own English+Ukrainian boilerplate) before being kept
   or dropped."
 generated_by: analysis
 proposed_on: 2026-09-22
@@ -42,7 +42,7 @@ proposed_on: 2026-09-22
 
 # A sibling file and two templates missed the Ukrainian audit
 
-`rig-i18n-73` (closed 2026-09-14, commit `29aa515`) did the real work: gave `bridge.py` a proper
+`rig-i18n-73` (closed 2026-09-14, commit `29aa515` (archive: «bridge: a real uk/en language switch, and the live translations…»)) did the real work: gave `bridge.py` a proper
 `DEFAULT_LANG`-gated `tr()` system and replaced ~140 hardcoded Ukrainian messages. It was scoped to
 `bridge.py` itself, traced call-by-call - correctly, that is how you catch every real site in one file.
 What it could not catch is a second file that loads `bridge.py` as a module and posts its own text
@@ -60,7 +60,7 @@ was supposed to cover them.
    redrive prompts.
 2. `review-server:2867` - cosmetic today (no parser keys on the Ukrainian spelling specifically), but it
    is the one line in `DISPATCH_BRIEF` that doesn't follow the file's own established pattern.
-3. `cross-project-work/SKILL.md` (×2 copies) - re-run `98fbdc0`'s own test (grep the rig's English *and*
+3. `cross-project-work/SKILL.md` (×2 copies) - re-run `98fbdc0` (archive: «fix: a trigger word lives in the rig's own boilerplate, and…»)'s own test (grep the rig's English *and*
    Ukrainian boilerplate for each trigger word) rather than removing words on suspicion; some may turn
    out fine.
 
@@ -97,7 +97,7 @@ Ukrainian text anywhere; with `DEFAULT_LANG=uk` (this rig's own value) the same 
 the template, and `Потрібно більше даних` appears once, via the added note. `review-server.service`
 restarted (`systemctl restart` → `active (running)`), panel answers `HTTP 200` on `:8099` afterward.
 
-**#3 (cross-project-work triggers) — done, both copies.** Re-ran 98fbdc0's own test (does the word appear
+**#3 (cross-project-work triggers) — done, both copies.** Re-ran 98fbdc0 (archive: «fix: a trigger word lives in the rig's own boilerplate, and…»)'s own test (does the word appear
 in rig boilerplate a *model* actually reads - DISPATCH_NOTES/DISPATCH_BRIEF, bridge.py's `worktree_brief()`
 and `project_brief_commission`/`loop_extra_errors` nudges, the workspace skill, the task-file templates -
 as opposed to Telegram-operator `say2()` text or review-server's own browser-UI dictionary, neither of
@@ -127,7 +127,7 @@ already covered by the disk-file update.
 **Contradicts the task file's framing:** the evidence block for #3 said "No proven live misfire today
 (`DISPATCH_NOTES`/`DISPATCH_BRIEF` are English-only)" - true for those two specifically, but
 `bridge.py`'s `worktree_brief()` (sent with *every* dispatched room's assignment, in whichever language
-`DEFAULT_LANG` picks) is a third source of always-sent boilerplate that 98fbdc0's own commit message never
+`DEFAULT_LANG` picks) is a third source of always-sent boilerplate that 98fbdc0 (archive: «fix: a trigger word lives in the rig's own boilerplate, and…»)'s own commit message never
 lists as checked, and it does carry live misfires: not just the two Ukrainian ones dropped above, but the
 English word `dependencies` (kept by 98fbdc0) also appears in that same text (`worktree_vendor_note`:
 "branch genuinely changes dependencies"; `project_brief_commission`: "local dependencies") - a plausible

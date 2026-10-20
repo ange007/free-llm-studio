@@ -6,9 +6,9 @@ severity: important
 depends_on:
 - rig-core-2026-09-29-step-03-the-gate-moves-to-rigcore-gate
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 1.1, 4.2): merge is the most-churned cluster - touched by 17 of 43 bridge.py commits since 2026-09-22
-  (380e934 and 8b0cc14 on 09-29 alone); the policy half is ~18 functions, ~520 lines (merge_allowed 71, automerge_conditions
+  (380e934 (archive «fix - auto-merge asks whether the review read the diff, and four…») and 8b0cc14 on 09-29 alone); the policy half is ~18 functions, ~520 lines (merge_allowed 71, automerge_conditions
   ~55, automerge_* checks, publish_merge_gate, owner_merge_overlap 80, crlf_only_dirt 38).'
 - merge_allowed is patched in 11 test sites and merge_tree_clean in 11; automerge_conditions() is the owner's 'why
   not merged' answer (docs/research/2026-09-29-panel-information-architecture.md).
@@ -38,7 +38,7 @@ that it did not change.
 
 ## Closed 2026-09-29
 
-Commit `9611ec9`. 17 functions moved (`merge_tree_clean`, `automerge_runaway_cap`,
+Commit `9611ec9` (archive: «refactor: rig-core step 04 - the merge rule moves to…»). 17 functions moved (`merge_tree_clean`, `automerge_runaway_cap`,
 `automerge_diff_check`, `automerge_key_shape_check`, `automerge_daily_path`, `automerge_daily_count`,
 `automerge_capped`, `automerge_bump`, `automerge_conditions`, `merge_allowed`, `publish_merge_gate`,
 `merge_failure_text`, `readable_subject`, `crlf_only_dirt`, `owner_real_dirt`, `owner_merge_overlap`,
@@ -54,7 +54,7 @@ bare-Name target counts), so it was printed as "left bare, verify by hand" in `a
 rather than auto-qualified - hand-qualified to `_legacy.VERDICT_OK`, plus the stdlib imports
 (`os`, `re`, `json`, `from datetime import datetime`) the tool does not add for names it leaves bare.
 
-A second commit, `9bf91f6` (`fix: bridge.py's rigcore forwarding shim misses moves.json behind an
+A second commit, `9bf91f6` (archive) (`fix: bridge.py's rigcore forwarding shim misses moves.json behind an
 install symlink`), followed in the same session: running tier 1-3 directly on 109, as this step's own
 MERGE-module brief requires ("Windows runs are not evidence"), found 22 Linux-only failures that
 never showed on Windows. Root cause, confirmed by direct reproduction: `_rigcore_load_moves()` built
@@ -78,13 +78,13 @@ Proof (both commits, in order, same session):
 - **Linux, on 109 itself** (Python 3.13.5, a real `git clone` of each commit via a bundle piped
   through `ssh root@192.168.1.152 "pct exec 109 -- ..."`, a portable Node v22.14.0, `uv` 0.12.19 and
   the Playwright chromium cache already present from an earlier session):
-  - Before the fix (commit `9611ec9` alone): tier 1 pytest 22 failed/1316 passed/6 skipped - 16 of
-    the 22 reproduced identically on the unmodified parent commit (`6629509`, confirmed by running
+  - Before the fix (commit `9611ec9` (archive: «refactor: rig-core step 04 - the merge rule moves to…») alone): tier 1 pytest 22 failed/1316 passed/6 skipped - 16 of
+    the 22 reproduced identically on the unmodified parent commit (`6629509` (archive: «file: a crashing usage generator stops every room without a word»), confirmed by running
     the identical suite against it first: 16 failed/1322 passed/6 skipped), leaving 6 newly-visible
     failures all tied to the merge-policy move (`test_auto_merge_conditions.py` x2, three in
     `test_changed_files_gate.py`, one in `test_merge_gate.py`) - bisected to the `_rigcore_load_moves`
     bug above by direct reproduction in an isolated script, not by inference.
-  - After the fix (commit `9bf91f6`): tier 1 pytest **1 failed/1339 passed/6 skipped** - the one
+  - After the fix (commit `9bf91f6` (archive: «fix: bridge.py's rigcore forwarding shim misses moves.json behind an…»)): tier 1 pytest **1 failed/1339 passed/6 skipped** - the one
     remaining failure (`test_task_branches.py::test_release_worktree_recovers_a_link_that_does_not_
     point_back`, `AttributeError: module 'conftest' has no attribute 'load_review_server'`)
     reproduces identically on the unmodified parent and is the same pre-existing conftest collision
@@ -114,7 +114,7 @@ Proof (both commits, in order, same session):
   like, not a regression (`rig/rigcore-move-check` already proves every moved function AST-identical
   to its pre-move body, so a different *output* here can only come from different *input*).
 - `goal-watch.service`: **two** full clean passes observed end to end, one under each commit -
-  `9611ec9` (13:22:16-13:36:55 UTC, "повернуто цілей: 0", "Deactivated successfully") and `9bf91f6`
+  `9611ec9` (archive: «refactor: rig-core step 04 - the merge rule moves to…») (13:22:16-13:36:55 UTC, "повернуто цілей: 0", "Deactivated successfully") and `9bf91f6` (archive: «fix: bridge.py's rigcore forwarding shim misses moves.json behind an…»)
   (14:17:44-14:32:15 UTC, same clean exit) - both ran the real fleet (dozens of rooms: validate/lint/
   autofix/hygiene/merge-gate all executing via the moved `merge.policy` functions, visible per-room in
   the journal, e.g. `13:36:07 картка: f902e502: verdict -> повідомлення 16067` /

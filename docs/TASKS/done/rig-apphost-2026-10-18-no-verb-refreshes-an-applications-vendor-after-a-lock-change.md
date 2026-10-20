@@ -30,7 +30,7 @@ The rig has no verb for it and no alarm for a restart loop.
 
 ## Closed 2026-10-19
 
-On `installed` (2a23e441, merge d77beb8d, 2026-10-18): `sk-run refresh-deps <app> [--restart] [--composer|--npm]` (sk-run-deps.sh `refresh_app_deps`), `app-vendor-guard` + `app-vendor-guard.timer`
+On `installed` (2a23e441 (archive: «app-vendor-guard: drift check, refresh-deps for applications…»), merge d77beb8d (archive: «Merge branch 'fix/app-vendor-refresh' into ship/avr»), 2026-10-18): `sk-run refresh-deps <app> [--restart] [--composer|--npm]` (sk-run-deps.sh `refresh_app_deps`), `app-vendor-guard` + `app-vendor-guard.timer`
 (devtools-stacks/app-host-scripts/), tests/test_app_vendor_guard.py. Live on VM 105, read-only 2026-10-19 12:36 UTC: `app-vendor-guard.timer` is enabled and active (runs every 5 minutes, journal clean);
 `app-vendor-guard check` reports kontrl, vicus, foundation and dx12-probe composer-in-step (the only drift left is npm: kontrl 102 and vicus 198 packages, told once per lock and left to a person by design:
 `sk-run refresh-deps <app> --npm --restart`); kontrl-queue-1 logged its last `vendor/foundation/backend/routes/channels.php` failure 2026-10-18 18:29 and has been up since 12:31 today, vicus-queue-1 since 12:09 (it had 698 restarts on 10-18). Not exercised live: the

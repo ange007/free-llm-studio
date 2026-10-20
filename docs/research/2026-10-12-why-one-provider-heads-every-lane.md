@@ -1,7 +1,7 @@
 # Why one provider heads every agent lane (analysis, 2026-10-12)
 
 Task: `docs/TASKS/proposed/rig-model-2026-09-23-only-two-providers-can-lead-an-agent-lane.md`.
-Code line: c446f860 (md5 of `model-plan`, `quota_state.py`, `lane_roles.py` equal on CT 104). Read-only: `model-plan --check`
+Code line: c446f860 (archive: «Close the app-host disk task in code; strip a trailing space that…») (md5 of `model-plan`, `quota_state.py`, `lane_roles.py` equal on CT 104). Read-only: `model-plan --check`
 (writes nothing), the spend log (SELECT), the state files. To test fixes I ran `--check` on 104 with the functions replaced
 IN PROCESS (harness piped over ssh stdin; nothing installed, no config written, no restart, no model called). One scratch
 file `/tmp/cand.json` was written on 104 and deleted.
@@ -13,7 +13,7 @@ NOT a correct measurement as a whole. It is a mix, and two of the causes are def
 | Cause | Measured or defect | Share of the effect |
 | --- | --- | --- |
 | A. A daily-reset deny written for `gemini-3.5-flash` (20/day) also bans `gemini-3.5-flash-lite` (500-1000/day, 0 failures) because `denied()` matches the deny pattern by bare substring | DEFECT | Removes the best non-NIM head today; plan head flips to google when fixed |
-| B. `quota_state.is_scarce` reads a DAILY 1000-requests band as monthly (`period_days` defaults to 30), so openrouter-free is "scarce" and leaves every room lane | DEFECT (since 6640a5f3, 2026-10-05) | Removes the third provider the task asked for |
+| B. `quota_state.is_scarce` reads a DAILY 1000-requests band as monthly (`period_days` defaults to 30), so openrouter-free is "scarce" and leaves every room lane | DEFECT (since 6640a5f3 (archive: «feat: one quota state, one lane-membership setting, a /providers card…»), 2026-10-05) | Removes the third provider the task asked for |
 | C. Candidates on other providers have never been measured at our size, and nothing can measure them: gateway tool verdict needs a deployment, a deployment needs a lane | DEFECT of the loop (no audition path) | Keeps ling-3.1-flash (rated 83.1/70.5), cohere, llm7 out of every head |
 | D. Google's non-lite models allow 20 requests a day (Google's own 429s), groq 8000 tokens/min, llm7 30000 per request, cloudflare 10k neurons/day, mistral 402 until 11-01, sambanova 402 | MEASURED, correct | Legitimate exclusions |
 | E. Google flash-lite models do lead in the hours they have allowance: 28 percent of room calls in 3 days were google, 100 percent in 10-11 10:00-16:00 UTC. At 21:25 UTC (snapshot) Google's Pacific day is almost over, 3.1-flash-lite has spent its 500 | MEASURED, time of day | The "all NIM" snapshot is partly the end of Google's day |

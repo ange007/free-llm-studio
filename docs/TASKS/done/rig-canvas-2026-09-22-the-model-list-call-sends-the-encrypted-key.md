@@ -32,9 +32,9 @@ acceptance: "`GET /v1/model/info` from 192.168.1.232 stops returning 401, and th
 generated_by: measurement
 proposed_on: 2026-09-22
 status: done
-outcome: "fixed by commit feb7f8e (2026-09-22, 'fix: the model-info call decrypts its key too': a narrow
+outcome: "fixed by commit feb7f8e (archive: «fix: the model-info call decrypts its key too») (2026-09-22, 'fix: the model-info call decrypts its key too': a narrow
   shim on model_info.py's _get_model_info_from_litellm_proxy that decrypts a gAAA-prefixed value before
-  it is sent) and activated by commit 6388f65 (2026-09-22, canvas container force-recreated to pick up
+  it is sent) and activated by commit 6388f65 (archive: «canvas 1.18.0 -› 1.21.0, and the model-info cipher shim is live») (2026-09-22, canvas container force-recreated to pick up
   the shim). 6388f65's own measurement: 'GET /v1/model/info 401s went from 265/day to zero. \"Virtual
   Key expected\" refusals since the shim: 0.' This is exactly this file's acceptance criterion, read
   from the same two sources (gateway journal, usage snapshot) the file specifies."

@@ -1,6 +1,6 @@
 # bridge.py slim map (2026-10-18, slice 1)
 
-`devtools-stacks/oh-telegram/bridge.py` was 10,614 lines / 488 KB on branch `installed` (32ef1a32). Measured with `ast` on
+`devtools-stacks/oh-telegram/bridge.py` was 10,614 lines / 488 KB on branch `installed` (32ef1a32 (archive: «Merge branch 'fix/paced-is-not-spent' into ship/pc»)). Measured with `ast` on
 CT 109: 218 top-level defs = 7,912 lines, 2,056 blank lines, 1,044 comment-only lines, ~500 lines of constants. Design:
 `2026-09-29-rig-core-module-design.md` (steps 14-18 are the ones this slice starts on).
 

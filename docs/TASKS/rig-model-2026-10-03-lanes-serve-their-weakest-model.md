@@ -36,7 +36,7 @@ generated_by: independent-review
 proposed_on: 2026-10-03
 priority: P1
 estimate_h: 6
-triage: "2026-10-19: s1-s3 re-landed on installed (merge 547099f6, fix/lanes-serve-weakest-v2: modelplan.served.demote_non_serving_head, lane_served.py, ladder.pick_lane(served=, current=), rotate_worker records served_from and served_to; tests/test_lane_served.py, test_planner_served_head.py, test_worker_ladder_served_model.py). Open: acceptance (a) the panel rendering of the served share (rig-panel-2026-10-03-the-panel-shows-which-model-serves-each-lane); (b) and (c) are 7-day live proofs (the dominant model of code, reasoning and strong rated 55 or more or the lane marked degraded; one live escalation whose record shows two different served models) - awaiting live proof; s4 (first rung by measured outcome) not started; open risk: a cancelled hang may not appear as a failure in the spend log"
+triage: "2026-10-19: s1-s3 re-landed on installed (merge 547099f6 (archive: «Merge branch 'fix/lanes-serve-weakest-v2' into ship/lsw»), fix/lanes-serve-weakest-v2: modelplan.served.demote_non_serving_head, lane_served.py, ladder.pick_lane(served=, current=), rotate_worker records served_from and served_to; tests/test_lane_served.py, test_planner_served_head.py, test_worker_ladder_served_model.py). Open: acceptance (a) the panel rendering of the served share (rig-panel-2026-10-03-the-panel-shows-which-model-serves-each-lane); (b) and (c) are 7-day live proofs (the dominant model of code, reasoning and strong rated 55 or more or the lane marked degraded; one live escalation whose record shows two different served models) - awaiting live proof; s4 (first rung by measured outcome) not started; open risk: a cancelled hang may not appear as a failure in the spend log"
 ---
 
 # The lanes serve their weakest model, and escalation re-serves it
@@ -110,7 +110,7 @@ Each stage is a finished, working slice on its own.
 
 ## Install status (operator, 2026-10-03)
 
-Step 1 (chain_deadline max_retries=0, Mistral empty-turn repair) is installed on 104 (commit 4d4508c). The planner and ladder half of branch worktree-agent-a761307a1165b08cc commit f115e7e is NOT installed: its dry run headed code/reasoning/review with nemotron-3-super (agentic 11.2) after banning the auto-router, while rooms on the router merged 4 of 9 vs 9 of 38. Re-measure kimi-k3 and glm-5.3 without the hidden SDK retries first (rig-model-2026-10-03-kimi-k3s-hang-denial-may-have-been-the-sdk-retry), then install the planner half so a rated model actually leads.
+Step 1 (chain_deadline max_retries=0, Mistral empty-turn repair) is installed on 104 (commit 4d4508c (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…»)). The planner and ladder half of branch worktree-agent-a761307a1165b08cc commit f115e7e (archive: «fix: gateway chains stop at their budget, room lanes are not led by a…») is NOT installed: its dry run headed code/reasoning/review with nemotron-3-super (agentic 11.2) after banning the auto-router, while rooms on the router merged 4 of 9 vs 9 of 38. Re-measure kimi-k3 and glm-5.3 without the hidden SDK retries first (rig-model-2026-10-03-kimi-k3s-hang-denial-may-have-been-the-sdk-retry), then install the planner half so a rated model actually leads.
 
 ## Merged from rig-model-2026-09-29-escalation-has-no-model-stronger-than-the-one-that-failed.md (2026-10-13)
 
@@ -124,7 +124,7 @@ Carry-over: the source asks that escalation lands on a model STRONGER than the o
 
 ## Re-landed 2026-10-18 on the installed line (s1, s2, s3 by intent; committed on `fix/lanes-serve-weakest-reland`, not installed)
 
-The branch f115e7eb could not be cherry-picked (the planner is now the `modelplan` package, the ladder is `next_step`), so the same behaviour was
+The branch f115e7eb (archive: «fix: gateway chains stop at their budget, room lanes are not led by a…») could not be cherry-picked (the planner is now the `modelplan` package, the ladder is `next_step`), so the same behaviour was
 written again against today's code. Left out on purpose: the "an auto-router never leads" rule and `strong_distinct` (the 2026-10-03 install note
 measured rooms on the router merging 4 of 9 against 9 of 38), the paid-lane local-fallback cut (the lane has no local link now), the room-pin aliases
 (that is `a-room-talks-to-three-models`), and the gateway chain and Mistral repairs of the same commit (already on the line).

@@ -46,4 +46,4 @@ once is exactly the "mixed work" this project's own task discipline rules out.
 
 ## Closed 2026-10-11
 
-Fixed by 8a0d3c33 and 6265a360: devtools-stacks/rig-core/rigcore/merge/conflicts.py reads the full `git status --porcelain` (line 471, no head -5) and treats CR-only dirt as clean through the same crlf_only_dirt() the finish path uses (line 518); tests/test_crlf_only_dirt.py.
+Fixed by 8a0d3c33 (archive: «fix: apply_conflict_patch() no longer refuses a conflict-patch apply…») and 6265a360 (archive: «fix: a merge no longer refuses a project tree CRLF alone made dirty»): devtools-stacks/rig-core/rigcore/merge/conflicts.py reads the full `git status --porcelain` (line 471, no head -5) and treats CR-only dirt as clean through the same crlf_only_dirt() the finish path uses (line 518); tests/test_crlf_only_dirt.py.

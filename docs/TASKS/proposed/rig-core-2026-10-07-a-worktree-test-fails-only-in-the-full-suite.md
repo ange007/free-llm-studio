@@ -2,7 +2,7 @@
 severity: minor
 priority: P2
 estimate_h: 1.5
-triage: "2026-10-19: cause found and fixed on 2026-10-07 (4ccb3c43): a function-level import conftest in tests/test_task_branches.py::test_release_worktree_recovers_a_link_that_does_not_point_back met tests/tier2/conftest.py in a full run; the import was removed. Open: the second acceptance clause (the full tier 1 + tier 2 run green 3 times in a row) has no record - awaiting live proof (rig/slot-test <slot> --full three times, operator)"
+triage: "2026-10-19: cause found and fixed on 2026-10-07 (4ccb3c43 (archive: «test: a function-level import conftest met the tier2 conftest in the…»)): a function-level import conftest in tests/test_task_branches.py::test_release_worktree_recovers_a_link_that_does_not_point_back met tests/tier2/conftest.py in a full run; the import was removed. Open: the second acceptance clause (the full tier 1 + tier 2 run green 3 times in a row) has no record - awaiting live proof (rig/slot-test <slot> --full three times, operator)"
 ---
 
 # A worktree test fails only in the full suite

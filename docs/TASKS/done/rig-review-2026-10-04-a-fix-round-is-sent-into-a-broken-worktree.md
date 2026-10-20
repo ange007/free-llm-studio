@@ -23,4 +23,4 @@ fixing.
 
 ## Closed 2026-10-11
 
-Fixed by 3690fd84 (item 4): rigcore/gate/tree.py checks and repairs the room tree from the branch ref before every fix hand-off and goal redrive; tests/test_a_room_tree_is_repaired_before_work_is_sent.py.
+Fixed by 3690fd84 (archive: «fix: the rig bugs that kept reviews from ever approving a branch») (item 4): rigcore/gate/tree.py checks and repairs the room tree from the branch ref before every fix hand-off and goal redrive; tests/test_a_room_tree_is_repaired_before_work_is_sent.py.

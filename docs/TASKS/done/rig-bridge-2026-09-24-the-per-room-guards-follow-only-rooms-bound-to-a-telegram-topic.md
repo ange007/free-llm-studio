@@ -6,7 +6,7 @@ severity: major
 depends_on:
   - rig-bridge-2026-09-24-the-bridge-does-no-room-work-without-a-bot-token
 evidence:
-  - "`bridge.py` `events_loop()` at 6467fc9: the per-room work iterates `items = list(STATE[\"bindings\"].items())`
+  - "`bridge.py` `events_loop()` at 6467fc9 (archive: «fix: a room ends with a card the owner can open»): the per-room work iterates `items = list(STATE[\"bindings\"].items())`
     and needs a `conversation_id` in a binding. A binding is a Telegram chat or topic."
   - "The guards inside that iteration: `recover_conversation` (quota -> another model), `tier_ladder`,
     `escalate_broken_tools`, `push_unfinished`, `maybe_redrive_goal` + `maybe_offer_merge`,
@@ -49,10 +49,10 @@ person in a chat (the ask buttons, confirmations), the panel room row shows the 
 row is a separate piece; see the room-actions task.
 
 The existing `rig-canvas-2026-09-16-forward-the-no-commit-ladder-to-the-panel` assumes the ladder applies to
-panel rooms. As of 6467fc9 it does not.
+panel rooms. As of 6467fc9 (archive: «fix: a room ends with a card the owner can open») it does not.
 
 Related: `docs/telegram-dependency-audit.md` (gap 4).
 
 ## Closed 2026-10-11
 
-Fixed by c0b13fb0 ('every room of ours is supervised, bound to a Telegram topic or not'), with d2753a98 and 3d0b8bcf (a room without a topic keeps its task and speaks in its topic) and 508900ad; the supervision of an unbound panel room is the rigcore/dispatch + records path used by every panel-dispatched room today.
+Fixed by c0b13fb0 (archive) ('every room of ours is supervised, bound to a Telegram topic or not'), with d2753a98 (archive: «fix: a room that cannot hand its task over is not replaced every hour») and 3d0b8bcf (archive: «fix: a room whose parent lost its record keeps its task and speaks in…») (a room without a topic keeps its task and speaks in its topic) and 508900ad (archive: «fix: the bridge starts its work loop before probing every Telegram…»); the supervision of an unbound panel room is the rigcore/dispatch + records path used by every panel-dispatched room today.

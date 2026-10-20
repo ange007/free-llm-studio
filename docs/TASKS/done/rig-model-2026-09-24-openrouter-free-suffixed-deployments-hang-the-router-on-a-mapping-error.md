@@ -30,9 +30,9 @@ acceptance: "a call to any `openrouter/.../...:free` deployment, in a chain that
 generated_by: measurement
 proposed_on: 2026-09-24
 status: done
-outcome: "fixed by rig/.an-alias-route-has-a-window-the-lookup-can-read.py (part of commit b529159,
+outcome: "fixed by rig/.an-alias-route-has-a-window-the-lookup-can-read.py (part of commit b529159 (archive: «patch: three gateway fixes, proven against real litellm, not yet…»),
   'patch: three gateway fixes, proven against real litellm'), installed on 104 2026-09-26 and its repo
-  copy synced back by commit d56037f 2026-09-27. This file's own 2026-09-23 re-measurement had already
+  copy synced back by commit d56037f (archive: «sync: the repo copies of three gateway files catch up with what…») 2026-09-27. This file's own 2026-09-23 re-measurement had already
   narrowed the scope to one route, openrouter/openrouter/free (500-624 of ~657-700 daily 'isn't mapped
   yet' lines); the fix computes the exact key get_router_model_info asks for and registers it with the
   row's own max_input_tokens when the lookup fails, for that route and every other alias route the

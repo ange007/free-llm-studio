@@ -2,7 +2,7 @@
 title: Live review 1 - Зараз (/) and Потребує мене (/inbox), as built, against design variant D
 reviewed_on: 2026-10-04 (renders 04:14-04:17 UTC)
 reviewer: claude-opus-5.5, as the owner and daily operator
-built: 7bf9e2a, b44944d (Зараз), 42eb31b (inbox)
+built: 7bf9e2a (archive «panel - the Now page, the shared state vocabulary and /api/now (slices…»), b44944d (archive «panel - Now page evidence, install scripts, queue grouping fix, tests…») (Зараз), 42eb31b (archive «panel - Potrebuie mene, the inbox (slice 2) - /inbox, /api/inbox…») (inbox)
 design: design.md, variant D, revision 3
 shots: shots-live-1/ (harness: shots-live-1/harness/shot.py, raw results: shots-live-1/live1.json)
 ---

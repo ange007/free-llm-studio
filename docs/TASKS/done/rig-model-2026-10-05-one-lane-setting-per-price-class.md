@@ -18,13 +18,13 @@ Each takes one of:
 | `last` | `last-chance` only |
 | `off` | nowhere |
 
-Owner's examples: OpenRouter `free: all, paid: strong_last`; Copilot (free but scarce) `free: strong_last` (as today); OpenCode Zen `free: all, paid: off`. A scarce-free provider defaults to `strong_last` through the derived scarce rule (6640a5f), so nothing is hard-coded.
+Owner's examples: OpenRouter `free: all, paid: strong_last`; Copilot (free but scarce) `free: strong_last` (as today); OpenCode Zen `free: all, paid: off`. A scarce-free provider defaults to `strong_last` through the derived scarce rule (6640a5f (archive: «feat: one quota state, one lane-membership setting, a /providers card…»)), so nothing is hard-coded.
 
 The lane `lead` is renamed in every user-facing label to **«Сильна разова лінія»** (English: strong single-shot lane): one request to the strongest model, used for splitting, review and scout, never for rooms. The label is done (`providers.html`). The internal model group `lead` (and `lead-fb<n>`, `lead_lane.py`, `LEAD_LANE`, the gateway keys, `chain_deadline`, `latency_plan`) is KEPT: renaming it churns the config, the spend log and the gateway callbacks for no user-visible gain.
 
 ## What this run did and did not do
 
-Done, in the pricing change (a585b02): a model is free or priced by what its provider states (or, with no stated price, by the account's allowance kind); the planner's one gate (`model-plan` main loop, `settled_free` + `paid_names`) already separates the two classes: a free model of a provider is never held by that provider's `paid` switch, a priced one is planned only while the switch is on. The card says it («безкоштовні моделі» / «платні моделі»). That is the data half of this task.
+Done, in the pricing change (a585b02 (archive: «feat: a model's price comes from its provider, an unpriced model is…»)): a model is free or priced by what its provider states (or, with no stated price, by the account's allowance kind); the planner's one gate (`model-plan` main loop, `settled_free` + `paid_names`) already separates the two classes: a free model of a provider is never held by that provider's `paid` switch, a priced one is planned only while the switch is on. The card says it («безкоштовні моделі» / «платні моделі»). That is the data half of this task.
 
 NOT done: the setting itself. It touches the schema of `providers.yaml` and about 35 readers of it (`grep -rl providers.yaml devtools-stacks`: `model-plan` reads `paid` at 17 places, `last_chance.py`, `lead_lane.py`, `quota-watch`'s spend guard WRITES `paid`, `provider-apply` writes all three blocks as text, `policy-drift`, `model-widen`, `model-advise`, `provider-audit`, `provider-state`, `model-daily-cap`, `model-catalog`, `provider-discover`, `rigcore.panel.providers` and `review-server`). Done blind (no local run is allowed) a partial replacement would leave two sources of truth, which is worse than the present one.
 
@@ -32,7 +32,7 @@ NOT done: the setting itself. It touches the schema of `providers.yaml` and abou
 
 The rig recommends the setting for each provider from what it knows, and applies it when the provider is activated.
 
-Done in this run (a585b02..): `rigcore.panel.recommend`, ONE function, no provider named. `facts_of` collects the allowance (the quota reading's `per_day`, else the biggest per-day limit a refusal named, else the registry's figure; the gateway's `scarce` flag), the best and median rating of the USABLE models (the plan gives them, a probe did not see them refuse tool calls), and the price class (unknown counts as priced). `recommend` applies the rules and gives a code plus numbers for the reason; the thresholds are settings with defaults (`recommend:` block of the policy: `strong_quality` 70, `large_per_day` 1000, `small_per_day` 100, `priced_last_quality` 80, `priced_last_margin` 10):
+Done in this run (a585b02 (archive: «feat: a model's price comes from its provider, an unpriced model is…»)..): `rigcore.panel.recommend`, ONE function, no provider named. `facts_of` collects the allowance (the quota reading's `per_day`, else the biggest per-day limit a refusal named, else the registry's figure; the gateway's `scarce` flag), the best and median rating of the USABLE models (the plan gives them, a probe did not see them refuse tool calls), and the price class (unknown counts as priced). `recommend` applies the rules and gives a code plus numbers for the reason; the thresholds are settings with defaults (`recommend:` block of the policy: `strong_quality` 70, `large_per_day` 1000, `small_per_day` 100, `priced_last_quality` 80, `priced_last_margin` 10):
 
 | facts | `free:` | `paid:` |
 |---|---|---|
@@ -58,7 +58,7 @@ NOT done, because it needs the setting to exist: (1) writing `settle`'s values i
 
 ## Acceptance
 
-- `providers.yaml` holds no `paid:`, `lead:`, `last_chance:` or `last_hope:`; one reader serves them all; the b525c8b test passes (no provider name in the reader).
+- `providers.yaml` holds no `paid:`, `lead:`, `last_chance:` or `last_hope:`; one reader serves them all; the b525c8b (archive: «provider_map: one reader of the registry for the gates, the planner…») test passes (no provider name in the reader).
 - A read-only `model-plan --check` on 104 before and after the migration gives the same lanes, line for line.
 - Tier 1 for the reader and the migration, tier 2 for the panel request, tier 3 for the two rows at 1440 / 390 / 360, light and dark.
 
@@ -68,4 +68,4 @@ Done in `devtools-stacks/litellm/lane_policy.py` (the one reader: `setting`, `qu
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: `lanes: {free, paid}` (all/strong_last/last/off) provider-apply:489,1045, providers.yaml:127-152; panel a6b8b937 (old-key readers not fully audited)
+Evidence: `lanes: {free, paid}` (all/strong_last/last/off) provider-apply:489,1045, providers.yaml:127-152; panel a6b8b937 (archive: «panel: the lane setting per price class, real-unit quotas, spent/held…») (old-key readers not fully audited)

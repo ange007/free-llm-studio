@@ -6,7 +6,7 @@ severity: important
 depends_on:
 - rig-core-2026-09-29-step-02-config-state-and-text-helpers-move-to-rigcore-common
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 1.1, 4.2): gate is 37 functions, 1,172 lines (tests 491, validate/lint/autofix 338, hygiene 327); gate_run
   107, autofix_gate_run 92, component_gate_run 89, hygiene_scan_project 147.'
 - 'Churn since 2026-09-22: gate touched by 9 of 43 bridge.py commits (lint gate, changed-files gate, autofix-then-validate
@@ -43,20 +43,20 @@ they exist on the loaded bridge.
 
 ## Closed 2026-09-29
 
-Commit `8ffaa3c`. 37 functions moved into `rigcore/gate/{hygiene,validate,tests}.py`. bridge.py:
+Commit `8ffaa3c` (archive: «refactor: rig-core step 03 - the gate moves to rigcore.gate»). 37 functions moved into `rigcore/gate/{hygiene,validate,tests}.py`. bridge.py:
 21,538 -> 20,344 lines. `_legacy` ratchet raised from 0 to 117 (measured, not guessed - see
 `tests/rigcore-legacy-ratchet.json`'s own "why" for the gap against the design's 21-edge estimate,
 a counting-unit difference: 36 distinct names, some referenced more than once).
 
 Proof:
-- `rig/rigcore-move-check` OK against the parent (640a4d2).
+- `rig/rigcore-move-check` OK against the parent (640a4d2 (archive: «docs: move rig-core step 02 (common) to done»)).
 - `rig/run-tests`: tier 1 on Windows 1213 passed/6 failed (pre-existing, unrelated)/10 skipped
   (the parent's count plus this step's own goal-watch-names test and 4 tests an unrelated,
   concurrently-merged litellm commit added); tier 2 32 passed; tier 3 50 passed/2 skipped.
 - `tests/test_rigcore_gate_goalwatch_names.py`: all six of goal-watch's `b.<name>` calls resolve.
 - `python3 -c "import rigcore.gate.hygiene, rigcore.gate.validate, rigcore.gate.tests"` with no
   `_legacy.bind()` run first: clean - no `_legacy` reference at module level in any of the three.
-- Live on 109 (`install --ref 8ffaa3c`, tree carried the same way as step 02 - `git archive` piped
+- Live on 109 (`install --ref 8ffaa3c` (archive: «refactor: rig-core step 03 - the gate moves to rigcore.gate»), tree carried the same way as step 02 - `git archive` piped
   through `ssh root@192.168.1.152 "pct exec 109 -- tee ..."`): live md5 checked equal to the parent
   before installing; container-side import passed during install; a second `install` printed
   "already installed"; bridge.py's live md5 now matches `8ffaa3c` exactly; `review-server` was

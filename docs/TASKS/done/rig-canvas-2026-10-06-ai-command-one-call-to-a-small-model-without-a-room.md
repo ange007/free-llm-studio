@@ -55,7 +55,7 @@ Verdicts:
 - **#1** as plain code. `obs-cap.py` already trims and keeps the raw log, but it is pilot-only (20 of 6,422 commands). Make it the default and trim the rig's own run_tests/run_npm output. No model: the logs do not fit the lane anyway.
 - **#2** already exists. The scout proposes and validates a check, and stage 0 makes it.
 - **#3** already exists (hygiene, prereview, lint).
-- **#4** already fixed in code (c7ee288).
+- **#4** already fixed in code (c7ee288 (archive: «gateway: head hysteresis, slow is not refusal, 402 owner step…»)).
 - **#5, #6** later.
 - **#7** plain code first: a cap on rooms per task and an id/title overlap check.
 - **#8** do, through ai_command.
@@ -68,4 +68,4 @@ Sub-agents:
 
 ## Closed 2026-10-11
 
-Built by e105138b: devtools-stacks/canvas-workspace/ai_command.py is the one module, ai-tasks.json holds the tasks as data (condense, summarize, translate, classify, extract, measure, image), the room tool is in devtools-stacks/conversation-mcp/server.py (line ~192, module and tasks mounted read-only), the CLI is canvas-workspace/ai (installed as /usr/local/bin/ai on 109, 2026-10-07 16:19), and gen-image is a thin alias of `ai image`; per-room daily cap and the paid refusal are settings; tests/test_ai_command.py and tests/test_obs_cap_and_ai_command_install.py.
+Built by e105138b (archive: «canvas: trimmed test output for every room, sub-agents that can run…»): devtools-stacks/canvas-workspace/ai_command.py is the one module, ai-tasks.json holds the tasks as data (condense, summarize, translate, classify, extract, measure, image), the room tool is in devtools-stacks/conversation-mcp/server.py (line ~192, module and tasks mounted read-only), the CLI is canvas-workspace/ai (installed as /usr/local/bin/ai on 109, 2026-10-07 16:19), and gen-image is a thin alias of `ai image`; per-room daily cap and the paid refusal are settings; tests/test_ai_command.py and tests/test_obs_cap_and_ai_command_install.py.

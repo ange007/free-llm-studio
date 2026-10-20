@@ -17,4 +17,4 @@ an author's own model is the reader least likely to see what it missed.
 
 ## Closed 2026-10-11
 
-Fixed by 964c80cb: devtools-stacks/rig-core/rigcore/review/independence.py choose_reviewer_lane widens the pool to the other gateway lanes when every pool lane is headed by the author's model (lines 179-186), prefers any different model over the author's own (line 192), and records same_model / reason SAME_MODEL when no other lane is served (lines 203-209); tests/test_reviewer_independence.py gained the three-round case (b2316f73, a3e0ad89, a1f3492c).
+Fixed by 964c80cb (archive: «fix: a review never goes to the author's own model while another…»): devtools-stacks/rig-core/rigcore/review/independence.py choose_reviewer_lane widens the pool to the other gateway lanes when every pool lane is headed by the author's model (lines 179-186), prefers any different model over the author's own (line 192), and records same_model / reason SAME_MODEL when no other lane is served (lines 203-209); tests/test_reviewer_independence.py gained the three-round case (b2316f73, a3e0ad89, a1f3492c).

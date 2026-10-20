@@ -1,6 +1,6 @@
 # rig/ scripts inventory, 2026-10-05
 
-Slice 1, part B of `2026-10-05-structural-review.md`: delete the spent one-off scripts in `rig/`. Measured on origin/main 38f0ae4. The version history is the archive of everything deleted here (`git log --follow -- <path>`).
+Slice 1, part B of `2026-10-05-structural-review.md`: delete the spent one-off scripts in `rig/`. Measured on origin/main 38f0ae4 (archive: «docs: an independent structural review of the rig's size, and the…»). The version history is the archive of everything deleted here (`git log --follow -- <path>`).
 
 ## Method
 
@@ -300,7 +300,7 @@ Columns: name (under `rig/`), added, last touched, lines, evidence or reason.
 | .watch-split.py | 2026-09-10 | 2026-09-10 | 87 | anchor gone from mirror==live: model-watch / EXC AssertionError the reporting section is not as expected |
 | .worktree-release-when-goal-record-forgot-it.py | 2026-09-13 | 2026-09-13 | 153 | anchor gone from mirror==live: bridge.py / /opt/stacks/oh-telegram/bridge.py: anchor 1 found 0 time(s), expected  |
 | a-project-declares-that-it-wants-to-be-deployed-bridge.py | 2026-09-22 | 2026-09-22 | 150 | anchor gone from mirror==live: bridge.py / anchor missing: project_shape's docstring opening |
-| a-project-declares-that-it-wants-to-be-deployed-panel.py | 2026-09-22 | 2026-09-22 | 293 | anchor gone from mirror==live: review-server / anchor missing: agent_profile_for's body as 8064682 installed it |
+| a-project-declares-that-it-wants-to-be-deployed-panel.py | 2026-09-22 | 2026-09-22 | 293 | anchor gone from mirror==live: review-server / anchor missing: agent_profile_for's body as 8064682 (archive: «fix: a task chooses its own agent profile, and a roomkey profile does…») installed it |
 | a-project-declares-that-it-wants-to-be-deployed-skill.py | 2026-09-22 | 2026-09-22 | 131 | anchor gone from mirror==live: 01-workspace.md.tmpl / anchor missing: the 'never the end of a task' line closing the ServerK |
 | a-project-declares-that-it-wants-to-be-deployed-skrun.py | 2026-09-22 | 2026-09-22 | 256 | anchor gone from mirror==live: sk-run / anchor missing: the unknown-verb refusal |
 | applied/2026-09/.a-denial-is-not-a-success.py | 2026-09-10 | 2026-09-29 | 70 | anchor gone from mirror==live: review-server / EXC AssertionError the mcp_call verdict is not as expected |

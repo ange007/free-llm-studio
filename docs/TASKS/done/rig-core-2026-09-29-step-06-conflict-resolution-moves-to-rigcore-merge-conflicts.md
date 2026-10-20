@@ -6,7 +6,7 @@ severity: important
 depends_on:
 - rig-core-2026-09-29-step-05-the-merge-itself-and-the-outcome-tool-move-out
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 4.2): conflict_*, dispatch_conflict_resolver, collect_conflict_resolutions and apply_conflict_patch (256
   lines) are ~10 functions, ~570 lines; CONFLICT_TOOL_SPEC and CONFLICT_BRIEF (47 lines) move with them.'
 - After steps 04-06 merge carries up to 32 `_legacy` references, ratcheted.
@@ -29,7 +29,7 @@ This completes the merge package. `tests/test_apply_conflict_patch_safe.py` must
 
 ## Status 2026-09-29 (session evidence, not yet moved to done)
 
-Commit `187d16a`. 11 functions plus 3 constants (`conflict_context`, `conflict_dispatch_key`,
+Commit `187d16a` (archive: «refactor: rig-core step 06 - conflict resolution moves to…»). 11 functions plus 3 constants (`conflict_context`, `conflict_dispatch_key`,
 `dispatch_conflict_resolver`, `conflict_tool_call`, `conflict_resolver_verdict`,
 `conflict_resolver_patch`, `retire_conflict_resolver`, `say_conflict_card`,
 `collect_conflict_resolutions`, `_cleanup_merged_branch`, `apply_conflict_patch`, `CONFLICT_TOOL`,
@@ -67,7 +67,7 @@ requalified from `_legacy` to `_conflicts`.
 Proof:
 - `rig/rigcore-move-check origin/main`: OK, plus a direct import of the resulting bridge.py (the
   check alone would not have caught the `CONFLICT_TOOL` ordering bug above).
-- **Linux, on 109 itself** (Python 3.13.5, a real `git clone` of `187d16a` via a bundle piped through
+- **Linux, on 109 itself** (Python 3.13.5, a real `git clone` of `187d16a` (archive: «refactor: rig-core step 06 - conflict resolution moves to…») via a bundle piped through
   `ssh root@192.168.1.152 "pct exec 109 -- ..."`, portable Node v22.14.0, `uv` 0.12.19, Playwright
   chromium already cached): tier 1 pytest **1 failed/1341 passed/6 skipped** - the one failure is the
   same pre-existing `test_task_branches.py` conftest collision every recent step's Outcome has
@@ -79,7 +79,7 @@ Proof:
 - Windows: tier 1 pytest 1242 passed/10 failed (all pre-existing, confirmed identical against an
   unmodified `origin/main` worktree)/12 skipped; tier 1 node --test 28 passed; tier 2 32 passed;
   tier 3 50 passed/2 skipped.
-- Live parity on 109 (`install --ref 187d16a --source-dir ...`): live md5 checked equal to the parent
+- Live parity on 109 (`install --ref 187d16a --source-dir ...` (archive: «refactor: rig-core step 06 - conflict resolution moves to…»)): live md5 checked equal to the parent
   before installing; container-side `import rigcore` passed (proving the circular import works in the
   container's own Python 3.12, not only the host's 3.13/local 3.12 used for the test suite); a second
   `install` printed "already installed"; `bridge.py`'s live md5 matches the commit exactly.
@@ -87,7 +87,7 @@ Proof:
   full goal-watch pass.
 - `rig/panel-smoke` against the live panel: 0 findings.
 - `automerge_conditions()` for the three named rooms: all three byte-identical to the snapshot taken
-  right after the immediately-preceding install (step 05's `61b9691`) - the fourth consecutive
+  right after the immediately-preceding install (step 05's `61b9691` (archive: «refactor: rig-core step 05 - the merge itself and the outcome tool…»)) - the fourth consecutive
   install in this session with this same null-but-consistent result on these three branches.
 - `goal-watch.service`: one full clean pass observed end to end (15:55:04-16:08:51 UTC, "повернуто
   цілей: 0", "Deactivated successfully"), the real fleet, real room endings logged throughout - the
@@ -117,7 +117,7 @@ observed - re-check `run-snapshots/*.goal.json`/`cards/*.json` mtimes against
 ## Closed 2026-09-29
 
 Observed together with step 05 (see that file's own "Closed" section for the full method).
-`187d16a` (this step's release) was staged 15:54:24 UTC and stayed live until `074cf80` (step 07)
+`187d16a` (archive: «refactor: rig-core step 06 - conflict resolution moves to…») (this step's release) was staged 15:54:24 UTC and stayed live until `074cf80` (archive: «refactor: rig-core step 07 - the canvas, serverkit and gateway…») (step 07)
 replaced it at 17:10:14 UTC. `find /opt/stacks/oh-telegram/data/run-snapshots{,/cards} -maxdepth 1
 -newermt "2026-09-29 15:09:47"` lists rooms with fresh mtimes throughout and after that whole window
 - e.g. `run-snapshots/cards/0d5f8b60-...json` at 16:30:52 UTC and `run-snapshots/cards/ada09bb7-

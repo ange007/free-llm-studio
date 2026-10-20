@@ -4,7 +4,7 @@ Owner decision, binding: (1) the first attempt runs on the code lane (fast); (2)
 verdict) the next attempt - the fix round or its heir - runs on the `strong` lane, slow or not, with a longer timeout; (3) if the strong
 attempt is rejected too, the task is split into stages (s0 "make the check" + steps, the existing splitter) and the work goes on on the
 stages; (4) only then is it parked for the owner. Plus: the splitter must catch large tasks before the first dispatch. Universal: lanes by
-role, no provider or model names. Code read at `installed` (`f4ac6b4f` line); live records read on 109, read-only.
+role, no provider or model names. Code read at `installed` (`f4ac6b4f` (archive: «file: VM 105 reset - the host's own memory headroom at the time») line); live records read on 109, read-only.
 
 ## 1. Where the lane of an attempt is decided today
 

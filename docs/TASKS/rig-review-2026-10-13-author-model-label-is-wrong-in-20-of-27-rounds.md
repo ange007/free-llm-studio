@@ -6,7 +6,7 @@ filed: 2026-10-13
 source: docs/research/2026-10-13-independent-improvement-audit.md, "Follow-up measurements"
 priority: P1
 estimate_h: 5
-triage: "2026-10-19: acceptance 1 met live on installed (merge 3531e6ee): 11 goal records on CT 109 carry round rows with author_shares, 10 of them with two or more models (for example fde3d222: nemotron-3-super 0.912, step-5-preview 0.088), author_source spend, lane or unknown. Open: acceptance 2 (no duplicate rounds): inherited records still copy review_rounds_history (handover.CARRY_KEYS), and the first-round store and route-verdicts dedupe by task and time"
+triage: "2026-10-19: acceptance 1 met live on installed (merge 3531e6ee (archive: «Merge branch 'fix/author-label-and-verdict-rating' into ship/alv»)): 11 goal records on CT 109 carry round rows with author_shares, 10 of them with two or more models (for example fde3d222: nemotron-3-super 0.912, step-5-preview 0.088), author_source spend, lane or unknown. Open: acceptance 2 (no duplicate rounds): inherited records still copy review_rounds_history (handover.CARRY_KEYS), and the first-round store and route-verdicts dedupe by task and time"
 ---
 
 # The author-model label is wrong in 20 of 27 review rounds

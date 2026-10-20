@@ -28,4 +28,4 @@ That makes the block hard to read, and `unpin()` can no longer tell which commen
 
 ## Closed 2026-10-11 - obsolete: model-repair no longer writes pins
 
-0f8b8314: model-repair never pins, and a one-shot removal deleted the pins (and their marker comments) it had written; there is no re-pin pass left to pile up comments.
+0f8b8314 (archive: «fix: model-repair asks the planner and never pins; one-shot removal…»): model-repair never pins, and a one-shot removal deleted the pins (and their marker comments) it had written; there is no re-pin pass left to pile up comments.

@@ -6,7 +6,7 @@ severity: major
 depends_on:
   - rig-panel-2026-09-24-an-alert-with-no-telegram-reaches-nobody-and-leaves-no-trace
 evidence:
-  - "Own `api.telegram.org/.../sendMessage` code, not `rig-notify`, at 6467fc9: `host-scripts/model-watch-notify`,
+  - "Own `api.telegram.org/.../sendMessage` code, not `rig-notify`, at 6467fc9 (archive: «fix: a room ends with a card the owner can open»): `host-scripts/model-watch-notify`,
     `canvas-lane-follow`, `room-outcome-audit`, `sk-worktree-rooms`, `rig-overseer`, `site-watch`,
     `oh-conversation-monitor`, `litellm/litellm-unpin`, and the fallbacks in `stack-update.sh` and
     `rig-update notify()`. Four of them carry a copy-pasted `tell()`/`notify_platform()`/`to_ntfy()`."

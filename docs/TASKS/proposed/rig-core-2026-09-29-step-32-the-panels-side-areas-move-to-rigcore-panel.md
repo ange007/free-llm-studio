@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-31-the-panel-imports-the-outcome-code-instead-of-copying-it
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 2): dash 30 functions 716 lines, settings 20/657, providers 8/505, notices 12/231, mcp_demos 8/249, common
   22/283 - 100 functions, ~2,640 lines, touched by 16 of 48 commits since 2026-09-22; the only widely shared mutable
   global is _CACHE (6 areas) under _CACHE_LOCK.'
@@ -30,7 +30,7 @@ One area per commit is fine. `_CACHE` and `_CACHE_LOCK` go to `rigcore.panel.__i
 ## Status 2026-09-30 (4 of 6 areas done, not closed)
 
 Four areas moved, one commit each, `rig/rigcore-move --source devtools-stacks/host-scripts/review-server`:
-notices (`3bca737`), mcp_demos (`d0ed4bb`), providers (`d287420`), settings (`ecf7e33`/`cb98ff7`).
+notices (`3bca737` (archive: «refactor: rig-core step 32 - the panel's notice feed moves to…»)), mcp_demos (`d0ed4bb` (archive: «refactor: rig-core step 32 - the panel's MCP/demo client moves to…»)), providers (`d287420` (archive: «refactor: rig-core step 32 - the provider registry and key box move…»)), settings (`ecf7e33` (archive: «refactor: rig-core step 32 - settings, rig.conf, project policy and…»)/`cb98ff7` (archive: «refactor: rig-core step 32 - settings, rig.conf, project policy and…»)).
 Each proven per the operator's own narrowed test policy for this session (a persistent Linux checkout,
 109 `/root/rig-test-panel`, reset to the parent commit before each move): `rig/rigcore-move-check
 <parent> --source review-server` OK, `rig/run-tests` tier 1 green at the parent's own count plus zero
@@ -59,7 +59,7 @@ step 31's own precedent for `crlf_only_dirt`:
   part of the "common"/hostgit area, not yet moved; splitting the dict from the functions that own it
   before that step would be a half-move, not a pure one. Left together for the hostgit commit.
 
-Live: installed together via `devtools-stacks/rig-core/install --ref cb98ff7 --source-tar -` (the
+Live: installed together via `devtools-stacks/rig-core/install --ref cb98ff7 --source-tar -` (archive: «refactor: rig-core step 32 - settings, rig.conf, project policy and…») (the
 rigcore package: notices/mcp_demos/providers/settings) followed by review-server's own temp+os.replace
 install, one combined proof (operator-approved batching for this session) - live md5 now
 `b7ad378d...`, matching this repo at `cb98ff7`; `rig/panel-smoke`: 0 findings; page snapshots (/,

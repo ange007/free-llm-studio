@@ -10,7 +10,7 @@ evidence:
   - "the subscription the owner pays for, read the same minute: `GET /zen/go/v1/usage` -> `rolling {status: ok, percent: 0}`, `weekly {status: ok, percent: 36}`, `monthly {status: ok, percent: 0}`"
   - "one key, one body, one User-Agent, only the URL varies: `/zen/v1` + minimax-m3 -> `HTTP 401 - Insufficient balance`; `/zen/v1` + minimax-m3 + session header -> `HTTP 401 - Insufficient balance`; `/zen/go/v1` + minimax-m3 + session header -> `HTTP 200 answered: <think>The user is asking me to say...`"
   - "`providers-registry.json:374` carried `\"api_base\": \"https://opencode.ai/zen/v1\"` and is the **only** place in the rig that ever said `/zen/v1`; `model-plan:51`, `model-score:52`, `model-probe:79`, `model-catalog:327` and `opencode-usage:38` all hardcode `/zen/go/v1`"
-  - "`/zen/v1` has been the registry's only value since the repo's first commit, `b32c6fb`, 2026-09-10 - it predates `rig-model-24` and is unrelated to it"
+  - "`/zen/v1` has been the registry's only value since the repo's first commit, `b32c6fb` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…»), 2026-09-10 - it predates `rig-model-24` and is unrelated to it"
   - "`provider-state` probes only a provider whose `calls` is zero, and OpenCode's is structurally zero: it resells under the vendors' own names so the spend log holds `poolside/...` and `cohere/...` rows that never match the basket (`provider-state:325`) - so the wrong-door probe fired on every single run"
   - "the verdict that reached the planner: `model-plan:724` classes 401 as permanent, and `failing_providers()` returned `{'opencode-go': 'HTTP 401 - the key is refused'}` against 21 live deployments - `plan`, `code`, `review`, `reasoning`, `plan-paid`, `plan-fb1/2`, `plan-paid-fb3/5`, `reasoning-paid{,-cheap,-value}`, `review-paid` and the rest of those chains"
   - "it never fired only because `model-plan:2329` re-adds the basket on the very next line, `enabled |= paid_providers` - `journalctl` holds **0** occurrences of the `is refusing everything` line the planner would have printed"
@@ -110,7 +110,7 @@ was hiding it.
 Same lane, unrelated cause, and this one is older. `rig-model-24` was a stale daily-limit deny plus a
 local floor the container could not load; it touched no credential and no endpoint. This is the provider
 behind that lane being *probed* at the wrong URL, and `/zen/v1` has been the registry's only value since
-the repo's first commit, `b32c6fb` (2026-09-10). Nothing done last night caused it or could have.
+the repo's first commit, `b32c6fb` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…») (2026-09-10). Nothing done last night caused it or could have.
 
 ## The fix, in two halves
 

@@ -77,7 +77,7 @@ evidence:
     in). Test conversation, reviewer conversations, worktree, branch, room key, and the Telegram topic
     itself all removed after."
   - "A git-mechanics mistake, caught and only partly fixable after the fact: the first commit
-    (`4056acc`) was built by staging an isolated, HEAD-based diff via `git add`, restoring the working
+    (`4056acc` (archive: «Native worktree branch rename + tags, and an independent review…»)) was built by staging an isolated, HEAD-based diff via `git add`, restoring the working
     tree to its pre-existing (unrelated-backlog-carrying) state, and then running `git commit -- <the
     two files>` - which, per git's own documented behaviour, re-adds the *working tree's current
     content* for any path named on its command line rather than committing what was staged for it. The
@@ -85,7 +85,7 @@ evidence:
     rendering, none of it touched by this task) and bridge.py's own unrelated same-night
     spend-attribution rewrite, rather than the isolated diff the commit message describes. Caught by
     diffing the actual commit against its parent after the fact (`git show --stat`), not before pushing
-    - already pushed by the time it was found. The one true follow-up commit (`8e84168`, the pointer
+    - already pushed by the time it was found. The one true follow-up commit (`8e84168` (archive «review-server - fix the worktree pointer so the branch rename in…»), the pointer
     fix) was built correctly, using `git commit --only`, which commits from the index regardless of the
     working tree. Nothing in the swept-in backlog is broken (all of it was already running live,
     unchanged in content, before this commit) - the mistake is one of commit-boundary hygiene and an

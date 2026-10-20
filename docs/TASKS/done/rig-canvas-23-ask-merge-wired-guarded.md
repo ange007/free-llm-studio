@@ -7,7 +7,7 @@ depends_on: []
 evidence:
   - "`ask_merge(cid, projects, branch, title)` (bridge.py:9482, before this patch) had zero callers anywhere
     in the file - confirmed by grep across the whole file and by `git log -p --all -S \"ask_merge(\"`, which
-    shows exactly one commit ever touching it: `b32c6fb`, 2026-09-10, the commit that introduced it. Built,
+    shows exactly one commit ever touching it: `b32c6fb` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…»), 2026-09-10, the commit that introduced it. Built,
     never wired."
   - "`merge_ask_key(cid, projects, branch)` (bridge.py:9354, before this patch) - the head+gate bookkeeping
     key clearly built for exactly this once-only-ask purpose - also had zero callers, confirmed the same

@@ -28,4 +28,4 @@ this task's question, and is still open.
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: 3f22bde9 + bd592181 only a working room holds its project (places.stale, test_only_a_working_room_holds_its_project)
+Evidence: 3f22bde9 (archive: «rig: only a working room holds its project») + bd592181 (archive: «rig: fix the review's defects in 'only a working room holds its…») only a working room holds its project (places.stale, test_only_a_working_room_holds_its_project)

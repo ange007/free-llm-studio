@@ -7,7 +7,7 @@ triage: "`kinds` learned only from refusals (quota_state.py:543,577); no plan/cr
 
 # Read the account's allowance kind where a provider states it: Mistral's plan, NIM's credits, Gemini beyond a 429
 
-Follow-up of `rig-model-2026-10-05-a-models-price-comes-from-its-provider-and-the-paid-switch-only-gates-paid-models` (a585b02).
+Follow-up of `rig-model-2026-10-05-a-models-price-comes-from-its-provider-and-the-paid-switch-only-gates-paid-models` (a585b02 (archive: «feat: a model's price comes from its provider, an unpriced model is…»)).
 
 A model whose listing states no price is free only while the ACCOUNT's allowance kind says free. Today that kind comes from two places only: a refusal's own text (`quota-state.json` `kinds`, written by `quota_gate._learn_kind` from the registry's `adapter.kinds` regexes - one entry has them, Google: a quota metric named for the free tier) and the owner's `free_providers`. So a Gemini key moved to a paid tier is noticed only when a free-tier 429 stops appearing - which is silence, not a reading - and Mistral and NIM are `free_providers` entries nobody re-checks.
 
@@ -20,4 +20,4 @@ A model whose listing states no price is free only while the ACCOUNT's allowance
 
 ## Acceptance
 
-For each of the three: the kind is recorded per (key, model) in `quota-state.json` without a refusal; flipping the account in the fixture flips the model's `free` in the next `model-plan --check`, and the lane membership follows; no provider name in code (the b525c8b test). At most 5 probe calls per provider to find each endpoint.
+For each of the three: the kind is recorded per (key, model) in `quota-state.json` without a refusal; flipping the account in the fixture flips the model's `free` in the next `model-plan --check`, and the lane membership follows; no provider name in code (the b525c8b (archive: «provider_map: one reader of the registry for the gates, the planner…») test). At most 5 probe calls per provider to find each endpoint.

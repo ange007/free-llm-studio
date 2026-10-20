@@ -256,7 +256,7 @@ not by reading the diff.
 
 The 31-finding table in the "Built, 2026-09-14" section above was captured **before** `rig/publish-audit.py`
 got its false-positive fixes, not after: `rig-manifest.py`/`make-rig.sh` landed at 04:05, the audit's
-mDNS/secret/telegram/mail/uuid verifiers landed six minutes later at 04:11 (`4239daf`, this task's own
+mDNS/secret/telegram/mail/uuid verifiers landed six minutes later at 04:11 (`4239daf` (archive: «rig-split-69: the publication gate stops crying wolf, and says what…»), this task's own
 item 1). Nobody re-ran the build against the fixed audit, so the table kept reporting the 11 `datetime.now()`
 false positives as "still open" after they were already closed. Re-running `./rig/make-rig.sh --out
 /tmp/free-llm-rig-check --keep-going` just now, against the audit as it stood before this section's own
@@ -333,7 +333,7 @@ in the repository). The live, current orphan list is:
 
 `rig_origin.py` matches the earlier description. `rig-api.service` does not - it is new since whatever
 state the earlier description was written from, landed by this session's own `rig-api`/`rig-panel-75`
-work (`a834c8f`, `323ec8f`). This is exactly the caution the dispatching instructions asked for: the
+work (`a834c8f` (archive: «rig-api: deployed live, reviewed independently, one deploy-time bug…»), `323ec8f` (archive: «rig-api: narrow gateway control endpoint for non-secret signin actions»)). This is exactly the caution the dispatching instructions asked for: the
 plan's own account of "what's left" had already drifted from a live regeneration by the time this pass
 started, and reading the file's prose was not enough - only re-running the script caught it.
 
@@ -388,7 +388,7 @@ This pass was briefed from this task's *original* text: build a module/namespace
 repository would hold. Both were already true asks when this task was opened. Neither is still open.
 
 **The panel boundary.** `rig-panel-70` (`depends_on: [rig-split-69]`, closed 2026-09-14, merged to `main`
-at `5be86d3` "merge rig-panel-70 integration gate from isolated worktree agent") answered the "module
+at `5be86d3` (archive: «merge rig-panel-70 integration gate from isolated worktree agent») "merge rig-panel-70 integration gate from isolated worktree agent") answered the "module
 boundary" question directly and rejected it, on the record, with reasons: *"Split the panel into two now.
 The right destination, the wrong moment: the API the two halves would talk over does not exist yet, so
 splitting means inventing it under pressure."* It chose a runtime gate instead - `ROOM_PATHS`,
@@ -401,7 +401,7 @@ necessary, that is the signal `rig-split-69` is due, not that another flag is."*
 Checked against the live worktree, not just the task file's prose: `devtools-stacks/host-scripts/review-server`
 in this checkout already has `ROOM_PATHS`, `rooms_state()`, `RoomsAbsent` and the two `if parts.path in
 ROOM_PATHS and not rooms_present()` gate sites (lines 1815, 7619, 7766 as of this pass). `git merge-base
---is-ancestor 5be86d3 HEAD` - yes. This worktree's `HEAD` (`53416c8`) *is* `main`'s tip
+--is-ancestor 5be86d3 (archive: «merge rig-panel-70 integration gate from isolated worktree agent») HEAD` - yes. This worktree's `HEAD` (`53416c8 (archive: «pricing task: record the crash-loop that blocks its last verification…»)`) *is* `main`'s tip
 (`git merge-base HEAD main` == `HEAD`). Writing a second, conflicting boundary mechanism into a file that
 is live in production on the panel host, over the top of a gate that was itself reasoned through, tested
 both ways against the running panel, and installed with md5 verification, would not be "finishing" this
@@ -414,7 +414,7 @@ the three-repo model this task opened with into something simpler and safer... T
 already exists - it is this one (`free-llm`...). Nothing is extracted, nothing is rewritten."* The
 inventory this pass was asked to draft would have been an inventory for a repository the owner already
 decided, in writing, in this same file, not to create. `rig/rig-manifest.py` / `rig/make-rig.sh` (merged
-`7bb5d25`, `b59e3a5`) and `rig/core-manifest.py` / `rig/make-core.sh` are the thing that replaced it -
+`7bb5d25` (archive: «rig-split-69: the integration half gets a manifest and a build, and…»), `b59e3a5` (archive: «rig-split-69: triage the two files a manifest regeneration left…»)) and `rig/core-manifest.py` / `rig/make-core.sh` are the thing that replaced it -
 manifest-driven, audit-gated generated exports of the two public halves, built and re-built multiple times
 by this task's own later sections, with `rig/publish-audit.py` as the gate. All four scripts and both
 `docs/{core,rig}/manifest.json` outputs are present and committed in this worktree. Writing a private-repo

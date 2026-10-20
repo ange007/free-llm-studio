@@ -20,4 +20,4 @@ The shared 'who acts next' vocabulary already exists (statuses reworked 2026-09-
 
 ## Closed 2026-10-11
 
-Built by 42eb31b2 (the Потребує мене inbox, slice 2) and 89b109d3 ('queue agrees with the inbox, real gave-up causes'): rigcore/panel/inbox.py lists only rows whose next actor is the owner, everything else is the rig's own work on the Зараз page; tests/test_panel_inbox.py and tests/tier3/test_inbox_page.py.
+Built by 42eb31b2 (archive: «panel: Potrebuie mene, the inbox (slice 2): /inbox, /api/inbox…») (the Потребує мене inbox, slice 2) and 89b109d3 (archive) ('queue agrees with the inbox, real gave-up causes'): rigcore/panel/inbox.py lists only rows whose next actor is the owner, everything else is the rig's own work on the Зараз page; tests/test_panel_inbox.py and tests/tier3/test_inbox_page.py.

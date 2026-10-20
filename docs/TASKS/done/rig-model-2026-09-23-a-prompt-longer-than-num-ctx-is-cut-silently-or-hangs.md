@@ -38,4 +38,4 @@ way the local lanes then stop receiving room-sized requests they can only mangle
 
 ## Closed 2026-10-11
 
-Fixed by a7bc333f: every local row is ollama_chat/ with num_ctx 8192 and max_input_tokens 6144, and devtools-stacks/litellm/local_window.py registers the window in litellm.model_cost so a room-sized prompt is filtered out of the local group in 0.0 s and falls back, instead of being cut or hanging.
+Fixed by a7bc333f (archive: «fix: the local model gets one window, and a room-sized prompt skips…»): every local row is ollama_chat/ with num_ctx 8192 and max_input_tokens 6144, and devtools-stacks/litellm/local_window.py registers the window in litellm.model_cost so a room-sized prompt is filtered out of the local group in 0.0 s and falls back, instead of being cut or hanging.

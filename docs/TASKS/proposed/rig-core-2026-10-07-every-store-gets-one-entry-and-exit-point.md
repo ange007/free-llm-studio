@@ -4,7 +4,7 @@ project: free-llm
 source: measurement
 severity: major
 evidence:
-- 'Audit of origin/main e1c3ee4 plus read-only ls/md5sum/grep on 104, 109, 105 and serv1 (2026-10-07). Full inventory
+- 'Audit of origin/main e1c3ee4 (archive «canvas - the room condenser runs on the condense lane, now that the…») plus read-only ls/md5sum/grep on 104, 109, 105 and serv1 (2026-10-07). Full inventory
   in docs/research/2026-10-07-store-inventory.md. Roughly 110 private write sites across four hosts; the same
   `_atomic_write` (same docstring) is copied four times (L/model-guard:60, litellm-unpin:27, model-prune:33,
   model-watch:42). The only helpers several writers share are state.save_state, records.goal_lock/card_update,
@@ -40,7 +40,7 @@ generated_by: measurement
 proposed_on: 2026-10-07
 priority: P2
 estimate_h: 16
-triage: "`rigcore/common/filestore.py`, tests/test_store_entry_and_exit.py, 8a3b12c0 (stores wave 2), 21f97fc0 (mailbox), ratchets persisted-writes/reads. Left: steps 6-11 (gateway stores, task files, env, sandbox, panel reads, strict gua... (2026-10-13)"
+triage: "`rigcore/common/filestore.py`, tests/test_store_entry_and_exit.py, 8a3b12c0 (archive: «stores wave 2: one state merge, settings accessors, mailbox…») (stores wave 2), 21f97fc0 (archive: «fix: a mailbox claim renames under the lock post_note holds, so a…») (mailbox), ratchets persisted-writes/reads. Left: steps 6-11 (gateway stores, task files, env, sandbox, panel reads, strict gua... (2026-10-13)"
 ---
 
 # Every store gets one entry and one exit point

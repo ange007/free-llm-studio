@@ -30,4 +30,4 @@ Add `is_local(route_or_basket)` to `provider_map` (registry `access: local`). Re
 
 ## Closed 2026-10-11
 
-Done by b525c8bc: model-plan has no non-comment 'ollama' line left (grep over the file shows comments only); tests/test_provider_map.py test_the_local_floor_is_the_registry_flag_and_not_a_name and test_a_second_local_runtime_is_the_floor_with_no_code_change use a synthetic access: local registry entry.
+Done by b525c8bc (archive: «provider_map: one reader of the registry for the gates, the planner…»): model-plan has no non-comment 'ollama' line left (grep over the file shows comments only); tests/test_provider_map.py test_the_local_floor_is_the_registry_flag_and_not_a_name and test_a_second_local_runtime_is_the_floor_with_no_code_change use a synthetic access: local registry entry.

@@ -1,5 +1,5 @@
 ---
-status: superseded by rig-model-2026-10-13-a-slow-head-and-its-timeout-retry-eat-the-whole-chain.md (chain-skip rejected, reverted 409a3ad1)
+status: superseded by rig-model-2026-10-13-a-slow-head-and-its-timeout-retry-eat-the-whole-chain.md (chain-skip rejected, reverted 409a3ad1 (archive «revert - chain-skip (review rejected - the spend-log time is the whole…»))
 project: free-llm
 area: gateway (chain_deadline / lane order)
 filed: 2026-10-13

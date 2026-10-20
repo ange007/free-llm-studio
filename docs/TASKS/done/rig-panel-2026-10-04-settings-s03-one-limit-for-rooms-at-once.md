@@ -36,4 +36,4 @@ evidence:
 
 ## Closed 2026-10-11
 
-Done by d45591cd (S03): rooms.max_running (1-4, default 2) is the one limit read by rig-autodispatch, rigcore.dispatch ('межа N' for a Telegram /task) and the dashboard; lowering it never stops a running room. Verified at HEAD: no match for MAX_ACTIVE_TASKS, AUTODISPATCH_MAX_ACTIVE or THROUGHPUT_MAX_ACTIVE under devtools-stacks.
+Done by d45591cd (archive: «settings: one registry, one store, autodispatch mode and…») (S03): rooms.max_running (1-4, default 2) is the one limit read by rig-autodispatch, rigcore.dispatch ('межа N' for a Telegram /task) and the dashboard; lowering it never stops a running room. Verified at HEAD: no match for MAX_ACTIVE_TASKS, AUTODISPATCH_MAX_ACTIVE or THROUGHPUT_MAX_ACTIVE under devtools-stacks.

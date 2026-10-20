@@ -2,7 +2,7 @@
 
 Appendix to `docs/TASKS/proposed/rig-core-2026-10-07-every-store-gets-one-entry-and-exit-point.md`.
 
-Read-only audit of `origin/main` e1c3ee4, plus `ls`/`md5sum`/`grep` on the live hosts (104 gateway, 109 devtools,
+Read-only audit of `origin/main` e1c3ee4 (archive: «canvas: the room condenser runs on the condense lane, now that the…»), plus `ls`/`md5sum`/`grep` on the live hosts (104 gateway, 109 devtools,
 105 app host, serv1). Nothing was run or changed. Line numbers are from e1c3ee4.
 
 Prefixes: `L/` = `devtools-stacks/litellm/`, `RC/` = `devtools-stacks/rig-core/rigcore/`, `HS/` =

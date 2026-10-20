@@ -30,25 +30,25 @@ this commit; two are corrected in part (item 3: only plain assignments are silen
 | S0 golden, S1 in-file deletions, S2a/S2 tooling and skeleton | installed |
 | S3 test shim, `settings`/`state`/`stores` | installed (release R1/R2) |
 | S4-S5 release R1: `quota`, `evidence`, `rows`, `limits`, `scoring`, `local`, `report` | installed |
-| S6-S8 release R2: `eligibility`, `lane_rules` (S6), `ordering` (S7), `marked`, `stability` (S8, prepared by S8a) | installed (`installed` = `db61a055`, release `db61a055905b` on CT 104); `model-plan` 4934 -> 3192 lines; golden byte-identical at every commit; shim ratchet still 44; full suite 4688 passed, 36 skipped; live `--check` diff on CT 104 identical |
-| S9-S10 release R3 (2026-10-12): S9a `writer`, `chain` (moves, `route_missing.said` -> `state.ROUTE_MISSING_SAID` prepared); S9b `chain_for` as four stages and `plan_lane` as `PASSES`; S10a `Run`, `preview`; S10b `write`, `cli` | built on `feat/model-plan-split-s9-s10` (on top of `installed` = `db61a055`), not installed; 11 commits (below); `model-plan` 3192 -> 230 lines (no def or class left in it; 157 lines of text, the rest comments the moves left behind: S11); 20 of 20 modules exist; golden byte-identical at every commit, not re-recorded; shim ratchet still 44; every move commit `rig/rigcore-move-check --package modelplan <previous>` OK; heavy proof of S9b and S10b below |
+| S6-S8 release R2: `eligibility`, `lane_rules` (S6), `ordering` (S7), `marked`, `stability` (S8, prepared by S8a) | installed (`installed` = `db61a055` (archive: «docs: model-plan split status after release R2 (S6-S8)»), release `db61a055905b` on CT 104); `model-plan` 4934 -> 3192 lines; golden byte-identical at every commit; shim ratchet still 44; full suite 4688 passed, 36 skipped; live `--check` diff on CT 104 identical |
+| S9-S10 release R3 (2026-10-12): S9a `writer`, `chain` (moves, `route_missing.said` -> `state.ROUTE_MISSING_SAID` prepared); S9b `chain_for` as four stages and `plan_lane` as `PASSES`; S10a `Run`, `preview`; S10b `write`, `cli` | built on `feat/model-plan-split-s9-s10` (on top of `installed` = `db61a055` (archive: «docs: model-plan split status after release R2 (S6-S8)»)), not installed; 11 commits (below); `model-plan` 3192 -> 230 lines (no def or class left in it; 157 lines of text, the rest comments the moves left behind: S11); 20 of 20 modules exist; golden byte-identical at every commit, not re-recorded; shim ratchet still 44; every move commit `rig/rigcore-move-check --package modelplan <previous>` OK; heavy proof of S9b and S10b below |
 | S11-S14 | not started |
 
 **Release R3 (S9 + S10), what was built and how it was proved.**
 
 | commit | step | what |
 |---|---|---|
-| `a54bb78b` | S9a prep | `route_missing.said` is `state.ROUTE_MISSING_SAID` (in `SINGLETONS`, `FLOWS`; the state-map tool watches it) |
-| `90a2d7b9` | S9a | `writer` (level 8, 20 names) |
-| `4a0685cb` | S9a | `chain` (level 8, 4 names) |
-| `9e4121ab` | S9b | `chain_for` -> `candidates`, `select`, `tail`, `finish`; `plan_lane` -> `PASSES` (7 passes) and `_book`; `tests/test_chain_stages.py` |
-| `1b096c97` | S10a prep | `main()` -> `dry_run`, `gather`, `build_pool`, `prepare_plan`, `plan_lanes`, `plan_marked`, `lane_report`, `check` over a `state.Run` (`Inputs`, `Pool`, `Plan`, later `Draft`) |
-| `09eafe77` | S10a | `preview` (level 9, 8 names) |
-| `d0613815` | S10b prep | the write part of `main()` -> `assemble`, `commit`; `DESCRIPTION` constant |
-| `9be0f9df` | S10b | `write` (level 9, 9 names: `assemble`, `commit`, `adapt_main`, the callback table, the plan-membership document) |
-| `a965577e` | S10b | `cli` (level 10: `main`, `DESCRIPTION`) |
-| `dfc4e980` | tests | `tests/test_run_phases.py` |
-| `3c93c002` | tidy | runs of blank lines squeezed (AST identical) |
+| `a54bb78b` (archive: «model-plan split S9a prep: route_missing's said-set is a run…») | S9a prep | `route_missing.said` is `state.ROUTE_MISSING_SAID` (in `SINGLETONS`, `FLOWS`; the state-map tool watches it) |
+| `90a2d7b9` (archive: «model-plan split S9a: writer (level 8) moves into modelplan») | S9a | `writer` (level 8, 20 names) |
+| `4a0685cb` (archive: «model-plan split S9a: chain (level 8) moves into modelplan») | S9a | `chain` (level 8, 4 names) |
+| `9e4121ab` (archive: «model-plan split S9b: chain_for is four stages and plan_lane is a…») | S9b | `chain_for` -> `candidates`, `select`, `tail`, `finish`; `plan_lane` -> `PASSES` (7 passes) and `_book`; `tests/test_chain_stages.py` |
+| `1b096c97` (archive: «model-plan split S10a prep: main() is phase functions over a Run; the…») | S10a prep | `main()` -> `dry_run`, `gather`, `build_pool`, `prepare_plan`, `plan_lanes`, `plan_marked`, `lane_report`, `check` over a `state.Run` (`Inputs`, `Pool`, `Plan`, later `Draft`) |
+| `09eafe77` (archive: «model-plan split S10a: preview (level 9) moves into modelplan») | S10a | `preview` (level 9, 8 names) |
+| `d0613815` (archive: «model-plan split S10b prep: the write part of main() is assemble and…») | S10b prep | the write part of `main()` -> `assemble`, `commit`; `DESCRIPTION` constant |
+| `9be0f9df` (archive: «model-plan split S10b: write (level 9) moves into modelplan») | S10b | `write` (level 9, 9 names: `assemble`, `commit`, `adapt_main`, the callback table, the plan-membership document) |
+| `a965577e` (archive: «model-plan split S10b: cli (level 10) moves into modelplan») | S10b | `cli` (level 10: `main`, `DESCRIPTION`) |
+| `dfc4e980` (archive: «tests: the contract of a planner run by phase (S10)») | tests | `tests/test_run_phases.py` |
+| `3c93c002` (archive: «model-plan: the runs of blank lines the moves left are squeezed to…») | tidy | runs of blank lines squeezed (AST identical) |
 
 Deviations from the design table, each carried by `tests/golden/modules.py` and `modelplan/__init__.py`: (1) `pool.build(args)` is `preview.build_pool(run)` and
 `chain.plan_all(run)` is `preview.plan_lanes(run)`: the lane loop prints a report row per lane (it needs `ordering.stable_key`, `lead_reasons`), so it
@@ -61,13 +61,13 @@ would change with the module; it is the constant `DESCRIPTION`. Seen and left as
 rejects but `by_provider` is built before it, so it has never changed a chain.
 
 Proof. (1) golden (covers `--apply --no-verify`, `--apply --write` with stubbed verification, `--adapt`): byte-identical at every commit. (2) differential of
-S9b (scratch harness, not committed): the planner of `4a0685cb` against the S9b one over 16 perturbed copies of the golden fixture x 5 command lines: 80
+S9b (scratch harness, not committed): the planner of `4a0685cb` (archive: «model-plan split S9a: chain (level 8) moves into modelplan») against the S9b one over 16 perturbed copies of the golden fixture x 5 command lines: 80
 runs, 65 different outputs, 0 mismatches of exit code, stdout, stderr or any written file; 468 of 509 executable lines of `chain.py` reached. Of
 S9a to the last commit (planner of `4a0685cb` against the last one; the fixture perturbed in the catalogue, bench-big, probe verdicts, usage, the config's
 rows, the key names in `.env` and seven policy numbers) over 12 seeds x 9 command lines (`--check`, `--lanes code --check`, `--apply --no-verify`,
 `--apply --verify`, `--apply --write --no-verify`, `--apply --write`, `--dry-run`, `--adapt`, `--urgent`): 108 runs, 92 different outputs, 0 mismatches.
 (3) live on CT 104, read-only: `rig/model-plan-live-diff --ref <last commit>` (`--check`): exit codes 0/0, stdout 376 lines IDENTICAL, stderr identical, the
-input stores unchanged between the runs; and each of the installed planner (release `db61a055905b`) and the candidate run through
+input stores unchanged between the runs; and each of the installed planner (release `db61a055905b` (archive: «docs: model-plan split status after release R2 (S6-S8)»)) and the candidate run through
 `tests/golden/run_plan.py` against its own COPY of `/etc/litellm` (11457 files; the runner maps every `/etc/litellm` path to the copy and refuses a
 write outside it; one clock, frozen at the present instant, for both): `--check`, `--lanes code --check`, `--dry-run`, `--adapt`, `--apply --no-verify`
 (`config.yaml.proposed` md5 `9bd35207c0a42d0e2a7f3a6cba8a8425`, 39097 bytes, from both) and `--apply --write --no-verify` (config, `.bak-plan`,
@@ -113,7 +113,7 @@ imported by each module that uses them, in the `try/except ImportError` form the
 `_settings.plan_limits` would edit moved text, which the tool's check forbids, and the shim writes a patch of such a name into every package
 module that holds it; (3) `route_missing.said` stays with `route_missing` until S9.
 
-Design only; no code is changed by this document. Measured on the installed line, commit `c446f860`
+Design only; no code is changed by this document. Measured on the installed line, commit `c446f860` (archive: «Close the app-host disk task in code; strip a trailing space that…»)
 (`devtools-stacks/litellm/model-plan`, md5 `7e40608d...`, identical to `/usr/local/bin/model-plan` on CT 104).
 The file is 7216 lines, 402 KB, 248 top-level defs, 119 module constants. The analysis scripts parsed it with
 `ast` (call/reference graph per top-level def, then a proposed module assignment checked for cycles); the
@@ -385,7 +385,7 @@ Each is fixed in the commit that deletes the name; `gateway_store` is shared in 
    `--dry-run`, `--adapt` (config write, exit 10 and 0), `--apply --write --no-verify`, `--apply --write` with verification on (`--write` forces
    `args.verify`, `model-plan:6175`, so the timer path reaches `ask_live` 6399 and `verify_answer`), `--score`. It compares stdout, the exit code and every file
    under the tmp root (`config.yaml`, `.proposed`, `model-limits.json`, `stepped-off.json`, `answer-seen.json`, plan membership, quota kinds, capability-carry
-   store) with the output recorded from `c446f860`. S0 also runs the golden once under `coverage` and commits the unreached lines per future module
+   store) with the output recorded from `c446f860` (archive: «Close the app-host disk task in code; strip a trailing space that…»). S0 also runs the golden once under `coverage` and commits the unreached lines per future module
    (`tests/golden/unreached.json`); a module's unreached branches get a unit test before its move step.
 2. **Full suite on 109** (`rig-test-env`): 4493 passed at the start; a step adds only its own tests. Never run locally.
 3. **Live diff on 104** (`rig/model-plan-live-diff`, `PYTHONHASHSEED=0`): `--check` before/after, and for steps touching the write path `--apply --no-verify` with equal

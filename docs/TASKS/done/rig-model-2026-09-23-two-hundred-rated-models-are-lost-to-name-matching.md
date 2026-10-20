@@ -4,7 +4,7 @@ project: free-llm
 source: analysis
 severity: moderate
 evidence:
-  - "docs/model-rating-sources.md (5537c21), measured against the committed model-catalog.json: of 669
+  - "docs/model-rating-sources.md (5537c21 (archive: «docs: which external model ratings are worth feeding the planner»)), measured against the committed model-catalog.json: of 669
     chat deployments with no quality rating, 221 are rated by BenchLM and lose their rating only because
     `model-catalog`'s `enrich()` cannot match the name. Examples: `deepseek-v4-flash` against BenchLM's
     `-0731` suffix, a leading `~`, dated snapshots. LMArena rates 85 more that BenchLM does not. 363

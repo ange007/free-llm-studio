@@ -23,7 +23,7 @@ evidence:
   - "**`llm-stats` and `model-reliability` still group on bare `custom_llm_provider`,** which said `openai`
     for both `https://opencode.ai/zen/go/v1` (313 calls today, the paid subscription) and
     `https://api.llm7.io/v1` (2 calls, a free 1200/day account). `model-usage-json` was corrected for this
-    today (`7de74d8`) and `llm-stats` has been corrected by this audit
+    today (`7de74d8` (archive: «fix: a service is named by its endpoint, not its protocol»)) and `llm-stats` has been corrected by this audit
     (`rig/.llm-stats-agrees-with-the-policy.py`). **`model-reliability` has not**, and unlike the other two
     its output is consumed: `reliability.json` feeds `model-plan`, so a paid subscription's reliability and
     a free endpoint's are being averaged into one figure that changes routing."
@@ -52,7 +52,7 @@ generated_by: measurement
 proposed_on: 2026-09-22
 priority: P1
 estimate_h: 3
-triage: "llm-stats, model-usage-json (provider_map, b525c8bc) and reliability.json now name the endpoint or prefix; 6 sites still coalesce model_group to model (model-usage-json:47,137, model-repair:284, model-guard:670); no unrouted, no shared helper (2026-10-18)"
+triage: "llm-stats, model-usage-json (provider_map, b525c8bc (archive: «provider_map: one reader of the registry for the gates, the planner…»)) and reliability.json now name the endpoint or prefix; 6 sites still coalesce model_group to model (model-usage-json:47,137, model-repair:284, model-guard:670); no unrouted, no shared helper (2026-10-18)"
 ---
 
 # The spend log has four answers for "who served this call"
@@ -89,7 +89,7 @@ measurement above says it is present on every row that reached a provider, with 
 ## The one already half-fixed, and the one that still matters
 
 `custom_llm_provider = openai` covered two unrelated accounts. `model-usage-json` was corrected today
-(`7de74d8`, "a service is named by its endpoint, not its protocol") and `llm-stats` by this audit. That
+(`7de74d8` (archive: «fix: a service is named by its endpoint, not its protocol»), "a service is named by its endpoint, not its protocol") and `llm-stats` by this audit. That
 leaves **`model-reliability`**, and it is the one whose output is actually consumed - `reliability.json`
 is read by `model-plan`. A paid subscription that answers reliably and a free endpoint that does not are
 currently one number.

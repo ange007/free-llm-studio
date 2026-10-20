@@ -1,6 +1,6 @@
 ---
 title: Panel redesign, stage 0 - the second visual review, with variant D and the phone first
-reviews: docs/research/panel-redesign-2026-10-04 at bad0fb5 (design.md rev. 2, variant-a/b/c/d, shared/)
+reviews: docs/research/panel-redesign-2026-10-04 at bad0fb5 (archive «docs - panel redesign v2 - review fixes in A/B/C, variant D (B plus…») (design.md rev. 2, variant-a/b/c/d, shared/)
 reviewed_on: 2026-10-04
 reviewer: claude-opus-5.5, acting as the rig's owner and daily operator, with no stake in the mocks
 status: review only - no mock file is changed
@@ -21,7 +21,7 @@ must be fixed in the mock and re-shot before slice 2 starts, because the phone i
 
 ## How the screenshots were taken
 
-- The folder was taken from `git archive origin/main` (bad0fb5) into `/tmp/mock2` on LXC 109. The pages were
+- The folder was taken from `git archive origin/main` (bad0fb5 (archive: «docs: panel redesign v2 - review fixes in A/B/C, variant D (B plus…»)) into `/tmp/mock2` on LXC 109. The pages were
   opened through `file://` in headless Chromium (Playwright). No browser ran on the local machine.
 - Sizes: 1440×900 (desktop), and 390×844 and 360×780 (deviceScaleFactor 2, `is_mobile`, touch). Every size was
   shot in light and dark `prefers-color-scheme`. That is 96 measured renders: 4 variants × 4 pages × 3 sizes ×

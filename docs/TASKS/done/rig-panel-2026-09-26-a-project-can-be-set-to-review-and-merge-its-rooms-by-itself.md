@@ -9,15 +9,15 @@ evidence:
   - "Owner request, 2026-09-26: for chosen projects the rig should review a finished room's task and merge it
     by itself. Today every room's ending waits for a person: goal-watch commits the room's work, runs the
     project's own tests, starts an independent reviewer and sends a card, and only the owner's 'merge'
-    (panel or Telegram, one code path since d0724a9) merges."
+    (panel or Telegram, one code path since d0724a9 (archive: «fix: the panel is where a room's card lives, and a merge says what…»)) merges."
   - "Everything an automatic decision would need already exists and is measured per room:
-    - the gate's own test run, which can go green for components since 951cfbb;
+    - the gate's own test run, which can go green for components since 951cfbb (archive «fix - a component room's merge gate can go green»);
     - the reviewer's verdict with findings and severities;
-    - `git merge-tree` against the merge target, the rule from c15d74f (.freellm/branch, else the
+    - `git merge-tree` against the merge target, the rule from c15d74f (archive «fix - a room is cut from, and merged into, the project's working branch») (.freellm/branch, else the
       checked-out branch);
     - the diff size and 'smells' on the card;
     - the key-shape scan on commit;
-    - the check that the main tree is clean, which merges refuse without since d0724a9;
+    - the check that the main tree is clean, which merges refuse without since d0724a9 (archive «fix - the panel is where a room's card lives, and a merge says what…»);
     - the preview build for demo projects."
 acceptance: "for a project the owner switched to auto-merge in the panel, a room whose ending meets every
   condition is merged without a click - shown on its card as 'merged automatically' with the conditions
@@ -128,4 +128,4 @@ room's sandbox), but not exercised by an actual room that tried.
 
 ## Closed 2026-10-11
 
-Built by 2f48f8ac (a project can be set to review and merge its own rooms, per project) and 1f39c931 (an auto-merge project merges a qualifying room's branch by itself, after a delay), with 380e9349 / 8b0cc148 for the conditions (rigcore/merge/policy.py automerge_conditions(); tests/test_auto_merge_conditions.py).
+Built by 2f48f8ac (archive: «feat: a project can be set to review and merge its own rooms, per…») (a project can be set to review and merge its own rooms, per project) and 1f39c931 (archive: «feat: an auto-merge project merges a qualifying room's branch by…») (an auto-merge project merges a qualifying room's branch by itself, after a delay), with 380e9349 (archive: «fix: auto-merge asks whether the review read the diff, and four…») / 8b0cc148 (archive: «fix: automerge_conditions() asks whether the review read the whole…») for the conditions (rigcore/merge/policy.py automerge_conditions(); tests/test_auto_merge_conditions.py).

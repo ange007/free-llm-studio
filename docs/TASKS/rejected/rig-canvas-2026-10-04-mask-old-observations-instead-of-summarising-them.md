@@ -50,7 +50,7 @@ Target corrected by the verifier from sixteen-million to this task: its acceptan
 
 ## Closed 2026-10-13: no-go by measurement
 
-Built and reviewed on branch `p1-masking` (2ea3c866, b6c62421, a090b5f6). Not installed. An offline simulation over 70 rooms, 12k calls and 7 days, using the real masking code:
+Built and reviewed on branch `p1-masking` (2ea3c866 (archive: «canvas: observation mask in blocks, review fixes (lever A)»), b6c62421 (archive: «canvas-agent-profiles: default points at the existing serverkit-app…»), a090b5f6 (archive: «docs: lever A design after review and the offline replay decision…»)). Not installed. An offline simulation over 70 rooms, 12k calls and 7 days, using the real masking code:
 
 | variant | total tokens | uncached per call |
 |---|---|---|

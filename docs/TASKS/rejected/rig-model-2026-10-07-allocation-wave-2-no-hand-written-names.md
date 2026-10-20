@@ -5,7 +5,7 @@ severity: moderate
 # Allocation wave 2: no model or provider is named by hand
 
 ## Why
-Owner, 2026-10-07: «для того щоб цим могли користуватись інші - не має бути ніяких хардкодів по моделям і т.д.» Wave 1 is live (ad0cdbce): spent providers leave every chain until their reset, and unfit models are excluded rather than demoted. These hand-written names remain:
+Owner, 2026-10-07: «для того щоб цим могли користуватись інші - не має бути ніяких хардкодів по моделям і т.д.» Wave 1 is live (ad0cdbce (archive: «fix: the install scripts that pin model-plan and quota-watch follow…»)): spent providers leave every chain until their reset, and unfit models are excluded rather than demoted. These hand-written names remain:
 - `agent_unfit` in the policy, a list of model names written by hand from old measurements;
 - `LEAD_TIER` in `model-plan` (~1807): `exclude_providers: [cloudflare, opencode-go]` in code;
 - policy keys that name providers and models: `exclude_providers`, `admit`, `midchain_unsafe: [google]`, `model_capacity`, `capacity: google: 14400` (it contradicts the measured 20 a day), `paid_fallback_only`.

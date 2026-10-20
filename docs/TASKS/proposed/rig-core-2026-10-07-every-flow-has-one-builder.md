@@ -4,7 +4,7 @@ project: free-llm
 source: measurement
 severity: major
 evidence:
-- 'Audit of origin/main 3fef7ca plus read-only ls/grep/md5sum/systemctl/journalctl on 109 (2026-10-07). Full
+- 'Audit of origin/main 3fef7ca (archive «file - every persisted store gets one entry and one exit point») plus read-only ls/grep/md5sum/systemctl/journalctl on 109 (2026-10-07). Full
   inventory in docs/research/2026-10-07-flow-inventory.md. There are two builders for a room create request:
   rigcore/dispatch.py:434 start_conversation (Telegram, queue, heirs, fix rounds, reviewers, resolvers) and
   review-server:6079 dispatch_task (the panel button and rig-autodispatch, which POSTs to it,
@@ -277,4 +277,4 @@ Steps 0-5 are in code; 6 (brief and goal), 7 (sub-agents) and 8 (strict guard, b
 
 ## Triage note (2026-10-13)
 
-Scope narrowed by the verifier (2026-10-13): steps 1-5 are done (4a43fca8, 21c72db1, ede8175d). Steps 6-8 were never started: `worker_brief` is still in review-server:4049 (step 6); both `devtools-stacks/oh-subagents/` and `devtools-stacks/openhands/oh-subagents/` exist (step 7); tests/flow-builders-ratchet.json still counts 4 create sites in dispatch.py, 2 in canvas.py and 1 in lanes.py, so the guard is not strict with baseline 0 (step 8). Acceptance '1 production create site' is unmet.
+Scope narrowed by the verifier (2026-10-13): steps 1-5 are done (4a43fca8 (archive: «rooms: one builder, one lane owner, one key and one spend header for…»), 21c72db1 (archive: «config: one resolver, one name per setting…»), ede8175d (archive: «tests: flow-builders ratchet guard (create bodies, spend headers…»)). Steps 6-8 were never started: `worker_brief` is still in review-server:4049 (step 6); both `devtools-stacks/oh-subagents/` and `devtools-stacks/openhands/oh-subagents/` exist (step 7); tests/flow-builders-ratchet.json still counts 4 create sites in dispatch.py, 2 in canvas.py and 1 in lanes.py, so the guard is not strict with baseline 0 (step 8). Acceptance '1 production create site' is unmet.

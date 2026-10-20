@@ -20,4 +20,4 @@ to the reviewer.
 
 ## Closed 2026-10-11
 
-Fixed by 3690fd84 (item 5: the regression check ignores the room's own task and plan file); tests/test_regression_check_ignores_the_rooms_own_docs.py.
+Fixed by 3690fd84 (archive: «fix: the rig bugs that kept reviews from ever approving a branch») (item 5: the regression check ignores the room's own task and plan file); tests/test_regression_check_ignores_the_rooms_own_docs.py.

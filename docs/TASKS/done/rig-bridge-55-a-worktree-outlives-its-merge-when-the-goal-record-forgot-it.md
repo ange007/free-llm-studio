@@ -16,7 +16,7 @@ evidence:
     ...-14d01450]` - but its goal record (run-snapshots/14d01450....goal.json) has no `worktree` key.
     Pressing merge for this room would merge the branch, then run only `git branch -D <branch>`, which
     git refuses while that branch is checked out in the still-registered worktree - the exact symptom an
-    earlier fix (fc85911) was written to close, closed for one of the two ways the tree is found and not
+    earlier fix (fc85911 (archive: «rig-bridge-45: the bridge releases a tree by the name git wrote down»)) was written to close, closed for one of the two ways the tree is found and not
     the other."
 acceptance: "merging a room whose goal record never got a `worktree` key still releases its worktree
   cleanly - proven by merging pie-js-15 (or a room in the same state) and confirming git worktree list no
@@ -33,7 +33,7 @@ conversation id alone, which is always correct because that is how the tree is n
 `drop_empty_branch()` already has, or a room whose record never carried `worktree` (this rig's own
 current `pie-js-15`, live, right now) merges cleanly and then fails to release its tree - `git branch -D`
 refused while a worktree still checks it out - reproducing the exact "merged work stays looking unfinished
-because its branch would not delete" symptom `fc85911` set out to close.
+because its branch would not delete" symptom `fc85911` (archive: «rig-bridge-45: the bridge releases a tree by the name git wrote down») set out to close.
 
 ## What to check before fixing
 

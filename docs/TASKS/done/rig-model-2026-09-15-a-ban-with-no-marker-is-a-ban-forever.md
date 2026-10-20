@@ -125,7 +125,7 @@ validates with `ast.parse` / `yaml.safe_load`, preserves the mode across `os.rep
 ## Verified live (gateway, LXC 104)
 
 The live `/usr/local/bin/model-daily-cap` was `md5 af2f5e4a5c6511a5b0de985ceb2d7c53`, byte-identical to this
-repo's committed `devtools-stacks/litellm/model-daily-cap` at `32f4ed6` - no drift, nobody else's edit
+repo's committed `devtools-stacks/litellm/model-daily-cap` at `32f4ed6` (archive) - no drift, nobody else's edit
 underneath.
 
 Rehearsed first on copies in `/tmp/dry` on the gateway: the patch applied, ran clean a second time, and the

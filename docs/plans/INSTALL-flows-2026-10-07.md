@@ -1,7 +1,7 @@
 # Install plan - flows wave 3, 2026-10-07 (NOT executed)
 
-Branch `integ-w3b` (= `integ-w3` at `fa98192b`, plus the pre-install review's fixes, plus the `code-lane-v1` commits); code commit `7111e414` (every file below is identical at any later commit
-of the branch that only touches `docs/`). The delta is `git diff --name-only 77441a97 7111e414 -- devtools-stacks` minus what is already live. Nothing in this plan has been run.
+Branch `integ-w3b` (= `integ-w3` at `fa98192b` (archive: «panel: one duration format; a day or more reads as days and hours…»), plus the pre-install review's fixes, plus the `code-lane-v1` commits); code commit `7111e414` (archive: «fix: the review-server route deadline avoids a second literal of the…») (every file below is identical at any later commit
+of the branch that only touches `docs/`). The delta is `git diff --name-only 77441a97 7111e414 -- devtools-stacks` (archive: «docs: install plan rev 2 - staging from the commit, one logged…») minus what is already live. Nothing in this plan has been run.
 
 What the independent pre-install review (NO-GO on `integ-w3`) changed, so that this plan installs the corrected code: the panel's process (review-server) never binds `rigcore._legacy`, so
 state and tables the shared code reads now live in the rigcore module that uses them (`canvas`, `records`, `room`, `git`, `gateway`, `dispatch`) - every panel dispatch used to fail in
@@ -9,7 +9,7 @@ state and tables the shared code reads now live in the rigcore module that uses 
 create retry uses a new conversation id; the bridge waits 20 s (not 240 s) for the panel's room-key route and the panel's mint is bounded under that; rig-autodispatch tries the next candidate when the
 top one's lane fails the gate; a room key's rpm limit is 120 (was 60; busiest measured minutes were 52-58). The review-server unit swap and the `LITELLM_MIRROR` line of the first draft are DROPPED.
 
-Already live, NOT in this plan: the four commits on top of origin/main (`97301244`, `f579eb2a`, `6e619e09` and the md5-pin edits) - `litellm/model-plan` is on 104 with
+Already live, NOT in this plan: the four commits on top of origin/main (`97301244` (archive: «fix: when no head clears both the quality floor and the latency…»), `f579eb2a` (archive: «fix: install pins follow model-plan's speed-before-quality change»), `6e619e09` (archive: «fix: model-plan reads the probe store through tool_probe, and no…») and the md5-pin edits) - `litellm/model-plan` is on 104 with
 md5 `20074fd224e966731a854cd57ab69a05` (= the branch's file at `6e619e09`). The `code-lane-v1` commits change it again: section 8 installs it.
 
 Every live md5 below was read read-only on 2026-10-07 (`ssh root@192.168.1.152 "pct exec 109|104 -- md5sum ..."`, `ssh root@192.168.1.247 md5sum ...`). For every file the live
@@ -45,7 +45,7 @@ Rollback per host: section R.
 ## 0. Staging and the installer (same as INSTALL-stores-2026-10-07.md, new suffix)
 
 ```
-SHA=7111e414                      # the commit that passed tier 1 + 2 (full SHA from `git rev-parse 7111e414`)
+SHA=7111e414                      # (archive: «fix: the review-server route deadline avoids a second literal of the…») the commit that passed tier 1 + 2 (full SHA from `git rev-parse 7111e414`)
 STAGE=/root/rig-stage-flows-20261007
 git archive --format=tar $SHA devtools-stacks | ssh root@192.168.1.152 "pct exec 109 -- bash -c 'mkdir -p $STAGE && tar -x -C $STAGE'"
 git archive --format=tar $SHA devtools-stacks | ssh root@192.168.1.152 "pct exec 104 -- bash -c 'mkdir -p $STAGE && tar -x -C $STAGE'"
@@ -160,11 +160,11 @@ nothing but a freeze of `DEFAULT_LANG`. No `daemon-reload`, no `LITELLM_MIRROR` 
 
 ## 4. 109: rigcore release (no restart by the installer) and the panel restart
 
-The release files of the delta (live = the current release `77441a97ccc7`, via the `rigcore` symlink in `/usr/local/lib/free-llm`; the installer's own precheck compares them with its MANIFEST):
+The release files of the delta (live = the current release `77441a97ccc7` (archive: «docs: install plan rev 2 - staging from the commit, one logged…»), via the `rigcore` symlink in `/usr/local/lib/free-llm`; the installer's own precheck compares them with its MANIFEST):
 
-| repo path (`devtools-stacks/`) | live path (release `77441a97ccc7`) | live md5 | new md5 |
+| repo path (`devtools-stacks/`) | live path (release `77441a97ccc7` (archive: «docs: install plan rev 2 - staging from the commit, one logged…»)) | live md5 | new md5 |
 |---|---|---|---|
-| `rig-core/moves.json` | `/usr/local/lib/free-llm/.rigcore-releases/77441a97ccc7/moves.json` | 219a749083a68879708126f60b9bfb00 | 6f1c0c092f18eab3bf4abc4832ac06fa |
+| `rig-core/moves.json` | `/usr/local/lib/free-llm/.rigcore-releases/77441a97ccc7/moves.json` (archive: «docs: install plan rev 2 - staging from the commit, one logged…») | 219a749083a68879708126f60b9bfb00 | 6f1c0c092f18eab3bf4abc4832ac06fa |
 | `rig-core/rigcore/canvas.py` | `.../rigcore/canvas.py` | 1420619b7da891660884aba04fafb16e | 70229c0cb1987d557d72e6de2fa88659 |
 | `rig-core/rigcore/git.py` | `.../rigcore/git.py` | c4d1754a7ffec5e6845a28b6c624168c | 5997b38530ff754d732066cfd6d6516b |
 | `rig-core/rigcore/records.py` | `.../rigcore/records.py` | 3fc74ee5be4c2f884b5ffa77b288a89e | fc9c2992dc9a2367f6a554f90d517cc6 |
@@ -418,7 +418,7 @@ Want: three lines `floor code|review|reasoning: derived <x>: the <q> quantile of
 - `ls /opt/stacks/oh-telegram/data/run-snapshots | wc -l` is the number `review-server` sees: a room dispatched from the panel leaves a `*.goal.json` there (C-smoke proved it once; every later panel room does it again).
 - **Until the owner-timed `oh-telegram` recreate (section 5) the OLD bridge is still in memory**: the heirs and reviewers it opens keep running on the shared gateway key (no key of their own, attributed only by the
   spend header) and still ask the 240 s route - they get their own keys, and the 20 s wait, only after the recreate. Nothing is broken by that; it is the state `oh-telegram` has today.
-- The tier 1+2 numbers for `7111e414`: 4050 passed, 35 skipped, 0 failed (final HEAD `f1fa327a`, which differs from `7111e414` only in docs/) (`tests --ignore=tests/tier3`, 109 slot `w3b`, 2026-10-07).
+- The tier 1+2 numbers for `7111e414` (archive: «fix: the review-server route deadline avoids a second literal of the…»): 4050 passed, 35 skipped, 0 failed (final HEAD `f1fa327a` (archive: «docs: install plan for the corrected wave 3 and the code lane (no…»), which differs from `7111e414` only in docs/) (`tests --ignore=tests/tier3`, 109 slot `w3b`, 2026-10-07).
 
 ## R. Rollback (per host; every file is backed up as `<file>.bak-flows-20261007`, the log is `/root/rig-bak/flows-20261007.log`)
 

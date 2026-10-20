@@ -4,7 +4,7 @@ project: free-llm
 source: operator
 severity: important
 evidence:
-  - "The last-chance queue (76be699) keys the flag by allowance basket. The OpenRouter card maps to
+  - "The last-chance queue (76be699 (archive: «docs: the last-chance task is done, with its outcome»)) keys the flag by allowance basket. The OpenRouter card maps to
     `openrouter-free`, and the agent's own report says: ticking last chance takes OpenRouter, including its
     :free band, out of every other lane; the status line reads 'last chance: ON for openrouter-free'."
   - "The :free band is 1000 requests a day and heads live lanes: `strong` is led by
@@ -24,7 +24,7 @@ band is one of the strongest free supplies we have.
 
 ## Outcome (2026-09-30)
 
-Built and tested on worktree branch `worktree-agent-ac7d6480a57825d7e` (commit 833b8fa the change, then the two
+Built and tested on worktree branch `worktree-agent-ac7d6480a57825d7e` (commit 833b8fa (archive: «fix: last chance covers a provider's priced band only, its free band…») the change, then the two
 install scripts and this file). **Not installed on any host and not pushed.**
 
 The rule: last chance marks only the PRICED band of a provider that also has a free band (an account filed under

@@ -34,4 +34,4 @@ evidence:
 
 ## Closed 2026-10-11
 
-Done by d45591cd (S02): dispatch.mode (off / dry / on) is a three-way control on /settings, asks once before 'on', keeps the previous value for undo, and rig-autodispatch reads it each tick. Verified at HEAD: no match for rig-autodispatch.conf anywhere under devtools-stacks.
+Done by d45591cd (archive: «settings: one registry, one store, autodispatch mode and…») (S02): dispatch.mode (off / dry / on) is a three-way control on /settings, asks once before 'on', keeps the previous value for undo, and rig-autodispatch reads it each tick. Verified at HEAD: no match for rig-autodispatch.conf anywhere under devtools-stacks.

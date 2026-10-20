@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-10-git-worktrees-and-room-helpers-move
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 3.1): dispatch 20 functions 705 lines - start_conversation (295 lines), canvas_agent_settings, profiles,
   slot_free, queue_task, project_busy; review-server''s dispatch_task (481 lines) is the second path that creates
   a room.'
@@ -30,4 +30,4 @@ Only a move. Unifying the panel's `dispatch_task` with `start_conversation` is a
 
 ## Closed 2026-10-11
 
-Done by afe5c0fa: start_conversation, the agent-settings builders and the slot/queue functions live in devtools-stacks/rig-core/rigcore/dispatch.py. Verified live on 109 (read-only): /usr/local/lib/free-llm/rigcore in the oh-telegram container carries dispatch.py, bridge.py there is md5-equal to the repo's, and docker logs oh-telegram shows no Traceback in the last 3 h while rooms are created through it.
+Done by afe5c0fa (archive: «refactor: rig-core step 11 - room creation moves to rigcore.dispatch»): start_conversation, the agent-settings builders and the slot/queue functions live in devtools-stacks/rig-core/rigcore/dispatch.py. Verified live on 109 (read-only): /usr/local/lib/free-llm/rigcore in the oh-telegram container carries dispatch.py, bridge.py there is md5-equal to the repo's, and docker logs oh-telegram shows no Traceback in the last 3 h while rooms are created through it.

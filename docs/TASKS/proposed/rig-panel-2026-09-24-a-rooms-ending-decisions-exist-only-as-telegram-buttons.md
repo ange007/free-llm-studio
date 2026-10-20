@@ -6,7 +6,7 @@ severity: major
 depends_on:
   - rig-bridge-2026-09-24-the-bridge-does-no-room-work-without-a-bot-token
 evidence:
-  - "`bridge.py` `send_card()` at 6467fc9: `chat, thread = conv_target(cid)`, and `if chat is None: ...
+  - "`bridge.py` `send_card()` at 6467fc9 (archive: «fix: a room ends with a card the owner can open»): `chat, thread = conv_target(cid)`, and `if chat is None: ...
     return False` comes before `card_update()`. With no allowed or paired chat, `main_chat()` is None, so no
     card record is written. `drive_cards()` only acts on recorded cards, so no preview is built either."
   - "`goal-watch.py` sets `merge_asked` only when `b.ask_merge()` returns true, so without a chat it
@@ -18,7 +18,7 @@ evidence:
     `resend_card()`."
   - "What the panel shows of the same state: `item_of()` carries `review_note` as `verdict` and
     `review_ok`. review-server contains no reference to `merge_smells`, `review_findings`, `conflicts`,
-    `review_overruled`, the card or its preview (grep, 6467fc9)."
+    `review_overruled`, the card or its preview (grep, 6467fc9 (archive: «fix: a room ends with a card the owner can open»))."
   - "In progress elsewhere on 2026-09-24: another agent is moving the room-ending card and the merge actions
     into the panel. This file records what the no-Telegram case needs from that work, so the two can be
     checked against each other."
@@ -61,7 +61,7 @@ token (see the dependency).
 
 Related: `docs/telegram-dependency-audit.md` (gap 3).
 
-## Status 2026-09-24 - mostly covered by d0724a9 (`rig/.the-panel-is-where-a-card-lives.py`), not closed
+## Status 2026-09-24 - mostly covered by d0724a9 (archive) (`rig/.the-panel-is-where-a-card-lives.py`), not closed
 
 Covered, measured on LXC 109 with Telegram switched off (`data/telegram.off`) on throwaway room d0c0ffee:
 

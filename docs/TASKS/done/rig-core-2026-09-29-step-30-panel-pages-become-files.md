@@ -6,12 +6,12 @@ severity: important
 depends_on:
 - rig-core-2026-09-29-step-00-a-package-the-bridge-and-the-host-can-both-import
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 2, 8): seven string constants hold ~5,260 lines of HTML/CSS/JS in review-server (PAGE_DASH 2,110, PAGE
   1,267, PAGE_TASKS 757, PAGE_PROVIDERS 742, PAGE_SETTINGS 314, HANDOVER_PAGE 45, ROOMS_PAGE 25).'
 - Of 48 review-server commits since 2026-09-22, 27 edited page strings and 6 edited only page strings, yet each
   needed a Python edit and a service restart.
-- The pages started as *-page.html files spliced into strings by rig/install.py (b32c6fb, 2026-09-10); page_body()
+- The pages started as *-page.html files spliced into strings by rig/install.py (b32c6fb (archive «The rig, as it stands - gateway tooling, canvas, bridge, panel and the…»), 2026-09-10); page_body()
   substitutes three markers at serve time; static files already come from PANEL_STATIC=/usr/local/share/review-panel.
 acceptance: The seven pages are devtools-stacks/review-panel/pages/*.html served through pages.page(name) with an
   mtime reload and the same page_body() markers, gate_fields_missing() and test_review_server_i18n.py read the page
@@ -34,7 +34,7 @@ Taking the inline scripts out into `review-panel/js/` is optional and later.
 
 ## Closed 2026-09-29
 
-Commit `63cdd10`. The seven `PAGE_*`/`HANDOVER_PAGE`/`ROOMS_PAGE` string constants moved to
+Commit `63cdd10` (archive: «refactor: rig-core step 30 - panel pages become files»). The seven `PAGE_*`/`HANDOVER_PAGE`/`ROOMS_PAGE` string constants moved to
 `devtools-stacks/review-panel/pages/{review,dash,tasks,providers,settings,handover,rooms}.html`,
 served by a new `page(name)` loader (`PANEL_PAGES`, mtime-cached). review-server: 15,363 -> 10,113
 lines. `gate_fields_missing()` reads `page("dash")` instead of the old `PAGE_DASH` global.
@@ -63,7 +63,7 @@ Proof:
   before installing; the seven page files installed to `/usr/local/share/review-panel/pages/` with
   md5s equal to the repo; `review-server` swapped by temp file + `os.replace` keeping mode;
   `systemctl restart review-server` - active, no Traceback, no `gate_fields_missing()` warning.
-  Live md5 now matches `63cdd10`'s `review-server` exactly.
+  Live md5 now matches `63cdd10` (archive: «refactor: rig-core step 30 - panel pages become files»)'s `review-server` exactly.
 - **Live before/after page diff, against real production data**: the pre-move `review-server`
   (`git`-archived at the parent commit) run as a second, temporary process on 109 on a different
   port, using the exact same real env as the live systemd unit (`PROJECTS_ROOT=/mnt/mega`,

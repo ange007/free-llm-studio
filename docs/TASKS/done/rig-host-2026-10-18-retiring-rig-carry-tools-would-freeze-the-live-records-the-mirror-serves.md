@@ -35,7 +35,7 @@ the evidence so the step-2 change does not read the design's "retire" as "disabl
 
 ## Closed 2026-10-19
 
-Done by core step 2 (merges d74bb95b, 06:08, and the pins 54eea541 and bd1299c1, 2026-10-19): `devtools-stacks/host-scripts/rig-carry-tools` has `TOOLS="${RIG_CARRY_TOOLS-}"` (empty) and `providers-registry.json` is out of `FILES` (10 records left);
+Done by core step 2 (merges d74bb95b (archive: «Merge installed into feat/core-step2»), 06:08, and the pins 54eea541 (archive: «core: pin 8b9f4734») and bd1299c1 (archive: «core: pin 4b205774»), 2026-10-19): `devtools-stacks/host-scripts/rig-carry-tools` has `TOOLS="${RIG_CARRY_TOOLS-}"` (empty) and `providers-registry.json` is out of `FILES` (10 records left);
 devtools-stacks/litellm holds no tool copies; docs/OPERATOR.md (lines ~473-488) states the order (shrink at step 2, disable the timer only after each record has its own carrier). Live on serv1, read-only 2026-10-19: `/usr/local/bin/rig-carry-tools`
 has the repo md5 (7e20fb99), the unit ran at 15:18 EEST with exit 0 and "carried 10 file(s) from 104 ... (0 skipped as stubs)", the mirror's config.yaml, guard.json and quality-index.json were rewritten at 12:33 UTC, and the mirror checkout's status of
 devtools-stacks/litellm shows only record files (bench*, config.yaml, guard.json, health.json, model-catalog.json, providers*, quality-index.json, reliability.json, usage.json, measured-rating.json), no tool file.

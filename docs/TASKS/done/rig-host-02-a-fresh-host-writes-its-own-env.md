@@ -374,7 +374,7 @@ That regex needs the closing quote on the same line. `stacks-backup`'s `STACKS=`
 across two lines to add `playwright-mcp`, so the `sed` matched nothing, `KNOWN` came out empty, and the
 fallback took over — a list written before `conversation-mcp` existed. The drift the line exists to
 prevent is what it produced, silently, because an empty match and a missing file are the same thing to
-`[ -n "$KNOWN" ]`. Fixed in `72cf4c8`: the assignment is parsed by `awk` from `STACKS="` to the next
+`[ -n "$KNOWN" ]`. Fixed in `72cf4c8` (archive: «rig-host-02: oh-provision was provisioning two fewer stacks than the…»): the assignment is parsed by `awk` from `STACKS="` to the next
 `"` (unit-tested against one-line, two-line, three-line and absent forms), and the fallback now says
 when it was used and names `conversation-mcp`.
 
@@ -519,7 +519,7 @@ Three separate things were found, and none of them is provisioning.
    a listener that will never exist until then. Two fixes are plausible — the bridge serving its webhook
    port even while it waits for a token, or `OH_WEBHOOKS` being written only when a token is present —
    and the first is in `bridge.py`, which this pass was told not to touch. ~~**Left as a decision rather
-   than guessed at.**~~ **Decided, and done in `331e4e2`** — the first of the two, for reasons below,
+   than guessed at.**~~ **Decided, and done in `331e4e2` (archive: «rig-host-02: the webhook listens before Telegram, and unconditionally»)** — the first of the two, for reasons below,
    together with a second half this measurement could not see. See the third pass at the end of this
    file.
 
@@ -552,7 +552,7 @@ the live rig, not on a throwaway.
 
 ### The decision: the bridge listens, and only *processing* waits for a token
 
-`331e4e2`. Of the two plausible fixes, the first — and not because it is the smaller one.
+`331e4e2` (archive: «rig-host-02: the webhook listens before Telegram, and unconditionally»). Of the two plausible fixes, the first — and not because it is the smaller one.
 
 The webhook is a contract between two containers on one docker network. It carries its own credential,
 `WEBHOOK_TOKEN`, which this file's own §1 records is read out of the compose file that sends it precisely
@@ -685,14 +685,14 @@ One clause of the acceptance sentence is not met, and it is not this file's to m
 `rig-host-29`'s grep on fresh host 126 still finds `/usr/local/bin/oh-model-bench:42`
 (`URL = "http://192.168.1.162:4000/v1/chat/completions"`) — literally another rig's gateway, installed by
 `oh-provision` onto every fresh host. Eleven more address values sit beside it. That sweep is
-`rig-host-29`'s subject and two of its fourteen were closed tonight (`484a98e`).
+`rig-host-29`'s subject and two of its fourteen were closed tonight (`484a98e` (archive: «rig-host-29: the bridge's last two addresses, derived rather than…»)).
 
 **This file closes the moment `rig-host-29`'s acceptance grep passes**, and nothing else is owed. Saying
 that is cheaper than moving it to `done/` with a paragraph explaining which part of its acceptance is
 untrue — which is the self-contradicting record `rig-host-29` spent a pass removing from `SKILL.md`.
 
 - [x] move to `done/` when `rig-host-29`'s grep returns only prose. Nothing else outstanding.
-      Done — see the fourth pass below. `oh-model-bench:42` was fixed (`e0db901`) and the whole
+      Done — see the fourth pass below. `oh-model-bench:42` was fixed (`e0db901` (archive: «rig-host-02: the bench's gateway comes from rig.conf, not from one…»)) and the whole
       acceptance re-measured on a throwaway built for it; `rig-host-29` itself closed the same night.
 
 ## Execution log, 2026-09-13 (fourth pass): the last address, and the whole acceptance on one fresh host
@@ -702,7 +702,7 @@ end on a host built from the repositories alone. **LXC 127** (`free-rig-fresh127
 for it from this rig's own `pct create` recipe and **destroyed at the end**; `pct list` is back to 101-104,
 106, 108, 109.
 
-### The last gateway literal (`e0db901`)
+### The last gateway literal (`e0db901` (archive: «rig-host-02: the bench's gateway comes from rig.conf, not from one…»))
 
 `oh-model-bench:42` carried `http://192.168.1.162:4000` — LXC 104, this rig's gateway — and
 `oh-provision:167` installs that file to `/usr/local/bin/oh-model-bench` at 0755 on every host it touches.
@@ -767,11 +767,11 @@ real stacks-backup -> [oh-telegram serverkit-mcp conversation-mcp websearch-mcp 
 one line -> [a b c]   two lines -> [a b c]   three lines -> [a b c]   absent -> []
 ```
 
-`[]` is what makes the fallback loud rather than silent, which was the whole of `72cf4c8`.
+`[]` is what makes the fallback loud rather than silent, which was the whole of `72cf4c8` (archive: «rig-host-02: oh-provision was provisioning two fewer stacks than the…»).
 
 ### The webhook fix, on a fresh host at last
 
-`331e4e2` was measured on 109 and on two throwaway containers. On 127, with **no** `TG_BOT_TOKEN` — the
+`331e4e2` (archive: «rig-host-02: the webhook listens before Telegram, and unconditionally») was measured on 109 and on two throwaway containers. On 127, with **no** `TG_BOT_TOKEN` — the
 normal state of a fresh rig, and the condition that used to cost four failed attempts per event:
 
 ```
@@ -796,12 +796,12 @@ more code files were reverted with it — `room_keys.py` back to `GATEWAY = os.e
 asserting another rig's machines as facts. Every "+" line in that diff was a line one of tonight's commits
 had removed; nothing of value was in the working copy.
 
-It then happened **again to this pass's own commit**: `e0db901` was pushed, and minutes later
+It then happened **again to this pass's own commit**: `e0db901` (archive: «rig-host-02: the bench's gateway comes from rig.conf, not from one…») was pushed, and minutes later
 `oh-model-bench` in the working copy was back to `URL = "http://192.168.1.162:4000/..."` with the
 `.bak-benchgw` file deleted, mode `0600`. Restored from `HEAD` both times.
 
-This is not new — `efa8520` is literally titled *"Put back the six patches this working copy keeps losing
-to the MEGA mirror"* and `f9a1ca3` is another agent doing the same thing to `oh-provision` the same night.
+This is not new — `efa8520` (archive: «Put back the six patches this working copy keeps losing to the MEGA…») is literally titled *"Put back the six patches this working copy keeps losing
+to the MEGA mirror"* and `f9a1ca3` (archive: «rig-canvas-27: restore oh-provision's rig-host-02 content (lost to a…») is another agent doing the same thing to `oh-provision` the same night.
 What this pass adds is the mechanism and the practical rule. Two MEGA clients sync the same cloud folder —
 one in the WSL distribution, one on the hypervisor at `/mnt/pve/mega-domains` — and the hypervisor's copy
 still holds September-5 files and re-uploads them. **So a fresh-host proof must not be built from the MEGA
@@ -815,7 +815,7 @@ destroyed afterwards. The one clause that was untrue when the third pass ended �
 belonging to another rig anywhere on it"* — was `oh-model-bench:42`, fixed here and re-measured to four
 prose lines and no values. The condition the third pass set for closing (*"move to `done/` when
 `rig-host-29`'s grep returns only prose"*) is independently satisfied: `rig-host-29` closed the same night
-in `4bf0beb`, and `0606d21` filled the seven missing `rig.conf` variables on 109 itself.
+in `4bf0beb` (archive: «rig-host-29: closed, proven on a fresh LXC built and destroyed for it»), and `0606d21` (archive: «rig-host-29: fill the 7 missing rig.conf variables on 109 itself») filled the seven missing `rig.conf` variables on 109 itself.
 
 What this file does **not** claim, and belongs elsewhere: a room's *task* being completed correctly. Two
 rooms ran to completion on 127 and both are recorded in `rig-repo-05-core-and-canvas.md`, where the

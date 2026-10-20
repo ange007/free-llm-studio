@@ -4,7 +4,7 @@ project: free-llm
 source: audit
 severity: critical
 evidence:
-  - "`devtools-stacks/oh-telegram/bridge.py` `main()` at 6467fc9: the hook listener starts, then `if not
+  - "`devtools-stacks/oh-telegram/bridge.py` `main()` at 6467fc9 (archive: «fix: a room ends with a card the owner can open»): the hook listener starts, then `if not
     TOKEN:` logs three lines and runs `while True: time.sleep(3600)`. `events_loop()` is started only after
     that gate."
   - "`events_loop()` is the only caller of `take_reviews()`, which consumes everything the panel writes
@@ -70,7 +70,7 @@ result.
 
 Related: `docs/telegram-dependency-audit.md` (gap 1).
 
-## Status 2026-09-24 - partly covered by d0724a9 (`rig/.the-panel-is-where-a-card-lives.py`), not closed
+## Status 2026-09-24 - partly covered by d0724a9 (archive) (`rig/.the-panel-is-where-a-card-lives.py`), not closed
 
 - `main()` with no `TG_BOT_TOKEN` now starts `events_loop()` (take_reviews, collect_reviewer_verdicts with
   its publish_merge_gate, collect_conflict_resolutions, drive_cards) and only then sleeps; `tg()` answers

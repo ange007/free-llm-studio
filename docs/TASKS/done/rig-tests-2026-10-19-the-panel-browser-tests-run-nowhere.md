@@ -7,7 +7,7 @@ priority: P1
 estimate_h: 3
 depends_on: []
 evidence:
-  - "2026-10-19, panel controls ship (852f3ef9): tests/tier3/test_task_controls_page.py was written but never run, because `rig/slot-test` does not run tier 3. tests/tier3/test_projects_page.py and test_task_page.py did not run against the change either; every tier 3 test errored at setup in the agent's slot."
+  - "2026-10-19, panel controls ship (852f3ef9 (archive: «Merge branch 'feat/panel-project-task-controls' into ship/panel»)): tests/tier3/test_task_controls_page.py was written but never run, because `rig/slot-test` does not run tier 3. tests/tier3/test_projects_page.py and test_task_page.py did not run against the change either; every tier 3 test errored at setup in the agent's slot."
   - "The shared venv /root/rig-test-venv on CT 109 has no Playwright. The money-ceiling agent built a private /root/money-pw-venv (playwright 1.63.0) just to run its tier 3 tests by hand."
   - "rig/panel-smoke needs a local `uv run --with playwright`, which the no-local-tests rule forbids on the operator machine. The operator checked the new buttons by hand through the Playwright MCP instead."
   - "testmon (`--affected`) and `--full` never select tier 3, so a page regression ships green."

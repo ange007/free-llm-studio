@@ -4,7 +4,7 @@ project: free-llm
 source: measurement
 severity: major
 evidence:
-  - "2026-09-27 12:17 UTC: room c19f5a55 (components/pie-js, pie-js-12) reached the second ceiling (0f14237,
+  - "2026-09-27 12:17 UTC: room c19f5a55 (components/pie-js, pie-js-12) reached the second ceiling (0f14237 (archive: «fix: a running room past a second ceiling is now handed over like a…»),
     600 calls) and handed over. The bridge logged '7bdc36c3 успадкувала тему 13885 від c19f5a55', and
     7bdc36c3's goal record says inherit_of c19f5a55. But 7bdc36c3's branch is NEW:
     `task/pie-js-12-a-template-is-not--7bdc36c3` at 1d1c40b, 0 commits ahead of `future`. It even uses a
@@ -16,7 +16,7 @@ evidence:
     step in maybe_auto_handover), so the ceiling path takes a different route, or that step fails when the
     predecessor is still running and holds the worktree."
   - "c19f5a55's goal record has task=None, so the panel's existing_task_branch() could not see it. That
-    was patched in review-server 198357d, falling back to the branch name and ranking by commits ahead,
+    was patched in review-server 198357d (archive: «fix: a re-dispatch continues the branch that carries the task's work…»), falling back to the branch name and ranking by commits ahead,
     but the bridge-side cause stands."
   - "The operator stopped and then abandoned 7bdc36c3 (0 commits, clean tree) so that pie-js was not locked
     behind it."
@@ -31,7 +31,7 @@ proposed_on: 2026-09-27
 
 # A ceiling handover cuts a fresh branch
 
-"One branch per task" (9847040) is enforced on dispatch, but not on this handover path. A fallback that
+"One branch per task" (9847040 (archive: «feat: one review item per task, and re-dispatch continues the task's…»)) is enforced on dispatch, but not on this handover path. A fallback that
 silently starts over is worse than a refusal, because the room spends its whole budget redoing work that
 already exists in git.
 

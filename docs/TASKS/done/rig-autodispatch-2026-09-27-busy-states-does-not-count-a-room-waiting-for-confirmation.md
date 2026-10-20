@@ -31,7 +31,7 @@ acceptance: "BUSY_STATES in rig-autodispatch includes \"waiting_for_confirmation
 generated_by: measurement
 proposed_on: 2026-09-27
 status: done
-outcome: "fixed by e270a55: BUSY_STATES in rig-autodispatch includes waiting_for_confirmation (holds the project lock, not a lane); live md5 305363fe = origin/main."
+outcome: "fixed by e270a55 (archive: «fix: rig-autodispatch's daily cap and dispatch gap throttled real…»): BUSY_STATES in rig-autodispatch includes waiting_for_confirmation (holds the project lock, not a lane); live md5 305363fe = origin/main."
 ---
 
 # `BUSY_STATES` does not count a room waiting for confirmation

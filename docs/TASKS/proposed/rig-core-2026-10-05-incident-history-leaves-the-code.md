@@ -6,7 +6,7 @@ severity: moderate
 depends_on: []
 evidence:
   - "docs/research/2026-10-05-structural-review.md §3.3: of ~117,800 lines of non-test code in the planned
-    layout (origin/rig-core-split d78ca22), 25,745 are comment or docstring lines and ~14,430 (12.3%) sit in
+    layout (origin/rig-core-split d78ca22 (archive: «fix: the autoroute removal leaves rig-notify to the critical-notices…»)), 25,745 are comment or docstring lines and ~14,430 (12.3%) sit in
     blocks that tell a dated story (date, task id, room id, 'measured', 'today', 'WHY THIS EXISTS')."
   - "rigcore/common/config.py: 313 of 513 lines are comments; one ~40-line block explains why the i18n helper
     is named tr and which Ukrainian strings were found on the live host on 09-15."

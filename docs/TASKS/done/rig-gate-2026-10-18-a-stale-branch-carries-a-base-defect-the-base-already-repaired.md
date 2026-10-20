@@ -39,6 +39,6 @@ Delivered: `refresh.stale_run` / `gone_from_base`, `gate.tests._stale_run_verdic
 unmeasured, not red, not counted), `result.all_failing_ids` / `failing_files` (the capped reader gave up on exactly this run: 62 failing lines), the `base` item
 for a conflict in `cause.red_gate_reason`, i18n en+uk. Test: tests/test_gate_stale_run_refresh.py (the kontrl-api-41 shape). Rule: docs/OPERATOR.md.
 
-Delivered by afb3b5c8, 458629ac (2026-10-18), docs 5df75ba7.
+Delivered by afb3b5c8 (archive: «gate: a stale branch gets the base merged in (clean merge only, never…»), 458629ac (archive: «gate: the refresh asked before a resume goes through a hook…») (2026-10-18), docs 5df75ba7 (archive: «docs: OPERATOR note on the stale-branch refresh»).
 
 rigcore/gate/refresh.py: stale_site (a red check in a file outside the task's FILES that differs on the base head) triggers refresh_branch, which merges the base head into the branch with git merge-tree first and aborts on conflict, no model call, never into a working room; gate/check.py:393 measures once more on the new head; the record keeps base_refresh and a conflict is named in the next fix round. Test: tests/test_gate_stale_branch_refresh.py (real git repositories, the stale red check turns green with no edit by the room).

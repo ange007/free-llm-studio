@@ -28,7 +28,7 @@ generated_by: measurement
 proposed_on: 2026-09-29
 priority: P1
 estimate_h: 2
-triage: "2026-10-19: clauses 1 and 2 done with tests (outline tool, big-read-guard, deny-generated-reads hook: test_outline_and_big_read_guard, test_deny_generated_reads_hook); clause 3 on installed (1a7cbcfe, 2026-10-18: gate/hygiene.big_file_findings, advisory kind big_file, setting hygiene.big_file_lines default 600, tests/test_hygiene_big_file_warning.py, OPERATOR.md:638; live parity on CT 109). Open: clause 4, the measured per-call prompt p50 drop on the next pie-js stage room - awaiting live proof"
+triage: "2026-10-19: clauses 1 and 2 done with tests (outline tool, big-read-guard, deny-generated-reads hook: test_outline_and_big_read_guard, test_deny_generated_reads_hook); clause 3 on installed (1a7cbcfe (archive: «feat: the hygiene gate warns when a branch adds or grows a source…»), 2026-10-18: gate/hygiene.big_file_findings, advisory kind big_file, setting hygiene.big_file_lines default 600, tests/test_hygiene_big_file_warning.py, OPERATOR.md:638; live parity on CT 109). Open: clause 4, the measured per-call prompt p50 drop on the next pie-js stage room - awaiting live proof"
 ---
 
 # A room reads whole large files into a small model's context

@@ -1,6 +1,6 @@
 # Pre-install review: the state backup (`rig-backup`)
 
-Date: 2026-10-05. This is an independent final review of branch `state-backup` at `1498b24`, read as
+Date: 2026-10-05. This is an independent final review of branch `state-backup` at `1498b24` (archive: «feat: state backup - restic per host, manifests per component, a…»), read as
 `git diff origin/main...1498b24`. The design, the design review, both rebuild drills and the task's
 implementation section were also read.
 

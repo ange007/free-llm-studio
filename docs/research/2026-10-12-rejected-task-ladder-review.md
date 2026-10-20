@@ -1,6 +1,6 @@
-# Review: the ladder of a rejected task (`6a77cb0b..c8f40aec`), 2026-10-12
+# Review: the ladder of a rejected task (`6a77cb0b..c8f40aec` (archive: «Close the task: a baked file is checked inside the container»; «fix: one is_stage; the first fix round test follows the ladder»)), 2026-10-12
 
-Independent review with no prior context. Code read at `c8f40aec`. Read-only checks on LXC 109: goal records in
+Independent review with no prior context. Code read at `c8f40aec` (archive: «fix: one is_stage; the first fix round test follows the ladder»). Read-only checks on LXC 109: goal records in
 `/opt/stacks/oh-telegram/data/run-snapshots`, the goal-watch journal, the gateway's `/model/info`, and the new `parked.ladder_end`/`state_of`
 run against the live records (from a /tmp copy, removed afterwards). Sizing was measured on the 20 open task files of kontrl, vicus,
 libs/* and free-llm. No tests were run.

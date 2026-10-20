@@ -275,7 +275,7 @@ This task stays **open** for those two items.
 ### `bootstrap.sh`'s unconditional write
 
 `bootstrap.sh` was confirmed free (no uncommitted changes, most recent history
-`28e1daa rig-host-29: bootstrap.sh writes APPHOST, the last of the five` - the file-contention reason
+`28e1daa rig-host-29: bootstrap.sh writes APPHOST, the last of the five` (archive) - the file-contention reason
 given in the two previous passes no longer holds). `rig_conf_stanza()`'s `DEFAULT_LANG` case
 (`bootstrap.sh:248-251`) was the one variable in the function with no override path - every sibling case
 reads an already-computed `RIG_*` value that itself honours an environment override

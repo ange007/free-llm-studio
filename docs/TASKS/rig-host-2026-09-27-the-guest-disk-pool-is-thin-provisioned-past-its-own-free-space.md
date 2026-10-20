@@ -32,7 +32,7 @@ generated_by: measurement
 proposed_on: 2026-09-27
 priority: P1
 estimate_h: 3
-triage: "Monitoring only: rig-storage-guard warns at 80% data and 60% metadata, critical at 90% (75e7e87c, 95d0f5d5; test_rig_storage_guard.py) and rig-guest-trim; overcommit and autoextend threshold unchanged, no repo proof of either fix (2026-10-18)"
+triage: "Monitoring only: rig-storage-guard warns at 80% data and 60% metadata, critical at 90% (75e7e87c (archive: «fix: a backup failure names the guest and the error; a daily storage…»), 95d0f5d5 (archive: «fix: a full thin pool can no longer pass silently»); test_rig_storage_guard.py) and rig-guest-trim; overcommit and autoextend threshold unchanged, no repo proof of either fix (2026-10-18)"
 ---
 
 # The guest disk pool is thin-provisioned past its own free space

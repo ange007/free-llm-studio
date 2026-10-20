@@ -32,7 +32,7 @@ generated_by: incident
 proposed_on: 2026-09-22
 priority: P1
 estimate_h: 3
-triage: "Bound (92-memory-max.conf, 4608M), catcher (litellm-engine-watch, 947c18d3) and OOM-kill notice (rig-unit-failed) installed; CT 104 back at 6000 MB; culprit query still never caught or named, no repeat seen (2026-10-18)"
+triage: "Bound (92-memory-max.conf, 4608M), catcher (litellm-engine-watch, 947c18d3 (archive: «feat: a growing Prisma engine is photographed, and an OOM-kill of the…»)) and OOM-kill notice (rig-unit-failed) installed; CT 104 back at 6000 MB; culprit query still never caught or named, no repeat seen (2026-10-18)"
 ---
 
 # A Prisma engine grew to six gigabytes in ten minutes, and nobody knows why

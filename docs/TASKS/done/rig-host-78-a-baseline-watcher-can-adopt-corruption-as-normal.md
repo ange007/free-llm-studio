@@ -8,13 +8,13 @@ evidence:
   - "Measured 2026-09-14: 12 tracked files had silently reverted to pre-fix content, live, on LXC 109
     (kontrl's app-host counterpart, and every other rig host this content reaches) - `devtools-stacks/
     conversation-mcp/server.py` had lost the `CANVAS_SESSION_KEY` auth header wiring
-    (`efa8520` lineage), five `compose.yaml`s and `serverkit-mcp/server.py` had reverted to the
+    (`efa8520` (archive: «Put back the six patches this working copy keeps losing to the MEGA…») lineage), five `compose.yaml`s and `serverkit-mcp/server.py` had reverted to the
     rig-host-29 pattern (hardcoded addresses/hosts back in place of parameterized ones, a
     'refuse-to-guess' credential-risk comment deleted), `oh-model-bench` and `room_keys.py` had lost
     their `rigconf`-derived gateway lookup back to a literal `192.168.1.162:4000` - and two skill files
     had lost their 'verify before trusting this table' warnings, asserting stale topology as fact again."
   - "Independently confirmed, not merely reported: read the actual diff for `oh-model-bench`
-    (`git diff` against `e0db901`) - the entire `_gateway()`/`_this_host_address()` derivation, with a
+    (`git diff` against `e0db901` (archive: «rig-host-02: the bench's gateway comes from rig.conf, not from one…»)) - the entire `_gateway()`/`_this_host_address()` derivation, with a
     docstring explaining why a hardcoded address is exactly the failure this rig keeps re-fixing, was
     stripped and replaced with the literal address. `git show HEAD:.../server.py | md5sum` vs the live
     file on 109 confirmed the live host was running the reverted content, not the committed fix -
@@ -118,7 +118,7 @@ different, apparently successful pass had already restored them (each with its o
 `.bak-restore-20260914` sitting beside it, dated within the same 2026-09-14 14:23-14:26 window,
 confirming the paragraph above rather than contradicting it). **One did not**:
 `/usr/local/bin/oh-model-bench` (source `devtools-stacks/canvas-workspace/oh-model-bench`) was still on
-its pre-`e0db901` lineage - `import rigconf` was present (for `PROJECTS_ROOT`) but the gateway URL was
+its pre-`e0db901` (archive: «rig-host-02: the bench's gateway comes from rig.conf, not from one…») lineage - `import rigconf` was present (for `PROJECTS_ROOT`) but the gateway URL was
 still the literal `http://192.168.1.162:4000/v1/chat/completions`, with no `_gateway()` /
 `_this_host_address()` derivation and no `.bak-restore-20260914` next to it. Restored with an
 idempotent, `ast.parse`-checked Python installer (mode preserved via `os.chmod` before `os.replace`,
@@ -135,7 +135,7 @@ contains three references to `CANVAS_SESSION_KEY`. All six affected stacks (`con
 **One correction to the list.** `devtools-stacks/serverkit-mcp/compose.yaml` was named in this file's
 evidence as one of the reverted five, but it has no `.bak-restore-20260914` and, checked independently,
 `git log --follow -- devtools-stacks/serverkit-mcp/compose.yaml` has exactly **one** commit in its
-entire history (`b32c6fb`, the file's original addition) - there is no earlier or later committed
+entire history (`b32c6fb` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…»), the file's original addition) - there is no earlier or later committed
 version for it to have reverted *to* or *from*. It was never actually corrupted; the five that were are
 `conversation-mcp`, `ntfy`, `playwright-mcp`, `searxng` and `proxy`'s `compose.yaml`s, alongside
 `serverkit-mcp/server.py` (not its compose file) - which is what the prose above already said, and this
@@ -162,7 +162,7 @@ file or report.
 Fetched the **actual** corrupted bytes preserved on LXC 109 in the `.bak-restore-20260914` backups for
 the 10 files that genuinely had one (the 11th, `oh-model-bench`, from the backup this pass's own
 restore just made), plus the one legacy `SKILL.md` copy that has no live deploy path but does have real
-prior history (`git show b32c6fb:...SKILL.md`, its original committed content, confirmed to differ from
+prior history (`git show b32c6fb:...SKILL.md` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…»), its original committed content, confirmed to differ from
 the current tip) - 11 files in total; `serverkit-mcp/compose.yaml` was excluded on purpose, per the
 correction above, since it has no earlier version to replay. Built a scratch work tree with exactly
 these 11 files at their tracked relative paths, pointed `DRIFT_GIT_DIR` at this repo's real object
@@ -175,15 +175,15 @@ there) - the content-history check ran regardless
 mega-revert-watch:
 11 tracked file(s) currently match an EARLIER commit instead of the tip - reverted before this
 watcher's baseline ever saw the good version:
-  devtools-stacks/canvas-workspace/oh-model-bench (matches b32c6fbc2598, 2026-09-10 00:18:16 +0300)
+  devtools-stacks/canvas-workspace/oh-model-bench (matches b32c6fbc2598 (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…»), 2026-09-10 00:18:16 +0300)
   devtools-stacks/conversation-mcp/compose.yaml (matches b32c6fbc2598, 2026-09-10 00:18:16 +0300)
-  devtools-stacks/conversation-mcp/server.py (matches 26564599a8a3, 2026-09-13 00:18:32 +0300)
+  devtools-stacks/conversation-mcp/server.py (matches 26564599a8a3 (archive: «rig-model-13: a room's own gateway key, committed and re-proved on…»), 2026-09-13 00:18:32 +0300)
   devtools-stacks/host-scripts/room_keys.py (matches 26564599a8a3, 2026-09-13 00:18:32 +0300)
   devtools-stacks/ntfy/compose.yaml (matches b32c6fbc2598, 2026-09-10 00:18:16 +0300)
   devtools-stacks/openhands-canvas/skills/self-infrastructure/SKILL.md (matches b32c6fbc2598, ...)
   devtools-stacks/openhands/skills/self-infrastructure/SKILL.md (matches b32c6fbc2598, ...)
-  devtools-stacks/playwright-mcp/compose.yaml (matches 3ee771fc115c, 2026-09-13 01:12:44 +0300)
-  devtools-stacks/proxy/compose.yaml (matches b999af80c147, 2026-09-13 13:13:14 +0300)
+  devtools-stacks/playwright-mcp/compose.yaml (matches 3ee771fc115c (archive: «rig-canvas-27: the canvas stops upgrading itself at 04:10»), 2026-09-13 01:12:44 +0300)
+  devtools-stacks/proxy/compose.yaml (matches b999af80c147 (archive: «rig-canvas-27: pin traefik to the digest it already runs»), 2026-09-13 13:13:14 +0300)
   devtools-stacks/searxng/compose.yaml (matches 3ee771fc115c, 2026-09-13 01:12:44 +0300)
   ... and 1 more (see .../replay-report.json)
 ```

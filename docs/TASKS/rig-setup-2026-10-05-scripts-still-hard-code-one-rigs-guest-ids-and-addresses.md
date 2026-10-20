@@ -3,7 +3,7 @@ generated_by: setup-doc-rewrite
 severity: moderate
 priority: P1
 estimate_h: 2
-triage: "Done for 6 scripts via rigguests.py (e07711ca, test_hypervisor_scripts_read_guest_ids.py); rig-gateway-watch, litellm-usage-push, provider-request-carry, rig-host-memory unit, install.ps1 and canvas-mcp-servers addresses still literal (2026-10-18)"
+triage: "Done for 6 scripts via rigguests.py (e07711ca (archive: «fix: hypervisor scripts read guest ids from RIG_∗_CT / rig.conf…»), test_hypervisor_scripts_read_guest_ids.py); rig-gateway-watch, litellm-usage-push, provider-request-carry, rig-host-memory unit, install.ps1 and canvas-mcp-servers addresses still literal (2026-10-18)"
 ---
 # Scripts still hard-code one rig's guest ids and addresses
 
@@ -14,7 +14,7 @@ falling back to a hostname lookup, then to the ids this rig was written with). T
 the owner's ids or addresses as literals in executable lines, so on another rig they act on the wrong guest
 or the wrong address, quietly.
 
-## Evidence (executable lines, found by grep on origin/main d069dcf)
+## Evidence (executable lines, found by grep on origin/main d069dcf (archive: «settings: test-slot knobs move from the work card to an operator…»))
 
 | script | literal | effect on another rig |
 |---|---|---|

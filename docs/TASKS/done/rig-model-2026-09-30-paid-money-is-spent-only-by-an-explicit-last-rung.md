@@ -37,7 +37,7 @@ has already failed on free models can reach, never a planner that misread the fr
 
 ## Outcome (2026-09-30)
 
-Built and tested on the worktree branch `worktree-agent-adbc2f07a3e7eb19f` (commit `012a81b` the change, then
+Built and tested on the worktree branch `worktree-agent-adbc2f07a3e7eb19f` (commit `012a81b` (archive: «feat: pay-as-you-go money is spent only by an explicit last rung») the change, then
 its two install scripts and this file). **Not installed on any host and not pushed**: the live gateway, panel
 and rooms are untouched; the operator's steps are printed at the end of each install script and listed below.
 
@@ -91,7 +91,7 @@ OpenCode is unchanged: still a normal lane member under its purse; the only new 
 
 **Consequence to know before the owner ticks OpenRouter:** the provider leaves EVERY other lane, its `:free`
 band included; only the queue serves it. `tests/test_worker_ladder.py`'s patch-script test now compares with
-the files as they were when that script shipped (`94edcc0`) instead of the working tree, so a later edit of
+the files as they were when that script shipped (`94edcc0` (archive: «fix: hook name does not collide with handover.clean_round; s3 patch…»)) instead of the working tree, so a later edit of
 model-plan is not that script's failure.
 
 Install (in this order; the scripts print the commands too):

@@ -25,7 +25,7 @@ The deny and the `glm-5.3` denial on NIM (p90 243 s) were decided on latencies t
 retries. Re-measure after the fix before treating NIM's strongest models as unusable. Out of scope: editing
 providers.yaml here (it is the owner's file and is edited from the panel).
 
-## Re-measured 2026-10-04 (operator), after chain_deadline max_retries=0 (4d4508c)
+## Re-measured 2026-10-04 (operator), after chain_deadline max_retries=0 (4d4508c (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…»))
 
 Direct NIM calls, ~22k prompt tokens with one tool, no SDK retries:
 - kimi-k3: 429 on the first try, then 110.8 s, tool call correct.
@@ -35,4 +35,4 @@ The slowness is real on NIM, not the hidden retry. With a 120 s step timeout nei
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: Re-measured 10-04 after 4d4508c0 (commit 2561f95b): denials stand, nothing left
+Evidence: Re-measured 10-04 after 4d4508c0 (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…») (commit 2561f95b (archive: «docs: kimi-k3 and glm-5.3 re-measured without SDK retries - still too…»)): denials stand, nothing left

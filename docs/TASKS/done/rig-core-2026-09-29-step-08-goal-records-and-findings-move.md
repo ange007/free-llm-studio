@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-07-the-canvas-serverkit-and-gateway-clients-move
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 3.1, 3.3): records 62 functions 881 lines (fan-in 10 clusters, 192 in-edges; recall_goal called from 14
   other functions'' modules), findings 13 functions 207 lines, pure.'
 - 'The card store (card_path/card_load/card_update under _CARD_LOCK) is written by both the bridge and goal-watch
@@ -32,7 +32,7 @@ The `bindings` STATE key is reached only through `records` from here on.
 
 ## Closed 2026-09-29
 
-Commit `fecdf78`. 75 functions (1,088 lines) moved: `rigcore/records.py` (62 fn - goal record, tags
+Commit `fecdf78` (archive: «refactor: rig-core step 08 - goal records and findings move»). 75 functions (1,088 lines) moved: `rigcore/records.py` (62 fn - goal record, tags
 mirror, stages, plans, bindings, the card store) and `rigcore/findings.py` (13 fn, pure severity/
 findings parsing). bridge.py: 17,226 -> 16,138 lines. `tests/test_rigcore_layers.py` gained
 `test_only_records_reaches_state_bindings_directly` (an AST check: no module outside `records`
@@ -63,13 +63,13 @@ Proof:
   indirection is already the base state on `origin/main`, not a diff against it any more).
 - **Linux, on 109 itself**, a real `git clone` of a full bundle (the same technique step 07's own
   Outcome established, after a bare `git archive` tar was proven insufficient for the historical-blob
-  regression tests): `rig/run-tests` - tier 1 pytest **1,291 passed/4 skipped** (parent `0c3ff4d`, same
+  regression tests): `rig/run-tests` - tier 1 pytest **1,291 passed/4 skipped** (parent `0c3ff4d` (archive: «docs: move rig-core step 07 to done»), same
   clone technique, freshly re-measured in the same session: 1,289 passed/4 skipped - the parent's
   count plus exactly this step's 2 new tests, `test_rigcore_records_canary.py` and
   `test_rigcore_layers.py::test_only_records_reaches_state_bindings_directly`); tier 1 node --test
   28/28; tier 2 32/32; tier 3 50 passed/2 skipped. All four tiers green.
-- Live parity (`install --ref fecdf78 --source-dir ...` on 109): live md5 checked equal to the parent
-  before installing (`5c7393e2...` for bridge.py, matching `origin/main` at `0c3ff4d`); the
+- Live parity (`install --ref fecdf78 --source-dir ...` (archive: «refactor: rig-core step 08 - goal records and findings move») on 109): live md5 checked equal to the parent
+  before installing (`5c7393e2...` for bridge.py, matching `origin/main` at `0c3ff4d` (archive: «docs: move rig-core step 07 to done»)); the
   container-side `import rigcore` check passed during install; a second `install` printed "already
   installed"; `bridge.py`'s live md5 (`d50647b9...`) matches `git show HEAD:devtools-stacks/oh-telegram/
   bridge.py | md5sum` exactly, and every rigcore module file's live md5 matches the installer's own

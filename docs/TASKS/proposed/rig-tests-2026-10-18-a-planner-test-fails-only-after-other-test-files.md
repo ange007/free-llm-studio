@@ -7,20 +7,20 @@ priority: P2
 estimate_h: 1
 depends_on: []
 evidence:
-  - "CT 109, 2026-10-18, tree = installed (8962aea5 and before it 7e8240f3): tests/test_gateway_review_2026_10_06_planner.py passes alone (18 passed),
+  - "CT 109, 2026-10-18, tree = installed (8962aea5 (archive: «Merge branch 'fix/reviewer-submits' into ship/rvs») and before it 7e8240f3 (archive: «dispatch: the timer stays every 3 minutes; events only start a pass…»)): tests/test_gateway_review_2026_10_06_planner.py passes alone (18 passed),
     but test_a_live_member_of_the_lead_lane_the_cap_would_drop_stays_unless_a_newcomer_is_clearly_better (and once
     test_the_lead_lane_puts_a_route_over_the_head_bound_behind_the_ones_inside_it) fails when run with -n 3 together with the review/dispatch/i18n
-    test files. Not in /root/suite-rac.out, so it appeared with the lanes (547099f6) or cache (e08faf09) installs, which added module-level state
+    test files. Not in /root/suite-rac.out, so it appeared with the lanes (547099f6 (archive: «Merge branch 'fix/lanes-serve-weakest-v2' into ship/lsw»)) or cache (e08faf09 (archive: «Merge branch 'feat/cache-by-model' into ship/cbm»)) installs, which added module-level state
     (lane_served / cache_share snapshots read through stores.load_json_cached)."
   - "The lanes agent also reported test_lead_lane.py failing after some other test files, with or without its own file."
-  - "2026-10-19 baseline of 170fcd62 (rig/slot-test --baseline, chunked, venv): tests/test_copilot_placement.py::test_the_capacity_is_the_quota_states_daily_spread_divided_by_what_a_call_costs
+  - "2026-10-19 baseline of 170fcd62 (archive: «slot-test: a commit the host already holds is not bundled») (rig/slot-test --baseline, chunked, venv): tests/test_copilot_placement.py::test_the_capacity_is_the_quota_states_daily_spread_divided_by_what_a_call_costs
     and ::test_the_models_the_plan_refuses_are_not_placed_and_the_one_it_answers_takes_their_place fail in the chunk and pass alone (9 passed, 2 s)."
 acceptance: "(1) Find the shared state that leaks between test modules (a module cache such as _state._JSON_CACHE, an env var, a patched module left in
   sys.modules) and reset it in a fixture where the module is loaded. (2) Both planner tests pass in the full suite and in the review/dispatch subset
   with -n 3. (3) Regenerate /root/suite-rac.out on CT 109 from the current installed line so comm -13 diffs stop hiding new order-dependent failures."
 generated_by: operator-audit
 proposed_on: 2026-10-18
-triage: "2026-10-19: acceptance 1 and 2 done on installed (6ca70dc2, merge 852cf6ea): the shared state was which copy of provider_map and gateway_store a worker imported first on a host that carries installed copies (CT 109); fixed in tests/conftest.py, 17 failures under -n 3 now pass. Open: acceptance 3, regenerate the failure baseline on the installed line (the newest /var/lib/rig-test-base entry, 20ffa544, predates the fix; rig/slot-test <slot> --baseline is an operator run) and run the reverse and shuffled slices (tests/suitehealth.py --module-order) once on the installed line"
+triage: "2026-10-19: acceptance 1 and 2 done on installed (6ca70dc2 (archive: «tests: one worker no longer grows to 2 GB, and the order-dependent…»), merge 852cf6ea (archive: «Merge branch 'fix/test-suite-health' into ship/atomic»)): the shared state was which copy of provider_map and gateway_store a worker imported first on a host that carries installed copies (CT 109); fixed in tests/conftest.py, 17 failures under -n 3 now pass. Open: acceptance 3, regenerate the failure baseline on the installed line (the newest /var/lib/rig-test-base entry, 20ffa544 (archive: «core step 2: live_lib fixture for the two tests that look for env.py…»), predates the fix; rig/slot-test <slot> --baseline is an operator run) and run the reverse and shuffled slices (tests/suitehealth.py --module-order) once on the installed line"
 ---
 
 # A planner test fails only after other test files

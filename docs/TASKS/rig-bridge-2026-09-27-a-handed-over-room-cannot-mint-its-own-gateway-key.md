@@ -31,7 +31,7 @@ generated_by: rig-triage
 proposed_on: 2026-09-27
 priority: P1
 estimate_h: 1
-triage: "Option b shipped in 4a43fca8: bridge asks the panel (dispatch.request_room_key -> review-server room_key_action), tests test_one_room_builder and test_one_room_builder_panel; live heir with key_alias not shown (2026-10-18)"
+triage: "Option b shipped in 4a43fca8 (archive: «rooms: one builder, one lane owner, one key and one spend header for…»): bridge asks the panel (dispatch.request_room_key -> review-server room_key_action), tests test_one_room_builder and test_one_room_builder_panel; live heir with key_alias not shown (2026-10-18)"
 ---
 
 # A handed-over room cannot mint its own gateway key

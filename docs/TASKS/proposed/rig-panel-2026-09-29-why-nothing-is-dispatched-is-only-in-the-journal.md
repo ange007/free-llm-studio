@@ -4,7 +4,7 @@ project: free-llm
 source: measurement
 severity: major
 evidence:
-  - "2026-09-28/29, three times: rooms stood still and the reason sat only in `journalctl -u rig-autodispatch`. First, 'no lane answers for another 421 min' (a lane pause set by model-guard during a gateway reload). Then twice 'the failure breaker is tripped', where a manual reset re-tripped at once (fixed 4e79ae5). And 'pool: 26 open task(s) - 0 eligible, 13 held, 9 excluded by an uncleared room-outcome-audit mark'."
+  - "2026-09-28/29, three times: rooms stood still and the reason sat only in `journalctl -u rig-autodispatch`. First, 'no lane answers for another 421 min' (a lane pause set by model-guard during a gateway reload). Then twice 'the failure breaker is tripped', where a manual reset re-tripped at once (fixed 4e79ae5 (archive: «fix: clearing the failure breaker no longer re-trips it on the rooms…»)). And 'pool: 26 open task(s) - 0 eligible, 13 held, 9 excluded by an uncleared room-outcome-audit mark'."
   - "The panel has no view of the breaker, the lane pause, the paid purse state or the dispatch pool."
 acceptance: "a 'Стан rig' strip at the top of /dash (and a compact badge in the nav on every page) shows: autodispatch mode, breaker (tripped, since when, on which rooms, with a reset button that calls the documented reset), lane pause (until when, why), gateway_down, paid purse %, agents running now of MAX_ACTIVE, and the dispatch pool summary; /tasks shows per task the pool's own reason it is not eligible (cool-off, held, depends_on, audit mark, project locked); rig-autodispatch writes its last run's pool and reasons to a JSON file the panel reads; proven by tier-2/3 tests and by the live strip matching the journal."
 generated_by: measurement

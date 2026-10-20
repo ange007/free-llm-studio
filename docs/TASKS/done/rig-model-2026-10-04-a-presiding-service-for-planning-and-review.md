@@ -10,7 +10,7 @@ evidence:
   - "docs/research/2026-10-04-design-review-of-the-next-changes.md recommends spending on single-shot planning,
     splitting and review - one good answer is worth a lot there - and not on coding rooms, which make hundreds
     of calls."
-  - "Today the splitter (rigcore/split.py, installed 9d4d98d) asks `strong`; the reviewer choice
+  - "Today the splitter (rigcore/split.py, installed 9d4d98d (archive: «docs: the check and the pre-dispatch split are built, with outcomes»)) asks `strong`; the reviewer choice
     (rigcore/review/independence.py) rotates over free lanes and never considers a paid one; a future scout would
     ask `strong` too. There is no way to say 'this service presides over these three jobs'."
   - "The model for the mechanism exists: `last-chance` (last_chance.py, last_chance_gate.py, last-chance-scrub,
@@ -69,7 +69,7 @@ Design notes written before the build:
 
 ## Outcome (rig, 2026-10-04)
 
-Built on branch `worktree-agent-ab9e4f4b7b4cd18c4` (based on origin/main 9d4d98d; code commit 909515a), not yet installed.
+Built on branch `worktree-agent-ab9e4f4b7b4cd18c4` (based on origin/main 9d4d98d (archive: «docs: the check and the pre-dispatch split are built, with outcomes»); code commit 909515a (archive: «feat: the presiding service - a lead lane for single-shot planning…»)), not yet installed.
 No provider is marked lead.
 
 - **Policy and lane.** `lead: {basket: place}` in providers.yaml, parsed by the same `last_chance.queue/baskets/names_of`
@@ -105,4 +105,4 @@ No provider is marked lead.
   unchanged" guard.
 - **Install.** `rig/.presiding-service-for-planning-and-review-gateway.py` (104) and `...-devtools.py` (109): anchored hunks,
   `.bak-<slug>` copies, live md5 printed against origin/main, exit before writing on any missed hunk. Live md5 of every target
-  matched origin/main 9d4d98d when written.
+  matched origin/main 9d4d98d (archive: «docs: the check and the pre-dispatch split are built, with outcomes») when written.

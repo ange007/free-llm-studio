@@ -12,7 +12,7 @@ evidence:
   - "So the purse's daily pace, which exists to spread paid use over the month, also removes models that do not spend the purse."
 acceptance: "(1) When a provider is paused for a used-up or paced quota window, models its catalog marks free (by the registry's free_marker, no provider names in code) stay eligible for lanes, unless their own calls are measured to move the meter. (2) A test: a paced provider with one free and one paid model plans the free one and leaves the paid one out. (3) Live: on a paced day, `model-plan --apply` lists the Go free models in at least one lane."
 generated_by: operator-audit
-triage: "Items 1-2 done by 825a0d54 (10-17): registry free_marker keeps free models in a spent or paced window, tests in test_spent_provider_is_in_no_chain and test_quota_gate; live check and meter-moves exception remain (2026-10-18)"
+triage: "Items 1-2 done by 825a0d54 (archive: «A spent subscription window no longer takes out the models its…») (10-17): registry free_marker keeps free models in a spent or paced window, tests in test_spent_provider_is_in_no_chain and test_quota_gate; live check and meter-moves exception remain (2026-10-18)"
 ---
 
 The monthly pace of a paid subscription takes its free models out of every lane as well, though they cost the purse nothing.

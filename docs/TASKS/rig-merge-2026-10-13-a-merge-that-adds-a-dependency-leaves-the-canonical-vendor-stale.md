@@ -6,7 +6,7 @@ filed: 2026-10-13
 severity: major
 priority: P1
 estimate_h: 2
-triage: "2026-10-19: PHP done (de0e6dd7, 6a9eae9e: the merge calls sk-run refresh-deps), and app-vendor-guard (2a23e441, installed 2026-10-18, timer every 5 minutes on VM 105) now repairs composer drift after any commit and tells npm drift once per lock. Open: node libs get a notice only (merge/finish.py:368; kontrl 102 and vicus 198 npm packages differ from their locks, told not refreshed), and the live proof (the next manifest-changing merge into php-foundation, @foundation or pie-js needs no manual install) is awaiting live proof"
+triage: "2026-10-19: PHP done (de0e6dd7 (archive: «fix: a merge that changes a library's manifest refreshes the…»), 6a9eae9e (archive: «fix: refresh-deps is PHP only, keeps the owner's lock, and cannot…»): the merge calls sk-run refresh-deps), and app-vendor-guard (2a23e441 (archive: «app-vendor-guard: drift check, refresh-deps for applications…»), installed 2026-10-18, timer every 5 minutes on VM 105) now repairs composer drift after any commit and tells npm drift once per lock. Open: node libs get a notice only (merge/finish.py:368; kontrl 102 and vicus 198 npm packages differ from their locks, told not refreshed), and the live proof (the next manifest-changing merge into php-foundation, @foundation or pie-js needs no manual install) is awaiting live proof"
 ---
 
 # A merge that adds a dependency leaves the canonical vendor stale

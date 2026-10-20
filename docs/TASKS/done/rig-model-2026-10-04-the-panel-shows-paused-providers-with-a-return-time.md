@@ -21,4 +21,4 @@ The data exists (quota-replan.json); the panel does not show it yet.
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: rigcore/panel/allowance.py:53,70-79 reads quota-replan.json `waiting` (a6b8b937); fixture test not seen
+Evidence: rigcore/panel/allowance.py:53,70-79 reads quota-replan.json `waiting` (a6b8b937 (archive: «panel: the lane setting per price class, real-unit quotas, spent/held…»)); fixture test not seen

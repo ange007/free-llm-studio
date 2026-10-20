@@ -29,7 +29,7 @@ generated_by: measurement
 proposed_on: 2026-09-28
 priority: P1
 estimate_h: 5
-triage: "Merge-triggered demo rebuild exists (3f89c836, 267115c5; finish.py:999, sk-run-stacks.sh demo_follow_one; test_a_project_demo_follows_its_base_branch); no panel fresh/stale/build-failed row, no hygiene refusal of rig-read files, no live proof (2026-10-18)"
+triage: "Merge-triggered demo rebuild exists (3f89c836 (archive: «demo stacks follow their project's base branch…»), 267115c5 (archive: «fix: a project demo is built from the committed base head, and a…»); finish.py:999, sk-run-stacks.sh demo_follow_one; test_a_project_demo_follows_its_base_branch); no panel fresh/stale/build-failed row, no hygiene refusal of rig-read files, no live proof (2026-10-18)"
 ---
 
 # A merge leaves the demo stale, and nobody knows

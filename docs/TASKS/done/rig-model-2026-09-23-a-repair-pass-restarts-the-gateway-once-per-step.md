@@ -50,4 +50,4 @@ one file on the host is the race `concurrent-agents-need-worktree-isolation` des
 
 ## Closed 2026-10-11
 
-Fixed by 0f8b8314: model-repair (devtools-stacks/litellm/model-repair, around line 336) now makes one request_plan for all broken tiers of the pass and one restart through the one door that waits, instead of one write and restart per tier (measured before the change: three restarts in three minutes on 2026-10-10 09:36-09:39).
+Fixed by 0f8b8314 (archive: «fix: model-repair asks the planner and never pins; one-shot removal…»): model-repair (devtools-stacks/litellm/model-repair, around line 336) now makes one request_plan for all broken tiers of the pass and one restart through the one door that waits, instead of one write and restart per tier (measured before the change: three restarts in three minutes on 2026-10-10 09:36-09:39).

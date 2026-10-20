@@ -30,4 +30,4 @@ neither run nor proven.
 
 ## Closed 2026-10-11 - duplicate of rig-2026-10-11-a-php-library-room-cannot-run-its-tests-in-its-own-tree
 
-The same gap, built and closed under that id: sk-run phpunit <component> [filter] and install for a PHP package (sk-run line 1196 lists 'npm, install, unit, phpunit' for components; commits 0e271966, 67fb6321, 0e6d5a42), installed on VM 105 and 109.
+The same gap, built and closed under that id: sk-run phpunit <component> [filter] and install for a PHP package (sk-run line 1196 lists 'npm, install, unit, phpunit' for components; commits 0e271966 (archive: «fix: a PHP package's phpunit check is runnable through sk-run, not…»), 67fb6321 (archive: «fix: a PHP package's phpunit check is runnable through sk-run, not…»), 0e6d5a42 (archive: «done: a PHP library room runs its tests in its own tree (sk-run…»)), installed on VM 105 and 109.

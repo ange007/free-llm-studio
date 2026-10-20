@@ -51,7 +51,7 @@ Remove the code from `quota_gate.py` and `litellm-reload`; nothing on disk chang
 ## Outcome
 
 Built and tested on 109 (slot `gw-hold`), NOT installed. Install script `rig/.quota-gate-holds-a-throttled-model.py` (patches
-`/etc/litellm/quota_gate.py` and `/usr/local/bin/llm-stats` only; its from-md5s equal origin/main 59bd11e).
+`/etc/litellm/quota_gate.py` and `/usr/local/bin/llm-stats` only; its from-md5s equal origin/main 59bd11e (archive: «panel batch 5: a decision shows a lasting state, a reviewer room link…»)).
 
 - Inside `quota_gate.py`, no new callback and no new Router wrap. A 429 from a model of `HOLD_PROVIDERS` (`nvidia_nim`) holds the
   pool (key env var NAME, upstream model) for 60 s, doubling to 900 s while the 429s continue (a 429 within one step after the

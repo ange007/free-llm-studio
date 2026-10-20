@@ -25,7 +25,7 @@ entries stay: master's tree says the e2e-60 task is open again and its test is d
 - vicus main tree: the two remaining staged entries are measured and returned to HEAD, with a saved patch.
 
 ## Status 2026-10-11
-- Hook side was already closed by 9eb6cf0c (dispatcher refuses git when deny-git-writes cannot judge); the exact command
+- Hook side was already closed by 9eb6cf0c (archive: «fix: git writes stay refused when the guard cannot judge; split…») (dispatcher refuses git when deny-git-writes cannot judge); the exact command
   and cwd are pinned in tests/test_a_reviewer_checkout_in_the_main_tree_is_refused.py.
 - Root cause of the reviewer standing in the main tree: reviewer.start_reviewer took `home = task_home()` and, when empty or the
   main tree, passed `work_dir=""` plus `parent=cid` - `dispatch.start_conversation` then used the parent's directory or
@@ -36,4 +36,4 @@ entries stay: master's tree says the e2e-60 task is open again and its test is d
 
 ## Closed 2026-10-11
 
-Fixed by 9eb6cf0c (the dispatcher refuses a git command when deny-git-writes cannot judge) and 8b09c57d + 0708b6ee (devtools-stacks/rig-core/rigcore/review/tree.py ensure(): a reviewer gets <CANON_ROOT>/.worktrees/rev-<id>/<leaf>, start_conversation refuses a reviewer outside .worktrees/; tests/test_a_reviewer_checkout_in_the_main_tree_is_refused.py). Live check (read-only, 109): /mnt/mega/vicus has no staged entries (the cached diff is empty; status shows only the untracked file-url-probe.cjs, libs/, test.php), so the two staged entries named in the task are gone, and no .worktrees/rev-* tree is left behind.
+Fixed by 9eb6cf0c (archive: «fix: git writes stay refused when the guard cannot judge; split…») (the dispatcher refuses a git command when deny-git-writes cannot judge) and 8b09c57d (archive: «fix: a reviewer gets its own tree when the task has none, never a…») + 0708b6ee (archive: «test: reviewer tree tests pin the script and the dispatch refusal») (devtools-stacks/rig-core/rigcore/review/tree.py ensure(): a reviewer gets <CANON_ROOT>/.worktrees/rev-<id>/<leaf>, start_conversation refuses a reviewer outside .worktrees/; tests/test_a_reviewer_checkout_in_the_main_tree_is_refused.py). Live check (read-only, 109): /mnt/mega/vicus has no staged entries (the cached diff is empty; status shows only the untracked file-url-probe.cjs, libs/, test.php), so the two staged entries named in the task are gone, and no .worktrees/rev-* tree is left behind.

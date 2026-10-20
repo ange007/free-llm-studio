@@ -63,7 +63,7 @@ Correct `docs/research/2026-09-29-room-context-budget.md` (fixed-part compositio
 
 ## Status, 2026-10-04: installed on 2026-10-03 22:00-22:23 UTC
 
-Installed on LXC 109 (file mtimes, and the md5s equal the repo's at `origin/main` `3da4c7b`):
+Installed on LXC 109 (file mtimes, and the md5s equal the repo's at `origin/main` `3da4c7b` (archive: «docs: the presiding service is built, with its outcome»)):
 `/etc/openhands/worker-tool-profiles.json` `0915bbc2` and `/usr/local/share/oh-skills/01-workspace.md.tmpl`
 `de9d684a` (22:00:23; the rendered `/root/.openhands-canvas/skills/01-workspace.md` is `de9d684a` too),
 `/etc/openhands/worker-suffix.md` `21292bf5`, `/usr/local/bin/canvas-worker-profiles` `8681a285`,
@@ -74,7 +74,7 @@ Installed on LXC 109 (file mtimes, and the md5s equal the repo's at `origin/main
 Not moved to `done/`: the acceptance counts the 5 worker rooms dispatched **after 2026-10-03 22:23 UTC**; none
 had been dispatched by 2026-10-04 02:00. Note: the 2026-10-04 prompt rewrite
 (`rig-prompts-2026-10-04-*`) changes the same skill, suffix, profiles and brief again when it is installed;
-rooms after that install measure both changes together. Commits `3f97b49`, `1f692b7` on branch
+rooms after that install measure both changes together. Commits `3f97b49` (archive: «feat: a worker room starts at 12-20k tokens, not 41-46k»), `1f692b7` (archive: «fix: the worker brief fits 300 words with a long acceptance line») on branch
 `worktree-agent-a4a61de3498397baf`.
 
 **Before.** First call of every keyed room 2026-09-29..10-03 in `LiteLLM_SpendLogs` on 104 (the first call
@@ -134,7 +134,7 @@ invalid-field counts against the 5 rooms before.
 
 ## Condenser threshold lowered (operator, 2026-10-04)
 
-With the fixed prefix at 12-20k (f906fed), the canvas condenser max_tokens went 70000 -> 45000 in /root/.openhands-canvas/settings.json on LXC 109 (backup settings.json.bak-condenser-20261004), propagated by canvas-agent-profiles and canvas-worker-profiles (all profiles report condensing=45000). Why: the 2026-10-04 design review - 99.6% of tokens are prompt tokens and every free provider limits tokens, so a smaller window cuts tokens per call; the smaller prefix keeps the working history about the same as before. settings.json is not in the repo; this note is the record. Measure: median prompt tokens per call and calls per room, before vs after, from the spend log.
+With the fixed prefix at 12-20k (f906fed (archive: «docs: the prefix and skill tasks say what is built, measured and left…»)), the canvas condenser max_tokens went 70000 -> 45000 in /root/.openhands-canvas/settings.json on LXC 109 (backup settings.json.bak-condenser-20261004), propagated by canvas-agent-profiles and canvas-worker-profiles (all profiles report condensing=45000). Why: the 2026-10-04 design review - 99.6% of tokens are prompt tokens and every free provider limits tokens, so a smaller window cuts tokens per call; the smaller prefix keeps the working history about the same as before. settings.json is not in the repo; this note is the record. Measure: median prompt tokens per call and calls per room, before vs after, from the spend log.
 
 ## Closed 2026-10-11
 

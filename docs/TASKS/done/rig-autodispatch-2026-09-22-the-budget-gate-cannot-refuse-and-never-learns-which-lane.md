@@ -45,8 +45,8 @@ acceptance: "with a free provider deliberately over its day capacity in the snap
 generated_by: measurement
 proposed_on: 2026-09-22
 status: done
-outcome: "fixed and proven live 2026-09-22 (commit e6bbcdd 'fix: the budget gate refuses per lane, and
-  can refuse at all', plus follow-up a936bb0); this file's own 'Fixed, 2026-09-22' section records
+outcome: "fixed and proven live 2026-09-22 (commit e6bbcdd (archive: «fix: the budget gate refuses per lane, and can refuse at all») 'fix: the budget gate refuses per lane, and
+  can refuse at all', plus follow-up a936bb0 (archive: «fix: two small, safe pieces of the budget-gate finding»)); this file's own 'Fixed, 2026-09-22' section records
   the installed rig/.the-budget-gate-refuses-per-lane.py (live md5 f81e6e0b842d1ed7791316bda84c9d40)
   and dry-run proofs against doctored snapshots showing per-lane refusal naming the provider and lane,
   and an unreadable percent read as a refusal rather than 0. Re-read 2026-09-27: the file was left in
@@ -136,11 +136,11 @@ profile `default`, `llm_profile_ref: review`, the lane the three rooms died on.
 
 Three new pieces in `rig-autodispatch`: `dispatch_lane()` (asks the canvas), `lane_chain()` (walks
 `model_list` and `router_settings.fallbacks` in the mirrored router config and resolves every deployment
-to a policy service with the same endpoint-to-service tables `model-usage-json` uses, commit `7de74d8`),
+to a policy service with the same endpoint-to-service tables `model-usage-json` uses, commit `7de74d8` (archive: «fix: a service is named by its endpoint, not its protocol»)),
 and `budget_ok(lane, links)` - the same snapshot checks as before, with the headroom maximum taken over
 *this lane's own chain* instead of over every free provider on the rig. Still a maximum, deliberately:
 one live link is enough, because requiring all six links of a fallback chain to have headroom is the
-milder shape of the outage `7fc99d3` fixed. A spent purse still cannot block a lane whose free links
+milder shape of the outage `7fc99d3` (archive: «fix: the purse only blocks when free capacity is gone too») fixed. A spent purse still cannot block a lane whose free links
 have room; it only decides the case where a paid link is the last one left.
 
 Measured, `review`'s chain: 7 deployments over 6 aliases, services `opencode-go`, `nim` and

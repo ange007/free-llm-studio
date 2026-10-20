@@ -4,7 +4,7 @@ project: free-llm
 source: audit
 severity: minor
 evidence:
-  - "`SETUP-NEW-RIG.md` (and `.uk.md`) at 6467fc9: the prerequisites table marks the Telegram bot as
+  - "`SETUP-NEW-RIG.md` (and `.uk.md`) at 6467fc9 (archive: «fix: a room ends with a card the owner can open»): the prerequisites table marks the Telegram bot as
     required ('yes'). 'Four are mandatory: `TG_BOT_TOKEN`, `TG_ALLOWED_CHATS`, `CANVAS_SESSION_KEY`,
     `LITELLM_URL`'. 'merging itself stays a person's decision in Telegram - there is no merge button in any
     panel view, by design' - the review page has a merge button (`decide('merge')`, review-server ~903), and

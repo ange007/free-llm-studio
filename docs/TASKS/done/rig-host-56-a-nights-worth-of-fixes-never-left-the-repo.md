@@ -71,7 +71,7 @@ as seven throughout.
 ### Correction: the `sed` line was already fixed in the mirror
 
 The task asked to "fix `oh-provision`'s `sed` line reading `STACKS=`... so it tolerates the wrapped form."
-Checked `git log -S 'inside=1' -- devtools-stacks/host-scripts/oh-provision`: commit `72cf4c8`
+Checked `git log -S 'inside=1' -- devtools-stacks/host-scripts/oh-provision`: commit `72cf4c8` (archive: «rig-host-02: oh-provision was provisioning two fewer stacks than the…»)
 (`rig-host-02`) already replaced the single-line `sed` with an `awk` scan that reads from the opening
 `STACKS="` to the next `"` across lines, and it is already in the committed mirror - this is exactly the
 gap between "committed" and "deployed" the task is about, not an unfixed bug in the mirror. The stale
@@ -100,7 +100,7 @@ stacks-backup:  DEST="${PROJECTS_ROOT:-/mnt/mega}/${KIT_DIR:-free-llm}/devtools-
 ```
 
 `/etc/rig.conf` on LXC 109 already carries `KIT_DIR=free-llm`, so no rig.conf change was needed to make
-this take effect there. Committed as `99d2f5b`.
+this take effect there. Committed as `99d2f5b` (archive: «rig-host-56: oh-provision and stacks-backup agree on one mirror path»).
 
 ### 2. Committed-but-not-deployed - confirmed for all seven, all seven installed
 
@@ -109,23 +109,23 @@ two versions and read `git log -p` for the file to confirm the mirror side was a
 intentional fix with nothing valuable stranded only on the live copy:
 
 - **oh-provision** (38630B mirror / 7268B live) - live still had the single-line `sed`, the short `KNOWN`
-  fallback missing `conversation-mcp`/`playwright-mcp`, and no `proxy`/`searxng`-first ordering. `36d0fa0`,
-  `ca79435`, `aa777c7`, `f9a1ca3`, `fc52c79`, `72cf4c8`.
+  fallback missing `conversation-mcp`/`playwright-mcp`, and no `proxy`/`searxng`-first ordering. `36d0fa0` (archive: «rig-repo-05: a drop-in that would have hung the notifier on itself…»),
+  `ca79435` (archive: «rig-repo-05: the report reaches the notifier, and the notifier has a…»), `aa777c7` (archive: «rig-repo-05: the installer carries the five things that lived only on…»), `f9a1ca3` (archive: «rig-canvas-27: restore oh-provision's rig-host-02 content (lost to a…»), `fc52c79` (archive: «rig-canvas-27: install rig-notify on 109 instead of the ntfy/telegram…»), `72cf4c8` (archive: «rig-host-02: oh-provision was provisioning two fewer stacks than the…»).
 - **oh-verify-infra** (6998 / 6356) - live still hardcoded `APPHOST=192.168.1.247` and
-  `MCP=http://192.168.1.232:8933/mcp` exactly as the review claimed. `1a8757d`/`da0f71a`/`e0e9fe5`
+  `MCP=http://192.168.1.232:8933/mcp` exactly as the review claimed. `1a8757d` (archive: «rig-host-29: put back e0e9fe5's APPHOST guard, which da0f71a reverted»)/`da0f71a` (archive: «rig-host-29: four addresses a host can work out for itself»)/`e0e9fe5` (archive: «rig-host-29: oh-verify-infra stops guessing another rig's app host»)
   (`rig-host-29`) replaced both with `/etc/rig.conf` reads and a `localhost` derivation (this host
   publishes 8933 itself).
 - **oh-apply-config** (14265 / 12008) - live still printed "there is no separate step here any more" for
-  LLM profiles and never called `canvas-llm-profiles`, exactly as claimed. `a7ae6a2` (`rig-repo-05`) put the
+  LLM profiles and never called `canvas-llm-profiles`, exactly as claimed. `a7ae6a2` (archive) (`rig-repo-05`) put the
   real step 3/3b back, ending in the call live never had.
 - **canvas-llm-profiles** - live hardcoded `GATEWAY = rigconf.get("LITELLM_URL", "http://192.168.1.162:4000")`,
-  this rig's own gateway as the fallback for a rig that never recorded one. `0738f6a` replaced it with a
+  this rig's own gateway as the fallback for a rig that never recorded one. `0738f6a` (archive: «canvas-llm-profiles: into git at last, with no other rig's gateway in…») replaced it with a
   same-host UDP-route derivation, matching `canvas-mcp-servers`'s own pattern.
 - **canvas-verify**, **canvas-lane-follow** - live sent no session key; both now mint/read one from
   `agent-canvas/.env` or the api-key file and send `X-Session-API-Key`, needed once the canvas enforces
-  auth by default (`efa8520`, "the six patches this working copy keeps losing to the MEGA sync").
+  auth by default (`efa8520` (archive: «Put back the six patches this working copy keeps losing to the MEGA…»), "the six patches this working copy keeps losing to the MEGA sync").
   `canvas-lane-follow` and `room-outcome-audit` also gained a `guard.json` contract-version check
-  (`dd13a52`).
+  (`dd13a52` (archive: «rig-repo-05: the three tools that read a core file now name its…»)).
 - **room-outcome-audit** - live was missing only the contract-version guard; no behavioural regression risk.
 
 No file's live copy carried anything not superseded by the mirror (`diff` showed every live-only line was
@@ -176,5 +176,5 @@ carries is found, including `conversation-mcp` and `playwright-mcp`, confirming 
   found, not folded into this task's commit.
 - This working copy lost its first attempt at both the mirror-path patch and this section mid-task -
   uncommitted edits reverted to HEAD between one command and the next, the same "MEGA spreads it both
-  ways" failure `efa8520` names. Recovered by re-applying the (still-present) `.bak-mirror-path-shared`
+  ways" failure `efa8520` (archive: «Put back the six patches this working copy keeps losing to the MEGA…») names. Recovered by re-applying the (still-present) `.bak-mirror-path-shared`
   files and committing each piece immediately rather than batching, per that same lesson.

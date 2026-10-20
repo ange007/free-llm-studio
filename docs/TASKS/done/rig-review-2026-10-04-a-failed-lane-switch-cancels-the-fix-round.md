@@ -21,4 +21,4 @@ of the model (see the shared-budget task).
 
 ## Closed 2026-10-11
 
-Fixed by 3690fd84 (item 2: a lane switch that does not take no longer cancels the fix round; it goes on the current lane and the failure is recorded; auto_fix_rounds counts review rounds only, via rigcore/common/fixbudget.py); tests/test_a_failed_lane_switch_does_not_cancel_the_fix_round.py and tests/test_fix_rounds_are_counted_per_kind.py.
+Fixed by 3690fd84 (archive: «fix: the rig bugs that kept reviews from ever approving a branch») (item 2: a lane switch that does not take no longer cancels the fix round; it goes on the current lane and the failure is recorded; auto_fix_rounds counts review rounds only, via rigcore/common/fixbudget.py); tests/test_a_failed_lane_switch_does_not_cancel_the_fix_round.py and tests/test_fix_rounds_are_counted_per_kind.py.

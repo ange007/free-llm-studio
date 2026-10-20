@@ -7,7 +7,7 @@ depends_on:
   - rig-canvas-2026-09-22-a-roomkey-profile-is-made-for-every-room-and-deleted-for-none
   - rig-apphost-2026-09-22-an-empty-stray-directory-locks-a-library-out-of-serverkit
 evidence:
-  - "Today's per-task agent-profile policy (commit `8064682`) maps `components/*` and `libs/*` to the
+  - "Today's per-task agent-profile policy (commit `8064682` (archive: «fix: a task chooses its own agent profile, and a roomkey profile does…»)) maps `components/*` and `libs/*` to the
     `frontend` profile - `context7` + `websearch`, deliberately **no** `serverkit` - on the reasoning
     that ServerKit manages exactly three applications (`list_apps`: `postgresql`, `vicus`, `kontrl`),
     so eleven of the fourteen projects were being handed a tool server that could never apply to them."

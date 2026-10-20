@@ -146,4 +146,4 @@ reaches-the-hypervisor-by-hand.md`):
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: litellm-local-fixes exists; aa381228; task Result 2026-09-24
+Evidence: litellm-local-fixes exists; aa381228 (archive: «fix: the two local LiteLLM fixes survive an upgrade»); task Result 2026-09-24

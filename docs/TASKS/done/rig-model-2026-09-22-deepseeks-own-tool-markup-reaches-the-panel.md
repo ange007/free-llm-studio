@@ -56,4 +56,4 @@ the patch should be able to tell them apart rather than silently deleting an att
 
 ## Closed 2026-10-11
 
-Fixed by df2b1607: strip_thinking.py now removes DeepSeek's own tool-call markup family (the U+FF5C / U+2581 delimited <｜DSML｜ ...> markers) from display text while an ActionEvent keeps its parsed action; Verified from the commit and the strip code, not re-swept over live rooms.
+Fixed by df2b1607 (archive: «fix: DeepSeek's own tool-call markup reaches the panel as leftover…»): strip_thinking.py now removes DeepSeek's own tool-call markup family (the U+FF5C / U+2581 delimited <｜DSML｜ ...> markers) from display text while an ActionEvent keeps its parsed action; Verified from the commit and the strip code, not re-swept over live rooms.

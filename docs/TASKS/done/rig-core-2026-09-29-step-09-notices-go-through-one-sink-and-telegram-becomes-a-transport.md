@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-08-goal-records-and-findings-move
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 1.2, 3.2): after re-layering, 30 of the 31 upward call edges end in 19 Telegram functions (tg 8 callers;
   md_to_html, clean_markup, split_tables, send_rich_table, md_to_html_table_fallback; is_forum, can_manage_topics,
   create_topic, ensure_topic, revive_topic, bind, arm_conversation; tools_apply/forget/clear; kb_retry, retry_offered;

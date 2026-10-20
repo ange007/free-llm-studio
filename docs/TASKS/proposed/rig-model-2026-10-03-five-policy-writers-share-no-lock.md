@@ -4,7 +4,7 @@
 - **Acceptance 1, done on `installed`.** `gateway_store.plan_lock` is the one lock; `update_config`, `update_policy`, `write_policy` (three-way merge when a run
   probed in between) and `restore_config` take it, read again under it and install atomically. Every script that writes `config.yaml` or
   `providers.yaml` goes through them: `tests/test_single_writer.py` finds no bare write in `devtools-stacks/`, and no `write_config` caller
-  without the lock. `model-bootstrap` was the last one (f6e63117).
+  without the lock. `model-bootstrap` was the last one (f6e63117 (archive: «model-bootstrap writes the starter config under the plan lock; test…»)).
 - **Still open, done in this branch.** (a) `model-prune` rewrote `quarantine.yaml` (the `keep:` list `prune_guard` reads) non-atomically, with no lock,
   from a copy read before minutes of probing: a `keep:` entry added or a `--restore` made in between was erased. It now goes through
   `gateway_store.update_yaml` under the plan lock, and the config row and the quarantine entry change in one hold of the lock. Two

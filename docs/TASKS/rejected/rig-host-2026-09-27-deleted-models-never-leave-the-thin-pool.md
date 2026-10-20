@@ -16,7 +16,7 @@ evidence:
     That is general host maintenance, not part of this rig."
 status: rejected
 closed_on: 2026-10-18
-triage: "Already fixed by 95d0f5d5 (fix: a full thin pool can no longer pass silently, 2026-10-03): host-scripts/rig-guest-trim runs daily at 02:30 (pct fstrim for every running CT, fstrim -a in running VMs, /mnt/backup mounted with discard) and rig-storage-guard runs hourly and sends a critical notice at 90%+ that a muted category cannot silence. Not done: refusing a model pull above a pool threshold - install-local-model.sh runs inside the guest, which cannot see the hypervisor pool, so the hourly guard is the control (2026-10-18)"
+triage: "Already fixed by 95d0f5d5 (archive: «fix: a full thin pool can no longer pass silently») (fix: a full thin pool can no longer pass silently, 2026-10-03): host-scripts/rig-guest-trim runs daily at 02:30 (pct fstrim for every running CT, fstrim -a in running VMs, /mnt/backup mounted with discard) and rig-storage-guard runs hourly and sends a critical notice at 90%+ that a muted category cannot silence. Not done: refusing a model pull above a pool threshold - install-local-model.sh runs inside the guest, which cannot see the hypervisor pool, so the hourly guard is the control (2026-10-18)"
 ---
 
 # Deleted models never leave the thin pool
@@ -39,6 +39,6 @@ couple of model swaps can push the pool back past 80%.
 
 Pulling and then removing a 10+ GiB model leaves `pve/data` data_percent within 1% of where it started.
 
-## Closed 2026-10-18 (triage): already fixed by 95d0f5d5
+## Closed 2026-10-18 (triage): already fixed by 95d0f5d5 (archive: «fix: a full thin pool can no longer pass silently»)
 
-Already fixed by 95d0f5d5 (fix: a full thin pool can no longer pass silently, 2026-10-03): host-scripts/rig-guest-trim runs daily at 02:30 (pct fstrim for every running CT, fstrim -a in running VMs, /mnt/backup mounted with discard) and rig-storage-guard runs hourly and sends a critical notice at 90%+ that a muted category cannot silence. Not done: refusing a model pull above a pool threshold - install-local-model.sh runs inside the guest, which cannot see the hypervisor pool, so the hourly guard is the control
+Already fixed by 95d0f5d5 (archive: «fix: a full thin pool can no longer pass silently») (fix: a full thin pool can no longer pass silently, 2026-10-03): host-scripts/rig-guest-trim runs daily at 02:30 (pct fstrim for every running CT, fstrim -a in running VMs, /mnt/backup mounted with discard) and rig-storage-guard runs hourly and sends a critical notice at 90%+ that a muted category cannot silence. Not done: refusing a model pull above a pool threshold - install-local-model.sh runs inside the guest, which cannot see the hypervisor pool, so the hourly guard is the control

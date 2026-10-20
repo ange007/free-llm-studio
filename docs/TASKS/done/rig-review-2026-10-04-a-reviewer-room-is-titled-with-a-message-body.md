@@ -18,4 +18,4 @@ in all `start_reviewer` callers (`bridge.py:5103,5202,5279,8925,9031`, `goal-wat
 
 ## Closed 2026-10-11
 
-Fixed by 3690fd84 (item 7: the reviewer room is titled from the task id) in rigcore/review/reviewer.py.
+Fixed by 3690fd84 (archive: «fix: the rig bugs that kept reviews from ever approving a branch») (item 7: the reviewer room is titled from the task id) in rigcore/review/reviewer.py.

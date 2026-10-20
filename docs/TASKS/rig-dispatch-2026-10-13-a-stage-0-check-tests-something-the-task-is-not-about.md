@@ -5,7 +5,7 @@ area: split / stage-0 check
 filed: 2026-10-13
 priority: P1
 estimate_h: 0.5
-triage: "Code and unit test shipped (f620c9e0, 09912c26, f65449ee; test_stage0_measurement: command check not a test file, closed when it holds); the live next-measurement-task proof is not recorded (2026-10-18)"
+triage: "Code and unit test shipped (f620c9e0 (archive: «stage 0: a measurement acceptance is checked by its own command…»), 09912c26 (archive: «split: each stage gets its own check, only the last carries the…»), f65449ee (archive: «tests: a measurement stage 0 is check_expect: measures»); test_stage0_measurement: command check not a test file, closed when it holds); the live next-measurement-task proof is not recorded (2026-10-18)"
 ---
 
 # A stage-0 check tests something the task is not about

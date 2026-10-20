@@ -16,9 +16,9 @@ proposed_on: 2026-10-10
 The sweep only sends a fix round to the recommended attempt of a task. `pick_recommended_attempt` (review-server) ranks
 mergeable, then reviewed, then healthy tree, then newest - so a fresh room that died before its first call outranks an
 older room whose review gave one fixable blocker. The findings stay on the older room for days; the newer room never
-sees them. Commit da632a78 puts the last rejected room's findings into every NEW dispatch's brief, which covers rooms
+sees them. Commit da632a78 (archive: «fix: a task's review state follows the task - heirs keep the budget…») puts the last rejected room's findings into every NEW dispatch's brief, which covers rooms
 created from now on; it does not reach a room that already exists.
 
 ## Closed 2026-10-11
 
-Fixed by 6af1b816 ('a reviewed room gets its fix round - recommend the attempt with findings over a dead one, a waiting round holds its place') with b6b5aa30 (heirs keep the budget and ladder, new rooms read the last findings); tests/test_a_reviewed_room_gets_its_fix_round.py. Verified from the commit bodies and test names; not replayed over the six rooms.
+Fixed by 6af1b816 (archive) ('a reviewed room gets its fix round - recommend the attempt with findings over a dead one, a waiting round holds its place') with b6b5aa30 (archive: «fix: a task's review state follows the task - heirs keep the budget…») (heirs keep the budget and ladder, new rooms read the last findings); tests/test_a_reviewed_room_gets_its_fix_round.py. Verified from the commit bodies and test names; not replayed over the six rooms.

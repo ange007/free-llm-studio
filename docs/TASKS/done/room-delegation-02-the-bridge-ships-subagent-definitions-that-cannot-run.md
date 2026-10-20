@@ -39,7 +39,7 @@ acceptance: "a freshly created room calls `TaskAction` with `subagent_type: code
 generated_by: measurement
 proposed_on: 2026-09-21
 status: done
-outcome: "the bridge-side fix (rig/.subagents-load-from-disk-not-from-the-request.py, commit cd85b7f,
+outcome: "the bridge-side fix (rig/.subagents-load-from-disk-not-from-the-request.py, commit cd85b7f (archive: «fix: sub-agent definitions are read from disk, not shipped with every…»),
   2026-09-22) stopped attaching agent_definitions and deleted the litellm_proxy/ rewrite; this file's
   own 'Applied 2026-09-22' note left the required agent-server restart as the remaining unmet half.
   room-delegation-04's proof run (2026-09-22T00:31Z) demonstrates the full acceptance: a freshly
@@ -83,7 +83,7 @@ it when the fix appears not to work.
 
 ## Applied 2026-09-22 — the bridge half
 
-`rig/.subagents-load-from-disk-not-from-the-request.py`, commit `cd85b7f`. Three changes:
+`rig/.subagents-load-from-disk-not-from-the-request.py`, commit `cd85b7f` (archive: «fix: sub-agent definitions are read from disk, not shipped with every…»). Three changes:
 the call site no longer attaches `agent_definitions`; the `"litellm_proxy/" + model` rewrite is deleted so
 a future caller cannot re-poison the registry; `canvas_agent_definitions()` is marked RETIRED with the
 measurement in its docstring. md5 parity repo == host == container `75bf3c429aef3645572943b659c98a50`,

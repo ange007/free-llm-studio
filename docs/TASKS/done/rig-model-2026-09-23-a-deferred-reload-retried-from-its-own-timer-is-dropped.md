@@ -36,4 +36,4 @@ restart it until an unrelated caller shows up. Three times on 2026-09-23 after `
 
 ## Closed 2026-10-11
 
-Fixed by 6cf377ba (same bug as done/rig-model-2026-09-29-the-gateway-leaks-memory-and-a-deferred-reload-never-fires): running_as_pending() reads /proc/self/cgroup so a pending run never stops its own unit and waits out the remaining budget in-process; tests/test_litellm_reload_a_deferred_reload_cancels_itself.py. Live: litellm-reload-pending.service runs show up as 'restarted and ready' lines in litellm-reload-why on 104.
+Fixed by 6cf377ba (archive: «fix: the gateway leaks memory and a deferred reload never fires») (same bug as done/rig-model-2026-09-29-the-gateway-leaks-memory-and-a-deferred-reload-never-fires): running_as_pending() reads /proc/self/cgroup so a pending run never stops its own unit and waits out the remaining budget in-process; tests/test_litellm_reload_a_deferred_reload_cancels_itself.py. Live: litellm-reload-pending.service runs show up as 'restarted and ready' lines in litellm-reload-why on 104.

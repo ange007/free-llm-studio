@@ -66,7 +66,7 @@ Safety harness, all in place before any service started:
 |---|---|
 | 02:02 | `pct config 109`, `lvs`, `pct list`, template list (debian-13-standard on disk), free-address check |
 | 02:03:32 | `pct create 197` and start; link and DNS up; `/mnt/mega` read-only proven |
-| 02:04 | repo (`git archive` of 6ec0036, 145 MB) streamed into `/root/repo` |
+| 02:04 | repo (`git archive` of 6ec0036 (archive: «drill: the gateway rebuilds from zero plus state; fix install.sh and…»), 145 MB) streamed into `/root/repo` |
 | 02:04:34 to 02:05:04 | apt prerequisites, Docker CE from Docker's apt repository (29.8.2, compose 5.6.0; live is 29.8.1 / 5.5.1) |
 | 02:05 to 02:07 | firewall and proof that live hosts, the gateway and Telegram are unreachable |
 | 02:07:28 | declared state restored from live 109 (tar stream; three SQLite files as `iterdump` into new files, `integrity_check` ok); safety edits (`TELEGRAM_OFF`, platform none, mode off) |
@@ -126,7 +126,7 @@ Safety harness, all in place before any service started:
    panel logs `no certificate ... https is off`, has no port 8100, and `/settings` is a full page on 8099, not the
    2172-byte hand-over stub of live. Fix (repo): in the manifest and the doc.
 10. **`bridge.py` in the repo lacks `from rigcore.admission import may_resume`**, which live 109 has (a hot patch whose
-    comment says `754c9a0 called it without importing it`). The rebuilt bridge logged `name 'may_resume' is not
+    comment says `754c9a0 called it without importing it` (archive: «fix: one gate for every start and resume of a room, against…»)). The rebuilt bridge logged `name 'may_resume' is not
     defined` for every review file, three of them every 12 seconds. Fix (repo): the one import line. The file's md5 is
     now equal to live's (`233571e2...`). After pushing it, 0 `may_resume` errors in 40 s.
 11. **`canvas-llm-profiles` waits minutes for an unreachable gateway** (90 s timeouts per lane through a canvas that
@@ -186,7 +186,7 @@ manifests) and in the task `rig-host-2026-10-05-back-up-what-cannot-be-rebuilt-n
 | `/api/inbox`: cards, groups.decide, count, gaveup | 14, 4, 4, 10 | 9, 1, 1, 8 | drift of the notice feed and rooms |
 | `/settings` body | 2172 B (hand-over stub) | 27420 B before the certs, **2172 B after** | equal after GAP 9 |
 | settings store, 20 keys | | | **identical except the two I changed:** `platform` telegram to none, `dispatch.mode` on to off |
-| rigcore | `.rigcore-releases/59e19eb`, 76 `.py` | `.../provision`, 76 `.py` | **md5 table of all 76 files: empty diff.** The release label differs, the content does not |
+| rigcore | `.rigcore-releases/59e19eb` (archive: «feat: critical notices ignore the mute and quiet hours; a daily rig…»), 76 `.py` | `.../provision`, 76 `.py` | **md5 table of all 76 files: empty diff.** The release label differs, the content does not |
 | bridge | running | running, 0 restarts, **0 Traceback** in the boot log and in 40 s after the final `bridge.py`; `TELEGRAM_OFF=1`; hook listener on 8099 inside the container; 0 `may_resume` errors after GAP 10 | ok. Not the same as live in one respect: it released the room bindings (above) |
 | canvas | healthy | `healthy`, `/health` 200, `/api/settings` 200, 0 conversations | ok |
 | `rig-autodispatch --dry-run` pool line | `open 39, projects 7, audit 1, eligible 1, held 33, other 4` (live `last.json`, a real tick) | `39 open task(s) across 7 project(s) - 17 eligible, 1 held, 1 excluded by an uncleared room-outcome-audit mark, 20 excluded for other reasons` | open, projects, audit mark equal; eligible and held differ because live holds 33 for rooms that failed and are not in the scratch; the lane line named the same `review` lane |

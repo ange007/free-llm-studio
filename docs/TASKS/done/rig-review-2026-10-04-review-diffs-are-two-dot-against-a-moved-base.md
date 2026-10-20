@@ -24,4 +24,4 @@ task branch on `$BASE` before the first review as a separate change.
 
 ## Closed 2026-10-11
 
-Fixed by 3690fd84 (item 1): every branch-against-base diff takes its range from rigcore.git.diff_range (base...branch); tests/test_branch_diffs_use_the_merge_base.py.
+Fixed by 3690fd84 (archive: «fix: the rig bugs that kept reviews from ever approving a branch») (item 1): every branch-against-base diff takes its range from rigcore.git.diff_range (base...branch); tests/test_branch_diffs_use_the_merge_base.py.

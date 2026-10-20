@@ -60,7 +60,7 @@ evidence:
     is staged, never `-A`, so CR-only drift elsewhere in a real project's tree is never touched by
     an add-task commit."
   - "Clause 3 proved live on the scratch project, never on a real task. `reset_task_branch()`/
-    `from_scratch` (commit 9847040) had a button added in the review list's own 'Спроби' section
+    `from_scratch` (commit 9847040 (archive: «feat: one review item per task, and re-dispatch continues the task's…»)) had a button added in the review list's own 'Спроби' section
     (`attemptsHtml()`), which used to render only for a task already holding 2+ folded attempts;
     it now always renders once the task has a branch at all, since a first-and-only branch still has
     a head worth resetting. Built a synthetic attempt for the second scratch task (a branch
@@ -80,7 +80,7 @@ evidence:
     (`c4ab4f6b-60bb-4d4d-a3a6-3437168d5244`, a real key minted, real gateway spend $0.0099 across 12
     calls before it was caught). Stopped and deleted through the panel's own room actions
     (`/api/dash/room` stop then delete, key revoked), its worktree removed, its card and the synthetic
-    goal record deleted. This is pre-existing dispatch_task behavior from 9847040, not something this
+    goal record deleted. This is pre-existing dispatch_task behavior from 9847040 (archive: «feat: one review item per task, and re-dispatch continues the task's…»), not something this
     change added or is scoped to alter - noted here rather than filed as a defect, since the button
     only ever reaches it after an explicit two-step confirm, same as an ordinary dispatch would."
   - "Cleanup verified: `components/_scratch-panel-test` deleted entirely from `/mnt/mega`; its
@@ -111,7 +111,7 @@ resolved_by: Claude Opus 5.5 (1M context)
 The owner's settings page listed every directory under Domains with an off/auto-review/auto-merge
 selector, most of which will never see a room. The panel had no way to add a task by hand - only the
 overseer, an agent, or a person editing `docs/TASKS/` directly could create one. And `reset_task_branch()`/
-`from_scratch` (clause 3, commit 9847040) had no button at all - reachable only by naming
+`from_scratch` (clause 3, commit 9847040 (archive: «feat: one review item per task, and re-dispatch continues the task's…»)) had no button at all - reachable only by naming
 `from_scratch` explicitly in a raw request.
 
 ## What changed
@@ -141,7 +141,7 @@ overseer, an agent, or a person editing `docs/TASKS/` directly could create one.
 
 ## Out of scope
 - Porting anything to `free-llm-core` - this is a panel-only change, no gateway file touched.
-- Changing `reset_task_branch()`/`dispatch_task()` themselves (commit 9847040) - only a front-end
+- Changing `reset_task_branch()`/`dispatch_task()` themselves (commit 9847040 (archive: «feat: one review item per task, and re-dispatch continues the task's…»)) - only a front-end
   entry point was added. The observed side effect (a real room starts once the reset succeeds) is
   that function's existing behavior.
 - The stray Telegram topics left by the cleanup (see evidence) - bridge/Telegram-side, not this

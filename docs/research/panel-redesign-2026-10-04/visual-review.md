@@ -1,6 +1,6 @@
 ---
 title: Panel redesign, stage 0 - the operator's visual review of variants A, B and C
-reviews: docs/research/panel-redesign-2026-10-04 at 91ce663 (design.md, index.html, variant-a/b/c)
+reviews: docs/research/panel-redesign-2026-10-04 at 91ce663 (archive «docs - panel redesign stage 0 - three variants to choose from, with…») (design.md, index.html, variant-a/b/c)
 reviewed_on: 2026-10-04
 reviewer: claude-opus-5.5, acting as the rig's owner and daily operator, with no stake in the mocks
 status: review only - no mock file is changed
@@ -13,7 +13,7 @@ know what needs me and what is happening. I read `design.md` first, then looked 
 
 ## How the screenshots were taken
 
-- The mocks are from `git archive 91ce663`, opened through `file://` in headless Chromium (Playwright) on LXC 109.
+- The mocks are from `git archive 91ce663` (archive: «docs: panel redesign stage 0 - three variants to choose from, with…»), opened through `file://` in headless Chromium (Playwright) on LXC 109.
   No browser ran on the local machine.
 - Each of the 13 pages (the index plus 4 pages × 3 variants) was shot at desktop 1440×900 and at phone 390×844
   (deviceScaleFactor 2, touch), in light and in dark `prefers-color-scheme`. Every page was shot full-page as

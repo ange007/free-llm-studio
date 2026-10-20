@@ -65,4 +65,4 @@ Two things follow, and the second is cheap:
 
 ## Closed 2026-10-11
 
-Fixed by a02aeb73 (the planner refuses a config that leaves a lane with no deployment, previous config kept) and widened by acf02482 (the store guards every lane the previous config served, for every writer, model-daily-cap included); tests/test_the_running_proxy_must_serve_what_the_file_names.py.
+Fixed by a02aeb73 (archive: «close: the planner could write a lane out of existence - refused now») (the planner refuses a config that leaves a lane with no deployment, previous config kept) and widened by acf02482 (archive: «fix: the running proxy must serve what the file names - every writer…») (the store guards every lane the previous config served, for every writer, model-daily-cap included); tests/test_the_running_proxy_must_serve_what_the_file_names.py.

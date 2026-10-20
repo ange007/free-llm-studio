@@ -29,7 +29,7 @@ acceptance: "mistral-large-2512 carries a deny entry with today's date and this 
 generated_by: rig-overseer
 proposed_on: 2026-09-15
 status: done
-outcome: "fixed by commit ceaafe4 (2026-09-24, 'fix: the gateway's limits are the providers' own, per
+outcome: "fixed by commit ceaafe4 (archive: «fix: the gateway's limits are the providers' own, per model») (2026-09-24, 'fix: the gateway's limits are the providers' own, per
   model'), whose diff removes the `mistral/mistral-large-2512` deployment entirely from config.yaml.
   Re-verified 2026-09-27 by reading the current devtools-stacks/litellm/config.yaml at origin/main
   (repo mirror last synced 2026-09-24): the model is absent from the whole file. The file's own

@@ -16,4 +16,4 @@ Part of docs/research/2026-09-29-panel-information-architecture.md.
 
 ## Closed 2026-10-11
 
-Built by de5b944b ('umbrellas by their stages'): rigcore/panel/taskpage.py stages_of() groups stages under their umbrella in depends_on order with each state, and merge_line_of() says what an umbrella waits for; tests/test_panel_live_review_3.py.
+Built by de5b944b (archive) ('umbrellas by their stages'): rigcore/panel/taskpage.py stages_of() groups stages under their umbrella in depends_on order with each state, and merge_line_of() says what an umbrella waits for; tests/test_panel_live_review_3.py.

@@ -99,7 +99,7 @@ weekly 30k bench. Nothing was disabled live.
 
 ## Closed 2026-10-19
 
-On `installed`: (1) the decision is the Decision section above, carried out by core pin 4b205774 (bd1299c1) and 7a740974 / 29a2f0cc (rig-ship rows): `model-autoroute --refresh` collects the evidence only (no proposal, no install, no verify, no rollback);
+On `installed`: (1) the decision is the Decision section above, carried out by core pin 4b205774 (bd1299c1 (archive: «core: pin 4b205774»)) and 7a740974 (archive: «core-bound: the two model-autoroute-refresh units») / 29a2f0cc (archive: «rig-ship: the two model-autoroute-refresh units belong to LXC 104») (rig-ship rows): `model-autoroute --refresh` collects the evidence only (no proposal, no install, no verify, no rollback);
 on LXC 104 `model-autoroute-refresh.timer` is enabled (next run Sunday 2026-10-25), `model-autoroute-check.timer` enabled, `model-autoroute-apply.timer` is disabled and "not enabled by install" in the repo unit; `--apply` stays for a run by hand.
-The race that rolled the weekly apply back is fixed (48b4dd64, tests/test_model_autoroute_waits_for_the_proxy.py). (2) core/litellm/model-repair ends `return 0` when it repaired or when lanes still wait on quota (it announces and exits non-zero only when it could not act or rolled back).
+The race that rolled the weekly apply back is fixed (48b4dd64 (archive: «model-autoroute: wait out a deferred restart and never judge a…»), tests/test_model_autoroute_waits_for_the_proxy.py). (2) core/litellm/model-repair ends `return 0` when it repaired or when lanes still wait on quota (it announces and exits non-zero only when it could not act or rolled back).
 (3) `systemctl --failed` on LXC 104 is empty (read 2026-10-19). Not yet seen live: the first weekly `--refresh` run (2026-10-25).

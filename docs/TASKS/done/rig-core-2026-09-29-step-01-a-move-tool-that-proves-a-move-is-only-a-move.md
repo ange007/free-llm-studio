@@ -46,7 +46,7 @@ Repo-only tooling (design section 4.1). Nothing is installed.
 ## Closed 2026-09-29
 
 `rig/rigcore-move` + `rig/rigcore-move-check` (`devtools-stacks/rig-core/_movelib.py`), commit
-`df30340`. `tests/test_rigcore_move_tool.py`: 13 fixture-based tests - round trip, changed-token/
+`df30340` (archive: «refactor: rig-core step 01 - a move tool that proves a move is only a…»). `tests/test_rigcore_move_tool.py`: 13 fixture-based tests - round trip, changed-token/
 rename/smuggled-code check failures, all four refusals plus their positive cases, and a regression
 test for a real bug the rehearsal below found.
 

@@ -33,4 +33,4 @@ The registry already has the field, `access`. Its values today are `free_tier` (
 
 ## Closed 2026-10-11
 
-Fixed by c7ee2887 ('402 owner step'): a 402 is classified from its own words (needs-the-owner vs spent-until-a-reset), the new access kinds free_tier_card / free_tier_topup are registry data (providers-registry.json, litellm/free_tier.py), a needs-owner hold carries the provider's reason and billing URL and never a clock, and the card words it in providers.html. tests/test_402_owner_step.py (8 tests incl. SambaNova and OpenRouter).
+Fixed by c7ee2887 (archive) ('402 owner step'): a 402 is classified from its own words (needs-the-owner vs spent-until-a-reset), the new access kinds free_tier_card / free_tier_topup are registry data (providers-registry.json, litellm/free_tier.py), a needs-owner hold carries the provider's reason and billing URL and never a clock, and the card words it in providers.html. tests/test_402_owner_step.py (8 tests incl. SambaNova and OpenRouter).

@@ -9,7 +9,7 @@ triage: "canvas_min_window in planner done (modelplan/settings.py:226, lane_rule
 
 ## Why
 Measured on 109 and 104, 2026-10-06/07:
-- model-repair pinned `plan` to `cloud-fast` and `review` to `gemma26`. The pinned routes have request caps of 7,000 and 6,000 tokens. Both pins bypassed the lane's admission (fixed in 312bc37: a pin passes the gates of the lane it leads).
+- model-repair pinned `plan` to `cloud-fast` and `review` to `gemma26`. The pinned routes have request caps of 7,000 and 6,000 tokens. Both pins bypassed the lane's admission (fixed in 312bc37 (archive: «fix: a pin passes the gates of the lane it leads, and a pin that…»): a pin passes the gates of the lane it leads).
 - The canvas SDK refuses an LLM whose window is under 16,384 tokens (`LLMContextWindowTooSmallError`). It read `plan`'s window as 7,000 from the proxy's `/v1/model/info`.
 - Every live conversation on `plan` kept that window in memory. The value stayed after the lane was re-planned onto a 1M-token model, because the disk copy holds `max_input_tokens: None` and only a restart re-reads it.
 - `GET /api/conversations/search` validates every conversation's LLM, so one such conversation fails the whole search with 500. The canvas logged 2,628 errors from 20:32 UTC.

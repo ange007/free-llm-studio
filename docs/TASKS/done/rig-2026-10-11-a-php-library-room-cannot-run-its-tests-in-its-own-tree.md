@@ -22,4 +22,4 @@ this task gives the room a legitimate route so it does not spend its steps looki
 
 ## Done 2026-10-11
 
-sk-run `phpunit <component> [filter]` runs `vendor/bin/phpunit` for a PHP package (composer.json + phpunit.xml + vendor/bin/phpunit) in the php83 tool container; a room tree gets the canonical `vendor/` mounted read-only, so its own src and tests run (commit 0e271966, installed on VM 105 and 109). Proven live: php-foundation PaymentGatewayContractTest, 12 tests OK.
+sk-run `phpunit <component> [filter]` runs `vendor/bin/phpunit` for a PHP package (composer.json + phpunit.xml + vendor/bin/phpunit) in the php83 tool container; a room tree gets the canonical `vendor/` mounted read-only, so its own src and tests run (commit 0e271966 (archive: «fix: a PHP package's phpunit check is runnable through sk-run, not…»), installed on VM 105 and 109). Proven live: php-foundation PaymentGatewayContractTest, 12 tests OK.

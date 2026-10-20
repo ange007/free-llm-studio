@@ -3,7 +3,7 @@
 An independent review of every text this rig gives to a model. I changed nothing live.
 
 **What I read:**
-- the code at `origin/main` `39b2cec`;
+- the code at `origin/main` `39b2cec` (archive: «docs: condenser threshold 70k -› 45k after the prefix cut»);
 - live state on 109 (canvas settings and agent profiles, rendered skills, goal records, conversation events of the 91 most recent rooms) and on 104 (`config.yaml` lane names).
 
 **Live matches the repo.** These md5s are equal on both sides:
@@ -13,7 +13,7 @@ An independent review of every text this rig gives to a model. I changed nothing
 - `worker-suffix.md`;
 - `system-suffix.md`.
 
-The live rigcore release is `9d4d98db7ed7`. So the 10-04 worker brief, the skill rewrite, the worker profiles and the reviewer brief are **installed**. The Status sections of `rig-skills-2026-10-03-…` and `rig-canvas-2026-10-03-…` still say "not installed".
+The live rigcore release is `9d4d98db7ed7` (archive: «docs: the check and the pre-dispatch split are built, with outcomes»). So the 10-04 worker brief, the skill rewrite, the worker profiles and the reviewer brief are **installed**. The Status sections of `rig-skills-2026-10-03-…` and `rig-canvas-2026-10-03-…` still say "not installed".
 
 Paths are relative to `devtools-stacks/` unless they start with `docs/`. "Words" are whitespace words of the English text; "tok" is chars/3.6.
 
@@ -35,7 +35,7 @@ Paths are relative to `devtools-stacks/` unless they start with `docs/`. "Words"
    - Measured: 16 git-write attempts and 12 hook refusals followed a hygiene message.
    - Four texts tell the room to write `PLAN.md`/`PLAN-*.md`. Hygiene flags a new root `PLAN*.md` as junk, and did so in 12 delivered fix messages.
    - DONE WHEN prints `php artisan test …` into a sandbox with no `php` (41 `php: not found` observations). It also prints `npx vitest run …` into a `lib` room whose profile lacks `run_unit_spec`.
-   - The reviewer brief says findings outside the diff "are discarded". Since `1191b2a`, the code keeps them when nothing else is left.
+   - The reviewer brief says findings outside the diff "are discarded". Since `1191b2a` (archive: «fix: a review whose findings all point at unchanged lines does not…»), the code keeps them when nothing else is left.
 
 ## How this was measured
 
@@ -104,7 +104,7 @@ Paths are relative to `devtools-stacks/` unless they start with `docs/`. "Words"
 | step-limit continue (`review-server:8389`, English) | panel "continue" | 62 | 9 in 9 | Fine. It is the only hint in English. | K |
 | `rereading_files` | `bridge.py:2924-2954` | 99 | 36 in 17 | Useful. It says "`PLAN-*.md`" (hygiene flags it at the root) and "`grep -n`" where the skill says `rg -n`. | R |
 | `no_tool_call_stopped` / `reply_cut_off` / `interrupted_external` | `bridge.py:3010-3045` | 59/34/46 | 36 / 18 / - | Useful; keep the idea. It fires on `finished` in the same cycle as the tier ladder (§2). | R (shorter, English) |
-| `commit_guard_rung1/2` | `bridge.py:3597-3652` | 41/39 | new text not yet seen; the old "Закомить" text 18 in 12 | Correct since `25a4579`. Sent by `send_message`, not `inject`, so it bypasses the 120 s cooldown. | K (English) |
+| `commit_guard_rung1/2` | `bridge.py:3597-3652` | 41/39 | new text not yet seen; the old "Закомить" text 18 in 12 | Correct since `25a4579` (archive: «fix: goal-watch stops overwriting the record, the guard stops asking…»). Sent by `send_message`, not `inject`, so it bypasses the 120 s cooldown. | K (English) |
 | `unfinished_tracker` | `bridge.py:3322-3370` | 40 | 11 in 8 | Reads `task_tracker`, which worker profiles no longer have, so it is dead there. In bridge rooms it is fine. | K |
 | `ladder_to_code` | `handover.py:41-57` | 47 | 6 in 6 | "Do not start the implementation yourself: ask me one question … and wait." Panel rooms have no ask tool, and the brief says "Nobody answers questions". 5 of 6 rooms ended the turn right after it. Worker profiles stand on the `plan` lane (live `llm_profile_ref: plan`), so this fires on panel rooms. | D for panel rooms |
 | `ladder_save_plan` | `handover.py:59-67` | 48 | 5 in 5 | "duplicate the same items in task_tracker": worker rooms have no `task_tracker` | D for panel rooms |
@@ -209,7 +209,7 @@ Two existing tasks close part of this. Both should be folded into task C below:
 | `ladder_to_code`, `loop_tail`, `00-defaults`: ask and wait | panel rooms have no ask tool; the brief says nobody answers | 5 of 6 rooms ended the turn right after `ladder_to_code` |
 | DONE WHEN: "`php artisan test tests/…` passes. Run it yourself" | the sandbox has no `php` (skill rule 5) | 41 `php: not found` observations; the room must call `run_tests(app, filter, worktree)` |
 | DONE WHEN: "`npx vitest run <spec> && npm run typecheck`" | `lib` ServerKit tools lack `run_unit_spec`; skill rule 17 does not list `typecheck` | every split pie-js stage (`pie-js-24-s15-s1..s4`) |
-| reviewer brief: findings outside the diff "are discarded" | kept when nothing else is left (`reviewer.py:957-959`) | since `1191b2a` |
+| reviewer brief: findings outside the diff "are discarded" | kept when nothing else is left (`reviewer.py:957-959`) | since `1191b2a` (archive: «fix: a review whose findings all point at unchanged lines does not…») |
 | reviewer brief: `blocker\|major \| file:line \| …` | `parse_findings` splits on `\|`: a literal copy gives `where="major"` | `findings.py:180-190` |
 | static reviewer: severities `minor`/`nit`, `where` "file or file:line" | dropped by `anchors.filter_findings` | `anchors.py:86-96` |
 | `REVIEW_TOOL_SPEC.where`: "file:line, or the file alone" | a bare file is always unanchored | `anchors.is_anchored` |

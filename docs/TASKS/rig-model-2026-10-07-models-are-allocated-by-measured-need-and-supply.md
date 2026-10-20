@@ -7,7 +7,7 @@ depends_on: [rig-model-2026-10-07-a-credits-provider-is-metered-in-dollars-from-
 research: docs/research/2026-10-07-model-allocation-review.md
 priority: P1
 estimate_h: 24
-triage: "Done: spent-out and capability-excludes (4a5b084e), roles by shape (e61143a8), lane-demand store (227b4c22, not read by planner). Missing: rations/one booking pass, size routing, outcome ranking, delete agent_unfit/midchain_unsafe/exclude_providers (2026-10-18)"
+triage: "Done: spent-out and capability-excludes (4a5b084e (archive: «fix: a spent provider is in no chain until its reset, and a…»)), roles by shape (e61143a8 (archive: «feat: stable lanes S3 - what a lane is for is one table keyed by role»)), lane-demand store (227b4c22 (archive: «feat: lane demand is measured from the spend log per call shape and…»), not read by planner). Missing: rations/one booking pass, size routing, outcome ranking, delete agent_unfit/midchain_unsafe/exclude_providers (2026-10-18)"
 ---
 # Models are allocated by measured need and supply
 
@@ -120,7 +120,7 @@ Wave 2 of this task: hand-written names remain in eligibility.py (`agent_unfit` 
 > # Allocation wave 2: no model or provider is named by hand
 >
 > ## Why
-> Owner, 2026-10-07: «для того щоб цим могли користуватись інші - не має бути ніяких хардкодів по моделям і т.д.» Wave 1 is live (ad0cdbce): spent providers leave every chain until their reset, and unfit models are excluded rather than demoted. These hand-written names remain:
+> Owner, 2026-10-07: «для того щоб цим могли користуватись інші - не має бути ніяких хардкодів по моделям і т.д.» Wave 1 is live (ad0cdbce (archive: «fix: the install scripts that pin model-plan and quota-watch follow…»)): spent providers leave every chain until their reset, and unfit models are excluded rather than demoted. These hand-written names remain:
 > - `agent_unfit` in the policy, a list of model names written by hand from old measurements;
 > - `LEAD_TIER` in `model-plan` (~1807): `exclude_providers: [cloudflare, opencode-go]` in code;
 > - policy keys that name providers and models: `exclude_providers`, `admit`, `midchain_unsafe: [google]`, `model_capacity`, `capacity: google: 14400` (it contradicts the measured 20 a day), `paid_fallback_only`.

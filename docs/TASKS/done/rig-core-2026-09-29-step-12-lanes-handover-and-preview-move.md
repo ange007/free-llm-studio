@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-11-room-creation-moves-to-rigcore-dispatch
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 3.1): lanes 17 functions 297 lines, handover 17 functions 593 lines (maybe_auto_handover 250), preview
   12 functions 247 lines; lanes and supervise called each other (8 and 15 edges) until the shared helpers went to
   room in step 10.'
@@ -29,4 +29,4 @@ Part of `rig-core-2026-09-29-the-orchestrator-is-one-file-named-after-a-chat-app
 
 ## Closed 2026-10-11
 
-Done by 6d2451da (refactor: rig-core step 12 - lanes, handover and preview move): rigcore/lanes.py, rigcore/handover.py, rigcore/preview.py exist at HEAD and are installed on 109 (/usr/local/lib/free-llm/rigcore in the oh-telegram container), bridge.py md5-equal to the repo, no Traceback in 3 h of logs.
+Done by 6d2451da (archive: «refactor: rig-core step 12 - lanes, handover and preview move») (refactor: rig-core step 12 - lanes, handover and preview move): rigcore/lanes.py, rigcore/handover.py, rigcore/preview.py exist at HEAD and are installed on 109 (/usr/local/lib/free-llm/rigcore in the oh-telegram container), bridge.py md5-equal to the repo, no Traceback in 3 h of logs.

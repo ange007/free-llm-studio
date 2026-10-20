@@ -97,7 +97,7 @@ All three fixes shipped, sharing one `infra_fault` module (`devtools-stacks/host
 - **A** (`litellm-reload`): `lane_needed()` added; `main()`'s bypass narrowed to a missing lane that also
   carries recent traffic. Regression tests (`tests/test_litellm_reload_unneeded_lane_repair_cuts_the_
   drain.py`) prove the exact 2026-09-28 shape now defers instead of cutting the drain, that a lane with
-  real traffic still bypasses it, and that the pre-fix file (commit `b606103`) reproduces the bug.
+  real traffic still bypasses it, and that the pre-fix file (commit `b606103` (archive: «file: project-dir-perms-guard's own test miscounted an intermediate…»)) reproduces the bug.
   `TimeoutStopSec` left as-is (see body) - recorded, not changed.
 - **B** (`canvas-lane-follow`): `resume_infra_error_rooms()` added, gated on the guard, capped at 3/24h.
   Regression tests prove it resumes an infra-classified room, leaves a project-caused error alone, is
@@ -130,7 +130,7 @@ All three fixes shipped, sharing one `infra_fault` module (`devtools-stacks/host
   - `canvas-lane-follow` (109, `/usr/local/bin/canvas-lane-follow`): `e4e2ef0827f4314cf6e441e262505131`
   - `rig-autodispatch` (109, `/usr/local/bin/rig-autodispatch`): `d82b51801efde930e6f75d597e295465`
   - `infra_fault.py` (109, `/usr/local/lib/free-llm/infra_fault.py`): `c33df4dbb69b5651ffcc38150f115ca2`
-- Commits: rig `a7ef925` (`origin/main` on `/srv/git/free-rig.git`); core (litellm-reload port)
+- Commits: rig `a7ef925` (archive) (`origin/main` on `/srv/git/free-rig.git`); core (litellm-reload port)
   `831b6ec` (`main` on `/srv/git/free-llm.git`).
 - Every `rig/.<slug>.py` patch script was proven against a fresh `origin/main`-content copy of its
   target: byte-identical to the hand-edited repo file (after normalizing a Windows `git show` CRLF

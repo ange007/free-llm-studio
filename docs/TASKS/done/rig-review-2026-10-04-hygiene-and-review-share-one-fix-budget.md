@@ -19,7 +19,7 @@ fix is either late, sent on a different lane than intended, or never sent. The m
 
 ## Outcome
 
-Implemented in 3690fd8 (`fix: the rig bugs that kept reviews from ever approving a branch`, point 3), in
+Implemented in 3690fd8 (archive) (`fix: the rig bugs that kept reviews from ever approving a branch`, point 3), in
 `devtools-stacks/rig-core/rigcore/common/fixbudget.py`:
 - `auto_fix_rounds` now counts review fix rounds only, capped by `AUTO_FIX_ROUNDS_MAX`; hygiene, pre-review, regression-reset,
   refused-done and build-fix rounds each have their own field and a cap of `SIDE_CAP` (`SIDE_FIELDS`);
@@ -31,4 +31,4 @@ Implemented in 3690fd8 (`fix: the rig bugs that kept reviews from ever approving
 Moved here from `proposed/` on 2026-10-04 by the independent review of the orchestration ideas
 (`docs/research/2026-10-04-orchestration-ideas-review.md`, "Task 1 (idea 1)": the shared-budget task is done, so idea 1's task
 no longer waits on it). What the budget does on a live room after the install is not re-measured here: the review's own limit
-section says the post-3690fd8 rate of fix rounds that reach `ok` is the open measurement.
+section says the post-3690fd8 (archive: «fix: the rig bugs that kept reviews from ever approving a branch») rate of fix rounds that reach `ok` is the open measurement.

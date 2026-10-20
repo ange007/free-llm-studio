@@ -12,4 +12,4 @@ It is. The gateway keeps the provider's deployments in the lanes as fallbacks. `
 
 ## Closed 2026-10-11
 
-Built by a6b8b937: providers.html carries lanesLabelSpent ('лейни (чекають скидання до {until})') and the per-model held line (heldLabel / heldText); tests/test_panel_lane_held.py.
+Built by a6b8b937 (archive: «panel: the lane setting per price class, real-unit quotas, spent/held…»): providers.html carries lanesLabelSpent ('лейни (чекають скидання до {until})') and the per-model held line (heldLabel / heldText); tests/test_panel_lane_held.py.

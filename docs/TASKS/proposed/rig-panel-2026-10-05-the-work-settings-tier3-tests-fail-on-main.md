@@ -5,7 +5,7 @@ source: measurement
 severity: minor
 depends_on: []
 evidence:
-  - "tests/tier3/test_settings_work_page.py: 8 of 16 fail at origin/main 4437c17 in a 109 slot (rig-test-env, slot `provbase`): the work group lists
+  - "tests/tier3/test_settings_work_page.py: 8 of 16 fail at origin/main 4437c17 (archive: «feat: bash_events are pruned daily by rig-worktree-gc; clean-up…») in a 109 slot (rig-test-env, slot `provbase`): the work group lists
     'Підтверджувати самому до ризику' (the auto-confirm knob) that the test's expected list of knobs does not have, and the autostart mode list has
     'never' and two more entries the test expects as ['off', 'dry run', 'on']."
 acceptance: "tests/tier3/test_settings_work_page.py passes in a 109 slot at the commit that fixes it."

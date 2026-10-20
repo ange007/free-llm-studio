@@ -1,7 +1,7 @@
 # Independent review of the orchestration-survey ideas, 2026-10-04
 
 Reviewer with no earlier part in the survey. This was read-only:
-- the code was read at `ff5cc0b`;
+- the code was read at `ff5cc0b` (archive: «research: survey of open-source agent orchestrators, top 8 ideas, 3…»);
 - the primary sources were fetched on 2026-10-04;
 - one live room record was read through rig-ops (`195f6664`).
 
@@ -16,23 +16,23 @@ Measured reality used:
 - WRN = `2026-10-04-why-review-never-approves.md`;
 - SMS = `2026-10-05-small-models-on-concrete-stages.md`;
 - the gateway no-stall review;
-- commit `3690fd8` (review-loop fixes);
-- commit `d2753a9` with its task file `rig-bridge-2026-10-04-seven-php-foundation-rooms-in-eight-hours-wrote-no-code.md` (HOLD).
+- commit `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch») (review-loop fixes);
+- commit `d2753a9` (archive: «fix: a room that cannot hand its task over is not replaced every hour») with its task file `rig-bridge-2026-10-04-seven-php-foundation-rooms-in-eight-hours-wrote-no-code.md` (HOLD).
 
 ## The short version
 
 The survey's research is mostly accurate at the source. Its mapping to the rig is weaker. Three of its "pains" were measured **before** fixes that have since landed, so the rig has not been re-measured on them:
-- the review-loop numbers (OR §3, WRN) predate `3690fd8`;
+- the review-loop numbers (OR §3, WRN) predate `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch»);
 - the no-commit ladder is already fixed (`done/rig-bridge-2026-10-03-the-no-commit-guard-asks-for-a-forbidden-commit.md`, `checkpoint_commit` every 600 s);
 - goal-watch's `save_row` and its second verdict consumer are already gone. `goal-watch.py` now writes only through `update_goal` and calls `land_reviewer_verdict`.
 
-Since `3690fd8`, the one stage room that went through review and a fix round **converged and merged**: `195f6664`, details under idea 1. That is the strongest single fact against the survey's top-ranked idea.
+Since `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch»), the one stage room that went through review and a fix round **converged and merged**: `195f6664`, details under idea 1. That is the strongest single fact against the survey's top-ranked idea.
 
 | # | Idea | Verdict |
 |---|---|---|
-| 1 | Fresh attempts selected by the check, instead of review fix rounds | **Build later, as a hybrid.** First re-measure fix rounds on stages after `3690fd8`. Do not drop the review. |
+| 1 | Fresh attempts selected by the check, instead of review fix rounds | **Build later, as a hybrid.** First re-measure fix rounds on stages after `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch»). Do not drop the review. |
 | 2 | Observation masking instead of LLM condensation | **Build now, second.** The task file must change: N=5 is the value the source paper says breaks OpenHands. |
-| 3 | Restart from a progress file instead of an heir | **Build now, third, reshaped.** At the ceiling the room *ends*, and the existing dispatch continues the task. Wait for git's checkout reason that `d2753a9` now records. |
+| 3 | Restart from a progress file instead of an heir | **Build now, third, reshaped.** At the ceiling the room *ends*, and the existing dispatch continues the task. Wait for git's checkout reason that `d2753a9` (archive: «fix: a room that cannot hand its task over is not replaced every hour») now records. |
 | 4 | Localization shortlist and a 1k-token map in the brief | Build later, after stage rooms are measured on how many calls they spend searching. |
 | 5 | Our own four-scenario stuck detector | **Drop as specified.** The SDK's StuckDetector already sets `stuck`, and the bridge already consumes it. Fold the "end as blocked" policy into idea 3. |
 | 6 | Check must be red on base before dispatch | **Build now, first, but corrected.** As written it is wrong for the checks the scout and splitter actually write. |
@@ -72,7 +72,7 @@ Idea 1 waits for data.
 5. Survey "Deletes" lists that are already gone or already fixed:
    - goal-watch's second verdict consumer and `save_row` (idea 1, idea 8);
    - the no-commit ladder "stopping rooms for not committing" (idea 3). The guard now counts a dirty tree, and `checkpoint_commit` exists;
-   - task 1 `depends_on` `rig-review-2026-10-04-hygiene-and-review-share-one-fix-budget`, which `3690fd8` implemented (`rigcore/common/fixbudget.py`). That task file is stale and should move to done.
+   - task 1 `depends_on` `rig-review-2026-10-04-hygiene-and-review-share-one-fix-budget`, which `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch») implemented (`rigcore/common/fixbudget.py`). That task file is stale and should move to done.
 6. Idea 1's acceptance (1): "a lane whose **served** model differs". It cannot be enforced:
    - LiteLLM picks a deployment per request (OR §2: median 3 served models per room);
    - SMS found no lane can be pinned after the first message (`switch_and_verify` False). Only `first_rung_lane()` before dispatch is a working seam.
@@ -87,8 +87,8 @@ Idea 1 waits for data.
 - No source measures "drop the review". SWE-agent keeps a reviewer.
 
 **Measured pain.**
-- OR §3 (66% reject, 0 of 39 merged) is from whole tasks: 622-word median, nemotron authors, an unrated xs reviewer. That is before stages and before `3690fd8`.
-- WRN attributes 8 of 13 non-convergences to rig bugs that `3690fd8` fixed:
+- OR §3 (66% reject, 0 of 39 merged) is from whole tasks: 622-word median, nemotron authors, an unrated xs reviewer. That is before stages and before `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch»).
+- WRN attributes 8 of 13 non-convergences to rig bugs that `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch») fixed:
   - two-dot diffs;
   - a lane switch that killed the round;
   - the shared counter;
@@ -114,7 +114,7 @@ Idea 1 waits for data.
   - adds `attempts.py` plus selection, recording and panel display, about 150-250 lines.
 - Net deletion is real but smaller than the survey's list, because two of its items are already gone.
 
-**Verdict: build later.** The trigger: two weeks of stage rooms after `3690fd8` show fix rounds failing to converge, measured as "review `changes` followed by `ok` within 2 rounds" on stages. Then build the hybrid below, not the survey's version.
+**Verdict: build later.** The trigger: two weeks of stage rooms after `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch») show fix rounds failing to converge, measured as "review `changes` followed by `ok` within 2 rounds" on stages. Then build the hybrid below, not the survey's version.
 
 **Minimal hybrid (if needed).**
 - Red `check:` → the room's conversation is the suspect, so start a **fresh attempt** from the stage base. The brief is the stage file plus the check excerpt (`check_fix_note` already builds it). Choose the next first-rung lane by `first_rung_lane` before dispatch, and *record* the served models rather than requiring them to differ.
@@ -155,7 +155,7 @@ Idea 1 waits for data.
 
 **Measured pain (HOLD).**
 - Seven heirs of `70993e8b` in eight hours, none of which got onto the task branch.
-- `d2753a9` stops the hourly burn, but the checkout failure itself is still unexplained. Git's own words are only now being recorded.
+- `d2753a9` (archive: «fix: a room that cannot hand its task over is not replaced every hour») stops the hourly burn, but the checkout failure itself is still unexplained. Git's own words are only now being recorded.
 - WRN's broken-tree rooms (030c6e08, 262ab040) were heirs.
 - SMS shows that stage rooms finish in 10-60 calls, so the ceiling hand-over mostly fires for **unsplit** tasks (pf-03 had 2,000+ events).
 
@@ -195,7 +195,7 @@ Idea 1 waits for data.
 
 **Evidence.** The SDK's `stuck_detector.py` is real. The canvas already runs it: the conversation status `stuck` is its output (SMS row 13: "canvas stuck detector"). The bridge already branches on it:
 - `bridge.py:3960-4002` ("Агент стоїть — виявлено цикл");
-- `reviewer_watchdog` handles it since `3690fd8`.
+- `reviewer_watchdog` handles it since `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch»).
 
 **Cost.** A `rigcore/stuck.py` would be a second detector beside the SDK's, which goes against "one source of truth".
 
@@ -212,7 +212,7 @@ Idea 1 waits for data.
 - **Most stage checks name a test the stage itself writes.** On base that file does not exist, so the run is "No test files found" or phpunit "cannot open file". Under the survey's rule that is *unmeasurable → needs a person* for most stages. If instead it counts as "red", it proves nothing: the worker writes the test, and nothing stops a vacuous one.
 - **Later stages measured by a stage-0 test** (`split.py:697`: the last stage takes stage 0's check) name an *existing* test. Red-on-base is meaningful there, and green-on-base means "already done or vacuous".
 - **`npm test` / `npm run build|typecheck|lint`** are allowed and are green on base by nature. These are regression guards, not proofs. The survey's rule would bounce every one of them. That is right for their use as a stage's only check, wrong as a blanket rule.
-- **Measurability is the measured blocker.** SMS row 12 (pie-js check `unmeasured`: sk-run refused `unit` on a component, now fixed in `b4d6ac8`) and the brief's observation that recent merges came from "removing unmeasurable checks" both point at measurability.
+- **Measurability is the measured blocker.** SMS row 12 (pie-js check `unmeasured`: sk-run refused `unit` on a component, now fixed in `b4d6ac8` (archive: «fix: a component's check is measured, one project limit for every…»)) and the brief's observation that recent merges came from "removing unmeasurable checks" both point at measurability.
 
 **Corrected idea 6:**
 1. **Before dispatch (per project, cached by base sha):** prove the check's *runner* can be measured in a scratch tree at base. Run the check if all its spec files exist; otherwise run the runner on one existing test. A runner refusal or crash → the task is held with the reason, before a room is spent on it.
@@ -286,21 +286,21 @@ Change the acceptance:
 
 - **(1)** Delete the checkpoint-commit and no-commit-ladder part; it is done (`checkpoint_commit`, room-progress guard). Replace it with: "at the ceiling, or on canvas `stuck` after one nudge, the bridge ends the room as `partial` with a checkpoint commit and writes `<task>.progress.md` (plan items, last check output, `git log --oneline base...HEAD`)".
 - **(2)** Replace "dispatched by the same function that dispatches a stage" with: "continued by the existing panel dispatch (`dispatch_task` → `continue_task_branch` / `redispatch_base`), one branch per task, with the progress file appended to the stage brief; no new dispatch code".
-- **Add a precondition (0):** "before any code, read the recorded `handover_fails[].why` from `d2753a9`; if the checkout failure is not 'branch checked out elsewhere', state the real cause and show that the dispatch path does not share it".
+- **Add a precondition (0):** "before any code, read the recorded `handover_fails[].why` from `d2753a9` (archive: «fix: a room that cannot hand its task over is not replaced every hour»); if the checkout failure is not 'branch checked out elsewhere', state the real cause and show that the dispatch path does not share it".
 - **(4)** Keep "≥400 lines out of `handover.py`". Add `handover_hold.py` and the heir half of `roomburn.py` to the list to delete, since the hold has no job once there are no heirs.
 - **Drop** `depends_on` idea 1. Idea 3 is independent and is the base idea 1's hybrid will reuse.
 
 ### Task 1 (idea 1), until it is built
 
 Change the acceptance:
-- add a precondition: "measured on ≥10 stage rooms after `3690fd8`: share of review `changes` that reach `ok` within 2 rounds; build only if it is under 50%";
+- add a precondition: "measured on ≥10 stage rooms after `3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch»): share of review `changes` that reach `ok` within 2 rounds; build only if it is under 50%";
 - replace (1)-(4) with the hybrid above;
 - drop "served model differs" in favour of "first-rung lane differs, served models recorded";
-- remove the `depends_on` on the shared-budget task, and move that task to done (`3690fd8`, `fixbudget.py`).
+- remove the `depends_on` on the shared-budget task, and move that task to done (`3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch»), `fixbudget.py`).
 
 ## Limits
 
-- Live data: one room record (`195f6664`). The post-`3690fd8` merge and convergence rate is otherwise unmeasured, and that is the main gap behind idea 1.
+- Live data: one room record (`195f6664`). The post-`3690fd8` (archive: «fix: the rig bugs that kept reviews from ever approving a branch») merge and convergence rate is otherwise unmeasured, and that is the main gap behind idea 1.
 - SDK 1.49.3 was not inspected. The `View` and event-replacement behaviour was read on `main`.
 - The OpenHands condenser blog, Trae's 62.8 → 68.2, Moatless, AutoCodeRover and the Ralph claims were not re-checked.
-- Line counts are from `wc -l` and function boundaries at `ff5cc0b`, not from a trial deletion.
+- Line counts are from `wc -l` and function boundaries at `ff5cc0b` (archive: «research: survey of open-source agent orchestrators, top 8 ideas, 3…»), not from a trial deletion.

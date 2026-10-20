@@ -41,7 +41,7 @@ acceptance: "a room whose call fails with `There are no healthy deployments for 
 generated_by: measurement
 proposed_on: 2026-09-22
 status: done
-outcome: "fixed by commit 4a42c3d (2026-09-22, 'fix: two more wordings for a lane that cannot answer,
+outcome: "fixed by commit 4a42c3d (archive: «fix: two more wordings for a lane that cannot answer, split by what…») (2026-09-22, 'fix: two more wordings for a lane that cannot answer,
   split by what each means'). LANE_MISSING_MARKS gained 'there are no healthy deployments for this
   model' (the fallback-chain wording this file names), which now goes through wait_for_lane exactly
   like 'invalid model name'. 'no deployments available for selected model' (the cooldown wording) was

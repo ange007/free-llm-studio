@@ -4,7 +4,7 @@ project: free-llm
 source: audit
 severity: major
 evidence:
-  - "`devtools-stacks/canvas-workspace/deny-db-reset.py` at 6467fc9: a destructive DB command is refused
+  - "`devtools-stacks/canvas-workspace/deny-db-reset.py` at 6467fc9 (archive: «fix: a room ends with a card the owner can open»): a destructive DB command is refused
     unless `/home/openhands/.openhands/allow-db-reset.json` holds an unexpired `until`. The refusal tells
     the agent: 'if he agrees - let him send `/dbreset` in Telegram'. The only writer of that file is
     `bridge.py`'s `/dbreset` handler (~14404). The panel has no equivalent, so a room that needs a DB reset

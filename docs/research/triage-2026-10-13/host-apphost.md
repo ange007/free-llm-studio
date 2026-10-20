@@ -1,7 +1,7 @@
 # Triage 2026-10-13: host, apphost, setup, repo and docs tasks
 
 Set: `docs/TASKS/proposed/rig-host*`, `rig-apphost*`, `rig-setup*`, `rig-repo*`, `rig-docs*` (47 files).
-Method: repo HEAD fab04314 plus read-only checks on hypervisor, apphost, devtools and gateway on 2026-10-13.
+Method: repo HEAD fab04314 (archive: «file: docker address pools were already widened (10.200.0.0/16, /24)…») plus read-only checks on hypervisor, apphost, devtools and gateway on 2026-10-13.
 Hours include tests, review and install. "unverified" means the premise could not be re-measured live, so the file stays.
 
 Counts: done 6, obsolete 0, duplicate 0, merge 2, keep 39.
@@ -45,10 +45,10 @@ Counts: done 6, obsolete 0, duplicate 0, merge 2, keep 39.
 | host 10-03 backups share the thin pool | keep | P1 | 3 | hypervisor: `backup` LV is a thin volume in `pve/data` (150g, 35% used) | |
 | host 10-04 front on the gateway port | keep | P1 | 8 | gateway: `ss` shows litellm on 0.0.0.0:4000, no haproxy/nginx | |
 | host 10-04 shared-checkout watch blames wrong room | keep | P1 | 2 | unverified: watch script not re-measured | |
-| host 10-05 back up what cannot be rebuilt | done | - | - | commits 8f3320bd, ef380ff8, d4243b30, 9a80083f; `devtools-stacks/rig-backup.d/*.toml` and `rig-backup` installed on hypervisor, devtools, apphost; hypervisor.toml in `/etc/rig-backup.d` | |
+| host 10-05 back up what cannot be rebuilt | done | - | - | commits 8f3320bd (archive: «feat: state backup - restic per host, manifests per component, a…»), ef380ff8 (archive: «fix: state backup pre-install review - off-site copy reaches the…»), d4243b30 (archive: «fix: rig-backup verify walked a single-file path as a directory and…»), 9a80083f (archive: «fix: secret files are narrow, and the devtools units and scripts that…»); `devtools-stacks/rig-backup.d/*.toml` and `rig-backup` installed on hypervisor, devtools, apphost; hypervisor.toml in `/etc/rig-backup.d` | |
 | host 10-05 canvas-llm-profiles waits minutes for gateway | keep | P2 | 1 | canvas call has 90 s timeout, no skip-existing-profile or short gateway probe seen: unverified | |
 | host 10-05 six audits become one record and one report | keep | P2 | 14 | no `rig-report`; six audit scripts remain | |
-| host 10-11 docker out of address pools at 31 networks | done | - | - | apphost `/etc/docker/daemon.json` has `default-address-pools 10.200.0.0/16 size 24`; 22 networks now; commit fab04314 filed research doc | |
+| host 10-11 docker out of address pools at 31 networks | done | - | - | apphost `/etc/docker/daemon.json` has `default-address-pools 10.200.0.0/16 size 24`; 22 networks now; commit fab04314 (archive: «file: docker address pools were already widened (10.200.0.0/16, /24)…») filed research doc | |
 | host 10-11 VM 105 reset itself and left no trace | keep | P1 | 3 | hypervisor: `serial0: socket` set but no serial log file; apphost journal is persistent (previous boot readable) but no pstore evidence | |
 | repo 09-27 test hygiene finds nothing on Windows checkout | keep | P2 | 2 | unverified: local pytest forbidden by the no-local-tests rule | |
 | repo 09-27 three projects no .gitattributes | keep | P2 | 1 | apphost: pie-js, poster-gen, free-llm-core have no `.gitattributes` | |

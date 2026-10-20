@@ -1,6 +1,6 @@
 # Queue hold reasons are English on Зараз
 
-Found while checking the live-review-1 fixes (16fa04a). Shot: `docs/TASKS/evidence/rig-panel-2026-10-04-live-review-1-fixes/now_p360_dark.png`.
+Found while checking the live-review-1 fixes (16fa04a (archive: «panel: evidence for the live-review-1 fixes, phone dark at 360 and…»)). Shot: `docs/TASKS/evidence/rig-panel-2026-10-04-live-review-1-fixes/now_p360_dark.png`.
 
 The queue's "Тримаються — чому" group prints the dispatcher's raw reason, for example "2 rooms already working (limit 2)", "audit mark: a person is needed", "room cef83df6 is in error" and "the rig's own repo: a person starts it". The rest of the page is in Ukrainian.
 

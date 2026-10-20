@@ -31,7 +31,7 @@ acceptance: >
   in the dispatched brief, and the next room dispatched after the change shows at least one
   `code-index` call in its event stream.
 status: done
-outcome: "fixed by commit 8a56319 (2026-09-22, 'rooms are told about code-index, and thirty steps is now
+outcome: "fixed by commit 8a56319 (archive: «rooms are told about code-index, and thirty steps is now a fair ask») (2026-09-22, 'rooms are told about code-index, and thirty steps is now
   a fair ask'), which adds exactly this file's proposed text to DISPATCH_NOTES, verified at install time
   (brief renders with all five keys, zero bare %, review-server md5 ae30f0da repo == host) and proven
   retroactively against room 902c23b8's three real queries, each collapsing to one code-index call.

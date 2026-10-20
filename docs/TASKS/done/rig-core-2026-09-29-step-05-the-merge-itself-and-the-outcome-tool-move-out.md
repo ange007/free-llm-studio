@@ -6,7 +6,7 @@ severity: important
 depends_on:
 - rig-core-2026-09-29-step-04-the-merge-rule-moves-to-rigcore-merge-policy
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 1.2, 4.2): git_finish_branch is 539 lines, the merge-finish half ~14 functions ~870 lines (salvage of
   identical untracked files, failed fast-forward cleanup, sibling supersede, _task_close_move_commands).'
 - render_outcome_section, _trim_note and outcome_tool_call are byte-identical (code minus docstring) in review-server;
@@ -40,7 +40,7 @@ after the install is watched from end to end.
 
 ## Status 2026-09-29 (session evidence, not yet moved to done)
 
-Commit `61b9691`. 12 functions (`_crlf_sh_quote`, `_target_dirs_for_paths`, `unwritable_target_dirs`,
+Commit `61b9691` (archive: «refactor: rig-core step 05 - the merge itself and the outcome tool…»). 12 functions (`_crlf_sh_quote`, `_target_dirs_for_paths`, `unwritable_target_dirs`,
 `_identical_untracked_paths`, `_salvage_identical_untracked`, `_cleanup_failed_ff`,
 `_task_file_slug_for`, `_task_close_move_commands`, `sibling_attempts`,
 `supersede_sibling_attempts`, `generated_paths_for`, `git_finish_branch`), 807 lines, moved into
@@ -51,7 +51,7 @@ moved into `rigcore/outcome.py` (HOST_SAFE) in the same commit. bridge.py: 19,83
 free-llm/rigcore/outcome.py` in the same commit, per the task file's own requirement.
 
 Two follow-on fix commits landed in the same session, both found by this step's own live/Linux work:
-- `765973f` (`fix: the rigcore installer never flags a changed top-level HOST_SAFE module`):
+- `765973f` (archive) (`fix: the rigcore installer never flags a changed top-level HOST_SAFE module`):
   `devtools-stacks/rig-core/install`'s `touches_host_safe()` computed `top = rel.split("/")[0]` for
   `"outcome.py"` -> `"outcome.py"` (the whole filename), which never equals the bare `"outcome"`
   HOST_SAFE name - so the installer would never have restarted review-server for a change to
@@ -60,7 +60,7 @@ Two follow-on fix commits landed in the same session, both found by this step's 
   `rigcore.outcome` until step 31), which is exactly why the existing test never caught it - it only
   ever exercised the sub-package shape. Fixed with a `top_level_package()` helper mirroring
   `tests/test_rigcore_layers.py`'s own `_top_level_package()`; two new tests, one failing on the
-  pre-fix function (verified directly against `61b9691`'s own installer) and passing after.
+  pre-fix function (verified directly against `61b9691` (archive: «refactor: rig-core step 05 - the merge itself and the outcome tool…»)'s own installer) and passing after.
 - The live `/etc/systemd/system/review-server.service` on 109 was found to already differ from
   `origin/main`'s tracked copy - an older snapshot with literal `Environment=` lines for
   `PROJECTS_ROOT`/`LITELLM_URL`/`LITELLM_MIRROR` instead of the newer `EnvironmentFile=-/etc/rig.conf`
@@ -83,7 +83,7 @@ package, not a cross-level edge - `finish.py` already imports `policy.py` for `m
 Proof:
 - `rig/rigcore-move-check origin/main`: OK, re-checked from the commit worktree and again from a
   fresh Linux checkout on 109.
-- **Linux, on 109 itself** (Python 3.13.5, a real `git clone` of `765973f` via a bundle piped through
+- **Linux, on 109 itself** (Python 3.13.5, a real `git clone` of `765973f` (archive: «fix: the rigcore installer never flags a changed top-level HOST_SAFE…») via a bundle piped through
   `ssh root@192.168.1.152 "pct exec 109 -- ..."`, portable Node v22.14.0, `uv` 0.12.19, Playwright
   chromium already cached): tier 1 pytest **1 failed/1341 passed/6 skipped** - the one failure is the
   same pre-existing `test_task_branches.py` conftest collision every recent step's Outcome has
@@ -109,7 +109,7 @@ Proof:
   conflict-dispatch path and the CRLF-drift path, all through the real moved function; what was not
   exercised is a merge against the owner's actual, live project trees (never attempted, per the
   brief).
-- Live parity on 109 (`install --ref 61b9691 --source-dir ...`): live md5 checked equal to the parent
+- Live parity on 109 (`install --ref 61b9691 --source-dir ...` (archive: «refactor: rig-core step 05 - the merge itself and the outcome tool…»)): live md5 checked equal to the parent
   before installing; container-side `import rigcore` passed; a second `install` printed "already
   installed"; `bridge.py`'s live md5 matches the commit exactly.
 - `Environment=BRIDGE_SRC=/usr/local/lib/free-llm/rigcore/outcome.py` installed and `review-server`
@@ -121,7 +121,7 @@ Proof:
   full goal-watch passes (~27 minutes of live activity).
 - `rig/panel-smoke` against the live panel: 0 findings.
 - `automerge_conditions()` for the three named rooms: all three byte-identical to the snapshot taken
-  right after the immediately-preceding install (`9bf91f6`) - no room activity landed on any of the
+  right after the immediately-preceding install (`9bf91f6` (archive: «fix: bridge.py's rigcore forwarding shim misses moves.json behind an…»)) - no room activity landed on any of the
   three branches in the gap, so this is as strong a null result as the check can give (nothing to
   attribute a difference to either way).
 - `goal-watch.service`: one full clean pass observed end to end (15:09:47-15:23:17 UTC, "повернуто
@@ -142,8 +142,8 @@ Proof:
 ## Closed 2026-09-29
 
 The last open point is now observed. `ls -la --time-style=full-iso /usr/local/lib/free-llm/
-.rigcore-releases/` on 109 confirms `61b9691` (this step's release) was staged 14:56:01 UTC and
-stayed live until `187d16a` (step 06) replaced it at 15:54:24 UTC - i.e. this step's own code ran the
+.rigcore-releases/` on 109 confirms `61b9691 (archive: «refactor: rig-core step 05 - the merge itself and the outcome tool…»)` (this step's release) was staged 14:56:01 UTC and
+stayed live until `187d16a` (archive: «refactor: rig-core step 06 - conflict resolution moves to…») (step 06) replaced it at 15:54:24 UTC - i.e. this step's own code ran the
 whole 15:09:47-15:54:24 window. `find /opt/stacks/oh-telegram/data/run-snapshots -maxdepth 1
 -newermt "2026-09-29 15:09:47" -name '*.json*'` and the same for `run-snapshots/cards/` (checked
 2026-09-29, while proving step 07's own install) both list rooms with mtimes inside that window, not

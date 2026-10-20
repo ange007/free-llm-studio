@@ -75,6 +75,6 @@ measurement; the panel's `topic_links()` reads bindings only and so shows no top
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: 11a27f3d rigcore/topics.py:139 topic_for; live "bind() got" 0 in 24h; "still open" items (close/delete topics, measurement) not done
+Evidence: 11a27f3d (archive: «fix: one function decides a task's Telegram topic, every path asks it») rigcore/topics.py:139 topic_for; live "bind() got" 0 in 24h; "still open" items (close/delete topics, measurement) not done
 
 Verifier condition: live 24 h shows `bind() got` = 0, but `its own topic now` appears 16 times; the sampled ones were stage tasks and dead-topic re-binds (legitimate), but it was not proven that none was a task that already had a topic. Check this before relying on the close. Open leftovers (not acceptance items): close/delete topics, measurement.

@@ -7,7 +7,7 @@ priority: P3
 estimate_h: 0.2
 depends_on: []
 evidence:
-  - "2026-10-19, tier 3 on CT 109: test_projects_has_no_sideways_scroll_no_low_contrast_and_big_enough_controls[p390-*, p360-*] failed with 'controls under 44px: 70x30 INPUT' x6 (one per project): the per-project priority box added by 4eea9d7c."
+  - "2026-10-19, tier 3 on CT 109: test_projects_has_no_sideways_scroll_no_low_contrast_and_big_enough_controls[p390-*, p360-*] failed with 'controls under 44px: 70x30 INPUT' x6 (one per project): the per-project priority box added by 4eea9d7c (archive: «Add a per-project development priority: settings field, dispatcher…»)."
 acceptance: "On a phone every control of a project's automation fold is at least 44 px tall."
 generated_by: operator
 proposed_on: 2026-10-19

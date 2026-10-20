@@ -53,4 +53,4 @@ Left: the `code-server` and `homarr` compose files, `/etc/docker/daemon.json`, `
 
 ## Closed 2026-10-11
 
-Fixed by 9a80083f ('the devtools units and scripts that lived in no repo are in it'). Checked 2026-10-11: every non-OS timer enabled on 109 (systemctl list-unit-files, 33 of them, from canvas-lane-follow to stacks-backup, state-backup, shared-map, room-superseded-close) has a .timer file under devtools-stacks/. The scratch-container rebuild named in the acceptance was not run for this closure; the comparison it asks for (comm of 109's enabled timers against the repo) comes out empty.
+Fixed by 9a80083f (archive) ('the devtools units and scripts that lived in no repo are in it'). Checked 2026-10-11: every non-OS timer enabled on 109 (systemctl list-unit-files, 33 of them, from canvas-lane-follow to stacks-backup, state-backup, shared-map, room-superseded-close) has a .timer file under devtools-stacks/. The scratch-container rebuild named in the acceptance was not run for this closure; the comparison it asks for (comm of 109's enabled timers against the repo) comes out empty.

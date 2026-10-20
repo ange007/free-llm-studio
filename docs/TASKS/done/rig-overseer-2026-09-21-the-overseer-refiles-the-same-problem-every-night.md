@@ -53,4 +53,4 @@ Two things are needed, and the first is cheap:
 
 ## Closed 2026-10-11
 
-Fixed by 04b268f5 ('the overseer reads what it already filed, and escalates a fault that keeps returning': the prompt carries what is filed and a recurrence appends a dated line) and 63bd3944 (the existing duplicate sets were folded down, twelve drafts into four). Since then the directory holds one file per problem, with 'Folded in on 2026-09-21' sections where sets were merged.
+Fixed by 04b268f5 (archive) ('the overseer reads what it already filed, and escalates a fault that keeps returning': the prompt carries what is filed and a recurrence appends a dated line) and 63bd3944 (archive: «track the overseer drafts in git, and fold twelve of them into four») (the existing duplicate sets were folded down, twelve drafts into four). Since then the directory holds one file per problem, with 'Folded in on 2026-09-21' sections where sets were merged.

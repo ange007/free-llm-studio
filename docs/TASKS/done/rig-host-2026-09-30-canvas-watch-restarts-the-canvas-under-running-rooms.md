@@ -9,7 +9,7 @@ evidence:
     agent-canvas`. The unit description ('restarts when the list stalls') is stale: the trigger is the
     HANG_MINUTES=120 branch, which reads the on-disk event store only and never asks whether a room runs."
   - "That restart paused every running room (room 5ef39913 was mid-task); resume_canvas_restart_paused_
-    rooms (f5f2e17) only runs on the next canvas-lane-follow timer tick."
+    rooms (f5f2e17 (archive: «feat: a canvas restart no longer leaves every running room paused for…»)) only runs on the next canvas-lane-follow timer tick."
 acceptance: "canvas-watch never restarts the canvas while a room is running unless the API is proven down
   (3 consecutive failed checks across runs over >= 10 min); a restart logs the running rooms and starts
   canvas-lane-follow.service (whose resume pass resumes paused rooms) afterwards; proven with stubs
@@ -34,9 +34,9 @@ room is `running` or the running set is unknown; it restarts only with no room r
 rules) or when the API is proven down - 3 consecutive failed checks across runs (state file
 `/var/lib/canvas-watch/state.json`) spanning >= 10 min (`CANVAS_API_DOWN_CHECKS`/`_MINUTES`). A restart
 logs the running rooms and then `systemctl start --no-block canvas-lane-follow.service`, whose
-`resume_canvas_restart_paused_rooms` (f5f2e17) resumes what the restart paused.
+`resume_canvas_restart_paused_rooms` (f5f2e17 (archive: «feat: a canvas restart no longer leaves every running room paused for…»)) resumes what the restart paused.
 Tests: `tests/test_canvas_watch_never_restarts_under_running_rooms.py` (8, stubs; the pre-fix script from
-a459fb0 run with the incident's numbers does `docker restart`). Tier 1 green on 109 slot hostfix.
+a459fb0 (archive: «fix: sk-worktree gc --dry-run is read-only, installed on 105») run with the incident's numbers does `docker restart`). Tier 1 green on 109 slot hostfix.
 Live (109): installed by `rig/.canvas-watch-never-restarts-under-running-rooms.py` (2 anchored hunks,
 `.bak-canvas-watch-never-restarts-under-running-rooms`), md5 live == repo `c935e3a93ce7532ea05285da702d2b24`
 (a first install with looser hunks left dead code; it was rolled back to the backup, md5 fc485096, before

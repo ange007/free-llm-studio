@@ -70,7 +70,7 @@ the broken table would have put in front of a person once a week.
 ## Resolution, 2026-09-14
 
 The `TRIAGE-2026-09-14.md` footnote on this draft found a real discrepancy: the committed mirror
-(`devtools-stacks/litellm/model-reliability`, at `99660f8`) had a plain `now() - interval` query with no
+(`devtools-stacks/litellm/model-reliability`, at `99660f8` (archive: «rig-model-46: a day is one observation, and it belongs to a deployment»)) had a plain `now() - interval` query with no
 `#` comment at all, contradicting the draft's own live journal evidence. Resolved by direct comparison
 before touching anything, per that footnote's own instruction.
 
@@ -87,7 +87,7 @@ showed two independent things tangled together:
    table never printed.
 2. **The mirror was stale in a different way, not wrong**: the live host had already been hand-patched
    (backups on the host: `model-reliability.bak-reliability-by-deployment-and-recency`, `.bak-utc`, dated
-   around the same 2026-09-13 17:44 session that produced commit `99660f8`) to fix a real timezone bug -
+   around the same 2026-09-13 17:44 session that produced commit `99660f8` (archive: «rig-model-46: a day is one observation, and it belongs to a deployment»)) to fix a real timezone bug -
    using `(now() at time zone 'UTC')` instead of naive `now()` in *all four* of the file's queries, not
    just the one `99660f8` committed (the day-by-day block). That timezone fix itself was correct and never
    broke anything; only the explanatory comment describing it was misplaced inside the quoted string. The

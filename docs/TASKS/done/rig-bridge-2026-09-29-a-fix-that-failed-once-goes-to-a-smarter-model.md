@@ -30,4 +30,4 @@ room-outcome audit, and is filed here as the second half of this task.
 
 ## Closed 2026-10-11
 
-Fixed by 96573fa3 ('a fix round that fails once escalates to a smarter lane') and 52a961ac (a failed fix round moves the worker along its own lane, strong, plan-paid, s3); the ladder is rigcore/common/ladder.py and later 3690fd84 counts only review rounds toward it.
+Fixed by 96573fa3 (archive) ('a fix round that fails once escalates to a smarter lane') and 52a961ac (archive: «feat: a failed fix round moves the worker along own lane, strong…») (a failed fix round moves the worker along its own lane, strong, plan-paid, s3); the ladder is rigcore/common/ladder.py and later 3690fd84 (archive: «fix: the rig bugs that kept reviews from ever approving a branch») counts only review rounds toward it.

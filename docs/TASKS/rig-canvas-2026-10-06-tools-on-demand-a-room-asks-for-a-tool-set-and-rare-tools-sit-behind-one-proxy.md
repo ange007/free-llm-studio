@@ -9,7 +9,7 @@ triage: "built on branch feat/tools-on-demand 2026-10-19, not installed: need_to
 
 Owner, 2026-10-06: what about loading tools only when needed?
 
-Measured 2026-10-06 (room-floor work, 4308911):
+Measured 2026-10-06 (room-floor work, 4308911 (archive: «fix: pie-js fix rounds paid 40k before step one and condensed every…»)):
 - A full-profile room carries 67 tool schemas: 69.6k chars, about 16.5k tokens, in every call. A worker profile carries 14.
 - A room's tool set is fixed when its conversation is created. The OpenHands SDK cannot add tools to a live conversation.
 - A task can ask for a bigger set up front (`tools: site` in its file). A room that finds out mid-run that it needs, say, the browser has no way to get it.

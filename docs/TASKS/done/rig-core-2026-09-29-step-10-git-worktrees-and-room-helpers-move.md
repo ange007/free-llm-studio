@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-09-notices-go-through-one-sink-and-telegram-becomes-a-transport
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 3.1): git 50 functions 1,041 lines (fan-in 10, 136 in-edges), room 21 functions 256 lines; together they
   retire the `_legacy` references left by gate and merge on branch_head, base_branch_cmd, task_home, release_claims,
   inject, deliver_review.'

@@ -24,7 +24,7 @@ generated_by: measurement
 proposed_on: 2026-09-23
 priority: P1
 estimate_h: 1
-triage: "Dispatch half fixed by 89f34268 (worktree_branch_why + safe.directory, review-server:6207,6658). goal-watch.py:327 adopt_panel_rooms still skips a panel room with no branch tag, no git fallback, no test (2026-10-18)"
+triage: "Dispatch half fixed by 89f34268 (archive: «fix: a panel room the canvas stored no guard for does not run») (worktree_branch_why + safe.directory, review-server:6207,6658). goal-watch.py:327 adopt_panel_rooms still skips a panel room with no branch tag, no git fallback, no test (2026-10-18)"
 ---
 
 # A panel room can start without its branch tag, and then never reaches its ending

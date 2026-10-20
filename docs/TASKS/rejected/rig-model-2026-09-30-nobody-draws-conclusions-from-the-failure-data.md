@@ -6,7 +6,7 @@ severity: important
 evidence:
   - "Owner, 2026-09-30: 'who draws the conclusion from this?', 'is it needed at all, how do we use this data?',
     'can we correct the internal rating from this data, or first gather some statistics?'"
-  - "4eeb589 records and classifies every badly-ended room (35 of 58 in 14 days) and model-outcomes scores
+  - "4eeb589 (archive: «feat: the rig records and classifies why a room failed») records and classifies every badly-ended room (35 of 58 in 14 days) and model-outcomes scores
     them, but nothing reads either: grep on origin/main finds model-outcomes/room-failures only in their own
     scripts and timers. model-plan does not see them."
   - "Samples are small per model x lane: gpt-oss-20b 17 bad, nemotron-3-super 9, gemini-flash-lite 4,

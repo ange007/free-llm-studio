@@ -2,7 +2,7 @@
 
 The owner reported on 2026-10-04: "при спробі «злиття» нічого не змінюється візуально".
 
-Live code at 12f115d works like this:
+Live code at 12f115d (archive: «docs: independent review of the gateway no-stall design (P1-P4)») works like this:
 - `review.js` `decide()` asks to confirm, posts `/api/decide`, and shows a 2-second toast «рішення передано».
 - `waitDecision()` then polls `/api/decide/result` every 3 s for up to 5 min, toasts the outcome and reloads the page.
 - Between the first toast and the outcome, nothing on the page changes. The buttons stay live, the checklist still says «не злито», and nothing says "merging".

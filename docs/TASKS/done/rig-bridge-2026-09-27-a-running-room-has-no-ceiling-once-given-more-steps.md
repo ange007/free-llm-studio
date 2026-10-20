@@ -124,4 +124,4 @@ instead. Left in `proposed/`, not `done/`.
 
 ## Closed 2026-10-11
 
-Fixed by 0f142374 ('a running room past a second ceiling is now handed over like a finished one'); tests/test_ceiling_handover_keeps_one_branch.py.
+Fixed by 0f142374 (archive) ('a running room past a second ceiling is now handed over like a finished one'); tests/test_ceiling_handover_keeps_one_branch.py.

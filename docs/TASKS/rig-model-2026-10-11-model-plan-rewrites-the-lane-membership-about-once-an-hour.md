@@ -14,7 +14,7 @@ evidence:
   - "Sample, config.yaml.bak-plan vs config.yaml at 2026-10-10 23:55: a lane member swapped to a different
     model (one row removed, one added, another row's model name changed). That is membership churn, not
     latency re-ordering, which latency_plan already limits to one per REORDER_GAP (30 min)."
-  - "Fixed separately in commit 066e1ec5: litellm-reload gave up waiting for in-flight requests after 20s
+  - "Fixed separately in commit 066e1ec5 (archive: «fix: the gateway reload waits 150s for in-flight requests, not the…»): litellm-reload gave up waiting for in-flight requests after 20s
     (it read TimeoutStopSec) - 197 times. That makes each restart gentler; it does not make fewer of them."
 acceptance: "Over 7 days after install, `journalctl -t litellm-reload-why` shows fewer than 40 `restarted and
   ready` lines whose why is `model-plan`. model-plan applies a membership change only when the new set beats the
@@ -22,7 +22,7 @@ acceptance: "Over 7 days after install, `journalctl -t litellm-reload-why` shows
   and logs why. Universal: no provider or model names in the rule."
 priority: P1
 estimate_h: 5
-triage: "Hysteresis (a1d47701, 2f06268e) plus deferred non-urgent restarts (7b6953d3, a4348ead, 10-18, tests) installed; unproven live (<40 model-plan restarts/7d, 24h reorder check); no restart count published (2026-10-18)"
+triage: "Hysteresis (a1d47701 (archive: «feat: stable lanes S2 - a live lane member leaves for a reason, not a…»), 2f06268e (archive: «lead and last-chance: a live member the selection drops goes through…»)) plus deferred non-urgent restarts (7b6953d3 (archive: «gateway: a write of only fallback/off-room/alive-head rows waits for…»), a4348ead (archive: «gateway: room heads never lazy; held changes get a recheck timer…»), 10-18, tests) installed; unproven live (<40 model-plan restarts/7d, 24h reorder check); no restart count published (2026-10-18)"
 ---
 
 Find which membership changes model-plan makes per run (diff `config.yaml.bak-plan` against `config.yaml`

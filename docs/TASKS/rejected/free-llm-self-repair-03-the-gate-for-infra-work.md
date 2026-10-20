@@ -13,7 +13,7 @@ evidence:
     branch gets an honest notice naming `rig-canvas-19`; an unreadable branch gets neither and is retried
     next poll. Nothing auto-merges, and the card's own docstring records why the gate sits in
     `merge_allowed` rather than in the question: four different paths do the merging."
-  - "`rig-canvas-25` (commit 4056acc, tonight) added the second half - a «незалежний рев'ювер» button on
+  - "`rig-canvas-25` (commit 4056acc (archive: «Native worktree branch rename + tags, and an independent review…»), tonight) added the second half - a «незалежний рев'ювер» button on
     `ask_merge`'s keyboard that starts `start_reviewer`, plus `collect_reviewer_verdicts` called from
     `events_loop`, which is the missing caller that turns a reviewer's finished verdict into the task's own
     card. Before it, `reviewer_verdict`/`say_verdict`/`retire_reviewer` had zero callers beyond their own

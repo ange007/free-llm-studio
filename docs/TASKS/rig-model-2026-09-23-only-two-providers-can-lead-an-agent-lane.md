@@ -29,7 +29,7 @@ generated_by: measurement
 proposed_on: 2026-09-23
 priority: P1
 estimate_h: 4
-triage: "M1-M4 are in the repo (d509e282 deny/monthly fixes; 6efb8424 auditions and observed capacity, chain.py:584, evidence.py:629, test_model_plan_auditions_and_observed_capacity.py); the 3-provider head and nim-paused demand acceptance is not measured (2026-10-18); measured 2026-10-19 and not met: providers with a head that passes review 1, code 2, reasoning 1, and with nim paused openrouter is booked 1,353 a day against 1,000 (section 'Status 2026-10-19')"
+triage: "M1-M4 are in the repo (d509e282 (archive: «fix: a tool-written deny names one model; a daily band is not a…») deny/monthly fixes; 6efb8424 (archive: «model-plan: auditions for providers nothing measured, and capacity…») auditions and observed capacity, chain.py:584, evidence.py:629, test_model_plan_auditions_and_observed_capacity.py); the 3-provider head and nim-paused demand acceptance is not measured (2026-10-18); measured 2026-10-19 and not met: providers with a head that passes review 1, code 2, reasoning 1, and with nim paused openrouter is booked 1,353 a day against 1,000 (section 'Status 2026-10-19')"
 ---
 
 # Only two providers can lead an agent lane

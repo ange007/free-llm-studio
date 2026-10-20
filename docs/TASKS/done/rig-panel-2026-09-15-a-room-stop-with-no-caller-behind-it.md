@@ -31,12 +31,12 @@ evidence:
     log as a fallback source of caller IPs for this traffic."
   - "In this specific case, circumstantial timing points at a plausible actor - review-server.service was
     explicitly restarted twice in the same window (`14:47:04` and `14:49:15` UTC, per `journalctl -u
-    review-server`), matching a live deploy of commit `9571890` (\"panel: review button waits for the room
+    review-server`), matching a live deploy of commit `9571890 (archive: «panel: review button waits for the room to stop working»)` (\"panel: review button waits for the room
     to stop working\", committed `14:49:27` UTC, 51s before the stop) whose own message says \"Deployed
     live on 109 ... service restarted and confirmed healthy\" - and a burst of 150+ individual SSH
     connections from `192.168.1.193` landed in the same ~12-minute span. Room `7e80f8e9` was itself a stray
     duplicate: dispatched onto task rig-panel-75 at `14:41:42` UTC, five minutes *after* that same task had
-    already been solved and merged (commit `71179be`, `14:36:18` UTC, file already in
+    already been solved and merged (commit `71179be` (archive: «rig-panel-75: sign-in contract for github_copilot and chatgpt»), `14:36:18` UTC, file already in
     `docs/TASKS/done/`) - exactly the \"still in progress\" duplicate the deployed fix's own owner-report
     was about. That is a strong correlation, not a citation - nothing in either log confirms it, which is
     the point of this task."

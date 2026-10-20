@@ -4,7 +4,7 @@ project: free-llm
 area: records / merge
 filed: 2026-10-13
 severity: minor
-triage: "2026-10-19: partly done, on installed (merge 499d5349, fix/merged-from-git): the function finds cherry-pick and squash merges (patch id) and keeps its answer per head; goal-watch writes merged_git every pass; panel rows, the dispatcher's room rows, parked.ready_unmerged, admission, goal-watch and model-outcomes read it (tests/test_merged_from_git_all_routes_2026_10_18.py). Measured 3 of 102 records, 2 of 86 panel rows wrong, none the other way. Open: the other readers stay on the flag (listed below), and merge-crosscheck without --apply has not been read by a person on three nights"
+triage: "2026-10-19: partly done, on installed (merge 499d5349 (archive: «Merge branch 'fix/merged-from-git' into ship/batchA»), fix/merged-from-git): the function finds cherry-pick and squash merges (patch id) and keeps its answer per head; goal-watch writes merged_git every pass; panel rows, the dispatcher's room rows, parked.ready_unmerged, admission, goal-watch and model-outcomes read it (tests/test_merged_from_git_all_routes_2026_10_18.py). Measured 3 of 102 records, 2 of 86 panel rows wrong, none the other way. Open: the other readers stay on the flag (listed below), and merge-crosscheck without --apply has not been read by a person on three nights"
 ---
 
 # The readers of `merged` still trust the flag; git's answer is written beside it, not over it

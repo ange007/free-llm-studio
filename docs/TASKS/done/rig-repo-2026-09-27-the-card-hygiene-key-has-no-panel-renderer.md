@@ -29,7 +29,7 @@ proposed_on: 2026-09-27
 # The card's hygiene key has no panel renderer
 
 `hygiene_card_publish()` (bridge.py) has written `card.hygiene = {ok, line, items}` onto every ended
-room's card since 04ee8c0, and `/api/card` already forwards it unchanged - but nothing on the review
+room's card since 04ee8c0 (archive: «feat: every room ending runs a deterministic hygiene check on its…»), and `/api/card` already forwards it unchanged - but nothing on the review
 page ever read it. The section review.css's own card renderer promises ("сміття в гілці") never
 existed.
 
@@ -48,7 +48,7 @@ existed.
   (separate from panel.js's DICT).
 - No merge-button change: `card_actions()`/`merge_allowed()` (bridge.py, out of scope - "do not edit
   bridge.py") already gate the merge button through `facts.gate.open`/`why`, which already includes
-  `hygiene_gate()`'s answer (`merge_allowed()`, cd8d0f8). A hygiene failure therefore already refuses a
+  `hygiene_gate()`'s answer (`merge_allowed()`, cd8d0f8 (archive: «fix: an unmeasured hygiene check must not block a merge the gate…»)). A hygiene failure therefore already refuses a
   merge attempt server-side with its own reason surfacing through the existing `cGate` line and the
   `/api/decide` toast, the same as every other failed condition on this page - nothing new needed here.
 

@@ -23,7 +23,7 @@ Owner rules used throughout:
 |---|---|---|---|---|---|---|---|
 | Restarts | 53 | 48 | 47 | 48 | 7 | 12 | 22 |
 
-The task's 172 restarts a week come mostly from before the 10-07/08 fixes: one writer (`b69d0978`), a capability failure excludes (`4a5b084e`), the running proxy is asked (`acf02482`). The rate is now rising again. The target below, under 40 a week, is about 6 a day.
+The task's 172 restarts a week come mostly from before the 10-07/08 fixes: one writer (`b69d0978` (archive: «fix: one writer for the gateway config and policy, and…»)), a capability failure excludes (`4a5b084e` (archive: «fix: a spent provider is in no chain until its reset, and a…»)), the running proxy is asked (`acf02482` (archive: «fix: the running proxy must serve what the file names - every writer…»)). The rate is now rising again. The target below, under 40 a week, is about 6 a day.
 
 **Who started a re-plan since 10-08:**
 - **`quota-replan` "a slow mark moved"**:
@@ -96,7 +96,7 @@ Add one pure module, `plan_gate.py`, with one function, `decide(live_cfg, propos
 - `model-plan` gets `--urgent <lane,…>` for these callers. All of them call it through `gateway_store.request_plan`, so there is still one entry point.
 
 ### 1.4 Probes during a write must not move incumbents
-`--write` forces `--verify`, which probes live. An incumbent member that comes back busy (429) or times out on a probe with fresh answer evidence (`answered_now`) keeps its place. Only a refusal or a capability failure, from the single probe verdict of `…-two-lane-liveness-probes-disagree` (commit 924151a1), removes it. Without this rule, a busy minute counts as a membership change.
+`--write` forces `--verify`, which probes live. An incumbent member that comes back busy (429) or times out on a probe with fresh answer evidence (`answered_now`) keeps its place. Only a refusal or a capability failure, from the single probe verdict of `…-two-lane-liveness-probes-disagree` (commit 924151a1 (archive: «model: one lane probe and one verdict for guard and repair»)), removes it. Without this rule, a busy minute counts as a membership change.
 
 ### 1.5 Dead-lane repair stays immediate
 `dead` and `remove` bypass margin, dwell, window and ceiling, and `litellm-reload` keeps its drain. The measurement that guards this is the time from the guard's or repair's "dead" verdict to "restarted and ready". It must not grow: compare the 7 days before and after stage S1 from the journal.

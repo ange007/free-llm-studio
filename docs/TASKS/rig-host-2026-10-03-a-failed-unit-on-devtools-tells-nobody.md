@@ -26,7 +26,7 @@ generated_by: independent-review
 proposed_on: 2026-10-03
 priority: P1
 estimate_h: 3
-triage: "2026-10-19: s1 and s2 on installed (merge c470d996, tests/test_rig_failed_units.py): rig-failed-units hook on every service of rig-ship's tables, 10-minute sweep, rig-stale-holds and rig-mirror-drift exit 0 after a report; systemctl --failed read empty on 109, serv1, 105 and 104 on 2026-10-19. Open: acceptance 3 (move the units installed on no host to attic/ with a reason; rig-ship NOT_LIVE only skips them) and the live proof of a forced failure of a transient unit producing one notice per host (tests prove it against shims only; awaiting live proof)"
+triage: "2026-10-19: s1 and s2 on installed (merge c470d996 (archive: «Merge branch 'fix/failed-unit-tells' into ship/batchA»), tests/test_rig_failed_units.py): rig-failed-units hook on every service of rig-ship's tables, 10-minute sweep, rig-stale-holds and rig-mirror-drift exit 0 after a report; systemctl --failed read empty on 109, serv1, 105 and 104 on 2026-10-19. Open: acceptance 3 (move the units installed on no host to attic/ with a reason; rig-ship NOT_LIVE only skips them) and the live proof of a forced failure of a transient unit producing one notice per host (tests prove it against shims only; awaiting live proof)"
 ---
 
 # A failed unit on devtools tells nobody

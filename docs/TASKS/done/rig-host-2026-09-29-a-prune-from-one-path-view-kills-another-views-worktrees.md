@@ -213,7 +213,7 @@ sites all run through the canvas's own `execute_bash_command` - there is no loca
 Python safety logic in, only a shell command string - so the fix is a new shared implementation,
 `rigcore.git.safe_prune_command(repo, view_roots=None)` (new module, `devtools-stacks/rig-core/
 rigcore/git.py`, the design's own pre-declared L4 `git` layer, empty until now): the same rule
-49441df already proved for rig-worktree-gc (Python)/sk-worktree (shell), reimplemented as a
+49441df (archive: «fix: never a bare git worktree prune in rig-worktree-gc/sk-worktree») already proved for rig-worktree-gc (Python)/sk-worktree (shell), reimplemented as a
 self-contained POSIX shell script text, splicable into the `;`-joined command strings these call
 sites already build. Default view roots (`VIEW_ROOTS_DEFAULT`): `/workspace /projects
 /opt/data/cloud/mega/Domains /mnt/mega` - the same four sk-worktree's own `PRUNE_VIEW_ROOTS` and

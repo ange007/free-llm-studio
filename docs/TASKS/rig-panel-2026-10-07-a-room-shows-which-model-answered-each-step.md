@@ -2,7 +2,7 @@
 severity: moderate
 priority: P1
 estimate_h: 4
-triage: "Room tag partly done: gateway.spend_metadata (rigcore/gateway.py:14, 4a43fca8) carries room/parent. Missing: step number in metadata, per-room model timeline reader in panel/review-server, deleted-room history, no test (2026-10-18)"
+triage: "Room tag partly done: gateway.spend_metadata (rigcore/gateway.py:14, 4a43fca8 (archive: «rooms: one builder, one lane owner, one key and one spend header for…»)) carries room/parent. Missing: step number in metadata, per-room model timeline reader in panel/review-server, deleted-room history, no test (2026-10-18)"
 ---
 
 # A room shows which model answered each step

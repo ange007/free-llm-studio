@@ -24,7 +24,7 @@ Fixed in the same turn; see `triage`. The residual idea (a clock-based net in th
 
 ## Closed 2026-10-19
 
-On `installed` (merge c40922db, 2026-10-18; code 1ca290d8): `policy.automerge_hold` / `automerge_held_for` (devtools-stacks/rig-core/rigcore/merge/policy.py:270,290),
+On `installed` (merge c40922db (archive: «Merge branch 'fix/automerge-never-acts' into ship/amg»), 2026-10-18; code 1ca290d8 (archive: «automerge: hand a task it will not merge to the owner, once, with the…»)): `policy.automerge_hold` / `automerge_held_for` (devtools-stacks/rig-core/rigcore/merge/policy.py:270,290),
 `decide._automerge_hand_to_owner` (decide.py:82), tests/test_automerge_hands_a_task_it_will_not_merge_to_the_owner.py, OPERATOR.md rule. Acceptance 1 and 2 are the tests (one card per
 head, a refusal or the cap becomes an owner card with the reason). Acceptance 3, live: the merge ledger on CT 109 (`/data/merges.jsonl`) shows pie-js-43 (room e6690f6b, head be19ccd6) merged by the
 pass (`path: auto`) at 2026-10-18 20:05:58 UTC, and the dispatcher ran 10 s later (`triggered by: merge landed`); pie-js-42 (6067eaf1) merged the same way at 20:19. Not done, and not part of the acceptance:

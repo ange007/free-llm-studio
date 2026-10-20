@@ -96,12 +96,12 @@ reasoned about.
 
 ~~**Would mislead an agent on every request.** `self-infrastructure/SKILL.md` - the agent is told its own
 host is a machine it is not, with an id it cannot use. This is the worst of the set because it is prompt
-text: the model has no way to notice the values are stale, and will act on them.~~ Fixed in `e94ed90`:
+text: the model has no way to notice the values are stale, and will act on them.~~ Fixed in `e94ed90` (archive: «rig-host-29: self-infrastructure stops asserting this rig's topology…»):
 the table now carries the caveat as an instruction (read `/etc/rig.conf`, cross-check ids via
 `get_containers`/`get_vms` before trusting any id/address here), applied identically to both copies. Not
 re-verified live on a fresh conversation — see Status below.
 
-**Would send money or secrets to the wrong machine.** ~~`room_keys.py:58`~~ fixed in `1fd242c` (rigconf,
+**Would send money or secrets to the wrong machine.** ~~`room_keys.py:58`~~ fixed in `1fd242c` (archive: «rig-host-29: room_keys.py stops defaulting to this rig's gateway») (rigconf,
 then this host's own derived address, never another rig's). `canvas-llm-profiles:127` fixed the same way
 in the working tree, but the file itself has never been committed by anyone (`git log --all` on it is
 empty) - not mine to commit as a whole, so the fix travels with whoever commits the file, not in this
@@ -109,15 +109,15 @@ task's history. Both still read `192.168.1.162:4000` as a literal until that hap
 `canvas-llm-profiles`.
 
 ~~**Would break quietly, visibly on use.** `searxng`/`ntfy` base URLs and `OH_WEB_URL` - links generated for
-the owner point at another rig's host.~~ Fixed in `ba82994`. **`oh-verify-infra`'s `APPHOST`** - fixed
+the owner point at another rig's host.~~ Fixed in `ba82994` (archive: «rig-host-29: stop shipping this rig's own address in compose/unit…»). **`oh-verify-infra`'s `APPHOST`** - fixed
 differently than proposed: `bootstrap.sh` is mid-edit by other work, so `APPHOST` was not added to
-`rig_conf_stanza()`; instead `oh-verify-infra` (`e0e9fe5`) drops the foreign-address fallback entirely and
+`rig_conf_stanza()`; instead `oh-verify-infra` (`e0e9fe5` (archive: «rig-host-29: oh-verify-infra stops guessing another rig's app host»)) drops the foreign-address fallback entirely and
 skips the check with an explicit message when `APPHOST` is unset, rather than silently testing this rig's
 own app host. Still open: a rig that wants the check needs `APPHOST=<ip>` added to `/etc/rig.conf` by
 hand until `bootstrap.sh` derives it.
 
 **Untidy only.** `oh-context-patch.py` - **not touched.** A first attempt at deleting it got swept into an
-unrelated concurrent commit and was reverted by a repo-hygiene pass (`a65369e`, `rig-repo-31`) with a
+unrelated concurrent commit and was reverted by a repo-hygiene pass (`a65369e` (archive: «Revert an unexplained deletion of oh-context-patch.py swept into…»), `rig-repo-31`) with a
 live concern of its own (`stacks-backup` on LXC 109 still names this file in its carry list) that this
 task did not have evidence to resolve either way. Left in place rather than re-removed a second time
 without answering that concern.
@@ -131,7 +131,7 @@ being committed to by other agents in the same shared checkout tonight. Adding `
 written up above rather than made.
 
 The four compose/unit literals (`searxng`, `ntfy`, `openhands-serve`) were the isolated part of this and
-were the first commit made (`ba82994`): `rig/parameterise-compose.py` already did exactly this
+were the first commit made (`ba82994` (archive: «rig-host-29: stop shipping this rig's own address in compose/unit…»)): `rig/parameterise-compose.py` already did exactly this
 substitution for `oh-telegram`'s `SK_MCP_URL` and was extended with the same RULES shape rather than a
 new mechanism.
 
@@ -140,13 +140,13 @@ new mechanism.
 Four commits landed on `main`, each self-contained and checked against `git log`/`git status` immediately
 before staging so nothing from a concurrent agent's index rode along:
 
-- `ba82994` — searxng/ntfy/openhands-serve literals parameterised
-- `1fd242c` — `room_keys.py` gateway fallback
-- `e0e9fe5` — `oh-verify-infra` APPHOST
-- `e94ed90` — `self-infrastructure/SKILL.md`, both copies
+- `ba82994` (archive) — searxng/ntfy/openhands-serve literals parameterised
+- `1fd242c` (archive) — `room_keys.py` gateway fallback
+- `e0e9fe5` (archive) — `oh-verify-infra` APPHOST
+- `e94ed90` (archive) — `self-infrastructure/SKILL.md`, both copies
 
 **None of this was pushed.** `git push origin main` failed: `ssh: connect to host 192.168.1.247 port 22:
-Connection timed out` — consistent with `a65369e`'s own note that VM 105 (which serves the MEGA export
+Connection timed out` — consistent with `a65369e (archive: «Revert an unexplained deletion of oh-context-patch.py swept into…»)`'s own note that VM 105 (which serves the MEGA export
 and hosts `/srv/git/free-rig.git`) died tonight. Whoever has real access to the rig needs to push these
 four commits.
 
@@ -183,7 +183,7 @@ flow in one uninterrupted pass).
 
 1. **Pushed.** The four commits reached `origin` (`ssh://root@192.168.1.247/srv/git/free-rig.git`) as
    soon as the application host answered again.
-2. **`canvas-llm-profiles` is in git** (`0738f6a`), as a whole file with the fallback fix in it:
+2. **`canvas-llm-profiles` is in git** (`0738f6a` (archive: «canvas-llm-profiles: into git at last, with no other rig's gateway in…»)), as a whole file with the fallback fix in it:
    `GATEWAY = rigconf.get("LITELLM_URL", "") or _derived_gateway()`. `grep -n '192\.168\.'` over the
    file now returns nothing at all.
 3. **`oh-context-patch.py` is decided, from the live host rather than from reasoning.** On 109 the file
@@ -205,9 +205,9 @@ flow in one uninterrupted pass).
    [ -f "$f" ] && cp -a "$f" "$DEST/host-scripts/$(basename "$f")" && copied=...
    ```
 
-   an absent path is a silent no-op, and has been one on the live rig for three weeks. `a581c92`
-   removed the file; `a451106` removed the line that still named it.
-4. **`APPHOST` is written by `bootstrap.sh`** (`28e1daa`), the tenth variable `rig_conf_stanza()` knows.
+   an absent path is a silent no-op, and has been one on the live rig for three weeks. `a581c92` (archive: «rig-host-32: the audit is clean, the watchdog is armed, and the…»)
+   removed the file; `a451106` (archive: «rig-host-29: drop oh-context-patch.py from stacks-backup's carry list…») removed the line that still named it.
+4. **`APPHOST` is written by `bootstrap.sh`** (`28e1daa` (archive: «rig-host-29: bootstrap.sh writes APPHOST, the last of the five»)), the tenth variable `rig_conf_stanza()` knows.
    It is the one value in that file naming *another machine*, so it cannot come from `hostname -I`. It
    is derived from whatever this host already holds — an exported `APPHOST`, then `SK_SSH_HOST` in
    `serverkit-mcp`'s `.env` (the same fact under the name the stack reads it by, and precisely the host
@@ -238,7 +238,7 @@ flow in one uninterrupted pass).
 
 ### `self-infrastructure/SKILL.md`, read live for the first time
 
-Better than the previous pass could claim by reading, and still not what the acceptance asks. `e94ed90`
+Better than the previous pass could claim by reading, and still not what the acceptance asks. `e94ed90` (archive: «rig-host-29: self-infrastructure stops asserting this rig's topology…»)
 did real work, and all of it is present in the deployed copy on 125 at
 `/root/.openhands-canvas/skills/self-infrastructure/SKILL.md`: the middle column is headed **"One
 example rig's id/address"**, an HTML comment says the table is one installation's measured values, a
@@ -249,7 +249,7 @@ examples in the middle column"*.
 One line four rows under the table had been missed, and it asserted flatly what the rest of the section
 spends a paragraph disclaiming: `## Your own config (all on LXC 109)`. Prompt text that contradicts
 itself is worse than prompt text that is merely stale — the model cannot tell which half to believe,
-and this half was the shorter and more confident one. Fixed in `2d8505a`, both copies, verified
+and this half was the shorter and more confident one. Fixed in `2d8505a` (archive: «rig-host-29: the one heading that still asserted what the table…»), both copies, verified
 byte-identical afterwards.
 
 **The acceptance for this file asks that the deployed `SKILL.md` name the fresh host's own address, and
@@ -275,8 +275,8 @@ docstring example block this task already ruled examples), `SKILL.md:29` (the HT
 | `/opt/stacks/serverkit-mcp/sk_tools.py:12` | `SSH_HOST = os.environ.get("SK_SSH_HOST", "192.168.1.247")` |
 | `/opt/stacks/serverkit-mcp/server.py:138` | the same line again |
 | `/opt/stacks/serverkit-mcp/server.py:7` | `BASE_URL = os.environ.get("SERVERKIT_BASE_URL", "http://192.168.1.247:8081/api/v1")` |
-| ~~`/opt/stacks/oh-telegram/bridge.py:6517`~~ | ~~`REVIEW_URL = os.environ.get("REVIEW_URL", "http://192.168.1.232:8099")`~~ fixed in `484a98e` |
-| ~~`/opt/stacks/oh-telegram/bridge.py:7691`~~ | ~~`SK_MCP_URL = os.environ.get("SK_MCP_URL", "http://192.168.1.232:8933/mcp")`~~ fixed in `484a98e` |
+| ~~`/opt/stacks/oh-telegram/bridge.py:6517`~~ | ~~`REVIEW_URL = os.environ.get("REVIEW_URL", "http://192.168.1.232:8099")`~~ fixed in `484a98e` (archive: «rig-host-29: the bridge's last two addresses, derived rather than…») |
+| ~~`/opt/stacks/oh-telegram/bridge.py:7691`~~ | ~~`SK_MCP_URL = os.environ.get("SK_MCP_URL", "http://192.168.1.232:8933/mcp")`~~ fixed in `484a98e` (archive: «rig-host-29: the bridge's last two addresses, derived rather than…») |
 | `/opt/stacks/proxy/dynamic.yml:55,59` | two traefik backends at `192.168.1.232` |
 | `/opt/stacks/playwright-mcp/compose.yaml:19` | `--allowed-hosts 192.168.1.232:8931,...` — a new stack, the same defect |
 | `/usr/local/bin/oh-model-bench:42` | `URL = "http://192.168.1.162:4000/v1/chat/completions"` |
@@ -303,7 +303,7 @@ cheaper than a fifth pass discovering it.
 
 ## Status (2026-09-13, third pass): the two `bridge.py` values, closed
 
-**14 values -> 12.** `484a98e`. The two lines the previous pass could only record, because another agent
+**14 values -> 12.** `484a98e` (archive: «rig-host-29: the bridge's last two addresses, derived rather than…»). The two lines the previous pass could only record, because another agent
 held the file, are gone. Nothing else in this file's list was touched.
 
 ### What they actually were, which the table understated
@@ -401,7 +401,7 @@ reads.** The 12 are closed.
 | `serverkit-mcp/server.py:138` + `sk_tools.py:12` `SK_SSH_HOST` -> `192.168.1.247` | no default; `_remote()` returns the reason | `server._remote("tests","kontrl")` -> `"SK_SSH_HOST is not set: name this rig's application host … Refusing to dial another rig's machine."` |
 | `proxy/dynamic.yml:55,59` homarr/code-server at `192.168.1.232` | `host.docker.internal`, mapped by `extra_hosts: host.docker.internal:host-gateway` | traefik up, `getent hosts host.docker.internal` -> `172.17.0.1`; a listener started on 128's own :7575 answered **through traefik** with `I am free-rig-fresh128, not 109`, status 200 |
 | `playwright-mcp/compose.yaml:19` `--allowed-hosts 192.168.1.232:8931,devtools.local:8931,…` | `${PLAYWRIGHT_ALLOWED_HOSTS:-localhost:8931}`, filled by `rig-stack-env` | the running container's argv: `--allowed-hosts 192.168.1.170:8931,free-rig-fresh128.local:8931,localhost:8931` |
-| `oh-model-bench:42` `192.168.1.162:4000` | `_gateway()` — rig.conf, then this host | already closed by `e0db901` (rig-host-02) before this pass reached it |
+| `oh-model-bench:42` `192.168.1.162:4000` | `_gateway()` — rig.conf, then this host | already closed by `e0db901` (archive: «rig-host-02: the bench's gateway comes from rig.conf, not from one…») (rig-host-02) before this pass reached it |
 | `oh-workdir-apply.py:50` `WEB_URL = http://192.168.1.232:3000` | file deleted | `ls /usr/local/lib/*.py` -> only `oh-skills-snapshot-patch.py`, `oh-suffix-patch.py`, `oh-workspace-scan.py`, `rigconf.py`, `room_keys.py` |
 | `review-server:2029` `APP_HOST` -> `192.168.1.247` | `os.environ APP_HOST` then `rigconf APPHOST`, else empty | evaluated on 128 -> `''` |
 | `review-server:4289` `row["url"] = http://192.168.1.247:%s` | `APP_HOST`, and the `.now` name alone when it is empty | same |
@@ -448,8 +448,8 @@ finding.
 
 Two things were found by running it on 128 rather than by reading it, and both are fixed: it left a
 `SKILL.md.bak-topology` — an *unrendered* copy of the example table — inside the tree the agent reads
-its skills from (`482cf96`), and the sweep for that stale copy was first put in the one code path an
-already-rendered host never reaches (`951ae6a`).
+its skills from (`482cf96` (archive: «rig-host-29: oh-topology-skill's backup leaves the skills tree»)), and the sweep for that stale copy was first put in the one code path an
+already-rendered host never reaches (`951ae6a` (archive: «rig-host-29: sweep the stale skills-tree backup where it actually…»)).
 
 ### The retired tools: three, and `oh-suffix-patch.py` is not one of them
 
@@ -470,18 +470,18 @@ question this file raised about `oh-verify-workdir.py` specifically is answered:
 not another `oh-context-patch.py`-shaped correction. `oh-suffix-patch.py` was left alone and confirmed
 alive (`oh-apply-config:238` calls it; it is in `/usr/local/lib/` on 109, not `retired/`).
 
-**A correction to `a451106` while removing their names.** Its message says it dropped
+**A correction to `a451106` (archive: «rig-host-29: drop oh-context-patch.py from stacks-backup's carry list…») while removing their names.** Its message says it dropped
 `/usr/local/lib/oh-context-patch.py` from `stacks-backup`'s carry list. Its diff does not — it edited
-`STACKS` and added two other paths, and the line naming the file `a581c92` had deleted was still there
+`STACKS` and added two other paths, and the line naming the file `a581c92` (archive: «rig-host-32: the audit is clean, the watchdog is armed, and the…») had deleted was still there
 at `stacks-backup:65`. Four names came out, not three.
 
 ### Commits
 
-`d496dd7` app-host literals · `da0f71a` this-host literals · `1a8757d` restores `e0e9fe5`'s APPHOST
-guard, which `da0f71a` had reverted · `988c8e8` the three retired tools · `482cf96`, `951ae6a` the
+`d496dd7` (archive: «rig-host-29: the panel and the MCP stop defaulting to this rig's app…») app-host literals · `da0f71a` (archive: «rig-host-29: four addresses a host can work out for itself») this-host literals · `1a8757d` (archive: «rig-host-29: put back e0e9fe5's APPHOST guard, which da0f71a reverted») restores `e0e9fe5` (archive: «rig-host-29: oh-verify-infra stops guessing another rig's app host»)'s APPHOST
+guard, which `da0f71a` had reverted · `988c8e8` (archive: «rig-host-29: three tools retired in August stop being installed on…») the three retired tools · `482cf96` (archive: «rig-host-29: oh-topology-skill's backup leaves the skills tree»), `951ae6a` (archive: «rig-host-29: sweep the stale skills-tree backup where it actually…») the
 renderer's backup. The `oh-topology-skill` tool, both `SKILL.md` copies and the `oh-apply-config` hook
-are in `1dc4220`; the `sk_tools.py` edit and
-`rig/.a-fresh-rig-never-dials-this-rigs-app-host.py` are in `fc52c79`. Both of those are other agents'
+are in `1dc4220` (archive: «mirror: carry rig-bridge-22's live fix into the committed bridge.py»); the `sk_tools.py` edit and
+`rig/.a-fresh-rig-never-dials-this-rigs-app-host.py` are in `fc52c79` (archive: «rig-canvas-27: install rig-notify on 109 instead of the ntfy/telegram…»). Both of those are other agents'
 commits — see the note below. All pushed.
 
 ### The hazard this pass actually ran into, recorded because it will happen again
@@ -489,18 +489,18 @@ commits — see the note below. All pushed.
 This checkout is shared with concurrently running agents, and three separate things went wrong in it:
 
 1. **Files silently reverted under the editor.** Both `self-infrastructure/SKILL.md` copies were
-   overwritten with their 2026-08-23 versions (mode 0600, the MEGA-sync signature) — `e94ed90` and
-   `2d8505a` undone on disk while still present in git. `serverkit-mcp/server.py`,
+   overwritten with their 2026-08-23 versions (mode 0600, the MEGA-sync signature) — `e94ed90` (archive: «rig-host-29: self-infrastructure stops asserting this rig's topology…») and
+   `2d8505a` (archive: «rig-host-29: the one heading that still asserted what the table…») undone on disk while still present in git. `serverkit-mcp/server.py`,
    `oh-verify-infra` and `stacks-backup` were reverted to HEAD the same way, mid-edit. Another agent
-   hit it too and said so (`f9a1ca3`, *"restore oh-provision's rig-host-02 content (lost to a sync
+   hit it too and said so (`f9a1ca3` (archive: «rig-canvas-27: restore oh-provision's rig-host-02 content (lost to a…»), *"restore oh-provision's rig-host-02 content (lost to a sync
    race)"*).
-2. **A revert that survived into a commit.** `da0f71a`'s `oh-verify-infra` hunk was generated against
-   one of those reverted copies and therefore undid `e0e9fe5`. Caught by reading the commit rather
-   than the edit, and fixed in `1a8757d`. Every other file in both commits was then checked hunk by
+2. **A revert that survived into a commit.** `da0f71a` (archive: «rig-host-29: four addresses a host can work out for itself»)'s `oh-verify-infra` hunk was generated against
+   one of those reverted copies and therefore undid `e0e9fe5` (archive: «rig-host-29: oh-verify-infra stops guessing another rig's app host»). Caught by reading the commit rather
+   than the edit, and fixed in `1a8757d` (archive: «rig-host-29: put back e0e9fe5's APPHOST guard, which da0f71a reverted»). Every other file in both commits was then checked hunk by
    hunk against its parent.
-3. **The index is shared, so `git commit` takes whatever is staged.** Two files staged for `d496dd7`
-   were committed by another agent's `git commit` (`fc52c79`) in the gap before it ran, and the whole
-   of the `SKILL.md`/`oh-topology-skill` change went into `1dc4220` the same way — leaving `750100c`
+3. **The index is shared, so `git commit` takes whatever is staged.** Two files staged for `d496dd7` (archive: «rig-host-29: the panel and the MCP stop defaulting to this rig's app…»)
+   were committed by another agent's `git commit` (`fc52c79` (archive: «rig-canvas-27: install rig-notify on 109 instead of the ntfy/telegram…»)) in the gap before it ran, and the whole
+   of the `SKILL.md`/`oh-topology-skill` change went into `1dc4220` (archive: «mirror: carry rig-bridge-22's live fix into the committed bridge.py») the same way — leaving `750100c` (archive: «rig-host-29: the self-infrastructure skill says what host it is…»)
    carrying that change's message and a different file's rename.
 
 The working practice that survives this: stage and commit in one shell invocation, never leave anything

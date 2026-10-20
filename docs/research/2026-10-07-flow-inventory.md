@@ -3,7 +3,7 @@
 This is the appendix to `docs/TASKS/proposed/rig-core-2026-10-07-every-flow-has-one-builder.md`. It does not
 repeat the persisted-store audit; see `docs/research/2026-10-07-store-inventory.md`.
 
-**How it was made.** Read-only audit of `origin/main` 3fef7ca, plus `ls`/`grep`/`md5sum`/`systemctl`/
+**How it was made.** Read-only audit of `origin/main` 3fef7ca (archive: «file: every persisted store gets one entry and one exit point»), plus `ls`/`grep`/`md5sum`/`systemctl`/
 `journalctl`/`docker inspect` on 109. Nothing was run locally and nothing was changed. Area sweeps were done
 by four sub-agents. Every row marked **V** was re-checked by hand. Line numbers are from 3fef7ca.
 

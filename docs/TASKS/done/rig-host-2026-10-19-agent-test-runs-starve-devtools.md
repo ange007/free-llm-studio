@@ -31,7 +31,7 @@ and every test, the bridge and the canvas crawled for an hour.
 
 ## Closed 2026-10-19
 
-On `installed` (ed0e7ea2 rig-test-cap + merge 521effd5, 2026-10-19). Live, read-only 2026-10-19 12:40 UTC: on serv1 `rig-test-cap.timer` is enabled and active and its last run logged "CT 109 cap in place (memory.high 4.5G,
+On `installed` (ed0e7ea2 (archive: «rig-test-cap: the memory cap on CT 109's pct-exec cgroup is applied…») rig-test-cap + merge 521effd5 (archive: «Merge branch 'fix/test-cap-persistent' into ship/cap»), 2026-10-19). Live, read-only 2026-10-19 12:40 UTC: on serv1 `rig-test-cap.timer` is enabled and active and its last run logged "CT 109 cap in place (memory.high 4.5G,
 memory.swap.max 512M, memory.max 5G)"; `/sys/fs/cgroup/lxc/109/ns/.lxc/memory.high` reads 4831838208 and `memory.max` 5368709120. On CT 109 `/root/suite.sh` and `/root/pt-legacy.sh` are 4-line stubs that refuse
 ("every test run goes through /root/pt.py"), and `/root/pt.py` has the md5 of rig/pt.py (e833b82e). Acceptance 1 = rig-test-cap (devtools-stacks/host-scripts/rig-test-cap, systemd unit and timer, rig-ship rows);
 2 = rig/slot-test + pt.py with the retired legacy runners (rig/pt-install.sh ran); 3 = docs/OPERATOR.md "Test runs for agents: rig/slot-test"; 4 = tests/test_rig_test_cap.py. The re-apply notice after a CT 109 restart

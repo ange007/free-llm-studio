@@ -2,7 +2,7 @@
 
 Owner, 2026-10-05: is "use paid requests" universal and correct for every service, e.g. OpenRouter (the card says "free tier") and OpenCode (Zen / Go), where a couple of models are free: Space Bunny Free, LongCat 2.5 Preview Free?
 
-## What the code does (origin/main 6640a5f)
+## What the code does (origin/main 6640a5f (archive: «feat: one quota state, one lane-membership setting, a /providers card…»))
 - **OpenRouter is right.** `model-catalog` derives `free` from the provider's own pricing (prompt and completion both 0) or the `:free` suffix. `model-plan.is_paid` = provider in `paid` AND not `row.free`, so the switch removes priced rows and keeps free ones.
 - **OpenCode is not universal.** `model-catalog` (around lines 287-350) carries hand-copied tables from OpenCode's pricing page (2026-08-19/24): the subscription prices and which models "the vendor calls free". Zen (pay-per-use, with some free models) and Go (a subscription) are merged into one basket, `opencode-go`. So Go's spent subscription (monthly 100%, until 2026-10-11 22:23 UTC) also shuts out Zen's free models, which should keep working.
 
@@ -14,9 +14,9 @@ Owner, 2026-10-05: is "use paid requests" universal and correct for every servic
 - Where a provider's API gives no price, the allowance kind comes from the account, not from the model id. Examples: a Gemini key on the free tier (quota metric `..._free_tier_...` in its 429s), Mistral's "Experiment" plan, NIM credits. This is recorded per (key, model) in the quota state (quota-watch) and learned from responses where possible. A model known only as "the provider is free" is free only while the account's allowance kind says free.
 - A model's price and free flag come from the provider's API listing when it gives one: OpenRouter pricing, the OpenCode Zen models listing, others. When no price is given, the price is unknown, which counts as paid until proven otherwise. It is never zero by default. Delete the hand-copied OpenCode tables.
 - The paid switch gates priced models only. Free models of the same provider are always eligible, with their own allowance if any.
-- Plans of one vendor with different billing are separate registry entries, each with its own quota adapter (quota-watch, 6640a5f): Zen (metered, with free models) and Go (subscription). A spent Go window does not hold Zen's free models.
+- Plans of one vendor with different billing are separate registry entries, each with its own quota adapter (quota-watch, 6640a5f (archive: «feat: one quota state, one lane-membership setting, a /providers card…»)): Zen (metered, with free models) and Go (subscription). A spent Go window does not hold Zen's free models.
 - The `/providers` card states per provider: the free models in use, and whether priced ones are off (the switch) or on. Remove the bare "free tier" wording.
-- No provider names in code (the b525c8b test passes). Tests use fixtures for priced, free, unknown-price and multi-plan vendors.
+- No provider names in code (the b525c8b (archive: «provider_map: one reader of the registry for the gates, the planner…») test passes). Tests use fixtures for priced, free, unknown-price and multi-plan vendors.
 
 ## Outcome (2026-10-05, written, tested in a 109 slot, NOT installed)
 

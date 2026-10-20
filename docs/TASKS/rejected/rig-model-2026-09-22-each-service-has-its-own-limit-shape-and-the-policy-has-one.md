@@ -104,4 +104,4 @@ before anything is built on them.
 
 ## Closed 2026-10-13 (triage): obsolete
 
-Reason: quota-watch + quota_state.py carry per-provider windows (`kind`,`unit` from registry adapter.quota), 6640a5f3
+Reason: quota-watch + quota_state.py carry per-provider windows (`kind`,`unit` from registry adapter.quota), 6640a5f3 (archive: «feat: one quota state, one lane-membership setting, a /providers card…»)

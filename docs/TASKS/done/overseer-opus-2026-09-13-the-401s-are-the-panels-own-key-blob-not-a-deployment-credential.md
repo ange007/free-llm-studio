@@ -18,8 +18,8 @@ acceptance: "`journalctl -u litellm` over a 24 h window contains zero occurrence
 generated_by: overseer-opus-pass
 proposed_on: 2026-09-13
 status: done
-outcome: "acceptance met: fixed by commit feb7f8e (2026-09-22, model-info cipher shim) and activated by
-  6388f65 (2026-09-22, canvas container recreate), same root cause this file's own 2026-09-15 update
+outcome: "acceptance met: fixed by commit feb7f8e (archive: «fix: the model-info call decrypts its key too») (2026-09-22, model-info cipher shim) and activated by
+  6388f65 (archive: «canvas 1.18.0 -› 1.21.0, and the model-info cipher shim is live») (2026-09-22, canvas container recreate), same root cause this file's own 2026-09-15 update
   named precisely (agent-canvas's model_info.py sending the at-rest Fernet ciphertext as a bearer
   token). 6388f65's own measurement: 'GET /v1/model/info 401s went from 265/day to zero. \"Virtual Key
   expected\" refusals since the shim: 0.' - exactly this file's acceptance ('zero occurrences of

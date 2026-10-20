@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-06-conflict-resolution-moves-to-rigcore-merge-conflicts
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 3.1, 4.2): canvas 53 functions 836 lines (fan-in 11 clusters, 254 in-edges), serverkit 2 functions 85
   lines, gateway 5 functions 91 lines; 60 functions, 1,012 lines together.'
 - oh_get, oh_post, sk_call are the conftest stubs; after this step a stub must reach callers in gate/merge through
@@ -33,7 +33,7 @@ registers it in step 10; until then, bridge.py registers the legacy function. Th
 
 ## Closed 2026-09-29
 
-Commit `074cf80`. 60 functions (1,012 lines) moved: `rigcore/canvas.py` (53 fn - `oh_get`/`oh_post`/
+Commit `074cf80` (archive: «refactor: rig-core step 07 - the canvas, serverkit and gateway…»). 60 functions (1,012 lines) moved: `rigcore/canvas.py` (53 fn - `oh_get`/`oh_post`/
 `oh_headers`/`oh_patch`, conversations, sandboxes, events, the event-text helpers), `rigcore/
 serverkit.py` (2 fn), `rigcore/gateway.py` (5 fn). bridge.py: 18,229 -> 17,226 lines. `_legacy` ratchet
 257 -> 224 (the first step that *lowers* the ratchet: moving canvas requalifies every gate/merge call
@@ -69,13 +69,13 @@ Proof:
   bare `git archive` tar - the first attempt with a tar reproduced the ImportError above cleanly but
   could not run the historical-blob (`git show <ref>:<path>`) regression tests at all, "fatal: not a
   git repository"; the clone fixes both): `rig/run-tests` - tier 1 pytest **1,262 passed/4 skipped**
-  (parent `33e7721`, same clone technique, same session: 1,260 passed/4 skipped - the parent's count
+  (parent `33e7721` (archive: «file: rig-core step 06 session evidence, same open point as step 05»), same clone technique, same session: 1,260 passed/4 skipped - the parent's count
   plus exactly this step's 2 new tests, `test_rigcore_canvas_canary.py` and
   `test_conftest_rigcore_path_priority.py`; no pre-existing failures this time - a genuinely isolated
   clone, unlike a shared `/tmp` tree, does not hit the `test_task_branches.py` conftest-cache collision
   earlier steps' Outcomes recorded); tier 1 node --test 28/28; tier 2 32/32; tier 3 50 passed/2 skipped.
   All four tiers green.
-- Live parity (`install --ref 074cf80 --source-dir ...` on 109): live md5 checked equal to the parent
+- Live parity (`install --ref 074cf80 --source-dir ...` (archive: «refactor: rig-core step 07 - the canvas, serverkit and gateway…») on 109): live md5 checked equal to the parent
   before installing (`0d72ad81...`/`d2abda7a...` for bridge.py/review-server, both matching
   `origin/main`); the container-side `import rigcore` check passed during install; a second `install`
   printed "already installed"; `bridge.py`'s live md5 (`5c7393e2...`) matches `git show HEAD:

@@ -5,7 +5,7 @@ source: measurement
 severity: moderate
 evidence:
   - "Measured 2026-09-23 by a read-only diff of the live gateway (LXC 104) against LXC 111, which was
-    built from nothing by install.sh after commit f6a5421. /etc/litellm has 145 files on 104 and 15 on
+    built from nothing by install.sh after commit f6a5421 (archive: «fix: install.sh builds a working gateway from nothing again, and…»). /etc/litellm has 145 files on 104 and 15 on
     111. Only providers-registry.json, rpm_gate.py and strip_thinking.py are identical."
   - "install.sh:150 copies every file in devtools-stacks/litellm/* into /usr/local/bin, including the
     .py, .json, .yaml and .conf files. /usr/local/lib/free-llm does not exist on a fresh host, so
@@ -74,4 +74,4 @@ The rest of this task (units, drop-ins, callbacks, timezone) is untouched.
 
 ## Triage note (2026-10-13)
 
-Scope narrowed by the verifier (2026-10-13): callbacks, drop-ins, units and ledger decision are done (f6a54213, 6ec00362, install.sh:198-249). Still unmet: (a) 'runs its timers in a stated timezone' - install.sh sets none and the model-* timers use OnCalendar; (b) git is not in PKGS (install.sh:71) though litellm-snapshot commits /etc/litellm; (c) the diff of enabled units and `model-* --help` against 104 on a fresh build. The 10-05 drill was a rebuild from saved state, not a fresh build.
+Scope narrowed by the verifier (2026-10-13): callbacks, drop-ins, units and ledger decision are done (f6a54213 (archive: «fix: install.sh builds a working gateway from nothing again, and…»), 6ec00362 (archive: «drill: the gateway rebuilds from zero plus state; fix install.sh and…»), install.sh:198-249). Still unmet: (a) 'runs its timers in a stated timezone' - install.sh sets none and the model-* timers use OnCalendar; (b) git is not in PKGS (install.sh:71) though litellm-snapshot commits /etc/litellm; (c) the diff of enabled units and `model-* --help` against 104 on a fresh build. The 10-05 drill was a rebuild from saved state, not a fresh build.

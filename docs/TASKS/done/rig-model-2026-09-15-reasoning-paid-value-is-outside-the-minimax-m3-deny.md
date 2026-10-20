@@ -20,7 +20,7 @@ acceptance: "Either reasoning-paid-value is added to deny.minimax-m3's tiers lis
   other mechanism and this is closed as a non-issue with that evidence."
 generated_by: measurement
 status: done
-outcome: "fixed by commit ceaafe4 (2026-09-24, 'fix: the gateway's limits are the providers' own, per
+outcome: "fixed by commit ceaafe4 (archive: «fix: the gateway's limits are the providers' own, per model») (2026-09-24, 'fix: the gateway's limits are the providers' own, per
   model'), whose diff removes the entire `reasoning-paid-value` model_name block naming
   openai/minimax-m3. Re-verified 2026-09-27 against the current devtools-stacks/litellm/config.yaml at
   origin/main (repo mirror last synced 2026-09-24): no `reasoning-paid-value` model_name exists

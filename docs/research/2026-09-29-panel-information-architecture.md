@@ -1,7 +1,7 @@
 # Panel: what goes where (2026-09-29)
 
 This builds on docs/research/2026-09-29-panel-ux-audit.md. That audit found the five-page structure
-sound and its visual defects fixed (9ab5d04). This document is about **data and division**: what the
+sound and its visual defects fixed (9ab5d04 (archive: «fix: the panel's nav works on a phone, rows no longer fire the wrong…»)). This document is about **data and division**: what the
 owner has to know, and where the panel should say it. The input is what the operator had to dig out by
 hand on 2026-09-28/29, because the panel did not show it.
 

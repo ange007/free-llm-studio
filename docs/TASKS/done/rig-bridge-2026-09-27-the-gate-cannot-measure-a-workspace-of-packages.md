@@ -9,7 +9,7 @@ evidence:
     nor composer.json\". So its gate can never turn green, and no room on libs/@foundation can merge except
     as docs-only or 'merge anyway'."
   - "libs/@foundation is a directory of packages (app-kernel and others), each with its own toolchain.
-    The fallback from 49ce001 (build, else syntax, for a library with no test script) needs a package.json
+    The fallback from 49ce001 (archive: «fix: a library project with no test script can now turn the merge…») (build, else syntax, for a library with no test script) needs a package.json
     at the project root, so it does not apply here."
 acceptance: "for a room on libs/@foundation, the gate runs the suites of the packages the branch's diff
   touches (a diff under app-kernel/ runs app-kernel's own suite) and records green/red with test_scope
@@ -85,4 +85,4 @@ either fixed or filed as their own tasks.
 
 ## Closed 2026-10-11
 
-Fixed by 7599c747: rigcore/gate/tests.py verdict_for_touched_packages reads the section of each package the diff touches and records test_scope naming them; a docs-only diff stays docs-only; tests/test_merge_gate.py. The remaining gap, a project script that stops at the first red package, is the separate open foundation- task.
+Fixed by 7599c747 (archive: «fix: the gate can now measure one package of a workspace instead of…»): rigcore/gate/tests.py verdict_for_touched_packages reads the section of each package the diff touches and records test_scope naming them; a docs-only diff stays docs-only; tests/test_merge_gate.py. The remaining gap, a project script that stops at the first red package, is the separate open foundation- task.

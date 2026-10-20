@@ -1,6 +1,6 @@
 # Review: model-plan split into `modelplan` (design of 2026-10-12)
 
-The reviewer worked from the code and had no context beyond it. Read-only, at `5c087565`. The design
+The reviewer worked from the code and had no context beyond it. Read-only, at `5c087565` (archive: «docs: design for splitting the model-plan planner into the modelplan…»). The design
 (`2026-10-12-model-plan-split-design.md`) was checked against `devtools-stacks/litellm/model-plan`, `tests/`,
 `rig-core/` and `rig/rigcore-move`. The checks were an AST pass over the planner (top-level defs, module
 singletons and who writes them, import-time calls, and a reference graph for a sample of defs) and greps of every

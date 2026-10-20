@@ -20,7 +20,7 @@ evidence:
     (told/retried/replaced, each carrying its own kind: empty / committed_no_writeup / unknown), and
     dash_rooms()'s own rows (auto_fix_rounds, calls, refusals)."
   - "Parity checked before touching anything: live md5 on 109 changed under this task mid-flight
-    (c5ac067d -> dcc6e538, an unrelated _release_worktree timeout fix, commit a2553a3) - rebased onto
+    (c5ac067d -> dcc6e538, an unrelated _release_worktree timeout fix, commit a2553a3 (archive: «fix: removing a room worktree over NFS gets ten minutes, so a slow…»)) - rebased onto
     origin/main and re-verified dcc6e538 == the repo copy before patching."
   - "Live numbers, /api/dash/throughput on 109, 2026-09-28T00:29:01Z (only 20 reviews/*.decision.result
     files exist on this host, spanning ~2026-09-24 to 2026-09-27, so the 7-day and 30-day windows read

@@ -9,7 +9,7 @@ triage: "`openrouter-free` and `openrouter` still separate baskets (209 refs) (2
 
 Owner, 2026-10-05: the card said "OpenRouter (free tier)" - a leftover of the old split of ONE account into a free basket and a paid basket.
 
-Under the per-model price rule (a585b02) it is one provider with one key: each model's price comes from OpenRouter's own listing (`pricing.prompt` / `completion`, or the `:free` suffix), and the paid switch gates only the priced models.
+Under the per-model price rule (a585b02 (archive: «feat: a model's price comes from its provider, an unpriced model is…»)) it is one provider with one key: each model's price comes from OpenRouter's own listing (`pricing.prompt` / `completion`, or the `:free` suffix), and the paid switch gates only the priced models.
 
 ## Done in this run
 
@@ -17,7 +17,7 @@ The registry entry is named "OpenRouter" (it was "OpenRouter (free tier)"). Noth
 
 ## Why the merge was not done blind
 
-The names are in the live config's `model_name`/route rows, in `quota-state.json` (`openrouter-free` carries the `free band` window with `free_only: true` and the `credit` window), in `quota_gate` (`learn_429` names the provider; REMAINING in the b525c8b test), in `plan-membership.json`, in the spend log's provider column and in the panel's `allowance_of` (which already maps the registry id `openrouter` to the allowance `openrouter-free`). A rename of the basket moves all of them at once.
+The names are in the live config's `model_name`/route rows, in `quota-state.json` (`openrouter-free` carries the `free band` window with `free_only: true` and the `credit` window), in `quota_gate` (`learn_429` names the provider; REMAINING in the b525c8b (archive: «provider_map: one reader of the registry for the gates, the planner…») test), in `plan-membership.json`, in the spend log's provider column and in the panel's `allowance_of` (which already maps the registry id `openrouter` to the allowance `openrouter-free`). A rename of the basket moves all of them at once.
 
 ## Plan
 
@@ -28,7 +28,7 @@ The names are in the live config's `model_name`/route rows, in `quota-state.json
 
 ## Acceptance
 
-Lanes unchanged on the live data; the `/providers` page shows one OpenRouter card whose free models are always eligible and whose priced ones follow the switch; the b525c8b test passes with its REMAINING list shorter by `("quota_gate.py", "openrouter")`.
+Lanes unchanged on the live data; the `/providers` page shows one OpenRouter card whose free models are always eligible and whose priced ones follow the switch; the b525c8b (archive: «provider_map: one reader of the registry for the gates, the planner…») test passes with its REMAINING list shorter by `("quota_gate.py", "openrouter")`.
 
 
 ## Done (2026-10-18, branch `fix/allowance-names-say-what-they-are`)

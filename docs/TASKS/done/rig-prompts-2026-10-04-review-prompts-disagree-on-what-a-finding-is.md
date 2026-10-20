@@ -6,7 +6,7 @@ severity: moderate
 depends_on: []
 evidence:
   - "rigcore/review/brief.py:24-26 tells the agent reviewer that findings outside the diff 'are not findings and
-    are discarded'. Since 1191b2a, land_review_round keeps unanchored blocker/major findings when nothing else is
+    are discarded'. Since 1191b2a (archive: «fix: a review whose findings all point at unchanged lines does not…»), land_review_round keeps unanchored blocker/major findings when nothing else is
     left (reviewer.py:957-959), because 'caller not updated' points at an unchanged line. The brief now tells the
     reviewer not to raise exactly that finding."
   - "brief.py:24 writes the finding format as `blocker|major | file:line | what is wrong -> exact fix`, with the

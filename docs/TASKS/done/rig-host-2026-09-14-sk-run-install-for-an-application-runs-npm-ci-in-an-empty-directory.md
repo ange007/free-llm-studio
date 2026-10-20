@@ -22,7 +22,7 @@ evidence:
   - "So the call reports on an empty directory, not on the application's dependencies, and leaves a stray
     directory in a synced tree every time. Nobody noticed because the applications' real dependency path
     is their compose stack, and `install` is rarely called for them."
-  - "Fixed same day, commit `c78de424` (2026-09-15 02:00:40 +0300, patch
+  - "Fixed same day, commit `c78de424` (archive: «sk-run: install ‹app› for kontrl/vicus stops inventing a /libs path») (2026-09-15 02:00:40 +0300, patch
     `rig/.rig-host-2026-09-14-install-application-via-compose.py`): `install` now checks `is_component()`
     the same way every other verb-vs-app branch in `sk-run` already does, and an application routes
     through its own compose stack (`docker compose $COMPOSE_FILES run --rm app npm ci/install`) instead

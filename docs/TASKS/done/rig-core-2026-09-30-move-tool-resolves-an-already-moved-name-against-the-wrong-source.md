@@ -36,7 +36,7 @@ proposed_on: 2026-09-30
 
 Found and hand-fixed while moving review-server's notices area
 (rig-core-2026-09-29-step-32-the-panels-side-areas-move-to-rigcore-panel, first area, commit
-`dad4880`) - not fixed in `_movelib.py` itself, since that file is not this session's (it is shared
+`dad4880` (archive: «refactor: rig-core step 32 - the panel's notice feed moves to…»)) - not fixed in `_movelib.py` itself, since that file is not this session's (it is shared
 with the bridge-track agent, per this session's own file-ownership rule); documented here so the next
 mover, on either track, does not repeat the hand-fix from scratch and so `_movelib.py`'s own owner can
 decide whether to make the lookup source-aware.

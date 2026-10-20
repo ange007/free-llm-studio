@@ -142,7 +142,7 @@ Other libs on 109:
 Use the idempotent installer, not hand copies: `devtools-stacks/rig-core/install --ref <sha> --source-tar -`, fed over ssh with
 `git archive --format=tar <sha> devtools-stacks/rig-core devtools-stacks/oh-telegram/bridge.py devtools-stacks/oh-telegram/goal-watch.py` (its docstring).
 The installer itself is the staged copy (section 0): `python3 $STAGE/devtools-stacks/rig-core/install --ref $SHA --source-tar -`. It backs up `bridge.py` and `goal-watch.py` as
-`<file>.bak-<sha12 of the outgoing release>` (here `...bak-3f214537d3c5`) when it replaces them, and `--rollback` restores both (section R).
+`<file>.bak-<sha12 of the outgoing release>` (here `...bak-3f214537d3c5` (archive: «actions: one reader of a run's answer (rigcore/actions/result.py)…»)) when it replaces them, and `--rollback` restores both (section R).
 
 **Lock names change in this release** (`.task-topics.lock` becomes `task-topics.json.lock`, `.task-parks.json.lock` becomes `task-parks.json.lock`): a process of the old release
 and one of the new would lock two different files for one record and lose each other's write. So no process of the old release may be running when the symlink swaps. The installer
@@ -175,13 +175,13 @@ systemctl start rig-autodispatch.timer goal-watch.timer
 (The bridge is a container the installer restarts after the swap, so it is not part of the wait.) If block A stops the install, nothing was changed and the timers are started
 again with `systemctl start goal-watch.timer rig-autodispatch.timer`.
 
-Live release: `/usr/local/lib/free-llm/.rigcore-releases/3f214537d3c5` (symlink `rigcore`). Its precheck compares each live module with that release's MANIFEST;
+Live release: `/usr/local/lib/free-llm/.rigcore-releases/3f214537d3c5` (archive: «actions: one reader of a run's answer (rigcore/actions/result.py)…») (symlink `rigcore`). Its precheck compares each live module with that release's MANIFEST;
 the "live md5" column below is the MANIFEST value. `common/filestore.py`, `common/counters.py`, `common/lanepause.py`, `common/mailbox.py`, `common/taskfile.py`,
 `panel/stores.py` are NEW modules (no live md5). The installer stops `goal-watch.timer`, writes `bridge.py` in place, re-points the symlink, restarts `oh-telegram`
 and `review-server` (panel.* changed), starts the timer and checks `docker logs --since 2m oh-telegram` for a Traceback. `bridge.py` and `rigcore` must come from the
 SAME ref: a bridge from this branch on the old release (or the reverse) fails on the renamed `taskfile` / `state` names.
 
-| rigcore module | live md5 (release 3f214537d3c5) | new md5 |
+| rigcore module | live md5 (release 3f214537d3c5 (archive: «actions: one reader of a run's answer (rigcore/actions/result.py)…»)) | new md5 |
 |---|---|---|
 | `common/checkplan.py` | f2f86ef4aebe3bc9f391dcd8436d7995 | b1aa4634619d3cf990b69c9eef12293d |
 | `common/config.py` | 793a8cda9754b953b959ef2bf9d007f5 | 3c5f58f364ebf2d3bdc481579254b759 |
@@ -227,7 +227,7 @@ SAME ref: a bridge from this branch on the old release (or the reverse) fails on
 
 | repo path | host path | live md5 | new md5 |
 |---|---|---|---|
-| `rig-core/moves.json` | `/usr/local/lib/free-llm/.rigcore-releases/3f214537d3c5/moves.json` (the installer stages a new release beside it) | 48edda03be3319403dad28a27191f4b2 | 219a749083a68879708126f60b9bfb00 |
+| `rig-core/moves.json` | `/usr/local/lib/free-llm/.rigcore-releases/3f214537d3c5/moves.json` (archive: «actions: one reader of a run's answer (rigcore/actions/result.py)…») (the installer stages a new release beside it) | 48edda03be3319403dad28a27191f4b2 | 219a749083a68879708126f60b9bfb00 |
 | `oh-telegram/bridge.py` | `/opt/stacks/oh-telegram/bridge.py` (bind mount, `/app/bridge.py`) | aef7a58aac8e9d27aa1f0a7608e935bf | 5a996dcd8ec556b1eab34e379aff16c6 |
 | `oh-telegram/goal-watch.py` | `/data/tools/goal-watch.py` in container `oh-telegram` | b7a23781d21cbf286fd019711226c0ec | d4d8d5d7ec82bdb7ddd1228a5dac81f9 |
 
@@ -440,7 +440,7 @@ Ask the owner before touching a running app on 105; none of these steps restarts
 Every `inst` call logged what it replaced or created in `/root/rig-bak/stores-20261007.log` on that host and kept `<file>.bak-stores-20261007`; `undo_all` (section 0) puts every replaced file
 back from its backup and removes every created one, newest first. Nothing here needs the commit or the mirror.
 
-**R109** (rigcore release, bridge, goal-watch, host scripts, libs, hooks). Live before the install: `rigcore -> .rigcore-releases/3f214537d3c5/rigcore`, `bridge.py` md5 `aef7a58aac8e9d27aa1f0a7608e935bf`,
+**R109** (rigcore release, bridge, goal-watch, host scripts, libs, hooks). Live before the install: `rigcore -> .rigcore-releases/3f214537d3c5/rigcore` (archive: «actions: one reader of a run's answer (rigcore/actions/result.py)…»), `bridge.py` md5 `aef7a58aac8e9d27aa1f0a7608e935bf`,
 `goal-watch.py` md5 `b7a23781d21cbf286fd019711226c0ec`. On 109, `. $STAGE/inst.sh` first:
 
 ```
@@ -449,7 +449,7 @@ systemctl stop goal-watch.timer rig-autodispatch.timer
 for i in $(seq 1 120); do busy=$(systemctl is-active goal-watch.service rig-autodispatch.service | grep -cE '^(active|activating|deactivating|reloading)$'); [ "$busy" = 0 ] && break; sleep 5; done
 # 2. the old bridge must not run while its files change, and it must not see the new claim files
 docker stop oh-telegram
-# 3. the symlink back to the previous release, bridge.py and goal-watch.py from their .bak-<sha12> (the installer's own rollback; it prints "rolling back <new> -> 3f214537d3c5")
+# 3. the symlink back to the previous release, bridge.py and goal-watch.py from their .bak-<sha12> (the installer's own rollback; it prints "rolling back <new> -> 3f214537d3c5 (archive: «actions: one reader of a run's answer (rigcore/actions/result.py)…»)")
 python3 $STAGE/devtools-stacks/rig-core/install --rollback --no-restart
 readlink /usr/local/lib/free-llm/rigcore        # want: .rigcore-releases/3f214537d3c5/rigcore
 md5sum /opt/stacks/oh-telegram/bridge.py /opt/stacks/oh-telegram/data/tools/goal-watch.py     # want: aef7a58a... and b7a23781...

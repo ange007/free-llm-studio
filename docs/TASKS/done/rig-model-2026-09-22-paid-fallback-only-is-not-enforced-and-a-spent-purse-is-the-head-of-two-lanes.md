@@ -149,7 +149,7 @@ against 100% rather than against the published `ceiling_percent: 85`.
 `lane_chain` / `chain_rank` / `paid_fallback_violations` in `model-plan` read the whole chain — the
 weighted head of the lane group, then `-fb1`, `-fb2`, … — and ask `basket_of_entry()` which **service**
 each deployment spends, reusing the resolver this file already had rather than adding a fourth copy of
-the one `model-usage-json` (7de74d8) and `llm-stats` (a1917b0) each grew today. `paid_to_the_tail` repairs
+the one `model-usage-json` (7de74d8 (archive: «fix: a service is named by its endpoint, not its protocol»)) and `llm-stats` (a1917b0 (archive: «audit: a model name is not a service - six findings, one fixed»)) each grew today. `paid_to_the_tail` repairs
 first and the writer refuses what survives, beside the lane-never-empty guard, leaving the live config
 untouched. `--dry-run CONFIG` asks the same question of a file.
 

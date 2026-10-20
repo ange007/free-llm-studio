@@ -20,7 +20,7 @@ evidence:
     `_merge-d7f3fbf3` integration worktree were found on 109 while it was stuck - ruling out a
     literal hang inside `git_finish_branch()`'s own subprocess calls."
   - "The live bridge was then restored to origin/main's own unmodified bridge.py (md5 87d4db66,
-    confirmed byte-identical via `git show ec31538:devtools-stacks/oh-telegram/bridge.py | md5sum`)
+    confirmed byte-identical via `git show ec31538:devtools-stacks/oh-telegram/bridge.py | md5sum` (archive: «file: apply_conflict_patch() has the same blanket-dirt refusal…»))
     and restarted again at ~13:47. The same symptom reproduced on this pristine, unmodified code:
     6+ minutes later the same decision.json was still unprocessed, and `take_reviews()`'s own
     902c23b8-retry noise had still not resumed - proving the stall is not caused by the
@@ -78,7 +78,7 @@ Found and fixed by the operator, with `py-spy`: `MainThread` was stuck in `prune
 `topic_alive` -> `tg` -> `_tg_pace` at startup, *before* `events_loop()` (and so `take_reviews()`)
 had ever been started - not a hang inside the loop's own steady-state work, but a synchronous,
 rate-limited Telegram probe of every known topic blocking the loop from starting at all after a
-restart with enough accumulated topics/backoff to matter. Fixed in `508900a` ("the bridge starts its
+restart with enough accumulated topics/backoff to matter. Fixed in `508900a` (archive) ("the bridge starts its
 work loop before probing every Telegram topic"): `events_loop()` now starts first, and the topic
 prune runs in its own thread. Confirmed live: after rebasing the apply_conflict_patch fix onto
 `508900a` and reinstalling it (see `rig-bridge-2026-09-28-apply-conflict-patch-still-refuses-on-any-

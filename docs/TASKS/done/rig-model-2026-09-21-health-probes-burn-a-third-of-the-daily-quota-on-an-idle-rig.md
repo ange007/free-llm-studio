@@ -68,4 +68,4 @@ probes of slow fallback links that only matter if the primary is already down.
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: model-guard `rig_is_idle` :672-735 (ed6316d1); budget_gate.py used by model-guard:77, model-context-bench:49
+Evidence: model-guard `rig_is_idle` :672-735 (ed6316d1 (archive: «fix: model-guard drops to an idle cadence when nothing is running»)); budget_gate.py used by model-guard:77, model-context-bench:49

@@ -83,7 +83,7 @@ via the companion `…-panel.py` (static file, no restart needed) -> e8557ed0.
 picked up an unrelated change from a concurrent session (a `rig-bridge-2026-09-27` hand-over-parent
 display fix, `shown_parent`/`inheritof`, around line 2879) - it did not conflict with either patch here
 (both anchor sets matched exactly once) and was left in place live. That session has since committed
-its own work (`f7c8f46`, already on `origin/main` by the time this task's commit was rebased), so the
+its own work (`f7c8f46` (archive: «fix: a hand-over's continuation room lost its project, lineage and…»), already on `origin/main` by the time this task's commit was rebased), so the
 final repo and live md5s agree in full: `9a2ba5ff`.
 
 ## Outcome (2026-09-27)

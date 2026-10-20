@@ -16,7 +16,7 @@ generated_by: measurement
 proposed_on: 2026-10-18
 priority: P2
 estimate_h: 2
-triage: "2026-10-19: rig/_movelib.py writes two blank lines around every def it appends (2900e5f2), and 33 modules were normalised (a9a494d5) with tests/test_rigcore_layout.py keeping the layout. Open: six modules are still in its UNNORMALISED set (preview.py, gateway.py, panel/mcp_demos.py, notices.py, providers.py, settings.py)"
+triage: "2026-10-19: rig/_movelib.py writes two blank lines around every def it appends (2900e5f2 (archive: «rigcore-move: two blank lines around every def it appends, no pile of…»)), and 33 modules were normalised (a9a494d5 (archive: «rigcore: two blank lines around every top-level def in 33 modules…»)) with tests/test_rigcore_layout.py keeping the layout. Open: six modules are still in its UNNORMALISED set (preview.py, gateway.py, panel/mcp_demos.py, notices.py, providers.py, settings.py)"
 ---
 
 # The move tool writes modules with no blank lines between defs

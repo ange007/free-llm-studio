@@ -5,7 +5,7 @@ area: room prompt (dynamic_context)
 filed: 2026-10-13
 priority: P1
 estimate_h: 4
-triage: "2026-10-19: on installed (7b42b345): the workspace skill Reference section sits behind one pointer (prompts/workspace-rules-more.md, rooms.repo_context_on_demand), on_demand_sections.py. Open: project files (kontrl, vicus, libs) are not marked on-demand (the owner's edit), and the acceptance (-50 percent repo-context share on worker rooms, first-round ok-rate over 20 rooms) is not measured (measured block on a kontrl room: 5.0k tokens) - awaiting live proof"
+triage: "2026-10-19: on installed (7b42b345 (archive: «Merge branch 'feat/prompt-prefix-cut' into ship/ppc»)): the workspace skill Reference section sits behind one pointer (prompts/workspace-rules-more.md, rooms.repo_context_on_demand), on_demand_sections.py. Open: project files (kontrl, vicus, libs) are not marked on-demand (the owner's edit), and the acceptance (-50 percent repo-context share on worker rooms, first-round ok-rate over 20 rooms) is not measured (measured block on a kontrl room: 5.0k tokens) - awaiting live proof"
 ---
 
 # The repo context block is a fifth of every prompt

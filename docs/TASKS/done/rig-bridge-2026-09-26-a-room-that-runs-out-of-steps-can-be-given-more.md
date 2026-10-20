@@ -52,4 +52,4 @@ Changing the default of 300. The limit is doing its job; what was missing was th
 
 ## Closed 2026-10-11
 
-Fixed by 6045abd2 ('a room that runs out of steps can be continued, requeued or deleted'): the panel offers continue +N steps, back to the queue and delete (review-panel/pages/dash.html lines 339 and 1265, POST /api/dash/room action continue); rigcore/panel/states.py:102 and rigcore/handover.py:134 handle MaxIterationsReached.
+Fixed by 6045abd2 (archive) ('a room that runs out of steps can be continued, requeued or deleted'): the panel offers continue +N steps, back to the queue and delete (review-panel/pages/dash.html lines 339 and 1265, POST /api/dash/room action continue); rigcore/panel/states.py:102 and rigcore/handover.py:134 handle MaxIterationsReached.

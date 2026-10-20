@@ -67,4 +67,4 @@ simply working once the gateway is back.
 
 ## Closed 2026-10-11
 
-Fixed by 53219110 (the room key mint retry window outlasts a real gateway restart) and c7e15167 (a dispatch whose key mint fails deletes the room instead of running it keyless), with 3c676a1b (every gateway call in room_keys survives the proxy restarting).
+Fixed by 53219110 (archive: «fix: widen room key mint retry window past a real gateway restart») (the room key mint retry window outlasts a real gateway restart) and c7e15167 (archive: «fix: a dispatch whose key mint fails deletes the room instead of…») (a dispatch whose key mint fails deletes the room instead of running it keyless), with 3c676a1b (archive: «fix: every gateway call in room_keys survives the proxy restarting…») (every gateway call in room_keys survives the proxy restarting).

@@ -1,7 +1,7 @@
 # Independent review of the free-llm orchestration, 2026-10-03
 
 The reviewer had no earlier part in this rig. The review was read-only:
-- the code was read at `origin/main` (`c85a382`);
+- the code was read at `origin/main` (`c85a382` (archive: «docs: FreeInference header rules and the real-user-agent requirement…»));
 - live state was read on LXC 104 and LXC 109 through `pct exec`.
 
 Nothing live was changed. Earlier design notes and task files were treated as claims to check, not as facts.

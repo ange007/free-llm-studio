@@ -57,6 +57,6 @@ above). Collecting the whole tree costs ~150 MB per worker without testmon (the 
 
 ## Closed 2026-10-19
 
-On `installed` (6ca70dc2, merged 852cf6ea, 2026-10-19). (1) measurement: `tests/suitehealth.py --mem-report` and the table above; (2) fixed (atexit callbacks kept every rigcore generation alive; monolithic `-n 3` workers peaked at 312, 273 and 415 MB, the
+On `installed` (6ca70dc2 (archive: «tests: one worker no longer grows to 2 GB, and the order-dependent…»), merged 852cf6ea (archive: «Merge branch 'fix/test-suite-health' into ship/atomic»), 2026-10-19). (1) measurement: `tests/suitehealth.py --mem-report` and the table above; (2) fixed (atexit callbacks kept every rigcore generation alive; monolithic `-n 3` workers peaked at 312, 273 and 415 MB, the
 whole 5 GB cap at 2.4 GB); (3) `rig/pt.py` `run_full` is one run per directory with chunks as the fallback, and `/root/pt.py` on CT 109 has the md5 of rig/pt.py (e833b82e, read 2026-10-19), so it is live; (4) tests/test_the_suite_stays_small_to_collect.py
 and `--worker-rss-limit-mb`. Not re-run on the installed line since the merge: a `rig/slot-test <slot> --full` (operator, once per install batch) is the next proof that one monolithic run still fits.

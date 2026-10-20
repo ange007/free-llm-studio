@@ -92,7 +92,7 @@ check.
 
 ## Status 2026-09-14 (verification pass): two of three checks hold, one surfaces a live regression
 
-The task file was still sitting outside `docs/TASKS/done/` after `16e2bb0`/`1f2ce43`/`0b36600` landed, so
+The task file was still sitting outside `docs/TASKS/done/` after `16e2bb0` (archive: «rig-canvas-71: a fresh worktree now starts from whichever line is…»)/`1f2ce43` (archive: «merge rig-canvas-71 worktree-base-recency fix and kontrl repair from…»)/`0b36600` (archive: «rig-canvas-71: catch up the review-server mirror the fix never reached») landed, so
 this pass verified each claim against the running system rather than the commit messages. Two of three
 hold cleanly; the third uncovers a real, currently-live breakage that looks like the exact `rig-host-68`
 failure mode this task itself warned against - so this stays open rather than closing on the strength of
@@ -101,7 +101,7 @@ the commits alone.
 **1. Code present, matches the commits' description.** `devtools-stacks/host-scripts/rig_origin.py`
 (`check_and_fix()`) and the `dispatch_task()` hook in `devtools-stacks/host-scripts/review-server`
 (`rig-canvas-71` comment, calls `rig_origin.check_and_fix()` before requesting a native worktree, logs via
-`note_action("origin-check", ...)`) are both in the tree exactly as `16e2bb0`/`0b36600` describe. Confirmed
+`note_action("origin-check", ...)`) are both in the tree exactly as `16e2bb0` (archive: «rig-canvas-71: a fresh worktree now starts from whichever line is…»)/`0b36600` (archive: «rig-canvas-71: catch up the review-server mirror the fix never reached») describe. Confirmed
 by reading the files, not just the diff.
 
 **2. The automatic hook does fire on a real dispatch - proven from `actions.log`, not trusted.** On LXC 109

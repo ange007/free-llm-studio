@@ -6,7 +6,7 @@ severity: important
 depends_on:
 - rig-core-2026-09-29-step-01-a-move-tool-that-proves-a-move-is-only-a-move
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 1.2, 3.3): the common cluster is 36 functions, 442 lines, called by 12 of 13 clusters (329 in-edges) and
   calling nothing else; 138 module-level os.environ reads; MSG_EN 361 + MSG_UK 344 lines.'
 - STATE/LOCK are read by 10 of 20 target modules; of 21 STATE keys only bindings (7 modules), paired (3), rooms
@@ -41,8 +41,8 @@ isolated.
 
 ## Closed 2026-09-29
 
-Commits `df30340`/`495d2ce` (step 01, amended with two real bugs the rehearsal below found) and
-`448554d` (this step). 35 functions (36 minus `wake_watcher`, held back) and 147 constants moved;
+Commits `df30340` (archive: «refactor: rig-core step 01 - a move tool that proves a move is only a…»)/`495d2ce` (archive: «docs: move rig-core step 01 (the move tool) to done») (step 01, amended with two real bugs the rehearsal below found) and
+`448554d` (archive: «refactor: rig-core step 02 - config, state and text helpers move to…») (this step). 35 functions (36 minus `wake_watcher`, held back) and 147 constants moved;
 bridge.py 23,125 -> 21,538 lines; 0 `_legacy` references left, ratchet unchanged at 0.
 
 Two deviations from the design's appendix grouping, both forced by the real call graph:
@@ -63,7 +63,7 @@ Proof:
   passed; tier 3 50 passed/2 skipped.
 - `tests/test_rigcore_common_canary.py`: patching `bridge.module.log` reaches `wake_watcher` (left
   in bridge.py, still calling bare `log(...)`) through the re-export/forwarding shim.
-- Live on 109 (`devtools-stacks/rig-core/install --ref 448554d`, tree carried over as a `git
+- Live on 109 (`devtools-stacks/rig-core/install --ref 448554d` (archive: «refactor: rig-core step 02 - config, state and text helpers move to…»), tree carried over as a `git
   archive` tar piped through `ssh root@192.168.1.152 "pct exec 109 -- tee ..."`, since 109 cannot
   reach the app host's git mirror and `wsl` was unavailable this session): live md5 checked equal
   to the parent commit for bridge.py, goal-watch.py and the rigcore package *before* installing;

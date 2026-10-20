@@ -35,7 +35,7 @@ evidence:
     `litellm.service` was not restarted until 15:55:15 UTC (an unrelated `model-plan` change) -
     its `etimes` kept counting the whole time."
   - "Root cause, `devtools-stacks/litellm/litellm-reload` (pre-fix, HEAD
-    a25edbf3eb5d6ac24a0422476103821c346b93d5): `schedule()`, called with `force=True`, skips its
+    a25edbf3eb5d6ac24a0422476103821c346b93d5 (archive: «fix: a pin and a capacity cap both matched the wrong kimi-k3 by…»)): `schedule()`, called with `force=True`, skips its
     `is-active` check and runs `systemctl reset-failed`/`stop` on `timer, UNIT` unconditionally
     before creating a replacement. The pending run (which *is* `litellm-reload-pending.service`)
     re-enters the same in-flight defer branch in `main()` and calls `schedule(..., force=True)`
@@ -55,7 +55,7 @@ evidence:
     proving the trigger wiring end to end, not just in a unit test."
   - "Tests, Linux (pct exec 109, `uv run --with pytest --with pyyaml pytest`): the 3 new
     `tests/test_litellm_reload_a_deferred_reload_cancels_itself.py` tests pass, including a
-    fail-before proof against pre-fix HEAD (`a25edbf3...`) that reproduces 'never restarts, keeps
+    fail-before proof against pre-fix HEAD (`a25edbf3...` (archive: «fix: a pin and a capacity cap both matched the wrong kimi-k3 by…»)) that reproduces 'never restarts, keeps
     calling schedule() on its own unit'; the 3 new
     `tests/test_litellm_memory_watch_bounds_the_leak.py` tests pass (below-threshold no-op,
     at-threshold triggers `litellm-reload --force`, cooldown blocks a second ask); the 21

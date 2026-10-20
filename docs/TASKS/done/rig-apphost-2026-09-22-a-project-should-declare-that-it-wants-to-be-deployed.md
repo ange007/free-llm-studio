@@ -10,7 +10,7 @@ evidence:
   - "Three places answer 'may this project use ServerKit' today, and they disagree. `sk-run`'s
     `is_project_app` derives it from source layout (measured live: `kontrl`, `vicus`, `dx12-probe`,
     `pie-js`, `php-foundation`, `@foundation` all allowed; `traefik`, `serverkit` denied). The bridge
-    derives a **tool set** from `project-shapes.json`. The dispatcher, since `8064682`, derives an
+    derives a **tool set** from `project-shapes.json`. The dispatcher, since `8064682` (archive: «fix: a task chooses its own agent profile, and a roomkey profile does…»), derives an
     **agent profile** from the directory the task file sits in. None of the three asks the project."
   - "The declaration mechanism the owner was thinking of already exists and is barely used:
     **`.rig/toolchain`**, read by `sk-run:97-108` - a one-line file naming the container image a
@@ -144,7 +144,7 @@ The fields were read off `new-app`'s real argument handling (`sk-run:218-240`), 
    `project_dir` and then drops it: `server.py:266` is `return _remote("new-app", name, kind)`. The
    tool that passes a subdirectory is `create_demo`. Unchanged by this task, and already recorded in
    `rig/.serverkit-demo.py`'s own docstring.
-2. **The bridge is not the only reader, and since `8064682` it is not the one that matters.** This
+2. **The bridge is not the only reader, and since `8064682` (archive: «fix: a task chooses its own agent profile, and a roomkey profile does…») it is not the one that matters.** This
    file's step 2 assumes granting serverkit is "a one-line consequence" because the bridge picks a
    tool set from the shape. True for Telegram rooms. A *dispatched* room gets its MCP set from
    `agent_profile_for()` in `review-server` — two hard-coded tuples, `SERVERKIT_APPS` and

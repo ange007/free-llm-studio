@@ -34,7 +34,7 @@ generated_by: operator
 
 Installs are checked by running the targeted tests in a 109 slot. When the same tree gives 1 failure on one
 run and 23 setup errors on the next, a real regression can't be told apart from noise. That is what happened
-on 2026-10-11 while checking the task-done gate (0166d40d): the parent commit had to be run side by side to
+on 2026-10-11 while checking the task-done gate (0166d40d (archive: «stop: a task done on the base branch gets no room, and rooms already…»)): the parent commit had to be run side by side to
 show the failures were not new.
 
 Three separate defects, listed under evidence:

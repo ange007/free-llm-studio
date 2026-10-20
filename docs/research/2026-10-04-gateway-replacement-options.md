@@ -10,7 +10,7 @@ There was no decision to replace LiteLLM, only a parked question. What the repo 
 
 | Where | What it says |
 |---|---|
-| `docs/TASKS/proposed/rig-model-2026-09-30-bifrost-versus-litellm-measured.md` (owner, 2026-09-30, added in 00b6d13) | Bifrost "claims failover, OpenAI-compatible routing and a smaller footprint". Asks for a feature map, a replayed-traffic A/B (RSS over 6 h, p50/p95, tool-call pass-through), a port estimate and a go/no-go with numbers. "No switch without the owner." Still proposed, never run. |
+| `docs/TASKS/proposed/rig-model-2026-09-30-bifrost-versus-litellm-measured.md` (owner, 2026-09-30, added in 00b6d13 (archive: «file: three analysis tasks - Langfuse traces, Bifrost vs LiteLLM…»)) | Bifrost "claims failover, OpenAI-compatible routing and a smaller footprint". Asks for a feature map, a replayed-traffic A/B (RSS over 6 h, p50/p95, tool-call pass-through), a port estimate and a go/no-go with numbers. "No switch without the owner." Still proposed, never run. |
 | `docs/TASKS/proposed/rig-model-2026-09-30-more-capacity-from-the-providers-we-already-have.md`, line 48 | "Not adopted: ... gateways (Bifrost, Portkey, FreeLLMAPI) duplicate what the rig and LiteLLM + model-plan already do." A one-line dismissal from a search pass, not an analysis. |
 | `docs/research/2026-09-27-small-models-in-rooms.md`, line 422 | A Portkey blog link about FrugalGPT cascade routing, not about the gateway. |
 | `docs/TASKS/proposed/rig-host-2026-09-23-every-gateway-restart-is-a-full-outage-for-its-whole-drain.md` | Not a replacement, but the same pain: Option A (hand over between two processes behind a front) and Option B (`store_model_in_db`, declined 2026-09-22). |
@@ -43,13 +43,13 @@ in `devtools-stacks/litellm/`.
 
 | Pain | Evidence |
 |---|---|
-| Memory growth | About 450-530 MB/h under traffic, OOM-killed (6cf377b, 2026-09-29); now `MemoryMax=4608M` plus `litellm-memory-watch`. Live RSS 850 MB about 20 min after a start. |
-| Prisma query engine | Engine child grew to 6.6 GB in ten minutes and took down CT 104 (01de324); `MemoryMax` plus `litellm-engine-watch` (947c18d); the `_Prisma__engine` attribute bug crash-looped the gateway every 2-3 minutes (8881cdb); a local hand patch to `prisma_client.py`, still open upstream. |
-| Local patches on upstream code | Two hand patches (`prisma_client.py`, `types/router.py`) that an upgrade drops; `litellm-local-fixes` re-applies them (aa38122). |
+| Memory growth | About 450-530 MB/h under traffic, OOM-killed (6cf377b (archive: «fix: the gateway leaks memory and a deferred reload never fires»), 2026-09-29); now `MemoryMax=4608M` plus `litellm-memory-watch`. Live RSS 850 MB about 20 min after a start. |
+| Prisma query engine | Engine child grew to 6.6 GB in ten minutes and took down CT 104 (01de324 (archive: «fix: a runaway Prisma engine takes down the proxy, not the gateway…»)); `MemoryMax` plus `litellm-engine-watch` (947c18d (archive: «feat: a growing Prisma engine is photographed, and an OOM-kill of the…»)); the `_Prisma__engine` attribute bug crash-looped the gateway every 2-3 minutes (8881cdb (archive: «rig-model-2026-09-14: fix the Prisma reconnect attribute bug…»)); a local hand patch to `prisma_client.py`, still open upstream. |
+| Local patches on upstream code | Two hand patches (`prisma_client.py`, `types/router.py`) that an upgrade drops; `litellm-local-fixes` re-applies them (aa38122 (archive: «fix: the two local LiteLLM fixes survive an upgrade»)). |
 | Restarts | Every config change is a restart: refused connections for the drain (p50 87 s), cuts at the 150 s wall; days with 428-2231 s of downtime; an elaborate deferral layer in `litellm-reload`. |
 | No hot config | `/model/*` and `/config/update` need `store_model_in_db`, a second source of truth next to seven writers (declined 2026-09-22). |
-| Cooldown semantics | Provider retry-after unbounded (19.8-day cooldown, 1b6efc9); cooldown only in process memory; no endpoint lists it; `/v1/models` advertises a cooled lane. |
-| Fallback chain behaviour | Chain gives up two hops in with three left (7c49255, 51e93b5 message erasure); `RouterRateLimitError` loses chain context (patch); no wall clock over a chain (chain_deadline); LiteLLM never waits for a lane's earliest return (lane_wait): 39% of 7,950 requests in one night answered 429. |
+| Cooldown semantics | Provider retry-after unbounded (19.8-day cooldown, 1b6efc9 (archive: «fix: a provider's cooldown is bounded, seen, and its quota withdrawn…»)); cooldown only in process memory; no endpoint lists it; `/v1/models` advertises a cooled lane. |
+| Fallback chain behaviour | Chain gives up two hops in with three left (7c49255 (archive: «file: fallback chain gives up two hops in with three deployments…»), 51e93b5 (archive: «rig-model-2026-09-15: fix the message-erasure bug behind a fallback…») message erasure); `RouterRateLimitError` loses chain context (patch); no wall clock over a chain (chain_deadline); LiteLLM never waits for a lane's earliest return (lane_wait): 39% of 7,950 requests in one night answered 429. |
 | Timeouts | `timeout` is per read, not wall clock: a streamed call thinks for 8 minutes (stream_deadline). |
 
 Most of the nine callbacks (about 2,000 lines) exist to bolt missing behaviour onto LiteLLM's router. That is the

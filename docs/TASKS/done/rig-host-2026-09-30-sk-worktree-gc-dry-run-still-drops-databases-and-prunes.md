@@ -39,7 +39,7 @@ ensure_path_aliases and the $KEPT write honoured SK_GC_DRY_RUN. Unguarded and no
 (`SK_ROOT`/`SK_CANON`/`SK_STACKS`, defaults unchanged) so the test can run the real script.
 Tests: `tests/test_sk_worktree_gc_dry_run.py` - the fixed script logs no DROP/recreate to a stub docker,
 a registration whose directory is gone survives, the trees root is byte-identical before/after; the
-second test runs the pre-fix script (49441df) and shows the DROP. Tier 1 green on 109 slot hostfix.
+second test runs the pre-fix script (49441df (archive: «fix: never a bare git worktree prune in rig-worktree-gc/sk-worktree»)) and shows the DROP. Tier 1 green on 109 slot hostfix.
 Live (VM 105): installed by `rig/.sk-worktree-gc-dry-run-is-read-only.py` (9 anchored hunks, backup
 `.bak-sk-worktree-gc-dry-run-is-read-only`), md5 live == repo `c0739bee842abf02ecdaf4f703f55467`.
 `sk-worktree gc --dry-run` printed "would remove a database without a tree: vicus_test_479478ed" and

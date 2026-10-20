@@ -16,7 +16,7 @@ evidence:
     - foundation-i18n-15 misreported its e2e counts;
     - vicus-e2e-60 switched the DB driver and committed test artifacts;
     - 00bb4905 ran `composer install --no-dev` in the live tree."
-  - "The model is known only per room (goal record `model`). Fix rounds record lane/model since 96573fa,
+  - "The model is known only per room (goal record `model`). Fix rounds record lane/model since 96573fa (archive: «fix: a fix round that fails once escalates to a smarter lane, and a…»),
     and rigcore.records holds the records. Nothing classifies why a room ended badly, and nothing
     aggregates it."
 acceptance: "(1) for every room that ends badly (0 commits; outcome partial, blocked or empty; red run;
@@ -30,7 +30,7 @@ acceptance: "(1) for every room that ends badly (0 commits; outcome partial, blo
   context-exhausted, big-file, tool-misuse, wrong-approach, test-red, validate-fail, review-loop,
   misreport, unsafe-action; (3) a weekly digest per model and lane with counts per class, and the three
   most telling excerpts, as a panel notice plus docs/research/room-failures-<week>.md; (4) a backfill over
-  the last 14 days of goal records; (5) the model-outcomes aggregator (fee7bbe) reads the same records;
+  the last 14 days of goal records; (5) the model-outcomes aggregator (fee7bbe (archive: «feat: model-outcomes aggregates what rooms achieved per model (not…»)) reads the same records;
   proven by tests on captured cases (the rooms above) and one live record written for the next bad ending."
 generated_by: owner
 proposed_on: 2026-09-30
@@ -51,4 +51,4 @@ Status 2026-09-30: recorder, classifier, audit hook, model-outcomes read side, h
 
 ## Closed 2026-10-11
 
-Built by 4eeb589f ('the rig records and classifies why a room failed'), fee7bbe2 and 400f18ec (model-outcomes reads the same records); tests/test_room_failures.py, tests/test_model_outcomes.py. Verified live on 109 (read-only): /var/lib/review-server/room-failures.jsonl holds 411 records (schema v4, the latest written 2026-10-11 with ending, size and lane fields), room-failures.timer and room-failures-digest.timer are enabled (digest last ran 2026-10-05, next 2026-10-12 07:00 UTC); backfill is docs/research/2026-09-30-room-failures-backfill.md.
+Built by 4eeb589f (archive) ('the rig records and classifies why a room failed'), fee7bbe2 (archive: «feat: model-outcomes aggregates what rooms achieved per model (not…») and 400f18ec (archive: «feat: model-outcomes credits per lane and route and counts a…») (model-outcomes reads the same records); tests/test_room_failures.py, tests/test_model_outcomes.py. Verified live on 109 (read-only): /var/lib/review-server/room-failures.jsonl holds 411 records (schema v4, the latest written 2026-10-11 with ending, size and lane fields), room-failures.timer and room-failures-digest.timer are enabled (digest last ran 2026-10-05, next 2026-10-12 07:00 UTC); backfill is docs/research/2026-09-30-room-failures-backfill.md.

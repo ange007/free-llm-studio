@@ -21,7 +21,7 @@ generated_by: owner
 proposed_on: 2026-09-30
 priority: P1
 estimate_h: 3
-triage: "2026-10-19: code on installed (merge f8f4cf43, fix/paused-room-reason): acceptance 1 (paused_by {at,by,why} at every pause site), 3 (the card says why or no recorded reason) and 5 (tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py) done; 4: cef83df6's own pause is not recoverable from the canvas events. Open: acceptance 2 is not live, the sweep (rigcore.unexplained, last pass of room-superseded-close) ships DRY (PAUSE_SWEEP_DRY_RUN defaults to 1 and is not set in /etc/rig.conf on 2026-10-19). Awaiting live proof: read the dry-run list in the journal, set PAUSE_SWEEP_DRY_RUN=0, then see one unexplained pause resumed after 15 min with the info notice and a repeat within an hour left paused with the warn"
+triage: "2026-10-19: code on installed (merge f8f4cf43 (archive: «Merge branch 'fix/paused-room-reason' into ship/pr»), fix/paused-room-reason): acceptance 1 (paused_by {at,by,why} at every pause site), 3 (the card says why or no recorded reason) and 5 (tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py) done; 4: cef83df6's own pause is not recoverable from the canvas events. Open: acceptance 2 is not live, the sweep (rigcore.unexplained, last pass of room-superseded-close) ships DRY (PAUSE_SWEEP_DRY_RUN defaults to 1 and is not set in /etc/rig.conf on 2026-10-19). Awaiting live proof: read the dry-run list in the journal, set PAUSE_SWEEP_DRY_RUN=0, then see one unexplained pause resumed after 15 min with the info notice and a repeat within an hour left paused with the warn"
 ---
 
 # A room paused with no recorded reason stays paused

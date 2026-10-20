@@ -15,7 +15,7 @@ generated_by: claude
 proposed_on: 2026-10-18
 priority: P1
 estimate_h: 4
-triage: "2026-10-19: built and installed (merge ff0bc1c8, fix/overseer-drafts): host-scripts/overseer_drafts.py commits each draft to the branch overseer-drafts with plumbing (the checkout is untouched), the prompt's ALREADY FILED block reads closed and queued ids from git, a draft undecided after 7 days is named once; tests/test_overseer_drafts.py; rig-overseer, overseer_drafts.py and overseer_facts.py on CT 109 match the repo (rig-overseer md5 d3ba3b8a, 2026-10-19). Awaiting live proof: no nightly pass has run since the install (next 20:40); the acceptance is two passes over the same unchanged digest giving one committed draft, zero untracked files and no second file. Also open: a fetch in the canonical checkout so main's closures reach the prompt"
+triage: "2026-10-19: built and installed (merge ff0bc1c8 (archive: «Merge branch 'fix/overseer-drafts' into ship/ov»), fix/overseer-drafts): host-scripts/overseer_drafts.py commits each draft to the branch overseer-drafts with plumbing (the checkout is untouched), the prompt's ALREADY FILED block reads closed and queued ids from git, a draft undecided after 7 days is named once; tests/test_overseer_drafts.py; rig-overseer, overseer_drafts.py and overseer_facts.py on CT 109 match the repo (rig-overseer md5 d3ba3b8a, 2026-10-19). Awaiting live proof: no nightly pass has run since the install (next 20:40); the acceptance is two passes over the same unchanged digest giving one committed draft, zero untracked files and no second file. Also open: a fetch in the canonical checkout so main's closures reach the prompt"
 ---
 
 # Overseer drafts land untracked in the owner's checkout and nothing triages them

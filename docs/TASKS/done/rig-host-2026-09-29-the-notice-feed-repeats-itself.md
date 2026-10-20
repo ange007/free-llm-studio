@@ -73,7 +73,7 @@ dedup of its own to skip. `recent()`/`hold_kind()` (the Telegram leg) also now f
 - `rig-autodispatch`: the "paused rooms released" `kind` now names the situation (`released_pauses`), not
   the varying list of rooms it happens to release this pass - `tell()`'s own `every_h=24` (already
   correct) can now actually hold. `kind` is also forwarded to rig-notify's own `--kind`.
-- `committed_no_writeup`, item 2: since b964e40 the rig itself writes a `## Outcome (rig, ...)` section
+- `committed_no_writeup`, item 2: since b964e40 (archive: «feat: a closed task says what was done, in its file and on /tasks») the rig itself writes a `## Outcome (rig, ...)` section
   into a task it closes at merge - `task_has_rig_outcome()` reads for that (open path or
   `docs/TASKS/done/`) and downgrades this specific notice to `severity=info` when it is there, since a
   room's own missing write-up is no longer the owner's problem to read about once the rig already closed
@@ -111,4 +111,4 @@ if the fix had been running the whole time. Backup at `notices.jsonl.bak-dedup-2
 
 ## Closed 2026-10-11
 
-Fixed by 7193f5a7 ('the notice feed says a thing once'): rig-notify folds a repeat into the existing row (repeats / last_at), the unread badge counts only action/warn tiers, committed_no_writeup reads info once the task has an Outcome, and the one-off cleanup of notices.jsonl is idempotent with a backup. tests/test_the_notice_feed_repeats_itself.py (15 tests covering each clause).
+Fixed by 7193f5a7 (archive) ('the notice feed says a thing once'): rig-notify folds a repeat into the existing row (repeats / last_at), the unread badge counts only action/warn tiers, committed_no_writeup reads info once the task has an Outcome, and the one-off cleanup of notices.jsonl is idempotent with a backup. tests/test_the_notice_feed_repeats_itself.py (15 tests covering each clause).

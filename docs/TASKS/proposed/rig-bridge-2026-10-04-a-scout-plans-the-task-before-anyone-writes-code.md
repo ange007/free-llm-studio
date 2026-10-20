@@ -29,7 +29,7 @@ generated_by: owner
 proposed_on: 2026-10-04
 priority: P2
 estimate_h: 3
-triage: "items 1-3 shipped (2fa2b1dd, 4fa6ab4e, 3ee6ee7e, rigcore/scout.py); open: review compares with plan, estimate-vs-actual, one live task per route (2026-10-13)"
+triage: "items 1-3 shipped (2fa2b1dd (archive: «scout: one lead completion plans a task before dispatch; rules route…»), 4fa6ab4e (archive: «feat: the dispatcher prefers staged tasks with a check; the rest go…»), 3ee6ee7e (archive: «fix: the scout routes a small task to the room's default rung, not to…»), rigcore/scout.py); open: review compares with plan, estimate-vs-actual, one live task per route (2026-10-13)"
 ---
 
 # A scout plans the task before anyone writes code

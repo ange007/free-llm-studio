@@ -43,7 +43,7 @@ provider's own exception text, the table does not always):
 
 **The three dead rooms were cooled down by opencode.ai's own monthly limit, not Google's.** "Go usage
 limit exceeded" is opencode.ai's phrase; it reaches this rig disguised as `custom_llm_provider: openai`,
-which is the same protocol-vs-service conflation fixed in `7de74d8` and the sibling audit task. The
+which is the same protocol-vs-service conflation fixed in `7de74d8` (archive: «fix: a service is named by its endpoint, not its protocol») and the sibling audit task. The
 separate live probe quoted above (`review -> 429 geminiException`) is real and reproducible, but it hit
 a *different* deployment behind the same `review` alias during a later, separate call - `review`'s
 chain has more than one deployment, and a cooldown is per-deployment, not per-alias.
@@ -53,7 +53,7 @@ Both underlying facts stand on their own and neither depends on the other:
   * the `model_capacity` vs `capacity` mismatch for Gemini flash models (20/day vs the 14400 the
     counter used) is real and independently verified against the day's call counts;
   * opencode.ai's monthly window is what actually cooled `review` down for 19.8 days that night, and
-    that is the same window already covered by the purse guard fixed in `7fc99d3` and the daily-cap
+    that is the same window already covered by the purse guard fixed in `7fc99d3` (archive: «fix: the purse only blocks when free capacity is gone too») and the daily-cap
     finding in `rig-model-2026-09-22-a-half-hour-cap-cannot-guard-a-twenty-a-day-quota.md`.
 
 What was wrong was presenting them as the same event. They are two separate reasons `review` had no
@@ -185,7 +185,7 @@ This session had no channel to the gateway (LXC 104, 192.168.1.162): direct ssh 
 (`SHA256:ZqzhNikZF7c6wYG6/drJsjcNVfpp1KqoV8TT3IKciJI` not authorized there, checked with `ssh -v`), and
 the Proxmox MCP answered `401 unauthorized` on `get_containers`. So, per this task's own instructions,
 built and tested against fixtures shaped like the real numbers rather than the real gateway - the pattern
-`b529159` used for the same reason two nights earlier.
+`b529159` (archive: «patch: three gateway fixes, proven against real litellm, not yet…») used for the same reason two nights earlier.
 
 * **The fix**: `devtools-stacks/litellm/model-usage-json`'s `allowances(rules)` now groups the spend log
   by `model` as well as by provider (already how `model-daily-cap` queries the same table), and a new
@@ -310,7 +310,7 @@ git show origin/main:devtools-stacks/litellm/model-usage-json | md5sum   # after
 
 ## Installed and measured by the operator, 2026-09-27
 - **Installed on 104.** The live file is `/usr/local/bin/model-usage-json`, not `/etc/litellm/...`, so the
-  script ran with `MODEL_USAGE_JSON_PATH`. Pre-patch md5 36ae0463 matched a4dd8e5^; post-patch md5 4376d874
+  script ran with `MODEL_USAGE_JSON_PATH`. Pre-patch md5 36ae0463 matched a4dd8e5 (archive: «fix: the allowance counter read Gemma's 14400/day where Gemini flash…»)^; post-patch md5 4376d874
   matches origin/main, and a re-run printed "ok". A fresh snapshot's google row reads
   `day_capacity 1000, capacity_source "model_capacity: gemini-3.5-flash-lite"`, with models
   `gemini-3.5-flash-lite 1000` and `gemini-3.6-flash 20`, where before it read the blended 14400.
@@ -324,4 +324,4 @@ git show origin/main:devtools-stacks/litellm/model-usage-json | md5sum   # after
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: rig-autodispatch:38-40 refuses on `cooldowns.holds`; quota_gate.py holds pool after any 429 (ee022b60)
+Evidence: rig-autodispatch:38-40 refuses on `cooldowns.holds`; quota_gate.py holds pool after any 429 (ee022b60 (archive: «wip: room lanes widen + quota gate»))

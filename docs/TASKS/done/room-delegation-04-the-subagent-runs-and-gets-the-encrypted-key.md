@@ -126,7 +126,7 @@ reach into the frozen code is to patch the loaded module object, from something 
 * `devtools-stacks/agent-canvas/compose.yaml` — mounts that directory at `/opt/rig-tools` and sets
   `OH_EXTRA_PYTHON_PATH=/opt/agent-canvas/tools:/opt/rig-tools`.
 * The seven sub-agent definitions go back to their profile names (`bulk`, `plan`, `review`), reversing
-  the `model: inherit` workaround of 1671d34.
+  the `model: inherit` workaround of 1671d34 (archive: «sub-agents work, and a room is now told it can use them»).
 * `review-server`'s dispatch brief no longer tells a room the helper "runs on the same lane you do".
 
 ## Surviving an image update

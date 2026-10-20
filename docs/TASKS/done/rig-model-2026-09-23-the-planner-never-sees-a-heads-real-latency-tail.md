@@ -29,4 +29,4 @@ or a two-token probe.
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: latency_plan.py:54,328; modelplan/evidence.py:187 `slow_tail`/`head_p95_limit`; marked.py:239; c315256f, 30da1f02
+Evidence: latency_plan.py:54,328; modelplan/evidence.py:187 `slow_tail`/`head_p95_limit`; marked.py:239; c315256f (archive: «fix: a link's timeout follows its own p90, so a fast link that hangs…»), 30da1f02 (archive: «fix: the hang timeout is per (lane, deployment), never applies to…»)

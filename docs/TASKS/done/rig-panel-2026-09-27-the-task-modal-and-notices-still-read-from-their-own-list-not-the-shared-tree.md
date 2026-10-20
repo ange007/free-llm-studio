@@ -35,7 +35,7 @@ than leave an unreferenced function for the next person to wonder about.
 or a task slug is a cheap regex away from a link into the review list or `/tasks` - out of scope for
 the parent task under time pressure, in scope for whoever picks this up.
 
-## Seen by the operator after 5d9d01e (live, 1440x900, 2026-09-27)
+## Seen by the operator after 5d9d01e (archive: «feat: the review list groups by project/task, says why a card waits…») (live, 1440x900, 2026-09-27)
 - The sticky project header in the review list overlaps the first item of its group: "kontrl 1" covers
   the title of kontrl-tariff-34.
 - The review list still has a horizontal scrollbar.
@@ -50,7 +50,7 @@ the parent task under time pressure, in scope for whoever picks this up.
 
 Live: review-server 88eca419 -> 5b6130a8, panel.js dac7daee -> 9494d49e, review.css 562b8045 -> 25dc4650,
 dash.css e35a8439 -> 9f616776. All parity-checked against origin/main (via the parent task's own commit,
-8e08026) before every write; `review-server` restarted after each change with a clean journal
+8e08026 (archive: «file: the panel's leftover layout defects, and a gate that cannot…»)) before every write; `review-server` restarted after each change with a clean journal
 (`journalctl -u review-server`, no errors). panel.css untouched (still `ba813087`, matches).
 
 **Root cause of the three layout defects, found live rather than guessed at:** `.grp>summary` (review.css)

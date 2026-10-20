@@ -15,9 +15,9 @@
   the check compares the live files against 109's own stale HEAD.
 - The WSL checkout is also a stale view of the mirror files: on 109 `litellm/config.yaml` is dated 2026-10-13 15:51
   (41877 bytes), the WSL copy is 2026-10-11 21:56 (40260 bytes). The carrier is alive ("last wrote 0h ago").
-- Line: `installed` = `fix/flaky-tests` = `dc6ffd8e` (0 commits apart). `main` (WSL, `b107fa8b`) is NOT an ancestor: 1060 commits on
-  `installed` are not in `main`, 3 on `main` are not in `installed` (merge-base `ee143adb`; the three are `6268fb31` Prisma-engine fix,
-  `63568796` docs, `b107fa8b` file task). The deployed line is `installed`; `main` is behind it.
+- Line: `installed` = `fix/flaky-tests` = `dc6ffd8e` (archive: «Merge branch 'p1-gw-merged' into fix/flaky-tests») (0 commits apart). `main` (WSL, `b107fa8b` (archive: «file: the daily evidence run overwrites the usage file the planner…»)) is NOT an ancestor: 1060 commits on
+  `installed` are not in `main`, 3 on `main` are not in `installed` (merge-base `ee143adb` (archive: «file: the local model shares a container with the proxy every room…»); the three are `6268fb31` (archive: «fix: a runaway Prisma engine takes down the proxy, not the gateway…») Prisma-engine fix,
+  `63568796` (archive: «docs: which external model ratings are worth feeding the planner») docs, `b107fa8b` file task). The deployed line is `installed`; `main` is behind it.
   (The session's git status snapshot said `fix/flaky-tests`; the WSL main checkout is actually on `main`.)
 
 ## Classes (202 entries in the WSL main checkout)
@@ -31,14 +31,14 @@
 | d | tracked in `main` only, absent in `installed` (modified, from the 3 main-only commits) | 6 |
 | d | untracked | 81 |
 
-(The 3 staged `rig/mcp/` additions and `docs/providers-registry.json` are in b: equal to `5b85a8fe`, `8c6e6dbf`.)
+(The 3 staged `rig/mcp/` additions and `docs/providers-registry.json` are in b: equal to `5b85a8fe` (archive: «feat: give the operator a structured MCP server instead of ad-hoc ssh…»), `8c6e6dbf` (archive: «fix: a local model the host has no memory to load is no longer placed…»).)
 
 ### b (42, not committed): live is older than the line
 SETUP-NEW-RIG(.uk).md, app-host-scripts/sk-run, host-scripts/{canvas-lane-follow,oh-provision,review-server,room-outcome-audit,room_keys.py,stack-update.sh},
 litellm/{litellm-reload,litellm-unpin,model-autoroute,model-daily-cap,model-guard,model-health,model-plan,model-refusals,model-repair,model-widen,policy-drift,provider-apply,provider-audit,provider-state},
 oh-skills/01-workspace.md.tmpl, oh-telegram/bridge.py, openhands-canvas/skills/ws-sites, openhands/skills/ws-sites, openhands/oh-subagents/*.md (7), serverkit-mcp/server.py,
 docs/core/manifest.json, docs/providers-registry.json, rig/core-manifest.py, rig/mcp/{README.md,hosts.toml,rig_ops.py}.
-Notable: `model-plan` (994e4fd6), `review-server` (40f3583e), `bridge.py` (818ae096) and `serverkit-mcp/server.py` are old versions: those hosts are
+Notable: `model-plan` (994e4fd6 (archive: «fix: the condense lane's window is the measured size of its calls…»)), `review-server` (40f3583e (archive: «fix: a waiting fix round gets a freed lane before a new task, and a…»)), `bridge.py` (818ae096 (archive: «feat: the merge knows who wrote a file in a main tree - canvas hook…»)) and `serverkit-mcp/server.py` are old versions: those hosts are
 not running the installed line's code, or the mirror copy is stale. Verify with `deploy_parity` before trusting.
 
 ### c (25): committed 6, skipped 19

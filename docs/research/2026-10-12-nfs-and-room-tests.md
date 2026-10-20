@@ -1,6 +1,6 @@
 # NFS stalls and room tests: topology, measured cause, smallest change
 
-Date 2026-10-12. Read-only analysis on installed line c446f860. Sources: serv1 (`mount`, fstab, `pct config 109`,
+Date 2026-10-12. Read-only analysis on installed line c446f860 (archive: «Close the app-host disk task in code; strip a trailing space that…»). Sources: serv1 (`mount`, fstab, `pct config 109`,
 `journalctl -k`, `/proc`, `/sys/fs/cgroup/lxc/109`, `qm config/status 105`), VM 105 (`exportfs -v`, `/proc/fs/nfsd`,
 journal of the previous boot), LXC 109 (`mount`, `/var/lib/review-server/room-failures.jsonl`, 412 records), repo scripts
 (`sk-run`, `proj-test`, `rig-test-env`, `rig-vhost-nfs-guard`, `rig-mega-mount-guard`, canvas `compose.yaml`, hooks).

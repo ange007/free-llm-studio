@@ -1,7 +1,7 @@
 # Independent structural review: is the rig this big for a reason? (2026-10-05)
 
 The reviewer had no earlier part in this rig. The review was read-only:
-- the code was read at `origin/rig-core-split` (`d78ca22`, the planned layout) and `origin/main` (`9749db4`);
+- the code was read at `origin/rig-core-split` (`d78ca22` (archive: «fix: the autoroute removal leaves rig-notify to the critical-notices…»), the planned layout) and `origin/main` (`9749db4` (archive: «docs: the setup runbook describes any rig; one rig's journal moves to…»));
 - live facts were read through rig-ops `sh` on devtools (109) and the gateway (104), all of them read-only: timer lists, the panel's `actions.log` and the bridge's log.
 
 Nothing was run locally and nothing live was changed. The measuring scripts parse the code with `ast`/`tokenize`; they did not execute it. They were throwaway files in the git-ignored `.scratch/` (`capmap.py`, `history.py`, `dupfuncs.py`), so their method is described where each number is used. The incident-history task commits a reusable version of `history.py`.

@@ -4,7 +4,7 @@ project: free-llm
 source: analysis
 severity: major
 evidence:
-  - "The rig-wide lane outage today (fixed by `5a41b81`, root cause a missing auth header in
+  - "The rig-wide lane outage today (fixed by `5a41b81` (archive: «fix: the missing-lane bypass never fired, and it cost a rig-wide…»), root cause a missing auth header in
     `lanes_missing_from_router()`) left 13 rooms in `execution_status: error`, every one of them with
     a `ConversationErrorEvent` reading `litellm.BadRequestError ... Invalid model name passed in
     model=review` or `model=code`. `room-outcome-audit`'s `resume_transient()` read each one's own
@@ -47,7 +47,7 @@ actual fix needed zero human judgment, only a live check the code already has el
 - `bridge.py` already carries `LANE_MISSING_MARKS` - substring matches for "invalid model name", "no
   healthy deployments for this model", etc. - used to tell a lane-outage error apart from other kinds
   of failure.
-- `litellm-reload`'s `lanes_missing_from_router()` (just fixed, `5a41b81`) already asks the router,
+- `litellm-reload`'s `lanes_missing_from_router()` (just fixed, `5a41b81` (archive: «fix: the missing-lane bypass never fired, and it cost a rig-wide…»)) already asks the router,
   authenticated, which aliases it currently serves. `room-outcome-audit` runs on the same host network
   as the gateway is reachable from and could ask the identical question, or `bridge.py`'s classifier
   could be reused/imported rather than re-implemented.

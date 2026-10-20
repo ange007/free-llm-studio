@@ -16,7 +16,7 @@ evidence:
     on its lane; a different reviewer would not change that."
   - "vicus-prod-47 (room 479478ed): the reviewer said `ok` while the branch deleted composer.lock,
     _ide_helper.php and .phpstorm.meta.php (43,562 lines) - caught only by the deterministic hygiene gate
-    (04ee8c0)."
+    (04ee8c0 (archive: «feat: every room ending runs a deterministic hygiene check on its…»))."
   - "Reviewers today are agent rooms on one lane (`review`) with tools; no model rotation, no arbiter, and
     the verdict is whatever word the model returns."
 acceptance: "(1) the verdict is derived from the findings by rule - ok when no finding is above minor, changes
@@ -159,7 +159,7 @@ Zero new failures from this task's changes on either platform.
 **Deployed:** `bridge.py` (md5 `48a777c4`) and `data/tools/goal-watch.py` (md5 `45f344fe`) written in
 place on 109, `docker restart oh-telegram`; logs show `events_loop` (and this task's own
 `sweep_stale_changes_verdicts`/preview/gate code) running within ~1s of the webhook listener starting,
-well inside the 2-minute bar fix 508900a set, no tracebacks. The live bridge had drifted from
+well inside the 2-minute bar fix 508900a (archive: «fix: the bridge starts its work loop before probing every Telegram…») set, no tracebacks. The live bridge had drifted from
 `origin/main` before this task started (an unfinished install of `apply_conflict_patch`'s own
 integration-worktree redesign, referencing `rig-bridge-2026-09-28`/`rig-bridge-writeup-2026-09-28` -
 not this task); the deployed and committed file is that live base plus this task's changes, restoring

@@ -171,7 +171,7 @@ that holds the token - noted, not decided, left for whoever does the first real 
 ## Closing verification, 2026-09-14 (independent re-check, separate session)
 
 Picked this file up expecting to redo the implementation from a stub; found instead that a prior session
-had already landed it on `main` (`323ec8f`, `narrow gateway control endpoint`; `a834c8f`, `deployed live`)
+had already landed it on `main` (`323ec8f` (archive: «rig-api: narrow gateway control endpoint for non-secret signin actions»), `narrow gateway control endpoint`; `a834c8f` (archive: «rig-api: deployed live, reviewed independently, one deploy-time bug…»), `deployed live`)
 before this session's worktree was even created. Nothing above was taken on trust: read `rig-api` in full
 again independently, confirmed the `COMMANDS` table is still exactly six literals (no `apply`/`check`/
 `remove` among them - a key still has no endpoint that could accept it), confirmed auth runs before the
@@ -206,7 +206,7 @@ Then verified live, not from the file:
   on either 104 or 109. Rather than fabricate that test, read the deployed fallback code directly instead
   of trusting the write-up: `review-server`'s `rig_api()` returns status `0` with a reason string on any
   connection failure, and the caller falls through to writing the relay request file, answering
-  `{"via": "relay", ...}` with `api_error` and a `note` naming the reason - matching what `a834c8f`
+  `{"via": "relay", ...}` with `api_error` and a `note` naming the reason - matching what `a834c8f` (archive: «rig-api: deployed live, reviewed independently, one deploy-time bug…»)
   recorded actually happened live (stopped, observed `providers-state.json`/relay, restarted, reconfirmed
   `rig-api`) with no discrepancy against what is running now.
 

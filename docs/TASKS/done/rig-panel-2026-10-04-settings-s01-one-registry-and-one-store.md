@@ -63,4 +63,4 @@ evidence:
 
 ## Closed 2026-10-11
 
-Done by d45591cd (S01): rigcore/common/settings.py is the one table, /var/lib/rig/settings.json the one file; write() validates kind, choice and range and keeps a 50-entry history with undo(); the old mirrors and constants are deleted. Verified at HEAD: no match for panel-settings.json or starting-instruction.txt anywhere under devtools-stacks; tests/test_settings_registry.py and tests/test_settings_s01_s03_install_script.py.
+Done by d45591cd (archive: «settings: one registry, one store, autodispatch mode and…») (S01): rigcore/common/settings.py is the one table, /var/lib/rig/settings.json the one file; write() validates kind, choice and range and keeps a 50-entry history with undo(); the old mirrors and constants are deleted. Verified at HEAD: no match for panel-settings.json or starting-instruction.txt anywhere under devtools-stacks; tests/test_settings_registry.py and tests/test_settings_s01_s03_install_script.py.

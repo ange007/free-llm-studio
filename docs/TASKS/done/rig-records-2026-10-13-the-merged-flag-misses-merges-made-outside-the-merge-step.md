@@ -6,7 +6,7 @@ filed: 2026-10-13
 source: docs/research/2026-10-13-independent-improvement-audit.md, "Follow-up measurements"
 priority: P1
 estimate_h: 3
-triage: "Done by 91794cf3, 14d9b70c (2026-10-13), dfffd9bd: see Triage close 2026-10-18 below (2026-10-18)"
+triage: "Done by 91794cf3 (archive: «fix: one function decides merged from git, the stored flag is its…»), 14d9b70c (archive: «fix: merged_in_git needs a dated, room-specific proof, and the…») (2026-10-13), dfffd9bd (archive: «fix: mergetruth helper name collided with panel.providers»): see Triage close 2026-10-18 below (2026-10-18)"
 status: done
 ---
 
@@ -24,7 +24,7 @@ Acceptance:
 
 Closed against the installed line on 2026-10-18 after checking every acceptance item against the code and its test.
 
-Delivered by 91794cf3, 14d9b70c (2026-10-13), dfffd9bd.
+Delivered by 91794cf3 (archive: «fix: one function decides merged from git, the stored flag is its…»), 14d9b70c (archive: «fix: merged_in_git needs a dated, room-specific proof, and the…») (2026-10-13), dfffd9bd (archive: «fix: mergetruth helper name collided with panel.providers»).
 
 rigcore/common/mergetruth.py merged_in_git and is_merged; the stored flag is a cache of git. Test: tests/test_the_merged_flag_is_a_cache_of_git.py (a branch merged by hand counts as merged; the split comparison through the function matches git). The readers' migration (about 30 sites) is tracked in proposed/rig-records-2026-10-13-readers-of-merged-move-to-the-git-truth.
 

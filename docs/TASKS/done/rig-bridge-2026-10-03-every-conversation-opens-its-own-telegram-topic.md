@@ -12,7 +12,7 @@ evidence:
   - "126 x 'telegram editForumTopic -> 400 TOPIC_ID_INVALID' in the same 72 h: the bridge keeps editing topics that no
     longer exist."
   - "2026-09-29 the owner decided 'room topics = tasks: one topic per task, delete duplicates and everything extra';
-    920 of 956 bindings were deleted then (0b14be9), but the code path that opens a topic per conversation was not
+    920 of 956 bindings were deleted then (0b14be9 (archive: «file: one Telegram topic per task, not per attempt/reviewer/handover»)), but the code path that opens a topic per conversation was not
     changed (rig-bridge-2026-09-29-a-task-gets-many-telegram-topics, still open)."
 acceptance: "(1) find every code path that creates a forum topic (grep createForumTopic / 'its own topic now') and why
   the gate opens one per conversation, and why the same cid gets it up to 4 times; (2) one topic per TASK: a new room,
@@ -61,7 +61,7 @@ are card-only) was never forgotten, so sends to it kept failing. Both are fixed.
 
 **Tests.** `tests/test_one_telegram_topic_per_task.py`, 5 tests: reviewer/heir/re-dispatch share one topic,
 6 concurrent passes make one, a goal-less conversation makes none, a sibling's card topic is reused, a dead
-topic is dropped once and re-made once. All 5 fail on 25a4579, all 5 pass now; full tier 1 on 109 green.
+topic is dropped once and re-made once. All 5 fail on 25a4579 (archive: «fix: goal-watch stops overwriting the record, the guard stops asking…»), all 5 pass now; full tier 1 on 109 green.
 
 **Cleanup dry run (acceptance 5), nothing deleted.** `rig/topic-cleanup-20260929.py inventory` on 109: 95
 bindings, 41 tasks, 41 keep, 53 delete candidates (29 duplicates of a task's topic, 18 with no conversation, 5

@@ -10,7 +10,7 @@ evidence:
   - "actions.log shows the order is the other way round: '2026-09-28 00:16:25 room branch continues prior
     attempt dff94626 -> continuing ...'s own branch (previous attempt 15b65f2a)'. dff94626 is the newer
     attempt (133 calls, 'review asked changes, 4 rounds'), and 15b65f2a the older."
-  - "99bee41 (the panel sends a note to the task's latest attempt) was meant to fix exactly this;
+  - "99bee41 (archive: «fix: the panel sends a note to the task's latest attempt, not a…») (the panel sends a note to the task's latest attempt) was meant to fix exactly this;
     _reidentify_to_latest_attempt / _latest_open_attempt_cid pick the wrong one for this task."
   - "Not only the panel: measured 2026-09-29 01:26-01:35 UTC (found while proving rig-core step 00's
     live install), sweep_stale_runs re-gated kontrl-tariff-34 on record 16e641ba, whose worktree no
@@ -43,7 +43,7 @@ separate, drifting answer to "which attempt is latest".
 
 ## Closed 2026-09-29
 
-Commits `3b1afa4` (the shared rule) and `ac872ea` (a live-only gap the first commit's own proof found:
+Commits `3b1afa4` (archive: «fix: a task always resolves to its latest attempt, not its oldest…») (the shared rule) and `ac872ea` (archive: «fix: sweep_stale_runs never found kontrl-tariff-34's own task at all») (a live-only gap the first commit's own proof found:
 `16e641ba`'s real record carries no `task` field at all). `rigcore.records.latest_attempt(task)`: the
 still-open (not merged/parked/review_of/superseded_by) record for a task with the latest `created` -
 `save_goal()` now stamps `created` once, the first time a record is written, and never moves it again.
@@ -62,10 +62,10 @@ healthy-tree recommendation.
 
 Proof:
 - **Linux, on 109 itself**, a real `git clone` of a full bundle, both commits in turn: `rig/run-tests`
-  - `3b1afa4`: tier 1 pytest 1,305 passed/4 skipped (parent `bde29f3`, same clone technique: 1,296
+  - `3b1afa4` (archive: «fix: a task always resolves to its latest attempt, not its oldest…»): tier 1 pytest 1,305 passed/4 skipped (parent `bde29f3` (archive: «docs: move rig-core steps 05 and 06 to done»), same clone technique: 1,296
     passed/4 skipped - the parent's count plus this commit's 9 new tests); tier 1 node --test 28/28;
     tier 2 32/32; tier 3 50 passed/2 skipped.
-  - `ac872ea`: tier 1 pytest 1,306 passed/4 skipped (+1, this commit's own new test); tier 1 node
+  - `ac872ea` (archive: «fix: sweep_stale_runs never found kontrl-tariff-34's own task at all»): tier 1 pytest 1,306 passed/4 skipped (+1, this commit's own new test); tier 1 node
     --test 28/28; tier 2 32/32; tier 3 50 passed/2 skipped.
   - All four tiers green both times.
 - **Tests failing first**, confirmed by direct reproduction, not by inference: `test_rigcore_records_

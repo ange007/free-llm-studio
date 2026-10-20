@@ -15,10 +15,10 @@ proposed_on: 2026-09-13
 status: done
 outcome: "the six adjudicated drafts and both sibling findings this file discusses are all now resolved
   or gone (the weekly-replan and 401-blob siblings closed alongside this file in the same triage pass;
-  the plan-lane-answers-nothing thread closed 2026-09-15 per commit 2f7f755). Its Part 3 process asks
+  the plan-lane-answers-nothing thread closed 2026-09-15 per commit 2f7f755 (archive: «close the critical plan-lane task: today's fixes satisfy its own…»)). Its Part 3 process asks
   are answered by fourteen days of subsequent work rather than by this file being acted on directly:
   point E ('naming who reads them and when') is what the rig-proposals skill and the panel's proposal
-  review page (commit 2ba2230, 2026-09-27) now do, and this triage pass itself is the person reading and
+  review page (commit 2ba2230 (archive: «feat: a skill for reviewing and deciding proposals, and a panel page…»), 2026-09-27) now do, and this triage pass itself is the person reading and
   deciding it asked for. Points A-D (digest labelling, one allowed probe, confidence tagging, keep the
   small model) were not traced to a specific commit and are not re-litigated here; nothing measured
   today suggests the daily digest still produces the specific zero-of-six failure pattern this file

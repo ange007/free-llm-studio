@@ -35,7 +35,7 @@ outcome: "fixed by rig/.a-room-cut-off-mid-call-stays-running.py (installed 2026
   every room the canvas lists (not only bound ones) and revives a wedged room via interrupt->run, proven
   live against a real wedged room and against ten offline ladder cases. The direct cause (a gateway
   restart cutting a room off) was already fixed separately (litellm-reload's restart deferral while a
-  room is working, landed by 2026-09-23 per commit 99547ef). The one unmet clause noted in the file
+  room is working, landed by 2026-09-23 per commit 99547ef (archive: «fix: the gateway restarts for what the proxy reads, not for every…»)). The one unmet clause noted in the file
   itself - reproducing a *natural* mid-call cutoff rather than a manufactured one - is a low-value
   residual now that restarts are deferred around working rooms; the acceptance's substance (retry-or-
   clear-status, revive-without-delete) is proven."

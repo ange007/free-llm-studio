@@ -44,4 +44,4 @@ writer of a pin - or the next deny on a lane that happens to be pinned - lands i
 
 ## Closed 2026-10-11 - obsolete: model-repair no longer writes pins
 
-0f8b8314 made model-repair never choose a lane's model: it records what it measured and asks the planner (gateway_store.request_plan); pin_head is written only by the owner, and the pins model-repair wrote were removed once. The pin-versus-daily-cap-deny collision came from repair pins and cannot arise from them any more.
+0f8b8314 (archive: «fix: model-repair asks the planner and never pins; one-shot removal…») made model-repair never choose a lane's model: it records what it measured and asks the planner (gateway_store.request_plan); pin_head is written only by the owner, and the pins model-repair wrote were removed once. The pin-versus-daily-cap-deny collision came from repair pins and cannot arise from them any more.

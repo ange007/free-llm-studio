@@ -4,10 +4,10 @@ project: free-llm
 area: gateway (modelplan ordering / chain_deadline / spend metadata)
 filed: 2026-10-13
 severity: major
-source: independent review of the rejected chain-skip commit (0bd5d75e, reverted in 409a3ad1)
+source: independent review of the rejected chain-skip commit (0bd5d75e (archive «gateway - a link that cannot finish in the time left is not opened…»), reverted in 409a3ad1 (archive «revert - chain-skip (review rejected - the spend-log time is the whole…»))
 priority: P1
 estimate_h: 2.5
-triage: "Head-bound half-budget rule (cb1463b8) and per-link start in spend metadata (670c73f2) are in with tests; TimeoutErrorRetries 0; chain-skip not built, live strong-death check not shown (2026-10-18)"
+triage: "Head-bound half-budget rule (cb1463b8 (archive: «gateway: a head group may spend at most half the chain budget…»)) and per-link start in spend metadata (670c73f2 (archive: «gateway: record each link's own start in the spend log and read link…»)) are in with tests; TimeoutErrorRetries 0; chain-skip not built, live strong-death check not shown (2026-10-18)"
 ---
 
 # A slow head and its timeout retry eat the whole chain
@@ -41,7 +41,7 @@ Measure on unique requests, not log lines:
 
 Source closed to `docs/TASKS/rejected/rig-model-2026-10-13-a-link-that-cannot-finish-in-the-time-left-is-not-opened.md` (full text preserved there).
 
-SUPERSEDED: chain-skip as written was rejected on review (the spend-log time is the whole request's, not the link's; the deaths are the head plus its own timeout retry) and reverted in 409a3ad1. Its chain-skip idea is item 3 of this task and is blocked on item 2 (per-link time recorded in `spend_logs_metadata`). Measured facts of the source: `chain_deadline` ended requests in 38 distinct minutes on `strong` in 6 h (review 7, reasoning 2, plan 1).
+SUPERSEDED: chain-skip as written was rejected on review (the spend-log time is the whole request's, not the link's; the deaths are the head plus its own timeout retry) and reverted in 409a3ad1 (archive: «revert: chain-skip (review rejected: the spend-log time is the whole…»). Its chain-skip idea is item 3 of this task and is blocked on item 2 (per-link time recorded in `spend_logs_metadata`). Measured facts of the source: `chain_deadline` ended requests in 38 distinct minutes on `strong` in 6 h (review 7, reasoning 2, plan 1).
 
 ### Source text
 

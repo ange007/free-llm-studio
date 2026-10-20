@@ -59,7 +59,7 @@ modifications would hit systemd's start limit (5 starts in 10 s), which also bit
 
 ## Closed 2026-10-19
 
-On `installed` (d04bbf88, 808e1bc5, 7e8240f3, 405e72be, 2026-10-18): `rigcore.common.dispatchnudge`, panel `POST /api/dash/dispatch-nudge`, the bridge/merge/review/panel hooks, tests/test_dispatch_nudge.py, OPERATOR.md section.
+On `installed` (d04bbf88 (archive: «a room that ends, merges or is released starts one dispatcher pass…»), 808e1bc5 (archive: «dispatch nudge: unique module-level names, OPERATOR section, task…»), 7e8240f3 (archive: «dispatch: the timer stays every 3 minutes; events only start a pass…»), 405e72be (archive: «dispatch nudge: the note goes through filestore (persisted-writes…»), 2026-10-18): `rigcore.common.dispatchnudge`, panel `POST /api/dash/dispatch-nudge`, the bridge/merge/review/panel hooks, tests/test_dispatch_nudge.py, OPERATOR.md section.
 Live proof from the dispatcher journal on CT 109 (`journalctl -u rig-autodispatch | grep "triggered by"`, 22 lines since 2026-10-18 20:00 UTC): `merge landed` at 20:06:08 on 10-18 (pie-js-43 was merged 20:05:58, a pass 10 s later) and 20:19:14;
 `room ended (finished|error|paused)`, `review landed`, `room abandoned` on 10-19 03:38-10:04, each "first asked 10-26 s ago". One deliberate change to the acceptance: the owner decided 2026-10-18 (7e8240f3) that the timer stays
 at 3 minutes (`OnUnitActiveSec=3min`) as the fallback for holds and cool-offs ending, instead of 15-20 minutes; events only start a pass sooner.

@@ -6,7 +6,7 @@ made in parallel, and so that a subagent can understand the piece it changes. Um
 `rig-panel-2026-09-29-the-panel-server-carries-its-whole-front-end-as-python-strings`. This document also
 takes in `docs/research/2026-09-29-rig-maintainability-audit.md` (see section 6).
 
-Everything below was measured on `origin/main` at 8b0cc14/2b59c26. The measurement scripts parsed each
+Everything below was measured on `origin/main` at 8b0cc14/2b59c26 (archive: «fix: automerge_conditions() asks whether the review read the whole…»; «docs: rig maintainability audit and the refactors it found»). The measurement scripts parsed each
 file with `ast`. For every top-level def they recorded the other top-level defs it references, the
 module-level names it reads, and the ones it writes: through `global`, subscript assignment, or a
 mutating method such as `.update`, `.pop` or `.append`. They also measured git churn from 2026-09-22 and
@@ -126,7 +126,7 @@ string constants hold about 5,260 lines of HTML, CSS and JS:
 
 `page_body()` fills in three markers at serve time: the token, the key pin and the defaults. Static
 assets are already served from `PANEL_STATIC` (`/usr/local/share/review-panel`). The pages began as
-separate `*-page.html` files that `rig/install.py` spliced into these strings (b32c6fb, 2026-09-10).
+separate `*-page.html` files that `rig/install.py` spliced into these strings (b32c6fb (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…»), 2026-09-10).
 
 | area | fn | lines | intra | out | in | notes |
 |---|---:|---:|---:|---:|---:|---|

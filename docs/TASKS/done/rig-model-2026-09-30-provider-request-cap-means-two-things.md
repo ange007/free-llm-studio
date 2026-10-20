@@ -33,4 +33,4 @@ Not verified by a plan run: read from the code and the live policy only.
 
 ## Closed 2026-10-11
 
-Fixed by 660f04e7 ('the panel no longer fills a tokens-a-request cap with a requests-a-day figure') and the registry text (providers-registry.json: the field is 'the largest single request, in tokens', not a number of requests a day). Verified live on 104 (read-only): /etc/litellm/providers.yaml provider_request_cap now holds only token figures (groq 7000, llm7 30000, cloudflare 6000); the contradicting cohere and sambanova values are gone; tests/test_provider_fields.py covers over_request_cap().
+Fixed by 660f04e7 (archive) ('the panel no longer fills a tokens-a-request cap with a requests-a-day figure') and the registry text (providers-registry.json: the field is 'the largest single request, in tokens', not a number of requests a day). Verified live on 104 (read-only): /etc/litellm/providers.yaml provider_request_cap now holds only token figures (groq 7000, llm7 30000, cloudflare 6000); the contradicting cohere and sambanova values are gone; tests/test_provider_fields.py covers over_request_cap().

@@ -39,7 +39,7 @@ this repo does not reinstate the hole.
 
 ## Found alongside, not yet acted on
 
-The same review pass (scope: `review-server` + `panel.js`, commits `c7449d9~1..HEAD` plus the working
+The same review pass (scope: `review-server` + `panel.js`, commits `c7449d9~1..HEAD` (archive: «Wire ask_merge to a closed plan, guarded by real branch state…») plus the working
 tree) surfaced three more things worth a separate look:
 
 1. **The committed mirror does not boot as a page on its own.** `review-server:952` (committed) reads
@@ -53,7 +53,7 @@ tree) surfaced three more things worth a separate look:
    `192.168.1.247` at the site that commit made configurable; harmless on this rig (`/etc/rig.conf`
    agrees), real on a fresh one.
 3. A sibling attribute (`taskGoHint`, `drawTasks()`) is escaped the same brittle way `taskReviewHint` was
-   before `0956b1f` - not broken today (neither string holds a quote), one translation edit away from
+   before `0956b1f` (archive) - not broken today (neither string holds a quote), one translation edit away from
    being the same bug again.
 
 None of the three is a live security hole the way the path traversal was, so none were acted on in this

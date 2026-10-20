@@ -192,7 +192,7 @@ index is generated and can lag. The data stays behind the tool.
 ## Why this is worth doing before more model work
 
 The measured failure is not that rooms are bad at editing. It is that they never get to the edit: 300
-steps of `view` and `cat` and no change. The slice discipline added in `ac1268a` attacks the same
+steps of `view` and `cat` and no change. The slice discipline added in `ac1268a` (archive: «a dispatched room works in slices and lands the first one early») attacks the same
 failure from the other side, by telling a room to stop surveying and land something. This attacks the
 cause - a room surveys because it has no way to find things. The two belong together.
 

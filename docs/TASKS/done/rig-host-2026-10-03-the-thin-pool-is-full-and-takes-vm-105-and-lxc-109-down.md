@@ -27,4 +27,4 @@ Stopping or restarting guests and deleting backups is the owner's call, so nothi
 
 ## Closed 2026-10-11
 
-Resolved: checked 2026-10-11 on serv1, lvs pve/data reports Data 74.13 % (below the 85 % the task asks for), VM 105 and LXC 109 are running with 109's root rw, and a daily storage guard (95d0f5d5, rig-storage-guard) exists. Capacity planning of the pool is carried by the open backups-share-the-thin-pool task.
+Resolved: checked 2026-10-11 on serv1, lvs pve/data reports Data 74.13 % (below the 85 % the task asks for), VM 105 and LXC 109 are running with 109's root rw, and a daily storage guard (95d0f5d5 (archive: «fix: a full thin pool can no longer pass silently»), rig-storage-guard) exists. Capacity planning of the pool is carried by the open backups-share-the-thin-pool task.

@@ -6,7 +6,7 @@ filed: 2026-10-13
 source: docs/research/2026-10-13-independent-improvement-audit.md §9
 priority: P1
 estimate_h: 4
-triage: "2026-10-19: skill and sub-agent trim installed (ac77da0a); the next slice is on installed (7b42b345: system prompt -1115 tokens, workspace skill -285 tokens, switchable per profile; template files on CT 109 since 2026-10-18 17:12). Open: REPO_CONTEXT index, unused-tool drop, and a measured -15 to -30 percent first-call prompt tokens on a fixed task mix (rig/prompt-prefix-ab.py not read; the 2026-10-18 measurement saw no drop: p50 8,969 before vs 9,453 after) - awaiting live proof"
+triage: "2026-10-19: skill and sub-agent trim installed (ac77da0a (archive: «fix: the fixed room prefix repeats what the tool schemas already say»)); the next slice is on installed (7b42b345 (archive: «Merge branch 'feat/prompt-prefix-cut' into ship/ppc»): system prompt -1115 tokens, workspace skill -285 tokens, switchable per profile; template files on CT 109 since 2026-10-18 17:12). Open: REPO_CONTEXT index, unused-tool drop, and a measured -15 to -30 percent first-call prompt tokens on a fixed task mix (rig/prompt-prefix-ab.py not read; the 2026-10-18 measurement saw no drop: p50 8,969 before vs 9,453 after) - awaiting live proof"
 ---
 
 # Shrink the fixed prompt prefix (14-18k of 31-34k tokens per turn)
@@ -18,7 +18,7 @@ Acceptance: the "Effect / verify" bullets of section 9, measured live after inst
 
 ## Install status (2026-10-13)
 
-`ac77da0a` (≈330 tokens: 7 rules out of `oh-skills/01-workspace.md.tmpl`, 5 sub-agent descriptions shortened) is committed but NOT installed. The live files differ from the repo's pre-change versions:
+`ac77da0a` (archive: «fix: the fixed room prefix repeats what the tool schemas already say») (≈330 tokens: 7 rules out of `oh-skills/01-workspace.md.tmpl`, 5 sub-agent descriptions shortened) is committed but NOT installed. The live files differ from the repo's pre-change versions:
 - `/root/.openhands-canvas/agents/*.md` and `/root/oh-subagents/*.md` both differ from the repo;
 - `/usr/local/share/oh-skills/01-workspace.md.tmpl` is md5 c535c123, while the repo's pre-change template is 0671521f.
 
@@ -26,10 +26,10 @@ So some installer step rewrites them, or they drifted. Find which, and make the 
 
 ### Why the files differed (found 2026-10-13, read-only on CT 109)
 
-| live file | against the repo's pre-change text (`ac77da0a^`) | class |
+| live file | against the repo's pre-change text (`ac77da0a^` (archive: «fix: the fixed room prefix repeats what the tool schemas already say»)) | class |
 |---|---|---|
 | `/root/.openhands-canvas/agents/{bash_runner,code_reviewer,planner,test_runner}.md` | identical apart from the two lines `oh-hooks-apply` generates (`# hooks: generated...`, `hooks: {...}`) | render-time (expected) |
-| `/root/.openhands-canvas/agents/reviewer.md` | same, plus `git diff master..HEAD` where the repo says `master...HEAD` (repo fix `3690fd84` never installed) | repo changed, never installed |
+| `/root/.openhands-canvas/agents/reviewer.md` | same, plus `git diff master..HEAD` where the repo says `master...HEAD` (repo fix `3690fd84` (archive: «fix: the rig bugs that kept reviews from ever approving a branch») never installed) | repo changed, never installed |
 | `/root/oh-subagents/{code_reviewer,planner,reviewer,test_runner}.md` | the 2026-09-06 copy: no profile `model:`, no budgets, no `mcp_servers`, the old "may fix small defects" reviewer text | repo changed, never installed (the legacy tree nothing re-copies) |
 | `/root/oh-subagents/bash_runner.md` | identical (md5 30d33834) | none |
 | `/usr/local/share/oh-skills/01-workspace.md.tmpl` (c535c123) | lacks the `package` parameter of `run_npm_script` | repo changed, never installed |

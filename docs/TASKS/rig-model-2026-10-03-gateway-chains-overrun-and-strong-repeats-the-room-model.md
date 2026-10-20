@@ -11,7 +11,7 @@ evidence:
     as `reasoning`/`code` - so the s3 ladder moves a room from nemotron to nemotron. kimi-k3 on `strong`: 72 calls,
     41 failed (Timeout/RateLimit), avg 44.8 s, p95 186.7 s."
   - "On 10-03 the heads of reasoning/code/review were `openrouter/openrouter/free`, an auto-router with no quality-index
-    row - an unrated head despite the quality-first rule (e17bff5)."
+    row - an unrated head despite the quality-first rule (e17bff5 (archive: «fix: room lanes are headed by rated models, a 429 no longer drops a…»))."
   - "Room d5b300de (pf-03) died after 29 calls on Mistral 400 'Assistant message must have either content or
     tool_calls' - an empty assistant turn sent to Mistral in a tool-use conversation."
 acceptance: "(1) chain_deadline enforces its wall clock: no request runs past budget + one attempt's timeout; the
@@ -25,7 +25,7 @@ generated_by: measurement
 proposed_on: 2026-10-03
 priority: P1
 estimate_h: 2
-triage: "Items 1 and 4 done: chain_deadline max_retries=0 (4d4508c0, chain_deadline.py:317, test_chain_deadline_overrun) and Mistral empty-turn repair (test_strip_thinking_mistral_empty_turn). Items 2-3 (strong distinct, router head ban) not on line; live checks open (2026-10-18)"
+triage: "Items 1 and 4 done: chain_deadline max_retries=0 (4d4508c0 (archive: «fix: chain_deadline counts the SDK retries; Mistral gets no empty…»), chain_deadline.py:317, test_chain_deadline_overrun) and Mistral empty-turn repair (test_strip_thinking_mistral_empty_turn). Items 2-3 (strong distinct, router head ban) not on line; live checks open (2026-10-18)"
 ---
 
 # Gateway chains overrun, and `strong` repeats the room's model

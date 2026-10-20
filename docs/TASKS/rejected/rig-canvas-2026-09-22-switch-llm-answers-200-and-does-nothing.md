@@ -29,7 +29,7 @@ exhausted lane by switching the room onto a different one and resuming. That bra
 So a quota event burns the recovery budget four times against a lane that was never changed,
 and then the room dies with a message saying it had been moved.
 
-The lane-missing path added in `b6a387a` does **not** depend on `switch_llm` — it waits for the
+The lane-missing path added in `b6a387a` (archive: «fix: a missing lane is waited out, and a forgotten room's record is…») does **not** depend on `switch_llm` — it waits for the
 original lane to come back instead — so that fix is unaffected. This is specifically the older
 quota branch.
 

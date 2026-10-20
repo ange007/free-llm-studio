@@ -1,6 +1,6 @@
 # Independent improvement audit (2026-10-13)
 
-Read-only audit of the installed rig (repo at `c315256f`, the `installed` line plus the hang-timeout commit). Nothing on any host
+Read-only audit of the installed rig (repo at `c315256f` (archive: «fix: a link's timeout follows its own p90, so a fast link that hangs…»), the `installed` line plus the hang-timeout commit). Nothing on any host
 was changed. Window: mostly 2026-10-05 to 2026-10-12 22:30 UTC. All numbers come from the sources below. Each figure names its
 query.
 

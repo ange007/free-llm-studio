@@ -33,7 +33,7 @@ generated_by: measurement
 proposed_on: 2026-09-21
 priority: P0
 estimate_h: 1
-triage: "rig-apphost-guard (8357a8c1, 2026-10-13) on serv1 starts a stopped 105 (qm start after 2 probes), tests/test_rig_apphost_guard.py; default mode dry, live stop-and-start proof not shown in repo (2026-10-18)"
+triage: "rig-apphost-guard (8357a8c1 (archive: «rig-apphost-guard: start/reset the app host from the hypervisor…»), 2026-10-13) on serv1 starts a stopped 105 (qm start after 2 probes), tests/test_rig_apphost_guard.py; default mode dry, live stop-and-start proof not shown in repo (2026-10-18)"
 ---
 
 # The only tool that can start VM 105 runs on VM 105

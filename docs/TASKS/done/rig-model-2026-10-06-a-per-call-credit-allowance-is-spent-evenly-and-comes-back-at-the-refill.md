@@ -4,7 +4,7 @@ Measured 2026-10-06: ModelScope answered every model `429 {"message": "insuffici
 - short-term: 200 a day for signing in to the site, +50 a day with a linked Alibaba Cloud account, valid for the current day only;
 - long-term: one-off rewards, valid for 90 days.
 
-Without a sign-in that day only the long-term cubes are left. The owner's profile showed about 44. a512335 now takes the whole provider out on a balance refusal for RECHECK_HOURS.
+Without a sign-in that day only the long-term cubes are left. The owner's profile showed about 44. a512335 (archive: «fix: a refusal that says the account balance is spent takes the whole…») now takes the whole provider out on a balance refusal for RECHECK_HOURS.
 
 **The balance is readable.** The OpenAPI spec at https://www.modelscope.ai/.well-known/openapi.json (server https://modelscope.ai/openapi/v1, bearer auth) has `GET /magicubes/balance`. It returns `{"success": true, "data": {"total_balance", "available_balance", "frozen_amount"}, "request_id"}`; `frozen_amount` is pre-deducted for in-flight calls. Checked on 104 on 2026-10-06 with the gateway's own `MODELSCOPE_API_KEY`: it answered `{"total_balance":0,"available_balance":0,"frozen_amount":0}`, at the same time as the `insufficient balance` refusals.
 
@@ -23,4 +23,4 @@ Owner decision (2026-10-06): no reminders or notices. The provider's description
 
 ## Closed 2026-10-11
 
-Fixed by b8c96ebb: the registry (providers-registry.json lines ~1952-1975) describes the balance adapter, unit, refill clock and cost_per_call classes as data; quota-watch reads the balance into a credits window; the gate holds under the cheapest call until the refill; the card shows unit, use and refill. tests/test_credit_allowance.py.
+Fixed by b8c96ebb (archive: «feat: a per-call credit allowance is read, costed by class, spent…»): the registry (providers-registry.json lines ~1952-1975) describes the balance adapter, unit, refill clock and cost_per_call classes as data; quota-watch reads the balance into a credits window; the gate holds under the cheapest call until the refill; the card shows unit, use and refill. tests/test_credit_allowance.py.

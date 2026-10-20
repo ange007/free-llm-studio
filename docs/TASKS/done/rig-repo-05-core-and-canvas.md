@@ -119,7 +119,7 @@ read them from.
 | | rig | core |
 |---|---|---|
 | working copy | `Domains/free-llm` | `Domains/free-llm-core` |
-| first commit | `b32c6fb`, 841 files, 155 846 insertions | `0642c6f`, 101 files |
+| first commit | `b32c6fb` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…»), 841 files, 155 846 insertions | `0642c6f`, 101 files |
 | bare mirror | `/srv/git/free-rig.git` | `/srv/git/free-llm.git` |
 | `.megaignore` | added (MEGA excludes `.git` deliberately - that is why the mirrors exist) | added |
 | audit verdict | `secrets: 0` over the staged files | `secrets: 0`, `private references: 0` |
@@ -897,7 +897,7 @@ Proofs 1 and 3 are closed. `model-watch`'s restructuring (item 4 of the previous
 done as its own pass.
 
 
-_self-audit note, 2026-09-10 ~15:00: the table above quotes `b32c6fb` as the rig's commit at the time that pass ran; HEAD moved to `f538fce` (the session-record commit) shortly after, before this table was next read. Neither repository was committed to *during* that pass, which is the claim the table is making - the hash itself is simply no longer HEAD._
+_self-audit note, 2026-09-10 ~15:00: the table above quotes `b32c6fb` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…») as the rig's commit at the time that pass ran; HEAD moved to `f538fce` (archive: «Record the rig's own account of 2026-09-09/10, and tonight's task…») (the session-record commit) shortly after, before this table was next read. Neither repository was committed to *during* that pass, which is the claim the table is making - the hash itself is simply no longer HEAD._
 
 
 ## Execution log, 2026-09-10 (night): the canvas LLM profiles have an installer, and a fresh host opens a room
@@ -1978,7 +1978,7 @@ rig's own `pct create` recipe and **both destroyed at the end**; `pct list` conf
 out of `stacks-backup`'s `STACKS=` by a regex that requires the closing quote on the same line; that
 assignment was wrapped across two lines when `playwright-mcp` was added, so the match failed, and
 `oh-provision` fell back to a hardcoded list written before `conversation-mcp` existed. Seven stacks up
-out of nine, no error, nothing in 2 667 lines of log. Fixed in `72cf4c8`.
+out of nine, no error, nothing in 2 667 lines of log. Fixed in `72cf4c8` (archive: «rig-host-02: oh-provision was provisioning two fewer stacks than the…»).
 
 It is the third instance on this path of the same shape — a value read from another file degrading to a
 stale built-in literal without saying so, after `oh-verify-infra`'s `APPHOST` and
@@ -1993,7 +1993,7 @@ three unrelated bugs.
 3. `canvas-watch` being in no repository at all;
 4. `canvas-mcp-servers` is *also* in no repository — it is untracked in this working copy, while
    `oh-apply-config:230` depends on it and `rig-host-29` holds it up as the correct pattern for every
-   other tool. `canvas-llm-profiles` was brought into git this pass (`0738f6a`); this one is the same
+   other tool. `canvas-llm-profiles` was brought into git this pass (`0738f6a` (archive: «canvas-llm-profiles: into git at last, with no other rig's gateway in…»)); this one is the same
    case and was left because it was not this pass's to claim.
 
 ### And the end-to-end clause, which is still not tickable
@@ -2013,7 +2013,7 @@ So this file stays **open**, on proof 3's second half and the four items above. 
 ### 2026-09-13, later: one of proof 3's three blockers is gone, and a room has now finished
 
 The third of the three reasons named just above — "`agent-canvas` posts every event to a bridge webhook
-that does not listen until a Telegram token exists" — is fixed (`331e4e2`, under `rig-host-02`). The
+that does not listen until a Telegram token exists" — is fixed (`331e4e2` (archive: «rig-host-02: the webhook listens before Telegram, and unconditionally»), under `rig-host-02`). The
 bridge now serves its webhook port unconditionally and gates only the *processing* on a token; measured
 before and after on two containers off one image with no token in either, `http_code=000` (connection
 refused, the thing that cost four attempts per event) became `http_code=204` in ~1.5 ms.
@@ -2068,7 +2068,7 @@ workstation. **`canvas-mcp-servers` was untracked, in no commit at all**, and **
 and 3b were uncommitted working-copy edits**, so `HEAD` still carried the "there is no separate step here
 any more" text that the replacement's own comment calls untrue. This file's own open list named the first
 half (item 4, *"`canvas-mcp-servers` is also in no repository … left because it was not this pass's to
-claim"*); the second half was not known. Both committed in `a7ae6a2`. With them, on the same host:
+claim"*); the second half was not known. Both committed in `a7ae6a2` (archive: «rig-repo-05: the two steps that make a room possible were never…»). With them, on the same host:
 
 ```
 -- 3. the canvas's LLM profiles: one per gateway lane --
@@ -2217,7 +2217,7 @@ Still open, and none of it provisioning:
    pass below; the restructuring half is now measured rather than assumed, and restated there.**
 
 Closed by this pass: `canvas-mcp-servers` and `oh-apply-config`'s steps 3/3b are in the repository
-(`a7ae6a2`), which was item 4 of the previous list. Finding 12's import half is also gone — 127 reported
+(`a7ae6a2` (archive: «rig-repo-05: the two steps that make a room possible were never…»)), which was item 4 of the previous list. Finding 12's import half is also gone — 127 reported
 `keyed_why_not: no management key at /var/lib/review-server/room-keys-token`, which is the per-rig key that
 by design does not travel, and **not** `No module named 'room_keys'`.
 
@@ -3195,7 +3195,7 @@ zero-risk port as this task gets. Carries along the same last-route-guard bug fi
 **4. Item 6 (`lib/deny_anchor.py`) was re-checked and found to be a false alarm, not a fix** - the ninth
 pass's own finding was stale. `rig-model-59` (closed in this repository, `free-llm`, not core) had already
 added an equivalent `ensure_block_deny()` normalization to all four of the rig's deny-splicing tools
-(`model-guard`, `model-refusals`, `model-daily-cap`, `litellm-unpin`) in commit `94ced6a`, **before** the
+(`model-guard`, `model-refusals`, `model-daily-cap`, `litellm-unpin`) in commit `94ced6a` (archive: «rig-model-59: deny: {} now normalises to block style before the splice»), **before** the
 ninth pass's own commits - confirmed by `git log` timestamps and `git merge-base --is-ancestor` on this
 repository's side. The ninth pass's grep of the rig's tools ran against a stale worktree base. There is
 nothing left to port in either direction on this point; item 6 is **resolved**, not open.

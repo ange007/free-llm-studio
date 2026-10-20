@@ -15,7 +15,7 @@ generated_by: claude
 proposed_on: 2026-10-18
 priority: P2
 estimate_h: 2
-triage: "2026-10-19: items 1, 3 and 4 built and installed (merge ff0bc1c8; host-scripts/overseer_facts.py, tests/test_overseer_digest_facts.py): lane aliases leave Block B as one line, task-file commits are read from git, a shared probe reads probed once for <lanes>. Item 2 is partly open: the fault counts name the 24 h window but the width of the fast window is not in health.json until the core writes client_faults.window_minutes (rig-model-2026-10-19-client-faults-name-the-window-they-count, a free-llm-core change). Awaiting live proof: the next two nightly passes (first 20:40 on 2026-10-19) must file none of the four kinds; the 10-01, 10-08, 10-15 and 10-16 digests are not kept"
+triage: "2026-10-19: items 1, 3 and 4 built and installed (merge ff0bc1c8 (archive: «Merge branch 'fix/overseer-drafts' into ship/ov»); host-scripts/overseer_facts.py, tests/test_overseer_digest_facts.py): lane aliases leave Block B as one line, task-file commits are read from git, a shared probe reads probed once for <lanes>. Item 2 is partly open: the fault counts name the 24 h window but the width of the fast window is not in health.json until the core writes client_faults.window_minutes (rig-model-2026-10-19-client-faults-name-the-window-they-count, a free-llm-core change). Awaiting live proof: the next two nightly passes (first 20:40 on 2026-10-19) must file none of the four kinds; the 10-01, 10-08, 10-15 and 10-16 digests are not kept"
 ---
 
 # The digest states four facts wrongly and the pass files them as faults

@@ -2,11 +2,11 @@
 
 Independent check of every row whose verdict is done, obsolete, duplicate or merge (41 rows: 33 in
 `rig-model.md`, 8 in `host-apphost.md`). Method: each task's acceptance read in full, the cited code read at
-HEAD (0bd5d75e), and live read-only checks on gateway, devtools, apphost and hypervisor. Repo/live md5 parity
+HEAD (0bd5d75e (archive: «gateway: a link that cannot finish in the time left is not opened…»)), and live read-only checks on gateway, devtools, apphost and hypervisor. Repo/live md5 parity
 was checked for the gateway files these verdicts rest on: provider_map.py, model-daily-cap, model-usage-json,
 provider-state, lane_wait.py, quota_gate.py, plan_gate.py, strip_thinking.py, litellm-reload, model-guard,
 lane_policy.py and all of modelplan/*.py are identical to the live copies. chain_deadline.py and latency_plan.py
-differ because HEAD's chain-skip commit is not installed yet. The live modelplan release is ee15276df613, from
+differ because HEAD's chain-skip commit is not installed yet. The live modelplan release is ee15276df613 (archive: «Merge commit '14884233' into fix/flaky-tests»), from
 2026-10-12. rigcore/panel/allowance.py on devtools matches the repo.
 
 ## rig-model.md
@@ -38,14 +38,14 @@ differ because HEAD's chain-skip commit is not installed yet. The live modelplan
 | 09-29 model-plan-is-4500-lines-in-one-script | done | confirm | | model-plan is now 230 lines. The logic lives in modelplan/ (21 modules, live, md5 parity). |
 | 09-30 bifrost-versus-litellm-measured | obsolete | confirm | | The real reason is docs/research/2026-10-04-gateway-replacement-options.md §5, which answered the go/no-go: stay on LiteLLM. A Bifrost shadow, if ever wanted, attaches to the kept gateway-front task. |
 | 09-30 nobody-draws-conclusions-from-the-failure-data | merge → 09-29 rate-by-outcomes | confirm | | Part A overlaps the target: model-outcomes uses a Wilson bound with infra excluded, read by lane_rules.py:117. The merge must append Part B (the weekly analyst) and the shadow period with "collecting (n/10)". Neither is in the target text today. |
-| 10-03 kimi-k3s-hang-denial-may-have-been-the-sdk-retry | done | confirm | | 2561f95b re-measured without SDK retries. The denial stands, with the numbers in the file. |
+| 10-03 kimi-k3s-hang-denial-may-have-been-the-sdk-retry | done | confirm | | 2561f95b (archive: «docs: kimi-k3 and glm-5.3 re-measured without SDK retries - still too…») re-measured without SDK retries. The denial stands, with the numbers in the file. |
 | 10-04 provider-map-s02-delete-the-other-copies | done | confirm | | The acceptance grep finds nothing outside the registry, and the files are live. The fixture before/after diff was not re-run. |
 | 10-04 the-panel-shows-paused-providers-with-a-return-time | done | confirm | | allowance.py (live) lists quota-replan `waiting` as spent until a time, and tests/test_panel_allowance.py exists. Gaps left: `next_check`, `why` and the `permanent` rows are not shown. These are cosmetic. |
 | 10-05 a-used-up-subscription-cannot-be-probed | obsolete | confirm | | Verified live, not just by date. The opencode-go monthly window reads 12% after the reset, and the provider is now paced ("today's pace: 4 of 3.07 percent", plan-membership `quota_spent`). The reset path worked. |
 | 10-05 one-lane-setting-per-price-class | done | confirm | | Live providers.yaml has only `lanes:` and none of paid/lead/last_chance/last_hope. lane_policy.py is live and matches the repo. |
 | 10-06 a-plan-write-restarts-the-proxy-149-times | duplicate → 10-11 | **reject** | merge into 10-11 (kept P1) | The target is not done (next row), so marking this one a duplicate throws both away. Its separate items are still open: a restart rate limit per hour as policy data, a published per-day restart count, and applying changes without a restart where LiteLLM allows it. |
 | 10-07 allocation-wave-2-no-hand-written-names | merge → 10-07 allocated-by-measured-need | confirm | | `agent_unfit` (eligibility.py:319-325) and `exclude_providers` remain. Wave 2 is part of the kept target. |
-| 10-11 model-plan-rewrites-the-lane-membership-about-once-an-hour | done | **reject** | keep P1 | The hysteresis (a1d47701, 2026-10-11) is live, but the acceptance is unmet. Live `journalctl -t litellm-reload-why` "restarted and ready" lines with why=model-plan: 10-08 5, 10-09 12, 10-10 21, 10-11 19, 10-12 26, and 10-13 already ≥3 by 11:38. That is about 165 in the last 7 days and rising after the install, against the target of fewer than 40 per 7 days. The cause is still unknown. |
+| 10-11 model-plan-rewrites-the-lane-membership-about-once-an-hour | done | **reject** | keep P1 | The hysteresis (a1d47701 (archive: «feat: stable lanes S2 - a live lane member leaves for a reason, not a…»), 2026-10-11) is live, but the acceptance is unmet. Live `journalctl -t litellm-reload-why` "restarted and ready" lines with why=model-plan: 10-08 5, 10-09 12, 10-10 21, 10-11 19, 10-12 26, and 10-13 already ≥3 by 11:38. That is about 165 in the last 7 days and rising after the install, against the target of fewer than 40 per 7 days. The cause is still unknown. |
 
 ## host-apphost.md
 

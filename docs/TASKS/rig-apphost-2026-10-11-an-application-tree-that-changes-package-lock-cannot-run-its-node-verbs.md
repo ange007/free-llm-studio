@@ -2,7 +2,7 @@
 severity: moderate
 priority: P1
 estimate_h: 5
-triage: "Still open: app_deps_guard node (sk-run-deps.sh:14-21, after the d1eed453 split) denies a changed lock; no SK_NODE_MODULES overlay, no keyed node_modules install or cache for applications (2026-10-18)"
+triage: "Still open: app_deps_guard node (sk-run-deps.sh:14-21, after the d1eed453 (archive: «sk-run: split into a 34 KB gate plus seven sk-run-∗.sh helpers (slice…») split) denies a changed lock; no SK_NODE_MODULES overlay, no keyed node_modules install or cache for applications (2026-10-18)"
 ---
 
 # An application tree that changes package-lock.json cannot run its node verbs

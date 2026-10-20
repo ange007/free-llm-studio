@@ -12,7 +12,7 @@ acceptance: "at least two new free providers in the catalogue with a model that 
 generated_by: measurement
 priority: P1
 estimate_h: 3
-triage: "Cerebras is in model-catalog.json but its key answers 402 and registry:317 says installed:false (still free:true, trial fix not applied); SambaNova is paid (a4c9ac45); no two-basket guard pass, no 429 proof, no keys in SETUP-PC/README (2026-10-18)"
+triage: "Cerebras is in model-catalog.json but its key answers 402 and registry:317 says installed:false (still free:true, trial fix not applied); SambaNova is paid (a4c9ac45 (archive: «revert: SambaNova is pay-as-you-go, not free - the…»)); no two-basket guard pass, no 429 proof, no keys in SETUP-PC/README (2026-10-18)"
 ---
 
 # One allowance behind everything, and it is spent daily

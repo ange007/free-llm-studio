@@ -6,7 +6,7 @@ filed: 2026-10-13
 severity: major
 priority: P1
 estimate_h: 1
-triage: "Per-room goal-watch jobs shipped (5c77980f, e4a99e65, cfaffcd7; test_goal_watch_serves_each_room_as_its_own_job); pass p95 56 s measured 2026-10-17 (45ca4ee7); 24 h p95 and install quiesce under 2 min not recorded (2026-10-18)"
+triage: "Per-room goal-watch jobs shipped (5c77980f (archive: «goal-watch: each room's ending is its own job, the pass only starts…»), e4a99e65 (archive: «goal-watch: slots refill, one lock per room, reviewer slot reserved…»), cfaffcd7 (archive: «goal-watch: wake-ups mark a room due instead of starting a process…»); test_goal_watch_serves_each_room_as_its_own_job); pass p95 56 s measured 2026-10-17 (45ca4ee7 (archive: «goal-watch: the overlap check reads a project's branches in one…»)); 24 h p95 and install quiesce under 2 min not recorded (2026-10-18)"
 ---
 
 # One goal-watch pass takes thirty minutes

@@ -20,4 +20,4 @@ Owner screenshot, 2026-10-06, the "Квоти й запас" block. Compared wit
 
 ## Closed 2026-10-11
 
-Built by a6b8b937: rigcore/panel/allowance.py reads each window in its own unit; now.html words o_spent 'вичерпано до {at}', o_out 'баланс вичерпано ({v})' and o_pct 'лишилось {l} % з 100 %'; tests/test_panel_allowance.py.
+Built by a6b8b937 (archive: «panel: the lane setting per price class, real-unit quotas, spent/held…»): rigcore/panel/allowance.py reads each window in its own unit; now.html words o_spent 'вичерпано до {at}', o_out 'баланс вичерпано ({v})' and o_pct 'лишилось {l} % з 100 %'; tests/test_panel_allowance.py.

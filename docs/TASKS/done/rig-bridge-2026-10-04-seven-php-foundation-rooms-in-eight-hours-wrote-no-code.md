@@ -19,7 +19,7 @@ Measured 2026-10-04 at about 16:00 EEST, over the last 8 hours of branches in `/
 ## Findings (2026-10-04, read on 109 at 13:27 UTC)
 The "project map" commit is master's own tip (030ca40), not a room's work: all seven branches point at master and have no commit of their own. The rooms did not "write the project map and end"; six of them were created and thrown away within seconds to minutes, and the seventh is the live room.
 
-All of it is one path, the hand-over of room 70993e8b (the heir of 0cd140f3, itself the heir of 92ef9061). 70993e8b outgrew its history (1470, 1768, 1784, 2123 events), so the ceiling hand-over (`handover.maybe_auto_handover`) and the clean round (`handover.clean_round`) each tried to give the task to a new room. Both end in `_hand_over`, which creates the heir first, then puts it on the task branch. That second step failed every time; the heir was stopped, paused and deleted (`abandon_heir`), and 70993e8b went on as it was. The only memory of the failure was `_HANDOVER_RETRY_AT`, ten minutes, in the bridge's process memory; the next pass an hour later made the next heir. `rigcore.common.places` (b4d6ac8) does not look at heirs by design ("an heir replaces its predecessor inside the same place"), so it did not stop this.
+All of it is one path, the hand-over of room 70993e8b (the heir of 0cd140f3, itself the heir of 92ef9061). 70993e8b outgrew its history (1470, 1768, 1784, 2123 events), so the ceiling hand-over (`handover.maybe_auto_handover`) and the clean round (`handover.clean_round`) each tried to give the task to a new room. Both end in `_hand_over`, which creates the heir first, then puts it on the task branch. That second step failed every time; the heir was stopped, paused and deleted (`abandon_heir`), and 70993e8b went on as it was. The only memory of the failure was `_HANDOVER_RETRY_AT`, ten minutes, in the bridge's process memory; the next pass an hour later made the next heir. `rigcore.common.places` (b4d6ac8 (archive: «fix: a component's check is measured, one project limit for every…»)) does not look at heirs by design ("an heir replaces its predecessor inside the same place"), so it did not stop this.
 
 | room | opened | by | what it did | why it ended |
 |---|---|---|---|---|
@@ -36,7 +36,7 @@ Why the checkout fails is not in any log (`switch_to_branch` keeps only the last
 ## Fix
 - `rigcore/common/handover_hold.py` (pure): a failed hand-over is written into the predecessor's goal record (`handover_fails`); the same failure that leaves a deleted heir behind, twice in a row on one branch, sets `handover_hold`. A held predecessor opens no heir until its branch changes or a hand-over succeeds; no timer lifts it. A failure that created no room (the canvas refused) is only delayed ten minutes. Both paths (`maybe_auto_handover`, `clean_round`) ask `ready()`; `_HANDOVER_RETRY_AT` is gone. One notice, in Ukrainian, says the hold was set. 70993e8b stays alive and keeps working meanwhile.
 - `rigcore/common/roomburn.py`: the bridge writes one line per heir opened and per heir thrown away into `<snapshots>/room-burn.jsonl`; `of_task` counts the last day per task. review-server puts `rooms_opened` and `empty_rooms` on each task row in `dash_tasks()`; `rigcore.panel.states.task_state` answers `gaveup` / `empty_rooms` when a task has more than 3 empty rooms a day, so it is a card on Потребує мене (the given-up group: counted in `gaveup`, not in the badge), whatever its live room says. Words in `cards.js` (`r_empty_rooms`, uk and en).
-- b4d6ac8 does not cover this: replay test `tests/test_a_failed_handover_does_not_open_a_room_every_hour.py`.
+- b4d6ac8 (archive: «fix: a component's check is measured, one project limit for every…») does not cover this: replay test `tests/test_a_failed_handover_does_not_open_a_room_every_hour.py`.
 
 ## Empty `openhands/*` branches in libs/php-foundation (not deleted; the operator decides)
 All point at master and carry no commit of their own (read-only check, 2026-10-04 13:27 UTC):
@@ -56,4 +56,4 @@ All point at master and carry no commit of their own (read-only check, 2026-10-0
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: d2753a98 common/handover_hold.py + roomburn.py; no openhands/* branches left in php-foundation; "left open" items (heir checkout failure, goal-watch 404) not fixed
+Evidence: d2753a98 (archive: «fix: a room that cannot hand its task over is not replaced every hour») common/handover_hold.py + roomburn.py; no openhands/* branches left in php-foundation; "left open" items (heir checkout failure, goal-watch 404) not fixed

@@ -27,7 +27,7 @@ evidence:
     the host filesystem, not baked into the image - had it been image-only, that recreate would have
     silently reverted the localization."
   - "This session already carried one narrow fix into the repo's copy tonight (`budget_state()`/
-    `budget_watch()`, commit `651ec3b`) - deliberately as a small, isolated patch onto the existing
+    `budget_watch()`, commit `651ec3b` (archive: «carry the budget_state()/budget_watch() fix into the repo's own…»)) - deliberately as a small, isolated patch onto the existing
     (English-language) repo copy, not as a wholesale replacement, specifically so as not to make a
     unilateral 140-hunk language decision while processing an unrelated fix. That patch's own commit
     message states the divergence's direction backwards (says the repo is Ukrainian and live is English) -
@@ -69,7 +69,7 @@ a real selection mechanism rather than being discarded ("українська я
 resolution - both.
 
 **Re-measured before touching anything.** `git log -1 -- devtools-stacks/oh-telegram/bridge.py` showed
-`651ec3b` (the `budget_state()`/`budget_watch()` carry-over this task's own evidence describes) as
+`651ec3b` (archive: «carry the budget_state()/budget_watch() fix into the repo's own…») (the `budget_state()`/`budget_watch()` carry-over this task's own evidence describes) as
 current `main`, confirming the branch point. A fresh `docker exec oh-telegram cat /app/bridge.py` against
 this repo's tracked copy at `651ec3b` found **36 hunks**, not the 67 this task's evidence section
 measured - the difference is exactly the one pair already carried over that night, which this diff no
@@ -114,7 +114,7 @@ in whichever language was already active. Added to `HELP` for discoverability; `
 
 **What was deliberately not touched.** `HELP` and the great majority of `say()`/`say2()` calls - the
 messages sent to the *Telegram operator* rather than injected into the coding agent's own conversation -
-were, with the single exception `651ec3b` already carried (`budget_watch()`'s `say()`), already Ukrainian
+were, with the single exception `651ec3b` (archive: «carry the budget_state()/budget_watch() fix into the repo's own…») already carried (`budget_watch()`'s `say()`), already Ukrainian
 literals in this repo's tracked copy before this session and never appeared in the live/repo diff at all;
 this file's English-base claim always had that carve-out, and this change does not touch it or attempt to
 retrofit those into the new mechanism - out of scope for a mechanical extraction of what had actually

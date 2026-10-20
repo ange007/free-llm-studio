@@ -565,7 +565,7 @@ second engineering pass.
 
 The first two passes installed the mechanism on the live hosts and **committed nothing**. Two days
 later two other tasks rewrote the same two files on top of it — `rig-canvas-25` rewrote
-`review-server` (882 lines) and `bridge.py` (446 lines) in `4056acc`, and `rig-canvas-24` is still
+`review-server` (882 lines) and `bridge.py` (446 lines) in `4056acc` (archive: «Native worktree branch rename + tags, and an independent review…»), and `rig-canvas-24` is still
 editing `bridge.py` — so "it worked on 09-10" was no longer a statement about the running rig. This
 pass re-proved it end to end on the code that is running now, and then put it in git.
 
@@ -670,7 +670,7 @@ Gateway health across all of it: `llm-verify` before and after — every lane an
 
 ### What was committed, and what was deliberately left alone
 
-The mechanism was already in git without anybody meaning it to be: `4056acc` swept
+The mechanism was already in git without anybody meaning it to be: `4056acc` (archive: «Native worktree branch rename + tags, and an independent review…») swept
 `review-server` and `bridge.py` up whole while committing `rig-canvas-25`, so items 1, 2 and 4 were
 half-committed under another task's message. This pass committed the remainder as its own diff:
 

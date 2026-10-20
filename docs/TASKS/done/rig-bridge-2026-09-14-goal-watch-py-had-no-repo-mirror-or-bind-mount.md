@@ -60,4 +60,4 @@ own task rather than folded into another one's commit.
 
 ## Closed 2026-10-11
 
-Resolved: goal-watch.py is mirrored at devtools-stacks/oh-telegram/goal-watch.py and deployed together with bridge.py by the rigcore installer (devtools-stacks/rig-core/install lines 13-16, 43; 508b3083 backs it up and restores it on --rollback). The container runs the installed copy (/data/tools/goal-watch.py, called by goal-watch-run).
+Resolved: goal-watch.py is mirrored at devtools-stacks/oh-telegram/goal-watch.py and deployed together with bridge.py by the rigcore installer (devtools-stacks/rig-core/install lines 13-16, 43; 508b3083 (archive: «fix: the rigcore installer backs up goal-watch.py like bridge.py and…») backs it up and restores it on --rollback). The container runs the installed copy (/data/tools/goal-watch.py, called by goal-watch-run).

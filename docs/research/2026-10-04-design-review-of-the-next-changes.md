@@ -1,6 +1,6 @@
 # Design review of the next changes, 2026-10-04
 
-I am an independent reviewer and changed nothing live. I read the code at `origin/main` `85c0302`. I read live state on 104 (Postgres `LiteLLM_SpendLogs`, `/etc/litellm/config.yaml`) and on 109 (`oh-telegram` env, `run-snapshots/*.goal.json`). The spend window ends at `max("startTime")` = 2026-10-03 21:48 UTC. Paths are relative to `devtools-stacks/`.
+I am an independent reviewer and changed nothing live. I read the code at `origin/main` `85c0302` (archive: «file: a scout plans the task before anyone writes code (owner…»). I read live state on 104 (Postgres `LiteLLM_SpendLogs`, `/etc/litellm/config.yaml`) and on 109 (`oh-telegram` env, `run-snapshots/*.goal.json`). The spend window ends at `max("startTime")` = 2026-10-03 21:48 UTC. Paths are relative to `devtools-stacks/`.
 
 ## What the data says before any design
 
@@ -45,7 +45,7 @@ The idea is right: one model per room makes outcomes attributable, and makes the
 
 The foreign-service watcher would be a sixth policy writer; the five existing ones share no lock (`rig-model-2026-10-03-five-policy-writers-share-no-lock`). Land that lock first.
 
-**Order:** gateway s1 behind `room_pins` (branch `f115e7e`), then bridge pinning, then the ladder. **Measure:** distinct served models per room (median today 3; target 1), and the cache-read share (today 50%).
+**Order:** gateway s1 behind `room_pins` (branch `f115e7e` (archive: «fix: gateway chains stop at their budget, room lanes are not led by a…»)), then bridge pinning, then the ladder. **Measure:** distinct served models per room (median today 3; target 1), and the cache-read share (today 50%).
 
 ## 2. A scout plans first - do with changes; merge it with 3's splitter
 

@@ -27,7 +27,7 @@ generated_by: independent-review
 proposed_on: 2026-10-03
 priority: P0
 estimate_h: 1.5
-triage: "2026-10-19: acceptance 1 done on installed: one writer plus plan_lock (gateway_store.py, tests/test_single_writer.py) and the second round of fix/policy-writers-lock (merge ca5223fd: model-prune's quarantine under the lock, a run lock, plan_lock is an RLock plus the flock; tests/test_policy_writers_take_turns.py). Open: acceptance 2 (retire model-repair: still live, model-repair.timer is enabled on 104) and acceptance 3 (7 days with no short model_list or YAML parse error in the litellm journal, awaiting live proof)"
+triage: "2026-10-19: acceptance 1 done on installed: one writer plus plan_lock (gateway_store.py, tests/test_single_writer.py) and the second round of fix/policy-writers-lock (merge ca5223fd (archive: «Merge branch 'fix/policy-writers-lock' into ship/batchA»): model-prune's quarantine under the lock, a run lock, plan_lock is an RLock plus the flock; tests/test_policy_writers_take_turns.py). Open: acceptance 2 (retire model-repair: still live, model-repair.timer is enabled on 104) and acceptance 3 (7 days with no short model_list or YAML parse error in the litellm journal, awaiting live proof)"
 ---
 
 # Five policy writers share no lock

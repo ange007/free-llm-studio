@@ -22,7 +22,7 @@ generated_by: measurement
 proposed_on: 2026-09-23
 priority: P1
 estimate_h: 2
-triage: "Still open: ollama-watchdog:12,40 restarts ollama after a failed curl -m 90 with no /api/ps busy check; dc5a7e89 only fixed the probe num_ctx; no test (2026-10-18)"
+triage: "Still open: ollama-watchdog:12,40 restarts ollama after a failed curl -m 90 with no /api/ps busy check; dc5a7e89 (archive: «fix: the floor measures what a model occupies, and the watchdog…») only fixed the probe num_ctx; no test (2026-10-18)"
 ---
 
 # The watchdog restarts Ollama under a long request

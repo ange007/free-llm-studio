@@ -19,7 +19,7 @@ evidence:
     is on the owner's machine, and there is no `git checkout -- .` available to undo it."
   - "A clean provisioning source already exists and is current: `/srv/git/free-rig.git` on the app host
     (192.168.1.247), a bare mirror whose `symbolic-ref HEAD` is `refs/heads/main` and whose tip is
-    `4056acc` - identical to the working tree's HEAD. `/srv/git` also holds `free-llm.git`, `kontrl.git`,
+    `4056acc` (archive) - identical to the working tree's HEAD. `/srv/git` also holds `free-llm.git`, `kontrl.git`,
     `vicus.git`, `php-foundation.git`, `pie-js.git`, `vue-block-builder.git`. No MEGA, no shared checkout,
     no `.git` masking."
   - "The `pct create` recipe this rig actually uses for throwaway hosts is recorded twice and was exercised

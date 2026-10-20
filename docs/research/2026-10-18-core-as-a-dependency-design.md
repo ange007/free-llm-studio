@@ -1,6 +1,6 @@
 # The core as a dependency of the rig - design
 
-2026-10-18. Design only: nothing here is implemented. Base: rig `installed` = `30721fec`, core `origin/main` = `c3be827`.
+2026-10-18. Design only: nothing here is implemented. Base: rig `installed` = `30721fec` (archive: «panel: one quota row per account, spent text from the numbers, credit…»), core `origin/main` = `c3be827`.
 Revised the same day after an independent review. The changes: incremental migration with no freeze, a third guard,
 a pin check that needs no `.git`, an install manifest, and a first batch of work items (§6).
 
@@ -208,13 +208,13 @@ Each item is one agent, one branch from `installed`, one `rig-ship`. After W1, t
 
 Owner-approved the same day: prepare up to "ready to pin"; the operator ships. Nothing was merged into core `main`, pushed,
 installed, restarted or changed on a host. The only things written are the core port branch (local), this rig branch
-(`feat/core-pin-ready`, from `installed` = `c40922db`) and temporary files, since removed, in CT 109 and on serv1.
+(`feat/core-pin-ready`, from `installed` = `c40922db` (archive: «Merge branch 'fix/automerge-never-acts' into ship/amg»)) and temporary files, since removed, in CT 109 and on serv1.
 
 **The port.** Core branch `port/rig-gateway-2026-10-18`, worktree `/home/ange007/core-port-wt`, head
 **`0dec21d01b7f16ca1038bc5dfebfb3ccdd02631c`** (after the review fixes below: **`0b2f418daecd88941a7472285f6ccfb0b0bc45d7`**, 24 commits),
 on core `origin/main` (`c3be827`), fast-forwardable. The first
-14 are the earlier port (blobs from rig `f5982fdb`, retirements, manifest, CI, docs, smoke test). Added in this pass, each
-byte-equal to `installed` (`c40922db`), 53 files in all:
+14 are the earlier port (blobs from rig `f5982fdb` (archive: «Merge branch 'core/1d-rig-ship-moved-source' into ship/c1d»), retirements, manifest, CI, docs, smoke test). Added in this pass, each
+byte-equal to `installed` (`c40922db` (archive: «Merge branch 'fix/automerge-never-acts' into ship/amg»)), 53 files in all:
 
 | core commit | what it syncs |
 |---|---|
@@ -246,7 +246,7 @@ registry still carries Ukrainian text (32 lines, JSON is outside `test_core_boun
   references (35 known)"; `tests/smoke-install.sh` passes (every manifest row lands with its mode and bytes, twice; callbacks,
   units and timers resolve; the planner release imports); the CI greps (key shapes, private addresses), `bash -n` on every
   script, `ast.parse` of every Python file, JSON validity, and "every unit names a tool in `litellm/`" are clean.
-- Rig, in a slot built from the rehearsal commit `f0b5c816` (`installed` + `core/` + `core.pin`):
+- Rig, in a slot built from the rehearsal commit `f0b5c816` (archive) (`installed` + `core/` + `core.pin`):
   `tests/test_core_greps.py test_core_bound_files_are_english.py test_rig_ship_core_switch.py test_core_pin.py
   test_core_copy_parity.py test_core_pin_tool.py test_merge_gate_core_pin.py test_rig_ship.py` = **123 passed**, none
   skipped. The full suite was not run (not needed for step 1; step 3 of the procedure in OPERATOR.md owns it).
@@ -268,7 +268,7 @@ review the repository follows the host: `devtools-stacks/systemd/model-refusals.
 docstring of `model-refusals` says "Every 10 minutes", and the core carries the same two lines (`0b2f418`). Nothing is written to the
 timer on 104; the dry run shows it `already live`. The tool's own file does change (a docstring), so it is one ordinary `write`.
 
-**Review fixes (branch `fix/core-pin-guards`, from `installed` = `a7b7f281`, with this document merged in).**
+**Review fixes (branch `fix/core-pin-guards`, from `installed` = `a7b7f281` (archive: «rig-ship: move CT 109 checkout's own installed branch with its HEAD»), with this document merged in).**
 1. rig-ship refuses (exit 2) before any host is read or written, dry runs too, when `installed` (or the `--from` base) is not an
    ancestor of the commit: a branch cut before a newer ship would write the older files back. `git merge installed` into the branch first.
 2. The timer: see above.
@@ -316,10 +316,10 @@ rig/rig-ship $(git rev-parse HEAD) --dry-run
 rig/rig-ship $(git rev-parse HEAD) --yes                   # writes /etc/litellm/CORE_PIN only, moves installed
 ```
 Not part of this step: the `rig-carry-tools` retirement, `conftest`/`hosts.toml` repointing, and the removal of the old copies
-(step 2); CT 109's own `installed` branch in `/mnt/mega/free-llm` reads `0d5f4b38` (an ancestor), behind the WSL one - rig-ship's
+(step 2); CT 109's own `installed` branch in `/mnt/mega/free-llm` reads `0d5f4b38` (archive: «docs: mirror drift reconcile 2026-10-13») (an ancestor), behind the WSL one - rig-ship's
 record step moves it, but it is worth a look.
 
-## 8. Status 2026-10-19: step 2 is prepared (branch `feat/core-step2`, from `installed` = `54eea541`, nothing shipped)
+## 8. Status 2026-10-19: step 2 is prepared (branch `feat/core-step2`, from `installed` = `54eea541` (archive: «core: pin 8b9f4734»), nothing shipped)
 
 The rig no longer carries its own copies of the core-bound files. `core/` (pin `8b9f4734`) is the only copy of the 157 files of
 `rig/core-bound.txt`; the list now names their `core/` paths. Done in this step, and where it is explained for the operator

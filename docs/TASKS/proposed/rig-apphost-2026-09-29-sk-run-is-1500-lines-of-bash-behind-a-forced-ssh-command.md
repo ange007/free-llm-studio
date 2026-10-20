@@ -12,7 +12,7 @@ generated_by: measurement
 proposed_on: 2026-09-29
 priority: P2
 estimate_h: 10
-triage: "2026-10-19: sk-run split on installed (d1eed453, refactor/sk-run-slim-1 merged 2026-10-18): a 630-line gate plus sk-run-{tools,e2e,verbs,newapp,stacks,deps,host}.sh, live on VM 105 with md5 parity; tests/test_sk_run_gate.py and tests/test_sk_run_helpers.py. Open: sk-worktree is still one 956-line file, and only the tools group has direct tests (the other groups run through the gate script)"
+triage: "2026-10-19: sk-run split on installed (d1eed453 (archive: «sk-run: split into a 34 KB gate plus seven sk-run-∗.sh helpers (slice…»), refactor/sk-run-slim-1 merged 2026-10-18): a 630-line gate plus sk-run-{tools,e2e,verbs,newapp,stacks,deps,host}.sh, live on VM 105 with md5 parity; tests/test_sk_run_gate.py and tests/test_sk_run_helpers.py. Open: sk-worktree is still one 956-line file, and only the tools group has direct tests (the other groups run through the gate script)"
 ---
 
 # sk-run is 1,500 lines of bash behind a forced SSH command

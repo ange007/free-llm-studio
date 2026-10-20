@@ -7,8 +7,8 @@ File names are shortened: the slug is abridged, the prefix `rig-<area>-` and dat
 | file | verdict | P | h | evidence | target |
 |---|---|---|---|---|---|
 | gate-2026-10-04-check-on-a-component-never-measured | done | - | - | sk-run:1320 allows `unit` for a component; tests/test_stage_check_gate.py. Live green on a pie-js card not re-measured | - |
-| merge-2026-10-12-merge-leaves-no-record-of-its-gate | keep | P1 | 3 | merge/finish.py:301-325 gates and logs to the journal only; no goal-record gate state, no nightly merge-vs-record cross-check. Gate holes themselves closed (464c2d7d) | - |
-| panel-2026-09-15-saved-provider-that-can-never-answer | obsolete | - | - | Copilot got discovery + quota (2c7ad228); provider_state reasons (off_by_choice/not_supported/stale_mark). Result-age rendering unverified | - |
+| merge-2026-10-12-merge-leaves-no-record-of-its-gate | keep | P1 | 3 | merge/finish.py:301-325 gates and logs to the journal only; no goal-record gate state, no nightly merge-vs-record cross-check. Gate holes themselves closed (464c2d7d (archive: «gate: layer for basebroken, validate re-looks after restoring the…»)) | - |
+| panel-2026-09-15-saved-provider-that-can-never-answer | obsolete | - | - | Copilot got discovery + quota (2c7ad228 (archive: «feat: GitHub Copilot as the rig's last hope - discovery, quota from…»)); provider_state reasons (off_by_choice/not_supported/stale_mark). Result-age rendering unverified | - |
 | panel-2026-09-15-deny-list-does-not-say-what-kind-of-ban | merge | P2 | - | what is left is "owner edits the ban from the panel"; no `deny_model`/`allow_model` anywhere in provider-apply or panel | settings-s06 |
 | panel-2026-09-16-adding-a-provider-never-checks-it-routes | keep | P2 | 2 | no post-apply "routes > 0" check in litellm/provider-apply (only line 268 on/off derivation). Unverified live | - |
 | panel-2026-09-22-panel-asked-reviewer-inherits-writers-toolset | obsolete | - | - | dispatch.profile_for role reviewer/resolver -> `roles` of worker-tool-profiles (dispatch.py:140, canvas-worker-profiles) | - |
@@ -33,7 +33,7 @@ File names are shortened: the slug is abridged, the prefix `rig-<area>-` and dat
 | panel-2026-10-03-panel-shows-which-model-serves-each-lane | done | - | - | dash.html:903,1826 `modelCell(row.served)`; guard degraded in providers.html | - |
 | panel-2026-10-04-refused-from-scratch-dispatch-resets-branch | keep | P1 | 1 | review-server:5825 `reset_task_branch` runs before `dispatch_project_guard` and `room_preflight` (5834+) | - |
 | panel-2026-10-04-room-question-without-telegram-topic-no-inbox-card | keep | P2 | 1.5 | inbox.py reads bridge bindings; `room:<cid>` pseudo-bindings exist (notify.py) but not proven to reach inbox. Unverified | - |
-| panel-2026-10-04-stopped-or-parked-room-holds-task-six-hours | done | - | - | 3f22bde9 + bd592181 only a working room holds its project (places.stale, test_only_a_working_room_holds_its_project) | - |
+| panel-2026-10-04-stopped-or-parked-room-holds-task-six-hours | done | - | - | 3f22bde9 (archive: «rig: only a working room holds its project») + bd592181 (archive: «rig: fix the review's defects in 'only a working room holds its…») only a working room holds its project (places.stale, test_only_a_working_room_holds_its_project) | - |
 | panel-2026-10-04-dash-main-says-what-is-burning-first | keep | P2 | 2 | dash.html still 2096 lines, eleven blocks; Now page covers health but not the trim. Unverified live | - |
 | panel-2026-10-04-live-review-3-leftovers | keep | P2 | 3 | leftovers listed in task; not re-checked item by item. Unverified | - |
 | panel-2026-10-04-one-vocabulary-and-phone-nav | keep | P2 | 3 | unverified | - |
@@ -50,7 +50,7 @@ File names are shortened: the slug is abridged, the prefix `rig-<area>-` and dat
 | panel-2026-10-04-settings-s09-dead-duplicate-knobs | keep | P2 | 3 | WATCH_DEBOUNCE, THINK_EDIT_SECONDS, OH_BASE_URL, MAX_PER_DAY, MIN_GAP_MIN all still present; `filter` setting still in registry | - |
 | panel-2026-10-04-settings-s10-page-grouped-by-decision | keep | P2 | 4 | registry has sections work/notify/look/operator only; the specified groups not verified. Unverified | - |
 | panel-2026-10-04-settings-s11-secret-never-in-clear | keep | P1 | 1 | messenger_apply (panel/settings.py:389-404) checks token shape only, no TLS check | - |
-| panel-2026-10-04-stage-files-name-no-evidence-path | done | - | - | review-server task_evidence_paths -> taskfile.evidence_paths reads `files:` and inherits parent's (9eb6cf0c) | - |
+| panel-2026-10-04-stage-files-name-no-evidence-path | done | - | - | review-server task_evidence_paths -> taskfile.evidence_paths reads `files:` and inherits parent's (9eb6cf0c (archive: «fix: git writes stay refused when the guard cannot judge; split…»)) | - |
 | panel-2026-10-04-decision-row-names-no-stage | keep | P2 | 2 | no `decision.stage` writer in bridge or panel | - |
 | panel-2026-10-04-task-page-cannot-show-lead-spend | keep | P2 | 2 | model-usage-json lead_section (465-515) groups by kind/provider, no task | - |
 | panel-2026-10-05-work-settings-tier3-tests-fail-on-main | keep | P2 | 0.5 | tests/tier3/test_settings_work_page.py vs registry; not run (no local test runs). Unverified | - |
@@ -60,10 +60,10 @@ File names are shortened: the slug is abridged, the prefix `rig-<area>-` and dat
 | review-2026-10-04-converge-by-fresh-attempts | obsolete | - | - | replaced by the rejected-task ladder (common/ladder.py, research 2026-10-12). N-candidates-plus-picker is not built and costs calls | - |
 | review-2026-10-04-dedupe-reads-reset-after-condensation | done | - | - | canvas-workspace/dedupe-reads.py:105 `condensed_after`, used at :230 | - |
 | review-2026-10-04-merge-why-says-asked-for-changes-no-fix-ran | keep | P2 | 2.5 | merge/policy.py:322-329 still emits the "review asked for changes" line from review_rounds alone | - |
-| room-2026-10-13-system-prompt-without-unused-sections | keep | P1 | 4 | open by its own text (needs A/B on one profile); 10c5ae90 says the prefix trim is not yet installed | - |
+| room-2026-10-13-system-prompt-without-unused-sections | keep | P1 | 4 | open by its own text (needs A/B on one profile); 10c5ae90 (archive: «file: the prefix trim is not installed - live skill and sub-agent…») says the prefix trim is not yet installed | - |
 
 ## Recent installs checked (2026-10-13)
-Cool-off by cause, working-room hold, hook false positives, hang timeout, per-route health window, no review on red check, call ceiling, sub-agent key, restart recovery: only "working-room hold" (3f22bde9) touches this set, and it closes the stopped/parked task. None of the others cover an open file here.
+Cool-off by cause, working-room hold, hook false positives, hang timeout, per-route health window, no review on red check, call ceiling, sub-agent key, restart recovery: only "working-room hold" (3f22bde9 (archive: «rig: only a working room holds its project»)) touches this set, and it closes the stopped/parked task. None of the others cover an open file here.
 
 ## Top keeps
 1. merge-leaves-no-record-of-its-gate (P1, 3h): a broken base reached master once; only a journal line remains.

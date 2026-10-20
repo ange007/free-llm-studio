@@ -1,6 +1,6 @@
 # Role contracts: do the rig's role agents work, and would per-task role rules help rooms finish?
 
-2026-10-14. An independent audit. It is read-only apart from this note, and it was made against the deployed HEAD (`4c7117e7`).
+2026-10-14. An independent audit. It is read-only apart from this note, and it was made against the deployed HEAD (`4c7117e7` (archive: «tests: ratchet baselines for the hypervisor-only scripts (no…»)).
 
 **Question (owner).** Do the planner (scout and splitter), the stage-0 test writer, the worker and the reviewer with the arbiter
 work correctly? Would formal per-role rules, written into each task, help rooms finish?
@@ -54,7 +54,7 @@ Formal per-task rules help only where a mechanical check enforces them. Most of 
 |---|---|---|
 | A later stage is measured by the stage-0 (whole-task) check | **11 of 22 later stages**. In 4 of 7 splits it is every later stage (8 of 8). | kontrl-e2e-61 s1–s4 (each edits one `tests/e2e/*.spec.ts`; all are measured by one PHP test that needs all six specs green); pie-js-30 s1 (`action-bar.ts`) and s2 (an e2e spec measured by a unit spec); vicus-e2e-60 s1; pie-js-29 s1 |
 | A stage whose `files` cannot make its check pass | vicus-e2e-60 s1: `files` holds only `docs/TASKS/...md`, and the check is the s0 test (asserts 404, the app returns 200) | 1e1a45d4: 18 rounds; parked after the code lane ×4, strong, and last-chance (paid) |
-| A measurement acceptance gets an invented unit test | kontrl-e2e-61 ("`e2e kontrl` green …"): s0 is a PHP test that parses a Playwright JSON report. vicus-e2e-60 (before `f620c9e0`): s0 asserted a 404. | 66c898ba, 287cb61d; 4a4224e9 |
+| A measurement acceptance gets an invented unit test | kontrl-e2e-61 ("`e2e kontrl` green …"): s0 is a PHP test that parses a Playwright JSON report. vicus-e2e-60 (before `f620c9e0` (archive: «stage 0: a measurement acceptance is checked by its own command…»)): s0 asserted a 404. | 66c898ba, 287cb61d; 4a4224e9 |
 | A measurement that the new rule still misses | `measurement.is_measurement` knows counts (`61 passed`) and timings only. "suite green" is not a measurement to it, so kontrl-e2e-61 would still get an invented test today. | — |
 
 **Where the rules break:**
@@ -181,7 +181,7 @@ kind: change | measurement | stage0      # NEW; derived when absent: -s0- id -> 
 acceptance: one sentence                  # exists: what done means, in words
 check: <one runnable command>             # exists: what done means, mechanically
 check_expect: green | fails-by-assertion  # exists as `runs`; `runs` is redefined (S-1) and kept as an alias
-check_result: "61 passed, 18 skipped"     # exists (written by split since f620c9e0) - a measurement's expected line
+check_result: "61 passed, 18 skipped"     # exists (written by split since f620c9e0 (archive: «stage 0: a measurement acceptance is checked by its own command…»)) - a measurement's expected line
 files: a, b, c                            # exists: the only files the room may change AND the only files a finding may name
 out_of_scope: [path - why]                # NEW, written by the room (today: a `## Out of scope` body section) and by the
                                           #   rig when it drops an off-scope finding; the parent/next stage reads it
@@ -222,7 +222,7 @@ cut in this window. It is not a forecast of future merges.
 
 **Change:**
 - In `gate/check.py`, a red step under `check_expect: runs` is accepted only when the run reports at least one **failed test**
-  (`counts["failed"] >= 1`) and the spec is not in `_failed_files` with a load error. `actions/result.load_failure` exists (since 464c2d7d)
+  (`counts["failed"] >= 1`) and the spec is not in `_failed_files` with a load error. `actions/result.load_failure` exists (since 464c2d7d (archive: «gate: layer for basebroken, validate re-looks after restoring the…»))
   and can be reused for this.
 - Make the stage-0 brief line and the step text say the same thing (3.2).
 - `brief.build` gives a `runs` stage the "red on purpose" DONE (fixes S-2 and R-3).
@@ -302,7 +302,7 @@ cut in this window. It is not a forecast of future merges.
 - Add `kind: measurement` (derived when absent): counts, timings, **or** "`<suite> <app>` green" style acceptances.
 - In `checkplan`, map `e2e <app>` and `tests <app>` (the forms task files already use in backticks) to the whole-suite ServerKit calls,
   with their counts. `measurement.command_of` then finds a runnable command, and `holds()` closes tasks whose base already measures as
-  required (the code exists since `f620c9e0`).
+  required (the code exists since `f620c9e0` (archive: «stage 0: a measurement acceptance is checked by its own command…»)).
 
 **Expected effect:**
 - No invented unit tests for suite-level acceptances: kontrl-e2e-61's s0 and its four unworkable stages.

@@ -27,7 +27,7 @@ generated_by: owner
 proposed_on: 2026-10-04
 priority: P1
 estimate_h: 4
-triage: "2026-10-19: acceptance 1 to 4 done and on installed (condense lane 34f42cd8; merge 01e7d9e7 of feat/condenser-summary-check, 2026-10-18 20:04: rigcore/common/summarycheck.py, nudges.condense_gaps, TASK_VERBATIM in CONDENSER_DIGEST, rig/condense-summary-eval.py and the offline comparison in this file). Open: acceptance 5, measure after install (condensations per room, task-drift incidents, tokens) - awaiting live proof, nothing read since 2026-10-18 20:04"
+triage: "2026-10-19: acceptance 1 to 4 done and on installed (condense lane 34f42cd8 (archive: «fix: a condense lane that cannot summarise no longer blocks a room…»); merge 01e7d9e7 (archive: «Merge branch 'feat/condenser-summary-check' into ship/cnd») of feat/condenser-summary-check, 2026-10-18 20:04: rigcore/common/summarycheck.py, nudges.condense_gaps, TASK_VERBATIM in CONDENSER_DIGEST, rig/condense-summary-eval.py and the offline comparison in this file). Open: acceptance 5, measure after install (condensations per room, task-drift incidents, tokens) - awaiting live proof, nothing read since 2026-10-18 20:04"
 ---
 
 # The weakest model decides what the room remembers

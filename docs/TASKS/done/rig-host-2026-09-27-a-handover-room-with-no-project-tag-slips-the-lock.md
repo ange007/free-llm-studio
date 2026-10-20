@@ -9,7 +9,7 @@ evidence:
     empty project string is never added to either map (`if status in BUSY_STATES and project:`), so it
     locks nothing."
   - "A separate, already-in-progress fix in bridge.py addresses a handover/continuation room losing its
-    project tag (and lineage/key attribution) - see commit f7c8f46, 'fix: a hand-over's continuation
+    project tag (and lineage/key attribution) - see commit f7c8f46 (archive: «fix: a hand-over's continuation room lost its project, lineage and…»), 'fix: a hand-over's continuation
     room lost its project, lineage and key attribution', on origin/main at the time this was written."
   - "This was noted, not fixed, while patching rig-autodispatch for the 2026-09-27 breaker/cap/gap change
     (docs/TASKS or the accompanying commit): the scheduler's own guards - the project lock and the new
@@ -26,7 +26,7 @@ acceptance: "Once the bridge.py fix for the missing project tag lands and is ver
 generated_by: rig-autodispatch-2026-09-27-breaker-replaces-cap-and-gap
 proposed_on: 2026-09-27
 status: done
-outcome: "fixed by f7c8f46 (a handover heir inherits the project tag); measured 2026-09-27 02:06 UTC: rig-autodispatch logs projects locked: 61d5eee1 on components/pie-js - the heir itself holds the lock."
+outcome: "fixed by f7c8f46 (archive: «fix: a hand-over's continuation room lost its project, lineage and…») (a handover heir inherits the project tag); measured 2026-09-27 02:06 UTC: rig-autodispatch logs projects locked: 61d5eee1 on components/pie-js - the heir itself holds the lock."
 ---
 
 # A handover room with no project tag slips rig-autodispatch's project lock
@@ -34,7 +34,7 @@ outcome: "fixed by f7c8f46 (a handover heir inherits the project tag); measured 
 While changing `rig-autodispatch` per the owner's 2026-09-27 decision (MAX_PER_DAY -> 200, MIN_GAP_MIN ->
 0, the new failure breaker, BUSY_STATES gaining `waiting_for_confirmation`), a related bug was called out
 as being fixed separately, by another agent, in `bridge.py`: a handover/continuation room can lose its
-project tag (and lineage and key attribution). That commit (`f7c8f46`) was already on `origin/main` when
+project tag (and lineage and key attribution). That commit (`f7c8f46` (archive: «fix: a hand-over's continuation room lost its project, lineage and…»)) was already on `origin/main` when
 this task file's own patch was written, and `bridge.py` was deliberately left untouched here per
 instruction.
 

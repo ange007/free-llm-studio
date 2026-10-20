@@ -10,7 +10,7 @@ closing_note: "Bootstrapped for real on the owner's explicit go-ahead the same d
   the live tool back and letting the updater carry it forward on its own - see section 7."
 evidence:
   - "**The deploy gap is real and live, not hypothetical.** `devtools-stacks/host-scripts/litellm-usage-push`
-    on `main` (commit `537609f`) carries `CONTRACT_VERSION=2`. Read directly off the hypervisor this session
+    on `main` (commit `537609f` (archive: «panel: one door onto the usage snapshot, and the two fields called…»)) carries `CONTRACT_VERSION=2`. Read directly off the hypervisor this session
     (`grep CONTRACT_VERSION /usr/local/bin/litellm-usage-push` on serv1, 192.168.1.152): the deployed copy
     still says `CONTRACT_VERSION=1`, and `litellm-usage-push.timer` is `enabled` and has run as recently as
     13 minutes before this check - it has been carrying the stale contract every 15 minutes since the merge,

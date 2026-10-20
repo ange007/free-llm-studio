@@ -19,7 +19,7 @@ evidence:
     had hit (a replica miss in the middle of a room), 181 / 7.2M first call or a gap over 10 minutes."
   - "Earlier measurement (rig-model-2026-09-30-more-capacity-from-the-providers-we-already-have, outcome item 1, 2026-10-03) covered NIM,
     OpenRouter, Mistral and Gemini by provider, not by model: it found nemotron-3-super at 85% and noted gpt-oss-20b and glm-5.3 'always 0'.
-    Mistral has no successful call of any lane in the last 3 days, so its prompt_cache_key fix (f793579c) cannot be re-measured now."
+    Mistral has no successful call of any lane in the last 3 days, so its prompt_cache_key fix (f793579c (archive: «gateway: Mistral deployments get prompt_cache_key = room id (cache…»)) cannot be re-measured now."
 acceptance: "A reader (a script or a model-usage-json field, not a one-off query) writes, per served model over 7 days, the cached share, the zero-cache
   share and the token volume, and the panel or guard.json shows it. For each model that carries at least 5% of the agent-lane tokens and has a
   zero-cache share over 30%, the file records which of three causes it is: the provider never reports cache for that model (zero on every call),
@@ -30,7 +30,7 @@ generated_by: owner-analysis
 proposed_on: 2026-10-18
 priority: P2
 estimate_h: 3
-triage: "2026-10-19: on installed (e08faf09, 2026-10-18 21:29; usage.json on 104 carries cache_share, written 15:33 today): reader cache_share.py, a column of the panel's usage table, a planner band tie-break. Measured on 104 (7 days, 21,428 calls): zero-cache tokens 218M = provider_no_cache 102M, rig_prefix 79M, replica_miss 37M; two models qualify, both provider_no_cache. Open: the before/after cached share of the affected model over 3 days on the same query (awaiting live proof, installed 2026-10-18 21:29) and the sticky-routing half: built 2026-10-19 as the gateway callback room_sticky (branches feat/room-sticky-routing in the core and the rig), not installed, see the last section"
+triage: "2026-10-19: on installed (e08faf09 (archive: «Merge branch 'feat/cache-by-model' into ship/cbm»), 2026-10-18 21:29; usage.json on 104 carries cache_share, written 15:33 today): reader cache_share.py, a column of the panel's usage table, a planner band tie-break. Measured on 104 (7 days, 21,428 calls): zero-cache tokens 218M = provider_no_cache 102M, rig_prefix 79M, replica_miss 37M; two models qualify, both provider_no_cache. Open: the before/after cached share of the affected model over 3 days on the same query (awaiting live proof, installed 2026-10-18 21:29) and the sticky-routing half: built 2026-10-19 as the gateway callback room_sticky (branches feat/room-sticky-routing in the core and the rig), not installed, see the last section"
 ---
 
 # The prompt-cache share differs by model from 0 to 93%

@@ -18,7 +18,7 @@ evidence:
     string - `usage: copilot-signin start|status|forget <github_copilot|chatgpt>` - i.e. the tool was
     invoked with no subcommand. `rig-run`'s own comment names it (`devtools-stacks/litellm/rig-run:86`:
     'but copilot-login -> login, and copilot-signin only knows `start`. Named explicitly instead') and
-    line 89 carries the fix, `copilot-login) action=\"start\" ;;`, shipped in `62254c5` ('two real bugs
+    line 89 carries the fix, `copilot-login) action=\"start\" ;;`, shipped in `62254c5` (archive) ('two real bugs
     caught by the owner actually trying it, both live-verified fixed'). Verified live on the gateway
     2026-09-15: `md5sum /usr/local/bin/rig-run` = `60331aea6454d95417f92b023a281100`, byte-identical to
     the repo copy, and the fixed line is present. The sign-in has simply not been retried since."

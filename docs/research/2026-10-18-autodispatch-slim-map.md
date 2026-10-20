@@ -1,7 +1,7 @@
 # rig-autodispatch slim map (2026-10-18, slice 1)
 
 `devtools-stacks/host-scripts/rig-autodispatch` (the dispatcher on CT 109: `rig-autodispatch.timer` every ~3 minutes, `--dry-run` prints its decision
-and writes no room) was 3,044 lines on branch `installed` (555a0ed8). Measured with `ast` on CT 109: 153 top-level names (87 defs, 1 class, 65
+and writes no room) was 3,044 lines on branch `installed` (555a0ed8 (archive: «Merge branch 'installed' into refactor/bridge-slim-2»)). Measured with `ast` on CT 109: 153 top-level names (87 defs, 1 class, 65
 constants), one 470-line function (`run`, the tick) and one 161-line one (`pick_after_split`), 347 comment lines and 328 blank ones, with
 banners and rationale between the groups. This slice is the same tool as `bridge.py` and `review-server` (`rig/rigcore-move --source
 devtools-stacks/host-scripts/rig-autodispatch`), the same shim (`rigcore/_legacy_dispatcher.py`), the same proof
@@ -86,7 +86,7 @@ which counts `_legacy.`).
 - **An alias that is the source's own.** The tool names `rigcore.dispatcher.admission` `_admission`; the script holds `_admission` for
   `rigcore.admission`. `plan_move` now refuses a destination alias that a moved function reads from the source's own imports (the fix item 6 of the
   review-server map asked for; `test_a_move_is_refused_when_the_destination_alias_is_a_name_the_function_reads_from_the_scripts_imports`).
-  Blank lines between defs: `rigcore-move` already writes them (commit 2900e5f2); the modules pass `test_rigcore_layout`.
+  Blank lines between defs: `rigcore-move` already writes them (commit 2900e5f2 (archive: «rigcore-move: two blank lines around every def it appends, no pile of…»)); the modules pass `test_rigcore_layout`.
 - **Tests that read the script's text** (seven files that grep for one line or one call order) read `conftest.read_source(path)`, which is the script plus
   `rigcore/dispatcher/*.py` for `rig-autodispatch`, as for review-server.
 - **Install.** The container does not import `dispatcher.*` (nor `panel.*`): `rig-core/install` restarts no container for a release that changed
@@ -95,7 +95,7 @@ which counts `_legacy.`).
 
 ## Behaviour proof
 
-- `rig/rigcore-move-check 3b6a3325 --source rig-autodispatch` (base = the script after the renames, before any move): every top-level name of
+- `rig/rigcore-move-check 3b6a3325 --source rig-autodispatch` (archive: «autodispatch slim 1 (2/6): constants that shadowed a rigcore name…») (base = the script after the renames, before any move): every top-level name of
   the original exists exactly once, AST-equal once `_<alias>.name` is read back as `name`; no top-level name was added to the script.
 - `tests/test_autodispatch_names_stay_resolvable.py` + `tests/autodispatch-global-names.json`: 174 module globals of the loaded script keep
   their name and kind (189 measured before the moves: 13 unread imports and 2 dead names are gone, listed above).

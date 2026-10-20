@@ -11,7 +11,7 @@ generated_by: rig-overseer
 proposed_on: 2026-09-24
 status: rejected
 closed_on: 2026-10-18
-triage: "Already fixed. guard.json of 2026-10-18: recommended_lane is review (nvidia_nim/stepfun-ai/step-5-preview, 13 live calls, 0 failed), the plan lane is served by gemini/gemini-3.5-flash-lite (probe 46k, tool call ok), and z-ai/glm-5.3 heads no lane; the planner admits heads by measured latency bound and p95 (97301244, 82e0b304, 2561f95b, as closed in done/rig-overseer-2026-09-14-diagnose-tool-call-latency-on-nvidia-nim-z-ai-glm-5-3-flash-) (2026-10-18)"
+triage: "Already fixed. guard.json of 2026-10-18: recommended_lane is review (nvidia_nim/stepfun-ai/step-5-preview, 13 live calls, 0 failed), the plan lane is served by gemini/gemini-3.5-flash-lite (probe 46k, tool call ok), and z-ai/glm-5.3 heads no lane; the planner admits heads by measured latency bound and p95 (97301244 (archive: «fix: when no head clears both the quality floor and the latency…»), 82e0b304 (archive: «feat: stable lanes S1 - a narrow fact re-plans narrowly, through one…»), 2561f95b (archive: «docs: kimi-k3 and glm-5.3 re-measured without SDK retries - still too…»), as closed in done/rig-overseer-2026-09-14-diagnose-tool-call-latency-on-nvidia-nim-z-ai-glm-5-3-flash-) (2026-10-18)"
 ---
 
 # Plan lane recommended despite known tool-call latency on z-ai/glm-5.3
@@ -30,4 +30,4 @@ The model-guard recommends the plan lane (shown as 'recommended: plan') which ru
 
 ## Closed 2026-10-18 (triage): already fixed: the plan lane no longer rides z-ai/glm-5.3
 
-Already fixed. guard.json of 2026-10-18: recommended_lane is review (nvidia_nim/stepfun-ai/step-5-preview, 13 live calls, 0 failed), the plan lane is served by gemini/gemini-3.5-flash-lite (probe 46k, tool call ok), and z-ai/glm-5.3 heads no lane; the planner admits heads by measured latency bound and p95 (97301244, 82e0b304, 2561f95b, as closed in done/rig-overseer-2026-09-14-diagnose-tool-call-latency-on-nvidia-nim-z-ai-glm-5-3-flash-)
+Already fixed. guard.json of 2026-10-18: recommended_lane is review (nvidia_nim/stepfun-ai/step-5-preview, 13 live calls, 0 failed), the plan lane is served by gemini/gemini-3.5-flash-lite (probe 46k, tool call ok), and z-ai/glm-5.3 heads no lane; the planner admits heads by measured latency bound and p95 (97301244 (archive: «fix: when no head clears both the quality floor and the latency…»), 82e0b304 (archive: «feat: stable lanes S1 - a narrow fact re-plans narrowly, through one…»), 2561f95b (archive: «docs: kimi-k3 and glm-5.3 re-measured without SDK retries - still too…»), as closed in done/rig-overseer-2026-09-14-diagnose-tool-call-latency-on-nvidia-nim-z-ai-glm-5-3-flash-)

@@ -260,7 +260,7 @@ rebuilt container.
 
 Not proven by this run: a `--no-db` install (not re-run after these fixes), the interactive key menu,
 Ubuntu, and any provider other than Groq end to end. The live gateway also wires a third callback,
-`cooldown_bound`, which reached this repository (`1b6efc9`) while this run was going on. Neither
+`cooldown_bound`, which reached this repository (`1b6efc9` (archive: «fix: a provider's cooldown is bounded, seen, and its quota withdrawn…»)) while this run was going on. Neither
 `install.sh` nor `model-bootstrap` installs or wires it yet, so a fresh gateway runs without it (filed as
 `docs/TASKS/proposed/rig-model-2026-09-22-a-fresh-gateway-gets-two-of-the-three-callbacks.md`).
 

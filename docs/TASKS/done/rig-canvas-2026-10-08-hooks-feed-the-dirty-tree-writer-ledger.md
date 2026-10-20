@@ -11,4 +11,4 @@
 
 ## Closed 2026-10-11
 
-Done by 818ae096: the canvas hook record-dirt.py (canvas-workspace/hooks.json line 24, provisioned by oh-provision) records a room's write into a main tree; rig tools record kind tool (rigcore/split.py:447, merge/finish.py:691, merge/conflicts.py:672); the person action is host-scripts/rig-dirt (installed on 109 since 2026-10-11 00:20). The 'merges refused by writer, before and after' count was not separately measured.
+Done by 818ae096 (archive: «feat: the merge knows who wrote a file in a main tree - canvas hook…»): the canvas hook record-dirt.py (canvas-workspace/hooks.json line 24, provisioned by oh-provision) records a room's write into a main tree; rig tools record kind tool (rigcore/split.py:447, merge/finish.py:691, merge/conflicts.py:672); the person action is host-scripts/rig-dirt (installed on 109 since 2026-10-11 00:20). The 'merges refused by writer, before and after' count was not separately measured.

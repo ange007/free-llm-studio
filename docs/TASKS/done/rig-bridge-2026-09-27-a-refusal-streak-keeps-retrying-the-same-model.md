@@ -113,4 +113,4 @@ this, restarts `oh-telegram`, and watches a real or replayed-in-container case.
 
 ## Closed 2026-10-11
 
-Fixed by 92ffa709 ('a refusal streak now switches lanes, and the switch is verified before it is trusted') with cb0f6af4; tests/test_refusal_streak.py (switch backoff in b6c6c592).
+Fixed by 92ffa709 (archive) ('a refusal streak now switches lanes, and the switch is verified before it is trusted') with cb0f6af4 (archive: «fix: fetch_events filters by kind itself, or 92ffa70's refusal streak…»); tests/test_refusal_streak.py (switch backoff in b6c6c592 (archive: «fix: a failed refusal switch waits out a backoff; a new attempt…»)).

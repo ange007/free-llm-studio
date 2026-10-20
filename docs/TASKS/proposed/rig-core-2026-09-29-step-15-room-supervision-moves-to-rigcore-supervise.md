@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-14-cards-move-to-rigcore-cards
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 3.1): supervise 64 functions 1,553 lines - nudges (nudge_*, language, hints) and stall/loop detection
   and recovery (stall_watch 88, loop_evidence 64, commit_progress_recover 66); 6 `_legacy` references left on Telegram
   names until step 17.'
@@ -20,7 +20,7 @@ generated_by: measurement
 proposed_on: 2026-09-29
 priority: P2
 estimate_h: 5
-triage: "2026-10-19: modules done on installed (rigcore/supervise/nudges.py 1186 lines, stall.py 840; refactor/bridge-slim-1 to 3 merged 2026-10-18, release f8f4cf43 live, md5 equal, 0 Traceback in 20 h, goal-watch exit 0, a live card at 10:04). Open: rig/panel-smoke and the automerge_conditions() before/after were not run after the install (awaiting live proof)"
+triage: "2026-10-19: modules done on installed (rigcore/supervise/nudges.py 1186 lines, stall.py 840; refactor/bridge-slim-1 to 3 merged 2026-10-18, release f8f4cf43 (archive: «Merge branch 'fix/paused-room-reason' into ship/pr») live, md5 equal, 0 Traceback in 20 h, goal-watch exit 0, a live card at 10:04). Open: rig/panel-smoke and the automerge_conditions() before/after were not run after the install (awaiting live proof)"
 ---
 
 # Step 15: Room supervision moves to rigcore supervise

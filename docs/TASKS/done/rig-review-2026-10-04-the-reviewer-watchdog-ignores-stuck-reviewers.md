@@ -19,4 +19,4 @@ A reviewer that returns empty messages ends up `stuck`, which the watchdog never
 
 ## Closed 2026-10-11
 
-Fixed by 3690fd84 (item 6: the reviewer watchdog handles stuck - retire, release review_cid, one retry on another lane) in rigcore/review/lifecycle.py; see also 489bc9f1.
+Fixed by 3690fd84 (archive: «fix: the rig bugs that kept reviews from ever approving a branch») (item 6: the reviewer watchdog handles stuck - retire, release review_cid, one retry on another lane) in rigcore/review/lifecycle.py; see also 489bc9f1 (archive: «fix: a reviewer conversation that stops mid-review is retried once…»).

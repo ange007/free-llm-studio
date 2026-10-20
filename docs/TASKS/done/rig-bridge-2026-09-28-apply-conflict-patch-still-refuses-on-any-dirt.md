@@ -67,12 +67,12 @@ edit (an unrelated file dirty in `root`) survives byte for byte and the apply la
 refuses named and touches nothing (`test_overlapping_owner_dirt_refuses_named`); a CR-only dirty tree
 (MEGA/Windows CRLF drift on the very file the patch touches) still applies
 (`test_cr_only_dirty_tree_still_applies`). Confirmed against the pre-fix code (`git show
-ec31538:devtools-stacks/oh-telegram/bridge.py`) that the non-overlap case used to refuse too - the
+ec31538 (archive: «file: apply_conflict_patch() has the same blanket-dirt refusal…»):devtools-stacks/oh-telegram/bridge.py`) that the non-overlap case used to refuse too - the
 exact bug this fixes.
 
 `rig/run-tests`: 998 passed on Windows (Git Bash). On Linux (a scratch clone on 109 via `pct exec`,
 removed after), 981/981 passed once `tests/test_model_plan_selection.py` is excluded - its 10
-failures there pre-exist on unmodified `origin/main` (`ec31538`) on the same host, unrelated to this
+failures there pre-exist on unmodified `origin/main` (`ec31538` (archive: «file: apply_conflict_patch() has the same blanket-dirt refusal…»)) on the same host, unrelated to this
 change.
 
 Installed live, reverted, then reinstalled once the real cause was found: `rig/.rig-bridge-2026-09-
@@ -89,7 +89,7 @@ touched by it) - so the live bridge was left on the reverted 87d4db66 while
 `docs/TASKS/proposed/rig-bridge-2026-09-28-the-decision-queue-stops-draining-after-a-restart.md` was
 filed. The operator then found the real cause with `py-spy` (`prune_dead_topics` -> `topic_alive` ->
 `tg` -> `_tg_pace`, blocking `MainThread` before `events_loop` ever started) and fixed it in
-`508900a` (origin/main), unrelated to this task. On top of that fix: rebased, parity re-checked (live
+`508900a` (archive: «fix: the bridge starts its work loop before probing every Telegram…») (origin/main), unrelated to this task. On top of that fix: rebased, parity re-checked (live
 md5 12cd73c6, matching origin/main's `508900a`), the same installer re-run (still anchor-correct
 against the new base, verified byte-for-byte before touching the live file), `docker restart
 oh-telegram` again - live md5 now 2f3c7424, matching this repo's

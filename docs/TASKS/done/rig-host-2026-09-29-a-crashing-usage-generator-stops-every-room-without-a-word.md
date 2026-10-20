@@ -5,8 +5,8 @@ source: measurement
 severity: important
 evidence:
   - "2026-09-29 13:33-15:54 EEST: /usr/local/bin/model-usage-json on gateway 104 crashed on every run
-    (TypeError float / dict at allowances(), line 415), after a25edbf changed a model_capacity entry to a
-    mapping. Fixed by 4332684 (core c3be827)."
+    (TypeError float / dict at allowances(), line 415), after a25edbf (archive: «fix: a pin and a capacity cap both matched the wrong kimi-k3 by…») changed a model_capacity entry to a
+    mapping. Fixed by 4332684 (archive: «fix: a model_capacity entry written as a mapping no longer crashes…») (core c3be827)."
   - "litellm-usage-push on serv1 runs the generator as `pct exec 104 -- ... model-usage-json >/dev/null
     2>&1` and then carries the old /etc/litellm/usage.json as if nothing happened. The unit reported
     'Deactivated successfully' every 15 min."

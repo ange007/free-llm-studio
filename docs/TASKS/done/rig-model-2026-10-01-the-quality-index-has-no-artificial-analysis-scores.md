@@ -13,7 +13,7 @@ evidence:
     Flash 35, Qwen3.8 27B 34, Kimi K2.7 Code 26, Nemotron 3 Ultra 23, Gemini 3.5 Flash-Lite 22, Nemotron 3 Super 13,
     gpt-oss-120B 12, gpt-oss-20B 10. The two models that served most failed rooms (gpt-oss-20b 23, nemotron-3-super 19
     of 55) are near the bottom."
-  - "docs/research (6356879, 2026-09-23) already recommended OpenRouter's GET /api/v1/benchmarks?source=artificial-analysis
+  - "docs/research (6356879 (archive: «docs: which external model ratings are worth feeding the planner»), 2026-09-23) already recommended OpenRouter's GET /api/v1/benchmarks?source=artificial-analysis
     (agentic|coding|intelligence; any OpenRouter key, 30/min, 500/day) as the id-mapping spine, and AA's own API as
     optional. Neither was built."
 acceptance: "(1) quality-index-build reads AA agentic, coding and intelligence indexes through the OpenRouter benchmarks

@@ -27,7 +27,7 @@ generated_by: independent-review
 proposed_on: 2026-10-03
 priority: P1
 estimate_h: 3
-triage: "s1 independence and s2 brief/anchors done (ca83461c, 964c80cb; test_reviewer_independence); s3 only partial (arbiter once per head, 3df83a75; no escalate after two upholds, arbiter family check not by served model); 15-room measurement not shown (2026-10-18)"
+triage: "s1 independence and s2 brief/anchors done (ca83461c (archive: «feat: the reviewer is chosen by the author's served model, findings…»), 964c80cb (archive: «fix: a review never goes to the author's own model while another…»); test_reviewer_independence); s3 only partial (arbiter once per head, 3df83a75 (archive: «arbiter: a dismissed blocker is put to it at most once per task per…»); no escalate after two upholds, arbiter family check not by served model); 15-room measurement not shown (2026-10-18)"
 ---
 
 # The reviewer is the author's model, or a smaller one

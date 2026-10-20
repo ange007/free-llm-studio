@@ -16,7 +16,7 @@ acceptance: "Either (a) `model-autoroute-apply` is re-run by hand once the catal
 generated_by: overseer-opus-pass
 proposed_on: 2026-09-13
 status: done
-outcome: "resolved the same day this was written: commit 07bba1b (2026-09-13, 'rig-model-36: the weekly
+outcome: "resolved the same day this was written: commit 07bba1b (archive: «rig-model-36: the weekly plan refuses a catalogue it knows is…») (2026-09-13, 'rig-model-36: the weekly
   plan refuses a catalogue it knows is incomplete') restored the registry, rebuilt the catalogue to
   17/1139 and re-ran the planner on complete data - 'review is back on a free head. reasoning stays
   paid - the complete catalogue says so too, so it was never a corrupted-data pin,' which satisfies both

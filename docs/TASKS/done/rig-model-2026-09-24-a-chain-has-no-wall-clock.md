@@ -35,4 +35,4 @@ tells the room how long a step can take at worst.
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: chain_deadline.py `CHAIN_DEADLINE_SECONDS`, wired in config.yaml + lane_wait.py (30da1f02)
+Evidence: chain_deadline.py `CHAIN_DEADLINE_SECONDS`, wired in config.yaml + lane_wait.py (30da1f02 (archive: «fix: the hang timeout is per (lane, deployment), never applies to…»))

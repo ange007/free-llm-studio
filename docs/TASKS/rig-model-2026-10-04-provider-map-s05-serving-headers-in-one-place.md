@@ -9,7 +9,7 @@ evidence:
   - "docs/research/2026-10-04-provider-specific-code-audit.md row 19 and the copies table: x-opencode-session is built at model-plan:71, model-probe:213, model-score:235, provider-state:298, model-catalog:387; one missed copy caused 51 `missing x-opencode-session` failures over three days (model-plan comment)."
 priority: P1
 estimate_h: 1
-triage: "Mostly done by a174f480 (2026-10-18): serving_headers in provider_map.py:93, five copies removed, test_serving_headers_one_place. Missing: ox-alpha hand-written-deployment apply test, recording-opener tests for the probes (2026-10-18)"
+triage: "Mostly done by a174f480 (archive: «gateway: the headers an endpoint requires are decided in…») (2026-10-18): serving_headers in provider_map.py:93, five copies removed, test_serving_headers_one_place. Missing: ox-alpha hand-written-deployment apply test, recording-opener tests for the probes (2026-10-18)"
 ---
 
 # A provider's required headers live in one adapter entry

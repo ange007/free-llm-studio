@@ -34,7 +34,7 @@ returns when somebody re-plans by hand.
 ## Outcome
 
 Built and tested on 109, NOT installed (live gateway untouched). Install script
-`rig/.a-spent-allowance-is-planned-as-a-dead-provider.py` (base a606f92 = live md5 of every patched file, checked
+`rig/.a-spent-allowance-is-planned-as-a-dead-provider.py` (base a606f92 (archive: «fix: room lanes keep a chain of at least three links, and a provider…») = live md5 of every patched file, checked
 read-only on 104 with `--check`; rehearsed under /tmp on 104, cleaned up).
 
 - (1) A 402 is a pause with a return time. `quota_gate.quota_402` reads providers-state.json: a failing 402 is out

@@ -24,7 +24,7 @@ The host -> basket table is derived from each registry entry's `api_base` host.
 - No dict mapping a LiteLLM prefix, a host or a basket to another name remains outside `provider_map.py`:
   `grep -rnE '"nvidia_nim": ?"nim"|"integrate.api.nvidia.com"' devtools-stacks` finds registry data and tests only.
 - `model-usage-json` and `model-daily-cap --remaining-json` output is unchanged for a recorded spend-log fixture (before/after diff empty).
-- The `rig-autodispatch` budget gate gives the same verdict for the `e6bbcdd` (2026-09-22) fixture.
+- The `rig-autodispatch` budget gate gives the same verdict for the `e6bbcdd` (archive: «fix: the budget gate refuses per lane, and can refuse at all») (2026-09-22) fixture.
 
 ## Rules for every slice
 - Tests run only in the 109/105 slots, never locally. Each slice deploys alone; the replacement deletes what it replaces.

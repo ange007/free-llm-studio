@@ -22,7 +22,7 @@ generated_by: owner
 proposed_on: 2026-10-04
 priority: P1
 estimate_h: 1
-triage: "Done by b321f7d5 (2026-10-13): see Triage close 2026-10-18 below (2026-10-18)"
+triage: "Done by b321f7d5 (archive: «fix: a refused from-scratch dispatch no longer resets the branch…») (2026-10-13): see Triage close 2026-10-18 below (2026-10-18)"
 status: done
 ---
 
@@ -35,6 +35,6 @@ Order the checks so that the destructive step is last. Evidence above; see
 
 Closed against the installed line on 2026-10-18 after checking every acceptance item against the code and its test.
 
-Delivered by b321f7d5 (2026-10-13).
+Delivered by b321f7d5 (archive: «fix: a refused from-scratch dispatch no longer resets the branch…») (2026-10-13).
 
 review-server dispatch_task runs dispatch_project_guard, room_preflight, the origin check, the hooks check and the profile choice before reset_task_branch (line ~6480, the destructive step last). Test: tests/test_refused_dispatch_leaves_branch.py (guard refusal and preflight refusal, reset_task_branch never called).

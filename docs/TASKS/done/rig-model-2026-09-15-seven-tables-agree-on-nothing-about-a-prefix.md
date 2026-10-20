@@ -64,4 +64,4 @@ smaller, independent items.
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: provider_map.py (b525c8bc); PROVIDER_ALIAS gone; twin done/rig-model-2026-10-04-provider-map-s02-delete-the-other-copies.md
+Evidence: provider_map.py (b525c8bc (archive: «provider_map: one reader of the registry for the gates, the planner…»)); PROVIDER_ALIAS gone; twin done/rig-model-2026-10-04-provider-map-s02-delete-the-other-copies.md

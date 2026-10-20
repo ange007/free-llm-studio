@@ -18,4 +18,4 @@ Build it on data already recorded: goal records, actions.log, room-audit. Do not
 
 ## Closed 2026-10-11
 
-Built by 85a35f53 ('the task page with its Review section (slice 4)') and refined by 7fb8e48a, de5b944b and 6e1237f1: devtools-stacks/review-panel/pages/task.html with rigcore/panel/taskpage.py (header, attempts, review rounds with verdict and findings, merge checklist, stages, actions); tests/test_panel_taskpage.py and tests/tier3/test_task_page.py.
+Built by 85a35f53 (archive) ('the task page with its Review section (slice 4)') and refined by 7fb8e48a (archive: «panel: phone dark evidence of the merged inbox and task page»), de5b944b (archive: «panel: live review 3 must-fix - queue agrees with the inbox, real…») and 6e1237f1 (archive: «panel: tier 3 reads a closed fold with text_content»): devtools-stacks/review-panel/pages/task.html with rigcore/panel/taskpage.py (header, attempts, review rounds with verdict and findings, merge checklist, stages, actions); tests/test_panel_taskpage.py and tests/tier3/test_task_page.py.

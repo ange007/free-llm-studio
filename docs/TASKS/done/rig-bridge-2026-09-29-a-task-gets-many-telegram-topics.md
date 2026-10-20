@@ -140,4 +140,4 @@ here: closing finished tasks' topics (closeForumTopic) and deleting them after N
 
 ## Closed 2026-10-11 - duplicate of rig-bridge-2026-10-05-one-topic-per-task-through-one-function
 
-The owner decision (a topic = a task) was built as rigcore.topics.topic_for (86a390d2, a35bff35, 11a27f3d, topic-merge migration, tests/test_one_telegram_topic_per_task.py, tests/test_one_topic_per_task_function.py). The 10-05 file follows this one and carries what is still open (closing a finished task's topic, the topic-count == task-count week, the panel's topic_links()).
+The owner decision (a topic = a task) was built as rigcore.topics.topic_for (86a390d2 (archive: «fix: one Telegram topic per task, made once under a lock»), a35bff35 (archive: «fix: one Telegram topic per task, made once under a lock»), 11a27f3d (archive: «fix: one function decides a task's Telegram topic, every path asks it»), topic-merge migration, tests/test_one_telegram_topic_per_task.py, tests/test_one_topic_per_task_function.py). The 10-05 file follows this one and carries what is still open (closing a finished task's topic, the topic-count == task-count week, the panel's topic_links()).

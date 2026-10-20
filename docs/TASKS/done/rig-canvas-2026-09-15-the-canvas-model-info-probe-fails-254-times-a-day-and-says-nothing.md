@@ -217,4 +217,4 @@ remote host.
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: 94e7cf6a, feb7f8e1 _apply_model_info_cipher canvas_ui_tool.py:184; 0 model/info lines in 24h agent-canvas logs
+Evidence: 94e7cf6a (archive: «fix: agent-canvas's vision-profile probe sends the gateway key it…»), feb7f8e1 (archive: «fix: the model-info call decrypts its key too») _apply_model_info_cipher canvas_ui_tool.py:184; 0 model/info lines in 24h agent-canvas logs

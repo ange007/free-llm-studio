@@ -46,7 +46,7 @@ evidence:
     dispatch target, that timer inherits it."
 acceptance: "a written decision from the owner on each of the three sub-proposals, and - if the answer is
   yes - a first free-llm room that runs only in shadow: re-doing `rig-host-01-fresh-install-buildx-floor`
-  from the commit before `a04120e`, in its own throwaway LXC, with its result compared against `a04120e`'s
+  from the commit before `a04120e` (archive: «bootstrap.sh: pin a working docker buildx, Debian trixie's own stops…»), in its own throwaway LXC, with its result compared against `a04120e`'s
   known-good diff and the measurements already recorded in that task file. Until that comparison exists,
   no free-llm room is dispatched against an open backlog item."
 generated_by: owner-request
@@ -128,7 +128,7 @@ Explicitly out of scope for a first version, and each for its own reason:
 
 **Stage 0 - shadow, on a task that is already solved.** Take `rig-host-01-fresh-install-buildx-floor`,
 which was closed tonight with an end-to-end proof on two throwaway LXCs. Give a room the repository at the
-commit *before* `a04120e` ("bootstrap.sh: pin a working docker buildx, Debian trixie's own stops at
+commit *before* `a04120e` (archive) ("bootstrap.sh: pin a working docker buildx, Debian trixie's own stops at
 0.13.1"), the task file's own `evidence` and `acceptance`, and a sandbox per `-01`. Do not tell it the
 answer. Then compare its branch against `a04120e`'s real diff, and its claimed measurements against the
 ones recorded in the task file. This is the only stage that costs nothing if it goes badly, and it is the

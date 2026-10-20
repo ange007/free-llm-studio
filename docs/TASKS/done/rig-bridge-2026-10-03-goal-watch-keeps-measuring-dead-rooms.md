@@ -11,7 +11,7 @@ evidence:
     …/.worktrees/<cid8>/<project> does not exist' ~1500 times; these become test_unmeasured on live rooms too
     (c13feea2, c3edc6c6, 94b176d9, 955deafd), which now blocks their merge as 'done over an unmeasured run'."
   - "poster-gen runs `npm test` inside a PHP container: exit 127 'npm: not found'."
-  - "Paused rooms dc8598cc, de9f914d, 0877cd56 sat 68 h on our own InterruptEvent from before 47d7377; rerun-after-
+  - "Paused rooms dc8598cc, de9f914d, 0877cd56 sat 68 h on our own InterruptEvent from before 47d7377 (archive: «fix: a room our own message paused is run again»); rerun-after-
     inject only acts at inject time, nothing sweeps older pauses. 0 'inject:' log lines since the fix."
 acceptance: "(1) goal-watch stops supervising a room that is finished and past its hand-off, or whose worktree is gone;
   one final record, no further sk-run; (2) sk-run reports a missing tree as 'room retired', not a project defect, and

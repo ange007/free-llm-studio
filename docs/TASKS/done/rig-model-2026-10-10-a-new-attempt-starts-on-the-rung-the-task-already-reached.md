@@ -14,7 +14,7 @@ proposed_on: 2026-10-10
 
 # A new attempt starts on the rung the task already reached
 
-Commit da632a78 makes a ceiling heir keep the ladder, and holds a task after three rejected rooms. A fresh dispatch
+Commit da632a78 (archive: «fix: a task's review state follows the task - heirs keep the budget…») makes a ceiling heir keep the ladder, and holds a task after three rejected rooms. A fresh dispatch
 still starts on the task file's first rung, so a task that failed twice on `code` gets a third room on `code`. The
 ladder decision should read the task's record, not only the task file. Whether the lanes themselves are too weak is
 the gateway wave's question; the numbers above are for it.

@@ -6,7 +6,7 @@ severity: normal
 status: proposed
 depends_on: [rig-model-2026-10-04-provider-map-s01-one-map-for-the-gates]
 evidence:
-  - "docs/research/2026-10-04-provider-specific-code-audit.md rows 6, 26, 54, 55: SIGNIN_AUTH_PROVIDER and the sign-in verbs are written out in provider-apply:55, provider-state:389, review-server:1723, rig-api:111 and rig-run:82 (71179be rig-panel-75)."
+  - "docs/research/2026-10-04-provider-specific-code-audit.md rows 6, 26, 54, 55: SIGNIN_AUTH_PROVIDER and the sign-in verbs are written out in provider-apply:55, provider-state:389, review-server:1723, rig-api:111 and rig-run:82 (71179be (archive: «rig-panel-75: sign-in contract for github_copilot and chatgpt») rig-panel-75)."
 priority: P2
 estimate_h: 4
 triage: "`SIGNIN_AUTH_PROVIDER` copied in provider-apply:68 and provider-state:423 (2026-10-13)"

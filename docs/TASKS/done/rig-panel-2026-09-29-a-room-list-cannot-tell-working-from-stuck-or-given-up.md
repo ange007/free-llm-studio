@@ -19,4 +19,4 @@ The gave-up detection itself is shared with the bridge's 'continue on a stronger
 
 ## Closed 2026-10-11
 
-Built by c6862b80 ('a room list that says what each room is and what became of it'), 89b109d3, 7bf9e2ae and f9f75c57: rigcore/panel/states.py gives every room one state (working / stuck / gave-up on MaxIterationsReached or held_gave_up / paused / errored), the rooms rows link to the task page; tests/test_panel_states.py, tests/test_panel_empty_rooms.py, tests/tier3/test_panel_rendering.py.
+Built by c6862b80 (archive) ('a room list that says what each room is and what became of it'), 89b109d3 (archive: «panel: fix the live review 2 must-fix list (question text, busy rule…»), 7bf9e2ae (archive: «panel: the Now page, the shared state vocabulary and /api/now (slices…») and f9f75c57 (archive: «fix: a stalled room is busy in a tool, not silent; one the guard gave…»): rigcore/panel/states.py gives every room one state (working / stuck / gave-up on MaxIterationsReached or held_gave_up / paused / errored), the rooms rows link to the task page; tests/test_panel_states.py, tests/test_panel_empty_rooms.py, tests/tier3/test_panel_rendering.py.

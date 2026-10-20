@@ -4,7 +4,7 @@ project: free-llm
 source: audit
 severity: critical
 evidence:
-  - "`devtools-stacks/litellm/rig-notify` `main()` at 6467fc9: `if not token or not chats:` prints 'nobody
+  - "`devtools-stacks/litellm/rig-notify` `main()` at 6467fc9 (archive: «fix: a room ends with a card the owner can open»): `if not token or not chats:` prints 'nobody
     to tell' unless `--quiet` and `return 1`. That check comes before `recent()`, `hold_kind()` and the
     quiet-hours `queue_add()`, so the message is neither deduplicated, queued nor stored - it is gone. The
     panel's `platform` setting is not read."

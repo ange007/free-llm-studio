@@ -27,10 +27,10 @@ acceptance: "with the paid purse deliberately over 95% and a free provider showi
 generated_by: measurement
 proposed_on: 2026-09-22
 status: done
-outcome: "fixed same day, commit 7fc99d3 ('fix: the purse only blocks when free capacity is gone too'):
+outcome: "fixed same day, commit 7fc99d3 (archive) ('fix: the purse only blocks when free capacity is gone too'):
   free headroom is decided first, the purse is consulted only when free capacity is gone too. Proven
   live in the commit itself: the very next run dispatched room 56a1145e from a pool of 12 eligible
-  tasks. The later per-lane rewrite (e6bbcdd, already closed in this same pass) explicitly preserves
+  tasks. The later per-lane rewrite (e6bbcdd (archive: «fix: the budget gate refuses per lane, and can refuse at all»), already closed in this same pass) explicitly preserves
   this behaviour in its own text: 'a spent purse still cannot block a lane whose free links have room;
   it only decides the case where a paid link is the last one left.' Re-read 2026-09-27:
   devtools-stacks/host-scripts/rig-autodispatch at origin/main (budget_ok(), line ~651) still reads the

@@ -6,7 +6,7 @@ severity: moderate
 depends_on:
 - rig-core-2026-09-29-step-12-lanes-handover-and-preview-move
 evidence:
-- 'measured 2026-09-29 on origin/main 8b0cc14 with python ast (docs/research/2026-09-29-rig-core-module-design.md
+- 'measured 2026-09-29 on origin/main 8b0cc14 (archive «fix - automerge_conditions() asks whether the review read the whole…») with python ast (docs/research/2026-09-29-rig-core-module-design.md
   section 1.1, 3.1): review 58 functions 1,795 lines, touched by 13 of 43 commits since 2026-09-22; sub-split reviewer
   (start_reviewer 123, reviewer_verdict 87, land_review_round 95), static (~330), arbiter (~130), sweeps (~270).'
 acceptance: Reviewer rooms, the static reviewer, the arbiter and the sweeps live in rigcore/review/{reviewer,static,arbiter,sweeps}.py;
@@ -29,4 +29,4 @@ spec must stay byte-identical. A test asserts that.
 
 ## Closed 2026-10-11
 
-Done by 95070e3d: rigcore/review/{reviewer,static,arbiter,sweeps}.py exist at HEAD (plus independence, lifecycle, tree, recheck, anchors, brief) and are installed on 109; reviewer rooms and verdicts run through them daily (see the review tasks closed today, 3690fd84, 6af1b816).
+Done by 95070e3d (archive: «refactor: rig-core step 13 - review moves to rigcore.review»): rigcore/review/{reviewer,static,arbiter,sweeps}.py exist at HEAD (plus independence, lifecycle, tree, recheck, anchors, brief) and are installed on 109; reviewer rooms and verdicts run through them daily (see the review tasks closed today, 3690fd84 (archive: «fix: the rig bugs that kept reviews from ever approving a branch»), 6af1b816 (archive: «fix: a reviewed room gets its fix round - recommend the attempt with…»)).

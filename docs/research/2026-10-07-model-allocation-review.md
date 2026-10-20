@@ -44,7 +44,7 @@ replaces. Owner preferences (2026-10-07):
 | snippet | 12 | 91 | 74 / 14.3k | 16 / 1,114 | 0.9 / 10.1 | small one-shot helpers |
 | arbiter | 8 | **32** | 57 / 426 | 8 / 122 | 3.5 / 35.7 | review disputes |
 | plan-paid | 6 | 73 | 13 / 186 | 196 / 632 | 27 / 64 | escalation rung (2 ladders of 22) |
-| condense | **0.5** | 100 | 0.3k / 2.8k | 46 / 3,356 | 1.7 / 31 | the canvas condenser, wired only on 2026-10-06 (c746211f, `RIG_CONDENSER_LANE=condense`); 7 calls since, while rooms were nearly idle |
+| condense | **0.5** | 100 | 0.3k / 2.8k | 46 / 3,356 | 1.7 / 31 | the canvas condenser, wired only on 2026-10-06 (c746211f (archive: «fix: bridge/canvas review 2026-10-06 - switch ids, green before…»), `RIG_CONDENSER_LANE=condense`); 7 calls since, while rooms were nearly idle |
 | last-chance | **0** | – | – | – | – | 0 calls in 14 days |
 
 Totals and context:
@@ -207,7 +207,7 @@ Two rules keep the Gemini flashes out of these lanes:
 - **Groq** (0.1-0.5 s p50) sits in bulk, fast and condense, whose requests mostly exceed its 7k request cap. It
   answered 127 calls in a week, almost all probes.
 - **The condense lane is too new to judge.** The condenser was pointed at it only on 2026-10-06
-  (c746211f; live on 109: `RIG_CONDENSER_LANE=condense`, canvas restarted 15:20 UTC today) and has served 7
+  (c746211f (archive: «fix: bridge/canvas review 2026-10-06 - switch ids, green before…»); live on 109: `RIG_CONDENSER_LANE=condense`, canvas restarted 15:20 UTC today) and has served 7
   calls since. Its chain (llm7 codestral > NIM gpt-oss-20b > gemma-4-26b > ... > local qwen3:4b) is the right
   class of model. The room-call drop on 10-07 (about 500 room calls in 24 h) means it has not been loaded yet.
 - **The snippet lane** is hand-written in `config.yaml` (`hand_lane: snippet`) and never planned.
@@ -239,7 +239,7 @@ Each is a lane decision made by hand. Each goes stale; `capacity: google` alread
 ## 4. Root causes: generic rules the planner lacks or gets wrong
 
 Each root cause is stated as the generic rule that is missing, so the fix is a rule and not a list of edits.
-Line numbers are `devtools-stacks/litellm/model-plan` at origin/main f5aadc61 unless named.
+Line numbers are `devtools-stacks/litellm/model-plan` at origin/main f5aadc61 (archive: «fix: the local-refusal install script pins provider-state as it is now») unless named.
 
 **RC1. A lane name is both a role and a worker pool.**
 - **Where:** the six mechanisms in section 1 (`model-guard:93, 811-841`; `canvas-lane-follow:529, 595`;

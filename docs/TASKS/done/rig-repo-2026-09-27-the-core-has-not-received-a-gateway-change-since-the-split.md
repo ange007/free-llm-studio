@@ -7,7 +7,7 @@ evidence:
   - "free-llm-core's origin/main has had no commit since 2026-09-15 02:52 (b1eb1a4, the merge that closed
     rig-repo-05). Every gateway change since then went into the rig's devtools-stacks/litellm."
   - "Measured on 2026-09-27, rig origin/main against core origin/main, md5 prefixes:
-    - model-plan: 446af247 (before d56037f; edf55f14 after, = live) against 29712c9a;
+    - model-plan: 446af247 (before d56037f (archive «sync - the repo copies of three gateway files catch up with what…»); edf55f14 after, = live) against 29712c9a;
     - strip_thinking.py: e19da41b (= live) against 439da3b1;
     - model-guard: dc76eb2b (= live) against 24537322;
     - ollama-watchdog: 0c5ed280 against c80994b5.
@@ -18,8 +18,8 @@ evidence:
     installed today from the core misses the chain wall clock, the alias window, the latency tail and the
     rest. rig-core-2026-09-23-a-fresh-gateway-is-missing-half-of-what-the-live-one-runs is the same
     finding seen from the install side."
-  - "Separately, the patch scripts b529159 installed on 104 left the repo copies behind the live files
-    until d56037f copied them back, so patch-then-forget happens even inside the rig."
+  - "Separately, the patch scripts b529159 (archive: «patch: three gateway fixes, proven against real litellm, not yet…») installed on 104 left the repo copies behind the live files
+    until d56037f (archive: «sync: the repo copies of three gateway files catch up with what…») copied them back, so patch-then-forget happens even inside the rig."
 acceptance: "every file under the core's litellm/ is byte-equal to its rig copy and to the live gateway,
   or differs by a stated, reviewed reason; the core's install.sh on a fresh container brings up the same
   callbacks list as 104 (`litellm_settings.callbacks` equal); and one direction is written down and

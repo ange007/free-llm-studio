@@ -19,7 +19,7 @@ acceptance: "a worker profile names a trimmed system prompt that keeps the git-w
 generated_by: rig-room-2026-10-13-shrink-the-fixed-prefix
 priority: P1
 estimate_h: 4
-triage: "2026-10-19: merged to installed (7b42b345, feat/prompt-prefix-cut): switch rooms.lean_prompt_profiles (default worker-app), shared template prompts/room-system-prompt.j2; the template and workspace-rules-more.md are on CT 109 in /root/.openhands-canvas/prompts (dated 2026-10-18 17:12). Open: the 6k-char target is not reached (-5150 chars, -1115 tokens measured on the real SDK) and the first-round ok-rate over 20 rooms against the control (rig/prompt-prefix-ab.py, rig/room-prompt-ab.sh) has not been read - awaiting live proof"
+triage: "2026-10-19: merged to installed (7b42b345 (archive: «Merge branch 'feat/prompt-prefix-cut' into ship/ppc»), feat/prompt-prefix-cut): switch rooms.lean_prompt_profiles (default worker-app), shared template prompts/room-system-prompt.j2; the template and workspace-rules-more.md are on CT 109 in /root/.openhands-canvas/prompts (dated 2026-10-18 17:12). Open: the 6k-char target is not reached (-5150 chars, -1115 tokens measured on the real SDK) and the first-round ok-rate over 20 rooms against the control (rig/prompt-prefix-ab.py, rig/room-prompt-ab.sh) has not been read - awaiting live proof"
 ---
 
 # A room's system prompt without the sections no room uses

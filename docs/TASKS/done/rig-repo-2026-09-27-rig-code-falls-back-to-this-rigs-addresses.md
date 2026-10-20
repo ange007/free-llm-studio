@@ -84,7 +84,7 @@ record where something was measured. Config files and test fixtures may hold the
   found the same way the task's evidence already named it), and fails if any `192.168.x.x`/`10.x.x.x`/
   `172.16-31.x.x` literal remains.
 - `test_guard_fails_on_the_pre_fix_tree_and_passes_after` - reads each of the five named files as they
-  stood at `5e147eff60b474e5ca214360bc8f136baccd4989` (the commit right before this fix, via `git show`,
+  stood at `5e147eff60b474e5ca214360bc8f136baccd4989` (archive: «docs: the outcome note names the bridge.py md5 after the rebase and…») (the commit right before this fix, via `git show`,
   not retyped) and proves the scanner actually catches the exact address the task's evidence named
   there, then proves the current working tree does not.
 

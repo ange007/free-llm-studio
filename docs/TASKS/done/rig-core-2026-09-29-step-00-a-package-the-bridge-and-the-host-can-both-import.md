@@ -83,14 +83,14 @@ auto-merge rule, write hook) to land first.
 
 ## Status 2026-09-29 (session evidence, not yet moved to done)
 
-Landed as `d4d78fae293d` and `ae074db74439` (the second fixes a bug the first's own live rehearsal
+Landed as `d4d78fae293d` (archive: «refactor: rig-core step 00 - a package the bridge and the host can…») and `ae074db74439` (archive: «fix: rig-core install backed up bridge.py under the wrong release's…») (the second fixes a bug the first's own live rehearsal
 found in `--rollback`, see its own commit body). Installed live on 109 and re-verified at
 `ae074db74439`. Every acceptance item is proven except the last:
 
 - `rig/run-tests` tiers 1-3 on Linux (bundle to 109 `/tmp`, `uv run --with pytest --with
   pytest-playwright --with pyyaml --with requests -- python -m pytest tests -q`): 1287 passed, 6
   skipped, 1 failed - the failure (`tests/test_task_branches.py::test_release_worktree_recovers_a_
-  link_that_does_not_point_back`) reproduces identically on the parent commit (8309bab) with none of
+  link_that_does_not_point_back`) reproduces identically on the parent commit (8309bab (archive: «docs: move rig-repo-2026-09-29-patch-scripts-carry-whole-copies-of-the…»)) with none of
   this step's changes, confirmed by running the same bundle against a worktree of that commit; it is
   a pre-existing `conftest` module-name collision under pytest's own cache, unrelated to rig-core.
   Parent: 1272 passed/6 skipped/1 failed (1279 collected). This step: +15 collected, all 15 passing
@@ -120,7 +120,7 @@ found in `--rollback`, see its own commit body). Installed live on 109 and re-ve
 
 ## Closed 2026-09-29
 
-The last open point is now observed. The final install (`ae074db74439`) swapped the symlink at
+The last open point is now observed. The final install (`ae074db74439` (archive: «fix: rig-core install backed up bridge.py under the wrong release's…»)) swapped the symlink at
 2026-09-29 03:01 UTC (`ls -la /usr/local/lib/free-llm/.rigcore-releases/` on 109). Checked
 `run-snapshots/cards/*.json` mtimes against that timestamp: 17 cards changed mtime strictly after
 03:01 UTC in the following ~5 hours, most recently `dff94626-35a1-4d2a-9811-c0344d58d988.json` at

@@ -26,9 +26,9 @@ evidence:
     key`; google 12 unrated (`no rating and nothing admits it`) and the rated gemini ones cut by
     midchain_unsafe; cloudflare `refusing everything (HTTP 403)` and excluded by lane; github_copilot and
     sambanova `not in the catalogue`; openrouter-free paused. Unrated mistral-vibe-cli-fast and
-    labs-leanstral-1-5-1 passed every hard check but sat behind the quality-first rule (e17bff5): an unrated
+    labs-leanstral-1-5-1 passed every hard check but sat behind the quality-first rule (e17bff5 (archive: «fix: room lanes are headed by rated models, a 429 no longer drops a…»)): an unrated
     model only behind rated ones, and for a floor of 60 an unproven unrated one is not eligible at all."
-  - "Rules each reasonable together: e17bff5 (quality-first heads), 74399fe (twins obey lane rules),
+  - "Rules each reasonable together: e17bff5 (archive: «fix: room lanes are headed by rated models, a 429 no longer drops a…») (quality-first heads), 74399fe (archive: «fix: a twin obeys the lane exclude_providers and request cap») (twins obey lane rules),
     `midchain_unsafe: [google]`, `provider_request_cap`, the cloudflare lane exclusion, copilot at 3 rpm, the
     openrouter-free band paused."
 acceptance: "(1) every room lane (code, review, reasoning, plan, strong) is planned with at least 3 links on at
@@ -44,7 +44,7 @@ acceptance: "(1) every room lane (code, review, reasoning, plan, strong) is plan
   the gate filters openrouter before the reset and stops after it, the gate fails open on a missing file; (6) a
   dry run of model-plan on a copy of the live config under /tmp on 104 reports the chains of every room lane,
   before and after; (7) idempotent anchored install script rig/.room-lanes-collapsed-to-one-deployment.py with
-  backups and a drift check against origin/main 3da4c7b; nothing installed and no live config written."
+  backups and a drift check against origin/main 3da4c7b (archive: «docs: the presiding service is built, with its outcome»); nothing installed and no live config written."
 generated_by: operator brief (urgent), measured on 104
 proposed_on: 2026-10-04
 ---

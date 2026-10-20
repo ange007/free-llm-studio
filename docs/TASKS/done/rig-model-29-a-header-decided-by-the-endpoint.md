@@ -214,6 +214,6 @@ the window where the proxy was rebuilding its router from the rewritten config. 
   nothing says how many such entries exist or reports them. Every rule that reads a catalogue field is
   silently inapplicable to them, and this bug is what that looks like from outside.
 * **The repo's mirror of the gateway tools is 267 lines behind the live `model-plan`,** across many tasks,
-  and has been since the initial import (`b32c6fb` is the only commit that has ever touched it). Per this
+  and has been since the initial import (`b32c6fb` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…») is the only commit that has ever touched it). Per this
   repo's convention the patch script is the committed artefact, so this task does not sync it either -
   but the drift is real and someone should decide whether the mirror is meant to track.

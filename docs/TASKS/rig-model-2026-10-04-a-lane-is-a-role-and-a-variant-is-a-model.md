@@ -9,9 +9,9 @@ evidence:
   - "Today a lane (code, review, reasoning, strong, ...) is a role plus a chain of DIFFERENT models (head, -fbN fallbacks,
     twins). A room on `code` is moved between models silently on a 429 or a timeout: the 10-03 review measured rooms
     talking to three models; `strong` was served 96% by nemotron-3-super, the same model as the lanes it escalates from;
-    the reviewer choice (ca83461) has to guess the author's model from spend rows and the reviewer's from a lane head."
+    the reviewer choice (ca83461 (archive: «feat: the reviewer is chosen by the author's served model, findings…»)) has to guess the author's model from spend rows and the reviewer's from a lane head."
   - "Outcome statistics per lane mix models and say little about any one of them."
-  - "Branch worktree-agent-a761307a1165b08cc (f115e7e, not installed) already builds per-deployment `<lane>@1..4`
+  - "Branch worktree-agent-a761307a1165b08cc (f115e7e (archive: «fix: gateway chains stop at their budget, room lanes are not led by a…»), not installed) already builds per-deployment `<lane>@1..4`
     aliases behind `room_pins: true`; the bridge never pins to them."
 acceptance: "Stages, each a finished working slice:
   s1 gateway: model-plan builds, per room role (plan, code, review, reasoning, strong), N variants `<role>-v1..vN`, each
@@ -32,7 +32,7 @@ generated_by: owner
 proposed_on: 2026-10-04
 priority: P1
 estimate_h: 8
-triage: "Open: variants <role>-v1..vN built only on a held branch (ab3c94ad, a624d66f), no variant_model in modelplan or rigcore; only switch_for_outage (rigcore/lanes.py:325) exists; install condition unmet (2026-10-18)"
+triage: "Open: variants <role>-v1..vN built only on a held branch (ab3c94ad (archive: «feat: model-plan builds each room role as variants, one model per…»), a624d66f (archive: «feat: install scripts for room variants and the Delivered section»)), no variant_model in modelplan or rigcore; only switch_for_outage (rigcore/lanes.py:325) exists; install condition unmet (2026-10-18)"
 ---
 
 # A lane is a role, and a variant is a model
@@ -54,7 +54,7 @@ Per-model providers (groq, google, mistral) limit per model, so distinct variant
 
 ## Install status (operator, 2026-10-04): built, held
 
-Branch worktree-agent-a3320c10f76cc9813 (ab3c94a, a338cf5, 5c0521b, a624d66) delivers s1-s3, tested on 109
+Branch worktree-agent-a3320c10f76cc9813 (ab3c94a (archive: «feat: model-plan builds each room role as variants, one model per…»), a338cf5 (archive: «feat: a room is pinned to one gateway variant; outage, ladder and…»), 5c0521b (archive: «fix: variant tests and layer-style imports (wip)»), a624d66 (archive: «feat: install scripts for room variants and the Delivered section»)) delivers s1-s3, tested on 109
 (1,932 passed). NOT installed: on the live supply the dry run gives code/review/reasoning a single variant,
 nemotron-3-super (agentic 11.2), and strong a single nemotron-3-ultra (39.5). kimi-k3 (p95 346 s), laguna-xs-2.1
 (183 s), gemini-3.x flash (20 requests/day), glm-5.3 (refuses) and qwen3.8-27b (groq request cap) do not pass the room

@@ -8032,7 +8032,7 @@ Headlines, so this diary is readable without opening it:
   (3.3% of refusals inside a check window against a 3.8% baseline, and 7.1% of successes).
 * **`model-plan` now refuses to write a deployment whose key name is absent** from the environment it will
   run in. The same gate refuses 916 catalogue models across 8 baskets.
-* **two repositories exist**: `free-rig.git` (`b32c6fb`, 841 files) and `free-llm.git` (`0642c6f`, 101
+* **two repositories exist**: `free-rig.git` (`b32c6fb` (archive: «The rig, as it stands: gateway tooling, canvas, bridge, panel and the…»), 841 files) and `free-llm.git` (`0642c6f`, 101
   files, publication audit clean). This tree had no git history of any kind before tonight.
 
 Still owed by the owner: rotating the gateway master key and the four provider keys, and the decision on

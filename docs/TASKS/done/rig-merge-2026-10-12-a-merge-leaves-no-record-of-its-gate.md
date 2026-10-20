@@ -13,7 +13,7 @@ acceptance: "(1) Every merge path (owner button, auto-merge, goal-watch, conflic
 generated_by: operator
 priority: P1
 estimate_h: 3
-triage: "Done by 6ee4a66d (2026-10-13), earlier gate holes 464c2d7d: see Triage close 2026-10-18 below (2026-10-18)"
+triage: "Done by 6ee4a66d (archive: «fix: every merge leaves a record of its gate, and a nightly check…») (2026-10-13), earlier gate holes 464c2d7d (archive: «gate: layer for basebroken, validate re-looks after restoring the…»): see Triage close 2026-10-18 below (2026-10-18)"
 status: done
 ---
 
@@ -26,6 +26,6 @@ recorded how. A merge path that skips the gate, and leaves no trace, is how a br
 
 Closed against the installed line on 2026-10-18 after checking every acceptance item against the code and its test.
 
-Delivered by 6ee4a66d (2026-10-13), earlier gate holes 464c2d7d.
+Delivered by 6ee4a66d (archive: «fix: every merge leaves a record of its gate, and a nightly check…») (2026-10-13), earlier gate holes 464c2d7d (archive: «gate: layer for basebroken, validate re-looks after restoring the…»).
 
 One gate for git_finish_branch and apply_conflict_patch (merge/finish.py:441, merge/conflicts.py:459); finish.record_merge writes the ledger line and the goal record's merge_records (common/mergetruth.py:147); nightly devtools-stacks/host-scripts/merge-crosscheck(.service/.timer). Test: tests/test_a_merge_leaves_a_record_of_its_gate.py. Unverified from the repo: the timer is enabled on CT 109 (oh-provision:584 enables it).

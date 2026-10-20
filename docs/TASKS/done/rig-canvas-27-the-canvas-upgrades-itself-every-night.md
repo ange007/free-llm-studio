@@ -450,7 +450,7 @@ today's build is the right one.)
 
 ### `stacks-backup`'s two lines - already done, found rather than made
 
-Both lines this file asked for were already in git (`a451106`, `rig-host-29`) and identical on the live
+Both lines this file asked for were already in git (`a451106` (archive: «rig-host-29: drop oh-context-patch.py from stacks-backup's carry list…»), `rig-host-29`) and identical on the live
 host - `diff` against `/usr/local/bin/stacks-backup` on 109 is empty. Verified live rather than trusted:
 ran `stacks-backup` and confirmed both land in the mirror -
 `/mnt/mega/free-llm/devtools-stacks/playwright-mcp/compose.yaml` and

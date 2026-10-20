@@ -4,7 +4,7 @@ Owner's rule: Telegram is optional, and a user may not have it. The panel (`revi
 `:8099` plain / `:8100` https) is the primary surface and Telegram only mirrors it. Nothing may fail, block or
 go unseen when Telegram is not configured.
 
-This audit was read from the repository at `origin/main` = `6467fc9`. Nothing live was changed and nothing live
+This audit was read from the repository at `origin/main` = `6467fc9` (archive: «fix: a room ends with a card the owner can open»). Nothing live was changed and nothing live
 was compared: every claim below is about the repo copy. Each gap is filed as a task in `docs/TASKS/proposed/`
 (linked in the table). Another agent is moving the room-ending card and the merge actions into the panel
 right now. Gap 3 describes the problem as it stands at `6467fc9` and should be read beside that work, not
@@ -260,6 +260,6 @@ These have no direct Telegram use. `sk-worktree` writes its gc report to a file 
 - **The serv1 copy of `rig-notify@.service`**: it exists only inside a `rig/` patch script, so its exact form on
   the hypervisor is not in the tree.
 - **The other agent's work in progress** on the room-ending card and merge in the panel is not on
-  `origin/main` at `6467fc9`. Gap 3's task describes `6467fc9`.
+  `origin/main` at `6467fc9` (archive: «fix: a room ends with a card the owner can open»). Gap 3's task describes `6467fc9`.
 - **Whether a Telegram-bound room still exists anywhere.** If none does, gap 4 is not "Telegram-only" but
   simply "unused". This needs `data/state.json` on 109 to answer.

@@ -11,7 +11,7 @@ evidence:
   - "A gateway built from nothing the same day with the fixed installer (CT 111 `gateway-next`):
     `callbacks: ['strip_thinking.handler', 'rpm_gate.handler']`. `install.sh` copies
     `strip_thinking.py rpm_gate.py` into /etc/litellm (rpm_gate since 2026-09-22) and `model-bootstrap`
-    wires exactly those two. `devtools-stacks/litellm/cooldown_bound.py` arrived in `1b6efc9` while that
+    wires exactly those two. `devtools-stacks/litellm/cooldown_bound.py` arrived in `1b6efc9` (archive: «fix: a provider's cooldown is bounded, seen, and its quota withdrawn…») while that
     run was going on, and neither file knows it."
   - "So a new gateway honours a provider's `retry-after` without the 900 s bound - the 1,714,455 s
     opencode.ai cooldown that `cooldown_bound.py` documents would take a fresh gateway's deployments out

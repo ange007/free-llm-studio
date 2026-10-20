@@ -1,6 +1,6 @@
 ---
 title: Panel redesign - the operator's review of the pages the redesign does not cover
-reviews: the live panel on LXC 109 (http://localhost:8099), files byte-identical to origin/main at b71962b
+reviews: the live panel on LXC 109 (http://localhost:8099), files byte-identical to origin/main at b71962b (archive «scout - register in rigcore LAYERS and HOST_SAFE; name its prompt…»)
 reviewed_on: 2026-10-04
 reviewer: claude-opus-5.5, acting as the rig's owner and daily operator (often on a phone)
 status: review only - nothing live was changed

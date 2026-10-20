@@ -38,4 +38,4 @@ panel-visible setting in one place (the registry's `adapter`). Slice 1 of 9 in t
 
 ## Closed 2026-10-11
 
-Done by b525c8bc: devtools-stacks/litellm/provider_map.py is the one reader; tests/test_provider_map.py compares every old table (OLD_BUCKET, OLD_HOST, OLD_PREFIX_OF, ...) with what the registry derives, and tests/test_provider_names_are_not_in_code.py keeps provider names out of conditionals (its REMAINING list is down to four entries, none of them a gate table).
+Done by b525c8bc (archive: «provider_map: one reader of the registry for the gates, the planner…»): devtools-stacks/litellm/provider_map.py is the one reader; tests/test_provider_map.py compares every old table (OLD_BUCKET, OLD_HOST, OLD_PREFIX_OF, ...) with what the registry derives, and tests/test_provider_names_are_not_in_code.py keeps provider names out of conditionals (its REMAINING list is down to four entries, none of them a gate table).

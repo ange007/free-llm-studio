@@ -1,7 +1,7 @@
 # review-server slim map (2026-10-18, slice 1)
 
 `devtools-stacks/host-scripts/review-server` (the panel HTTP server on CT 109, `/usr/local/bin/review-server`) was 9,268 lines on
-branch `installed` (3f512c28). Measured with `ast` on CT 109: 410 top-level nodes (about 300 defs, the rest constants), 7,866 lines as
+branch `installed` (3f512c28 (archive: «Merge branch 'feat/mcp-full-view' into ship/mcp»)). Measured with `ast` on CT 109: 410 top-level nodes (about 300 defs, the rest constants), 7,866 lines as
 defs and constants, about 1,400 lines of comments, imports, blank runs and the `_legacy_panel` scaffold between them. Earlier slices had
 already moved settings, providers, notices, MCP demos, models, inbox, now, projects, task page and file edits into `rigcore/panel/*`
 (5,168 lines in 22 modules); this slice is the same tool (`rig/rigcore-move --source devtools-stacks/host-scripts/review-server`), the
@@ -62,7 +62,7 @@ Hazards the move met, each pinned by a test in this commit set:
 
 ## Behaviour proof
 
-- `rig/rigcore-move-check 3f512c28 --source review-server` (base = `installed` before the slice): every top-level name of the original exists
+- `rig/rigcore-move-check 3f512c28 --source review-server` (archive: «Merge branch 'feat/mcp-full-view' into ship/mcp») (base = `installed` before the slice): every top-level name of the original exists
   exactly once, AST-equal once `_<alias>.name` is read back as `name`; the only two findings are the two deleted dead constants.
 - `tests/test_review_server_names_stay_resolvable.py` + `tests/review-server-global-names.json`: 546 module globals of the loaded
   review-server keep their name and kind (548 before the slice; `BASE_CACHE` and `CHIPS` are gone). Measured before and after with the same script.

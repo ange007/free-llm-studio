@@ -35,4 +35,4 @@ also has.
 
 ## Closed 2026-10-11
 
-Fixed by 837b4eb5 (a room tree's registration can no longer be pruned by a host that cannot see it; reproduced on a scratch repository) with 49441df5 and d9cefb0c (never a bare git worktree prune in rig-worktree-gc, sk-worktree, bridge.py, review-server).
+Fixed by 837b4eb5 (archive: «fix: a room tree's registration can no longer be pruned by a host…») (a room tree's registration can no longer be pruned by a host that cannot see it; reproduced on a scratch repository) with 49441df5 (archive: «fix: never a bare git worktree prune in rig-worktree-gc/sk-worktree») and d9cefb0c (archive: «fix: bridge.py's own worktree prunes could drop a live registration…») (never a bare git worktree prune in rig-worktree-gc, sk-worktree, bridge.py, review-server).

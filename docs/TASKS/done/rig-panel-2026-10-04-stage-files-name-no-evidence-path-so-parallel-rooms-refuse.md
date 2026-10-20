@@ -22,4 +22,4 @@ Evidence above (`review-server` `task_evidence_paths`).
 
 ## Closed 2026-10-13 (triage): done
 
-Evidence: review-server task_evidence_paths -> taskfile.evidence_paths reads `files:` and inherits parent's (9eb6cf0c)
+Evidence: review-server task_evidence_paths -> taskfile.evidence_paths reads `files:` and inherits parent's (9eb6cf0c (archive: «fix: git writes stay refused when the guard cannot judge; split…»))
