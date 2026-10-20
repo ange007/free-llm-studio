@@ -207,34 +207,29 @@ TIER_NAMES = {"plan", "plan-paid", "code", "review", "reasoning", "fast", "bulk"
 
 def routes_from_config():
     """Every distinct provider:model the live tier chains point at — measured as production calls it."""
-    found, alias = [], None
+    found = []
     seen = set()
-    for line in io.open(CONFIG, encoding="utf-8"):
-        stripped = line.strip()
-        if stripped.startswith("- model_name:"):
-            name = stripped.split(":", 1)[1].strip()
-            # Only what actually serves the tiers: each tier's primary and its first two fallbacks.
-            base = re.sub(r"-fb[0-9]+$", "", name)
-            step = re.search(r"-fb([0-9]+)$", name)
-            # 2026-09-13: every position in a recognised tier's own fallback chain is
-            # eligible now, not only fb1/fb2 - the cost is roughly +15 to +30 extra small requests/night in
-            # steady state (see the task file for the full table). Deliberately not widened to every
-            # deployment in config.yaml: that option costs ~4x for standalone/reserve lanes that never get
-            # promoted into a tier.
-            alias = name if base in TIER_NAMES else None
-        elif stripped.startswith("model:") and alias:
-            route = stripped.split(":", 1)[1].strip()
-            alias = None
-            if "/" not in route:
-                continue
-            prefix, _, model = route.partition("/")
-            provider = provider_map.store_basket_of(prefix, bare=True)    # the bench store's name for the route's provider
-            if not provider or provider_map.is_local(prefix):
-                continue
-            pair = "%s:%s" % (provider, model)
-            if pair not in seen:
-                seen.add(pair)
-                found.append(pair)
+    for name, params in tool_probe.deployment_params(CONFIG):
+        # Only what actually serves the tiers: each tier's primary and its fallbacks.
+        # 2026-09-13: every position in a recognised tier's own fallback chain is
+        # eligible now, not only fb1/fb2 - the cost is roughly +15 to +30 extra small requests/night in
+        # steady state (see the task file for the full table). Deliberately not widened to every
+        # deployment in config.yaml: that option costs ~4x for standalone/reserve lanes that never get
+        # promoted into a tier.
+        if re.sub(r"-fb[0-9]+$", "", name) not in TIER_NAMES:
+            continue
+        prefix, _, model = params["model"].partition("/")
+        if not model:
+            continue
+        # The bench store's name for the route's provider: the one whose endpoint the deployment's `api_base` is (`openai/` is a prefix twenty
+        # providers share - read by the prefix, a Hetzner deployment was measured and filed as `opencode-go`).
+        provider = provider_map.store_basket_of_params(params, bare=True)
+        if not provider or provider_map.is_local(prefix):
+            continue
+        pair = "%s:%s" % (provider, model)
+        if pair not in seen:
+            seen.add(pair)
+            found.append(pair)
     return found
 
 
@@ -372,9 +367,11 @@ def measure_tools(provider, model, url, keyvar, timeout):
     `400 /chat/completions: Invalid model name passed in model=nvidia_nim/nvidia/nemotron-3-super-120b-a12b`
     for a string it does not route. That fact is recorded. The direct call is not filed in its place.
     """
-    litellm_model, is_deployment = tool_probe.litellm_model_for(provider, model)
+    deployment = tool_probe.deployment_for(provider, model)
+    litellm_model, is_deployment = (deployment["model"], True) if deployment else tool_probe.litellm_model_for(provider, model)
     if is_deployment:
-        address, path, floor_from_hook = tool_probe.proxy_address(litellm_model)
+        # The deployment is its string AND its endpoint: the group addressed is one of THIS provider's, not of another that lists the same string.
+        address, path, floor_from_hook = tool_probe.proxy_address(litellm_model, api_base=deployment["api_base"])
     elif litellm_model:
         address, path, floor_from_hook = None, "unrouted: %s is in no deployment" % litellm_model, False
     else:

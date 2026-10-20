@@ -76,6 +76,7 @@ litellm/strip_thinking.py	{etc}/strip_thinking.py	644	module	-
 
 # tools
 litellm/allowance-rename	{prefix}/bin/allowance-rename	755	tool	-
+litellm/bench-key-migrate	{prefix}/bin/bench-key-migrate	755	tool	-
 litellm/chain-audit	{prefix}/bin/chain-audit	755	tool	-
 litellm/copilot-signin	{prefix}/bin/copilot-signin	755	tool	-
 litellm/last-chance-scrub	{prefix}/bin/last-chance-scrub	755	tool	-

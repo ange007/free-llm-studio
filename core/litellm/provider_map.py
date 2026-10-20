@@ -328,6 +328,23 @@ def store_basket_of(name, bare=False):
     return str(entry.get("store_basket") or _allowance(entry)) if entry else None
 
 
+def store_basket_of_params(params, bare=True):
+    """The name the bench and probe stores file a DEPLOYMENT under, from its `litellm_params`: the provider whose registry endpoint its `api_base` is.
+
+    The endpoint decides, never the model string: twenty providers route through the generic prefix `openai/`, and `store_basket_of('openai', bare=True)`
+    is the one that owns it (the subscription lane), so a deployment of any other provider read by its string was filed under that one. A deployment
+    whose endpoint the registry does not list and whose prefix is generic names no provider (None). With no `api_base` at all, `bare` lets a generic
+    prefix go to the entry that owns it, which is what the registry says of a route with no endpoint."""
+    params = params or {}
+    base = str(params.get("api_base") or "").strip()
+    entry = load().at(base) if base else None
+    if entry is None:
+        if base and is_generic(params.get("model")):
+            return None
+        entry = entry_of(str(params.get("model") or "").partition("/")[0], bare)
+    return str(entry.get("store_basket") or _allowance(entry)) if entry else None
+
+
 def is_generic(word):
     """True for a prefix that names no provider (`openai`, or any shared by several registry entries)."""
     return str(word or "").split("/", 1)[0] in load().generic

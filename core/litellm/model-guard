@@ -959,7 +959,7 @@ def record_lane_verdicts(rows):
         if verdict not in GUARD_VERDICT:
             continue
         served = str(row.get("served") or "")
-        store_key = tool_probe.store_key_of(served)
+        store_key = tool_probe.store_key_served(served, lane=lane, path=gateway_store.serving_path(CONFIG))     # the provider the config proves, not the string's prefix
         if not store_key:
             say("  bench store: %s serves %s, which is not a key this store names - not recorded"
                 % (lane, served or "nothing"))

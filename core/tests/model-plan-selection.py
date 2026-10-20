@@ -432,11 +432,13 @@ try:
         """A policy of its own for each plan: planning a lane leaves marks on the policy it was given, and a later check must not read them."""
         return _pol(provider_request_cap={"groq": 7000}, chain_depth=3, tiers={"code": dict(CODE, **tier)})
 
-    def _boxed_pool(module, p95=88.0, p50=8.0, n=4000, over=None, cuts=None, short=None, long=None):
+    def _boxed_pool(module, p95=88.0, p50=8.0, n=4000, over=None, cuts=None, short=None, long=None, ttft_over=None):
         """`_code_pool`, with the latency record `model-reliability` writes now: the calls over each cut, the cuts a chain made, the two halves."""
         pool = _code_pool(module, slow_p95=p95)
         route = module.provider_map.route_prefix("nim") + "strong-model"
         record = {"n": n, "p50": p50, "p95": p95, "over": {"45": 560, "50": 500, "55": 450, "60": 400} if over is None else over}
+        if ttft_over is not None:
+            record["ttft_over"] = ttft_over
         if cuts:
             record["cuts"] = cuts
         if short:
@@ -521,6 +523,34 @@ try:
     module = load_model_plan(scratch)
     pool = _boxed_pool(module, p95=44.0, over={"45": 0, "50": 0, "55": 0, "60": 0})
     check("... and the same record with no cut counted is a route inside its bound: nothing to box", module.timebox(pool[0], code_pol) is None)
+
+    # ---- the share a box cuts is the share with no first token by the cut -------------------------------------------------------------
+    # A link is cut at its box only while it has produced nothing (chain_deadline: a stream that has started answering is never cut). Measured on one
+    # route over 4799 answers: 651 (13.6%) took over 50 s in total, one in 341 head attempts had no first token by then; 22 of 24 calls over 60 s
+    # had a normal first token and then ran under 15 tokens a second. `model-reliability` now writes `ttft_over` beside `over`.
+    module = load_model_plan(scratch)
+    pool = _boxed_pool(module, over={"45": 2000, "50": 1900, "55": 1800, "60": 1700}, ttft_over={"45": 12, "50": 8, "55": 4, "60": 2})
+    box = module.timebox(pool[0], code_pol)
+    check("a route half of whose calls took over 45 s in total but 0.3% of which had no first token by then is boxed at 45 s (by total seconds it was refused)",
+          box and box["seconds"] == 45 and box["basis"] == "ttft" and abs(box["cut"] - 0.003) < 1e-9 and box["p95"] == 45.0, str(box))
+    module = load_model_plan(scratch)
+    pool = _boxed_pool(module, over={"45": 2000, "50": 1900, "55": 1800, "60": 1700})
+    check("... and with no `ttft_over` in the file it is refused, as it was: the old field is the fallback", module.timebox(pool[0], code_pol) is None)
+    module = load_model_plan(scratch)
+    pool = _boxed_pool(module, over={"45": 2000, "50": 1900, "55": 1800, "60": 1700}, ttft_over={})
+    check("... an empty `ttft_over` is no evidence either: the old field is read", module.timebox(pool[0], code_pol) is None)
+    module = load_model_plan(scratch)
+    pool = _boxed_pool(module, ttft_over={"45": 800, "50": 440, "55": 300, "60": 200})
+    box = module.timebox(pool[0], code_pol)
+    check("the share is the one of `ttft_over`: 20% at 45 s refuses 45 s, 11% at 50 s takes it, a step costs 50 s plus a fall (the 14% of `over` at 45 s is not read)",
+          box and box["seconds"] == 50 and box["p95"] == 60.0 and abs(box["cut"] - 0.11) < 1e-9 and box["basis"] == "ttft", str(box))
+    check("the planner's text says it: `TTFT over 50 s: 11%`", "boxed at 50 s (TTFT over 50 s: 11%, step p95 60 s)" in module.latency_text(pool[0], code_pol),
+          module.latency_text(pool[0], code_pol))
+    module = load_model_plan(scratch)
+    pool = _boxed_pool(module, ttft_over={"45": 12, "50": 8, "55": 4, "60": 2}, cuts={"45": 560})
+    box = module.timebox(pool[0], code_pol)
+    check("the calls a chain already cut at the box are counted with the first-token share (12 + 560 of 4560)",
+          box and box["seconds"] == 45 and abs(box["cut"] - 572.0 / 4560) < 1e-9, str(box))
 
     # ---- one model published in several precisions is not an ambiguous rating match ------------------------------------
     # An id the catalogue left unrated (`beam-free`) fits three index keys that are the same weights as `x`, `x-fp8`, `x-nvfp4`: it

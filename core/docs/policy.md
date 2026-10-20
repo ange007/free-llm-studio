@@ -160,6 +160,27 @@ policy first. Each also anchors the search on a line start (`^deny:`), not just 
 anywhere in the file - `model-daily-cap` once matched a comment merely mentioning `deny:` and spliced an
 entry into the wrong section entirely; all four carry that anchor.
 
+## The time-box cuts a link with no first token; a slow stream is a proposal (not built)
+
+A route whose p95 is over the lane's head bound may still lead it when the planner cuts its link at a time-box (`timebox_max_cut_share`,
+`timebox_min_stall_ratio`). A link is cut only while it has produced nothing, so what a box cuts is the calls whose **first token** is
+later than the box: `model-reliability` writes that share as `_latency.deployments[route].ttft_over[cut]` (calls whose
+`completionStartTime - startTime` took over `cut` seconds; `ttft` carries p50, p95 and max), and the planner admits and reports the box from it
+("TTFT over 50 s: 12%"). A reliability file with no `ttft_over` is read from `over[cut]` (calls whose *total* seconds took over `cut`) as before.
+
+Measured on one gateway the two shares differ a great deal: on a route with 4799 answers in three days, 13.6% took over 50 s in total and 0.3% had no
+first token by then; 22 of 24 calls over 60 s had a normal first token and then ran under 15 tokens a second. That slow stream is **not** cut by the
+box, and a step on such a route is as slow as its raw p95 says. `timebox` still reports the step p95 as the box (plus a fall, above a 5% cut share), as
+it always did, so a route admitted on the first-token share can lead a lane whose real step is longer than the box. Two follow-ups are proposed,
+neither is built:
+
+* **A stall rule needs inter-chunk gaps logged first.** Cutting a stream that is alive but slow needs a number the gateway does not record today: the
+  longest gap between two chunks of a streamed answer, and the tokens per second after the first. Until `spend_logs_metadata` carries them (a
+  `stream_deadline` stamp per request would do), any cut for a stalled stream is a guess; do not add one from total seconds, which cannot tell a
+  stall from a long generation.
+* **Admit a boxed route on the step it really costs.** With the gaps logged, the step p95 of a route boxed on `ttft_over` should be `box + fall`
+  only for the calls the box cuts and the route's own total p95 for the rest.
+
 ## Checking your own edits
 
 ```bash

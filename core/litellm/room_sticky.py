@@ -8,8 +8,9 @@ the spend log of one gateway (litellm 1.99.0), 7 days to 2026-10-19, successful 
 followed another call of the same room within ten minutes, 3,970 (18%) were served by a different model - 72 with a failure row
 between the two, 1,448 by a fallback link, 2,450 by the lane's own group (mostly the return from a fallback to the head) - and the
 cache read after such a switch was 8 to 34 points below the read after a call on the same model, by lane; 75% of the switches were
-a bounce, A to B and back to A within three calls. A lane's weight-0 standby copy was one cause and is gone; the rest is the walk
-itself: a head that hangs or answers 429 every other request sends that request down the chain, and the next request starts at the
+a bounce, A to B and back to A within three calls. A lane's weight-0 standby copy was one cause (the planner writes one again where a
+lane's head has a twin on another allowance: measured 2026-10-20, `code` and `review` carry a `gemini` copy and `plan` an `openrouter` one at
+weight 0, and an answer from it was read as the head answering, so the pin never saw a fall); the rest is the walk itself: a head that hangs or answers 429 every other request sends that request down the chain, and the next request starts at the
 head again.
 
 What this does. ONE class-level wrap, `Router.acompletion` - the proxy calls it once per chat request (the same seam `lane_wait`
@@ -22,7 +23,9 @@ presents), a non-streaming request to a lane whose fallbacks are all links of th
     as its context-window and content-policy fallbacks: the pinned link may have a smaller window than the head), through the
     router's own per-request lists. A link that is cooling or spent is not offered by the router, so a pinned link that is down costs
     no time: the request goes down the chain at once;
-  * a call answered by a group other than the pin is a FALL. One fall changes nothing (the provider's cache for the pinned group is
+  * a call answered by a group other than the pin is a FALL, and so is a call answered by a STANDBY: a deployment whose `litellm_params.weight`
+    is 0 inside a group that holds another that is not (the router picks it only when the others are cooling or failed this request, and it
+    is another model, so the cache of the pinned one is not on it). One fall changes nothing (the provider's cache for the pinned group is
     still warm and it may answer the very next request). After `FALL_LIMIT` falls among the last `FALL_WINDOW` answers (three in a row,
     or every other request) the pin moves to the fallen answer closest to the head: the pin follows the model that is answering;
   * the first answer of a caller pins the lane head when the head answered. When a link answered (the head failed that once) the pin is
@@ -43,7 +46,9 @@ pins again - the lane's head, which is where an unpinned request goes anyway.
 What it does not do. A stream (the room's SDK does not stream) is neither pinned nor read. A request that names its own `fallbacks` or
 `specific_deployment`, a request to a link directly (`code-fb2`), a lane with no fallbacks or whose fallbacks include another lane, a
 key with no alias (the master key), a key the host did not list and any error while deciding are passed through unchanged. Two
-deployments of ONE group (a head and its weight-0 standby) are one pin: the router's weights decide between them, as before.
+deployments of ONE group (a head and its weight-0 standby) are one pin - the router's weights decide between them, as before - but an
+answer from the standby is counted as a fall, so a head that keeps failing over to its copy moves the pin to the link that answers like any
+other failing head (a pin whose falls are all standby answers has no other group to move to and stays where it is).
 
 Journal: one `room_sticky: ...` line when a pin moves to a link or a pin on a link is released; never one per request.
 """
@@ -77,6 +82,7 @@ FALL_SETTING, FALL_LIMIT = "ROOM_STICKY_FALLS", 3
 FALL_WINDOW = 6
 MAX_PINS = 4096                        # callers remembered; the least recently used is forgotten first
 _RETURNING = ""                        # the answer a head pin that has just come back from a link carries in place of the falls it inherits
+_STANDBY = "(standby)"                 # the group an answer from a weight-0 copy is filed under: no group of the chain, so a fall that names nowhere to go
 
 _now = time.time
 _PINS = collections.OrderedDict()      # (key alias, lane) -> {"group", "id", "since", "seen", "answers": deque of (group, deployment id)}
@@ -135,6 +141,25 @@ def _model_of(router, group, model_id):
     return "?"
 
 
+def _weight_of(deployment):
+    """The router weight written on a deployment (`litellm_params.weight`), or None when it carries none (the router's default, 1)."""
+    try:
+        value = (deployment.get("litellm_params") or {}).get("weight")
+        return None if value is None or isinstance(value, bool) else float(value)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def is_standby(router, group, model_id):
+    """True when deployment `model_id` of `group` has weight 0 and the group holds another that has not: a standby copy, answering only because the
+    others did not. A group of nothing but weight-0 deployments has no standby (the router has no better choice there, so that answer is the group's)."""
+    peers = _deployments(router, group)
+    mine = next((d for d in peers if _id_of(d) == str(model_id)), None)
+    if mine is None or _weight_of(mine) is None or _weight_of(mine) > 0:
+        return False
+    return any(_id_of(d) != str(model_id) and (_weight_of(d) is None or _weight_of(d) > 0) for d in peers)
+
+
 def _still_there(router, pin):
     """The pinned deployment is still in its group (a planner write may have replaced it)."""
     return not pin.get("id") or group_of(router, [pin["group"]], pin["id"]) is not None
@@ -185,6 +210,8 @@ def learn(router, lane, chain, key, answer, now):
     answered = group_of(router, chain, model_id)
     if answered is None:
         return
+    if is_standby(router, answered, model_id):
+        answered = _STANDBY                                          # the weight-0 copy answered, not the group's own: a fall
     pin = _PINS.get(key)
     if pin is None:
         # the head answered: pinned. A link answered (the head failed this once): the head is still the pin, with that fall counted

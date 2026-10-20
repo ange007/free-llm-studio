@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # The tools import their helpers by bare name: lib/ (tool_probe, budget_gate, ...) and the modules and
 # package beside the tools. install.sh puts them where a host looks; a checkout names them here.
 sys.path[:0] = [os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "litellm")]
+import provider_map                                                    # noqa: E402,F401  (this checkout's, before tool_probe puts a host's installed copy first on the path)
 REPAIR_PATH = os.path.join(HERE, "..", "litellm", "model-repair")
 spec = importlib.util.spec_from_file_location(
     "repair", REPAIR_PATH, loader=importlib.machinery.SourceFileLoader("repair", REPAIR_PATH))

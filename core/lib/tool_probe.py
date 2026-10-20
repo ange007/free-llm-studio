@@ -256,21 +256,57 @@ def master_key():
     return env_value("LITELLM_MASTER_KEY")
 
 
-def deployments(path=CONFIG):
-    """[(alias, litellm model)] in the order the config lists them."""
-    rows, alias = [], None
+def _scalar(text):
+    """A one-line YAML scalar as written (quotes off)."""
+    return str(text).strip().strip('"').strip("'")
+
+
+def _params_of_block(lines):
+    """`{"model", "api_base"}` of one `model_list` entry's lines (`api_base` None where the deployment names none), or None when it has no model.
+    The `api_base` is the one on the same indent as the `model:` line: the deployment's own, not a key of anything nested under it."""
+    model, indent = None, None
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("model:"):
+            model, indent = _scalar(stripped.split(":", 1)[1]), len(line) - len(line.lstrip())
+            break
+    if not model:
+        return None
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("api_base:") and len(line) - len(line.lstrip()) == indent:
+            return {"model": model, "api_base": _scalar(stripped.split(":", 1)[1]) or None}
+    return {"model": model, "api_base": None}
+
+
+def deployment_params(path=CONFIG):
+    """[(alias, {"model", "api_base"})] in the order the config lists them: what a deployment is, as far as a store key needs - the model
+    string AND the endpoint, because twenty providers share the model prefix `openai/` and only the endpoint says which one this is."""
+    rows, alias, block = [], None, []
     try:
         lines = io.open(path, encoding="utf-8").readlines()
     except OSError:
         return rows
+
+    def close():
+        params = _params_of_block(block) if alias else None
+        if params:
+            rows.append((alias, params))
+
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("- model_name:"):
-            alias = stripped.split(":", 1)[1].strip()
-        elif stripped.startswith("model:") and alias:
-            rows.append((alias, stripped.split(":", 1)[1].strip()))
-            alias = None
+            close()
+            alias, block = stripped.split(":", 1)[1].strip(), []
+        elif alias:
+            block.append(line)
+    close()
     return rows
+
+
+def deployments(path=CONFIG):
+    """[(alias, litellm model)] in the order the config lists them."""
+    return [(alias, params["model"]) for alias, params in deployment_params(path)]
 
 
 def group_aliases(path=CONFIG):
@@ -303,39 +339,76 @@ def group_aliases(path=CONFIG):
     return names
 
 
-# How a litellm model string names a provider in the bench store (`provider_map.store_basket_of`: the registry's basket,
-# or the entry's `store_basket` where the stores have always used another name, so no store key changes meaning), and
-# back again (`provider_map.prefix_of`) to ask the gateway about a model that is not (or not yet) a deployment.
-def store_key_of(litellm_model):
-    """`provider|model` for a litellm model string, or None when we do not name that provider."""
-    prefix, _, model = str(litellm_model or "").partition("/")
-    provider = provider_map.store_basket_of(prefix, bare=True)
+# How a deployment names its provider in the bench store (`provider_map.store_basket_of_params`: the registry's basket, or the entry's
+# `store_basket` where the stores have always used another name, so no store key changes meaning), and back again
+# (`provider_map.prefix_of`) to ask the gateway about a model that is not (or not yet) a deployment.
+#
+# The provider is the one whose registry endpoint the deployment's `api_base` is, never a guess from the model string: twenty providers share
+# the prefix `openai/`, and the guess filed Hetzner's tool-call results (the edit_file fixture 3/3, the 46k guard) under `opencode-go`, which owns
+# the bare prefix - so the route that earned the evidence had none and the one that never ran the fixture had it (measured 2026-10-20).
+def store_key_of_params(params):
+    """`provider|model` for a deployment's `litellm_params` (`model`, `api_base`), or None when they name no provider the registry knows."""
+    _prefix, _, model = str((params or {}).get("model") or "").partition("/")
+    provider = provider_map.store_basket_of_params(params, bare=True)
     if not provider or not model:
         return None
     return "%s|%s" % (provider, model)
+
+
+def store_key_of(litellm_model, api_base=None):
+    """`provider|model` for a litellm model string and the endpoint it is served from, or None when we do not name that provider. With no
+    endpoint a generic prefix (`openai/`) goes to the registry's `owns_bare_prefix` entry, which is the registry's own answer for a route with no endpoint
+    - a caller that has a deployment gives its `api_base`, and one that has only a string uses `store_key_served`."""
+    return store_key_of_params({"model": litellm_model, "api_base": api_base})
+
+
+def store_key_served(litellm_model, lane=None, path=CONFIG):
+    """`provider|model` of the deployment a request was answered by, from the one fact a response carries - the model string - and the config.
+
+    The string alone does not say which provider answered: `openai/Qwen3.8-27B` is served by Hetzner and could as well be by any other that
+    lists it. So the deployments of the config that carry the string are read, those of the lane asked (its own group and its `-fbN` links, any of which
+    may have answered) when it has any, and the key is returned when every one of them is the same provider (by its `api_base`), else None: a verdict is never filed
+    under a provider it may not belong to. A string in no deployment is keyed only when its prefix names one provider by itself.
+    """
+    rows = [(alias, params) for alias, params in deployment_params(path) if params["model"] == litellm_model]
+    if rows and lane:
+        own = [row for row in rows if re.fullmatch(re.escape(lane) + r"(-fb\d+)?", row[0])]
+        rows = own or rows
+    if not rows:
+        prefix = str(litellm_model or "").partition("/")[0]
+        return None if provider_map.is_generic(prefix) else store_key_of(litellm_model)
+    keys = {store_key_of_params(params) for _alias, params in rows}
+    return keys.pop() if len(keys) == 1 else None
+
+
+def deployment_for(provider, model, path=CONFIG):
+    """The `{"model", "api_base"}` of the deployment a `provider:model` route is, or None. `:free` is matched loosely because `model-plan` strips it
+    when it writes a route while OpenRouter's free and paid catalogues are one endpoint."""
+    want = "%s|%s" % (provider, model)
+    bare = want.replace(":free", "")
+    for _alias, params in deployment_params(path):
+        key = store_key_of_params(params)
+        if key and (key == want or key.replace(":free", "") == bare):
+            return params
+    return None
 
 
 def litellm_model_for(provider, model, path=CONFIG):
     """(litellm model string, is a deployment) for a `provider:model` route, or (None, False).
 
     Only the config can answer this. A string composed from the provider name alone is not an address the
-    gateway accepts: it answers `400 Invalid model name` for anything that is in no deployment. `:free` is
-    matched loosely because `model-plan` strips it when it writes a route while OpenRouter's free and paid
-    catalogues are one endpoint.
+    gateway accepts: it answers `400 Invalid model name` for anything that is in no deployment.
     """
-    want = "%s|%s" % (provider, model)
-    bare = want.replace(":free", "")
-    for _alias, litellm_model in deployments(path):
-        key = store_key_of(litellm_model)
-        if key and (key == want or key.replace(":free", "") == bare):
-            return litellm_model, True
+    found = deployment_for(provider, model, path)
+    if found:
+        return found["model"], True
     prefix = provider_map.prefix_of(provider)
     if prefix:
         return "%s/%s" % (prefix, model), False
     return None, False
 
 
-def proxy_address(litellm_model, path=CONFIG):
+def proxy_address(litellm_model, path=CONFIG, api_base=None):
     """(address, label, floor_from_hook) - how to name this deployment so the request traverses it.
 
     Best first:
@@ -350,13 +423,17 @@ def proxy_address(litellm_model, path=CONFIG):
       4. (None, "unrouted", ...) - the deployment is not in the config. Say so. Do not quietly measure the
          provider instead and file the answer under a key that claims to be the gateway's.
     """
-    rows = deployments(path)
+    rows = deployment_params(path)
     if not rows:
         return None, "unrouted: the config lists no deployments", False
+    # With `api_base` a deployment is its string AND its endpoint: two providers can list one string, and a group of the other one is not this deployment.
+    def identity(params):
+        return params["model"] if api_base is None else (params["model"], params["api_base"])
+    mine = litellm_model if api_base is None else (litellm_model, api_base)
     members = {}
-    for alias, model in rows:
-        members.setdefault(alias, set()).add(model)
-    only_this = [alias for alias, models in members.items() if models == {litellm_model}]
+    for alias, params in rows:
+        members.setdefault(alias, set()).add(identity(params))
+    only_this = [alias for alias, models in members.items() if models == {mine}]
     # A name `model_group_alias` rewrites is not this deployment's address: the router swaps the
     # name before routing, so the request goes wherever the alias points. Measured 2026-09-13 -
     # `review-fb2` (only member nvidia_nim/nvidia/nemotron-3-super-120b-a12b) is aliased to
@@ -372,7 +449,7 @@ def proxy_address(litellm_model, path=CONFIG):
     if only_this:
         pick = sorted(only_this, key=lambda a: (len(a), a))[0]
         return pick, "proxy:%s" % pick, False
-    if any(model == litellm_model for _alias, model in rows):
+    if any(identity(params) == mine for _alias, params in rows):
         return litellm_model, "proxy:byname", False
     # Nothing. There is no such thing as a passthrough here: measured 2026-09-09, the proxy answers
     # `400 /chat/completions: Invalid model name passed in model=nvidia_nim/nvidia/nemotron-3-super-120b-a12b`

@@ -138,17 +138,28 @@ select json_build_object(
 # One answering link's own seconds when chain_deadline stamped `spend_logs_metadata.rig_link_start` (latency_plan.LINK_SECONDS, the same
 # expression), else the request's: a fallback's `endTime - startTime` includes every link before it.
 LINK_SEC="least(extract(epoch from (\"endTime\"-\"startTime\")), coalesce(case when metadata->'spend_logs_metadata'->>'rig_link_start' ~ '^[0-9]+([.][0-9]+)?\$' then greatest(0, extract(epoch from \"endTime\") - (metadata->'spend_logs_metadata'->>'rig_link_start')::float8) end, extract(epoch from (\"endTime\"-\"startTime\"))))"
+# The same link's seconds TO THE FIRST TOKEN: `completionStartTime - startTime`, from the link's own start (`rig_link_start`) where chain_deadline stamped one, else the
+# request's. This is what a time-box cuts: a link is cut at its box only while it has produced nothing (`chain_deadline`: "a stream that has started answering is
+# never cut"), so a call that is slow after its first token is not a call the box cuts. A call with no `completionStartTime` (not streamed) has its first token
+# when it ends: its TTFT is its seconds (LINK_SEC). Both columns are `timestamp without time zone` in UTC - `startTime` is naive UTC while this database's session
+# is local time (Europe/Kyiv) - so the difference needs no zone, and the epoch of one is compared with `rig_link_start` (an epoch) as the line above does.
+TTFT_SEC="coalesce(case when \"completionStartTime\" is not null then least(extract(epoch from (\"completionStartTime\"-\"startTime\")), coalesce(case when metadata->'spend_logs_metadata'->>'rig_link_start' ~ '^[0-9]+([.][0-9]+)?\$' then greatest(0, extract(epoch from \"completionStartTime\") - (metadata->'spend_logs_metadata'->>'rig_link_start')::float8) end, extract(epoch from (\"completionStartTime\"-\"startTime\")))) end, $LINK_SEC)"
 LAT_DAYS=${LAT_DAYS:-3}
 # The time-box evidence (modelplan.evidence.timebox): per deployment, how many answers took over each cut a link may be given (the grid is
-# `modelplan.settings.TIMEBOX_GRID`; tests/test_timebox.py holds the two equal), the p95 of the short half of its outputs against the long half (a stall
+# `modelplan.settings.TIMEBOX_GRID`; tests/test_timebox.py holds the two equal) - `over` by total seconds, `ttft_over` by seconds to the first token, which is the share
+# a box cuts - the p95 of the short half of its outputs against the long half (a stall
 # is slow whatever the output; a long generation is not), and the cuts the chain made at a box (`spend_logs_metadata.rig_box_cuts`, stamped by
 # chain_deadline: a link cut at its box whose fallback answers leaves no failure row, so this stamp on the answering row is the only record of it).
 BOX_GRID=${BOX_GRID:-"45 50 55 60"}
 OVER_COLS=""
-for T in $BOX_GRID; do OVER_COLS="$OVER_COLS${OVER_COLS:+, }'$T', count(*) filter (where d > $T)"; done
+TTFT_COLS=""
+for T in $BOX_GRID; do
+  OVER_COLS="$OVER_COLS${OVER_COLS:+, }'$T', count(*) filter (where d > $T)"
+  TTFT_COLS="$TTFT_COLS${TTFT_COLS:+, }'$T', count(*) filter (where tt > $T)"
+done
 psql "$URL" -Atc "
 with b as (
-  select model m, ($LINK_SEC) d, completion_tokens ct
+  select model m, ($LINK_SEC) d, ($TTFT_SEC) tt, completion_tokens ct
   from \"LiteLLM_SpendLogs\"
   where \"startTime\" > (now() at time zone 'UTC') - interval '$LAT_DAYS days'
     and coalesce(model_id,'') <> '' and position('/' in model) > 0 and status = 'success'
@@ -171,6 +182,9 @@ select json_build_object('window_days', $LAT_DAYS, 'deployments', coalesce((sele
       'p95', round(percentile_cont(0.95) within group (order by d)::numeric, 1),
       'over60', count(*) filter (where d > 60),
       'over', json_build_object($OVER_COLS),
+      'ttft', json_build_object('p50', round(percentile_cont(0.5) within group (order by tt)::numeric, 1),
+              'p95', round(percentile_cont(0.95) within group (order by tt)::numeric, 1), 'max', round(max(tt)::numeric, 1)),
+      'ttft_over', json_build_object($TTFT_COLS),
       'short', json_build_object('n', count(*) filter (where ct > 0 and ct <= mct),
                'p95', round((percentile_cont(0.95) within group (order by d) filter (where ct > 0 and ct <= mct))::numeric, 1)),
       'long', json_build_object('n', count(*) filter (where ct > mct),
@@ -231,7 +245,8 @@ try:
         latency = json.load(handle)
     if isinstance(latency, dict) and isinstance(latency.get("deployments"), dict):
         latency["as_of"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        latency["counts"] = "successful deployment rows only (model_id present); seconds, endTime - startTime"
+        latency["counts"] = ("successful deployment rows only (model_id present); seconds, endTime - startTime (`over`, p50-p95); "
+                             "ttft: seconds to the first token, completionStartTime - startTime (`ttft_over`, `ttft`)")
         out["_latency"] = latency
 except (IndexError, OSError, ValueError):
     pass                                                        # no latency this run; model-plan says so

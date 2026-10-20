@@ -122,4 +122,59 @@ assert pinned("room-f") == "lane" and ask(T0 + 7, alias="room-f")[3] is None, "a
 served(ask(T0 + 7, alias="room-f"), "d1", T0 + 7)                                      # the third cut among the last six answers
 assert pinned("room-f") == "lane-fb1" and ask(T0 + 8, alias="room-f")[3] == "lane-fb1", "a room cut again and again follows the link that answers"
 
+# a weight-0 standby copy inside a group (the planner writes one where a head has a twin on another allowance: measured 2026-10-20 in `code`, `review` and `plan`)
+# is another model, so an answer from it is a fall, whatever group it sits in. Its weight is read from the router's own deployment list.
+class StandbyRouter(Router):
+    groups = {"lane": ["d0", "s0"], "lane-fb1": ["d1", "s1"], "lane-fb2": ["d2"]}
+    weights = {"s0": 0, "s1": 0}
+
+    def get_model_list(self, model_name=None):
+        return [{"model_info": {"id": i}, "litellm_params": ({"weight": self.weights[i]} if i in self.weights else {})}
+                for i in self.groups.get(model_name, [])]
+
+
+def ask_with(router, now, alias, model="lane"):
+    return rs.decide(router, model, False, {"metadata": {"user_api_key_alias": alias}}, now)
+
+
+def served_with(router, act, model_id, now):
+    rs.learn(router, act[1], act[2], act[0], Answer(model_id), now)
+
+
+def run(router, alias, answers, start=T0):
+    for n, model_id in enumerate(answers):
+        served_with(router, ask_with(router, start + n, alias), model_id, start + n)
+    return rs._PINS.get((alias, "lane"))
+
+
+standby = StandbyRouter()
+assert rs.is_standby(standby, "lane", "s0") and not rs.is_standby(standby, "lane", "d0") and not rs.is_standby(standby, "lane", "d1")
+assert not rs.is_standby(standby, "lane", "nowhere"), "a deployment the group does not hold is nothing"
+rs._PINS.clear()
+pin = run(standby, "room-g", ["d0", "s0"])
+assert [a[0] for a in rs._falls(pin)] == [rs._STANDBY], "an answer from the copy is a fall, not the head answering"
+assert pin["group"] == "lane", "one fall changes nothing"
+rs._PINS.clear()
+pin = run(standby, "room-g", ["s0", "s0", "s0", "s0"])
+assert pin["group"] == "lane" and len(rs._falls(pin)) >= 3, "falls that are all the copy's name no group to move to: the pin stays on the head"
+assert ask_with(standby, T0 + 10, "room-g")[3] is None
+rs._PINS.clear()
+pin = run(standby, "room-h", ["d0", "s0", "d1", "s0"])
+assert pin["group"] == "lane-fb1", "the copy's falls count with the link's: three in the window moves the pin to the link that answers"
+rs._PINS.clear()
+pin = run(standby, "room-i", ["d0", "s0", "d0", "s0", "d0", "d0", "d0"])
+assert pin["group"] == "lane", "the head answering most of the time keeps the pin"
+# a group of nothing but weight-0 deployments has no standby; neither has a group whose weights are not written (the router's default is 1 for each)
+only_zero = StandbyRouter()
+only_zero.groups = {"lane": ["s0"], "lane-fb1": ["d1"]}
+assert not rs.is_standby(only_zero, "lane", "s0")
+unweighted = StandbyRouter()
+unweighted.weights = {}
+assert not rs.is_standby(unweighted, "lane", "s0") and not rs.is_standby(unweighted, "lane", "d0")
+# the weight is read as the router reads it: a string, a float, a bool and junk are not guessed at
+for written, expect in (("0", True), (0.0, True), (False, False), ("x", False), (None, False), (1, False)):
+    odd = StandbyRouter()
+    odd.weights = {"s0": written}
+    assert rs.is_standby(odd, "lane", "s0") is expect, repr(written)
+
 print("room-sticky: ok")

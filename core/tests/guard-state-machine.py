@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # package beside the tools. install.sh puts them where a host looks; a checkout names them here.
 sys.path[:0] = [os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "litellm")]
 os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(HERE, "..", "litellm", "providers-registry.json"))   # not whatever a host has at /etc/litellm
+import provider_map                                                    # noqa: E402,F401  (this checkout's, before tool_probe puts a host's installed copy first on the path)
 GUARD_PATH = os.path.join(HERE, "..", "litellm", "model-guard")
 spec = importlib.util.spec_from_file_location(
     "guard", GUARD_PATH, loader=importlib.machinery.SourceFileLoader("guard", GUARD_PATH))

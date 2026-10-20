@@ -3,6 +3,50 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-20 — room stickiness reads an answer from a weight-0 standby copy as a fall
+
+* **`room_sticky`: an answer from a deployment whose `litellm_params.weight` is 0, inside a group that holds another that is not, is a fall.** The
+  module's own account said a lane's weight-0 standby copy "is gone"; the planner writes one again where a head has a twin on another allowance
+  (measured on one gateway: group `code` holds a `gemini/gemini-3.5-flash-lite` copy, `plan` an `openrouter/minimax/...` one, both at weight 0, and
+  `review` the same `gemini` copy). The answer was matched to the group of the lane's chain it came from, so a standby's answer was the head
+  answering and the pin never saw a fall, while the room's prompt cache was on the other model. The weight is read from the router's own deployment list
+  (`router.get_model_list`, the same dicts that carry the model string); a group of nothing but weight-0 deployments has no standby. Falls that are all
+  the copy's name no other group to move to: the pin stays, and they count together with a link's falls toward the move. `tests/room-sticky.py`.
+
+## 2026-10-20 — the time-box is admitted on the share it cuts: calls with no first token by the cut, not calls that took long in total
+
+* **`model-reliability` writes `_latency.deployments[route].ttft_over[cut]` and `ttft` beside `over[cut]`.** A time-box cuts a link only while it has
+  produced nothing (`chain_deadline`: a stream that has started answering is never cut), but `over[cut]`, which `evidence.timebox` read as "the share
+  the box cuts", counts calls whose TOTAL seconds took longer. Measured on one route over 4799 answers: 13.6% took over 50 s in total (651), and the
+  `code` head's own TTFT over 50 s was one cut in 341 head attempts (p95 27 s, max 49.8 s); 22 of 24 calls over 60 s had a normal first token and then
+  ran under 15 tokens a second. `ttft_over` counts calls whose `completionStartTime - startTime` took over each cut of the same grid (from the link's own
+  start, `rig_link_start`, where chain_deadline stamped one; a call with no `completionStartTime` has its first token when it ends), `ttft` is its p50,
+  p95 and max. Both columns are naive UTC, so the difference needs no zone; the window is UTC like every query on `startTime`.
+* **`timebox` admits and reports from it.** The share is read from `ttft_over` when the file has it, else from `over` as before (`basis` in the box says which);
+  the planner's text says `boxed at 45 s (TTFT over 45 s: 8%, step p95 55 s)`. A route's figures are still all its rows, whatever lane they came from:
+  on the measured route 6.75% (330 of 4887) had no first token by 50 s over three days, against 13.6% in total and 0.3% on the `code` head alone, where
+  the box is in force (`strong`, `condense` and `bulk-fb1` carry the rest). The step p95 of a boxed route is still the box plus a fall: a stream slow
+  after its first token is not cut by any box. `docs/policy.md` says what a stall rule would need first (inter-chunk gaps in the spend log); none is added.
+  `tests/ttft-latency.py`, `tests/model-plan-selection.py`.
+
+## 2026-10-20 — a tool-call verdict is filed under the provider whose endpoint answered it, not the one a shared model prefix names
+
+* **`provider_map.store_basket_of_params`, `tool_probe.store_key_of_params / store_key_served / deployment_for / deployment_params`.** Measured on one
+  gateway: `bench-big.json` held a provider's tool-call results (the edit_file fixture 3/3, the 46k lane guard passed) under `opencode-go|Qwen3.8-27B` and
+  `opencode-go|Qwen/Qwen3.8-27B`. Those routes are served by deployments at `inference.hetzner.com` (lanes `code-fb1`, `code-fb7`): the model string
+  `openai/Qwen3.8-27B` carries the prefix twenty providers share, and the registry gives the bare prefix to one (`owns_bare_prefix`). So the route that
+  earned the evidence had none under its own key and the one that never ran the fixture had it. The key now comes from the deployment's `api_base`
+  matched against the registry; a shared prefix at an endpoint the registry does not list names nobody. Of the 31 deployments of that config that
+  carry `openai/`, 27 were filed under the wrong provider (15 Hetzner, 6 LLM7, 6 Vercel); the other 4 are OpenCode Go's own.
+* **The three writers read it.** `model-context-bench` takes its routes from the deployments (`routes_from_config`) and asks the gateway through a group
+  of the deployment's own provider (`proxy_address(..., api_base=)`: two providers listing one string are not one deployment); `model-guard` files a lane's
+  verdict by the deployment the config proves (`store_key_served`: the lane's own group and its links; a string two providers carry under that lane is not
+  recorded, and the guard says so); `model-repair` files a dead head the same way.
+* **`bench-key-migrate [--apply]` moves the misfiled rows once.** It moves the gateway's verdict fields (`tools_ok*`, `tools_guard_*`) of a record to
+  the provider the endpoint proves, only where every deployment carrying the string names that one provider and none names the old one; what was
+  asked of the provider's own endpoint (`tools_ok_direct`, `big_*`, `tools_sized_*`) stays; a verdict the proven provider already has is kept. Dry run by
+  default, the file kept as `.bak-bench-key-migrate`. `tests/bench-key.py`.
+
 ## 2026-10-20 — the tool-call bench measures the routes a lane would take, not only the ones it already holds
 
 * **`model-context-bench --candidates N` (with `--stale DAYS`, default 14; `--dry-run`).** Measured on one gateway: the nightly bench took its

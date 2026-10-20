@@ -237,24 +237,24 @@ def stall_ratio(row):
 
 
 def timebox(item, pol, bound=None, lane=None):
-    """The time-box that bounds this route's tail, or None: `{"seconds", "cut", "p95", "raw_p95", "held", "stall"}`. `lane`: the lane it is asked for, whose
+    """The time-box that bounds this route's tail, or None: `{"seconds", "cut", "p95", "raw_p95", "held", "stall", "basis"}`. `lane`: the lane it is asked for, whose
     tier may carry its own `timebox_max_cut_share` / `timebox_min_stall_ratio` in place of the policy's.
 
     A route whose real p95 is over the head bound (`bound`, default `head_p95_limit`) is kept off the head of a lane. When the tail is a small share of
     its calls, a link cut at `seconds` bounds it: a step is held on the route for `seconds` at most and the cut calls fall to the next link
     (`row timeout`, written by `writer.as_entry`, moved by nothing else). The shortest of `TIMEBOX_GRID` is taken that
       * is inside the bound, and over `TIMEBOX_PACE_RATIO` x the route's own p50 (a route that is slow at its pace has no tail to cut),
-      * cuts at most `timebox_max_cut_share` of the route's calls: the answers that took longer (`over`) plus the calls a chain already cut at a
+      * cuts at most `timebox_max_cut_share` of the route's calls: the answers whose FIRST TOKEN took longer (`ttft_over`: a link is cut at its box only while it has produced nothing; a file older than it gives `over`, total seconds, a slow tail after the first token included) plus the calls a chain already cut at a
         box (`cuts`, stamped by chain_deadline: a cut call leaves no failure row, so once the box is in force the log shows a route with no tail
         and only these counts keep the box from being given up and taken again), over the calls it was asked,
       * keeps a step that falls inside the bound: `seconds` + `TIMEBOX_FALL_SECONDS` (a cut share over 5% means the p95 step is a cut one),
         else the route's own p95.
     `p95` is that step p95, what the lane's head rules read in place of the raw one. `held`: the chain has cut this route already (the box is in
     force), which keeps it boxed while its own p95 reads inside the bound only because of the box. `stall` is `stall_ratio`; the policy's
-    `timebox_min_stall_ratio` (0: not asked) refuses a route whose tail is not a stall. No evidence of a share (`over` absent, fewer than
+    `timebox_min_stall_ratio` (0: not asked) refuses a route whose tail is not a stall. No evidence of a share (no `ttft_over` or `over`, fewer than
     `TIMEBOX_MIN_CALLS` calls), a share bound of 0, or a lane bound over the standard one with the raw p95 inside it: None."""
     row = latency_record(item)
-    over = (row or {}).get("over")
+    over, basis = ((row or {}).get("ttft_over"), "ttft") if (row or {}).get("ttft_over") else ((row or {}).get("over"), "total")     # the share a box cuts: calls with no first token by then
     if not row or not isinstance(over, dict) or int(row.get("n") or 0) < _settings.TIMEBOX_MIN_CALLS:
         return None
     standard = head_p95_limit(pol)
@@ -281,14 +281,14 @@ def timebox(item, pol, bound=None, lane=None):
         step = seconds + _settings.TIMEBOX_FALL_SECONDS if share > 0.05 else min(p95, float(seconds))
         if step > limit:
             continue
-        return {"seconds": seconds, "cut": share, "p95": step, "raw_p95": p95, "held": held, "stall": stall}
+        return {"seconds": seconds, "cut": share, "p95": step, "raw_p95": p95, "held": held, "stall": stall, "basis": basis}
     return None
 
 
 def box_text(item, pol, bound=None, lane=None):
-    """` boxed at 45 s (13% cut)` for a route `timebox` boxes, else ''."""
+    """` boxed at 45 s (TTFT over 45 s: 13%, step p95 55 s)` for a route `timebox` boxes (`13% cut` where only total seconds are known), else ''."""
     box = timebox(item, pol, bound, lane)
-    return "" if not box else " boxed at %d s (%d%% cut, step p95 %.0f s)" % (box["seconds"], round(100 * box["cut"]), box["p95"])
+    return " boxed at %d s (%s, step p95 %.0f s)" % (box["seconds"], ("TTFT over %d s: %d%%" % (box["seconds"], round(100 * box["cut"])) if box["basis"] == "ttft" else "%d%% cut" % round(100 * box["cut"])), box["p95"]) if box else ""
 
 
 def slow_tail(item, pol):

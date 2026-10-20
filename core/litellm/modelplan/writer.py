@@ -461,8 +461,8 @@ def box_head(entry, lane, item, pol):
     seconds = int(box["seconds"])
     entry["litellm_params"]["timeout"] = seconds
     entry.setdefault("model_info", {})["adapt"] = {"base": seconds, "box": seconds, "cut": round(float(box["cut"]), 3)}
-    print("   %s: %s is cut at %d s (a time-box: %d%% of its calls took longer and fall to the next link; its step p95 is %.0f s, its raw p95 is %.0f s over the %.0f s head bound)"
-          % (lane, str(item.get("id"))[:40], seconds, round(100 * float(box["cut"])), box["p95"], box["raw_p95"], _ordering.lane_head_bound(lane, pol)))
+    print("   %s: %s is cut at %d s (a time-box: %s %d s: %d%%, those calls fall to the next link; its step p95 is %.0f s, its raw p95 is %.0f s over the %.0f s head bound)"
+          % (lane, str(item.get("id"))[:40], seconds, "TTFT over" if box.get("basis") == "ttft" else "total over", seconds, round(100 * float(box["cut"])), box["p95"], box["raw_p95"], _ordering.lane_head_bound(lane, pol)))
     return entry
 def add_standbys(cfg, plan):
     """Give every agent lane a second deployment, chosen from what survived the filters.

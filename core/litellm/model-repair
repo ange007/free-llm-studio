@@ -396,7 +396,7 @@ def record_dead_head(tier, took, detail):
     (a spent account, a removed model) against traffic, and treats a timeout or prose as a busy minute.
     """
     head = alias_routes().get(tier, "")
-    row_key = tool_probe.store_key_of(head)
+    row_key = tool_probe.store_key_served(head, lane=tier, path=gateway_store.serving_path(CONFIG))     # by the deployment's endpoint, not the string's prefix
     if not row_key:
         return ""
     status = (LAST_REFUSAL.get(tier) or (0, ""))[0]
