@@ -23,6 +23,7 @@ import rigcore.common.mailbox as _mailbox
 import rigcore.common.state as _state
 from rigcore import findings as _findings
 from rigcore import notify as _notify
+from rigcore import outcome as _outcome
 from rigcore import records as _records
 
 
@@ -534,13 +535,52 @@ class NoPlace(RuntimeError):
     """The gate refused a resume: the rig's lanes or the project's places are taken."""
 
 
+def done_then_interrupted(evs):
+    """True when the room's last word is `done` and its goal loop or run ended (`interrupted`, execution `error`) after it. `evs` is chronological.
+
+    The SDK's `/goal` judge can fail after the room has called `submit_task_outcome_v2 state=done` (2026-10-20, room
+    e13dab9e: the judge call died on its 295k-token prompt and the goal went `interrupted`). That is the judge's end, not an
+    unfinished room: it is read as finished and goes on to review. A user message after the `done` (a fix round) or a newer
+    `running` mark makes the room live again, so this is False.
+    """
+    said = said_at = user_at = live_at = ended_at = -1
+    for index, ev in enumerate(evs or []):
+        kind = str(ev.get("kind"))
+        if kind == "ActionEvent":
+            call = _outcome.outcome_tool_call(ev)
+            if call:
+                said, said_at = call[0], index
+        elif kind == "MessageEvent":
+            if ev.get("source") == "user":
+                user_at = index
+        elif kind == "ConversationStateUpdateEvent":
+            value = ev.get("value")
+            if ev.get("key") == "goal" and isinstance(value, dict):
+                value = value.get("status")
+            elif ev.get("key") != "execution_status":
+                continue
+            if value == "running":
+                live_at = index
+            elif value in ("interrupted", "error"):
+                ended_at = index
+    return said == "done" and user_at < said_at and ended_at > said_at and ended_at > live_at
+
+
 def resume_or_push(cid, restore=False):
     """Continue the work: a resume first, and if the goal is already gone, a short commission.
 
     A resume is a start, so it asks `rigcore.admission.may_resume` (raises `NoPlace` when refused; every caller already
     treats a failed resume as "try later"). `restore=True` is only for undoing our own pause of a room that was
     working a moment ago (a failed handover): it takes back the lane it held and is not asked.
+    A room that said `done` and whose goal then ended `interrupted` is not started again (`done_then_interrupted`): returns False.
     """
+    try:
+        ended = done_then_interrupted(_canvas.fetch_events(cid, limit=80))
+    except Exception:                                             # noqa: BLE001 - unreadable: the old behaviour
+        ended = False
+    if ended:
+        _common.log("recovery:", "%s said done and its goal ended interrupted - finished for review, not resumed" % str(cid)[:8])
+        return False
     if not restore:
         ok, why = _admission.may_resume(cid)
         if not ok:
@@ -643,4 +683,4 @@ LOOP_CLASSES = (
     (r"(?i)\b(error|failed|failure|timed? ?out|timeout|refused|unavailable|exception|traceback"
      r"|not permitted|cannot|could not|unable to)\b", "tool_error"),
 )
-__all__ = ['_SPOKEN', 'max_steps_stop', 'is_panel_room', 'tag_panel_lineage', 'mark_spoken', 'spoke_recently', '_GONE_TOLD', '_last_user_stamp_uncached', '_looks_failed', 'condense_now', 'own_interrupt_of', 'sweep_interrupted_pause', 'conversation_calls', 'room_ok_calls', 'stamp_ok_calls', 'stamp_served_models', 'backfill_ok_calls', 'conversation_gone', 'conversation_model', 'degenerate_answer', 'deliver_review', 'fatal_stop', 'inject', 'last_agent_text', 'last_error_detail', 'last_user_stamp', 'mark_finish', 'observation_text', 'push_goal', 'report_sandbox', 'reported_finish', 'resume_or_push', 'stop_conversation', 'wrote_files', '_DEGENERATE', 'LOOP_CLASSES']
+__all__ = ['_SPOKEN', 'max_steps_stop', 'is_panel_room', 'tag_panel_lineage', 'mark_spoken', 'spoke_recently', '_GONE_TOLD', '_last_user_stamp_uncached', '_looks_failed', 'condense_now', 'own_interrupt_of', 'sweep_interrupted_pause', 'conversation_calls', 'room_ok_calls', 'stamp_ok_calls', 'stamp_served_models', 'backfill_ok_calls', 'conversation_gone', 'conversation_model', 'degenerate_answer', 'deliver_review', 'done_then_interrupted', 'fatal_stop', 'inject', 'last_agent_text', 'last_error_detail', 'last_user_stamp', 'mark_finish', 'observation_text', 'push_goal', 'report_sandbox', 'reported_finish', 'resume_or_push', 'stop_conversation', 'wrote_files', '_DEGENERATE', 'LOOP_CLASSES']
