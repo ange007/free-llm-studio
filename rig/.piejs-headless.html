@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pie-js core — headless pipeline</title>
+<!--
+  What this page is: the core exercised the way an integrator would - import the built bundle, build a
+  document from an image, run operations through the tool registry, export a PNG, and draw the result next
+  to the original with the milliseconds each step took.
+
+  What it is not: an editor. `<pie-editor>` is still a shell, so there is no toolbar here and there should
+  not be one - the moment this grows chrome it starts competing with the real UI.
+
+  Two things this file got wrong before and must not get wrong again:
+
+    * it was written in TypeScript inside `<script type="module">`. A browser parses that as JavaScript,
+      fails on the first type annotation, and runs none of it: measured in a real browser, the original
+      canvas had **0** opaque pixels and nothing was ever drawn;
+    * it imported `../packages/core/dist/pie-core.js`, which is outside the directory the demo serves - so
+      even valid code would have 404'd. The bundle travels with the example as `./pie-core.js`.
+-->
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 ui-sans-serif, system-ui, sans-serif; margin: 0; padding: 24px;
+         background: #12141a; color: #e6e8ee; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lead { color: #9aa3b2; margin: 0 0 20px; max-width: 70ch; }
+  .stages { display: flex; flex-wrap: wrap; gap: 20px; margin-bottom: 18px; }
+  .stage { background: #1a1d26; border: 1px solid #262b36; border-radius: 10px; padding: 12px; }
+  .stage h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #9aa3b2;
+              margin: 0 0 8px; }
+  canvas { display: block; max-width: 100%; background: #0c0e13; border-radius: 6px; }
+  .controls { display: flex; gap: 10px; margin-bottom: 16px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #2f3542;
+           background: #222834; color: #e6e8ee; cursor: pointer; }
+  button.btn-primary { background: #2f6df6; border-color: #2f6df6; color: #fff; }
+  button[disabled] { opacity: .45; cursor: default; }
+  .timings { font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;
+             background: #1a1d26; border: 1px solid #262b36; border-radius: 10px; padding: 12px 14px; }
+  .export-info { margin-top: 10px; color: #7fd18b; font: 13px ui-monospace, monospace; }
+  .failed { color: #f08c8c; }
+</style>
+
+<h1>pie-js core — headless pipeline</h1>
+<p class="lead">Bundled sample image, then <code>crop</code> → <code>rotate</code> → a filter through the
+tool registry, then <code>exportDocument</code>. No editor UI: two canvases, three buttons and the elapsed
+milliseconds per step, because "it works" is not a measurement.</p>
+
+<div class="stages">
+  <div class="stage">
+    <h2>original</h2>
+    <canvas id="originalCanvas" width="400" height="300"></canvas>
+  </div>
+  <div class="stage">
+    <h2>after the pipeline</h2>
+    <canvas id="resultCanvas" width="400" height="300"></canvas>
+  </div>
+</div>
+
+<div class="controls">
+  <button id="runBtn" class="btn-primary">Run Sequence</button>
+  <button id="undoBtn" class="btn-secondary" disabled>Undo Last</button>
+  <button id="resetBtn" class="btn-secondary" disabled>Reset</button>
+</div>
+
+<div class="timings" id="timings">Loading the bundle…</div>
+<div class="export-info" id="exportInfo"></div>
+
+<script type="module">
+  // The bundle as a consumer gets it - a sibling file, inside the directory this page is served from.
+  import * as pie from './pie-core.js';
+
+  const originalCanvas = document.getElementById('originalCanvas');
+  const resultCanvas = document.getElementById('resultCanvas');
+  const runBtn = document.getElementById('runBtn');
+  const undoBtn = document.getElementById('undoBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const timingsEl = document.getElementById('timings');
+  const exportInfoEl = document.getElementById('exportInfo');
+
+  let doc = null;
+  let source = null;
+  let applied = [];
+  let lines = [];
+
+  function row(label, detail, ms, ok = true) {
+    const stamp = ms === null || ms === undefined ? '' : `${ms.toFixed(1)} ms`;
+    lines.push(`${ok ? '·' : '!'} ${label.padEnd(26)} ${stamp.padStart(9)}  ${detail}`);
+    timingsEl.textContent = lines.join('\n');
+    if (!ok) timingsEl.classList.add('failed');
+  }
+
+  // The sample image is drawn here rather than fetched: no upload dialog, no network, and the page works
+  // from a file:// copy as well as over http.
+  function sampleCanvas(width = 400, height = 300) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, width, height);
+    gradient.addColorStop(0, '#667eea');
+    gradient.addColorStop(1, '#764ba2');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    for (let index = 0; index < 5; index += 1) {
+      ctx.beginPath();
+      ctx.arc((width * (index + 1)) / 6, height / 2, 40, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('pie-js core', width / 2, height / 2 + 8);
+    return canvas;
+  }
+
+  const toBlob = canvas => new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+
+  async function drawBlob(canvas, blob) {
+    const bitmap = await createImageBitmap(blob);
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const scale = Math.min(canvas.width / bitmap.width, canvas.height / bitmap.height);
+    const width = bitmap.width * scale;
+    const height = bitmap.height * scale;
+    ctx.drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    bitmap.close?.();
+  }
+
+  async function init() {
+    lines = [];
+    const started = performance.now();
+    const blob = await toBlob(sampleCanvas());
+    await drawBlob(originalCanvas, blob);
+    row('sample image', `${blob.size} bytes, drawn on the original canvas`, performance.now() - started);
+
+    const loadStarted = performance.now();
+    source = await pie.loadSourceImage(blob);
+    row('loadSourceImage', `${source.width}×${source.height}, orientation ${source.orientation}`,
+        performance.now() - loadStarted);
+
+    const docStarted = performance.now();
+    doc = new pie.Document(source.width, source.height);
+    doc.setSourceImage(source);
+    row('new Document', `${doc.canvas.getWidth()}×${doc.canvas.getHeight()}`,
+        performance.now() - docStarted);
+
+    runBtn.disabled = false;
+    timingsEl.textContent = lines.join('\n');
+  }
+
+  async function run() {
+    runBtn.disabled = true;
+    exportInfoEl.textContent = '';
+    exportInfoEl.classList.remove('failed');
+    await init();
+
+    const registryStarted = performance.now();
+    const registry = new pie.ToolRegistry();
+    const tools = pie.builtInTools || [];
+    tools.forEach(tool => registry.register(tool));
+    row('ToolRegistry', tools.map(tool => tool.id).join(', ') || 'no built-in tools exported',
+        performance.now() - registryStarted, tools.length > 0);
+
+    // `filter` is what the task asks for; this build may export the colour operation as `finetune`
+    // instead, so the page says which one it used rather than skipping the step silently.
+    const filterId = tools.some(tool => tool.id === 'filter') ? 'filter' : 'finetune';
+    const plan = [
+      ['crop', { relLeft: 0.08, relTop: 0.06, relWidth: 0.84, relHeight: 0.8 }],
+      ['rotate', { angle: 90 }],
+      [filterId, { brightness: 0.08, contrast: 0.2, saturation: 0.12, gamma: 1 }],
+    ];
+
+    applied = [];
+    for (const [id, params] of plan) {
+      const stepStarted = performance.now();
+      const tool = tools.find(candidate => candidate.id === id);
+      if (!tool) { row(`operation: ${id}`, 'not exported by this build', null, false); continue; }
+      // Through the command log, not by calling the tool directly: that is what makes undo possible, and
+      // undo is the reason the log exists.
+      tool.createCommand(doc, params);
+      const record = { id: `${id}-${applied.length}`, type: id, params };
+      doc.applyOperations([...doc.operations, record]);
+      applied.push(record);
+      row(`operation: ${id}`, `${doc.operations.length} in the log, canvas ` +
+          `${doc.canvas.getWidth()}×${doc.canvas.getHeight()}`, performance.now() - stepStarted);
+    }
+
+    const exportStarted = performance.now();
+    const out = await pie.exportDocument(doc, { format: 'png' });
+    const exportMs = performance.now() - exportStarted;
+    if (!(out instanceof Blob)) {
+      row('export', 'exportDocument did not return a Blob', exportMs, false);
+      exportInfoEl.textContent = 'export failed';
+      exportInfoEl.classList.add('failed');
+      return;
+    }
+    const head = new Uint8Array(await out.slice(0, 8).arrayBuffer());
+    const isPng = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+    row('export', `${(out.size / 1024).toFixed(1)} KB, magic ${isPng ? 'PNG' : 'not PNG'}`, exportMs, isPng);
+    await drawBlob(resultCanvas, out);
+    exportInfoEl.textContent = `Exported: ${(out.size / 1024).toFixed(1)} KB PNG` +
+      ` — ${applied.length} operations in ${exportMs.toFixed(1)} ms`;
+
+    undoBtn.disabled = applied.length === 0;
+    resetBtn.disabled = false;
+    runBtn.disabled = false;
+  }
+
+  async function undo() {
+    if (!applied.length) return;
+    undoBtn.disabled = true;
+    const started = performance.now();
+    applied = applied.slice(0, -1);
+    doc.applyOperations([...applied]);
+    const out = await pie.exportDocument(doc, { format: 'png' });
+    await drawBlob(resultCanvas, out);
+    row('undo', `${applied.length} operations left in the log, re-exported ` +
+        `${(out.size / 1024).toFixed(1)} KB`, performance.now() - started);
+    exportInfoEl.textContent = `Exported: ${(out.size / 1024).toFixed(1)} KB PNG after undo` +
+      ` — ${applied.length} operations`;
+    undoBtn.disabled = applied.length === 0;
+  }
+
+  async function reset() {
+    applied = [];
+    resultCanvas.getContext('2d').clearRect(0, 0, resultCanvas.width, resultCanvas.height);
+    exportInfoEl.textContent = '';
+    resetBtn.disabled = true;
+    undoBtn.disabled = true;
+    await init();
+  }
+
+  runBtn.addEventListener('click', () => { run().catch(error => {
+    row('run', String(error && error.message || error), null, false);
+    runBtn.disabled = false;
+  }); });
+  undoBtn.addEventListener('click', () => { undo().catch(error => row('undo', String(error), null, false)); });
+  resetBtn.addEventListener('click', () => { reset().catch(error => row('reset', String(error), null, false)); });
+
+  init().catch(error => row('init', String(error && error.message || error), null, false));
+</script>
+</html>

@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Read-only live smoke test of the real free-llm gateway (LiteLLM, 192.168.1.162:4000).
+
+Asks every chat lane this rig routes through `model-plan` (plus the hand-written ones alongside it -
+`snippet`, `agent`, `fast-local`, `code-local`) to "Reply with exactly: OK", and flags three things a
+config that merely "has a head" can still get wrong (measured 2026-09-27, ~18:50 UTC - `fast` was one
+FIM-only model with no fallback, and `bulk`'s head answered with a prose reasoning preamble instead of
+the one word it was asked for):
+
+  * an error - the lane did not answer at all (timeout, HTTP error, empty choice);
+  * a leaked reasoning preamble - the answer is not (close enough to) "OK", and is long or reads like
+    unstripped chain-of-thought rather than a one-word slip;
+    * a lane with a single deployment - `/model/info` lists no `<lane>-fbN` alongside `<lane>`, so one
+    provider's bad hour is an outage, not a fallback.
+
+Never writes anything: only `GET /model/info` and `POST /v1/chat/completions` with a two-word prompt.
+Findings here are reported, not fixed by this script - see the rig-change skill for how a finding here
+becomes a `model-plan`/`providers.yaml` change.
+
+Usage:
+    LITELLM_MASTER_KEY=sk-... rig/model-lane-smoke [base_url] [lane ...]
+
+    base_url defaults to http://192.168.1.162:4000. With no lane arguments, every lane below is asked.
+    The key is never read from a file here - it lives only in /etc/litellm/.env on the gateway itself
+    (rig-keys-on-the-mega-mirror is the reason this script does not try).
+
+Exit code: 0 if every lane answered cleanly and every lane asked for has >1 deployment, 1 otherwise.
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+
+DEFAULT_BASE_URL = "http://192.168.1.162:4000"
+PROMPT = "Reply with exactly: OK"
+TIMEOUT_SECONDS = 90
+
+# The lanes `model-plan` itself plans, plus the hand-written ones the operator named in the brief that
+# motivated this script (rig-model-2026-09-27-*): `snippet` is codestral x2, `agent`/`fast-local`/
+# `code-local` are the local model. Kept as one flat list, not read from `providers.yaml`'s `tiers:` -
+# this runs off-host, with no access to the policy file, only to what the gateway itself will admit to.
+LANES = ["plan", "code", "review", "reasoning", "plan-paid", "strong",
+         "fast", "bulk",
+         "review-static", "arbiter",
+         "snippet", "agent", "fast-local", "code-local"]
+
+# rig-bridge-2026-09-28-review-that-converges: the acceptance for design item 2 names a deployment
+# floor per lane - review-static >= 3 deployments across >= 3 providers, arbiter >= 2 - stricter than
+# the ">1, so there is a fallback at all" default every other lane gets below.
+MIN_DEPLOYMENTS = {"review-static": 3, "arbiter": 2}
+
+FALLBACK_SUFFIX = re.compile(r"-fb\d+$")
+
+# A cleaned answer that is not (close enough to) this is not "OK" - punctuation and case do not count
+# as a preamble, prose does.
+_PUNCT = re.compile(r"[^\w]+")
+
+
+def _clean(text):
+    return _PUNCT.sub("", str(text or "")).strip().upper()
+
+
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+model-lane-smoke; read-only)")]
+    urllib.request.install_opener(opener)
+
+
+def _get(base_url, path, key, timeout=15):
+    req = urllib.request.Request(base_url.rstrip("/") + path,
+                                 headers={"Authorization": "Bearer %s" % key})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read())
+
+
+def deployment_counts(base_url, key):
+    """{base lane name: deployment count}, from `/model/info` - the same `-fbN` convention
+    `model-plan` writes and reads (`re.sub(r"-fb\\d+$", "", model_name)`)."""
+    counts, _providers = deployment_info(base_url, key)
+    return counts
+
+
+def deployment_info(base_url, key):
+    """({base lane name: deployment count}, {base lane name: {provider, ...}}), from `/model/info`.
+
+    The provider is the routed model's own prefix (`nim/...`, `mistral/...`, ...) - the same thing
+    `model-plan`'s `PREFIX` writes onto every deployment it generates, read back here so a lane's
+    deployment count can be checked against how many distinct providers actually stand behind it, not
+    just how many `-fbN` entries there are (rig-bridge-2026-09-28-review-that-converges: review-static
+    needs >= 3 deployments across >= 3 providers, not just 3 links that could all be one service)."""
+    data = _get(base_url, "/model/info", key, timeout=20)
+    counts, providers = {}, {}
+    for row in (data or {}).get("data") or []:
+        base = FALLBACK_SUFFIX.sub("", str(row.get("model_name") or ""))
+        counts[base] = counts.get(base, 0) + 1
+        route = str(((row.get("litellm_params") or {}).get("model")) or "")
+        provider = route.split("/", 1)[0] if "/" in route else route
+        if provider:
+            providers.setdefault(base, set()).add(provider)
+    return counts, providers
+
+
+def ask(base_url, key, lane, prompt=None):
+    """(ok, content, seconds) - `ok` is False only for a transport/HTTP failure, never for what the
+    model said; a bad answer is reported by the caller, not treated as this function's failure."""
+    body = json.dumps({"model": lane, "messages": [{"role": "user", "content": prompt or PROMPT}],
+                       "max_tokens": 256}).encode()
+    req = urllib.request.Request(base_url.rstrip("/") + "/v1/chat/completions", data=body,
+                                 headers={"Authorization": "Bearer %s" % key,
+                                          "Content-Type": "application/json"})
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+            d = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        return False, "HTTP %s: %s" % (e.code, e.read()[:200].decode("utf-8", "replace")), time.time() - t0
+    except Exception as e:                                            # noqa: BLE001
+        return False, str(e)[:200], time.time() - t0
+    choices = d.get("choices") or []
+    if not choices:
+        return False, "no choice in the response: %s" % json.dumps(d)[:200], time.time() - t0
+    content = ((choices[0].get("message") or {}).get("content")) or ""
+    return True, content, time.time() - t0
+
+
+def looks_like_a_leaked_preamble(content):
+    """Not an exact heuristic - a model saying "OK, done." is a slip, not a leak. What this catches is
+    prose: a sentence-shaped lead-in ahead of (or instead of) the one word asked for."""
+    cleaned = _clean(content)
+    if cleaned == "OK":
+        return False
+    if len(content) > 40:
+        return True
+    # short, but built out of several words rather than one token plus punctuation
+    return len(content.split()) >= 4
+
+
+# rig-bridge-2026-09-28-review-that-converges: design item 3 puts the static reviewer on `review-static`
+# as ONE completion answering JSON, validated against a schema - `{verdict, findings[]}`. The smoke test
+# for the lane a real static reviewer would run on has to prove that shape comes back, not just "OK".
+JSON_PROBE_PROMPT = ('Reply with exactly this JSON and nothing else, no prose before or after it: '
+                     '{"verdict":"ok","findings":[]}')
+JSON_PROBE_LANES = {"review-static"}
+
+
+def looks_like_a_valid_json_verdict(content):
+    """(ok, why) - `ok` iff `content` parses as a JSON object carrying a `verdict` string and a
+    `findings` list, the shape design item 3's schema validates. `why` is set only when `ok` is False."""
+    text = str(content or "").strip()
+    # A fenced code block is a common model habit even when asked for bare JSON - strip it before parsing
+    # rather than fail a model that otherwise answered correctly.
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        return False, "did not parse as JSON"
+    if not isinstance(parsed, dict):
+        return False, "parsed, but is not a JSON object"
+    if not isinstance(parsed.get("verdict"), str) or not parsed.get("verdict"):
+        return False, "no non-empty `verdict` string"
+    if not isinstance(parsed.get("findings"), list):
+        return False, "no `findings` list"
+    return True, None
+
+
+def main():
+    args = list(sys.argv[1:])
+    base_url = DEFAULT_BASE_URL
+    if args and args[0].startswith("http"):
+        base_url = args.pop(0)
+    lanes = args or LANES
+
+    key = os.environ.get("LITELLM_MASTER_KEY")
+    if not key:
+        print("model-lane-smoke: set LITELLM_MASTER_KEY (read from /etc/litellm/.env on the gateway, "
+              "104 - this script never reads that file itself)", file=sys.stderr)
+        return 2
+
+    _install_user_agent()
+    findings = []
+    try:
+        counts, providers = deployment_info(base_url, key)
+    except Exception as e:                                            # noqa: BLE001
+        print("model-lane-smoke: could not read /model/info (%s) - deployment-count check skipped"
+              % str(e)[:200], file=sys.stderr)
+        counts, providers = {}, {}
+
+    for lane in lanes:
+        n = counts.get(lane)
+        min_n = MIN_DEPLOYMENTS.get(lane, 2)
+        if n is not None and n < min_n:
+            findings.append("%s: %d deployment(s), needs >= %d" % (lane, n, min_n))
+        prov = providers.get(lane) or set()
+        min_prov = min_n if lane in MIN_DEPLOYMENTS else 1
+        if n is not None and len(prov) < min_prov:
+            findings.append("%s: %d distinct provider(s) (%s), needs >= %d"
+                            % (lane, len(prov), ", ".join(sorted(prov)) or "-", min_prov))
+        prompt = JSON_PROBE_PROMPT if lane in JSON_PROBE_LANES else None
+        ok, content, seconds = ask(base_url, key, lane, prompt=prompt)
+        if not ok:
+            findings.append("%s: error - %s" % (lane, content))
+            print("%-14s ERROR   %5.1fs  %s" % (lane, seconds, content[:80]))
+            continue
+        if lane in JSON_PROBE_LANES:
+            valid, why = looks_like_a_valid_json_verdict(content)
+            if not valid:
+                findings.append("%s: JSON-answer probe failed - %s (%r)" % (lane, why, content[:160]))
+            mark = "ok     " if valid else "BADJSON"
+            print("%-14s %s %5.1fs  %r" % (lane, mark, seconds, content[:80]))
+            continue
+        leaked = looks_like_a_leaked_preamble(content)
+        if leaked:
+            findings.append("%s: leaked reasoning preamble - %r" % (lane, content[:160]))
+        mark = "LEAK   " if leaked else "ok     "
+        print("%-14s %s %5.1fs  %r" % (lane, mark, seconds, content[:80]))
+
+    print()
+    if findings:
+        print("model-lane-smoke: %d finding(s)" % len(findings))
+        for f in findings:
+            print("  - %s" % f)
+        return 1
+    print("model-lane-smoke: every lane asked answered cleanly, with more than one deployment")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

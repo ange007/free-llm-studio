@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""The writer -> reader table of the planner's module-level state (design 2.3 of docs/research/2026-10-12-model-plan-split-design.md).
+
+    rig/modelplan-state-map [--source FILE] [--json]
+
+With no `--source` the planner is read whole: the launcher (`model-plan`) and every module of `modelplan/`, as the code moves into the package.
+A singleton is found as a bare name (the launcher, `state.py`) and as `_state.NAME` (the moved modules).
+
+`model-plan` keeps its run state in module-level mutable objects (`BOOKED`, `HEAD_COUNT`, `EVIDENCE`, ...). Moving them to
+`modelplan/state.py` breaks the import cycle but not the dependency: data still flows from the function that fills a singleton to the
+ones that read it, often against the layering (`eligible` reads what `resolve_lane_rules` fills). This prints, for every singleton,
+which top-level defs write it (a mutating call, an item assignment or deletion, or a rebinding under `global`) and which only read it,
+so `state.py` can carry the table and a test can check it against the code. Nested functions count for the def that holds them.
+
+With `--json` the table is `{name: {"writers": [...], "readers": [...]}}`, sorted; tests/golden/state_map.json holds the committed one.
+"""
+import argparse
+import ast
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LITELLM = os.path.join(HERE, "..", "core", "litellm")      # the planner is part of the pinned core
+DEFAULT_SOURCE = os.path.join(LITELLM, "model-plan")
+
+SINGLETONS = (
+    "POLICY_CACHE BOOKED HEAD_COUNT NO_HEADROOM EVIDENCE DERIVED_FLOOR FLOORS LEARNED QUOTA_ROWS QUOTA_KINDS PROBE_REGIME "
+    "TOOLS_OPTIONAL_TIERS URGENT WIDEN_NOTES LANE_SUMMARY ADAPT_SLOW NO_FREE_LANES REQUEST_CAPPED STEPPED_OFF_WRITE _PREVIOUS "
+    "_USAGE_CACHE _JSON_CACHE _ENV_NAMES ROUTE_MISSING_SAID SERVED SERVED_WEEK DEGRADED OUTCOME_RANK OUTCOME_MOVES").split()
+MUTATORS = {"clear", "update", "add", "discard", "remove", "pop", "popitem", "setdefault", "append", "extend", "insert", "sort",
+            "difference_update", "intersection_update", "symmetric_difference_update"}
+
+
+def _parents(tree):
+    out = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            out[child] = node
+    return out
+
+
+def planner_source():
+    """The launcher and every module of the package, as one text (the table is by top-level def name, which the split keeps unique)."""
+    parts = []
+    with open(DEFAULT_SOURCE, encoding="utf-8") as fh:
+        parts.append(fh.read())
+    package = os.path.join(LITELLM, "modelplan")
+    for base, dirs, names in os.walk(package):
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+        for name in sorted(names):
+            if name.endswith(".py") and name != "state.py":
+                with open(os.path.join(base, name), encoding="utf-8") as fh:
+                    parts.append(fh.read())
+    return "\n".join(parts)
+
+
+def _singleton(node, watched):
+    """The singleton a node names: a bare `NAME`, or `_state.NAME` (how a moved module reaches it); else None."""
+    if isinstance(node, ast.Name) and node.id in watched:
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_state" and node.attr in watched:
+        return node.attr
+    return None
+
+
+def table(source):
+    tree = ast.parse(source)
+    parent = _parents(tree)
+    watched = set(SINGLETONS)
+    out = {name: {"writers": set(), "readers": set()} for name in SINGLETONS}
+    for top in tree.body:
+        if not isinstance(top, ast.FunctionDef):
+            continue
+        rebound = {n for node in ast.walk(top) if isinstance(node, ast.Global) for n in node.names}
+        for node in ast.walk(top):
+            name = _singleton(node, watched)
+            if name is None:
+                continue
+            up = parent.get(node)
+            write = False
+            if isinstance(up, ast.Attribute) and up.value is node and up.attr in MUTATORS and isinstance(parent.get(up), ast.Call):
+                write = True                                                       # NAME.clear(), NAME.update(...)
+            elif isinstance(up, ast.Subscript) and up.value is node and isinstance(up.ctx, (ast.Store, ast.Del)):
+                write = True                                                       # NAME[key] = ..., del NAME[key]
+            elif isinstance(node.ctx, ast.Store) and name in rebound:
+                write = True                                                       # global NAME; NAME = ...
+            elif isinstance(up, ast.AugAssign) and up.target is node:
+                write = True
+            out[name]["writers" if write else "readers"].add(top.name)
+    return {name: {"writers": sorted(rows["writers"]), "readers": sorted(rows["readers"] - rows["writers"])}
+            for name, rows in sorted(out.items())}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--source", default=None)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    if args.source:
+        with open(args.source, encoding="utf-8") as fh:
+            rows = table(fh.read())
+    else:
+        rows = table(planner_source())
+    if args.json:
+        print(json.dumps(rows, indent=1, sort_keys=True))
+        return 0
+    for name, row in rows.items():
+        print("%-22s writes: %s" % (name, ", ".join(row["writers"]) or "-"))
+        print("%-22s reads : %s" % ("", ", ".join(row["readers"]) or "-"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

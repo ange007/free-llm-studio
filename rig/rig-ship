@@ -1,0 +1,2584 @@
+#!/usr/bin/env -S python3 -I
+# -*- coding: utf-8 -*-
+"""rig-ship - ship one commit of this repo to the live rig, safely, in one command.
+
+    rig/rig-ship <sha> [--from <base-ref>] [--dry-run] [--yes] [--restart-units] [--allow-unmerged-core] [--json]
+    rig/rig-ship --parity [<ref>] [--json]      read-only: the md5 of every table target on every host against <ref> (default installed)
+    rig/rig-ship --rollback [<failed sha>]      build the rollback commit of a failed ship (see "Rollback" below); changes no ref, no host
+
+Run it INSIDE WSL (or on the hypervisor), never from Windows Git Bash: MSYS rewrites `/usr/local/bin/x` in
+an ssh argument into `C:/Program Files/Git/usr/local/bin/x`. Every remote command here goes as one quoted
+string, and the script refuses to start on a native Windows python.
+
+It replaces the hand-written per-change install scripts (5-10 minutes each, wrong twice). What it does:
+
+  1 plan      `git diff <base>..<sha> -- devtools-stacks` -> each changed file -> its live target(s), through
+              the ONE table below (TARGET_LISTS and friends). A file the table does not know is REFUSED, with a
+              list - it never guesses a destination. A live-owned state file, a baked image file and the like
+              are refused with the procedure that does own them. Exception: a file COPY'd into a compose stack's
+              image (a BAKED row of MANUAL_PREFIXES) is judged by `baked-files check` on CT 109, read-only: when the
+              stack's build-context md5 and the running container's md5 both equal the new blob the operator already
+              did the procedure by hand, so the file is planned as "installed by hand - verify only" (never written,
+              re-checked at VERIFY) and the rest of the commit ships; otherwise the refusal names the exact steps.
+  2 check     for every target, the live md5 must equal the file at <base> (else: live drift, refused, listed). A
+              target that is NEW in this change - a row this very commit adds to the table below, even for a repo
+              file that has long existed (filestore.py newly shipped to 104) - is judged against the table as it
+              stood at <base> (rig/rig-ship loaded from that commit): absent live is then "create", not drift;
+              the new files are staged under /root/stage-<sha8> on the target host and syntax-checked there
+              (python compile, bash -n, json); their md5 must equal the git blob (catches CRLF/attribute
+              conversion); rig-autodispatch.timer on CT 109 is stopped while CT 109 changes.
+  3 ship      each replaced file is backed up as <file>.bak-<date>-<sha8>, written through a temp file in the
+              same directory (mode and owner kept) and `mv`ed. `rigcore` (CT 109) and `modelplan` (LXC 104) go
+              through their own installers, run from the staged tree; one restart per affected service
+              (review-server; litellm only if a module the proxy imports changed); systemd units get a
+              daemon-reload and are NEVER enabled - the enable command is printed. A changed unit is not
+              restarted unless `--restart-units` is given; then each changed .service that is active with
+              Type=simple (a daemon, not a timer's oneshot) is restarted once and named. litellm.service is never
+              restarted that way - it goes through litellm-reload.
+  4 verify    a table (target, old md5 -> new md5 == source md5), Tracebacks in the oh-telegram and review-server
+              logs since the ship started, the panel's /api/now HTTP code, the gateway's liveliness.
+  5 record    `git branch -f installed <sha>`, push it to origin, `git reset --mixed installed` in the main
+              checkout, and the same move for CT 109's /mnt/mega/free-llm checkout through a git bundle.
+              It is REFUSED (before anything moves, and already before the ship writes a host) unless the main checkout's HEAD is
+              the old `installed` (detached, as it normally is) and the checkout has no index.lock: `reset --mixed` would
+              otherwise move whatever branch is checked out there. A failing step (branch, push, reset, bundle) is named and
+              the exit is 8, never 0. A batch with nothing to put on a host (docs, tests, rig-only commits, or only skipped files) skips
+              steps 3 and 4 and still does this step, after the same ancestry check.
+
+Moved source: a path under core/ (the pinned copy of the free-llm-core repo) and its old devtools-stacks/ path are one file
+(CORE_TO_OLD). Targets resolve from the old path; the base blob is read from whichever place held the file at <base>; a deleted
+copy whose twin exists at <sha> is a skip. If `core.pin` exists at <sha>, `<sha>:core` must be the tree it names (else exit 2),
+and when core/ changes the pinned commit is written to /etc/litellm/CORE_PIN on LXC 104 and read back. The three stdlib helpers of
+core/lib/ (envfile, filestore, pkginstall) keep the targets of the rig copies they equal; a core file never runs the rigcore installer;
+an installer whose every file only moved byte-equal is not run (nothing to lay), so adding a byte-equal core/ is "already" everywhere
+and writes nothing but CORE_PIN. The planner's installer is staged from core/litellm/ when the commit has core/ (devtools-stacks/litellm
+otherwise). Core files this rig never installs (CT 110's ollama-watchdog, the core's model-audit) are skips with a reason.
+Since design step 2 the old copies are deleted from the repo: CORE_TO_OLD only remembers where each file stood, so a ship still maps
+core/<p> onto the live targets of the old path, and the commit that deleted the copies is all skips ("moved to core/..."). Two files stay
+at both places, because the rigcore package imports them by name (rig-core/rigcore/common/filestore.py, rig-core/pkginstall.py), and two
+files of rig-core/ that no release holds (_movelib.py, shared-copies.json) are skips, so changing them runs no installer.
+
+Refused (exit 2) before any host is read or written, dry runs included:
+  - `installed` (and the `--from` base) is not an ancestor of <sha>: the commit was cut before a newer ship and would put the older
+    files back on the hosts. Merge `installed` into the branch, then ship the new head.
+  - `<sha>:core` exists and `core.pin` does not (a rollback removes both, and passes).
+  - core.pin's `commit` is not in the core checkout ($CORE_PIN_REPO, else ~/Domains/free-llm-core, found as rig/core-pin finds it), or its
+    tree is not the tree core.pin names, or it is not on that checkout's origin/main. `--allow-unmerged-core` waives the last test, and
+    the whole core-repository check when the checkout is not on this machine (an integration pin, or a ship from serv1).
+
+`--dry-run` does steps 1 and 2's read-only half (ssh `md5sum`, nothing written, nothing staged) and prints the plan.
+
+Guard: a data file (.json .yaml .yml .env .conf) is never installed into /usr/local/bin - a table row that maps one
+there is refused with a message (providers-registry.json once was mapped there; it is repo-owned and lives in
+/etc/litellm, see LIVE_DIR_OVERRIDE). To ship a changed providers-registry.json: it is a normal "write" row for 104
+(live /etc/litellm/providers-registry.json); rig-ship restarts nothing for it, only for a proxy module.
+
+Output: everything rig-ship says goes to STDOUT, nothing to stderr, and no child process (ssh, git) reads rig-ship's
+stdin, so the output can be piped or tee'd safely. Do the converse with care: never put rig-ship in a pipeline that
+feeds ssh (`rig-ship ... | ssh host`) - its report would arrive as that host's input. Run it alone, or `| tee log`.
+
+Hosts: serv1 (Proxmox, root@HV), CT 109 (devtools) and LXC 104 (gateway) through `pct exec` on serv1, and VM 105
+(app host, root@APP). On the hypervisor itself (`pct` on PATH) serv1 and the containers run locally. Override the
+addresses with RIG_SHIP_HV / RIG_SHIP_APPHOST.
+
+Exit codes say how far a ship got (rigship_journal.EXIT_TEXT): 0 shipped, verified and recorded; 1 hosts were written but VERIFY failed
+(or could not read the hosts back), `installed` not moved; 2 refused, nothing touched; 3 live drift, nothing touched; 4 usage or an
+unreadable host before any write; 5 another ship holds the lock; 6 failed while staging, no live file written; 7 a write, an installer or a
+restart failed, hosts may be partly changed (the journal lists the files); 8 shipped and verified but the record step failed or was refused.
+`--json` prints one JSON line per phase change (plan, check, stage, write, verify, record: running / ok / failed / refused) and a last
+`{"event": "result", "exit": N, "reached": <last phase>, "phases": {...}, "log": [...]}`; the human text goes into `log`. It needs --yes.
+
+Lock and journal (operator machine, $RIG_SHIP_STATE_DIR else ~/.local/state/rig-ship; rig/rigship_journal.py): a ship that writes holds an
+flock for its whole run - a second one exits 5 and names the holder. Every step is appended (fsynced) to journal.jsonl: begin, the phases,
+host_begin / host_end for each host with the files it was about to write (and which of them it creates), the dispatch timer's stop and
+start, end. A `begin` without an `end` while the lock is free is a DEAD ship: the next ship names it and closes it; if that ship may have
+stopped the dispatch timer it starts it again ONLY while the ship's dead-man is still waiting (SubState=waiting) - a dead-man that fired has
+started it, and a timer someone stopped on purpose since is left alone. When the timer must be started and will not, the ship exits 4 and
+`rig/rig-ship --close-stale` closes the dead entry by hand (no host touched; its files stay pending). Dry runs, --parity and --rollback take
+no lock and write no journal line.
+The dispatch timer (rig-autodispatch.timer on CT 109) is stopped only after a transient dead-man timer on CT 109 is armed
+(`systemd-run --on-active=30min --unit=rig-ship-deadman-<sha8> systemctl start rig-autodispatch.timer`), so a WSL crash mid-ship cannot
+leave dispatch stopped; the dead-man is armed again (a full window from then) before every host after the first and before litellm-reload,
+since the timeouts of one ship add up to about 57 minutes; a clean finish starts the timer and cancels the dead-man.
+After a failed ship (VERIFY, write, record, or dead) its files are PENDING: the next ship also drift-checks EVERY file the failed ship
+began to write, not only the files of its own diff, against its base (a file still holding the failed version is LIVE DRIFT, exit 3), until
+a ship ends 0.
+
+--parity: for every table target of <ref> (default installed) - files, installer-checked files and CORE_PIN - the md5 on the host against
+the md5 of the file in <ref>; prints the drifts (live differs / MISSING) and exits 3 when there are any, 4 when a host could not be read.
+It reads, never writes; `rig-ship installed --from installed --dry-run` reads no host (empty diff), this does.
+
+Rollback (a failed multi-commit ship, a file it created, a row it added): `rig/rig-ship --rollback [<failed sha>]` builds a commit whose
+TREE is installed^{tree} and whose PARENT is the failed sha (git commit-tree; no ref moves) and prints it with the files the failed ship
+created (from the journal) for manual removal. Remove those files by hand, then `rig/rig-ship <rollback sha> --from <failed sha> --dry-run`
+and `--yes`. The rollback commit deletes what the failed ship created; a deletion rig-ship would refuse is accepted only for a file the
+journal says that very ship created - or, with no journal, any file at all when the commit IS a rollback (its tree equals installed's) and
+installed never had the path - and only once it is gone from every host the table maps it to (still there: refused, with the list). A file
+the failed ship created as a NEW TARGET of an unchanged file is expected absent when the table of the commit being shipped does not map it.
+After the rollback is shipped `installed` contains the failed ship, so the feature branch must `git merge installed` before it ships again,
+and that merge reverts the feature: run `git revert <rollback sha>` right after it (--rollback prints the line).
+
+Self-check (first thing, before any git or host is touched; exit 2, dry runs included): this file and rig/guard-committed must equal their
+blobs in HEAD of the checkout they live in, and that checkout must not be MEGA-synced - ship from a ship/* worktree under .claude/worktrees or
+a detached worktree outside ~/Domains. The operator may pass `--from-synced-tree` to waive the second test only (rig/guard-committed).
+
+Never printed: keys, tokens (the panel token is read and used on CT 109 and goes no further).
+
+Isolated interpreter: the shebang is `python3 -I`, and `python3 rig/rig-ship` re-executes itself that way before anything else is imported -
+otherwise rig/ (the script's directory) is first on sys.path and a planted rig/json.py or rig/os.py would run, with the operator's keys, before
+the self-check. Its helper module is not read from disk but from the HEAD blob (`git cat-file`), the bytes the guard compared.
+"""
+import sys
+if not sys.flags.isolated and __name__ == "__main__":
+    try:
+        from posix import execv              # a builtin module: nothing in this directory can shadow it (unlike `os`)
+    except ImportError:                      # native Windows: main() refuses it below
+        execv = None
+    if execv:
+        execv(sys.executable, [sys.executable, "-I", __file__] + sys.argv[1:])
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from collections import namedtuple
+
+HV_ADDR = os.environ.get("RIG_SHIP_HV", "192.168.1.152")
+APP_ADDR = os.environ.get("RIG_SHIP_APPHOST", "192.168.1.247")
+HOST_ORDER = ("serv1", "105", "104", "109")           # the order a ship touches them; 109 (rigcore) last
+HOSTS = {
+    "serv1": {"addr": HV_ADDR, "ct": None, "label": "hypervisor serv1"},
+    "109": {"addr": HV_ADDR, "ct": 109, "label": "devtools CT 109"},
+    "104": {"addr": HV_ADDR, "ct": 104, "label": "gateway LXC 104"},
+    "105": {"addr": APP_ADDR, "ct": None, "label": "app host VM 105"},
+}
+REMOTE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # `pct exec` has no /usr/local/bin
+STATE_DIR_FOR = "/root/stage-"
+SD = "/etc/systemd/system"
+CANVAS_HOOKS = "/root/.openhands-canvas/hooks"
+PANEL_STATIC = "/usr/local/share/review-panel"
+PANEL_PAGES = PANEL_STATIC + "/pages"
+# agent-canvas bind-mounts this directory at /opt/rig-tools; its modules are read when the canvas starts.
+CANVAS_RIG_TOOLS = "/root/canvas-workspace/rig-tools"
+BRIDGE_LIVE = "/opt/stacks/oh-telegram/bridge.py"
+TOOLS_LIVE = "/opt/stacks/oh-telegram/data/tools"
+PKGINSTALL_104 = "/usr/local/lib/free-llm/pkginstall.py"
+AUTODISPATCH_TIMER = "rig-autodispatch.timer"
+PROXY_PORT_LIVELINESS = "http://127.0.0.1:4000/health/liveliness"
+PANEL_NOW = "http://127.0.0.1:8099/api/now"
+PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
+MEGA_CHECKOUT = "/mnt/mega/free-llm"
+HELPER_NAME = "rigship_journal.py"      # beside this file: the lock, the journal, the exit codes (guard-committed checks it too)
+
+# ======================================================================================================
+# THE TABLE. Derived 2026-10-18 from what exists on the hosts (md5 of every candidate file under
+# /usr/local/bin, /usr/local/lib[/free-llm], /etc/systemd/system, /etc/litellm, /usr/local/share/{review-panel,
+# oh-skills}, /etc/openhands, /root/.openhands-canvas/hooks on serv1, CT 109, LXC 104 and VM 105 against the
+# files of `installed`) and from rig/mcp/hosts.toml's deploy_parity rows. A name listed under several hosts is
+# installed on each of them. A name is the file's basename inside its repo directory.
+# ======================================================================================================
+TARGET_LISTS = {
+    "host-scripts": {
+        "serv1": """litellm-usage-push provider-request-carry rig-failed-units rig-apphost-guard rig-apphost-guard.service
+            rig-apphost-guard.timer rig-backup rig-backup-notify rig-backup-store.service rig-backup-store.timer
+            rig-backup-verify.service rig-backup-verify.timer rig-backup.service rig-backup.timer rig-carry-tools
+            rig-gateway-watch rig-guest-trim rig-guest-trim.service rig-guest-trim.timer rig-health-daily
+            rig-health-daily.service rig-health-daily.timer rig-health-morning.service rig-health-morning.timer
+            rig-host-memory rig-hv-pull rig-inventory
+            rig-nfs-stall-proof rig-notify-unit-failed rig-rest-server.service rig-serial-log rig-serial-log@.service rig-storage-guard
+            rig-storage-guard.service rig-storage-guard.timer rig-test-cap rig-update rig-update-status.service
+            rig-update-status.timer rig-vhost-nfs-guard rigguests.py""",
+        "109": """ai baked-files bridge-apply canvas-agent-profiles canvas-lane-follow canvas-llm-profiles
+            canvas-mcp-servers canvas-verify canvas-watch canvas-worker-profiles canvas-workspace-guard container-limits env-backup
+            envfile.py rig-failed-units goal-watch-quiesce goal-watch-run infra_fault.py kit-export last-chance-key merge-crosscheck
+            merge-crosscheck.service merge-crosscheck.timer model-outcomes model-outcomes.service model-outcomes.timer route-verdicts
+            model-watch-notify oh-apply-config oh-context-meter oh-hooks-apply oh-provision oh-skills-lint
+            oh-skills-snapshot-patch.py oh-suffix-patch.py oh-verify-infra oh-workspace-scan.py oh-workspace-skill
+            pilot-room-flag plan-coverage project-brief project-map project-notes-publish project-shapes
+            review-server review-unsettle rig-autodispatch rig-backup rig-backup-verify.service
+            rig-backup-verify.timer rig-backup.service rig-backup.timer rig-dirt rig-idle-alarm
+            rig-inventory-local rig-mirror-drift rig-overseer overseer_drafts.py overseer_facts.py rig-root-sane rig-setting rig-stale-holds
+            rig-worktree-gc rig-worktree-gc.service rig-worktree-gc.timer rig_origin.py rigconf.py room-failures
+            room-failures-digest.service room-failures-digest.timer room-failures.service room-failures.timer
+            room-outcome-audit room-preview-gc room-superseded-close room-superseded-close.service
+            room-superseded-close.timer room-tool-block room_keys.py shadow-diff shadow-log shadow-mirror shadow-resolve
+            shadow-restore shadow-snap shadow-status shared-checkout-write-watch shared-map-gen site-watch
+            sk-worktree-rooms sk-worktree-rooms.service sk-worktree-rooms.timer stack-update.sh stacks-backup
+            state-backup task-forge""",
+        "104": """envfile.py rig-failed-units rig-backup rig-backup-verify.service rig-backup-verify.timer rig-backup.service
+            rig-backup.timer rig-inventory-local rig-stale-holds rigconf.py""",
+        "105": """envfile.py mega-revert-watch rig-failed-units rig-backup rig-backup-offsite-watch.service rig-backup-offsite-watch.timer
+            rig-backup-verify.service rig-backup-verify.timer rig-backup.service rig-backup.timer
+            rig-inventory-local rig-tree-skeletons rigconf.py shared-perms-guard""",
+    },
+    "systemd": {
+        "serv1": """litellm-usage-push.service litellm-usage-push.timer rig-host-memory.service rig-host-memory.timer
+            rig-hv-pull.service rig-hv-pull.timer rig-failed-units.service rig-failed-units.timer rig-notify@.service
+            rig-nfs-stall-proof.service rig-nfs-stall-proof.timer rig-test-cap.service rig-test-cap.timer""",
+        "109": """canvas-lane-follow.service canvas-lane-follow.timer canvas-watch.service canvas-watch.timer
+            canvas-workspace-guard.service canvas-workspace-guard.timer container-limits.service container-limits.timer conv-retire.service conv-retire.timer env-backup.service
+            env-backup.timer goal-watch-job@.service goal-watch.service goal-watch.timer mcp-health.service
+            mcp-health.timer model-watch-notify.service model-watch-notify.timer oh-context-meter.service
+            oh-context-meter.timer oh-skills-sync.path oh-skills-sync.service
+            project-map.service project-map.timer project-notes.service project-notes.timer review-server.service
+            rig-autodispatch.service rig-autodispatch.timer rig-idle-alarm.service rig-idle-alarm.timer
+            rig-measure-job@.service rig-mirror-drift.service rig-mirror-drift.timer rig-notify@.service
+            rig-overseer.service rig-overseer.timer rig-stale-holds.service rig-stale-holds.timer
+            room-outcome-audit.service room-outcome-audit.timer shadow-mirror.service shadow-mirror.timer
+            shadow-snap.service shadow-snap.timer shared-checkout-write-watch.service
+            shared-checkout-write-watch.timer shared-map.service shared-map.timer site-watch.service site-watch.timer
+            stack-update.service stack-update.timer stacks-backup.service stacks-backup.timer state-backup.service
+            state-backup.timer rig-failed-units.service rig-failed-units.timer""",
+        "104": """rig-failed-units.service rig-failed-units.timer litellm-engine-watch.service litellm-unpin.service litellm-unpin.timer litellm.service
+            model-autoroute-apply.service model-autoroute-apply.timer model-autoroute-check.service
+            model-autoroute-check.timer model-autoroute-refresh.service model-autoroute-refresh.timer
+            model-bench-refresh.service model-bench-refresh.timer
+            model-daily-cap.service model-daily-cap.timer model-deny-recheck.service
+            model-deny-recheck.timer model-guard-sweep.service model-guard-sweep.timer model-guard.service
+            model-guard.timer model-health.service model-health.timer model-prune.service model-prune.timer
+            model-refusals.service model-refusals.timer model-repair.service model-repair.timer model-watch.service
+            model-watch.timer model-widen.service model-widen.timer quota-watch.service quota-watch.timer
+            rig-api.service rig-health.service rig-health.timer rig-stale-holds.service rig-stale-holds.timer
+            measured-rating.service measured-rating.timer""",
+        "105": """mega-revert-watch.service mega-revert-watch.timer shared-perms-guard.service
+            shared-perms-guard.timer rig-failed-units.service rig-failed-units.timer rig-notify@.service""",
+    },
+    "litellm": {
+        "serv1": "rig-notify",
+        "109": "provider_map.py rig-inventory-local rig-notify",
+        "104": """budget_gate.py callers.py capability_carry.py chain-audit chain_deadline.py cooldown_bound.py copilot-signin
+            copilot_quota.py free_tier.py gateway_store.py key_health.py lane_demand.py lane_policy.py lane_roles.py lane_served.py
+            day_window.py lane_wait.py lane_chain.py room_sticky.py room_switches.py last-chance-scrub last-chance-scrub.service last-chance-scrub.timer last_chance.py
+            last_chance_gate.py latency_plan.py lead_gate.py lead_lane.py litellm-engine-watch litellm-memory-watch
+            litellm-memory-watch.service litellm-reload litellm-snapshot litellm-unpin live_timeout.py llm-stats
+            llm-verify local_window.py model-advise measured_rating.py allowance-rename providers-registry.json litellm-reload-recheck.service litellm-reload-recheck.timer
+            model-autoroute model-budget model-catalog model-context-bench
+            model-cooldowns model-daily-cap model-guard model-health model-probe model-prune model-refresh
+            model-refusals model-reliability model-repair model-score model-setup model-usage model-usage-json
+            model-value model-watch model-widen modelplan-install nim-triage oh-model-audit oh-model-bench
+            openrouter-tools-declared plan_gate.py plan_limits.py policy-drift provider-apply provider-audit
+            provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
+            quota-replan.service quota-replan.timer quota-watch quota_gate.py quota_rows.py quota_state.py
+            cache_share.py rating_match.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
+            rig-unit-failed stream_deadline.py strip_thinking.py tool_probe.py workstation-key""",
+        "105": "rig-inventory-local",
+    },
+    "app-host-scripts": {
+        "109": "rig-test-env slotenv.py",
+        "105": """app-vendor-guard app-vendor-guard.service app-vendor-guard.timer
+            proj-test project-dir-perms-guard project-dir-perms-guard.service project-dir-perms-guard.timer
+            projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
+            rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
+            shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
+            sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
+            sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
+            sk-worktree sk_wsprep.py slotenv.py""",
+    },
+    "canvas-workspace": {
+        "109": """obs-cap.py hooks-dispatch.py skill-on-tool.py git-guard.py record-dirt.py deny-npm-install.py
+            deny-test-runner.py deny-main-tree-writes.py deny-db-reset.py obs-cap-guard.py
+            deny-canonical-tree-writes.py deny-shared-checkout-writes.py deny-git-writes.py deny-generated-reads.py
+            outline.py dedupe-reads.py deny-project-root-ops.py obs_trim.py big-read-guard.py oh-model-bench""",
+    },
+}
+
+# Where a name lives when it is not the default of its kind. (repo dir, host, name) -> live directory.
+LIVE_DIR_OVERRIDE = {
+    ("host-scripts", "109", "envfile.py"): "/usr/local/lib",
+    ("host-scripts", "109", "rigconf.py"): "/usr/local/lib",
+    ("host-scripts", "109", "oh-skills-snapshot-patch.py"): "/usr/local/lib",
+    ("host-scripts", "109", "oh-suffix-patch.py"): "/usr/local/lib",
+    ("host-scripts", "109", "oh-workspace-scan.py"): "/usr/local/lib",
+    ("host-scripts", "109", "infra_fault.py"): "/usr/local/lib/free-llm",
+    ("host-scripts", "109", "rig_origin.py"): "/usr/local/lib/free-llm",
+    ("host-scripts", "109", "room_keys.py"): "/usr/local/lib/free-llm",
+    ("host-scripts", "109", "overseer_drafts.py"): "/usr/local/lib/free-llm",
+    ("host-scripts", "109", "overseer_facts.py"): "/usr/local/lib/free-llm",
+    ("host-scripts", "104", "envfile.py"): "/etc/litellm",
+    ("host-scripts", "104", "rigconf.py"): "/etc/litellm",
+    ("host-scripts", "105", "envfile.py"): "/usr/local/lib",
+    ("host-scripts", "105", "rigconf.py"): "/usr/local/lib",
+    ("litellm", "109", "provider_map.py"): "/usr/local/lib/free-llm",
+    ("litellm", "104", "budget_gate.py"): "/usr/local/lib/free-llm",
+    ("litellm", "104", "prune_guard.py"): "/usr/local/lib/free-llm",
+    ("litellm", "104", "rating_match.py"): "/usr/local/lib/free-llm",
+    ("litellm", "104", "providers-registry.json"): "/etc/litellm",
+    ("litellm", "104", "tool_probe.py"): "/usr/local/lib/free-llm",
+    ("canvas-workspace", "109", "oh-model-bench"): "/usr/local/bin",
+}
+
+# Single files with their own rule. path -> Res (built below, after the Res type).
+# Whole-directory and by-name rules that are not "a name in a host's list":
+REVIEW_PANEL_ASSETS = ("panel.js", "panel.css", "review.js", "review.css", "cards.js", "taskctl.js", "dash.css",
+                       "uplot.min.js", "uplot.min.css")
+ETC_OPENHANDS = ("system-suffix.md", "worker-suffix.md", "worker-tool-profiles.json")
+OH_TELEGRAM_TOOLS = ("conv-retire.py", "mcp-health.py")
+
+# Live-owned state: written by the gateway's own tools, so the repo copy is a record, never an input.
+STATE_FILES = ("config.yaml", "providers.yaml", "model-catalog.json", "guard.json",
+               "usage.json", "bench.json", "bench-big.json", "probe.json", "quality-index.json", "health.json",
+               "reliability.json", "providers-state.json")
+
+# Known and deliberately not shipped. A changed file here is a note in the plan, not a refusal.
+NOT_LIVE = """systemd/litellm.service.d/10-memory-max.conf host-scripts/oh-pending-flush host-scripts/oh-sandbox-reap host-scripts/oh-conversation-monitor
+    host-scripts/code-index host-scripts/rig-stack-env host-scripts/oh-topology-skill host-scripts/dash-page.html
+    litellm/provider-upstream litellm/model-bootstrap litellm/llm-agent litellm/litellm-local-fixes
+    systemd/oh-sandbox-reap.service systemd/oh-sandbox-reap.timer systemd/oh-conversation-monitor.service
+    systemd/oh-conversation-monitor.timer systemd/oh-pending-flush.service systemd/oh-pending-flush.timer"""
+NOT_LIVE_REASON = "no live copy on serv1/109/104/105 (retired or never installed, scan 2026-10-18)"
+
+# Known and refused: a procedure other than "copy the file" owns these. path prefix (under devtools-stacks/) -> why.
+# A row marked BAKED names a compose stack under /opt/stacks on CT 109 whose files are COPY'd into its image: the operator copies the
+# file and runs `baked-files sync`, and rig-ship then PROVES it with `baked-files check` (build-context md5 and the running container's
+# md5 both equal the new blob) - such a file is "installed by hand", verified and never written; anything less keeps the refusal.
+# The other rows (the sandbox image's /usr/local/lib/rig, Dockerfiles, compose files) have no such check, so they stay refused.
+BAKED = "baked"
+MANUAL_PREFIXES = (
+    ("serverkit-mcp/", "a stack whose server.py is COPY'd into its image: copy it, then `baked-files sync` on CT 109", BAKED),
+    ("conversation-mcp/", "a stack whose server.py is COPY'd into its image: copy it, then `baked-files sync` on CT 109", BAKED),
+    ("websearch-mcp/", "a stack whose server.py is COPY'd into its image: copy it, then `baked-files sync` on CT 109", BAKED),
+    ("snippet-mcp/", "a stack whose code is COPY'd into its image: copy it, then `baked-files sync` on CT 109", BAKED),
+    ("oh-telegram/Dockerfile", "the oh-telegram image: `docker compose up -d --build` on CT 109"),
+    ("oh-telegram/compose.yaml", "the oh-telegram stack: `docker compose up -d` on CT 109"),
+    ("oh-telegram/data/", "runtime state of the bridge, not code"),
+    ("oh-subagents/", "rendered into /root/.openhands-canvas/agents by oh-provision / oh-hooks-apply, not copied"),
+    ("canvas-workspace/hooks.json", "rendered into the canvas hook config by oh-hooks-apply"),
+    ("canvas-workspace/ai_command.py", "baked into the agent sandbox image (/usr/local/lib/rig)"),
+    ("canvas-workspace/ai-tasks.json", "baked into the agent sandbox image (/usr/local/lib/rig)"),
+    ("canvas-workspace/gen-image", "baked into the agent sandbox image"),
+    ("canvas-workspace/ctags-into-sandbox", "baked into the agent sandbox image"),
+    ("canvas-workspace/sudoers-openhands", "a sudoers file: visudo-check it and place it by hand"),
+    ("etc-openhands/", "a per-host config the rig renders; ship by hand"),
+    ("host-scripts/rig.conf", "per-host /etc/rig.conf (differs on every host)"),
+    ("host-scripts/rig-backup-verify-store.conf", "per-host backup config"),
+    ("litellm/90-timeout-stop.conf", "a systemd drop-in of litellm.service on 104: place and daemon-reload by hand"),
+    ("litellm/92-memory-max.conf", "a systemd drop-in of litellm.service on 104: place and daemon-reload by hand"),
+    ("litellm/litellm-memory-watch.default", "an /etc/default file on 104"),
+    ("litellm/ollama-watchdog", "lives on local-model CT 110, outside rig-ship"),
+    ("systemd/ollama", "lives on local-model CT 110, outside rig-ship"),
+    ("app-stacks/", "compose stacks on VM 105: `docker compose` there"),
+    ("app-host-scripts/images/", "docker image contexts on VM 105: rebuild the image"),
+    ("agent-canvas/", "a compose stack: `docker compose` on CT 109"),
+    ("openhands/", "a compose stack: `docker compose` on CT 109"),
+    ("openhands-canvas/", "canvas skills, installed by oh-provision"),
+    ("playwright-mcp/", "a compose stack: `docker compose` on CT 109"),
+    ("proxy/", "the traefik stack: `docker compose` on CT 109"),
+    ("searxng/", "a compose stack: `docker compose` on CT 109"),
+    ("ntfy/", "a compose stack: `docker compose` on CT 109"),
+    ("local-model/", "local-model CT 110, outside rig-ship"),
+    ("rig-backup.d/", "backup definitions under /etc on each host: ship by hand"),
+)
+DOC_SUFFIXES = (".example", ".example.yaml")
+DOC_NAMES = ("README.md", "AGENTS.md", "README-mega-sync.md")
+SKIP_NAMES = ("inventory-devtools.json", "inventory-docker.json", ".guard-test.py")
+SKIP_NAME_REASON = {"inventory-devtools.json": "generated inventory record", "inventory-docker.json": "generated inventory record",
+                    ".guard-test.py": "a test kept beside the gateway files, not installed"}
+
+ROOT_PREFIX = "devtools-stacks/"
+
+# ---- the core at core/ (design 2026-10-18, step 1d) -------------------------------------------------------------
+# The gateway half of the rig is moving from devtools-stacks/ to a pinned copy of the free-llm-core repo at core/. Until the
+# switch is done a file exists at ONE of two places, and rig-ship must treat both as the same file: its targets come from the old
+# path, its base blob is read from whichever place held it at <base>, and a deleted copy whose twin exists at <sha> is a skip.
+CORE_PREFIX = "core/"
+# THE mapping, core layout -> the old rig layout (paths under core/ and under devtools-stacks/). The longest matching core side
+# wins; a core side that does not end in "/" names one file. It matches the tree of the free-llm-core repo: litellm/ (tools and
+# gateway modules), lib/ (shared helpers), systemd/ (units), policy/ (the example registry). The helpers env.py and notify.py
+# of lib/ sat in litellm/lib/ in the rig; three more lib/ files (envfile, filestore, pkginstall) sat with the rig's own code, where the
+# rig keeps them as checked copies after the switch; every other lib/ file sat beside the tools in litellm/.
+CORE_TO_OLD = (
+    ("lib/env.py", "litellm/lib/env.py"),
+    ("lib/notify.py", "litellm/lib/notify.py"),
+    ("lib/envfile.py", "host-scripts/envfile.py"),
+    ("lib/filestore.py", "rig-core/rigcore/common/filestore.py"),
+    ("lib/pkginstall.py", "rig-core/pkginstall.py"),
+    ("litellm/", "litellm/"),
+    ("lib/", "litellm/"),
+    ("systemd/", "systemd/"),
+    ("policy/", "litellm/"),
+)
+# What a core path can be without ever being installed: the core's own docs, tests, quickstart, install tooling and records, and its
+# root files.
+CORE_NOT_INSTALLED = ("docs/", "tests/", "quickstart/", "measurements/", ".github/", "install/")
+# Core files this rig never installs, each with the reason (a core file in no row and not here is refused: unknown is not "skip").
+CORE_NOT_SHIPPED = {
+    "litellm/ollama-watchdog": "lives on local-model CT 110, outside rig-ship",
+    "systemd/ollama-watchdog.service": "lives on local-model CT 110, outside rig-ship",
+    "systemd/ollama-watchdog.timer": "lives on local-model CT 110, outside rig-ship",
+    "litellm/model-audit": "the core's stand-in for oh-model-audit, which is what this rig runs (a fresh core install only)",
+}
+CORE_PIN_FILE = "core.pin"                                # at the repo root; its `tree` line is the git tree hash of core/
+CORE_PIN_LIVE = "/etc/litellm/CORE_PIN"                   # on 104: the deployed core commit, one line
+UNIT_SUFFIXES = (".service", ".timer", ".path")
+# A file of these kinds is data, never a program: it must not sit in an executable directory.
+DATA_SUFFIXES = (".json", ".yaml", ".yml", ".env", ".conf")
+BIN_DIR = "/usr/local/bin"
+# Never restarted by --restart-units: the proxy has its own guarded path (litellm-reload).
+NEVER_RESTART_UNITS = ("litellm.service",)
+
+# A restart that a changed file implies. (host, live path) -> unit. Everything else runs fresh from a timer or a call.
+RESTART_ON_WRITE = {("109", "/usr/local/bin/review-server"): "review-server"}
+# The proxy restarts only through litellm-reload, and only for a module the proxy imports.
+LITELLM_MODULE_DIR = "/etc/litellm"
+LITELLM_LIB_DIR = "/usr/local/lib/free-llm"
+LITELLM_CONFIG_PATH = "devtools-stacks/litellm/config.yaml"
+LITELLM_SOURCE_DIR = "devtools-stacks/litellm/"
+LITELLM_SOURCE_DIRS = (LITELLM_SOURCE_DIR, "core/litellm/", "core/lib/")     # where the gateway's modules live (the core's two included)
+
+UNREACHABLE = "unreachable"
+Target = namedtuple("Target", "host live role")           # role: "write" | "check" (an installer writes it; we compare)
+Res = namedtuple("Res", "kind targets installers reason")  # kind: "files" | "skip" | "refuse"
+Item = namedtuple("Item", "path status host live role")
+# core_pin: the commit CORE_PIN must hold, or None; inst_paths: installer -> the changed paths that name it (None: not recorded)
+Plan = namedtuple("Plan", "items installers refusals skips core_pin inst_paths", defaults=(None, None))
+
+
+def _names(block):
+    return block.split()
+
+
+def _default_dir(srcdir, name):
+    if name.endswith(UNIT_SUFFIXES):
+        return SD
+    if srcdir == "litellm":
+        return LITELLM_MODULE_DIR if name.endswith(".py") else "/usr/local/bin"
+    if srcdir == "app-host-scripts":
+        return "/usr/local/lib" if name.endswith((".py", ".cjs", ".sh")) else "/usr/local/bin"
+    if srcdir == "canvas-workspace":
+        return CANVAS_HOOKS
+    return "/usr/local/bin"
+
+
+def _build_name_index():
+    idx = {}
+    for srcdir, hosts in TARGET_LISTS.items():
+        for host, block in hosts.items():
+            for name in _names(block):
+                live_dir = LIVE_DIR_OVERRIDE.get((srcdir, host, name), _default_dir(srcdir, name))
+                idx.setdefault(ROOT_PREFIX + srcdir + "/" + name, []).append(Target(host, live_dir + "/" + name, "write"))
+    return idx
+
+
+NAME_INDEX = _build_name_index()
+
+# Single files that more than one thing owns.
+EXACT = {
+    ROOT_PREFIX + "oh-telegram/bridge.py": Res("files", [Target("109", BRIDGE_LIVE, "check")], ("rigcore",), ""),
+    ROOT_PREFIX + "oh-telegram/goal-watch.py": Res("files", [Target("109", TOOLS_LIVE + "/goal-watch.py", "check")], ("rigcore",), ""),
+    ROOT_PREFIX + "rig-core/pkginstall.py": Res("files", [Target("104", PKGINSTALL_104, "write")], ("rigcore",), ""),
+    ROOT_PREFIX + "litellm/model-plan": Res("files", [Target("104", "/usr/local/lib/free-llm/modelplan/_entry.py", "check")], ("modelplan",), ""),
+    ROOT_PREFIX + "litellm/model-plan-launcher": Res("files", [Target("104", "/usr/local/bin/model-plan", "write")], (), ""),
+}
+# Two files of rig-core/ that no release holds (the rigcore release is rigcore/, moves.json, bridge.py and goal-watch.py): the move tool's library
+# (a development tool, run in a checkout) and the list of places a shared helper is copied (data that tests read). A change to either must not
+# run the rigcore installer, which swaps a release and restarts review-server and oh-telegram for nothing.
+for _n, _why in (("_movelib.py", "the library of rig/rigcore-move, a development tool run in a checkout"),
+                 ("shared-copies.json", "the list of places a shared helper is copied to: data that tests read, installed nowhere")):
+    EXACT[ROOT_PREFIX + "rig-core/" + _n] = Res("skip", [], (), "%s; not part of the rigcore release" % _why)
+for _n in OH_TELEGRAM_TOOLS:
+    EXACT[ROOT_PREFIX + "oh-telegram/" + _n] = Res("files", [Target("109", TOOLS_LIVE + "/" + _n, "write")], (), "")
+for _n in REVIEW_PANEL_ASSETS:
+    EXACT[ROOT_PREFIX + "review-panel/" + _n] = Res("files", [Target("109", PANEL_STATIC + "/" + _n, "write")], (), "")
+for _n in ETC_OPENHANDS:
+    EXACT[ROOT_PREFIX + "etc-openhands/" + _n] = Res("files", [Target("109", "/etc/openhands/" + _n, "write")], (), "")
+# measured_rating reads its test set from `rating-set/` beside itself.
+for _n in ("set.json", "review.json"):
+    EXACT[ROOT_PREFIX + "litellm/rating-set/" + _n] = Res("files", [Target("104", "/etc/litellm/rating-set/" + _n, "write")], (), "")
+# The hook plumbing of the core (design 2026-10-18, W1): its stdlib helpers beside the other shared gateway libraries,
+# and the rig-owned hooks.env that tells every core tool which program to notify through.
+for _n in ("env.py", "notify.py"):
+    EXACT[ROOT_PREFIX + "litellm/lib/" + _n] = Res("files", [Target("104", LITELLM_LIB_DIR + "/" + _n, "write")], (), "")
+EXACT[ROOT_PREFIX + "litellm/hooks.env"] = Res("files", [Target("104", "/etc/litellm/hooks.env", "write")], (), "")
+# The rig's half of the core's units (design 2026-10-18, W6): a core unit does not name who to tell when it fails; this
+# rig adds `OnFailure=rig-notify@%n.service` as a drop-in. The drop-in directory does not exist until the first ship.
+ONFAILURE_DROPIN_UNITS = ("last-chance-scrub", "litellm-memory-watch", "litellm-reload-recheck", "quota-replan",
+                          "litellm-engine-watch")
+for _n in ONFAILURE_DROPIN_UNITS:
+    EXACT[ROOT_PREFIX + "systemd/rig-dropins/%s.service.d/10-rig-onfailure.conf" % _n] = Res(
+        "files", [Target("104", "%s/%s.service.d/10-rig-onfailure.conf" % (SD, _n), "write")], (), "")
+# Every other service the tables ship (rig-host-2026-10-03-a-failed-unit-on-devtools-tells-nobody): ONE source file, laid as
+# `<unit>.d/10-rig-onfailure.conf` for every `.service` name of every host's lists, so a unit has its failure hook the day the
+# table learns it - no per-unit hand list. The core's five units above keep their own files (their seam with the core repo);
+# the notifier template must not hook itself (a failed notice would notify about the failed notice).
+ONFAILURE_SHARED = ROOT_PREFIX + "systemd/rig-dropins/rig-onfailure.conf"
+ONFAILURE_EXEMPT = ("rig-notify@.service",) + tuple(_n + ".service" for _n in ONFAILURE_DROPIN_UNITS)
+
+
+def onfailure_targets():
+    """[Target]: the shared drop-in of every service named in TARGET_LISTS, once per (host, unit). Pure."""
+    out, seen = [], set()
+    for hosts in TARGET_LISTS.values():
+        for host, block in hosts.items():
+            for name in _names(block):
+                if name.endswith(".service") and name not in ONFAILURE_EXEMPT and (host, name) not in seen:
+                    seen.add((host, name))
+                    out.append(Target(host, "%s/%s.d/10-rig-onfailure.conf" % (SD, name), "write"))
+    return out
+
+
+EXACT[ONFAILURE_SHARED] = Res("files", onfailure_targets(), (), "")
+# rig-host-2026-09-22-the-canvas-can-start-bound-to-an-empty-directory: the two "wait for the project tree" drop-ins. A drop-in
+# changes nothing until the manager reloads (daemon-reload is done by the ship) and nothing is restarted: pve-container@109 and
+# docker.service pick theirs up on their next start, which is the point (a ship must never restart the guest or the daemon).
+for _host, _unit in (("serv1", "pve-container@109.service"), ("109", "docker.service")):
+    EXACT[ROOT_PREFIX + "systemd/%s.d/10-wait-for-mega.conf" % _unit] = Res(
+        "files", [Target(_host, "%s/%s.d/10-wait-for-mega.conf" % (SD, _unit), "write")], (), "")
+# The helpers a core tool imports by bare name (design W9): beside the tool, else in $FREE_LLM_LIB. The gateway's CLI tools live in
+# /usr/local/bin, so on 104 each helper is in /usr/local/lib/free-llm as well as in /etc/litellm (the proxy's gateway_store imports
+# the one beside it). One repo file, byte-identical everywhere (devtools-stacks/rig-core/shared-copies.json lists the places).
+NAME_INDEX[ROOT_PREFIX + "host-scripts/envfile.py"].append(Target("104", LITELLM_LIB_DIR + "/envfile.py", "write"))
+EXACT[ROOT_PREFIX + "rig-core/rigcore/common/filestore.py"] = Res("files", [
+    Target("104", "/etc/litellm/filestore.py", "write"), Target("104", LITELLM_LIB_DIR + "/filestore.py", "write"),
+    Target("105", "/usr/local/lib/filestore.py", "write"), Target("109", "/usr/local/lib/filestore.py", "write"),
+    Target("serv1", "/usr/local/lib/filestore.py", "write")], ("rigcore",), "")   # serv1: rig-failed-units
+EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
+EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
+    "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")
+
+
+def core_to_old(path):
+    """core/<p> -> the devtools-stacks/ path the same file had in the old rig layout, or None (no row in CORE_TO_OLD). Pure."""
+    rel = path[len(CORE_PREFIX):]
+    best = None
+    for core_side, old_side in CORE_TO_OLD:
+        hit = rel == core_side if not core_side.endswith("/") else rel.startswith(core_side)
+        if hit and (best is None or len(core_side) > len(best[0])):
+            best = (core_side, old_side)
+    if best is None:
+        return None
+    core_side, old_side = best
+    return ROOT_PREFIX + (old_side if not core_side.endswith("/") else old_side + rel[len(core_side):])
+
+
+def old_to_core(path):
+    """devtools-stacks/<p> -> [core/<q>]: every core path CORE_TO_OLD maps back onto it (not shadowed by a longer row). Pure."""
+    if not path.startswith(ROOT_PREFIX):
+        return []
+    rel = path[len(ROOT_PREFIX):]
+    out = []
+    for core_side, old_side in CORE_TO_OLD:
+        if old_side.endswith("/"):
+            cand = core_side + rel[len(old_side):] if rel.startswith(old_side) else None
+        else:
+            cand = core_side if rel == old_side else None
+        if cand is not None and core_to_old(CORE_PREFIX + cand) == path and CORE_PREFIX + cand not in out:
+            out.append(CORE_PREFIX + cand)
+    return out
+
+
+def counterparts(path):
+    """The same file at its other place: core/<p> -> [its old path], devtools-stacks/<p> -> [its core paths]. Pure."""
+    if path.startswith(CORE_PREFIX):
+        old = core_to_old(path)
+        return [old] if old else []
+    return old_to_core(path)
+
+
+def resolve_core(path):
+    """A path under core/: its targets are those of the old path it maps to; what is never installed is a skip. Pure."""
+    rel = path[len(CORE_PREFIX):]
+    name = rel.rsplit("/", 1)[-1]
+    if ".bak-" in name or "__pycache__/" in rel or name.endswith(".pyc"):
+        return Res("skip", [], (), "a backup copy or bytecode, not installed")
+    if "/" not in rel or rel.startswith(CORE_NOT_INSTALLED):
+        return Res("skip", [], (), "a core document, test or record, not installed on a host")
+    if rel in CORE_NOT_SHIPPED:
+        return Res("skip", [], (), CORE_NOT_SHIPPED[rel])
+    old = core_to_old(path)
+    if old is None:
+        return Res("refuse", [], (), "core/%s is in no CORE_TO_OLD row (unknown destination; add the row once you know where it lives)" % rel)
+    res = resolve(old)
+    if res.kind == "refuse":
+        return Res("refuse", [], (), "%s (as %s)" % (res.reason, old))
+    # The rigcore installer's source is rig-core/ (the rig's own checked copy of a shared helper), never core/: a core file does not
+    # run it, whatever the old path of the same file does.
+    return res._replace(installers=tuple(i for i in res.installers if i != "rigcore"))
+
+
+def parse_core_pin(text):
+    """core.pin text -> {'commit': sha, 'tree': sha}, or None when either line is missing. Lines read `commit <sha>`,
+    `commit: <sha>` or `commit=<sha>` (the first word of any other line is ignored). Pure."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    got = {}
+    for line in text.splitlines():
+        m = re.match(r"^\s*(commit|tree)\s*[:=\s]\s*([0-9a-f]{40})\s*$", line)
+        if m and m.group(1) not in got:
+            got[m.group(1)] = m.group(2)
+    return got if len(got) == 2 else None
+
+
+# What the core repository says about the pinned commit: `where` the checkout is, whether it `reachable` (is there), the `tree` of the
+# commit in it (None: the commit is not in the checkout) and `on_main` (True/False, None: the checkout has no main ref to ask).
+CoreRepo = namedtuple("CoreRepo", "reachable where tree on_main")
+
+
+def pin_refusal(pin_text, core_tree, core_repo=None, allow_unmerged=False):
+    """The guard of the pin: '' when all is well or there is no core/ and no core.pin (a rollback removes both), else why the ship
+    must stop. core_tree is git's tree hash of <sha>:core, or None when that commit has no core/. core_repo is a CoreRepo, or None
+    when the core repository was not asked (the pure checks above it only). Pure."""
+    if pin_text is None:
+        if core_tree is None:
+            return ""
+        return "this commit has core/ (tree %s) but no core.pin: core/ is pinned or it is not there. Run rig/core-pin, or restore core.pin" % core_tree[:12]
+    pin = parse_core_pin(pin_text)
+    if pin is None:
+        return "core.pin has no `commit` and `tree` lines of 40 hex digits"
+    if core_tree is None:
+        return "core.pin pins tree %s but this commit has no core/" % pin["tree"][:12]
+    if core_tree != pin["tree"]:
+        return "core/ is tree %s but core.pin pins %s (commit %s): re-run rig/core-pin, or restore core/" % (
+            core_tree[:12], pin["tree"][:12], pin["commit"][:12])
+    if core_repo is None:
+        return ""
+    if not core_repo.reachable:
+        if allow_unmerged:
+            return ""
+        return ("core repository not found at %s (CORE_PIN_REPO): cannot check that the pinned commit %s is the tree core.pin names and is on "
+                "the core's main. Run from the WSL checkout, or pass --allow-unmerged-core" % (core_repo.where, pin["commit"][:12]))
+    if core_repo.tree is None:
+        return "core.pin pins commit %s, which is not in the core checkout %s: git fetch origin there, or re-run rig/core-pin" % (
+            pin["commit"][:12], core_repo.where)
+    if core_repo.tree != pin["tree"]:
+        return "core.pin pins commit %s, whose tree is %s, not the %s it names: re-run rig/core-pin" % (
+            pin["commit"][:12], core_repo.tree[:12], pin["tree"][:12])
+    if allow_unmerged:
+        return ""
+    if core_repo.on_main is None:
+        return "no origin/main in the core checkout %s: cannot check that commit %s is on the core's main (--allow-unmerged-core to skip)" % (
+            core_repo.where, pin["commit"][:12])
+    if not core_repo.on_main:
+        return ("core commit %s is not on origin/main of the core: merge it there (and push) first, or ship an integration pin with "
+                "--allow-unmerged-core" % pin["commit"][:12])
+    return ""
+
+
+def ancestry_refusal(base_is_ancestor, installed_is_ancestor, base, installed, sha):
+    """Why a commit must not be shipped because it does not contain what is live, or ''. A branch cut before a newer ship, shipped as it
+    is, writes its older files over the newer ones on every host (the diff base..sha reads what the line gained since as the branch's own
+    undo). Pure: the two answers of `git merge-base --is-ancestor`."""
+    for ok, ref, what in ((installed_is_ancestor, installed, "installed"), (base_is_ancestor, base, "the base")):
+        if not ok:
+            return ("%s (%s) is not an ancestor of %s: the commit was cut before a newer ship, and shipping it would put the older versions "
+                    "of those files back on the hosts. Merge `installed` into the branch first (git merge installed), test, ship the new head. "
+                    "If `installed` is a rollback commit (rig-ship --rollback), that merge reverts your feature: run `git revert <that commit>` right "
+                    "after it" % (what, ref[:8], sha[:8]))
+    return ""
+
+
+def resolve(path):
+    """One repo path (as git prints it) -> Res. The whole of 'where does this file go'. Pure."""
+    if path.startswith(CORE_PREFIX):
+        return resolve_core(path)
+    if path in EXACT:
+        return EXACT[path]
+    if not path.startswith(ROOT_PREFIX):
+        return Res("refuse", [], (), "outside devtools-stacks/ - rig-ship ships devtools-stacks only")
+    rel = path[len(ROOT_PREFIX):]
+    if rel.startswith("rig-core/"):
+        return Res("files", [], ("rigcore",), "")
+    if rel.startswith("litellm/modelplan/"):
+        return Res("files", [], ("modelplan",), "")
+    if rel.startswith("review-panel/pages/") and rel.endswith(".html") and rel.count("/") == 2:
+        return Res("files", [Target("109", PANEL_PAGES + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
+    if rel.startswith("canvas-workspace/rig-tools/") and rel.count("/") == 2:
+        return Res("files", [Target("109", CANVAS_RIG_TOOLS + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
+    if path in NAME_INDEX:
+        return Res("files", list(NAME_INDEX[path]), (), "")
+    name = rel.rsplit("/", 1)[-1]
+    if rel.startswith("litellm/") and name in STATE_FILES:
+        return Res("refuse", [], (), "live-owned gateway state (its own tools write it); change it through provider-apply / model-* on 104")
+    if rel in _not_live():
+        return Res("skip", [], (), NOT_LIVE_REASON)
+    if name in SKIP_NAMES:
+        return Res("skip", [], (), SKIP_NAME_REASON.get(name, "not shipped"))
+    if name in DOC_NAMES or name.endswith(DOC_SUFFIXES):
+        return Res("skip", [], (), "documentation or example, not installed")
+    if rel.startswith("litellm/.") and name.endswith(".py"):
+        return Res("skip", [], (), "an applied one-off patch script, kept as a record")
+    for prefix, why, *_kind in MANUAL_PREFIXES:
+        if rel.startswith(prefix):
+            return Res("refuse", [], (), why)
+    if name.endswith(".md"):
+        return Res("skip", [], (), "documentation, not installed")
+    return Res("refuse", [], (), "not in the rig-ship table (unknown destination; add it to TARGET_LISTS once you know where it lives)")
+
+
+_NOT_LIVE_SET = None
+
+
+def _not_live():
+    global _NOT_LIVE_SET
+    if _NOT_LIVE_SET is None:
+        _NOT_LIVE_SET = set(_names(NOT_LIVE))
+    return _NOT_LIVE_SET
+
+
+# ---- pure: the plan ---------------------------------------------------------------------------------
+
+def parse_name_status(raw):
+    """`git diff --name-status -z --no-renames` output (bytes or str) -> [(status, path)]."""
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", "surrogateescape")
+    parts = raw.split("\0")
+    out = []
+    i = 0
+    while i + 1 < len(parts):
+        if parts[i]:
+            out.append((parts[i][0], parts[i + 1]))
+        i += 2
+    return out
+
+
+def data_in_bin(live):
+    """True when `live` is a data file (.json .yaml .yml .env .conf) directly inside /usr/local/bin. Pure."""
+    d, name = live.rsplit("/", 1)
+    return d == BIN_DIR and name.endswith(DATA_SUFFIXES)
+
+
+DELETED_REFUSAL = "deleted in the commit: rig-ship never removes a live file - remove it by hand"
+
+
+def settle_created(refusals, statuses, created):
+    """A deleted file is refused (DELETED_REFUSAL) - except in a rollback, where the journal says the failed ship (the base) CREATED it:
+    the rollback commit deletes it because the failed ship added it. Such a refusal moves to the removal list [(path, [(host, live)])]; the
+    caller then reads the hosts and accepts it only when the file is gone from every one. created: {path: [(host, live)]}. -> (removal, refusals). Pure."""
+    removal, kept = [], []
+    for path, why in refusals:
+        if why == DELETED_REFUSAL and statuses.get(path) == "D" and created.get(path):
+            removal.append((path, created[path]))
+        else:
+            kept.append((path, why))
+    return removal, kept
+
+
+def blob_at(g, rev, path):
+    """The file's bytes at <rev>, from its own path or its other place (core/ <-> devtools-stacks/), or None."""
+    data = g.blob(rev, path)
+    if data is None:
+        for twin in counterparts(path):
+            data = g.blob(rev, twin)
+            if data is not None:
+                break
+    return data
+
+
+def rollback_removals(g, sha, installed, refusals, base_resolve):
+    """A rollback is a commit whose tree is installed's (--rollback builds exactly that). Its deletions are files that installed never had, so
+    they are files the failed ship ADDED - whether or not a journal says so. -> {path: [(host, live)]}: for each refused deletion, the write targets
+    the table at the base maps it to, once the commit is a rollback and the path is absent at installed. {} for any other commit. Impure (git)."""
+    deleted = [p for p, why in refusals if why == DELETED_REFUSAL]
+    if not deleted or not g.same_tree(sha, installed):
+        return {}
+    out = {}
+    for path in deleted:
+        if blob_at(g, installed, path) is not None:
+            continue
+        try:
+            targets = (base_resolve or resolve)(path).targets
+        except Exception:
+            continue
+        found = [(t.host, t.live) for t in targets if t.role == "write"]
+        if found:
+            out[path] = found
+    return out
+
+
+def pending_check(g, j, base, pending, taken, mapped=lambda path, host, live: True):
+    """The files of the failed ships `pending` (journal) that this ship's own plan does not already judge -> ([Item], {(host, live): md5
+    they must have at <base>, None = absent}). `taken`: the (host, live) of the plan. Their expected content is the file at <base>: the next
+    ship's base is `installed` (or the failed sha, for a rollback or a fix-forward), so a file still holding the failed ship's version
+    is not what the base says and is reported as drift. Exception: a file the failed ship CREATED that the table of the commit being shipped
+    (`mapped`) does not send there - a rollback's table is installed's, which lacks the row the failed ship added - is expected ABSENT: it is
+    one of the files `--rollback` told the operator to remove, however the base blob looks."""
+    items, want = [], {}
+    for t in j.pending_targets(pending):
+        key = (t["host"], t["live"])
+        if key in taken or t["host"] not in HOSTS:
+            continue
+        path = t.get("path") or ""
+        items.append(Item(path, "P", t["host"], t["live"], "write"))
+        if t.get("created") and path and not mapped(path, t["host"], t["live"]):
+            want[key] = None
+        else:
+            want[key] = md5_of(blob_at(g, base, path)) if path else None
+    return items, want
+
+
+def build_plan(changes, moved_to=None):
+    """[(status, path)] -> Plan(items, installers, refusals, skips). Pure; no host, no git. moved_to(path) -> the other place of
+    a file that exists at <sha> (a counterpart in the core/ or devtools-stacks/ layout) or None; a deletion of a file that moved
+    is a skip, not a refusal."""
+    items, installers, refusals, skips = [], [], [], []
+    inst_paths = {}
+    for status, path in changes:
+        res = resolve(path)
+        if status == "D" and moved_to is not None:
+            twin = moved_to(path)
+            if twin:
+                skips.append((path, "moved to %s" % twin))
+                continue
+        if res.kind == "refuse":
+            refusals.append((path, res.reason))
+            continue
+        if res.kind == "skip":
+            skips.append((path, res.reason))
+            continue
+        if status == "D":
+            if res.installers and not res.targets:
+                # A package an installer lays down as a whole release (rigcore, modelplan): the deleted module is simply not in
+                # the new release, so there is nothing to remove by hand (reviewer.py split into review/*, 2026-10-18).
+                skips.append((path, "deleted - the %s release no longer carries it" % "/".join(res.installers)))
+                continue
+            refusals.append((path, DELETED_REFUSAL))
+            continue
+        wrong = [t for t in res.targets if data_in_bin(t.live)]
+        if wrong:
+            refusals.append((path, "the table maps a data file into %s (%s): a .json/.yaml/.env/.conf file never goes there - "
+                                   "fix its row (LIVE_DIR_OVERRIDE / EXACT in rig-ship; the gateway's data lives in /etc/litellm)"
+                             % (BIN_DIR, ", ".join("%s:%s" % (t.host, t.live) for t in wrong))))
+            continue
+        for inst in res.installers:
+            if inst not in installers:
+                installers.append(inst)
+            inst_paths.setdefault(inst, []).append(path)
+        for t in res.targets:
+            items.append(Item(path, status, t.host, t.live, t.role))
+    return Plan(items, installers, refusals, skips, inst_paths=inst_paths)
+
+
+def drop_idle_installers(plan, unchanged):
+    """An installer exists to put changed source on a host. When every file that names it is a moved copy of what was there
+    (`unchanged(path)`: its content equals the blob it replaces, found at the file's other place), running it would only re-lay the
+    same bytes - and swap a release, restart a service - so it is dropped. Pure; returns the Plan."""
+    paths = plan.inst_paths or {}
+    keep = [i for i in plan.installers if not paths.get(i) or not all(unchanged(p) for p in paths[i])]
+    return plan._replace(installers=keep)
+
+
+def conflicts(items, new_md5):
+    """Two repo files that land on one live path with different content. new_md5: path -> md5. [(host, live, [paths])]"""
+    seen = {}
+    for it in items:
+        seen.setdefault((it.host, it.live), {}).setdefault(new_md5(it.path), []).append(it.path)
+    return [(h, l, sorted(p for ps in byhash.values() for p in ps)) for (h, l), byhash in seen.items() if len(byhash) > 1]
+
+
+def dedupe(items):
+    """The same live path from two identical repo copies is one write."""
+    seen, out = set(), []
+    for it in items:
+        key = (it.host, it.live)
+        if key not in seen:
+            seen.add(key)
+            out.append(it)
+    return out
+
+
+def classify(item, live_md5, base_md5, new_md5):
+    """live_md5 None = absent. -> 'ok' (live is the base), 'already' (live is already the new content),
+    'new' (nothing live, nothing at base), 'drift' (anything else), 'unreachable' (a dry run could not ask). Pure."""
+    if live_md5 == UNREACHABLE:
+        return "unreachable"
+    if live_md5 is not None and live_md5 == new_md5:
+        return "already"
+    if live_md5 is None:
+        return "new" if base_md5 is None else "drift"
+    if base_md5 is None:
+        return "drift"                       # a new file whose live twin is somebody else's
+    return "ok" if live_md5 == base_md5 else "drift"
+
+
+# ---- pure: files baked into an image -----------------------------------------------------------------
+
+BakedDone = namedtuple("BakedDone", "path stack file service container_path md5")
+BAKED_STACKS_DIR = "/opt/stacks"                           # the build contexts on CT 109 (baked-files' own default --stacks)
+BAKED_FILES = BIN_DIR + "/baked-files"
+
+
+def baked_row(path):
+    """A repo path under a BAKED row of MANUAL_PREFIXES -> (stack, file in the stack's build context), else None. The stack is the row's
+    prefix, the file the rest of the path: nothing here knows a stack by name. Pure."""
+    if not path.startswith(ROOT_PREFIX):
+        return None
+    rel = path[len(ROOT_PREFIX):]
+    for prefix, _why, *kind in MANUAL_PREFIXES:
+        if BAKED in kind and prefix.endswith("/") and rel.startswith(prefix) and len(rel) > len(prefix):
+            return prefix[:-1], rel[len(prefix):]
+    return None
+
+
+def parse_baked_check(text):
+    """The output of `baked-files check --stack X` (a JSON list, possibly with noise around it; exit 1 still carries it) -> the list,
+    or None when there is none. Pure."""
+    decoder = json.JSONDecoder()
+    for m in re.finditer(r"^\[", text, re.M):
+        try:
+            got, _end = decoder.raw_decode(text[m.start():])
+        except ValueError:
+            continue
+        if isinstance(got, list):
+            return got
+    return None
+
+
+def baked_steps(stack, file, entry, new_md5):
+    """The refusal text for a baked file that is not yet installed by hand: what differs and the exact steps. Pure."""
+    ctx, ctr = entry.get("context_md5"), entry.get("container_md5")
+    return ("baked into the image of stack %s (service %s): build context %s, container %s, new %s - not both equal to the new file.\n"
+            "      Do by hand, then run rig-ship again (it will see the file as installed by hand):\n"
+            "        1. copy the file to CT 109 %s/%s/%s\n"
+            "        2. on CT 109: baked-files sync --stack %s\n"
+            "        3. check the container's copy: docker exec %s md5sum %s   (must be %s)"
+            % (stack, entry.get("service") or stack, short(ctx), short(ctr), short(new_md5),
+               BAKED_STACKS_DIR, stack, file, stack, entry.get("service") or stack, entry.get("container_path") or "<path in the image>", new_md5))
+
+
+def settle_baked(refusals, statuses, new_md5, facts):
+    """Take the baked files out of the refusals when `baked-files check` proves them installed by hand. refusals [(path, why)];
+    statuses path -> git status letter; new_md5(path) -> md5 of the new blob; facts stack -> the parsed check list, or a str (why it
+    could not be read). A file is DONE when its entry has the build-context md5 AND the container md5 equal to the new blob (never a
+    deleted file); otherwise it stays refused, with the steps (or, when baked-files does not list the file as a baked one, the table's
+    own reason). -> ([BakedDone], [refusal]). Pure."""
+    done, kept = [], []
+    for path, why in refusals:
+        row = baked_row(path)
+        if row is None or statuses.get(path) == "D" or why != resolve(path).reason:
+            kept.append((path, why))
+            continue
+        stack, file = row
+        entries = facts.get(stack)
+        if not isinstance(entries, list):
+            kept.append((path, "%s\n      (could not read `baked-files check --stack %s` on CT 109: %s)" % (why, stack, entries or "no answer")))
+            continue
+        entry = next((e for e in entries if isinstance(e, dict) and e.get("file") == file), None)
+        want = new_md5(path)
+        if entry is None:
+            kept.append((path, "%s\n      (baked-files lists no baked file %s in stack %s: a Dockerfile, a compose file or a file the image does "
+                               "not COPY - rig-ship cannot prove it, do it by hand)" % (why, file, stack)))
+        elif want and entry.get("context_md5") == want and entry.get("container_md5") == want:
+            done.append(BakedDone(path, stack, file, entry.get("service") or stack, entry.get("container_path") or "?", want))
+        else:
+            kept.append((path, baked_steps(stack, file, entry, want)))
+    return done, kept
+
+
+def base_table_resolver(source):
+    """rig-ship's own source text/bytes as it was at the base commit -> its `resolve` function, or None when that
+    source cannot be loaded (then every target is assumed to have existed). Only the table is used; the module's
+    top level just defines names (the CLI sits behind `__name__ == "__main__"`). Impure only in exec'ing that text."""
+    if source is None:
+        return None
+    if isinstance(source, bytes):
+        source = source.decode("utf-8", "replace")
+    ns = {"__name__": "rig_ship_at_base", "__file__": "rig-ship@base"}
+    try:
+        exec(compile(source, "rig-ship@base", "exec"), ns)
+    except Exception:                        # an older or broken table is not a reason to stop the ship
+        return None
+    return ns.get("resolve")
+
+
+def target_existed_at_base(base_resolve, path, host, live):
+    """Was (host, live) a target of `path` in the table at the base commit? True when unknown (no base table):
+    the old behaviour, a missing live file of a known base file is drift. Pure given base_resolve."""
+    if base_resolve is None:
+        return True
+    try:
+        res = base_resolve(path)
+    except Exception:
+        return True
+    return any(t.host == host and t.live == live for t in res.targets)
+
+
+def effective_base_md5(it, base_blob_md5, base_resolve, live_md5=None):
+    """The base md5 to judge `it` by: None (nothing was installed there at base) when the table at base did not send
+    this path to this target, even though the repo file existed. A new row is a create, not a drift - unless the live
+    file is already the base blob (it was placed by hand from that commit): then it is the base. Pure."""
+    if base_blob_md5 is not None and live_md5 != base_blob_md5             and not target_existed_at_base(base_resolve, it.path, it.host, it.live):
+        return None
+    return base_blob_md5
+
+
+NEW_TARGET_WHY = "new target of an unchanged file"
+
+
+def new_target_items(paths, base_resolve, skip=(), resolve_now=None):
+    """[Item]: the write targets the table has NOW for a repo path and the table at the base commit did not - for files the
+    diff does not list. A row that gains a host (or a unit that joins a data-driven drop-in row) changes no repo file, so
+    the diff never names it, yet the new target has never been written. `paths`: every shipped file of the commit (one
+    `git ls-tree`, a few hundred names - resolve is two dict lookups and a few string tests each, so no per-row cleverness
+    is needed); `skip`: the paths the diff already plans. Unknown base table (None): nothing is new, as for a changed file.
+    Pure given the two resolvers; status "U"."""
+    if base_resolve is None:
+        return []
+    now = resolve_now or resolve
+    out = []
+    for path in paths:
+        if path in skip:
+            continue
+        res = now(path)
+        if res.kind != "files" or not res.targets:
+            continue
+        try:
+            had = {(t.host, t.live) for t in base_resolve(path).targets}
+        except Exception:
+            continue                         # the base table cannot say: assume it had them, like target_existed_at_base
+        out.extend(Item(path, "U", t.host, t.live, t.role) for t in res.targets if t.role == "write" and (t.host, t.live) not in had)
+    return out
+
+
+def crlf_problem(data):
+    """A script whose shebang line ends in CR cannot run; a shell script with any CR cannot either. -> str or ''."""
+    if not data.startswith(b"#!"):
+        return ""
+    first = data.split(b"\n", 1)[0]
+    if first.endswith(b"\r"):
+        return "CRLF line endings on the shebang line"
+    if re.search(rb"^#!.*\b(ba)?sh\b", first) and b"\r" in data:
+        return "CRLF line endings in a shell script"
+    return ""
+
+
+def proxy_modules(config_text, module_sources):
+    """Modules the proxy imports: the callback modules `config.yaml` names, plus every sibling module they import
+    (any depth, any indentation - a lazy import runs in the proxy too). module_sources: name -> source text. Pure."""
+    seen = set()
+    todo = [m for m in re.findall(r"^\s*-\s*[\"']?([A-Za-z_]\w*)\.[A-Za-z_]\w*[\"']?\s*$", config_text, re.M) if m in module_sources]
+    while todo:
+        m = todo.pop()
+        if m in seen or m not in module_sources:
+            continue
+        seen.add(m)
+        for dep in re.findall(r"^\s*(?:import|from)\s+([A-Za-z_]\w*)", module_sources[m], re.M):
+            if dep in module_sources and dep not in seen:
+                todo.append(dep)
+    return seen
+
+
+def is_unit_dropin(live):
+    """/etc/systemd/system/<unit>.d/<name>.conf: a drop-in, which changes nothing until the manager reloads."""
+    d, name = live.rsplit("/", 1)
+    return name.endswith(".conf") and d.startswith(SD + "/") and d.endswith(".d") and d.count("/") == SD.count("/") + 1
+
+
+def post_actions(changed, proxy_mods, restarted=()):
+    """changed: [(host, live, is_new)] the files actually written; restarted: {(host, unit)} already restarted (no hint). -> dict:
+    reload: hosts needing systemctl daemon-reload; restart: [(host, unit)]; litellm: bool; hints: [str];
+    units: [(host, unit)] changed existing .service units (candidates for --restart-units). Pure."""
+    reload_hosts, restarts, hints, litellm, units = [], [], [], False, []
+    for host, live, is_new in changed:
+        d, name = live.rsplit("/", 1)
+        if is_unit_dropin(live) or (d == SD and name.endswith(UNIT_SUFFIXES)):
+            if host not in reload_hosts:
+                reload_hosts.append(host)
+        if d == SD and name.endswith(UNIT_SUFFIXES):
+            if is_new:
+                verb = "enable --now" if name.endswith((".timer", ".path")) else "enable"
+                if "@" not in name:
+                    hints.append("%s: new unit %s, NOT enabled: systemctl %s %s" % (host, name, verb, name))
+            elif name.endswith(".service") and "@" not in name:
+                if (host, name) not in units:
+                    units.append((host, name))
+                if (host, name) not in restarted:
+                    hints.append("%s: unit %s changed (daemon-reload done); restart it when idle: systemctl restart %s"
+                                 " (or ship with --restart-units)" % (host, name, name[:-len(".service")]))
+        if host == "109" and d == CANVAS_RIG_TOOLS:
+            hint = "109: %s is read when agent-canvas starts; new rooms use it after `docker compose up -d --force-recreate`"                    " in /opt/stacks/agent-canvas (between rooms)" % name
+            hints.append(hint)
+        unit = RESTART_ON_WRITE.get((host, live))
+        if unit and (host, unit) not in restarts:
+            restarts.append((host, unit))
+        if host == "104" and d in (LITELLM_MODULE_DIR, LITELLM_LIB_DIR) and name.endswith(".py") and name[:-3] in proxy_mods:
+            litellm = True
+    return {"reload": reload_hosts, "restart": restarts, "litellm": litellm, "hints": hints, "units": units}
+
+
+def parse_unit_states(text):
+    """`UNIT <name> <Type> <ActiveState>` lines (script_unit_states) -> {name: (Type, ActiveState)}. Pure."""
+    out = {}
+    for line in text.replace("\r", "").splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[0] == "UNIT":
+            out[parts[1]] = (parts[2], parts[3])
+    return out
+
+
+def pick_unit_restarts(units, states, already=()):
+    """units: [unit name] changed on one host; states: parse_unit_states output; already: names a ship step restarts anyway.
+    -> (restart [name], skipped [(name, why)]). Only an ACTIVE Type=simple service is restarted (a daemon; a oneshot
+    runs fresh from its timer). Pure."""
+    restart, skipped = [], []
+    for name in units:
+        if name in NEVER_RESTART_UNITS:
+            skipped.append((name, "restarted through litellm-reload, never directly"))
+        elif name in already:
+            skipped.append((name, "restarted by the ship already"))
+        elif name not in states:
+            skipped.append((name, "state unknown"))
+        else:
+            typ, active = states[name]
+            if typ != "simple":
+                skipped.append((name, "Type=%s, not simple" % typ))
+            elif active != "active":
+                skipped.append((name, "not active (%s)" % active))
+            else:
+                restart.append(name)
+    return restart, skipped
+
+
+# ---- pure: the remote scripts -----------------------------------------------------------------------
+
+def stage_dir(sha):
+    return STATE_DIR_FOR + sha[:8]
+
+
+def script_stage_reset(sha):
+    """Empty the stage directory - never with an unset or odd variable."""
+    s = stage_dir(sha)
+    return ("S=%s\n"
+            "case \"$S\" in /root/stage-????????) ;; *) echo \"refusing: bad stage dir [$S]\" >&2; exit 1;; esac\n"
+            "[ -n \"$S\" ] || exit 1\n"
+            "rm -rf -- \"$S\" && mkdir -p -- \"$S\"\n") % shlex.quote(s)
+
+
+def script_stage_extract(sha):
+    s = stage_dir(sha)
+    return "S=%s\n[ -n \"$S\" ] && [ -d \"$S\" ] && tar xf - -C \"$S\"\n" % shlex.quote(s)
+
+
+def script_md5(paths):
+    q = " ".join(shlex.quote(p) for p in paths)
+    return "for p in %s; do if [ -f \"$p\" ]; then md5sum -- \"$p\"; else echo \"MISSING  $p\"; fi; done\n" % q
+
+
+def script_syntax(sha, rels):
+    """Syntax-check the staged files on the host that will run them."""
+    q = " ".join(shlex.quote(r) for r in rels)
+    return (
+        "S=%s\n[ -n \"$S\" ] && cd \"$S\" || exit 1\nbad=0\n"
+        "for f in %s; do\n"
+        "  first=$(head -c 120 \"$f\" | head -n 1)\n"
+        "  case \"$f\" in\n"
+        "    *.py) python3 -c 'import sys; compile(open(sys.argv[1],\"rb\").read(), sys.argv[1], \"exec\")' \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
+        "    *.json) python3 -c 'import json,sys; json.load(open(sys.argv[1]))' \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
+        "    *.sh) bash -n \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
+        "    *.service|*.timer|*.path) grep -q '^\\[' \"$f\" || { echo \"SYNTAX $f (no section)\"; bad=1; } ;;\n"
+        "    *) case \"$first\" in\n"
+        "         '#!'*python*) python3 -c 'import sys; compile(open(sys.argv[1],\"rb\").read(), sys.argv[1], \"exec\")' \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
+        "         '#!'*bash*|'#!'*/sh*) bash -n \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
+        "       esac ;;\n"
+        "  esac\n"
+        "done\n"
+        "[ $bad = 0 ] && echo SYNTAX-OK\nexit $bad\n"
+    ) % (shlex.quote(stage_dir(sha)), q)
+
+
+BIN_DIRS = ("/usr/local/bin/", "/usr/local/sbin/", "/usr/bin/", "/usr/sbin/")
+
+
+def new_file_mode(live, data, git_mode):
+    """The mode a NEW live file gets (an existing one keeps its own): 755 for a file in a program directory or one that starts
+    with `#!`, else what git says. The repo is checked out with core.fileMode=false, so git often says 644 for a script: on
+    2026-10-19 route-verdicts and rig-nfs-stall-proof were created 644 and never ran. Pure."""
+    if live.startswith(BIN_DIRS) or (data or b"")[:2] == b"#!":
+        return "755"
+    return git_mode
+
+
+def script_write(sha, writes):
+    """writes: [(rel_in_stage, live, mode)]. Backup, temp + mv in the same directory, mode/owner kept."""
+    lines = [
+        "S=%s\nD=$(date +%%Y%%m%%d)\nK=%s\necho \"STAMP $D\"\n" % (shlex.quote(stage_dir(sha)), shlex.quote(sha[:8])),   # the date names the backups:
+        # the caller keeps it, so a rollback after midnight still finds them (script_rollback)
+        "[ -n \"$S\" ] && [ -d \"$S\" ] || { echo 'no stage dir' >&2; exit 1; }\n",
+        "w() {\n"
+        "  src=\"$S/$1\"; dst=\"$2\"; mode=\"$3\"\n"
+        "  [ -f \"$src\" ] || { echo \"NOSRC $src\"; return 1; }\n"
+        "  [ -d \"$(dirname \"$dst\")\" ] || case \"$dst\" in\n"
+        "    /etc/systemd/system/*.d/*.conf) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"
+        "    *) echo \"NODIR $dst\"; return 1 ;;\n"
+        "  esac\n"
+        "  if [ -e \"$dst\" ]; then cp -p -- \"$dst\" \"$dst.bak-$D-$K\" || return 1; fi\n"
+        "  tmp=$(mktemp \"$dst.XXXXXX\") || return 1\n"
+        "  if cp -- \"$src\" \"$tmp\"; then\n"
+        "    if [ -e \"$dst\" ]; then chmod --reference=\"$dst\" \"$tmp\"; chown --reference=\"$dst\" \"$tmp\"; else chmod \"$mode\" \"$tmp\"; fi\n"
+        "    mv -f -- \"$tmp\" \"$dst\" && { echo \"WROTE $dst\"; return 0; }\n"
+        "  fi\n"
+        "  rm -f -- \"$tmp\"; echo \"FAILED $dst\"; return 1\n"
+        "}\n",
+    ]
+    for rel, live, mode in writes:
+        lines.append("w %s %s %s || exit 1\n" % (shlex.quote(rel), shlex.quote(live), shlex.quote(mode)))
+    return "".join(lines)
+
+
+def parse_stamp(text):
+    """The date script_write printed (`STAMP yyyymmdd`, the host's own clock at the write), or None when the script never got that far."""
+    m = re.search(r"^STAMP (\d{8})$", text, re.M)
+    return m.group(1) if m else None
+
+
+def script_rollback(sha, writes, date, created=None):
+    """Undo what script_write did: the .bak of this ship, or removal of a file it created. `date` is the write's own (parse_stamp), NOT
+    today's: across midnight today's date finds no backup and the old code removed live files it should have restored. `created`: the
+    live paths the ship created (None = any file without a backup counts as created); an existing file with no backup is left alone."""
+    out = ["D=%s\nK=%s\ncase \"$D\" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) echo \"refusing: bad date [$D]\" >&2; exit 1;; esac\n"
+           % (shlex.quote(date or ""), shlex.quote(sha[:8]))]
+    for _rel, live, _mode in writes:
+        remove = "rm -f -- \"$f\"; echo \"REMOVED $f\"" if created is None or live in created else "echo \"NOBACKUP $f (left alone)\""
+        out.append("f=%s; b=\"$f.bak-$D-$K\"\n"
+                   "if [ -e \"$b\" ]; then cp -p -- \"$b\" \"$f\" && echo \"RESTORED $f\"; else %s; fi\n" % (shlex.quote(live), remove))
+    return "".join(out)
+
+
+def script_rigcore(sha):
+    return ("S=%s\n[ -n \"$S\" ] && cd \"$S\" || exit 1\n"
+            "tar -cf - devtools-stacks | /usr/local/bin/goal-watch-quiesce run -- python3 devtools-stacks/rig-core/install "
+            "--ref %s --source-tar -\n") % (shlex.quote(stage_dir(sha)), shlex.quote(sha))
+
+
+def script_modelplan(sha):
+    return ("S=%s\n[ -n \"$S\" ] && cd \"$S\" || exit 1\n"
+            "tar -cf - devtools-stacks/litellm | python3 devtools-stacks/litellm/modelplan-install "
+            "--ref %s --source-tar -\n") % (shlex.quote(stage_dir(sha)), shlex.quote(sha))
+
+
+def modelplan_sources(has_core):
+    """What the planner's installer stage is built from -> (paths archived as they stand, core tree or None). The installer
+    (modelplan-install, run from the stage) reads `devtools-stacks/litellm/` of its source. When the commit has core/, that is the
+    core's litellm/ - `git archive --prefix=devtools-stacks/ <sha>:core litellm` lays it where the installer looks, without a
+    change to the installer (a byte-equal core file) - and the old devtools-stacks/litellm is NOT staged beside it; with no core/
+    the old directory is staged as it always was. The rig-core tree comes along either way (the rigcore helpers). Pure."""
+    if has_core:
+        return [ROOT_PREFIX + "rig-core"], ("core", "litellm", ROOT_PREFIX)
+    return [ROOT_PREFIX + "litellm", ROOT_PREFIX + "rig-core"], None
+
+
+def script_restart_once(unit, t0):
+    """Restart `unit` unless something (the rigcore installer) already restarted it since the ship began."""
+    return ("U=%s\nT0=%s\n"
+            "t=$(date -d \"$(systemctl show \"$U\" -p ActiveEnterTimestamp --value)\" +%%s 2>/dev/null || echo 0)\n"
+            "if [ \"$t\" -ge \"$T0\" ]; then echo \"$U already restarted at $t\"; else systemctl restart \"$U\"; fi\n"
+            "sleep 2; systemctl is-active \"$U\"\n") % (shlex.quote(unit), int(t0))
+
+
+def script_unit_states(units):
+    """Read-only: one `UNIT <name> <Type> <ActiveState>` line per unit (`-` where systemd gives nothing)."""
+    q = " ".join(shlex.quote(u) for u in units)
+    return ("for u in %s; do\n"
+            "  t=$(systemctl show \"$u\" -p Type --value 2>/dev/null); a=$(systemctl show \"$u\" -p ActiveState --value 2>/dev/null)\n"
+            "  echo \"UNIT $u ${t:--} ${a:--}\"\n"
+            "done\n") % q
+
+
+def script_verify_109(t0):
+    return (
+        "T0=%d\n"
+        "since=$(date -d @$T0 '+%%Y-%%m-%%d %%H:%%M:%%S')\n"
+        "echo \"TB-oh-telegram $(docker logs --since $T0 oh-telegram 2>&1 | grep -c Traceback)\"\n"
+        "echo \"TB-review-server $(journalctl -u review-server --since \"$since\" --no-pager 2>/dev/null | grep -c Traceback)\"\n"
+        "T=$(cat %s 2>/dev/null)\n"
+        "echo \"NOW-HTTP $(curl -s -o /dev/null -w '%%{http_code}' --max-time 10 -H \"X-Panel-Token: $T\" %s)\"\n"
+        "echo \"RIGCORE $(readlink /usr/local/lib/free-llm/rigcore)\"\n"
+    ) % (int(t0), shlex.quote(PANEL_TOKEN_FILE), shlex.quote(PANEL_NOW))
+
+
+def script_verify_104():
+    # A planned proxy restart (model-plan, litellm-reload) may be under way when the ship ends: wait it out, up to 4 minutes.
+    return ("for i in $(seq 1 24); do c=$(curl -s -o /dev/null -w '%%{http_code}' --max-time 10 %s); [ \"$c\" = 200 ] && break; "
+            "sleep 10; done\n"
+            "echo \"GATEWAY-HTTP $c\"\n"
+            "echo \"MODELPLAN $(readlink /usr/local/lib/free-llm/modelplan)\"\n"
+            "echo \"CORE_PIN $(head -n 1 %s 2>/dev/null)\"\n") % (shlex.quote(PROXY_PORT_LIVELINESS), shlex.quote(CORE_PIN_LIVE))
+
+
+def script_core_pin_read():
+    """Read-only: the first line of CORE_PIN on 104, or MISSING."""
+    return "f=%s\nif [ -f \"$f\" ]; then head -n 1 \"$f\"; else echo MISSING; fi\n" % shlex.quote(CORE_PIN_LIVE)
+
+
+def script_core_pin_write(commit):
+    """Record the deployed core commit on 104: one line, a temp file in the same directory and a mv; mode of an old file kept."""
+    return ("f=%s\ncommit=%s\n"
+            "case \"$commit\" in *[!0-9a-f]*|'') echo \"refusing: bad commit [$commit]\" >&2; exit 1;; esac\n"
+            "tmp=$(mktemp \"$f.XXXXXX\") || exit 1\n"
+            "printf '%%s\\n' \"$commit\" > \"$tmp\" || { rm -f -- \"$tmp\"; exit 1; }\n"
+            "if [ -e \"$f\" ]; then chmod --reference=\"$f\" \"$tmp\"; else chmod 644 \"$tmp\"; fi\n"
+            "mv -f -- \"$tmp\" \"$f\" && echo \"WROTE $f\"\n") % (shlex.quote(CORE_PIN_LIVE), shlex.quote(commit))
+
+
+def parse_md5_output(text):
+    """`md5sum` / MISSING lines -> {path: md5 or None}."""
+    out = {}
+    for line in text.replace("\r", "").splitlines():
+        if line.startswith("MISSING  "):
+            out[line[len("MISSING  "):]] = None
+        else:
+            m = re.match(r"^([0-9a-f]{32})\s+\*?(.+)$", line)
+            if m:
+                out[m.group(2)] = m.group(1)
+    return out
+
+
+# ---- impure: git ------------------------------------------------------------------------------------
+
+def repo_root():
+    here = os.path.dirname(os.path.realpath(__file__))
+    return subprocess.check_output(["git", "-C", here, "rev-parse", "--show-toplevel"], text=True).strip()
+
+
+class Git:
+    def __init__(self, root):
+        self.root = root
+
+    def run(self, *args, check=True, input=None):
+        p = subprocess.run(["git", "-C", self.root] + list(args), input=input, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, stdin=None if input is not None else subprocess.DEVNULL)
+        if check and p.returncode != 0:
+            raise SystemExit("git %s failed: %s" % (" ".join(args), p.stderr.decode("utf-8", "replace").strip()))
+        return p
+
+    def rev(self, ref):
+        return self.run("rev-parse", "--verify", ref + "^{commit}").stdout.decode().strip()
+
+    def blob(self, rev, path):
+        p = self.run("cat-file", "blob", "%s:%s" % (rev, path), check=False)
+        return p.stdout if p.returncode == 0 else None
+
+    def mode(self, rev, path):
+        p = self.run("ls-tree", rev, "--", path, check=False)
+        line = p.stdout.decode().split("\t", 1)[0].split()
+        return "755" if line and line[0] == "100755" else "644"
+
+    def changes(self, base, sha):
+        return parse_name_status(self.run("diff", "--no-renames", "--name-status", "-z", "%s..%s" % (base, sha),
+                                          "--", "devtools-stacks", "core").stdout)
+
+    def tree(self, rev, path):
+        """git's tree hash of <rev>:<path>, or None when the commit has no such directory."""
+        p = self.run("rev-parse", "--verify", "-q", "%s:%s" % (rev, path), check=False)
+        return p.stdout.decode().strip() or None if p.returncode == 0 else None
+
+    def same_tree(self, a, b):
+        """Do two commits hold the very same tree (a rollback commit and `installed`)?"""
+        ta, tb = (self.run("rev-parse", "--verify", "-q", r + "^{tree}", check=False).stdout.decode().strip() for r in (a, b))
+        return bool(ta) and ta == tb
+
+    def tree_files(self, rev):
+        """Every file of <rev> under the two shipped trees, as git names them (one call, NUL-separated: no quoting)."""
+        raw = self.run("ls-tree", "-r", "--name-only", "-z", rev, "--", "devtools-stacks", "core").stdout
+        return [p for p in raw.decode("utf-8", "surrogateescape").split("\0") if p]
+
+    def archive_stream(self, sha, paths, prefix="", subtree=""):
+        """A tar of `paths` of <sha>, or of <sha>:<subtree> (paths relative to that directory), every name under `prefix`."""
+        argv = ["git", "-C", self.root, "archive", "--format=tar"] + (["--prefix=" + prefix] if prefix else [])
+        argv += [sha + (":" + subtree if subtree else ""), "--"] + list(paths)
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+
+
+def core_repo_facts(commit):
+    """Ask the core checkout about the pinned commit -> CoreRepo. Found the way rig/core-pin finds it: $CORE_PIN_REPO, else
+    ~/Domains/free-llm-core; main is $CORE_PIN_MAIN, else origin/main. Read-only and offline (no fetch: rig/core-pin did that)."""
+    where = os.environ.get("CORE_PIN_REPO") or os.path.expanduser("~/Domains/free-llm-core")
+    if not (os.path.isdir(os.path.join(where, ".git")) or os.path.isfile(os.path.join(where, ".git")) or os.path.isfile(os.path.join(where, "HEAD"))):
+        return CoreRepo(False, where, None, None)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", where] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    p = git("rev-parse", "--verify", "-q", commit + "^{tree}")
+    tree = p.stdout.decode().strip() or None if p.returncode == 0 else None
+    main_ref = os.environ.get("CORE_PIN_MAIN") or "origin/main"
+    on_main = None
+    if tree is not None and git("rev-parse", "--verify", "-q", main_ref + "^{commit}").returncode == 0:
+        on_main = git("merge-base", "--is-ancestor", commit, main_ref).returncode == 0
+    return CoreRepo(True, where, tree, on_main)
+
+
+def md5_of(data):
+    return hashlib.md5(data).hexdigest() if data is not None else None
+
+
+# ---- impure: hosts ----------------------------------------------------------------------------------
+
+class Transport:
+    def __init__(self):
+        self.on_hv = shutil.which("pct") is not None
+        self.env = dict(os.environ, MSYS_NO_PATHCONV="1", MSYS2_ARG_CONV_EXCL="*")
+
+    def argv(self, host, script):
+        spec = HOSTS[host]
+        full = "export PATH=%s\n%s" % (REMOTE_PATH, script)
+        inner = "sh -c " + shlex.quote(full)
+        if spec["ct"] is not None:
+            inner = "pct exec %d -- sh -c %s" % (spec["ct"], shlex.quote(full))
+        if self.on_hv and host != "105":
+            return ["sh", "-c", inner]
+        # RIG_SHIP_SSH: the ssh binary. From WSL the operator's key often lives on the Windows side only, so
+        # `RIG_SHIP_SSH=/mnt/c/Windows/System32/OpenSSH/ssh.exe` uses it without copying a key anywhere.
+        return [os.environ.get("RIG_SHIP_SSH") or "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "root@" + spec["addr"], inner]
+
+    def run(self, host, script, stdin=None, timeout=600):
+        # Without `input` the child must NOT inherit rig-ship's stdin: ssh would swallow whatever was piped to us
+        # (and a pipe from rig-ship's own caller would be mixed with the remote command's input).
+        p = subprocess.run(self.argv(host, script), input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           stdin=None if stdin is not None else subprocess.DEVNULL, env=self.env, timeout=timeout)
+        return p.returncode, p.stdout.decode("utf-8", "replace").replace("\r", "")
+
+    def pipe(self, host, script, producer):
+        """producer (a Popen with stdout) -> the remote command's stdin."""
+        p = subprocess.Popen(self.argv(host, script), stdin=producer.stdout, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, env=self.env)
+        producer.stdout.close()
+        out = p.communicate()[0].decode("utf-8", "replace").replace("\r", "")
+        producer.wait()
+        return (p.returncode or producer.returncode), out
+
+
+def live_md5s(tr, items, tolerant=False):
+    """{(host, live): md5|None|UNREACHABLE} - read-only. A host that does not answer raises SystemExit, or, when
+    `tolerant` (a dry run), is marked UNREACHABLE and the rest is still checked."""
+    out = {}
+    for host in HOST_ORDER:
+        paths = sorted({it.live for it in items if it.host == host})
+        if not paths:
+            continue
+        rc, text = tr.run(host, script_md5(paths), timeout=60)
+        got = parse_md5_output(text)
+        if rc != 0 or any(p not in got for p in paths):
+            if tolerant:
+                say("  cannot read md5s on %s (rc=%s): %s" % (HOSTS[host]["label"], rc, text.strip()[-120:]))
+                for p in paths:
+                    out[(host, p)] = UNREACHABLE
+                continue
+            raise SystemExit("cannot read md5s on %s (rc=%s): %s" % (HOSTS[host]["label"], rc, text.strip()[-300:]))
+        for p in paths:
+            out[(host, p)] = got[p]
+    return out
+
+
+def live_baked(tr, stacks):
+    """{stack: the parsed `baked-files check --stack X` list on CT 109, or a str saying why it could not be read}. Read-only: `check`
+    only compares md5s (it exits 1 on a difference and still prints the list). Never raises: an unread stack stays refused."""
+    out = {}
+    for stack in sorted(set(stacks)):
+        try:
+            rc, text = tr.run("109", "%s check --stack %s" % (BAKED_FILES, shlex.quote(stack)), timeout=120)
+        except Exception as exc:                          # ssh missing, a timeout: the file stays refused, with this as the reason
+            out[stack] = "%s: %s" % (type(exc).__name__, exc)
+            continue
+        got = parse_baked_check(text)
+        out[stack] = got if got is not None else "rc=%s: %s" % (rc, text.strip()[-200:])
+    return out
+
+
+def live_core_pin(tr, tolerant=False):
+    """The commit CORE_PIN holds on 104: a sha, None (no file) or UNREACHABLE (a dry run that could not ask). Read-only."""
+    rc, text = tr.run("104", script_core_pin_read(), timeout=60)
+    if rc != 0:
+        if tolerant:
+            say("  cannot read CORE_PIN on %s (rc=%s): %s" % (HOSTS["104"]["label"], rc, text.strip()[-120:]))
+            return UNREACHABLE
+        raise SystemExit("cannot read CORE_PIN on %s (rc=%s): %s" % (HOSTS["104"]["label"], rc, text.strip()[-300:]))
+    word = text.strip().split()[-1] if text.strip() else ""
+    return None if word in ("", "MISSING") else word
+
+
+# ---- the run ----------------------------------------------------------------------------------------
+
+def short(m):
+    return m[:8] if m else "-"
+
+
+_CAPTURE = None          # --json: a list the human text goes into (the result's `log`) instead of stdout
+
+
+def say(msg="", end="\n"):
+    """The ONLY way rig-ship writes: to stdout (never stderr), so its output can be piped or tee'd as one stream."""
+    if _CAPTURE is not None:
+        _CAPTURE.extend(str(msg).split("\n"))
+        return
+    sys.stdout.write(str(msg) + end)
+    sys.stdout.flush()
+
+
+def emit_json(obj):
+    """One JSON object per line on stdout (--json): the phase changes and the result."""
+    sys.stdout.write(json.dumps(obj, sort_keys=True) + "\n")
+    sys.stdout.flush()
+
+
+_HELPER = None
+
+
+def jr():
+    """rig/rigship_journal.py (the lock, journal, exit codes). Its bytes come from the HEAD blob of the checkout this file lives in
+    (`git cat-file`) - the very bytes self_check's guard compared the file with - and those bytes are what is executed. Reading the file from
+    disk here would leave a gap between the guard's hash (another process, earlier) and this read."""
+    global _HELPER
+    if _HELPER is None:
+        here = os.path.dirname(os.path.realpath(__file__))
+        env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                                                                  "GIT_ALTERNATE_OBJECT_DIRECTORIES")}
+
+        def git(*args):
+            return subprocess.run(["git", "-C", here] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+
+        prefix = git("rev-parse", "--show-prefix").stdout.decode().strip()
+        blob = git("cat-file", "blob", "HEAD:" + prefix + HELPER_NAME)
+        if blob.returncode != 0:
+            raise SystemExit("REFUSED (rig-ship): %s is not committed in HEAD of %s: commit it first" % (HELPER_NAME, here))
+        mod = type(sys)("rigship_journal")
+        mod.__file__ = os.path.join(here, HELPER_NAME)
+        exec(compile(blob.stdout, "%s@HEAD" % HELPER_NAME, "exec"), mod.__dict__)
+        _HELPER = mod
+    return _HELPER
+
+
+def parse_args(argv):
+    ap = argparse.ArgumentParser(prog="rig-ship", description="Ship a commit of this repo to the live rig.")
+    ap.add_argument("sha", nargs="?", help="the commit to ship (with --parity: the ref to compare, default installed; with --rollback: the failed ship's sha)")
+    ap.add_argument("--parity", action="store_true", help="read-only: md5 of every table target on every host against the ref (default installed)")
+    ap.add_argument("--rollback", action="store_true", help="build the rollback commit of a failed ship (tree of installed, parent the failed sha)")
+    ap.add_argument("--close-stale", action="store_true",
+                    help="close the journal entries of dead ships by hand (no host is touched; their files stay pending): the way out when a dead "
+                         "ship's dispatch timer cannot be restarted and every ship exits 4 on it")
+    ap.add_argument("--json", action="store_true", help="one JSON line per phase change and a final result line; the human text goes into its `log`")
+    ap.add_argument("--from", dest="base", default="installed", help="base ref the live files must equal (default installed)")
+    ap.add_argument("--dry-run", action="store_true", help="print the plan and the md5 checks; change nothing")
+    ap.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    ap.add_argument("--restart-units", action="store_true",
+                    help="after the ship, restart each changed .service that is active with Type=simple (default: only say so)")
+    ap.add_argument("--allow-unmerged-core", action="store_true",
+                    help="ship a core.pin whose commit is not on the core's origin/main (an integration pin), or when the core checkout is not here")
+    ap.add_argument("--from-synced-tree", action="store_true",
+                    help="operator only: run from a MEGA-synced tree (the main checkout); the self-check still demands committed files")
+    return ap.parse_args(argv)
+
+
+def main(argv):
+    global _CAPTURE
+    args = parse_args(argv)
+    if os.name == "nt" or sys.platform in ("win32", "cygwin", "msys"):
+        say("rig-ship: run it inside WSL (MSYS/Git Bash rewrites /usr/local/... paths in ssh arguments).")
+        return 4
+    try:
+        return run_mode(args)
+    finally:
+        _CAPTURE = None
+
+
+def run_mode(args):
+    """Which of the four things this call is: --parity, --rollback, a dry run (read-only, no lock, no journal) or a real ship (lock + journal)."""
+    global _CAPTURE
+    j = jr()
+    g = Git(repo_root())
+    tr = Transport()
+    if args.parity:
+        run = j.Run(json_mode=args.json, emit=emit_json)
+        if args.json:
+            _CAPTURE = run.log
+        return finish_read_only(run, parity(g, tr, g.rev(args.sha or "installed"), run))
+    if args.rollback:
+        run = j.Run(json_mode=args.json, emit=emit_json)
+        if args.json:
+            _CAPTURE = run.log
+        return finish_read_only(run, rollback(g, args, run))
+    if args.close_stale:
+        run = j.Run(json_mode=args.json, emit=emit_json)
+        if args.json:
+            _CAPTURE = run.log
+        return run.end(close_stale(j, run))
+    if not args.sha:
+        say("rig-ship: a commit to ship is needed (rig-ship <sha>), or --parity, or --rollback.")
+        return j.USAGE
+    sha, base = g.rev(args.sha), g.rev(args.base)
+    # The Run and its capture exist before the lock: a refusal at the lock or in the recovery is a result line of its own under --json.
+    run = j.Run(json_mode=args.json, emit=emit_json, sha=sha, base=base)
+    if args.json:
+        _CAPTURE = run.log
+    if args.dry_run:
+        return finish_read_only(run, ship_flow(g, tr, sha, base, args, run, read_journal_if_any(j)))
+    directory = j.state_dir()
+    lock = j.ShipLock(directory)
+    ship_id = j.new_ship_id(sha)
+    try:
+        lock.acquire({"pid": os.getpid(), "ship": ship_id, "sha": sha, "at": j.now_iso()})
+    except j.Locked as exc:
+        say("rig-ship %s: REFUSED - another rig-ship is running (%s). Nothing was touched; wait for it, or if it is dead the lock is already free."
+            % (sha[:8], j.describe_holder(exc.holder)))
+        return run.end(j.LOCKED)
+    try:
+        journal = j.Journal(directory, ship_id)
+        if not recover_stale(tr, j, journal, j.read_journal(directory)):
+            say("rig-ship %s: REFUSED - a dead ship may have left the dispatch timer stopped and it could not be restarted from here. Nothing was touched.\n"
+                "  Look at CT 109 (`systemctl status %s`); once it is as you want it, `rig/rig-ship --close-stale` closes the dead entry by hand "
+                "(its files stay pending and are still drift-checked)." % (sha[:8], AUTODISPATCH_TIMER))
+            return run.end(j.USAGE)
+        run.journal = journal
+        journal.add("begin", sha=sha, base=base, pid=os.getpid(), argv=sys.argv[1:], restart_units=bool(args.restart_units))
+        try:
+            return run.end(ship_flow(g, tr, sha, base, args, run, j.read_journal(directory)))
+        except SystemExit as exc:                           # a git failure: cli() would print it and exit 4; the journal still learns how far it got
+            if isinstance(exc.code, str):
+                say(exc.code)
+                return run.end(run.crash_code())
+            run.end(exc.code if isinstance(exc.code, int) else "exit")
+            raise
+        except Exception as exc:                            # an ssh timeout in the middle of a write, say: never leave the journal open
+            say("\nrig-ship crashed (%s: %s) - the journal records how far it got." % (type(exc).__name__, exc))
+            return run.end(run.crash_code())
+        except BaseException:
+            run.end("interrupted")
+            raise
+    finally:
+        lock.release()
+
+
+def read_journal_if_any(j):
+    """The journal for a call that only reads (dry run, rollback): an unwritable state directory is no reason to refuse to look."""
+    try:
+        return j.read_journal(j.state_dir())
+    except OSError:
+        return []
+
+
+def finish_read_only(run, code):
+    """The result line of a call that has no journal (dry run, parity, rollback)."""
+    return run.end(code)
+
+
+def recover_stale(tr, j, journal, entries):
+    """Name the ships a crash left without an `end` (we hold the lock, so nobody runs them), deal with the dispatch timer a ship may have left
+    stopped, and close them. The timer is started only when the ship's dead-man is still waiting (nothing has started dispatch since); a
+    dead-man that fired already did it, and a timer someone stopped on purpose since is not ours to start (script_timer_recover). -> False when
+    the timer had to be started and would not (the ship stays open: it is retried, its files pending; `--close-stale` is the way out)."""
+    ok = True
+    for s in j.stale_ships(entries):
+        say("PREVIOUS SHIP DID NOT END: %s (sha %s, base %s): it was writing %d file(s) on %s; they are checked below as pending."
+            % (s["id"], (s["sha"] or "?")[:8], (s["base"] or "?")[:8], len(s["targets"]), ", ".join(sorted({t["host"] for t in s["targets"]})) or "no host"))
+        timer = j.timer_left_stopped(s)
+        if timer:
+            try:
+                rc, out = tr.run("109", j.script_timer_recover(timer[1], timer[0]), timeout=120)
+            except Exception as exc:
+                rc, out = 1, "%s: %s" % (type(exc).__name__, exc)
+            started, left = rc == 0 and "RESTARTED" in out, rc == 0 and "LEFT-ALONE" in out
+            say("  CT 109: %s may have been left stopped by that ship: %s" % (timer[1], "its dead-man was still waiting: started it again" if started else
+                "left alone (%s)" % out.strip()[-120:] if left else "NOT restarted (%s)" % out.strip()[-120:]))
+            journal.add("timer_start", ship=s["id"], started=started, left_alone=left, recovered_by=journal.ship)
+            if not (started or left):
+                ok = False
+                continue
+        journal.add("end", ship=s["id"], exit="interrupted", closed_by=journal.ship)
+    return ok
+
+
+def close_stale(j, run):
+    """--close-stale: end the journal entries of dead ships by hand, touching no host. For the day a timer cannot be restarted from here (masked,
+    CT 109 down) and every ship would exit 4 on it. Their files stay pending: the next ship still drift-checks them."""
+    directory = j.state_dir()
+    lock = j.ShipLock(directory)
+    try:
+        lock.acquire({"pid": os.getpid(), "ship": "close-stale", "sha": "", "at": j.now_iso()})
+    except j.Locked as exc:
+        say("rig-ship --close-stale: REFUSED - another rig-ship is running (%s)." % j.describe_holder(exc.holder))
+        return j.LOCKED
+    try:
+        journal = j.Journal(directory, "close-stale-%d" % os.getpid())
+        stale = j.stale_ships(j.read_journal(directory))
+        for s in stale:
+            journal.add("end", ship=s["id"], exit="abandoned", closed_by=journal.ship)
+            say("closed the dead ship %s (sha %s): %d file(s) of it stay pending" % (s["id"], (s["sha"] or "?")[:8], len(s["targets"])))
+        say("%d dead ship(s) closed; no host was touched. Check the dispatch timer on CT 109 yourself (`systemctl status %s`)." % (len(stale), AUTODISPATCH_TIMER))
+        run.note(closed=[s["id"] for s in stale])
+        return j.OK
+    finally:
+        lock.release()
+
+
+def ship_flow(g, tr, sha, base, args, run, entries=()):
+    """Plan, check, ship, verify, record - everything after the lock. Returns an exit code (rigship_journal.EXIT_TEXT). `entries`: the journal
+    as it stands, for the files of a failed ship (pending) and for what a failed ship created (a rollback)."""
+    j = jr()
+    run.phase("plan", "running")
+
+    # Before anything is read from a host or written anywhere: a commit that does not contain what is live would undo it.
+    installed = g.rev("installed")
+    why = ancestry_refusal(g.run("merge-base", "--is-ancestor", base, sha, check=False).returncode == 0,
+                           g.run("merge-base", "--is-ancestor", installed, sha, check=False).returncode == 0, base, installed, sha)
+    if why:
+        say("rig-ship %s..%s\n\nREFUSED - nothing was touched.\n  %s" % (base[:8], sha[:8], why))
+        run.phase("plan", "refused", why=why)
+        return j.REFUSED
+
+    changes = g.changes(base, sha)
+    plan = build_plan(changes, moved_to=lambda p: next((c for c in counterparts(p) if g.blob(sha, c) is not None), None))
+    new_blob = {}
+    base_blob = {}
+    base_path = {}                       # where the file lived at <base>: its own path, else its other place (a moved file)
+    for _st, path in changes:
+        new_blob[path] = g.blob(sha, path)
+        base_path[path], base_blob[path] = path, g.blob(base, path)
+        if base_blob[path] is None:
+            for twin in counterparts(path):
+                twin_blob = g.blob(base, twin)
+                if twin_blob is not None:
+                    base_path[path], base_blob[path] = twin, twin_blob
+                    break
+    plan = drop_idle_installers(plan, lambda p: base_path[p] != p and new_blob[p] is not None and new_blob[p] == base_blob[p])
+    # A row this change adds for a file the diff does not list (a host gained a target, a unit joined a data-driven drop-in
+    # row): the file is unchanged, so the diff never names it, yet the new target was never written.
+    base_resolve = base_table_resolver(g.blob(base, "rig/rig-ship"))
+    extra = new_target_items(g.tree_files(sha), base_resolve, skip={p for _st, p in changes}) if base_resolve else []
+    for it in extra:
+        new_blob[it.path] = g.blob(sha, it.path)
+        base_path[it.path], base_blob[it.path] = it.path, g.blob(base, it.path)
+    plan = plan._replace(items=plan.items + extra)
+    refusals = list(plan.refusals)
+    for it in extra:
+        if data_in_bin(it.live):
+            refusals.append((it.path, "the table maps a data file into %s (%s:%s): fix its row" % (BIN_DIR, it.host, it.live)))
+    pin_text = g.blob(sha, CORE_PIN_FILE)
+    core_tree = g.tree(sha, "core")
+    pin = parse_core_pin(pin_text) if pin_text is not None else None
+    why = pin_refusal(pin_text, core_tree)                       # the pure checks first: the core repository is asked only for a sound pin
+    if not why and pin is not None:
+        why = pin_refusal(pin_text, core_tree, core_repo_facts(pin["commit"]), args.allow_unmerged_core)
+    if why:
+        refusals.append(("core", why))
+    if pin_text is not None and not why and any(p.startswith(CORE_PREFIX) for _st, p in changes):
+        plan = plan._replace(core_pin=parse_core_pin(pin_text)["commit"])
+    for path in [p for _st, p in changes] + sorted({it.path for it in extra}):
+        problem = crlf_problem(new_blob[path] or b"")
+        if problem and any(it.path == path and it.role == "write" for it in plan.items):
+            refusals.append((path, problem))
+    items = dedupe(plan.items)
+    for host, live, paths in conflicts(plan.items, lambda p: md5_of(new_blob[p])):
+        refusals.append((", ".join(paths), "two sources, different content, one live file: %s:%s" % (host, live)))
+
+    # A file COPY'd into a stack's image is refused unless the operator already did the procedure by hand: `baked-files check` (read-only)
+    # must show the build-context md5 and the running container's md5 both equal to the new blob. Asked only when such a file changed.
+    baked_wanted = {baked_row(p)[0] for p, _why in refusals if baked_row(p)}
+    baked_facts = live_baked(tr, baked_wanted) if baked_wanted else {}
+    baked, refusals = settle_baked(refusals, {p: st for st, p in changes}, lambda p: md5_of(new_blob[p]), baked_facts)
+    # A rollback (`--from <failed sha>`): what that ship CREATED is a deletion in the rollback commit, which rig-ship never does. The journal
+    # names those files; one that is gone from every host is accepted below, one still there is refused with the list.
+    # With no journal at all (an older failed ship, another machine) the rollback commit itself says it: its tree is installed's, so every file it
+    # deletes is one the failed ship added; the table at the base says where it lives.
+    created = dict(j.created_targets(entries, base))
+    for path, targets in rollback_removals(g, sha, installed, refusals, base_resolve).items():
+        created.setdefault(path, targets)
+    removal, refusals = settle_created(refusals, {p: st for st, p in changes}, created)
+    removal_items = [Item(path, "D", host, live_path, "check") for path, targets in removal for host, live_path in targets]
+    # The files of a failed ship (journal): also drift-checked, whatever this commit changes - an unrecorded file must not ride along.
+    pending = j.pending_ships(entries)
+    sha_resolve = base_table_resolver(g.blob(sha, "rig/rig-ship")) or resolve                 # the table of the commit being shipped
+    pend_items, pend_want = pending_check(g, j, base, pending, {(it.host, it.live) for it in items + removal_items},
+                                          lambda path, host, live: target_existed_at_base(sha_resolve, path, host, live))
+
+    say("rig-ship %s..%s (%d changed file(s) under devtools-stacks and core%s)" % (
+        base[:8], sha[:8], len(changes), ", %d new target(s) of unchanged files" % len(extra) if extra else ""))
+    if refusals:
+        say("\nREFUSED - nothing was touched. Files rig-ship will not guess about:")
+        for path, why in refusals:
+            say("  %s\n      %s" % (path, why))
+        run.phase("plan", "refused", refusals=[p for p, _w in refusals])
+        return j.REFUSED
+    why = record_refusal(g, installed) if installed != sha else ""
+    if why and not args.dry_run:
+        say("\nREFUSED - nothing was touched. The record step could not run, so the ship would leave hosts and `installed` apart:\n  %s" % why)
+        run.phase("plan", "refused", why=why)
+        return j.REFUSED
+    if why:
+        say("\nnote: the record step would be REFUSED now: %s" % why)
+    run.phase("plan", "ok", changed=len(changes), pending_ships=[s["id"] for s in pending])
+    nothing = not items and not plan.installers and not plan.core_pin and not baked
+    if nothing and not pend_items and not removal_items:
+        return record_only(g, tr, sha, base, plan, args, run)
+
+    # --- live md5 check (read-only) ---
+    run.phase("check", "running")
+    try:
+        live = live_md5s(tr, items + pend_items + removal_items, tolerant=args.dry_run)
+        pin_live = live_core_pin(tr, tolerant=args.dry_run) if plan.core_pin else None
+    except SystemExit as exc:
+        say("\n%s" % exc)
+        run.phase("check", "failed", why=str(exc))
+        return j.USAGE
+    state = {}
+    drift = []
+    # A row this change adds to the table (an existing repo file newly shipped to a host) has no base install: judge it
+    # against the table as it stood at <base> (base_resolve, loaded above), not against the repo file's blob.
+    base_md5 = {}
+    for it in items:
+        nm = md5_of(new_blob[it.path])
+        # The base table knows a moved file by the path it had then.
+        bm = base_md5[(it.host, it.live)] = effective_base_md5(it._replace(path=base_path[it.path]), md5_of(base_blob[it.path]), base_resolve,
+                                                                live[(it.host, it.live)])
+        state[(it.host, it.live)] = classify(it, live[(it.host, it.live)], bm, nm)
+        if state[(it.host, it.live)] == "drift":
+            drift.append((it, live[(it.host, it.live)], bm, nm))
+
+    say("\nPLAN")
+    for it in items:
+        st = state[(it.host, it.live)]
+        what = {"ok": "write" if it.role == "write" else "installer writes it", "already": "already live (nothing to do)",
+                "new": "create", "drift": "DRIFT", "unreachable": "UNREACHABLE (not checked)"}[st]
+        if it.status == "U":
+            what += " - " + NEW_TARGET_WHY
+        say("  %-58s -> %-4s %-52s %s [live %s base %s new %s]" % (
+            it.path[len(ROOT_PREFIX):] if it.path.startswith(ROOT_PREFIX) else it.path, it.host, it.live, what,
+            short(live[(it.host, it.live)]), short(base_md5[(it.host, it.live)]), short(md5_of(new_blob[it.path]))))
+    for b in baked:
+        say("  %-58s -> %-4s %-52s %s [context %s container %s new %s]" % (
+            b.path[len(ROOT_PREFIX):], "109", "%s/%s/%s" % (BAKED_STACKS_DIR, b.stack, b.file),
+            "installed by hand - verify only (never written)", short(b.md5), short(b.md5), short(b.md5)))
+    if plan.core_pin:
+        say("  %-58s -> %-4s %-52s %s" % (CORE_PIN_FILE, "104", CORE_PIN_LIVE,
+            "already live (nothing to do)" if pin_live == plan.core_pin else "write core commit %s (live %s)" % (
+                plan.core_pin[:12], (pin_live or "-")[:12] if pin_live != UNREACHABLE else "UNREACHABLE")))
+    for inst in plan.installers:
+        say("  installer: %s" % {"rigcore": "CT 109: quiesce goal-watch, rig-core/install --ref %s (also restarts review-server + oh-telegram)" % sha[:12],
+                                 "modelplan": "LXC 104: modelplan-install --ref %s" % sha[:12]}[inst])
+    for path, why in plan.skips:
+        say("  skip %s (%s)" % (path, why))
+    if "109" in {it.host for it in items} or "rigcore" in plan.installers:
+        say("  CT 109: %s stopped while files change, restarted after (if it was active)" % AUTODISPATCH_TIMER)
+    for it in removal_items:
+        if live[(it.host, it.live)] == UNREACHABLE:
+            state[(it.host, it.live)] = "unreachable"
+        else:
+            say("  %-58s -> %-4s %-52s %s" % (it.path[len(ROOT_PREFIX):] if it.path.startswith(ROOT_PREFIX) else it.path, it.host, it.live,
+                 "created by the failed ship: " + ("STILL THERE, remove it by hand" if live[(it.host, it.live)] else "already removed")))
+    pend_drift = []
+    for it in pend_items:
+        want = pend_want[(it.host, it.live)]
+        st = state[(it.host, it.live)] = classify(it, live[(it.host, it.live)], want, want)
+        if st == "drift":
+            pend_drift.append((it, live[(it.host, it.live)], want))
+    if pend_drift or drift:
+        run.phase("check", "drift", files=len(drift) + len(pend_drift))
+    if drift:
+        say("\nLIVE DRIFT - the live file is not the file at %s. Someone edited it, or an install did not finish:" % base[:8])
+        for it, lm, bm, nm in drift:
+            say("  %s:%s  live %s  base %s  new %s   (%s)" % (it.host, it.live, short(lm), short(bm), short(nm), it.path))
+    if pend_drift:
+        say("\nUNRECORDED FILES OF A FAILED SHIP - %s began to write these and `installed` never followed; they are not the file at %s:"
+            % (", ".join("%s (%s)" % (s["id"], (s["sha"] or "?")[:8]) for s in pending), base[:8]))
+        for it, lm, want in pend_drift:
+            say("  %s:%s  live %s  base %s   (%s)" % (it.host, it.live, short(lm), short(want), it.path or "created by it"))
+        say("  Either ship the failed commit again (`rig/rig-ship %s --yes`: its files read `already`), or roll it back: `rig/rig-ship --rollback`"
+            " (docs/OPERATOR.md, rig-ship)." % (pending[-1]["sha"] or "<failed sha>")[:12])
+    if drift or pend_drift:
+        return j.DRIFT
+    still = [(it.host, it.live) for it in removal_items if live[(it.host, it.live)] not in (None, UNREACHABLE)]
+    if still:
+        say("\nREFUSED - nothing was touched. The rollback deletes files the failed ship created, and rig-ship never removes a live file. Remove them "
+            "by hand, then run this again:")
+        for host, path in still:
+            say("  %s: rm -f -- %s" % (HOSTS[host]["label"], shlex.quote(path)))
+        run.phase("check", "refused", still_there=["%s:%s" % hp for hp in still])
+        return j.REFUSED
+    unreachable = sorted({it.host for it in items + pend_items + removal_items if state.get((it.host, it.live)) == "unreachable"}
+                         | ({"104"} if pin_live == UNREACHABLE else set()))
+    run.phase("check", "ok", items=len(items))
+    run.note(items=[{"host": it.host, "live": it.live, "path": it.path, "state": state[(it.host, it.live)]} for it in items])
+    if nothing:
+        if args.dry_run and unreachable:
+            say("hosts NOT checked (unreachable from here): %s" % ", ".join(unreachable))
+            return j.USAGE
+        return record_only(g, tr, sha, base, plan, args, run)
+    if args.dry_run:
+        say("\ndry-run: nothing was written or staged.")
+        if unreachable:
+            say("hosts NOT checked (unreachable from here): %s" % ", ".join(unreachable))
+            return j.USAGE
+        return j.OK
+    if not confirmed(args, "Ship %s to the live rig?" % sha[:8]):
+        return j.USAGE
+    return ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restart_units=args.restart_units,
+                pin_live=pin_live, baked=baked, run=run)
+
+
+PARITY_NOT_COVERED = ("not table targets, so not compared: the rigcore and modelplan releases (their installers own them), baked-image files "
+                      "(`baked-files check`), refused and skipped paths")
+
+
+def parity_targets(g, ref):
+    """Every table target of every file of <ref> -> ([Item], {(host, live): {md5: [repo paths]}}). Two repo files that land on one live path
+    (the core/ and old copies of one file) are one target with either md5 accepted. A file the table sends nowhere is not a target."""
+    items, want = [], {}
+    for path in g.tree_files(ref):
+        res = resolve(path)
+        if res.kind != "files" or not res.targets:
+            continue
+        data = g.blob(ref, path)
+        if data is None:
+            continue
+        for t in res.targets:
+            if data_in_bin(t.live):
+                continue
+            key = (t.host, t.live)
+            if key not in want:
+                want[key] = {}
+                items.append(Item(path, "P", t.host, t.live, t.role))
+            want[key].setdefault(md5_of(data), []).append(path)
+    return items, want
+
+
+def parity(g, tr, ref, run):
+    """--parity: the md5 of every table target on every host against <ref> (default installed), read-only. -> exit code: 3 with any drift
+    (a file that differs or is MISSING), else 4 when a host could not be read, else 0."""
+    j = jr()
+    run.sha = run.base = ref
+    items, want = parity_targets(g, ref)
+    pin_text = g.blob(ref, CORE_PIN_FILE)
+    pin = parse_core_pin(pin_text) if pin_text is not None else None
+    run.phase("check", "running")
+    say("rig-ship --parity %s: %d table target(s) on %s" % (ref[:8], len(items), ", ".join(sorted({it.host for it in items})) or "no host"))
+    live = live_md5s(tr, items, tolerant=True)
+    pin_live = live_core_pin(tr, tolerant=True) if pin else None
+    drifts, unreachable, same = [], set(), 0
+    for it in items:
+        lm = live[(it.host, it.live)]
+        if lm == UNREACHABLE:
+            unreachable.add(it.host)
+        elif lm in want[(it.host, it.live)]:
+            same += 1
+        else:
+            drifts.append({"host": it.host, "live": it.live, "live_md5": lm, "installed_md5": sorted(want[(it.host, it.live)]),
+                           "path": it.path, "kind": "missing" if lm is None else "differs"})
+    if pin:
+        if pin_live == UNREACHABLE:
+            unreachable.add("104")
+        elif pin_live == pin["commit"]:
+            same += 1
+        else:
+            drifts.append({"host": "104", "live": CORE_PIN_LIVE, "live_md5": pin_live, "installed_md5": [pin["commit"]], "path": CORE_PIN_FILE,
+                           "kind": "missing" if pin_live is None else "differs"})
+    say("\n%d match, %d DRIFT%s" % (same, len(drifts), ", hosts NOT read: %s" % ", ".join(sorted(unreachable)) if unreachable else ""))
+    for d in drifts:
+        say("  DRIFT %s:%s  live %s  installed %s   (%s)" % (d["host"], d["live"], "MISSING" if d["live_md5"] is None else short(d["live_md5"]),
+                                                          ", ".join(short(m) for m in d["installed_md5"]), d["path"]))
+    say("(%s)" % PARITY_NOT_COVERED)
+    run.note(targets=len(items), match=same, drifts=drifts, unreachable=sorted(unreachable))
+    run.phase("check", "drift" if drifts else ("failed" if unreachable else "ok"), drifts=len(drifts))
+    return j.DRIFT if drifts else (j.USAGE if unreachable else j.OK)
+
+
+def rollback(g, args, run):
+    """--rollback [<failed sha>]: the rollback commit of a failed ship, built (no ref, no host touched) and explained. The failed sha is the
+    argument, else the newest ship the journal holds as pending. -> exit code."""
+    j = jr()
+    entries = read_journal_if_any(j)
+    pending = j.pending_ships(entries)
+    failed = g.rev(args.sha) if args.sha else (pending[-1]["sha"] if pending else None)
+    if not failed:
+        say("rig-ship --rollback: the journal holds no failed ship, and no sha was given: rig-ship --rollback <failed sha>")
+        return j.USAGE
+    installed = g.rev("installed")
+    if failed == installed or g.run("merge-base", "--is-ancestor", installed, failed, check=False).returncode != 0:
+        say("rig-ship --rollback: REFUSED - %s is %s. A rollback is a commit on top of a failed ship that contains `installed` (%s)."
+            % (failed[:8], "the installed commit itself" if failed == installed else "not a descendant of installed", installed[:8]))
+        return j.REFUSED
+    run.sha, run.base = failed, installed
+    rb = j.build_rollback_commit(lambda *a: g.run(*a).stdout.decode(), failed, installed)
+    created = j.created_targets(entries, failed)
+    ships = [s for s in j.ships_of(entries) if s["sha"] == failed]
+    say("ROLLBACK of the failed ship %s (installed is %s)" % (failed[:8], installed[:8]))
+    say("rollback commit: %s   (tree = installed^{tree}, parent = %s; no branch and no host was touched)" % (rb, failed))
+    for s in ships:
+        say("  journal: ship %s ended %s; files it began to write: %d; installers it ran: %s" % (
+            s["id"], s["exit"] if s["exit"] is not None else "never (dead)", len(s["targets"]), ", ".join("%s on %s" % (n, h) for h, n in s["installers"]) or "none"))
+    if not ships:
+        say("  journal: no ship of %s is recorded - the list of created files below is empty; compare `rig/rig-ship --parity` after the rollback." % failed[:8])
+    gone = [(p, h, l) for p, hl in sorted(created.items()) for h, l in hl]
+    say("\nFiles the failed ship CREATED (rig-ship never removes a live file; remove each by hand BEFORE shipping the rollback):")
+    for _p, host, path in gone:
+        say("  %s: rm -f -- %s" % (HOSTS[host]["label"] if host in HOSTS else host, shlex.quote(path)))
+    if not gone:
+        say("  none recorded")
+    say("\nThen:\n  rig/rig-ship %s --from %s --dry-run\n  rig/rig-ship %s --from %s --yes" % (rb, failed, rb, failed))
+    say("(an installer the failed ship ran - rigcore, modelplan - is run again from the rollback commit's tree, which is installed's)")
+    say("\nAfter the rollback is shipped `installed` is %s, which contains the failed ship, so rig-ship will ask the feature branch to `git merge installed` before it ships "
+        "again - and that merge brings in the rollback's reverts: the feature is silently GONE from the branch. Put it back right after the merge:\n"
+        "  git merge installed && git revert --no-edit %s" % (rb[:8], rb))
+    run.note(rollback_commit=rb, failed=failed, installed=installed, created=[{"path": p, "host": h, "live": l} for p, h, l in gone],
+             ship_command="rig/rig-ship %s --from %s --yes" % (rb, failed))
+    run.phase("plan", "ok")
+    return j.OK
+
+
+def confirmed(args, question):
+    """--yes, or a terminal and a 'y'. The prompt goes to stdout like everything else rig-ship says."""
+    if args.yes:
+        return True
+    if getattr(args, "json", False):
+        say("\n--json never prompts: pass --yes to ship.")
+        return False
+    if not sys.stdin.isatty():
+        say("\nnot a terminal and no --yes: refusing to ship.")
+        return False
+    say("\n%s [y/N] " % question, end="")
+    if input().strip().lower() != "y":
+        say("not shipped.")
+        return False
+    return True
+
+
+def record_only(g, tr, sha, base, plan, args, run=None):
+    """A batch with nothing to put on any host (docs, tests, rig-only commits, only skipped files): no stage, no write, no
+    verify - but `installed` and the checkouts must still follow, or the next ship's base is stale. Same ancestry check
+    as the record step of a full ship."""
+    j = jr()
+    run = run or j.Run()
+    say("nothing to put on a host (%s):" % ("every changed file is a skip" if plan.skips else "no file under devtools-stacks changed"))
+    for path, why in plan.skips:
+        say("  skip %s (%s)" % (path, why))
+    old, status = record_state(g, sha)
+    say("\nRECORD: " + {"move": "installed %s -> %s, push it, refresh the main checkout and CT 109's checkout" % (old[:8], sha[:8]),
+                        "same": "installed already is %s (nothing to move)" % sha[:8],
+                        "not-ancestor": "installed (%s) is not an ancestor of %s: it would NOT be moved" % (old[:8], sha[:8])}[status])
+    if args.dry_run:
+        say("\ndry-run: nothing was moved.")
+        return j.OK
+    if status != "move":
+        return j.OK if status == "same" else j.RECORD_FAILED
+    if not confirmed(args, "Record %s as installed?" % sha[:8]):
+        return j.USAGE
+    run.phase("record", "running")
+    return finish_record(run, record(g, sha, base, tr), "\nrecorded %s (nothing was shipped to a host)." % sha[:8])
+
+
+def restart_changed_units(tr, act, t0):
+    """--restart-units: restart each changed active Type=simple .service once, name what was and was not. -> (restarted
+    {(host, unit)}, failed bool). The review-server restart (act['restart']) has been done already and is not repeated."""
+    restarted, failed = set(), False
+    already = {u for _h, u in act["restart"]}
+    for host in HOST_ORDER:
+        names = [u for h, u in act["units"] if h == host]
+        if not names:
+            continue
+        rc, out = tr.run(host, script_unit_states(names), timeout=60)
+        todo, skipped = pick_unit_restarts(names, parse_unit_states(out), already)
+        for name in todo:
+            rc, out = tr.run(host, script_restart_once(name, t0), timeout=120)
+            say("  %s: restart-units %s: %s" % (host, name, indent(out).strip() or "rc=%d" % rc))
+            if rc != 0:
+                failed = True
+            else:
+                restarted.add((host, name))
+        for name, why in skipped:
+            say("  %s: restart-units: %s left alone (%s)" % (host, name, why))
+    say("  restart-units: restarted %s" % (", ".join("%s:%s" % hu for hu in sorted(restarted)) or "none"))
+    return restarted, failed
+
+
+def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restart_units=False, pin_live=None, baked=(), run=None):
+    j = jr()
+    run = run or j.Run()
+    journal = run.journal
+    # 109 clock first: every "since" below is on the host that logs.
+    rc, out = tr.run("109", "date +%s", timeout=30)
+    t0 = int(out.strip().split()[-1]) if rc == 0 and out.strip() else int(time.time())
+    todo = [it for it in items if state[(it.host, it.live)] != "already"]
+    writes = {}
+    for it in todo:
+        if it.role == "write":
+            writes.setdefault(it.host, []).append((it.path, it.live))
+    hosts = [h for h in HOST_ORDER if h in writes or (h == "109" and "rigcore" in plan.installers) or (h == "104" and "modelplan" in plan.installers)]
+
+    # --- stage + syntax + md5 of the staged copy ---
+    say("\nSTAGE")
+    run.phase("stage", "running", hosts=hosts)
+    for host in hosts:
+        paths = sorted({p for p, _l in writes.get(host, [])})
+        extra, core_tree = [], None
+        if host == "109" and "rigcore" in plan.installers:
+            extra = [ROOT_PREFIX + "rig-core", ROOT_PREFIX + "oh-telegram/bridge.py", ROOT_PREFIX + "oh-telegram/goal-watch.py"]
+        if host == "104" and "modelplan" in plan.installers:
+            extra, core_tree = modelplan_sources(g.tree(sha, "core") is not None)
+        rc, out = tr.run(host, script_stage_reset(sha), timeout=60)
+        if rc != 0:
+            say("  %s: stage reset failed: %s" % (host, out.strip()))
+            run.phase("stage", "failed", host=host)
+            return j.STAGE_FAILED
+        rc, out = tr.pipe(host, script_stage_extract(sha), g.archive_stream(sha, paths + extra))
+        if rc == 0 and core_tree:
+            # the planner's installer reads devtools-stacks/litellm/ of its source: lay core/litellm/ there, whole
+            rc, out = tr.pipe(host, script_stage_extract(sha), g.archive_stream(sha, [core_tree[1]], prefix=core_tree[2], subtree=core_tree[0]))
+        if rc != 0:
+            say("  %s: staging failed: %s" % (host, out.strip()))
+            run.phase("stage", "failed", host=host)
+            return j.STAGE_FAILED
+        if paths:
+            rc, out = tr.run(host, script_syntax(sha, paths), timeout=120)
+            if rc != 0:
+                say("  %s: syntax check failed - nothing was changed (stage dir %s left for you to look at):\n%s" % (host, stage_dir(sha), out))
+                run.phase("stage", "failed", host=host)
+                return j.STAGE_FAILED
+            staged = {p: m for p, m in parse_md5_output(tr.run(host, script_md5([stage_dir(sha) + "/" + p for p in paths]), timeout=60)[1]).items()}
+            for p in paths:
+                got = staged.get(stage_dir(sha) + "/" + p)
+                if got != md5_of(new_blob[p]):
+                    say("  %s: staged copy of %s is %s, the git blob is %s (line-ending or attribute conversion?) - nothing was changed"
+                        % (host, p, short(got), short(md5_of(new_blob[p]))))
+                    run.phase("stage", "failed", host=host)
+                    return j.STAGE_FAILED
+        say("  %s: staged %d file(s)%s, syntax ok" % (host, len(paths), " + installer tree" if extra else ""))
+    run.phase("stage", "ok")
+
+    # --- quiesce 109, write, install, restart ---
+    stopped = False
+    proxy_mods = set()
+    cfg = g.blob(sha, LITELLM_CONFIG_PATH)
+    srcs = {}
+    ls = g.run("ls-tree", "--name-only", sha, *LITELLM_SOURCE_DIRS).stdout.decode().split("\n")
+    for p in ls:
+        if p.endswith(".py"):
+            srcs[os.path.basename(p)[:-3]] = (g.blob(sha, p) or b"").decode("utf-8", "replace")
+    if cfg:
+        proxy_mods = proxy_modules(cfg.decode("utf-8", "replace"), srcs)
+
+    failed = False
+    written = []
+    touched_109 = "109" in hosts
+    deadman = j.deadman_unit(sha)
+
+    def jlog(event, **info):
+        if journal:
+            journal.add(event, **info)
+
+    def rearm(why):
+        """A full window again from now (the steps of one ship add up to more than one: writes 300 s a host, modelplan 600, rigcore 900,
+        litellm-reload 300). A dead-man that cannot be re-armed is said so: a crash from here could leave dispatch stopped."""
+        if not stopped:
+            return
+        rc, out = tr.run("109", j.script_deadman_rearm(AUTODISPATCH_TIMER, deadman), timeout=60)
+        ok = rc == 0 and "REARMED" in out
+        jlog("deadman_rearm", why=why, ok=ok)
+        if not ok:
+            say("  CT 109: the dead-man %s was NOT re-armed before %s (%s): a crash now could leave dispatch stopped" % (deadman, why, out.strip()[-120:]))
+
+    try:
+        if touched_109:
+            # The dead-man comes first: a transient timer on CT 109 that starts the dispatch timer again, so a crash of this process (WSL
+            # dying, a kill -9) cannot leave dispatch stopped. A ship whose dead-man cannot be armed does not stop the timer at all.
+            jlog("timer_stop", timer=AUTODISPATCH_TIMER, deadman=deadman, stopped=None)
+            rc, out = tr.run("109", j.script_timer_stop(AUTODISPATCH_TIMER, deadman), timeout=60)
+            stopped = rc == 0 and "STOPPED" in out.split()
+            jlog("timer_stop", timer=AUTODISPATCH_TIMER, deadman=deadman, stopped=stopped)
+            if rc != 0 or "FAILED" in out:
+                say("\nCT 109: could not stop %s behind a dead-man timer (%s) - nothing was written." % (AUTODISPATCH_TIMER, out.strip()[-160:]))
+                run.phase("stage", "failed", why="dead-man timer")
+                return j.STAGE_FAILED
+            say("\nCT 109: %s %s" % (AUTODISPATCH_TIMER, "stopped (dead-man %s armed: it starts it again in %d min)" % (deadman, j.DEADMAN_MINUTES)
+                                     if stopped else "was not active, left alone"))
+        say("\nSHIP")
+        run.phase("write", "running")
+        for n, host in enumerate(hosts):
+            if n:                                                  # the first host follows the arming within seconds
+                rearm("the writes on %s" % host)
+            wl = [(p, live_, new_file_mode(live_, new_blob.get(p), g.mode(sha, p))) for p, live_ in writes.get(host, [])]
+            installer = "modelplan" if host == "104" and "modelplan" in plan.installers else ("rigcore" if host == "109" and "rigcore" in plan.installers else None)
+            jlog("host_begin", host=host, installer=installer, stage=stage_dir(sha),
+                 targets=[{"path": p, "live": l, "created": state[(host, l)] == "new", "md5": md5_of(new_blob.get(p))} for p, l, _m in wl])
+            stamp, wrote = None, []
+            if wl:
+                scr = script_write(sha, [(p, l, m) for p, l, m in wl])
+                rc, out = tr.run(host, scr, timeout=300)
+                stamp = parse_stamp(out)
+                say("  %s: %s" % (host, ", ".join(l.split()[1] for l in out.splitlines() if l.startswith("WROTE")) or out.strip()))
+                done = [w for w in wl if ("WROTE " + w[1]) in out]
+                wrote = [w[1] for w in done]
+                written += [(host, w[1], state[(host, w[1])] == "new") for w in done]
+                if rc != 0:
+                    if stamp:
+                        say("  %s: a write failed - rolling this host's writes back" % host)
+                        rrc, rout = tr.run(host, script_rollback(sha, [(p, l, m) for p, l, m in done], stamp,
+                                                                 created={w[1] for w in done if state[(host, w[1])] == "new"}), timeout=120)
+                        say("  %s: write rollback %s%s" % (host, "ok" if rrc == 0 else "FAILED (rc=%d) - the journal lists the files" % rrc,
+                                                          ":\n" + indent(rout) if rout.strip() else ""))
+                    else:
+                        say("  %s: a write failed before the backup date was known - NOT rolling back; the journal lists the files" % host)
+                    jlog("host_end", host=host, outcome="write-failed", wrote=wrote, stamp=stamp)
+                    failed = True
+                    break
+            if host == "104" and "modelplan" in plan.installers:
+                rc, out = tr.run(host, script_modelplan(sha), timeout=600)
+                say("  104 modelplan-install: rc=%d\n%s" % (rc, indent(out)))
+                if rc != 0:
+                    jlog("host_end", host=host, outcome="installer-failed", wrote=wrote, stamp=stamp)
+                    failed = True
+                    break
+            if host == "109" and "rigcore" in plan.installers:
+                rc, out = tr.run(host, script_rigcore(sha), timeout=900)
+                say("  109 rigcore install: rc=%d\n%s" % (rc, indent(out)))
+                if rc != 0:
+                    jlog("host_end", host=host, outcome="installer-failed", wrote=wrote, stamp=stamp)
+                    failed = True
+                    break
+            jlog("host_end", host=host, outcome="ok", wrote=wrote, stamp=stamp)
+        if not failed and plan.core_pin and pin_live != plan.core_pin:
+            jlog("core_pin", commit=plan.core_pin)
+            rc, out = tr.run("104", script_core_pin_write(plan.core_pin), timeout=60)
+            say("  104: CORE_PIN %s: %s" % (plan.core_pin[:12], indent(out).strip() or "rc=%d" % rc))
+            failed = rc != 0
+        act = post_actions(written, proxy_mods)
+        if not failed:
+            for host in act["reload"]:
+                rc, out = tr.run(host, "systemctl daemon-reload && echo reloaded", timeout=60)
+                say("  %s: daemon-reload %s" % (host, "ok" if rc == 0 else "FAILED " + out.strip()))
+                failed = failed or rc != 0                                 # a unit that did not reload is not the unit that was shipped
+            for host, unit in act["restart"]:
+                rc, out = tr.run(host, script_restart_once(unit, t0), timeout=120)
+                say("  %s: %s" % (host, indent(out).strip()))
+                failed = failed or rc != 0
+            if act["litellm"]:
+                rearm("litellm-reload")
+                rc, out = tr.run("104", "/usr/local/bin/litellm-reload --force --why rig-ship", timeout=300)
+                say("  104 litellm-reload: rc=%d\n%s" % (rc, indent(out)))
+                failed = failed or rc != 0
+            if restart_units and not failed:
+                restarted, bad_restart = restart_changed_units(tr, act, t0)
+                failed = failed or bad_restart
+                act = post_actions(written, proxy_mods, restarted)       # the hints no longer name what was restarted
+    finally:
+        if stopped:
+            rc, out = tr.run("109", j.script_timer_start(AUTODISPATCH_TIMER, deadman), timeout=60)
+            jlog("timer_start", timer=AUTODISPATCH_TIMER, deadman=deadman, started=rc == 0 and "RESTARTED" in out)
+            say("  CT 109: %s restarted, dead-man cancelled: %s" % (AUTODISPATCH_TIMER, out.strip())
+                if rc == 0 else "  CT 109: %s NOT restarted (%s) - the dead-man %s will start it" % (AUTODISPATCH_TIMER, out.strip()[-120:], deadman))
+    if failed:
+        say("\nSHIP FAILED - see above. Backups are <file>.bak-<date>-%s; stage dir %s is left on the hosts. The journal lists the files: "
+            "`rig/rig-ship --rollback` builds the rollback commit." % (sha[:8], stage_dir(sha)))
+        run.phase("write", "failed", written=len(written))
+        return j.WRITE_FAILED
+    run.phase("write", "ok", written=len(written))
+    run.note(written=[{"host": h, "live": l, "created": c} for h, l, c in written])
+
+    return verify_and_record(g, tr, sha, base, plan, items, state, live, new_blob, t0, act, baked, run=run)
+
+
+def indent(text):
+    return "\n".join("      " + l for l in text.strip().splitlines())
+
+
+def verify_and_record(g, tr, sha, base, plan, items, state, live, new_blob, t0, act, baked=(), run=None):
+    j = jr()
+    run = run or j.Run()
+    say("\nVERIFY")
+    run.phase("verify", "running")
+    try:
+        after = live_md5s(tr, items)
+    except SystemExit as exc:                     # the hosts were written: an unreadable host is a failed verification, not a usage error
+        say("\nVERIFY FAILED - could not read the hosts back: %s\nThe record (installed branch) was NOT moved; the files are written and the journal "
+            "lists them." % exc)
+        run.phase("verify", "failed", why=str(exc))
+        return j.VERIFY_FAILED
+    bad = 0
+    say("  %-4s %-60s %-8s -> %-8s %s" % ("host", "target", "old", "new", "source"))
+    for it in items:
+        old, new, src = live[(it.host, it.live)], after[(it.host, it.live)], md5_of(new_blob[it.path])
+        ok = new == src
+        bad += 0 if ok else 1
+        say("  %-4s %-60s %-8s -> %-8s %-8s %s" % (it.host, it.live, short(old), short(new), short(src), "OK" if ok else "MISMATCH"))
+    if baked:
+        # Installed by hand, never written by us: only re-read what `baked-files check` says now.
+        facts = live_baked(tr, {b.stack for b in baked})
+        for b in baked:
+            entries = facts.get(b.stack)
+            entry = next((e for e in entries if isinstance(e, dict) and e.get("file") == b.file), {}) if isinstance(entries, list) else {}
+            ok = entry.get("context_md5") == b.md5 and entry.get("container_md5") == b.md5
+            bad += 0 if ok else 1
+            say("  %-4s %-60s %-8s -> %-8s %-8s %s" % ("109", "%s %s (container %s)" % (b.stack, b.file, b.container_path),
+                                                       "by hand", short(entry.get("container_md5")), short(b.md5),
+                                                       "OK (installed by hand, verified)" if ok else "MISMATCH"))
+    rc, out = tr.run("109", script_verify_109(t0), timeout=120)
+    v = dict(l.split(" ", 1) for l in out.splitlines() if " " in l)
+    rc2, out2 = tr.run("104", script_verify_104(), timeout=330)
+    v.update(dict(l.split(" ", 1) for l in out2.splitlines() if " " in l))
+    say("  Tracebacks since ship: oh-telegram %s, review-server %s" % (v.get("TB-oh-telegram", "?").strip(), v.get("TB-review-server", "?").strip()))
+    say("  panel /api/now HTTP %s | gateway liveliness HTTP %s" % (v.get("NOW-HTTP", "?").strip(), v.get("GATEWAY-HTTP", "?").strip()))
+    if plan.core_pin:
+        got = v.get("CORE_PIN", "?").strip()
+        bad += 0 if got == plan.core_pin else 1
+        say("  CORE_PIN on 104: %s %s" % (got[:12] or "-", "OK" if got == plan.core_pin else "NOT the pinned core commit"))
+    for inst, key in (("rigcore", "RIGCORE"), ("modelplan", "MODELPLAN")):
+        if inst in plan.installers:
+            link = v.get(key, "?").strip()
+            ok = sha[:12] in link
+            bad += 0 if ok else 1
+            say("  %s release link: %s %s" % (inst, link, "OK" if ok else "NOT the shipped commit"))
+    if v.get("TB-oh-telegram", "0").strip() != "0" or v.get("TB-review-server", "0").strip() != "0":
+        bad += 1
+    if v.get("NOW-HTTP", "").strip() != "200" or v.get("GATEWAY-HTTP", "").strip() != "200":
+        bad += 1
+    for h in act["hints"]:
+        say("  note: " + h)
+    if bad:
+        say("\nVERIFY FAILED (%d). The record (installed branch) was NOT moved. The files this ship wrote are pending: the next ship drift-checks "
+            "them (`rig/rig-ship %s --yes` again, or `rig/rig-ship --rollback`)." % (bad, sha[:12]))
+        run.phase("verify", "failed", problems=bad)
+        return j.VERIFY_FAILED
+    run.phase("verify", "ok")
+    say("\nRECORD")
+    run.phase("record", "running")
+    return finish_record(run, record(g, sha, base, tr), "\nshipped %s." % sha[:8])
+
+
+def record_failures(res):
+    """{step: text} of the record steps that failed or were refused. A result that is not a step table counts as a failure."""
+    if not isinstance(res, dict):
+        return {"record": "FAILED no status returned"}
+    return {k: v for k, v in res.items() if str(v).startswith(("FAILED", "REFUSED"))}
+
+
+def finish_record(run, res, done_text):
+    """Report the record step's status table -> exit code: 0 when every step is ok, else RECORD_FAILED with each failed step named."""
+    j = jr()
+    bad = record_failures(res)
+    if bad:
+        say("\nRECORD FAILED - the hosts have the files and VERIFY passed, but these record steps did not:")
+        for step, why in sorted(bad.items()):
+            say("  %s: %s" % (step, why))
+        say("  The ship itself is done. If `installed` did not move (a refused main checkout), put the checkout right and run `rig/rig-ship <sha> --yes` "
+            "again: every file reads `already` and the record step runs. If it moved, finish the failed steps by hand (`git push origin installed`, the "
+            "main checkout, CT 109's checkout).")
+        run.phase("record", "failed", steps=res if isinstance(res, dict) else {})
+        return j.RECORD_FAILED
+    run.phase("record", "ok", steps=res)
+    say(done_text)
+    return j.OK
+
+
+def record_state(g, sha):
+    """Read-only look at the record step -> (old installed sha, 'move' | 'same' | 'not-ancestor'). The ancestry check
+    comes first, exactly as in record()."""
+    old = g.rev("installed")
+    if g.run("merge-base", "--is-ancestor", old, sha, check=False).returncode != 0:
+        return old, "not-ancestor"
+    return old, "same" if old == sha else "move"
+
+
+def main_checkout_of(g):
+    """The main checkout: the first entry of `git worktree list`, or None."""
+    for line in g.run("worktree", "list", "--porcelain").stdout.decode().splitlines():
+        if line.startswith("worktree "):
+            return line[len("worktree "):]
+    return None
+
+
+def record_refusal(g, old, main_checkout=None):
+    """Why `git reset --mixed installed` must NOT be run in the main checkout, or ''. It moves whatever HEAD points at: a checked-out branch
+    would be dragged to the new commit (and its work lost from it), and a HEAD that is not the old `installed` means the checkout is not
+    where the ship started from. So the checkout must be on the old `installed` commit and detached (as it normally is), with no index.lock
+    (another git is working there). Impure: git in the checkout."""
+    main_checkout = main_checkout or main_checkout_of(g)
+    if not main_checkout:
+        return ""
+
+    def q(*args):
+        return subprocess.run(["git", "-C", main_checkout] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def refused(why):
+        # `git worktree list` names as the main checkout the first checkout of the repository. rig-ship runs from a WORKTREE of the main repo; run
+        # from a standalone clone, the clone itself is that "main checkout" - the tree rig-ship runs from - and it is refused for what it is.
+        if os.path.realpath(getattr(g, "root", "") or "") == os.path.realpath(main_checkout):
+            why += (". NOTE: rig-ship is running from this very checkout, so it is not a worktree of the main repository (a standalone clone has no "
+                    "other main checkout). Ship from a worktree of the main repo: `git -C <main repo> worktree add --detach "
+                    ".claude/worktrees/ship-<n> <sha>`, then run rig/rig-ship there")
+        return why
+
+    branch = q("symbolic-ref", "-q", "HEAD")
+    if branch.returncode == 0:
+        return refused("the main checkout %s has branch %s checked out: `git reset --mixed installed` there would move that branch. Detach it "
+                       "(`git -C %s checkout --detach installed`) first" % (main_checkout, branch.stdout.decode().strip(), main_checkout))
+    head = q("rev-parse", "--verify", "-q", "HEAD^{commit}").stdout.decode().strip()
+    if head != old:
+        return refused("the main checkout %s is at %s, not at the old installed %s: it has moved since the ship started from it. Put it back "
+                       "(`git -C %s checkout --detach installed`) first" % (main_checkout, head[:8] or "no commit", old[:8], main_checkout))
+    gitdir = q("rev-parse", "--absolute-git-dir").stdout.decode().strip()
+    if gitdir and os.path.exists(os.path.join(gitdir, "index.lock")):
+        return refused("%s exists: another git is working in the main checkout (or died there). Wait, or remove it once you know it is stale"
+                       % os.path.join(gitdir, "index.lock"))
+    return ""
+
+
+def record(g, sha, base, tr):
+    """The record step -> {step: "ok" | "same" | "FAILED <why>" | "REFUSED <why>"}; every failing step is named, none is swallowed."""
+    old, status = record_state(g, sha)
+    if status == "not-ancestor":
+        say("  installed (%s) is not an ancestor of %s: not moving it. Do it by hand if intended." % (old[:8], sha[:8]))
+        return {"installed": "FAILED not an ancestor of the shipped commit: not moved"}
+    if status == "same":
+        say("  installed already is %s" % sha[:8])
+        return {"installed": "same"}
+    main_checkout = main_checkout_of(g)
+    why = record_refusal(g, old, main_checkout)
+    if why:
+        say("  REFUSED, nothing moved: " + why)
+        return {"main_checkout": "REFUSED " + why}
+    steps = {}
+    try:
+        g.run("branch", "-f", "installed", sha)
+    except SystemExit as exc:
+        say("  branch installed: FAILED %s" % exc)
+        return {"installed": "FAILED %s" % exc}
+    steps["installed"] = "ok"
+    say("  branch installed -> %s" % sha[:8])
+    p = g.run("push", "-q", "origin", "installed", check=False)
+    steps["push"] = "ok" if p.returncode == 0 else "FAILED " + p.stderr.decode("utf-8", "replace").strip()
+    say("  push origin installed: %s" % steps["push"])
+    if main_checkout:
+        p = subprocess.run(["git", "-C", main_checkout, "reset", "-q", "--mixed", "installed"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        steps["main_checkout"] = "ok" if p.returncode == 0 else "FAILED reset --mixed installed: " + p.stderr.decode("utf-8", "replace").strip()
+        say("  main checkout reset --mixed installed: %s" % steps["main_checkout"])
+        # `reset --mixed` moves HEAD and leaves the files: the shipped files stayed at their old content, MEGA carried that old
+        # content to CT 109's copy, and rig-mirror-drift reported 74 "uncommitted" files (2026-10-18). A file still holding the
+        # old version (or missing) takes the new one; a file someone edited since is left alone and named.
+        if p.returncode == 0:
+            try:
+                removed, kept = refresh_checkout_files(main_checkout, old, sha)
+            except OSError as exc:
+                steps["main_checkout"] = "FAILED refreshing the files: %s" % exc
+                say("  main checkout files: " + steps["main_checkout"])
+            else:
+                say("  main checkout files refreshed%s" % (" (kept, edited locally: %s)" % ", ".join(kept[:8]) if kept else ""))
+                for path in removed:
+                    say("  main checkout: removed %s (deleted in the commit)" % path)
+    bundle = subprocess.Popen(["git", "-C", g.root, "bundle", "create", "-", "installed", "--not", old],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    rc, out = tr.pipe("109", script_record_109(), bundle)
+    lines = out.strip().splitlines()
+    for line in lines[:-1] if rc == 0 else []:
+        say("  CT 109: " + line)                                     # the files the commit deleted that the checkout still held
+    steps["ct109"] = lines[-1] if rc == 0 and lines else "FAILED " + out.strip()
+    say("  CT 109 %s -> %s" % (MEGA_CHECKOUT, steps["ct109"]))
+    if rc == 0 and lines and not sha.startswith(lines[-1]):
+        steps["ct109"] = "FAILED CT 109 is at %s, not at %s" % (steps["ct109"], sha[:8])
+    return steps
+
+
+# What the commit DELETED must leave the checkouts too. `git reset --mixed` only moves HEAD, and `git checkout installed -- <path>` cannot
+# bring back a path that is not in `installed`: after the commit that deleted the 155 gateway copies (design step 2) every one of them stayed
+# on disk as an untracked file in the main checkout and, through MEGA, on CT 109, and the stale copy of a core file was read, installed after
+# core/ and flagged by rig-mirror-drift. A deleted file whose bytes are still the old blob (line endings aside) goes; one someone edited stays.
+def refresh_checkout_files(main_checkout, old, sha):
+    """Make the files of `main_checkout` follow the commit `sha` that replaced `old` (its HEAD has been moved already): a file still holding
+    the old version, or missing, takes the new one; a file the commit deleted and that still holds the old version is removed (its empty
+    directories with it); a file someone edited since is left and named. -> ([removed paths], [kept paths])."""
+    def git(*args):
+        return subprocess.run(("git", "-C", main_checkout) + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    removed, kept = [], []
+    changes = [ln.split("\t", 1) for ln in git("diff", "--name-status", "--no-renames", old, sha).decode("utf-8", "surrogateescape").split("\n") if "\t" in ln]
+    for status, path in changes:
+        local = os.path.join(main_checkout, path)
+        was = git("show", "%s:%s" % (old, path)).replace(b"\r", b"")
+        try:
+            with open(local, "rb") as fh:
+                now = fh.read().replace(b"\r", b"")
+        except OSError:
+            now = None
+        if status.startswith("D"):
+            if now is None:
+                continue                                              # already gone
+            if now != was:
+                kept.append(path)
+                continue
+            os.remove(local)
+            removed.append(path)
+            folder = os.path.dirname(local)
+            while folder != os.path.normpath(main_checkout) and folder.startswith(os.path.normpath(main_checkout)):
+                try:
+                    os.rmdir(folder)                                  # only an empty directory goes
+                except OSError:
+                    break
+                folder = os.path.dirname(folder)
+        elif now is None or now == was:
+            # Written to a temp file beside it and renamed: `git checkout -- path` truncates the file first, and the MEGA sync of this
+            # tree uploaded those empty moments and spread them back (2026-10-19 12:17: 14 files of a ship came back empty).
+            data = git("show", "installed:" + path)
+            mode = git("ls-tree", "installed", "--", path).split(b" ", 1)[0]
+            os.makedirs(os.path.dirname(local) or ".", exist_ok=True)
+            tmp = local + ".rig-ship-tmp"
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+            os.chmod(tmp, 0o755 if mode == b"100755" else 0o644)
+            os.replace(tmp, local)
+            if os.path.getsize(local) != len(data):
+                kept.append(path + " (WRONG SIZE after the write: %d bytes, the commit has %d)" % (os.path.getsize(local), len(data)))
+        else:
+            kept.append(path)
+    return removed, kept
+
+
+# The same for CT 109's checkout (/mnt/mega/free-llm): after `reset --mixed`, each path deleted between the checkout's old HEAD ($OLD) and the new
+# one is removed when its bytes are still the old blob's. One line each: "removed, deleted in the commit: <path>" or "kept, edited locally: <path> ...".
+REMOVE_DELETED_SH = (
+    'git diff --name-only --no-renames --diff-filter=D "$OLD" HEAD | while IFS= read -r p; do\n'
+    '  [ -e "$p" ] || continue\n'
+    '  if [ "$(git show "$OLD:$p" | tr -d "\\r" | md5sum)" = "$(tr -d "\\r" < "$p" | md5sum)" ]; then\n'
+    '    if rm -f -- "$p"; then rmdir -p -- "$(dirname "$p")" 2>/dev/null; echo "removed, deleted in the commit: $p"; else echo "NOT removed: $p"; fi\n'
+    '  else echo "kept, edited locally: $p (deleted in the commit)"; fi\n'
+    'done; true')
+
+
+def script_record_109():
+    """The CT 109 half of the record step: the bundle arrives on stdin; the checkout's own `installed` branch moves too (its HEAD is detached, and
+    a reader of that name sees an old line otherwise); the files the commit deleted go (REMOVE_DELETED_SH). The last line is the new HEAD."""
+    return ("cat > /root/inst.bundle && cd %s && OLD=$(git rev-parse HEAD) && git fetch -q /root/inst.bundle installed"
+            " && git reset -q --mixed FETCH_HEAD && { %s\n} && git update-ref refs/heads/installed FETCH_HEAD && git rev-parse --short HEAD\n"
+            % (shlex.quote(MEGA_CHECKOUT), REMOVE_DELETED_SH))
+
+
+def cli(argv):
+    """main() with its own failures (a git error, an unreachable host) printed to stdout too, exit 4."""
+    try:
+        return main(argv)
+    except SystemExit as exc:
+        if isinstance(exc.code, str):
+            say(exc.code)
+            return 4
+        raise
+
+
+def self_check(argv):
+    """Exit code of rig/guard-committed on this file (0 = go on). The same check core-pin and slot-test make; its refusal text goes to stdout."""
+    here = os.path.realpath(__file__)
+    guard = os.path.join(os.path.dirname(here), "guard-committed")
+    # The helper module (lock, journal, exit codes) is code this tool imports with the operator's keys in hand: the guard hashes it too.
+    cmd = ["bash", guard, here] + (["--from-synced-tree"] if "--from-synced-tree" in argv else []) + [os.path.join(os.path.dirname(here), HELPER_NAME)]
+    try:
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except OSError as exc:                                   # no bash, no guard: refuse, never run unchecked
+        say("REFUSED (rig-ship): the self-check could not run (%s)" % exc)
+        return 2
+    if p.returncode != 0:
+        say(p.stdout.decode("utf-8", "replace").rstrip() or "REFUSED (rig-ship): the self-check failed (exit %d)" % p.returncode)
+        return 2
+    return 0
+
+
+def _terminate(signum, _frame):
+    """A closed terminal (SIGHUP) or a kill (SIGTERM) runs the `finally` blocks - the dispatch timer is started again and the journal gets
+    its `end` - instead of ending the process where it stands. (SIGKILL and a WSL crash cannot be caught: the dead-man timer and the stale
+    journal entry cover those.)"""
+    raise KeyboardInterrupt("signal %d" % signum)
+
+
+if __name__ == "__main__":
+    if os.name != "nt":
+        for _sig in (signal.SIGHUP, signal.SIGTERM):
+            signal.signal(_sig, _terminate)
+    # native Windows python is refused by main() with its own message; the guard is a bash script and needs WSL anyway
+    sys.exit(cli(sys.argv[1:]) if os.name == "nt" else (self_check(sys.argv[1:]) or cli(sys.argv[1:])))

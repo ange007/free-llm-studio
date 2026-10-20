@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# rig/guard-committed <tool-file> [--from-synced-tree] [<helper-file>...] - the self-check of the operator tools that hold root keys
+# (rig/rig-ship, rig/core-pin, rig/slot-test). Each calls it first and stops when it exits non-zero.
+#
+# Why: the main checkout (~/Domains/free-llm) is synced by MEGA with CT 109, where agents work, so whoever can write that tree
+# can change what runs next with the operator's root ssh keys. Git objects (the .git directory is MEGA-ignored) cannot be written that way.
+#
+#   1  the tool file, this file and every helper file named after them (a module the tool imports) must be byte-equal to their blob in HEAD of the checkout they live in (an edited, staged-only
+#      or untracked file is refused; `git hash-object` against HEAD, not `git diff`, so `update-index --assume-unchanged` fools nothing)
+#   2  the checkout must not be a MEGA-synced tree. Safe: a worktree under .claude/worktrees (MEGA-ignored; its .git is a FILE),
+#      or any checkout outside ~/Domains. Synced: anything else under ~/Domains (the main checkout above all), or under $RIG_SYNCED_ROOT,
+#      or with a /Domains/ path component. `--from-synced-tree` waives 2 only, never 1.
+#
+# Exit 0 ok, 2 refused (one message on stdout, no key, no environment dump). Limit, stated plainly: a check that lives in the file it
+# checks cannot stop someone who rewrites the file and deletes the check; it stops the accident, the half-synced edit and the
+# lazy tamper, and it makes the honest route (a worktree) the easy one. See docs/OPERATOR.md "Operator tools run committed code".
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+tool=${1:-}
+allow=0; extra=()
+shift 2>/dev/null
+for a in "$@"; do   # the rest: --from-synced-tree, and any other argument is a helper file the tool imports (checked like the tool)
+    if [ "$a" = "--from-synced-tree" ]; then allow=1; else extra+=("$a"); fi
+done
+name=$(basename -- "${tool:-guard-committed}")
+
+refuse() { echo "REFUSED ($name): $*"; echo "  The tool holds the operator's root keys, so it only runs committed code from a tree MEGA does not sync."; exit 2; }
+
+[ -n "$tool" ] && [ -f "$tool" ] || refuse "no tool file to check ($tool)"
+
+# 1 a file must equal its blob in HEAD
+tops=()
+check_committed() {
+    local file real dir top prefix rel want have
+    file=$1
+    real=$file; [ -L "$file" ] && { real=$(realpath -- "$file" 2>/dev/null) || refuse "cannot resolve $file"; }   # a link is judged by what it names
+    dir=$(dirname -- "$real")
+    top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || refuse "$file is not inside a git checkout"
+    prefix=$(git -C "$dir" rev-parse --show-prefix 2>/dev/null)
+    rel=${prefix}$(basename -- "$real")
+    want=$(git -C "$top" rev-parse --verify -q "HEAD:$rel" 2>/dev/null) || refuse "$rel is not committed in HEAD of $top: commit it first"
+    have=$(git -C "$top" hash-object -- "$rel" 2>/dev/null) || refuse "cannot hash $rel"
+    [ "$want" = "$have" ] || refuse "$rel differs from the committed blob of HEAD ($top): commit the change (or restore the file) and run it again"
+    tops+=("$top")
+}
+check_committed "$tool"
+check_committed "$0"
+for f in "${extra[@]}"; do [ -f "$f" ] || refuse "no helper file to check ($f)"; check_committed "$f"; done
+for t in "${tops[@]:1}"; do
+    [ "${tops[0]}" = "$t" ] || refuse "the tool, its guard and its helpers are in different checkouts (${tops[0]} and $t)"
+done
+
+# 2 not from a synced tree
+top=${tops[0]}
+case "$top/" in */.claude/worktrees/*) ok_dir=1 ;; *) ok_dir=0 ;; esac
+gitdir=$(git -C "$top" rev-parse --git-dir 2>/dev/null)
+case "$gitdir" in */worktrees/*) linked=1 ;; *) linked=0 ;; esac   # a linked worktree: its .git is a FILE pointing into the main .git
+under() { case "$1/" in "$2"/*) return 0 ;; esac; return 1; }   # is path $1 under directory $2
+synced=0
+roots=("$HOME/Domains")
+[ -n "${RIG_SYNCED_ROOT:-}" ] && roots+=("$RIG_SYNCED_ROOT")
+for r in "${roots[@]}"; do
+    rr=$(realpath -- "$r" 2>/dev/null) || rr=$r
+    for p in "$top" "$(cd -- "$(dirname -- "$tool")" 2>/dev/null && pwd)"; do
+        under "$p" "$r" && synced=1
+        under "$p" "$rr" && synced=1
+    done
+done
+case "$top/" in */Domains/*) synced=1 ;; esac
+if [ "$synced" = 1 ]; then
+    if [ "$ok_dir" = 1 ] && [ "$linked" = 1 ]; then
+        exit 0                                  # a MEGA-ignored worktree: its files are what git holds
+    fi
+    [ "$allow" = 1 ] && exit 0
+    refuse "$top is a MEGA-synced tree (the main checkout, or a copy under ~/Domains outside .claude/worktrees). Ship from a ship/* worktree under .claude/worktrees or a detached worktree outside ~/Domains (git worktree add --detach <dir> <sha>); the operator may override with --from-synced-tree."
+fi
+exit 0

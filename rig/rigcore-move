@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Cut named top-level defs/constants out of bridge.py and into a `rigcore` module - the one way a
+move step (docs/TASKS/proposed/rig-core-2026-09-29-step-NN-*.md) is allowed to happen (design section
+4.1, docs/research/2026-09-29-rig-core-module-design.md). Never hand-edit a move.
+
+    rig/rigcore-move --names log,cached,cache_drop --to devtools-stacks/rig-core/rigcore/common/__init__.py
+    rig/rigcore-move --constants MSG_EN,MSG_UK,CYR --to devtools-stacks/rig-core/rigcore/common/i18n.py --names lang,set_lang,tr
+
+Refuses (exits 2, writes nothing) on: an attempted rename, a `global` whose other writers are not in
+this same batch, a default argument or decorator that would read a name changing owner, and a local
+name that collides with a module alias this batch needs. Prove the result with
+`rig/rigcore-move-check <base-ref>` before committing.
+
+The package is `rigcore` unless `--package` names another one. The model planner's is `modelplan` (design 2.4 of
+docs/research/2026-10-12-model-plan-split-design.md): `--package modelplan` moves out of devtools-stacks/litellm/model-plan into
+devtools-stacks/litellm/modelplan/ and records the moves in that package's own moves.json; `--package-root` and `--source` name other
+places.
+
+    rig/rigcore-move --package modelplan --names quota_pauses --to devtools-stacks/litellm/modelplan/quota.py
+
+The sources are bridge.py (the default), review-server and rig-autodispatch (`--source devtools-stacks/host-scripts/rig-autodispatch`, into
+`rigcore/dispatcher/`); each reaches the names it still holds as `_legacy` / `_legacy_panel` / `_legacy_dispatcher`. The tool also refuses a
+destination whose `_<module>` alias is a name a moved function reads from the source's own imports.
+"""
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                                 "devtools-stacks", "rig-core"))
+import _movelib  # noqa: E402
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--names", default="", help="comma-separated top-level function/class names")
+    p.add_argument("--constants", default="", help="comma-separated top-level constant names")
+    p.add_argument("--to", required=True, dest="dest",
+                   help="destination .py file under devtools-stacks/rig-core/rigcore/")
+    p.add_argument("--package", default="rigcore", help="the package moved into (default: rigcore)")
+    p.add_argument("--package-root", default=None, help="the directory of that package's modules (default: its own, see above)")
+    p.add_argument("--source", default=None, help="source file (default: bridge.py; model-plan for --package modelplan)")
+    p.add_argument("--moves", default=None, help="moves.json path (default: the package's own)")
+    p.add_argument("--dry-run", action="store_true", help="plan and print, write nothing")
+    args = p.parse_args(argv)
+    package = _movelib.package_for_cli(args.package, args.package_root)
+    if args.source is None:
+        args.source = _movelib.default_source_for(package)
+    if args.moves is None:
+        args.moves = package.moves_path
+
+    names = [n for n in args.names.split(",") if n.strip()]
+    constants = [n for n in args.constants.split(",") if n.strip()]
+    dest = os.path.abspath(args.dest)
+
+    try:
+        plan = _movelib.plan_move(names, constants, dest, source_path=os.path.abspath(args.source),
+                                   moves_path=os.path.abspath(args.moves), package=package)
+        result = _movelib.apply_move(plan, write=not args.dry_run)
+    except _movelib.MoveError as exc:
+        print("rigcore-move: refused: %s" % exc, file=sys.stderr)
+        return 2
+
+    verb = "would move" if args.dry_run else "moved"
+    print("rigcore-move: %s %d name(s) to %s.%s" % (verb, len(names) + len(constants), package.name, plan.dest_dotted))
+    if result["other_updates"]:
+        print("rigcore-move: requalified _legacy references in: %s" % ", ".join(
+            os.path.relpath(p, _movelib.REPO_ROOT) for p in result["other_updates"]))
+    for n, free in sorted(result["unresolved"].items()):
+        builtin, verify = _movelib.split_unresolved(free)
+        if builtin:
+            print("rigcore-move: %s: builtins left bare (ignore): %s" % (n, ", ".join(builtin)),
+                  file=sys.stderr)
+        if verify:
+            print("rigcore-move: %s: NOT builtin, left bare - stdlib import, local, or an unresolved "
+                  "source name; VERIFY BY HAND: %s" % (n, ", ".join(verify)), file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,65 @@
+#!/bin/bash
+# rig/slot-test <slot> <test files | pytest args | --affected | --full> - run this tree's tests on CT 109 in one call, from any shell
+# (Git Bash, WSL). Never run tests locally.
+#   rig/slot-test mytask tests/test_foo.py tests/test_bar.py   narrow: two seats, -n 2, 10 min, short tracebacks   (iterate with this)
+#   rig/slot-test mytask --affected                            testmon selection against the installed baseline  (finish with this)
+#   rig/slot-test mytask --full                                the whole suite, the single full seat, 15 min     (operator, once per install batch)
+#   rig/slot-test mytask --baseline                            operator: rebuild the testmon baseline on the installed commit
+#   rig/slot-test mytask --tier3 [tests/tier3/test_x.py ...]   the panel's browser tests (headless Chromium, one worker); no files = all of tests/tier3
+#   rig/slot-test mytask --panel-smoke                         this tree's rig/panel-smoke against the LIVE panel (read-only): the operator's post-ship check
+# What is tested is your working tree: commit-less edits and new files included (a snapshot commit, never on your branch).
+# CT 109 holds one shared repository (/srv/rig-test.git); only the commits it does not have travel, as a small git bundle. The slot is
+# a git worktree of it, reused by name and removed after a day idle. Prints the summary, the failures that are not in the baseline
+# (/root/suite-rac.out) and, for narrow and --affected runs, short tracebacks.
+set -o pipefail
+# The tool holds the operator's ssh route to CT 109: it runs only as committed (this file == its blob in HEAD) and not from a MEGA-synced
+# tree (a worktree under .claude/worktrees is fine; the operator may add --from-synced-tree as the FIRST argument). rig/guard-committed.
+guard_flag=; [ "${1:-}" = --from-synced-tree ] && { guard_flag=--from-synced-tree; shift; }
+bash "$(dirname "$0")/guard-committed" "$0" $guard_flag || exit 2
+slot=${1:?usage: rig/slot-test <slot> <test files | pytest args | --affected | --full | --tier3 | --panel-smoke>}; shift
+case $slot in *[!a-z0-9-]*) echo "slot: lowercase letters, digits and - only"; exit 2;; esac
+[ $# -eq 0 ] && { echo "usage: rig/slot-test $slot <test files | pytest args | --affected | --full | --tier3 | --panel-smoke>   (the full suite is asked for by name)"; exit 2; }
+host=${RIG_HOST:-root@192.168.1.152}
+ssh=${RIG_SHIP_SSH:-ssh}
+t() { [ -n "$RIG_TIMING" ] && echo "[t $(date +%S.%N | cut -c1-6)] $1"; return 0; }   # RIG_TIMING=1 shows where the seconds go
+t start
+pt="pct exec 109 -- python3 /root/pt.py"   # not pt.sh: other agents edit that file and the old tar protocol lives there
+
+# 1. the commit to test: HEAD, or a snapshot of the working tree when it is dirty (tracked edits and new files)
+ref=refs/rig-test/$slot
+idx=
+cleanup() { git update-ref -d "$ref" 2>/dev/null; [ -n "$idx" ] && rm -f "$idx"; }
+trap cleanup EXIT
+if [ -n "$(git status --porcelain)" ]; then
+  idx=$(mktemp "${TMPDIR:-/tmp}/slot-index-XXXXXX")
+  cp "$(git rev-parse --git-path index)" "$idx" || exit 2
+  sha=$(GIT_INDEX_FILE=$idx git add -A && tree=$(GIT_INDEX_FILE=$idx git write-tree) && git -c user.name=slot-test -c user.email=slot-test@localhost commit-tree "$tree" -p HEAD -m "slot-test snapshot of the working tree") || { echo "snapshot failed"; exit 2; }
+  echo "note: testing a snapshot of the working tree (uncommitted changes included)"
+else
+  sha=$(git rev-parse HEAD) || exit 2
+fi
+git update-ref "$ref" "$sha" || exit 2
+t "commit chosen"
+
+# 2. what the host already holds: one round trip
+reply=$("$ssh" "$host" "$pt --known $sha") || { echo "cannot reach CT 109 ($host)"; exit 2; }
+have=$(printf '%s\n' "$reply" | head -1)
+bases=()
+for b in $(printf '%s\n' "$reply" | tail -n +2); do
+  git cat-file -e "$b^{commit}" 2>/dev/null || continue
+  bases+=(--not "$b")
+  # the host may already hold the commit (it follows installed): one that is an ancestor of a base needs nothing sent
+  git merge-base --is-ancestor "$sha" "$b" 2>/dev/null && have=HAVE
+done
+# --not needs at least one commit; keep it to the first few (the newest installed first is enough)
+t "host answered"
+args=$(printf ' %q' "$@")
+
+# 3. ship the missing delta and run, in one ssh call
+if [ "$have" = HAVE ]; then
+  t shipping-nothing
+  "$ssh" "$host" "$pt $slot $sha nobundle$args" < /dev/null
+else
+  [ ${#bases[@]} -eq 0 ] && { echo "CT 109 shares no commit with this branch (not based on installed?): nothing to send a delta against"; exit 2; }
+  git bundle create - "$ref" "${bases[@]:0:12}" 2>/dev/null | "$ssh" "$host" "$pt $slot $sha bundle$args"
+fi

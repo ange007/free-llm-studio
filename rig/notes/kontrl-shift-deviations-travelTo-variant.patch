@@ -1,0 +1,24 @@
+diff --git a/tests/Feature/ShiftDeviationsTest.php b/tests/Feature/ShiftDeviationsTest.php
+index 12e3d69..1403a50 100644
+--- a/tests/Feature/ShiftDeviationsTest.php
++++ b/tests/Feature/ShiftDeviationsTest.php
+@@ -47,7 +47,9 @@ class ShiftDeviationsTest extends TestCase
+ 
+     public function test_no_show_shift_alerts_once()
+     {
++    $this->travelTo("2026-08-22 00:45");
+         Notification::fake();
++    $this->travelTo("2026-08-22 00:45");
+ 
+         [, , $shift] = $this->makeShift();
+ 
+@@ -63,7 +65,9 @@ class ShiftDeviationsTest extends TestCase
+ 
+     public function test_checked_in_shift_stays_silent()
+     {
++    $this->travelTo("2026-08-22 00:45");
+         Notification::fake();
++    $this->travelTo("2026-08-22 00:45");
+ 
+         [, $worker] = $this->makeShift();
+ 

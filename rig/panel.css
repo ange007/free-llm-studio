@@ -1,0 +1,204 @@
+/* One stylesheet for the four panel pages.
+ *
+ * Measured before this file existed: `/` carried 9 233 bytes of inline CSS, `/dash` 5 777, `/providers`
+ * 3 024 and `/settings` 2 882 - four copies of the same tokens, the same top bar and the same pills. They
+ * had already drifted: the light theme reached three pages and never reached the fourth, and `.sk` was an
+ * animated bar on two pages and a flat rectangle on the other two.
+ */
+
+:root{
+  --bg:#0f1115; --panel:#161a21; --line:#242a33; --ink:#e6e8eb; --dim:#8b94a3; --accent:#4c8dff;
+  --good:#7ee2a8; --warn:#f0c000; --bad:#ff9aa2;
+  /* The four greys that were written as literals on every page: under the surface (table heads, line
+     numbers, the top bar), above it (chips and pressable pills), the row you picked, the row under
+     your finger. Naming them is what let the light theme cover all four pages at once. */
+  --sunk:#12151b; --raise:#1b2029; --sel:#1a2434; --press:#1d222b; --sheen:#232a35;
+  /* A pill's border carried the tint of its state as a literal, which is why the light theme showed
+     green text inside a dark-green ring on white. */
+  --good-line:#255c3c; --bad-line:#5c2529; --warn-line:#4a3f12;
+  --tap:44px;
+}
+html[data-theme="light"]{
+  --bg:#f7f8fa; --panel:#ffffff; --line:#e3e6eb; --ink:#181c22; --dim:#5b6572; --accent:#1a63d8;
+  --good:#1c7f4b; --warn:#8a6a00; --bad:#b8323c;
+  --sunk:#eef1f5; --raise:#eef1f5; --sel:#e4ecfa; --press:#e9edf3; --sheen:#f4f6f9;
+  --good-line:#a8d5bd; --bad-line:#eab3b8; --warn-line:#ddca86;
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+button,textarea,input,select{font:inherit;color:inherit}
+a{color:var(--accent)}
+/* None of the four pages set a focus style, so a keyboard user got whatever the browser draws by default -
+   a thin dark ring on a dark panel. Table headers are buttons now, which makes this load-bearing. */
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+
+main{padding:12px 18px 40px;max-width:1180px}
+section{margin-bottom:24px}
+h2{font-size:14px;margin:0 0 8px;font-weight:600;letter-spacing:.2px}
+h2 span{color:var(--dim);font-weight:400;font-size:12px;margin-left:8px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#9aa6b6}
+html[data-theme="light"] code{color:#4a5563}
+.sub{color:var(--dim);font-size:12px}
+.err{color:var(--bad);font-size:12px;margin:6px 0}
+.row{font-size:12px;color:var(--dim);margin:3px 0}
+
+/* ---------------------------------------------------------------- the top bar, once */
+.topbar{display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid var(--line);
+  background:var(--sunk);position:sticky;top:0;z-index:9}
+.topbar a{display:inline-block;padding:9px 13px;color:var(--dim);text-decoration:none;font-size:13px;
+  border-bottom:2px solid transparent;white-space:nowrap}
+.topbar a:hover{color:var(--ink)}
+.topbar a.on{color:var(--ink);border-bottom-color:var(--accent)}
+.topbar .gap{flex:1;min-width:4px}
+.topbar .out{color:var(--dim);font-size:12px}
+.topbar button{background:none;border:1px solid var(--line);border-radius:8px;color:var(--dim);
+  min-height:28px;padding:0 8px;cursor:pointer;font-size:12px;margin-left:6px;white-space:nowrap}
+
+/* ---------------------------------------------------------------- pills */
+.pill{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:11px;
+  color:var(--dim)}
+.pill.run{color:var(--good);border-color:var(--good-line)}
+.pill.err{color:var(--bad);border-color:var(--bad-line)}
+.pill.wait{color:var(--warn);border-color:var(--warn-line)}
+.pill.btn{cursor:pointer;background:var(--raise);color:var(--ink)}
+
+/* ---------------------------------------------------------------- forms */
+.field{margin:10px 0}
+.field label{display:block;font-size:12px;color:var(--dim);margin-bottom:3px}
+.field select,.field input{background:var(--bg);color:var(--ink);border:1px solid var(--line);
+  border-radius:8px;padding:5px 8px;font-size:13px;min-width:220px;max-width:100%}
+.field .hint{font-size:11px;color:var(--dim);margin-top:2px}
+.field .where{font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:999px;
+  padding:0 6px;margin-left:6px}
+
+/* ---------------------------------------------------------------- waiting
+ * One loading pattern: a bar where a row is coming, a spinner where a single answer is. `.sk` used to be
+ * animated here and flat there; it is one thing now. */
+.sk{height:12px;border-radius:6px;margin:6px 0;
+  background:linear-gradient(90deg,var(--raise),var(--sheen),var(--raise));background-size:200% 100%;
+  animation:sheen 1.1s linear infinite}
+@keyframes sheen{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);
+  border-radius:50%;animation:turn .7s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes turn{to{transform:rotate(360deg)}}
+
+/* ---------------------------------------------------------------- tables that sort, filter and fold
+ * `.rt` is the shared table: a real <thead> so a header can be clicked, `data-k` on the two columns that
+ * matter on a phone and `data-h` on the rest so they can name themselves on a second line. The review
+ * page's `table.diff` is deliberately not one of these. */
+table.rt{border-collapse:collapse;width:100%;font-size:13px;background:var(--panel);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.rt th,.rt td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.rt th{color:var(--dim);font-weight:500;font-size:12px;background:var(--sunk);white-space:nowrap}
+.rt tbody tr:last-child td{border-bottom:0}
+.rt td.num{text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.rt td.chain{font-family:ui-monospace,monospace;font-size:12px}
+.rt td.chain b{color:var(--ink);font-weight:600}
+.rt td.chain i{color:var(--dim);font-style:normal}
+/* Twenty open tasks, fourteen providers, twenty-five hours of history and twenty-three denies arrived in
+   whatever order the server returned them. A header is a button. */
+.rt th.so{cursor:pointer;user-select:none}
+.rt th.so:hover{color:var(--ink)}
+.rt th.so::after{content:"\2195";opacity:.3;margin-left:5px;font-size:10px}
+.rt th.so[aria-sort="ascending"]::after{content:"\2191";opacity:1;color:var(--accent)}
+.rt th.so[aria-sort="descending"]::after{content:"\2193";opacity:1;color:var(--accent)}
+/* Tabs. The dashboard was fourteen blocks and ten and a half screens on a desktop, seventeen on a
+   phone, with every block refreshing whether or not it was on screen. The tab lives in the URL, so a
+   link opens on the block being discussed. */
+.tabs{display:flex;gap:6px;flex-wrap:wrap;padding:8px 18px 0}
+.tabs button{background:var(--raise);border:1px solid var(--line);border-radius:999px;padding:3px 13px;
+  font-size:13px;color:var(--dim);cursor:pointer;min-height:30px}
+.tabs button:hover{color:var(--ink)}
+.tabs button.on{border-color:var(--accent);color:var(--ink);background:var(--sel);font-weight:600}
+
+/* Chips that filter: what a provider costs and what it speaks, which is a different question from the
+   class it is grouped under. A chip that would leave nothing is dimmed rather than dropped - a filter
+   that hides its own empty options looks broken. */
+.chiprow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}
+.chiprow .lead{color:var(--dim);font-size:11px;text-transform:lowercase;margin-right:2px}
+.fchip{border:1px solid var(--line);background:var(--raise);border-radius:999px;padding:3px 10px;
+  font-size:12px;color:var(--dim);cursor:pointer;min-height:26px}
+.fchip:hover{color:var(--ink)}
+.fchip i{font-style:normal;opacity:.65;font-variant-numeric:tabular-nums;margin-left:2px}
+.fchip.on{border-color:var(--accent);color:var(--ink);background:var(--sel)}
+.fchip.none{opacity:.45}
+.fchip.none i{color:var(--warn);opacity:1}
+/* The provider half of a route. Monospace and quiet: it sits in front of a name that is already
+   monospace, and it must read as part of the same thing rather than as a status. */
+.pill.route{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;
+  color:var(--ink);background:var(--sunk);vertical-align:1px;white-space:nowrap}
+
+.tbar{display:flex;align-items:center;gap:8px;margin:0 0 6px;flex-wrap:wrap}
+.tbar input{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;
+  padding:4px 9px;font-size:13px;min-width:170px;max-width:100%}
+.tbar .count{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+.tbar .none{color:var(--warn);font-size:12px}
+
+/* ---------------------------------------------------------------- what the browser used to do
+ * alert() and confirm() were doing this job. Three failures one night arrived as a browser dialog: no
+ * context, nothing to copy, and no name for what had failed. */
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;
+  background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:10px 14px;
+  transition:.2s;z-index:60;max-width:88vw;pointer-events:none;font-size:13px;
+  white-space:pre-wrap;user-select:text;box-shadow:0 8px 30px #0006}
+#toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+/* A failure has to survive long enough to be read out and copied, which is why it also gets a border. */
+#toast.bad{border-color:var(--bad-line);color:var(--bad)}
+#toast .x{color:var(--dim);margin-left:10px;font-size:11px}
+dialog.ask{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:12px;
+  padding:0;max-width:min(92vw,460px);box-shadow:0 20px 60px #0008}
+dialog.ask::backdrop{background:#0008}
+dialog.ask .in{padding:14px 16px;margin:0}
+dialog.ask h3{margin:0 0 6px;font-size:14px;font-weight:600}
+dialog.ask .what{font-size:13px;color:var(--dim);margin:0 0 12px;white-space:pre-wrap}
+dialog.ask .target{font-family:ui-monospace,monospace;color:var(--ink);background:var(--sunk);
+  border:1px solid var(--line);border-radius:6px;padding:0 5px}
+dialog.ask .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+dialog.ask button{min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:9px;
+  background:var(--raise);cursor:pointer;font-size:13px}
+dialog.ask button.go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+dialog.ask button.danger{background:var(--bad);border-color:var(--bad);color:#1b0f11;font-weight:600}
+
+/* ---------------------------------------------------------------- density */
+html[data-density="compact"] body{font-size:14px}
+html[data-density="compact"] section{margin-bottom:14px}
+html[data-density="compact"] main{padding:8px 12px 24px}
+html[data-density="compact"] .rt th,html[data-density="compact"] .rt td{padding:3px 7px}
+
+/* ---------------------------------------------------------------- the phone
+ * Measured at 390x844 before this block: the dashboard's document was 932px wide with the rooms table
+ * 914 of it, and `/` was 560 because of the top bar alone. Seven to nine columns do not fit and never
+ * will, so each table names the two columns worth reading first and the rest fold under them. */
+@media (max-width:640px){
+  main{padding:10px 12px 32px}
+  h2 span{display:block;margin-left:0}
+  /* The bar's content measures 560px and the viewport is 390. It used to scroll inside itself, which
+     kept the document still but put "канва" and "код" off-screen behind a swipe nobody would guess at.
+     It wraps instead: the four tabs take the first line, the two outside links and the language button
+     take the second, and everything is reachable without a gesture. */
+  .topbar{flex-wrap:wrap;padding:0 8px}
+  .topbar a{padding:7px 9px;font-size:12.5px}
+  .topbar .out{padding:4px 9px}
+  .topbar button{min-height:26px;margin-left:4px}
+  .tabs{padding:6px 12px 0}
+  code{overflow-wrap:anywhere}
+  .rt{display:block;border:0;background:none;border-radius:0}
+  .rt thead{display:none}
+  .rt tbody{display:block}
+  .rt tr{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:9px;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;padding:6px 9px;margin-bottom:6px}
+  /* A zero-height strut that cannot shrink: it fills what is left of the first line, which is what
+     pushes the labelled columns onto the second one. */
+  .rt tr::after{content:"";order:0;flex:0 0 100%;height:0}
+  .rt td,.rt td.num{display:block;border:0;padding:0;text-align:left;font-family:inherit;
+    overflow-wrap:anywhere}
+  .rt td[data-k]{order:0;font-size:13px}
+  .rt td[data-h]{order:1;color:var(--dim);font-size:12px;max-width:100%}
+  .rt td[data-h]::before{content:attr(data-h) " ";font-size:10.5px;opacity:.75}
+  /* An empty cell would otherwise show its label with nothing after it. */
+  .rt td[data-h]:empty{display:none}
+  .tbar input{flex:1 1 100%}
+}

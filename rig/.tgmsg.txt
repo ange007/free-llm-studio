@@ -1,0 +1,19 @@
+<b>Чому кімнати стояли — і що з цим зроблено</b>
+
+Заміряв 15 останніх розмов: 12 <code>finished</code>, 3 <code>error</code>. Але причина зупинки — не втома моделі: <b>9 із 15 закінчились помилкою інструмента</b>.
+
+Три класи:
+1. <b>Інструмента не існує.</b> <code>Tool 'browser_console_messages' not found</code>. Справжній набір — 48 інструментів, 14 браузерних, і жодного для консолі/мережі/evaluate. А наші ж скіли (<code>ws-sites</code>, <code>01-workspace</code>, <code>test_runner</code>) веліли їх викликати.
+2. <b>Поле, якого схема не приймає.</b> <code>run_npm_script: timeout Extra inputs are not permitted</code> — агенти просили таймаут на довгий прогін, а скіл відповідав «вигаданий timeout відкидається».
+3. <b>Порожні аргументи від моделі</b> (<code>think: thought Field required</code>) — це вже якість моделі.
+
+Виправлено наше:
+• скіли й субагент тепер описують справжні браузерні інструменти (<code>browser_get_state</code>, <code>browser_get_content</code>), а для помилок консолі й провалених запитів — одноразовий Playwright-спек через <code>run_e2e</code>;
+• прибрано хибну пораду <code>npx playwright test</code> — у пісочниці немає браузерів (саме на цьому стала кімната vicus-ux-48);
+• у serverkit MCP додано <code>timeout</code> (60..1800 с) і новий <code>install_deps</code> — його не було зовсім, агент pie-js так і написав, що не може встановити залежності. Перевірено: <code>install_deps(pie-js) → exit 0</code>.
+
+<b>pie-js, фаза 0 закрита прогоном:</b> <code>install EXIT:0</code>, <code>build → 1.94 kB, 67ms, EXIT:0</code>, <code>test → 3 passed, EXIT:0</code>. Коміт <code>dd9c9dc</code> на <code>future</code>. Це збірка, не редактор — пакети поки скелети.
+
+<b>Запущено дві кімнати</b> з уже правильним описом інструментів: pie-js фаза 1 (безголове ядро, приймання — покриття понад 80%) і vicus-tariff-53 (мертва вкладка зміни тарифу).
+
+Прогони після всіх правок: kontrl <b>430 passed</b>, vicus <b>304 passed</b>, обидва <code>EXIT:0</code>.

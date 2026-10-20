@@ -1,0 +1,11 @@
+--- a/litellm/litellm-unpin
++++ b/litellm/litellm-unpin
+@@ -192,7 +192,7 @@
+     shutil.copy2(CONFIG, CONFIG + ".bak-unpin")
+     with open(CONFIG, "w", encoding="utf-8") as fh:
+         fh.write(text)
+-    out = subprocess.run(["/usr/local/bin/litellm-reload", "--why", "litellm-unpin"],
++    out = subprocess.run(["/usr/local/bin/litellm-reload", "--now", "--why", "litellm-unpin"],
+                          capture_output=True, text=True, timeout=600)
+     ok = out.returncode == 0
+     print("the proxy restarted" if ok else "the proxy did not restart: %s" % (out.stderr or "")[:120])

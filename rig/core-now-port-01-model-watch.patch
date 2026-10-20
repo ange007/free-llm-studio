@@ -1,0 +1,11 @@
+--- a/litellm/model-watch
++++ b/litellm/model-watch
+@@ -263,7 +263,7 @@
+         yaml.safe_load(text)                                      # never write what cannot be read back
+         shutil.copy2(CONFIG_PATH, CONFIG_PATH + ".bak-prune")
+         io.open(CONFIG_PATH, "w", encoding="utf-8").write(text)
+-        subprocess.run(["/usr/local/bin/litellm-reload", "--why", "model-watch"],
++        subprocess.run(["/usr/local/bin/litellm-reload", "--now", "--why", "model-watch"],
+                        capture_output=True, timeout=600)
+         print("  dead links removed from %d chain(s), the proxy was restarted" % len(removed))
+     except Exception as error:                                    # noqa: BLE001

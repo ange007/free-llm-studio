@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<title>провайдери</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<style>
+/* What is left after panel.css: the provider card and the class group. The tokens, the top bar, the
+   pills, the fields and the skeleton moved there, because three other pages carried a copy of each. */
+main{max-width:1000px;padding:14px 18px 48px}
+h2{font-size:13px;margin:18px 0 2px}
+.lede{color:var(--dim);font-size:12px;margin:0 0 12px;max-width:78ch}
+.prov{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;margin:8px 0}
+.prov .head{display:flex;align-items:center;gap:9px;cursor:pointer;flex-wrap:wrap}
+.prov .head b{font-size:13px;font-weight:600}
+.prov .body{display:none;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.prov.open .body{display:block}
+.prov .nums{margin-left:auto;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.field input,.field select{width:100%;min-width:0}
+.switch{display:flex;align-items:center;gap:7px;font-size:13px;margin:10px 0;cursor:pointer}
+.switch input{width:16px;height:16px}
+.paidonly{display:none}
+.prov.paid .paidonly{display:block}
+/* The registry grew from twenty entries to forty-nine, of which thirty-nine have no key. A flat list of
+   them is unreadable, so each class folds and the ones with nothing added start folded. */
+.group{margin-bottom:6px}
+.gh{display:flex;align-items:baseline;gap:8px;cursor:pointer;user-select:none;flex-wrap:wrap}
+.gh .caret{color:var(--dim);display:inline-block;width:10px}
+.group.open .gh .caret{transform:rotate(90deg)}
+.group .gbody{display:none}
+.group.open .gbody{display:block}
+.gh .tally{color:var(--dim);font-weight:400;font-size:12px}
+html[data-density="compact"] .prov{padding:7px 9px}
+</style>
+
+<nav class=topbar id=topbar></nav>
+
+<main>
+  <!-- The dashboard shows what the providers did; this page is where they are configured. Separate on
+       purpose: there is a lot of data here, and a screen you read and a screen you change want different
+       rules. -->
+  <h2 id=h-title></h2>
+  <p class=lede id=lede></p>
+  <div class=chiprow id=chips-access></div>
+  <div class=chiprow id=chips-tags></div>
+  <div class=tbar id=tbar></div>
+  <div id=providers><div class=sk></div><div class=sk style="width:62%"></div></div>
+  <div id=results></div>
+</main>
+
+<script>
+addDict({
+  uk: {
+    title: "Провайдери", sub: "ключі, ліміти й платний режим",
+    lede: "Групи — за тим, як провайдер поводиться. Ключ шифрується публічним ключем шлюзу і у дзеркало відкритим не потрапляє; збереження застосовується одразу, а відповідь шлюзу з'явиться нижче за хвилину-дві.",
+    noModels: "моделі не відкриті",
+    key: "Ключ", keySet: "ключ уже є — введи, щоб замінити", noKey: "ключ не потрібен",
+    keyHint: "шифрується публічним ключем шлюзу; приватна половина з нього не виходить",
+    save: "зберегти", saving: "…", saved: "збережено — шлюз застосує за ~2 хв", check: "лише перевірити",
+    noPub: "шлюз ще не опублікував публічний ключ — запусти provider-request-carry",
+    docs: "ліміти провайдера", source: "звідки числа",
+    paidSwitch: "використовувати платні запити", paidHint: "вимкнено — платні моделі не маршрутизуються сюди",
+    calls: "викликів", failed: "провалів", ofDay: "від добової", pending: "чекає на шлюз",
+    results: "Відповіді шлюзу", nothing: "поки нічого",
+    secAdded: "Додано", secNotAdded: "Не додано",
+    remove: "прибрати",
+    removeAsk: "Шлюз забуде ключ і виведе провайдера з маршрутизації. Кошик каталогу й заміри лишаються — вони коштували справжніх запитів, і якщо провайдер повернеться, міряти його з нуля не доведеться.",
+    baseUrl: "Адреса", saveBase: "зберегти адресу",
+    baseHint: "приватна адреса; шлюз зробить один запит і ввімкне провайдера, якщо там щось відповідає",
+    stateNote: "що бачить шлюз", waiting: "чекаю на відповідь шлюзу…",
+    secAddedNote: "ключ у шлюзі: це наша потужність або наша проблема",
+    secNotAddedNote: "каталог, а не стан: ключа немає, трафіку немає, і сюди нічого не маршрутизується",
+    noTags: "реєстр ще не проставив мітки — фільтрувати нічим",
+    getKey: "де взяти ключ", howToGet: "як отримати", signIn: "вхід, а не ключ",
+    altBase: "інша адреса",
+  },
+  en: {
+    title: "Providers", sub: "keys, limits and paid mode",
+    lede: "Grouped by how a provider behaves. A key is encrypted to the gateway's public key and never reaches the mirror in the open; saving applies straight away and the gateway's answer appears below within a minute or two.",
+    noModels: "no models discovered",
+    key: "Key", keySet: "a key is already set - type to replace it", noKey: "no key needed",
+    keyHint: "encrypted to the gateway's public key; the private half never leaves it",
+    save: "save", saving: "…", saved: "saved - the gateway applies it within ~2 min", check: "check only",
+    noPub: "the gateway has not published its public key yet - run provider-request-carry",
+    docs: "the provider's limits", source: "where the numbers come from",
+    paidSwitch: "use paid requests", paidHint: "off - paid models are not routed here",
+    calls: "calls", failed: "failed", ofDay: "of the day", pending: "waiting for the gateway",
+    results: "What the gateway answered", nothing: "nothing yet",
+    secAdded: "Added", secNotAdded: "Not added",
+    remove: "remove",
+    removeAsk: "The gateway forgets the key and takes the provider out of routing. The catalogue basket and the measurements stay - they cost real requests, and a provider that comes back should not be measured from nothing again.",
+    baseUrl: "Endpoint", saveBase: "save the endpoint",
+    baseHint: "a private address; the gateway makes one request and enables the provider if something answers there",
+    stateNote: "what the gateway sees", waiting: "waiting for the gateway to answer…",
+    secAddedNote: "a key is in the gateway: our capacity, or our problem",
+    secNotAddedNote: "a catalogue rather than a status: no key, no traffic, and nothing routed here",
+    noTags: "the registry has not tagged anything yet - nothing to filter by",
+    getKey: "where to get a key", howToGet: "how to get it", signIn: "a sign-in, not a key",
+    altBase: "a different host",
+  }
+});
+
+// panel.js switches the language and calls this back.
+function onLang(){ boot(); }
+
+// The gateway pulls a request within about two minutes and writes a result next to it. Queueing one and
+// saying "saved" leaves the reader in front of a card that still says the old thing, so the page waits
+// for the answer and reads out the lines the gateway wrote - `would forget CEREBRAS_API_KEY; would take
+// 'cerebras' out of enabled, free_providers and paid` is the whole story of what happened.
+let LAST_RESULTS = [];
+
+async function watchResult(provider, before, said){
+  if(said) said.textContent = t("waiting");
+  for(let tries = 0; tries < 13; tries += 1){
+    // Short first, in case the gateway is already awake; then at the rate it actually polls.
+    await new Promise(done => setTimeout(done, tries ? 15000 : 4000));
+    let data;
+    try { data = await get("/api/dash/providers"); } catch(error){ continue; }
+    LAST_RESULTS = data.results || [];
+    if(JSON.stringify(LAST_RESULTS) === before) continue;
+    const mine = LAST_RESULTS.filter(result => (result.provider || "") === provider).pop();
+    if(!mine) continue;
+    const lines = (mine.did || []).join("; ") || String(mine.error || "");
+    if(said) said.textContent = lines;
+    toast((mine.ok ? "" : "✗ ") + provider + ": " + lines +
+          (mine.note ? " · " + mine.note : ""), mine.ok ? "" : "bad");
+    boot();
+    return;
+  }
+  if(said) said.textContent = t("saved");
+}
+
+// Grouping by class is gone. A class puts a provider in one box when it belongs in several - a gateway
+// that sells a coding plan is an aggregator and a subscription, and a reader looking for either found it
+// under only one. The tags say all of it at once (measured: 47 of the 49 classes appear among that
+// provider's own tags, and the two that do not are `native` against the tag `native-api`), so the tags
+// are the classification and the sections answer the question a reader actually arrives with.
+//
+// Which sections are open travels in the URL. The default is not remembered: arriving at the page shows
+// what we have and folds the catalogue away, however it was left last time.
+const STATE_ORDER = {failing: 0, waiting: 1, working: 2, not_added: 3};
+const SECTIONS = [
+  {name: "added", label: "secAdded", note: "secAddedNote", open: true},
+  {name: "notadded", label: "secNotAdded", note: "secNotAddedNote", open: false},
+];
+const sectionOpen = (name, byDefault) => {
+  const said = urlNow().get("sec." + name);
+  if(said === "1") return true;
+  if(said === "0") return false;
+  return byDefault;
+};
+
+async function draw(){
+  const data = await get("/api/dash/providers");
+  $("h-title").innerHTML = esc(t("title")) + " <span>" + esc(t("sub")) + "</span>";
+  $("lede").textContent = t("lede");
+  if(data.error){ $("providers").innerHTML = "<div class=err>" + esc(data.error) + "</div>"; return; }
+
+  const caps = data.caps || {};
+  const capField = (key, row) => {
+    const spec = caps[key] || {};
+    if(!spec.key) return "";
+    const limits = row.limits || {};
+    // The documented value for THIS provider, not one default for all forty-nine.
+    const suggested = key === "provider_rpm" ? limits.rpm
+                    : key === "provider_tpm" ? limits.tpm
+                    : key === "provider_request_cap" ? limits.our_day
+                    : key === "capacity" ? limits.day
+                    : key === "usd_day" ? limits.usd_day : "";
+    const label = lang === "uk" ? spec.uk : spec.en;
+    return "<div class='field " + (spec.paid_only ? "paidonly" : "") + "'>" +
+      "<label>" + esc(label) + "</label>" +
+      "<input type=number data-cap='" + esc(key) + "' value='" +
+        esc(suggested === undefined || suggested === null ? "" : String(suggested)) +
+        "' min='" + esc(String(spec.min ?? 0)) + "' max='" + esc(String(spec.max ?? 99999999)) + "'>" +
+      "<div class=hint>" + esc(spec.why || "") + "</div></div>";
+  };
+
+  // A pill that explains itself on hover when the registry has something to say, and does not carry an
+  // empty attribute when it has not.
+  const pillWithNote = (label, note, look) =>
+    "<span class='pill " + (look || "") + "'" + (note ? " title='" + esc(note) + "'" : "") + ">" +
+    esc(label) + "</span>";
+
+  const card = row => {
+    const limits = row.limits || {};
+    const share = row.percent > 100 ? "err" : (row.percent > 80 ? "wait" : "");
+    const state = providerState(row);
+    const access = accessOf(row);
+    const tags = row.tags || [];
+    // Everything a search should look inside, on the card rather than recomputed per keystroke. The
+    // tags and the access word are in here too, so the text box reaches what the chips reach.
+    // Every property a reader might look for, including each tag's label in both languages - a
+    // provider with three tags has to be findable by any of the three.
+    const find = [row.name, row.id, state, t("state_" + state), access,
+                  accessLabel(data.access, access), tags.join(" "),
+                  tags.map(tag => registryLabel(data.tags, tag, tag)).join(" "),
+                  (row.env || []).join(" ")].join(" ").toLowerCase();
+    return "<div class='prov" + (row.paid_on ? " paid" : "") + "' data-id='" + esc(row.id) +
+      "' data-access='" + esc(access) + "' data-tags='" + esc(tags.join(" ")) +
+      "' data-find='" + esc(find) + "'>" +
+      "<div class=head>" +
+        "<b>" + esc(row.name) + "</b>" +
+        // Four states from the gateway, not one guessed from traffic: a key entered a minute ago used to
+        // read as "not added", which is why it kept being entered again.
+        // The same pill the dashboard draws, from the same measured state.
+        providerPill(row) +
+        (state === "failing" && row.last_error
+           ? " <span class=sub>" + esc(row.last_error) + "</span>" : "") +
+        (row.in_catalogue === 0 && row.key_present
+           ? " <span class='pill wait'>" + esc(t("noModels")) + "</span>" : "") +
+        // What it costs, in one word, without opening anything.
+        pillWithNote(accessLabel(data.access, access), registryNote(data.access, access),
+                     accessLook(data.access, access)) +
+        tags.map(tag => pillWithNote(registryLabel(data.tags, tag, tag),
+                                     registryNote(data.tags, tag), "")).join("") +
+        "<span class=sub>" + esc((row.env || []).join(", ")) + "</span>" +
+        (row.seen ? "<span class=nums>" + num(row.calls) + " " + esc(t("calls")) +
+           (row.failed ? " · <span style='color:var(--bad)'>" + num(row.failed) + " " +
+             esc(t("failed")) + "</span>" : "") +
+           " · <span class='pill " + share + "'>" + esc(row.percent) + "%</span></span>" : "") +
+      "</div>" +
+      "<div class=body>" +
+        "<div class=row>" + esc(row.why || "") +
+          (row.limits_doc ? " · <a href='" + esc(row.limits_doc) + "' target=_blank>" +
+            esc(t("docs")) + "</a>" : "") +
+          // Where a person gets a key. Twenty-eight of the forty-nine entries carry this and it was not
+          // reaching the page, so adding a provider meant searching for its console by hand.
+          (row.key_url && !row.seen ? " · <a href='" + esc(row.key_url) + "' target=_blank>" +
+            esc(t("getKey")) + "</a>" : "") + "</div>" +
+        (row.note ? "<div class=row><b>" + esc(t("stateNote")) + ":</b> " +
+          esc(row.note) + "</div>" : "") +
+        (limits.source ? "<div class=row><b>" + esc(t("source")) + ":</b> " +
+          esc(limits.source) + "</div>" : "") +
+        (row.api_base_alt ? "<div class=row><b>" + esc(t("altBase")) + ":</b> <code>" +
+          esc(row.api_base_alt) + "</code> " + esc(row.api_base_alt_note || "") + "</div>" : "") +
+        // A connected account has no key to paste: Copilot, Codex and Vertex are signed into through the
+        // vendor's own device flow, and a key box here was an invitation to paste the wrong thing.
+        (row.key_how ? "<div class=row><b>" + esc(t("howToGet")) + ":</b> " + esc(row.key_how) +
+          "</div>" : "") +
+        (row.klass === "local"
+          ? "<div class=field><label>" + esc(t("baseUrl")) + "</label>" +
+            "<input type=url data-base=1 value='" + esc(row.api_base || "") +
+              "' placeholder='http://127.0.0.1:1234/v1'>" +
+            "<div class=hint>" + esc(t("baseHint")) + "</div>" +
+            "<button class='pill btn' data-do=base style='margin-top:6px'>" +
+              esc(t("saveBase")) + "</button></div>"
+          : row.credential
+          ? "<div class=row><span class='pill wait'>" + esc(t("signIn")) + "</span> " +
+            esc(row.credential) + "</div>"
+          : row.secret === false ? "<div class=row>" + esc(t("noKey")) + "</div>"
+          : "<div class=field><label>" + esc(t("key")) + "</label>" +
+            "<input type=password data-secret=1 placeholder='" +
+              (row.seen ? esc(t("keySet")) : "sk-…") + "'>" +
+            "<div class=hint>" + esc(t("keyHint")) + "</div></div>") +
+        "<label class=switch><input type=checkbox data-paid=1" + (row.paid_on ? " checked" : "") + ">" +
+          "<span>" + esc(t("paidSwitch")) + "</span>" +
+          "<span class=sub data-paidhint=1>" + (row.paid_on ? "" : esc(t("paidHint"))) +
+          "</span></label>" +
+        "<div class=grid>" +
+          capField("provider_rpm", row) + capField("provider_tpm", row) +
+          capField("provider_request_cap", row) + capField("capacity", row) +
+          capField("usd_day", row) +
+        "</div>" +
+        "<div class=field style='margin-top:10px'>" +
+          "<button class='pill btn' data-do=save>" + esc(t("save")) + "</button> " +
+          "<button class='pill btn' data-do=check>" + esc(t("check")) + "</button> " +
+          (state === "not_added" ? ""
+            : " <button class='pill btn' data-do=remove>" + esc(t("remove")) + "</button> ") +
+          "<span class=sub data-said=1></span>" +
+        "</div>" +
+      "</div></div>";
+  };
+
+  const rows = data.rows || [];
+  LAST_RESULTS = data.results || [];
+  // Failing first, then waiting, then working: a provider that is broken must not sit below the healthy
+  // ones because its name starts with a later letter.
+  const ranked = rows.slice().sort((left, right) => {
+    const a = STATE_ORDER[providerState(left)], b = STATE_ORDER[providerState(right)];
+    if(a !== b) return a - b;
+    return String(left.name).localeCompare(String(right.name), locale());
+  });
+  const mine = {
+    added: ranked.filter(row => providerState(row) !== "not_added"),
+    notadded: ranked.filter(row => providerState(row) === "not_added"),
+  };
+
+  $("providers").innerHTML = (data.can_write ? "" : "<div class=err>" + esc(t("noPub")) + "</div>") +
+    SECTIONS.map(section => {
+      const list = mine[section.name] || [];
+      const note = t(section.note);
+      return "<div class='group" + (sectionOpen(section.name, section.open) ? " open" : "") +
+        "' data-g='" + esc(section.name) + "'>" +
+        "<h2 class=gh><span class=caret>&#9656;</span> " + esc(t(section.label)) +
+        " <span class=tally>" + esc(list.length) + "</span></h2>" +
+        "<div class=gbody>" +
+          "<p class=lede>" + esc(note) + "</p>" +
+          (list.length ? list.map(card).join("") : "<div class=sub>" + esc(t("noData")) + "</div>") +
+        "</div></div>";
+    }).join("");
+
+  $("results").innerHTML = "<h2>" + esc(t("results")) + "</h2>" +
+    ((data.results || []).length
+      ? (data.results || []).slice(-6).reverse().map(result =>
+          "<div class=row>" + (result.ok ? "✓ " : "✗ ") + esc(result.provider || "?") + ": " +
+          esc((result.did || [result.error || ""]).join("; ").slice(0, 240)) + "</div>").join("")
+      : "<div class=sub>" + esc(t("nothing")) + "</div>") +
+    ((data.pending || []).length
+      ? (data.pending || []).map(name =>
+          "<div class=row><span class='pill wait'>" + esc(t("pending")) + "</span> " +
+          esc(name) + "</div>").join("")
+      : "");
+
+  document.querySelectorAll('.group').forEach(group => {
+    group.querySelector('.gh').onclick = () => {
+      const open = !group.classList.contains("open");
+      group.classList.toggle("open", open);
+      urlPut("sec." + group.dataset.g, open ? "1" : "0");
+    };
+  });
+
+  document.querySelectorAll('.prov').forEach(card => {
+    card.querySelector('.head').onclick = () => card.classList.toggle('open');
+    const paid = card.querySelector('[data-paid]');
+    if(paid) paid.onchange = () => {
+      card.classList.toggle('paid', paid.checked);
+      const hint = card.querySelector('[data-paidhint]');
+      if(hint) hint.textContent = paid.checked ? "" : t("paidHint");
+    };
+    card.querySelectorAll('[data-do]').forEach(button => {
+      button.onclick = async event => {
+        event.stopPropagation();
+        const kind = button.dataset.do;
+        const name = card.querySelector('.head b').textContent;
+        const said = card.querySelector('[data-said]');
+
+        if(kind === "remove"){
+          // Names what will happen and to what: a dialog reading "Cerebras" over a sentence saying the
+          // key is forgotten and the measurements are not.
+          const yes = await ask({action: t("remove"), target: name, what: t("removeAsk"),
+                                 danger: true});
+          if(!yes) return;
+        }
+        const payload = {provider: card.dataset.id};
+        if(kind === "remove") payload.action_kind = "remove";
+        else if(kind === "base"){
+          payload.action_kind = "set_base";
+          payload.api_base = (card.querySelector('[data-base]') || {value: ""}).value.trim();
+        } else {
+          payload.action_kind = kind === "save" ? "apply" : "check";
+          const secret = card.querySelector('[data-secret]');
+          if(secret && secret.value) payload.secret = secret.value;
+          card.querySelectorAll('[data-cap]').forEach(input => {
+            if(input.value !== "") payload[input.dataset.cap] = Number(input.value);
+          });
+          if(paid) { payload.paid = paid.checked; }
+        }
+
+        said.textContent = t("saving");
+        const before = JSON.stringify(LAST_RESULTS);
+        const answer = await post('/api/dash/provider', payload);
+        said.textContent = answer.ok ? t("saved") : String(answer.error);
+        // Next to the button and in a toast: the answer to a save is worth reading even after the card
+        // has been folded away.
+        toast(said.textContent, answer.ok ? "" : "bad");
+        const secret = card.querySelector('[data-secret]');
+        if(secret) secret.value = "";
+        if(answer.ok) watchResult(card.dataset.id, before, said);
+      };
+    });
+  });
+
+  wireFilter(data);
+}
+
+// ---------------------------------------------------------------- chips and the text box
+//
+// Classes group by shape - one base URL and a key, or a purse, or a local daemon. That is not the
+// question a reader arrives with, which is what a provider costs and what it speaks. The chips answer
+// that: `access` is one of five and the tags are a small vocabulary, both from the registry.
+let accessChips = null, tagChips = null;
+
+const cards = () => Array.prototype.slice.call(document.querySelectorAll('.prov'));
+const query = () => String(($("prov-filter") || {value: ""}).value).trim().toLowerCase();
+
+// AND across the tag chips: two tags mean a provider that carries both. OR within access, because a
+// provider has exactly one of the five - two access chips ANDed could only ever match nothing, and a
+// reader pressing "безкоштовно" and then "підписка" means "either".
+function chipHit(card, tags, accesses){
+  const has = String(card.dataset.tags || "").split(" ").filter(Boolean);
+  for(let i = 0; i < tags.length; i += 1) if(has.indexOf(tags[i]) < 0) return false;
+  if(accesses.length && accesses.indexOf(card.dataset.access) < 0) return false;
+  return true;
+}
+
+function wireFilter(data){
+  const runFilter = makeFilter($("tbar"), "q.prov", cards,
+    card => String(card.dataset.find || ""), {
+      id: "prov-filter",
+      also: card => chipHit(card, Array.from(tagChips.chosen()), Array.from(accessChips.chosen())),
+      // A group whose every card is filtered out says nothing; a group a search reached into has to
+      // open itself, or the hit stays folded away.
+      after: () => {
+        const narrowed = query() || tagChips.chosen().size || accessChips.chosen().size;
+        document.querySelectorAll('.group').forEach(group => {
+          const live = Array.prototype.slice.call(group.querySelectorAll('.prov'))
+            .filter(card => card.style.display !== "none").length;
+          group.style.display = (narrowed && !live) ? "none" : "";
+          if(narrowed && live) group.classList.add("open");
+        });
+      },
+    });
+  // What each chip would leave behind, counted against the rest of the selection and the text box - so
+  // the number is what pressing it would actually give you.
+  const countWith = (family, value) => {
+    const tags = Array.from(tagChips ? tagChips.chosen() : []);
+    const accesses = Array.from(accessChips ? accessChips.chosen() : []);
+    const list = family === "tag" ? tags : accesses;
+    if(list.indexOf(value) < 0) list.push(value);
+    const wanted = query();
+    return cards().filter(card => chipHit(card, tags, accesses) &&
+      (!wanted || String(card.dataset.find || "").indexOf(wanted) >= 0)).length;
+  };
+
+  // Every value in the registry's vocabulary gets a chip whether anything carries it or not, in the
+  // registry's own order, plus anything a row answers that the map has not described.
+  const values = Object.keys(data.access || {});
+  (data.rows || []).forEach(row => {
+    const value = accessOf(row);
+    if(values.indexOf(value) < 0) values.push(value);
+  });
+  accessChips = chipRow($("chips-access"), "access",
+    values.map(value => ({value: value, label: accessLabel(data.access, value),
+                          note: registryNote(data.access, value)})),
+    {lead: t("access"), count: value => countWith("access", value), onChange: () => runFilter()});
+
+  // The tag vocabulary is the registry's map plus anything a row carries that the map has not described.
+  const seen = {};
+  (data.rows || []).forEach(row => (row.tags || []).forEach(tag => { seen[tag] = true; }));
+  const slugs = Object.keys(data.tags || {}).concat(
+    Object.keys(seen).filter(tag => !(data.tags || {})[tag]).sort());
+  tagChips = chipRow($("chips-tags"), "tag",
+    slugs.map(slug => ({value: slug, label: registryLabel(data.tags, slug, slug),
+                        note: registryNote(data.tags, slug)})),
+    {lead: t("tags"), count: value => countWith("tag", value), onChange: () => runFilter()});
+  // Said plainly rather than shown as an empty row: the registry has not tagged anything yet.
+  if(!slugs.length) $("chips-tags").innerHTML = "<span class=lead>" + esc(t("tags")) +
+    "</span><span class=sub>" + esc(t("noTags")) + "</span>";
+
+  runFilter();
+}
+
+async function boot(){
+  applyAppearance();
+  drawTopbar();
+  draw().catch(error => { $("providers").innerHTML = "<div class=err>" + esc(error) + "</div>"; });
+}
+
+applyAppearance();
+boot();
+setInterval(boot, 120000);
+</script>

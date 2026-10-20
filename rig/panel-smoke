@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Read-only live smoke test of the real free-llm panel (devtools, 192.168.1.232:8099).
+
+Runs the same rendering checks as tests/tier3 (zero console errors, no raw i18n key visible, no
+horizontal overflow, no NaN/future dates) against the actual, currently-running panel instead of a
+fixture-backed one - the post-deploy check for any panel change (see the rig-change skill).
+
+Never clicks an action button (merge, park, fix, requeue, abandon, confirm/refuse, demo up/down,
+anything under /api/dash/room or /api/decide) - it only navigates, toggles `<details class=grp>`
+groups open and closed, and switches filter chips/inputs already present on the page. It clears this
+browser profile's `grpOpen:*` localStorage keys before *and* after running, so it leaves no group
+open/closed state behind for the person who opens the panel next.
+
+Usage: rig/panel-smoke [base_url]   (default http://192.168.1.232:8099)
+Run it where Playwright is: `rig/slot-test <slot> --panel-smoke` runs this tree's copy on CT 109 against https://127.0.0.1:8100
+(the live panel's TLS listener; the operator's post-ship check, docs/OPERATOR.md). Never run it on the operator's machine.
+
+Read-only is enforced, not only intended: every request that is not GET/HEAD/OPTIONS is aborted in the browser and reported as a
+finding, and a filter chip whose label or attributes name a state-changing action is skipped. The panel's write token sits in the
+page source and is never read or printed here: finding texts have any long token-like string masked.
+
+Exit code: 0 if every check passes, 1 otherwise - with a readable list of what failed. Findings here
+are reported, not fixed by this script.
+"""
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+
+BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://192.168.1.232:8099"
+PAGES = ("/", "/dash", "/tasks", "/providers", "/settings")
+RAW_I18N_KEY = re.compile(r"\b(?:p|bkt|a|k|o|c)_[A-Za-z][A-Za-z0-9_]*\b")
+VIEWPORTS = [(1440, 900), (390, 844)]
+# words that put a date in the future on purpose: a quota that returns, a pause that ends, a reset
+FUTURE_OK = re.compile(r"(until|resets?|resum|returns?|paused|pause|retry|expires?|до|скидан|поверн|пауз|відновл|діє|спробу|чекає|\bon\b)\W*$")
+
+# Never touch anything under these prefixes/paths - this script only reads.
+FORBIDDEN_CLICK_MARKERS = ("merge", "park", "fix", "abandon", "requeue", "revert", "overrule",
+                           "confirm", "refuse", "demo")
+
+
+TOKENISH = re.compile(r"[A-Za-z0-9_\-]{24,}")
+
+
+def _mask(text):
+    """A finding text may quote a console error or a URL: nothing that looks like a secret leaves this script."""
+    return TOKENISH.sub("<masked>", text)
+
+
+def _is_write_control(element):
+    """True when an element is an action control rather than a filter: its action attributes (data-act, data-action, name, formaction,
+    href) name a state-changing action (FORBIDDEN_CLICK_MARKERS), it submits a form, or it points under /api/. A chip's own label
+    ('parked', 'merge-ready') is a filter value, not an action, so it is not read. Such an element is never clicked."""
+    try:
+        attrs = element.evaluate("el => [el.getAttribute('data-act'), el.getAttribute('data-action'), el.getAttribute('name'),"
+                                 " el.getAttribute('formaction'), el.getAttribute('href'), el.type === 'submit' ? 'submit' : ''].join(' ')").lower()
+    except Exception:                                                 # noqa: BLE001
+        return True                                                   # cannot tell: do not press it
+    return "submit" in attrs or "/api/" in attrs or any(marker in attrs for marker in FORBIDDEN_CLICK_MARKERS)
+
+
+def _refuse_writes(context, findings):
+    """Abort and report every request that could change state: the page may still not send one, this makes sure none gets out."""
+    def handler(route):
+        if route.request.method in ("GET", "HEAD", "OPTIONS"):
+            route.continue_()
+            return
+        findings.append("WRITE REFUSED: the page sent %s %s (aborted)" % (route.request.method, route.request.url.split("?")[0]))
+        route.abort()
+    context.route("**/*", handler)
+
+
+def _clear_group_state(page):
+    # a fresh context has no saved state; this only matters when a shared profile is reused
+    try:
+        _clear_group_state_js(page)
+    except Exception:                                                 # noqa: BLE001
+        pass
+
+
+def _clear_group_state_js(page):
+    page.evaluate("""() => {
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith("grpOpen:")) keys.push(k);
+        }
+        keys.forEach(k => localStorage.removeItem(k));
+    }""")
+
+
+def check_page(playwright_page, path, findings):
+    url = BASE_URL.rstrip("/") + path
+    errors = []
+    playwright_page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    playwright_page.on("pageerror", lambda exc: errors.append(str(exc)))
+    try:
+        playwright_page.goto(url, wait_until="networkidle", timeout=20000)
+    except Exception as error:                                        # noqa: BLE001
+        findings.append("%s: failed to load (%s)" % (path, str(error)[:200]))
+        return
+    _clear_group_state(playwright_page)
+    playwright_page.wait_for_timeout(400)
+
+    if errors:
+        findings.append("%s: %d console error(s): %s" % (path, len(errors), errors[:5]))
+
+    body_text = playwright_page.inner_text("body")
+    leaked = sorted(set(RAW_I18N_KEY.findall(body_text)))
+    if leaked:
+        findings.append("%s: raw i18n key(s) visible: %r" % (path, leaked))
+
+    if "NaN" in body_text:
+        findings.append("%s: literal 'NaN' rendered somewhere on the page" % path)
+
+    overflow = playwright_page.evaluate(
+        "document.documentElement.scrollWidth - document.documentElement.clientWidth")
+    if overflow > 1:
+        findings.append("%s: horizontal overflow of %spx" % (path, overflow))
+
+    today_ceiling = (datetime.now(timezone.utc) + timedelta(days=1)).date()
+    for found in re.finditer(r"\b(20\d\d-\d\d-\d\d)\b", body_text):
+        text = found.group(1)
+        before = body_text[max(0, found.start() - 60):found.start()].lower()
+        try:
+            year, month, day = (int(part) for part in text.split("-"))
+            # a future date is wrong for a time something happened; it is right for a time something comes back (a quota's reset, a pause's end)
+            if datetime(year, month, day).date() > today_ceiling and not FUTURE_OK.search(before):
+                findings.append("%s: rendered date %s is in the future (after %r)" % (path, text, before[-40:]))
+        except ValueError:
+            findings.append("%s: unparsable rendered date-shaped text %r" % (path, text))
+
+    # Read-only interaction: toggle every collapsible group open, then closed, without touching any
+    # action button - proves the toggle itself works without changing the panel's own state.
+    groups = playwright_page.query_selector_all("details.grp")
+    opened_then_closed = 0
+    for group in groups[:8]:                                            # bounded: a smoke test, not a full sweep
+        try:
+            was_open = group.get_attribute("open") is not None
+            group.evaluate("(el, open) => { el.open = open; el.dispatchEvent(new Event('toggle')); }",
+                           not was_open)
+            playwright_page.wait_for_timeout(50)
+            group.evaluate("(el, open) => { el.open = open; el.dispatchEvent(new Event('toggle')); }",
+                           was_open)
+            opened_then_closed += 1
+        except Exception as error:                                     # noqa: BLE001
+            findings.append("%s: a group toggle did not behave (%s)" % (path, str(error)[:160]))
+
+    # Read-only interaction: filter chips (`[data-chip]`) only ever re-render the already-fetched list
+    # client-side (panel.js's own chip-filter mechanism) - never a server write, unlike a card's action
+    # buttons (merge/park/fix/...), which this script never touches. A chip's own click handler
+    # redraws the list (and can replace the chip bar's DOM nodes outright), so each click re-queries a
+    # fresh element by index rather than holding a handle across the click that invalidated it - an
+    # `ElementHandle` going stale that way is the chip filter working, not a finding.
+    chip_count = len(playwright_page.query_selector_all("[data-chip]"))
+    for i in range(min(chip_count, 8)):
+        try:
+            fresh = playwright_page.query_selector_all("[data-chip]")
+            if i >= len(fresh):
+                break
+            if not fresh[i].is_visible() or _is_write_control(fresh[i]):
+                continue                                               # a chip in a closed group is not on the screen: not a finding
+            fresh[i].click(timeout=3000)
+            playwright_page.wait_for_timeout(80)
+        except Exception as error:                                     # noqa: BLE001
+            findings.append("%s: filter chip #%d did not behave (%s)" % (path, i, str(error)[:160]))
+    # Restore the default (all-chips-off) filter state before moving on, best-effort.
+    try:
+        clear_all = playwright_page.query_selector("[data-chip-clear]")
+        if clear_all and clear_all.is_visible() and not _is_write_control(clear_all):
+            clear_all.click(timeout=3000)
+    except Exception:                                                  # noqa: BLE001
+        pass
+
+    _clear_group_state(playwright_page)
+
+
+def main():
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("panel-smoke: playwright is not installed here - run it on CT 109 with `rig/slot-test <slot> --panel-smoke` "
+              "(never locally: docs/OPERATOR.md, Test runs for agents)", file=sys.stderr)
+        return 1
+
+    findings = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            for width, height in VIEWPORTS:
+                context = browser.new_context(viewport={"width": width, "height": height},
+                                              ignore_https_errors=True)
+                _refuse_writes(context, findings)
+                pg = context.new_page()
+                for path in PAGES:
+                    check_page(pg, path, findings)
+                context.close()
+        finally:
+            browser.close()
+
+    print("panel-smoke against %s: %d finding(s)" % (BASE_URL, len(findings)))
+    for finding in findings:
+        print("  - %s" % _mask(finding))
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

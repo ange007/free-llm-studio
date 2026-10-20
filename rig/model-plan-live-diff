@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Run the planner of a commit next to the installed one on the gateway (CT 104) and diff what they say. Writes nothing live.
+
+    rig/model-plan-live-diff [--ref HEAD] [--args "--check"] [--ssh "ssh root@192.168.1.152"] [--ct 104] [--keep]
+
+Design 4.2 of docs/research/2026-10-12-model-plan-split-design.md ("live diff"). The tree of the commit - the package `modelplan/`, the entry
+file `model-plan`, the launcher and the installer, all of core/litellm - is sent to a scratch directory on the container and installed THERE with
+`modelplan-install --root <scratch>/lib --launcher-path <scratch>/bin/model-plan --install-launcher`: nothing under /usr/local or /etc is
+touched. Then both planners run with PYTHONHASHSEED=0 and the same arguments (the default, `--check`, reads the stores and writes nothing):
+the installed one at /usr/local/bin/model-plan, and the candidate through its own launcher, `MODELPLAN_LIB=<scratch>/lib`. Exit codes and
+outputs must be equal. The stores the planner reads (config, policy, catalogue, usage, reliability, probes, quota state ...) are md5'd before,
+between and after: a store that moved in the meantime makes the comparison moot, so it is reported and the run is to be repeated. The scratch
+directory is removed at the end (`--keep` leaves it).
+
+The outputs are not printed unless they differ (then the first lines of the diff are). Exit 0: identical and the stores did not move.
+"""
+import argparse
+import difflib
+import shlex
+import subprocess
+import sys
+
+STORES = ("config.yaml", "providers.yaml", "model-catalog.json", "usage.json", "reliability.json", "health.json", "probe.json", "bench-big.json",
+          "quota-state.json", "model-limits.json", "providers-state.json", "stepped-off.json", "answer-seen.json", "plan-membership.json",
+          "tokens.json", "quality-index.json", "model-outcomes.json", "room-window.json", "slow-routes.json", "step-size.json")
+# What the planner is made of, in the pinned core (core/, laid out as the installer expects it: under devtools-stacks/ of its source tree).
+PATHS = ("litellm/modelplan", "litellm/model-plan", "litellm/model-plan-launcher", "litellm/modelplan-install")
+
+
+def remote(ssh, ct, script, stdin=None):
+    """Run `script` (a /bin/sh program) inside the container; returns (exit code, stdout, stderr)."""
+    command = shlex.split(ssh) + ["pct exec %s -- sh -s" % ct]
+    done = subprocess.run(command, input=script.encode("utf-8") if stdin is None else stdin, capture_output=True, timeout=900)
+    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+
+def stores_md5(ssh, ct):
+    script = "cd /etc/litellm && md5sum %s 2>/dev/null | sort -k2\n" % " ".join(STORES)
+    return remote(ssh, ct, script)[1]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--ref", default="HEAD", help="the commit whose planner is the candidate")
+    ap.add_argument("--args", default="--check", help="the planner's arguments, one string (default: --check)")
+    ap.add_argument("--ssh", default="ssh root@192.168.1.152", help="how to reach the hypervisor")
+    ap.add_argument("--ct", default="104", help="the gateway container")
+    ap.add_argument("--keep", action="store_true", help="leave the scratch directory")
+    args = ap.parse_args(argv)
+
+    code, out, err = remote(args.ssh, args.ct, "mktemp -d /tmp/mp-live-diff.XXXXXX\n")
+    scratch = out.strip()
+    if code != 0 or not scratch.startswith("/tmp/mp-live-diff."):
+        print("could not make a scratch directory: %s" % err.strip(), file=sys.stderr)
+        return 2
+    try:
+        archive = subprocess.run(["git", "archive", "--format=tar", "--prefix=devtools-stacks/", args.ref + ":core", "--"] + list(PATHS),
+                                 capture_output=True, check=True).stdout
+        sha = subprocess.run(["git", "rev-parse", args.ref], capture_output=True, text=True, check=True).stdout.strip()
+        sent = subprocess.run(shlex.split(args.ssh) + ["pct exec %s -- tar xf - -C %s" % (args.ct, scratch)], input=archive, capture_output=True)
+        if sent.returncode != 0:
+            print("could not send the tree: %s" % sent.stderr.decode("utf-8", "replace"), file=sys.stderr)
+            return 2
+        before = stores_md5(args.ssh, args.ct)
+        script = """set -e
+D=%(d)s
+python3 $D/devtools-stacks/litellm/modelplan-install --ref %(sha)s --source-dir $D --root $D/lib --launcher-path $D/bin/model-plan --install-launcher >$D/install.log 2>&1
+export PYTHONHASHSEED=0
+set +e
+python3 /usr/local/bin/model-plan %(a)s >$D/live.out 2>$D/live.err; echo $? >$D/live.rc
+MODELPLAN_LIB=$D/lib python3 $D/bin/model-plan %(a)s >$D/new.out 2>$D/new.err; echo $? >$D/new.rc
+for f in live.rc new.rc live.out new.out live.err new.err; do echo "=====$f"; cat $D/$f; done
+""" % {"d": scratch, "sha": sha, "a": args.args}
+        code, out, err = remote(args.ssh, args.ct, script)
+        between = stores_md5(args.ssh, args.ct)
+        if code != 0:
+            print("the install of the candidate into the scratch directory failed:\n%s%s" % (out, err), file=sys.stderr)
+            return 2
+        parts, name = {}, None
+        for line in out.splitlines(keepends=True):
+            if line.startswith("====="):
+                name = line.strip()[5:]
+                parts[name] = []
+            elif name:
+                parts[name].append(line)
+        live_rc, new_rc = "".join(parts["live.rc"]).strip(), "".join(parts["new.rc"]).strip()
+        after = stores_md5(args.ssh, args.ct)
+        same_out = parts["live.out"] == parts["new.out"]
+        same_err = parts["live.err"] == parts["new.err"]
+        print("candidate %s  args %r" % (sha[:12], args.args))
+        print("exit codes: installed %s, candidate %s" % (live_rc, new_rc))
+        print("stdout: %d lines vs %d lines, %s" % (len(parts["live.out"]), len(parts["new.out"]), "IDENTICAL" if same_out else "DIFFERENT"))
+        print("stderr: %d lines vs %d lines, %s" % (len(parts["live.err"]), len(parts["new.err"]), "IDENTICAL" if same_err else "DIFFERENT"))
+        stable = before == between == after
+        print("input stores (md5 before / between / after): %s" % ("unchanged" if stable else "MOVED - repeat the run"))
+        if not same_out:
+            for line in list(difflib.unified_diff(parts["live.out"], parts["new.out"], "installed", "candidate", n=1))[:60]:
+                print(line, end="")
+        if not same_err:
+            for line in list(difflib.unified_diff(parts["live.err"], parts["new.err"], "installed", "candidate", n=1))[:30]:
+                print(line, end="")
+        return 0 if (same_out and same_err and live_rc == new_rc and stable) else 1
+    finally:
+        if not args.keep and scratch.startswith("/tmp/mp-live-diff."):
+            remote(args.ssh, args.ct, "rm -rf %s\n" % scratch)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

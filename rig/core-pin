@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# rig/core-pin - pin this repo's core/ to one commit of the free-llm-core repo.
+#
+#     rig/core-pin [--dry-run] [--rehearse] [--allow-unmerged] [--no-fetch] [--core DIR] [--from REF] <core-ref>
+#
+# core/ is a read-only copy of the whole core repo at one commit (docs/research/2026-10-18-core-as-a-dependency-design.md, section 2).
+# This is the one tool that writes it, and core.pin with it. Run it inside WSL, at the root of a rig branch, with no uncommitted change.
+#
+#   1 find      <core-ref> (a sha, a branch, a tag) in the LOCAL core checkout, $CORE_PIN_REPO or ~/Domains/free-llm-core, after
+#               `git fetch origin` there. The rig cannot reach the core mirror (/srv/git/free-llm.git on the app host); the checkout
+#               can, and is the only place the commit is read from.
+#   2 refuse    a commit that is not on origin/main of the core, unless --allow-unmerged (an integration branch: "change the core in a
+#               core branch, pin the branch here, test, merge the core, re-pin the merged sha" - design section 4).
+#   3 write     `git rm -r core`, `git read-tree --prefix=core/ -u <tree>`, then core.pin: `commit <sha>`, `tree <sha>`, `subject <text>`.
+#               The tree is the git tree of the whole core commit, which is what tests/test_core_pin.py and rig-ship recompute.
+#   4 commit    `core: pin <sha8>`, the body listing the core commits since the previous pin.
+#
+# Idempotent: the same commit again says "already pinned" and changes nothing; the same tree under another sha only rewrites core.pin.
+#
+#   --dry-run   say what would change (the core commit, the files that differ) and write nothing but objects in .git
+#   --rehearse  build the commit WITHOUT touching the branch, index or working tree (a dangling commit: <--from> + core/ + core.pin,
+#               `--from` default installed) and run `rig-ship <that commit> --from <base> --dry-run` on it (with --allow-unmerged-core
+#               when --allow-unmerged is given): the table of what the
+#               switch would do on the hosts. Nothing is written anywhere; the commit is left for git gc.
+#   --core DIR  the core checkout (default $CORE_PIN_REPO, else ~/Domains/free-llm-core)
+#   --no-fetch  do not run `git fetch origin` in the core checkout first
+#   --from-synced-tree  operator only: run from a MEGA-synced tree (the main checkout). Without it the tool refuses (exit 2) there, and
+#               whenever this file or rig/guard-committed differs from its blob in HEAD (rig/guard-committed; docs/OPERATOR.md).
+#
+# Exit: 0 done / already / dry run, 1 refused or failed, 2 usage or refused by the self-check. Never prints a key: it reads git objects and writes files of the repo.
+set -eu
+
+usage() {
+    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+}
+
+# The self-check first, before any option is read: this file and rig/guard-committed must be committed and not in a MEGA-synced tree.
+guard_flag=; for a in "$@"; do if [ "$a" = --from-synced-tree ]; then guard_flag=--from-synced-tree; fi; done
+bash "$(dirname "$0")/guard-committed" "$0" $guard_flag || exit 2
+dry=0; rehearse=0; unmerged=0; fetch=1; ref=""; base="installed"
+core="${CORE_PIN_REPO:-$HOME/Domains/free-llm-core}"
+ship="${CORE_PIN_RIG_SHIP:-$(dirname "$0")/rig-ship}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run) dry=1 ;;
+        --rehearse) rehearse=1 ;;
+        --allow-unmerged) unmerged=1 ;;
+        --no-fetch) fetch=0 ;;
+        --from-synced-tree) ;;                       # read by the self-check above
+        --core) shift; [ $# -gt 0 ] || usage; core="$1" ;;
+        --from) shift; [ $# -gt 0 ] || usage; base="$1" ;;
+        -h|--help) usage ;;
+        -*) echo "core-pin: unknown option $1" >&2; usage ;;
+        *) [ -z "$ref" ] || usage; ref="$1" ;;
+    esac
+    shift
+done
+[ -n "$ref" ] || usage
+
+die() { echo "core-pin: $*" >&2; exit 1; }
+say() { echo "core-pin: $*"; }
+EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repository"
+cd "$root"
+[ -d "$core/.git" ] || [ -f "$core/.git" ] || [ -f "$core/HEAD" ] || die "no core checkout at $core (--core DIR or CORE_PIN_REPO)"
+
+# 1 find the commit, in the core checkout
+if [ "$fetch" = 1 ]; then
+    git -C "$core" fetch -q origin || die "git fetch origin failed in $core (the core's origin is the mirror; --no-fetch to skip)"
+fi
+sha=$(git -C "$core" rev-parse --verify -q "$ref^{commit}") || die "$ref is not a commit of $core"
+subject=$(git -C "$core" log -1 --format=%s "$sha" | head -n 1 | tr -d '\r')
+
+# 2 on core main?
+if [ "$unmerged" = 0 ]; then
+    main_ref="${CORE_PIN_MAIN:-origin/main}"
+    git -C "$core" rev-parse --verify -q "$main_ref^{commit}" >/dev/null || die "$main_ref not found in $core (needed to check the commit is on the core's main; --allow-unmerged to skip)"
+    git -C "$core" merge-base --is-ancestor "$sha" "$main_ref" || die "${sha%"${sha#????????}"} is not on $main_ref of the core: merge it there first, or pin an integration branch with --allow-unmerged"
+fi
+
+# the commit's objects, into this repo (any sha: the local upload-pack is told so)
+if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
+    git fetch -q --no-tags --upload-pack="git -c uploadpack.allowAnySHA1InWant=true upload-pack" "$core" "$sha" || die "could not fetch $sha from $core"
+    git cat-file -e "$sha^{commit}" 2>/dev/null || die "$sha did not arrive from $core"
+fi
+tree=$(git rev-parse "$sha^{tree}")
+short=${sha%"${sha#????????}"}
+
+pin_text=$(printf 'commit %s\ntree %s\nsubject %s\n' "$sha" "$tree" "$subject")
+
+# what is pinned now
+old_commit=""; old_tree=""
+if old=$(git show HEAD:core.pin 2>/dev/null); then
+    old_commit=$(printf '%s\n' "$old" | sed -n 's/^commit[ :=]*\([0-9a-f]\{40\}\).*/\1/p' | head -n 1)
+    old_tree=$(printf '%s\n' "$old" | sed -n 's/^tree[ :=]*\([0-9a-f]\{40\}\).*/\1/p' | head -n 1)
+fi
+cur_tree=$(git rev-parse -q --verify "HEAD:core" 2>/dev/null || true)
+
+if [ "$rehearse" = 1 ]; then
+    [ -x "$ship" ] || [ -f "$ship" ] || die "rig-ship not found at $ship (CORE_PIN_RIG_SHIP)"
+    git rev-parse --verify -q "$base^{commit}" >/dev/null || die "--from $base is not a commit here"
+    tmp_index=$(mktemp -u "${TMPDIR:-/tmp}/core-pin-index.XXXXXX")
+    export GIT_INDEX_FILE="$tmp_index"
+    git read-tree "$base"
+    git rm -r -q --cached --ignore-unmatch core
+    git read-tree --prefix=core/ "$tree"
+    blob=$(printf '%s\n' "$pin_text" | git hash-object -w --stdin)
+    git update-index --add --cacheinfo "100644,$blob,core.pin"
+    new_root=$(git write-tree)
+    unset GIT_INDEX_FILE
+    rm -f "$tmp_index"
+    rehearsal=$(GIT_AUTHOR_NAME=core-pin GIT_AUTHOR_EMAIL=core-pin@localhost GIT_COMMITTER_NAME=core-pin GIT_COMMITTER_EMAIL=core-pin@localhost \
+        git commit-tree "$new_root" -p "$(git rev-parse "$base^{commit}")" -m "rehearsal: pin core $short")
+    say "rehearsal commit $rehearsal = $base + core/ at $short + core.pin (nothing moved: no branch, index or file changed)"
+    # rig-ship refuses a pin that is not on the core's main unless told: an integration pin (--allow-unmerged here) is told so too.
+    if [ "$unmerged" = 1 ]; then exec "$ship" "$rehearsal" --from "$base" --dry-run --allow-unmerged-core $guard_flag; fi
+    exec "$ship" "$rehearsal" --from "$base" --dry-run $guard_flag
+fi
+
+if [ "$old_commit" = "$sha" ] && [ "$cur_tree" = "$tree" ]; then
+    say "already pinned at $short (tree $tree)"
+    exit 0
+fi
+
+# the core commits since the previous pin, for the commit message and the dry run
+since=""
+if [ -n "$old_commit" ] && git -C "$core" cat-file -e "$old_commit^{commit}" 2>/dev/null; then
+    since=$(git -C "$core" log --no-decorate --format='%h %s' "$old_commit..$sha" | head -n 60 || true)
+fi
+files=$(git diff --shortstat "${cur_tree:-$EMPTY_TREE}" "$tree" || true)
+
+if [ "$dry" = 1 ]; then
+    say "would pin core at $sha"
+    say "  subject: $subject"
+    say "  tree:    $tree (was ${cur_tree:-none})"
+    say "  core/:   ${files:-no file differs}"
+    if [ -n "$since" ]; then say "  commits since the last pin (${old_commit%"${old_commit#????????}"}):"; printf '%s\n' "$since" | sed 's/^/    /'; fi
+    exit 0
+fi
+
+# 3 write, 4 commit
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "uncommitted changes in this checkout: commit or set them aside first"
+git rm -r -q -f --ignore-unmatch core
+rm -rf core
+git read-tree --prefix=core/ -u "$tree"
+got=$(git write-tree --prefix=core/)
+[ "$got" = "$tree" ] || die "core/ came out as tree $got, not $tree: restore with git reset --hard HEAD"
+printf '%s\n' "$pin_text" > core.pin
+git add core.pin
+if git diff --cached --quiet; then
+    say "nothing to commit: core/ and core.pin already hold $short"
+    exit 0
+fi
+{
+    printf 'core: pin %s\n\n' "$short"
+    printf 'free-llm-core %s\ntree %s\n' "$sha" "$tree"
+    if [ -n "$since" ]; then printf '\nCore commits since the previous pin:\n%s\n' "$since"; fi
+    printf '\n%s\n' "$files"
+} | git commit -q -F -
+say "pinned core at $short: $(git rev-parse --short HEAD) (${files:-no file differs})"

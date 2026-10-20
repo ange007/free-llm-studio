@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<title>рев'ю змін агента</title>
+<link rel="stylesheet" href="/static/panel.css">
+<link rel="stylesheet" href="/static/review.css">
+<script src="/static/panel.js"></script>
+
+<nav class=topbar id=topbar></nav>
+<div id=app>
+  <section class="pane show" id=pane-tasks>
+    <div class=head>
+      <div class=grow><h2 data-t=tasks>задачі</h2><div class=sub id=tasks-sub></div></div>
+    </div>
+    <div class=chips id=chips></div>
+    <div id=err></div>
+    <div class=scroll id=tasks><div class=empty data-t=loading>читаю…</div></div>
+    <div class=hint id=hint-tasks></div>
+  </section>
+
+  <section class=pane id=pane-files>
+    <div class=head><button class=back onclick="go('tasks')">&lsaquo;</button>
+      <div class=grow><h2 data-t=files>файли</h2><div class=sub id=files-sub></div>
+        <div class=sub id=files-progress></div></div>
+      <button class=mode id=btn-next onclick=nextUnviewed()></button>
+      <button class=mode id=btn-tree onclick=toggleTree()></button></div>
+    <div class="scroll tree" id=files></div>
+    <div id=comments></div>
+    <textarea id=note rows=2></textarea>
+    <div class=bar>
+      <button class=primary id=btn-send onclick=send()></button>
+      <button id=btn-merge onclick="decide('merge')"></button>
+      <button id=btn-park onclick="decide('park')"></button>
+    </div>
+  </section>
+
+  <section class=pane id=pane-diff>
+    <div class=head><button class=back onclick="go('files')">&lsaquo;</button>
+      <div class=grow><h2 id=diff-name>diff</h2><div class=sub id=diff-sub></div></div>
+      <button class=mode id=btn-mode onclick=toggleMode()></button>
+      <button class=mode id=btn-viewed onclick=toggleViewed()></button></div>
+    <div class=scroll id=diff><div class=empty data-t=pickfile>виберіть файл</div></div>
+    <div class=hint id=hint-diff></div>
+  </section>
+</div>
+
+<div id=sheet>
+  <div class=ctx id=sheet-ctx></div>
+  <textarea id=sheet-text></textarea>
+  <div class=acts>
+    <button onclick=closeSheet() id=sheet-cancel></button>
+    <button class=primary onclick=saveComment() id=sheet-add></button>
+  </div>
+</div>
+<div id=toast></div>
+
+<script>
+addDict({
+  uk: {tasks:"задачі", files:"файли", pickfile:"виберіть файл", loading:"читаю…",
+       nobranch:"без гілки", notasks:"задач немає", nochanges:"змін немає",
+       open:"відкритих", uncommitted:"не закомічено", inbranch:"у гілці",
+       send:"надіслати в задачу", sendn:"надіслати ({n})", merge:"злити", park:"лишити гілку",
+       notePh:"загальне повідомлення (не обов'язково)", sheetPh:"що тут не так?",
+       cancel:"скасувати", add:"додати", added:"коментар додано",
+       sent:"передано в задачу", failed:"не вийшло: {e}", decided:"рішення передано містку",
+       askMerge:"Злити гілку в {base}?", askPark:"Лишити гілку й відпустити проект?",
+       delLine:"видалений рядок {n}", newLine:"рядок {n}", loadFail:"не завантажилось: {e}",
+       live:"живе", merged:"злито", gone:"гілки немає", all:"усі",
+       reviews:"рев'ю: {n}", ahead:"+{n} комітів", behind:"позаду {n}",
+       dirty:"{n} незакомічених", nothingLive:"живого немає — усе злито або гілок уже немає",
+       filtered:"схованих: {n}", justNow:"щойно", minsAgo:"{n} хв тому", hoursAgo:"{n} год тому",
+       daysAgo:"{n} дн тому", tree:"дерево", flat:"списком", unified:"один стовпець",
+       split:"було/стало", viewed:"переглянуто", unviewed:"не переглянуто",
+       hintTasks:"j/k — задачі · Enter — відкрити", hintDiff:"j/k — файли · n — далі · d — вигляд · v — переглянуто",
+       verdict:"вердикт", noFiles:"файлів у гілці немає",
+       progress:"переглянуто {n} з {all}", nextFile:"далі", allViewed:"усе переглянуто",
+       mode:"тільки права", noop:"без змін у вмісті"},
+  en: {tasks:"tasks", files:"files", pickfile:"pick a file", loading:"loading…",
+       nobranch:"no branch", notasks:"no tasks", nochanges:"no changes",
+       open:"open", uncommitted:"uncommitted", inbranch:"in branch",
+       send:"send to task", sendn:"send ({n})", merge:"merge", park:"keep branch",
+       notePh:"general message (optional)", sheetPh:"what is wrong here?",
+       cancel:"cancel", add:"add", added:"comment added",
+       sent:"sent to the task", failed:"failed: {e}", decided:"decision passed to the bridge",
+       askMerge:"Merge the branch into {base}?", askPark:"Keep the branch and release the project?",
+       delLine:"removed line {n}", newLine:"line {n}", loadFail:"failed to load: {e}",
+       live:"live", merged:"merged", gone:"branch gone", all:"all",
+       reviews:"reviews: {n}", ahead:"+{n} commits", behind:"{n} behind",
+       dirty:"{n} uncommitted", nothingLive:"nothing live — all merged, or the branches are gone",
+       filtered:"hidden: {n}", justNow:"just now", minsAgo:"{n} min ago", hoursAgo:"{n} h ago",
+       daysAgo:"{n} d ago", tree:"tree", flat:"flat", unified:"one column",
+       split:"before/after", viewed:"viewed", unviewed:"not viewed",
+       hintTasks:"j/k — tasks · Enter — open", hintDiff:"j/k — files · n — next · d — view · v — viewed",
+       verdict:"verdict", noFiles:"no files on the branch",
+       progress:"viewed {n} of {all}", nextFile:"next", allViewed:"everything viewed",
+       mode:"permissions only", noop:"no content change"}
+});
+
+const mobile = () => window.matchMedia("(max-width:900px)").matches;
+// Placeholder rows while git answers. The number is a guess at how many rows are coming, which is all a
+// skeleton has to be; it is replaced wholesale by the real list.
+const skeleton = (id, rows, wide) => {
+  const one = wide
+    ? "<div class=skr><i class=w70></i><i class=w90></i><i class='w45 last'></i></div>"
+    : "<div class=skr><i class=w70></i><i class='w45 last'></i></div>";
+  $(id).innerHTML = new Array(rows).fill(one).join("");
+};
+const busy = (id, label) => { $(id).innerHTML = "<div class=empty><span class=spin></span>" + label + "</div>"; };
+const NL = String.fromCharCode(10);
+let cur=null, curBranch="", curBase="", curProject="", curFile="", pending=null, marks=new Set();
+let FILES=[], viewed=new Set(), commentsByFile={};
+let filter = localStorage.getItem("reviewFilter") || "live";
+let diffMode = localStorage.getItem("reviewDiffMode") || "unified";
+let treeMode = (localStorage.getItem("reviewTree") || "tree") === "tree";
+
+function ago(stamp){
+  const secs = Math.max(0, Math.floor(Date.now()/1000) - stamp);
+  if(secs < 90) return t("justNow");
+  if(secs < 5400) return t("minsAgo", {n: Math.round(secs/60)});
+  if(secs < 172800) return t("hoursAgo", {n: Math.round(secs/3600)});
+  return t("daysAgo", {n: Math.round(secs/86400)});
+}
+
+function fail(e){
+  const box = $("err");
+  box.style.display = "block";
+  box.textContent = t("loadFail", {e: (e && e.message) || e});
+}
+
+function applyLang(){
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
+  $("note").placeholder = t("notePh");
+  $("sheet-text").placeholder = t("sheetPh");
+  $("sheet-cancel").textContent = t("cancel");
+  $("sheet-add").textContent = t("add");
+  $("btn-merge").textContent = t("merge");
+  $("btn-park").textContent = t("park");
+  $("btn-send").textContent = t("send");
+  $("btn-mode").textContent = diffMode === "split" ? t("unified") : t("split");
+  $("btn-tree").textContent = treeMode ? t("flat") : t("tree");
+  $("btn-next").textContent = t("nextFile");
+  $("btn-viewed").textContent = viewed.has(curFile) ? t("viewed") : t("unviewed");
+  $("hint-tasks").textContent = t("hintTasks");
+  $("hint-diff").textContent = t("hintDiff");
+}
+function onLang(){
+  applyLang();
+  boot().then(() => { if(cur) refreshTask(); });
+}
+function toggleMode(){
+  diffMode = diffMode === "split" ? "unified" : "split";
+  localStorage.setItem("reviewDiffMode", diffMode);
+  applyLang();
+  if(curFile) openFile(curProject, curFile, null);
+}
+function toggleTree(){
+  treeMode = !treeMode;
+  localStorage.setItem("reviewTree", treeMode ? "tree" : "flat");
+  applyLang();
+  drawFiles();
+}
+
+function go(pane){
+  const panes = ["tasks","files","diff"];
+  if(!mobile()){ panes.forEach(p => $("pane-" + p).classList.add("show")); return; }
+  panes.forEach(p => $("pane-" + p).classList.toggle("show", p === pane));
+  window.scrollTo(0, 0);
+}
+
+let TASKS = [];
+
+function stateTag(item){
+  const cls = item.state === "live" ? "live" : (item.state === "merged" ? "merged" : "gone");
+  const label = item.state === "nobranch" ? t("nobranch") : t(item.state);
+  return "<span class='tag " + cls + "'>" + label + "</span>";
+}
+
+function cardHtml(item, isChild){
+  const size = item.files ? "<span class='tag plus'>+" + item.added + "</span>" +
+                            "<span class='tag minus'>&minus;" + item.removed + "</span>" : "";
+  const ahead = item.ahead ? "<span class=tag>" + t("ahead", {n: item.ahead}) + "</span>" : "";
+  // While the untracked scan is still out, the count is a floor rather than a total, and the chip says so.
+  const dirty = item.dirty
+    ? "<span class='tag wip'>" + t("dirty", {n: (item.dirty_partial ? "≥" : "") + item.dirty}) + "</span>"
+    : "";
+  const reviews = item.reviews ? "<span class=tag>" + t("reviews", {n: item.reviews}) + "</span>" : "";
+  const target = item.branch
+    ? "<span class=tag>" + esc(item.branch) + " &rarr; " + esc(item.base || "?") + "</span>"
+    : "<span class='tag wip'>" + t("nobranch") + "</span>";
+  const top = (item.top && item.top.length)
+    ? "<div class=top>" + item.top.map(f =>
+        "<span class=file>" + esc(f.path.split("/").pop()) + " <i>" + f.lines + "</i></span>").join("") +
+      (item.files > item.top.length ? "<span class=file>+" + (item.files - item.top.length) + "</span>" : "") +
+      "</div>"
+    : "";
+  return "<div class='row" + (isChild ? " child" : "") + "' data-cid='" + item.cid + "'>" +
+         "<b>" + esc(item.title) + "</b>" +
+         (item.summary ? "<div class=sum>" + esc(item.summary) + "</div>" : "") + top +
+         "<div class=meta>" + stateTag(item) + target +
+         "<span class=tag>" + esc((item.projects || []).join(", ")) + "</span>" +
+         size + ahead + dirty + reviews +
+         "<span class=tag>" + ago(item.updated) + "</span></div></div>";
+}
+
+function drawChips(counts){
+  const order = [["live", counts.live], ["merged", counts.merged], ["gone", counts.gone], ["all", counts.all]];
+  $("chips").innerHTML = order.map(pair =>
+    "<button class='chip" + (filter === pair[0] ? " on" : "") + "' data-f='" + pair[0] + "'>" +
+    t(pair[0]) + " " + pair[1] + "</button>").join("");
+  document.querySelectorAll("#chips .chip").forEach(el => {
+    el.onclick = () => { filter = el.dataset.f; localStorage.setItem("reviewFilter", filter); drawTasks(); };
+  });
+}
+
+function visible(){
+  if(filter === "all") return TASKS;
+  if(filter === "live") return TASKS.filter(x => x.state === "live" || (x.state === "nobranch" && x.dirty));
+  return TASKS.filter(x => x.state === filter);
+}
+
+function drawTasks(){
+  const counts = {all: TASKS.length,
+                  live: TASKS.filter(x => x.state === "live" || (x.state === "nobranch" && x.dirty)).length,
+                  merged: TASKS.filter(x => x.state === "merged").length,
+                  gone: TASKS.filter(x => x.state === "gone" || x.state === "nobranch").length};
+  drawChips(counts);
+  const rows = visible();
+  $("tasks-sub").textContent = rows.length + " / " + TASKS.length;
+  $("tasks").innerHTML = rows.length
+    ? rows.map(item => cardHtml(item, false) +
+        item.children.map(child => cardHtml(child, true)).join("")).join("")
+    : "<div class=empty>" + (filter === "live" ? t("nothingLive") : t("notasks")) +
+      " · " + t("filtered", {n: TASKS.length - rows.length}) + "</div>";
+  document.querySelectorAll("#tasks .row").forEach(el => {
+    el.onclick = () => pickTask(el.dataset.cid, el);
+  });
+}
+
+async function boot(){
+  applyLang();
+  if(!mobile()) go();
+  skeleton("tasks", 6, true);
+  $("tasks-sub").innerHTML = "<span class=spin></span>" + t("loading");
+  try {
+    TASKS = await get("/api/tasks");
+  } catch(e){ fail(e); return; }
+  $("err").style.display = "none";
+  drawTasks();
+  fillDirty();
+  // A link from the chat carries the task: open it at once, and show it even when the filter would hide it.
+  const want = new URLSearchParams(location.search).get("cid");
+  if (want && !cur) {
+    const hit = TASKS.filter(x => x.cid.indexOf(want) === 0 ||
+                                  x.children.some(c => c.cid.indexOf(want) === 0))[0];
+    if (hit) {
+      if (!visible().includes(hit)) { filter = "all"; drawTasks(); }
+      const el = document.querySelector("#tasks .row[data-cid='" + hit.cid + "']");
+      pickTask(hit.cid, el);
+    }
+  }
+}
+
+// The untracked scan costs ten seconds per project on this mount, so the list is drawn without it and the
+// number arrives afterwards. Until it does, a card's "uncommitted" chip counts tracked changes only.
+async function fillDirty(){
+  const projects = [];
+  TASKS.forEach(x => (x.projects || []).forEach(p => { if(projects.indexOf(p) < 0) projects.push(p); }));
+  for(const project of projects){
+    try {
+      const answer = await get("/api/dirty?project=" + encodeURIComponent(project));
+      TASKS.forEach(x => {
+        if((x.projects || []).indexOf(project) >= 0){ x.dirty = answer.dirty; x.dirty_partial = false; }
+      });
+      drawTasks();
+    } catch(e){ /* a card with a tracked-only count is still a usable card */ }
+  }
+}
+
+function taskByCid(cid){
+  return TASKS.filter(x => x.cid.indexOf(cid) === 0 ||
+                           x.children.some(c => c.cid.indexOf(cid) === 0))[0] || {};
+}
+
+async function pickTask(cid, el){
+  const task = taskByCid(cid);
+  cur = task.cid || cid; curFile = "";
+  document.querySelectorAll("#tasks .row").forEach(x => x.classList.toggle("on", x === el));
+  curBranch = task.branch || "";
+  curBase = task.base || "";
+  $("files-sub").textContent = (curBranch ? curBranch + " → " + (curBase || "?") : t("nobranch")) +
+    (task.verdict ? " · " + t("verdict") + ": " + task.verdict.slice(0, 60) : "");
+  await refreshTask();
+  go("files");
+}
+
+function fileMeta(f){
+  // A file git calls changed with nothing changed inside it is a mode change, and saying so is the
+  // difference between "somebody edited this" and "the mount reset the permissions".
+  const state = (f.mark === "mode" || f.mark === "noop") ? t(f.mark)
+    : (f.state === "dirty" ? t("uncommitted") : t("inbranch"));
+  const wip = f.state === "dirty" ? " wip" : "";
+  return "<span class='tag" + wip + "'>" + state + "</span>" +
+         "<span class='tag plus'>+" + f.added + "</span>" +
+         "<span class='tag minus'>&minus;" + f.removed + "</span>";
+}
+
+function treeOf(files){
+  const root = {dirs: {}, files: []};
+  files.forEach(f => {
+    const parts = (f.project + "/" + f.path).split("/");
+    let node = root;
+    parts.slice(0, -1).forEach(part => {
+      node.dirs[part] = node.dirs[part] || {dirs: {}, files: []};
+      node = node.dirs[part];
+    });
+    node.files.push(f);
+  });
+  return root;
+}
+
+function renderTree(node, depth, out){
+  Object.keys(node.dirs).sort().forEach(name => {
+    const child = node.dirs[name];
+    const only = Object.keys(child.dirs).length === 1 && !child.files.length;
+    let label = name, walk = child;
+    while (Object.keys(walk.dirs).length === 1 && !walk.files.length) {
+      const key = Object.keys(walk.dirs)[0];
+      label += "/" + key;
+      walk = walk.dirs[key];
+    }
+    out.push("<div class='node dir' style='padding-left:" + (14 + depth * 12) + "px'>" +
+             "<span class=caret>▾</span><span class=name>" + esc(label) + "</span></div>");
+    renderTree(walk, depth + 1, out);
+  });
+  node.files.sort((a, b) => a.path.localeCompare(b.path)).forEach(f => {
+    const name = f.path.split("/").pop();
+    const badge = commentsByFile[f.path] ? "<span class=badge>● " + commentsByFile[f.path] + "</span>" : "";
+    out.push("<div class='node file" + (viewed.has(f.path) ? " viewed" : "") + "'" +
+             " style='padding-left:" + (26 + depth * 12) + "px'" +
+             " data-p='" + f.project + "' data-f='" + esc(f.path) + "'>" +
+             "<span class=name>" + esc(name) + "</span>" + badge +
+             "<span class='tag plus'>+" + f.added + "</span>" +
+             "<span class='tag minus'>&minus;" + f.removed + "</span></div>");
+  });
+  return out;
+}
+
+function drawFiles(){
+  const seen = FILES.filter(f => viewed.has(f.path)).length;
+  $("files-progress").textContent = FILES.length ? t("progress", {n: seen, all: FILES.length}) : "";
+  if(!FILES.length){ $("files").innerHTML = "<div class=empty>" + t("nochanges") + "</div>"; return; }
+  if(treeMode){
+    $("files").innerHTML = renderTree(treeOf(FILES), 0, []).join("");
+  } else {
+    $("files").innerHTML = FILES.map(f =>
+      "<div class='row" + (viewed.has(f.path) ? " viewed" : "") + "' data-p='" + f.project +
+      "' data-f='" + esc(f.path) + "'><b>" + esc(f.path.split("/").pop()) + "</b>" +
+      "<div class=meta>" + fileMeta(f) + esc(f.path) + "</div></div>").join("");
+  }
+  document.querySelectorAll("#files [data-f]").forEach(x => {
+    x.onclick = () => openFile(x.dataset.p, x.dataset.f, x);
+  });
+}
+
+async function refreshTask(){
+  skeleton("files", 7, false);
+  try { FILES = await get("/api/files?cid=" + cur); } catch(e){ fail(e); return; }
+  await loadComments();
+  drawFiles();
+}
+
+function unifiedTable(rows, path){
+  return "<table class=diff>" + rows.map(r => {
+    const side = r.kind === "del" ? "old" : "new";
+    const line = r.kind === "del" ? r.old : r.new;
+    const can = ["add","del","ctx"].indexOf(r.kind) >= 0;
+    const key = path + "|" + side + "|" + line;
+    const attrs = can ? " data-side='" + side + "' data-line='" + line + "'" : "";
+    const cls = r.kind + (can ? " tapable" : "") + (marks.has(key) ? " marked" : "");
+    return "<tr class='" + cls + "'" + attrs + "><td class=num>" + (r.old === null ? "" : r.old) +
+           "</td><td class=num>" + (r.new === null ? "" : r.new) + "</td><td class=body>" +
+           esc(r.text) + "</td></tr>";
+  }).join("") + "</table>";
+}
+
+// A changed line usually differs in one place. Line colour alone does not say where, so the common head and
+// tail of the pair are found and only the middle is marked. Character-level and deliberately cheap: this
+// runs per visible line and a word-diff would need a second pass over both sides.
+function markPair(before, after){
+  if(before === after) return [esc(before), esc(after)];
+  let head = 0;
+  const max = Math.min(before.length, after.length);
+  while(head < max && before[head] === after[head]) head += 1;
+  let tail = 0;
+  while(tail < max - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
+  const wrap = text => esc(text.slice(0, head)) + "<mark>" +
+                       esc(text.slice(head, text.length - tail)) + "</mark>" +
+                       esc(text.slice(text.length - tail));
+  // Nothing in common worth marking: leave both plain rather than highlighting the whole line.
+  if(head === 0 && tail === 0) return [esc(before), esc(after)];
+  return [wrap(before), wrap(after)];
+}
+
+function splitTable(rows, path){
+  // Pairs a run of removals with the run of additions that follows it, so a changed line stands opposite
+  // the line it replaced. Context lines occupy both columns; an unpaired side gets a blank cell.
+  const out = [];
+  let i = 0;
+  const cell = (row, side, body) => {
+    if(!row) return "<td class=num></td><td class='side blank'></td>";
+    const lineNo = side === "old" ? row.old : row.new;
+    const kind = row.kind === "ctx" ? "same" : side;
+    const key = path + "|" + side + "|" + lineNo;
+    const mark = marks.has(key) ? " marked" : "";
+    return "<td class=num>" + (lineNo === null ? "" : lineNo) + "</td>" +
+           "<td class='side " + kind + mark + "' data-side='" + side + "' data-line='" + lineNo +
+           "'>" + (body === undefined ? esc(row.text) : body) + "</td>";
+  };
+  while(i < rows.length){
+    const row = rows[i];
+    if(row.kind === "hunk" || row.kind === "meta"){
+      out.push("<tr class='" + row.kind + "'><td colspan=4>" + esc(row.text) + "</td></tr>");
+      i += 1;
+      continue;
+    }
+    if(row.kind === "ctx"){
+      out.push("<tr>" + cell(row, "old") + cell(row, "new") + "</tr>");
+      i += 1;
+      continue;
+    }
+    const dels = [], adds = [];
+    while(i < rows.length && rows[i].kind === "del"){ dels.push(rows[i]); i += 1; }
+    while(i < rows.length && rows[i].kind === "add"){ adds.push(rows[i]); i += 1; }
+    const height = Math.max(dels.length, adds.length);
+    for(let k = 0; k < height; k += 1){
+      const pair = (dels[k] && adds[k]) ? markPair(dels[k].text, adds[k].text) : [undefined, undefined];
+      out.push("<tr>" + cell(dels[k], "old", pair[0]) + cell(adds[k], "new", pair[1]) + "</tr>");
+    }
+  }
+  return "<table class='diff split'>" + out.join("") + "</table>";
+}
+
+async function openFile(project, path, el){
+  curProject = project; curFile = path;
+  document.querySelectorAll("#files [data-f]").forEach(x => x.classList.toggle("on", x === el));
+  $("diff-name").textContent = path.split("/").pop();
+  $("diff-sub").textContent = path;
+  $("btn-viewed").textContent = viewed.has(path) ? t("viewed") : t("unviewed");
+  busy("diff", t("loading"));
+  go("diff");
+  let rows = [];
+  try {
+    rows = await get("/api/diff?cid=" + cur + "&project=" + encodeURIComponent(project) +
+                     "&file=" + encodeURIComponent(path));
+  } catch(e){ fail(e); return; }
+  $("diff").innerHTML = diffMode === "split" ? splitTable(rows, path) : unifiedTable(rows, path);
+  document.querySelectorAll("#diff [data-side]").forEach(node => {
+    if(node.dataset.line === "null") return;
+    node.onclick = () => openSheet(node.dataset.side, Number(node.dataset.line),
+                                   (node.querySelector(".body") || node).textContent);
+  });
+}
+
+// A long review is resumed, not restarted: this walks to the first file that has not been marked yet.
+function nextUnviewed(){
+  const nodes = Array.prototype.slice.call(document.querySelectorAll("#files [data-f]"));
+  const here = nodes.findIndex(x => x.classList.contains("on"));
+  const order = nodes.slice(here + 1).concat(nodes.slice(0, here + 1));
+  const next = order.filter(x => !viewed.has(x.dataset.f))[0];
+  if(!next){ toast(t("allViewed")); return; }
+  next.click();
+  next.scrollIntoView({block: "nearest"});
+}
+
+async function toggleViewed(){
+  if(!curFile) return;
+  if(viewed.has(curFile)) viewed.delete(curFile); else viewed.add(curFile);
+  await post("/api/viewed", {cid: cur, file: curFile, viewed: viewed.has(curFile)});
+  $("btn-viewed").textContent = viewed.has(curFile) ? t("viewed") : t("unviewed");
+  drawFiles();
+}
+
+function openSheet(side, line, text){
+  pending = {side: side, line: line};
+  const where = side === "old" ? t("delLine", {n: line}) : t("newLine", {n: line});
+  $("sheet-ctx").textContent = where + " · " + curFile + NL + text;
+  $("sheet-text").value = "";
+  $("sheet").classList.add("up");
+  setTimeout(() => $("sheet-text").focus(), 180);
+}
+function closeSheet(){ $("sheet").classList.remove("up"); pending = null; }
+
+async function saveComment(){
+  const text = $("sheet-text").value.trim();
+  if(!text){ closeSheet(); return; }
+  await post("/api/comment", {cid: cur, project: curProject, file: curFile,
+                              side: pending.side, line: pending.line, text: text});
+  marks.add(curFile + "|" + pending.side + "|" + pending.line);
+  closeSheet();
+  await loadComments();
+  if(curFile) openFile(curProject, curFile, null);
+  toast(t("added"));
+}
+
+async function loadComments(){
+  let data = {comments: [], note: "", viewed: []};
+  try { data = await get("/api/comments?cid=" + cur); } catch(e){ fail(e); }
+  const list = data.comments || [];
+  marks = new Set(list.map(c => c.file + "|" + c.side + "|" + c.line));
+  viewed = new Set(data.viewed || []);
+  commentsByFile = {};
+  list.forEach(c => { commentsByFile[c.file] = (commentsByFile[c.file] || 0) + 1; });
+  $("comments").innerHTML = list.map((c, i) =>
+    "<div class=cmt><button onclick='drop(" + i + ")'>&times;</button>" +
+    "<div class=where>" + esc(c.file) + ":" + (c.side === "old" ? "&minus;" : "+") + c.line + "</div>" +
+    esc(c.text) + "</div>").join("");
+  $("note").value = data.note || "";
+  $("btn-send").textContent = list.length ? t("sendn", {n: list.length}) : t("send");
+}
+
+async function drop(index){ await post("/api/comment/drop", {cid: cur, index: index}); await loadComments(); }
+
+async function send(){
+  const r = await post("/api/send", {cid: cur, note: $("note").value});
+  toast(r.ok ? t("sent") : t("failed", {e: r.error || "?"}), r.ok ? "" : "bad");
+  if(r.ok) await loadComments();
+}
+
+async function decide(action){
+  const merge = action === "merge";
+  const said = await ask({action: merge ? t("merge") : t("park"),
+                          target: curBranch || t("nobranch"),
+                          what: merge ? t("askMerge", {base: curBase || "?"}) : t("askPark")});
+  if(!said) return;
+  const r = await post("/api/decide", {cid: cur, action: action});
+  // The server's own words, and for a failure they stay on screen long enough to be quoted.
+  toast(r.ok ? t("decided") : t("failed", {e: r.error || "?"}), r.ok ? "" : "bad");
+}
+
+// Keyboard: the panel is read far more often than it is clicked, and a review is a walk through files.
+document.addEventListener("keydown", event => {
+  if(["TEXTAREA","INPUT"].indexOf(event.target.tagName) >= 0) return;
+  const files = Array.prototype.slice.call(document.querySelectorAll("#files [data-f]"));
+  const here = files.findIndex(x => x.classList.contains("on"));
+  if(event.key === "j" || event.key === "k"){
+    const next = files[Math.min(files.length - 1, Math.max(0, here + (event.key === "j" ? 1 : -1)))];
+    if(next){ next.click(); next.scrollIntoView({block: "nearest"}); }
+    event.preventDefault();
+  }
+  if(event.key === "n"){ nextUnviewed(); event.preventDefault(); }
+  if(event.key === "d"){ toggleMode(); }
+  if(event.key === "v"){ toggleViewed(); }
+  if(event.key === "Escape"){ closeSheet(); }
+});
+
+window.addEventListener("resize", () => { if(!mobile()) go(); });
+window.addEventListener("error", e => fail(e.error || e.message));
+applyAppearance();
+drawTopbar();
+boot();
+</script>

@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# One command, one exit code: run the whole rig test suite (tests/) and print a short summary.
+#
+# Run from the repo root, in WSL - this project's tree is a WSL-side mount (see memory:
+# domains-tree-is-a-wsl-symlink), and `node`/`uv` here mean the ones inside the distribution, not a
+# Windows install reaching over the UNC share.
+#
+#   rig/run-tests            # tier 1 (pytest unit tests) + node --test (panel.js)
+#   rig/run-tests --tier 1   # only tier 1
+#   rig/run-tests --tier 1b  # tier 1b: the gateway against the REAL litellm 1.99.0 (never implied; a 109 slot)
+#   rig/run-tests --tier 2   # only tier 2 (review-server API contract, local, fixture-backed)
+#   rig/run-tests --tier 3   # only tier 3 (Playwright rendering, local, headless)
+#   rig/run-tests --tier 4   # only tier 4 (rig/panel-smoke, rig/model-lane-smoke - real, live, read-only)
+#
+# No argument runs tiers 1-3 (everything that needs no live host). Tier 4 is never run implicitly -
+# it is a separate, explicit, read-only smoke test against production; run it by name.
+#
+# Exit code: 0 only if every tier that ran is green. Uses `uv run --with pytest` (uv at
+# ~/.local/bin/uv) so nothing has to be installed globally for python; `node --test` is built in.
+set -u
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+REPO_ROOT="$(pwd)"
+
+UV="${UV_BIN:-$HOME/.local/bin/uv}"
+if [ ! -x "$UV" ]; then
+    UV="$(command -v uv || true)"
+fi
+if [ -z "$UV" ]; then
+    echo "run-tests: no uv found (looked at \$UV_BIN, ~/.local/bin/uv, PATH) - install it or set UV_BIN" >&2
+    exit 1
+fi
+
+TIERS="${1:-}"
+if [ "$TIERS" = "--tier" ]; then
+    TIERS="${2:-}"
+fi
+if [ -z "$TIERS" ]; then
+    RUN_1=1; RUN_1B=0; RUN_2=1; RUN_3=1; RUN_4=0
+else
+    RUN_1=0; RUN_1B=0; RUN_2=0; RUN_3=0; RUN_4=0
+    case "$TIERS" in
+        1) RUN_1=1 ;;
+        1b) RUN_1B=1 ;;
+        2) RUN_2=1 ;;
+        3) RUN_3=1 ;;
+        4) RUN_4=1 ;;
+        *) echo "run-tests: unknown tier '$TIERS' (want 1, 1b, 2, 3 or 4)" >&2; exit 1 ;;
+    esac
+fi
+
+START=$(date +%s)
+OVERALL=0
+SUMMARY=()
+
+run_tier() {
+    local label="$1"; shift
+    local t0 t1
+    t0=$(date +%s)
+    echo "=== $label ==="
+    if "$@"; then
+        t1=$(date +%s)
+        SUMMARY+=("$label: PASS ($((t1 - t0))s)")
+    else
+        t1=$(date +%s)
+        SUMMARY+=("$label: FAIL ($((t1 - t0))s)")
+        OVERALL=1
+    fi
+}
+
+if [ "$RUN_1" = "1" ]; then
+    run_tier "tier 1 (pytest, $REPO_ROOT/tests)" \
+        "$UV" run --with pytest --with pyyaml --with requests -- python -m pytest "$REPO_ROOT/tests" \
+        -q --ignore="$REPO_ROOT/tests/tier2" --ignore="$REPO_ROOT/tests/tier3"
+
+    # node --test needs node >= 18; the distribution's /usr/bin/node is v12 here, so prefer the
+    # newest nvm-installed node when the one on PATH is too old.
+    NODE_MAJOR=$(node -v 2>/dev/null | tr -d v | cut -d. -f1)
+    if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 18 ]; then
+        NVM_NODE=$(ls -d "$HOME"/.nvm/versions/node/v*/bin 2>/dev/null | sort -V | tail -1)
+        [ -n "$NVM_NODE" ] && PATH="$NVM_NODE:$PATH" && export PATH
+    fi
+    if command -v node >/dev/null 2>&1; then
+        # A directory argument to `node --test` is not reliably auto-discovered on every node/path
+        # combination this runs under - `cd` into it and let node's own no-argument discovery find
+        # every `*.test.mjs` there, the form already proven to work.
+        run_tier "tier 1 (node --test, panel.js)" bash -c "cd '$REPO_ROOT/tests/js' && node --test"
+    else
+        echo "run-tests: no node on PATH inside this distribution - panel.js tests skipped" >&2
+        SUMMARY+=("tier 1 (node --test, panel.js): SKIPPED (no node)")
+        OVERALL=1
+    fi
+fi
+
+if [ "$RUN_1B" = "1" ]; then
+    # litellm is pinned to what runs on LXC 104; the tests skip themselves where it is missing.
+    run_tier "tier 1b (gateway against the real litellm 1.99.0)" \
+        "$UV" run --with pytest --with pyyaml --with requests --with litellm==1.99.0 -- python -m pytest \
+        "$REPO_ROOT/tests/test_gateway_no_stall_router.py" \
+        "$REPO_ROOT/tests/test_gateway_thought_signature_router.py" -q
+fi
+
+if [ "$RUN_2" = "1" ]; then
+    run_tier "tier 2 (review-server API contract, fixtures)" \
+        "$UV" run --with pytest --with pyyaml --with requests -- python -m pytest "$REPO_ROOT/tests/tier2" -q
+fi
+
+if [ "$RUN_3" = "1" ]; then
+    run_tier "tier 3 (Playwright rendering, headless)" \
+        "$UV" run --with pytest --with playwright --with pyyaml --with requests -- python -m pytest "$REPO_ROOT/tests/tier3" -q
+fi
+
+if [ "$RUN_4" = "1" ]; then
+    run_tier "tier 4 (panel-smoke, live, read-only)" "$UV" run --with playwright -- python3 "$REPO_ROOT/rig/panel-smoke"
+    # LITELLM_MASTER_KEY is never read from a file by this script (it lives only in /etc/litellm/.env
+    # on the gateway, 104) - export it before calling `rig/run-tests --tier 4`, or this one step fails
+    # with a clear message rather than silently skipping.
+    run_tier "tier 4 (model-lane-smoke, live, read-only)" python3 "$REPO_ROOT/rig/model-lane-smoke"
+fi
+
+END=$(date +%s)
+echo
+echo "=== summary (total $((END - START))s) ==="
+for line in "${SUMMARY[@]}"; do echo "  $line"; done
+exit $OVERALL

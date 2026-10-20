@@ -1,0 +1,459 @@
+# rig-ops host map. What devtools-stacks/host-scripts/rig.conf does not carry (it only names the
+# gateway and the app host, because those two addresses are read by scripts running elsewhere on the
+# rig itself). This file names the rest, plus how to reach each one, plus the small per-tool maps
+# (log sources, deploy parity) that would otherwise be lists hardcoded into rig_ops.py.
+#
+# Another rig reusing rig-ops swaps this file and devtools-stacks/host-scripts/rig.conf; the code
+# in rig_ops.py does not change.
+#
+# route:
+#   "ssh"    - the plain `ssh` on PATH (WSL's own client, ambient key/config). Works for every guest
+#              measured: devtools (109), gateway (104), app host (105), local-model (110).
+#   "winssh" - the Windows OpenSSH client, called by its full path from inside WSL. Only the
+#              hypervisor needs this: its authorized_keys trusts the operator's Windows-side key
+#              (C:\Users\<user>\.ssh\id_ed25519), not the key WSL's own `ssh` presents.
+
+[routes]
+ssh_bin = "ssh"
+winssh_bin = "/mnt/c/Windows/System32/OpenSSH/ssh.exe"
+connect_timeout = 8
+user = "root"
+
+[hosts.devtools]
+address = "192.168.1.232"
+route = "ssh"
+label = "devtools LXC 109"
+
+[hosts.gateway]
+address = "192.168.1.162"
+route = "ssh"
+label = "gateway LXC 104"
+# Falls back to rig.conf LITELLM_URL's host if this file ever disagrees with it.
+rigconf_fallback = "LITELLM_URL"
+
+[hosts.apphost]
+address = "192.168.1.247"
+route = "ssh"
+label = "app host VM 105"
+rigconf_fallback = "APPHOST"
+
+[hosts.localmodel]
+address = "192.168.1.112"
+route = "ssh"
+label = "local-model LXC 110"
+
+[hosts.hypervisor]
+address = "192.168.1.152"
+route = "winssh"
+label = "hypervisor serv1"
+
+[panel]
+host = "devtools"
+port = 8099
+token_file = "/var/lib/review-server/panel-token"
+snapshot_dir = "/opt/stacks/oh-telegram/data/run-snapshots"
+cards_dir = "/opt/stacks/oh-telegram/data/run-snapshots/cards"
+# {cid} is the room's dashed uuid; {cid_nodash} the same uuid with the dashes stripped, which is
+# how agent-canvas names its own conversation directories.
+canvas_events_dir = "/root/.openhands-canvas/agent-canvas/conversations/{cid_nodash}/events"
+worktrees_glob = "/opt/data/cloud/mega/Domains/.worktrees/{cid}/*"
+
+[gateway]
+host = "gateway"
+config_path = "/etc/litellm/config.yaml"
+port = 4000
+reliability_json = "/etc/litellm/reliability.json"
+model_refusals_bin = "/usr/local/bin/model-refusals"
+
+[deploy_repo_root]
+# rig_ops.py is at rig/mcp/rig_ops.py; the repo root is two levels up from there.
+levels_up = 2
+
+# --- log sources: `logs(target=...)` only accepts a name listed here. ---
+
+[logs.litellm]
+host = "gateway"
+kind = "journal"
+unit = "litellm"
+
+[logs.oh-telegram]
+host = "devtools"
+kind = "docker"
+container = "oh-telegram"
+
+[logs.canvas]
+host = "devtools"
+kind = "docker"
+container = "agent-canvas"
+
+[logs.review-server]
+host = "devtools"
+kind = "journal"
+unit = "review-server"
+
+[logs.rig-autodispatch]
+host = "devtools"
+kind = "journal"
+unit = "rig-autodispatch"
+
+[logs.measure-jobs]
+# one unit per long base measurement (rig-measure-job@<key>.service, started by an autodispatch tick): a whole e2e run is logged here, not under rig-autodispatch
+host = "devtools"
+kind = "journal"
+unit = "'rig-measure-job@*'"
+optional = true
+
+[logs.goal-watch]
+host = "devtools"
+kind = "journal"
+unit = "goal-watch"
+optional = true
+
+[logs.goal-watch-jobs]
+# one unit per room (goal-watch-job@<room>.service): a room's whole ending, its gates included, is logged here, not under goal-watch
+host = "devtools"
+kind = "journal"
+unit = "'goal-watch-job@*'"
+optional = true
+
+[logs.sk-run]
+# sk-run is a plain script, not a service; it logs through `logger -t sk-run` (syslog/journald tag).
+host = "apphost"
+kind = "journal-tag"
+tag = "sk-run"
+
+[logs.dmesg-serv1]
+host = "hypervisor"
+kind = "dmesg"
+
+[logs.rig-update]
+# Plain file, not a journal unit (there's a `rig-update-status` timer/service, but rig-update's own
+# run log is this file).
+host = "hypervisor"
+kind = "file"
+path = "/var/log/rig-update.log"
+
+# --- deploy parity: repo path -> (host, live path). ---
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-telegram/bridge.py"
+host = "devtools"
+live_path = "/opt/stacks/oh-telegram/bridge.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/host-scripts/review-server"
+host = "devtools"
+live_path = "/usr/local/bin/review-server"
+
+[[deploy_parity]]
+# rig-core-2026-09-29-step-00: goal-watch.py was missing from this map entirely - it loads
+# /app/bridge.py by path and is never installed through the rigcore package installer.
+repo_path = "devtools-stacks/oh-telegram/goal-watch.py"
+host = "devtools"
+live_path = "/opt/stacks/oh-telegram/data/tools/goal-watch.py"
+
+# rig-canvas-2026-10-03-the-fixed-prefix-fills-the-condenser-window: what a worker room's fixed prefix
+# is made of - the workspace skill, the worker profiles and their suffix, and the narrowed serverkit list.
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-skills/01-workspace.md.tmpl"
+host = "devtools"
+live_path = "/usr/local/share/oh-skills/01-workspace.md.tmpl"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/etc-openhands/worker-tool-profiles.json"
+host = "devtools"
+live_path = "/etc/openhands/worker-tool-profiles.json"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/etc-openhands/worker-suffix.md"
+host = "devtools"
+live_path = "/etc/openhands/worker-suffix.md"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/host-scripts/canvas-worker-profiles"
+host = "devtools"
+live_path = "/usr/local/bin/canvas-worker-profiles"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/serverkit-mcp/server.py"
+host = "devtools"
+live_path = "/opt/stacks/serverkit-mcp/server.py"
+
+
+# The canvas's sub-agent definitions: the repo file plus the `hooks:` line oh-hooks-apply generates (rendered_hooks = those two lines are
+# left out of the live md5). Written by oh-hooks-apply from /root/oh-subagents, which oh-provision installs from the repo.
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-subagents/bash_runner.md"
+host = "devtools"
+live_path = "/root/.openhands-canvas/agents/bash_runner.md"
+rendered_hooks = true
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-subagents/code_explorer.md"
+host = "devtools"
+live_path = "/root/.openhands-canvas/agents/code_explorer.md"
+rendered_hooks = true
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-subagents/code_reviewer.md"
+host = "devtools"
+live_path = "/root/.openhands-canvas/agents/code_reviewer.md"
+rendered_hooks = true
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-subagents/default.md"
+host = "devtools"
+live_path = "/root/.openhands-canvas/agents/default.md"
+rendered_hooks = true
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-subagents/planner.md"
+host = "devtools"
+live_path = "/root/.openhands-canvas/agents/planner.md"
+rendered_hooks = true
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-subagents/reviewer.md"
+host = "devtools"
+live_path = "/root/.openhands-canvas/agents/reviewer.md"
+rendered_hooks = true
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-subagents/test_runner.md"
+host = "devtools"
+live_path = "/root/.openhands-canvas/agents/test_runner.md"
+rendered_hooks = true
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/oh-subagents/web_researcher.md"
+host = "devtools"
+live_path = "/root/.openhands-canvas/agents/web_researcher.md"
+rendered_hooks = true
+
+# --- files COPY'd into an image (docker image build), not bind-mounted: the host file can match while the RUNNING container keeps the
+#     snapshot the last build took (`docker compose restart` and `up -d` do not rebuild). A row with `container = "<compose project>/<service>"`
+#     is compared with `docker exec <container> md5sum <container_path>` and reports `differ_in_container` apart from a host difference.
+#     Inventory 2026-10-12 (devtools-stacks/host-scripts/baked-files list, on 109; 104 has no docker): serverkit-mcp, conversation-mcp,
+#     websearch-mcp, snippet-mcp (two files) bake `server.py`; oh-telegram's `bridge.py` is also COPY'd but a bind mount covers it
+#     (restart is enough, its host row above is the check). Every other stack runs a pulled image. ---
+[[deploy_parity]]
+repo_path = "devtools-stacks/serverkit-mcp/server.py"
+host = "devtools"
+container = "serverkit-mcp/serverkit-mcp"
+container_path = "/app/server.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/conversation-mcp/server.py"
+host = "devtools"
+live_path = "/opt/stacks/conversation-mcp/server.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/conversation-mcp/server.py"
+host = "devtools"
+container = "conversation-mcp/conversation-mcp"
+container_path = "/app/server.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/websearch-mcp/server.py"
+host = "devtools"
+live_path = "/opt/stacks/websearch-mcp/server.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/websearch-mcp/server.py"
+host = "devtools"
+container = "websearch-mcp/websearch-mcp"
+container_path = "/app/server.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/snippet-mcp/server.py"
+host = "devtools"
+live_path = "/opt/stacks/snippet-mcp/server.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/snippet-mcp/server.py"
+host = "devtools"
+container = "snippet-mcp/snippet-mcp"
+container_path = "/app/server.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/snippet-mcp/write_code.py"
+host = "devtools"
+live_path = "/opt/stacks/snippet-mcp/write_code.py"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/snippet-mcp/write_code.py"
+host = "devtools"
+container = "snippet-mcp/snippet-mcp"
+container_path = "/app/write_code.py"
+
+# the tool that finds and fixes the above (stack-update.sh calls it after every `up -d`)
+[[deploy_parity]]
+repo_path = "devtools-stacks/host-scripts/baked-files"
+host = "devtools"
+live_path = "/usr/local/bin/baked-files"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/host-scripts/stack-update.sh"
+host = "devtools"
+live_path = "/usr/local/bin/stack-update.sh"
+
+# --- deploy parity trees: a whole directory, compared file by file plus the release's own
+#     MANIFEST.json sha (design docs/research/2026-09-29-rig-core-module-design.md section 5.1).
+#     Unlike [[deploy_parity]], the live side is a package install
+#     (devtools-stacks/rig-core/install), never a patch script - a change lands in git first, then
+#     `install` deploys that commit, and live parity follows by construction. ---
+
+[[deploy_parity_tree]]
+repo_dir = "devtools-stacks/rig-core/rigcore"
+host = "devtools"
+live_dir = "/usr/local/lib/free-llm/rigcore"
+
+[[deploy_parity]]
+repo_path = "devtools-stacks/host-scripts/rig-autodispatch"
+host = "devtools"
+live_path = "/usr/local/bin/rig-autodispatch"
+
+# The model planner is installed as a package (docs/research/2026-10-12-model-plan-split-design.md 2.2): `/usr/local/bin/model-plan` is the
+# fixed launcher, the planner proper is the release `/usr/local/lib/free-llm/modelplan` links to (`modelplan-install`), and the repo file
+# `model-plan` is that release's `_entry.py` (the rest of the planner, until it has moved out). Three kinds of row say so.
+[[deploy_parity]]
+repo_path = "core/litellm/model-plan-launcher"
+host = "gateway"
+live_path = "/usr/local/bin/model-plan"
+
+[[deploy_parity]]
+repo_path = "core/litellm/model-plan"
+host = "gateway"
+live_path = "/usr/local/lib/free-llm/modelplan/_entry.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/modelplan-install"
+host = "gateway"
+live_path = "/usr/local/bin/modelplan-install"
+
+[[deploy_parity]]
+repo_path = "core/lib/pkginstall.py"
+host = "gateway"
+live_path = "/usr/local/lib/free-llm/pkginstall.py"
+
+# The helpers the gateway's tools import by bare name: beside the tool (/etc/litellm, where the proxy's gateway_store is) or in
+# $FREE_LLM_LIB (/usr/local/lib/free-llm, where the CLI tools in /usr/local/bin look). One repo file, both places.
+[[deploy_parity]]
+repo_path = "core/lib/filestore.py"
+host = "gateway"
+live_path = "/etc/litellm/filestore.py"
+
+[[deploy_parity]]
+repo_path = "core/lib/filestore.py"
+host = "gateway"
+live_path = "/usr/local/lib/free-llm/filestore.py"
+
+[[deploy_parity]]
+repo_path = "core/lib/envfile.py"
+host = "gateway"
+live_path = "/etc/litellm/envfile.py"
+
+[[deploy_parity]]
+repo_path = "core/lib/envfile.py"
+host = "gateway"
+live_path = "/usr/local/lib/free-llm/envfile.py"
+
+[[deploy_parity_tree]]
+repo_dir = "core/litellm/modelplan"
+host = "gateway"
+live_dir = "/usr/local/lib/free-llm/modelplan"
+ignore = ["_entry.py"]      # the release's entry file: it is the repo's `model-plan`, compared by the row above, not a file of this directory
+
+[[deploy_parity]]
+repo_path = "core/litellm/chain_deadline.py"
+host = "gateway"
+live_path = "/etc/litellm/chain_deadline.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/last_chance.py"
+host = "gateway"
+live_path = "/etc/litellm/last_chance.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/last_chance_gate.py"
+host = "gateway"
+live_path = "/etc/litellm/last_chance_gate.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/last-chance-scrub"
+host = "gateway"
+live_path = "/usr/local/bin/last-chance-scrub"
+
+[[deploy_parity]]
+repo_path = "core/litellm/cooldown_bound.py"
+host = "gateway"
+live_path = "/etc/litellm/cooldown_bound.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/local_window.py"
+host = "gateway"
+live_path = "/etc/litellm/local_window.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/lane_wait.py"
+host = "gateway"
+live_path = "/etc/litellm/lane_wait.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/room_sticky.py"
+host = "gateway"
+live_path = "/etc/litellm/room_sticky.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/day_window.py"
+host = "gateway"
+live_path = "/etc/litellm/day_window.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/lane_chain.py"
+host = "gateway"
+live_path = "/etc/litellm/lane_chain.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/stream_deadline.py"
+host = "gateway"
+live_path = "/etc/litellm/stream_deadline.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/strip_thinking.py"
+host = "gateway"
+live_path = "/etc/litellm/strip_thinking.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/live_timeout.py"
+host = "gateway"
+live_path = "/etc/litellm/live_timeout.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/latency_plan.py"
+host = "gateway"
+live_path = "/etc/litellm/latency_plan.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/plan_gate.py"
+host = "gateway"
+live_path = "/etc/litellm/plan_gate.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/lane_roles.py"
+host = "gateway"
+live_path = "/etc/litellm/lane_roles.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/callers.py"
+host = "gateway"
+live_path = "/etc/litellm/callers.py"
+
+# The gateway half of the rig is the pinned copy of free-llm-core at core/ (design 2026-10-18, step 2). The rows above compare its files
+# one by one; this one compares what the host says it was installed from: /etc/litellm/CORE_PIN, written by rig-ship, holds the pinned core
+# commit as one line, which is the `commit` line of core.pin (`repo_line`: the repo side is that value and a newline, not the whole file).
+[[deploy_parity]]
+repo_path = "core.pin"
+repo_line = "commit"
+host = "gateway"
+live_path = "/etc/litellm/CORE_PIN"

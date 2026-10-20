@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pie-js core — what phase 1 actually does</title>
+<!--
+  A demo of the **core**, not of an editor. `<pie-editor>` is still a shell (shadow DOM and CSS tokens; its
+  own header says the UI is built in later phases), so a screenshot of it would show an empty frame and
+  claim more than exists.
+
+  What this page does instead is what an integrator would do: import the built bundle, build a document from
+  an image, run commands through the tool registry, export, and show the result next to the original. Every
+  step prints how long it took, because "it works" is not a measurement.
+
+  No network, no upload dialog, no other dependency: fabric.js is bundled into pie-core.js (383 KB), and the
+  source image is drawn here in the page.
+-->
+<style>
+:root{--bg:#12141a;--panel:#1a1e26;--line:#2a303b;--ink:#e8eaee;--dim:#8b94a3;--good:#7ee2a8;--bad:#ff9aa2;
+  --accent:#6ba3ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,
+  "Segoe UI",sans-serif;padding:22px}
+h1{font-size:19px;margin:0 0 4px}
+p.lede{color:var(--dim);margin:0 0 18px;max-width:70ch;font-size:13px}
+.row{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.card h2{font-size:12px;margin:0 0 8px;color:var(--dim);font-weight:600;text-transform:uppercase;
+  letter-spacing:.06em}
+canvas{display:block;border-radius:8px;background:#0c0e12;max-width:340px;height:auto}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+button{background:#222836;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:7px 13px;
+  font:inherit;font-size:13px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+table{border-collapse:collapse;font-size:13px;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;min-width:340px}
+th,td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+tr:last-child td{border-bottom:0}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:var(--good)} .bad{color:var(--bad)}
+code{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#9fb2cc}
+#log{margin-top:16px;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--dim);
+  white-space:pre-wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;
+  max-height:220px;overflow:auto}
+</style>
+
+<h1>pie-js core — what phase 1 actually does</h1>
+<p class=lede>
+  This is the library, not an editor: the document model, the command log and the export pipeline, driven the
+  way an integrator would drive them. <code>&lt;pie-editor&gt;</code> is still a shell, so there is no UI to
+  show yet — what there is, is a core that loads an image, applies operations through its registry, and
+  exports a real PNG. Each step is timed.
+</p>
+
+<div class=controls>
+  <button id=run>run the pipeline</button>
+  <button id=undo disabled>undo the last operation</button>
+  <button id=download disabled>download the export</button>
+</div>
+
+<div class=row>
+  <div class=card><h2>source</h2><canvas id=before width=320 height=240></canvas></div>
+  <div class=card><h2>after export</h2><canvas id=after width=320 height=240></canvas></div>
+  <div class=card><h2>what happened</h2><table id=steps>
+    <tr><th>step</th><th>result</th><th>ms</th></tr>
+  </table></div>
+</div>
+
+<div id=log>loading @pie-js/core…</div>
+
+<script type="module">
+// The bundle sits two levels up from examples/ in the built package. Fabric is inside it.
+import * as pie from './pie-core.js';
+
+const log = document.getElementById('log');
+const steps = document.getElementById('steps');
+const say = text => { log.textContent += (log.textContent ? '\n' : '') + text; log.scrollTop = 1e6; };
+const row = (name, result, ms, good = true) => {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${name}</td><td class="${good ? 'ok' : 'bad'}">${result}</td>` +
+                 `<td class=n>${ms === null ? '' : ms.toFixed(1)}</td>`;
+  steps.appendChild(tr);
+};
+
+log.textContent = 'exports found: ' + Object.keys(pie).sort().join(', ');
+
+/** A source image with enough structure that a crop and a rotation are visibly different. */
+function drawSource() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 480;
+  const ctx = canvas.getContext('2d');
+  const sky = ctx.createLinearGradient(0, 0, 0, 480);
+  sky.addColorStop(0, '#1b3a6b');
+  sky.addColorStop(1, '#7fb2e5');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 640, 480);
+  // a horizon and two shapes: asymmetric on purpose, so a rotation cannot be mistaken for nothing
+  ctx.fillStyle = '#2e7d5b';
+  ctx.fillRect(0, 330, 640, 150);
+  ctx.fillStyle = '#ffd166';
+  ctx.beginPath(); ctx.arc(150, 120, 56, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ef476f';
+  ctx.fillRect(430, 250, 120, 120);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(20, 20, 600, 440);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillText('pie-js', 44, 440);
+  return canvas;
+}
+
+function show(target, source, label) {
+  const canvas = document.getElementById(target);
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const scale = Math.min(canvas.width / source.width, canvas.height / source.height);
+  const width = source.width * scale;
+  const height = source.height * scale;
+  ctx.drawImage(source, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+  say(`${label}: ${source.width}×${source.height}`);
+}
+
+async function blobToCanvas(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  return canvas;
+}
+
+let lastBlob = null;
+let doc = null;
+let applied = [];
+
+document.getElementById('run').onclick = async () => {
+  steps.querySelectorAll('tr:not(:first-child)').forEach(tr => tr.remove());
+  log.textContent = '';
+  lastBlob = null;
+  document.getElementById('download').disabled = true;
+  document.getElementById('undo').disabled = true;
+
+  try {
+    const t0 = performance.now();
+    const sourceCanvas = drawSource();
+    show('before', sourceCanvas, 'source drawn in the page');
+    row('draw the source', `${sourceCanvas.width}×${sourceCanvas.height}`, performance.now() - t0);
+
+    // 1. the loader: a Blob in, a SourceImage out, EXIF orientation applied, preview if it is huge
+    const t1 = performance.now();
+    const blob = await new Promise(resolve => sourceCanvas.toBlob(resolve, 'image/png'));
+    const source = await pie.loadSourceImage(blob);
+    row('loadSourceImage', `${source.width}×${source.height}, orientation ${source.orientation}` +
+        (source.isPreview ? ', preview' : ''), performance.now() - t1);
+
+    // 2. the document model
+    const t2 = performance.now();
+    doc = new pie.Document(source.width, source.height);
+    doc.setSourceImage(source);
+    row('new Document + setSourceImage', `${doc.canvas.getWidth()}×${doc.canvas.getHeight()}`,
+        performance.now() - t2);
+
+    // 3. the registry, and three operations through it - the same path a UI would take
+    const t3 = performance.now();
+    const registry = new pie.ToolRegistry();
+    (pie.builtInTools || []).forEach(tool => registry.register(tool));
+    const available = (pie.builtInTools || []).map(tool => tool.id).join(', ');
+    row('ToolRegistry', available || 'no built-in tools exported', performance.now() - t3,
+        Boolean(available));
+
+    const plan = [
+      ['crop', { relLeft: 0.08, relTop: 0.06, relWidth: 0.84, relHeight: 0.8 }],
+      ['rotate', { angle: 8 }],
+      ['finetune', { brightness: 0.06, contrast: 0.18, saturation: 0.1, gamma: 1 }],
+    ];
+    applied = [];
+    for (const [id, params] of plan) {
+      const started = performance.now();
+      const tool = (pie.builtInTools || []).find(candidate => candidate.id === id);
+      if (!tool) { row(id, 'not exported by this build', null, false); continue; }
+      const command = tool.createCommand(doc, params);
+      const record = { id: `${id}-${applied.length}`, type: id, params };
+      doc.applyOperations([...doc.operations, record]);
+      applied.push(record);
+      row(`operation: ${id}`, `${doc.operations.length} in the log, canvas ` +
+          `${doc.canvas.getWidth()}×${doc.canvas.getHeight()}`, performance.now() - started);
+    }
+
+    // 4. export: source → operations → PNG
+    const t4 = performance.now();
+    const out = await pie.exportDocument(doc, { format: 'png' });
+    const exportMs = performance.now() - t4;
+    if (!(out instanceof Blob)) throw new Error('export did not return a Blob');
+    lastBlob = out;
+    const head = new Uint8Array(await out.slice(0, 8).arrayBuffer());
+    const isPng = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+    row('exportDocument', `${(out.size / 1024).toFixed(1)} KB, ` +
+        (isPng ? 'PNG signature present' : 'NOT a PNG'), exportMs, isPng);
+
+    const afterCanvas = await blobToCanvas(out);
+    show('after', afterCanvas, 'exported');
+    document.getElementById('download').disabled = false;
+    document.getElementById('undo').disabled = doc.operations.length === 0;
+
+    row('total', 'the core did the work', performance.now() - t0);
+    say('done — every step above went through the published API of @pie-js/core');
+  } catch (error) {
+    row('failed', String(error && error.message || error), null, false);
+    say('error: ' + (error && error.stack || error));
+  }
+};
+
+document.getElementById('undo').onclick = async () => {
+  if (!doc || !doc.operations.length) return;
+  const started = performance.now();
+  const kept = doc.operations.slice(0, -1);
+  doc.applyOperations([...kept]);
+  row('undo', `${doc.operations.length} operations left`, performance.now() - started);
+  const out = await pie.exportDocument(doc, { format: 'png' });
+  lastBlob = out;
+  show('after', await blobToCanvas(out), 're-exported after undo');
+  document.getElementById('undo').disabled = doc.operations.length === 0;
+};
+
+document.getElementById('download').onclick = () => {
+  if (!lastBlob) return;
+  const url = URL.createObjectURL(lastBlob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pie-js-export.png';
+  link.click();
+  URL.revokeObjectURL(url);
+};
+</script>

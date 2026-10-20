@@ -1,0 +1,890 @@
+path	kind	target	marker_found	add_commit	current_path
+rig/.a-ban-with-no-marker-is-a-ban-forever.py	applied-patch	/usr/local/bin/model-daily-cap	y	8c37332	rig/applied/2026-09/.a-ban-with-no-marker-is-a-ban-forever.py
+rig/.a-budget-warning-that-could-never-fire.py	applied-kept-referenced	/opt/stacks/oh-telegram/bridge.py	y	8471ed5	rig/.a-budget-warning-that-could-never-fire.py
+rig/.a-chain-has-no-wall-clock.py	applied-patch	/etc/litellm/chain_deadline.py	y	b529159	rig/applied/2026-09/.a-chain-has-no-wall-clock.py
+rig/.a-class-name-is-not-a-cause.py	unapplied-or-unknown	/usr/local/bin/model-usage-json	n	42cf641	rig/.a-class-name-is-not-a-cause.py
+rig/.a-closed-plan-is-not-a-question-yet.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	y?	c7449d9	rig/.a-closed-plan-is-not-a-question-yet.py
+rig/.a-closed-task-says-what-was-done-backfill.py	unapplied-or-unknown		n	b964e40	rig/.a-closed-task-says-what-was-done-backfill.py
+rig/.a-closed-task-says-what-was-done-bridge.patch	unapplied-or-unknown		n	b964e40	rig/.a-closed-task-says-what-was-done-bridge.patch
+rig/.a-closed-task-says-what-was-done-bridge.py	unapplied-or-unknown		n	b964e40	rig/.a-closed-task-says-what-was-done-bridge.py
+rig/.a-closed-task-says-what-was-done-review-server.patch	unapplied-or-unknown		n	b964e40	rig/.a-closed-task-says-what-was-done-review-server.patch
+rig/.a-closed-task-says-what-was-done-review-server.py	unapplied-or-unknown		n	b964e40	rig/.a-closed-task-says-what-was-done-review-server.py
+rig/.a-collapsed-group-said-only-live-and-a-cards-title-was-review-prose-panel.py	applied-kept-referenced		?	cbc9cc8	rig/.a-collapsed-group-said-only-live-and-a-cards-title-was-review-prose-panel.py
+rig/.a-collapsed-group-said-only-live-and-a-cards-title-was-review-prose-server.py	applied-kept-referenced		?	cbc9cc8	rig/.a-collapsed-group-said-only-live-and-a-cards-title-was-review-prose-server.py
+rig/.a-component-gate-can-go-green-deps.py	unapplied-or-unknown		y?	951cfbb	rig/.a-component-gate-can-go-green-deps.py
+rig/.a-component-gate-can-go-green.py	unapplied-or-unknown		y?	951cfbb	rig/.a-component-gate-can-go-green.py
+rig/.a-crlf-only-tree-refuses-a-mergeable-project.py	unapplied-or-unknown		n	6265a36	rig/.a-crlf-only-tree-refuses-a-mergeable-project.py
+rig/.a-dead-room-does-not-hold-a-task.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.a-dead-room-does-not-hold-a-task.py
+rig/.a-dead-room-record-is-retired-not-restarted.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	b6a387a	rig/.a-dead-room-record-is-retired-not-restarted.py
+rig/.a-demo-gets-a-name-a-resolver-asks-for.py	unapplied-or-unknown		n	bedb121	rig/.a-demo-gets-a-name-a-resolver-asks-for.py
+rig/.a-demo-named-app-hijacks-the-live-apps-nginx.py	unapplied-or-unknown		y?	00753a1	rig/.a-demo-named-app-hijacks-the-live-apps-nginx.py
+rig/.a-denial-is-not-a-success.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.a-denial-is-not-a-success.py
+rig/.a-deny-list-splice-that-only-works-once-something-is-already-denied.py	unapplied-or-unknown	/usr/local/bin	n	94ced6a	rig/.a-deny-list-splice-that-only-works-once-something-is-already-denied.py
+rig/.a-deny-that-never-expires-is-a-rig-that-forgets.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm/model-daily-cap	n	452a95a	rig/.a-deny-that-never-expires-is-a-rig-that-forgets.py
+rig/.a-dropin-must-not-hang-a-tool-on-itself.py	unapplied-or-unknown		n	36d0fa0	rig/.a-dropin-must-not-hang-a-tool-on-itself.py
+rig/.a-failed-preview-offers-no-retry-on-the-same-code.py	applied-kept-referenced		?	4418462	rig/.a-failed-preview-offers-no-retry-on-the-same-code.py
+rig/.a-fallback-chain-that-resolves-back-to-its-own-head.py	unapplied-or-unknown		n	8008e7c	rig/.a-fallback-chain-that-resolves-back-to-its-own-head.py
+rig/.a-fatal-mark-that-can-hear-the-lane-come-back.py	unapplied-or-unknown		n	7653805	rig/.a-fatal-mark-that-can-hear-the-lane-come-back.py
+rig/.a-fim-only-model-headed-the-fast-chat-lane.py	unapplied-or-unknown		y?	a6ef2c7	rig/.a-fim-only-model-headed-the-fast-chat-lane.py
+rig/.a-finished-room-commits-what-it-left.py	unapplied-or-unknown		y?	684604a	rig/.a-finished-room-commits-what-it-left.py
+rig/.a-fix-that-failed-once-goes-to-a-smarter-model.py	unapplied-or-unknown		y?	96573fa	rig/.a-fix-that-failed-once-goes-to-a-smarter-model.py
+rig/.a-fresh-rig-names-its-own-host.py	unapplied-or-unknown		n	da0f71a	rig/.a-fresh-rig-names-its-own-host.py
+rig/.a-fresh-rig-never-dials-this-rigs-app-host.py	unapplied-or-unknown		n	fc52c79	rig/.a-fresh-rig-never-dials-this-rigs-app-host.py
+rig/.a-gateway-restart-kills-the-rooms-it-was-serving-canvas-lane-follow.py	unapplied-or-unknown	/mnt/mega/free-llm/devtools-stacks/litellm/guard.json	n	a7ef925	rig/.a-gateway-restart-kills-the-rooms-it-was-serving-canvas-lane-follow.py
+rig/.a-gateway-restart-kills-the-rooms-it-was-serving-infra-fault.py	unapplied-or-unknown		n	a7ef925	rig/.a-gateway-restart-kills-the-rooms-it-was-serving-infra-fault.py
+rig/.a-gateway-restart-kills-the-rooms-it-was-serving-litellm-reload.py	unapplied-or-unknown		n	a7ef925	rig/.a-gateway-restart-kills-the-rooms-it-was-serving-litellm-reload.py
+rig/.a-gateway-restart-kills-the-rooms-it-was-serving-rig-autodispatch.py	unapplied-or-unknown		n	a7ef925	rig/.a-gateway-restart-kills-the-rooms-it-was-serving-rig-autodispatch.py
+rig/.a-goal-gets-a-real-budget.py	applied-patch	/opt/stacks/oh-telegram/bridge.py	y	b32c6fb	rig/applied/2026-09/.a-goal-gets-a-real-budget.py
+rig/.a-gone-room-keeps-its-record-until-asked.py	unapplied-or-unknown		y?	684604a	rig/.a-gone-room-keeps-its-record-until-asked.py
+rig/.a-header-decided-by-the-endpoint.py	applied-patch	/usr/local/bin/model-plan	y	4051a33	rig/applied/2026-09/.a-header-decided-by-the-endpoint.py
+rig/.a-held-room-is-not-a-plain-error.py	unapplied-or-unknown	/usr/local/bin/review-server	n	35b0357	rig/.a-held-room-is-not-a-plain-error.py
+rig/.a-key-nobody-has-unroute-and-mark.py	unapplied-or-unknown	/etc/litellm/model-catalog.json	n	e364a44	rig/.a-key-nobody-has-unroute-and-mark.py
+rig/.a-lane-is-never-one-deployment.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.a-lane-is-never-one-deployment.py
+rig/.a-lane-wait-outlives-its-own-hour.py	unapplied-or-unknown		y?	d66d449	rig/.a-lane-wait-outlives-its-own-hour.py
+rig/.a-lane-wait-sized-against-a-deleted-constant.py	unapplied-or-unknown		n	66f094f	rig/.a-lane-wait-sized-against-a-deleted-constant.py
+rig/.a-lane-with-a-twin-head-is-not-probed-twice.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm	n	717d330	rig/.a-lane-with-a-twin-head-is-not-probed-twice.py
+rig/.a-lane-with-no-budget-waits-its-turn.py	unapplied-or-unknown		y?	9f31552	rig/.a-lane-with-no-budget-waits-its-turn.py
+rig/.a-library-is-named-by-its-own-directory-skrun.py	unapplied-or-unknown		n	bedb121	rig/.a-library-is-named-by-its-own-directory-skrun.py
+rig/.a-merged-or-superseded-room-still-holds-and-tasks-that-need-a-person.py	unapplied-or-unknown		n	7fb0eda	rig/.a-merged-or-superseded-room-still-holds-and-tasks-that-need-a-person.py
+rig/.a-merged-room-tree-is-removed-dereg.py	unapplied-or-unknown		y?	d0724a9	rig/.a-merged-room-tree-is-removed-dereg.py
+rig/.a-merged-room-tree-is-removed.py	unapplied-or-unknown		y?	d0724a9	rig/.a-merged-room-tree-is-removed.py
+rig/.a-missing-key-cannot-succeed-so-skip-the-call.py	unapplied-or-unknown		n	94e7cf6	rig/.a-missing-key-cannot-succeed-so-skip-the-call.py
+rig/.a-no-verdict-review-sends-no-card.py	unapplied-or-unknown		y?	d0724a9	rig/.a-no-verdict-review-sends-no-card.py
+rig/.a-panel-merge-says-what-happened.py	unapplied-or-unknown		y?	d0724a9	rig/.a-panel-merge-says-what-happened.py
+rig/.a-pin-past-its-own-until-never-lifts.py	unapplied-or-unknown		y?	d66d449	rig/.a-pin-past-its-own-until-never-lifts.py
+rig/.a-policy-comment-is-not-a-durable-record-repro.py	unapplied-or-unknown	/usr/local/bin/provider-apply	n	6095ea9	rig/.a-policy-comment-is-not-a-durable-record-repro.py
+rig/.a-policy-comment-is-not-a-durable-record.py	unapplied-or-unknown		n	6095ea9	rig/.a-policy-comment-is-not-a-durable-record.py
+rig/.a-prisma-engine-is-photographed-while-it-grows.py	unapplied-or-unknown	/etc/systemd/system/rig-notify@.service	y	947c18d	rig/.a-prisma-engine-is-photographed-while-it-grows.py
+rig/.a-project-can-be-set-to-review-and-merge-its-rooms-server.py	unapplied-or-unknown	/etc/rig.conf	n	2f48f8a	rig/.a-project-can-be-set-to-review-and-merge-its-rooms-server.py
+rig/.a-project-ships-its-own-demo-mcp.py	unapplied-or-unknown		n	0f2192b	rig/.a-project-ships-its-own-demo-mcp.py
+rig/.a-project-ships-its-own-demo-shapes.py	unapplied-or-unknown		n	0f2192b	rig/.a-project-ships-its-own-demo-shapes.py
+rig/.a-project-ships-its-own-demo-skill.py	unapplied-or-unknown	/usr/local/bin/oh-workspace-skill	n	0f2192b	rig/.a-project-ships-its-own-demo-skill.py
+rig/.a-project-ships-its-own-demo-skrun.py	unapplied-or-unknown		n	0f2192b	rig/.a-project-ships-its-own-demo-skrun.py
+rig/.a-project-without-a-test-suite-can-never-merge.py	unapplied-or-unknown		y?	49ce001	rig/.a-project-without-a-test-suite-can-never-merge.py
+rig/.a-provider-basket-pause-with-no-probe-never-lifts.py	unapplied-or-unknown		y?	d66d449	rig/.a-provider-basket-pause-with-no-probe-never-lifts.py
+rig/.a-refused-dispatch-should-not-hold-back-a-task-nothing-was-wrong-with.py	unapplied-or-unknown		y?	8f12326	rig/.a-refused-dispatch-should-not-hold-back-a-task-nothing-was-wrong-with.py
+rig/.a-repair-probes-what-cannot-carry-the-lane.py	unapplied-or-unknown	/usr/local/bin/model-repair	n	e77b414	rig/.a-repair-probes-what-cannot-carry-the-lane.py
+rig/.a-reset-breaker-re-trips-on-the-same-rooms.py	unapplied-or-unknown		y?	4e79ae5	rig/.a-reset-breaker-re-trips-on-the-same-rooms.py
+rig/.a-resume-announced-before-its-own-result.py	unapplied-or-unknown		n	470644e	rig/.a-resume-announced-before-its-own-result.py
+rig/.a-reviewer-is-created-idle-and-never-runs.py	unapplied-or-unknown		y?	489bc9f	rig/.a-reviewer-is-created-idle-and-never-runs.py
+rig/.a-room-can-write-into-the-live-project-tree.py	unapplied-or-unknown		y?	fe63125	rig/.a-room-can-write-into-the-live-project-tree.py
+rig/.a-room-cut-off-mid-call-stays-running-test.py	unapplied-or-unknown		n	65487eb	rig/.a-room-cut-off-mid-call-stays-running-test.py
+rig/.a-room-cut-off-mid-call-stays-running.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	65487eb	rig/.a-room-cut-off-mid-call-stays-running.py
+rig/.a-room-ends-with-a-card-the-owner-can-open-exit.py	unapplied-or-unknown		y?	6467fc9	rig/.a-room-ends-with-a-card-the-owner-can-open-exit.py
+rig/.a-room-ends-with-a-card-the-owner-can-open-keep.py	unapplied-or-unknown		y?	6467fc9	rig/.a-room-ends-with-a-card-the-owner-can-open-keep.py
+rig/.a-room-ends-with-a-card-the-owner-can-open.py	unapplied-or-unknown		y?	6467fc9	rig/.a-room-ends-with-a-card-the-owner-can-open.py
+rig/.a-room-is-cut-from-the-working-branch.py	unapplied-or-unknown		y?	c15d74f	rig/.a-room-is-cut-from-the-working-branch.py
+rig/.a-room-is-not-dispatched-into-a-project-that-cannot-hold-one.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/review-server	n	06f3b3c	rig/.a-room-is-not-dispatched-into-a-project-that-cannot-hold-one.py
+rig/.a-room-key-is-not-swept-in-its-first-minutes.py	unapplied-or-unknown		n	0b77417	rig/.a-room-key-is-not-swept-in-its-first-minutes.py
+rig/.a-room-may-send-bulk-reading-to-a-subagent.py	unapplied-or-unknown		n	1671d34	rig/.a-room-may-send-bulk-reading-to-a-subagent.py
+rig/.a-room-read-too-early-is-read-again.py	unapplied-or-unknown		y?	c0b13fb	rig/.a-room-read-too-early-is-read-again.py
+rig/.a-room-speaks-with-its-own-voice-audit.py	unapplied-or-unknown	/usr/local/bin/room-outcome-audit	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-audit.py
+rig/.a-room-speaks-with-its-own-voice-bridgeroom.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-bridgeroom.py
+rig/.a-room-speaks-with-its-own-voice-callers.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-callers.py
+rig/.a-room-speaks-with-its-own-voice-carry.py	unapplied-or-unknown	/usr/local/bin/stacks-backup	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-carry.py
+rig/.a-room-speaks-with-its-own-voice-dispatch.py	unapplied-or-unknown	/usr/local/bin/review-server	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-dispatch.py
+rig/.a-room-speaks-with-its-own-voice-keep.py	unapplied-or-unknown	/usr/local/lib/free-llm/room_keys.py	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-keep.py
+rig/.a-room-speaks-with-its-own-voice-lib.py	unapplied-or-unknown	/var/lib/review-server/room-keys-token	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-lib.py
+rig/.a-room-speaks-with-its-own-voice-mcptier.py	unapplied-or-unknown	/opt/stacks/conversation-mcp/server.py	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-mcptier.py
+rig/.a-room-speaks-with-its-own-voice-mgmt.py	unapplied-or-unknown	/etc/litellm/.env	y?	e5cb07f	rig/.a-room-speaks-with-its-own-voice-mgmt.py
+rig/.a-room-speaks-with-its-own-voice-panel.py	unapplied-or-unknown	/usr/local/bin/review-server	y?	e5cb07f	rig/.a-room-speaks-with-its-own-voice-panel.py
+rig/.a-room-speaks-with-its-own-voice-tier.py	unapplied-or-unknown	/usr/local/bin/review-server	n	e5cb07f	rig/.a-room-speaks-with-its-own-voice-tier.py
+rig/.a-room-that-runs-out-of-steps-can-be-given-more.py	unapplied-or-unknown	/usr/local/bin/rig-notify	y?	6045abd	rig/.a-room-that-runs-out-of-steps-can-be-given-more.py
+rig/.a-room-the-canvas-stored-no-guard-for-does-not-run.py	unapplied-or-unknown	/root/.openhands-canvas/agent-canvas/conversations	n	89f3426	rig/.a-room-the-canvas-stored-no-guard-for-does-not-run.py
+rig/.a-room-tree-path-resolves-on-every-host.py	unapplied-or-unknown		n	837b4eb	rig/.a-room-tree-path-resolves-on-every-host.py
+rig/.a-room-waits-out-a-missing-lane.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	b6a387a	rig/.a-room-waits-out-a-missing-lane.py
+rig/.a-room-whose-topic-died-never-says-so.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	a33a519	rig/.a-room-whose-topic-died-never-says-so.py
+rig/.a-room-with-no-branch-in-its-own-record.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	9f939be	rig/.a-room-with-no-branch-in-its-own-record.py
+rig/.a-room-with-no-key-of-its-own-is-not-left-running.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/review-server	n	c7e1516	rig/.a-room-with-no-key-of-its-own-is-not-left-running.py
+rig/.a-room-works-in-slices-and-lands-the-first-one-early.py	unapplied-or-unknown		n	ac1268a	rig/.a-room-works-in-slices-and-lands-the-first-one-early.py
+rig/.a-runaway-engine-wedges-the-whole-gateway-container.py	unapplied-or-unknown	/etc/systemd/system/litellm.service.d	n	01de324	rig/.a-runaway-engine-wedges-the-whole-gateway-container.py
+rig/.a-running-room-is-alive-whatever-the-audit-concluded.py	unapplied-or-unknown		n	1c548a5	rig/.a-running-room-is-alive-whatever-the-audit-concluded.py
+rig/.a-running-rooms-uncommitted-edits-escape-the-overlap-guard-autodispatch.py	unapplied-or-unknown		n	58a9059	rig/.a-running-rooms-uncommitted-edits-escape-the-overlap-guard-autodispatch.py
+rig/.a-running-rooms-uncommitted-edits-escape-the-overlap-guard-server.py	unapplied-or-unknown		n	58a9059	rig/.a-running-rooms-uncommitted-edits-escape-the-overlap-guard-server.py
+rig/.a-service-is-named-by-its-endpoint-not-its-protocol.py	unapplied-or-unknown		n	7de74d8	rig/.a-service-is-named-by-its-endpoint-not-its-protocol.py
+rig/.a-spend-read-is-not-the-measurement.py	unapplied-or-unknown		n	7c6b7b6	rig/.a-spend-read-is-not-the-measurement.py
+rig/.a-stale-pause-releases-its-project.py	unapplied-or-unknown	/opt/stacks/oh-telegram/data/run-snapshots	y?	72c6d80	rig/.a-stale-pause-releases-its-project.py
+rig/.a-sub-agent-runs-with-the-rooms-guard.py	unapplied-or-unknown	/root/.openhands-canvas/agents	y?	0b9c848	rig/.a-sub-agent-runs-with-the-rooms-guard.py
+rig/.a-sweep-weighs-its-cost-against-the-day-before-it-spends.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm	n	db5bfb8	rig/.a-sweep-weighs-its-cost-against-the-day-before-it-spends.py
+rig/.a-task-too-big-for-one-room-is-split-before-code.py	unapplied-or-unknown		n	12dfde1	rig/.a-task-too-big-for-one-room-is-split-before-code.py
+rig/.a-tasks-branch-carries-its-work.py	unapplied-or-unknown		y?	198357d	rig/.a-tasks-branch-carries-its-work.py
+rig/.a-tier-scoped-deny-still-forbids-the-tiers-it-names.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm/model-plan	n	452a95a	rig/.a-tier-scoped-deny-still-forbids-the-tiers-it-names.py
+rig/.a-trigger-word-lives-in-the-rigs-own-boilerplate.py	unapplied-or-unknown	/root/.openhands-canvas/skills	n	98fbdc0	rig/.a-trigger-word-lives-in-the-rigs-own-boilerplate.py
+rig/.a-verdict-from-the-model-we-asked-about-void.py	unapplied-or-unknown		n	50f6041	rig/.a-verdict-from-the-model-we-asked-about-void.py
+rig/.a-verdict-from-the-model-we-asked-about.py	applied-patch	/usr/local/lib/free-llm/tool_probe.py	y	50f6041	rig/applied/2026-09/.a-verdict-from-the-model-we-asked-about.py
+rig/.a-vhost-worker-in-nfs-reclaim-deadlocks-the-app-host.py	unapplied-or-unknown	/usr/local/bin/rig-vhost-nfs-guard	n	fe331b0	rig/.a-vhost-worker-in-nfs-reclaim-deadlocks-the-app-host.py
+rig/.accepted-writes-log-their-caller.py	unapplied-or-unknown		n	8ca2c91	rig/.accepted-writes-log-their-caller.py
+rig/.admin54-inventory.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/docs/TASKS/vicus-admin-54-settings-are-two-fields.md	n	b32c6fb	rig/.admin54-inventory.py
+rig/.agent-alias.py	applied-patch	/usr/local/bin/model-guard	y	b32c6fb	rig/applied/2026-09/.agent-alias.py
+rig/.agent-lanes-survive-one-provider.py	unapplied-or-unknown		y?	f5a6778	rig/.agent-lanes-survive-one-provider.py
+rig/.agent-request-size.sql	unclassified-not-moved			b32c6fb	rig/.agent-request-size.sql
+rig/.agent-unfit-ling-family.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	1880112	rig/.agent-unfit-ling-family.py
+rig/.agent-unfit.py	applied-patch	/etc/litellm/providers.yaml	y	b32c6fb	rig/applied/2026-09/.agent-unfit.py
+rig/.agentprofileactive.py	unapplied-or-unknown	/activate	n	97c6095	rig/.agentprofileactive.py
+rig/.agents-to-plan.py	unapplied-or-unknown		n	b32c6fb	rig/.agents-to-plan.py
+rig/.allow-lintfix.py	unapplied-or-unknown	/usr/local/bin/sk-run	y	b32c6fb	rig/.allow-lintfix.py
+rig/.allowances.py	applied-patch	/usr/local/bin/model-usage-json	y	b32c6fb	rig/applied/2026-09/.allowances.py
+rig/.allowances2.py	applied-patch	/usr/local/bin/model-usage-json	y	b32c6fb	rig/applied/2026-09/.allowances2.py
+rig/.an-alert-without-telegram-is-kept.py	unapplied-or-unknown	/usr/local/bin/	n	199f642	rig/.an-alert-without-telegram-is-kept.py
+rig/.an-alias-route-has-a-window-the-lookup-can-read.py	applied-kept-referenced		?	b529159	rig/.an-alias-route-has-a-window-the-lookup-can-read.py
+rig/.an-auto-merge-project-merges-a-rooms-branch-by-itself.py	unapplied-or-unknown		y?	1f39c93	rig/.an-auto-merge-project-merges-a-rooms-branch-by-itself.py
+rig/.an-unknown-percent-is-not-full-headroom.py	unapplied-or-unknown		n	a936bb0	rig/.an-unknown-percent-is-not-full-headroom.py
+rig/.an-unquoted-root-breaks-on-a-backslash-path.py	unapplied-or-unknown		y?	aa12380	rig/.an-unquoted-root-breaks-on-a-backslash-path.py
+rig/.anthropic-front.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	b32c6fb	rig/.anthropic-front.py
+rig/.apibase-truth.sql	unclassified-not-moved			b32c6fb	rig/.apibase-truth.sql
+rig/.apphost-stanza.py	unapplied-or-unknown		n	28e1daa	rig/.apphost-stanza.py
+rig/.apply-completes-flow.py	applied-patch	/usr/local/bin/provider-apply	y	b32c6fb	rig/applied/2026-09/.apply-completes-flow.py
+rig/.applylines.cjs	unclassified-not-moved			b32c6fb	rig/.applylines.cjs
+rig/.atomic-config-install.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.atomic-config-install.py
+rig/.audit-facts.py	applied-patch	/usr/local/bin/room-outcome-audit	y	b32c6fb	rig/applied/2026-09/.audit-facts.py
+rig/.authorize-hv-pull.py	unapplied-or-unknown	/root/.ssh/authorized_keys	n	c4c3900	rig/.authorize-hv-pull.py
+rig/.backup-review.py	unapplied-or-unknown	/usr/local/bin/stacks-backup	n	b32c6fb	rig/.backup-review.py
+rig/.badgespec.ts	unclassified-not-moved			b32c6fb	rig/.badgespec.ts
+rig/.basket-match-any.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.basket-match-any.py
+rig/.batchcheck.py	unapplied-or-unknown		n	b32c6fb	rig/.batchcheck.py
+rig/.bench-asks-probe.py	unapplied-or-unknown	/usr/local/bin/model-probe	y	b32c6fb	rig/.bench-asks-probe.py
+rig/.bench-gateway-from-rigconf.py	unapplied-or-unknown		n	e0db901	rig/.bench-gateway-from-rigconf.py
+rig/.best-lane-by-quality.py	applied-patch	/usr/local/bin/model-guard	y	b32c6fb	rig/applied/2026-09/.best-lane-by-quality.py
+rig/.bootstrap-spreads-and-pays-nothing.py	unapplied-or-unknown		n	e16f4b9	rig/.bootstrap-spreads-and-pays-nothing.py
+rig/.bridge-gets-a-real-language-switch.py	unapplied-or-unknown	/opt/stacks/oh-telegram	n	29aa515	rig/.bridge-gets-a-real-language-switch.py
+rig/.brief.py	unapplied-or-unknown		y?	b32c6fb	rig/.brief.py
+rig/.browser-setting-is-also-the-default.py	applied-patch	/usr/local/bin/review-server	y	cfc8d6d	rig/applied/2026-09/.browser-setting-is-also-the-default.py
+rig/.build-refuses-empty-files.py	unapplied-or-unknown	/mnt/mega/free-llm/rig/make-core.sh	n	b32c6fb	rig/.build-refuses-empty-files.py
+rig/.buildx-floor.py	unapplied-or-unknown		n	a04120e	rig/.buildx-floor.py
+rig/.buttons-possible.py	unapplied-or-unknown		n	b32c6fb	rig/.buttons-possible.py
+rig/.callback-ack.py	applied-patch	/opt/stacks/oh-telegram/bridge.py	y	b32c6fb	rig/applied/2026-09/.callback-ack.py
+rig/.canonical-model-names.py	applied-patch	/usr/local/bin/provider-discover	y	b32c6fb	rig/applied/2026-09/.canonical-model-names.py
+rig/.canvas-27-pin-the-digest.py	unapplied-or-unknown		y?	3ee771f	rig/.canvas-27-pin-the-digest.py
+rig/.canvas-27-pin-traefik.py	unapplied-or-unknown	/opt/stacks/proxy/compose.yaml	y?	b999af8	rig/.canvas-27-pin-traefik.py
+rig/.canvas-27-rig-notify-on-109.py	unapplied-or-unknown	/usr/local/bin/oh-provision	n	fc52c79	rig/.canvas-27-rig-notify-on-109.py
+rig/.canvas-27-stack-update-says-what-it-changed.py	unapplied-or-unknown	/usr/local/bin/stack-update.sh	n	3ee771f	rig/.canvas-27-stack-update-says-what-it-changed.py
+rig/.canvas-room-detail.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.canvas-room-detail.py
+rig/.canvas-rooms.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.canvas-rooms.py
+rig/.canvas-status-now.py	unapplied-or-unknown		n	e364a44	rig/.canvas-status-now.py
+rig/.canvas-watch-a-hang-does-not-wait-for-the-clock.py	applied-patch	/usr/local/bin/canvas-watch	y	81d9f3d	rig/applied/2026-09/.canvas-watch-a-hang-does-not-wait-for-the-clock.py
+rig/.canvasheader-mcp.py	unapplied-or-unknown		n	97c6095	rig/.canvasheader-mcp.py
+rig/.canvasheader-provision.py	unapplied-or-unknown		n	97c6095	rig/.canvasheader-provision.py
+rig/.canvasheader.py	unapplied-or-unknown	/opt/stacks/agent-canvas/.env	n	97c6095	rig/.canvasheader.py
+rig/.canvashealth.py	unapplied-or-unknown		y?	b32c6fb	rig/.canvashealth.py
+rig/.canvassession.py	unapplied-or-unknown	/etc/openhands/system-suffix.md	n	e364a44	rig/.canvassession.py
+rig/.caps-by-allowance.py	applied-patch	/usr/local/bin/provider-apply	y	b32c6fb	rig/applied/2026-09/.caps-by-allowance.py
+rig/.caps-on-a-copy.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.caps-on-a-copy.py
+rig/.carrier-health-own-file.py	unapplied-or-unknown	/usr/local/bin/provider-request-carry	n	b32c6fb	rig/.carrier-health-own-file.py
+rig/.carry-health-and-note-capacity.py	unapplied-or-unknown	/usr/local/bin/provider-request-carry	n	b32c6fb	rig/.carry-health-and-note-capacity.py
+rig/.carry-nologin.py	unapplied-or-unknown	/usr/local/bin/provider-request-carry	n	b32c6fb	rig/.carry-nologin.py
+rig/.carry-provider-state.py	unapplied-or-unknown	/usr/local/bin/provider-request-carry	n	b32c6fb	rig/.carry-provider-state.py
+rig/.ceilings-off-the-lanes.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.ceilings-off-the-lanes.py
+rig/.chain-diversity.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.chain-diversity.py
+rig/.chain-rows-hold-steady.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	e364a44	rig/.chain-rows-hold-steady.py
+rig/.changed-files-gate-bridge.py	whole-copy-stubbed		y	4332c83	rig/applied/2026-09/changed-files-gate-bridge.README.md
+rig/.changed-files-gate-goalwatch.py	unapplied-or-unknown		n	4332c83	rig/.changed-files-gate-goalwatch.py
+rig/.changed-files-gate-oh-skills.py	unapplied-or-unknown		n	4332c83	rig/.changed-files-gate-oh-skills.py
+rig/.changed-files-gate-review-server.py	whole-copy-stubbed		y	4332c83	rig/applied/2026-09/changed-files-gate-review-server.README.md
+rig/.changed-files-gate-serverkit-mcp.py	unapplied-or-unknown		n	4332c83	rig/.changed-files-gate-serverkit-mcp.py
+rig/.changed-files-gate-sk-run.py	unapplied-or-unknown		n	4332c83	rig/.changed-files-gate-sk-run.py
+rig/.changed-files-gate-sk-validate.py	unapplied-or-unknown		n	4332c83	rig/.changed-files-gate-sk-validate.py
+rig/.check-names-the-provider.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.check-names-the-provider.py
+rig/.chip-arithmetic-check.py	unapplied-or-unknown		n	b32c6fb	rig/.chip-arithmetic-check.py
+rig/.chip-truth-table.py	unapplied-or-unknown	/usr/local/bin/review-server	n	b32c6fb	rig/.chip-truth-table.py
+rig/.claim-agrees-with-panel-on-finish.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	8805813	rig/.claim-agrees-with-panel-on-finish.py
+rig/.classify.cjs	unclassified-not-moved			b32c6fb	rig/.classify.cjs
+rig/.clearing-the-mark-must-also-clear-it-by-task-name.py	unapplied-or-unknown		n	437a716	rig/.clearing-the-mark-must-also-clear-it-by-task-name.py
+rig/.close-core-10.py	applied-patch	/mnt/mega/free-llm/docs/TASKS/rig-core-10-installers-and-launchers.md	y	b32c6fb	rig/applied/2026-09/.close-core-10.py
+rig/.close-lint-tasks.py	unapplied-or-unknown	/mnt/mega/components/vue-edit-form-inputs/docs/TASKS	n	b32c6fb	rig/.close-lint-tasks.py
+rig/.close-piejs01.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/components/pie-js/docs/TASKS/	n	b32c6fb	rig/.close-piejs01.py
+rig/.close-three-tasks.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/TASKS	n	b32c6fb	rig/.close-three-tasks.py
+rig/.close52.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/docs/TASKS/	n	b32c6fb	rig/.close52.py
+rig/.close53.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/docs/TASKS/	n	b32c6fb	rig/.close53.py
+rig/.closetasks.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/	n	b32c6fb	rig/.closetasks.py
+rig/.commit-guard-and-resume-limit.py	unapplied-or-unknown		n	8842d4f	rig/.commit-guard-and-resume-limit.py
+rig/.commit-piejs-on-app-host.sh	unapplied-or-unknown		n	e364a44	rig/.commit-piejs-on-app-host.sh
+rig/.commit-the-rig.sh	unapplied-or-unknown		n	b32c6fb	rig/.commit-the-rig.sh
+rig/.componenttasks.py	unapplied-or-unknown		n	b32c6fb	rig/.componenttasks.py
+rig/.config-history.py	unapplied-or-unknown	/etc/litellm	n	b32c6fb	rig/.config-history.py
+rig/.conflict-key-and-outbox-override.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	af08371	rig/.conflict-key-and-outbox-override.py
+rig/.contract-version-on-the-three-readers.py	unapplied-or-unknown	/mnt/mega	n	dd13a52	rig/.contract-version-on-the-three-readers.py
+rig/.contract-version.py	unapplied-or-unknown	/usr/local/bin/model-guard	n	b32c6fb	rig/.contract-version.py
+rig/.convaudit.py	unapplied-or-unknown	/opt/stacks/oh-telegram/data/run-snapshots	n	b32c6fb	rig/.convaudit.py
+rig/.convaudit2.py	unapplied-or-unknown	/opt/stacks/oh-telegram/data/run-snapshots	n	b32c6fb	rig/.convaudit2.py
+rig/.cooldown-429.py	applied-patch	/etc/litellm/config.yaml	y	b32c6fb	rig/applied/2026-09/.cooldown-429.py
+rig/.cooldown-429b.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	b32c6fb	rig/.cooldown-429b.py
+rig/.copilot-signin-needs-the-litellm-venvs-interpreter.py	unapplied-or-unknown	/usr/local/bin/copilot-signin	n	62254c5	rig/.copilot-signin-needs-the-litellm-venvs-interpreter.py
+rig/.core-is-really-clean.py	unapplied-or-unknown		n	e364a44	rig/.core-is-really-clean.py
+rig/.core-manifest-v2.py	applied-kept-referenced	/mnt/mega/free-llm/rig/core-manifest.py	?	b32c6fb	rig/.core-manifest-v2.py
+rig/.critic-off.py	unapplied-or-unknown		n	b32c6fb	rig/.critic-off.py
+rig/.crlf-task.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/kontrl/docs/TASKS/kontrl-repo-35-crlf-drift.md	n	b32c6fb	rig/.crlf-task.py
+rig/.cross-project-work-triggers-uk-audit.py	unapplied-or-unknown	/root/.openhands-canvas/skills/cross-project-work/SKILL.md	n	0f9d32f	rig/.cross-project-work-triggers-uk-audit.py
+rig/.cyr.cjs	unclassified-not-moved			b32c6fb	rig/.cyr.cjs
+rig/.daily-cap-tokens.py	applied-patch	/usr/local/bin/model-daily-cap	y	b32c6fb	rig/applied/2026-09/.daily-cap-tokens.py
+rig/.dash-blocks.py	unapplied-or-unknown		n	b32c6fb	rig/.dash-blocks.py
+rig/.dash-info-only.py	unapplied-or-unknown	/tmp/dash-page.html	n	b32c6fb	rig/.dash-info-only.py
+rig/.dash-inuse-only.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.dash-inuse-only.py
+rig/.dash-topbar.py	unapplied-or-unknown	/opt/stacks/oh-telegram/data/state.json	n	b32c6fb	rig/.dash-topbar.py
+rig/.dash-v2.py	unapplied-or-unknown		n	b32c6fb	rig/.dash-v2.py
+rig/.dashfix.py	unapplied-or-unknown		n	b32c6fb	rig/.dashfix.py
+rig/.dashusage.py	unapplied-or-unknown		n	b32c6fb	rig/.dashusage.py
+rig/.dedup-policy.py	unapplied-or-unknown	/etc/litellm/providers.yaml	y	b32c6fb	rig/.dedup-policy.py
+rig/.deferring-a-repair-is-backwards.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm/litellm-reload	y	db2ca9d	rig/.deferring-a-repair-is-backwards.py
+rig/.demo-local.py	unapplied-or-unknown	/usr/local/lib/sk-traefik-route.py	n	b32c6fb	rig/.demo-local.py
+rig/.demo-up.py	unapplied-or-unknown		y?	b32c6fb	rig/.demo-up.py
+rig/.demo-url-that-resolves.py	unapplied-or-unknown	/usr/local/bin/review-server	y	b32c6fb	rig/.demo-url-that-resolves.py
+rig/.deny-agent-unfit-ling-sante.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	a7d850a	rig/.deny-agent-unfit-ling-sante.py
+rig/.deny-drops-a-vendor-prefixed-name-measure.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	e364a44	rig/.deny-drops-a-vendor-prefixed-name-measure.py
+rig/.deny-gemma-or.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.deny-gemma-or.py
+rig/.deny-keeps-one-copy.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	a451106	rig/.deny-keeps-one-copy.py
+rig/.deny-kind-rendering-on-the-policy-card.py	unapplied-or-unknown	/usr/local/bin/review-server	n	5843619	rig/.deny-kind-rendering-on-the-policy-card.py
+rig/.deny-kinds-and-recovery-2026-09-16.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	c6fab68	rig/.deny-kinds-and-recovery-2026-09-16.py
+rig/.deny-lifetime-demo.py	unapplied-or-unknown		n	452a95a	rig/.deny-lifetime-demo.py
+rig/.deny-nano.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.deny-nano.py
+rig/.deploy-refuses-a-no-op.py	unapplied-or-unknown		n	978473a	rig/.deploy-refuses-a-no-op.py
+rig/.discover-without-a-key.py	applied-patch	/usr/local/bin/provider-discover	y	b32c6fb	rig/applied/2026-09/.discover-without-a-key.py
+rig/.discovery-inherits-quality.py	applied-patch	/usr/local/bin/provider-discover	y	b32c6fb	rig/applied/2026-09/.discovery-inherits-quality.py
+rig/.discovery-merges-markers.py	applied-patch	/usr/local/bin/provider-discover	y	b32c6fb	rig/applied/2026-09/.discovery-merges-markers.py
+rig/.discovery-reads-markers.py	applied-patch	/usr/local/bin/provider-discover	y	b32c6fb	rig/applied/2026-09/.discovery-reads-markers.py
+rig/.discovery-writes-free.py	applied-patch	/usr/local/bin/provider-discover	y	b32c6fb	rig/applied/2026-09/.discovery-writes-free.py
+rig/.dispatch-piejs.py	unapplied-or-unknown		n	b32c6fb	rig/.dispatch-piejs.py
+rig/.dispatch-rooms.py	unapplied-or-unknown		n	b32c6fb	rig/.dispatch-rooms.py
+rig/.dispatch-survives-a-worktree-timeout.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/review-server	n	15b9ecd	rig/.dispatch-survives-a-worktree-timeout.py
+rig/.dispatch2.py	unapplied-or-unknown		n	b32c6fb	rig/.dispatch2.py
+rig/.dispatch3.py	unapplied-or-unknown		n	b32c6fb	rig/.dispatch3.py
+rig/.dispatch4.py	unapplied-or-unknown		n	b32c6fb	rig/.dispatch4.py
+rig/.dispatch5.py	unapplied-or-unknown		n	b32c6fb	rig/.dispatch5.py
+rig/.dispatch6.py	unapplied-or-unknown		n	b32c6fb	rig/.dispatch6.py
+rig/.dispatch7.py	unapplied-or-unknown		n	b32c6fb	rig/.dispatch7.py
+rig/.docs.cjs	unclassified-not-moved			b32c6fb	rig/.docs.cjs
+rig/.does-the-chain-catch.py	unapplied-or-unknown		n	b32c6fb	rig/.does-the-chain-catch.py
+rig/.does-the-mcp-still-answer.sh	unapplied-or-unknown		n	b32c6fb	rig/.does-the-mcp-still-answer.sh
+rig/.drop-health-check-denies.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.drop-health-check-denies.py
+rig/.drop-the-bad-pin.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.drop-the-bad-pin.py
+rig/.drop-the-leaked-serverkit-key.py	unapplied-or-unknown	/root/.ssh/authorized_keys	n	b32c6fb	rig/.drop-the-leaked-serverkit-key.py
+rig/.dryrun-and-poison.py	unapplied-or-unknown	/usr/local/bin/provider-apply	n	b32c6fb	rig/.dryrun-and-poison.py
+rig/.dryrun-truth.py	unapplied-or-unknown	/var/lib/provider-requests	n	b32c6fb	rig/.dryrun-truth.py
+rig/.e2e-gives-the-persistent-stack-back.py	unapplied-or-unknown		n	d93d3a3	rig/.e2e-gives-the-persistent-stack-back.py
+rig/.efibadge.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/components/vue-edit-form-inputs/src/	n	b32c6fb	rig/.efibadge.py
+rig/.efimode.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/components/vue-edit-form-inputs/src/composables/internal/inputProps.ts	n	b32c6fb	rig/.efimode.py
+rig/.efimode2.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/components/vue-edit-form-inputs/src/	n	b32c6fb	rig/.efimode2.py
+rig/.enable-block-form.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.enable-block-form.py
+rig/.enable-on-a-copy.py	applied-patch	/etc/litellm/providers.yaml	y	b32c6fb	rig/applied/2026-09/.enable-on-a-copy.py
+rig/.enable-on-apply.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.enable-on-apply.py
+rig/.enable-reads-the-file.py	applied-patch	/usr/local/bin/provider-apply	y	b32c6fb	rig/applied/2026-09/.enable-reads-the-file.py
+rig/.every-link-has-a-tail.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.every-link-has-a-tail.py
+rig/.every-room-is-supervised.py	unapplied-or-unknown		y?	c0b13fb	rig/.every-room-is-supervised.py
+rig/.fallbacks-dangles-and-duplicates.py	unapplied-or-unknown		n	e364a44	rig/.fallbacks-dangles-and-duplicates.py
+rig/.fb-suffix.py	unapplied-or-unknown	/usr/local/bin/canvas-lane-follow	n	b32c6fb	rig/.fb-suffix.py
+rig/.fetch-events-filters-kinds-itself.py	applied-kept-referenced		?	cb0f6af	rig/.fetch-events-filters-kinds-itself.py
+rig/.fewer-gateway-restarts.py	unapplied-or-unknown		n	99547ef	rig/.fewer-gateway-restarts.py
+rig/.fill-documented-rates.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.fill-documented-rates.py
+rig/.finished-verdict-reads-the-branch.py	unapplied-or-unknown	/usr/local/bin/room-outcome-audit	n	887cbe5	rig/.finished-verdict-reads-the-branch.py
+rig/.first-run-gaps.py	unapplied-or-unknown	/mnt/mega/free-llm/devtools-stacks/litellm/model-bootstrap	n	b32c6fb	rig/.first-run-gaps.py
+rig/.fix-cap-units.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.fix-cap-units.py
+rig/.fix-gemma-key.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.fix-gemma-key.py
+rig/.fix-globalsettings-imports.py	unapplied-or-unknown	/mnt/mega/vicus	n	b32c6fb	rig/.fix-globalsettings-imports.py
+rig/.fix-guard-comment.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.fix-guard-comment.py
+rig/.fix-refusal-yaml.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.fix-refusal-yaml.py
+rig/.fix-samba-wandb.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.fix-samba-wandb.py
+rig/.fix-serv1-known-hosts.py	unapplied-or-unknown	/root/.ssh/known_hosts	n	c4c3900	rig/.fix-serv1-known-hosts.py
+rig/.fix-the-clock-everywhere.py	unapplied-or-unknown		n	b32c6fb	rig/.fix-the-clock-everywhere.py
+rig/.fix-vicus-provider.py	unapplied-or-unknown	/mnt/mega/vicus/app/Providers/AppServiceProvider.php	n	b32c6fb	rig/.fix-vicus-provider.py
+rig/.fixassets.py	unapplied-or-unknown		n	b32c6fb	rig/.fixassets.py
+rig/.fixbackup.py	unapplied-or-unknown		n	b32c6fb	rig/.fixbackup.py
+rig/.fixcomment.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.fixcomment.py
+rig/.fixnodeflags.py	unapplied-or-unknown		n	b32c6fb	rig/.fixnodeflags.py
+rig/.fixpaid.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	b32c6fb	rig/.fixpaid.py
+rig/.fixpin.py	unapplied-or-unknown		n	b32c6fb	rig/.fixpin.py
+rig/.floor-60.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.floor-60.py
+rig/.floor-70-revert.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	6214027	rig/.floor-70-revert.py
+rig/.floor-70.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	6214027	rig/.floor-70.py
+rig/.floors-back-60.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.floors-back-60.py
+rig/.foundation-fix-all-configs.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/libs/@foundation	n	b32c6fb	rig/.foundation-fix-all-configs.py
+rig/.four-orphans-answer-410-probe.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	e364a44	rig/.four-orphans-answer-410-probe.py
+rig/.four-orphans-answer-410.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	e364a44	rig/.four-orphans-answer-410.py
+rig/.free-the-dead-rooms.py	unapplied-or-unknown		n	b32c6fb	rig/.free-the-dead-rooms.py
+rig/.freshenv.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	557df45	rig/.freshenv.py
+rig/.gateway-automation-was-flapping-autoroute.py	applied-patch	/usr/local/bin/model-autoroute	y	46c5727	rig/applied/2026-09/.gateway-automation-was-flapping-autoroute.py
+rig/.gateway-automation-was-flapping-capproof.py	applied-patch	/usr/local/bin/model-daily-cap	y	e364a44	rig/applied/2026-09/.gateway-automation-was-flapping-capproof.py
+rig/.gateway-automation-was-flapping-dailycap.py	unapplied-or-unknown	/usr/local/bin/model-daily-cap	n	e364a44	rig/.gateway-automation-was-flapping-dailycap.py
+rig/.gateway-automation-was-flapping-guard.py	applied-patch	/usr/local/bin/model-guard	y	46c5727	rig/applied/2026-09/.gateway-automation-was-flapping-guard.py
+rig/.gateway-automation-was-flapping-notify-testchats.py	unapplied-or-unknown	/usr/local/bin/rig-notify	n	7cbccd8	rig/.gateway-automation-was-flapping-notify-testchats.py
+rig/.gateway-automation-was-flapping-notify-testchatsproof.py	unapplied-or-unknown		n	7cbccd8	rig/.gateway-automation-was-flapping-notify-testchatsproof.py
+rig/.gateway-automation-was-flapping-notify.py	unapplied-or-unknown	/usr/local/bin/rig-notify	n	e364a44	rig/.gateway-automation-was-flapping-notify.py
+rig/.gateway-automation-was-flapping-notifyproof.py	unapplied-or-unknown	/usr/local/bin/rig-notify	n	e364a44	rig/.gateway-automation-was-flapping-notifyproof.py
+rig/.gateway-automation-was-flapping-repair.py	applied-patch	/usr/local/bin/model-repair	y	e364a44	rig/applied/2026-09/.gateway-automation-was-flapping-repair.py
+rig/.gateway-automation-was-flapping-unpin.py	unapplied-or-unknown	/usr/local/bin/litellm-unpin	n	46c5727	rig/.gateway-automation-was-flapping-unpin.py
+rig/.gateway-automation-was-flapping-watch.py	unapplied-or-unknown	/usr/local/bin/model-watch	n	46c5727	rig/.gateway-automation-was-flapping-watch.py
+rig/.gemma-why.sql	unclassified-not-moved			b32c6fb	rig/.gemma-why.sql
+rig/.git-writes-stop-at-git-itself.py	unapplied-or-unknown	/root/.openhands-canvas/hooks	n	c6e1fb6	rig/.git-writes-stop-at-git-itself.py
+rig/.github-copilot-quota-is-monthly-not-daily.py	applied-kept-referenced	/etc/litellm/providers.yaml	?	930534f	rig/.github-copilot-quota-is-monthly-not-daily.py
+rig/.goal-watch-branch-tag-fallback.py	unapplied-or-unknown	/opt/stacks/oh-telegram/data/tools/goal-watch.py	n	9f939be	rig/.goal-watch-branch-tag-fallback.py
+rig/.goal-watch-i18n-redrive-note.py	unapplied-or-unknown	/opt/stacks/oh-telegram/data/tools/goal-watch.py	n	0f9d32f	rig/.goal-watch-i18n-redrive-note.py
+rig/.group-traffic.sql	unclassified-not-moved			b32c6fb	rig/.group-traffic.sql
+rig/.gtt-beside-guest-memory-gateway.py	unapplied-or-unknown	/sys/class/drm/card0/device/mem_info_gtt_used	n	c9cdb7b	rig/.gtt-beside-guest-memory-gateway.py
+rig/.gtt-beside-guest-memory-hypervisor.py	applied-patch	/usr/local/bin/rig-vhost-nfs-guard	y	c9cdb7b	rig/applied/2026-09/.gtt-beside-guest-memory-hypervisor.py
+rig/.guard-429.py	applied-patch	/usr/local/bin/model-guard	y	b32c6fb	rig/applied/2026-09/.guard-429.py
+rig/.guard-cheaper.py	applied-patch	/usr/local/bin/model-guard	y	b32c6fb	rig/applied/2026-09/.guard-cheaper.py
+rig/.guards-batch-one.py	applied-patch	/usr/local/bin/model-daily-cap	y	b32c6fb	rig/applied/2026-09/.guards-batch-one.py
+rig/.guards-batch-two.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.guards-batch-two.py
+rig/.guards-speak.py	unapplied-or-unknown	/usr/local/bin/model-daily-cap	n	b32c6fb	rig/.guards-speak.py
+rig/.health-attribute-by-host.py	applied-patch	/usr/local/bin/model-health	y	b32c6fb	rig/applied/2026-09/.health-attribute-by-host.py
+rig/.health-flags-empty-answers.py	unapplied-or-unknown	/usr/local/bin/model-health	n	b32c6fb	rig/.health-flags-empty-answers.py
+rig/.health-no-penalty-for-throttling.py	unapplied-or-unknown	/usr/local/bin/model-health	n	b32c6fb	rig/.health-no-penalty-for-throttling.py
+rig/.health-notify.py	applied-patch	/usr/local/bin/model-health	y	e364a44	rig/applied/2026-09/.health-notify.py
+rig/.health-records-ceiling.py	unapplied-or-unknown	/usr/local/bin/model-health	n	b32c6fb	rig/.health-records-ceiling.py
+rig/.hold-order.py	unapplied-or-unknown	/usr/local/bin/canvas-lane-follow	n	b32c6fb	rig/.hold-order.py
+rig/.iconsprobe.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/resources/js/src/main.js	n	b32c6fb	rig/.iconsprobe.py
+rig/.init-the-rig-repository.sh	unapplied-or-unknown		n	b32c6fb	rig/.init-the-rig-repository.sh
+rig/.install-gateway-watch.py	unapplied-or-unknown	/usr/local/bin/rig-gateway-watch	y	b32c6fb	rig/.install-gateway-watch.py
+rig/.install-litellm-reload.py	unapplied-or-unknown	/usr/local/bin/litellm-reload	y	b32c6fb	rig/.install-litellm-reload.py
+rig/.install-prisma.py	unapplied-or-unknown	/mnt/mega/free-llm/install.sh	n	b32c6fb	rig/.install-prisma.py
+rig/.install-rig-notify.py	unapplied-or-unknown	/usr/local/bin/rig-notify	n	b32c6fb	rig/.install-rig-notify.py
+rig/.install-ships-registry.py	unapplied-or-unknown	/mnt/mega/free-llm/rig/core-manifest.py	n	b32c6fb	rig/.install-ships-registry.py
+rig/.install-tool-carrier.py	unapplied-or-unknown	/usr/local/bin/rig-carry-tools	n	b32c6fb	rig/.install-tool-carrier.py
+rig/.installer-enable-timers.py	unapplied-or-unknown	/mnt/mega/free-llm/install.sh	y	b32c6fb	rig/.installer-enable-timers.py
+rig/.installer-fixes.py	applied-patch	/mnt/mega/free-llm/install.sh	y	b32c6fb	rig/applied/2026-09/.installer-fixes.py
+rig/.installer-key-note.py	applied-patch	/mnt/mega/free-llm/install.sh	y	b32c6fb	rig/applied/2026-09/.installer-key-note.py
+rig/.insufficient-balance-is-the-wrong-door-probe.py	unapplied-or-unknown	/usr/local/bin/provider-state	y	c9c8c4a	rig/.insufficient-balance-is-the-wrong-door-probe.py
+rig/.insufficient-balance-is-the-wrong-door-registry.py	unapplied-or-unknown		n	c9c8c4a	rig/.insufficient-balance-is-the-wrong-door-registry.py
+rig/.is-the-panel-holding-the-master-key.py	unapplied-or-unknown		n	b32c6fb	rig/.is-the-panel-holding-the-master-key.py
+rig/.key-out-of-llm-verify.py	applied-patch	/usr/local/bin/llm-verify	y	b32c6fb	rig/applied/2026-09/.key-out-of-llm-verify.py
+rig/.keyless-listing-measure.py	unapplied-or-unknown	/etc/litellm/providers-registry.json	n	b32c6fb	rig/.keyless-listing-measure.py
+rig/.keys-off-the-mirror.py	unapplied-or-unknown	/mnt/mega/free-llm/keys.md	n	b32c6fb	rig/.keys-off-the-mirror.py
+rig/.lane-never-empty.py	unapplied-or-unknown		n	a02aeb7	rig/.lane-never-empty.py
+rig/.lanebench.py	unapplied-or-unknown		y?	b32c6fb	rig/.lanebench.py
+rig/.lang.cjs	unclassified-not-moved			b32c6fb	rig/.lang.cjs
+rig/.langratio.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains	n	b32c6fb	rig/.langratio.py
+rig/.langspec.ts	unclassified-not-moved			b32c6fb	rig/.langspec.ts
+rig/.langspec2.ts	unclassified-not-moved			b32c6fb	rig/.langspec2.ts
+rig/.langtask.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/libs/@foundation/docs/TASKS/foundation-ui-14-one-language-switch-per-form.md	n	b32c6fb	rig/.langtask.py
+rig/.langtask2.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/libs/@foundation/docs/TASKS/foundation-ui-14-one-language-switch-per-form.md	n	b32c6fb	rig/.langtask2.py
+rig/.langtask3.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/libs/@foundation/docs/TASKS/foundation-ui-14-one-language-switch-per-form.md	n	b32c6fb	rig/.langtask3.py
+rig/.language-drift-mid-task.py	unapplied-or-unknown		n	21fad7e	rig/.language-drift-mid-task.py
+rig/.lazy-leaflet.py	unapplied-or-unknown		n	b32c6fb	rig/.lazy-leaflet.py
+rig/.lazy-realtime.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/resources/js/src/libs/websockets.ts	n	b32c6fb	rig/.lazy-realtime.py
+rig/.left-work-is-committed-only-for-a-task-branch.py	unapplied-or-unknown		y?	684604a	rig/.left-work-is-committed-only-for-a-task-branch.py
+rig/.lift-429-denies.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.lift-429-denies.py
+rig/.lift-ultra-deny.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.lift-ultra-deny.py
+rig/.limits-generic.py	applied-patch	/usr/local/bin/model-usage-json	y	b32c6fb	rig/applied/2026-09/.limits-generic.py
+rig/.lint-hand-fixes.py	unapplied-or-unknown	/mnt/mega/components/vue-edit-form-inputs	n	b32c6fb	rig/.lint-hand-fixes.py
+rig/.list-offset-fix.py	unapplied-or-unknown	/usr/local/bin/provider-apply	n	b32c6fb	rig/.list-offset-fix.py
+rig/.litellm-timeout-stop-shrink.py	unapplied-or-unknown	/etc/systemd/system/litellm.service.d	n	8881cdb	rig/.litellm-timeout-stop-shrink.py
+rig/.liveness-one-voice.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	e364a44	rig/.liveness-one-voice.py
+rig/.llm-stats-agrees-with-the-policy.py	unapplied-or-unknown	/usr/local/bin/llm-stats	n	a1917b0	rig/.llm-stats-agrees-with-the-policy.py
+rig/.llm-verify-asks-about-the-plan-lane.py	unapplied-or-unknown	/usr/local/bin/llm-verify	n	e364a44	rig/.llm-verify-asks-about-the-plan-lane.py
+rig/.llm7-429.sql	unclassified-not-moved			b32c6fb	rig/.llm7-429.sql
+rig/.llm7-cap-fix.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.llm7-cap-fix.py
+rig/.llm7-caps.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.llm7-caps.py
+rig/.llm7-not-free.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.llm7-not-free.py
+rig/.llm7-size.py	unapplied-or-unknown		n	b32c6fb	rig/.llm7-size.py
+rig/.llm7-tier-measured.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.llm7-tier-measured.py
+rig/.llmprofiles.py	unapplied-or-unknown		n	97c6095	rig/.llmprofiles.py
+rig/.load-crash-no-conversation-id.py	applied-patch	/opt/stacks/oh-telegram/bridge.py	y	e364a44	rig/applied/2026-09/.load-crash-no-conversation-id.py
+rig/.locales-task.py	unapplied-or-unknown		n	b32c6fb	rig/.locales-task.py
+rig/.log-guard.py	unapplied-or-unknown		n	b32c6fb	rig/.log-guard.py
+rig/.log-the-rig-session.py	unapplied-or-unknown	/home/ange007/Domains/free-llm	n	adeef5a	rig/.log-the-rig-session.py
+rig/.log-the-split-so-far.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/docs/TASKS/rig-repo-05-core-and-canvas.md	n	e364a44	rig/.log-the-split-so-far.py
+rig/.mcpservers.py	unapplied-or-unknown		n	97c6095	rig/.mcpservers.py
+rig/.megaweight.sh	unapplied-or-unknown		n	b32c6fb	rig/.megaweight.sh
+rig/.memblock.cjs	unclassified-not-moved			b32c6fb	rig/.memblock.cjs
+rig/.merge-conflict-gets-a-proposal.py	applied-patch	/opt/stacks/oh-telegram/bridge.py	y	4e69a82	rig/applied/2026-09/.merge-conflict-gets-a-proposal.py
+rig/.merge-dash.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.merge-dash.py
+rig/.mint-retry-window-survives-a-gateway-restart.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/room_keys.py	n	3c676a1	rig/.mint-retry-window-survives-a-gateway-restart.py
+rig/.mirror-drift-is-loud.py	unapplied-or-unknown	/usr/local/bin/rig-mirror-drift	n	28886cc	rig/.mirror-drift-is-loud.py
+rig/.model-daily-cap-updates-in-place.py	unapplied-or-unknown	/usr/local/bin/model-daily-cap	n	a451106	rig/.model-daily-cap-updates-in-place.py
+rig/.model-health-v2	unclassified-not-moved			b32c6fb	rig/.model-health-v2
+rig/.model-info-decrypts-the-key-too.py	unapplied-or-unknown		n	feb7f8e	rig/.model-info-decrypts-the-key-too.py
+rig/.model-score-devtools-host-rigconf.py	unapplied-or-unknown	/usr/local/bin/model-score	n	6c0db8f	rig/.model-score-devtools-host-rigconf.py
+rig/.motd-eats-the-live-traffic.py	unapplied-or-unknown		y?	e364a44	rig/.motd-eats-the-live-traffic.py
+rig/.move-provider-post.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.move-provider-post.py
+rig/.mw-throttle.py	applied-patch	/mnt/mega/free-llm/devtools-stacks/litellm/model-watch	y	b32c6fb	rig/applied/2026-09/.mw-throttle.py
+rig/.nemotrons-plain-text-reasoning-preamble-leaks-past-strip-thinking.py	unapplied-or-unknown		y?	baaf2b2	rig/.nemotrons-plain-text-reasoning-preamble-leaks-past-strip-thinking.py
+rig/.no-retry-on-429.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.no-retry-on-429.py
+rig/.no-room-on-a-fallback.py	applied-patch	/opt/stacks/oh-telegram/bridge.py	y	b32c6fb	rig/applied/2026-09/.no-room-on-a-fallback.py
+rig/.no-self-switch.py	unapplied-or-unknown		n	b32c6fb	rig/.no-self-switch.py
+rig/.nologin-apply.py	unapplied-or-unknown	/usr/local/bin/provider-apply	n	b32c6fb	rig/.nologin-apply.py
+rig/.notes-metachar.py	unapplied-or-unknown	/usr/local/bin/review-server	y	b32c6fb	rig/.notes-metachar.py
+rig/.nothing-reboots-the-hypervisor-mount-retry.py	unapplied-or-unknown	/mnt/pve/mega-domains	n	fe87f45	rig/.nothing-reboots-the-hypervisor-mount-retry.py
+rig/.nothing-reboots-the-hypervisor-nfs-audit.py	unapplied-or-unknown		n	72009d4	rig/.nothing-reboots-the-hypervisor-nfs-audit.py
+rig/.nothing-reboots-the-hypervisor-pvestatd-probe.py	applied-kept-referenced	/usr/local/bin/rig-pvestatd-probe	?	fe87f45	rig/.nothing-reboots-the-hypervisor-pvestatd-probe.py
+rig/.nothing-reboots-the-hypervisor-watchdog.py	applied-kept-referenced	/etc/systemd/system.conf.d/60-rig-watchdog.conf	?	72009d4	rig/.nothing-reboots-the-hypervisor-watchdog.py
+rig/.notify-on-failure.py	unapplied-or-unknown	/etc/systemd/system/rig-notify@.service	n	b32c6fb	rig/.notify-on-failure.py
+rig/.notify-plain-fallback.py	unapplied-or-unknown	/usr/local/bin/model-watch-notify	n	b32c6fb	rig/.notify-plain-fallback.py
+rig/.nudge-piejs.py	unapplied-or-unknown		n	b32c6fb	rig/.nudge-piejs.py
+rig/.nudge.py	unapplied-or-unknown		y?	b32c6fb	rig/.nudge.py
+rig/.oh-model-bench-litellm-rigconf.py	unapplied-or-unknown	/usr/local/bin/oh-model-bench	n	6c0db8f	rig/.oh-model-bench-litellm-rigconf.py
+rig/.one-429-is-not-a-fault.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	b32c6fb	rig/.one-429-is-not-a-fault.py
+rig/.one-report-one-version.py	unapplied-or-unknown	/var/lib/model-watch/notified.json	n	3b78897	rig/.one-report-one-version.py
+rig/.one-store-for-the-tool-verdict-bench.py	unapplied-or-unknown	/usr/local/bin/model-context-bench	n	e364a44	rig/.one-store-for-the-tool-verdict-bench.py
+rig/.one-store-for-the-tool-verdict-guard.py	unapplied-or-unknown	/etc/litellm/guard.json	n	e364a44	rig/.one-store-for-the-tool-verdict-guard.py
+rig/.one-store-for-the-tool-verdict-module.py	unapplied-or-unknown	/usr/local/lib/free-llm/tool_probe.py	n	e364a44	rig/.one-store-for-the-tool-verdict-module.py
+rig/.one-store-for-the-tool-verdict-plan.py	applied-patch	/usr/local/bin/model-plan	y	e364a44	rig/applied/2026-09/.one-store-for-the-tool-verdict-plan.py
+rig/.one-store-for-the-tool-verdict-preflight.py	unapplied-or-unknown	/tmp/preflight-store.json	n	e364a44	rig/.one-store-for-the-tool-verdict-preflight.py
+rig/.one-store-for-the-tool-verdict-race.py	unapplied-or-unknown	/etc/litellm/bench-big.json	n	e364a44	rig/.one-store-for-the-tool-verdict-race.py
+rig/.orprobe.py	unapplied-or-unknown		n	b32c6fb	rig/.orprobe.py
+rig/.orwatch.py	unapplied-or-unknown		n	b32c6fb	rig/.orwatch.py
+rig/.orwatch2.py	unapplied-or-unknown		n	b32c6fb	rig/.orwatch2.py
+rig/.outbox-fix.py	applied-patch	/opt/stacks/oh-telegram/bridge.py	y	b32c6fb	rig/applied/2026-09/.outbox-fix.py
+rig/.outbox-override-still-leaked.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	b1b91cb	rig/.outbox-override-still-leaked.py
+rig/.overhead.py	unapplied-or-unknown		y?	b32c6fb	rig/.overhead.py
+rig/.overlap-detector-not-a-lock.py	unapplied-or-unknown	/opt/stacks/oh-telegram/data/tools/goal-watch.py	n	14dc9d5	rig/.overlap-detector-not-a-lock.py
+rig/.overseer-reads-what-it-already-filed.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/rig-overseer	n	04b268f	rig/.overseer-reads-what-it-already-filed.py
+rig/.ownertasks.py	unapplied-or-unknown		n	b32c6fb	rig/.ownertasks.py
+rig/.page-actions.py	unapplied-or-unknown		n	b32c6fb	rig/.page-actions.py
+rig/.paid-fallback-only-is-a-gate-not-a-report.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm/model-plan	n	23e2a39	rig/.paid-fallback-only-is-a-gate-not-a-report.py
+rig/.panel-actions.py	applied-patch	/var/lib/review-server	y	b32c6fb	rig/applied/2026-09/.panel-actions.py
+rig/.panel-demos2.py	unapplied-or-unknown		n	b32c6fb	rig/.panel-demos2.py
+rig/.panel-js-tasks-that-need-a-person.py	unapplied-or-unknown		n	637fc87	rig/.panel-js-tasks-that-need-a-person.py
+rig/.panel-labels.py	unapplied-or-unknown		n	b32c6fb	rig/.panel-labels.py
+rig/.panel-noop.py	unapplied-or-unknown		n	b32c6fb	rig/.panel-noop.py
+rig/.panel-path-confine.py	unapplied-or-unknown	/usr/local/bin/review-server	n	363774e	rig/.panel-path-confine.py
+rig/.panel-rooms-gate.py	unapplied-or-unknown	/usr/local/bin/review-server	n	957dd86	rig/.panel-rooms-gate.py
+rig/.panel-six-fixes.py	unapplied-or-unknown	/usr/local/bin/review-server	y	b32c6fb	rig/.panel-six-fixes.py
+rig/.panel-v3-page.py	unapplied-or-unknown		n	b32c6fb	rig/.panel-v3-page.py
+rig/.panel-v3-server.py	unapplied-or-unknown		n	b32c6fb	rig/.panel-v3-server.py
+rig/.pause-guard.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.pause-guard.py
+rig/.pause-in-utc.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.pause-in-utc.py
+rig/.paused-null-fix.py	unapplied-or-unknown	/usr/local/bin/model-daily-cap	y	b32c6fb	rig/.paused-null-fix.py
+rig/.per-model-capacity-beats-a-blended-provider-figure.py	unapplied-or-unknown	/etc/litellm/model-usage-json	n	a4dd8e5	rig/.per-model-capacity-beats-a-blended-provider-figure.py
+rig/.phase1-deployhook-probe.py	unapplied-or-unknown		n	e364a44	rig/.phase1-deployhook-probe.py
+rig/.php-demo-image.py	unapplied-or-unknown	/usr/local/bin/sk-run	y	b32c6fb	rig/.php-demo-image.py
+rig/.piejs-demo-task.py	unapplied-or-unknown	/mnt/mega/components/pie-js/docs/TASKS	n	b32c6fb	rig/.piejs-demo-task.py
+rig/.piejs-headless.html	unclassified-not-moved			b32c6fb	rig/.piejs-headless.html
+rig/.piejs-p1-wip.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/components/pie-js	n	b32c6fb	rig/.piejs-p1-wip.py
+rig/.piejs-replay-finding.py	unapplied-or-unknown	/mnt/mega/components/pie-js/docs/TASKS	n	b32c6fb	rig/.piejs-replay-finding.py
+rig/.piejsdemo.spec.ts	unclassified-not-moved			b32c6fb	rig/.piejsdemo.spec.ts
+rig/.piejsgit.sh	unapplied-or-unknown		n	b32c6fb	rig/.piejsgit.sh
+rig/.piejsgit2.sh	unapplied-or-unknown		n	b32c6fb	rig/.piejsgit2.sh
+rig/.piejsplan.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/components/pie-js/docs/TASKS/pie-js-02-refactor-to-modern-library.md	n	b32c6fb	rig/.piejsplan.py
+rig/.pilot-trim-and-cache-hooks.py	unapplied-or-unknown	/root/.openhands-canvas/hooks	n	4f9af4e	rig/.pilot-trim-and-cache-hooks.py
+rig/.pin-agent-tiers.py	applied-patch	/etc/litellm/providers.yaml	y	b32c6fb	rig/applied/2026-09/.pin-agent-tiers.py
+rig/.pin-by-model-id.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.pin-by-model-id.py
+rig/.pin-plan-minimax.py	applied-patch	/etc/litellm/providers.yaml	y	b32c6fb	rig/applied/2026-09/.pin-plan-minimax.py
+rig/.pin-probe.py	unapplied-or-unknown		n	b32c6fb	rig/.pin-probe.py
+rig/.pin-proven-heads.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.pin-proven-heads.py
+rig/.pin-under-an-empty-key.py	applied-patch	/etc/litellm/providers.yaml	y	b32c6fb	rig/applied/2026-09/.pin-under-an-empty-key.py
+rig/.plan-chain-end-to-end.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	e364a44	rig/.plan-chain-end-to-end.py
+rig/.plan-check.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.plan-check.py
+rig/.plan-drops-denied-and-unfit-pins.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.plan-drops-denied-and-unfit-pins.py
+rig/.plan-drops-failing-providers.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.plan-drops-failing-providers.py
+rig/.plan-honours-pause-and-unfit.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.plan-honours-pause-and-unfit.py
+rig/.plan-never-empties.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.plan-never-empties.py
+rig/.plan-paid-five-hundred-dailycap.py	unapplied-or-unknown	/usr/local/bin/model-daily-cap	n	079b153	rig/.plan-paid-five-hundred-dailycap.py
+rig/.plan-paid-five-hundred-floor.py	applied-patch	/etc/litellm/providers.yaml	y	079b153	rig/applied/2026-09/.plan-paid-five-hundred-floor.py
+rig/.plan-reads-health.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.plan-reads-health.py
+rig/.plan-reads-probe-verdicts.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.plan-reads-probe-verdicts.py
+rig/.plan-refuses-a-key-nobody-has-probe.py	unapplied-or-unknown		n	e364a44	rig/.plan-refuses-a-key-nobody-has-probe.py
+rig/.plan-refuses-a-key-nobody-has.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	e364a44	rig/.plan-refuses-a-key-nobody-has.py
+rig/.plan-respects-unfit.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.plan-respects-unfit.py
+rig/.planner-adjacency-keeps-unfit-below-fit.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	9a4c427	rig/.planner-adjacency-keeps-unfit-below-fit.py
+rig/.planner-batch-one.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.planner-batch-one.py
+rig/.planner-knows-new-providers.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.planner-knows-new-providers.py
+rig/.poison-test.py	unapplied-or-unknown	/var/lib/provider-requests	n	b32c6fb	rig/.poison-test.py
+rig/.policy-shows-provider.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.policy-shows-provider.py
+rig/.postergen-followup.py	unapplied-or-unknown		n	b32c6fb	rig/.postergen-followup.py
+rig/.postergen-task.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/components/poster-gen/docs/TASKS/poster-gen-01-warnings-in-the-png.md	n	b32c6fb	rig/.postergen-task.py
+rig/.preview-state-words.py	applied-kept-referenced		?	ba3f965	rig/.preview-state-words.py
+rig/.prisma-write-engine-attribute-fix.py	unapplied-or-unknown	/root/.local/share/uv/tools/litellm/lib/python3.12/site-packages/litellm/proxy/db/prisma_client.py	n	8881cdb	rig/.prisma-write-engine-attribute-fix.py
+rig/.probe-at-work-size.py	applied-patch	/usr/local/bin/model-guard	y	b32c6fb	rig/applied/2026-09/.probe-at-work-size.py
+rig/.probe-from-registry.py	applied-patch	/usr/local/bin/model-probe	y	b32c6fb	rig/applied/2026-09/.probe-from-registry.py
+rig/.probe-io.py	unapplied-or-unknown	/usr/local/bin/model-probe	n	b32c6fb	rig/.probe-io.py
+rig/.probe-spec.ts	unclassified-not-moved			b32c6fb	rig/.probe-spec.ts
+rig/.probe.py	unapplied-or-unknown		y?	b32c6fb	rig/.probe.py
+rig/.prove-the-old-key-is-dead.sh	unapplied-or-unknown		n	b32c6fb	rig/.prove-the-old-key-is-dead.sh
+rig/.provenance-and-check.py	applied-patch	/usr/local/bin/provider-apply	y	b32c6fb	rig/applied/2026-09/.provenance-and-check.py
+rig/.provider-audit-asks-the-installed-litellm.py	applied-patch	/usr/local/bin/provider-audit	y	c0eef49	rig/applied/2026-09/.provider-audit-asks-the-installed-litellm.py
+rig/.provider-limits-model-plan.py	unapplied-or-unknown	/etc/litellm/stream_deadline.py	n	ceaafe4	rig/.provider-limits-model-plan.py
+rig/.provider-limits-policy.py	unapplied-or-unknown		n	ceaafe4	rig/.provider-limits-policy.py
+rig/.provider-limits-stream-deadline.py	unapplied-or-unknown		n	ceaafe4	rig/.provider-limits-stream-deadline.py
+rig/.provider-money-safety.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.provider-money-safety.py
+rig/.provider-remove.py	unapplied-or-unknown	/usr/local/bin/provider-apply	n	b32c6fb	rig/.provider-remove.py
+rig/.provider-save-now.py	applied-patch	/usr/local/bin/provider-apply	y	b32c6fb	rig/applied/2026-09/.provider-save-now.py
+rig/.provider-states-in-panel.py	unapplied-or-unknown	/usr/local/bin/provider-request-carry	n	b32c6fb	rig/.provider-states-in-panel.py
+rig/.provider-tags-and-access.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.provider-tags-and-access.py
+rig/.providers-from-upstream.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.providers-from-upstream.py
+rig/.providers-page-wire.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.providers-page-wire.py
+rig/.providers-section.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.providers-section.py
+rig/.prune-dead-has-none-of-model-prunes-guards-proof.py	unapplied-or-unknown	/usr/local/bin/model-watch	n	76792e4	rig/.prune-dead-has-none-of-model-prunes-guards-proof.py
+rig/.prune-dead-has-none-of-model-prunes-guards.py	unapplied-or-unknown	/usr/local/lib/free-llm	n	76792e4	rig/.prune-dead-has-none-of-model-prunes-guards.py
+rig/.push-the-rig-mirror.sh	unapplied-or-unknown		n	e364a44	rig/.push-the-rig-mirror.sh
+rig/.pushing-a-room-by-hand-clears-the-audit-mark.py	unapplied-or-unknown		n	437a716	rig/.pushing-a-room-by-hand-clears-the-audit-mark.py
+rig/.raise-means-make-it-serve.py	unapplied-or-unknown	/usr/local/bin/review-server	n	b32c6fb	rig/.raise-means-make-it-serve.py
+rig/.rates-by-demand.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.rates-by-demand.py
+rig/.read-the-branch-not-the-tag.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.read-the-branch-not-the-tag.py
+rig/.readme-demo.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/free-llm/devtools-stacks/README.md	n	b32c6fb	rig/.readme-demo.py
+rig/.reasoning-429.sql	unclassified-not-moved			b32c6fb	rig/.reasoning-429.sql
+rig/.record-the-failed-gate-fixture.py	unapplied-or-unknown	/etc/litellm/bench-big.json	n	39e34d2	rig/.record-the-failed-gate-fixture.py
+rig/.record-the-failed-gate.py	unapplied-or-unknown		n	39e34d2	rig/.record-the-failed-gate.py
+rig/.refresh-runs-discovery.py	applied-patch	/usr/local/bin/model-refresh	y	b32c6fb	rig/applied/2026-09/.refresh-runs-discovery.py
+rig/.refresh-the-oldest-measurements.py	unapplied-or-unknown	/usr/local/bin/model-context-bench	y	b32c6fb	rig/.refresh-the-oldest-measurements.py
+rig/.refusal-storm-rule.py	applied-patch	/usr/local/bin/model-daily-cap	y	b32c6fb	rig/applied/2026-09/.refusal-storm-rule.py
+rig/.refusals-429-fix.py	unapplied-or-unknown	/usr/local/bin/model-refusals	n	b32c6fb	rig/.refusals-429-fix.py
+rig/.refusals-loop.py	applied-patch	/usr/local/bin/model-refusals	y	b32c6fb	rig/applied/2026-09/.refusals-loop.py
+rig/.refusals-not-429.py	unapplied-or-unknown	/usr/local/bin/model-refusals	n	b32c6fb	rig/.refusals-not-429.py
+rig/.refusals-sql-comment.py	unapplied-or-unknown	/usr/local/bin/model-refusals	n	b32c6fb	rig/.refusals-sql-comment.py
+rig/.refused-dispatch-names-its-holder.py	unapplied-or-unknown	/usr/local/bin/review-server	n	e7b9cc8	rig/.refused-dispatch-names-its-holder.py
+rig/.registry-allowance.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.registry-allowance.py
+rig/.registry-bases.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.registry-bases.py
+rig/.release-worktree-repairs-a-link-that-does-not-point-back.py	unapplied-or-unknown		y?	611d245	rig/.release-worktree-repairs-a-link-that-does-not-point-back.py
+rig/.release-worktree-speaks-c-locale.py	unapplied-or-unknown		y?	0957f0e	rig/.release-worktree-speaks-c-locale.py
+rig/.reliability-by-deployment-and-recency.py	unapplied-or-unknown	/etc/litellm/tokens.json	n	99660f8	rig/.reliability-by-deployment-and-recency.py
+rig/.reload-carry-force.py	unapplied-or-unknown	/usr/local/bin/litellm-reload	n	b32c6fb	rig/.reload-carry-force.py
+rig/.reload-schedule-fix.py	unapplied-or-unknown	/usr/local/bin/litellm-reload	n	b32c6fb	rig/.reload-schedule-fix.py
+rig/.remove-really-removes.py	applied-patch	/usr/local/bin/provider-apply	y	b32c6fb	rig/applied/2026-09/.remove-really-removes.py
+rig/.rename-lane-alias.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	b32c6fb	rig/.rename-lane-alias.py
+rig/.repair-asks-only-a-quiet-lane.py	unapplied-or-unknown	/usr/local/bin/model-repair	n	e364a44	rig/.repair-asks-only-a-quiet-lane.py
+rig/.replace-stranded.py	applied-patch	/usr/local/bin/room-outcome-audit	y	b32c6fb	rig/applied/2026-09/.replace-stranded.py
+rig/.requests-by-purpose.py	unapplied-or-unknown	/usr/local/bin/model-health	n	e364a44	rig/.requests-by-purpose.py
+rig/.result-file-robust.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.result-file-robust.py
+rig/.resume-after-hold.py	applied-patch	/usr/local/bin/canvas-lane-follow	y	b32c6fb	rig/applied/2026-09/.resume-after-hold.py
+rig/.resume-transient.py	applied-patch	/usr/local/bin/room-outcome-audit	y	b32c6fb	rig/applied/2026-09/.resume-transient.py
+rig/.resume-with-budget.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.resume-with-budget.py
+rig/.retire-a-goal-record-the-canvas-no-longer-has.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/oh-telegram/bridge.py	n	6cbe95b	rig/.retire-a-goal-record-the-canvas-no-longer-has.py
+rig/.retry429.py	applied-patch	/etc/litellm/config.yaml	y	b32c6fb	rig/applied/2026-09/.retry429.py
+rig/.review-button-waits-for-the-room-to-actually-finish.py	unapplied-or-unknown		n	9571890	rig/.review-button-waits-for-the-room-to-actually-finish.py
+rig/.review-filter-from-settings.py	applied-patch	/usr/local/bin/review-server	y	cfc8d6d	rig/applied/2026-09/.review-filter-from-settings.py
+rig/.review-server-dispatch-brief-heading-lang.py	unapplied-or-unknown	/usr/local/bin/review-server	n	6c0db8f	rig/.review-server-dispatch-brief-heading-lang.py
+rig/.review-ux-task.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/free-llm/docs/TASKS/rig-review-02-panel-ux.md	n	b32c6fb	rig/.review-ux-task.py
+rig/.reviewer-respawn-cap.py	unapplied-or-unknown	/opt/stacks/oh-telegram/bridge.py	n	ed76e4f	rig/.reviewer-respawn-cap.py
+rig/.reviewholdoff.py	unapplied-or-unknown		n	b325241	rig/.reviewholdoff.py
+rig/.rig-apphost-2026-09-28-e2e-in-a-worktree-hits-an-empty-database-skrun.py	unapplied-or-unknown		n	d5019f8	rig/.rig-apphost-2026-09-28-e2e-in-a-worktree-hits-an-empty-database-skrun.py
+rig/.rig-autodispatch-2026-09-27-breaker-replaces-cap-and-gap.py	whole-copy-stubbed		y	e270a55	rig/applied/2026-09/rig-autodispatch-2026-09-27-breaker-replaces-cap-and-gap.README.md
+rig/.rig-autodispatch-2026-09-27-timer-3min.py	unapplied-or-unknown		n	e270a55	rig/.rig-autodispatch-2026-09-27-timer-3min.py
+rig/.rig-autodispatch-busy-is-not-spending-a-lane.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/rig-autodispatch	n	9ff7655	rig/.rig-autodispatch-busy-is-not-spending-a-lane.py
+rig/.rig-autodispatch-clears-an-audit-mark.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/rig-autodispatch	n	8b2b458	rig/.rig-autodispatch-clears-an-audit-mark.py
+rig/.rig-autodispatch-quiet-hours-move-to-notify.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/rig-autodispatch	n	c3ff8ac	rig/.rig-autodispatch-quiet-hours-move-to-notify.py
+rig/.rig-bridge-2026-09-27-the-topic-liveness-probe-logs-its-own-success-as-an-error.py	unapplied-or-unknown		n	5d9d01e	rig/.rig-bridge-2026-09-27-the-topic-liveness-probe-logs-its-own-success-as-an-error.py
+rig/.rig-bridge-2026-09-28-apply-conflict-patch-safe-worktree.py	unapplied-or-unknown		n	217a2b7	rig/.rig-bridge-2026-09-28-apply-conflict-patch-safe-worktree.py
+rig/.rig-bridge-2026-09-28-owner-uncommitted-work-no-longer-blocks-merges.py	unapplied-or-unknown		n	92c7790	rig/.rig-bridge-2026-09-28-owner-uncommitted-work-no-longer-blocks-merges.py
+rig/.rig-canvas-71-origin-current.py	applied-patch	/usr/local/bin/review-server	y	16e2bb0	rig/applied/2026-09/.rig-canvas-71-origin-current.py
+rig/.rig-health-16-notify-never-fires-and-a-parse-cannot-catch-why.py	unapplied-or-unknown	/usr/local/bin/rig-health	n	e364a44	rig/.rig-health-16-notify-never-fires-and-a-parse-cannot-catch-why.py
+rig/.rig-health-chain-audit-ask-the-endpoint-not-the-primary.py	unapplied-or-unknown		n	aeb0a3d	rig/.rig-health-chain-audit-ask-the-endpoint-not-the-primary.py
+rig/.rig-host-2026-09-14-install-application-via-compose.py	unapplied-or-unknown		n	c78de42	rig/.rig-host-2026-09-14-install-application-via-compose.py
+rig/.rig-host-2026-09-14-worktree-admin-gitdir.py	unapplied-or-unknown		n	8b7198c	rig/.rig-host-2026-09-14-worktree-admin-gitdir.py
+rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-audit.py	unapplied-or-unknown		n	7193f5a	rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-audit.py
+rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-autodispatch.py	unapplied-or-unknown		n	7193f5a	rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-autodispatch.py
+rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-cleanup.py	unapplied-or-unknown		y?	7193f5a	rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-cleanup.py
+rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-notify.py	unapplied-or-unknown		n	7193f5a	rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-notify.py
+rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-panel.py	unapplied-or-unknown		n	7193f5a	rig/.rig-host-2026-09-29-the-notice-feed-repeats-itself-panel.py
+rig/.rig-host-56-mirror-path-shared.py	unapplied-or-unknown		n	99d2f5b	rig/.rig-host-56-mirror-path-shared.py
+rig/.rig-host-68-worktree-source-for-components.py	unapplied-or-unknown		n	410b879	rig/.rig-host-68-worktree-source-for-components.py
+rig/.rig-hv-pull-notify-ct-override.py	unapplied-or-unknown	/usr/local/bin/rig-hv-pull	n	6c0db8f	rig/.rig-hv-pull-notify-ct-override.py
+rig/.rig-model-63-raise-max-active-tasks-to-measure.py	applied-patch	/opt/stacks/oh-telegram/compose.yaml	y	2f3362d	rig/applied/2026-09/.rig-model-63-raise-max-active-tasks-to-measure.py
+rig/.rig-model-67-deny-codestral-latest-small-context.py	unapplied-or-unknown		n	6a0b982	rig/.rig-model-67-deny-codestral-latest-small-context.py
+rig/.rig-model-68-tier-context-floor.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	08de1d5	rig/.rig-model-68-tier-context-floor.py
+rig/.rig-model-91-close-the-check-then-act-race.py	unapplied-or-unknown		n	c85045e	rig/.rig-model-91-close-the-check-then-act-race.py
+rig/.rig-notify-quiet-hours-queue.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm/rig-notify	n	c3ff8ac	rig/.rig-notify-quiet-hours-queue.py
+rig/.rig-overseer-18-install.py	unapplied-or-unknown	/usr/local/bin/rig-overseer	n	e364a44	rig/.rig-overseer-18-install.py
+rig/.rig-overseer-18-log.md	unclassified-not-moved			e364a44	rig/.rig-overseer-18-log.md
+rig/.rig-overseer-18.py	unapplied-or-unknown	/mnt/mega/free-llm	y?	e364a44	rig/.rig-overseer-18.py
+rig/.rig-overseer-escape-markdown.py	unapplied-or-unknown		n	650eb7f	rig/.rig-overseer-escape-markdown.py
+rig/.rig-panel-2026-09-27-a-merged-task-leaves-the-open-list.py	unapplied-or-unknown		y?	5d9d01e	rig/.rig-panel-2026-09-27-a-merged-task-leaves-the-open-list.py
+rig/.rig-panel-2026-09-27-install-with-parity.py	unapplied-or-unknown		n	5d9d01e	rig/.rig-panel-2026-09-27-install-with-parity.py
+rig/.rig-panel-2026-09-27-tasks-settings-readable-on-mobile.py	unapplied-or-unknown		y?	c443b74	rig/.rig-panel-2026-09-27-tasks-settings-readable-on-mobile.py
+rig/.rig-panel-2026-09-28-the-dashboard-shows-throughput.py	unapplied-or-unknown	/usr/local/bin/review-server	y	ab8a983	rig/.rig-panel-2026-09-28-the-dashboard-shows-throughput.py
+rig/.rig-panel-2026-09-29-closed-and-open-project-groups-look-like-duplicates.py	unapplied-or-unknown		y?	9ab5d04	rig/.rig-panel-2026-09-29-closed-and-open-project-groups-look-like-duplicates.py
+rig/.rig-panel-2026-09-29-dash-css-notices-separation.py	unapplied-or-unknown		n	9ab5d04	rig/.rig-panel-2026-09-29-dash-css-notices-separation.py
+rig/.rig-panel-2026-09-29-mobile-nav-disappears-on-the-review-page.py	unapplied-or-unknown		y?	9ab5d04	rig/.rig-panel-2026-09-29-mobile-nav-disappears-on-the-review-page.py
+rig/.rig-panel-2026-09-29-nested-clickable-rows-trigger-the-wrong-action.py	unapplied-or-unknown		y?	9ab5d04	rig/.rig-panel-2026-09-29-nested-clickable-rows-trigger-the-wrong-action.py
+rig/.rig-panel-2026-09-29-the-same-project-shows-three-different-counts-with-no-unit.py	unapplied-or-unknown		y?	9ab5d04	rig/.rig-panel-2026-09-29-the-same-project-shows-three-different-counts-with-no-unit.py
+rig/.rig-panel-61-tree-collapse-and-noise-group.py	unapplied-or-unknown	/usr/local/bin/review-server	n	66a0582	rig/.rig-panel-61-tree-collapse-and-noise-group.py
+rig/.rig-panel-confirm.py	unapplied-or-unknown	/root/.rig-panel-confirm-stage	y?	2eefb9a	rig/.rig-panel-confirm.py
+rig/.rig-run-copilot-login-maps-to-start-not-login.py	unapplied-or-unknown	/usr/local/bin/rig-run	n	62254c5	rig/.rig-run-copilot-login-maps-to-start-not-login.py
+rig/.rig-update.py	applied-kept-referenced		?	11da19b	rig/.rig-update.py
+rig/.room-dirty-reads-its-own-tree.py	unapplied-or-unknown		n	cc0182d	rig/.room-dirty-reads-its-own-tree.py
+rig/.room-last-steps.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.room-last-steps.py
+rig/.room-list-reads-at-a-glance.py	unapplied-or-unknown	/usr/local/bin/review-server	n	c6862b8	rig/.room-list-reads-at-a-glance.py
+rig/.room-outcome-audit-marks-carry-a-timestamp.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/room-outcome-audit	n	8b2b458	rig/.room-outcome-audit-marks-carry-a-timestamp.py
+rig/.room-report.py	unapplied-or-unknown	/mnt/mega	n	b32c6fb	rig/.room-report.py
+rig/.room-state-compact.py	unapplied-or-unknown		n	e364a44	rig/.room-state-compact.py
+rig/.room-state-full.py	unapplied-or-unknown		n	e364a44	rig/.room-state-full.py
+rig/.rooms-are-told-about-code-index.py	unapplied-or-unknown		n	8a56319	rig/.rooms-are-told-about-code-index.py
+rig/.rotate-the-serverkit-key.sh	unapplied-or-unknown		n	b32c6fb	rig/.rotate-the-serverkit-key.sh
+rig/.router-rate-limit-errors-drop-their-own-name.py	unapplied-or-unknown		n	51e93b5	rig/.router-rate-limit-errors-drop-their-own-name.py
+rig/.router-refusals.sql	unclassified-not-moved			b32c6fb	rig/.router-refusals.sql
+rig/.routes-purposes-and-demos-staleness.py	applied-patch	/usr/local/bin/review-server	y	e364a44	rig/applied/2026-09/.routes-purposes-and-demos-staleness.py
+rig/.rows-by-purpose.py	unapplied-or-unknown		n	e364a44	rig/.rows-by-purpose.py
+rig/.say-why-a-worktree-cannot-exist.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.say-why-a-worktree-cannot-exist.py
+rig/.scan.cjs	unclassified-not-moved			b32c6fb	rig/.scan.cjs
+rig/.security-batch.py	unapplied-or-unknown	/usr/local/bin/provider-apply	y	b32c6fb	rig/.security-batch.py
+rig/.serverkit-demo.py	applied-patch	/opt/stacks/serverkit-mcp/server.py	y	b32c6fb	rig/applied/2026-09/.serverkit-demo.py
+rig/.settings-after-state.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	cfc8d6d	rig/.settings-after-state.py
+rig/.settings-group-by-class.py	unapplied-or-unknown	/tmp/settings-page.html	n	b32c6fb	rig/.settings-group-by-class.py
+rig/.settings-one-schema.py	applied-patch	/usr/local/bin/review-server	y	cfc8d6d	rig/applied/2026-09/.settings-one-schema.py
+rig/.settings-proofs.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	cfc8d6d	rig/.settings-proofs.py
+rig/.settings-schema-adds-one.py	unapplied-or-unknown	/usr/local/bin/review-server	n	cfc8d6d	rig/.settings-schema-adds-one.py
+rig/.settings-server.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.settings-server.py
+rig/.setup-pc-endtoend.py	applied-patch	/mnt/mega/free-llm/SETUP-PC.md	y	b32c6fb	rig/applied/2026-09/.setup-pc-endtoend.py
+rig/.setup-pc-windows.py	applied-patch	/mnt/mega/free-llm/SETUP-PC.md	y	b32c6fb	rig/applied/2026-09/.setup-pc-windows.py
+rig/.sevcheck.py	unapplied-or-unknown		n	b32c6fb	rig/.sevcheck.py
+rig/.share-account-rates.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.share-account-rates.py
+rig/.share-provider-rate.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.share-provider-rate.py
+rig/.share-trees-and-canvas-watch.py	unapplied-or-unknown		n	aa777c7	rig/.share-trees-and-canvas-watch.py
+rig/.sixfix.spec.ts	unclassified-not-moved			b32c6fb	rig/.sixfix.spec.ts
+rig/.size-fault-is-not-a-window.py	applied-patch	/usr/local/bin/model-health	y	b32c6fb	rig/applied/2026-09/.size-fault-is-not-a-window.py
+rig/.sk-worktree-gc-glob-stacks.py	unapplied-or-unknown	/usr/local/bin/sk-worktree	n	6c0db8f	rig/.sk-worktree-gc-glob-stacks.py
+rig/.skill-own-host-heading.py	unapplied-or-unknown		n	2d8505a	rig/.skill-own-host-heading.py
+rig/.skrun-allow.py	unapplied-or-unknown		n	b32c6fb	rig/.skrun-allow.py
+rig/.skrun-demo-port.py	applied-patch	/usr/local/bin/sk-run	y	b32c6fb	rig/applied/2026-09/.skrun-demo-port.py
+rig/.skrun-dyn.py	unapplied-or-unknown		n	b32c6fb	rig/.skrun-dyn.py
+rig/.skrun-libs.py	unapplied-or-unknown		n	b32c6fb	rig/.skrun-libs.py
+rig/.skrun-libs2.py	unapplied-or-unknown		n	b32c6fb	rig/.skrun-libs2.py
+rig/.skrun-node.py	unapplied-or-unknown		n	b32c6fb	rig/.skrun-node.py
+rig/.skrun-nodekit.py	unapplied-or-unknown		n	b32c6fb	rig/.skrun-nodekit.py
+rig/.skrun-subdir.py	unapplied-or-unknown	/usr/local/bin/sk-run	n	b32c6fb	rig/.skrun-subdir.py
+rig/.skrun-vol.py	unapplied-or-unknown		n	b32c6fb	rig/.skrun-vol.py
+rig/.smoke-says-why.py	applied-patch	/mnt/mega/free-llm/install.sh	y	b32c6fb	rig/applied/2026-09/.smoke-says-why.py
+rig/.snippet-lane-config.py	applied-kept-referenced		?	cf088ff	rig/.snippet-lane-config.py
+rig/.snippet-lane-model-plan.py	unapplied-or-unknown		n	cf088ff	rig/.snippet-lane-model-plan.py
+rig/.split-settings-page.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.split-settings-page.py
+rig/.ssr-restart-after-build.py	applied-patch	/usr/local/bin/sk-run	y	b32c6fb	rig/applied/2026-09/.ssr-restart-after-build.py
+rig/.stacks-backup-carries-what-it-missed.py	unapplied-or-unknown	/usr/local/bin/stacks-backup	y	28886cc	rig/.stacks-backup-carries-what-it-missed.py
+rig/.stacks-list-multiline.py	unapplied-or-unknown		n	72cf4c8	rig/.stacks-list-multiline.py
+rig/.stale-pin-alias.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.stale-pin-alias.py
+rig/.standby-after-the-filters.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.standby-after-the-filters.py
+rig/.state-attributes-by-config.py	applied-patch	/usr/local/bin/provider-state	y	b32c6fb	rig/applied/2026-09/.state-attributes-by-config.py
+rig/.state-local-probe.py	applied-patch	/usr/local/bin/provider-state	y	b32c6fb	rig/applied/2026-09/.state-local-probe.py
+rig/.state-local-strict.py	unapplied-or-unknown	/usr/local/bin/provider-state	n	b32c6fb	rig/.state-local-strict.py
+rig/.state-no-key-no-traffic.py	applied-patch	/usr/local/bin/provider-state	y	b32c6fb	rig/applied/2026-09/.state-no-key-no-traffic.py
+rig/.state-probes-waiting.py	unapplied-or-unknown	/usr/local/bin/provider-state	n	b32c6fb	rig/.state-probes-waiting.py
+rig/.subagents-inherit-the-rooms-key-until-the-profile-path-decrypts.py	unapplied-or-unknown		n	1671d34	rig/.subagents-inherit-the-rooms-key-until-the-profile-path-decrypts.py
+rig/.subagents-load-from-disk-not-from-the-request.py	unapplied-or-unknown		n	cd85b7f	rig/.subagents-load-from-disk-not-from-the-request.py
+rig/.subscription-routes-leave-with-the-purse.py	unapplied-or-unknown	/etc/litellm/stepped-off.json	n	0576976	rig/.subscription-routes-leave-with-the-purse.py
+rig/.switch-llm-schema.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.switch-llm-schema.py
+rig/.task-detail.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.task-detail.py
+rig/.task-detail2.py	unapplied-or-unknown	/usr/local/bin/review-server	n	b32c6fb	rig/.task-detail2.py
+rig/.task-dispatch.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.task-dispatch.py
+rig/.task-dispatch2.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.task-dispatch2.py
+rig/.tasknotes.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/docs/TASKS/	n	b32c6fb	rig/.tasknotes.py
+rig/.tell-chat.py	unapplied-or-unknown	/usr/local/bin/review-server	n	b32c6fb	rig/.tell-chat.py
+rig/.tell-direct.py	unapplied-or-unknown		n	b32c6fb	rig/.tell-direct.py
+rig/.testpin.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.testpin.py
+rig/.testunpin.py	unapplied-or-unknown		n	b32c6fb	rig/.testunpin.py
+rig/.tg-chat-read.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.tg-chat-read.py
+rig/.tg-key-and-git.py	unapplied-or-unknown		n	e364a44	rig/.tg-key-and-git.py
+rig/.tg-model06-and-panel.py	unapplied-or-unknown		n	75e79c9	rig/.tg-model06-and-panel.py
+rig/.tg-panel-write-path.py	unapplied-or-unknown		n	b32c6fb	rig/.tg-panel-write-path.py
+rig/.tg-piejs-phase3.py	unapplied-or-unknown		n	e364a44	rig/.tg-piejs-phase3.py
+rig/.tgmsg.txt	unclassified-not-moved			b32c6fb	rig/.tgmsg.txt
+rig/.tgmsg2.txt	unclassified-not-moved			b32c6fb	rig/.tgmsg2.txt
+rig/.tgmsg3.txt	unclassified-not-moved			b32c6fb	rig/.tgmsg3.txt
+rig/.tgmsg4.txt	unclassified-not-moved			b32c6fb	rig/.tgmsg4.txt
+rig/.tgsay.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.tgsay.py
+rig/.the-backup-refuses-key-material.py	unapplied-or-unknown	/usr/local/bin/stacks-backup	n	b32c6fb	rig/.the-backup-refuses-key-material.py
+rig/.the-bench-measures-the-deployment-it-names.py	applied-patch	/usr/local/lib/free-llm/tool_probe.py	y	e77b414	rig/applied/2026-09/.the-bench-measures-the-deployment-it-names.py
+rig/.the-bridge-speaks-through-the-one-gate.py	unapplied-or-unknown		n	67e40da	rig/.the-bridge-speaks-through-the-one-gate.py
+rig/.the-bridges-own-mirrored-chatter-is-info-not-warn.py	unapplied-or-unknown		n	d32423c	rig/.the-bridges-own-mirrored-chatter-is-info-not-warn.py
+rig/.the-budget-gate-refuses-per-lane.py	unapplied-or-unknown		n	e6bbcdd	rig/.the-budget-gate-refuses-per-lane.py
+rig/.the-card-does-not-repeat-the-page-buttons.py	unapplied-or-unknown		y?	dccdb5c	rig/.the-card-does-not-repeat-the-page-buttons.py
+rig/.the-ceiling-nothing-has-hit-yet.py	unapplied-or-unknown	/root/.openhands-canvas/hooks	n	4455e59	rig/.the-ceiling-nothing-has-hit-yet.py
+rig/.the-clearing-signal-never-reaches-the-scheduler.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/rig-autodispatch	n	02e2dfa	rig/.the-clearing-signal-never-reaches-the-scheduler.py
+rig/.the-config-is-rewritten-under-a-reader.py	unapplied-or-unknown		n	4898043	rig/.the-config-is-rewritten-under-a-reader.py
+rig/.the-daily-evidence-run-overwrites-the-usage-file.py	unapplied-or-unknown	/usr/local/bin/model-usage	y?	e77b414	rig/.the-daily-evidence-run-overwrites-the-usage-file.py
+rig/.the-drain-outlasts-a-turn.py	unapplied-or-unknown		n	7fced3b	rig/.the-drain-outlasts-a-turn.py
+rig/.the-generator-failure-is-not-silent.py	unapplied-or-unknown		n	a936bb0	rig/.the-generator-failure-is-not-silent.py
+rig/.the-guard-counts-what-is-in-flight.py	unapplied-or-unknown		n	7fced3b	rig/.the-guard-counts-what-is-in-flight.py
+rig/.the-guard-does-not-watch-an-idle-rig-every-twenty-minutes.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm/model-guard	n	ed6316d	rig/.the-guard-does-not-watch-an-idle-rig-every-twenty-minutes.py
+rig/.the-guard-was-blind-to-a-write-into-someone-elses-project.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/canvas-workspace/deny-shared-checkout-writes.py	n	a495c25	rig/.the-guard-was-blind-to-a-write-into-someone-elses-project.py
+rig/.the-local-model-has-one-window.py	applied-kept-referenced	/etc/litellm/local_window.py	?	a7bc333	rig/.the-local-model-has-one-window.py
+rig/.the-local-model-moves-out-of-the-gateway-container.py	unapplied-or-unknown	/etc/systemd/system	n	6066229	rig/.the-local-model-moves-out-of-the-gateway-container.py
+rig/.the-mirror-carries-the-catalogue-measure.py	unapplied-or-unknown		n	e364a44	rig/.the-mirror-carries-the-catalogue-measure.py
+rig/.the-mirror-carries-the-catalogue.py	unapplied-or-unknown	/usr/local/bin/rig-carry-tools	n	e364a44	rig/.the-mirror-carries-the-catalogue.py
+rig/.the-missing-lane-bypass-never-fired.py	unapplied-or-unknown		n	5a41b81	rig/.the-missing-lane-bypass-never-fired.py
+rig/.the-nightly-bench-is-counted-by-the-wrong-stamp.py	unapplied-or-unknown	/usr/local/bin/rig-overseer	y	e364a44	rig/.the-nightly-bench-is-counted-by-the-wrong-stamp.py
+rig/.the-notices-block-folds-and-pages.py	unapplied-or-unknown		n	1d518c7	rig/.the-notices-block-folds-and-pages.py
+rig/.the-ollama-address-is-one-variable.py	unapplied-or-unknown	/etc/litellm/.env	n	0576976	rig/.the-ollama-address-is-one-variable.py
+rig/.the-opencode-go-deny-was-written-against-the-nim-routes-numbers.py	applied-patch	/etc/litellm/providers.yaml	y	452a95a	rig/applied/2026-09/.the-opencode-go-deny-was-written-against-the-nim-routes-numbers.py
+rig/.the-overseer-report-is-prose-not-markdown.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/host-scripts/rig-overseer	n	bed72ed	rig/.the-overseer-report-is-prose-not-markdown.py
+rig/.the-panel-hands-its-settings-to-the-bridge.py	unapplied-or-unknown		n	67e40da	rig/.the-panel-hands-its-settings-to-the-bridge.py
+rig/.the-panel-has-no-link-to-litellm.py	unapplied-or-unknown		n	ba53dde	rig/.the-panel-has-no-link-to-litellm.py
+rig/.the-panel-is-where-a-card-lives.py	unapplied-or-unknown	/data/telegram.off	y?	d0724a9	rig/.the-panel-is-where-a-card-lives.py
+rig/.the-panel-sees-a-compose-demo.py	unapplied-or-unknown		n	7c657eb	rig/.the-panel-sees-a-compose-demo.py
+rig/.the-panel-shows-every-notice.py	unapplied-or-unknown	/etc/litellm/.env	n	1d518c7	rig/.the-panel-shows-every-notice.py
+rig/.the-planner-reads-a-heads-latency-tail.py	unapplied-or-unknown		y?	b529159	rig/.the-planner-reads-a-heads-latency-tail.py
+rig/.the-pre-split-watch-is-retired.py	unapplied-or-unknown		n	f3f559a	rig/.the-pre-split-watch-is-retired.py
+rig/.the-proxy-does-not-restart-under-a-working-room.py	unapplied-or-unknown	/home/ange007/Domains/free-llm/devtools-stacks/litellm/litellm-reload	n	2015eec	rig/.the-proxy-does-not-restart-under-a-working-room.py
+rig/.the-purse-only-blocks-when-free-capacity-is-gone-too.py	unapplied-or-unknown		n	7fc99d3	rig/.the-purse-only-blocks-when-free-capacity-is-gone-too.py
+rig/.the-refresh-timer-reaches-ten-of-188-records.py	unapplied-or-unknown		n	c9fa4b0	rig/.the-refresh-timer-reaches-ten-of-188-records.py
+rig/.the-registry-says-how-a-provider-is-routed.py	unapplied-or-unknown		n	c0eef49	rig/.the-registry-says-how-a-provider-is-routed.py
+rig/.the-report-reaches-the-notifier.py	unapplied-or-unknown		n	ca79435	rig/.the-report-reaches-the-notifier.py
+rig/.the-review-to-fix-loop-runs-by-itself.py	applied-kept-referenced		?	0bc4347	rig/.the-review-to-fix-loop-runs-by-itself.py
+rig/.the-reviews-switch-names-the-bridge.py	unapplied-or-unknown		n	61cd0d0	rig/.the-reviews-switch-names-the-bridge.py
+rig/.the-room-half-of-the-panel-is-gated.py	unapplied-or-unknown	/usr/local/bin/review-server	n	8fcfff8	rig/.the-room-half-of-the-panel-is-gated.py
+rig/.the-settings-page-drops-the-providers-pointer.py	unapplied-or-unknown		n	f6d3bdf	rig/.the-settings-page-drops-the-providers-pointer.py
+rig/.the-stall-rule-counts-source-changes-not-any-write.py	unapplied-or-unknown		n	340966e	rig/.the-stall-rule-counts-source-changes-not-any-write.py
+rig/.the-three-local-lanes-move-to-the-model-that-can-do-the-job.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	d62a5bc	rig/.the-three-local-lanes-move-to-the-model-that-can-do-the-job.py
+rig/.the-topology-backup-leaves-the-skills-tree.py	applied-patch	/var/backups/oh-topology-skill	y	482cf96	rig/applied/2026-09/.the-topology-backup-leaves-the-skills-tree.py
+rig/.the-topology-skill-names-this-host.py	unapplied-or-unknown		n	1dc4220	rig/.the-topology-skill-names-this-host.py
+rig/.the-weekly-score-dies-on-a-service-it-does-not-list.py	applied-patch	/usr/local/bin/model-score	y	e77b414	rig/applied/2026-09/.the-weekly-score-dies-on-a-service-it-does-not-list.py
+rig/.thirty-steps-then-one-asked-for-extension.py	unapplied-or-unknown		n	42ca150	rig/.thirty-steps-then-one-asked-for-extension.py
+rig/.three-retired-tools-stop-shipping.py	unapplied-or-unknown		n	988c8e8	rig/.three-retired-tools-stop-shipping.py
+rig/.throttle-windows.sql	unclassified-not-moved			b32c6fb	rig/.throttle-windows.sql
+rig/.token-per-day-limit.py	unapplied-or-unknown	/mnt/mega/free-llm/docs/providers-registry.json	n	b32c6fb	rig/.token-per-day-limit.py
+rig/.toolfields.py	applied-patch	/usr/local/share/oh-skills/01-workspace.md.tmpl	y	b32c6fb	rig/applied/2026-09/.toolfields.py
+rig/.toolprobe.py	unapplied-or-unknown		n	b32c6fb	rig/.toolprobe.py
+rig/.tools-ok-through-the-proxy-bench.py	unapplied-or-unknown	/usr/local/bin/model-context-bench	n	b32c6fb	rig/.tools-ok-through-the-proxy-bench.py
+rig/.tools-ok-through-the-proxy-diag.py	unapplied-or-unknown		n	b32c6fb	rig/.tools-ok-through-the-proxy-diag.py
+rig/.tools-ok-through-the-proxy-fixture-ab.py	unapplied-or-unknown		n	b32c6fb	rig/.tools-ok-through-the-proxy-fixture-ab.py
+rig/.tools-ok-through-the-proxy-guard.py	unapplied-or-unknown	/usr/local/bin/model-guard	n	b32c6fb	rig/.tools-ok-through-the-proxy-guard.py
+rig/.tools-ok-through-the-proxy-lanecheck.py	unapplied-or-unknown		n	b32c6fb	rig/.tools-ok-through-the-proxy-lanecheck.py
+rig/.tools-ok-through-the-proxy-legacy-stamp.py	unapplied-or-unknown	/etc/litellm/bench-big.json	n	b32c6fb	rig/.tools-ok-through-the-proxy-legacy-stamp.py
+rig/.tools-ok-through-the-proxy-migrate.py	unapplied-or-unknown	/etc/litellm/bench-big.json	n	b32c6fb	rig/.tools-ok-through-the-proxy-migrate.py
+rig/.tools-ok-through-the-proxy-module.py	unapplied-or-unknown	/usr/local/lib/free-llm	n	b32c6fb	rig/.tools-ok-through-the-proxy-module.py
+rig/.tools-ok-through-the-proxy-plan.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.tools-ok-through-the-proxy-plan.py
+rig/.tools-ok-through-the-proxy-proof.py	unapplied-or-unknown		n	b32c6fb	rig/.tools-ok-through-the-proxy-proof.py
+rig/.tools-ok-through-the-proxy-shortlabel.py	unapplied-or-unknown	/etc/litellm/bench-big.json	n	b32c6fb	rig/.tools-ok-through-the-proxy-shortlabel.py
+rig/.tools-ok-through-the-proxy-stamp.py	unapplied-or-unknown	/usr/local/bin/model-context-bench	n	b32c6fb	rig/.tools-ok-through-the-proxy-stamp.py
+rig/.tools-ok-through-the-proxy-timercheck.py	unapplied-or-unknown	/usr/local/bin/model-context-bench	n	b32c6fb	rig/.tools-ok-through-the-proxy-timercheck.py
+rig/.toolschemas.py	unapplied-or-unknown		n	b32c6fb	rig/.toolschemas.py
+rig/.toolusage.py	unapplied-or-unknown		n	b32c6fb	rig/.toolusage.py
+rig/.twin-first-fallback.py	applied-patch	/usr/local/bin/model-plan	y	b32c6fb	rig/applied/2026-09/.twin-first-fallback.py
+rig/.two-dead-deployments.py	unapplied-or-unknown	/etc/litellm/.env	n	e364a44	rig/.two-dead-deployments.py
+rig/.two-deny-gaps-closed-2026-09-16.py	applied-patch	/etc/litellm/providers.yaml	y	b29134a	rig/applied/2026-09/.two-deny-gaps-closed-2026-09-16.py
+rig/.two-guards-exist-only-on-the-live-host.py	unapplied-or-unknown		n	837b4eb	rig/.two-guards-exist-only-on-the-live-host.py
+rig/.two-guards-key-their-state-on-the-literal-word-session.py	unapplied-or-unknown	/root/.openhands-canvas/hooks	n	15a5438	rig/.two-guards-key-their-state-on-the-literal-word-session.py
+rig/.two-hundred-rated-models-are-lost-to-name-matching.py	unapplied-or-unknown		n	1ed8b5d	rig/.two-hundred-rated-models-are-lost-to-name-matching.py
+rig/.two-more-wordings-for-a-lane-that-cannot-answer.py	unapplied-or-unknown		n	4a42c3d	rig/.two-more-wordings-for-a-lane-that-cannot-answer.py
+rig/.unfit-hold.py	applied-patch	/usr/local/bin/model-guard	y	b32c6fb	rig/applied/2026-09/.unfit-hold.py
+rig/.unjunk-chunks.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/vite.config.ts	n	b32c6fb	rig/.unjunk-chunks.py
+rig/.unpin-note.py	unapplied-or-unknown	/etc/litellm/providers.yaml	n	b32c6fb	rig/.unpin-note.py
+rig/.unpin-room.py	unapplied-or-unknown	/opt/stacks/oh-telegram/.env	n	b32c6fb	rig/.unpin-room.py
+rig/.unroute-keeps-the-aliases-dryrun.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	e364a44	rig/.unroute-keeps-the-aliases-dryrun.py
+rig/.unroute-keeps-the-aliases.py	unapplied-or-unknown	/usr/local/bin/provider-apply	n	e364a44	rig/.unroute-keeps-the-aliases.py
+rig/.unstarted-task-reads-queued.py	unapplied-or-unknown		y?	a310dc4	rig/.unstarted-task-reads-queued.py
+rig/.usage-and-tiny-fix.py	applied-patch	/usr/local/bin/model-health	y	b32c6fb	rig/applied/2026-09/.usage-and-tiny-fix.py
+rig/.validate-code-in-the-project-runtime-mcp.py	unapplied-or-unknown		n	1a020c0	rig/.validate-code-in-the-project-runtime-mcp.py
+rig/.validate-code-in-the-project-runtime-skill.py	unapplied-or-unknown	/usr/local/bin/oh-workspace-skill	n	1a020c0	rig/.validate-code-in-the-project-runtime-skill.py
+rig/.validate-code-in-the-project-runtime.py	unapplied-or-unknown		y?	1a020c0	rig/.validate-code-in-the-project-runtime.py
+rig/.validate-refused-is-not-a-fail.py	whole-copy-stubbed		y	4332c83	rig/applied/2026-09/validate-refused-is-not-a-fail.README.md
+rig/.vendor-core.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/vite.config.ts	y?	b32c6fb	rig/.vendor-core.py
+rig/.verdict-card-buttons-explain-nothing.py	applied-patch	/opt/stacks/oh-telegram/bridge.py	y	597f3fc	rig/applied/2026-09/.verdict-card-buttons-explain-nothing.py
+rig/.verify-audit-f1-f2.py	unapplied-or-unknown	/etc/litellm/.env	n	b32c6fb	rig/.verify-audit-f1-f2.py
+rig/.verify-cache-last-ok.py	unapplied-or-unknown	/usr/local/bin/review-server	n	e364a44	rig/.verify-cache-last-ok.py
+rig/.verify-liveness-and-keys.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	e364a44	rig/.verify-liveness-and-keys.py
+rig/.verify-model13-bridge.py	unapplied-or-unknown		n	e364a44	rig/.verify-model13-bridge.py
+rig/.verify-model13-clauses.py	unapplied-or-unknown		n	e364a44	rig/.verify-model13-clauses.py
+rig/.verify-planner-audit.py	unapplied-or-unknown		n	b32c6fb	rig/.verify-planner-audit.py
+rig/.verify-remedies-and-contract.py	unapplied-or-unknown	/usr/local/bin/model-daily-cap	y	b32c6fb	rig/.verify-remedies-and-contract.py
+rig/.verify-repo05-probe.py	unapplied-or-unknown		n	e364a44	rig/.verify-repo05-probe.py
+rig/.verify-room-keys.py	unapplied-or-unknown		n	e364a44	rig/.verify-room-keys.py
+rig/.verify-room-keys2.py	unapplied-or-unknown		n	e364a44	rig/.verify-room-keys2.py
+rig/.verify-tools-ok-claims.py	applied-patch	/etc/litellm/bench-big.json	y	e364a44	rig/applied/2026-09/.verify-tools-ok-claims.py
+rig/.verify-tools-ok-guard.py	unapplied-or-unknown		n	e364a44	rig/.verify-tools-ok-guard.py
+rig/.vicus-barrel.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/resources/js/src	n	b32c6fb	rig/.vicus-barrel.py
+rig/.vicus-chromeicons.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/resources/js/src/main.js	n	b32c6fb	rig/.vicus-chromeicons.py
+rig/.vicus-chunkcomments.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/vite.config.ts	n	b32c6fb	rig/.vicus-chunkcomments.py
+rig/.vicus-expiry-diagnose.sh	unapplied-or-unknown		n	b32c6fb	rig/.vicus-expiry-diagnose.sh
+rig/.vicus-icons.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/vicus/resources/js/src/main.js	n	b32c6fb	rig/.vicus-icons.py
+rig/.vicus54-scope.py	unapplied-or-unknown		n	b32c6fb	rig/.vicus54-scope.py
+rig/.watch-split.py	unapplied-or-unknown	/usr/local/bin/model-watch	n	b32c6fb	rig/.watch-split.py
+rig/.what-the-health-checks-cost.py	unapplied-or-unknown	/etc/litellm/config.yaml	n	b32c6fb	rig/.what-the-health-checks-cost.py
+rig/.who-spends-under-which-key.py	unapplied-or-unknown		n	b32c6fb	rig/.who-spends-under-which-key.py
+rig/.why-enable-breaks.py	applied-patch	/etc/litellm/providers.yaml	y	b32c6fb	rig/applied/2026-09/.why-enable-breaks.py
+rig/.why-not-llm7.py	unapplied-or-unknown	/usr/local/bin/model-plan	n	b32c6fb	rig/.why-not-llm7.py
+rig/.wireform.py	unapplied-or-unknown	/opt/data/cloud/mega/Domains/libs/@foundation/app-widgets/	n	b32c6fb	rig/.wireform.py
+rig/.work-loop-starts-before-the-topic-prune.py	unapplied-or-unknown		y?	508900a	rig/.work-loop-starts-before-the-topic-prune.py
+rig/.working-room-not-merged.py	applied-patch	/usr/local/bin/review-server	y	b32c6fb	rig/applied/2026-09/.working-room-not-merged.py
+rig/.workstation-key-lane.py	unapplied-or-unknown	/usr/local/bin/workstation-key	n	b32c6fb	rig/.workstation-key-lane.py
+rig/.workstation-key.py	unapplied-or-unknown		y?	b32c6fb	rig/.workstation-key.py
+rig/.worktree-gc-a-deletion-loses-nothing.py	applied-patch	/usr/local/bin/sk-worktree	y	7033e31	rig/applied/2026-09/.worktree-gc-a-deletion-loses-nothing.py
+rig/.worktree-gc-a-dry-run-writes-nothing.py	applied-patch	/usr/local/bin/sk-worktree	y	7033e31	rig/applied/2026-09/.worktree-gc-a-dry-run-writes-nothing.py
+rig/.worktree-gc-a-tree-newer-than-its-roster.py	applied-patch	/usr/local/bin/sk-worktree	y	7033e31	rig/applied/2026-09/.worktree-gc-a-tree-newer-than-its-roster.py
+rig/.worktree-gc-can-finish.py	applied-kept-referenced	/usr/local/bin/sk-worktree	?	6f09717	rig/.worktree-gc-can-finish.py
+rig/.worktree-node-modules-link.py	unapplied-or-unknown		n	d4b6140	rig/.worktree-node-modules-link.py
+rig/.worktree-overlay-for-persistent-services.py	unapplied-or-unknown		n	d4b6140	rig/.worktree-overlay-for-persistent-services.py
+rig/.worktree-release-when-goal-record-forgot-it.py	unapplied-or-unknown		n	3538ba0	rig/.worktree-release-when-goal-record-forgot-it.py
+rig/.worktree-removal-gets-ten-minutes.py	unapplied-or-unknown		y?	a2553a3	rig/.worktree-removal-gets-ten-minutes.py
+rig/AGENTS.md	live-tool			b32c6fb	rig/AGENTS.md
+rig/README-mega-sync.md	live-tool			b32c6fb	rig/README-mega-sync.md
+rig/a-cooled-out-lane-is-not-dispatched-onto.py	unclassified-not-moved			1b6efc9	rig/a-cooled-out-lane-is-not-dispatched-onto.py
+rig/a-nineteen-day-cooldown-is-bounded-and-seen.py	unclassified-not-moved			1b6efc9	rig/a-nineteen-day-cooldown-is-bounded-and-seen.py
+rig/a-project-declares-that-it-wants-to-be-deployed-bridge.py	unclassified-not-moved			3d199cd	rig/a-project-declares-that-it-wants-to-be-deployed-bridge.py
+rig/a-project-declares-that-it-wants-to-be-deployed-panel.py	unclassified-not-moved			3d199cd	rig/a-project-declares-that-it-wants-to-be-deployed-panel.py
+rig/a-project-declares-that-it-wants-to-be-deployed-shapes.py	unclassified-not-moved			3d199cd	rig/a-project-declares-that-it-wants-to-be-deployed-shapes.py
+rig/a-project-declares-that-it-wants-to-be-deployed-skill.py	unclassified-not-moved			3d199cd	rig/a-project-declares-that-it-wants-to-be-deployed-skill.py
+rig/a-project-declares-that-it-wants-to-be-deployed-skrun.py	unclassified-not-moved			3d199cd	rig/a-project-declares-that-it-wants-to-be-deployed-skrun.py
+rig/a-room-writes-into-the-shared-checkout.py	unclassified-not-moved			9c09c8f	rig/a-room-writes-into-the-shared-checkout.py
+rig/a-roomkey-profile-does-not-outlive-its-room.py	unclassified-not-moved			8064682	rig/a-roomkey-profile-does-not-outlive-its-room.py
+rig/a-stray-directory-no-longer-shadows-a-library-skrun.py	unclassified-not-moved			e2c7a82	rig/a-stray-directory-no-longer-shadows-a-library-skrun.py
+rig/a-task-chooses-its-own-agent-profile.py	unclassified-not-moved			8064682	rig/a-task-chooses-its-own-agent-profile.py
+rig/autoroute-refuses-an-unreadable-registry.py	unclassified-not-moved			07bba1b	rig/autoroute-refuses-an-unreadable-registry.py
+rig/bootstrap-default-lang-empty.py	unclassified-not-moved			5e5cf4e	rig/bootstrap-default-lang-empty.py
+rig/bridge-a-dropped-binding-stays-dropped.py	unclassified-not-moved			c64b16c	rig/bridge-a-dropped-binding-stays-dropped.py
+rig/bridge-a-room-tree-is-registered-where-it-stands.py	unclassified-not-moved			cc8caa5	rig/bridge-a-room-tree-is-registered-where-it-stands.py
+rig/bridge-a-span-name-the-canvas-accepts.py	unclassified-not-moved			713547f	rig/bridge-a-span-name-the-canvas-accepts.py
+rig/bridge-allowed-users-live.py	unclassified-not-moved			8d8d74f	rig/bridge-allowed-users-live.py
+rig/bridge-check-now.py	unclassified-not-moved			cd7ceac	rig/bridge-check-now.py
+rig/bridge-outcome-reaches-the-topic.py	unclassified-not-moved			aca8900	rig/bridge-outcome-reaches-the-topic.py
+rig/bridge-refresh-state-merges.py	unclassified-not-moved			a7deb42	rig/bridge-refresh-state-merges.py
+rig/bridge-retry-resume-fallback.py	unclassified-not-moved			8cc076e	rig/bridge-retry-resume-fallback.py
+rig/bridge-starting-instruction.py	unclassified-not-moved			7310b36	rig/bridge-starting-instruction.py
+rig/bridge-task-outcome.py	unclassified-not-moved			ef488f0	rig/bridge-task-outcome.py
+rig/bridge-the-brief-names-the-room-own-directory.py	unclassified-not-moved			7b4d1ea	rig/bridge-the-brief-names-the-room-own-directory.py
+rig/bridge-user-auth.py	unclassified-not-moved			8d7c0f0	rig/bridge-user-auth.py
+rig/bridge-worktree-remove-matches-the-registration.py	unclassified-not-moved			fc85911	rig/bridge-worktree-remove-matches-the-registration.py
+rig/canvas-dispatch.py	unclassified-not-moved			b32c6fb	rig/canvas-dispatch.py
+rig/canvas-followup.py	unclassified-not-moved			b32c6fb	rig/canvas-followup.py
+rig/condenser-lives-on-the-agent-profile.py	unclassified-not-moved			1b5ac20	rig/condenser-lives-on-the-agent-profile.py
+rig/core-now-port-01-model-watch.patch	unclassified-not-moved			d67de3f	rig/core-now-port-01-model-watch.patch
+rig/core-now-port-02-litellm-unpin.patch	unclassified-not-moved			d67de3f	rig/core-now-port-02-litellm-unpin.patch
+rig/core-now-port-03-model-guard.patch	unclassified-not-moved			d67de3f	rig/core-now-port-03-model-guard.patch
+rig/core-now-port-04-model-autoroute.patch	unclassified-not-moved			d67de3f	rig/core-now-port-04-model-autoroute.patch
+rig/dash-page-sync.py	live-tool			b32c6fb	rig/dash-page-sync.py
+rig/dash-page.html	dead-copy-removed		n	b32c6fb	(removed)
+rig/dash.css	live-tool			b32c6fb	rig/dash.css
+rig/fix-verify-infra.py	unclassified-not-moved			b32c6fb	rig/fix-verify-infra.py
+rig/install.py	live-tool			b32c6fb	rig/install.py
+rig/language-rule-neutral.py	unclassified-not-moved			b32c6fb	rig/language-rule-neutral.py
+rig/make-example-policy.py	unclassified-not-moved			b32c6fb	rig/make-example-policy.py
+rig/make-public.sh	live-tool			b32c6fb	rig/make-public.sh
+rig/make-rig.sh	live-tool			7bb5d25	rig/make-rig.sh
+rig/mcp/README.md	live-tool			5b85a8f	rig/mcp/README.md
+rig/mcp/hosts.toml	live-tool			5b85a8f	rig/mcp/hosts.toml
+rig/mcp/rig_ops.py	live-tool			5b85a8f	rig/mcp/rig_ops.py
+rig/model-lane-smoke	live-tool			76c15bc	rig/model-lane-smoke
+rig/notes/kontrl-shift-deviations-travelTo-variant.patch	other			b32c6fb	rig/notes/kontrl-shift-deviations-travelTo-variant.patch
+rig/notes/review-server.py	other			b32c6fb	rig/notes/review-server.py
+rig/notes/visual/header-crop.png	other			b32c6fb	rig/notes/visual/header-crop.png
+rig/notes/visual/header-expected-over-actual.png	other			b32c6fb	rig/notes/visual/header-expected-over-actual.png
+rig/notes/visual/landing-actual.png	other			b32c6fb	rig/notes/visual/landing-actual.png
+rig/notes/visual/landing-diff.png	other			b32c6fb	rig/notes/visual/landing-diff.png
+rig/notes/visual/landing-expected.png	other			b32c6fb	rig/notes/visual/landing-expected.png
+rig/panel-a-verdict-closes-the-task.py	unclassified-not-moved			713547f	rig/panel-a-verdict-closes-the-task.py
+rig/panel-room-reports-its-outcome.py	unclassified-not-moved			e3436d0	rig/panel-room-reports-its-outcome.py
+rig/panel-smoke	live-tool			6225802	rig/panel-smoke
+rig/panel-who-may-act-and-default-lang.py	unclassified-not-moved			27b8689	rig/panel-who-may-act-and-default-lang.py
+rig/panel.css	live-tool			b32c6fb	rig/panel.css
+rig/panel.js	live-tool			b32c6fb	rig/panel.js
+rig/panelauth.py	unclassified-not-moved			b32c6fb	rig/panelauth.py
+rig/parameterise-compose.py	unclassified-not-moved			b32c6fb	rig/parameterise-compose.py
+rig/piejs-headless-demo.html	unclassified-not-moved			b32c6fb	rig/piejs-headless-demo.html
+rig/pilot-obs-measure.py	unclassified-not-moved			4f9af4e	rig/pilot-obs-measure.py
+rig/pilot-room-flag.py	unclassified-not-moved			4f9af4e	rig/pilot-room-flag.py
+rig/profiles-carry-the-rendered-suffix.py	unclassified-not-moved			014a8cb	rig/profiles-carry-the-rendered-suffix.py
+rig/providers-page.html	live-tool			b32c6fb	rig/providers-page.html
+rig/publish-audit-language-directive-rule.py	unclassified-not-moved			5e5cf4e	rig/publish-audit-language-directive-rule.py
+rig/publish-audit.py	live-tool			b32c6fb	rig/publish-audit.py
+rig/publish-audit.sh	live-tool			b32c6fb	rig/publish-audit.sh
+rig/registry-limits.py	unclassified-not-moved			b32c6fb	rig/registry-limits.py
+rig/registry-v2.py	unclassified-not-moved			b32c6fb	rig/registry-v2.py
+rig/review-page.html	live-tool			b32c6fb	rig/review-page.html
+rig/review-server	dead-copy-removed		n	b32c6fb	(removed)
+rig/review.css	live-tool			b32c6fb	rig/review.css
+rig/rig-manifest.py	live-tool			7bb5d25	rig/rig-manifest.py
+rig/room-kept-its-rules-across-condensation.py	unclassified-not-moved			84ef41e	rig/room-kept-its-rules-across-condensation.py
+rig/routehealth.py	unclassified-not-moved			b32c6fb	rig/routehealth.py
+rig/run-tests	live-tool			6225802	rig/run-tests
+rig/scope-denies-by-provider.py	unclassified-not-moved			b32c6fb	rig/scope-denies-by-provider.py
+rig/serverkit-says-which-apps-it-serves-panel.py	unclassified-not-moved			e2c7a82	rig/serverkit-says-which-apps-it-serves-panel.py
+rig/serverkit-says-which-apps-it-serves-shapes.py	unclassified-not-moved			e2c7a82	rig/serverkit-says-which-apps-it-serves-shapes.py
+rig/serverkit-says-which-apps-it-serves-skrun.py	unclassified-not-moved			e2c7a82	rig/serverkit-says-which-apps-it-serves-skrun.py
+rig/serverkit-serves-a-project-for-a-while-mcp.py	unclassified-not-moved			e2c7a82	rig/serverkit-serves-a-project-for-a-while-mcp.py
+rig/serverkit-serves-a-project-for-a-while-skrun.py	unclassified-not-moved			e2c7a82	rig/serverkit-serves-a-project-for-a-while-skrun.py
+rig/settings-page.html	live-tool			b32c6fb	rig/settings-page.html
+rig/skills-lint-a-path-rule-dies-at-the-first-condensation.py	unclassified-not-moved			84ef41e	rig/skills-lint-a-path-rule-dies-at-the-first-condensation.py
+rig/skills/fix-serverkit-db-fact.py	live-tool			b32c6fb	rig/skills/fix-serverkit-db-fact.py
+rig/skills/fix-ws-tests-db.py	live-tool			b32c6fb	rig/skills/fix-ws-tests-db.py
+rig/skills/ws-grounding-SKILL.md	live-tool			b32c6fb	rig/skills/ws-grounding-SKILL.md
+rig/strip-thinking-deepseek-markup.py	unclassified-not-moved			df2b160	rig/strip-thinking-deepseek-markup.py
+rig/strip-thinking-half-is-dead-code.py	unclassified-not-moved			bb676db	rig/strip-thinking-half-is-dead-code.py
+rig/strip-thinking-hook-facts.py	unclassified-not-moved			5941431	rig/strip-thinking-hook-facts.py
+rig/the-paid-switch-is-jammed-by-its-own-comment.py	unclassified-not-moved			1b6efc9	rig/the-paid-switch-is-jammed-by-its-own-comment.py
+rig/the-suffix-stops-baking-a-language.py	unclassified-not-moved			220a102	rig/the-suffix-stops-baking-a-language.py
+rig/user-agent-everywhere.py	unclassified-not-moved			b32c6fb	rig/user-agent-everywhere.py

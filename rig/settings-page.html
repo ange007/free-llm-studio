@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<title>налаштування</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<style>
+/* Everything else came from panel.css. What was here besides: a copy of the tokens, the top bar, the
+   fields and the pills - and a `.prov` block for a providers list that moved to its own page and left
+   its stylesheet behind. */
+main{max-width:880px;padding:14px 18px 48px}
+.switch{display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer}
+.switch input{width:16px;height:16px}
+.field select,.field input[type=password]{width:100%;max-width:460px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+</style>
+
+<nav class=topbar id=topbar></nav>
+
+<main>
+  <!-- The dashboard shows what is happening; this page changes it. Keeping them apart is the point: a
+       screen you read and a screen you act on have different rules, and mixing them makes both worse. -->
+  <section>
+    <h2 id=h-appearance></h2>
+    <div class=card id=appearance><div class=sk></div></div>
+  </section>
+
+
+  <section>
+    <h2>Провайдери <span>переїхали на власну сторінку</span></h2>
+    <div class=card><a href="/providers">/providers</a> — ключі, ліміти й платний режим. Даних там багато,
+    і вони не належать до діалогу налаштувань.</div>
+  </section>
+
+  <section>
+    <h2 id=h-messenger></h2>
+    <div class=card id=messenger><div class=sk style="width:50%"></div></div>
+  </section>
+</main>
+
+<script>
+addDict({
+  uk: {
+    appearance: "Вигляд", appearanceSub: "тема, щільність, мова, як часто оновлювати",
+    providers: "Провайдери", providersSub: "ключі й ліміти; цифри — на стенді",
+    messenger: "Месенджер", messengerSub: "куди йдуть повідомлення про моделі, тримання смуг і кімнати",
+    save: "зберегти", savedLocal: "збережено в цьому браузері", savedBoth: "збережено",
+    msgPlatform: "Платформа", msgToken: "Токен бота", msgChat: "Чат",
+    msgEvents: "Що надсилати", msgTest: "надіслати тестове", msgSending: "надсилаю…",
+    tokenPresent: "є, {n} символів", tokenAbsent: "немає",
+    tokenHint: "пишеться в {file} з правами 0600, у дзеркало не потрапляє і назад у браузер не повертається",
+    tokenReplace: "введи новий, щоб замінити",
+    chatLearned: "вивчені містком", chatClear: "не закріплювати — брати перший вивчений",
+    chatGoes: "зараз піде в {chat}", chatPinned: "закріплено", chatFallback: "не закріплено",
+    evModels: "перевірки моделей", evHolds: "тримання смуг",
+    evRooms: "підсумки кімнат", evReviews: "картки рев'ю",
+    readBy: "читає: {who}", noReader: "поки ніхто це не читає — лежить на цьому хості, аж поки читач з'явиться",
+    lastResults: "останні відповіді шлюзу",
+  },
+  en: {
+    appearance: "Appearance", appearanceSub: "theme, density, language, how often to refresh",
+    providers: "Providers", providersSub: "keys and limits; the numbers live on the dashboard",
+    messenger: "Messenger", messengerSub: "where notices about models, holds and rooms go",
+    save: "save", savedLocal: "saved in this browser", savedBoth: "saved",
+    msgPlatform: "Platform", msgToken: "Bot token", msgChat: "Chat",
+    msgEvents: "What to send", msgTest: "send a test message", msgSending: "sending…",
+    tokenPresent: "present, {n} characters", tokenAbsent: "absent",
+    tokenHint: "written to {file} 0600; it does not reach the mirror and it never comes back to the browser",
+    tokenReplace: "type a new one to replace it",
+    chatLearned: "learned by the bridge", chatClear: "do not pin - use the first learned chat",
+    chatGoes: "a notice goes to {chat}", chatPinned: "pinned", chatFallback: "not pinned",
+    evModels: "model checks", evHolds: "lane holds",
+    evRooms: "room outcomes", evReviews: "review cards",
+    readBy: "read by: {who}", noReader: "nothing reads this yet - it waits on this host until something does",
+    lastResults: "the gateway's last answers",
+  }
+});
+
+// panel.js switches the language and calls this back.
+function onLang(){ boot(); }
+
+function heads(){
+  const map = {"h-appearance": ["appearance", "appearanceSub"],
+               "h-messenger": ["messenger", "messengerSub"]};
+  for(const id in map){
+    const [title, sub] = map[id];
+    $(id).innerHTML = t(title) + " <span>" + t(sub) + "</span>";
+  }
+}
+
+// ---------------------------------------------------------------- appearance, rendered from the schema
+async function drawAppearance(){
+  const data = await get("/api/dash/settings");
+  const value = item => {
+    if(item.where === "browser"){
+      const stored = localStorage.getItem(LOCAL_PREFIX + item.key);
+      if(stored !== null) return item.kind === "number" ? Number(stored) : stored;
+    }
+    return data.values[item.key] !== undefined ? data.values[item.key] : item.default;
+  };
+  const field = item => {
+    const current = value(item);
+    const label = lang === "uk" ? item.uk : item.en;
+    const hint = lang === "uk" ? item.hint_uk : item.hint_en;
+    let control;
+    if(item.kind === "choice"){
+      control = "<select data-key='" + esc(item.key) + "'>" + (item.choices || []).map(choice =>
+        "<option value='" + esc(choice.value) + "'" + (choice.value === current ? " selected" : "") + ">" +
+        esc(lang === "uk" ? choice.uk : choice.en) + "</option>").join("") + "</select>";
+    } else if(item.kind === "number"){
+      control = "<input type=number data-key='" + esc(item.key) + "' value='" + esc(String(current)) + "'>";
+    } else {
+      control = "<input type=text data-key='" + esc(item.key) + "' value='" + esc(String(current || "")) +
+                "'>";
+    }
+    return "<div class=field><label>" + esc(label) + "<span class=where>" + esc(item.where) +
+           "</span></label>" + control + (hint ? "<div class=hint>" + esc(hint) + "</div>" : "") + "</div>";
+  };
+  $("appearance").innerHTML = (data.schema || []).filter(item => item.section === "appearance")
+    .map(field).join("") +
+    "<div class=field><button class='pill btn' id=save-appearance>" + t("save") + "</button>" +
+    " <span class=sub id=appearance-said></span></div>";
+
+  $("save-appearance").onclick = async () => {
+    const forHost = {};
+    (data.schema || []).forEach(item => {
+      const element = document.querySelector("#appearance [data-key='" + item.key + "']");
+      if(!element) return;
+      const current = item.kind === "number" ? Number(element.value) : element.value;
+      if(item.where === "browser") localStorage.setItem(LOCAL_PREFIX + item.key, String(current));
+      else if(item.where === "host") forHost[item.key] = current;
+    });
+    let said = t("savedLocal"), ok = true;
+    if(Object.keys(forHost).length){
+      const answer = await post('/api/dash/settings', {values: forHost});
+      ok = !!answer.ok;
+      said = ok ? t("savedBoth") : JSON.stringify(answer.refused || answer.error);
+    }
+    $("appearance-said").textContent = said;
+    toast(said, ok ? "" : "bad");
+    applyAppearance();
+  };
+}
+
+// Who reads a value decides whether it does anything, so the page says it per field rather than in
+// one disclaimer at the bottom. Measured: the token and the chat are read by `model-watch-notify`; the
+// platform and the event switches have no reader yet.
+function readerLine(said){
+  return "<div class=hint>" + (said ? esc(t("readBy", {who: said})) : esc(t("noReader"))) + "</div>";
+}
+
+async function drawMessenger(){
+  const data = await get("/api/dash/messenger");
+  const reads = data.reads || {};
+  const chats = data.chats || [];
+
+  // Where a notice would go right now, resolved the same way the notifier resolves it.
+  const goes = data.goes_to
+    ? "<div class=row><b>" + esc(t("chatGoes", {chat: data.goes_to})) + "</b> " +
+      "<span class='pill " + (data.pinned ? "run" : "wait") + "'>" +
+      esc(data.pinned ? t("chatPinned") : t("chatFallback")) + "</span></div>"
+    : "<div class=err>" + esc(t("noData")) + "</div>";
+
+  const options = [{value: "", label: t("chatClear")}].concat(chats.map(chat => ({
+    value: chat.id,
+    // The topic names are what a person recognises; the id is what Telegram wants.
+    label: chat.id + (chat.topics.length ? " — " + chat.topics.join(" · ").slice(0, 70) : "") +
+           (chat.projects.length ? " (" + chat.projects.join(", ") + ")" : ""),
+  })));
+
+  const FIELDS = [
+    {key: "platform", kind: "choice", label: t("msgPlatform"), value: data.platform,
+     choices: [{value: "telegram", label: "telegram"}, {value: "none", label: "none"}],
+     reader: reads.platform},
+    {key: "token", kind: "secret", label: t("msgToken"),
+     state: data.token_present ? t("tokenPresent", {n: data.token_len}) : t("tokenAbsent"),
+     placeholder: data.token_present ? t("tokenReplace") : "123456789:AA…",
+     hint: t("tokenHint", {file: data.env_file}), reader: reads.token},
+    {key: "chat", kind: "choice", label: t("msgChat") + " — " + t("chatLearned"),
+     value: data.pinned ? (data.allowed || [])[0] : "", choices: options, reader: reads.chat},
+  ];
+
+  const field = item => {
+    let control = "";
+    if(item.kind === "choice"){
+      control = "<select data-msg='" + esc(item.key) + "'>" + item.choices.map(choice =>
+        "<option value='" + esc(choice.value) + "'" +
+        (String(choice.value) === String(item.value || "") ? " selected" : "") + ">" +
+        esc(choice.label) + "</option>").join("") + "</select>";
+    } else {
+      control = "<input type=password data-msg='" + esc(item.key) + "' placeholder='" +
+        esc(item.placeholder) + "' autocomplete=off>";
+    }
+    return "<div class=field><label>" + esc(item.label) +
+      (item.state ? " <span class=where>" + esc(item.state) + "</span>" : "") + "</label>" +
+      control + (item.hint ? "<div class=hint>" + esc(item.hint) + "</div>" : "") +
+      readerLine(item.reader) + "</div>";
+  };
+
+  const events = ["models", "holds", "rooms", "reviews"].map(name =>
+    "<label class=switch style='margin:4px 0'><input type=checkbox data-ev='" + esc(name) + "'" +
+    ((data.events || {})[name] ? " checked" : "") + "><span>" +
+    esc(t("ev" + name.charAt(0).toUpperCase() + name.slice(1))) + "</span></label>").join("");
+
+  $("messenger").innerHTML = goes + FIELDS.map(field).join("") +
+    "<div class=field><label>" + esc(t("msgEvents")) + "</label>" + events +
+      readerLine(reads.events) + "</div>" +
+    "<div class=field><button class='pill btn' id=msg-save>" + esc(t("save")) + "</button> " +
+      "<button class='pill btn' id=msg-test>" + esc(t("msgTest")) + "</button> " +
+      "<span class=sub id=msg-said></span></div>";
+
+  const said = $("msg-said");
+  const value = key => {
+    const node = document.querySelector("#messenger [data-msg='" + key + "']");
+    return node ? node.value : "";
+  };
+
+  $("msg-save").onclick = async () => {
+    const body = {action: "save", platform: value("platform"), chat: value("chat"), events: {}};
+    // The token is only sent when something was typed: an empty box must not clear a working token.
+    if(value("token")) body.token = value("token");
+    document.querySelectorAll("#messenger [data-ev]").forEach(box => {
+      body.events[box.dataset.ev] = box.checked;
+    });
+    said.textContent = t("saving");
+    const answer = await post("/api/dash/messenger", body);
+    const answered = answer.ok ? (answer.did || []).join("; ") : String(answer.error);
+    toast(answered, answer.ok ? "" : "bad");
+    // The redraw is what refreshes `present/absent` and whether the chat is pinned - and it replaces
+    // the element the answer was just written into. Write it again on the new one, or the reader gets
+    // an empty line where the confirmation was.
+    await drawMessenger();
+    const now = $("msg-said");
+    if(now) now.textContent = answered;
+  };
+
+  // A messenger that is configured and silent is the failure worth catching here rather than at 3 a.m.
+  $("msg-test").onclick = async () => {
+    said.textContent = t("msgSending");
+    const answer = await post("/api/dash/messenger", {action: "test", chat: value("chat")});
+    said.textContent = answer.ok ? answer.said : String(answer.error);
+    toast(said.textContent, answer.ok ? "" : "bad");
+  };
+}
+
+async function boot(){
+  applyAppearance();
+  drawTopbar();
+  heads();
+  drawAppearance().catch(error => { $("appearance").innerHTML = "<div class=err>" + esc(error) + "</div>"; });
+  drawMessenger().catch(error => { $("messenger").innerHTML = "<div class=err>" + esc(error) + "</div>"; });
+}
+
+boot();
+</script>

@@ -1,0 +1,1581 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#     "mcp[cli]<2",
+#     "tomli; python_version < '3.11'",
+#     "pyyaml",
+# ]
+# ///
+"""rig-ops: an MCP server for the operator (Claude Code on the owner's Windows PC) to configure,
+debug and read errors of the free-llm rig, over stdio.
+
+Why this exists: without it, "debug the rig" means writing an ad-hoc bash script, scp-ing it through
+a chain of shells (`wsl bash -lc 'ssh host bash -c "..."'`), and fighting nested quoting the whole
+way. Every tool here instead pipes a script over stdin to a plain `ssh host bash -s` (or
+`... python3 -`) — the command text never passes through a second shell, so there is nothing to
+quote wrong.
+
+Runs under WSL via `uv run --script`. See rig/mcp/README.md for how it is registered in .mcp.json,
+what each tool does, and how to add a log source or a deploy-parity entry without touching this file.
+
+No host address is hardcoded below: they come from devtools-stacks/host-scripts/rig.conf (where it
+has them) and rig/mcp/hosts.toml (for the rest, plus the small maps for log sources and deploy
+parity). A second rig reusing rig-ops swaps those two files, not this one.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+# Git for Windows' MSYS runtime rewrites an argument like "origin/main:some/path" into a mangled
+# "origin\main;some\path" (it thinks any "/"-bearing argument is a path). Harmless on Linux/WSL,
+# where this actually runs; needed so `git show origin/main:<path>` behaves the same when this is
+# tested from native Windows.
+os.environ.setdefault("MSYS_NO_PATHCONV", "1")
+
+try:
+    import tomllib  # type: ignore[import-not-found]
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib  # type: ignore[no-redef]
+
+from mcp.server.fastmcp import FastMCP
+
+# --------------------------------------------------------------------------------------------
+# Config: rig.conf + hosts.toml, read once at import time. Nothing below this block should ever
+# spell out an IP literal — add it to hosts.toml instead.
+# --------------------------------------------------------------------------------------------
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+RIGCONF_PATH = REPO_ROOT / "devtools-stacks" / "host-scripts" / "rig.conf"
+HOSTS_TOML_PATH = Path(__file__).resolve().parent / "hosts.toml"
+
+# The task-file reader/writer is one stdlib-only file of the rig core; loaded by path so this server needs no
+# rigcore package init (and no PyYAML for task files). That file itself does `import rigcore.common.filestore`
+# though, so the rig-core root has to be importable before it is executed - `uv run --script` puts only the
+# PEP 723 dependencies on sys.path, and the registry this server is registered in (.mcp.json) sets no
+# PYTHONPATH, so without this the server dies at import with ModuleNotFoundError: No module named 'rigcore'.
+_RIGCORE_ROOT = REPO_ROOT / "devtools-stacks" / "rig-core"
+if str(_RIGCORE_ROOT) not in sys.path:
+    sys.path.insert(0, str(_RIGCORE_ROOT))
+_spec = importlib.util.spec_from_file_location(
+    "rigcore_taskfile", _RIGCORE_ROOT / "rigcore" / "common" / "taskfile.py")
+_taskfile = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_taskfile)
+
+
+def _load_rigconf(path: Path) -> dict[str, str]:
+    """Parse the `KEY=VALUE` shell-ish format rig.conf uses. Quotes around a value are stripped;
+    comments and blank lines are skipped. Multi-line values are not supported (rig.conf has none)."""
+    out: dict[str, str] = {}
+    if not path.exists():
+        return out
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key = key.strip()
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            val = val[1:-1]
+        out[key] = val
+    return out
+
+
+def _load_hosts_toml(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        raise RuntimeError(f"rig-ops: missing config {path}")
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+RIGCONF = _load_rigconf(RIGCONF_PATH)
+HOSTS_CFG = _load_hosts_toml(HOSTS_TOML_PATH)
+
+
+def _host_from_url(url: str) -> Optional[str]:
+    m = re.match(r"^[a-zA-Z][\w+.-]*://([^/:]+)", url)
+    return m.group(1) if m else None
+
+
+def _resolve_address(key: str, entry: dict[str, Any]) -> str:
+    """hosts.toml's own `address` is the default; a `rigconf_fallback` entry lets rig.conf override
+    it for the two hosts rig.conf itself names (the gateway and the app host), so the two files
+    cannot quietly disagree."""
+    fallback_key = entry.get("rigconf_fallback")
+    if fallback_key and fallback_key in RIGCONF and RIGCONF[fallback_key]:
+        raw = RIGCONF[fallback_key]
+        host = _host_from_url(raw) if "://" in raw else raw
+        if host:
+            return host
+    return entry["address"]
+
+
+HOSTS: dict[str, dict[str, Any]] = {}
+for _key, _entry in HOSTS_CFG.get("hosts", {}).items():
+    HOSTS[_key] = {
+        "address": _resolve_address(_key, _entry),
+        "route": _entry.get("route", "ssh"),
+        "label": _entry.get("label", _key),
+    }
+
+ROUTES_CFG = HOSTS_CFG.get("routes", {})
+SSH_BIN = ROUTES_CFG.get("ssh_bin", "ssh")
+WINSSH_BIN = ROUTES_CFG.get("winssh_bin", "/mnt/c/Windows/System32/OpenSSH/ssh.exe")
+SSH_USER = ROUTES_CFG.get("user", "root")
+CONNECT_TIMEOUT = int(ROUTES_CFG.get("connect_timeout", 8))
+
+PANEL_CFG = HOSTS_CFG.get("panel", {})
+GATEWAY_CFG = HOSTS_CFG.get("gateway", {})
+LOGS_CFG: dict[str, Any] = HOSTS_CFG.get("logs", {})
+DEPLOY_PARITY_CFG: list[dict[str, Any]] = HOSTS_CFG.get("deploy_parity", [])
+DEPLOY_PARITY_TREE_CFG: list[dict[str, Any]] = HOSTS_CFG.get("deploy_parity_tree", [])
+
+# --------------------------------------------------------------------------------------------
+# Secrets never leave this process. Every tool's output is passed through redact() before it is
+# returned, whatever the source (panel JSON, journal text, file contents).
+# --------------------------------------------------------------------------------------------
+
+_SECRET_PATTERNS = [
+    re.compile(p)
+    for p in [
+        r"sk-or-v1-[A-Za-z0-9_-]{10,}",
+        r"sk-[A-Za-z0-9_-]{10,}",
+        r"AIza[A-Za-z0-9_-]{20,}",
+        r"nvapi-[A-Za-z0-9_-]{10,}",
+        r"gsk_[A-Za-z0-9_-]{10,}",
+        r"csk-[A-Za-z0-9_-]{10,}",
+        r"hf_[A-Za-z0-9_-]{10,}",
+        r"xai-[A-Za-z0-9_-]{10,}",
+        r"pplx-[A-Za-z0-9_-]{10,}",
+        r"\d+:AA[\w-]{30,}",  # Telegram bot token
+    ]
+]
+
+
+def redact(text: Any) -> Any:
+    """Mask key-shaped strings. Applied to every tool's output, recursively for dict/list values,
+    so a secret cannot leak through a nested field either."""
+    if isinstance(text, str):
+        out = text
+        for pat in _SECRET_PATTERNS:
+            out = pat.sub(lambda m: m.group(0)[:4] + "…redacted…", out)
+        return out
+    if isinstance(text, dict):
+        return {k: redact(v) for k, v in text.items()}
+    if isinstance(text, list):
+        return [redact(v) for v in text]
+    return text
+
+
+def truncate(text: str, limit: int = 8000) -> str:
+    if text is None:
+        return ""
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"\n…truncated ({len(text) - limit} more chars)…"
+
+
+# --------------------------------------------------------------------------------------------
+# The one thing this whole server exists to make boring: run a script on a host with no shell
+# quoting between here and there. The script always travels on stdin; the remote side is always
+# `<interpreter> -s` (bash) or `<interpreter> -` (python3) reading it from there.
+# --------------------------------------------------------------------------------------------
+
+
+def run_remote(
+    host_key: str,
+    script: str,
+    interpreter: str = "bash",
+    timeout: int = 60,
+    truncate_output: bool = True,
+) -> dict[str, Any]:
+    """Pipe `script` to `interpreter` on `host_key` over ssh. Returns stdout, stderr, exit_code and
+    duration_s. Never raises for a remote failure — a non-zero exit_code or ssh's own error text is
+    the answer, not an exception; this only raises for an unknown host_key or a bad interpreter.
+
+    `truncate_output=False` skips the compact-for-display truncation (used internally by
+    run_remote_json/the panel helpers, which need the full body to parse it as JSON — truncating
+    first would hand json.loads a cut-off document)."""
+    if host_key not in HOSTS:
+        raise ValueError(f"unknown host {host_key!r}; known: {sorted(HOSTS)}")
+    host = HOSTS[host_key]
+    if interpreter == "bash":
+        remote_cmd = ["bash", "-s"]
+    elif interpreter == "python3":
+        remote_cmd = ["python3", "-"]
+    else:
+        raise ValueError(f"unsupported interpreter {interpreter!r}")
+
+    ssh_bin = WINSSH_BIN if host["route"] == "winssh" else SSH_BIN
+    cmd = [
+        ssh_bin,
+        "-o", "BatchMode=yes",
+        "-o", f"ConnectTimeout={CONNECT_TIMEOUT}",
+        "-o", "StrictHostKeyChecking=accept-new",
+        f"{SSH_USER}@{host['address']}",
+        *remote_cmd,
+    ]
+    maybe_truncate = truncate if truncate_output else (lambda s: s)
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.run(
+            cmd, input=script, capture_output=True, text=True, timeout=timeout,
+        )
+        return {
+            "host": host_key,
+            "stdout": maybe_truncate(proc.stdout),
+            "stderr": maybe_truncate(proc.stderr),
+            "exit_code": proc.returncode,
+            "duration_s": round(time.monotonic() - t0, 2),
+        }
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err = e.stderr.decode() if isinstance(e.stderr, bytes) else (e.stderr or "")
+        return {
+            "host": host_key,
+            "stdout": maybe_truncate(out),
+            "stderr": maybe_truncate(err) + f"\n[rig-ops: timed out after {timeout}s]",
+            "exit_code": None,
+            "duration_s": round(time.monotonic() - t0, 2),
+        }
+
+
+def run_remote_json(host_key: str, script: str, interpreter: str = "python3", timeout: int = 60) -> Any:
+    """Like run_remote, but expects the script to print exactly one JSON value on stdout and
+    returns that value parsed. On any failure (non-zero exit, bad JSON) returns a dict carrying the
+    raw result instead of raising, since a debug tool should degrade to "here is what happened"
+    rather than throw the operator a traceback."""
+    r = run_remote(host_key, script, interpreter=interpreter, timeout=timeout, truncate_output=False)
+    if r["exit_code"] == 0:
+        try:
+            return json.loads(r["stdout"])
+        except json.JSONDecodeError:
+            pass
+    r["stdout"] = truncate(r["stdout"])
+    r["stderr"] = truncate(r["stderr"])
+    return {"_error": "no parseable JSON from host", **r}
+
+
+def _panel_token_script() -> str:
+    return f'cat {PANEL_CFG.get("token_file", "/var/lib/review-server/panel-token")} 2>/dev/null'
+
+
+def _panel_get(path: str, timeout: int = 20) -> Any:
+    """GET a panel endpoint from inside the panel's own host (127.0.0.1), carrying the token read
+    off disk there. The token itself never crosses back to us; only the response body does."""
+    port = PANEL_CFG.get("port", 8099)
+    script = (
+        "T=$(" + _panel_token_script() + ")\n"
+        f'curl -s --max-time {timeout - 2} -H "X-Panel-Token: $T" '
+        f'"http://127.0.0.1:{port}{path}"\n'
+    )
+    r = run_remote(PANEL_CFG.get("host", "devtools"), script, interpreter="bash", timeout=timeout,
+                    truncate_output=False)
+    if r["exit_code"] != 0 or not r["stdout"].strip():
+        return {"_error": "panel request failed", **{**r, "stdout": truncate(r["stdout"]), "stderr": truncate(r["stderr"])}}
+    try:
+        return json.loads(r["stdout"])
+    except json.JSONDecodeError:
+        return {"_error": "panel returned non-JSON", "body": truncate(r["stdout"], 2000)}
+
+
+def _panel_post(path: str, body: dict[str, Any], timeout: int = 30) -> Any:
+    port = PANEL_CFG.get("port", 8099)
+    payload = json.dumps(body)
+    script = (
+        "T=$(" + _panel_token_script() + ")\n"
+        f'curl -s --max-time {timeout - 2} -H "X-Panel-Token: $T" -H "Content-Type: application/json" '
+        f'-d {json.dumps(payload)} "http://127.0.0.1:{port}{path}"\n'
+    )
+    r = run_remote(PANEL_CFG.get("host", "devtools"), script, interpreter="bash", timeout=timeout)
+    if r["exit_code"] != 0 or not r["stdout"].strip():
+        return {"_error": "panel request failed", **r}
+    try:
+        return json.loads(r["stdout"])
+    except json.JSONDecodeError:
+        return {"_error": "panel returned non-JSON", "body": r["stdout"][:2000]}
+
+
+# --------------------------------------------------------------------------------------------
+# MCP server
+# --------------------------------------------------------------------------------------------
+
+mcp = FastMCP("rig-ops")
+
+
+# ---- read tools --------------------------------------------------------------------------
+
+
+@mcp.tool()
+def rig_status() -> dict[str, Any]:
+    """One call for the whole rig's health: gateway liveliness + query-engine RSS + litellm
+    restarts/uptime, devtools' canvas/oh-telegram containers and panel reachability, the NFS mount
+    on the hypervisor and on devtools plus a 24h count of "server not responding" in the
+    hypervisor's dmesg, the last vzdump job and newest backup file, guest states (qm/pct list),
+    rig-autodispatch's mode and its last few journal decisions, disk free on every host, and
+    /api/dash/throughput's own numbers (merges, dispatches, outcomes, dispatch-to-merge time, fix
+    rounds, calls/refusals over 1/7/30 days, lane idle hours) - rig-panel-2026-09-28-the-dashboard-
+    shows-throughput."""
+
+    gateway_script = r"""
+import json, subprocess
+def sh(cmd, timeout=8):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception as e:
+        return "ERR:" + str(e)
+out = {}
+out["liveliness"] = sh("curl -s --max-time 5 http://127.0.0.1:4000/health/liveliness")
+rss_kb = 0
+for line in sh("ps -eo rss,cmd").splitlines():
+    if "query-engine" in line:
+        parts = line.split(None, 1)
+        try:
+            rss_kb += int(parts[0])
+        except Exception:
+            pass
+out["query_engine_rss_mb"] = round(rss_kb / 1024, 1)
+for line in sh("systemctl show litellm -p ActiveEnterTimestamp -p NRestarts").splitlines():
+    k, _, v = line.partition("=")
+    out[k] = v
+out["disk_free"] = sh("df -h / | tail -1")
+print(json.dumps(out))
+"""
+
+    devtools_script = r"""
+import json, subprocess
+def sh(cmd, timeout=8):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception as e:
+        return "ERR:" + str(e)
+out = {}
+out["containers"] = sh("docker ps --format '{{.Names}}|{{.Status}}' | grep -E '^(oh-telegram|agent-canvas)\\|'")
+out["panel_http_code"] = sh("curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8099/")
+out["nfs_mount"] = sh("findmnt -no FSTYPE,OPTIONS /mnt/mega 2>/dev/null || findmnt -no FSTYPE,OPTIONS /opt/data/cloud/mega/Domains 2>/dev/null")
+out["disk_free"] = sh("df -h / | tail -1")
+out["autodispatch_mode"] = sh("rig-setting dispatch.mode 2>&1")
+out["autodispatch_last_lines"] = sh("journalctl -u rig-autodispatch --no-pager -n 40 2>/dev/null | grep -E 'mode:|refusing|dispatch' | tail -5")
+print(json.dumps(out))
+"""
+
+    apphost_script = r"""
+import json, subprocess
+def sh(cmd, timeout=8):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception as e:
+        return "ERR:" + str(e)
+print(json.dumps({"disk_free": sh("df -h / | tail -1")}))
+"""
+
+    localmodel_script = r"""
+import json, subprocess
+def sh(cmd, timeout=8):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception as e:
+        return "ERR:" + str(e)
+print(json.dumps({"disk_free": sh("df -h / | tail -1")}))
+"""
+
+    hypervisor_script = r"""
+import json, subprocess, re, datetime
+def sh(cmd, timeout=15):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception as e:
+        return "ERR:" + str(e)
+out = {}
+out["nfs_mount"] = sh("findmnt -no FSTYPE,OPTIONS -t nfs,nfs4 | head -1").strip()
+cutoff = datetime.datetime.now() - datetime.timedelta(hours=24)
+count = 0
+for line in sh("dmesg -T 2>/dev/null").splitlines():
+    if "nfs: server" in line and "not responding" in line:
+        m = re.match(r"\[(.*?)\]", line)
+        ok = True
+        if m:
+            try:
+                ts = datetime.datetime.strptime(m.group(1), "%a %b %d %H:%M:%S %Y")
+                ok = ts >= cutoff
+            except Exception:
+                ok = True
+        if ok:
+            count += 1
+out["nfs_not_responding_24h"] = count
+out["vzdump_jobs"] = sh("pvesh get /cluster/backup --output-format json 2>/dev/null").strip()
+out["vzdump_newest_local"] = sh("ls -t /var/lib/vz/dump/ 2>/dev/null | head -1").strip()
+out["qm_list"] = sh("qm list 2>/dev/null").strip()
+out["pct_list"] = sh("pct list 2>/dev/null").strip()
+out["disk_free"] = sh("df -h / | tail -1").strip()
+print(json.dumps(out))
+"""
+
+    result = {
+        "gateway": run_remote_json("gateway", gateway_script),
+        "devtools": run_remote_json("devtools", devtools_script),
+        "apphost": run_remote_json("apphost", apphost_script),
+        "localmodel": run_remote_json("localmodel", localmodel_script),
+        "hypervisor": run_remote_json("hypervisor", hypervisor_script),
+        # rig-panel-2026-09-28-the-dashboard-shows-throughput: the panel's own computation, not a
+        # second one done here - one call to the endpoint /dash itself draws from.
+        "throughput": _panel_get("/api/dash/throughput"),
+    }
+    return redact(result)
+
+
+def _c8(value: Any) -> str:
+    """A room id as the panel's pages show it: its first eight characters."""
+    return str(value or "")[:8]
+
+
+def _epoch_iso(value: Any) -> str:
+    try:
+        return time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(float(value)))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+def _rows_of(data: Any) -> list[dict[str, Any]]:
+    rows = data.get("rows", data) if isinstance(data, dict) else data
+    return [r for r in rows or [] if isinstance(r, dict)]
+
+
+def _project_matches(asked: Optional[str], *named: Any) -> bool:
+    """`asked` names a project the way the panel does (`components/pie-js`) or by its last segment (`pie-js`)."""
+    if not asked:
+        return True
+    want = asked.strip("/")
+    for name in named:
+        for one in str(name or "").replace(",", " ").split():
+            one = one.strip("/")
+            if one == want or one.endswith("/" + want):
+                return True
+    return False
+
+
+def _room_kind(row: dict[str, Any]) -> str:
+    """`review` (a reviewer: it reads another room), `machinery` (a rig child room that is not a reviewer), else `task`."""
+    kind = str(row.get("kind") or "task")
+    if kind == "task" and row.get("review_of"):
+        return "review"
+    if kind == "task" and row.get("lane") == "machinery":
+        return "machinery"
+    return kind
+
+
+def _brief_review(entry: Any) -> Any:
+    """One reviewer attached to a room, as `/api/now` lists it, with its room ids cut to eight characters."""
+    if not isinstance(entry, dict):
+        return _c8(entry) if isinstance(entry, str) else entry
+    return {k: (_c8(v) if k in ("cid", "room", "review_cid") else v) for k, v in entry.items() if v not in ("", None)}
+
+
+def _compact(d: dict[str, Any]) -> dict[str, Any]:
+    """Drop what says nothing (empty string, None, empty list/dict); `False` and `0` stay, they are answers."""
+    return {k: v for k, v in d.items() if not (v is None or v == "" or v == [] or v == {})}
+
+
+def _room_line(row: dict[str, Any], by_cid: dict[str, dict[str, Any]], live: Optional[dict[str, Any]]) -> dict[str, Any]:
+    cid = row.get("cid", "")
+    watched = by_cid.get(row.get("review_of") or "") or {}
+    out: dict[str, Any] = {
+        "room_id8": _c8(cid), "cid": cid,
+        "project": row.get("project", ""), "task": row.get("task", ""),
+        "status": row.get("status", ""), "verdict": row.get("verdict", ""),
+        "calls": row.get("calls", 0),
+        "merge_ok": row.get("merge_ok", False), "merge_why": row.get("merge_why", ""), "fail_code": row.get("fail_code", ""),
+    }
+    out.update(_compact({
+        "kind": _room_kind(row),
+        "review_of": _c8(row.get("review_of")),
+        "review_of_task": watched.get("task", "") if row.get("review_of") else "",
+        "parent": _c8(row.get("parent")),
+        "origin": row.get("origin", ""),
+        "lane": row.get("lane", ""), "queue": row.get("queue", ""), "model": row.get("model", ""),
+        "created": row.get("created", ""), "updated": row.get("updated", ""),
+        "review_verdict": row.get("review_verdict", ""), "review_rounds": row.get("review_rounds") or None,
+        "held": True if row.get("held") else None,
+        "branch": row.get("branch", ""),
+    }))
+    if live is not None:
+        out.update(_compact({
+            "state": live.get("state", ""), "next_actor": live.get("next_actor", ""),
+            "reason": live.get("reason") or None,
+            "silent_min": live.get("silent_min"), "steps": live.get("steps"),
+            "reviews": [_brief_review(x) for x in live.get("reviews") or []],
+        }))
+        out["live"] = bool(live.get("live"))
+        out["owner_started"] = not live.get("rig_owned", False)
+    else:
+        out["live"] = bool(row.get("working"))
+    return out
+
+
+@mcp.tool()
+def rooms(status: Optional[str] = None, kind: Optional[str] = None, project: Optional[str] = None,
+          live_only: bool = False) -> dict[str, Any]:
+    """Every room the canvas holds, one compact dict each (`GET /api/dash/rooms` joined with `GET /api/now` by room id).
+    Always: room_id8, cid, project, task, status, verdict, calls, merge_ok, merge_why, fail_code, live. When set: `kind`
+    (task | review | machinery), `review_of` (cid8 of the room a reviewer reads) and `review_of_task`, `parent` (cid8 of the
+    canvas parent or the hand-over predecessor), `origin` (who opened it), `lane` (work/machinery/loose/debris), `queue`,
+    `model`, `created`, `updated`, `review_verdict`, `review_rounds`, `held`, `branch`; and from /api/now, for the rooms it
+    lists: `state`, `next_actor`, `reason` {code, vars}, `silent_min`, `steps`, `reviews` attached, `owner_started` (the
+    owner, not the rig, opened it).
+    Filters: `status` (the canvas status, equal), `kind`, `project` (`components/pie-js` or `pie-js`), `live_only` (rooms
+    working now)."""
+    data = _panel_get("/api/dash/rooms")
+    if isinstance(data, dict) and "_error" in data:
+        return redact(data)
+    now_data = _panel_get("/api/now")
+    rows = _rows_of(data)
+    by_cid = {r.get("cid", ""): r for r in rows}
+    now_ok = isinstance(now_data, dict) and "_error" not in now_data
+    live_by = {_c8(r.get("cid")): r for r in _rows_of(now_data.get("rooms"))} if now_ok else {}
+    table = []
+    for row in rows:
+        if status and row.get("status") != status:
+            continue
+        if kind and _room_kind(row) != kind:
+            continue
+        if not _project_matches(project, row.get("project"), row.get("projects")):
+            continue
+        line = _room_line(row, by_cid, live_by.get(_c8(row.get("cid"))))
+        if live_only and not line["live"]:
+            continue
+        table.append(line)
+    out: dict[str, Any] = {"rows": table, "count": len(table)}
+    if not now_ok:
+        out["now_error"] = (now_data or {}).get("_error", "no /api/now answer") if isinstance(now_data, dict) else "no /api/now answer"
+    return redact(out)
+
+
+_EVENT_FIELD_PREFIXES = ("test_", "review_")
+_EVENT_EXTRA_FIELDS = {"branch", "outcome", "outcome_note", "outcome_quote", "native_branch", "merged", "merge_ok", "merge_why"}
+
+
+@mcp.tool()
+def room(cid_or_prefix: str, event_count: int = 20) -> dict[str, Any]:
+    """Everything about one room: its row from `rooms()`, the goal record's test_*/review_*/
+    branch/outcome fields, the outcome card, the worktree's HEAD sha (plus whether `.git` is a file,
+    which is what a healthy git-worktree checkout looks like, vs a directory, which usually means
+    something re-cloned it wrong), and a summary of the last `event_count` canvas events."""
+    rows_resp = _panel_get("/api/dash/rooms")
+    rows = rows_resp.get("rows", rows_resp) if isinstance(rows_resp, dict) else rows_resp
+    row = None
+    for r in rows or []:
+        c = r.get("cid", "")
+        if c == cid_or_prefix or c.startswith(cid_or_prefix):
+            row = r
+            break
+    if row is None:
+        return redact({"_error": f"no room matching {cid_or_prefix!r}"})
+    cid = row["cid"]
+    cid_nodash = cid.replace("-", "")
+
+    snapshot_dir = PANEL_CFG.get("snapshot_dir", "/opt/stacks/oh-telegram/data/run-snapshots")
+    cards_dir = PANEL_CFG.get("cards_dir", snapshot_dir + "/cards")
+    events_dir = PANEL_CFG.get("canvas_events_dir", "").format(cid=cid, cid_nodash=cid_nodash)
+    worktrees_glob = PANEL_CFG.get("worktrees_glob", "").format(cid=cid, cid_nodash=cid_nodash)
+
+    script = f"""
+import json, glob, os, subprocess
+
+def sh(cmd, timeout=10):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception as e:
+        return "ERR:" + str(e)
+
+out = {{}}
+
+goal_path = {json.dumps(snapshot_dir + "/" + cid + ".goal.json")}
+goal = {{}}
+if os.path.exists(goal_path):
+    try:
+        full = json.load(open(goal_path, encoding="utf-8"))
+        for k, v in full.items():
+            if k.startswith(("test_", "review_")) or k in {json.dumps(sorted(_EVENT_EXTRA_FIELDS))}:
+                goal[k] = v
+    except Exception as e:
+        goal = {{"_error": str(e)}}
+out["goal"] = goal
+
+card_path = {json.dumps(cards_dir + "/" + cid + ".json")}
+card = None
+if os.path.exists(card_path):
+    try:
+        card = json.load(open(card_path, encoding="utf-8"))
+    except Exception as e:
+        card = {{"_error": str(e)}}
+out["card"] = card
+
+worktree = {{}}
+matches = glob.glob({json.dumps(worktrees_glob)})
+if matches:
+    wt = matches[0]
+    worktree["path"] = wt
+    worktree["head"] = sh(f"git -C {{wt}} rev-parse HEAD 2>&1")
+    dotgit = os.path.join(wt, ".git")
+    worktree["dotgit_is_file"] = os.path.isfile(dotgit)
+    worktree["dotgit_is_dir"] = os.path.isdir(dotgit)
+else:
+    worktree["_error"] = "no worktree matched " + {json.dumps(worktrees_glob)}
+out["worktree"] = worktree
+
+events = []
+edir = {json.dumps(events_dir)}
+if os.path.isdir(edir):
+    files = sorted(os.listdir(edir), reverse=True)[:{int(event_count)}]
+    for fn in files:
+        try:
+            ev = json.load(open(os.path.join(edir, fn), encoding="utf-8"))
+        except Exception as e:
+            events.append({{"file": fn, "_error": str(e)}})
+            continue
+        kind = ev.get("kind", "")
+        tool = ev.get("tool_name", "")
+        command = ""
+        first200 = ""
+        error = False
+        action = ev.get("action")
+        if isinstance(action, dict):
+            command = action.get("command", "")
+        obs = ev.get("observation")
+        if isinstance(obs, dict):
+            command = command or obs.get("command", "")
+            error = bool(obs.get("is_error", False))
+            content = obs.get("content", "")
+            if isinstance(content, str):
+                first200 = content[:200]
+        if not first200:
+            summ = ev.get("summary") or ev.get("thought") or ""
+            if isinstance(summ, str):
+                first200 = summ[:200]
+        events.append({{
+            "file": fn, "kind": kind, "tool": tool, "command": command,
+            "first_200_chars": first200, "error": error,
+        }})
+else:
+    out["events_error"] = "no events dir " + edir
+out["events"] = events
+
+print(json.dumps(out))
+"""
+    remote = run_remote_json(PANEL_CFG.get("host", "devtools"), script)
+    return redact({"row": row, **(remote if isinstance(remote, dict) else {"_raw": remote})})
+
+
+@mcp.tool()
+def tasks(project: Optional[str] = None) -> Any:
+    """Task board from the panel (`GET /api/dash/tasks`), optionally filtered to one project."""
+    data = _panel_get("/api/dash/tasks")
+    if project and isinstance(data, dict) and "_error" not in data:
+        data = {k: v for k, v in data.items() if k == project or k.startswith(project + "/")}
+    return redact(data)
+
+
+@mcp.tool()
+def notices(limit: int = 20, category: Optional[str] = None) -> Any:
+    """Recent notices from the panel (`GET /api/dash/notices`)."""
+    path = f"/api/dash/notices?limit={int(limit)}"
+    if category:
+        path += f"&category={category}"
+    return redact(_panel_get(path))
+
+
+_MUTATING_PATTERNS = [
+    re.compile(p) for p in [
+        r"\brm\b", r"\bsystemctl\s+(stop|restart|disable|mask)\b",
+        r"\bdocker\s+(rm|restart|stop|kill)\b", r"\b(pct|qm)\s+(stop|shutdown|destroy|reboot)\b",
+        r"\bgit\s+(reset|checkout|stash)\b", r">>?(?!\S*/dev/null)", r"\bsed\s+-i\b",
+        r"\bmv\b", r"\bchmod\s+.*--recursive\b", r"\bkill\b",
+    ]
+]
+
+
+def _looks_mutating(script: str) -> Optional[str]:
+    for pat in _MUTATING_PATTERNS:
+        m = pat.search(script)
+        if m:
+            return m.group(0)
+    return None
+
+
+@mcp.tool()
+def logs(target: str, since: str = "1h", grep: Optional[str] = None, lines: int = 200) -> dict[str, Any]:
+    """Tail a whitelisted log source. `target` must be one of: """ + ", ".join(sorted(LOGS_CFG)) + """.
+    `since` is a journalctl-style duration (e.g. "1h", "30m") for journal/dmesg sources. `grep`, if
+    given, filters lines (case-insensitive substring/regex). `lines` caps how many lines come back."""
+    if target not in LOGS_CFG:
+        return {"_error": f"unknown log target {target!r}; known: {sorted(LOGS_CFG)}"}
+    cfg = LOGS_CFG[target]
+    host = cfg["host"]
+    kind = cfg["kind"]
+    grep_clause = f" | grep -iE {json.dumps(grep)}" if grep else ""
+
+    if kind == "journal":
+        cmd = f"journalctl -u {cfg['unit']} --no-pager -S -{since} 2>&1{grep_clause} | tail -n {int(lines)}"
+    elif kind == "journal-tag":
+        cmd = f"journalctl -t {cfg['tag']} --no-pager -S -{since} 2>&1{grep_clause} | tail -n {int(lines)}"
+    elif kind == "docker":
+        cmd = f"docker logs --since {since} {cfg['container']} 2>&1{grep_clause} | tail -n {int(lines)}"
+    elif kind == "dmesg":
+        cmd = f"dmesg -T 2>&1{grep_clause} | tail -n {int(lines)}"
+    elif kind == "file":
+        cmd = f"tail -n {int(lines) * 4} {cfg['path']} 2>&1{grep_clause} | tail -n {int(lines)}"
+    else:
+        return {"_error": f"unsupported log kind {kind!r} for {target!r}"}
+
+    r = run_remote(host, cmd + "\n", interpreter="bash", timeout=30)
+    return redact(r)
+
+
+@mcp.tool()
+def gateway_lanes() -> dict[str, Any]:
+    """Each lane's ordered models, read from /etc/litellm/config.yaml's model_list (grouped by
+    model_name for the lanes named in rig.conf's CANVAS_LANES plus their `<lane>-fbN`/`-paid`
+    variants), and the litellm_settings.callbacks list."""
+    lanes = [s for s in RIGCONF.get("CANVAS_LANES", "").split() if s]
+    script = f"""
+import json, yaml, re
+cfg = yaml.safe_load(open({json.dumps(GATEWAY_CFG.get("config_path", "/etc/litellm/config.yaml"))}))
+lanes = {json.dumps(lanes)}
+out_lanes = {{lane: [] for lane in lanes}}
+for entry in cfg.get("model_list", []):
+    name = entry.get("model_name", "")
+    base = re.split(r"-(fb\\d+|paid.*)$", name)[0]
+    if base in out_lanes:
+        out_lanes[base].append({{"model_name": name, "model": entry.get("litellm_params", {{}}).get("model", "")}})
+callbacks = cfg.get("litellm_settings", {{}}).get("callbacks", [])
+print(json.dumps({{"lanes": out_lanes, "callbacks": callbacks}}))
+"""
+    return redact(run_remote_json(GATEWAY_CFG.get("host", "gateway"), script))
+
+
+def _since_to_hours(since: str) -> int:
+    """model-refusals' --window takes whole hours; `since` is a journalctl-style duration
+    ("1h", "30m", "6h"). Converts, rounding up so a sub-hour window still reads at least 1h."""
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*([hm]?)$", since.strip())
+    if not m:
+        return 1
+    val = float(m.group(1))
+    hours = val / 60 if m.group(2) == "m" else val
+    return max(1, round(hours))
+
+
+@mcp.tool()
+def gateway_errors(since: str = "1h") -> dict[str, Any]:
+    """Error counts by class from the litellm journal ("isn't mapped yet", RateLimitError,
+    Timeout, chain_deadline), plus per-model refusal state from `model-refusals --dry-run` if
+    installed."""
+    window_hours = _since_to_hours(since)
+    script = f"""
+import subprocess, json
+def sh(cmd, timeout=20):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception as e:
+        return ""
+classes = ["isn't mapped yet", "RateLimitError", "Timeout", "chain_deadline"]
+journal = sh("journalctl -u litellm --no-pager -S -{since} 2>&1")
+counts = {{c: journal.count(c) for c in classes}}
+refusals = sh("{GATEWAY_CFG.get('model_refusals_bin', '/usr/local/bin/model-refusals')} --dry-run --window {window_hours} 2>&1")
+print(json.dumps({{"error_counts": counts, "refusals_dry_run": refusals}}))
+"""
+    return redact(run_remote_json(GATEWAY_CFG.get("host", "gateway"), script))
+
+
+def _md5_of_text(text: str) -> str:
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def _tree_repo_md5s(repo_dir: Path) -> dict[str, str]:
+    """rel_path (posix, forward slashes on every platform) -> md5, for every `*.py` file under
+    `repo_dir` - the repo side of a `[[deploy_parity_tree]]` entry (design
+    docs/research/2026-09-29-rig-core-module-design.md section 5.1: "the unit of parity is the
+    module")."""
+    return {
+        p.relative_to(repo_dir).as_posix(): _md5_of_text(p.read_text(encoding="utf-8", errors="replace"))
+        for p in sorted(repo_dir.rglob("*.py"))
+    }
+
+
+def _tree_parity_report(repo_md5s: dict[str, str], live_md5s: dict[str, str]) -> dict[str, Any]:
+    """Compare two `rel_path -> md5` maps. Factored out of `deploy_parity` so the comparison itself -
+    "match"/"differ"/"missing_live"/"missing_in_repo" per file - is unit-testable without an ssh round
+    trip; only building `live_md5s` needs the network."""
+    files = []
+    for rel in sorted(set(repo_md5s) | set(live_md5s)):
+        repo_md5 = repo_md5s.get(rel)
+        live_md5 = live_md5s.get(rel)
+        if repo_md5 is None:
+            state = "missing_in_repo"
+        elif live_md5 is None:
+            state = "missing_live"
+        else:
+            state = "match" if repo_md5 == live_md5 else "differ"
+        files.append({"path": rel, "repo_md5": repo_md5, "live_md5": live_md5, "state": state})
+    counts: dict[str, int] = {}
+    for f in files:
+        counts[f["state"]] = counts.get(f["state"], 0) + 1
+    return {"files": files, "counts": counts, "count": len(files)}
+
+
+_TREE_LIVE_SCRIPT = """\
+import hashlib, json, os
+root = %r
+out = {}
+for dirpath, _dirnames, filenames in os.walk(root):
+    for fn in filenames:
+        if not fn.endswith(".py"):
+            continue
+        full = os.path.join(dirpath, fn)
+        rel = os.path.relpath(full, root).replace(os.sep, "/")
+        with open(full, "rb") as fh:
+            out[rel] = hashlib.md5(fh.read()).hexdigest()
+manifest_sha = None
+try:
+    real = os.path.realpath(root)
+    with open(os.path.join(os.path.dirname(real), "MANIFEST.json"), encoding="utf-8") as fh:
+        manifest_sha = json.load(fh).get("sha")
+except OSError:
+    pass
+print(json.dumps({"files": out, "manifest_sha": manifest_sha}))
+"""
+
+
+def _container_md5_script(container: str, path: str) -> str:
+    """The remote script for a `container = "<compose project>/<service>"` row: find the running container by its compose labels (the
+    names `docker compose` gives a service are not a contract; the labels are), then `docker exec <it> md5sum <path>`. Prints
+    NOT_RUNNING, MISSING, or the md5sum line."""
+    project, _, service = container.partition("/")
+    return (
+        f"cid=$(docker ps -q --filter label=com.docker.compose.project={shlex.quote(project)} "
+        f"--filter label=com.docker.compose.service={shlex.quote(service)} | head -1)\n"
+        f'if [ -z "$cid" ]; then echo NOT_RUNNING; exit 0; fi\n'
+        f'docker exec "$cid" md5sum {shlex.quote(path)} 2>/dev/null || echo MISSING\n'
+    )
+
+
+def _container_state(repo_md5: str, out: str) -> tuple[str, Optional[str]]:
+    """(state, container md5) from `_container_md5_script`'s output: match, differ_in_container (the host can match and this still
+    differ - the image holds the snapshot of the last build), missing_in_container, not_running."""
+    out = out.strip()
+    if out == "NOT_RUNNING":
+        return "not_running", None
+    if out == "MISSING" or not out:
+        return "missing_in_container", None
+    md5 = out.split()[0]
+    return ("match" if md5 == repo_md5 else "differ_in_container"), md5
+
+
+@mcp.tool()
+def deploy_parity(name: Optional[str] = None) -> dict[str, Any]:
+    """For every file in the deploy-parity map (rig/mcp/hosts.toml's [[deploy_parity]] list, or
+    just `name`'s repo_path if given): compare the repo's md5 to the live file's md5 on its host.
+    Reports "match", "differ" or "missing" per file. A row with `container = "<compose project>/<service>"`
+    + `container_path` is a file COPY'd into an image: it is compared with `docker exec <container> md5sum
+    <container_path>` (the host copy can match while the running container keeps the last build's snapshot)
+    and reports "match", "differ_in_container", "missing_in_container" or "not_running" - never plain "differ".
+
+    Also covers `[[deploy_parity_tree]]` entries - a whole package installed by
+    `devtools-stacks/rig-core/install` rather than a patch script (design section 5.1): every `*.py`
+    file under `repo_dir` vs. the same relative path under `live_dir`, plus the live release's own
+    `MANIFEST.json` sha, reported separately under `trees`."""
+    entries = DEPLOY_PARITY_CFG
+    if name:
+        entries = [e for e in entries if e["repo_path"] == name or e["repo_path"].endswith("/" + name)]
+    results = []
+    for entry in entries:
+        repo_file = REPO_ROOT / entry["repo_path"]
+        if not repo_file.exists():
+            results.append({**entry, "state": "missing_in_repo"})
+            continue
+        repo_text = repo_file.read_text(encoding="utf-8", errors="replace")
+        if entry.get("repo_line"):
+            # `repo_line = "commit"`: the deployed record is ONE LINE of the repo file (core.pin's `commit <sha>`), as rig-ship writes it
+            wanted = re.search(r"^%s[ \t:=]+(\S+)[ \t]*$" % re.escape(entry["repo_line"]), repo_text, re.M)
+            if not wanted:
+                results.append({**entry, "state": "missing_in_repo", "why": "%s has no %s line" % (entry["repo_path"], entry["repo_line"])})
+                continue
+            repo_text = wanted.group(1) + "\n"
+        repo_md5 = _md5_of_text(repo_text)
+        if entry.get("container"):
+            r = run_remote(entry["host"], _container_md5_script(entry["container"], entry["container_path"]), interpreter="bash", timeout=25)
+            state, container_md5 = _container_state(repo_md5, r["stdout"])
+            results.append({
+                "repo_path": entry["repo_path"], "host": entry["host"], "container": entry["container"],
+                "container_path": entry["container_path"], "repo_md5": repo_md5, "container_md5": container_md5, "state": state,
+            })
+            continue
+        # `rendered_hooks = true`: the live file is the repo's text plus the two lines oh-hooks-apply generates, so
+        # those lines are left out of the live md5 (a sub-agent definition under /root/.openhands-canvas/agents).
+        live = entry["live_path"]
+        sums = (f"grep -v -e '^# hooks: generated by oh-hooks-apply' -e '^hooks: {{' {live} | md5sum" if entry.get("rendered_hooks")
+                else f"md5sum {live}")
+        r = run_remote(
+            entry["host"],
+            f"test -f {live} && {sums} 2>/dev/null || echo MISSING\n",
+            interpreter="bash", timeout=15,
+        )
+        out = r["stdout"].strip()
+        if out == "MISSING" or not out:
+            state = "missing_live"
+            live_md5 = None
+        else:
+            live_md5 = out.split()[0]
+            state = "match" if live_md5 == repo_md5 else "differ"
+        results.append({
+            "repo_path": entry["repo_path"], "host": entry["host"], "live_path": entry["live_path"],
+            "repo_md5": repo_md5, "live_md5": live_md5, "state": state,
+        })
+
+    tree_entries = DEPLOY_PARITY_TREE_CFG
+    if name:
+        tree_entries = [e for e in tree_entries if e["repo_dir"] == name or e["repo_dir"].endswith("/" + name)]
+    trees = []
+    for entry in tree_entries:
+        repo_dir = REPO_ROOT / entry["repo_dir"]
+        if not repo_dir.is_dir():
+            trees.append({**entry, "state": "missing_in_repo"})
+            continue
+        live = run_remote_json(entry["host"], _TREE_LIVE_SCRIPT % entry["live_dir"], timeout=20)
+        ignored = set(entry.get("ignore") or ())      # files of the live release that another row compares (the planner's `_entry.py`)
+        live_md5s = {rel: md5 for rel, md5 in (live.get("files", {}) if isinstance(live, dict) else {}).items() if rel not in ignored}
+        report = _tree_parity_report(_tree_repo_md5s(repo_dir), live_md5s)
+        report.update({
+            "repo_dir": entry["repo_dir"], "host": entry["host"], "live_dir": entry["live_dir"],
+            "live_manifest_sha": live.get("manifest_sha") if isinstance(live, dict) else None,
+        })
+        trees.append(report)
+
+    return redact({"results": results, "count": len(results), "trees": trees, "tree_count": len(trees)})
+
+
+# ---- act tools ----------------------------------------------------------------------------
+
+
+@mcp.tool()
+def room_action(cid: str, action: str, steps: Optional[str] = None, confirm: bool = False) -> dict[str, Any]:
+    """Act on a room. `action` is one of: continue, requeue, abandon, delete, run, stop, review
+    (posted to `/api/dash/room`), or merge, park, fix, overrule (posted to `/api/decide`, then
+    polled at `/api/decide/result?cid=` until its `id` changes; the result text is under `result`).
+    `delete` and `abandon` are destructive and require `confirm=True`; the rest run without it."""
+    destructive = action in ("delete", "abandon")
+    if destructive and not confirm:
+        return {"_error": f"action {action!r} on a room is destructive; call again with confirm=True"}
+
+    decide_actions = {"merge", "park", "fix", "overrule"}
+    if action in decide_actions:
+        before = _panel_get(f"/api/decide/result?cid={cid}")
+        before_id = before.get("id") if isinstance(before, dict) else None
+        posted = _panel_post("/api/decide", {"cid": cid, "action": action})
+        if isinstance(posted, dict) and "_error" in posted:
+            return redact(posted)
+        deadline = time.monotonic() + 30
+        result = None
+        while time.monotonic() < deadline:
+            polled = _panel_get(f"/api/decide/result?cid={cid}")
+            if isinstance(polled, dict) and polled.get("id") != before_id:
+                result = polled
+                break
+            time.sleep(1.5)
+        if result is None:
+            return redact({"_error": "timed out waiting for /api/decide/result to change", "posted": posted})
+        return redact({"result": result.get("result", result)})
+
+    body = {"action": action, "cid": cid}
+    if steps is not None:
+        body["steps"] = steps
+    return redact(_panel_post("/api/dash/room", body))
+
+
+@mcp.tool()
+def task_hold(project: str, task: str, who: str, hours: float = 4, why: str = "") -> dict[str, Any]:
+    """Take a task by hand: the rig opens no room on `project`/`task` while the hold lasts (the dispatcher, fix
+    rounds, heirs and resumes all refuse it) and its rig-started rooms still running are paused with a card note
+    "взято: <who> - <why>". Call it BEFORE you or another agent start working a task yourselves, and `task_release`
+    when done. `hours` is how long (default 4, at most 72); a forgotten hold lapses by itself. `who` names the holder
+    (your agent or person). A task already held by someone else is refused: release it first. Posted to
+    `/api/dash/task` (action `hold`)."""
+    if not (project and task and who):
+        return {"_error": "project, task and who are all required"}
+    return redact(_panel_post("/api/dash/task", {"action": "hold", "project": project, "task": task, "who": who,
+                                                 "hours": hours, "why": why}))
+
+
+@mcp.tool()
+def task_release(project: str, task: str) -> dict[str, Any]:
+    """Give a held task back to the rig (`task_hold`'s other half). Rooms paused by the hold stay paused: resume
+    them from the panel or with `room_action(cid, "continue")`. Posted to `/api/dash/task` (action `release`)."""
+    if not (project and task):
+        return {"_error": "project and task are required"}
+    return redact(_panel_post("/api/dash/task", {"action": "release", "project": project, "task": task}))
+
+
+@mcp.tool()
+def task_holds() -> dict[str, Any]:
+    """The tasks somebody took by hand and has not given back: `{"holds": [{project, task, who, why, since, until,
+    text}]}`, soonest end first; a hold on a whole project (`project_hold`) has task `*`. Expired holds are not listed. Read from `/api/dash/task-holds`."""
+    return redact(_panel_get("/api/dash/task-holds"))
+
+
+_LEVEL_ORDER = {"ok": 0, "warn": 1, "down": 2}
+
+
+def _quota_line(quota: dict[str, Any]) -> dict[str, Any]:
+    """One account of `/api/now`'s `quotas`: why it is spent (if it is), when that ends, and its windows."""
+    spent = quota.get("spent") or {}
+    windows = [_compact({"kind": w.get("kind"), "unit": w.get("unit"), "left": w.get("left"), "limit": w.get("limit"), "used": w.get("used"),
+                         "level": w.get("level"), "binding": True if w.get("binding") else None, "resets": _epoch_iso(w.get("reset"))})
+               for w in quota.get("windows") or [] if isinstance(w, dict)]
+    level = max([w.get("level", "ok") for w in windows] + (["down"] if spent else []), key=lambda v: _LEVEL_ORDER.get(v, 0))
+    return _compact({"provider": quota.get("provider"), "name": quota.get("name"), "level": level, "reason": quota.get("reason"),
+                     "why": spent.get("why"), "until": _epoch_iso(spent.get("until")) if spent.get("until") else "",
+                     "held": quota.get("held"), "windows": windows})
+
+
+def _now_room(row: dict[str, Any], reviewers: list[dict[str, Any]]) -> dict[str, Any]:
+    parent = row.get("review_parent") or {}
+    return _compact({
+        "room_id8": _c8(row.get("cid")), "task": row.get("task"), "project": row.get("project"), "queue": row.get("queue"), "model": row.get("model"),
+        "state": row.get("state"), "next_actor": row.get("next_actor"), "reason": row.get("reason"),
+        "silent_min": row.get("silent_min"), "stuck_in_min": row.get("stuck_in_min"), "steps": row.get("steps"), "budget": row.get("budget"),
+        "calls": row.get("calls"), "rig_owned": row.get("rig_owned"), "note": row.get("note"), "error": row.get("error"),
+        "review_of": _c8(row.get("review_of")),
+        "review_parent": {"room_id8": _c8(parent.get("cid")), "task": parent.get("task"), "state": parent.get("state")} if parent else None,
+        "reviews": [_brief_review(x) for x in row.get("reviews") or []],
+        "reviewer": [_compact({"room_id8": _c8(r.get("cid")), "state": r.get("state"), "reason": r.get("reason"), "live": r.get("live"),
+                               "silent_min": r.get("silent_min")}) for r in reviewers],
+    })
+
+
+@mcp.tool()
+def now() -> dict[str, Any]:
+    """The panel's "Зараз" view, condensed (`GET /api/now`): `weather` (live / asks / quiet / working / reviews / stuck counts and
+    the finished/error/paused tally), `why` (the dispatcher's last verdict: code, detail, how old, active vs max), `health`
+    chips, `rooms` (the LIVE rooms only, each with its `reviewer` line, or `review_parent` when it is the reviewer), `quotas`
+    (one row per account: level, why it is spent, until when, its windows), `holds` (tasks taken by hand), `queue` (pool and
+    open-task counts, ready tasks), `inbox` counts, failed `units`, the `day` summary lines. Rooms that are not live are
+    counted in `weather.other`; read them with `rooms()`."""
+    data = _panel_get("/api/now")
+    if not isinstance(data, dict) or "_error" in data or data.get("error"):
+        return redact(data if isinstance(data, dict) else {"_error": "the panel answered something that is not an object"})
+    all_rows = _rows_of(data.get("rooms"))
+    live = [r for r in all_rows if r.get("live")]
+    queue = data.get("queue") or {}
+    out = {
+        "at": _epoch_iso(data.get("at")),
+        "weather": data.get("weather") or {},
+        "why": data.get("why") or {},
+        "health": data.get("health") or [],
+        "rooms": [_now_room(r, [x for x in all_rows if x.get("review_of") and _c8(x.get("review_of")) == _c8(r.get("cid"))]) for r in live],
+        "quotas": [_quota_line(q) for q in data.get("quotas") or [] if isinstance(q, dict)],
+        "holds": data.get("holds") or [],
+        "queue": _compact({"pool": queue.get("pool"), "open": queue.get("open"), "ready": queue.get("ready"),
+                           "held_groups": len(queue.get("held") or [])}),
+        "inbox": data.get("inbox"), "inbox_gaveup": data.get("inbox_gaveup"),
+        "units": data.get("units") or {},
+        "day": (data.get("day") or {}).get("summary") or [],
+        "errors": data.get("errors") or {},
+    }
+    return redact(out)
+
+
+def _inbox_card(card: dict[str, Any]) -> dict[str, Any]:
+    reason = card.get("reason") or {}
+    given = reason.get("vars") or {}
+    said = sorted((v for v in given.values() if isinstance(v, str) and v), key=len, reverse=True)
+    human = (given.get("why") if isinstance(given.get("why"), str) else "") or (given.get("reason") if isinstance(given.get("reason"), str) else "") \
+        or (said[0] if said else "") or card.get("why") or reason.get("code") or ""
+    actions = card.get("actions") or []
+    return _compact({
+        "id": card.get("id"), "kind": card.get("kind"), "group": card.get("group"), "project": card.get("project"), "task": card.get("task"),
+        "room_id8": _c8(card.get("room")), "room_status": card.get("room_status"), "waiting_min": card.get("waiting_min"),
+        "code": reason.get("code") or card.get("state"), "reason": human[:400], "blocked_on": card.get("blocked_on"),
+        "rounds": card.get("rounds") or None, "working": True if card.get("working") else None,
+        "actions": [a.get("key") for a in actions if isinstance(a, dict) and a.get("on")],
+        "blocked_actions": {a.get("key"): a.get("off") or a.get("why") or "" for a in actions if isinstance(a, dict) and not a.get("on")},
+        "assumptions": len(card.get("assumptions") or []) or None,
+    })
+
+
+@mcp.tool()
+def inbox() -> dict[str, Any]:
+    """What waits for the owner (`GET /api/inbox`, the "Потребує мене" page): `cards` (merge / decide / ask / gave-up items:
+    project, task, room_id8, `code`, the human `reason`, `waiting_min`, `actions` that can be taken now and `blocked_actions` with
+    why not), `info` (assumptions and notes, same shape, `assumptions` = how many), `rig` (tasks that are the rig's turn, not
+    the owner's), `groups` counts and the `open` task counts by state."""
+    data = _panel_get("/api/inbox")
+    if not isinstance(data, dict) or "_error" in data or data.get("error"):
+        return redact(data if isinstance(data, dict) else {"_error": "the panel answered something that is not an object"})
+    return redact({
+        "cards": [_inbox_card(c) for c in data.get("cards") or [] if isinstance(c, dict)],
+        "info": [_inbox_card(c) for c in data.get("info") or [] if isinstance(c, dict)],
+        "rig": [_compact({"project": r.get("project"), "task": r.get("task"), "state": r.get("state"), "code": (r.get("reason") or {}).get("code"),
+                          "room_id8": _c8(r.get("room"))}) for r in data.get("rig") or [] if isinstance(r, dict)],
+        "groups": data.get("groups") or {}, "count": data.get("count"), "open": data.get("open") or {},
+    })
+
+
+def _task_not_eligible(project: str, task: dict[str, Any]) -> list[dict[str, Any]]:
+    """The reasons one open task of `/api/dash/tasks` gives for not getting a room: the owner hold (park, ladder, taken by hand ...), the
+    file's own `blocked_on` / `depends_on`, the gate that judged it. Empty when the list says nothing against it."""
+    why: list[dict[str, Any]] = []
+    hold = task.get("owner_hold") or {}
+    if hold:
+        why.append({"code": hold.get("kind") or "owner_hold", "why": hold.get("reason") or ""})
+    if task.get("blocked_on"):
+        why.append({"code": "blocked_on", "why": str(task["blocked_on"])[:300]})
+    if task.get("depends_on"):
+        why.append({"code": "depends_on", "why": str(task["depends_on"])[:300]})
+    cause = task.get("cause") or {}
+    if cause.get("why"):
+        why.append({"code": "cause:" + str(cause.get("gate") or cause.get("kind") or ""), "why": str(cause["why"])[:300]})
+    return why
+
+
+@mcp.tool()
+def dispatch_why(project: Optional[str] = None) -> dict[str, Any]:
+    """Why the dispatcher opens no room: the answer the panel already holds, no new source. `last` is rig-autodispatch's last decision
+    (`/api/now` `why`: code, detail, age, active/max), `pool` the counts (eligible / held / other / open), `ready` the tasks it would
+    take, `held_groups` its decision table (project, code, category, the human `line`, `unblock`, `count`, up to three example `tasks`),
+    and `tasks` every open task of `GET /api/dash/tasks` that something holds, with its reasons (owner hold, blocked_on, depends_on,
+    gate). The dispatcher names only three tasks per group: `held_groups[].count` can be larger than the tasks listed here.
+    `project` narrows all of it (`components/pie-js` or `pie-js`)."""
+    data = _panel_get("/api/now")
+    if not isinstance(data, dict) or "_error" in data or data.get("error"):
+        return redact(data if isinstance(data, dict) else {"_error": "the panel answered something that is not an object"})
+    board = _panel_get("/api/dash/tasks")
+    queue = data.get("queue") or {}
+    out: dict[str, Any] = {
+        "last": data.get("why") or {},
+        "pool": queue.get("pool") or {},
+        "ready": [r for r in queue.get("ready") or [] if isinstance(r, dict) and _project_matches(project, r.get("project"))],
+        "held_groups": [_compact({k: g.get(k) for k in ("project", "code", "category", "line", "unblock", "raw", "count", "tasks")})
+                        for g in queue.get("held") or [] if isinstance(g, dict) and _project_matches(project, g.get("project"))],
+    }
+    tasks_out = []
+    if isinstance(board, dict) and "_error" not in board:
+        for name, entry in board.items():
+            if not isinstance(entry, dict) or not _project_matches(project, name):
+                continue
+            for task in entry.get("open") or []:
+                reasons = _task_not_eligible(name, task) if isinstance(task, dict) else []
+                if reasons:
+                    tasks_out.append({"project": name, "task": task.get("id"), "severity": task.get("severity"), "why": reasons})
+    else:
+        out["tasks_error"] = (board or {}).get("_error", "no /api/dash/tasks answer") if isinstance(board, dict) else "no /api/dash/tasks answer"
+    out["tasks"] = tasks_out
+    return redact(out)
+
+
+@mcp.tool()
+def parks(project: Optional[str] = None, include_lifted: bool = False, include_closed: bool = False) -> dict[str, Any]:
+    """The tasks parked for the owner (`GET /api/dash/task-parks`, the store `task-parks.json`): `{"parks": [{project, task, kind, why,
+    cid, branch, at, active, holds, reason, closed, closed_why}]}`, newest first. `active` is true while the park is what holds the task; a
+    park the owner lifted (`cleared_on`, an edit of the brief, a later approval) stays in the store and is listed only with `include_lifted=True`.
+    A park whose task is done or gone is `closed` (`closed_why` "task done" / "task gone") and is listed only with `include_closed=True`.
+    `holds` is the kind that holds the task now (may be another cause), `reason` its sentence."""
+    data = _panel_get("/api/dash/task-parks" + ("?include_closed=1" if include_closed else ""))
+    if not isinstance(data, dict) or "_error" in data or data.get("error"):
+        return redact(data if isinstance(data, dict) else {"_error": "the panel answered something that is not an object"})
+    rows = [p for p in data.get("parks") or [] if isinstance(p, dict) and _project_matches(project, p.get("project"))
+            and (include_closed if p.get("closed") else (include_lifted or p.get("active")))]
+    for p in rows:
+        p["at_iso"] = _epoch_iso(p.get("at")) if p.get("at") else ""
+        p["room_id8"] = _c8(p.get("cid"))
+    return redact({"parks": rows, "count": len(rows)})
+
+
+@mcp.tool()
+def autodispatch_mode(mode: str) -> dict[str, Any]:
+    """Set rig-autodispatch's mode: "off" (read nothing, do nothing), "dry" (decide and log,
+    dispatch nothing) or "on" (actually dispatch). Writes the settings registry's `dispatch.mode`
+    through the panel, the same door the /settings page uses, so the change lands in its history
+    (who: mcp) and the owner can undo it there."""
+    if mode not in ("off", "dry", "on"):
+        return {"_error": f"mode must be off|dry|on, got {mode!r}"}
+    return redact(_panel_post("/api/dash/settings", {"values": {"dispatch.mode": mode}, "who": "mcp"}))
+
+
+_STAGE_DIR = "/tmp/rig-ops-stage"
+
+
+@mcp.tool()
+def run_patch(script_path: str, host: str, args: Optional[list[str]] = None, confirm: bool = False) -> dict[str, Any]:
+    """Run a repo `rig/.<slug>.py` patch script on `host` by piping it to `python3 -`. If the
+    script reads sibling files with a relative path (e.g. `../devtools-stacks/litellm/x.py`), those
+    are staged first under /tmp/rig-ops-stage/ on the target host with the same relative layout, so
+    the script's own path arithmetic still resolves. Returns the script's own output plus the md5
+    of whatever it names as its target (best-effort, from a trailing `path` argument or the
+    script's own printed md5). Scripts that only print "already installed"/"nothing to do" without
+    writing anything do not need `confirm`; anything that writes needs `confirm=True`."""
+    local_path = (REPO_ROOT / script_path.lstrip("/")).resolve()
+    if REPO_ROOT not in local_path.parents and local_path != REPO_ROOT:
+        return {"_error": f"{script_path!r} is not inside the repo"}
+    if not local_path.exists():
+        return {"_error": f"no such file: {local_path}"}
+    text = local_path.read_text(encoding="utf-8")
+
+    # Find `../`-relative imports/opens so their sources can be staged alongside the script.
+    sibling_refs = set(re.findall(r"""['"](\.\./[\w./-]+)['"]""", text))
+    stage_root = f"{_STAGE_DIR}/{local_path.stem}"
+    stage_script = [f"mkdir -p {stage_root}"]
+    for ref in sibling_refs:
+        src = (local_path.parent / ref).resolve()
+        if REPO_ROOT not in src.parents:
+            continue
+        rel_from_stage = ref  # same relative path, resolved from stage_root the same way
+        dest = (Path(stage_root) / rel_from_stage).resolve()
+        stage_script.append(f"mkdir -p {json.dumps(str(dest.parent))}")
+        if src.exists():
+            content = src.read_text(encoding="utf-8", errors="replace")
+            marker = f"__RIGOPS_EOF_{hashlib.md5(str(dest).encode()).hexdigest()[:8]}__"
+            stage_script.append(f"cat > {json.dumps(str(dest))} << '{marker}'\n{content}\n{marker}")
+
+    dest_script_path = f"{stage_root}/{local_path.name}"
+    marker = f"__RIGOPS_EOF_SCRIPT_{hashlib.md5(str(local_path).encode()).hexdigest()[:8]}__"
+    stage_script.append(f"cat > {json.dumps(dest_script_path)} << '{marker}'\n{text}\n{marker}")
+
+    if not confirm:
+        # Detect whether the script is likely to write anything by looking for its own idempotency
+        # markers; if uncertain, require confirm anyway.
+        looks_readonly = bool(re.search(r"already installed|nothing to do", text))
+        if not looks_readonly:
+            return {"_error": "run_patch may write; call again with confirm=True (idempotent, "
+                               "read-checking scripts still run once without writing when they "
+                               "detect they're already installed)"}
+
+    stage_result = run_remote(host, "\n".join(stage_script) + "\n", interpreter="bash", timeout=30)
+    if stage_result["exit_code"] != 0:
+        return redact({"_error": "staging failed", **stage_result})
+
+    args_str = " ".join(json.dumps(a) for a in (args or []))
+    run_result = run_remote(
+        host, f"cd {json.dumps(stage_root)} && python3 {json.dumps(local_path.name)} {args_str}\n",
+        interpreter="bash", timeout=120,
+    )
+
+    target_md5 = None
+    if args:
+        md5_check = run_remote(host, f"md5sum {json.dumps(args[0])} 2>/dev/null\n", interpreter="bash", timeout=15)
+        if md5_check["exit_code"] == 0 and md5_check["stdout"].strip():
+            target_md5 = md5_check["stdout"].split()[0]
+
+    return redact({**run_result, "staged_at": stage_root, "target_md5": target_md5})
+
+
+@mcp.tool()
+def sh(host: str, script: str, timeout: int = 120, confirm: bool = False) -> dict[str, Any]:
+    """Escape hatch: pipe arbitrary bash to `host` (one of: """ + ", ".join(sorted(HOSTS)) + """).
+    A read-only script runs immediately. A script containing an obviously mutating command (rm,
+    systemctl stop/restart, docker rm/restart/stop/kill, pct/qm stop/shutdown/destroy, git reset/
+    checkout/stash, a `>` redirect, sed -i, mv, kill) requires confirm=True — it is refused
+    otherwise, naming the pattern that matched."""
+    matched = _looks_mutating(script)
+    if matched and not confirm:
+        return {"_error": f"script looks mutating (matched {matched!r}); call again with confirm=True"}
+    return redact(run_remote(host, script, interpreter="bash", timeout=timeout))
+
+
+# --------------------------------------------------------------------------------------------
+# Proposals: task drafts in this same repo's docs/TASKS/ (proposed/ = draft, docs/TASKS/<id>.md =
+# queued for rig-autodispatch, done/ = closed). See .claude/skills/rig-proposals/SKILL.md (on
+# origin/main) for the full policy this only mechanises. Everything here runs local `git` against
+# REPO_ROOT (this repo checkout, e.g. ~/Domains/free-llm) — no ssh, no host. Reads go straight to
+# origin/main (the local checkout "lags and is dirty" per that skill); writes go through a detached
+# temp worktree on origin/main, committed and pushed there, never in the local checkout.
+# --------------------------------------------------------------------------------------------
+
+_PROPOSAL_DIRS = {"proposed": "docs/TASKS/proposed", "queued": "docs/TASKS", "done": "docs/TASKS/done"}
+_REQUIRED_FRONTMATTER_KEYS = {"id", "evidence", "acceptance"}
+
+
+def _git_local(args: list[str], cwd: Optional[str] = None, timeout: int = 30) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args], cwd=cwd or str(REPO_ROOT), capture_output=True, text=True, timeout=timeout,
+    )
+
+
+def _fetch_origin_main() -> None:
+    _git_local(["fetch", "-q", "origin", "main"])
+
+
+def _show_origin(path: str) -> Optional[str]:
+    r = _git_local(["show", f"origin/main:{path}"])
+    return r.stdout if r.returncode == 0 else None
+
+
+def _ls_tree_origin(dirpath: str) -> list[str]:
+    """Immediate .md children of dirpath on origin/main (non-recursive, so docs/TASKS itself does
+    not also pick up proposed/'s or done/'s contents — those are subdirectory tree entries, which
+    don't end in .md)."""
+    r = _git_local(["ls-tree", "--name-only", "origin/main", "--", dirpath.rstrip("/") + "/"])
+    if r.returncode != 0:
+        return []
+    return [line for line in r.stdout.splitlines() if line.endswith(".md")]
+
+
+def _parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
+    """The front matter as a dict (dates stay the text they were written as) and the body; ({}, text)
+    when there is none — callers treat an empty dict as "no usable frontmatter"."""
+    return _taskfile.parse(text)
+
+
+def _first_h1(body: str) -> str:
+    for line in body.splitlines():
+        line = line.strip()
+        if line.startswith("# "):
+            return line[2:].strip()
+    return ""
+
+
+def _load_proposal(pid: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """Finds `pid` in whichever of proposed/queued/done currently has it, on origin/main. Returns
+    (state, repo-relative path, full file text); all None if it isn't in any of the three."""
+    _fetch_origin_main()
+    for state, d in _PROPOSAL_DIRS.items():
+        path = f"{d}/{pid}.md"
+        text = _show_origin(path)
+        if text is not None:
+            return state, path, text
+    return None, None, None
+
+
+def _validate_frontmatter(fm: dict[str, Any], expected_id: str) -> Optional[str]:
+    missing = _REQUIRED_FRONTMATTER_KEYS - set(fm)
+    if missing:
+        return f"frontmatter missing required key(s): {sorted(missing)}"
+    if fm.get("id") != expected_id:
+        return f"frontmatter id {fm.get('id')!r} does not match {expected_id!r}; id must stay stable"
+    return None
+
+
+def _with_temp_worktree(fn):
+    """Fetch origin/main, add a detached temp worktree on it, hand its filesystem path to `fn`, and
+    always remove the worktree afterward — whether `fn` succeeds, returns an error dict, or
+    raises. The local checkout (REPO_ROOT itself) is never touched."""
+    _fetch_origin_main()
+    tmp = tempfile.mkdtemp(prefix="rig-ops-proposal-")
+    add = _git_local(["worktree", "add", "--detach", "-q", tmp, "origin/main"])
+    if add.returncode != 0:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return {"_error": "git worktree add failed", "stderr": truncate(add.stderr)}
+    try:
+        return fn(tmp)
+    finally:
+        _git_local(["worktree", "remove", "--force", tmp])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@mcp.tool()
+def proposals(state: str = "proposed", area: Optional[str] = None, author: Optional[str] = None,
+              severity: Optional[str] = None) -> dict[str, Any]:
+    """List proposal-state task files from origin/main. `state` is "proposed" (drafts awaiting
+    triage), "queued" (docs/TASKS' own top level — what rig-autodispatch picks up) or "done"
+    (closed, with a verdict). Returns a compact table sorted by severity then age: id, severity,
+    generated_by, proposed_on, and "problem" (the file's own H1 heading, which is the one-line
+    problem sentence a human should read instead of the whole file).
+    Filters: `area` matches the id's `rig-<area>-`/`<area>-` prefix or its `project:` frontmatter;
+    `author` matches the start of `generated_by` (e.g. "owner" catches owner/owner-request/
+    owner-report); `severity` matches exactly."""
+    if state not in _PROPOSAL_DIRS:
+        return {"_error": f"state must be one of {sorted(_PROPOSAL_DIRS)}"}
+    _fetch_origin_main()
+    rows = []
+    for path in _ls_tree_origin(_PROPOSAL_DIRS[state]):
+        pid = Path(path).stem
+        text = _show_origin(path)
+        if text is None:
+            continue
+        fm, body = _parse_frontmatter(text)
+        if area and not (pid.startswith(f"rig-{area}-") or pid.startswith(f"{area}-")
+                          or fm.get("project") == area):
+            continue
+        if author and not str(fm.get("generated_by", "")).startswith(author):
+            continue
+        if severity and fm.get("severity") != severity:
+            continue
+        rows.append({
+            "id": pid,
+            "severity": fm.get("severity", ""),
+            "generated_by": fm.get("generated_by", ""),
+            "proposed_on": fm.get("proposed_on", ""),
+            "problem": _first_h1(body) or pid,
+        })
+    rows.sort(key=lambda r: (_taskfile.severity_rank(r["severity"], 9),r["proposed_on"] or ""))
+    return redact({"state": state, "rows": rows, "count": len(rows)})
+
+
+@mcp.tool()
+def proposal(id: str) -> dict[str, Any]:
+    """One proposal's full text (from origin/main, wherever it currently lives — proposed/, queued
+    or done) plus its frontmatter parsed as a dict."""
+    state, path, text = _load_proposal(id)
+    if text is None:
+        return {"_error": f"no proposal {id!r} in proposed/, docs/TASKS/ or done/ on origin/main"}
+    fm, _body = _parse_frontmatter(text)
+    return redact({"id": id, "state": state, "path": path, "frontmatter": fm, "text": text})
+
+
+@mcp.tool()
+def proposal_edit(id: str, new_text: str, message: str) -> dict[str, Any]:
+    """Replace one proposal's file content in place (wherever it currently lives), through a temp
+    worktree on origin/main: write, commit `message`, push to origin main. Refuses if `new_text`'s
+    frontmatter doesn't parse, drops `id`/`evidence`/`acceptance`, or changes `id` — the id must
+    stay stable; rename by superseding instead. Returns the pushed commit hash."""
+    fm, _ = _parse_frontmatter(new_text)
+    if not fm:
+        return {"_error": "new_text has no parseable frontmatter"}
+    err = _validate_frontmatter(fm, id)
+    if err:
+        return {"_error": err}
+    _state, path, old_text = _load_proposal(id)
+    if path is None:
+        return {"_error": f"no existing proposal {id!r} to edit"}
+    if old_text == new_text:
+        return {"_error": "new_text is identical to what's already on origin/main; nothing to commit"}
+
+    def _do(wt: str) -> dict[str, Any]:
+        full = os.path.join(wt, path)
+        with open(full, "w", encoding="utf-8", newline="\n") as f:
+            f.write(new_text)
+        for args in (["add", path], ["commit", "-m", message], ["push", "origin", "HEAD:main"]):
+            r = _git_local(args, cwd=wt)
+            if r.returncode != 0:
+                return {"_error": f"git {args[0]} failed", "stderr": truncate(r.stderr)}
+        rev = _git_local(["rev-parse", "HEAD"], cwd=wt).stdout.strip()
+        return {"commit": rev, "path": path}
+
+    return redact(_with_temp_worktree(_do))
+
+
+@mcp.tool()
+def proposal_decide(id: str, decision: str, outcome: str, superseded_by: Optional[str] = None,
+                     confirm: bool = False) -> dict[str, Any]:
+    """Act on one proposal through a temp worktree on origin/main (commit + push):
+    "promote" `git mv`s proposed/<id>.md to docs/TASKS/<id>.md unchanged, so rig-autodispatch picks
+    it up. "done"/"rejected"/"superseded" `git mv` it to docs/TASKS/done/<id>.md and set its
+    frontmatter `status` to the decision and `outcome` to the given text (`superseded` also needs
+    `superseded_by`). Refuses "rejected" on an owner-authored draft (`generated_by` starting with
+    "owner") unless `confirm=True` — ask the owner instead of rejecting their own request quietly.
+    Returns the pushed commit hash."""
+    if decision not in ("promote", "done", "rejected", "superseded"):
+        return {"_error": "decision must be one of promote|done|rejected|superseded"}
+    if decision == "superseded" and not superseded_by:
+        return {"_error": "decision=superseded needs superseded_by"}
+    state, path, text = _load_proposal(id)
+    if text is None:
+        return {"_error": f"no proposal {id!r} found"}
+    fm, body = _parse_frontmatter(text)
+
+    if decision == "rejected" and str(fm.get("generated_by", "")).startswith("owner") and not confirm:
+        return {
+            "_error": f"refusing to reject an owner-authored draft (generated_by="
+                      f"{fm.get('generated_by')!r}) without confirm=True — ask the owner instead",
+        }
+    if decision == "promote" and state != "proposed":
+        return {"_error": f"{id!r} is not in proposed/ (state={state}); only a draft can be promoted"}
+
+    if decision == "promote":
+        dest = f"docs/TASKS/{id}.md"
+        new_text = None  # unchanged
+    else:
+        new_text = _taskfile.set_fields(text, {"status": decision, "outcome": outcome,
+                                               "superseded_by": superseded_by if decision == "superseded" else None})
+        dest = f"docs/TASKS/done/{id}.md"
+
+    def _do(wt: str) -> dict[str, Any]:
+        mv = _git_local(["mv", path, dest], cwd=wt)
+        if mv.returncode != 0:
+            return {"_error": "git mv failed", "stderr": truncate(mv.stderr)}
+        if new_text is not None:
+            with open(os.path.join(wt, dest), "w", encoding="utf-8", newline="\n") as f:
+                f.write(new_text)
+            add = _git_local(["add", dest], cwd=wt)
+            if add.returncode != 0:
+                return {"_error": "git add failed", "stderr": truncate(add.stderr)}
+        commit_msg = f"triage: {decision} {id}"
+        for args in (["commit", "-m", commit_msg], ["push", "origin", "HEAD:main"]):
+            r = _git_local(args, cwd=wt)
+            if r.returncode != 0:
+                return {"_error": f"git {args[0]} failed", "stderr": truncate(r.stderr)}
+        rev = _git_local(["rev-parse", "HEAD"], cwd=wt).stdout.strip()
+        return {"commit": rev, "from": path, "to": dest}
+
+    return redact(_with_temp_worktree(_do))
+
+
+@mcp.tool()
+def proposals_search(text: str) -> dict[str, Any]:
+    """Grep `text` (case-insensitive) across every proposal in proposed/, queued and done on
+    origin/main, to spot duplicates before triaging one. Returns matching ids grouped by state."""
+    _fetch_origin_main()
+    out: dict[str, list[str]] = {}
+    needle = text.lower()
+    for state, d in _PROPOSAL_DIRS.items():
+        ids = []
+        for path in _ls_tree_origin(d):
+            body = _show_origin(path) or ""
+            if needle in body.lower():
+                ids.append(Path(path).stem)
+        out[state] = ids
+    return redact(out)
+
+
+@mcp.tool()
+def project_hold(project: str, who: str, hours: float = 4, why: str = "", pause_rooms: bool = False) -> dict[str, Any]:
+    """Stop a whole project: the rig opens no room in `project` while the hold lasts (the dispatcher skips it with
+    one line, and fix rounds, heirs and resumes refuse every task of it), the same hold as `task_hold` over every
+    task at once. Use it to take a project by hand or to freeze it without turning dispatch off for the rig. With
+    `pause_rooms=True` the rig-started rooms already running there are paused too (card note; reviewers and rooms
+    you started yourself are not); by default they run on. `hours` defaults to 4, at most 72; it lapses by itself.
+    A project already held by someone else is refused. Posted to `/api/dash/project` (action `hold`); it shows in
+    `task_holds()` with task `*`. `project_release` gives it back."""
+    if not (project and who):
+        return {"_error": "project and who are both required"}
+    return redact(_panel_post("/api/dash/project", {"action": "hold", "project": project, "who": who, "hours": hours,
+                                                    "why": why, "pause_rooms": bool(pause_rooms)}))
+
+
+@mcp.tool()
+def project_release(project: str) -> dict[str, Any]:
+    """Give a held project back (`project_hold`'s other half). Rooms the hold paused stay paused: resume them from
+    the panel or with `room_action(cid, "continue")`. Posted to `/api/dash/project` (action `release`)."""
+    if not project:
+        return {"_error": "project is required"}
+    return redact(_panel_post("/api/dash/project", {"action": "release", "project": project}))
+
+
+@mcp.tool()
+def automerge_reset(project: str, who: str = "owner") -> dict[str, Any]:
+    """Reset a project's auto-merge breaker. The breaker trips when the project's base goes red with failures an automatic merge added, or when
+    the owner reverts an automatic merge from its card; while it is tripped every mergeable task of the project is an owner merge card with the
+    reason. It also clears itself when the base is green on a later head, so a reset is for the owner who has looked and decided to let
+    auto-merge go on. Answers `{"ok": true, "reset": <the trip that was in force, or null when there was none>}`. Posted to `/api/dash/project`
+    (action `automerge_reset`). Not a task hold: `project_hold` and `project_release` are about rooms."""
+    if not project:
+        return {"_error": "project is required"}
+    return redact(_panel_post("/api/dash/project", {"action": "automerge_reset", "project": project, "who": who or "owner"}))
+
+
+if __name__ == "__main__":
+    mcp.run()

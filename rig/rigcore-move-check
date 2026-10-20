@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Prove a `rigcore` move step changed no behaviour (design section 4.1,
+docs/research/2026-09-29-rig-core-module-design.md).
+
+    rig/rigcore-move-check <base-ref>                    # the bridge.py track (unchanged)
+    rig/rigcore-move-check <base-ref> --source review-server   # a step that moved from review-server too
+    rig/rigcore-move-check <base-ref> --source rig-autodispatch   # ... or from the dispatcher (both flags may be given)
+    rig/rigcore-move-check <base-ref> --package modelplan      # the model planner's package (design 2.4 of
+                                                               # docs/research/2026-10-12-model-plan-split-design.md): the same proof
+                                                               # for devtools-stacks/litellm/model-plan -> .../litellm/modelplan/
+    rig/rigcore-move-check <base-ref> --package modelplan      # the model planner's package: devtools-stacks/litellm/model-plan
+                                                               # out of, devtools-stacks/litellm/modelplan/ into
+
+Every top-level def/class/constant of bridge.py at `base-ref` (and of `review-server` at the same
+ref, only with `--source review-server` - `rig-core-2026-09-29-the-move-tool-refuses-any-source-
+file-but-bridge-py` made it a second legal move source, but review-server and bridge.py legitimately
+share several same-named, independent duplicates by design (section 1.2's own list: `render_outcome_
+section`, `latinize`, `cached`, `tag_fit`, ...) - checking review-server unconditionally would flag
+every one of those as "defined twice", which is not what a step that never touched review-server at
+all needs to prove) must exist exactly once across the current bridge.py, (with `--source review-
+server`) the current review-server, plus every file under devtools-stacks/rig-core/rigcore/,
+AST-equal once `_<alias>.name` is normalised back to `name` (never a bare leading-underscore name in
+general - only a real `rigcore` alias, `_legacy` or `_legacy_panel`, so neither source's own private
+globals are ever mistaken for one). Also fails if current bridge.py (or, with `--source review-
+server`, current review-server) defines a top-level name base did not have - a move adds only
+imports, `__all__`, re-export lines and the `_legacy`/`_legacy_panel` binding, never new logic.
+
+Exits 0 and prints nothing on success; exits 1 and lists every problem otherwise.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                                 "devtools-stacks", "rig-core"))
+import _movelib  # noqa: E402
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    extra_sources = ()
+    package_name, package_root = "rigcore", None
+    rest = list(argv)
+    argv = []
+    while rest:
+        arg = rest.pop(0)
+        if arg == "--source" and rest and rest[0] in ("review-server", "rig-autodispatch"):
+            extra_sources += (_movelib.REVIEW_SERVER_PATH if rest.pop(0) == "review-server" else _movelib.AUTODISPATCH_PATH,)
+        elif arg == "--package" and rest:
+            package_name = rest.pop(0)
+        elif arg == "--package-root" and rest:
+            package_root = rest.pop(0)
+        else:
+            argv.append(arg)
+    if len(argv) != 1:
+        print(__doc__)
+        return 2
+    base_ref = argv[0]
+    try:
+        package = _movelib.package_for_cli(package_name, package_root)
+        problems = _movelib.check_move(base_ref, extra_source_paths=extra_sources, package=package,
+                                       primary_source=_movelib.default_source_for(package))
+    except _movelib.MoveError as exc:
+        print("rigcore-move-check: %s" % exc, file=sys.stderr)
+        return 2
+    if not problems:
+        print("rigcore-move-check: OK against %s" % base_ref)
+        return 0
+    print("rigcore-move-check: %d problem(s) against %s" % (len(problems), base_ref), file=sys.stderr)
+    for p in problems:
+        print("  - %s" % p, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
