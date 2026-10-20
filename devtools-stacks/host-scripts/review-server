@@ -2065,6 +2065,11 @@ class Handler(BaseHTTPRequestHandler):
             # request directory only - the page polls it every few seconds after a Save.
             body, status = provider_request_status(str((query.get("request") or [""])[0]))
             return self._json(body, status)
+        if parts.path == "/api/dash/models":
+            # Every model of every provider as one table (rigcore.panel.allmodels): asked when the page's "Models" fold is opened,
+            # filtered, sorted and sliced by the query. Route wiring only.
+            body, status = dash_all_models(query)
+            return self._json(body, status)
         if parts.path == "/api/dash/provider-models":
             # One provider's models, joined (rigcore.panel.models): asked when its card's fold is opened. Route wiring only.
             body, status = dash_provider_models(str((query.get("provider") or [""])[0]))

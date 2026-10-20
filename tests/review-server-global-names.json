@@ -301,6 +301,7 @@
 "conversation_confirmed_gone": "function",
 "crlf_only_dirt": "function",
 "dash_accounts": "function",
+"dash_all_models": "function",
 "dash_catalogue": "function",
 "dash_demos": "function",
 "dash_groups": "function",

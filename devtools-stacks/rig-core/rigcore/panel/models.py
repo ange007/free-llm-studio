@@ -67,6 +67,32 @@ def heads_of(text):
     return out
 
 
+def config_aliases(text):
+    """`[{alias, route, api_base, kind, lane, pos}]` - every `model_list` entry that has a route, with what its name is to a client.
+
+    `kind`: `lane` (a name that has fallback links, or that several deployments share: the gateway picks the head and falls back by
+    itself; `pos` is `head`), `link` (`<lane>-fb<n>`: asks that one deployment, the rest of the lane behind it; `pos` is `fb<n>`) or
+    `own` (a name of its own for one model, no lane around it). `lane` is the lane a link or a head belongs to. Read from the written
+    `config.yaml` text alone: no name is known to this function, the shape of the chains says it."""
+    entries = [d for d in _entries(text) if d["route"]]
+    count = {}
+    for d in entries:
+        count[d["alias"]] = count.get(d["alias"], 0) + 1
+    lanes = {name for name, n in count.items() if n > 1}
+    lanes |= {LANE_SUFFIX.sub("", name) for name in count if LANE_SUFFIX.sub("", name) != name and LANE_SUFFIX.sub("", name) in count}
+    out = []
+    for d in entries:
+        alias, base = d["alias"], LANE_SUFFIX.sub("", d["alias"])
+        if alias in lanes:
+            kind, lane, pos = "lane", alias, "head"
+        elif base != alias and base in lanes:
+            kind, lane, pos = "link", base, alias[len(base) + 1:]
+        else:
+            kind, lane, pos = "own", None, None
+        out.append(dict(d, kind=kind, lane=lane, pos=pos))
+    return out
+
+
 def lanes_by_model(item, deployments, lanes):
     """`{model id: [lane, ...]}` for one provider: the deployments whose route is `<prefix>/<id>` (and, when both name one, whose
     `api_base` is the provider's), counted only when the lane is one of `lanes` (the plan's own lane names)."""

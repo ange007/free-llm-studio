@@ -21,6 +21,7 @@ import rigcore.common.scrub as _scrub
 import rigcore.panel.stores as _stores
 import rigcore.panel.provider_state as _view
 import rigcore.panel.models as _models
+import rigcore.panel.allmodels as _all
 import rigcore.panel.lane_setting as _lanes
 import rigcore.panel.allowance as _allowance
 import rigcore.panel.dash_tables as _dash_tables
@@ -818,4 +819,63 @@ def dash_provider_models(provider):
     answer["plan_written"] = _mirror_json("plan-membership.json").get("written")
     return answer, 200
 
-__all__ = ['allowance_of', 'dash_accounts', 'dash_catalogue', 'dash_provider_models', 'dash_providers', 'last_chance_spend', 'lead_spend', 'provider_key', 'provider_key_block', 'provider_label', 'provider_request', 'provider_request_status', 'secret_names']
+
+def _aliases():
+    """The names the written config exposes (`models.config_aliases`), cached for five minutes: the file is large."""
+    def produce():
+        return _models.config_aliases(_fs.read_text(os.path.join(_legacy_panel.MIRROR, "config.yaml")))
+    return _legacy_panel.cached("all_models:aliases", 300, produce)
+
+
+def _build_all_models():
+    """The whole models table (`rigcore.panel.allmodels.build_table`): every provider the registry knows that has models in the catalogue,
+    each one `models.provider_models` (the join of catalogue, learned limits, plan lanes, health and written config) plus the names, tool
+    verdicts, latency, today's use and holds of the other mirrored files. Cached whole; each request only filters and slices it."""
+    registry, why = _registry()
+    if why:
+        return {"error": "no registry: %s" % why}
+    cards = dash_providers()
+    if cards.get("error"):
+        return {"error": cards["error"]}
+    cards = {row["id"]: row for row in cards.get("rows") or []}
+    now = time.time()
+    catalogue = _mirror_json("model-catalog.json")
+    plan = _mirror_json("plan-membership.json").get("providers") or {}
+    states = _mirror_json("providers-state.json").get("providers") or {}
+    limits, health = _mirror_json("model-limits.json"), _mirror_json("health.json").get("routes")
+    kinds, measured = _mirror_json("quota-state.json").get("kinds"), _mirror_json("measured-rating.json").get("models")
+    deployments = _deployments()
+    providers = []
+    for item in registry.get("providers") or []:
+        basket = allowance_of(item)
+        catalog = (catalogue.get("models") or {}).get(basket)
+        if not isinstance(catalog, list) or not catalog or item.get("id") not in cards:
+            continue
+        quota = (states.get(item["id"]) or {}).get("quota")
+        answer = _models.provider_models(
+            item, catalog, limits, plan.get(basket), health, deployments, now, kinds=kinds, free_account=_free_account(item),
+            flat=_view.flat_billing(item, quota), measured=measured)
+        providers.append({"item": item, "prow": cards[item["id"]], "answer": answer, "catalog": catalog})
+    usage = _dash_tables.usage_snapshot()
+    gateway = str(_legacy_panel.rigconf.get("LITELLM_URL", "") or "").strip().rstrip("/")
+    ctx = {"aliases": _aliases(), "bench": _mirror_json("bench-big.json"),
+           "latency": (_mirror_json("reliability.json").get("_latency") or {}).get("deployments") or {},
+           "usage_rows": {str(row.get("provider") or ""): row for row in usage.get("allowances") or []},
+           "holds": _allowance.holds_of(usage, now), "required": (catalogue.get("policy") or {}).get("require_tool_calls") or [],
+           "base_url": gateway + "/v1" if gateway else ""}
+    return _all.build_table(providers, ctx, now)
+
+
+def dash_all_models(query=None):
+    """`GET /api/dash/models`: every model of every provider in one table, grouped by provider, with its rating, price, tool-call verdict,
+    limits and today's use against them, status now, latency, lanes and the name to send as `model` (`rigcore.panel.allmodels`; the
+    page's "Models" fold). `query` is the request's `parse_qs`: provider, cost, available, tools, alias, inuse, active, min_rating, sort,
+    limit, offset. Returns (payload, status). Built once a minute for all requests; fetched when the fold is opened and a group's
+    "more" is pressed, so hundreds of models cost the page nothing until they are asked for."""
+    built = _legacy_panel.cached("all_models", 60, _build_all_models)
+    if built.get("error"):
+        return {"ok": False, "error": built["error"]}, 500
+    return _all.page(built, _all.params_of(query)), 200
+
+
+__all__ = ['allowance_of', 'dash_accounts', 'dash_all_models', 'dash_catalogue', 'dash_provider_models', 'dash_providers', 'last_chance_spend', 'lead_spend', 'provider_key', 'provider_key_block', 'provider_label', 'provider_request', 'provider_request_status', 'secret_names']
