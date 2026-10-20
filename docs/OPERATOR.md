@@ -1514,3 +1514,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: owner 2026-10-18, "we must not make better models lose their place"; on a request-billed or free request-limited route a cached
   prefix saves nothing (its latency is already in the speed rank).
 - Apply: a new route-metering unit needs a decision in `limits.UNIT_COUNTS_TOKENS` (a test fails until it has one).
+
+### The `/goal` judge is bounded, and a done-then-interrupted room is not resumed
+- Rule: the SDK's `/goal` judge never gets the whole transcript. `canvas_ui_tool._apply_goal_judge_bound` (a `rig-tools` patch, mounted into the
+  canvas) keeps its prompt under `GOAL_JUDGE_CHARS` (120,000 characters, `RIG_GOAL_JUDGE_CHARS` overrides it): a smaller transcript goes through
+  untouched; a larger one is judged on the condensed view the agent sees, each turn clipped to 4,000 characters, the first message and the newest turns kept.
+  `rigcore.room.resume_or_push` does not restart a room whose last word is `submit_task_outcome_v2 state=done` and whose goal ended `interrupted`
+  (or the run `error`) after it: that is the judge's end, and the room is read as finished for review. The bridge reads no goal status of its own;
+  `resume_or_push` (`/goal/resume`) is the one door that restarts an interrupted goal.
+- Why: room e13dab9e (2026-10-20) sent a 295k-token judge prompt (agent's own calls: 20-36k) through a lane whose links hold 262k: 13 tries of 240 s,
+  then `interrupted`. Seven rooms in 14 days had judge calls over 240k tokens (up to 984k).
+- Apply: the canvas patch needs `docker restart agent-canvas` on CT 109 (rig-tools is imported once at start; a restart interrupts running rooms:
+  do it when none is running). The rigcore half is `rig-core/install --ref <sha>`. Look for `[rig] goal judge: patched` in `docker logs agent-canvas` and
+  `[rig] goal judge: transcript N characters sent as M` when a room is bounded.
