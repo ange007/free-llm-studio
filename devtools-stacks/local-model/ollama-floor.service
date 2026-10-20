@@ -1,0 +1,16 @@
+[Unit]
+Description=Refuse Ollama model loads that would leave the host short of memory
+After=ollama.service
+Wants=ollama.service
+
+[Service]
+ExecStart=/usr/local/bin/ollama-floor
+# Overrides go in /etc/default/ollama-floor (OLLAMA_FLOOR_MB, OLLAMA_FLOOR_OVERHEAD_MB, ...).
+EnvironmentFile=-/etc/default/ollama-floor
+Restart=always
+RestartSec=3
+# The guard holds no model and buffers no response; if it ever grows, something is wrong with it.
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

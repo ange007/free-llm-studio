@@ -1,0 +1,12 @@
+{
+ "ok": true,
+ "provider": "llm7",
+ "action": "apply",
+ "written": 1788975261,
+ "did": [
+  "policy: capacity=1200",
+  "discovery: bash: line 1: provider-discover: command not found",
+  "a plan was proposed; `model-plan --apply --write` on the gateway installs it"
+ ],
+ "plan": []
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Forward loopback :11434 to the local-model host
+Requires=ollama-remote.socket
+After=ollama-remote.socket network-online.target
+
+[Service]
+# OLLAMA_REMOTE=<host>:<port> of ollama-floor on the model host.
+EnvironmentFile=/etc/default/ollama-remote
+ExecStart=/lib/systemd/systemd-socket-proxyd ${OLLAMA_REMOTE}

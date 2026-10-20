@@ -1,0 +1,15 @@
+{
+ "ok": true,
+ "provider": "github_copilot",
+ "action": "apply",
+ "written": 1789487197,
+ "did": [
+  "no key given and none present - the provider stays unconfigured",
+  "paid requests off for github_copilot",
+  "free_providers += github_copilot",
+  "enabled github_copilot",
+  "discovery: github_copilot -- class `subscription` is not discoverable - its models are named by hand",
+  "a plan was proposed; `model-plan --apply --write` on the gateway installs it"
+ ],
+ "plan": []
+}

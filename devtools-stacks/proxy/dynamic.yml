@@ -1,0 +1,75 @@
+http:
+  routers:
+    homarr_local:
+      rule: Host(`devtools.local`) || Host(`devtools.home.local`)
+      entryPoints:
+      - web
+      service: homarr
+    homarr_local_tls:
+      rule: Host(`devtools.local`) || Host(`devtools.home.local`)
+      entryPoints:
+      - websecure
+      service: homarr
+      tls: {}
+    code_local:
+      rule: Host(`code.local`) || Host(`code.home.local`)
+      entryPoints:
+      - web
+      service: code-server
+    code_local_tls:
+      rule: Host(`code.local`) || Host(`code.home.local`)
+      entryPoints:
+      - websecure
+      service: code-server
+      tls: {}
+    openhands_local:
+      rule: Host(`openhands.local`) || Host(`openhands.home.local`)
+      entryPoints:
+      - web
+      service: openhands
+    openhands_local_tls:
+      rule: Host(`openhands.local`) || Host(`openhands.home.local`)
+      entryPoints:
+      - websecure
+      service: openhands
+      tls: {}
+    canvas_local:
+      rule: Host(`canvas.local`) || Host(`canvas.home.local`)
+      entryPoints:
+      - web
+      service: canvas
+    canvas_local_tls:
+      rule: Host(`canvas.local`) || Host(`canvas.home.local`)
+      entryPoints:
+      - websecure
+      service: canvas
+      tls: {}
+  services:
+    canvas:
+      loadBalancer:
+        servers:
+        - url: http://agent-canvas:8000
+    # Both of these are containers publishing a port on traefik's own host. `host.docker.internal`
+    # is mapped to that host by `extra_hosts` in this stack's compose.yaml, so the address is resolved
+    # by the local docker daemon at start rather than written down here - traefik's file provider does
+    # no environment substitution, and a literal here is one a fresh rig inherits (rig-host-29).
+    homarr:
+      loadBalancer:
+        servers:
+        - url: http://host.docker.internal:7575
+    code-server:
+      loadBalancer:
+        servers:
+        - url: http://host.docker.internal:8443
+    # The old GUI is gone: the name stays as a synonym for canvas, so that bookmarks and links do not
+    # answer with a gateway error.
+    openhands:
+      loadBalancer:
+        servers:
+        - url: http://agent-canvas:8000
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /etc/traefik/certs/homelab.crt
+        keyFile: /etc/traefik/certs/homelab.key

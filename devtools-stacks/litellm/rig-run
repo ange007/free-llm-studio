@@ -1,0 +1,227 @@
+#!/bin/bash
+# rig-run — the only thing the rig-check key is allowed to execute on the gateway (LXC 104).
+#
+# Installed as a forced command in authorized_keys, so whatever the caller asks for arrives in
+# SSH_ORIGINAL_COMMAND and never reaches a shell. The whitelist is one verb. This mirrors `sk-run` on the
+# app host deliberately rather than inventing a second mechanism: that shape is already proven here, and
+# "let something remote run exactly N commands and nothing else" is the same problem twice.
+#
+# Why this exists at all (`rig-model-28`): the bridge cannot reach 104. Host work goes through `sk_call`
+# to SK_MCP_URL, whose key reaches the *app* host, and `sk-run`'s whitelist is derived from application
+# source under /opt/data/cloud/mega/Domains — the gateway has no such directory and is deliberately out of
+# reach. There is no shared filesystem either (104 has no /mnt/mega), and 104 cannot poll Telegram itself
+# because getUpdates is exclusive per bot token and a second poller would steal the bridge's updates.
+# What 104 *can* do, with nothing added, is talk to Telegram outbound through `rig-notify`. That asymmetry
+# — the bridge cannot pull, the gateway can push — is the whole design.
+#
+# The check runs TWO commands, and that is the point of it. A button that only ran `llm-verify` would not
+# have caught `rig-model-26`: OpenCode was reported `Insufficient balance` for three days while
+# `llm-verify` was green the entire time, because the lanes really were serving and the false verdict sat
+# one layer back, in the provider table. So:
+#
+#   llm-verify      do the lanes answer          catches a lane that 500s     (rig-model-24)
+#   provider-state  what does the rig believe    catches a false verdict      (rig-model-26)
+#
+# Anti-hammering, all of it here rather than in the bridge, because 104 is the thing being protected and
+# the bridge is not the only possible caller:
+#
+#   1. flock, non-blocking — two presses can never run two checks at once.
+#   2. A cooldown that ANSWERS instead of refusing: inside COOLDOWN the previous report is re-sent, with
+#      its age. A refusal invites a second press; an answer does not.
+#   3. Deference to the timer — a scheduled check that wrote a report inside the cooldown counts as the
+#      answer, so an on-demand press does not burn a fresh 13 provider calls for a fact already known.
+#
+# usage (as SSH_ORIGINAL_COMMAND):  rig-run check-now [--to CHAT[:THREAD]]
+#                                    rig-run copilot-login <github_copilot|chatgpt>
+#                                    rig-run copilot-status <github_copilot|chatgpt>
+#                                    rig-run copilot-forget <github_copilot|chatgpt>
+#
+# The three copilot-* verbs (rig-panel-75) are the sign-in half of the two connected-account providers -
+# a GitHub/ChatGPT account has no key to paste, only a device-code flow LiteLLM's own installed package
+# already knows how to perform. `copilot-signin` (in $BIN) does the actual work; these verbs are a thin,
+# guarded dispatch to it, on the same one-mechanism principle check-now was built on - not a second
+# channel. Unlike check-now they print a JSON answer on stdout rather than pushing to Telegram: the caller
+# here is either an operator who wants the code back directly, or `provider-apply` on THIS host calling
+# `rig-run` as a plain local command (SSH_ORIGINAL_COMMAND unset, argv used instead - see below) to reuse
+# the same guards without an SSH hop it does not need.
+set -u
+umask 077
+
+BIN=/usr/local/bin
+STATE_DIR=/var/lib/rig-check
+LOCK="$STATE_DIR/lock"
+REPORT="$STATE_DIR/last-report"
+STAMP="$STATE_DIR/last-run"
+# The scheduled checks (model-health, model-refusals, litellm-snapshot) are all on 10-minute timers; an
+# on-demand press must not be able to more than double the provider load.
+COOLDOWN="${RIG_CHECK_COOLDOWN:-600}"
+
+deny() { echo "DENIED: $1" >&2; exit 2; }
+log()  { logger -t rig-run "$*" 2>/dev/null || true; }
+
+cmd="${SSH_ORIGINAL_COMMAND:-$*}"
+[ -n "$cmd" ] || deny "no command"
+
+# Same guard as sk-run: nothing that could turn one argument into a second command.
+case "$cmd" in
+  *\;*|*\|*|*\&*|*\$*|*\`*|*'>'*|*'<'*|*'('*|*')'*|*$'\n'*) deny "metacharacters not allowed" ;;
+esac
+
+set -- $cmd
+# Tolerate being invoked as either `rig-run check-now` or just `check-now`, since a forced command is
+# called both ways depending on how the caller builds the string.
+[ "${1:-}" = "rig-run" ] && shift
+
+verb="${1:-}"; shift || true
+case "$verb" in
+  check-now) ;;
+  copilot-login|copilot-status|copilot-forget)
+    provider="${1:-}"; shift || true
+    [ $# -eq 0 ] || deny "unexpected argument after '$provider'"
+    case "$provider" in
+      github_copilot|chatgpt) ;;
+      *) deny "provider must be github_copilot or chatgpt, not '${provider:-}'" ;;
+    esac
+    # `${verb#copilot-}` maps copilot-status -> status and copilot-forget -> forget correctly,
+    # but copilot-login -> login, and copilot-signin only knows `start`. Named explicitly instead
+    # of trusting the strip to happen to match on all three.
+    case "$verb" in
+      copilot-login) action="start" ;;
+      *) action="${verb#copilot-}" ;;
+    esac
+    # `copilot-login` gets its own lock, separate from check-now's: a login press must never wait behind
+    # a running provider check, and a running login must never be raced by a second press into a second
+    # device-code request (GitHub/OpenAI both rate-limit that endpoint). `status` and `forget` are cheap
+    # and idempotent respectively, so neither needs one.
+    #
+    # `$action`, which by here is `start`, not `login`. This said `= "login"` and had therefore never
+    # taken the lock once, from the moment the verb mapping above was corrected: measured 2026-09-14 by
+    # running the real script against a stub - `$STATE_DIR` stayed empty after a login, so `mkdir` and
+    # `flock` had both been skipped. The whole guard was dead for exactly the press it exists to guard.
+    if [ "$action" = "start" ]; then
+      mkdir -p "$STATE_DIR" 2>/dev/null || deny "cannot create $STATE_DIR"
+      exec 8>"$STATE_DIR/copilot-login-$provider.lock"
+      if ! flock -n 8; then
+        # Answered, not refused - the same rule check-now's cooldown uses. A second press while a login
+        # is already starting gets the status of the one already in flight.
+        "$BIN/copilot-signin" status "$provider"
+        log "copilot-login $provider: already starting, answered with status instead"
+        exit 0
+      fi
+    fi
+    out="$("$BIN/copilot-signin" "$action" "$provider" 2>&1)"
+    rc=$?
+    printf '%s\n' "$out"
+    log "copilot-$action $provider: rc=$rc"
+    exit "$rc"
+    ;;
+  *) deny "unknown verb '${verb:-}' (one of check-now, copilot-login, copilot-status, copilot-forget)" ;;
+esac
+
+TO=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --to) [ $# -ge 2 ] || deny "--to needs a value"; TO="$2"; shift 2 ;;
+    --to=*) TO="${1#--to=}"; shift ;;
+    *) deny "unexpected argument '$1'" ;;
+  esac
+done
+# chat ids are numeric and may be negative; a thread is :<digits>. Nothing else may reach rig-notify.
+if [ -n "$TO" ]; then
+  case "$TO" in
+    *[!0-9,:-]*) deny "bad --to value" ;;
+  esac
+fi
+
+mkdir -p "$STATE_DIR" 2>/dev/null || deny "cannot create $STATE_DIR"
+
+notify() {
+  # --urgent because rig-notify holds a repeated *kind* until it has been seen three times in six hours,
+  # and a check somebody explicitly asked for must never be deduplicated into silence. This is the one
+  # place --urgent is clearly correct.
+  if [ -n "$TO" ]; then
+    "$BIN/rig-notify" --urgent --quiet --to "$TO" "$1" || true
+  else
+    "$BIN/rig-notify" --urgent --quiet "$1" || true
+  fi
+}
+
+# ---------------------------------------------------------------- the cooldown, answered not refused
+
+now=$(date +%s)
+last=0
+[ -r "$STAMP" ] && last=$(cat "$STAMP" 2>/dev/null || echo 0)
+case "$last" in *[!0-9]*|"") last=0 ;; esac
+
+age=$(( now - last ))
+if [ "$last" -gt 0 ] && [ "$age" -lt "$COOLDOWN" ] && [ -s "$REPORT" ]; then
+  mins=$(( age / 60 ))
+  notify "Перевіряли $mins хв тому, ось той звіт:
+$(cat "$REPORT")"
+  echo "cached (${age}s old, cooldown ${COOLDOWN}s)"
+  log "check-now served cached report, age ${age}s"
+  exit 0
+fi
+
+# ---------------------------------------------------------------- the work, once at a time
+
+run_check() {
+  started=$(date +%s)
+
+  lanes_out="$("$BIN/llm-verify" 2>&1)"
+  # llm-verify prints one line per lane: `<alias> <served-model> <seconds>s [note]`, and puts FAIL in the
+  # served column when the lane did not answer.
+  lanes_total=$(printf '%s\n' "$lanes_out" | grep -cE '^[a-z][a-z0-9-]* ' || true)
+  lanes_bad=$(printf '%s\n' "$lanes_out" | awk '$2=="FAIL"{n++} END{print n+0}')
+  lanes_ok=$(( lanes_total - lanes_bad ))
+
+  "$BIN/provider-state" >/dev/null 2>&1 || true
+
+  # Only rows that are actually failing get their last_error printed. `working` collapses to a count and
+  # `not_added` is not news — there are about thirty of those and they would bury the message.
+  providers="$(python3 - <<'PY' 2>/dev/null || echo "  (provider table unreadable)"
+import sys
+sys.path.insert(0, "/etc/litellm")
+import gateway_store
+d = gateway_store.read_json("providers-state")
+if not isinstance(d, dict):
+    raise SystemExit(1)
+rows = (d.get("providers") or {})
+working = [n for n, r in rows.items() if r.get("state") == "working"]
+failing = [(n, r) for n, r in rows.items() if r.get("state") == "failing"]
+out = ["  working  %d" % len(working)]
+for n, r in sorted(failing):
+    err = str(r.get("last_error") or "")[:70].replace("\n", " ")
+    out.append("  FAILING  %-14s %s" % (n, err))
+if not failing:
+    out.append("  failing  0")
+print("\n".join(out))
+PY
+)"
+
+  took=$(( $(date +%s) - started ))
+  nfail=$(printf '%s\n' "$providers" | grep -c 'FAILING' || true)
+
+  body="Позапланова перевірка · $(date +%H:%M) · ${took} s
+lanes      ${lanes_ok}/${lanes_total} ok
+providers
+${providers}
+verdict    ${nfail} provider(s) failing, ${lanes_bad} lane(s) not answering"
+
+  printf '%s\n' "$body" > "$REPORT"
+  date +%s > "$STAMP"
+  notify "$body"
+  log "check-now finished in ${took}s, lanes ${lanes_ok}/${lanes_total}, ${nfail} providers failing"
+}
+
+# A second press while a check is running is answered, not queued and not run.
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  notify "Перевірка вже виконується, звіт прийде сюди."
+  echo "busy"
+  log "check-now refused: already running"
+  exit 0
+fi
+
+run_check
+echo "ok"

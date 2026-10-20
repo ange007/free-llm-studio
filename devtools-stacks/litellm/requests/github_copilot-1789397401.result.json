@@ -1,0 +1,8 @@
+{
+ "ok": false,
+ "provider": "github_copilot",
+ "action": "signin_start",
+ "written": 1789397414,
+ "did": [],
+ "error": "usage: copilot-signin start|status|forget <github_copilot|chatgpt>"
+}

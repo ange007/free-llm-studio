@@ -1,0 +1,13 @@
+{
+ "ok": true,
+ "provider": "llm7",
+ "action": "apply",
+ "written": 1788868420,
+ "did": [
+  "set LLM7_API_KEY",
+  "policy: provider_rpm=40, provider_request_cap=200",
+  "discovery: bash: line 1: provider-discover: command not found",
+  "a plan was proposed; `model-plan --apply --write` on the gateway installs it"
+ ],
+ "plan": []
+}

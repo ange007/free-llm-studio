@@ -1,0 +1,1625 @@
+{
+ "version": 2,
+ "written": 1789495144,
+ "history": [
+  {
+   "hour": "2026-09-14 17:00",
+   "calls": 1,
+   "failed": 0,
+   "tok_in": 69534
+  },
+  {
+   "hour": "2026-09-14 18:00",
+   "calls": 38,
+   "failed": 23,
+   "tok_in": 469774
+  },
+  {
+   "hour": "2026-09-14 19:00",
+   "calls": 38,
+   "failed": 24,
+   "tok_in": 149903
+  },
+  {
+   "hour": "2026-09-14 20:00",
+   "calls": 100,
+   "failed": 49,
+   "tok_in": 129396
+  },
+  {
+   "hour": "2026-09-14 21:00",
+   "calls": 127,
+   "failed": 57,
+   "tok_in": 98668
+  },
+  {
+   "hour": "2026-09-14 22:00",
+   "calls": 156,
+   "failed": 13,
+   "tok_in": 6542220
+  },
+  {
+   "hour": "2026-09-14 23:00",
+   "calls": 216,
+   "failed": 3,
+   "tok_in": 9187468
+  },
+  {
+   "hour": "2026-09-15 00:00",
+   "calls": 190,
+   "failed": 12,
+   "tok_in": 4422664
+  },
+  {
+   "hour": "2026-09-15 01:00",
+   "calls": 99,
+   "failed": 12,
+   "tok_in": 644155
+  },
+  {
+   "hour": "2026-09-15 02:00",
+   "calls": 92,
+   "failed": 18,
+   "tok_in": 3573015
+  },
+  {
+   "hour": "2026-09-15 03:00",
+   "calls": 191,
+   "failed": 50,
+   "tok_in": 6328409
+  },
+  {
+   "hour": "2026-09-15 04:00",
+   "calls": 82,
+   "failed": 13,
+   "tok_in": 4227078
+  },
+  {
+   "hour": "2026-09-15 05:00",
+   "calls": 114,
+   "failed": 17,
+   "tok_in": 2539647
+  },
+  {
+   "hour": "2026-09-15 06:00",
+   "calls": 30,
+   "failed": 6,
+   "tok_in": 503933
+  },
+  {
+   "hour": "2026-09-15 07:00",
+   "calls": 136,
+   "failed": 32,
+   "tok_in": 728776
+  },
+  {
+   "hour": "2026-09-15 08:00",
+   "calls": 41,
+   "failed": 10,
+   "tok_in": 1047976
+  },
+  {
+   "hour": "2026-09-15 09:00",
+   "calls": 162,
+   "failed": 5,
+   "tok_in": 8693410
+  },
+  {
+   "hour": "2026-09-15 10:00",
+   "calls": 187,
+   "failed": 3,
+   "tok_in": 11181618
+  },
+  {
+   "hour": "2026-09-15 11:00",
+   "calls": 76,
+   "failed": 16,
+   "tok_in": 293291
+  },
+  {
+   "hour": "2026-09-15 12:00",
+   "calls": 1,
+   "failed": 0,
+   "tok_in": 37578
+  },
+  {
+   "hour": "2026-09-15 13:00",
+   "calls": 49,
+   "failed": 21,
+   "tok_in": 42274
+  },
+  {
+   "hour": "2026-09-15 14:00",
+   "calls": 22,
+   "failed": 20,
+   "tok_in": 55628
+  },
+  {
+   "hour": "2026-09-15 15:00",
+   "calls": 57,
+   "failed": 22,
+   "tok_in": 223098
+  },
+  {
+   "hour": "2026-09-15 16:00",
+   "calls": 18,
+   "failed": 12,
+   "tok_in": 111525
+  },
+  {
+   "hour": "2026-09-15 17:00",
+   "calls": 62,
+   "failed": 35,
+   "tok_in": 220045
+  }
+ ],
+ "failures": {
+  "hour": [
+   {
+    "alias": "",
+    "reason": "Exception",
+    "failures": 15,
+    "tok_in": 0
+   },
+   {
+    "alias": "",
+    "reason": "HTTPException",
+    "failures": 11,
+    "tok_in": 0
+   },
+   {
+    "alias": "",
+    "reason": "KeyNotFoundError",
+    "failures": 3,
+    "tok_in": 0
+   },
+   {
+    "alias": "code",
+    "reason": "KeyNotFoundError",
+    "failures": 1,
+    "tok_in": 0
+   },
+   {
+    "alias": "gemini36",
+    "reason": "RateLimitError",
+    "failures": 1,
+    "tok_in": 25
+   },
+   {
+    "alias": "mistral-large",
+    "reason": "APIError",
+    "failures": 1,
+    "tok_in": 25
+   },
+   {
+    "alias": "ox-alpha",
+    "reason": "RateLimitError",
+    "failures": 1,
+    "tok_in": 25
+   },
+   {
+    "alias": "qwen-groq",
+    "reason": "NotFoundError",
+    "failures": 1,
+    "tok_in": 25
+   },
+   {
+    "alias": "transcribe",
+    "reason": "BadRequestError",
+    "failures": 1,
+    "tok_in": 25
+   }
+  ],
+  "day": [
+   {
+    "alias": "",
+    "reason": "Exception",
+    "failures": 149,
+    "tok_in": 0
+   },
+   {
+    "alias": "",
+    "reason": "HTTPException",
+    "failures": 73,
+    "tok_in": 0
+   },
+   {
+    "alias": "code",
+    "reason": "RateLimitError",
+    "failures": 46,
+    "tok_in": 2178967
+   },
+   {
+    "alias": "flash-3",
+    "reason": "RouterRateLimitErrorBasic",
+    "failures": 44,
+    "tok_in": 66
+   },
+   {
+    "alias": "",
+    "reason": "KeyNotFoundError",
+    "failures": 25,
+    "tok_in": 0
+   },
+   {
+    "alias": "mistral-large",
+    "reason": "APIError",
+    "failures": 14,
+    "tok_in": 333
+   },
+   {
+    "alias": "ox-alpha",
+    "reason": "RateLimitError",
+    "failures": 13,
+    "tok_in": 291
+   },
+   {
+    "alias": "code",
+    "reason": "APIConnectionError",
+    "failures": 13,
+    "tok_in": 587332
+   },
+   {
+    "alias": "review",
+    "reason": "KeyNotFoundError",
+    "failures": 12,
+    "tok_in": 0
+   },
+   {
+    "alias": "transcribe",
+    "reason": "BadRequestError",
+    "failures": 11,
+    "tok_in": 275
+   },
+   {
+    "alias": "cheap",
+    "reason": "RouterRateLimitErrorBasic",
+    "failures": 10,
+    "tok_in": 32
+   },
+   {
+    "alias": "plan",
+    "reason": "KeyNotFoundError",
+    "failures": 9,
+    "tok_in": 0
+   },
+   {
+    "alias": "gemini36",
+    "reason": "RateLimitError",
+    "failures": 7,
+    "tok_in": 175
+   },
+   {
+    "alias": "qwen-groq",
+    "reason": "NotFoundError",
+    "failures": 7,
+    "tok_in": 175
+   },
+   {
+    "alias": "flash-lite",
+    "reason": "RouterRateLimitErrorBasic",
+    "failures": 6,
+    "tok_in": 0
+   },
+   {
+    "alias": "code",
+    "reason": "KeyNotFoundError",
+    "failures": 3,
+    "tok_in": 0
+   },
+   {
+    "alias": "plan-fb4",
+    "reason": "RateLimitError",
+    "failures": 2,
+    "tok_in": 16
+   },
+   {
+    "alias": "fast-local",
+    "reason": "APIConnectionError",
+    "failures": 2,
+    "tok_in": 16
+   },
+   {
+    "alias": "code-fb4",
+    "reason": "RouterRateLimitErrorBasic",
+    "failures": 2,
+    "tok_in": 16
+   },
+   {
+    "alias": "code-local",
+    "reason": "APIConnectionError",
+    "failures": 2,
+    "tok_in": 16
+   }
+  ]
+ },
+ "error": "",
+ "hour": {
+  "rows": [
+   {
+    "alias": "?",
+    "served": "",
+    "calls": 29,
+    "failed": 29,
+    "avg_s": 0.0,
+    "tok_in": 0,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "code",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 3,
+    "failed": 0,
+    "avg_s": 95.7,
+    "tok_in": 88886,
+    "tok_out": 204,
+    "spend": 0.0
+   },
+   {
+    "alias": "bulk-fb2",
+    "served": "mistral/codestral-2508",
+    "calls": 3,
+    "failed": 0,
+    "avg_s": 0.3,
+    "tok_in": 282,
+    "tok_out": 33,
+    "spend": 0.0
+   },
+   {
+    "alias": "fast",
+    "served": "mistral/codestral-2508",
+    "calls": 2,
+    "failed": 0,
+    "avg_s": 0.3,
+    "tok_in": 188,
+    "tok_out": 22,
+    "spend": 0.0
+   },
+   {
+    "alias": "mistral-large",
+    "served": "mistral/mistral-large-2512",
+    "calls": 1,
+    "failed": 1,
+    "avg_s": 0.0,
+    "tok_in": 25,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "gemma26",
+    "served": "gemini/gemma-4-26b-a4b-it",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 1.7,
+    "tok_in": 76,
+    "tok_out": 46,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-lite-31",
+    "served": "gemini/gemini-3.1-flash-lite",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 5.0,
+    "tok_in": 76,
+    "tok_out": 18,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-3",
+    "served": "gemini/gemini-3-flash-preview",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 0.9,
+    "tok_in": 76,
+    "tok_out": 70,
+    "spend": 0.0
+   },
+   {
+    "alias": "cheap",
+    "served": "gemini/gemma-4-31b-it",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 21.2,
+    "tok_in": 76,
+    "tok_out": 46,
+    "spend": 0.0
+   },
+   {
+    "alias": "review-was",
+    "served": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 5.6,
+    "tok_in": 299,
+    "tok_out": 266,
+    "spend": 0.0
+   },
+   {
+    "alias": "smart-reserve",
+    "served": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 98.0,
+    "tok_in": 19098,
+    "tok_out": 96,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-was",
+    "served": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 3.9,
+    "tok_in": 299,
+    "tok_out": 211,
+    "spend": 0.0
+   },
+   {
+    "alias": "nemo-mistral",
+    "served": "nvidia_nim/mistralai/mistral-nemotron",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 47.8,
+    "tok_in": 94,
+    "tok_out": 11,
+    "spend": 0.0
+   },
+   {
+    "alias": "transcribe",
+    "served": "groq/whisper-large-v3-turbo",
+    "calls": 1,
+    "failed": 1,
+    "avg_s": 0.0,
+    "tok_in": 25,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "review",
+    "served": "openrouter/poolside/laguna-s-2.1:free",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 16.2,
+    "tok_in": 36380,
+    "tok_out": 628,
+    "spend": 0.0
+   },
+   {
+    "alias": "qwen-groq",
+    "served": "groq/qwen/qwen3.6-27b",
+    "calls": 1,
+    "failed": 1,
+    "avg_s": 0.0,
+    "tok_in": 25,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "codestral",
+    "served": "mistral/codestral-2508",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 0.6,
+    "tok_in": 94,
+    "tok_out": 11,
+    "spend": 0.0
+   },
+   {
+    "alias": "gemini36",
+    "served": "gemini/gemini-3.6-flash",
+    "calls": 1,
+    "failed": 1,
+    "avg_s": 0.0,
+    "tok_in": 25,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-25",
+    "served": "gemini/gemini-2.5-flash",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 2.8,
+    "tok_in": 65,
+    "tok_out": 82,
+    "spend": 0.0
+   },
+   {
+    "alias": "ox-alpha",
+    "served": "openai/glm-5.3-flash",
+    "calls": 1,
+    "failed": 1,
+    "avg_s": 0.0,
+    "tok_in": 25,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "bulk",
+    "served": "nvidia_nim/meta/muse-glimmer-30b",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 1.5,
+    "tok_in": 426,
+    "tok_out": 150,
+    "spend": 0.0
+   },
+   {
+    "alias": "cloud-fast",
+    "served": "groq/openai/gpt-oss-120b",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 0.3,
+    "tok_in": 147,
+    "tok_out": 48,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 70.5,
+    "tok_in": 35369,
+    "tok_out": 70,
+    "spend": 0.0
+   },
+   {
+    "alias": "code",
+    "served": "code",
+    "calls": 1,
+    "failed": 1,
+    "avg_s": 0.0,
+    "tok_in": 0,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "oss-groq",
+    "served": "groq/openai/gpt-oss-120b",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 0.4,
+    "tok_in": 147,
+    "tok_out": 49,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan",
+    "served": "openrouter/inclusionai/ling-3.0-flash-vl:free",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 5.7,
+    "tok_in": 37578,
+    "tok_out": 265,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-lite",
+    "served": "gemini/gemini-3.5-flash-lite",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 0.9,
+    "tok_in": 76,
+    "tok_out": 18,
+    "spend": 0.0
+   },
+   {
+    "alias": "ministral8",
+    "served": "mistral/ministral-8b-2512",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 0.4,
+    "tok_in": 94,
+    "tok_out": 11,
+    "spend": 0.0
+   },
+   {
+    "alias": "ministral",
+    "served": "mistral/ministral-3b-2512",
+    "calls": 1,
+    "failed": 0,
+    "avg_s": 0.4,
+    "tok_in": 94,
+    "tok_out": 13,
+    "spend": 0.0
+   }
+  ],
+  "totals": {
+   "calls": 62,
+   "failed": 35,
+   "tok_in": 220045,
+   "tok_out": 2368,
+   "spend": 0.0
+  }
+ },
+ "day": {
+  "rows": [
+   {
+    "alias": "plan-fb1",
+    "served": "openrouter/inclusionai/ling-3.0-flash-sante:free",
+    "calls": 269,
+    "failed": 0,
+    "avg_s": 4.7,
+    "tok_in": 15841024,
+    "tok_out": 93499,
+    "spend": 0.0
+   },
+   {
+    "alias": "?",
+    "served": "",
+    "calls": 247,
+    "failed": 247,
+    "avg_s": 0.0,
+    "tok_in": 0,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "reasoning-fb1",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 196,
+    "failed": 0,
+    "avg_s": 31.0,
+    "tok_in": 8656093,
+    "tok_out": 84861,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-fb2",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 149,
+    "failed": 0,
+    "avg_s": 62.3,
+    "tok_in": 6519368,
+    "tok_out": 31572,
+    "spend": 0.0
+   },
+   {
+    "alias": "reasoning",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 107,
+    "failed": 0,
+    "avg_s": 26.1,
+    "tok_in": 4559033,
+    "tok_out": 22636,
+    "spend": 0.0
+   },
+   {
+    "alias": "reasoning-fb4",
+    "served": "openrouter/inclusionai/ling-3.0-flash-sante:free",
+    "calls": 91,
+    "failed": 0,
+    "avg_s": 8.3,
+    "tok_in": 4903156,
+    "tok_out": 56209,
+    "spend": 0.0
+   },
+   {
+    "alias": "reasoning-fb3",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 74,
+    "failed": 0,
+    "avg_s": 56.4,
+    "tok_in": 1917326,
+    "tok_out": 9094,
+    "spend": 0.0
+   },
+   {
+    "alias": "gemma26",
+    "served": "gemini/gemma-4-26b-a4b-it",
+    "calls": 58,
+    "failed": 1,
+    "avg_s": 2.4,
+    "tok_in": 1249,
+    "tok_out": 453,
+    "spend": 0.0
+   },
+   {
+    "alias": "code",
+    "served": "openai/glm-5.3",
+    "calls": 57,
+    "failed": 57,
+    "avg_s": 0.0,
+    "tok_in": 2731778,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "review-fb3",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 57,
+    "failed": 0,
+    "avg_s": 42.6,
+    "tok_in": 2261493,
+    "tok_out": 6886,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-fb4",
+    "served": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b",
+    "calls": 55,
+    "failed": 0,
+    "avg_s": 31.9,
+    "tok_in": 1831742,
+    "tok_out": 100684,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-lite",
+    "served": "gemini/gemini-3.5-flash-lite",
+    "calls": 52,
+    "failed": 0,
+    "avg_s": 0.5,
+    "tok_in": 1066,
+    "tok_out": 238,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan",
+    "served": "openrouter/inclusionai/ling-3.0-flash-sante:free",
+    "calls": 45,
+    "failed": 0,
+    "avg_s": 3.7,
+    "tok_in": 2288400,
+    "tok_out": 16134,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-lite-31",
+    "served": "gemini/gemini-3.1-flash-lite",
+    "calls": 42,
+    "failed": 1,
+    "avg_s": 1.7,
+    "tok_in": 995,
+    "tok_out": 217,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-3",
+    "served": "flash-3",
+    "calls": 40,
+    "failed": 40,
+    "avg_s": 0.0,
+    "tok_in": 0,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "review",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 39,
+    "failed": 0,
+    "avg_s": 80.5,
+    "tok_in": 1850638,
+    "tok_out": 3403,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-fb3",
+    "served": "openrouter/poolside/laguna-s-2.1:free",
+    "calls": 38,
+    "failed": 0,
+    "avg_s": 14.2,
+    "tok_in": 1906281,
+    "tok_out": 12663,
+    "spend": 0.0
+   },
+   {
+    "alias": "code",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 34,
+    "failed": 2,
+    "avg_s": 50.5,
+    "tok_in": 1435096,
+    "tok_out": 6462,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-3",
+    "served": "gemini/gemini-3-flash-preview",
+    "calls": 32,
+    "failed": 4,
+    "avg_s": 1.3,
+    "tok_in": 1120,
+    "tok_out": 743,
+    "spend": 0.0
+   },
+   {
+    "alias": "cheap",
+    "served": "gemini/gemma-4-31b-it",
+    "calls": 31,
+    "failed": 4,
+    "avg_s": 23.1,
+    "tok_in": 382,
+    "tok_out": 292,
+    "spend": 0.0
+   },
+   {
+    "alias": "bulk-fb2",
+    "served": "mistral/codestral-2508",
+    "calls": 29,
+    "failed": 0,
+    "avg_s": 0.7,
+    "tok_in": 2366,
+    "tok_out": 1235,
+    "spend": 0.0
+   },
+   {
+    "alias": "fast",
+    "served": "mistral/codestral-2508",
+    "calls": 25,
+    "failed": 0,
+    "avg_s": 0.6,
+    "tok_in": 2084,
+    "tok_out": 281,
+    "spend": 0.0
+   },
+   {
+    "alias": "bulk",
+    "served": "nvidia_nim/meta/muse-glimmer-30b",
+    "calls": 25,
+    "failed": 0,
+    "avg_s": 4.0,
+    "tok_in": 8809,
+    "tok_out": 3475,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-fb1",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 22,
+    "failed": 0,
+    "avg_s": 66.9,
+    "tok_in": 728750,
+    "tok_out": 7531,
+    "spend": 0.0
+   },
+   {
+    "alias": "codestral",
+    "served": "mistral/codestral-2508",
+    "calls": 18,
+    "failed": 0,
+    "avg_s": 1.2,
+    "tok_in": 2022,
+    "tok_out": 799,
+    "spend": 0.0
+   },
+   {
+    "alias": "reasoning-fb5",
+    "served": "nvidia_nim/nvidia/nemotron-3-super-120b-a12b",
+    "calls": 17,
+    "failed": 0,
+    "avg_s": 31.7,
+    "tok_in": 263208,
+    "tok_out": 23830,
+    "spend": 0.0
+   },
+   {
+    "alias": "code",
+    "served": "gemini/gemini-3.5-flash",
+    "calls": 14,
+    "failed": 2,
+    "avg_s": 3.9,
+    "tok_in": 236899,
+    "tok_out": 2511,
+    "spend": 0.01394
+   },
+   {
+    "alias": "mistral-large",
+    "served": "mistral/mistral-large-2512",
+    "calls": 14,
+    "failed": 14,
+    "avg_s": 0.0,
+    "tok_in": 333,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "ministral",
+    "served": "mistral/ministral-3b-2512",
+    "calls": 14,
+    "failed": 0,
+    "avg_s": 0.5,
+    "tok_in": 1226,
+    "tok_out": 177,
+    "spend": 0.0
+   },
+   {
+    "alias": "ministral8",
+    "served": "mistral/ministral-8b-2512",
+    "calls": 14,
+    "failed": 0,
+    "avg_s": 0.5,
+    "tok_in": 1226,
+    "tok_out": 151,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-25",
+    "served": "gemini/gemini-2.5-flash",
+    "calls": 14,
+    "failed": 0,
+    "avg_s": 0.9,
+    "tok_in": 847,
+    "tok_out": 1009,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan",
+    "served": "gemini/gemini-3.6-flash",
+    "calls": 13,
+    "failed": 0,
+    "avg_s": 10.1,
+    "tok_in": 184302,
+    "tok_out": 2734,
+    "spend": 0.00318
+   },
+   {
+    "alias": "reasoning-fb3",
+    "served": "openrouter/inclusionai/ling-3.0-flash-sante:free",
+    "calls": 13,
+    "failed": 0,
+    "avg_s": 7.8,
+    "tok_in": 194144,
+    "tok_out": 21598,
+    "spend": 0.0
+   },
+   {
+    "alias": "ox-alpha",
+    "served": "openai/glm-5.3-flash",
+    "calls": 13,
+    "failed": 13,
+    "avg_s": 0.0,
+    "tok_in": 291,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "review",
+    "served": "review",
+    "calls": 12,
+    "failed": 12,
+    "avg_s": 0.0,
+    "tok_in": 0,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "cloud-fast",
+    "served": "groq/openai/gpt-oss-120b",
+    "calls": 12,
+    "failed": 0,
+    "avg_s": 0.4,
+    "tok_in": 1689,
+    "tok_out": 502,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-was",
+    "served": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "calls": 12,
+    "failed": 2,
+    "avg_s": 3.1,
+    "tok_in": 2758,
+    "tok_out": 1676,
+    "spend": 0.0
+   },
+   {
+    "alias": "gemini36",
+    "served": "gemini/gemini-3.6-flash",
+    "calls": 12,
+    "failed": 7,
+    "avg_s": 2.0,
+    "tok_in": 481,
+    "tok_out": 449,
+    "spend": 0.0
+   },
+   {
+    "alias": "oss-groq",
+    "served": "groq/openai/gpt-oss-120b",
+    "calls": 12,
+    "failed": 0,
+    "avg_s": 0.3,
+    "tok_in": 1689,
+    "tok_out": 539,
+    "spend": 0.0
+   },
+   {
+    "alias": "qwen-groq",
+    "served": "groq/qwen/qwen3.6-27b",
+    "calls": 11,
+    "failed": 7,
+    "avg_s": 0.1,
+    "tok_in": 1371,
+    "tok_out": 220,
+    "spend": 0.0
+   },
+   {
+    "alias": "transcribe",
+    "served": "groq/whisper-large-v3-turbo",
+    "calls": 11,
+    "failed": 11,
+    "avg_s": 0.0,
+    "tok_in": 275,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan-fb3",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 11,
+    "failed": 0,
+    "avg_s": 54.0,
+    "tok_in": 142813,
+    "tok_out": 740,
+    "spend": 0.0
+   },
+   {
+    "alias": "review-was",
+    "served": "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "calls": 11,
+    "failed": 0,
+    "avg_s": 4.6,
+    "tok_in": 3289,
+    "tok_out": 2039,
+    "spend": 0.0
+   },
+   {
+    "alias": "review-fb1",
+    "served": "openrouter/inclusionai/ling-3.0-flash-sante:free",
+    "calls": 11,
+    "failed": 0,
+    "avg_s": 3.6,
+    "tok_in": 433273,
+    "tok_out": 4531,
+    "spend": 0.0
+   },
+   {
+    "alias": "smart-reserve",
+    "served": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b",
+    "calls": 10,
+    "failed": 0,
+    "avg_s": 42.0,
+    "tok_in": 24276,
+    "tok_out": 4220,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan",
+    "served": "plan",
+    "calls": 9,
+    "failed": 9,
+    "avg_s": 0.0,
+    "tok_in": 0,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan",
+    "served": "openrouter/inclusionai/ling-3.0-flash-vl:free",
+    "calls": 9,
+    "failed": 0,
+    "avg_s": 3.1,
+    "tok_in": 188717,
+    "tok_out": 892,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-fb3",
+    "served": "openrouter/inclusionai/ling-3.0-flash-sante:free",
+    "calls": 8,
+    "failed": 0,
+    "avg_s": 4.6,
+    "tok_in": 24986,
+    "tok_out": 7183,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-fb3",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 8,
+    "failed": 0,
+    "avg_s": 51.0,
+    "tok_in": 179061,
+    "tok_out": 1796,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan-paid",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 8,
+    "failed": 0,
+    "avg_s": 51.1,
+    "tok_in": 1488,
+    "tok_out": 108,
+    "spend": 0.0
+   },
+   {
+    "alias": "reasoning-fb2",
+    "served": "openrouter/inclusionai/ling-3.0-flash-sante:free",
+    "calls": 7,
+    "failed": 0,
+    "avg_s": 7.8,
+    "tok_in": 98780,
+    "tok_out": 12010,
+    "spend": 0.0
+   },
+   {
+    "alias": "nemotron-ultra-nim",
+    "served": "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b",
+    "calls": 7,
+    "failed": 0,
+    "avg_s": 21.8,
+    "tok_in": 1811,
+    "tok_out": 367,
+    "spend": 0.0
+   },
+   {
+    "alias": "code-fb5",
+    "served": "openrouter/poolside/laguna-s-2.1:free",
+    "calls": 7,
+    "failed": 0,
+    "avg_s": 17.5,
+    "tok_in": 257164,
+    "tok_out": 1203,
+    "spend": 0.0
+   },
+   {
+    "alias": "reasoning",
+    "served": "gemini/gemini-3.5-flash",
+    "calls": 7,
+    "failed": 2,
+    "avg_s": 6.7,
+    "tok_in": 161497,
+    "tok_out": 2324,
+    "spend": 0.00672
+   },
+   {
+    "alias": "nemo-mistral",
+    "served": "nvidia_nim/mistralai/mistral-nemotron",
+    "calls": 6,
+    "failed": 1,
+    "avg_s": 45.7,
+    "tok_in": 405,
+    "tok_out": 69,
+    "spend": 0.0
+   },
+   {
+    "alias": "review-fb4",
+    "served": "openrouter/inclusionai/ling-3.0-flash-sante:free",
+    "calls": 6,
+    "failed": 0,
+    "avg_s": 13.1,
+    "tok_in": 365803,
+    "tok_out": 13241,
+    "spend": 0.0
+   },
+   {
+    "alias": "cheap",
+    "served": "cheap",
+    "calls": 6,
+    "failed": 6,
+    "avg_s": 0.0,
+    "tok_in": 0,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "plan-paid-fb3",
+    "served": "ollama/qwen3:4b",
+    "calls": 6,
+    "failed": 0,
+    "avg_s": 29.7,
+    "tok_in": 1248,
+    "tok_out": 228,
+    "spend": 0.0
+   },
+   {
+    "alias": "flash-lite",
+    "served": "flash-lite",
+    "calls": 6,
+    "failed": 6,
+    "avg_s": 0.0,
+    "tok_in": 0,
+    "tok_out": 0,
+    "spend": 0.0
+   },
+   {
+    "alias": "review-fb2",
+    "served": "nvidia_nim/z-ai/glm-5.3-flash",
+    "calls": 5,
+    "failed": 0,
+    "avg_s": 101.9,
+    "tok_in": 36113,
+    "tok_out": 152,
+    "spend": 0.0
+   }
+  ],
+  "totals": {
+   "calls": 2188,
+   "failed": 448,
+   "tok_in": 60261734,
+   "tok_out": 565866,
+   "spend": 0.02384
+  }
+ },
+ "room_share": {
+  "hour": {
+   "total": 62,
+   "room": 2,
+   "bridge": 0,
+   "healthcheck": 0,
+   "other": 60,
+   "share_pct": 3.2
+  },
+  "day": {
+   "total": 2285,
+   "room": 1217,
+   "bridge": 216,
+   "healthcheck": 0,
+   "other": 852,
+   "share_pct": 53.3
+  }
+ },
+ "allowances": [
+  {
+   "provider": "nim",
+   "served_as": [
+    "nvidia_nim"
+   ],
+   "policy_name": "nim",
+   "calls": 587,
+   "failed": 3,
+   "tok_in": 19432263,
+   "day_capacity": 57600,
+   "percent": 1.0,
+   "request_cap": null,
+   "rpm": 40,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "openrouter-free",
+   "served_as": [
+    "openrouter"
+   ],
+   "policy_name": "openrouter-free",
+   "calls": 423,
+   "failed": 4,
+   "tok_in": 22014470,
+   "day_capacity": 1000,
+   "percent": 42.3,
+   "request_cap": null,
+   "rpm": 20,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "google",
+   "served_as": [
+    "gemini"
+   ],
+   "policy_name": "google",
+   "calls": 201,
+   "failed": 11,
+   "tok_in": 593951,
+   "day_capacity": 14400,
+   "percent": 1.4,
+   "request_cap": null,
+   "rpm": 15,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "unknown",
+   "served_as": [
+    "unknown"
+   ],
+   "policy_name": null,
+   "calls": 179,
+   "failed": 179,
+   "tok_in": 117,
+   "day_capacity": null,
+   "percent": null,
+   "request_cap": null,
+   "rpm": null,
+   "free": false,
+   "auto_routed": false,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "mistral",
+   "served_as": [
+    "mistral"
+   ],
+   "policy_name": "mistral",
+   "calls": 92,
+   "failed": 11,
+   "tok_in": 7484,
+   "day_capacity": 2000,
+   "percent": 4.6,
+   "request_cap": null,
+   "rpm": 30,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "opencode-go",
+   "served_as": [
+    "openai"
+   ],
+   "policy_name": "opencode-go",
+   "calls": 80,
+   "failed": 77,
+   "tok_in": 2821342,
+   "day_capacity": null,
+   "percent": null,
+   "request_cap": null,
+   "rpm": null,
+   "free": false,
+   "auto_routed": false,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "groq",
+   "served_as": [
+    "groq"
+   ],
+   "policy_name": "groq",
+   "calls": 35,
+   "failed": 15,
+   "tok_in": 3183,
+   "day_capacity": 1000,
+   "percent": 3.5,
+   "request_cap": 13000,
+   "rpm": 30,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "ollama",
+   "served_as": [
+    "ollama",
+    "ollama_chat"
+   ],
+   "policy_name": "ollama",
+   "calls": 12,
+   "failed": 4,
+   "tok_in": 1310,
+   "day_capacity": 1000000,
+   "percent": 0.0,
+   "request_cap": null,
+   "rpm": null,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "cerebras",
+   "served_as": [],
+   "policy_name": "cerebras",
+   "calls": 0,
+   "failed": 0,
+   "tok_in": 0,
+   "day_capacity": 14400,
+   "percent": 0.0,
+   "request_cap": null,
+   "rpm": 30,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "github_copilot",
+   "served_as": [],
+   "policy_name": "github_copilot",
+   "calls": 0,
+   "failed": 0,
+   "tok_in": 0,
+   "day_capacity": null,
+   "percent": 0.0,
+   "request_cap": null,
+   "rpm": null,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  },
+  {
+   "provider": "llm7",
+   "served_as": [],
+   "policy_name": "llm7",
+   "calls": 0,
+   "failed": 0,
+   "tok_in": 0,
+   "day_capacity": 1200,
+   "percent": 0.0,
+   "request_cap": 30000,
+   "rpm": 40,
+   "free": true,
+   "auto_routed": true,
+   "source": "counted by us (no quota endpoint)"
+  }
+ ],
+ "limits": {
+  "rows": [
+   {
+    "lane": "opencode-go",
+    "kind": "purse: rolling",
+    "percent": 0.0,
+    "ceiling_percent": 85,
+    "resets_at": "2026-09-15T22:30:18.667Z",
+    "lane_on": true,
+    "note": "our share of the window: 12%",
+    "known": true
+   },
+   {
+    "lane": "opencode-go",
+    "kind": "purse: weekly",
+    "percent": 100.0,
+    "ceiling_percent": 85,
+    "resets_at": "2026-09-21T00:00:00.667Z",
+    "lane_on": true,
+    "note": "our share of the window: 30%",
+    "known": true
+   },
+   {
+    "lane": "opencode-go",
+    "kind": "purse: monthly",
+    "percent": 81.0,
+    "ceiling_percent": 85,
+    "resets_at": "2026-10-11T22:24:04.667Z",
+    "lane_on": true,
+    "note": "our share of the window: 60%",
+    "known": true
+   },
+   {
+    "lane": "openrouter",
+    "kind": "balance",
+    "value": -0.19999795200000037,
+    "unit": "$",
+    "spent_today": 0.0,
+    "spent_week": 0.0,
+    "floor": 1.0,
+    "lane_on": false,
+    "known": true
+   },
+   {
+    "lane": "openrouter",
+    "kind": "free band",
+    "left": -1,
+    "limit": 0,
+    "resets_at": 0,
+    "lane_on": true,
+    "note": "requests a day, account-wide",
+    "known": true
+   },
+   {
+    "lane": "deepinfra",
+    "kind": "no reader",
+    "lane_on": false,
+    "known": false,
+    "note": "the snapshot has no source for this lane's limits yet"
+   },
+   {
+    "lane": "featherless",
+    "kind": "no reader",
+    "lane_on": false,
+    "known": false,
+    "note": "the snapshot has no source for this lane's limits yet"
+   },
+   {
+    "lane": "nebius",
+    "kind": "no reader",
+    "lane_on": false,
+    "known": false,
+    "note": "the snapshot has no source for this lane's limits yet"
+   },
+   {
+    "lane": "novita",
+    "kind": "no reader",
+    "lane_on": false,
+    "known": false,
+    "note": "the snapshot has no source for this lane's limits yet"
+   },
+   {
+    "lane": "siliconflow",
+    "kind": "no reader",
+    "lane_on": false,
+    "known": false,
+    "note": "the snapshot has no source for this lane's limits yet"
+   },
+   {
+    "lane": "together",
+    "kind": "no reader",
+    "lane_on": false,
+    "known": false,
+    "note": "the snapshot has no source for this lane's limits yet"
+   },
+   {
+    "lane": "wandb",
+    "kind": "no reader",
+    "lane_on": false,
+    "known": false,
+    "note": "the snapshot has no source for this lane's limits yet"
+   },
+   {
+    "lane": "github_copilot",
+    "kind": "no reader",
+    "lane_on": false,
+    "known": false,
+    "note": "the snapshot has no source for this lane's limits yet"
+   }
+  ],
+  "caps": {
+   "max_step_cost": 0.004,
+   "provider_request_cap": {
+    "groq": 13000,
+    "llm7": 30000
+   },
+   "model_request_cap": {
+    "gemma": 6000
+   },
+   "provider_rpm": {
+    "nim": 40,
+    "groq": 30,
+    "llm7": 40,
+    "cerebras": 30,
+    "openrouter-free": 20,
+    "google": 15,
+    "mistral": 30
+   },
+   "model_rpm": {
+    "gemini-3.6-flash": 10,
+    "gemini-3.7-flash": 10
+   },
+   "volume_reserve": {
+    "tiers": [
+     "code",
+     "review",
+     "reasoning"
+    ],
+    "min_capacity": 5000
+   }
+  },
+  "paid": {
+   "openrouter": false,
+   "opencode-go": true,
+   "deepinfra": false,
+   "featherless": false,
+   "nebius": false,
+   "novita": false,
+   "siliconflow": false,
+   "together": false,
+   "wandb": false,
+   "github_copilot": false
+  },
+  "purse": {
+   "rolling": {
+    "percent": 0.0,
+    "resets_at": "2026-09-15T22:30:18.667Z"
+   },
+   "weekly": {
+    "percent": 100.0,
+    "resets_at": "2026-09-21T00:00:00.667Z"
+   },
+   "monthly": {
+    "percent": 81.0,
+    "resets_at": "2026-10-11T22:24:04.667Z"
+   }
+  },
+  "band": {
+   "limit": 0,
+   "left": -1,
+   "resets_at": 0,
+   "balance": -0.19999795200000037
+  }
+ }
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=Ollama's old address on this host, forwarded to the machine that now runs the model
+# Installed on the gateway when the local model moved to its own container. Every client here - LiteLLM
+# (over ::1), model-catalog, open-webui - was measured to reach Ollama on loopback only, and several have
+# `localhost:11434` written into them. Forwarding the address moves the runtime without editing any of
+# them. See LOCAL-MODEL.md.
+Conflicts=ollama.service
+
+[Socket]
+ListenStream=127.0.0.1:11434
+ListenStream=[::1]:11434
+BindIPv6Only=ipv6-only
+
+[Install]
+WantedBy=sockets.target

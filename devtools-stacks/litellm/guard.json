@@ -1,0 +1,67 @@
+{
+ "written": 1789494710,
+ "lanes": {
+  "code": {
+   "verdict": "ok",
+   "seconds": 71.7,
+   "checked": 1789494682,
+   "served": "nvidia_nim/z-ai/glm-5.3-flash",
+   "detail": "3 live calls, 1 failed",
+   "evidence": "traffic"
+  },
+  "review": {
+   "verdict": "dead",
+   "seconds": 75.1,
+   "checked": 1789492344,
+   "served": "nvidia_nim/z-ai/glm-5.3-flash",
+   "detail": "timed out"
+  },
+  "reasoning": {
+   "verdict": "dead",
+   "seconds": 15.8,
+   "checked": 1789492455,
+   "served": "nvidia_nim/z-ai/glm-5.3-flash",
+   "detail": "Remote end closed connection without response"
+  },
+  "plan": {
+   "verdict": "slow",
+   "seconds": 70.6,
+   "checked": 1789492546,
+   "served": "nvidia_nim/z-ai/glm-5.3-flash",
+   "detail": "tool call"
+  }
+ },
+ "actions": [
+  {
+   "kind": "alias",
+   "lane": "code"
+  }
+ ],
+ "agent_lanes_ok": true,
+ "recommended_lane": "code",
+ "floors": {
+  "plan": 60,
+  "code": 60,
+  "review": 60,
+  "reasoning": 60,
+  "fast": 30,
+  "plan-paid": 80,
+  "bulk": 35
+ },
+ "rotate": 1,
+ "usable_lanes": [
+  "code",
+  "plan"
+ ],
+ "paused_until": 0,
+ "paused_reason": "",
+ "floor_original": {
+  "plan": 60,
+  "code": 60,
+  "review": 60,
+  "reasoning": 60
+ },
+ "floor_window": {},
+ "recommended_unfit": false,
+ "version": 1
+}

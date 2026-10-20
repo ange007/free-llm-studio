@@ -1,0 +1,1145 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Tell a human. One channel, used by every guard, with a self-test - because a silent guard is no guard.
+
+Reads `TG_BOT_TOKEN` and `TG_ALLOWED_CHATS` from /etc/litellm/.env (0600). A chat may be written as
+`<chat_id>` or `<chat_id>:<thread_id>`, the second form for a forum topic.
+
+ONE destination (owner, 2026-09-24). TG_ALLOWED_CHATS is the allow-list of who may talk to the bot, not a
+broadcast list: sending to every entry gave the owner each alert twice (2 entries - the private chat and a
+group with no topic, which lands in General). A notice goes to the panel's `notify_chat` (a chat, or
+`chat:topic`), else the group in TG_ALLOWED_CHATS, else its first entry - never to all of them. In a chat
+with topics the notice goes to the RIG TOPIC (the panel's `rig_topic`, made by the bridge and carried to every
+host with the settings), never to the chat's General: until that setting exists the notice waits in the queue
+(`queue.json`, capped at QUEUE_MAX) and goes out when it arrives.
+`--to CHAT_ID` (repeatable, or comma-separated) and `TG_TEST_CHATS` (environment, or the env file) override
+the destination without touching any hold/collapse decision - so a verification pass, or a live
+`--self-test`, can be pointed at a throwaway chat. `--to` wins over `TG_TEST_CHATS`.
+
+The notices file comes first (rig-panel-2026-09-24-an-alert-with-no-telegram-reaches-nobody-and-leaves-no-
+trace). Measured at 6467fc9: with `TG_BOT_TOKEN` or the chat list empty this program returned 1 before
+the notices file or the queue ever ran, and most of its 21 callers pass `--quiet` - so on a rig
+without Telegram an OOM-killed gateway unit, the NFS reclaim guard, the Prisma engine runaway, dead lanes,
+paid routing and rolled-back updates vanished with no trace at all. Telegram is optional; the panel is the
+primary surface. So every message is now appended to a local notices file BEFORE any Telegram decision:
+
+  {"v": 1, "id", "at", "iso", "host", "source", "category", "severity", "kind", "dedup", "text",
+   "telegram": "pending"}
+
+and, once the Telegram leg has decided, a second line with the same `id` and what happened to it there:
+
+  {"v": 1, "id", "at", "telegram": sent|failed|duplicate|held|queued|muted|off|not-configured|ntfy, "detail"}
+
+A message queued for quiet hours gets its "sent" line when the digest carrying it is delivered. The panel
+(`review-server` `/api/dash/notices`) folds the two lines into one row. The file is `NOTICES` in
+`/etc/rig-notify.conf` (default `/var/lib/rig-notify/notices.jsonl`), trimmed in place to its newest half
+once it passes 512 KB, and never holds anything older than 30 days after a trim. `HOST` in the same file
+names the host in the panel (default: the node name). A call that arrives through `pct exec` from the
+hypervisor (PPid 0 inside the container) is recorded as host `hypervisor`, because that is where it was
+said; `--origin HOST` names it explicitly. The source is `--source NAME`, else the calling script's name
+read from the process tree, else the systemd unit.
+
+The panel's settings steer the push leg on EVERY host and never the notices file. They are the settings
+registry's store, `/var/lib/rig/settings.json`: the panel writes it on the devtools host, and elsewhere
+litellm-usage-push carries a copy to the same path every 15 minutes. Absent: Telegram, every category on, no
+quiet hours. `platform: none` = notices file only; `platform: ntfy` posts to ntfy instead of Telegram.
+Every notice has a category (`--category`/`--event`, else SOURCE_CATEGORY by its source, else the script
+named at the head of its text, else `infra`); `notify_<category>: false` mutes its Telegram leg, and the
+row says `muted` - except a critical notice (below), which a muted category never silences. Categories: models holds rooms reviews worktrees overseer sites updates routing infra
+security, plus `replies` (an answer to a command), which has no switch.
+
+Quiet hours are the panel's too: `quiet_hours` (default off), `quiet_from`/`quiet_to` (HH:MM, Europe/Kyiv),
+Inside them the Telegram leg is written to `/var/lib/rig-notify/queue.json` instead of
+sent; a critical notice (`--severity critical`, or CRITICAL_SOURCES/CRITICAL_TEXT: the gateway down or
+OOM-killed, the NFS deadlock guard, the runaway engine, a rolled-back update) goes out alone, always: it
+ignores the category mute and the quiet hours, and also the fold below. Its only limit is one per
+incident key (`--kind`, else the text's folded shape) per hour, `critical.json` in the state directory. `--self-test` is never queued. The queue goes out as one digest (split only if Telegram's
+~4096-char limit requires it) on the first call after the window - at the latest the `--flush` that
+litellm-usage-push runs on every host every 15 minutes. Each entry keeps its own timestamp, so the digest
+reads as a timeline. A chunk that fails to send stays queued.
+
+One notice per event (docs/research/2026-10-11-one-door-for-telegram.md, section 6). A notice's fold key is
+(destination, `--kind`), else (destination, the text's folded shape). The first occurrence is sent; a repeat inside
+24 h of that first one is NOT sent - `merge_or_append()` counts it on the first one's row (`repeats`, `last_at`, which
+the panel shows) and `fold` is the answer. A notice whose wording changed in substance is a new row and is sent. A row
+whose Telegram leg failed is not folded into: the repeat is the retry. Measured 2026-10-10: `room-outcome-audit` sent
+384 notices to Telegram in one day, mostly repeats of the same stranded rooms, because the old text-hash window
+(`recent()`, 30 min) and the third-occurrence counter (`hold_kind()`, `kinds.json`) never closed for a subject that
+repeats every few minutes; both are gone. `--urgent` and `--self-test` skip the fold, not the quiet hours; a
+critical notice keeps its own hourly rule above. `RIG_NOTIFY_TELEGRAM=off` in the environment switches the Telegram leg off for one call, for
+tests, without touching the token.
+
+Options: `--quiet`, `--urgent`, `--silent` (deliver without a sound; a critical notice ignores it), `--to CHAT`, `--self-test`, `--flush`; `--source NAME`, `--kind KEY` (the
+panel's grouping label and the subject a repeat folds under), `--category NAME` (`--event` is the same),
+`--origin HOST`, `--severity warning|urgent|critical`, `--room CID` / `--task KEY` (the notice is about a room or a
+task: on 109 it goes to that task's topic through the bridge's spool, below; on a host with no bridge it goes to the rig
+topic, named by `[cid8]`/`[task]`), `--markdown` (try Telegram Markdown, resend plain if refused),
+`--ntfy` (also post to ntfy, for the callers that always did), `--title T`/`--tags T` (ntfy headers),
+`--json` (one machine-readable line at the end), `--dry-run` (say what would happen, write and send nothing).
+(`--no-hold` of the older callers is ignored: every notice folds.)
+
+The spool (109 only, where `/root/.openhands-canvas` - the bridge's `/canvas` - exists). A room or task notice is not
+posted by this program: it is written as one file `{id, text, dest: {scope, id}, kind, severity, at}` (tmp + rename,
+root, 0644) into `notify-spool/` there, and the bridge sends it through its own door (`bridge.tg`: the task's topic, made
+once, revived if closed or deleted), paced, at most 10 per pass. The spool holds at most 200 files and 512 KB: past
+that the oldest are removed and one line per destination says how many ("N older notices ... were dropped").
+The bridge writes what became of each file to `notify-spool/outcomes.jsonl`; this program copies those lines into
+its own notices file on every call (and so at the latest on the 15-minute `--flush`), because the bridge cannot
+write that file. The row then reads sent, failed or no-topic like any other. `--to` and quiet hours bypass the spool.
+
+Exit codes: 0 kept - recorded, and Telegram sent it, or deliberately did not (duplicate, held, queued,
+muted, not configured, switched off); 3 recorded, but a configured Telegram leg failed; 1 kept nowhere (the
+notices file could not be written and Telegram did not take it); 2 usage. No chat id and no token is ever
+printed.
+"""
+import fcntl
+import hashlib
+import io
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ENV = os.environ.get("LITELLM_ENV", "/etc/litellm/.env")
+STATE_DIR = os.environ.get("RIG_NOTIFY_STATE_DIR", "/var/lib/rig-notify")   # tests point this elsewhere
+SPOOL = os.environ.get("RIG_NOTIFY_SPOOL", "/root/.openhands-canvas/notify-spool")   # the bridge's /canvas/notify-spool; tests point this elsewhere
+SPOOL_FILES = 200                                    # at most this many files waiting for the bridge ...
+SPOOL_BYTES = 512 * 1024                             # ... and this many bytes; past it the oldest fold into one line per destination
+SPOOL_SEEN = os.path.join(STATE_DIR, "spool-seen.json")   # `at` of the newest bridge outcome already copied into the notices file
+QUEUE = os.path.join(STATE_DIR, "queue.json")
+QUEUE_MAX = 200                                      # held notices kept; past it the oldest fold into one "N dropped" line
+FORUM = os.path.join(STATE_DIR, "forum.json")        # chat -> [is it a forum, when asked]; a send with no topic into one is General
+DIGEST_PACE = float(os.environ.get("RIG_NOTIFY_PACE", "1.1"))   # seconds between the messages of one flush
+CRITICAL = os.path.join(STATE_DIR, "critical.json")   # incident key -> when its critical notice last went out
+CRITICAL_EVERY = 3600                                # at most one critical notice per incident key per hour
+CONF = os.environ.get("RIG_NOTIFY_CONF", "/etc/rig-notify.conf")
+NTFY_URL = os.environ.get("PANEL_NTFY", "http://localhost:8934/openhands")
+NOTICES_MAX = 512 * 1024     # bytes; past this the file is trimmed to its newest half
+NOTICES_DAYS = 30            # and nothing older than this survives a trim
+TEXT_MAX = 16000             # one notice's text in the file; Telegram gets it in parts
+TG_PART = 3900               # under Telegram's 4096 UTF-16 limit
+
+
+def conf_value(name):
+    """One `KEY=VALUE` from /etc/rig-notify.conf, or "" - the file is optional."""
+    try:
+        for line in io.open(CONF, encoding="utf-8"):
+            line = line.strip()
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        return ""
+    return ""
+
+
+NOTICES = os.environ.get("RIG_NOTIFY_NOTICES") or conf_value("NOTICES") or "/var/lib/rig-notify/notices.jsonl"
+HOST = os.environ.get("RIG_NOTIFY_HOST") or conf_value("HOST") or os.uname().nodename
+# rig-host-2026-09-29-the-notice-feed-repeats-itself: a notice about the same subject folds into one row
+# in the notices FILE for this long, and (one door for Telegram, stage 4) a folded repeat is not sent to
+# Telegram either: the fold IS the repeat control. Measured live: `room-outcome-audit` sent 73 separate rows in ~22 h for
+# one room (`3e0b594c`, task `kontrl-tariff-34-benefits-not-editable`) because it calls `--no-hold` (it
+# means to decide Telegram for itself) and every call still landed as a brand-new line in the file - the
+# file had no dedup of its own at all, `--no-hold` or not. A caller that names a stable `--kind` (a
+# subject: a room, a task, a host) now folds a repeat of that subject inside this window into the
+# existing row (`repeats` + `last_at`) instead of adding another one; only a longer gap, or the text
+# actually changing in substance (`fold`, below), starts a fresh row.
+REPEAT_MERGE_WINDOW = 24 * 3600
+NOT_TOLD = ("failed", "no-topic")    # a row whose last Telegram outcome is one of these is not folded into: nobody heard it
+
+# Quiet hours are the panel's setting now (owner, 2026-09-24): `quiet_hours` on/off (default OFF),
+# `quiet_from`/`quiet_to` as HH:MM in Europe/Kyiv. Inside them a notice's Telegram
+# leg is queued for one digest when they end - except a critical one, which always goes out. The notices file records everything regardless. The old env pair
+# `RIG_NOTIFY_QUIET_FROM_UTC`/`_TO_UTC` is honoured only when set explicitly, and only when the panel's
+# settings do not say anything about quiet hours.
+QUIET_ENV = (os.environ.get("RIG_NOTIFY_QUIET_FROM_UTC"), os.environ.get("RIG_NOTIFY_QUIET_TO_UTC"))
+QUIET_TZ = "Europe/Kyiv"
+QUIET_DEFAULT = ("23:00", "08:00")   # the settings page's own defaults for quiet_from / quiet_to
+
+# The panel's settings reach every host as one file, the registry's store: on the devtools host it is the panel's own;
+# elsewhere litellm-usage-push carries a copy every 15 minutes (the direction the rig's transports already run).
+SETTINGS = os.environ.get("RIG_NOTIFY_SETTINGS", "/var/lib/rig/settings.json")
+
+# Every notice carries a category, and the panel's `notify_<category>` switch decides its Telegram leg on
+# every host. `replies` (the answer to a command someone just typed) has no switch.
+CATEGORIES = ("models", "holds", "rooms", "reviews", "worktrees", "overseer", "sites", "updates",
+              "routing", "infra", "security")
+SOURCE_CATEGORY = {
+    # gateway
+    "rig-unit-failed": "infra", "litellm-engine-watch": "infra", "litellm-snapshot": "infra",
+    "litellm-reload": "infra", "model-guard": "models", "model-repair": "models", "model-refusals": "models",
+    "model-health": "models", "quality-index-build": "models", "model-daily-cap": "routing",
+    "model-autoroute": "routing", "model-plan": "routing", "litellm-unpin": "routing", "rig-run": "replies",
+    # hypervisor
+    "rig-vhost-nfs-guard": "infra", "rig-pvestatd-probe": "infra", "rig-mega-mount-guard": "infra",
+    "rig-gateway-watch": "infra", "rig-host-memory": "infra", "rig-notify-unit-failed": "infra",
+    "rig-hv-pull": "updates", "rig-update": "updates", "rig-carry-tools": "security",
+    # devtools
+    "stack-update": "updates", "stack-update.sh": "updates", "mega-revert-watch": "infra",
+    "shared-checkout-write-watch": "rooms", "rig-autodispatch": "rooms", "rig-idle-alarm": "rooms",
+    "room-outcome-audit": "rooms", "oh-conversation-monitor": "rooms", "canvas-lane-follow": "holds",
+    "model-watch-notify": "models", "sk-worktree-rooms": "worktrees", "rig-overseer": "overseer",
+    "site-watch": "sites",
+}
+# Critical: the few things worth waking somebody for even inside quiet hours - the gateway down or
+# OOM-killed, the NFS reclaim deadlock guard, the runaway Prisma engine, an update that was rolled back.
+CRITICAL_SOURCES = ("rig-gateway-watch", "rig-vhost-nfs-guard", "rig-pvestatd-probe", "litellm-engine-watch")
+CRITICAL_TEXT = re.compile(r"OOM-KILLED|FAILED and was rolled back|rolled back to snapshot|"
+                           r"gateway (is )?(down|not answering)|NFS reclaim|vhost worker", re.I)
+# Telegram's own limit is 4096 UTF-16 code units; this stays well under it in plain bytes/chars so a
+# digest chunk never has to be split again by `send()` itself.
+DIGEST_LIMIT = 3500
+
+
+def env_value(name):
+    try:
+        for line in io.open(ENV, encoding="utf-8"):
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        return ""
+    return ""
+
+
+def critical_due(key):
+    """May a critical notice for this incident key reach the chat now? Once per `CRITICAL_EVERY`, whatever the
+    category switch or the quiet hours say; the clock starts only when a send succeeds (critical_sent), so a
+    Telegram outage does not spend the hour."""
+    return time.time() - float(_read(CRITICAL).get(key) or 0) >= CRITICAL_EVERY
+
+
+def critical_sent(key):
+    now = time.time()
+    book = {k: v for k, v in _read(CRITICAL).items() if isinstance(v, (int, float)) and now - v < CRITICAL_EVERY}
+    book[key] = now
+    _write(CRITICAL, book)
+
+
+def _read(path):
+    try:
+        found = json.load(io.open(path, encoding="utf-8"))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _read_list(path):
+    try:
+        found = json.load(io.open(path, encoding="utf-8"))
+        return found if isinstance(found, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _write(path, data):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with io.open(path + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def kind_of(text):
+    """What *sort* of failure this is, with everything that differs between two of the same removed.
+
+    `rig-notify@.service` sends the failed unit's last six journal lines, so one root cause produces a
+    different string every time it fires and an exact-text comparison never matches. The
+    difference is always digits - a clock, a pid, a duration, a count - so a run of them becomes `#` and
+    the two messages become one kind. The unit name, the exception class and the words survive, which is
+    what actually distinguishes one failure from another.
+    """
+    folded = re.sub(r"0x[0-9a-fA-F]+", "#", text)
+    folded = re.sub(r"\d+", "#", folded)
+    folded = re.sub(r"\s+", " ", folded).strip()[:400]
+    return hashlib.sha256(folded.encode("utf-8")).hexdigest()[:16]
+
+
+DELIVERED = []               # message_id of everything this run actually put in a chat (never the chat id)
+
+
+def _send_one(token, chat, text, markdown, silent=False):
+    thread = ""
+    if ":" in chat:
+        chat, thread = chat.split(":", 1)
+    fields = {"chat_id": chat, "text": text, "disable_web_page_preview": "true"}
+    if silent:
+        fields["disable_notification"] = "true"        # delivered without a sound (`--silent`: a report the owner reads when he looks)
+    if thread.strip().isdigit():
+        fields["message_thread_id"] = thread.strip()
+    if markdown:
+        fields["parse_mode"] = "Markdown"
+    body = urllib.parse.urlencode(fields).encode()
+    request = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token, data=body)
+    try:
+        answer = json.loads(urllib.request.urlopen(request, timeout=20).read().decode("utf-8"))
+        if answer.get("ok"):
+            DELIVERED.append((answer.get("result") or {}).get("message_id"))
+            return ""
+        return str(answer.get("description") or "refused")[:120]
+    except urllib.error.HTTPError as error:
+        detail = ""
+        try:
+            detail = json.loads(error.read().decode("utf-8")).get("description") or ""
+        except Exception:                                         # noqa: BLE001
+            detail = ""
+        return ("HTTP %s %s" % (error.code, detail))[:120]
+    except Exception as error:                                    # noqa: BLE001
+        return str(error).replace(token, "<token>")[:120] if token else str(error)[:120]
+
+
+def parts_of(text, limit=TG_PART):
+    """Split on line boundaries so a long report arrives whole, in order, and no table breaks mid-row."""
+    if len(text) <= limit:
+        return [text]
+    out, current = [], ""
+    for line in text.split("\n"):
+        piece = line if len(line) <= limit else line[:limit]
+        if current and len(current) + len(piece) + 1 > limit:
+            out.append(current)
+            current = piece
+        else:
+            current = (current + "\n" + piece) if current else piece
+    if current:
+        out.append(current)
+    return out or [""]
+
+
+def send(token, chat, text, markdown=False, silent=False):
+    """One message (in parts if it is long). "" on success or the reason it failed; ids land in DELIVERED.
+
+    `markdown`: the callers that used to post with parse_mode=Markdown keep it, and a message Telegram
+    refuses to parse is sent again as plain text - the text matters, the formatting does not.
+    `silent`: Telegram's disable_notification - the message arrives, the phone does not ring.
+    """
+    for part in parts_of(text):
+        problem = _send_one(token, chat, part, markdown, silent)
+        if problem and markdown:
+            problem = _send_one(token, chat, part, False, silent)
+        if problem:
+            return problem
+    return ""
+
+
+# ───────────────────────────── quiet hours ─────────────────────────────
+
+def _minutes(value):
+    """"HH:MM" -> minutes after midnight, or None."""
+    found = re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", str(value or ""))
+    if not found or int(found.group(1)) > 23 or int(found.group(2)) > 59:
+        return None
+    return int(found.group(1)) * 60 + int(found.group(2))
+
+
+def quiet_status(settings=None, now=None):
+    """(in quiet hours now?, a sentence describing the window and the current time).
+
+    The panel's `quiet_hours`/`quiet_from`/`quiet_to` (Europe/Kyiv) decide; off when the panel says
+    nothing, unless the old UTC env pair is set explicitly. A `FROM > TO` window crosses midnight, so
+    "quiet" is either side of midnight rather than between two clock times in order.
+    """
+    settings = settings or {}
+    now = now or time.time()
+    if "quiet_hours" in settings:
+        if not settings.get("quiet_hours"):
+            return False, "quiet hours are off in the panel settings"
+        # The page shows its schema defaults for a value nobody changed, and stores only what changed -
+        # measured 2026-09-24: settings.json held `quiet_hours: true` and no window at all. So the same
+        # defaults apply here, or the switch the owner turned on would do nothing.
+        window = (settings.get("quiet_from") or QUIET_DEFAULT[0], settings.get("quiet_to") or QUIET_DEFAULT[1])
+        start, end = _minutes(window[0]), _minutes(window[1])
+        if start is None or end is None or start == end:
+            return False, "quiet hours are on but %r-%r is not a window - treated as off" % window
+        try:
+            from zoneinfo import ZoneInfo
+            import datetime
+            local = datetime.datetime.fromtimestamp(now, ZoneInfo(QUIET_TZ))
+            zone = QUIET_TZ
+        except Exception:                                         # noqa: BLE001 - no tzdata: say so, use UTC
+            import datetime
+            local = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+            zone = "UTC (no tzdata for %s)" % QUIET_TZ
+        here = local.hour * 60 + local.minute
+        quiet = (here >= start or here < end) if start > end else (start <= here < end)
+        desc = "%s-%s %s, now %02d:%02d" % (window[0], window[1], zone, local.hour, local.minute)
+        return quiet, desc
+    if QUIET_ENV[0] and QUIET_ENV[1]:
+        start, end, utc = int(QUIET_ENV[0]), int(QUIET_ENV[1]), time.gmtime(now)
+        quiet = (utc.tm_hour >= start or utc.tm_hour < end) if start > end else (start <= utc.tm_hour < end)
+        return quiet, "%02d:00-%02d:00 UTC (environment), now %02d:%02d UTC" % (
+            start, end, utc.tm_hour, utc.tm_min)
+    return False, "no quiet hours set"
+
+
+def queue_add(text, nid=""):
+    """Hold a message for the digest instead of sending it now. Its own timestamp travels with it, so the
+    digest can say *when* it happened rather than only when it was finally told. `nid` is its notice id, so
+    the digest can mark the panel's row delivered when it finally goes out."""
+    items = _read_list(QUEUE)
+    items.append({"at": time.time(), "text": text, "nid": nid})
+    if len(items) > QUEUE_MAX:
+        # Bounded: a queue that waits for something that never comes (no quiet hours end, no rig topic) must not grow
+        # for ever. The oldest fold into ONE line that says how many went; their panel rows say so too.
+        old, items = items[:len(items) - QUEUE_MAX + 1], items[len(items) - QUEUE_MAX + 1:]
+        gone = sum(int(entry.get("dropped") or 1) for entry in old)
+        for entry in old:
+            if entry.get("nid"):
+                outcome(entry["nid"], "failed", "dropped: more than %d notices were held" % QUEUE_MAX)
+        items.insert(0, {"at": old[0].get("at") or time.time(), "dropped": gone, "nid": "",
+                         "text": "%d older held notice(s) were dropped: only the newest %d are kept" % (gone, QUEUE_MAX)})
+    _write(QUEUE, items)
+    return len(items)
+
+
+def _digest_chunks(items):
+    """[(chunk text, the items it covers), ...] - one chunk unless Telegram's length limit forces more.
+
+    A whole entry is never split across two chunks; only a single entry longer than the limit on its own
+    is hard-truncated, and that is noted in the text rather than done silently.
+    """
+    lines = []
+    for item in items:
+        stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(item.get("at") or 0)))
+        line = "[%s] %s" % (stamp, str(item.get("text") or "")[:800])
+        if len(line) > DIGEST_LIMIT - 120:
+            line = line[:DIGEST_LIMIT - 140] + " …[truncated]"
+        lines.append(line)
+
+    groups, cur_lines, cur_items, cur_len = [], [], [], 0
+    for line, item in zip(lines, items):
+        added = len(line) + 1
+        if cur_lines and cur_len + added > DIGEST_LIMIT - 120:
+            groups.append((cur_lines, cur_items))
+            cur_lines, cur_items, cur_len = [], [], 0
+        cur_lines.append(line)
+        cur_items.append(item)
+        cur_len += added
+    if cur_lines:
+        groups.append((cur_lines, cur_items))
+
+    total = len(groups)
+    out = []
+    for i, (part_lines, part_items) in enumerate(groups, 1):
+        header = ("quiet-hours digest, %d message(s) held while notifications were paused:" % len(part_items)
+                   if total == 1 else
+                   "quiet-hours digest, part %d/%d, %d message(s) held while notifications were paused:"
+                   % (i, total, len(part_items)))
+        out.append((header + "\n" + "\n".join(part_lines), part_items))
+    return out
+
+
+def flush_queue(token, chats, quiet_flag):
+    """Send whatever is queued, oldest first, as one digest (or a few, only if length forces it).
+
+    A chunk that reaches nobody stays in the queue for the next call that flushes - "never silently drop
+    information a person would want" applies to the digest itself, not only to the messages inside it.
+    Bypasses the fold on purpose: it already decided, when each entry was queued, that
+    it was worth telling a human. This only decides *when* that lands.
+    """
+    items = _read_list(QUEUE)
+    if not items:
+        return
+    items.sort(key=lambda entry: float(entry.get("at") or 0))
+    remaining = list(items)
+    delivered_count = 0
+    for index, (chunk_text, part_items) in enumerate(_digest_chunks(items)):
+        if index:
+            time.sleep(DIGEST_PACE)                # a backlog is a few messages a second apart, not a burst Telegram answers with 429
+        delivered = False
+        for number, chat in enumerate(chats, 1):
+            problem = send(token, chat, chunk_text)
+            if not problem:
+                delivered = True
+            elif not quiet_flag:
+                print("  chat #%d not delivered (queued digest): %s" % (number, problem))
+        if delivered:
+            delivered_count += len(part_items)
+            for entry in part_items:
+                if entry in remaining:
+                    remaining.remove(entry)
+                if entry.get("nid"):
+                    outcome(entry["nid"], "sent", "in the quiet-hours digest")
+            _write(QUEUE, remaining)          # persisted per chunk, so a crash mid-flush loses nothing
+    if not quiet_flag:
+        print("flushed %d queued message(s) from quiet hours in %d Telegram message(s) (%d left for next time)"
+              % (delivered_count, len(DELIVERED), len(remaining)))
+
+
+# ───────────────────────────── the notices file ─────────────────────────────
+
+def _trim(path):
+    """Keep the file bounded: past NOTICES_MAX, keep the newest half and nothing older than NOTICES_DAYS.
+
+    In place (temp + rename) rather than rotated to a `.1`, so the one file a carrier moves is always the
+    whole story that is kept. Called with the lock held.
+    """
+    try:
+        if os.path.getsize(path) <= NOTICES_MAX:
+            return
+        lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines(True)
+    except OSError:
+        return
+    cutoff = time.time() - NOTICES_DAYS * 86400
+    kept, size = [], 0
+    for line in reversed(lines):
+        try:
+            if float(json.loads(line).get("at") or 0) < cutoff:
+                break
+        except ValueError:
+            continue
+        size += len(line.encode("utf-8"))
+        if size > NOTICES_MAX // 2:
+            break
+        kept.append(line)
+    kept.reverse()
+    try:
+        with io.open(path + ".tmp", "w", encoding="utf-8") as fh:
+            fh.writelines(kept)
+        os.chmod(path + ".tmp", 0o644)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def append_notice(row):
+    """One JSON line onto the notices file. True if it is on disk. Never raises."""
+    if DRY_RUN:
+        return True
+    try:
+        os.makedirs(os.path.dirname(NOTICES), exist_ok=True)
+        line = json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
+        with io.open(NOTICES + ".lock", "a") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            fresh = not os.path.exists(NOTICES)
+            with io.open(NOTICES, "a", encoding="utf-8") as fh:
+                fh.write(line)
+                fh.flush()
+                os.fsync(fh.fileno())
+            if fresh:
+                os.chmod(NOTICES, 0o644)
+            _trim(NOTICES)
+        return True
+    except OSError as error:
+        print("rig-notify: could not write the notices file %s: %s" % (NOTICES, str(error)[:100]),
+              file=sys.stderr)
+        return False
+
+
+def merge_or_append(row):
+    """(written?, folded?): append `row` to the notices file - or, if it repeats the same subject inside
+    REPEAT_MERGE_WINDOW of that row's FIRST occurrence with unchanged content, fold it into the existing row
+    instead of adding another one (`repeats` + `last_at`; rig-host-2026-09-29-the-notice-feed-repeats-itself).
+    `folded` decides the Telegram leg: a repeat is counted, not sent (one door for Telegram, stage 4).
+
+    "Same subject" is `(host, dedup)`; "unchanged content" is `fold` (the text's own folded shape,
+    digits replaced - two calls whose only difference is a running number are the same fold). A caller
+    with no stable `--kind` still gets this: its `dedup` is the fold itself, so a repeat of an unchanged
+    message still merges, and a message whose *wording* actually changed still starts a fresh row. The window
+    runs from the first occurrence, not the latest: a problem that repeats every few minutes is told again once
+    a day, instead of never. A row whose Telegram leg failed (its last outcome line says so) is not folded
+    into - the repeat is the retry. Locked the same way `append_notice()` is, and, unlike it, always a full
+    read-modify-write - the file is capped at NOTICES_MAX (trimmed below) so this stays cheap.
+    """
+    if DRY_RUN:
+        return True, False
+    try:
+        os.makedirs(os.path.dirname(NOTICES), exist_ok=True)
+        with io.open(NOTICES + ".lock", "a") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                lines = io.open(NOTICES, encoding="utf-8", errors="replace").read().splitlines(True)
+            except OSError:
+                lines = []
+            now = float(row.get("at") or time.time())
+            merged, said = False, {}
+            for i in range(len(lines) - 1, -1, -1):
+                try:
+                    existing = json.loads(lines[i])
+                except ValueError:
+                    continue
+                if not isinstance(existing, dict):
+                    continue
+                if "text" not in existing:                    # a telegram-outcome line: the latest of a row is met first
+                    said.setdefault(existing.get("id"), existing.get("telegram"))
+                    continue
+                if existing.get("host") != row.get("host") or existing.get("dedup") != row.get("dedup"):
+                    continue
+                # The most recent row for this (host, dedup) is the only candidate worth reading - an
+                # older one further back is stale by definition once this one has been looked at.
+                if (now - float(existing.get("at") or 0) < REPEAT_MERGE_WINDOW and existing.get("fold") == row.get("fold")
+                        and said.get(existing.get("id")) not in NOT_TOLD):
+                    existing["repeats"] = int(existing.get("repeats") or 1) + 1
+                    existing["last_at"] = round(now, 3)
+                    existing["last_iso"] = row.get("iso")
+                    lines[i] = json.dumps(existing, ensure_ascii=False, sort_keys=True) + "\n"
+                    merged = True
+                break
+            if not merged:
+                lines.append(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+            with io.open(NOTICES + ".tmp", "w", encoding="utf-8") as fh:
+                fh.writelines(lines)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(NOTICES + ".tmp", 0o644)
+            os.replace(NOTICES + ".tmp", NOTICES)
+            _trim(NOTICES)
+        return True, merged
+    except OSError as error:
+        print("rig-notify: could not write the notices file %s: %s" % (NOTICES, str(error)[:100]),
+              file=sys.stderr)
+        return False, False
+
+
+def outcome(nid, what, detail="", **where):
+    """The Telegram leg's result for notice `nid`, as its own line (the notice line is already on disk). `where` is
+    `chat`, `thread`, `message_ids` of a send that arrived - the same fields the bridge records for its own."""
+    if nid:
+        append_notice(dict({"v": 1, "id": nid, "at": round(time.time(), 3), "telegram": what,
+                            "detail": str(detail)[:200]}, **where))
+
+
+# ───────────────────────────── the bridge's spool (109) ─────────────────────────────
+
+def spool_ready():
+    """Is the bridge's state directory here? Only 109 has it; 104, the hypervisor and VM 105 know no rooms."""
+    return os.path.isdir(os.path.dirname(SPOOL))
+
+
+def _spool_files():
+    try:
+        return sorted(name for name in os.listdir(SPOOL) if name.endswith(".json") and not name.startswith("."))
+    except OSError:
+        return []
+
+
+def spool_put(nid, text, dest, kind, severity):
+    """Hand one notice to the bridge: a file `{id, text, dest, kind, severity, at}` (tmp + rename; the directory is
+    root's, 0755, the file 0644 - the bridge only reads and removes). Bounded: past SPOOL_FILES or SPOOL_BYTES the oldest
+    files are removed and ONE line per destination says how many went, so the spool never grows and nothing goes
+    unsaid. Returns "" or why it could not."""
+    now = time.time()
+    try:
+        os.makedirs(SPOOL, exist_ok=True)
+        os.chmod(SPOOL, 0o755)
+        names = _spool_files()
+        sizes = {name: os.path.getsize(os.path.join(SPOOL, name)) for name in names}
+        total, gone = sum(sizes.values()), {}
+
+        def drop(name):
+            nonlocal total
+            old = _read(os.path.join(SPOOL, name))
+            where = (old.get("dest") or {}).get("scope"), (old.get("dest") or {}).get("id")
+            gone[where] = gone.get(where, 0) + int(old.get("dropped") or 1)
+            total -= sizes[name]
+            os.remove(os.path.join(SPOOL, name))
+            return where
+
+        while names and (len(names) + len(gone) + 1 > SPOOL_FILES or total + 2048 * (len(gone) + 1) > SPOOL_BYTES):
+            drop(names.pop(0))
+        for name in list(names):                       # an earlier "N dropped" line for the same destination joins the new one
+            old = _read(os.path.join(SPOOL, name)) if gone else {}
+            if old.get("dropped") and ((old.get("dest") or {}).get("scope"), (old.get("dest") or {}).get("id")) in gone:
+                drop(name)
+                names.remove(name)
+        for (scope, ident), count in gone.items():
+            _spool_write("%013d-dropped-%s" % (now * 1000 - 1, hashlib.sha256(str(ident).encode()).hexdigest()[:6]),
+                         {"id": "", "text": "%d older notice(s) for this %s were dropped: the spool holds at most %d"
+                          % (count, scope, SPOOL_FILES), "dest": {"scope": scope, "id": ident}, "kind": "spool-dropped",
+                          "severity": "warning", "at": round(now, 3), "dropped": count})
+        _spool_write("%013d-%s" % (now * 1000, nid[-6:]), {"id": nid, "text": text[:TEXT_MAX], "dest": dest, "kind": kind,
+                                                            "severity": severity, "at": round(now, 3)})
+        return ""
+    except OSError as error:
+        return str(error)[:100]
+
+
+def _spool_write(stem, body):
+    path = os.path.join(SPOOL, stem + ".json")
+    _write(path, body)
+    os.chmod(path, 0o644)
+
+
+def import_outcomes():
+    """Copy what the bridge says became of the spooled notices (`outcomes.jsonl`, written by the bridge, which cannot write
+    this file) into the notices file as outcome lines. `spool-seen.json` remembers the newest `at` already copied, so a
+    trim of the bridge's file cannot make a line come twice."""
+    if DRY_RUN or not spool_ready():
+        return
+    seen = float(_read(SPOOL_SEEN).get("at") or 0)
+    newest = seen
+    try:
+        lines = io.open(os.path.join(SPOOL, "outcomes.jsonl"), encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return
+    for line in lines:
+        try:
+            row = json.loads(line)
+            at = float(row.get("at") or 0)
+        except (ValueError, AttributeError):
+            continue
+        if at <= seen or not isinstance(row, dict) or not row.get("id"):
+            continue
+        where = {key: row[key] for key in ("chat", "thread") if row.get(key) not in (None, "")}
+        if row.get("message_id"):
+            where["message_ids"] = [row["message_id"]]
+        outcome(row["id"], row.get("outcome") or "failed", row.get("detail") or "", **where)
+        newest = max(newest, at)
+    if newest > seen:
+        _write(SPOOL_SEEN, {"at": newest})
+
+
+def _proc(pid, name):
+    try:
+        return io.open("/proc/%s/%s" % (pid, name), "rb").read()
+    except OSError:
+        return b""
+
+
+def _ppid(pid):
+    for line in _proc(pid, "status").decode("utf-8", "replace").splitlines():
+        if line.startswith("PPid:"):
+            try:
+                return int(line.split()[1])
+            except (IndexError, ValueError):
+                return -1
+    return -1
+
+
+INTERPRETERS = re.compile(r"^(sh|bash|dash|python|python3(\.\d+)?|env|timeout|sudo|nice|ionice|flock)$")
+NOT_A_SOURCE = {"rig-notify", "sshd", "sshd-session", "lxc-attach", "su", "login", "systemd", "cron", "CRON"}
+
+
+def _script_of(argv):
+    """The script an ancestor is running, or "" for an interpreter running inline code or a login shell."""
+    words = list(argv)
+    while words:
+        prog = os.path.basename(words[0])
+        if not INTERPRETERS.match(prog):
+            return prog.lstrip("-")
+        rest = words[1:]
+        if "-c" in rest:
+            return ""                                           # `sh -c '...'` names nothing; look further up
+        words = [a for a in rest if not a.startswith("-") and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", a)]
+        if words and re.match(r"^\d+$", words[0]):
+            words = words[1:]                                   # `timeout 60 cmd`
+    return ""
+
+
+def caller():
+    """(the script that called this, did the call come in through `pct exec`?).
+
+    Walks up the process tree: the first ancestor running a script (not a bare shell or interpreter)
+    names the source. PPid 0 for a process other than pid 1 means the chain left this host's pid namespace:
+    `pct exec`/`lxc-attach` from the hypervisor, the only thing that attaches to these containers.
+    """
+    pid, source, attached = os.getpid(), "", False
+    for _ in range(10):
+        parent = _ppid(pid)
+        if parent == 0 and pid != 1:
+            attached = True
+            break
+        if parent <= 1:
+            break
+        argv = [a.decode("utf-8", "replace") for a in _proc(parent, "cmdline").split(b"\0") if a]
+        name = _script_of(argv)
+        if not source and name and name not in NOT_A_SOURCE:
+            source = name
+        pid = parent
+    if not source:
+        for line in _proc("self", "cgroup").decode("utf-8", "replace").splitlines():
+            unit = line.rsplit("/", 1)[-1]
+            if unit.startswith("session-") and unit.endswith(".scope"):
+                source = "shell"
+                break
+            if unit.endswith(".service") or unit.endswith(".scope"):
+                source = unit
+                break
+    return source or "unknown", attached
+
+
+def panel_settings():
+    """The panel's settings: the registry's store, {} if it does not exist (then: Telegram, every category on, no
+    quiet hours - the behaviour before the panel)."""
+    try:
+        found = json.load(io.open(SETTINGS, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def category_of(source, text, asked):
+    """The notice's category: `--category`/`--event`, else what its source is known to say, else the name
+    at the head of the text (a call through `pct exec` cannot see its caller, but its text says
+    "rig-pvestatd-probe on serv1: ..."), else infra - the guards are what is left."""
+    if asked:
+        return asked
+    if source in SOURCE_CATEGORY:
+        return SOURCE_CATEGORY[source]
+    head = re.match(r"^\s*([a-z][a-z0-9.-]+)(:| on )", text)
+    if head and head.group(1) in SOURCE_CATEGORY:
+        return SOURCE_CATEGORY[head.group(1)]
+    return "infra"
+
+
+def severity_of(asked, source, text, urgent, self_test):
+    if asked:
+        return asked
+    if self_test:
+        return "test"
+    if source in CRITICAL_SOURCES or CRITICAL_TEXT.search(text):
+        return "critical"
+    return "urgent" if urgent else "warning"
+
+
+def panel_leg(settings, category, severity=""):
+    """(where the push leg goes, why not) from the panel's settings - the same answer on every host.
+
+    A critical notice is not silenced by a muted category: 2026-10-03 the thin pool filled to 100% and
+    took VM 105, LXC 109 and 110 down while rig-storage-guard had been warning daily into a muted `infra`."""
+    if category in CATEGORIES and settings.get("notify_" + category) is False and severity != "critical":
+        return "", "muted: the panel switched %s notices off (notify_%s)" % (category, category)
+    platform = str(settings.get("platform") or "telegram").strip().lower()
+    if platform == "none":
+        return "", "the panel settings say platform none - notices file only"
+    return platform, ""
+
+
+def rig_topic(settings):
+    """`chat:thread` of the rig topic the bridge made (the panel copies it into settings, the carrier takes it to every
+    host), or "" until it exists."""
+    value = str(settings.get("rig_topic") or "").strip()
+    chat, _, thread = value.partition(":")
+    return value if chat and thread.strip().isdigit() else ""
+
+
+def is_forum(token, chat):
+    """Does `chat` have topics? A message with no thread into one lands in its General, so it waits for the rig topic.
+    Asked of Telegram once an hour per chat; a failed question is "no" and not remembered (the send then goes as before)."""
+    hit = _read(FORUM).get(chat)
+    if hit and time.time() - float(hit[1]) < 3600:
+        return bool(hit[0])
+    try:
+        request = urllib.request.Request("https://api.telegram.org/bot%s/getChat" % token,
+                                         data=urllib.parse.urlencode({"chat_id": chat}).encode())
+        found = (json.loads(urllib.request.urlopen(request, timeout=15).read().decode("utf-8")).get("result") or {})
+    except Exception:                                             # noqa: BLE001
+        return False
+    if not found:
+        return False
+    known = _read(FORUM)
+    known[chat] = [bool(found.get("is_forum")), time.time()]
+    _write(FORUM, known)
+    return known[chat][0]
+
+
+def destination(settings, allowed):
+    """ONE chat (optionally `chat:topic`), never all of them.
+
+    TG_ALLOWED_CHATS is the allow-list of who may talk to the bot, not a broadcast list: sending to every
+    entry gave the owner each alert twice (measured 2026-09-24: 2 entries, one private chat and one group
+    with no topic). The panel's `notify_chat` wins; otherwise the group (the first `-` entry), else the
+    first entry.
+    """
+    chosen = str(settings.get("notify_chat") or "").strip()
+    rig = rig_topic(settings)
+    if chosen:
+        if ":" not in chosen and rig and rig.split(":")[0] == chosen:
+            return [rig], "the rig topic of the panel's notify_chat chat"      # a forum's bare chat is its General
+        return [chosen], "the panel's notify_chat%s" % (" (a topic)" if ":" in chosen else "")
+    if rig:
+        return [rig], "the rig topic"
+    groups = [chat for chat in allowed if chat.startswith("-")]
+    if groups:
+        return groups[:1], "the group in TG_ALLOWED_CHATS (1 of %d entries)" % len(allowed)
+    return allowed[:1], "the first TG_ALLOWED_CHATS entry (1 of %d, no group)" % len(allowed)
+
+
+def to_ntfy(text, title, tags, urgent):
+    """ntfy on the devtools host. Title is ASCII on purpose (ntfy reads headers as latin-1)."""
+    headers = {"Content-Type": "text/plain", "Title": (title or "free-llm").encode("ascii", "replace").decode(),
+               "Priority": "high" if urgent else "default"}
+    if tags:
+        headers["Tags"] = tags
+    try:
+        request = urllib.request.Request(NTFY_URL, data=text[:900].encode("utf-8"), headers=headers)
+        urllib.request.urlopen(request, timeout=15).read()
+        return ""
+    except Exception as error:                                    # noqa: BLE001
+        return str(error)[:120]
+
+
+DRY_RUN = False
+
+
+def split_chats(value):
+    """`TG_ALLOWED_CHATS`, `TG_TEST_CHATS` and `--to` all share one format: comma-separated, each
+    `<chat_id>` or `<chat_id>:<thread_id>`."""
+    return [c.strip() for c in (value or "").split(",") if c.strip()]
+
+
+VALUED = ("--source", "--kind", "--event", "--category", "--origin", "--severity", "--title", "--tags", "--room", "--task")
+
+
+def parse_to(argv):
+    """Pull every `--to CHAT` / `--to=CHAT` out of argv before it can leak into the message text.
+
+    Repeatable and comma-friendly, so a verification pass can point at more than one test chat without
+    touching the code. The other valued options (`--source NAME` ...) are pulled out the same way.
+    """
+    to_chats, rest, values, i = [], [], {}, 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--to" and i + 1 < len(argv):
+            to_chats.extend(split_chats(argv[i + 1]))
+            i += 2
+            continue
+        if arg.startswith("--to="):
+            to_chats.extend(split_chats(arg.split("=", 1)[1]))
+            i += 1
+            continue
+        if arg in VALUED and i + 1 < len(argv):
+            values[arg[2:]] = argv[i + 1]
+            i += 2
+            continue
+        if "=" in arg and arg.split("=", 1)[0] in VALUED:
+            key, value = arg.split("=", 1)
+            values[key[2:]] = value
+            i += 1
+            continue
+        rest.append(arg)
+        i += 1
+    return rest, to_chats, values
+
+
+def say(quiet, line):
+    if not quiet:
+        print(line)
+
+
+def main():
+    global DRY_RUN
+    argv, to_chats, values = parse_to(sys.argv[1:])
+    quiet = "--quiet" in argv
+    self_test = "--self-test" in argv
+    urgent = "--urgent" in argv               # say it now whatever the history says
+    flush_only = "--flush" in argv            # no new message - just flush the queue if it is due
+    markdown = "--markdown" in argv
+    silent = "--silent" in argv               # arrive without a sound: a report, not something that needs the owner now
+    also_ntfy = "--ntfy" in argv
+    as_json = "--json" in argv
+    DRY_RUN = "--dry-run" in argv
+    argv = [a for a in argv if not a.startswith("--")]
+    text = " ".join(argv).strip()
+    if self_test and not text:
+        text = ("rig-notify self-test from %s at %s - if you can read this, the guards can reach you"
+                % (HOST, time.strftime("%H:%M:%S")))
+    if not text and not flush_only:
+        print("usage: rig-notify [--quiet] [--urgent] [--to CHAT_ID] [--source NAME] [--kind KEY] "
+              "[--event NAME] [--room CID | --task KEY] \"what happened\"   |   rig-notify --self-test   |   rig-notify --flush")
+        return 2
+    if text and flush_only:
+        print("usage: --flush takes no message text")
+        return 2
+
+    # 1. The notices file, before anything decides whether Telegram hears of it.
+    result = {"notice": "", "recorded": False, "telegram": "", "detail": "", "message_ids": []}
+    settings = panel_settings()
+    import_outcomes()             # what the bridge did with the notices spooled earlier (109), onto their rows
+    nid, category, severity, folded = "", "", "", False
+    room, task = values.get("room") or "", values.get("task") or ""
+    dest = {"scope": "room", "id": room} if room else {"scope": "task", "id": task} if task else None
+    if not flush_only:
+        source, attached = caller()
+        source = values.get("source") or source
+        origin = values.get("origin") or ("hypervisor" if attached else HOST)
+        category = category_of(source, text, values.get("category") or values.get("event") or "")
+        severity = severity_of(values.get("severity") or "", source, text, urgent, self_test)
+        # rig-host-2026-09-29-the-notice-feed-repeats-itself: `fold` is the text's own folded shape (the
+        # content fingerprint - unchanged across a repeat whose only difference is a running number);
+        # `dedup` is the stable key a repeat FOLDS UNDER - the caller's own `--kind` (a subject it names
+        # itself: a room, a task, a host) when it gave one, else `fold` itself. Two different callers'
+        # `--kind` never collide with each other's raw text by chance because `dedup` hashes the kind
+        # string, not the text, when a kind is present.
+        subject = values.get("kind") or ""
+        fold = kind_of(text)
+        # one door for Telegram, stage 4: the fold key is (destination, kind), so the same kind about two rooms is two
+        # subjects. The destination is hashed raw: `kind_of` turns digits into `#`, and two room ids may differ only in them.
+        dedup = kind_of(subject) if subject else fold
+        if dest:
+            dedup = hashlib.sha256(("%s|%s:%s" % (dedup, dest["scope"], dest["id"])).encode()).hexdigest()[:16]
+        now = time.time()
+        nid = "%s-%d-%s" % (re.sub(r"[^A-Za-z0-9_.-]", "_", origin), int(now * 1000),
+                            hashlib.sha256(("%s%s%s" % (now, os.getpid(), text)).encode()).hexdigest()[:6])
+        row = {"v": 1, "id": nid, "at": round(now, 3),
+               "iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+               "host": origin, "via": HOST if origin != HOST else "", "source": source,
+               "severity": severity, "kind": subject or fold, "dedup": dedup, "fold": fold,
+               "repeats": 1, "last_at": round(now, 3),
+               "event": values.get("event") or "", "category": category, "text": text[:TEXT_MAX],
+               "telegram": "pending"}
+        if dest:
+            row["dest"] = dest
+        result["notice"] = nid
+        result["recorded"], folded = merge_or_append(row)
+        if DRY_RUN:
+            print("dry run: would record notice %s in %s (host %s, source %s, category %s, severity %s, "
+                  "kind %s)" % (nid, NOTICES, origin, source, category, severity, row["kind"]))
+        elif result["recorded"]:
+            say(quiet and not self_test, "recorded as notice %s in %s" % (nid, NOTICES))
+        elif self_test:
+            print("notices file: NOT written (%s) - the panel will not see this" % NOTICES)
+
+    placed = {}                   # where the message arrived (the first chat it reached): chat, thread
+
+    def finish(what, detail="", code=None):
+        result["telegram"], result["detail"] = what, detail
+        result["message_ids"] = [m for m in DELIVERED if m is not None]
+        if not DRY_RUN and not (folded and what != "sent"):          # a folded repeat has no row of its own to put an outcome on
+            outcome(nid, what, detail, **(dict(placed, message_ids=result["message_ids"]) if what == "sent" else {}))
+        if code is None:
+            code = 0 if (result["recorded"] or what == "sent") else 1
+        if as_json:
+            print(json.dumps(result, ensure_ascii=False))
+        return code
+
+    # 2. What the panel's settings ask of the push leg - the same settings on every host.
+    leg, why = panel_leg(settings, category, severity)
+    if os.environ.get("RIG_NOTIFY_TELEGRAM", "").strip().lower() in ("off", "0", "no", "false"):
+        leg, why = "", "RIG_NOTIFY_TELEGRAM=off for this call"
+    if flush_only and leg != "telegram":
+        return 0
+    if not leg:
+        say(quiet and not self_test, "telegram: not sent - %s" % why)
+        return finish("muted" if why.startswith("muted") else "off", why)
+    if not flush_only and (leg == "ntfy" or also_ntfy):
+        ntfy_title = values.get("title") or "free-llm: %s" % (values.get("source") or "notice")
+        if DRY_RUN:
+            problem = ""
+            print("dry run: would post to ntfy %s (title %r)" % (NTFY_URL, ntfy_title))
+        else:
+            problem = to_ntfy(text, ntfy_title, values.get("tags") or "", urgent)
+            say(quiet and not self_test, "ntfy: %s" % (problem or "posted"))
+        if leg == "ntfy":
+            return finish("dry-run" if DRY_RUN else "ntfy" if not problem else "ntfy-failed", problem)
+    if leg != "telegram":
+        return finish("off", "the panel asks for platform %r, which this program does not speak" % leg)
+
+    # A repeat inside 24 h of the notice already told is counted on its row (`merge_or_append`), not told again. Before
+    # anything is queued or spooled, or the repeat would wait in the queue instead.
+    critical = severity == "critical" and not self_test
+    if folded and not (critical or urgent or self_test):
+        say(quiet, "folded: the same notice went out less than %d h ago - counted on its row" % (REPEAT_MERGE_WINDOW // 3600))
+        return finish("folded", "a repeat of a notice sent less than %d h ago" % (REPEAT_MERGE_WINDOW // 3600))
+
+    # 3. Telegram, exactly as before when it is configured.
+    token = env_value("TG_BOT_TOKEN")
+    override_chats = to_chats or split_chats(os.environ.get("TG_TEST_CHATS") or env_value("TG_TEST_CHATS"))
+    # About a room or a task: on 109 the bridge says it in the task's topic (the spool); anywhere else it is a notice about
+    # the rig, in the rig topic, and its text says whose it is.
+    spooled = bool(dest) and not override_chats and spool_ready()
+    label = "[%s] " % (dest["id"][:8] if dest["scope"] == "room" else dest["id"]) if dest else ""
+    if not spooled:
+        text = label + text
+    if override_chats:
+        chats, how = override_chats, "%d override chat(s) from --to/TG_TEST_CHATS" % len(override_chats)
+        say(quiet, "routing to %s, NOT the notify destination" % how)
+    else:
+        chats, how = destination(settings, split_chats(env_value("TG_ALLOWED_CHATS")))
+        # A bare chat that is a forum is its General. Until the bridge has made the rig topic (and the panel carried it
+        # here) the notice waits in the queue that already holds quiet-hours notices; it goes out when `rig_topic` arrives.
+        bare = [chat for chat in chats if chat.startswith("-") and ":" not in chat and token and is_forum(token, chat)]
+        if bare:
+            chats = [chat for chat in chats if chat not in bare]
+            if not chats and not spooled:              # a spooled notice needs no rig topic: the bridge finds the task's
+                if flush_only:
+                    return 0
+                if DRY_RUN:
+                    print("dry run: would queue - the chat has topics and the rig topic is not made yet")
+                    return finish("dry-run", how)
+                waiting = queue_add(text, nid)
+                say(quiet, "queued - %d message(s) waiting for the rig topic" % waiting)
+                return finish("queued", "the chat has topics and the rig topic is not made yet")
+    if not token or not (chats or spooled):
+        if flush_only:
+            return 0
+        what = ("recorded, no Telegram configured (TG_BOT_TOKEN %s, %d chat(s) in %s)"
+                % ("set" if token else "empty", len(chats), ENV))
+        if DRY_RUN:
+            print("dry run: " + what.replace("recorded, ", "would be recorded, "))
+        elif result["recorded"]:
+            say(quiet and not self_test, what)
+        else:
+            say(quiet, "nobody to tell and the notices file could not be written: " + what)
+        return finish("not-configured", "TG_BOT_TOKEN %s, %d chat(s)" % ("set" if token else "empty",
+                                                                        len(chats)))
+    if DRY_RUN:
+        print("dry run: would try Telegram: %s (category %s, severity %s)" % (how, category, severity))
+        return finish("dry-run", how)
+
+    # The first call once quiet hours end flushes whatever piled up - this call, whichever one it turns
+    # out to be, and at the latest the `--flush` litellm-usage-push runs on every host each 15 minutes.
+    # Inside quiet hours nothing flushes: a critical notice that goes through goes alone, it does not
+    # drag the night's backlog along with it.
+    hushed, hushed_desc = quiet_status(settings)
+    if not hushed and chats:
+        flush_queue(token, chats, quiet)
+    if flush_only:
+        return 0
+
+    # A critical notice has its own rule instead of the fold: it is held back only by its incident's hour (critical_due).
+    if critical and not critical_due(dedup):
+        say(quiet, "held: this incident already reached the chat less than %d min ago" % (CRITICAL_EVERY // 60))
+        return finish("held", "a critical notice for this incident went out less than %d min ago" % (CRITICAL_EVERY // 60))
+
+    if hushed and not self_test and not critical:
+        waiting = queue_add(label + text if spooled else text, nid)
+        say(quiet, "queued (quiet hours %s) - %d message(s) waiting for the digest" % (hushed_desc, waiting))
+        return finish("queued", "quiet hours %s" % hushed_desc)
+    if hushed and critical:
+        say(quiet, "critical: sent inside quiet hours (%s)" % hushed_desc)
+
+    if spooled:
+        problem = spool_put(nid, text, dest, subject or fold, severity)
+        if problem:
+            say(quiet and not self_test, "spool: %s" % problem)
+            return finish("failed", "the spool for the bridge could not be written: %s" % problem, code=3 if result["recorded"] else 1)
+        if critical:
+            critical_sent(dedup)
+        say(quiet and not self_test, "spooled for the bridge: its %s topic" % dest["scope"])
+        return finish("spooled", "handed to the bridge, which says it in the %s's topic" % dest["scope"])
+
+    sent = 0
+    problems = []
+    for number, chat in enumerate(chats, 1):
+        problem = send(token, chat, text, markdown, **({"silent": True} if silent and not critical else {}))
+        if problem:
+            problems.append(problem)
+            if not quiet or self_test:
+                print("  chat #%d not delivered: %s" % (number, problem))
+        else:
+            sent += 1
+            if not placed:
+                where_chat, _, where_thread = chat.partition(":")
+                placed.update(chat=where_chat, thread=where_thread.strip() or None)
+            if self_test:
+                print("  chat #%d delivered" % number)
+    if sent:
+        if critical:
+            critical_sent(dedup)
+        say(quiet and not self_test, "telegram: sent to %s, message id(s) %s"
+            % (how, ", ".join(str(m) for m in DELIVERED)))
+        return finish("sent", how)
+    # Nothing reached a chat: the row says `failed`, and `merge_or_append` does not fold the next repeat into a row nobody
+    # heard, so the outage does not spend the 24 h.
+    say(quiet and not self_test, "telegram: nobody was told (%d chat(s) tried)" % len(chats))
+    return finish("failed", (problems or [""])[0], code=3 if result["recorded"] else 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

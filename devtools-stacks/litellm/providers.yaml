@@ -1,0 +1,986 @@
+# Per-minute request limits (rpm), at two levels. 0 or absent means NO LIMIT at that level.
+#   provider_rpm:                  what the provider (account) accepts per minute, shared by all of its models and lanes.
+#   model_limits.<provider>.<model>.rpm (or model_rpm.<pattern>):  what one model accepts.
+# A model is held to the smaller of the two. When it is at its limit the router stops offering it and the walk
+# moves on; when every link of a lane is at its limit or cooling, lane_wait.py waits for the earliest return
+# (no pacing callback). A provider in per_model_providers counts per model, so its provider_rpm is each model's
+# default there: a model's own figure replaces it (0 = that model is unlimited). Lane rows carry no rpm - a lane
+# is limited by its chain and its waits - so the ceilings bind the by-name groups (model-plan share_account_rates).
+
+enabled:
+- google
+- mistral
+- nim
+- ollama
+- groq
+- openrouter-free
+- llm7
+- github_copilot   # added from the panel on 2026-09-15
+- cohere           # added from the panel on 2026-09-16
+paid_tiers:
+- plan
+- review
+- plan-paid
+paid_fallback_only:
+- code
+- reasoning
+- review
+- review-static
+- arbiter
+require_tool_calls:
+- code
+- review
+- reasoning
+- plan
+- strong
+min_tool_rate: 1.0
+probe_watch_below: 2000
+midchain_unsafe:
+- google
+min_steps_per_minute: 3
+model_tpm:
+  gemini-3.5-flash-lite: 250000
+  gemini-3.1-flash-lite: 250000
+  gemini-3.7-flash: 250000
+  gemini-3.6-flash: 250000
+  gemini: 250000
+  gemma: 15000
+provider_tpm:
+  # provider-limits: per model at Groq, `x-ratelimit-limit-tokens: 8000` on gpt-oss-120b, gpt-oss-20b and
+  # qwen3.8-27b (2026-09-23); it was 6000, under every model's own figure. Per model: see per_model_providers.
+  groq: 8000
+  cerebras: 60000
+  google: 250000
+  mistral: 500000
+model_rpm:
+  gemini-3.6-flash: 10
+  gemini-3.7-flash: 10
+provider_rpm:
+  nim: 40
+  groq: 30
+  llm7: 40
+  cerebras: 30
+  openrouter-free: 20
+  google: 15
+  mistral: 30
+  cohere: 20   # via the panel 2026-09-16
+min_tool_rate_tail: 0.6
+quality_relief: 10
+smart_first_tiers:
+- code
+- plan
+- strong
+- review
+- reasoning
+- review-static
+- arbiter
+prefer_rating_above: 60
+primary_share: 0.6
+tail_step_seconds: 40
+max_step_cost: 0.004
+# The most one room step may carry (the condenser's window) - an UPPER BOUND. The planner sizes a step from what the spend log
+# measured (quota-watch writes step-size.json: the p90 of the room lanes' prompt tokens, 46k / 53k on 2026-10-06) and 55000 until it
+# has; this only caps that figure. `step_context_pin: true` makes it the figure as it stands. `max_step_cost` still prices a step here.
+step_context_tokens: 100000
+volume_reserve:
+  tiers:
+  - code
+  - review
+  - reasoning
+  min_capacity: 5000
+provider_request_cap:
+  # provider-limits: Groq refuses one request larger than the model's minute budget (8000 TPM on the three
+  # models we route, 2026-09-23) - 13000 admitted requests every one of them refuses. 7000 leaves the
+  # x1.035 between the gateway's token count and Groq's; a tighter model says so under model_limits.
+  # model-plan writes the tightest cap onto the row as max_input_tokens, so the router refuses in 0 s.
+  groq: 7000
+  llm7: 30000
+  cohere: 100   # via the panel 2026-09-16
+model_request_cap:
+  gemma: 6000
+# provider-limits: providers that count provider_rpm / provider_tpm per model, not per account - each model
+# answers with its own x-ratelimit-* counter (groq, mistral) or its 429 names a ...PerModel... quota
+# (google), 2026-09-23. model-plan shares a minute budget among the groups spending one model.
+per_model_providers:
+- groq
+- google
+- mistral
+# provider-limits: a model's own figures where the provider states them per model. rpm/tpm per minute,
+# request_cap the largest single request (tokens as the gateway counts them) the model accepts.
+model_limits:
+  groq:
+    # x-ratelimit-limit-tokens 8000, -requests 1000/day (2026-09-23); 30 RPM from Groq's free-plan table.
+    gpt-oss-120b: {rpm: 30, tpm: 8000, request_cap: 7000}
+    gpt-oss-20b: {rpm: 30, tpm: 8000, request_cap: 7000}
+    # 413 "on input tokens per minute (ITPM): Limit 7000, Requested 7026" (2026-09-23); Groq counts
+    # x1.16 of the gateway's tokens for this model (11098 for 9570), so 7000 of Groq's is ~6000 of ours.
+    qwen3.8-27b: {rpm: 30, tpm: 8000, request_cap: 6000}
+  mistral:
+    # x-ratelimit-limit-req-minute / -tokens-minute on one direct call each (2026-09-23).
+    codestral-2508: {rpm: 125, tpm: 625000}
+    codestral-latest: {rpm: 125, tpm: 625000}
+    ministral-8b-2512: {rpm: 188, tpm: 625000}
+    ministral-3b-2512: {rpm: 750, tpm: 1300000}
+    open-mistral-nemo: {rpm: 188, tpm: 625000}
+unknown_capacity_grace: 20
+# Lane membership - the ONE setting per provider and price class (`lane_policy`; the /providers page edits it through
+# `provider-apply`): where its FREE models and its PRICED models may be used - all | strong_last | last | off. `owner_set`
+# marks a class a person chose; a recommendation never replaces it. Reconciled from the live file on 104, 2026-10-11.
+lanes:
+  cloudflare:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  cohere:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  deepinfra:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  featherless:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  github_copilot:
+    free: strong_last
+    paid: "off"
+    order: 1
+    owner_set: {free: true, paid: true}
+  modelscope:
+    free: strong_last
+    paid: strong_last
+    owner_set: {free: true, paid: true}
+  nebius:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  novita:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  opencode-go:
+    free: strong_last
+    paid: strong_last
+    owner_set: {free: true, paid: true}
+  openrouter-free:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  sambanova:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  siliconflow:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  together:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+  wandb:
+    free: all
+    paid: "off"
+    owner_set: {free: false, paid: true}
+# The owner's own daily request cap on a PAID band (a provider whose priced class is not `off` above): model-daily-cap pauses that provider for the
+# rest of the UTC day when its attempts reach the number. It is the only number here that pauses a provider by itself; `capacity:`
+# below is a guess at what a free provider gives and only orders candidates. Example:  paid_daily_cap: {deepinfra: 500}
+paid_daily_cap: {}
+min_context: 25000
+tiers:
+  plan:
+    want: quality
+    max_step_seconds: 45
+    # auto: model-guard on 2026-09-29: the lanes answered at 55; trying 60 again
+    min_quality: 60
+  # code / review / reasoning (docs/plans/PLAN-code-lane-by-coding-evidence.md): no `rating_category`, `min_quality` or `request_tokens` here
+  # on purpose. model-plan decides them once per run - `code` is judged on the coding rating, `review` and `reasoning` on the general one;
+  # the floor is a quantile of the pool that passes the hard checks (`floor_quantile`, default 0.25 for code, 0.5 for the others - the one
+  # knob; `min_quality:` pins it by hand); a route that served a merged room on `code` in the last 30 days stays in the chain below the
+  # floor; every room lane takes only routes whose window (context and per-request cap) holds the room window (the condenser ceiling
+  # `canvas-agent-profiles` publishes). The same holds for `plan`, `plan-paid`, `strong` and `last-chance`: no `request_tokens` here.
+  code:
+    want: quality
+  review:
+    want: quality
+  reasoning:
+    want: balance
+  fast:
+    want: speed
+    request_tokens: 6000
+    min_quality: 30
+  plan-paid:
+    want: quality
+    rating_category: agentic
+    min_quality: 80
+    max_step_seconds: 60
+  # rig-bridge-2026-09-30-a-fix-round-makes-the-branch-worse-and-nothing-notices s3 >>
+  # The lane a worker is rotated onto after failed rounds (rigcore.lanes.rotate_worker: own lane ->
+  # strong -> plan-paid) and where a large task starts. Free only: it is in neither `paid_tiers` nor
+  # `paid_fallback_only`, so the paid providers never enter it; a flat-rate subscription
+  # counted as not-paid above is in it while its window lasts (a spent one is in no lane), and cloudflare is kept out by name. It must hold a 70000-token agent
+  # request like the other room lanes, so a deployment whose request cap is lower (groq's 7000 on
+  # gpt-oss-120b) is excluded by the same `over_request_cap` rule, not by hand. `min_quality` 70 is the
+  # bar for LEADING (quality_relief lets a free model just under it into the tail); `admit` keeps
+  # nemotron-3-ultra in the tail although the index rates it 20.7 agentic - it can deepen the chain,
+  # never lead it, and model-refusals drops it again if it refuses our request size.
+  strong:
+    want: quality
+    rating_category: agentic
+    min_quality: 70
+    max_step_seconds: 90
+    exclude_providers: [cloudflare]
+    admit: [nemotron-3-ultra-550b-a55b]
+  # << rig-bridge-2026-09-30-a-fix-round-makes-the-branch-worse-and-nothing-notices s3
+  bulk:
+    want: throughput
+    request_tokens: 6000
+    min_quality: 35
+  # rig-bridge-2026-09-28-review-that-converges >>
+  # The static reviewer: one completion over a pre-assembled bundle (task, acceptance, diff, touched
+  # files, test result, hygiene list), JSON in, JSON out - no tool call in the loop, so `require_tool_calls`
+  # does not name it and `eligible()` (TOOLS_OPTIONAL_TIERS in model-plan) does not exclude a model with
+  # no measured tool call. 128000 is the floor a real diff-plus-touched-files bundle needs, not the
+  # 70000 agent-step figure the tool-calling lanes use.
+  review-static:
+    request_tokens: 128000
+    want: quality
+    rating_category: coding
+    min_quality: 55
+    max_step_seconds: 60
+  # The arbiter: judges disputed findings a few times a day, so a model with a small daily allowance
+  # (gemini flash at 20/day) is not excluded for that alone - `min_capacity` is set low on purpose, and
+  # the allowance counter (capacity/BOOKED) gates the actual call rate instead. Large context, no tool
+  # call in the loop, and the highest quality floor of any lane here.
+  arbiter:
+    request_tokens: 128000
+    want: quality
+    rating_category: reasoning
+    min_quality: 70
+    min_capacity: 5
+    max_step_seconds: 60
+  # << rig-bridge-2026-09-28-review-that-converges
+# A guess at what each free provider gives a day: it orders candidates when nothing is learned, and pauses nothing.
+capacity:
+  google: 14400
+  mistral: 2000
+  nim: 57600
+  groq: 1000
+  openrouter-free: 1000
+  openrouter: 1000
+  ollama: 1000000
+  cerebras: 14400
+  llm7: 1200   # via the panel 2026-09-09
+# The floor is the deployment `model-plan` falls back to when a tier has no cloud candidate left,
+# so it is the one that must never fail. qwen3:8b wants 5.5 GiB and this container has 6 GB in
+# total: measured 2026-09-12, ollama refused it outright with 4.5 GiB available while the
+# `plan-paid` lane relayed that refusal to callers as HTTP 500. qwen3:4b is 2.5 GB and answers.
+local_floor: qwen3:4b
+model_capacity:
+  kimi-k3:
+    value: 16
+    providers: [opencode-go]
+  qwen3.8-max: 27
+  gpt-5.6-luna: 341
+  grok-4.5: 20
+  kimi-k2.7-code: 225
+  kimi-k2.6: 191
+  mimo-v2.5-pro: 543
+  minimax-m2.7: 566
+  qwen3.7-plus: 720
+  deepseek-v4-flash: 5271
+  gemma: 14400
+  # provider-limits: Google's daily allowance per model, from Google's own 429s in LiteLLM_SpendLogs
+  # (2026-09-04..23; ai.google.dev lists no numbers, and a 200 carries no rate headers):
+  #   CONFIRMED 20/day (`GenerateRequestsPerDayPerProjectPerModel-FreeTier` limit 20): gemini-2.5-flash,
+  #     gemini-3-flash-preview, gemini-3.5-flash, gemini-3.6-flash, gemini-3.7-flash, gemini-3.8-flash.
+  #   CONFIRMED 250000 input tokens/min per model (`GenerateContentInputTokensPerModelPerMinute-FreeTier`):
+  #     gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-3.7-flash.
+  #   UNCONFIRMED: the flash-lite 1000/day and gemma 14400/day below - no Google refusal ever named a daily
+  #     request quota for them; the most Google served in one Pacific day was 351 (3.5-flash-lite) and
+  #     179 (3.1-flash-lite), and 16 in one minute (3.5-flash-lite), so those are lower bounds only.
+  gemini-3.5-flash-lite: 1000   # UNCONFIRMED (>= 351/day served)
+  gemini-3.5-flash: 20          # confirmed, Google 429 quota limit 20
+  gemini-3.6-flash: 20          # confirmed, Google 429 quota limit 20
+  gemini-3.1-flash-lite: 1000   # UNCONFIRMED (>= 179/day served)
+  gemini: 20                    # confirmed for every non-lite flash that has been refused
+paused:
+  cline_pass:
+    # No `retry_after`: this is not a spent window that a date reopens. `CLINE_API_KEY` is in no
+    # environment on this gateway, so every deployment of this provider answers only
+    # `500 ... Missing credentials`. Measured 2026-09-10: it was named by `plan`, `plan-fb1` and
+    # `plan-paid-fb1` - a lane's head and two first fallbacks. Put a date here, or a key in .env,
+    # and it plans again.
+    reason: 'no key on this gateway: CLINE_API_KEY is named by the config and absent from /etc/litellm/.env
+      (measured 2026-09-10, rig-model-14)'
+deny:
+  gemini-3.1-flash-lite-preview:
+    # auto: refuses our requests
+    # 5 of 8 calls in the last 1 h failed, the failed ones averaging 41k tokens of prompt.
+    # Removed automatically as soon as a padded probe of this route answers again.
+    reason: "auto: refuses our requests (2026-09-28), 5/8 failed at ~41k tokens"
+    tiers: [code, review, reasoning, plan, plan-paid, review-static, arbiter]
+  codestral:
+    # rig-bridge-2026-09-28-review-that-converges defect 2 (operator review, live on 104): the arbiter
+    # settles disputes and must be led by quality, not by a code-completion-specialized model. codestral
+    # is not FIM-only (`is_fim_only` correctly leaves it able to hold `code`/`review`, where it belongs),
+    # but it has no chat/reasoning rating of its own (`quality: null` on every codestral-* route in the
+    # catalogue) and led `arbiter` anyway before rig-bridge-2026-09-28-review-that-converges-arbiter-
+    # quality closed the unrated-bypass that let it in. Denied by name, not by rating, so a future
+    # rating does not silently reopen it: a substring match on `codestral` covers codestral-2508,
+    # codestral-latest, codestral-embed and codestral-22b-instruct across every provider.
+    reason: "a code-completion-specialized model, not a fit for judging a dispute"
+    tiers: [arbiter]
+  moonshotai/kimi-k3:
+    # Measured live during this same defect-2 fix, verifying the arbiter's head with a real call: a
+    # 128000-token-lane request hung 362.6s with no answer (socket timeout), and `chain_deadline`
+    # refused to open the fallback because the deadline was already spent - `arbiter-fb1` (muse-
+    # glimmer-30b, also nim) answered the same prompt in 7.5s straight after, so this is the route,
+    # not the provider or the lane. Below `model-refusals`' own 6-call/1h threshold (no prior traffic
+    # to measure), so backfilled by hand rather than waiting for six failures to accumulate.
+    reason: "hung 362s with no answer on a live arbiter call, 2026-09-28 - review-that-converges defect 2 verification"
+    tiers: [arbiter]
+    providers: [nim]
+    kind: 'capability'
+    recheck_after: '2026-10-05'
+  deepseek-ai/deepseek-v4.1-flash:
+    # auto: refuses our requests
+    # 10 of 13 calls in the last 1 h failed, the failed ones averaging 17k tokens of prompt.
+    # Removed automatically as soon as a padded probe of this route answers again.
+    # rig-bridge-2026-09-28-review-that-converges: backfilled onto review-static/arbiter by hand - written
+    # before those two tiers existed, and model-refusals' own TIERS constant now covers them for any
+    # future denial. Measured the gap live: with these two absent, `arbiter`'s smart_first reorder put
+    # this exact route at its head and a probe hung 200s with no answer.
+    reason: "auto: refuses our requests (2026-09-28), 10/13 failed at ~17k tokens"
+    tiers: [code, review, reasoning, plan, plan-paid, review-static, arbiter]
+  qwen/qwen3.8-27b:free:
+    # auto: refuses our requests
+    # 6 of 6 calls in the last 1 h failed, the failed ones averaging 46k tokens of prompt.
+    # Removed automatically as soon as a padded probe of this route answers again.
+    # rig-bridge-2026-09-28-review-that-converges: backfilled alongside deepseek-v4.1-flash above, same
+    # reason - a general "refuses our requests" denial is not specific to the tool-calling tiers.
+    reason: "auto: refuses our requests (2026-09-27), 6/6 failed at ~46k tokens"
+    tiers: [code, review, reasoning, plan, plan-paid, review-static, arbiter]
+  z-ai/glm-5.3:
+    # auto: refuses our requests
+    # 4 of 6 calls in the last 1 h failed, the failed ones averaging 41k tokens of prompt.
+    # Removed automatically as soon as a padded probe of this route answers again.
+    # rig-bridge-2026-09-28-review-that-converges: backfilled alongside deepseek-v4.1-flash above.
+    reason: "auto: refuses our requests (2026-09-27), 4/6 failed at ~41k tokens"
+    tiers: [code, review, reasoning, plan, plan-paid, review-static, arbiter]
+  poolside/laguna-xs-2.1:
+    # auto: model-guard on 2026-09-10: a 46k-token request with tools got "prose" (a different name: read_file).
+    # The gateway counts such a call as a success, so nothing that measures failures can see
+    # it. Left in `fast` and `bulk`.
+    reason: "prose at agent request size (2026-09-10)"
+    tiers: [code, review, reasoning, plan, plan-paid]
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  google/gemma-4-26b-a4b-it:free:
+    # Not a spent day, and not ours. Probed 2026-09-15 20:29 with `model-probe --force`, seven days
+    # after this entry was first written and long past any nightly reset: OpenRouter answered
+    # HTTP 429 "Provider returned error" in 416 ms. Our own free-tier allowance is not what refuses -
+    # in the same minute `openrouter-free:liquid/lfm-2.5-2.6b:free` answered ok in 939 ms - and the
+    # model itself is alive: the Google route `google|gemma-4-26b-a4b-it` answered ok in 1343 ms the
+    # same day. It is this free OpenRouter copy that the provider throttles for us, which is also the
+    # honest reading of the 879 failures against 0 answers on 2026-09-08. Probe again before lifting.
+    reason: "the free OpenRouter copy is throttled at the provider, not by our own allowance: HTTP 429 to a direct probe on 2026-09-15, after 879 failures against 0 answers on 2026-09-08"
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    - fast
+    - bulk
+    - plan-paid
+    kind: 'structural'
+    recheck_after: '2026-10-16'
+  gemma-4-26b-a4b-it:free:
+    # Not a spent day, and not ours. Probed 2026-09-15 20:29 with `model-probe --force`, seven days
+    # after this entry was first written and long past any nightly reset: OpenRouter answered
+    # HTTP 429 "Provider returned error" in 416 ms. Our own free-tier allowance is not what refuses -
+    # in the same minute `openrouter-free:liquid/lfm-2.5-2.6b:free` answered ok in 939 ms - and the
+    # model itself is alive: the Google route `google|gemma-4-26b-a4b-it` answered ok in 1343 ms the
+    # same day. It is this free OpenRouter copy that the provider throttles for us, which is also the
+    # honest reading of the 879 failures against 0 answers on 2026-09-08. Probe again before lifting.
+    reason: "the free OpenRouter copy is throttled at the provider, not by our own allowance: HTTP 429 to a direct probe on 2026-09-15, after 879 failures against 0 answers on 2026-09-08"
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    - fast
+    - bulk
+    - plan-paid
+    kind: 'structural'
+    recheck_after: '2026-10-16'
+  kimi-k3:
+    reason: 16 requests/day on the subscription — plan-paid only
+    providers:
+    - opencode-go
+    tiers:
+    - plan
+    - code
+    - review
+    - reasoning
+    - fast
+    - bulk
+    kind: 'policy'
+  minimax-m3:
+    # auto: rig-overseer-2026-09-13-remove-or-fix-openai-minimax-m3-deployment, re-verified 2026-09-14
+    # against committed mirrors: reliability.json's `openai/minimax-m3` (the opencode-go route) is 100%
+    # failed on 6 of the last 8 measured days (09-07 5/5, 09-08 3/3, 09-09 2/2, 09-10 1/1, 09-11 1/1,
+    # 09-12 2/2; 09-13 was 27/34 failed); health.json's `opencode-go|minimax-m3` is ok_24h 0 of
+    # attempts_24h 4 today, all `throttled`; usage.json's `plan` alias served `openai/minimax-m3` 0 of 3
+    # today. The nvidia_nim `minimax-m3` route is not evidenced as broken and is left alone — this denies
+    # only the opencode-go deployment.
+    # auto: model-deny-recheck on 2026-09-21 - the evidence above was measured on the wrong route, and is
+    # corrected here rather than deleted. Grouped by `api_base` in LiteLLM_SpendLogs, every
+    # 100%-failure day it quotes belongs to `nvidia_nim/minimaxai/minimax-m3` on NIM - the route the
+    # comment says it is *not* denying: 09-07 156/156 failed, 09-08 16/16, 09-09 11/11, 09-10 8/8.
+    # The opencode-go route succeeded on every one of those days (155/155, 144/144, 78/78, 1/1), and
+    # "09-13 was 27/34 failed" is backwards - 34 calls, 27 successes.
+    #
+    # The route's real failures are later than this entry, and they are why it stays denied:
+    # 09-16 0 of 3, 09-19 0 of 2, 09-20 0 of 1, 09-21 1 of 1. One success in seven days. The
+    # `opencode-go` account as a whole served 847 calls with 0 failures on 09-21 - a provider-level
+    # recovery is not a model-level one, and this is the distinction `scope_evidence` exists to keep.
+    reason: "opencode-go route: 1 success in 7 days (09-16 0/3, 09-19 0/2, 09-20 0/1, 09-21 1/1) - re-measured 2026-09-21, superseding the 09-07..09-12 numbers in the comment above, which were the NIM route's"
+    providers:
+    - opencode-go
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    - fast
+    - bulk
+    - plan-paid
+    - reasoning-paid-value
+    kind: 'structural'   # a claim about a route failing - see the reason
+    recheck_after: '2026-09-28'   # a week, then the log decides
+  # rig-model-2026-09-29-lift-stale-kimik3-deny: this entry named nvidia_nim/moonshotai/kimi-k3 with
+  # the reason "16 requests a day ... spent" - opencode-go's subscription figure, misattributed here by
+  # the cap_for() substring bug the same task's capacity_for() fix corrected. Lifted, not merely
+  # recheck_after'd, because the fact it recorded was never true of this route.
+  nvidia/nemotron-3-ultra-550b-a55b:
+    reason: 'auto: refuses our requests (2026-09-08), 6/7 failed at ~58k tokens'
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    - plan-paid
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  nvidia_nim/moonshotai/kimi-k3:
+    # rig-model-2026-09-29-deny-kimik3-proxy-hang
+    reason: "hangs through the litellm proxy to a full SocketTimeoutError (chain_deadline exhausted at
+      ~241s), reproduced 6 times 2026-09-29 14:05-14:30 EEST, right after this task's capacity_for()/
+      deny fixes let it rank as primary on review-static and fallback 1 on reasoning/code/review -
+      direct calls to nim succeeded on the same model in the same window (model-context-bench:
+      'direct: True 3/3'), and it answered correctly three times earlier the same day before it carried
+      any of these positions, so this reads as fresh and worth re-trying, not permanent"
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    - plan-paid
+    - review-static
+    kind: 'capability'
+    recheck_after: '2026-10-02'
+  codestral-2508:
+    reason: prose at agent request size (2026-09-08)
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    - plan-paid
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  google/gemma-4-31b-it:
+    reason: 'auto: refuses our requests (2026-09-07), 7/8 failed at ~32k tokens'
+    providers:
+    - nim
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    - plan-paid
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  nemotron-3-nano-omni:
+    reason: answers with non-text tokens on agent work (2026-09-07); invented namespaces (2026-09-04)
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    - plan-paid
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  stealth/ox-alpha:
+    reason: the free window ended 2026-08-24
+    kind: 'structural'
+    recheck_after: '2026-10-16'
+  -contributor:
+    reason: collects our data for training — the owner's decision of 2026-09-04
+    kind: 'policy'
+  muse-spark-1.2-contributor:
+    reason: 403 DataPolicyError — the model collects data (2026-08-24)
+    kind: 'policy'
+  dots-3-note-preview:
+    reason: OpenRouter 404 "No endpoints found" — no such route (2026-08-17)
+    kind: 'structural'
+    recheck_after: '2026-10-16'
+  llama-3.3-70b:
+    reason: Groq retires it on 2026-08-16; replacement — gpt-oss-120b / qwen3.6-27b
+    providers:
+    - groq
+    kind: 'structural'
+    recheck_after: '2026-10-16'
+  muse-glimmer-30b:
+    reason: does not call tools, 1/2 correct at 30k (2026-08-13)
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  step-3.7-flash:
+    reason: does not call tools and is wrong at 30k (2026-08-13)
+    tiers:
+    - code
+    - review
+    - reasoning
+    - plan
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  qwen3.8-max:
+    reason: 27 requests/day on the subscription — plan-paid only
+    providers:
+    - opencode-go
+    tiers:
+    - plan
+    - code
+    - review
+    - reasoning
+    - fast
+    - bulk
+    kind: 'policy'
+  grok-4.5:
+    reason: 20 requests/day on the subscription — plan-paid only
+    providers:
+    - opencode-go
+    tiers:
+    - plan
+    - code
+    - review
+    - reasoning
+    - fast
+    - bulk
+    kind: 'policy'
+  inkling:
+    reason: breaks the file_editor schema — 9 invalid calls across two conversations (2026-08-12), a disallowed
+      command
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  # provider-limits: a zero allowance on our Mistral key, measured 2026-09-23 with one direct call each:
+  # `x-ratelimit-limit-req-minute: 0` and 429 "Rate limit exceeded" (code 1300) on the first call of a
+  # quiet minute, while codestral-2508 on the same key answered 200 with a limit of 125. The same 10 of 10
+  # 429s were measured on devstral-medium-latest by the snippet bench the same afternoon. Every hop that
+  # named `devstral` or `mistral` (mistral-medium-latest) added a failure and a retry to its chain.
+  devstral:
+    reason: "x-ratelimit-limit-req-minute: 0 on our key - 429 to the first call of a quiet minute while codestral answers (2026-09-23)"
+    providers:
+    - mistral
+    kind: 'structural'
+    recheck_after: '2026-10-23'
+  mistral-medium:
+    reason: "x-ratelimit-limit-req-minute: 0 on our key - 429 to the first call of a quiet minute while codestral answers (2026-09-23)"
+    providers:
+    - mistral
+    kind: 'structural'
+    recheck_after: '2026-10-23'
+  mistral-small:
+    reason: "x-ratelimit-limit-req-minute: 0 on our key - 429 to the first call of a quiet minute (2026-09-23)"
+    providers:
+    - mistral
+    kind: 'structural'
+    recheck_after: '2026-10-23'
+  magistral:
+    reason: "x-ratelimit-limit-req-minute: 0 on our key - 429 to the first call of a quiet minute (2026-09-23)"
+    providers:
+    - mistral
+    kind: 'structural'
+    recheck_after: '2026-10-23'
+  mistral-large-2512:
+    # auto: rig-model-2026-09-15, diagnosed against LiteLLM_SpendLogs 2026-09-15: 13 of 13 requests in a
+    # 24h window failed with the identical cause on every row - HTTP 403, Mistral's own message "This
+    # model is not available in your subscription tier" (type tier_not_allowed, code 1910). The two
+    # sibling models on the same key in the same window (ministral-3b-2512, ministral-8b-2512) each
+    # served 13 requests with zero failures, ruling out the credential - the account is simply not
+    # entitled to call this one model under the current subscription. Structural, not a daily limit: it
+    # will not resolve on its own without a subscription change.
+    reason: "403 tier_not_allowed (code 1910): not available in our Mistral subscription tier (2026-09-15)"
+    providers:
+    - mistral
+    kind: 'structural'
+    recheck_after: 'never'   # an entitlement, not a health measurement - never expires
+  minimaxai/minimax-m3:
+    reason: on NIM 24-54 s per step or a timeout; the OpenRouter copy answers in 1-3 s
+    providers:
+    - nim
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  qwen2.5-coder:
+    reason: broken tool-call template (an upstream bug)
+    providers:
+    - nim
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  glm-5.2:
+    reason: on NIM 25-130 s per answer — hanging, not thinking
+    providers:
+    - nim
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  kimi-k2.6:
+    reason: NIM returns 404 for this model — checked twice on 2026-08-11, the route genuinely does not
+      exist
+    providers:
+    - nim
+    kind: 'structural'
+    recheck_after: '2026-10-16'
+  gemini-3.1-pro-preview:
+    reason: our key has no quota for it — 429 from the very first request (2026-08-11)
+    providers:
+    - google
+    kind: 'structural'
+    recheck_after: '2026-10-16'
+  deepseek-v4-flash-0731:
+    reason: NIM route is dead — 30 s with no answer (2026-09-06), 410 before that
+    providers:
+    - nim
+    kind: 'structural'
+    recheck_after: '2026-10-16'
+  deepseek-v4-pro:
+    reason: 75-85 s per answer under load
+    providers:
+    - nim
+    tiers:
+    - bulk
+    - fast
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+  mistral-Nemo-Instruct-2407:
+    reason: answers at 30k but refuses tools (HTTP 400 'does not support tools') and got 0 of 2 answers
+      exact - measured 2026-09-08
+    providers:
+    - llm7
+    kind: 'capability'
+    recheck_after: '2026-10-07'
+chain_depth: 6
+free_providers:
+- google
+- mistral
+- nim
+- ollama
+- openrouter-free
+- chutes
+- cloudflare
+- groq
+- lmstudio
+- llm7
+- github_copilot   # free tier, added from the panel on 2026-09-15
+- cohere           # free tier, added from the panel on 2026-09-16
+agent_unfit:
+  ministral-8b: answers a probe in 1.7 s and finishes a task in minutes having written nothing (2026-09-08,
+    four rooms). An 8B model is not an agent.
+  codestral: gives up on a task within minutes (2026-09-07, three rooms)
+  nemotron-3-nano-omni: answers with non-text tokens (2026-09-04, 2026-09-07)
+  ling-3.0-flash: 'answers a probe fine and cannot carry an agent loop - room a82e6190
+    (pie-js-16-one-class-with-270-members) burned its full 300-iteration budget on ling-3.0-flash-sante:free
+    - 51 file_editor calls, 25 with a completely empty action (immediate malformed failure),
+    zero successful edits, git diff empty after (2026-09-15, rig-model-2026-09-15-the-only-lane-standing-was-never-in-agent-unfit).
+    Matched by family, not exact id: OpenRouter rotated the same lane''s head to the
+    unmeasured sibling ling-3.0-flash-vl:free within the hour, and ling-3.0-flash-fin:free
+    was separately seen serving `code` on 2026-09-13 (rig-model-02) - three ids behind
+    one lane inside a week (2026-09-15, rig-model-2026-09-15-the-fleet-is-not-spent-while-one-weak-lane-still-answers)'
+pin_head:
+
+  # Pin written by model-repair on 2026-09-29: the tier answered neither before nor after a re-plan,
+  # while `flash-lite` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  review:
+    model: flash-lite
+    until: '2026-09-30'
+
+  # Pin written by model-repair on 2026-09-28: the tier answered neither before nor after a re-plan,
+  # while `cloud-fast` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  plan:
+    model: cloud-fast
+    until: '2026-09-29'
+
+  # rig-model-2026-09-29-drop-reasoning-pin: reasoning's own head (nemotron-3-super-120b-a12b,
+  # fallback gpt-oss-20b) was barely stronger than the free model rooms already fail on - measured
+  # against the exact failing case from room 5ea30d19 (pie-js-12-s1, history.ts): gpt-oss-20b
+  # (reasoning-fb4) timed out completely (180s, no answer); moonshotai/kimi-k3, same nim account, fixed
+  # it in 88.5s and passed sk-run validate clean (model-context-bench: tool call 3/3, full-size 1/1
+  # exact; quality-index agentic 82.1 / coding 73.8 / overall 76.0). A pin here was tried first and
+  # dropped: `cap_for()`'s bare-substring `model_capacity.kimi-k3` collision (opencode-go's unrelated
+  # 16/day subscription figure landing on nim's ~57600/day copy) and a stale auto-deny it produced were
+  # the real blockers, and fixing both (capacity_for(), the lifted deny) already seats kimi-k3 as
+  # fallback 1 on `reasoning`/`code`/`review` by unforced ranking - no pin needed, and a pin's own
+  # substring search over `entries` resolves inconsistently between a `--tier`-scoped run and a full
+  # one (nothing yet to point at, this early in a full run's tier order), so leaving one in would be a
+  # landmine for the next read of this file, not a working override.
+
+  # Pin written by model-repair on 2026-09-28: the tier answered neither before nor after a re-plan,
+  # while `code-was` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  code:
+    model: code-was
+    until: '2026-09-29'
+
+
+
+  # Pin written by model-repair on 2026-09-28: the tier answered neither before nor after a re-plan,
+  # while `ministral` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-27: the tier answered neither before nor after a re-plan,
+  # while `flash-lite` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-27: the tier answered neither before nor after a re-plan,
+  # while `ministral8` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-22: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-22: the tier answered neither before nor after a re-plan,
+  # while `gemini` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-22: the tier answered neither before nor after a re-plan,
+  # while `vision` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-22: the tier answered neither before nor after a re-plan,
+  # while `flash-3` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-22: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-21: the tier answered neither before nor after a re-plan,
+  # while `ox-alpha` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-21: the tier answered neither before nor after a re-plan,
+  # while `ox-alpha` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-21: the tier answered neither before nor after a re-plan,
+  # while `flash-3` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-20: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-20: the tier answered neither before nor after a re-plan,
+  # while `flash-lite-31` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-20: the tier answered neither before nor after a re-plan,
+  # while `flash-lite-31` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-18: the tier answered neither before nor after a re-plan,
+  # while `flash-lite-31` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-18: the tier answered neither before nor after a re-plan,
+  # while `flash-lite-31` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-18: the tier answered neither before nor after a re-plan,
+  # while `oss-groq` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `auto` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `gemini` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `cloud-fast` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `auto` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `flash-3` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `flash-3` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `gemini` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-17: the tier answered neither before nor after a re-plan,
+  # while `flash-3` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-16: the tier answered neither before nor after a re-plan,
+  # while `auto` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-16: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `vision` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `ministral` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `vision` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `vision` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `vision` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `gemini` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `vision` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `gemini` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-15: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-14: the tier answered neither before nor after a re-plan,
+  # while `vision` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-14: the tier answered neither before nor after a re-plan,
+  # while `ox-alpha` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-14: the tier answered neither before nor after a re-plan,
+  # while `gemini` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-14: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-13: the tier answered neither before nor after a re-plan,
+  # while `flash-3` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-11: the tier answered neither before nor after a re-plan,
+  # while `gemini` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-11: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-11: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-10: the tier answered neither before nor after a re-plan,
+  # while `auto` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-09: the tier answered neither before nor after a re-plan,
+  # while `gemini36` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+  # Pin written by model-repair on 2026-09-09: the tier answered neither before nor after a re-plan,
+  # while `vision` passed the same tool-call probe. It is lifted as soon as the model it replaced
+  # answers again — `until` is only the ceiling, so a substitution cannot become the layout by
+  # being forgotten.
+provider_token_cap:
+  llm7: 1000000
+# Written by `provider-apply` on every provider change, by line rather than by dumping this whole
+# file back over itself. Until 2026-09-13 it dumped: PyYAML carries no comments through a load/dump
+# cycle, so a routine panel action erased all 65 comments here, both 2026-09-07 floor notes among
+# them. The reasoning for a number belongs beside the number, so the round-trip went instead of the
+# convention - and `litellm-snapshot` now says so within ten minutes if a writer erases them anyway.
+# << rig-model-37
+provenance:
+  cerebras:
+    when: '2026-09-16 02:04'
+    by: provider-apply
+    why: "removed from the panel: no reason given"
+  cohere:
+    when: '2026-09-16 00:39'
+    by: provider-apply
+    why: "key added from the panel"
+  ollama:
+    when: '2026-09-23 00:17'
+    by: provider-apply
+    why: "endpoint set from the panel: http://192.168.1.112:11434"

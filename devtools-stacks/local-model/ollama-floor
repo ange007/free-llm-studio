@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""ollama-floor - refuse a model load that would leave the host below a floor of free memory.
+
+Why this exists, measured 2026-09-22 on a Ryzen 5 PRO 5675U mini-PC (Vega 7 iGPU, 32 GB): Ollama offloads
+to the iGPU through Vulkan, and the iGPU's memory is GTT - host RAM mapped by the amdgpu driver. Loading
+qwen2.5-coder:7b moved GTT from 12 MB to 5498 MB while the container's own memory.current did not move
+at all. No container limit can see, count or stop that. On the CPU path the weights ARE charged to the
+container - and Ollama then refuses on its own - but on the GPU path nothing refuses anything, on a host
+whose swap was full and whose app-host VM had deadlocked the hypervisor under reclaim the same day.
+
+`OLLAMA_MAX_LOADED_MODELS=1` bounds how many models are resident, not how big one is. So this sits in
+front of Ollama: every request that would make Ollama load a model is checked first, and one that would
+leave the host with less than OLLAMA_FLOOR_MB is answered 503 with the reason, which LiteLLM treats as a
+failed deployment and falls back from. Everything else - tags, pulls, a model that is already loaded -
+is passed straight through, streaming included.
+
+Host memory is read from /sys/devices/system/node/node*/meminfo, which lxcfs does not virtualise: inside
+an LXC /proc/meminfo reports the container's cap, the node files report the machine.
+
+Configuration (environment):
+  OLLAMA_FLOOR_LISTEN    where clients connect            default 0.0.0.0:11434
+  OLLAMA_FLOOR_BACKEND   where Ollama itself listens      default 127.0.0.1:11435
+  OLLAMA_FLOOR_MB        host memory that must remain     default 4096
+  OLLAMA_FLOOR_OVERHEAD_MB  compute graph and buffers beyond weights and KV cache  default 512
+                         (measured 79 MB for qwen3:4b at 4k; the rest is margin)
+  OLLAMA_CONTEXT_LENGTH, OLLAMA_KV_CACHE_TYPE  read the same way Ollama reads them
+
+The KV cache is computed, not guessed: 2 (K and V) x layers x KV heads x head size x context x bytes per
+element, from the model's own /api/show. A fixed allowance was wrong by 3.5 GB on 2026-09-22: the gateway
+asked for qwen3:4b at num_ctx 32768, Ollama put a 4.5 GiB KV cache beside 2.3 GiB of weights, and the
+host's swap went to 1 MB free - the first version of this guard had budgeted 1 GB for all of it.
+"""
+import http.client
+import json
+import os
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LISTEN = os.environ.get("OLLAMA_FLOOR_LISTEN", "0.0.0.0:11434")
+BACKEND = os.environ.get("OLLAMA_FLOOR_BACKEND", "127.0.0.1:11435")
+FLOOR_MB = int(os.environ.get("OLLAMA_FLOOR_MB", "4096"))
+OVERHEAD_MB = int(os.environ.get("OLLAMA_FLOOR_OVERHEAD_MB", "512"))
+# Ollama's own default when a request names no num_ctx (it logs `default_num_ctx=4096`).
+DEFAULT_CTX = int(os.environ.get("OLLAMA_CONTEXT_LENGTH") or 4096)
+# Bytes per cached element. q8_0/q4_0 only apply with flash attention; if they are set without it,
+# Ollama falls back to f16 and this over-counts, which is the safe side.
+KV_BYTES = {"f16": 2.0, "q8_0": 1.0625, "q4_0": 0.5625}.get(os.environ.get("OLLAMA_KV_CACHE_TYPE", "f16"), 2.0)
+NODE_DIR = "/sys/devices/system/node"
+_SHAPES = {}
+
+# The endpoints that make Ollama load the model named in the body. Anything else cannot load one.
+LOAD_PATHS = {
+    "/api/chat", "/api/generate", "/api/embed", "/api/embeddings",
+    "/v1/chat/completions", "/v1/completions", "/v1/embeddings",
+}
+HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "proxy-connection", "upgrade"}
+
+
+def log(msg):
+    sys.stderr.write("ollama-floor: %s\n" % msg)
+    sys.stderr.flush()
+
+
+def host_available_mb():
+    """Free plus inactive page cache, summed over NUMA nodes. Deliberately conservative: active page
+    cache is left out, because on this host it is what the guests are actually using."""
+    total_kb = 0
+    for node in sorted(os.listdir(NODE_DIR)):
+        if not node.startswith("node"):
+            continue
+        with open(os.path.join(NODE_DIR, node, "meminfo")) as f:
+            for line in f:
+                parts = line.split()
+                # "Node 0 MemFree:  13076960 kB"
+                if len(parts) >= 4 and parts[2] in ("MemFree:", "Inactive(file):"):
+                    total_kb += int(parts[3])
+    return total_kb // 1024
+
+
+def gtt_used_mb():
+    """What the GPUs hold in host memory right now; 0 when there is no amdgpu to ask."""
+    total = 0
+    for card in sorted(os.listdir("/sys/class/drm")):
+        path = os.path.join("/sys/class/drm", card, "device", "mem_info_gtt_used")
+        if card.startswith("card") and "-" not in card and os.path.exists(path):
+            with open(path) as f:
+                total += int(f.read().strip() or 0)
+    return total // 1048576
+
+
+def backend(method, path, body=None, headers=None, timeout=5):
+    host, port = BACKEND.rsplit(":", 1)
+    conn = http.client.HTTPConnection(host, int(port), timeout=timeout)
+    conn.request(method, path, body=body, headers=headers or {})
+    return conn, conn.getresponse()
+
+
+def backend_json(path):
+    conn, resp = backend("GET", path)
+    try:
+        return json.loads(resp.read() or b"{}")
+    finally:
+        conn.close()
+
+
+def same_model(a, b):
+    def norm(n):
+        return n if ":" in n else n + ":latest"
+    return norm(a) == norm(b)
+
+
+def shape(model):
+    """(kv bytes per token, the model's trained context), from /api/show; cached per model."""
+    if model not in _SHAPES:
+        conn, resp = backend("POST", "/api/show", body=json.dumps({"model": model}),
+                             headers={"Content-Type": "application/json"})
+        try:
+            info = json.loads(resp.read() or b"{}").get("model_info") or {}
+        finally:
+            conn.close()
+
+        def field(suffix):
+            return next((v for k, v in info.items() if k.endswith("." + suffix)), None)
+        layers = field("block_count") or 0
+        heads = field("attention.head_count") or 1
+        kv_heads = field("attention.head_count_kv") or heads
+        # Not every architecture states its head size; the usual one is embedding / heads.
+        k_len = field("attention.key_length") or (field("embedding_length") or 0) // heads
+        v_len = field("attention.value_length") or k_len
+        per_token = layers * kv_heads * (k_len + v_len) * KV_BYTES
+        _SHAPES[model] = (per_token, field("context_length") or 0)
+    return _SHAPES[model]
+
+
+# What a model actually occupied once loaded, per (model, num_ctx), read back from /api/ps. The formula in
+# shape() needs the attention layout, and hybrid models do not publish it: granite4:tiny-h reports
+# block_count 40, head_count 12 and head_count_kv null, so the formula counted 40 attention layers and
+# reserved 1920 MB of KV cache at 8192, where Ollama allocated 119 MiB (most of its layers are Mamba, with
+# no KV cache). Measured 2026-09-24: that over-reservation refused every load of the model the gateway's
+# three local lanes run on. A measurement beats any formula, so once a model has loaded, its real size is
+# what the next verdict uses; the formula is only the first guess.
+OBSERVED_FILE = os.environ.get("OLLAMA_FLOOR_OBSERVED", "/var/lib/ollama-floor/observed.json")
+OBSERVED_MARGIN_MB = 256
+
+
+def observed_load():
+    try:
+        with open(OBSERVED_FILE) as f:
+            return json.load(f) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def observed_mb(model, ctx):
+    entry = observed_load().get("%s@%d" % (model if ":" in model else model + ":latest", ctx))
+    return int(entry["mb"]) if isinstance(entry, dict) and entry.get("mb") else None
+
+
+def observe(model, ctx):
+    """After a load: record what /api/ps says the model occupies at this context."""
+    try:
+        for m in backend_json("/api/ps").get("models") or []:
+            if same_model(m.get("name", ""), model) and int(m.get("context_length") or 0) == ctx:
+                mb = int(m.get("size", 0)) // 1048576
+                if not mb:
+                    return
+                data = observed_load()
+                key = "%s@%d" % (m["name"], ctx)
+                if (data.get(key) or {}).get("mb") == mb:
+                    return
+                data[key] = {"mb": mb, "source": "/api/ps after load", "when": time.strftime("%Y-%m-%d %H:%M")}
+                os.makedirs(os.path.dirname(OBSERVED_FILE), exist_ok=True)
+                tmp = OBSERVED_FILE + ".tmp"
+                with open(tmp, "w") as f:
+                    json.dump(data, f, indent=1, sort_keys=True)
+                os.replace(tmp, OBSERVED_FILE)
+                log("observed: %s at num_ctx %d occupies %d MB" % (m["name"], ctx, mb))
+                return
+    except Exception as e:  # recording is best-effort; the verdict falls back to the formula
+        log("could not record the loaded size of %s (%s)" % (model, e))
+
+
+def wanted_ctx(req):
+    ctx = (req.get("options") or {}).get("num_ctx") or DEFAULT_CTX
+    try:
+        return int(ctx)
+    except (TypeError, ValueError):
+        return DEFAULT_CTX
+
+
+def verdict(model, req):
+    """None to let the request through, or the reason it must be refused."""
+    try:
+        tags = backend_json("/api/tags").get("models") or []
+        ps = backend_json("/api/ps").get("models") or []
+    except Exception as e:  # Ollama itself is down: let the request fail on its own terms
+        log("could not ask ollama (%s) - passing through" % e)
+        return None
+    size = next((m.get("size", 0) for m in tags if same_model(m.get("name", ""), model)), None)
+    if size is None:
+        return None  # an unknown model: Ollama's own "not found" is the better answer
+    try:
+        per_token, trained = shape(model)
+    except Exception as e:
+        log("could not read the shape of %s (%s) - counting no KV cache" % (model, e))
+        per_token, trained = 0, 0
+    ctx = wanted_ctx(req)
+    if trained:
+        ctx = min(ctx, trained)
+    # Resident with the same context: nothing is loaded. A different num_ctx makes Ollama reload it.
+    if any(same_model(m.get("name", ""), model) and int(m.get("context_length") or ctx) == ctx for m in ps):
+        return None
+    # MAX_LOADED_MODELS=1: whatever is resident is evicted before the new one loads, so its memory
+    # comes back and counts as available. But /api/ps keeps listing a model for a moment after it has
+    # been unloaded, when its memory is already back in MemFree - measured: two keep_alive=0 requests in
+    # a row credited the first model twice and let qwen3:14b through with "12722 MB would remain". So the
+    # credit is capped by what the GPU actually holds right now. On a CPU-only box that caps it at ~0,
+    # which only ever errs towards refusing.
+    resident_mb = min(sum(m.get("size", 0) for m in ps) // 1048576, gtt_used_mb())
+    weights_mb = size // 1048576
+    kv_mb = int(per_token * ctx) // 1048576
+    measured = observed_mb(model, ctx)
+    if measured:
+        need_mb = measured + OBSERVED_MARGIN_MB
+        basis = "measured %d MB when it last loaded + margin %d" % (measured, OBSERVED_MARGIN_MB)
+    else:
+        need_mb = weights_mb + kv_mb + OVERHEAD_MB
+        basis = "weights %d + KV cache %d + overhead %d, estimated" % (weights_mb, kv_mb, OVERHEAD_MB)
+    avail_mb = host_available_mb() + resident_mb
+    left_mb = avail_mb - need_mb
+    if left_mb < FLOOR_MB:
+        return ("loading %s at num_ctx %d needs about %d MB (%s); the host has %d MB available (including "
+                "%d MB of the model it would evict), which would leave %d MB - below the floor of %d MB"
+                % (model, ctx, need_mb, basis, avail_mb, resident_mb, left_mb, FLOOR_MB))
+    log("load allowed: %s at num_ctx %d needs %d MB (%s), %d MB would remain (floor %d)"
+        % (model, ctx, need_mb, basis, left_mb, FLOOR_MB))
+    return None
+
+
+class Handler(BaseHTTPRequestHandler):
+    # HTTP/1.0 on our side: every response ends by closing, so a stream needs neither Content-Length
+    # nor re-chunking. Clients reconnect per request, which on a LAN costs nothing measurable.
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def read_body(self):
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            chunks = []
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    self.rfile.readline()
+                    return b"".join(chunks)
+                chunks.append(self.rfile.read(size))
+                self.rfile.readline()
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length else b""
+
+    def refuse(self, reason):
+        log("REFUSED: " + reason)
+        payload = json.dumps({"error": "ollama-floor: " + reason}).encode()
+        self.send_response(503)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("X-Ollama-Floor", "refused")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def forward(self):
+        body = self.read_body()
+        path = self.path.split("?", 1)[0]
+        req, model = {}, ""
+        if self.command == "POST" and path in LOAD_PATHS and body:
+            try:
+                req = json.loads(body)
+                model = req.get("model") or ""
+            except (ValueError, AttributeError):
+                req, model = {}, ""
+            if model:
+                reason = verdict(model, req)
+                if reason:
+                    return self.refuse(reason)
+        headers = {k: v for k, v in self.headers.items()
+                   if k.lower() not in HOP_BY_HOP and k.lower() != "content-length"}
+        if body:
+            headers["Content-Length"] = str(len(body))
+        try:
+            conn, resp = backend(self.command, self.path, body=body or None, headers=headers,
+                                 timeout=1800)
+        except OSError as e:
+            payload = json.dumps({"error": "ollama-floor: ollama is not answering: %s" % e}).encode()
+            self.send_response(502)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        try:
+            self.send_response(resp.status, resp.reason)
+            for k, v in resp.getheaders():
+                if k.lower() not in HOP_BY_HOP:
+                    self.send_header(k, v)
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            while True:
+                chunk = resp.read1(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the client went away mid-stream; nothing to tell it
+        finally:
+            conn.close()
+        if model and resp.status == 200:
+            observe(model, wanted_ctx(req))
+
+    do_GET = do_POST = do_DELETE = do_PUT = do_HEAD = forward
+
+
+def main():
+    host, port = LISTEN.rsplit(":", 1)
+    server = ThreadingHTTPServer((host, int(port)), Handler)
+    server.daemon_threads = True
+    log("listening on %s, ollama at %s, floor %d MB, overhead %d MB, host available now %d MB"
+        % (LISTEN, BACKEND, FLOOR_MB, OVERHEAD_MB, host_available_mb()))
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

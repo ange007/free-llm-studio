@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+"""The gateway's only inbound control surface: three sign-in actions, and nothing else.
+
+Why this exists (owner decision, 2026-09-14). The gateway (LXC 104) holds every provider key and the
+master key, so it has always answered nothing from the network. Everything the panel (LXC 109) wants done
+here travels as a file: the panel writes `requests/<id>.json`, `provider-request-carry` on the hypervisor
+carries it in on a ~2 minute timer, `provider-apply` applies it and writes a result that is carried back.
+That transport exists to protect ONE thing - a provider key must never sit in clear text in the
+MEGA-synced tree, which is exactly what happened for five weeks (`[[keys-on-the-mega-mirror]]`). The key
+is encrypted in the browser to `provider-request.pub`, whose private half never leaves this host.
+
+`rig-panel-75`'s device-code sign-in inherited that channel by reusing the nearest existing pipe, and it
+carries no secret in either direction. `signin_start` asks this host to begin an OAuth device flow;
+what comes back is a *user code*, which is public by construction - the whole point of a device flow is
+that the user reads it aloud off one screen and types it into another. Putting that behind a two-minute
+file relay produced a panel that says "the gateway picks this up within ~2 min" underneath an
+interactive "type this code into GitHub before it expires" flow. So the three non-secret actions move
+here, and the encrypted relay keeps the one job it was built for.
+
+What replaces "there is no listening socket to attack" has to be a socket with almost nothing behind it:
+
+  * **One route.** `POST /signin`, and no other path, method or verb. Six command lines exist in this
+    process, all of them written out as literals in `COMMANDS` below - three actions times two providers.
+    A request either selects one of those six by exact match or it gets 404 with no detail. There is no
+    shell, no command in the request, no path or filename from the request, nothing that reaches the
+    filesystem.
+  * **Its own token.** `/etc/litellm/rig-api-token`, 0600, compared with `hmac.compare_digest`. The
+    master key is not accepted - this process refuses to start if the two files hold the same value,
+    because an endpoint this narrow has no business accepting the credential that controls everything.
+    Authentication is checked *before* the path is looked at, so an unauthenticated caller cannot learn
+    which paths exist.
+  * **LAN only.** Bound to this host's own address, read from `/etc/rig.conf` the way every other tool on
+    this rig reads a per-rig fact, never a literal and never `0.0.0.0`.
+  * **No secret in any response.** The answer from `copilot-signin` is filtered through `SAFE_FIELDS`
+    below rather than passed through, so a future field added upstream cannot leak by default. The user
+    code travels; nothing else that looks like a credential can.
+
+Port 4010. Measured on 104 on 2026-09-14 before choosing: 22, 4000 (LiteLLM), 8080 (open-webui) and
+11434 (Ollama) answer; 4010 refuses the connection. `RIG_API_PORT` in `/etc/rig.conf` overrides it.
+
+Adding a provider key does NOT move here and must not. That action carries a secret inward, the relay is
+what protects it, and nothing about this file changes that.
+
+    rig-api                 serve (systemd: rig-api.service)
+    rig-api --check         validate token, address and dispatch target, bind nothing, exit
+
+Request and response, in full:
+
+    POST /signin
+    X-Rig-Api-Token: <the token>
+    {"action": "start" | "status" | "forget", "provider": "github_copilot" | "chatgpt"}
+
+    200 {"ok": true, "served_by": "rig-api", "provider": ..., "state": ..., "user_code": ...}
+    401 {"ok": false, "error": "unauthorized"}          no token, or the wrong one
+    404 {"ok": false, "error": "not found"}             any other path, action or provider
+    503 {"ok": false, "error": "busy"}                  more than MAX_INFLIGHT at once
+    504 {"ok": false, "error": "timeout"}               the dispatch did not answer in time
+"""
+import hmac
+import io
+import json
+import os
+import socket
+import subprocess
+import stat
+import sys
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, "/usr/local/lib")
+sys.path.insert(0, "/etc/litellm")      # this host is provisioned on its own: its libs (filestore, envfile, rigconf) sit beside the proxy config
+import rigconf                     # /etc/rig.conf: what differs between rigs - the one reader of the file
+
+
+TOKEN_FILE = os.environ.get("RIG_API_TOKEN_FILE", "/etc/litellm/rig-api-token")
+ENV_FILE = os.environ.get("RIG_API_ENV_FILE", "/etc/litellm/.env")
+DEFAULT_PORT = 4010
+HEADER = "X-Rig-Api-Token"
+# The one thing this process is allowed to execute. `rig-run` rather than `copilot-signin` directly, for
+# the same reason `provider-apply` calls it: it already carries the per-provider `flock` that stops a
+# second press requesting a second device code while the first is still live (both GitHub and OpenAI rate
+# limit that endpoint), and it answers with the in-flight status instead of refusing. Using it means the
+# API path and the relay fallback behave identically rather than nearly identically.
+DISPATCH = os.environ.get("RIG_API_DISPATCH", "/usr/local/bin/rig-run")
+
+# Every command line this process can produce, written out. Not a template, not a join, not a mapping
+# applied to caller input - six constants, selected by exact-match lookup. `copilot-login` is `rig-run`'s
+# own name for `copilot-signin start`; naming it here rather than deriving it is deliberate, because
+# deriving it is precisely the bug rig-panel-75 shipped (`copilot-login` was sent to a tool that only
+# knows `start`).
+COMMANDS = {
+    ("start", "github_copilot"):  [DISPATCH, "copilot-login", "github_copilot"],
+    ("start", "chatgpt"):         [DISPATCH, "copilot-login", "chatgpt"],
+    ("status", "github_copilot"): [DISPATCH, "copilot-status", "github_copilot"],
+    ("status", "chatgpt"):        [DISPATCH, "copilot-status", "chatgpt"],
+    ("forget", "github_copilot"): [DISPATCH, "copilot-forget", "github_copilot"],
+    ("forget", "chatgpt"):        [DISPATCH, "copilot-forget", "chatgpt"],
+}
+
+# `start` requests a device code over the network before it answers; the other two read and delete local
+# files. Both are well under systemd's own patience and under the panel's.
+TIMEOUTS = {"start": 45, "status": 20, "forget": 20}
+
+# What may leave this host. An allowlist and not a denylist on purpose: `copilot-signin` does not print a
+# token today, and this is what keeps that true if it ever grows a field that does. `user_code` and
+# `verification_uri` are the device flow's public half - a code is useless without the account holder
+# authorising it, and showing it is the entire point.
+SAFE_FIELDS = ("ok", "provider", "state", "account", "age_s", "elapsed_s", "user_code",
+               "verification_uri", "expires_in", "interval", "detail", "note", "removed", "error")
+
+MAX_BODY = 2048
+# A thread per request with no ceiling is a way to be knocked over by a caller that opens a thousand
+# connections. Four is more concurrency than two providers and one panel can use.
+MAX_INFLIGHT = 4
+_inflight = threading.BoundedSemaphore(MAX_INFLIGHT)
+
+
+def log(message):
+    """One line to stderr, which under systemd is the journal. Never the offered token, never a body."""
+    sys.stderr.write("%s rig-api %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), message))
+    sys.stderr.flush()
+
+
+# ------------------------------------------------------------------------------------- the token
+
+class Token(object):
+    """The shared secret, re-read when the file changes so a rotation does not need a restart.
+
+    Fails closed in both directions: this process will not start without a readable, private, long
+    enough token, and a file that becomes unreadable later leaves the last good value in place rather
+    than opening the door.
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.value = b""
+        self.stamp = None
+        self.lock = threading.Lock()
+
+    def load(self, first=False):
+        try:
+            info = os.stat(self.path)
+        except OSError as error:
+            if first:
+                raise SystemExit("rig-api: no token at %s (%s). The orchestrator places it there, 0600."
+                                 % (self.path, error.__class__.__name__))
+            return
+        if info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            message = ("rig-api: %s is mode %04o - it must be 0600. Refusing to serve with a token "
+                       "anybody on this host can read." % (self.path, info.st_mode & 0o7777))
+            if first:
+                raise SystemExit(message)
+            log(message)
+            return
+        stamp = (info.st_mtime_ns, info.st_size)
+        if stamp == self.stamp and self.value:
+            return
+        try:
+            raw = io.open(self.path, "rb").read().strip()
+        except OSError:
+            if first:
+                raise SystemExit("rig-api: %s could not be read" % self.path)
+            return
+        if len(raw) < 16:
+            message = "rig-api: the token in %s is %d bytes - too short to be one" % (self.path, len(raw))
+            if first:
+                raise SystemExit(message)
+            log(message)
+            return
+        if raw == master_key():
+            message = ("rig-api: %s holds the LiteLLM master key. This endpoint does not accept the "
+                       "credential that controls everything - give it its own token." % self.path)
+            if first:
+                raise SystemExit(message)
+            log(message)
+            return
+        with self.lock:
+            self.value, self.stamp = raw, stamp
+        if not first:
+            log("token reloaded (%s changed)" % self.path)
+
+    def matches(self, offered):
+        """Constant time, and false for an empty offer without consulting the secret's length."""
+        if not offered:
+            return False
+        with self.lock:
+            known = self.value
+        if not known:
+            return False
+        return hmac.compare_digest(known, offered.encode("utf-8", "replace"))
+
+
+def master_key():
+    """The gateway's master key, read only so that it can be refused as this endpoint's token."""
+    try:
+        for line in io.open(ENV_FILE, encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if line.startswith("LITELLM_MASTER_KEY="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'").encode()
+    except OSError:
+        pass
+    return b""
+
+
+TOKEN = Token(TOKEN_FILE)
+
+
+# ------------------------------------------------------------------------------------- where to bind
+
+def bind_address():
+    """This host's own address, from the file that is allowed to know it. Returns (address, why).
+
+    Never `0.0.0.0`: a control endpoint that binds every interface because a config value was missing is
+    the failure this rig has already had once with literal addresses (`rig-repo-05` finding 8), in the
+    other direction. If none of the three sources answers, this refuses to start.
+    """
+    named = rigconf.get("RIG_API_ADDR", "").strip()
+    if named:
+        return named, "RIG_API_ADDR"
+
+    # The gateway is the host LITELLM_URL names, and on this rig that value is already correct in
+    # /etc/rig.conf on both hosts. On a single-host rig it is a loopback address, which is also correct:
+    # there is no second container to reach in.
+    url = rigconf.get("LITELLM_URL", "").strip()
+    if url:
+        host = urllib.parse.urlsplit(url).hostname or ""
+        if host:
+            return host, "the host in LITELLM_URL"
+
+    # Last: this host's own first address, derived the way `openhands-serve.service` and `rig-stack-env`
+    # derive it, because "my own address" is not a fact anybody records in /etc/rig.conf.
+    try:
+        out = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=10)
+        first = (out.stdout or "").split()
+        if first:
+            return first[0], "hostname -I"
+    except Exception:                                                   # noqa: BLE001
+        pass
+    raise SystemExit("rig-api: no address to bind. Set RIG_API_ADDR or LITELLM_URL in /etc/rig.conf.")
+
+
+def bind_port():
+    value = rigconf.get("RIG_API_PORT", "").strip()
+    try:
+        return int(value) if value else DEFAULT_PORT
+    except ValueError:
+        log("RIG_API_PORT=%r is not a number - using %d" % (value, DEFAULT_PORT))
+        return DEFAULT_PORT
+
+
+# ------------------------------------------------------------------------------------- the one route
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "rig-api"
+    sys_version = ""                                                    # no Python version to fingerprint
+    protocol_version = "HTTP/1.1"
+
+    # --- everything that is not the one route
+
+    def _nope(self):
+        # Closed rather than kept alive: a refused request may have had a body this handler never read,
+        # and a half-drained keep-alive connection makes the next request on it unparseable.
+        self.answer(404, {"ok": False, "error": "not found"}, close=True)
+
+    do_GET = do_HEAD = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _nope
+
+    def do_POST(self):                                                  # noqa: N802 - BaseHTTPRequestHandler
+        # The body is read first and always, so that a refused request still leaves the connection in a
+        # state the client can read the answer off rather than seeing a reset.
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY:
+            self.answer(400, {"ok": False, "error": "bad request"}, close=True)
+            return
+        body = self.rfile.read(length) if length else b""
+
+        # Authentication before anything else, including the path. An unauthenticated caller learns only
+        # that this host answers 401 - not which routes exist, not which providers are known.
+        if not TOKEN.matches(self.headers.get(HEADER) or ""):
+            # Logged without the offered value: writing it down is how a mistyped token ends up in a
+            # journal, and a real one would end up there too.
+            log("401 from %s (no or wrong %s)" % (self.client_address[0], HEADER))
+            self.answer(401, {"ok": False, "error": "unauthorized"})
+            return
+
+        if urllib.parse.urlsplit(self.path).path != "/signin":
+            log("404 path from %s" % self.client_address[0])
+            self._nope()
+            return
+
+        try:
+            data = json.loads(body.decode("utf-8")) if body else {}
+        except (ValueError, UnicodeDecodeError):
+            self.answer(400, {"ok": False, "error": "bad request"})
+            return
+        if not isinstance(data, dict):
+            self.answer(400, {"ok": False, "error": "bad request"})
+            return
+
+        key = (str(data.get("action") or ""), str(data.get("provider") or ""))
+        command = COMMANDS.get(key)
+        if command is None:
+            # No detail on purpose: "no such provider" and "no such action" are two different sentences
+            # and neither is owed to a caller that already holds the token but asked for something this
+            # endpoint does not do.
+            log("404 action from %s" % self.client_address[0])
+            self._nope()
+            return
+
+        if not _inflight.acquire(blocking=False):
+            self.answer(503, {"ok": False, "error": "busy"})
+            return
+        try:
+            self.answer(*dispatch(key, command))
+        finally:
+            _inflight.release()
+
+    # --- the plumbing
+
+    def answer(self, status, payload, close=False):
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if close:
+            self.close_connection = True
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        # Nothing here is for a browser to read across origins, and nothing here is worth caching.
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(raw)
+        except OSError:
+            pass
+
+    def log_message(self, fmt, *args):
+        """The default writes the whole request line to stderr. Method and status only - the path can
+        carry a query string, and a caller that puts its token there must not have it journalled."""
+        return
+
+    def log_error(self, fmt, *args):
+        return
+
+
+def dispatch(key, command):
+    """Run one of the six, and answer with only what is safe to say. Returns (status, payload)."""
+    action, provider = key
+    started = time.time()
+    try:
+        result = subprocess.run(command, capture_output=True, text=True,
+                                timeout=TIMEOUTS.get(action, 20))
+    except subprocess.TimeoutExpired:
+        log("%s %s: timed out after %ds" % (action, provider, TIMEOUTS.get(action, 20)))
+        return 504, {"ok": False, "served_by": "rig-api", "provider": provider, "error": "timeout"}
+    except OSError as error:
+        log("%s %s: %s is not runnable (%s)" % (action, provider, command[0], error))
+        return 502, {"ok": False, "served_by": "rig-api", "provider": provider,
+                     "error": "the sign-in tool is not installed on this host"}
+
+    try:
+        answer = json.loads((result.stdout or "").strip() or "{}")
+    except ValueError:
+        answer = {}
+    if not isinstance(answer, dict) or not answer:
+        # stderr is not echoed to the caller: `copilot-signin` puts its own refusals on stdout as JSON,
+        # so anything on stderr here is a traceback or a shell message, and neither is the caller's.
+        log("%s %s: unparseable answer, rc=%d, stderr=%s"
+            % (action, provider, result.returncode, (result.stderr or "").strip()[:200]))
+        return 502, {"ok": False, "served_by": "rig-api", "provider": provider,
+                     "error": "the sign-in tool did not answer"}
+
+    payload = {field: answer[field] for field in SAFE_FIELDS if field in answer}
+    payload["served_by"] = "rig-api"
+    payload.setdefault("provider", provider)
+    payload["ok"] = bool(answer.get("ok")) and result.returncode == 0
+    log("%s %s -> %s in %.1fs" % (action, provider, payload.get("state") or ("ok" if payload["ok"]
+                                                                             else "refused"),
+                                  time.time() - started))
+    return (200 if payload["ok"] else 502), payload
+
+
+# ------------------------------------------------------------------------------------- serving
+
+def watch_token():
+    """Notice a rotated token without a restart. Cheap: one stat every fifteen seconds."""
+    while True:
+        time.sleep(15)
+        try:
+            TOKEN.load()
+        except Exception as error:                                      # noqa: BLE001 - never fatal here
+            log("token reload failed: %s" % str(error)[:120])
+
+
+def main():
+    check_only = "--check" in sys.argv[1:]
+    TOKEN.load(first=True)
+    address, why = bind_address()
+    port = bind_port()
+    if address in ("0.0.0.0", "::", "*"):
+        raise SystemExit("rig-api: refusing to bind %s (%s) - this endpoint is for the LAN, not every "
+                         "interface." % (address, why))
+    if not os.path.exists(DISPATCH):
+        raise SystemExit("rig-api: %s does not exist - nothing to dispatch to." % DISPATCH)
+
+    if check_only:
+        log("check: token ok (%d bytes), would bind %s:%d (%s), dispatch %s, %d command(s)"
+            % (len(TOKEN.value), address, port, why, DISPATCH, len(COMMANDS)))
+        return 0
+
+    ThreadingHTTPServer.address_family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    ThreadingHTTPServer.daemon_threads = True
+    try:
+        httpd = ThreadingHTTPServer((address, port), Handler)
+    except OSError as error:
+        raise SystemExit("rig-api: cannot bind %s:%d (%s) - %s" % (address, port, why, error))
+    threading.Thread(target=watch_token, daemon=True).start()
+    log("listening on %s:%d (%s), %d command(s), token from %s"
+        % (address, port, why, len(COMMANDS), TOKEN_FILE))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

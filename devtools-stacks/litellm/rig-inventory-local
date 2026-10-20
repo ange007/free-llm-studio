@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""What this host actually runs, as JSON, for one machine.
+
+Written to be identical on every host so the merged report cannot disagree with itself. It answers three
+questions that were expensive to answer by hand today: which containers are up, which timers fired and how
+they ended, and — the one that matters — which scripts in `/usr/local/bin` nothing refers to.
+
+That last list is how a duplicate is spotted. A second `model-watch` sat on the LiteLLM host with no timer
+behind it, and a patch aimed at it changed nothing; the same shape as `sk_tools.py` next to the `server.py`
+that is actually imported. Neither is visible in a directory listing.
+
+Counting references has one trap, which the first version fell into: a file does not normally contain its own
+name, so «found once» does not mean «found only in itself». `stack-update.sh` was reported as orphaned while
+its unit named it plainly. References are therefore counted across every file *except* the script itself.
+
+On a host where the guest agent is unreliable, the JSON is also written to the shared tree, so the report can
+be assembled without reaching the machine live.
+"""
+import json
+import os
+import subprocess
+
+BIN = "/usr/local/bin"
+SEARCH = ["/etc/systemd/system", "/etc/cron.d", "/etc/cron.daily", BIN, "/usr/local/lib", "/opt/stacks"]
+SHARED = ["/mnt/mega/free-llm/devtools-stacks", "/opt/data/cloud/mega/Domains/free-llm/devtools-stacks"]
+
+
+def sh(*cmd):
+    """Command output, or empty when the tool is absent — not every host runs docker."""
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+        return done.stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def containers():
+    found = []
+    for line in sh("docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}\t{{.Image}}").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2:
+            found.append({"name": parts[0], "status": parts[1],
+                          "image": parts[2] if len(parts) > 2 else ""})
+    return found
+
+
+def timers():
+    """Every timer with the outcome of its service — a timer that fires into a failure is worse than none."""
+    found = []
+    for line in sh("systemctl", "list-timers", "--all", "--no-pager", "--plain").splitlines():
+        parts = line.split()
+        if len(parts) < 2 or not parts[-1].endswith(".service") or not parts[-2].endswith(".timer"):
+            continue
+        service = parts[-1]
+        info = dict(kv.split("=", 1) for kv in
+                    sh("systemctl", "show", service, "-p", "Result", "-p", "ExecMainStatus",
+                       "-p", "ActiveEnterTimestamp").splitlines() if "=" in kv)
+        found.append({"timer": parts[-2], "service": service,
+                      "result": info.get("Result", ""), "exit": info.get("ExecMainStatus", ""),
+                      "last": info.get("ActiveEnterTimestamp", "")[:25]})
+    return found
+
+
+MAX_BYTES = 256 * 1024      # a unit naming a script is never this big; a database is
+
+
+def unexplained(candidates):
+    """Which of these names no file mentions, other than the file itself.
+
+    Each file is read and released. Keeping them all is what got this process killed on the host that stores
+    a 187 MB database inside a searched directory.
+    """
+    remaining = dict(candidates)                            # name -> its own path, so self-mentions do not count
+    for base in SEARCH:
+        if not os.path.isdir(base):
+            continue
+        for root, dirs, names in os.walk(base):
+            dirs[:] = [d for d in dirs
+                       if d not in (".git", "node_modules", "__pycache__", "vendor", "data", "db", "logs")]
+            for name in names:
+                if not remaining:
+                    return {}
+                if ".bak" in name or name.endswith("~"):
+                    continue
+                path = os.path.join(root, name)
+                try:
+                    if os.path.getsize(path) > MAX_BYTES:
+                        continue
+                    with open(path, encoding="utf-8", errors="ignore") as fh:
+                        text = fh.read()
+                except OSError:
+                    continue
+                for candidate in [n for n, own in remaining.items() if own != path and n in text]:
+                    remaining.pop(candidate, None)
+    return remaining
+
+
+def scripts():
+    """Scripts, and whether anything other than the file itself refers to them.
+
+    Unreferenced does not prove dead — plenty are meant to be run by hand — but every dead one is in here.
+    """
+    if not os.path.isdir(BIN):
+        return {"count": 0, "backups": 0, "unreferenced": []}
+    entries = sorted(os.listdir(BIN))
+    backups = [n for n in entries if ".bak" in n or n.endswith("~")]
+    # Called from the hypervisor, so nothing on this host names it — it would be an orphan forever.
+    CROSS_HOST = {"rig-inventory-local"}
+    live = [n for n in entries if n not in backups and n not in CROSS_HOST
+            and os.path.isfile(os.path.join(BIN, n))]
+
+    orphans = sorted(unexplained({n: os.path.join(BIN, n) for n in live}))
+    return {"count": len(live), "backups": len(backups), "unreferenced": orphans}
+
+
+payload = {
+    "host": os.uname().nodename,
+    "containers": containers(),
+    "timers": timers(),
+    "scripts": scripts(),
+}
+text = json.dumps(payload, ensure_ascii=False)
+print(text)
+
+for base in SHARED:
+    if os.path.isdir(os.path.dirname(base)):
+        try:
+            os.makedirs(base, exist_ok=True)
+            with open(os.path.join(base, "inventory-%s.json" % payload["host"]), "w",
+                      encoding="utf-8") as fh:
+                fh.write(text)
+        except OSError:
+            pass
+        break

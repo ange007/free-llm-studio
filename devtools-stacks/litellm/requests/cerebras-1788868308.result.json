@@ -1,0 +1,13 @@
+{
+ "ok": true,
+ "provider": "cerebras",
+ "action": "apply",
+ "written": 1788868420,
+ "did": [
+  "set CEREBRAS_API_KEY",
+  "policy: provider_rpm=30, provider_tpm=60000, provider_request_cap=2000",
+  "discovery: bash: line 1: provider-discover: command not found",
+  "a plan was proposed; `model-plan --apply --write` on the gateway installs it"
+ ],
+ "plan": []
+}

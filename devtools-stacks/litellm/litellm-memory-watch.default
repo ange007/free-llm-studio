@@ -1,0 +1,8 @@
+# litellm-memory-watch - see /usr/local/bin/litellm-memory-watch. Installed live at
+# /etc/default/litellm-memory-watch.
+# 70%: measured 2026-09-29, the leak (~450-530 MB/h against MemoryMax=4608M) gives the reload, which
+# itself can wait up to a 150 s drain, well over an hour of margin before a repeat of the 04:20 OOM-kill.
+LITELLM_MEMORY_WATCH_THRESHOLD_PCT=70
+LITELLM_MEMORY_WATCH_INTERVAL=30
+LITELLM_MEMORY_WATCH_COOLDOWN=600
+LITELLM_MEMORY_WATCH_NOTIFY=1

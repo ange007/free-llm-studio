@@ -1,0 +1,244 @@
+{
+ "bulk": {
+  "latency": 8762,
+  "score": 3,
+  "when": "2026-08-11"
+ },
+ "cloud-fast": {
+  "latency": 612,
+  "score": 2,
+  "when": "2026-08-11"
+ },
+ "code": {
+  "latency": 1657,
+  "score": 3,
+  "when": "2026-08-11"
+ },
+ "fast": {
+  "latency": 8099,
+  "score": 3,
+  "when": "2026-08-11"
+ },
+ "google|gemini-3.5-flash-lite": {
+  "checked": 7,
+  "latency": 4269,
+  "marks": "+++++++",
+  "notes": [],
+  "score": 7,
+  "ts": 1786144613,
+  "when": "2026-08-08 02:16"
+ },
+ "google|gemini-3.6-flash": {
+  "checked": 4,
+  "latency": 18639,
+  "marks": "++++",
+  "notes": [],
+  "score": 4,
+  "ts": 1786132117,
+  "when": "2026-08-07 22:48"
+ },
+ "google|gemini-3.8-flash": {
+  "checked": 7,
+  "latency": 28113,
+  "marks": "!++-!!+",
+  "notes": [
+   "code: HTTP 503",
+   "bug: HTTP 503",
+   "json: HTTP 503"
+  ],
+  "score": 3,
+  "ts": 1788546601,
+  "when": "2026-09-04 21:30"
+ },
+ "google|gemma-4-31b-it": {
+  "checked": 4,
+  "latency": 97490,
+  "marks": "-???--+",
+  "notes": [
+   "algo: нема чим перевірити",
+   "fim: нема чим перевірити",
+   "patch: нема чим перевірити"
+  ],
+  "score": 1,
+  "ts": 1786144833,
+  "when": "2026-08-08 02:20"
+ },
+ "groq|openai/gpt-oss-120b": {
+  "checked": 4,
+  "latency": 2140,
+  "score": 3,
+  "when": "2026-08-11"
+ },
+ "groq|qwen/qwen3.6-27b": {
+  "checked": 4,
+  "latency": 6731,
+  "score": 1,
+  "when": "2026-08-11"
+ },
+ "mistral|codestral-2508": {
+  "checked": 7,
+  "latency": 3405,
+  "marks": "+++++++",
+  "notes": [],
+  "score": 7,
+  "ts": 1786144617,
+  "when": "2026-08-08 02:16"
+ },
+ "mistral|mistral-medium-3.5": {
+  "checked": 4,
+  "latency": 2091,
+  "marks": "+++-",
+  "notes": [],
+  "score": 3,
+  "ts": 1786132161,
+  "when": "2026-08-07 22:49"
+ },
+ "nim|deepseek-ai/deepseek-v4-flash": {
+  "checked": 4,
+  "latency": 600,
+  "marks": "!!!!",
+  "notes": [
+   "code: HTTP 410",
+   "bug: HTTP 410",
+   "json: HTTP 410",
+   "logic: HTTP 410"
+  ],
+  "score": 0,
+  "ts": 1786143565,
+  "when": "2026-08-08 01:59"
+ },
+ "nim|minimaxai/minimax-m3": {
+  "checked": 7,
+  "latency": 48799,
+  "marks": "+++++!!",
+  "notes": [
+   "json: HTTP 429",
+   "logic: HTTP 429"
+  ],
+  "score": 5,
+  "ts": 1788546088,
+  "when": "2026-09-04 21:21"
+ },
+ "nim|nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": {
+  "checked": 7,
+  "latency": 20219,
+  "marks": "++!++++",
+  "notes": [
+   "fim: HTTP 503"
+  ],
+  "score": 6,
+  "ts": 1788546039,
+  "when": "2026-09-04 21:20"
+ },
+ "nim|nvidia/nemotron-3-super-120b-a12b": {
+  "checked": 4,
+  "latency": 14144,
+  "marks": "++++",
+  "notes": [],
+  "score": 4,
+  "ts": 1786132203,
+  "when": "2026-08-07 22:50"
+ },
+ "nim|nvidia/nemotron-3-ultra-550b-a55b": {
+  "checked": 4,
+  "latency": 29553,
+  "marks": "++++",
+  "notes": [],
+  "score": 4,
+  "ts": 1786132232,
+  "when": "2026-08-07 22:50"
+ },
+ "ollama|qwen3:8b": {
+  "checked": 7,
+  "latency": 384400,
+  "marks": "!!!!++!",
+  "notes": [
+   "code: TimeoutError",
+   "algo: TimeoutError",
+   "fim: TimeoutError",
+   "patch: TimeoutError",
+   "logic: TimeoutError"
+  ],
+  "score": 2,
+  "ts": 1786145218,
+  "when": "2026-08-08 02:26"
+ },
+ "opencode-go|glm-5.2": {
+  "checked": 7,
+  "latency": 39900,
+  "marks": "+++-+++",
+  "notes": [],
+  "score": 6,
+  "ts": 1788545935,
+  "when": "2026-09-04 21:18"
+ },
+ "opencode-go|glm-5.3": {
+  "checked": 7,
+  "latency": 43496,
+  "marks": "+-+-+++",
+  "notes": [],
+  "score": 5,
+  "ts": 1788545894,
+  "when": "2026-09-04 21:18"
+ },
+ "opencode-go|minimax-m3": {
+  "checked": 7,
+  "latency": 27669,
+  "marks": "-----++",
+  "notes": [],
+  "score": 2,
+  "ts": 1788546116,
+  "when": "2026-09-04 21:21"
+ },
+ "opencode-go|qwen3.7-max": {
+  "checked": 7,
+  "latency": 74357,
+  "marks": "+++++++",
+  "notes": [],
+  "score": 7,
+  "ts": 1788546009,
+  "when": "2026-09-04 21:20"
+ },
+ "opencode-go|qwen3.7-plus": {
+  "checked": 7,
+  "latency": 92068,
+  "marks": "+++++++",
+  "notes": [],
+  "score": 7,
+  "ts": 1788546693,
+  "when": "2026-09-04 21:31"
+ },
+ "openrouter-free|nvidia/nemotron-3-ultra-550b-a55b:free": {
+  "checked": 4,
+  "latency": 26005,
+  "marks": "++++",
+  "notes": [],
+  "score": 4,
+  "ts": 1786132189,
+  "when": "2026-08-07 22:49"
+ },
+ "openrouter|deepseek/deepseek-v4-pro": {
+  "checked": 4,
+  "latency": 27281,
+  "marks": "++++",
+  "notes": [],
+  "score": 4,
+  "ts": 1786132260,
+  "when": "2026-08-07 22:51"
+ },
+ "plan": {
+  "latency": 1604,
+  "score": 3,
+  "when": "2026-08-11"
+ },
+ "reasoning": {
+  "latency": 1524,
+  "score": 3,
+  "when": "2026-08-11"
+ },
+ "review": {
+  "latency": 1706,
+  "score": 3,
+  "when": "2026-08-11"
+ }
+}

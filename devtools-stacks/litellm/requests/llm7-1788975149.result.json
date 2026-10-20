@@ -1,0 +1,14 @@
+{
+ "ok": true,
+ "provider": "llm7",
+ "action": "check",
+ "written": 1788975175,
+ "did": [
+  "would set capacity=1300, provider_request_cap=30000, provider_rpm=40, provider_tpm=120000",
+  "would switch paid requests off",
+  "checked; nothing written"
+ ],
+ "catalogue": [],
+ "plan": [],
+ "checked_token": "llm7:1788975175"
+}

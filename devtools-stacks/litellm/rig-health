@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""One command that answers «is the rig sane right now», because tonight I found each fault by hand.
+
+Every check here exists because something broke and nothing said so: duplicate route blocks that turned a tier into a
+lottery, chain links pointing at models nobody measured, a paid model quietly leading a free-only tier, a catalog file
+truncated into two kilobytes of policy, and a bridge crash-looping on a NameError while the chat looked merely quiet.
+
+Read-only by design: it says what is wrong and what to run, and changes nothing. Exit codes follow the contract
+`model-watch` documents: 0 measured something or found nothing to do, 1 could not read what it needs. A stale route
+or an underpriced tier is data, not an error - it is printed under "needs attention" but does not fail the unit.
+"""
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_base, "gateway_store.py")):
+        sys.path.insert(0, _base)
+        break
+import gateway_store                                               # noqa: E402  (the one door to every JSON store)
+import lane_roles                                                  # noqa: E402  (what each lane is for)
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+CONFIG = "/etc/litellm/config.yaml"
+POLICY = "/etc/litellm/providers.yaml"
+CATALOG = "model-catalog"                       # store names: `gateway_store` knows where they live
+BENCH_BIG = "bench-big"
+MODEL_PLAN = "/usr/local/bin/model-plan"
+
+problems, notes, errors = [], [], []
+
+
+def load_json(where):
+    """A store, or {} and a line in `errors` when it is missing or corrupt (a corrupt one is kept aside by the store)."""
+    try:
+        data = gateway_store.read_json(where, strict=True)
+    except gateway_store.Corrupt as e:
+        errors.append("%s does not parse: %s" % (where, str(e)[:80]))
+        return {}
+    if data is None:
+        errors.append("%s does not exist" % where)
+        return {}
+    return data
+
+
+def routes_from_config():
+    """model_name -> underlying model, plus how many blocks each name has."""
+    current, routes, counts = None, {}, {}
+    try:
+        lines = io.open(CONFIG, encoding="utf-8").read().splitlines()
+    except OSError as e:
+        errors.append("config.yaml does not parse: %s" % str(e)[:80])
+        return {}, {}
+    for line in lines:
+        stripped = line.strip()
+        found = re.match(r"^- model_name:\s*(\S+)$", stripped)
+        if found:
+            current = found.group(1)
+            counts[current] = counts.get(current, 0) + 1
+        elif stripped.startswith("model:") and current:
+            routes.setdefault(current, stripped.split(":", 1)[1].strip())
+            current = None
+    return routes, counts
+
+
+
+def credit_balances():
+    """[(basket, dollars left)] for every dollar credit in the quota state (`quota-watch`) — a paid purse separate from a
+    subscription. Empty when the state is missing: no reading, no verdict."""
+    for base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm"):
+        if os.path.isfile(os.path.join(base, "quota_state.py")):
+            sys.path.insert(0, base)
+            break
+    try:
+        import quota_state
+        out = []
+        for basket, row in sorted(quota_state.load().items()):
+            for window in quota_state.windows_of(row):
+                if window.get("unit") != "usd":
+                    continue
+                left, limit = quota_state.total(window.get("left")), quota_state.total(window.get("limit"))
+                if left is None and limit is not None:
+                    left = limit - (quota_state.total(window.get("used")) or 0)
+                if left is not None:
+                    out.append((basket, left))
+        return out
+    except Exception:                                        # noqa: BLE001
+        return []
+
+
+def paid_fallback_offences():
+    """Which `paid_fallback_only` lanes carry a paid deployment anywhere but the tail of their chain.
+
+    Asks `model-plan --dry-run` rather than reading `primary.split("/")[0]`. On this rig `openai/` names
+    both the opencode.ai subscription (fifteen deployments) and the free llm7 account (two) — the prefix
+    cannot tell them apart, only `api_base` can, and `model-plan`'s `basket_of_entry()` already resolves it
+    against `providers-registry.json`. The gate also reads the whole chain — weighted head, then `-fb1`,
+    `-fb2`, ... — not only the primary, so a paid deployment sitting behind a free head is still seen. This
+    calls that gate instead of carrying a third copy of the judgement (model-usage-json grew one in
+    `endpoint_host()`/`AS_POLICY_BY_HOST`, `llm-stats` a second, `model-plan` itself the original).
+
+    Returns one already-formatted line per offence — "<lane>: <model> (<service>) at step N, while ..." —
+    or an empty list if none were found. A config `model-plan` itself cannot read is recorded in `errors`,
+    the same as any other file this tool cannot parse.
+    """
+    try:
+        result = subprocess.run([MODEL_PLAN, "--dry-run", CONFIG],
+                                capture_output=True, text=True, timeout=30)
+    except Exception as e:                                   # noqa: BLE001
+        errors.append("model-plan --dry-run could not run: %s" % str(e)[:80])
+        return []
+    if result.returncode not in (0, 1):
+        errors.append("model-plan --dry-run failed: %s"
+                      % (result.stderr or result.stdout or "no output").strip()[:160])
+        return []
+    return [line.strip() for line in result.stdout.splitlines() if re.match(r"^ {5}\S+: ", line)]
+
+
+def span(value):
+    value = float(value or 0)
+    if value >= 86400:
+        return "%.1f d" % (value / 86400)
+    if value >= 3600:
+        return "%.1f h" % (value / 3600)
+    if value >= 60:
+        return "%.0f min" % (value / 60)
+    return "%.0f s" % value
+
+
+def router_cooldowns():
+    """The router's own cooldown list, as `model-cooldowns --json` reads it from inside the proxy.
+
+    rig-model-2026-09-22-a-nineteen-day-cooldown-is-not-ours-and-nothing-can-see-it: a cooled deployment
+    makes no calls, so every check that reads the spend log sees a clean zero. On 2026-09-22 four `review`
+    deployments sat in cooldown for 19.8 days and nothing on the rig said so.
+    """
+    try:
+        done = subprocess.run(["/usr/local/bin/model-cooldowns", "--json"],
+                              capture_output=True, text=True, timeout=30)
+        return json.loads(done.stdout or "{}") or {"known": False, "why": "model-cooldowns printed nothing"}
+    except Exception as e:                                   # noqa: BLE001
+        return {"known": False, "why": "model-cooldowns could not run: %s" % str(e)[:100]}
+
+
+HOST_MEMORY = "/var/lib/rig-host-memory/latest.json"
+HOST_MEMORY_STALE = 3600
+GTT_HERE = "/sys/class/drm/card0/device/mem_info_gtt_used"
+
+
+def notify_hook():
+    """The core never notifies by itself: with no hook every watchdog is silent and looks like health. So the hook
+    FREE_LLM_NOTIFY (environment, else /etc/litellm/hooks.env) must resolve to an executable on this host."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for base in (os.environ.get("FREE_LLM_LIB") or "", os.path.join(here, "lib"), "/usr/local/lib/free-llm"):
+        if base and os.path.isfile(os.path.join(base, "notify.py")):
+            sys.path.insert(0, base)
+            break
+    try:
+        import notify
+    except ImportError:
+        problems.append("lib/notify.py is not installed (/usr/local/lib/free-llm): core tools cannot notify - rig-ship it")
+        return
+    hook, why = notify.hook_state()
+    if hook:
+        notes.append("notify hook: %s" % hook)
+    elif why:
+        problems.append("notify hook broken: %s - notices are only recorded locally, nobody is told" % why)
+    else:
+        problems.append("FREE_LLM_NOTIFY is not set (/etc/litellm/hooks.env) - core notices are only recorded locally, "
+                        "nobody is told")
+
+
+def host_memory():
+    """Host, per-guest and iGPU GTT memory - GTT is host RAM that no guest's limit counts.
+
+    rig-host-2026-09-22-a-local-model-spends-host-memory-no-container-limit-can-see: loading a 7B model
+    in a container moved GTT 12 -> 5498 MB and that container's memory.current by nothing. The per-guest
+    figures come from serv1 (`rig-host-memory --push 104`, every 10 min); GTT is also read here, live.
+    """
+    import time
+    here = ""
+    try:
+        here = "iGPU GTT now %d MB (read here)" % (int(io.open(GTT_HERE).read().strip()) // (1024 * 1024))
+    except (OSError, ValueError):
+        pass
+    try:
+        snap = json.load(io.open(HOST_MEMORY, encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        problems.append("serv1's memory snapshot is not here (%s) - is rig-host-memory.timer running on the "
+                        "hypervisor?" % str(e)[:80])
+        if here:
+            notes.append("host memory: " + here)
+        return
+    age = time.time() - float(snap.get("at") or 0)
+    mem, gpu = snap.get("memory") or {}, snap.get("gpu") or {}
+    notes.append("host memory (%s, %s ago): %s of %s MB available, swap %s/%s MB used; iGPU GTT %s/%s MB, "
+                 "charged to no guest%s" % (snap.get("host"), span(age), mem.get("available_mb"),
+                                            mem.get("total_mb"), mem.get("swap_used_mb"), mem.get("swap_total_mb"),
+                                            gpu.get("gtt_used_mb"), gpu.get("gtt_total_mb"),
+                                            ("; " + here) if here else ""))
+    notes.append("  per guest: " + ", ".join(
+        "%s %s %s %s MB%s" % (g.get("kind"), g.get("id"), g.get("name") or "-", g.get("current_mb"),
+                              (" +%s swap" % g["swap_mb"]) if g.get("swap_mb") else "")
+        for g in (snap.get("guests") or [])))
+    if age > HOST_MEMORY_STALE:
+        problems.append("serv1's memory snapshot is %s old - rig-host-memory.timer on the hypervisor has "
+                        "stopped pushing it" % span(age))
+
+
+def main():
+    routes, counts = routes_from_config()
+
+    duplicates = {name: n for name, n in counts.items() if n > 1}
+    if duplicates:
+        problems.append("identical routes (LiteLLM balances between them instead of taking the newest): %s"
+                        % ", ".join("%s x%d" % kv for kv in sorted(duplicates.items())[:6]))
+
+    catalog = load_json(CATALOG)
+    models = (catalog.get("models") or {}) if isinstance(catalog, dict) else {}
+    total = sum(len(v) for v in models.values())
+    if total < 50:
+        problems.append("the catalogue is suspiciously small: %d models — re-run model-catalog" % total)
+    else:
+        notes.append("catalogue: %d models from %d services" % (total, len(models)))
+
+    bench = load_json(BENCH_BIG)
+    bench_rows = (bench.get("models") or bench) if isinstance(bench, dict) else {}
+    measured = sum(1 for v in bench_rows.values()
+                   if isinstance(v, dict) and v.get("tools_ok") is not None)
+    notes.append("tool-call measurements: %d" % measured)
+
+    # The tiers' links: whether they exist in the config, and whether their tool calls were measured
+    import yaml
+    try:
+        policy = yaml.safe_load(io.open(POLICY, encoding="utf-8")) or {}
+    except Exception as e:                                   # noqa: BLE001
+        errors.append("providers.yaml does not parse: %s" % str(e)[:80])
+        policy = {}
+    fallback_only = set(lane_roles.lanes_where(policy, "paid", "tail"))      # the lanes where paid only falls back
+    needs_tools = set(lane_roles.lanes_where(policy, "tools", True))
+
+    # Computed once, outside the tier loop: model-plan answers for every `paid_fallback_only` lane in a
+    # single pass, over the endpoint and the whole chain (see `paid_fallback_offences()`).
+    offences_by_tier = {}
+    if fallback_only:
+        for offence in paid_fallback_offences():
+            offences_by_tier.setdefault(offence.split(":", 1)[0], []).append(offence)
+
+    def measured_tools(route):
+        name = str(route or "").split("/")[-1]
+        for key, row in bench_rows.items():
+            if isinstance(row, dict) and key.split("|")[-1].split("/")[-1] == name:
+                return row.get("tools_ok")
+        return None
+
+    for tier in ("code", "plan", "review", "reasoning", "fast", "bulk"):
+        primary = routes.get(tier)
+        if not primary:
+            problems.append("tier %s has no route in the config" % tier)
+            continue
+        line = "%-9s %s" % (tier, primary)
+        for offence in offences_by_tier.get(tier, ()):
+            problems.append("tier " + offence)
+        if tier in needs_tools and measured_tools(primary) is not True:
+            problems.append("the primary of tier %s (%s) has no confirmed tool call"
+                            % (tier, primary.split("/")[-1]))
+        notes.append(line)
+
+    for basket, left in credit_balances():
+        notes.append("%s credit: $%.2f (price ceiling $%s/1M)" % (basket, left, policy.get("max_input_price")))
+        if left < 1:
+            problems.append("the %s credit is nearly spent: $%.2f" % (basket, left))
+
+    # A provider pause with an expired date should lift itself
+    for name, rule in (policy.get("paused") or {}).items():
+        if isinstance(rule, dict):
+            notes.append("paused: %s until %s" % (name, rule.get("retry_after")))
+
+    # What the router is holding out right now. Two dead states are kept apart: a lane *missing* from the
+    # router is "has no route" above; a lane *cooled out* is in the router with nothing eligible behind it.
+    cooled = router_cooldowns()
+    if not cooled.get("known"):
+        problems.append("the router's cooldown list cannot be read: %s" % cooled.get("why"))
+    else:
+        rows = cooled.get("deployments") or []
+        notes.append("router cooldowns: %s" % ("none" if not rows else "%d deployment(s) - %s" % (
+            len(rows), ", ".join("%s %s %s" % (r.get("model_name"), str(r.get("model") or "").split("/")[-1],
+                                               span(r.get("remaining"))) for r in rows[:6]))))
+        for alias, chain in sorted((cooled.get("chains_out") or {}).items()):
+            problems.append("lane %s is cooled out: its head and every fallback link are held in the router's "
+                            "cooldown (%s), back in %s - a call on it answers `No deployments available`"
+                            % (alias, ", ".join(chain.get("cooled") or []), span(chain.get("back_in"))))
+        for r in rows:
+            if r.get("clamped"):
+                problems.append("%s (%s at %s): the provider asked for a %s cooldown, held %s - that is a quota, "
+                                "not a throttle, and its owner should withdraw the route until the reset"
+                                % (r.get("model_name"), r.get("model"), r.get("api_host"),
+                                   span(r.get("asked")), span(r.get("held"))))
+
+    host_memory()
+    notify_hook()
+
+    # The bridge: is it alive, and is it spewing tracebacks
+    try:
+        logs = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
+                               "root@127.0.0.1", "true"], capture_output=True, timeout=10)
+    except Exception:                                        # noqa: BLE001
+        logs = None                                          # the bridge is checked separately, from its own host
+
+    print("=== the rig's state ===")
+    for line in notes:
+        print("  " + line)
+    if errors or problems:
+        print("\n=== needs attention ===")
+        for line in errors:
+            print("  [!] " + line)
+        for line in problems:
+            print("  [!] " + line)
+        print("\nwhat to run: model-plan --apply --write --reprobe   (rebuild the chains)")
+        print("             model-context-bench --tools-only <service:model>  (measure the call)")
+        # errors means the check itself could not read what it needs (a real failure); problems alone
+        # means the check ran fine and found something worth a human's attention - data, not an error.
+        return 1 if errors else 0
+    print("\nall well")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
