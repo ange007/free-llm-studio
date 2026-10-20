@@ -31,6 +31,7 @@ posix_only = pytest.mark.skipif(os.name == "nt", reason="flock and file modes: t
 ALLOWED = {
     "copilot-signin": "the vendor client's own token files (access token, api key) and its sign-in state under /var/lib/litellm-signin",
     "litellm-engine-watch": "a diagnostic report of the engine, written for a human, not a store anything reads back",
+    "identity-shadow": "its --json report under /tmp, written for the operator, not a store anything reads back",
     "litellm-local-fixes": "patches the installed litellm package source (a backup and an atomic swap of THAT file)",
     "model-catalog": "the daily download cache of two public price catalogs under /etc/litellm/cache",
     "modelplan/write.py": "config.yaml.proposed: the preview of the config a --dry-run would write (gateway_store owns the config itself)",
