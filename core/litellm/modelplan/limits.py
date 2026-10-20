@@ -8,9 +8,17 @@ import re
 import lane_policy
 import plan_gate
 import provider_map
-
 from modelplan import state as _state
 from modelplan import stores as _stores
+
+_POOL_LIMITS = []        # [module or None], loaded once: `pool_limits` is a gateway module beside the planner, so it is found the way `quota_gate` is
+
+
+def _pool_limits():
+    """`pool_limits` (what an account may be sent a minute: the figure the gateway's account counter holds a key to), or None where it is not installed."""
+    if not _POOL_LIMITS:
+        _POOL_LIMITS.append(_stores.load_module("pool_limits", _stores.installed("pool_limits.py")))
+    return _POOL_LIMITS[0]
 
 
 def deny_names(item):
@@ -176,6 +184,40 @@ def request_caps_on_deployments(cfg, pol):
     return changed
 
 
+def account_counter_lines(cfg, pol, plan):
+    """One line per account whose per-minute limit the gateway holds across lanes: how many lanes share its key, the figure and where it comes from, and
+    the busiest minute the gateway's counter saw against it (the `meter` of the holds file the proxy publishes; none read yet is said so).
+
+    Measured 2026-10-19..20: a key allowed 10 a minute served six lanes and reached 11 in a clock minute, and this text said `lanes uncapped`.
+    The counter is `call_meter` in the proxy (`quota_gate` holds a key at its limit); the figure is `pool_limits.account_rpm`, the same one."""
+    pool_limits = _pool_limits()
+    if pool_limits is None:
+        return []
+    lanes = set(plan or {}) | set(str(name) for name in (pol.get("tiers") or {}))
+    accounts = {}
+    for item in cfg.get("model_list") or []:
+        params = item.get("litellm_params") or {}
+        key = str(params.get("api_key") or "")
+        basket = provider_map.basket_of_params(params)
+        if not key.startswith("os.environ/") or not basket:
+            continue
+        name = str(item.get("model_name") or "")
+        who = plan_gate.lane_of(name)
+        accounts.setdefault((basket, key.split("os.environ/", 1)[1]), set()).add(who if who in lanes else name)
+    seen = pool_limits.published()
+    out = []
+    for (basket, key), consumers in sorted(accounts.items()):
+        limit, why = pool_limits.account_rpm(basket, key, pol=pol)
+        if not limit:
+            continue
+        shared = sorted(who for who in consumers if who in lanes)
+        peak = (seen.get(key) or {}).get("peak")
+        out.append("   %s (%s): held at %d a minute across %d lane(s) that use the key (%s) - %s; %s"
+                   % (basket, key, limit, len(shared), ", ".join(shared) or "none", why,
+                      "the gateway's counter saw a busiest minute of %d" % peak if peak else "no busiest minute read yet"))
+    return out
+
+
 def share_account_rates(cfg, pol, plan):
     """Hand each provider's documented per-minute allowance to the consumers in proportion to their traffic.
 
@@ -318,10 +360,14 @@ def share_account_rates(cfg, pol, plan):
         by_name = {who: rpm for who, rpm in shares.items() if who not in lanes}
         on_lanes = sorted(who for who in shares if who in lanes)
         label = provider if pool == "*" else "%s %s" % (provider, pool)
-        print("   %s: %s rpm -> by name: %s; lanes uncapped (%s)"
+        # A lane carries no router `rpm` (its chain is its limiter). Where the account's limit is one budget for the key, the gateway counts it across
+        # every lane that uses the key (account_counter_lines says how many and what it saw); otherwise nothing holds the lanes to it.
+        counted = _pool_limits() is not None and _pool_limits().scope(provider, pol) == "key"
+        print("   %s: %s rpm -> by name: %s; lanes %s (%s)"
               % (label, rpm_allowed,
                  ", ".join("%s %d" % row for row in sorted(by_name.items(), key=lambda row: -row[1])[:6])
                  or "none",
+                 "held at the account by the gateway's counter" if counted else "uncapped",
                  ", ".join(on_lanes) or "none"))
     # A deployment that spends from two pools (its model's and its provider's shared one) is held to the
     # smaller of its two shares: the effective ceiling is the minimum of the levels.
@@ -449,4 +495,4 @@ def token_bound(item, pol, learned=None, tier_limits=None, units=()):
     return any(UNIT_COUNTS_TOKENS.get(str(unit), False) for unit in units)
 
 
-__all__ = ['UNIT_COUNTS_TOKENS', 'basket_of_entry', 'baskets_of_entry', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'limit_of', 'model_limit', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']
+__all__ = ['UNIT_COUNTS_TOKENS', 'account_counter_lines', 'basket_of_entry', 'baskets_of_entry', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'limit_of', 'model_limit', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']

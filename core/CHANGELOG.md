@@ -3,6 +3,89 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-20 — the counters fail open, and it is tested
+
+* **`quota_gate.holds_now`, `is_meter_label`: a counter that raises no longer takes the other books with it.** The account counter and the model throttle sit in the path of every request,
+  but nothing tested what happens when a part of them is missing or broken. `tests/fail-open.py` breaks one thing at a time and runs the filter, the gate, the check as a call starts, `provider_of`
+  and `keep`, the books `lane_wait` reads, `lane_wait.returns`, the success and failure events and the holds file: a `pool_limits` that raises (`caps`, `account_rpm`, `throttle`), a `call_meter` that
+  raises (`blocked`, `reserve`, `start`, `holds`, `finished`, `sample`, `see`), `model_throttle` and `plan_limits` that raise, a policy that is a directory, not YAML, a list or missing, a learned-limits
+  file that is a directory, not JSON or a list, each of the four modules missing, all four, and a fresh import of `quota_gate` where `call_meter`, `pool_limits` or `model_throttle` cannot be imported.
+  The request passes in every case, and a key at its limit whose limit cannot be read is not held on a guess. It found one defect: a `call_meter` whose `holds` raised made `spent_now` raise (through
+  `holds_now`), so `lane_wait` and the filter lost every other book (the spent allowances, the 429 holds) with it; the counter's holds are now a bonus that the rest stands without.
+
+## 2026-10-20 — a call counted as it starts is found again when its event arrives
+
+* **`quota_gate.deployment_pool`, `event_pool`: one derivation of a pool from a route.** `finished` took a call out of flight by the pool `_hold_from` built from the event, while the check
+  that counted it built the pool from the deployment's route. Read on the gateway's LiteLLM 1.99.0 (a Router with mocked answers and a callback that kept its events): the event's `model` is
+  the route without the provider prefix, so for `openai/openai/gpt-oss-120b` it is `openai/gpt-oss-120b`, which `_hold_from` took the generic `openai/` off again - `gpt-oss-120b` - and the flight
+  entry stayed until `INFLIGHT_MAX` (10 min), so a model with a concurrency limit would have looked busy and been held for that long. The event is now read through the deployment it came from: by
+  the id in `litellm_params.model_info` (every deployment the filter or the check has seen is remembered), else by `litellm_params.metadata.deployment`, the full route string of the config, through
+  the same `deployment_pool`; `provider_of` uses it for the 429 holds too. The event's `api_key` is not used first (on the mocked run it was a placeholder; the deployment's is in `litellm_params`).
+  `tests/flight-key.py` replays the event shapes read from LiteLLM for four routes, with the id known and with only the route; on the gateway's Router 3 calls of the generic route leave flight each time.
+
+## 2026-10-20 — the counter acts in the filter: nothing is raised in the router's pre-call check, nothing waits in its slot
+
+* **`quota_gate.meter_gate`, `call_meter.reserve`: the key's limit is enforced where the router can fall back without cooling anything.** The first version refused a call that slipped past
+  the filter by raising `KeyRateHeld`, a `litellm.RateLimitError`, from `async_pre_call_check`, and waited up to 5 s there. Read on the installed LiteLLM 1.99.0: its
+  `async_routing_strategy_pre_call_checks` answers a `RateLimitError` from a callback by `_set_cooldown_deployments` (the rig's `cooldown_time` is 60 s), and every exception raised there is
+  logged as a failure that `deployment_callback_on_failure` counts toward `allowed_fails` (4; `RateLimitErrorAllowedFails` 12) together with the provider's own 429s; the wait ran inside
+  the router's concurrency slot. Now the check as a call starts only counts it and never raises or waits. The filter, which the router awaits before it picks a deployment, takes the
+  place for the call it lets through (`reserve`: the check and the place in one step, given back after 8 s if the call never starts) when every deployment left is on one key, and waits
+  up to `KEY_RATE_WAIT_SECONDS` only when the key would leave the lane no deployment and the slot opens that soon. Run on the LiteLLM Router of the gateway (mocked answers): 14 simultaneous
+  requests through two lanes on a key held to 10 a minute: 10 reach the key, 4 go to the next link, no deployment cools, no failure event. `KeyRateHeld` is gone. `tests/key-rpm-cap.py`.
+
+## 2026-10-20 — a lane whose links are all on a used-up key waits for it; it does not get an immediate 429
+
+* **`lane_wait.live_rows`: a hold of the account counter is never `far`, and when every link is far the lane waits.** The step-bound rule left out the links held for longer than the
+  lane's step and raised `LaneOutOfQuota` at once when none was left. A key or a model held by the gateway's own counter ends within 61 s at an exact time, while the code head's
+  box is 45 s, so a lane whose links were all on a used-up 10-a-minute key got an immediate 429 instead of a wait of about 55 s inside its roughly 220 s bound. Now only a hold after a
+  provider's 429 (an end nobody knows) can be far, and only while another link remains; with every link far the lane waits for the earliest return inside its bound, else gets the
+  429 that says when. `quota_gate.provider_of` and `keep` take the clock, so the walk reads the books at its own time. `tests/key-rpm-cap.py` and `tests/model-throttle.py` run `_walk_again`.
+
+## 2026-10-20 — a `provider_rpm` that nobody declared key-scoped holds nothing
+
+* **`pool_limits.scope`: only an explicit scope holds an account.** The account cap read `scope: key` whenever the policy gave the basket a `provider_rpm`. On the measured rig that
+  would have capped six providers (`provider_rpm` 40, 40, 30, 20, 20 and 20 a minute) on every model and lane of their keys, none of which says whether it counts the figure per key
+  or per model; only the one whose registry entry says `limits.rpm_scope: key` (its page: "per API key per 60 s") was ever measured over its limit. Now an account is held only by
+  an explicit registry `limits.rpm_scope: key`, or by the operator's `key_scoped_providers` (the mirror of `per_model_providers`, which still outranks it); a `provider_rpm` alone is planning data
+  (it divides the by-name groups' share) and holds nothing, as before. The planner's text says `lanes held at the account` only for those. `tests/key-rpm-cap.py` covers the six.
+
+## 2026-10-20 — a model's own throttle is learned from its 429s (calls in flight, calls in the minute) and held, instead of being sent into the next one
+
+* **`model_throttle`, `plan_limits.record_throttle`, `call_meter`, `quota_gate`.** Measured on one gateway (journal and spend log, 2026-10-19 15:50 to 2026-10-20 12:20 UTC):
+  207 holds after a 429 on ONE model of an account that allows 40 a minute and peaked at 21 (206 of them 60 s), every one preceded by 10 or fewer of that model's calls in the prior
+  60 s (median 3): a per-model throttle at the provider, not our rate. The lane's head answered 57% of requests and 41 of 41 answers of its fifth link came after about 134 s of
+  waiting (step p95 141 s). Nothing recorded what the model was carrying when it refused. Now every 429 that names no limit of its own is recorded with the model's calls in flight
+  and its calls in the last 60 s (the refused call included) on the model's row of `model-limits.json` (`throttle.samples`, at most 30, forgotten after 48 h, two 429s inside
+  10 s one reading) with the load it was judged against (`throttle.load`).
+* **The limit is read from the readings, as data, and kept only if the load confirms it.** From 5 readings the dimension the 429s agree on (the smaller relative spread of the quartiles;
+  concurrency wins a tie) gives the limit at its lower quartile less the refused call; a reading below 2 says nothing about our rate (a model that refuses a lone call is down). Then the
+  contrast: the gateway counts what the model carried each time a call was sent (`call_meter.load`), and a limit is real only when at least half of the calls sent above it were refused.
+  Measured on the model above (spend log and journal, 24 h, 237 holds): of its calls sent with 3 or more in the minute about 1 in 10 was refused, 13% of those sent with one in flight,
+  its 429s came in hours (2 and 0 holds in the two busiest hours, 212 and 285 attempts): the readings alone would have read 2 a minute and held 79% of the calls the model
+  answered, so no limit is learned for it - its 429s are weather, not our rate - and the hold after each 429 stays the only answer. A model whose 429s are a limit is held like an account at
+  its limit: it leaves the candidate lists while it carries that many calls in flight or was sent that many in the minute (a hold with the reason, `hold <KEY> <model>`), and a call that
+  is waited for by the filter for 2 s once (a model at its concurrency), else the lane goes on to the next link. The limit is believed for 12 h after the last 429; then the model is tried again and the next 429 re-learns it from
+  the readings kept. No constant for a named model. A call that never reported its end stops counting as in flight after 10 min.
+* **`lane_wait` does not wait for a hold after a 429 that outlasts the lane's step while another link remains.** `step_bound` is the head group's tightest time-box (`model_info.adapt.box`), else timeout; such a link is left out of the wait (when every link is that far out the lane waits for the earliest return, as before). `tests/model-throttle.py` (a fake provider that refuses a third concurrent
+  call: five 429s teach the limit, the next five bursts hold the third call in the gateway, no 429; a provider that refuses 15% of calls at any load: readings recorded, no limit, nothing held).
+
+## 2026-10-20 — an account's per-minute limit holds across every lane that uses its key
+
+* **`call_meter`, `pool_limits`, `quota_gate`: the calls started on each key are counted once, and a key at its limit leaves the candidate lists.** Measured on
+  one gateway (spend log, 2026-10-19 20:54 to 2026-10-20 12:20 UTC): a key whose provider allows 10 requests a minute served six lanes (168, 104, 71, 66, 5 and 3
+  calls) and reached 11 in a clock minute (twice) and 12 in a sliding 60 s, with no 429 yet. The planner printed `lanes uncapped` for such a provider, and LiteLLM's
+  `rpm` counts each deployment on its own: five deployments on one key, each at 10, can send 50. Now `quota_gate.async_pre_call_check` counts each call as the
+  router sends it and `async_filter_deployments` takes a key at its limit out of every lane's candidate list, as a hold `hold <KEY> *` with its reason that `lane_wait`
+  reads as an exact return time, holding a place on the key for the call it lets through (see the entry on the filter below). The window is the provider's minute plus a second.
+* **Where the figure comes from (`pool_limits.account_rpm`).** The smallest of the registry entry's `limits.rpm` when it says `limits.rpm_scope: key`, the policy's
+  `provider_rpm` and a per-minute limit the provider's own 429s named on at least two models of the key (`plan_limits.key_minute_limit`: one model's own figure is not the account's), and only for a provider whose limit is one budget for the key:
+  one in `per_model_providers`, or with `rpm_scope: model`, is not held at the account, and one of unknown scope is not capped from a figure nobody said was the account's.
+  The registry's Hetzner entry now says `rpm_scope: key` (its page: "per API key per 60 s").
+* **The holds file carries a `meter` section** (per key: `limit`, `calls` in the last minute, `peak` busiest minute of the day, `held` calls kept off the provider) and a
+  hold row with the model `*` for a key at its limit; `deployment_links` (and so `model-cooldowns`) joins it to every deployment of the key. The planner prints per
+  account how many lanes share the key and the busiest minute the counter saw (`account_counter_lines`). `tests/key-rpm-cap.py`.
+
 ## 2026-10-20 — room stickiness reads an answer from a weight-0 standby copy as a fall
 
 * **`room_sticky`: an answer from a deployment whose `litellm_params.weight` is 0, inside a group that holds another that is not, is a fall.** The

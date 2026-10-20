@@ -2107,6 +2107,7 @@
    "class": "openai_compatible",
    "limits": {
     "rpm": 10,
+    "rpm_scope": "key",
     "tpm": 4000000,
     "day": 14400,
     "our_day": 2000,

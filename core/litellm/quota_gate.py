@@ -44,6 +44,25 @@ A provider is spent when, and only until its own reset:
     `Limit N` sentence, `X-RateLimit-Limit`) and `plan_limits` keeps it per (key env var NAME, model, unit, window) in ONE
     file (model-limits.json, carried to the panel host by litellm-usage-push). `model-plan` plans by it; a per-day 0 means the
     model is not on this plan. One journal line per change (`quota_gate: limit learned ...`).
+  * a KEY at its account limit (`call_meter`, `pool_limits`): measured 2026-10-19..20, a key the provider limits to 10 requests a minute
+    served six lanes and reached 11 in a clock minute and 12 in a sliding 60 s, because LiteLLM counts `rpm` per deployment and the planner
+    leaves lanes uncapped. The calls started on each key are counted once, across every deployment and lane; a key whose registry entry says
+    `limits.rpm_scope: key` (or the operator lists in `key_scoped_providers`; its `provider_rpm` or a per-minute limit its 429s named on two models then lowers the figure) is held under its
+    figure. A key at it leaves the candidate lists until its oldest call is a minute old (`hold <KEY> *`, read by `lane_wait` like any
+    hold, with the reason in `why`). The filter waits up to KEY_RATE_WAIT_SECONDS (default 5) when that would leave a lane no deployment and the slot opens
+    that soon, and holds a place for the call it lets through, so concurrent requests cannot all take the last one. Nothing is refused from
+    `async_pre_call_check`: LiteLLM cools a deployment that raises there, and the wait there would hold the router's concurrency slot.
+    Counted in memory (a restart forgets: fails open); the per-key counts and the busiest minute are published in the holds file (`meter`).
+  * a MODEL at the limit its own 429s taught (`model_throttle`): measured 2026-10-19..20, one model answered 429 207 times in 20 h at a median of 3 calls
+    of its own in the preceding minute while its account allowed 40 a minute and peaked at 21 - a per-model throttle, and each 429 sent the lane down its
+    chain for 60 s. Each 429 that names no limit of its own is recorded with the calls of that model in flight and the calls it was sent in the last 60 s (the
+    refused call included), on the model's row of the learned-limits store (`plan_limits`, `row["throttle"]`); a concurrency or calls-a-minute limit is read
+    from those readings (the dimension they agree on, at their lower quartile less the refused call) and kept only if the load confirms it: among the calls sent
+    above it, at least half must have been refused (`call_meter.load` counts what the model carried when each call was sent). A model that refuses a share of
+    what it is sent at ANY load (a provider's capacity that comes and goes) is not throttled by our rate, and no limit is learned for it. A limit that holds is
+    held like the account's: the model leaves the candidate lists while it carries that many (a hold with the reason, `lane_wait` reads its end), instead of
+    being sent into the next 429. It is believed for 12 h after its last 429, then the model is tried again and the next 429 re-learns it at once. Data of one
+    row; no model is named here.
 
 Fails open. A file that is missing, unreadable or not what it should be gives no verdict, and a hook that
 raises returns the list it was given: the gate may only ever remove a deployment on positive evidence.
@@ -82,6 +101,13 @@ try:
     import key_health                                             # noqa: E402  (a refused key: counted per provider, so the owner is told)
 except ImportError:                                               # pragma: no cover - the proxy has it beside this file
     key_health = None
+
+try:
+    import call_meter                                             # noqa: E402  (the calls started per key: what an account's own limit is counted on)
+    import model_throttle                                         # noqa: E402  (what a model's own 429s say it may be sent: the limit read from its readings)
+    import pool_limits                                            # noqa: E402  (what an account and a model may be sent: registry, policy, learned)
+except ImportError:                                               # pragma: no cover - the proxy has them beside this file
+    call_meter = model_throttle = pool_limits = None
 
 provider_map.load()      # at start-up: a wrong basket spends the wrong allowance, so no registry is an error, not a fallback
 
@@ -448,6 +474,169 @@ def hold_label(pool):
     return "%s%s %s" % (HOLD_TAG, pool[0], pool[1])
 
 
+# The counter (`call_meter`, `pool_limits`): a key whose provider limits what the ACCOUNT may be sent a minute is held under it across every
+# deployment and lane that carries the key, and a model that has taught the gateway its own limit (`model_throttle`: the calls in flight or the calls a minute
+# its 429s were read at) is held under that. It acts in the FILTER, which the router awaits before it picks a deployment and outside any of its slots:
+# `async_filter_deployments` takes a key at its limit out of the candidate list (the router moves to the next link at once, `lane_wait` reads when the key
+# frees), waits up to KEY_WAIT seconds when that would leave the list empty and the slot opens that soon, and holds a place for the call it lets through
+# (`call_meter.reserve`), so that concurrent requests that all saw one place left cannot all be sent. `async_pre_call_check` only counts the call as it starts
+# and never refuses: LiteLLM answers any exception raised there by cooling the deployment and counting the failure toward its allowed fails, together with the
+# provider's own 429s (measured on 1.99.0: `async_routing_strategy_pre_call_checks` calls `_set_cooldown_deployments` for a RateLimitError, and the failure
+# callbacks count any exception), so a refusal from there would take a healthy deployment out of every lane for a minute.
+ACCOUNT_MODEL = "*"                    # the model of a hold on a whole key
+KEY_WAIT = float(os.environ.get("KEY_RATE_WAIT_SECONDS", "5"))
+_METER_SAID = {}                       # (key, model) -> True while its hold was last said
+
+
+_POOL_BY_ID = {}                       # router deployment id -> its pool (key env name, upstream model): what a success or failure event of that deployment is filed under
+
+
+def deployment_pool(deployment):
+    """`((key env name, upstream model), basket)` of one router deployment, from its LiteLLM params; the pool is None without a model.
+    The ONE derivation of a pool from a route string: the filter, the check as a call starts, the holds and (through `event_pool`) the events that end a call
+    all come here, so a call that was counted at its start is found again at its end. The route is the deployment's own `litellm_params.model`, whose provider
+    prefix is taken off once - the model of a LiteLLM event has had it taken off already, and taking it off again turns `openai/openai/gpt-oss-x` into `gpt-oss-x`."""
+    params = (deployment or {}).get("litellm_params") or {}
+    model = str(params.get("model") or "")
+    basket = provider_map.basket_of_params(params)
+    provider = _name(basket) if basket else model.split("/", 1)[0]
+    pool = pool_of(provider, model, params.get("api_key"))
+    ident = ((deployment or {}).get("model_info") or {}).get("id")
+    if pool is not None and ident and pool[0] != "-":
+        _POOL_BY_ID[str(ident)] = pool
+    return pool, basket
+
+
+def event_pool(kwargs, params=None):
+    """The pool of a LiteLLM success or failure event, found the way the deployment it came from is: by the deployment's id when the filter or the check has
+    seen it, else by its route string (`litellm_params.metadata.deployment`, the full `openai/openai/gpt-oss-x` of the config) through `deployment_pool`. Only an
+    event that carries neither (a test's, an old shape) is read from its `model`, which LiteLLM has already stripped of the provider prefix, and is then
+    stripped no further than the pool rule says."""
+    kwargs = kwargs or {}
+    params = params or kwargs.get("litellm_params") or {}
+    info = params.get("model_info") or {}
+    ident = str(info.get("id") or "")
+    if ident and ident in _POOL_BY_ID:
+        return _POOL_BY_ID[ident]
+    route = (params.get("metadata") or {}).get("deployment")
+    if route:
+        pool, _basket = deployment_pool({"litellm_params": {"model": route, "api_base": params.get("api_base") or kwargs.get("api_base") or "",
+                                                            "api_key": params.get("api_key") or kwargs.get("api_key")}, "model_info": info})
+        if pool is not None:
+            return pool
+    model = str(kwargs.get("model") or params.get("model") or "")
+    provider = str(params.get("custom_llm_provider") or kwargs.get("custom_llm_provider") or "") or _name(model.split("/", 1)[0])
+    return pool_of(provider, model, kwargs.get("api_key") or params.get("api_key"))
+
+
+def _meter_state(deployment, now):
+    """`(pool, caps)` of a deployment: the limits the counter holds it to (`pool_limits.caps`), remembered for the holds list. `(None, {})` when there are none or
+    anything fails: the counter fails open."""
+    try:
+        if call_meter is None or pool_limits is None:
+            return None, {}
+        pool, basket = deployment_pool(deployment)
+        if pool is None:
+            return None, {}
+        caps = pool_limits.caps(pool[0], basket, now, model=pool[1])
+        call_meter.see(pool[0], pool[1], caps)
+        return pool, caps
+    except Exception:                                       # noqa: BLE001 - no verdict, nothing held
+        return None, {}
+
+
+def meter_block(deployment, now=None):
+    """The `call_meter.Block` that keeps a call to this deployment from being sent now (its key is at the account's limit, or its model at its learned
+    one), else None. Reads only; fails open (no module, no reading, no limit)."""
+    now = time.time() if now is None else now
+    pool, caps = _meter_state(deployment, now)
+    try:
+        return call_meter.blocked(pool[0], pool[1], caps, now) if pool and caps else None
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
+def meter_label(block):
+    return hold_label((block.key, block.model))
+
+
+def is_meter_label(label, now=None):
+    """True when `label` (a key of `spent_now`'s answer) is a hold of the account counter: a key or a model at its limit, whose end is exact and at most a
+    minute and a second away - not a hold after a provider's 429, whose end is a guess."""
+    now = time.time() if now is None else now
+    try:
+        return call_meter is not None and any(meter_label(block) == label for block in call_meter.holds(now))
+    except Exception:                                       # noqa: BLE001
+        return False
+
+
+def meter_why(block):
+    return "%s: %s, held until %s" % (block.key, block.why, time.strftime("%H:%M:%S UTC", time.gmtime(block.until)))
+
+
+def meter_filter(deployments, now=None):
+    """`(kept, blocks)`: `deployments` without the ones whose key is at its account limit or whose model is at its learned one, and `{(key, model): Block}` of
+    what was taken out. When every deployment that is left is on one key the call that is about to be sent takes a place on it (`call_meter.reserve`, the
+    check and the place in one step); a list that mixes keys cannot say which the router will pick and takes none. One journal line when a hold begins;
+    one count per key and candidate list in the counter's `held`. Fails open: on any error the list is returned whole."""
+    now = time.time() if now is None else now
+    try:
+        entries = []
+        for deployment in deployments:
+            pool, caps = _meter_state(deployment, now)
+            block = call_meter.blocked(pool[0], pool[1], caps, now) if pool and caps else None
+            entries.append((deployment, pool, caps, block))
+        kept = [entry for entry in entries if entry[3] is None]
+        blocks = {(entry[3].key, entry[3].model): entry[3] for entry in entries if entry[3] is not None}
+        keys = {entry[1][0] if entry[1] and entry[2] else None for entry in kept}
+        if kept and len(keys) == 1 and None not in keys:
+            models = {entry[1][1] for entry in kept}
+            model = next(iter(models)) if len(models) == 1 else ACCOUNT_MODEL
+            caps = kept[0][2] if model != ACCOUNT_MODEL else {k: v for k, v in kept[0][2].items() if k.startswith("account_")}
+            block = call_meter.reserve(next(iter(keys)), model, caps, now)
+            if block is not None:                           # another request took the last place between the check and here
+                blocks[(block.key, block.model)] = block
+                kept = []
+        for key in {block.key for block in blocks.values()}:
+            call_meter.note_held(key)
+        for name, block in blocks.items():
+            if not _METER_SAID.get(name):
+                _METER_SAID[name] = True
+                print("quota_gate: hold %s %s for %d s until %s - %s" % (block.key, block.model, max(0, block.until - now),
+                      time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(block.until)), block.why))
+        active = {(block.key, block.model) for block in call_meter.holds(now)}
+        for name in [k for k in _METER_SAID if k not in active]:     # said again only once the hold has really ended, not when a list has none of its links
+            del _METER_SAID[name]
+        return [entry[0] for entry in kept], blocks
+    except Exception:                                       # noqa: BLE001 - the counter may only ever remove a deployment on positive evidence
+        return list(deployments), {}
+
+
+async def meter_gate(deployments, sleep=asyncio.sleep, clock=time.time):
+    """`meter_filter`, and when it would leave NO deployment because the counter holds them all, a wait of up to KEY_WAIT seconds for the slot that opens first
+    (once: then the list is whatever the second look leaves). The wait is here, in the filter the router awaits before it picks a deployment, and not in
+    `async_pre_call_check`, which runs inside the router's concurrency slot."""
+    kept, blocks = meter_filter(deployments, clock())
+    if kept or not blocks:
+        return kept
+    wait = min(block.until for block in blocks.values()) - clock()
+    if wait > KEY_WAIT:
+        return kept
+    await sleep(max(0.0, wait) + 0.05)
+    return meter_filter(deployments, clock())[0]
+
+
+def count_call(deployment, clock=time.time):
+    """Count the call that is starting on its key and model (`call_meter.start`); the place the filter held for it, if any, is the one it takes. Never raises."""
+    try:
+        now = clock()
+        pool, _caps = _meter_state(deployment, now)        # also tells the counter what the key is held to, so a hold can be listed before the next filter
+        if pool is not None:
+            call_meter.start(pool[0], pool[1], now)
+    except Exception:                                       # noqa: BLE001 - the call matters more than its count
+        return
+
+
 def _epoch_of(raw, now):
     """A reset given as a number: milliseconds or seconds since the epoch, else seconds from now."""
     raw = _number(raw)
@@ -550,8 +739,16 @@ def holds_now(now):
     """{label: (until, why, False)} for every hold still running; one a whole step past its end is dropped."""
     for pool in [p for p, row in HOLDS.items() if row[0] + row[1] <= now]:
         del HOLDS[pool]
-    return {hold_label(p): (row[0], "%s answered 429, held until %s" % (p[1], time.strftime("%H:%M UTC", time.gmtime(row[0]))), False)
-            for p, row in list(HOLDS.items()) if now < row[0]}
+    out = {hold_label(p): (row[0], "%s answered 429, held until %s" % (p[1], time.strftime("%H:%M UTC", time.gmtime(row[0]))), False)
+           for p, row in list(HOLDS.items()) if now < row[0]}
+    try:
+        for block in (call_meter.holds(now) if call_meter is not None else ()):          # a key at its account limit: held until its oldest call leaves the minute
+            label = meter_label(block)
+            if label not in out or out[label][0] < block.until:                 # a model held by a 429 and by its learned limit: the later end stands
+                out[label] = (block.until, meter_why(block), False)
+    except Exception:                                       # noqa: BLE001 - the counter's holds are a bonus: the 429 holds and every other book stand without them
+        pass
+    return out
 
 
 def publish_holds(now=None, path=None):
@@ -564,7 +761,10 @@ def publish_holds(now=None, path=None):
     try:
         rows = [{"key": pool[0], "model": pool[1], "until": round(row[0], 1), "step": row[1]}
                 for pool, row in sorted(HOLDS.items()) if now < row[0]]
-        gateway_store.write_json(path, {"version": 1, "pid": os.getpid(), "written": round(now, 1), "holds": rows})
+        rows += [{"key": block.key, "model": block.model, "until": round(block.until, 1), "step": 0, "why": block.why}
+                 for block in (call_meter.holds(now) if call_meter is not None else ())]
+        gateway_store.write_json(path, {"version": 1, "pid": os.getpid(), "written": round(now, 1), "holds": rows,
+                                        "meter": call_meter.snapshot(now) if call_meter is not None else {}})
     except Exception:                                       # noqa: BLE001 - publishing is a bonus, the hold itself stands
         pass
 
@@ -591,9 +791,10 @@ def deployment_links(model_list, now=None, holds=None, spent=None):
         hit = spent.get(provider)
         if hit and (free or not hit[2]):
             row.update(until=hit[0], why=hit[1], kind="spent")
-        pooled = held.get((key, model))
-        if pooled and pooled["until"] > row["until"]:
-            row.update(until=pooled["until"], why="a 429 held it", kind="held")
+        for name, why in (((key, model), "a 429 held it"), ((key, ACCOUNT_MODEL), "the key is at its account limit")):
+            pooled = held.get(name)
+            if pooled and pooled["until"] > row["until"]:
+                row.update(until=pooled["until"], why=pooled.get("why") or why, kind="held")
         out.setdefault(str((entry or {}).get("model_name") or ""), []).append(row)
     return out
 
@@ -663,18 +864,22 @@ def provider_spent(basket, model="", spent=None, now=None):
         return None
 
 
-def provider_of(deployment):
+def provider_of(deployment, now=None):
     """(provider, is_free_route) of one router deployment, from its LiteLLM params. A deployment whose model is held
     answers with the hold's key from `spent_now`, so `keep` drops it and `lane_wait` reads when it returns."""
+    now = time.time() if now is None else now
     params = (deployment or {}).get("litellm_params") or {}
     model = str(params.get("model") or "")
     head = model.split("/", 1)[0]
     basket = provider_map.basket_of_params(params)        # the endpoint first: twenty providers share `openai/`
     provider = _name(basket) if basket else head
     if HOLDS:
-        pool = pool_of(provider, model, params.get("api_key"))
-        if pool in HOLDS and time.time() < HOLDS[pool][0]:
+        pool = deployment_pool(deployment)[0]
+        if pool in HOLDS and now < HOLDS[pool][0]:
             return hold_label(pool), False
+    block = meter_block(deployment, now)                          # a key at its account limit is held like a model after a 429
+    if block is not None:
+        return meter_label(block), False
     free = model.endswith(":free") or model.rsplit("/", 1)[-1] == "free"
     return provider, free
 
@@ -687,9 +892,9 @@ def marker_free(deployment):
     return bool(basket) and provider_map.free_marked(basket, params.get("model"))
 
 
-def keep(deployment, spent):
+def keep(deployment, spent, now=None):
     """False when this deployment belongs to a provider that is spent (a marker-free model of one spent as a whole stays)."""
-    provider, free = provider_of(deployment)
+    provider, free = provider_of(deployment, now)
     hit = spent.get(provider)
     if not hit:
         return True
@@ -769,33 +974,43 @@ class QuotaGate(CustomLogger):
         except Exception:                                   # noqa: BLE001
             pass
 
-    def _hold_from(self, kwargs, params, failed):
-        """A 429 from a model holds it (as long as the 429 says, else growing); any success from it ends the hold."""
+    def _hold_from(self, kwargs, params, failed, now=None):
+        """A 429 from a model holds it (as long as the 429 says, else growing); any success from it ends the hold. Every end of a call, answered or
+        failed, is counted as the call leaving flight, and a 429 that names no limit of its own is recorded with what the model was carrying."""
+        now = time.time() if now is None else now
         model = str(kwargs.get("model") or params.get("model") or "")
         provider = str(params.get("custom_llm_provider") or kwargs.get("custom_llm_provider") or "")
         if not provider:
             provider = _name(model.split("/", 1)[0])
-        pool = pool_of(provider, model, kwargs.get("api_key") or params.get("api_key"))
+        pool = event_pool(kwargs, params)
         if pool is None:
             return
         if not failed:
+            if call_meter is not None:
+                call_meter.finished(pool[0], pool[1], now)
             if hold_released(pool):
                 self._read_at = 0.0
                 publish_holds()
                 print("quota_gate: hold released %s %s after a success" % pool)
             return
         error = kwargs.get("exception")
-        if not (getattr(error, "status_code", None) == 429 or type(error).__name__ == "RateLimitError"
-                or str(error).startswith("litellm.RateLimitError")):
+        is_429 = (getattr(error, "status_code", None) == 429 or type(error).__name__ == "RateLimitError"
+                  or str(error).startswith("litellm.RateLimitError"))
+        carrying = call_meter.sample(pool[0], pool[1], now) if call_meter is not None and is_429 else None   # before the refused call leaves flight
+        if call_meter is not None:
+            call_meter.finished(pool[0], pool[1], now)
+        if not is_429:
             return
-        now = time.time()
         try:                                                # litellm keeps the upstream's headers here; `.response` is a stand-in
             headers = {str(k).lower(): v for k, v in dict(getattr(error, "litellm_response_headers", None) or {}).items()}
         except Exception:                                   # noqa: BLE001 - no headers is no hint
             headers = {}
         text = "%s %s" % (error, kwargs.get("traceback_exception") or "")
         hint = hold_hint(provider, text, headers, now)
-        self._learn_limits(pool, provider, limits_from_429(text, headers), now)
+        named = limits_from_429(text, headers)
+        self._learn_limits(pool, provider, named, now)
+        if carrying and not named and not spent_allowance(text) and not BALANCE_RE.search(text) and not PER_DAY_RE.search(text):
+            self._learn_throttle(pool, provider, carrying, now)    # a 429 that names no limit: read what the model carried, against what it carried when it was answered
         self._learn_kind(pool, provider, text, now)
         changed = hold_on_429(pool, now, hint)
         if changed:
@@ -820,6 +1035,32 @@ class QuotaGate(CustomLogger):
             store = seen["store"]
             print("quota_gate: limit learned %s %s %s%s" % (pool[0], pool[1], json.dumps(limits, sort_keys=True),
                   " - not on this plan" if plan_limits.unusable(store["models"].get("%s|%s" % pool)) else ""))
+
+    def _learn_throttle(self, pool, provider, carrying, now):
+        """Record what `pool` was carrying when a 429 refused it - the calls in flight and the calls of the last minute, the refused call included - in the
+        learned-limits store (`plan_limits.record_throttle`), and say it when the limit read from the readings changes. The next call re-reads the store."""
+        if plan_limits is None or pool[0] == "-":
+            return
+        if call_meter is not None:
+            call_meter.refused(pool[0], pool[1], carrying[0], carrying[1])
+        load = call_meter.load(pool[0], pool[1]) if call_meter is not None else None
+        seen = {}
+
+        def learn(store):
+            before = (plan_limits.throttle_of(store, pool[0], pool[1], now) or {})
+            seen["before"] = dict(before)
+            changed = plan_limits.record_throttle(store, pool[0], pool[1], provider, carrying[0], carrying[1], now, load)
+            seen["row"] = store["models"].get("%s|%s" % pool) or {}
+            return changed
+        if not plan_limits.update(learn):
+            return
+        if pool_limits is not None:
+            pool_limits.forget_learned()
+        now_in_force = model_throttle.active(seen.get("row"), now)
+        held = (seen.get("row") or {}).get("throttle") or {}
+        print("quota_gate: 429 recorded %s %s: %d in flight, %d calls in the last 60 s (%d readings)%s"
+              % (pool[0], pool[1], carrying[0], carrying[1], len(held.get("samples") or []),
+                 "; %s" % model_throttle.describe(held) if now_in_force and now_in_force != seen.get("before") else ""))
 
     def _learn_kind(self, pool, provider, text, now):
         """Record in the quota state which allowance kind a refusal names for `pool` (the registry's `adapter.kinds`: the text that
@@ -868,11 +1109,15 @@ class QuotaGate(CustomLogger):
                                        request_kwargs=None, parent_otel_span=None):
         try:
             spent = self._verdict()
-            if not spent:
-                return healthy_deployments
-            return [d for d in healthy_deployments if keep(d, spent)]
+            kept = [d for d in healthy_deployments if keep(d, spent)] if spent else healthy_deployments
+            return await meter_gate(kept) if call_meter is not None else kept      # the counter is read at once, not from the 20 s verdict
         except Exception:                                   # noqa: BLE001 - never remove on an error
             return healthy_deployments
+
+    async def async_pre_call_check(self, deployment, parent_otel_span=None):
+        """The router calls this for the deployment it chose, just before the call: the call is counted here as it starts (it takes the place the filter held
+        for it). It never raises and never waits - an exception from here is answered by cooling the deployment, and a wait would hold the router's slot."""
+        count_call(deployment)
 
 
 handler = QuotaGate()

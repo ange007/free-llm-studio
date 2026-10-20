@@ -444,6 +444,8 @@ def assemble(run):
     # Last, because it needs the final list: the pauses and the denies have already removed what they
     # remove, and a deployment that is gone is not competing for the allowance.
     _limits.share_account_rates(cfg, pol, plan)
+    for line in _limits.account_counter_lines(cfg, pol, plan):
+        print(line)
     # provider-limits >>
     capped = _limits.request_caps_on_deployments(cfg, pol)
     if capped:

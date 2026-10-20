@@ -44,6 +44,12 @@ NON-streaming request only when it is torn down, not on a client hang-up, so a c
 bound (one walk nobody reads). The shared bridge key also makes direct `review-static` / `arbiter` calls with a 150 s client
 timeout: those lanes never wait (`NO_WAIT_LANES`).
 
+A link a hold after a provider's 429 keeps out for longer than one STEP of the lane (`step_bound`: the head's time-box, else its timeout) is not waited for
+while another link remains: a call to it could not answer within the step the lane has, so the walk goes on with the others. When every link is held that
+long the lane waits for the earliest return inside its bound, as before. A key or a model held by the gateway's own counter ends within a minute at an exact
+time and is never counted as far. Measured on one gateway 2026-10-19..20: the head of a lane (step bound 50 s) answered 429 and was held for 60 s
+each time; 41 of 41 answers of the lane's fifth link came after about 134 s of waiting, a step p95 of 141 s.
+
 One journal line per request that waited or gave up (`lane_wait: ...`); no second set of books.
 
 This replaces `rpm_gate.py` (498 lines, deleted in the same change). rpm_gate decided before the call, once, and
@@ -131,12 +137,16 @@ def bound_of(state):
         return None
 
 
-def returns(router, alias, now, spent=None):
+def returns(router, alias, now, spent=None, held=None):
     """`[(deployment id, instant or None)]` for every deployment of the lane's chain: when it can take a request.
 
     An instant for a cooling deployment (router cooldown cache) or a provider known to be spent
     (`quota_gate`); None for one that is neither - it is available as far as those books say, so whatever
-    stopped it (an rpm ceiling, a provider 429 not yet counted) has no known end."""
+    stopped it (an rpm ceiling, a provider 429 not yet counted) has no known end.
+
+    `held`, when given, is filled with `{deployment id: return instant}` for the deployments whose return is a quota_gate hold after a provider's 429 (a guess at
+    when the provider is back), so a caller can tell them from a cooling or spent one and from a key or a model held at its limit by the gateway's own counter
+    (`quota_gate.is_meter_label`: an exact end, at most a minute and a second away)."""
     deployments = []
     for group in chain_of(router, alias):
         deployments.extend(d for d in (router.get_model_list(model_name=group) or []) if isinstance(d, dict))
@@ -155,13 +165,51 @@ def returns(router, alias, now, spent=None):
         if when is None and spent:
             try:
                 import quota_gate
-                provider, _free = quota_gate.provider_of(deployment)
-                if not quota_gate.keep(deployment, spent):
+                provider, _free = quota_gate.provider_of(deployment, now)
+                if not quota_gate.keep(deployment, spent, now):
                     when = float(spent[provider][0])
+                    if held is not None and provider.startswith(quota_gate.HOLD_TAG) and not quota_gate.is_meter_label(provider, now):
+                        held[model_id] = when
             except Exception:                                # noqa: BLE001
                 when = None
         out.append((model_id, when if (when is None or when > now) else None))
     return out
+
+
+def step_bound(router, alias):
+    """Seconds one step of the lane `alias` may take: the tightest bound among the deployments of its head group - the planner's time-box (`model_info.adapt.box`,
+    the cut of the lane's head), else the row's own `timeout`. None when no deployment names one."""
+    bounds = []
+    try:
+        for deployment in router.get_model_list(model_name=alias) or []:
+            if not isinstance(deployment, dict):
+                continue
+            box = ((deployment.get("model_info") or {}).get("adapt") or {}).get("box")
+            seconds = box if _seconds(box) else (deployment.get("litellm_params") or {}).get("timeout")
+            if _seconds(seconds):
+                bounds.append(float(seconds))
+    except Exception:                                        # noqa: BLE001 - no bound is no skipping
+        return None
+    return min(bounds) if bounds else None
+
+
+def _seconds(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+
+
+def live_rows(router, alias, now, spent=None):
+    """`(rows, far)`: `returns` without the links a hold after a provider's 429 keeps out for longer than one step of the lane (`step_bound`), and `{id: return}`
+    for those. A link held for longer than a step cannot answer within the step the lane has, so while another link remains the walk goes on with the others.
+    When EVERY link is that far out there is nothing to prefer: the lane waits for the earliest return (inside its own bound, else `LaneOutOfQuota` with that
+    time), as it always did. A key or a model held by the gateway's own counter ends in at most 61 s at an exact time: it is never far. Measured
+    2026-10-19..20: a lane head held for 60 s after each 429, its step bound 50 s, answered by its fifth link after about 134 s of waiting."""
+    held = {}
+    rows = returns(router, alias, now, spent, held=held)
+    step = step_bound(router, alias)
+    far = {model_id: when for model_id, when in held.items() if step and when - now > step}
+    if len(far) >= len(rows):
+        return rows, {}
+    return [row for row in rows if row[0] not in far], far
 
 
 def earliest(rows):
@@ -230,7 +278,7 @@ async def _walk_again(router, alias, error, state, walked):
     if bound is None:
         raise error
     now = _now()
-    rows = returns(router, alias, now, _spent_now())
+    rows, _far = live_rows(router, alias, now, _spent_now())
     when, precise = earliest(rows)
     if not precise:
         if not rows or not rate_limited(error):
@@ -246,7 +294,8 @@ async def _walk_again(router, alias, error, state, walked):
             await _sleep(delay + random.uniform(0, JITTER))
         async with _lane_lock(alias):
             now = _now()
-            when_now, precise_now = earliest(returns(router, alias, now, _spent_now()))
+            rows_now, _far_now = live_rows(router, alias, now, _spent_now())
+            when_now, precise_now = earliest(rows_now)
             if now + STAGGER > bound:                        # a long queue must not carry a waiter past its bound
                 if precise_now and when_now > now:
                     raise LaneOutOfQuota(alias, when_now)

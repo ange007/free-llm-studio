@@ -22,6 +22,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
         if _base not in sys.path:
             sys.path.insert(0, _base)
         break
+import model_throttle                                       # noqa: E402  (what a model's own 429s say it may be sent: the readings and the limit read from them)
 import gateway_store as gs                                      # noqa: E402  (the one door to the file: read, lock, atomic write)
 
 FILE = gs.store_path("model-limits")
@@ -93,6 +94,38 @@ def capacity(row):
     if requests.get("minute") is not None:
         return int(requests["minute"]) * PER_DAY_OF_PER_MINUTE
     return None
+
+
+def key_minute_limit(store, key, now):
+    """The smallest per-minute request limit that at least two different models of `key` were refused at, else None: what a provider's own 429s said one key may
+    send in a minute. A limit of the KEY shows up as the same figure on every model of it; one model's own figure (providers limit models separately) is
+    seen on that model alone, and one model's figure is not the account's. Whether the figure is the key's at all is still `pool_limits`' question (its scope)."""
+    models = {}
+    for row in ((store or {}).get("models") or {}).values():
+        if (row or {}).get("key") != key or now - float(row.get("at") or 0) >= RECHECK:
+            continue
+        value = ((row.get("limits") or {}).get("requests") or {}).get("minute")
+        if value:
+            models.setdefault(int(value), set()).add(_tail(row.get("model")))
+    agreed = [value for value, names in models.items() if len(names) >= 2]
+    return min(agreed) if agreed else None
+
+
+def record_throttle(store, key, model, provider, in_flight, calls_60, now, load=None):
+    """Remember what `model` was carrying when a 429 refused it - the calls in flight and the calls of the last 60 s - and re-read the limit from those readings,
+    judged against `load`, what the model carried when its calls were sent (`call_meter.load`; `model_throttle`). True when the store changed.
+    Creates the row, which says nothing else about the model."""
+    row = store["models"].setdefault("%s|%s" % (key, model), {"key": key, "model": model})
+    changed = model_throttle.add_sample(row, now, in_flight, calls_60, load)
+    row.setdefault("at", round(now, 1))
+    if provider:
+        row["provider"] = provider
+    return changed
+
+
+def throttle_of(store, key, model, now):
+    """The limit in force for `model` of `key`, `{"concurrency": n}` or `{"rpm": n}`, else {}: one the model's own 429s taught (`record_throttle`)."""
+    return model_throttle.active(_find(store, key, model), now)
 
 
 def unusable(row):
