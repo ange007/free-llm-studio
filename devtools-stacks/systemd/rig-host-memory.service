@@ -1,0 +1,9 @@
+[Unit]
+Description=Hand serv1's per-guest memory and iGPU GTT to the gateway, where rig-health reads it
+# rig-host-2026-09-22-a-local-model-spends-host-memory-no-container-limit-can-see. Runs on the hypervisor.
+OnFailure=rig-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-host-memory --push 104 --quiet
+TimeoutStartSec=90

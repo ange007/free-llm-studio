@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the daily advisory pass once a day, in the evening
+
+[Timer]
+OnCalendar=*-*-* 20:40:00
+AccuracySec=1min
+RandomizedDelaySec=0
+Persistent=true
+
+[Install]
+WantedBy=timers.target

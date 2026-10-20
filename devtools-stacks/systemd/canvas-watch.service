@@ -1,0 +1,8 @@
+[Unit]
+Description=Сторож canvas: перезапуск, коли список розмов гальмує і нічого не працює
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=CANVAS_URL=http://127.0.0.1:8000
+ExecStart=/usr/local/bin/canvas-watch

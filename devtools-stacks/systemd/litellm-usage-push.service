@@ -1,0 +1,12 @@
+[Unit]
+Description=Carry the gateway's usage snapshot to the dashboard's mirror
+After=network-online.target
+# rig-host-2026-09-29-a-crashing-usage-generator-stops-every-room-without-a-word: this unit now ends
+# non-zero when the generator crashed or usage.json is stale (>30 min) - wired the same way
+# rig-host-memory.service already is, so that failure reaches a human via rig-notify-unit-failed too.
+OnFailure=rig-notify@%n.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=600
+ExecStart=/usr/local/bin/litellm-usage-push

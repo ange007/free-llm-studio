@@ -1,0 +1,9 @@
+[Unit]
+Description=Сторож цілей: одна кімната (%i) - її кінцівка з усіма воротами
+After=docker.service
+
+[Service]
+Type=oneshot
+# the longest gate step is 1600 s and a room runs a few of them; a job that outlives that is hung
+TimeoutStartSec=3h
+ExecStart=/usr/local/bin/goal-watch-run --room %i

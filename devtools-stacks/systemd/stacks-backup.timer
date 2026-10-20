@@ -1,0 +1,7 @@
+[Unit]
+Description=Mirror the docker stacks daily
+[Timer]
+OnCalendar=*-*-* 04:10:00
+Persistent=true
+[Install]
+WantedBy=timers.target

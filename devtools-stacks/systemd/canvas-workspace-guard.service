@@ -1,0 +1,7 @@
+[Unit]
+Description=Recreate the canvas when its /workspace is bound to a different filesystem than the project tree
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/canvas-workspace-guard

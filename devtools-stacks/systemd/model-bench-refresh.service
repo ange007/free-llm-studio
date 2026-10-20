@@ -1,0 +1,12 @@
+[Unit]
+Description=Re-measure the oldest tool-call records so the planner decides on current evidence
+OnFailure=rig-notify@%n.service
+
+[Service]
+Type=oneshot
+# Twelve routes a night, tool call only: three small requests each. Reaches every position in the
+# seven recognised tiers' own fallback chains (typically a double-digit route count, not a fixed one -
+# model-plan replans nightly) - not every deployment in config.yaml; standalone/reserve lanes outside
+# those chains are not measured here. See rig-model-27 for the reach and cost this was measured against.
+ExecStart=/usr/local/bin/model-context-bench --from-config --stale 14 --limit 12 --tools-only --candidates 6
+TimeoutStartSec=2400

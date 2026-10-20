@@ -1,0 +1,10 @@
+[Unit]
+Description=Check hourly whether the rig has gone silent
+
+[Timer]
+OnBootSec=12min
+OnUnitActiveSec=1h
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=Перевіряти нові пісочниці кожні 5 хвилин
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target

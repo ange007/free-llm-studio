@@ -1,0 +1,16 @@
+[Unit]
+# The rig half of the `model-watch` split, as a unit rather than as a drop-in.
+#
+# Where the gateway and the messenger are the same host, `systemd/rig-dropins/model-watch-notify.conf`
+# hangs this on the core's own `model-watch.service` as an `ExecStartPost=` and no timer is wanted.
+# This rig's gateway is its own container: the core measures there, `litellm-usage-push` carries the
+# report here, and without this unit nothing would ever read it. Running both is harmless - the
+# notifier acts on a measurement once, keyed by the report's own `written` stamp.
+Description=Tell somebody what model-watch measured
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/model-watch-notify
+# No restart policy, for the same reason the core's unit has none: a missed notice is carried by the
+# next day's measurement, and a retry loop against Telegram is not worth a model check.

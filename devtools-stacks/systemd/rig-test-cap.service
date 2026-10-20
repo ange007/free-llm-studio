@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep the memory cap on CT 109's pct-exec cgroup (where every test run lives)
+# rig-host-2026-10-19-agent-test-runs-starve-devtools. Runs on the hypervisor. The failure hook (OnFailure=rig-notify@) is the
+# shared drop-in rig-ship lays; a re-apply is told by the script itself.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-test-cap check
+# `pct exec` (to make the cgroup) allows 60 s, the notice 90 s.
+TimeoutStartSec=180
+Nice=5

@@ -1,0 +1,10 @@
+[Unit]
+Description=Щочверть години перевіряти, чи canvas не заклинило
+
+[Timer]
+OnBootSec=12min
+OnUnitActiveSec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

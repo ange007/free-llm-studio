@@ -1,0 +1,12 @@
+[Unit]
+Description=Tell a human that %i failed
+# The OnFailure= target of every rig unit (rig-host-2026-10-03-a-failed-unit-on-devtools-tells-nobody). One file for every
+# host: rig-failed-units keeps the once-per-incident state and says it through the host's own notifier
+# (rig-unit-failed on the gateway, rig-notify-unit-failed on the hypervisor), else through rig-notify. The copy in
+# litellm/ is this file, byte for byte (a test holds them equal; rig-ship ships each to its own hosts).
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-failed-units tell %i
+# The hypervisor's notifier asks the gateway through `pct exec` (60 s) and falls back to its own rig-notify.
+TimeoutStartSec=200

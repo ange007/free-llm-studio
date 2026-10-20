@@ -1,0 +1,23 @@
+[Unit]
+# The one thing this rig could not do for itself: start work. Every dispatch in its history was made by
+# a person or by a script a person ran, which is how it sat idle for five days with every service green.
+# See the header of /usr/local/bin/rig-autodispatch for the rules it follows and the incident behind each.
+Description=rig-autodispatch: open one room, if the rig could be working and nothing is
+Documentation=file:/usr/local/bin/rig-autodispatch
+After=network-online.target review-server.service
+Wants=network-online.target
+# No start limit. systemd's default (5 starts in 10 s) exists to stop a unit that restarts itself in a loop; this oneshot has no
+# Restart= and is started from several places that each have their own rate rule (its 3-minute timer, the panel's nudges 30 s apart,
+# a person). When starts coincide the sixth is refused with "Start request repeated too quickly": NO pass ran, yet the unit goes
+# `failed` and OnFailure= tells the owner a pass failed - 79 refusals and 6 false `unit-failed:rig-autodispatch.service` alarms in 6 days
+# (2026-10-14..19). The storms were a test suite on CT 109 starting the live unit (tests/conftest.py, NUDGE_TIMER); a refused start
+# still must never be a failure of the dispatcher. Not rig-ship's timer stop/start: the journal shows no burst at one (20:37:19 UTC).
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# Deliberately no Restart=: a refusal is the normal outcome and a retry loop is the failure shape this
+# whole thing exists to avoid (three dispatches, four minutes, 2026-09-16).
+ExecStart=/usr/local/bin/rig-autodispatch
+# Long enough for the dispatch POST itself, which creates a conversation and a worktree on the far side.
+TimeoutStartSec=420

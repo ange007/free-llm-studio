@@ -1,0 +1,55 @@
+[Unit]
+# The gateway's only inbound control surface: three device-code sign-in actions and nothing else
+# (owner decision, 2026-09-14). See the header of /usr/local/bin/rig-api for why this exists and what
+# deliberately did NOT move here - a provider key still travels on the encrypted file relay.
+Description=rig-api: the gateway's narrow sign-in control endpoint
+Documentation=file:/usr/local/bin/rig-api
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Refuses to start, loudly, on a missing or world-readable token, on a token that turns out to be the
+# LiteLLM master key, on an address it cannot derive, or on a missing dispatch target. The alternative
+# is a service that comes up and answers 401 to everything while nobody knows why.
+ExecStartPre=/usr/local/bin/rig-api --check
+ExecStart=/usr/local/bin/rig-api
+Restart=always
+RestartSec=3
+
+# The address and port come from /etc/rig.conf (LITELLM_URL names this host; RIG_API_ADDR and
+# RIG_API_PORT override). Never stated here as literals: a unit carrying this rig's address is exactly
+# how two freshly provisioned hosts were given another rig's gateway (rig-repo-05 finding 8).
+EnvironmentFile=-/etc/rig.conf
+
+# root, and not by oversight: `copilot-signin` refuses to run as anyone else, because the litellm
+# service reads the token it writes out of /root/.config/litellm. A sign-in performed as another user
+# writes a valid token nobody ever reads.
+User=root
+
+# `start` hands the rest of the device flow to a detached background poller that has to outlive the
+# request - up to fifteen minutes, however long the user takes to authorise the code. KillMode=process
+# stops only this listener on restart and leaves that poller to finish; the default would kill the whole
+# cgroup and a sign-in already half done would silently never complete. The poller ends itself at the
+# device code's own deadline, so nothing is leaked indefinitely.
+KillMode=process
+TimeoutStopSec=10
+
+# What is left of the attack surface, narrowed. /root stays writable (ProtectHome=no) for exactly the
+# reason above; everything else this process has no business touching is closed.
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=no
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

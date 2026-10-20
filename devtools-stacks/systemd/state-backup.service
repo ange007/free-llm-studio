@@ -1,0 +1,5 @@
+[Unit]
+Description=Резервна копія стану містка
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/state-backup

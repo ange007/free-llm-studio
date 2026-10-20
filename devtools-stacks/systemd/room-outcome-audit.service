@@ -1,0 +1,7 @@
+[Unit]
+Description=Compare a finished room against the task file it was sent to work on
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/room-outcome-audit
+TimeoutStartSec=900

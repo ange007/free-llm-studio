@@ -1,0 +1,8 @@
+[Unit]
+Description=A daily advisory pass over what the watchdogs and the panel already wrote
+Documentation=file:///mnt/mega/free-llm/docs/TASKS/rig-overseer-18-a-daily-advisory-pass.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-overseer
+TimeoutStartSec=1800

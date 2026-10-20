@@ -1,0 +1,6 @@
+[Unit]
+Description=Report when a project site stops answering
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/site-watch

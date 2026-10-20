@@ -1,0 +1,9 @@
+[Unit]
+Description=Перевірка стенду: дублікати маршрутів, неміряні ланки, платне на чолі
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/litellm/.env
+ExecStart=/usr/local/bin/rig-health
+# Друга перевірка: чи ланцюги відповідають правилам, які політика обіцяє виконувати.
+# `-` попереду означає «не вважати ненульовий код збоєм»: порушення це звіт, не аварія.
+ExecStart=-/usr/local/bin/chain-audit

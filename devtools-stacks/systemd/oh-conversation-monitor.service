@@ -1,0 +1,8 @@
+[Unit]
+Description=Report OpenHands conversations in error or stalled (notify only)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/oh-conversation-monitor

@@ -1,0 +1,7 @@
+[Unit]
+Description=Резервна копія стану містка кожні 6 годин
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:05:00
+Persistent=true
+[Install]
+WantedBy=timers.target

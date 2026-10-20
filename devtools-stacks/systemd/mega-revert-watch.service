@@ -1,0 +1,6 @@
+[Unit]
+Description=Catch a tracked file going backward in time and content (rig-host-41)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mega-revert-watch --quiet

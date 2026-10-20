@@ -1,0 +1,11 @@
+[Unit]
+Description=Record the NFS stall counts and a host memory sample daily
+
+[Timer]
+# Daily is enough: the journal keeps weeks, the record only has to outlive it. Persistent catches a run missed while the host was down.
+OnCalendar=*-*-* 04:20:00
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

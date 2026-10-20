@@ -1,0 +1,7 @@
+[Unit]
+Description=Перевірка MCP-серверів справжнім викликом
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec oh-telegram python3 /data/tools/mcp-health.py

@@ -1,0 +1,5 @@
+[Unit]
+Description=Mirror shadow git repos onto the MEGA-backed share
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/shadow-mirror

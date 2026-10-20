@@ -1,0 +1,7 @@
+[Unit]
+Description=Measure per-request context size per conversation
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/oh-context-meter

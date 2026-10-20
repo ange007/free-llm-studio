@@ -1,0 +1,7 @@
+[Unit]
+Description=Regenerate the shared-code dependency map
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/shared-map-gen

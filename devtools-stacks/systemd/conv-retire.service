@@ -1,0 +1,11 @@
+[Unit]
+Description=Списання завершених розмов: траєкторія у файл, потім видалення
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=RETIRE_APPLY=1
+Environment=RETIRE_IDLE_HOURS=6
+Environment=RETIRE_ERROR_HOURS=24
+Environment=RETIRE_KEEP_LAST=6
+ExecStart=/usr/bin/docker exec -e RETIRE_APPLY=1 -e RETIRE_IDLE_HOURS=6 -e RETIRE_ERROR_HOURS=24 -e RETIRE_KEEP_LAST=6 oh-telegram python3 -u /data/tools/conv-retire.py

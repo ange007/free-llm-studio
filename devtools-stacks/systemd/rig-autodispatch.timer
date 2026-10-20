@@ -1,0 +1,31 @@
+[Unit]
+Description=Every 3 minutes, consider opening a room (events start a pass sooner: see rigcore.common.dispatchnudge)
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=3min
+AccuracySec=30s
+# Persistent= is deliberately absent. A missed tick is worth nothing to catch up on - the rig is
+# demand-driven and the work will still be there at the next one - and a catch-up burst straight after a
+# boot is exactly when the least is known about what the rig is doing.
+#
+# 2026-09-27: 20min -> 3min, the same owner decision that raised MAX_PER_DAY and zeroed MIN_GAP_MIN in
+# rig-autodispatch itself - tasks are tiny and plentiful now, and a scheduler that only looks every 20
+# minutes leaves a free slot idle for most of that window.
+#
+# 2026-10-18: stays 3min as the fallback (the branch proposed 15min; owner: work must not slow down, and a pass costs
+# a median 4.5 s). Events now start a pass sooner. The moments a seat frees - a room ends (the bridge's poll
+# sees it leave `running`), a merge lands, a review lands, a room is stopped, deleted, requeued or abandoned,
+# a task is added or cleared, dispatch.mode or rooms.* change - ask the panel for one pass at once
+# (`POST /api/dash/dispatch-nudge`, coalesced over 10 s, passes started that way at least 30 s apart,
+# `rigcore.common.dispatchnudge`), which runs this same service, so a pass is never two at once and every gate
+# of the dispatcher applies to it unchanged. Measured before (7 days, 3183 passes, median 4.5 s, p95 45 s):
+# a freed seat waited a uniform 0-180 s for the next tick, 90 s on average, before the pass's own run time.
+# Because the service is started by a nudge too, this timer (OnUnitActiveSec) counts from the latest pass of
+# either kind. What still waits for this tick: anything that changes eligibility without an event the rig
+# sees - a hold or cool-off running out, a quota coming back, quiet hours ending, a task file edited by hand.
+# `systemctl disable --now rig-autodispatch.timer` stays the harder off switch: a nudge starts nothing while
+# the timer is not active.
+
+[Install]
+WantedBy=timers.target

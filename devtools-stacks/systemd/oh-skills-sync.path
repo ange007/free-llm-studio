@@ -1,0 +1,7 @@
+[Unit]
+Description=Стежити за шаблонами скілів — правка має доходити до агентів сама
+[Path]
+PathModified=/usr/local/share/oh-skills
+Unit=oh-skills-sync.service
+[Install]
+WantedBy=paths.target

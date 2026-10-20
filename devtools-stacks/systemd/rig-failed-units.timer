@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for failed units that sent no notice every ten minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=10min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

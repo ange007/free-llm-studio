@@ -1,0 +1,12 @@
+[Unit]
+Description=Check CT 109's test memory cap every minute (and after the hypervisor boots)
+
+[Timer]
+# A restarted CT loses the cap and gets its cgroup back with the first `pct exec`; the first tick after that puts the cap on.
+# pt.py in the CT waits up to 90 s for it, so a run started in that minute is not uncapped.
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

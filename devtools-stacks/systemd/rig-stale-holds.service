@@ -1,0 +1,15 @@
+[Unit]
+Description=Catch a hold past its own stated expiry - paused/pin/park on the gateway, lane_wait/backoff/breaker/paused rooms on devtools
+After=network-online.target
+
+[Service]
+Type=oneshot
+# `-` : silently absent on a host that carries no gateway holds (109) - the same unit installs on both
+# 104 and 109 (rig-stale-holds-2026-09-27-catch-the-next-stale-hold-within-an-hour).
+EnvironmentFile=-/etc/litellm/.env
+ExecStart=/usr/local/bin/rig-stale-holds --lift
+# One pass reads a handful of small files and, at most, runs model-daily-cap or model-repair once each -
+# both already bounded by their own timeouts (1800s, 3600s). This is a guard against a hung read, not a
+# normal end.
+TimeoutStartSec=1800
+Nice=10

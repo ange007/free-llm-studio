@@ -1,0 +1,27 @@
+[Unit]
+Description=Review panel and rig dashboard: branch diffs, line comments, rooms, tasks, model queues
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/review-server
+Restart=on-failure
+Environment=REVIEW_PORT=8099
+Environment=CANVAS_URL=http://localhost:8000
+# rig-core-2026-09-29-step-05: OUTCOME_TOOL/OUTCOME_TOOL_SPEC/outcome_tool_call moved out of
+# bridge.py into rigcore/outcome.py (design docs/research/2026-09-29-rig-core-module-design.md,
+# section 4.2) - outcome_tool_drift() compares this file's own copy against BRIDGE_SRC's source
+# text, so it has to point at the declarations' new home or every panel dispatch reports "bridge
+# declares no outcome tool".
+Environment=BRIDGE_SRC=/usr/local/lib/free-llm/rigcore/outcome.py
+# Everything that differs between rigs comes from the one file that exists to hold it. This unit is
+# restored onto every host `oh-provision` touches, and it used to carry
+# `LITELLM_URL=http://192.168.1.162:4000` and `PROJECTS_ROOT=/mnt/mega` as literals - so a freshly
+# provisioned rig read *another* rig's gateway, silently, with its own correct answer already written
+# in /etc/rig.conf a step earlier. Watched happen on LXC 112 and again on 113.
+#
+# The leading `-` means a host without the file still starts: review-server falls back to the same
+# defaults through `rigconf`, which reads this file itself when systemd has not.
+EnvironmentFile=-/etc/rig.conf
+
+[Install]
+WantedBy=multi-user.target

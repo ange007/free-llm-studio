@@ -1,0 +1,8 @@
+[Unit]
+Description=Stop idle OpenHands sandboxes to free RAM
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/oh-sandbox-reap

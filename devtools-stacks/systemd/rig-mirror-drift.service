@@ -1,0 +1,7 @@
+[Unit]
+Description=Report when the repo stops matching the live rig
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-mirror-drift
+TimeoutStartSec=300

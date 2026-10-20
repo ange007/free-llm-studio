@@ -1,0 +1,5 @@
+[Unit]
+Description=Перегенерувати скіли з шаблону й розкласти по стендах
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c '/usr/local/bin/oh-workspace-skill >/dev/null 2>&1; /usr/local/bin/oh-apply-config >/dev/null 2>&1'

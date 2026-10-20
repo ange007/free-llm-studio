@@ -1,0 +1,21 @@
+[Unit]
+Description=Read the day's model measurement and decide who to tell
+
+[Timer]
+# Hourly, and deliberately not "at 10:10", which is what this said first and was wrong in a way only a
+# live check found: the gateway container keeps Europe/Kyiv and the devtools container keeps Etc/UTC,
+# so a calendar time written here lands three hours and forty-one minutes after the measurement it is
+# meant to read - past the notifier's own 180-minute staleness limit, at which it stops and says the
+# watcher is what needs looking at. A wall clock here would also have to guess how long a deep sweep
+# takes and how far behind the quarter-hourly carry is.
+#
+# So this does not chase the measurement's clock. It looks every hour and acts on a measurement once,
+# keyed by the report's own `written` stamp; an hour it has already acted on costs one line of journal
+# and nothing else. That guard is in `model-watch-notify` and is what makes this safe - the same guard
+# that lets the `ExecStartPost=` drop-in and this timer coexist on a single-host rig.
+OnBootSec=10min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

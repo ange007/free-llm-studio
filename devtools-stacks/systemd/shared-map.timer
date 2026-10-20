@@ -1,0 +1,10 @@
+[Unit]
+Description=Regenerate the shared-code dependency map daily
+
+[Timer]
+# 04:05, ahead of stacks-backup at 04:10, so the backup carries a current map
+OnCalendar=*-*-* 04:05:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

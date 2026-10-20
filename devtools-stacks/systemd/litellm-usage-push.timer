@@ -1,0 +1,11 @@
+[Unit]
+Description=Usage snapshot for the dashboard, every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+AccuracySec=1min
+Unit=litellm-usage-push.service
+
+[Install]
+WantedBy=timers.target

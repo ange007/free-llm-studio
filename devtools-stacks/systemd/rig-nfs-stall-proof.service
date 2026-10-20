@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep the per-day NFS stall counts and a memory/swap sample (the 7-day proof reads them)
+# rig-host-2026-09-27-rooms-run-their-tests-on-a-soft-nfs-mount-that-stalls. Runs on the hypervisor; reads the kernel journal and
+# procfs only, never an NFS path. The failure hook (OnFailure=rig-notify@) is the shared drop-in rig-ship lays.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-nfs-stall-proof record
+TimeoutStartSec=300
+Nice=10

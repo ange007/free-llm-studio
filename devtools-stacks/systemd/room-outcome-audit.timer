@@ -1,0 +1,10 @@
+[Unit]
+Description=Catch rooms that finish having written nothing
+
+[Timer]
+OnBootSec=8min
+OnUnitActiveSec=15min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

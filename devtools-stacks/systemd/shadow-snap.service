@@ -1,0 +1,5 @@
+[Unit]
+Description=Snapshot project sources into shadow git repos
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/shadow-snap auto

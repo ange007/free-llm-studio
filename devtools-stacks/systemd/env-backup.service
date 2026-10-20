@@ -1,0 +1,5 @@
+[Unit]
+Description=Version .env files that neither git nor MEGA keeps
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/env-backup

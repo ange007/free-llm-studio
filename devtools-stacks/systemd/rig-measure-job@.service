@@ -1,0 +1,13 @@
+[Unit]
+Description=rig-autodispatch: one long measurement of a project's base (%i)
+Documentation=file:/usr/local/bin/rig-autodispatch
+After=network-online.target review-server.service
+
+[Service]
+Type=oneshot
+# A whole e2e suite measured on the base takes 10-16 minutes and rig-autodispatch.service ends at TimeoutStartSec=420, so the tick starts this
+# unit (`systemctl start --no-block`, rigcore.common.measurejob) and reads its result on later ticks. The run goes through the same ServerKit runner as
+# any other measurement: sk-run queues on the host's heavy lock and e2e seats, so this unit takes no seat of its own and waits for one like a
+# room's e2e run. 2400 s = e2e timeout 1500 s + the seat wait; measurejob.JOB_MAX_AGE_S (2700 s) calls a job older than this lost.
+TimeoutStartSec=2400
+ExecStart=/usr/local/bin/rig-autodispatch --measure-job %i

@@ -1,0 +1,8 @@
+[Unit]
+Description=Pull the hypervisor's own tracked files from the git mirror and install what changed
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=180
+ExecStart=/usr/local/bin/rig-hv-pull

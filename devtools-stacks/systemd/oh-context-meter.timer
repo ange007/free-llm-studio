@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly context-size measurement
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

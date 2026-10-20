@@ -1,0 +1,5 @@
+[Unit]
+Description=Mirror the docker stacks into the MEGA share
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/stacks-backup

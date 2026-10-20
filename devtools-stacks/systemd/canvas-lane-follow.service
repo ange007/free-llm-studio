@@ -1,0 +1,8 @@
+[Unit]
+Description=Point the canvas profiles at the lane the gateway measured as working
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/canvas-lane-follow
+TimeoutStartSec=600

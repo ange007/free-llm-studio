@@ -1,0 +1,13 @@
+[Unit]
+Description=Кожні 30 секунд після кінця попереднього тику роздавати кімнатам їхні job-и сторожа цілей (див. goal-watch-run)
+
+[Timer]
+OnBootSec=2min
+OnActiveSec=1min
+# 30 s after the previous tick ENDED (a tick hands out freed places for up to GOAL_WATCH_FILL_MAX s, so a tick never
+# overlaps the next); was a 5 min OnUnitActiveSec, when one tick started at most 4 jobs and never refilled: a full cycle of
+# ~76 rooms took ~95 min, and the `pass` entry with it.
+OnUnitInactiveSec=30s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,6 @@
+[Unit]
+Description=Publish project note hashes for the bridge
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/project-notes-publish

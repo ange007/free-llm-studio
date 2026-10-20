@@ -1,0 +1,7 @@
+[Unit]
+Description=Report a shared checkout written while a room with its own worktree was running
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/shared-checkout-write-watch
+TimeoutStartSec=600

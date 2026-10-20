@@ -1,0 +1,7 @@
+[Unit]
+Description=Say so when the rig has done nothing for a day
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-idle-alarm
+TimeoutStartSec=120

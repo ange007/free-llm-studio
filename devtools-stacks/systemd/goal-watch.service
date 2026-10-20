@@ -1,0 +1,7 @@
+[Unit]
+Description=Сторож цілей: вести задачі, поки в планах є відкриті пункти
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/goal-watch-run

@@ -1,0 +1,9 @@
+[Unit]
+Description=Report the units that are failed now and told nobody
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-failed-units sweep
+TimeoutStartSec=300
+Nice=10

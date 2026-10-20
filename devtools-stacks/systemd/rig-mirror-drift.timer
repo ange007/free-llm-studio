@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily check that the mirror is committed and the carrier is alive
+
+[Timer]
+OnCalendar=*-*-* 09:20:00
+AccuracySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

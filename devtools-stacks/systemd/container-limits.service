@@ -1,0 +1,5 @@
+[Unit]
+Description=Межа памʼяті для пісочниць, які створює canvas сам
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/container-limits
