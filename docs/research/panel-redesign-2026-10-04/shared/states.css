@@ -1,0 +1,202 @@
+/* Shared state vocabulary - identical in all three variants (design.md, "State vocabulary").
+   One icon and one colour per task state. Icons are CSS masks, so they take the state colour and
+   need no font or image file. The variants style surfaces; they never restyle these. */
+
+:root{
+  --st-queued:#5f6676;   --st-queued-bg:#eef0f3;
+  --st-waiting:#4d6287;  --st-waiting-bg:#e8edf6;
+  --st-working:#1f5fd6;  --st-working-bg:#e3ecfd;
+  --st-reviewing:#6d35d4;--st-reviewing-bg:#efe8fc;
+  --st-mergeable:#137a3a;--st-mergeable-bg:#e1f4e8;
+  --st-merged:#3f6a5a;   --st-merged-bg:#e7efeb;
+  --st-needs:#9a5000;    --st-needs-bg:#fdf0dc;
+  --st-gaveup:#c42121;   --st-gaveup-bg:#fde6e6;
+  --st-paused:#0b6f84;   --st-paused-bg:#ddf1f4;
+  --chk-green:#137a3a; --chk-red:#c42121; --chk-unm:#855a00; --chk-none:#5f6676;
+  --flag-same:#9a5000; --spend-lc:#a3460f; --spend-lead:#4d6287;
+  /* text on a solid state colour - checked at >= 4.5:1 in both themes */
+  --on-go:#ffffff; --on-needs:#ffffff; --on-working:#ffffff; --on-gaveup:#ffffff;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme=light]){
+    --st-queued:#9aa2b1;   --st-queued-bg:#252a33;
+    --st-waiting:#8fa6d0;  --st-waiting-bg:#1e2738;
+    --st-working:#6ea0ff;  --st-working-bg:#14274a;
+    --st-reviewing:#b393ff;--st-reviewing-bg:#2a1f47;
+    --st-mergeable:#4cd17e;--st-mergeable-bg:#123321;
+    --st-merged:#86b3a1;   --st-merged-bg:#1b2b25;
+    --st-needs:#ffb23e;    --st-needs-bg:#3a2708;
+    --st-gaveup:#ff6b6b;   --st-gaveup-bg:#3d1515;
+    --st-paused:#4cc3d6;   --st-paused-bg:#0f2f36;
+    --chk-green:#4cd17e; --chk-red:#ff6b6b; --chk-unm:#e6b34a; --chk-none:#8b93a1;
+    --flag-same:#ffb23e; --spend-lc:#ff9a5c; --spend-lead:#8fa6d0;
+    --on-go:#04200d; --on-needs:#1b1100; --on-working:#06142e; --on-gaveup:#2a0505;
+  }
+}
+:root[data-theme=dark]{
+  --st-queued:#9aa2b1;   --st-queued-bg:#252a33;
+  --st-waiting:#8fa6d0;  --st-waiting-bg:#1e2738;
+  --st-working:#6ea0ff;  --st-working-bg:#14274a;
+  --st-reviewing:#b393ff;--st-reviewing-bg:#2a1f47;
+  --st-mergeable:#4cd17e;--st-mergeable-bg:#123321;
+  --st-merged:#86b3a1;   --st-merged-bg:#1b2b25;
+  --st-needs:#ffb23e;    --st-needs-bg:#3a2708;
+  --st-gaveup:#ff6b6b;   --st-gaveup-bg:#3d1515;
+  --st-paused:#4cc3d6;   --st-paused-bg:#0f2f36;
+  --chk-green:#4cd17e; --chk-red:#ff6b6b; --chk-unm:#e6b34a; --chk-none:#8b93a1;
+  --flag-same:#ffb23e; --spend-lc:#ff9a5c; --spend-lead:#8fa6d0;
+  --on-go:#04200d; --on-needs:#1b1100; --on-working:#06142e; --on-gaveup:#2a0505;
+}
+
+/* ---- icons (16x16 masks) */
+.ico-queued   {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.6' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
+.ico-waiting  {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.2' fill='none' stroke='black' stroke-width='1.7'/%3E%3Cpath d='M8 4.2V8.3l2.8 1.7' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E")}
+.ico-working  {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 2.2l9.4 5.8L4 13.8z'/%3E%3C/svg%3E")}
+.ico-reviewing{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M.9 8S3.6 3 8 3s7.1 5 7.1 5-2.7 5-7.1 5S.9 8 .9 8z' fill='none' stroke='black' stroke-width='1.6'/%3E%3Ccircle cx='8' cy='8' r='2.3'/%3E%3C/svg%3E")}
+.ico-mergeable{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='4' cy='3' r='2'/%3E%3Ccircle cx='4' cy='13' r='2'/%3E%3Ccircle cx='12.2' cy='8.6' r='2'/%3E%3Cpath d='M4 4.5v7M4 5.2c0 3.4 3 3.4 6.4 3.4' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E")}
+.ico-merged   {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm3.4 4.2L7 10.4 4.5 8.1 3.4 9.3l3.7 3.3 5.5-6.4z'/%3E%3C/svg%3E")}
+.ico-needs    {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 .6L15.4 8 8 15.4.6 8zM7 3.8h2v5.4H7zm0 6.6h2v2H7z'/%3E%3C/svg%3E")}
+.ico-gaveup   {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5.2 1.4h5.6l3.8 3.8v5.6l-3.8 3.8H5.2l-3.8-3.8V5.2z' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M5.4 5.4l5.2 5.2m0-5.2l-5.2 5.2' stroke='black' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E")}
+.ico-paused   {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.3' y='2.4' width='3.3' height='11.2' rx='1'/%3E%3Crect x='9.4' y='2.4' width='3.3' height='11.2' rx='1'/%3E%3C/svg%3E")}
+.ico-umbrella {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='3' rx='1'/%3E%3Crect x='3.5' y='7' width='11.5' height='2.6' rx='1'/%3E%3Crect x='3.5' y='11.4' width='11.5' height='2.6' rx='1'/%3E%3C/svg%3E")}
+.ico-ask      {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 2.5h12v8.5H7.5L4 14v-3H2z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M6.3 5.4a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.5-.7 1v.3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='9.6' r='.8'/%3E%3C/svg%3E")}
+.ico-shield   {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.2l5.6 2.2v4c0 3.6-2.4 6.2-5.6 7.4C4.8 13.6 2.4 11 2.4 7.4v-4z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M8 4.8v3.8M8 10.4v.4' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E")}
+.ico-split    {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 15V9M8 9L3 3.5M8 9l5-5.5M3 3.5V7M3 3.5h3.5M13 3.5V7M13 3.5H9.5' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.ico-decide   {--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5v13M3 4h10M3 4L1 9h4zM13 4l-2 5h4zM5 14.5h6' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E")}
+
+[class*=" ico-"]::before,[class^="ico-"]::before,.st::before{
+  content:"";display:inline-block;flex:none;width:1em;height:1em;background:currentColor;
+  -webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat;
+  vertical-align:-.14em;
+}
+
+/* ---- the state chip: icon + word. `.st` alone draws the icon in the state colour. */
+.st{display:inline-flex;align-items:center;gap:.4em;color:var(--c);font-weight:600;white-space:nowrap}
+.st.chip{background:var(--cb);padding:.18em .6em .18em .45em;border-radius:999px;font-size:max(.86em,12px);line-height:1.35}
+.st.queued   {--c:var(--st-queued);   --cb:var(--st-queued-bg);   }
+.st.waiting  {--c:var(--st-waiting);  --cb:var(--st-waiting-bg);  }
+.st.working  {--c:var(--st-working);  --cb:var(--st-working-bg);  }
+.st.reviewing{--c:var(--st-reviewing);--cb:var(--st-reviewing-bg);}
+.st.mergeable{--c:var(--st-mergeable);--cb:var(--st-mergeable-bg);}
+.st.merged   {--c:var(--st-merged);   --cb:var(--st-merged-bg);   }
+.st.needs    {--c:var(--st-needs);    --cb:var(--st-needs-bg);    }
+.st.gaveup   {--c:var(--st-gaveup);   --cb:var(--st-gaveup-bg);   }
+.st.paused   {--c:var(--st-paused);   --cb:var(--st-paused-bg);   }
+.st.queued::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.6' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
+.st.waiting::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.2' fill='none' stroke='black' stroke-width='1.7'/%3E%3Cpath d='M8 4.2V8.3l2.8 1.7' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E")}
+.st.working::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 2.2l9.4 5.8L4 13.8z'/%3E%3C/svg%3E")}
+.st.reviewing::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M.9 8S3.6 3 8 3s7.1 5 7.1 5-2.7 5-7.1 5S.9 8 .9 8z' fill='none' stroke='black' stroke-width='1.6'/%3E%3Ccircle cx='8' cy='8' r='2.3'/%3E%3C/svg%3E")}
+.st.mergeable::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='4' cy='3' r='2'/%3E%3Ccircle cx='4' cy='13' r='2'/%3E%3Ccircle cx='12.2' cy='8.6' r='2'/%3E%3Cpath d='M4 4.5v7M4 5.2c0 3.4 3 3.4 6.4 3.4' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E")}
+.st.merged::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm3.4 4.2L7 10.4 4.5 8.1 3.4 9.3l3.7 3.3 5.5-6.4z'/%3E%3C/svg%3E")}
+.st.needs::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 .6L15.4 8 8 15.4.6 8zM7 3.8h2v5.4H7zm0 6.6h2v2H7z'/%3E%3C/svg%3E")}
+.st.gaveup::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5.2 1.4h5.6l3.8 3.8v5.6l-3.8 3.8H5.2l-3.8-3.8V5.2z' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M5.4 5.4l5.2 5.2m0-5.2l-5.2 5.2' stroke='black' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E")}
+.st.paused::before{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.3' y='2.4' width='3.3' height='11.2' rx='1'/%3E%3Crect x='9.4' y='2.4' width='3.3' height='11.2' rx='1'/%3E%3C/svg%3E")}
+.st.icon-only{gap:0}
+.st.icon-only>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.st.working::before{animation:st-pulse 1.8s ease-in-out infinite}
+@keyframes st-pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.st.working::before{animation:none}}
+
+/* ---- the stage bar: one segment per stage, in depends_on order, coloured by the stage's state */
+.stages{display:inline-flex;gap:2px;vertical-align:middle}
+.stages i{display:block;width:14px;height:6px;border-radius:2px;background:var(--st-queued-bg);
+  box-shadow:inset 0 0 0 1px var(--st-queued)}
+.stages i.merged{background:var(--st-merged);box-shadow:none}
+.stages i.working{background:var(--st-working);box-shadow:none}
+.stages i.reviewing{background:var(--st-reviewing);box-shadow:none}
+.stages i.mergeable{background:var(--st-mergeable);box-shadow:none}
+.stages i.needs{background:var(--st-needs);box-shadow:none}
+.stages i.gaveup{background:var(--st-gaveup);box-shadow:none}
+.stages i.paused{background:var(--st-paused);box-shadow:none}
+.stages i.waiting{background:transparent;box-shadow:inset 0 0 0 1px var(--st-waiting)}
+
+/* ---- sub-indicators. Not states: they explain one. */
+.chk{display:inline-flex;align-items:center;gap:.3em;font-size:max(.82em,11.5px);font-weight:600;white-space:nowrap}
+.chk::before{content:"";width:.62em;height:.62em;border-radius:2px;flex:none}
+.chk.green{color:var(--chk-green)}  .chk.green::before{background:var(--chk-green)}
+.chk.red{color:var(--chk-red)}      .chk.red::before{background:var(--chk-red)}
+.chk.unm{color:var(--chk-unm)}      .chk.unm::before{background:transparent;box-shadow:inset 0 0 0 1.5px var(--chk-unm)}
+.chk.none{color:var(--chk-none)}    .chk.none::before{background:transparent;box-shadow:inset 0 0 0 1px var(--chk-none);border-radius:50%}
+.flag-same{display:inline-block;font-size:max(.74em,11px);font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+  color:var(--flag-same);border:1px solid currentColor;border-radius:3px;padding:0 .35em;line-height:1.5}
+.spend-lc{color:var(--spend-lc);font-weight:600}
+.spend-lead{color:var(--spend-lead);font-weight:600}
+/* the "тобі" tag. Named .tag-you, never .you: the variants use .you as a modifier of their own blocks
+   (a ticker cell, a room cell, a board column), and a shared .you leaked into all of them (visual review, defect 1). */
+.tag-you{display:inline-block;font-size:max(.8em,11.5px);font-weight:700;letter-spacing:.02em;
+  background:var(--st-needs);color:var(--on-needs);border-radius:3px;padding:.05em .45em}
+
+/* buttons on a solid state colour take their text colour from the --on-* tokens */
+.on-go{background:var(--st-mergeable)!important;border-color:var(--st-mergeable)!important;color:var(--on-go)!important}
+
+/* a row of links that may be wider than a phone: it wraps, it never hides a page off-screen */
+@media (max-width:720px){ .wrap-m{flex-wrap:wrap!important;overflow:visible!important} }
+
+/* ---- health vocabulary (the Now view): ok / warn / down / unknown - shape and colour both differ */
+.hl{display:inline-flex;align-items:center;gap:.4em;font-weight:600;white-space:nowrap}
+.hl::before{content:"";width:.7em;height:.7em;flex:none}
+.hl.ok{color:var(--st-mergeable)}   .hl.ok::before{background:currentColor;border-radius:50%}
+.hl.warn{color:var(--st-needs)}     .hl.warn::before{background:currentColor;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.hl.down{color:var(--st-gaveup)}    .hl.down::before{background:currentColor;border-radius:1px}
+.hl.unk{color:var(--st-queued)}     .hl.unk::before{box-shadow:inset 0 0 0 1.5px currentColor;border-radius:50%}
+
+/* ---- a quota / budget meter: the filled part is what is LEFT, coloured by how much is left */
+.meter{display:inline-block;width:90px;height:7px;border-radius:2px;background:var(--st-queued-bg);
+  box-shadow:inset 0 0 0 1px var(--st-queued);position:relative;overflow:hidden;vertical-align:middle}
+.meter>i{position:absolute;left:0;top:0;bottom:0;width:var(--v);background:var(--st-mergeable)}
+.meter.low>i{background:var(--st-needs)} .meter.out>i{background:var(--st-gaveup)}
+.meter.used>i{background:var(--st-working)}
+
+/* ---- "ще N" folds: a real control that expands in place */
+details.fold>summary{list-style:none;cursor:pointer}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary .chev{display:inline-block;transition:transform .15s}
+details.fold[open]>summary .chev{transform:rotate(90deg)}
+
+/* ---- the after-answer state (shared/theme.js): sent, undo, then the card leaves */
+.answered [data-api]{opacity:.55}
+.answered [aria-pressed=true]{opacity:1;outline:3px solid var(--st-mergeable);outline-offset:1px}
+.answered-note{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--st-mergeable-bg);color:var(--ink,inherit);font-size:14px;line-height:1.45}
+.answered-note b{color:var(--st-mergeable)}
+.answered-note .undo{margin-left:6px;border:1px solid currentColor;background:none;color:inherit;border-radius:6px;padding:4px 10px;font:inherit;cursor:pointer}
+.answered-note .tg{display:block;font-size:12.5px;opacity:.9;margin-top:2px}
+.gone{transition:opacity .35s, transform .35s;opacity:0;transform:translateX(30px)}
+
+/* ---- the phone tab bar: the main pages under the thumb, always on screen */
+.tabbar{display:none}
+@media (max-width:720px){
+  header .nav{display:none!important}
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .tabbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:50;
+    background:var(--tab-bg,var(--panel,var(--card,var(--paper,#fff))));border-top:1px solid var(--tab-line,var(--line,var(--rule,#ccc)));
+    padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -4px 16px rgba(0,0,0,.12)}
+  .tabbar>a,.tabbar>details>summary{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:58px;
+    text-decoration:none;color:var(--dim,#555);font:600 12px/1.2 system-ui,-apple-system,Roboto,"Noto Sans",sans-serif;list-style:none;cursor:pointer;position:relative}
+  .tabbar>details>summary::-webkit-details-marker{display:none}
+  .tabbar>a[aria-current=page]{color:var(--ink,#000)}
+  .tabbar>a[aria-current=page]::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:currentColor}
+  .tabbar .ti{font-size:18px;line-height:1}
+  .tabbar .cnt{position:absolute;top:6px;left:calc(50% + 8px);font:700 11px/1 system-ui,sans-serif;padding:3px 5px;border-radius:999px;background:var(--st-needs);color:var(--on-needs)}
+  .tabbar .cnt.live{background:var(--st-working);color:var(--on-working)}
+  .tabbar details{position:relative}
+  .tabbar .sheet{position:absolute;right:6px;bottom:64px;min-width:220px;background:inherit;border:1px solid var(--tab-line,var(--line,#ccc));
+    border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:6px;display:grid;background:var(--tab-bg,var(--panel,var(--card,var(--paper,#fff))))}
+  .tabbar .sheet a,.tabbar .sheet button{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;text-decoration:none;
+    color:var(--ink,#000);font:15px system-ui,-apple-system,Roboto,"Noto Sans",sans-serif;background:none;border:0;text-align:left;cursor:pointer}
+}
+
+/* ---- touch: every control is at least 44 px (by input type, not only by width) */
+@media (pointer:coarse), (max-width:720px){
+  :where(a[href],button,summary,select,.chip-f){min-height:46px}
+  :where(a[href],button){display:inline-flex;align-items:center;justify-content:center;min-width:46px}
+  input[type=text],input[type=search],textarea{min-height:46px}
+  .b,.rv-btn,.btn-ghost,.theme,.lang,.chip-f,.rv-tool,.seg button,.seg2 button{min-height:46px!important;min-width:46px}
+  .proj,.capped,.qi{min-height:46px!important}
+}
+@media (hover:hover){ .b.opt:hover{filter:brightness(.97)} }
+
+/* ---- mock only: a button that would call an API names it */
+#mock-toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,140%);opacity:0;transition:.25s;
+  background:#111;color:#f3f3f3;font:12px/1.4 ui-monospace,"Cascadia Mono",Consolas,monospace;padding:8px 12px;
+  border-radius:6px;z-index:99;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:none}
+#mock-toast.show{transform:translate(-50%,0);opacity:1}

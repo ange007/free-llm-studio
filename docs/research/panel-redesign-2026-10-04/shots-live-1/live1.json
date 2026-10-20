@@ -1,0 +1,572 @@
+{
+ "measure": {
+  "now|desk|light": {
+   "over": 0,
+   "wide": [],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 2892
+  },
+  "inbox|desk|light": {
+   "over": 0,
+   "wide": [],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 4204
+  },
+  "now|p390|light": {
+   "over": 36,
+   "wide": [
+    "SPAN. r=419 «lane smart-reserve»",
+    "SPAN.v r=419 «1 з 2 ланок через nvidia_nim, »",
+    "SPAN.hl warn r=419 «1 з 2 ланок через nvidia_nim, »",
+    "SPAN. r=392 «lane vision»",
+    "SPAN.v r=392 «1 з 2 ланок через gemini, неза»",
+    "SPAN.hl warn r=392 «1 з 2 ланок через gemini, неза»"
+   ],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 5576
+  },
+  "inbox|p390|light": {
+   "over": 0,
+   "wide": [],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 6938
+  },
+  "now|p360|light": {
+   "over": 66,
+   "wide": [
+    "SPAN. r=419 «lane smart-reserve»",
+    "SPAN.v r=419 «1 з 2 ланок через nvidia_nim, »",
+    "SPAN.hl warn r=419 «1 з 2 ланок через nvidia_nim, »",
+    "SPAN. r=392 «lane vision»",
+    "SPAN.v r=392 «1 з 2 ланок через gemini, неза»",
+    "SPAN.hl warn r=392 «1 з 2 ланок через gemini, неза»"
+   ],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 5762
+  },
+  "inbox|p360|light": {
+   "over": 0,
+   "wide": [],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 7072
+  },
+  "now|desk|dark": {
+   "over": 0,
+   "wide": [],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 2892
+  },
+  "inbox|desk|dark": {
+   "over": 0,
+   "wide": [],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 4204
+  },
+  "now|p390|dark": {
+   "over": 36,
+   "wide": [
+    "SPAN. r=419 «lane smart-reserve»",
+    "SPAN.v r=419 «1 з 2 ланок через nvidia_nim, »",
+    "SPAN.hl warn r=419 «1 з 2 ланок через nvidia_nim, »",
+    "SPAN. r=392 «lane vision»",
+    "SPAN.v r=392 «1 з 2 ланок через gemini, неза»",
+    "SPAN.hl warn r=392 «1 з 2 ланок через gemini, неза»"
+   ],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 5576
+  },
+  "inbox|p390|dark": {
+   "over": 0,
+   "wide": [],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 6938
+  },
+  "now|p360|dark": {
+   "over": 66,
+   "wide": [
+    "SPAN. r=419 «lane smart-reserve»",
+    "SPAN.v r=419 «1 з 2 ланок через nvidia_nim, »",
+    "SPAN.hl warn r=419 «1 з 2 ланок через nvidia_nim, »",
+    "SPAN. r=392 «lane vision»",
+    "SPAN.v r=392 «1 з 2 ланок через gemini, неза»",
+    "SPAN.hl warn r=392 «1 з 2 ланок через gemini, неза»"
+   ],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 5736
+  },
+  "inbox|p360|dark": {
+   "over": 0,
+   "wide": [],
+   "low": [],
+   "small": [],
+   "lt44": 0,
+   "taps": [],
+   "pageH": 7072
+  }
+ },
+ "inter": {
+  "fresh_light_system_theme": "dark pref=dark",
+  "inbox_p390": {
+   "badges_before": [
+    "20",
+    "20"
+   ],
+   "sub_before": "20 карток. Тут лише те, де наступний крок твій. Відповідь у панелі закриває ту саму картку в Telegram.",
+   "ask_options": 2,
+   "ask_disabled": [
+    false,
+    false
+   ],
+   "opt_tap_ok": true,
+   "after_tap": {
+    "pressed": [
+     "true",
+     "false"
+    ],
+    "line": "Надіслано: Так, почати тестування та остаточне оформлення\nПовідомлення в Telegram буде оновлено.\nскасувати (9 с)",
+    "badges": [
+     "19",
+     "19"
+    ],
+    "undo_box": [
+     115,
+     46,
+     639
+    ]
+   },
+   "after_undo": {
+    "pressed": [
+     "false",
+     "false"
+    ],
+    "disabled": [
+     false,
+     false
+    ],
+    "line": "",
+    "toast": null,
+    "badges": [
+     "20",
+     "20"
+    ]
+   },
+   "posted_after_window": [],
+   "disabled_buttons": [
+    "повернути — title: з'явиться в наступному етапі",
+    "записати рішення — title: з'явиться в наступному етапі",
+    "повернути — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає",
+    "розбити — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає",
+    "розбити — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає",
+    "розбити — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає",
+    "розбити — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає"
+   ],
+   "card_kinds": [
+    "needs kind-ask",
+    "needs kind-changes",
+    "needs kind-changes",
+    "needs kind-verdict",
+    "needs kind-decision",
+    "needs kind-verdict",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup"
+   ],
+   "chips": [
+    "усі 20",
+    "Питання кімнат 1",
+    "Злиття 2",
+    "Рішення, вердикт, розбиття 3",
+    "Rig здався 14"
+   ],
+   "after_filter_cards": 1,
+   "confirm_dialog": "закрити rig-host-32-nothing-reboots-the-hypervisor Закрити rig-host-32-nothing-reboots-the-hypervisor? Файл піде в done/ з приміткою «закрито вручну». скасувати закрити",
+   "tabbar": {
+    "pos": "fixed",
+    "bottom": 844,
+    "h": 59,
+    "items": [
+     "◉ Зараз 14 98x58",
+     "◆ Потребує мене 20 98x58",
+     "☰ Проєкти 98x58",
+     "⋯ ще 98x58"
+    ],
+    "topnav_visible": true
+   },
+   "more_sheet": [
+    "рев'ю 206x46",
+    "стенд 206x46",
+    "провайдери 206x46",
+    "налаштування 206x46",
+    "канва 206x46",
+    "код 206x46",
+    "шлюз 206x46",
+    "тема: як у системі 206x46",
+    "EN 206x46"
+   ],
+   "last_control_under_bar": {
+    "last": "закрити",
+    "bottom": 712,
+    "bar_top": 785,
+    "hidden": false
+   }
+  },
+  "now_p390": {
+   "weather": "Rig працює, але нові кімнати не відкриваються. Живих кімнат: 14, 7 застрягли. автозапуск 2 збоїв таймери",
+   "why": "Автозапуск вимкнено\nПеремикач у /etc/rig-autodispatch.conf. the switch is off. Nothing else was read.\nчому саме так",
+   "health": "шлюз | canvas | автозапуск | відмовляє | знімок витрат | 2 хв | дзеркало конфігу | 2 хв | 2 збоїв таймери",
+   "rooms_shown": 14,
+   "rooms_head": "Кімнати\n14 живих · кільце — кроки цього прогону з 300",
+   "room_links": [
+    "/?cid=0cd140f3",
+    "/?cid=c262813d",
+    "/?cid=262ab040"
+   ],
+   "rings": [
+    "615 100",
+    "1188 100",
+    "122 41",
+    "982 100",
+    "67 22",
+    "374 100",
+    "44 15",
+    "1808 100",
+    "2716 100",
+    "1864 100",
+    "4121 100",
+    "3419 100",
+    "97 32",
+    "1817 100"
+   ],
+   "why_jump_queue_top": 78,
+   "more_tap_error": {
+    "at": [
+     373,
+     893
+    ],
+    "top": "SPAN.ti «⋯»",
+    "bar": {
+     "pos": "fixed",
+     "z": "50",
+     "top": 863
+    }
+   },
+   "more_ok": false,
+   "more_top_tap_error": {
+    "at": [
+     373,
+     893
+    ],
+    "top": "SPAN.ti «⋯»",
+    "bar": {
+     "pos": "fixed",
+     "z": "50",
+     "top": 863
+    }
+   },
+   "more_top_ok": false,
+   "bar_hit_by_scroll": [
+    "0:bar",
+    "600:bar",
+    "1200:bar",
+    "1800:bar",
+    "2400:bar",
+    "3000:bar"
+   ],
+   "plan": "Що робить rig\nДалі, за планом\n00:00\nквота OpenRouter free повернеться\n00:00\nквота Cloudflare AI повернеться\n00:00\nповернеться квота openrouter, rig перепланує маршрути\nЩойно\n04:14\nавтозапуск відмовив\n02:35\naudit: потрібна людина — pf-03-auth-billing-tariff-have-almost-no-tests\n02:27\nвідкрито кімнату vicus-prod-47-s1-manual-checkout-carries-hours",
+   "queue": "Черга\n0 готові · 0 тримаються · 0 виключено\nГотові — візьме, щойно звільниться місце\nпорожньо\nТримаються — чому\nпорожньо",
+   "quotas": "Квоти й запас\nOpenRouter free\nлишилось 0 з 1 000\nскидання о 00:00 UTC, через 19.7 год\nOpenRouter кредит\n−$0.20\nнижче порогу $1 — last-chance через OpenRouter закрито\nCloudflare AI\nлишилось 10 000 з 10 000\nскидання о 00:00 UTC, через 19.7 год\nчекає квоту openrouter\nповернеться о 00:00 UTC, через 19.7 год\nLane без запасу\nlane smart-reserve\n1 з 2 ланок через nvidia_nim, незалежних провайдерів: 2\nlane vision\n1 з 2 ланок через gemini, незалежних провайдерів: 2\nlane agent\n1 з 2 ланок через ollama_chat, незалежних провайдерів: 2\nlane cloud-fast\n1 з 2 ланок через groq, незалежних провайдерів: 2\nlane deep-review\n1 з 2 ланок через nvidia_nim, незалежних провайдерів: 2\nlane review-paid\n1 з 2 ланок через deep-review, незалежних провайдерів: 2\nlane snippet-fb4\n1 з 2 ланок через groq, незалежних провайдерів: 2\nlane review-fb3\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane code-fb2\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane reasoning-fb3\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane plan-fb5\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane strong-fb3\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane fast-fb5\n1 з 2 ланок через groq, незалежних провайдерів: 2\nlane review-static-fb4\n1 з 2 ланок через mistral, незалежних провайдерів: 2\nlane plan-paid\n1 з 2 ланок через gemini, незалежних провайдерів: 2\nlane bulk-fb5\n1 з 2 ланок через groq, незалежних провайдерів: 2\nlane arbiter\n1 з 2 ланок через gemini, незалежних провайдерів: 2\nlane lead-fb4\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nЗбої таймерів\nшлюз\n2\nmodel-",
+   "roomtexts": [
+    "pf-03-auth-billing-tariff-have-almost-no-tests помилка reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 615/300 0 викл. 83 хв",
+    "vicus-prod-47-no-checkout помилка reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 1188/300 785 викл. 424 відмов 24.7M 4.8 год",
+    "pie-js-13-svg-is-an-envelope-not-vectors застрягла 15 хв strong · nvidia_nim/moonshotai/kimi-k3 крок 122/300 0 викл. 0.5M 2.0 год",
+    "kontrl-ts-16e-vue-components-lang-ts помилка code · nvidia_nim/nvidia/nemotron-3-super-120b-a12b litellm.AuthenticationError: AuthenticationError: Litellm_proxyException - Authentication Error, Invalid proxy server token passed. Received API Key = ••• крок 982",
+    "рев'ю: pie-js-24-s15-add-image-object застрягла 268 хв службова strong · nvidia_nim/moonshotai/kimi-k3 крок 67/300 0 викл. 0.0M 62 хв",
+    "pie-js-12-s5-loader-double-decode помилка review · nvidia_nim/nvidia/nemotron-3-super-120b-a12b litellm.RateLimitError: Error code: 429 - {'error': {'message': 'litellm.RateLimitError: RateLimitError: OpenrouterException - {\"error\":{\"message\":\"Rate limit e кро",
+    "рев'ю: --- Рев'ю подивилось цю гілку й просить правок. Це не застрягла 335 хв службова strong · nvidia_nim/moonshotai/kimi-k3 крок 44/300 0 викл. 0.0M 28 хв",
+    "pf-03-auth-billing-tariff-have-almost-no-tests пауза reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 1808/300 970 викл. 405 відмов 31.6M 3.8 год",
+    "pie-js-25-the-desktop-e2e-suite-has-26-standing-failures пауза reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 2716/300 1 012 викл. 345 відмов 58.9M 72.8 год",
+    "vicus-e2e-60-twenty-eight-red-after-yesterdays-work пауза strong · nvidia_nim/moonshotai/kimi-k3 крок 1864/300 485 викл. 13 відмов 31.8M 67.5 год",
+    "pie-js-24-s15-add-image-object живе · 12 s тому reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 4121/300 1 499 викл. 501 відмов 85.2M 71.3 год",
+    "poster-gen-01-warnings-in-the-png живе · 48 s тому code · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 3419/300 1 821 викл. 863 відмов 100.8M 46.7 год",
+    "vicus-prod-47-s1-manual-checkout-carries-hours живе · 60 s тому reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 97/300 162 викл. 135 відмов 4.0M 75 хв",
+    "pie-js-24-s18-crisp-rendering-at-zoom-and-hidpi живе · 84 s тому review · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 1817/300 984 викл. 482 відмов 53.8M 77.9 год"
+   ],
+   "err": null
+  },
+  "inbox_p360": {
+   "badges_before": [
+    "20",
+    "20"
+   ],
+   "sub_before": "20 карток. Тут лише те, де наступний крок твій. Відповідь у панелі закриває ту саму картку в Telegram.",
+   "ask_options": 2,
+   "ask_disabled": [
+    false,
+    false
+   ],
+   "opt_tap_ok": true,
+   "after_tap": {
+    "pressed": [
+     "true",
+     "false"
+    ],
+    "line": "Надіслано: Так, почати тестування та остаточне оформлення\nПовідомлення в Telegram буде оновлено.\nскасувати (9 с)",
+    "badges": [
+     "19",
+     "19"
+    ],
+    "undo_box": [
+     115,
+     46,
+     661
+    ]
+   },
+   "after_undo": {
+    "pressed": [
+     "false",
+     "false"
+    ],
+    "disabled": [
+     false,
+     false
+    ],
+    "line": "",
+    "toast": null,
+    "badges": [
+     "20",
+     "20"
+    ]
+   },
+   "posted_after_window": [],
+   "disabled_buttons": [
+    "повернути — title: з'явиться в наступному етапі",
+    "записати рішення — title: з'явиться в наступному етапі",
+    "повернути — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає",
+    "розбити — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає",
+    "розбити — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає",
+    "розбити — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає",
+    "розбити — title: з'явиться в наступному етапі",
+    "продовжити — title: кімнати немає"
+   ],
+   "card_kinds": [
+    "needs kind-ask",
+    "needs kind-changes",
+    "needs kind-changes",
+    "needs kind-verdict",
+    "needs kind-decision",
+    "needs kind-verdict",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup",
+    "gaveup kind-gaveup"
+   ],
+   "chips": [
+    "усі 20",
+    "Питання кімнат 1",
+    "Злиття 2",
+    "Рішення, вердикт, розбиття 3",
+    "Rig здався 14"
+   ],
+   "after_filter_cards": 1,
+   "confirm_dialog": "закрити rig-host-32-nothing-reboots-the-hypervisor Закрити rig-host-32-nothing-reboots-the-hypervisor? Файл піде в done/ з приміткою «закрито вручну». скасувати закрити",
+   "tabbar": {
+    "pos": "fixed",
+    "bottom": 780,
+    "h": 59,
+    "items": [
+     "◉ Зараз 14 90x58",
+     "◆ Потребує мене 20 90x58",
+     "☰ Проєкти 90x58",
+     "⋯ ще 90x58"
+    ],
+    "topnav_visible": true
+   },
+   "more_sheet": [
+    "рев'ю 206x46",
+    "стенд 206x46",
+    "провайдери 206x46",
+    "налаштування 206x46",
+    "канва 206x46",
+    "код 206x46",
+    "шлюз 206x46",
+    "тема: як у системі 206x46",
+    "EN 206x46"
+   ],
+   "last_control_under_bar": {
+    "last": "закрити",
+    "bottom": 648,
+    "bar_top": 721,
+    "hidden": false
+   }
+  },
+  "now_p360": {
+   "weather": "Rig працює, але нові кімнати не відкриваються. Живих кімнат: 14, 7 застрягли. автозапуск 2 збоїв таймери",
+   "why": "Автозапуск вимкнено\nПеремикач у /etc/rig-autodispatch.conf. the switch is off. Nothing else was read.\nчому саме так",
+   "health": "шлюз | canvas | автозапуск | відмовляє | знімок витрат | 2 хв | дзеркало конфігу | 2 хв | 2 збоїв таймери",
+   "rooms_shown": 14,
+   "rooms_head": "Кімнати\n14 живих · кільце — кроки цього прогону з 300",
+   "room_links": [
+    "/?cid=0cd140f3",
+    "/?cid=c262813d",
+    "/?cid=262ab040"
+   ],
+   "rings": [
+    "615 100",
+    "1188 100",
+    "122 41",
+    "982 100",
+    "67 22",
+    "374 100",
+    "44 15",
+    "1808 100",
+    "2716 100",
+    "1864 100",
+    "4121 100",
+    "3419 100",
+    "97 32",
+    "1817 100"
+   ],
+   "why_jump_queue_top": 143,
+   "more_tap_error": {
+    "at": [
+     373,
+     894
+    ],
+    "top": "SPAN.ti «⋯»",
+    "bar": {
+     "pos": "fixed",
+     "z": "50",
+     "top": 864
+    }
+   },
+   "more_ok": false,
+   "more_top_tap_error": {
+    "at": [
+     373,
+     894
+    ],
+    "top": "SPAN.ti «⋯»",
+    "bar": {
+     "pos": "fixed",
+     "z": "50",
+     "top": 864
+    }
+   },
+   "more_top_ok": false,
+   "bar_hit_by_scroll": [
+    "0:bar",
+    "600:bar",
+    "1200:bar",
+    "1800:bar",
+    "2400:bar",
+    "3000:bar"
+   ],
+   "plan": "Що робить rig\nДалі, за планом\n00:00\nквота OpenRouter free повернеться\n00:00\nквота Cloudflare AI повернеться\n00:00\nповернеться квота openrouter, rig перепланує маршрути\nЩойно\n04:14\nавтозапуск відмовив\n02:35\naudit: потрібна людина — pf-03-auth-billing-tariff-have-almost-no-tests\n02:27\nвідкрито кімнату vicus-prod-47-s1-manual-checkout-carries-hours",
+   "queue": "Черга\n0 готові · 0 тримаються · 0 виключено\nГотові — візьме, щойно звільниться місце\nпорожньо\nТримаються — чому\nпорожньо",
+   "quotas": "Квоти й запас\nOpenRouter free\nлишилось 0 з 1 000\nскидання о 00:00 UTC, через 19.7 год\nOpenRouter кредит\n−$0.20\nнижче порогу $1 — last-chance через OpenRouter закрито\nCloudflare AI\nлишилось 10 000 з 10 000\nскидання о 00:00 UTC, через 19.7 год\nчекає квоту openrouter\nповернеться о 00:00 UTC, через 19.7 год\nLane без запасу\nlane smart-reserve\n1 з 2 ланок через nvidia_nim, незалежних провайдерів: 2\nlane vision\n1 з 2 ланок через gemini, незалежних провайдерів: 2\nlane agent\n1 з 2 ланок через ollama_chat, незалежних провайдерів: 2\nlane cloud-fast\n1 з 2 ланок через groq, незалежних провайдерів: 2\nlane deep-review\n1 з 2 ланок через nvidia_nim, незалежних провайдерів: 2\nlane review-paid\n1 з 2 ланок через deep-review, незалежних провайдерів: 2\nlane snippet-fb4\n1 з 2 ланок через groq, незалежних провайдерів: 2\nlane review-fb3\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane code-fb2\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane reasoning-fb3\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane plan-fb5\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane strong-fb3\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nlane fast-fb5\n1 з 2 ланок через groq, незалежних провайдерів: 2\nlane review-static-fb4\n1 з 2 ланок через mistral, незалежних провайдерів: 2\nlane plan-paid\n1 з 2 ланок через gemini, незалежних провайдерів: 2\nlane bulk-fb5\n1 з 2 ланок через groq, незалежних провайдерів: 2\nlane arbiter\n1 з 2 ланок через gemini, незалежних провайдерів: 2\nlane lead-fb4\n1 з 2 ланок через openrouter, незалежних провайдерів: 2\nЗбої таймерів\nшлюз\n2\nmodel-",
+   "roomtexts": [
+    "pf-03-auth-billing-tariff-have-almost-no-tests помилка reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 615/300 0 викл. 83 хв",
+    "vicus-prod-47-no-checkout помилка reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 1188/300 785 викл. 424 відмов 24.7M 4.8 год",
+    "pie-js-13-svg-is-an-envelope-not-vectors застрягла 15 хв strong · nvidia_nim/moonshotai/kimi-k3 крок 122/300 0 викл. 0.5M 2.0 год",
+    "kontrl-ts-16e-vue-components-lang-ts помилка code · nvidia_nim/nvidia/nemotron-3-super-120b-a12b litellm.AuthenticationError: AuthenticationError: Litellm_proxyException - Authentication Error, Invalid proxy server token passed. Received API Key = ••• крок 982",
+    "рев'ю: pie-js-24-s15-add-image-object застрягла 268 хв службова strong · nvidia_nim/moonshotai/kimi-k3 крок 67/300 0 викл. 0.0M 62 хв",
+    "pie-js-12-s5-loader-double-decode помилка review · nvidia_nim/nvidia/nemotron-3-super-120b-a12b litellm.RateLimitError: Error code: 429 - {'error': {'message': 'litellm.RateLimitError: RateLimitError: OpenrouterException - {\"error\":{\"message\":\"Rate limit e кро",
+    "рев'ю: --- Рев'ю подивилось цю гілку й просить правок. Це не застрягла 336 хв службова strong · nvidia_nim/moonshotai/kimi-k3 крок 44/300 0 викл. 0.0M 28 хв",
+    "pf-03-auth-billing-tariff-have-almost-no-tests пауза reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 1808/300 970 викл. 405 відмов 31.6M 3.8 год",
+    "pie-js-25-the-desktop-e2e-suite-has-26-standing-failures пауза reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 2716/300 1 012 викл. 345 відмов 58.9M 72.8 год",
+    "vicus-e2e-60-twenty-eight-red-after-yesterdays-work пауза strong · nvidia_nim/moonshotai/kimi-k3 крок 1864/300 485 викл. 13 відмов 31.8M 67.5 год",
+    "pie-js-24-s15-add-image-object живе · 30 s тому reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 4121/300 1 499 викл. 501 відмов 85.2M 71.3 год",
+    "poster-gen-01-warnings-in-the-png живе · 66 s тому code · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 3419/300 1 821 викл. 863 відмов 100.8M 46.7 год",
+    "vicus-prod-47-s1-manual-checkout-carries-hours живе · 78 s тому reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 97/300 162 викл. 135 відмов 4.0M 75 хв",
+    "pie-js-24-s18-crisp-rendering-at-zoom-and-hidpi живе · 2 хв тому review · nvidia_nim/nvidia/nemotron-3-super-120b-a12b крок 1817/300 984 викл. 482 відмов 53.8M 77.9 год"
+   ],
+   "err": null
+  },
+  "inbox_cards": [
+   "питання кімнати components/pie-js · кімната 94b176d9 47 год тому pie-js-04-pie-path-event 1 Так, почати тестування та остаточне оформлення 2 Зробити додаткові зміни або уточнення перед тестуванням надіслати",
+   "правки після рев'ю components/pie-js · кімната 977d7d89 4 д тому pie-js-13-svg-is-an-envelope-not-vectors Рев'ю просило правки, а кімната вже не працює. Кіл автофіксу: 0. рев'ю просило правки (кіл: 1) і схвалення не давало повернути дефекти злити попри рев'ю залишити гілку",
+   "правки після рев'ю vicus · кімната d26bb8f8 5 год тому vicus-e2e-60-twenty-eight-red-after-yesterdays-work Рев'ю просило правки, а кімната вже не працює. Кіл автофіксу: 1. рев'ю просило правки (кіл: 1) і схвалення не давало повернути дефекти злити попри рев'ю залишити гілку",
+   "вердикт components/pie-js 24 д тому pie-js-07-pack-licences Усі 4 пунктів позначено: прийняти чи повернути? прийняти й закрити повернути",
+   "рішення free-llm 18 д тому rig-host-32-nothing-reboots-the-hypervisor Задача чекає твого рішення. two deliberate reboots of serv1 that only the owner can schedule: one clean `reboot` to prove the watchdog survives it, and one `echo c > /proc/sysrq-trigger` w записати рішення запустити закрити",
+   "вердикт vicus 12 д тому vicus-arch-46-ta••• Усі 4 пунктів позначено: прийняти чи повернути? прийняти й закрити повернути",
+   "rig здався vicus 12 д тому vicus-settings-59-dotted-globalsettings-calls-return-null кімната вже працювала над цією задачею і лишила файл незмінним (told as 9a721b11) - room-outcome-audit: другий порожній прогін означає, що потрібна людина з чистої бази продовжити розбити закрити",
+   "rig здався kontrl 10 д тому kontrl-e2e-61-six-feature-specs-red кімната вже працювала над цією задачею і лишила файл незмінним (told as c0c54265) - room-outcome-audit: другий порожній прогін означає, що потрібна людина з чистої бази продовжити розбити закрити",
+   "rig здався libs/@foundation 5 д тому foundation-test-15-base-state-runs-only-beside-kontrl кімната вже працювала над цією задачею і лишила файл незмінним (told as 3be1fca4) - room-outcome-audit: другий порожній прогін означає, що потрібна людина з чистої бази продовжити розбити закрити",
+   "rig здався components/pie-js 5 д тому pie-js-12-a-template-is-not-a-document кімната вже працювала над цією задачею і лишила файл незмінним (told as d7f3fbf3) - room-outcome-audit: другий порожній прогін означає, що потрібна людина з чистої бази продовжити розбити закрити",
+   "rig здався components/pie-js 5 д тому pie-js-15-a-placed-object-is-a-dead-end кімната вже працювала над цією задачею і лишила файл незмінним (told as 66af1b11, retried as 0c6429f5) - room-outcome-audit: другий порожній прогін означає, що з чистої бази продовжити розбити закрити",
+   "rig здався libs/@foundation · кімната c3edc6c6 3 д тому foundation-test-12-theme-core-runs-only-beside-kontrl кімната вже працювала над цією задачею і лишила файл незмінним (told as c3edc6c6) - room-outcome-audit: другий порожній прогін означає, що потрібна людина кімната сказала done, але прогін не виміряно: libs/@foundation: theme-core: не дійшов прогін (зупинився раніше на іншому пакеті: base-state, червоний) з чи",
+   "rig здався libs/@foundation · кімната 3dc446e3 3 д тому foundation-i18n-15-locales-in-the-boot-bundle кімната вже працювала над цією задачею і лишила файл незмінним (told as b803a76e, retried as b803a76e) - room-outcome-audit: другий порожній прогін означає, що кімната сама каже: partial - Fixed the document.title showing raw keys issue during language switching by modifying base-state/i18n/utils.ts to call messagesR",
+   "rig здався libs/@foundation · кімната f63860d6 3 д тому foundation-test-13-app-kernel-startup-crash кімната вже працювала над цією задачею і лишила файл незмінним (told as f63860d6) - room-outcome-audit: другий порожній прогін означає, що потрібна людина рев'ю просило правки (кіл: 1) і схвалення не давало з чистої бази продовжити розбити закрити",
+   "rig здався libs/@foundation · кімната 79ddb4f4 38 год тому foundation-test-14-app-widgets-missing-vitest-and-vite кімната вже працювала над цією задачею і лишила файл незмінним (told as 79ddb4f4) - room-outcome-audit: другий порожній прогін означає, що потрібна людина кімната сама каже: partial - Moved vue-edit-form-inputs and vue-image-crop from peerDependencies (^0.3.0/^0.1.0, npm-published names causing the 404) i",
+   "rig здався kontrl · кімната cef83df6 3 год тому kontrl-ts-16e-vue-components-lang-ts кімната вже працювала над цією задачею і лишила файл незмінним (told as cef83df6) - room-outcome-audit: другий порожній прогін означає, що потрібна людина з чистої бази продовжити розбити закрити",
+   "rig здався vicus · кімната 4c985b71 2 год тому vicus-prod-47-s2-page-says-what-happens-next кімната вже працювала над цією задачею і лишила файл незмінним (told as 4c985b71) - room-outcome-audit: другий порожній прогін означає, що потрібна людина Implemented manual_driver_info toast text using approval_hours in Index.vue, added the key to both English and Ukrainian language files, and added a unit test asserting lang",
+   "rig здався vicus · кімната c262813d 12 хв тому vicus-prod-47-no-checkout кімната вже працювала над цією задачею і лишила файл незмінним (replaced as c8959f9b) - room-outcome-audit: другий порожній прогін означає, що потрібна людина рев'ю просило правки (кіл: 1) і схвалення не давало з чистої бази продовжити розбити закрити",
+   "rig здався libs/php-foundation · кімната 0cd140f3 5 хв тому pf-03-auth-billing-tariff-have-almost-no-tests кімната вже працювала над цією задачею і лишила файл незмінним (told as 92ef9061) - room-outcome-audit: другий порожній прогін означає, що потрібна людина рев'ю просило правки (кіл: 1) і схвалення не давало з чистої бази продовжити розбити закрити",
+   "rig здався vicus · кімната a8aba80b 2 хв тому vicus-prod-47-s1-manual-checkout-carries-hours кімната вже працювала над цією задачею і лишила файл незмінним (told as 15dc6fc6) - room-outcome-audit: другий порожній прогін означає, що потрібна людина з чистої бази продовжити розбити закрити"
+  ]
+ },
+ "posted": []
+}

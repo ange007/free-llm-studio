@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Проєкти · хроніка · free-llm</title>
+<link rel="stylesheet" href="../shared/states.css">
+<link rel="stylesheet" href="c.css">
+<script src="../shared/theme.js"></script>
+</head>
+<body>
+<header class="mast">
+  <div class="title">Хроніка<small>free-llm · 4 жовтня 2026 · 00:25 UTC</small></div>
+  <nav class="nav" aria-label="розділи">
+    <a href="now.html">Зараз <sup class="live">6</sup></a>
+    <a href="inbox.html">Потребує мене <sup data-badge="inbox">19</sup></a>
+    <a href="projects.html" aria-current="page">Проєкти</a>
+    <a href="task.html">Задача</a>
+    <a href="#">Стенд</a>
+  </nav>
+  <button class="theme" data-theme-toggle>тема: <span data-theme-label></span></button>
+</header>
+<main>
+  <p class="lede">За останні 12 годин rig провів <b>11 кімнат</b> у 6 проєктах, розбив <b>vicus-prod-47</b> на етапи й двічі перемкнув моделі через квоти. Злиттів не було. До 03:00 він сам зіллє <b>pie-js-15-s3</b>, повторить <b>kontrl-ts-16e</b> і відновить <b>pie-js-24-s18</b>. <a href="inbox.html">19 справ чекають на тебе.</a></p>
+
+  <div class="tl" aria-label="доріжки задач за 12 годин і 3 години вперед">
+    <div class="axis"><div></div><div class="scale">
+      <span class="tick" style="left:0%;transform:none">12:25</span><span class="tick" style="left:17.2%">15:00</span><span class="tick" style="left:37.2%">18:00</span>
+      <span class="tick" style="left:57.2%">21:00</span><span class="tick" style="left:77.2%">00:00</span><span class="tick now" style="left:80%">зараз</span><span class="tick" style="left:97.2%">03:00</span></div></div>
+
+    <div class="trk proj"><div class="lab">components/pie-js</div><div class="lane" style="height:30px"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span></div></div>
+
+    <div class="trk"><div class="lab"><a href="task.html">pie-js-15-s3-render-hook-consumers</a><small><span class="st mergeable">зіллється сама о 00:37</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-mergeable" style="left:79.9%;width:1.4%"></span>
+        <span class="ev c-mergeable" style="left:79.9%" tabindex="0"><span class="st mergeable icon-only"><span>перевірка</span></span><span class="tip">00:24 перевірка зелена · 528 passed</span></span>
+        <span class="ev c-merged fut" style="left:81.3%" tabindex="0"><span class="st merged icon-only"><span>злиття</span></span><span class="tip">00:37 автозлиття в future</span></span></div></div>
+
+    <div class="trk"><div class="lab"><a href="task.html">pie-js-13-svg-is-an-envelope-not-vectors</a><small><span class="st working">3-тя кімната, 9 хв</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-working" style="left:47.2%;width:32.1%;opacity:.45"><span class="tx">0877cd56 · review</span></span>
+        <span class="ev c-reviewing" style="left:78.5%" tabindex="0"><span class="st reviewing icon-only"><span>рев'ю</span></span><span class="tip">00:12 рев'ю: правки · validate-fail</span></span>
+        <span class="seg c-working" style="left:79%;width:1%"></span></div></div>
+
+    <div class="trk"><div class="lab"><a href="task.html">pie-js-25-the-desktop-e2e-suite…</a><small><span class="st reviewing">рев'ю, раунд 2</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-working" style="left:0%;width:69%;opacity:.45"><span class="tx">← dc8598cc · reasoning</span></span>
+        <span class="ev c-lc" style="left:69%" tabindex="0"><span class="st paused icon-only"><span>чистий раунд</span></span><span class="tip">22:46 чистий раунд: lane_switch · code → reasoning (квота)</span></span>
+        <span class="seg c-working" style="left:69%;width:8.1%"><span class="tx">a8d917b9</span></span>
+        <span class="ev c-reviewing" style="left:77.1%" tabindex="0"><span class="st reviewing icon-only"><span>рев'ю</span></span><span class="tip">23:59 рев'ю r1: blocker — dummy pie-element.js</span></span>
+        <span class="seg c-reviewing" style="left:79.1%;width:.9%"></span></div></div>
+
+    <div class="trk"><div class="lab"><a href="task.html">pie-js-24-s15-add-image-object</a><small><span class="stages"><i class="working"></i><i class="waiting"></i><i class="waiting"></i><i class="waiting"></i><i class="waiting"></i></span> s1 працює</small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-working" style="left:0%;width:47.8%;opacity:.45"><span class="tx">← 6f0a390a · 300 кроків</span></span>
+        <span class="ev c-lead" style="left:47.8%" tabindex="0"><span class="st waiting icon-only"><span>розбито</span></span><span class="tip">19:35 lead розбив на 5 етапів</span></span>
+        <span class="seg c-working" style="left:56.1%;width:23.9%"><span class="tx">s1 · reasoning</span></span>
+        <span class="ev c-lc" style="left:69%" tabindex="0"><span class="st paused icon-only"><span>перемикання</span></span><span class="tip">22:47 рев'ю: review → reasoning (квота)</span></span></div></div>
+
+    <div class="trk"><div class="lab"><a href="task.html">pie-js-24-s18-crisp-rendering…</a><small><span class="st paused">пауза до 02:00</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-working" style="left:0%;width:69.5%;opacity:.45"><span class="tx">← review · 673 викл.</span></span>
+        <span class="ev c-gaveup" style="left:69.5%" tabindex="0"><span class="st gaveup icon-only"><span>помилка</span></span><span class="tip">22:51 429 · квота review</span></span>
+        <span class="seg c-paused ghost" style="left:69.5%;width:21%"><span class="tx">квота review</span></span>
+        <span class="ev c-working fut" style="left:90.5%" tabindex="0"><span class="st working icon-only"><span>старт</span></span><span class="tip">02:00 піде сама</span></span></div></div>
+
+    <div class="trk"><div class="lab"><a href="task.html">pie-js-24-s13-strokes-become-objects</a><small><span class="st reviewing">рев'ю r3 замовлено</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-working" style="left:0%;width:51.9%;opacity:.45"><span class="tx">← 566f9185</span></span>
+        <span class="ev c-gaveup" style="left:51.9%" tabindex="0"><span class="st gaveup icon-only"><span>помилка</span></span><span class="tip">20:12 error · рев'ю r2 правки</span></span>
+        <span class="seg c-working" style="left:52.5%;width:6%"><span class="tx">7bf1a704</span></span>
+        <span class="ev c-reviewing fut" style="left:81%" tabindex="0"><span class="st reviewing icon-only"><span>рев'ю</span></span><span class="tip">≈00:35 рев'ю r3 · review-static</span></span></div></div>
+
+    <div class="trk proj"><div class="lab">vicus</div><div class="lane" style="height:30px"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span></div></div>
+    <div class="trk"><div class="lab"><a href="task.html">vicus-prod-47-no-checkout</a><small><span class="stages"><i class="needs"></i><i class="waiting"></i><i class="waiting"></i></span> s1 питає тебе</small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-gaveup" style="left:58.3%;width:5.8%;opacity:.6"><span class="tx">c262813d · plan</span></span>
+        <span class="ev c-gaveup" style="left:64.1%" tabindex="0"><span class="st gaveup icon-only"><span>здалася</span></span><span class="tip">error · no-commits</span></span>
+        <span class="ev c-lead" style="left:65.4%" tabindex="0"><span class="st waiting icon-only"><span>розбито</span></span><span class="tip">22:02 lead розбив на 3 етапи · $0.00</span></span>
+        <span class="seg c-working" style="left:75.5%;width:3.8%"><span class="tx">s1 c8959f9b</span></span>
+        <span class="seg c-needs" style="left:79.3%;width:.7%"></span>
+        <span class="ev c-needs" style="left:79.3%" tabindex="0"><span class="st needs icon-only"><span>питання</span></span><span class="tip">00:19 питає про драйвер manual</span></span>
+        <span class="seg c-needs ghost" style="left:80%;width:2%"></span>
+        <span class="ev c-needs fut" style="left:82%" tabindex="0"><span class="st needs icon-only"><span>відповідь за замовчуванням</span></span><span class="tip">00:43 візьме відповідь за замовчуванням</span></span></div></div>
+    <div class="trk"><div class="lab"><a href="task.html">vicus-e2e-60-twenty-eight-red…</a><small><span class="st gaveup">rig здався о 23:34</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-working" style="left:0%;width:58.5%;opacity:.45"><span class="tx">← strong · 485 викл.</span></span>
+        <span class="ev c-paused" style="left:58.5%" tabindex="0"><span class="st paused icon-only"><span>пауза</span></span><span class="tip">21:12 пауза · 20 спроб / 6 год</span></span>
+        <span class="seg c-working" style="left:66%;width:8.3%"><span class="tx">d26bb8f8</span></span>
+        <span class="ev c-gaveup" style="left:74.3%" tabindex="0"><span class="st gaveup icon-only"><span>здався</span></span><span class="tip">23:34 зупинилась без звіту → здався</span></span></div></div>
+
+    <div class="trk proj"><div class="lab">інші</div><div class="lane" style="height:30px"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span></div></div>
+    <div class="trk"><div class="lab"><a href="task.html">poster-gen-01-warnings-in-the-png</a><small><span class="st working">автофікс #3 · тиша 11 хв</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="ev c-lc" style="left:66%" tabindex="0"><span class="st paused icon-only"><span>перемикання</span></span><span class="tip">22:19 reasoning → code (квота)</span></span>
+        <span class="seg c-working" style="left:66.1%;width:12.6%"><span class="tx">d994f9b3 · strong</span></span>
+        <span class="seg c-working quiet" style="left:78.7%;width:1.3%"></span></div></div>
+    <div class="trk"><div class="lab"><a href="task.html">kontrl-ts-16e-vue-components-lang-ts</a><small><span class="st working">повтор о 00:40</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-working" style="left:0%;width:72.8%;opacity:.45"><span class="tx">← cef83df6 · code</span></span>
+        <span class="ev c-gaveup" style="left:72.8%" tabindex="0"><span class="st gaveup icon-only"><span>помилка</span></span><span class="tip">23:20 error · 429</span></span>
+        <span class="ev c-working fut" style="left:81.7%" tabindex="0"><span class="st working icon-only"><span>повтор</span></span><span class="tip">00:40 повтор #1</span></span></div></div>
+    <div class="trk"><div class="lab"><a href="task.html">pf-03-auth-billing-tariff…</a><small><span class="st needs">просить дозволу</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="seg c-working" style="left:65.5%;width:14.3%"><span class="tx">92ef9061 · reasoning</span></span>
+        <span class="ev c-needs" style="left:79.8%" tabindex="0"><span class="st needs icon-only"><span>дозвіл</span></span><span class="tip">00:23 composer require</span></span></div></div>
+    <div class="trk"><div class="lab"><a href="task.html">foundation-test-13-app-kernel…</a><small><span class="st mergeable">чекає твого злиття 3 год</span></small></div>
+      <div class="lane"><span class="futurezone" style="left:80%"></span><span class="nowline" style="left:80%"></span>
+        <span class="ev c-mergeable" style="left:60%" tabindex="0"><span class="st mergeable icon-only"><span>умови злиття</span></span><span class="tip">21:25 умови злиття виконані</span></span>
+        <span class="seg c-needs ghost" style="left:60%;width:20%"><span class="tx">чекає на тебе</span></span></div></div>
+  </div>
+  <div class="legend">
+    <span style="--c:var(--st-working)"><i></i>кімната працює</span><span style="--c:var(--st-reviewing)"><i></i>рев'ю</span><span style="--c:var(--st-needs)"><i></i>чекає тебе</span>
+    <span style="--c:var(--st-paused)"><i style="background:none;border:1.5px dashed var(--c)"></i>пауза / очікування</span><span>смугаста зона — заплановане rig</span><span>наведи або торкнись позначки — подія</span>
+  </div>
+
+  <h2>Без подій за 12 годин <small>31 задача, за станом</small></h2>
+  <div class="quietlist">
+    <section><h3><span class="st needs"></span>потребує мене · 7</h3><p>pie-js-07 · pie-js-21 · pie-js-22 · kontrl-prod-28 · rig-host-32 · rig-model-63 · vicus-arch-46</p></section>
+    <section><h3><span class="st gaveup"></span>rig здався · 8</h3><p>pie-js-04 · pie-js-12-s2 · foundation-i18n-15 · foundation-test-12 · foundation-test-14 · foundation-test-15 · vicus-settings-59 · kontrl-e2e-61</p></section>
+    <section><h3><span class="st waiting"></span>чекає · 11</h3><p>pie-js-12-s3 ← s2 ✕ · pie-js-12-s4 · pie-js-24-s14 · s15-s2…s5 · s16 · s17 · vicus-prod-47-s2 · s3</p></section>
+    <section><h3><span class="st paused"></span>пауза · 1</h3><p>pie-js-12-s5 — пауза власника</p></section>
+    <section><h3><span class="st queued"></span>в черзі · 1</h3><p>rig-model-04 — репо rig, запускає людина</p></section>
+    <section><h3><span class="ico-umbrella" style="color:var(--dim)"></span>парасольки · 3</h3><p>pie-js-12 (1/5) · pie-js-14 (8/10) · pie-js-15 (2/3)</p></section>
+  </div>
+</main>
+<nav class="tabbar" aria-label="розділи">
+  <a href="now.html"><span class="ti" aria-hidden="true">◉</span>Зараз<span class="cnt live">6</span></a>
+  <a href="inbox.html"><span class="ti" aria-hidden="true">◆</span>Потребує мене<span class="cnt" data-badge="inbox">19</span></a>
+  <a href="projects.html" aria-current="page"><span class="ti" aria-hidden="true">☰</span>Проєкти</a>
+  <details><summary><span class="ti" aria-hidden="true">⋯</span>ще</summary><div class="sheet">
+    <a href="task.html">Задача</a><a href="#">Стенд</a><a href="#">Провайдери</a><a href="#">Налаштування</a>
+    <button type="button" data-theme-toggle>тема: <span data-theme-label></span></button><button type="button">мова: uk · en</button></div></details>
+</nav>
+</body>
+</html>

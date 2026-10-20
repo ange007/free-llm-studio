@@ -1,0 +1,101 @@
+/* Variant D - «Гібрид» = B «Дошка» plus what B was missing. It loads ../variant-b/b.css first and keeps B's look:
+   paper, cards, whitespace, the humanist face. Everything below is an addition, in B's own visual language. */
+
+/* ---- 1. Projects: one card per project, one row component for every task.
+   The row is a link as a whole (an overlay <a class="rowlink">); in-row buttons sit above it. */
+.proj-card{background:var(--card);border-radius:14px;box-shadow:var(--shadow);margin:0 0 16px;overflow:hidden}
+.proj-card>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 18px;min-height:52px}
+.proj-card>summary::-webkit-details-marker{display:none}
+.proj-card>summary .chev,.m7>summary .chev,.trfold>summary .chev{display:inline-block;transition:transform .15s;color:var(--dim)}
+.proj-card[open]>summary>.chev,.m7[open]>summary .chev,.trfold[open]>summary .chev{transform:rotate(90deg)}
+.proj-card>summary h2{margin:0;font-size:19px}
+.proj-card>summary .cnts{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13.5px;color:var(--dim)}
+.proj-card>summary .cnts .st{font-weight:600}
+.proj-card>summary .tag-you{margin-left:auto}
+
+.trow{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr) auto;grid-template-areas:"ic main side" "ic gate gate" "ic act act";
+  gap:2px 12px;padding:10px 18px;border-top:1px solid var(--line);align-items:start;min-height:44px}
+.trow:hover{background:var(--press)}
+.trow .ic{grid-area:ic;margin-top:3px}
+.trow .main{grid-area:main;min-width:0}
+.trow .gate-line{grid-area:gate}
+.trow .side{grid-area:side;text-align:right;font-size:12.5px;color:var(--dim);white-space:nowrap}
+.trow .inrow{grid-area:act;position:relative;z-index:2;margin-top:4px}
+.trow .tid{font-family:var(--f-d);font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.trow .rs{font-size:14.5px;line-height:1.35;margin-top:1px}
+.trow .rs.meta{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:12.5px;color:var(--dim);align-items:center}
+.rowlink{position:absolute;inset:0;z-index:1;border-radius:inherit}
+.rowlink:focus-visible{outline:3px solid var(--st-working);outline-offset:-3px}
+.trow.mine{box-shadow:inset 4px 0 0 var(--st-needs)} .trow.mine.red{box-shadow:inset 4px 0 0 var(--st-gaveup)}
+.trow.umb{background:color-mix(in srgb,var(--bg2) 45%,transparent)}
+.trow.stage{padding-left:46px}
+.trow.stage::before{content:"";position:absolute;left:28px;top:0;bottom:0;border-left:2px dotted var(--line2)}
+.trow .stages i{width:18px;height:8px;border-radius:3px}
+.trfold>summary.trow{list-style:none;cursor:pointer;color:var(--dim);grid-template-areas:"ic main"}
+.trfold>summary.trow .tid{font-weight:400}
+.trfold>summary::-webkit-details-marker{display:none}
+
+/* ---- 2. "Why not merged" in one line that wraps as text, never as columns */
+.gate-line{display:block;font-size:12.5px;margin-top:3px;color:var(--dim);line-height:1.35}
+.gate-line::before{content:"умови злиття: ";font-weight:600}
+.gate-line.none::before{content:""}
+.gate-line b{display:inline}
+.gate-line.no b{color:var(--st-gaveup)} .gate-line.ok b{color:var(--st-mergeable)} .gate-line.na b{color:var(--dim);font-weight:600}
+
+.m7{border-top:1px solid var(--line)}
+.m7>summary{list-style:none;cursor:pointer;padding:9px 18px;font-size:13.5px;color:var(--dim);min-height:44px;display:flex;align-items:center;gap:6px}
+.m7>summary::-webkit-details-marker{display:none}
+.m7 .trow .tid{color:var(--dim)}
+div.m7.none{padding:12px 18px;font-size:13.5px;color:var(--dim)}
+
+.viewbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px}
+.viewbar .sp{flex:1}
+.seg2{display:inline-flex;background:var(--card);border-radius:999px;box-shadow:var(--shadow);padding:3px}
+.seg2 button{border:0;background:none;border-radius:999px;padding:6px 14px;cursor:pointer;color:var(--dim);font-size:13.5px}
+.seg2 button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+
+/* ---- the compact table (desk default): the same rows, 44 px, two lines, columns for gate and age */
+.dense .trow{grid-template-columns:22px minmax(0,1.6fr) minmax(0,1.2fr) 120px;grid-template-areas:"ic main gate side";
+  padding:4px 18px;align-items:center;gap:0 14px;min-height:44px}
+.dense .trow .tid{font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dense .trow .rs{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+.dense .trow .gate-line{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dense .trow .gate-line::before{content:""}
+.dense .trow .ic{margin:0}
+.dense .trow .inrow{grid-area:side;margin:0;justify-self:start}
+.dense .trow:has(.inrow) .side{display:none}
+.dense .trow.stage{padding-left:40px} .dense .trow.stage::before{left:26px}
+.dense .trow .inrow .b{padding:3px 10px;font-size:12.5px}
+.dense .trfold>summary.trow{grid-template-areas:"ic main"}
+.dense .cols-h{display:grid}
+.cols-h{display:none;grid-template-columns:22px minmax(0,1.6fr) minmax(0,1.2fr) 120px;gap:0 14px;padding:6px 18px;font-size:12.5px;color:var(--dim);border-top:1px solid var(--line)}
+
+/* ---- 3. Now: C's plain-language summary on top; plan and recent history as two lists */
+.weather{font-family:"Sitka Text","Iowan Old Style","Charter","Noto Serif","Droid Serif",Georgia,serif;font-size:19px;line-height:1.5;
+  max-width:78ch;margin:0 0 14px}
+.weather .hl{font-family:var(--f);font-size:16px}
+.act-h{font-size:12.5px;color:var(--dim);margin:8px 0 2px;font-weight:600}
+.q-h{font-size:12.5px;color:var(--dim);margin:10px 0 2px;font-weight:600}
+
+/* ---- 4. task page */
+.gate-card .k{color:var(--dim)}
+.lang{border:1px solid var(--line2);border-radius:999px;padding:5px 10px;color:var(--dim);font-size:13px;background:none}
+
+@media (max-width:720px){
+  /* phone row: id, «тобі» and age on one line; then the reason and the gate reason, one line each (< ~70 px) */
+  .trow,.dense .trow{grid-template-columns:20px minmax(0,1fr) auto;grid-template-areas:"ic main side" "ic gate gate" "ic act act";padding:8px 12px;gap:0 10px;align-items:start}
+  .trow .tid,.dense .trow .tid{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+  .trow .rs,.dense .trow .rs{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .trow .gate-line,.dense .trow .gate-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+  .trow .side{grid-row:1;align-self:start;font-size:12px}
+  .trow .rs.meta{flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+  /* in-row actions live on the inbox card and the task page on a phone, so a row stays two lines */
+  .trow .inrow{display:none}
+  .trow.stage,.dense .trow.stage{padding-left:30px} .trow.stage::before,.dense .trow.stage::before{left:18px}
+  .proj-card>summary{padding:10px 12px}
+  .proj-card>summary .tag-you{margin-left:0}
+  .m7>summary{padding:9px 12px}
+  .weather{font-size:17px}
+  .viewbar .seg2,.cols-h{display:none!important}
+  .lang{display:none}
+}

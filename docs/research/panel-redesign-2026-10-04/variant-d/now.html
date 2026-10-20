@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Зараз · гібрид · free-llm</title>
+<link rel="stylesheet" href="../shared/states.css">
+<link rel="stylesheet" href="../variant-b/b.css">
+<link rel="stylesheet" href="d.css">
+<script src="../shared/theme.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><i><b style="background:var(--st-needs)"></b><b style="background:var(--st-working)"></b><b style="background:var(--st-waiting)"></b><b style="background:var(--st-merged)"></b></i>гібрид</div>
+  <nav class="nav" aria-label="розділи">
+    <a href="now.html" aria-current="page">Зараз <span class="n live">6</span></a>
+    <a href="inbox.html">Потребує мене <span class="n" data-badge="inbox">19</span></a>
+    <a href="projects.html">Проєкти</a>
+    <a href="task.html">Задача</a>
+    <a href="#">Стенд</a>
+    <a href="#">Провайдери</a>
+    <a href="#">Налаштування</a>
+  </nav>
+  <button class="lang" style="margin-left:auto" aria-label="мова інтерфейсу">uk · en</button>
+  <button class="theme" style="margin-left:0" data-theme-toggle>◐ <span data-theme-label></span></button>
+</header>
+<main>
+  <h1>Зараз</h1>
+  <p class="sub">Що відбувається і як воно працює. Це перша сторінка панелі. 00:25 UTC, оновлюється кожні 15 с.</p>
+
+  <p class="weather"><b>Rig працює, але нові кімнати не відкриваються:</b> автозапуск зайняв 3 lane при ліміті 2. Шість кімнат живі, дві з них чекають на тебе, одна мовчить 11 хвилин.
+    <span class="hl ok">шлюз</span> і <span class="hl ok">canvas</span> працюють; <span class="hl warn">OpenRouter free</span> 263 з 1000 до 00:00 UTC; <span class="hl down">4 таймери</span> впали.</p>
+  <div class="whycard" role="status">
+    <span class="st needs" style="font-size:22px"></span>
+    <div><div class="big1">Нові кімнати не відкриваються</div><div style="color:var(--dim)">Усі lane, які можна автозапуску, зайнято 3 при ліміті 2. Готові 2 задачі чекають місця. Ще 19 задач стоять на тобі, 11 — на інших задачах.</div></div>
+    <a class="b" href="#queue" style="margin-left:auto">чому саме так</a>
+  </div>
+
+  <div class="healthrow" aria-label="здоров'я">
+    <span class="h"><span class="hl ok">шлюз</span><small>з 00:15</small></span>
+    <span class="h"><span class="hl ok">canvas</span><small>4 год</small></span>
+    <span class="h"><span class="hl ok">Telegram</span><small>1 год</small></span>
+    <span class="h"><span class="hl warn">автозапуск</span><small>відмовляє</small></span>
+    <span class="h"><span class="hl down">4 таймери впали</span></span>
+    <span class="h"><span class="hl warn">NFS</span><small>57 збоїв за добу</small></span>
+    <span class="h"><span class="hl warn">диск apphost</span><small>83%</small></span>
+  </div>
+
+  <div class="group" style="margin-top:4px"><h2>Кімнати</h2><span class="cnt">6 живих · 1 службова застрягла · кільце = кроки цього прогону з 300</span></div>
+  <div class="roomgrid">
+    <article class="card needs roomcard"><div class="in">
+      <div class="top2"><div class="ring" style="--c:var(--st-needs);--p:47" data-l="140"></div>
+        <div style="min-width:0"><div class="tt" style="margin:0"><a href="task.html">vicus-prod-47-s1</a></div><span class="st needs" style="font-size:13px">чекає тебе 6 хв · питання</span></div></div>
+      <div class="doing">ask_user_v2 → драйвер manual: активувати одразу?</div>
+      <div class="meta"><span class="pill">reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span><span>433 викл.</span><span>14.0M</span><span>41 хв</span></div>
+      <div class="acts"><a class="b pri" href="inbox.html">відповісти</a></div>
+    </div></article>
+    <article class="card needs roomcard"><div class="in">
+      <div class="top2"><div class="ring" style="--c:var(--st-needs);--p:63" data-l="190"></div>
+        <div style="min-width:0"><div class="tt" style="margin:0"><a href="task.html">pf-03-auth-billing…</a></div><span class="st needs" style="font-size:13px">чекає тебе 2 хв · дозвіл</span></div></div>
+      <div class="doing">composer require --dev mockery/mockery:^1.6</div>
+      <div class="meta"><span class="pill">reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span><span>493 викл.</span><span>2.1 год</span></div>
+      <div class="acts"><button type="button" class="b go" data-api="POST /api/confirm {cid:92ef9061, accept:true}">дозволити</button><button type="button" class="b warn" data-api="POST /api/confirm {cid:92ef9061, accept:false, reason}">відмовити</button></div>
+    </div></article>
+    <article class="card working roomcard"><div class="in">
+      <div class="top2"><div class="ring" style="--c:var(--st-working);--p:71" data-l="212"></div>
+        <div style="min-width:0"><div class="tt" style="margin:0"><a href="task.html">pie-js-24-s15-s1</a></div><span class="st working" style="font-size:13px">живе · 8 с тому</span></div></div>
+      <div class="doing">редагує packages/plugin-image/src/asset-table.ts</div>
+      <div class="meta"><span class="pill">reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span><span>крок 212/300</span><span>2 коміти</span><span>3.4 год</span></div>
+    </div></article>
+    <article class="card working roomcard"><div class="in">
+      <div class="top2"><div class="ring" style="--c:var(--st-working);--p:20" data-l="61"></div>
+        <div style="min-width:0"><div class="tt" style="margin:0"><a href="task.html">pie-js-13-svg-is-an-envelope</a></div><span class="st working" style="font-size:13px">живе · 3 с тому</span></div></div>
+      <div class="doing">npx vitest run packages/core/src/svg</div>
+      <div class="meta"><span class="pill">code · openrouter/openrouter/free</span><span>крок 61/300</span><span>9 хв</span></div>
+    </div></article>
+    <article class="card waiting roomcard"><div class="in">
+      <div class="top2"><div class="ring" style="--c:var(--st-waiting);--p:44" data-l="132"></div>
+        <div style="min-width:0"><div class="tt" style="margin:0"><a href="task.html">poster-gen-01</a></div><span class="st waiting" style="font-size:13px">тиша 11 хв</span></div></div>
+      <div class="doing">чекає відповіді nvidia_nim/moonshotai/kimi-k3 (~110 с на крок) · без події ще 4 хв — і вважатиметься застряглою</div>
+      <div class="meta"><span class="pill">code → strong · nvidia_nim/moonshotai/kimi-k3</span><span>автофікс #3</span></div>
+    </div></article>
+    <article class="card working roomcard"><div class="in">
+      <div class="top2"><div class="ring" style="--c:var(--st-working);--p:0" data-l="0"></div>
+        <div style="min-width:0"><div class="tt" style="margin:0"><a href="task.html">kontrl-ts-16e</a></div><span class="st working" style="font-size:13px">повтор #1 о 00:40</span></div></div>
+      <div class="doing">остання помилка: 429 free-models-per-day</div>
+      <div class="meta"><span class="pill">code · openrouter/openrouter/free</span><span>282 / 572 відмовлено</span></div>
+    </div></article>
+    <article class="card gaveup roomcard"><div class="in">
+      <div class="top2"><div class="ring" style="--c:var(--st-gaveup);--p:22" data-l="67"></div>
+        <div style="min-width:0"><div class="tt" style="margin:0">рев'ю · pie-js-24-s15</div><span class="st gaveup" style="font-size:13px">застрягла 38 хв · службова</span></div></div>
+      <div class="doing">canvas каже stuck і не лишила події помилки</div>
+      <div class="acts"><button class="b" data-api="room delete + review">перезапустити рев'ю</button></div>
+    </div></article>
+  </div>
+
+  <p class="sub" style="margin:10px 0 0">Службові кімнати (рев'юери, scout) показані лише застряглі або з помилкою. <button class="chip-f" aria-pressed="false">показати всі службові · 3</button> Пороги: «тиша» після 2 хв, «застрягла» після 15 хв; для повільних lane (lead, strong) — довші, у налаштуваннях lane.</p>
+  <div class="three">
+    <article class="card sec"><div class="in">
+      <h2>Що робить rig</h2>
+      <div class="act-h">Далі, за планом</div>
+      <div class="act fut"><span class="t">00:37</span><span>автозлиття pie-js-15-s3 <button class="b" style="padding:2px 8px;font-size:12px" data-api="automerge_stop">стоп</button></span></div>
+      <div class="act fut"><span class="t">00:40</span><span>повтор kontrl-ts-16e</span></div>
+      <div class="act fut"><span class="t">00:43</span><span>c8959f9b візьме відповідь за замовчуванням</span></div>
+      <div class="act fut"><span class="t">02:00</span><span>повернеться квота review, і pie-js-24-s18 піде</span></div>
+      <div class="act-h">Щойно</div>
+      <div class="act"><span class="t">00:24</span><span>перевірка pie-js-15-s3: зелена, 528 passed</span></div>
+      <div class="act"><span class="t">00:22</span><span>автозапуск відмовив: lane зайняті: 3 при ліміті 2</span></div>
+      <div class="act"><span class="t">00:17</span><span>рев'ю pie-js-25, раунд 2, strong</span></div>
+      <div class="act"><span class="t">22:02</span><span>lead розбив vicus-prod-47 на 3 етапи</span></div>
+    </div></article>
+
+    <article class="card sec" id="queue"><div class="in">
+      <h2>Черга <small>2 готові · 31 тримаються · 12 виключено</small></h2>
+      <div class="q-h">Готові — візьме, щойно звільниться місце</div>
+      <div class="act"><span class="t">№ 1</span><span><a href="task.html"><b>pie-js-24-s18</b></a> — після квоти review і вільного місця в pie-js</span></div>
+      <div class="act"><span class="t">№ 2</span><span><a href="task.html"><b>vicus-prod-47-s2</b></a> — після злиття s1</span></div>
+      <div class="q-h">Тримаються — чому</div>
+      <div class="act"><span class="t">25 задач</span><span>pie-js: вже 2 кімнати (ліміт 2)</span></div>
+      <div class="act"><span class="t">3 задачі</span><span>kontrl: кімната cef83df6 у помилці</span></div>
+      <div class="act"><span class="t">3 задачі</span><span>free-llm: кімнату в репо rig запускає людина</span></div>
+      <div class="act"><span class="t">7 задач</span><span>позначка audit «потрібна людина» → <a href="inbox.html">твоя черга</a></span></div>
+    </div></article>
+
+    <article class="card sec"><div class="in">
+      <h2>Квоти й запас</h2>
+      <div class="gauge"><span>OpenRouter free</span><span class="v">лишилось 263 з 1000</span><span class="meter low" style="--v:26%"><i></i></span><small>скидання о 00:00 UTC, через 23 год 35 хв</small></div>
+      <div class="gauge"><span>OpenRouter кредит</span><span class="v">−$0.20</span><span class="meter out" style="--v:2%"><i></i></span><small>нижче порогу $1 — last-chance через OpenRouter закрито</small></div>
+      <div class="gauge"><span>Cloudflare AI</span><span class="v">лишилось 10 000 з 10 000</span><span class="meter" style="--v:100%"><i></i></span><small>нейрони · скидання через 23 год 35 хв</small></div>
+      <div class="gauge"><span>lane code</span><span class="v"><span class="hl warn">2 незалежні</span></span><small>3 з 5 ланок через OpenRouter free</small></div>
+      <div class="gauge"><span>lane lead</span><span class="v"><span class="hl down">немає</span></span><small>split і scout ідуть через strong</small></div>
+      <div class="gauge"><span>таймери</span><span class="v"><span class="hl down">4</span></span><small>litellm-snapshot · model-autoroute-apply · model-repair · sk-worktree-rooms</small></div>
+    </div></article>
+  </div>
+</main>
+<nav class="tabbar" aria-label="розділи">
+  <a href="now.html" aria-current="page"><span class="ti" aria-hidden="true">◉</span>Зараз<span class="cnt live">6</span></a>
+  <a href="inbox.html"><span class="ti" aria-hidden="true">◆</span>Потребує мене<span class="cnt" data-badge="inbox">19</span></a>
+  <a href="projects.html"><span class="ti" aria-hidden="true">☰</span>Проєкти</a>
+  <details><summary><span class="ti" aria-hidden="true">⋯</span>ще</summary><div class="sheet">
+    <a href="task.html">Задача</a><a href="#">Стенд</a><a href="#">Провайдери</a><a href="#">Налаштування</a>
+    <button type="button" data-theme-toggle>тема: <span data-theme-label></span></button><button type="button">мова: uk · en</button></div></details>
+</nav>
+</body>
+</html>

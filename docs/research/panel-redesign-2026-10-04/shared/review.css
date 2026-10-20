@@ -1,0 +1,111 @@
+/* The Review section of the task page - one shared component in every variant (design.md 1.5).
+   It takes each variant's surface tokens, with fallbacks across the variants' names.
+   Structure: a head row (a toggle button + the decision buttons side by side, never nested inside a clickable
+   header), then the body: rounds, the diff, the note. Closed = .rvw.closed (a phone default). */
+.rvw{--rv-line:var(--line,var(--rule));--rv-bg:var(--panel,var(--card,var(--paper)));--rv-sunk:var(--sunk,var(--bg));
+  --rv-mono:var(--f-data,var(--f-d,var(--mono,ui-monospace)));
+  border:1px solid var(--rv-line);background:var(--rv-bg);margin:16px 0;border-radius:var(--rv-radius,6px);min-width:0}
+.rv-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border-bottom:1px solid var(--rv-line)}
+.rvw.closed .rv-head{border-bottom:0}
+.rv-toggle{display:inline-flex;align-items:center;gap:8px;background:none;border:0;padding:4px 2px;color:var(--ink);font:inherit;cursor:pointer;min-height:44px}
+.rv-toggle h2{margin:0;font-size:18px}
+.rv-toggle .chev{display:inline-block;transition:transform .15s;color:var(--dim)}
+.rv-toggle[aria-expanded=true] .chev{transform:rotate(90deg)}
+.rv-head .sub{color:var(--dim);font-size:13.5px;flex:1 1 260px;min-width:0}
+.rv-headacts{display:flex;flex-wrap:wrap;gap:8px}
+.rvw.closed .rv-body{display:none}
+.rvw h3{font-size:14px;margin:0 0 6px}
+.rv-body{padding:12px 14px 16px;min-width:0}
+.rvw .v-ch{color:var(--st-needs);font-weight:700} .rvw .v-ok{color:var(--st-mergeable);font-weight:700} .rvw .v-no{color:var(--dim);font-weight:700}
+.rvw .sev{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;border-radius:3px;padding:0 5px;margin-right:4px}
+.rvw .sev.blocker{background:var(--st-gaveup);color:var(--on-gaveup)} .rvw .sev.major{background:var(--st-needs);color:var(--on-needs)}
+
+/* rounds */
+.rv-rounds{width:100%;border-collapse:collapse;font-size:13.5px;margin:0}
+.rv-rounds th{text-align:left;font-weight:600;color:var(--dim);font-size:12.5px;padding:5px 8px;border-bottom:1px solid var(--rv-line)}
+.rv-rounds td{padding:6px 8px;border-bottom:1px solid var(--rv-line);vertical-align:top}
+.rv-rounds .mdl{font-family:var(--rv-mono);font-size:12px;overflow-wrap:anywhere}
+.rv-rounds .lane-n{display:block;color:var(--dim);font-size:12px}
+.rv-rounds a{font-family:var(--rv-mono);font-size:12.5px}
+.rv-more{margin:0 0 16px}
+.rv-more>summary{color:var(--dim);font-size:13.5px;padding:8px 0;display:flex;align-items:center;gap:6px}
+
+/* diff */
+.rv-diff{display:grid;grid-template-columns:260px minmax(0,1fr);border:1px solid var(--rv-line);margin:0 0 14px}
+.rv-files{border-right:1px solid var(--rv-line);font-size:13px;min-width:0}
+.rv-files .h{padding:7px 10px;color:var(--dim);font-size:12.5px;border-bottom:1px solid var(--rv-line);display:flex;justify-content:space-between}
+.rv-files a{display:grid!important;grid-template-columns:18px minmax(0,1fr) auto;gap:6px;padding:8px 10px;text-decoration:none;border-bottom:1px solid var(--rv-line);align-items:baseline;color:var(--ink)}
+.rv-files a[aria-current=true]{background:var(--st-working-bg)}
+.rv-files .p{font-family:var(--rv-mono);font-size:12px;overflow-wrap:anywhere}
+.rv-files .n{font-family:var(--rv-mono);font-size:12px;white-space:nowrap}
+.rv-files .seen{color:var(--st-mergeable)} .rv-files .unseen{color:var(--dim)}
+.rv-files .fd{display:block;grid-column:2/4;font-size:12px;color:var(--st-needs)}
+.add{color:var(--st-mergeable)} .del{color:var(--st-gaveup)}
+.rv-code{min-width:0}
+.rv-code .fh{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--rv-line);font-size:13px}
+.rv-code .fh code{font-size:12.5px;overflow-wrap:anywhere;flex:1 1 200px}
+.rv-tool{border:1px solid var(--rv-line);background:none;color:var(--ink);border-radius:6px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}
+.rv-tool[aria-pressed=true]{background:var(--st-mergeable-bg);border-color:var(--st-mergeable);color:var(--ink)}
+/* the code box: it scrolls sideways inside itself, the page never does; line numbers never wrap */
+.code{overflow-x:auto;font-family:var(--rv-mono);font-size:12.5px;line-height:1.55;-webkit-overflow-scrolling:touch}
+.code .ln-row{display:grid;grid-template-columns:44px 44px max-content;min-width:100%}
+.code .o,.code .n{text-align:right;padding-right:8px;color:var(--dim);white-space:nowrap;user-select:none}
+.code .c{white-space:pre;padding:0 10px 0 4px}
+.wrap-lines .code .ln-row{grid-template-columns:44px 44px minmax(0,1fr)}
+.wrap-lines .code .c{white-space:pre-wrap;overflow-wrap:anywhere}
+.code .ln-row.a .c{background:color-mix(in srgb,var(--st-mergeable) 14%,transparent)}
+.code .ln-row.d .c{background:color-mix(in srgb,var(--st-gaveup) 14%,transparent)}
+.code .hunk{color:var(--dim);background:var(--rv-sunk);padding:3px 10px;white-space:nowrap;position:sticky;left:0}
+.code .ln-row.hit{outline:2px solid var(--st-needs);outline-offset:-2px}
+.code .note{position:sticky;left:0;width:100%;max-width:calc(100vw - 40px);padding:6px 10px 8px 10px;font-family:var(--f,var(--f-label,var(--serif,system-ui)));font-size:13.5px;white-space:normal}
+.code .note .box{border:1px solid var(--rv-line);border-left:4px solid var(--c,var(--st-needs));border-radius:4px;padding:7px 10px;background:var(--rv-bg)}
+.code .note .who{font-size:12px;color:var(--dim);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:3px}
+.code .note.finding{--c:var(--st-gaveup)} .code .note.major{--c:var(--st-needs)} .code .note.mine{--c:var(--st-working)}
+.rv-add{font-size:12.5px;color:var(--dim);padding:6px 10px;border-top:1px dashed var(--rv-line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+
+/* decision: the note takes the full width, the buttons go under it */
+.rv-decide{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.rv-decide textarea{width:100%;min-height:64px;font:inherit;font-size:14px;border:1px solid var(--rv-line);border-radius:6px;padding:8px 10px;
+  background:var(--rv-sunk);color:var(--ink);box-sizing:border-box}
+.rv-decide .btns{display:flex;flex-wrap:wrap;gap:8px}
+.rv-decide .why{font-size:13px;color:var(--dim)}
+.rv-decide .why b{color:var(--st-gaveup)}
+.rv-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rv-line);border-radius:6px;background:var(--rv-bg);color:var(--ink);
+  padding:8px 13px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:40px}
+.rv-btn.go{background:var(--st-mergeable);border-color:var(--st-mergeable);color:var(--on-go)}
+.rv-btn.go:disabled{background:transparent;color:var(--dim);border-style:dashed;cursor:not-allowed}
+.rv-btn.fix{border-color:var(--st-needs);color:var(--st-needs)}
+.rv-btn.over{border-color:var(--st-gaveup);color:var(--st-gaveup)}
+.rv-btn small{font-weight:400;font-size:12px}
+
+@media (max-width:760px){
+  .rv-head{padding:6px 10px}
+  .rv-headacts{width:100%}
+  .rv-headacts .rv-btn{flex:1 1 auto;justify-content:center}
+  .rv-body{padding:10px}
+  .rv-rounds thead{display:none}
+  .rv-rounds,.rv-rounds tbody{display:block}
+  .rv-rounds tr{display:block;border-bottom:1px solid var(--rv-line);padding:6px 0}
+  .rv-rounds td{display:block;border:0;padding:1px 0}
+  .rv-rounds td:nth-child(1){display:inline;font-weight:700} .rv-rounds td:nth-child(1)::before{content:"коло "}
+  .rv-rounds td:nth-child(4){display:inline;margin-left:8px}
+  .rv-rounds td:nth-child(2)::before{content:"автор:";display:block;color:var(--dim);font-family:var(--f,system-ui);font-size:12px}
+  .rv-rounds td:nth-child(3)::before{content:"рев'юер:";display:block;color:var(--dim);font-family:var(--f,system-ui);font-size:12px}
+  .rv-rounds td:nth-child(2),.rv-rounds td:nth-child(3){padding-left:10px}
+  .rv-rounds .lane-n{display:inline;margin-right:6px}
+  .rv-diff{grid-template-columns:minmax(0,1fr)}
+  .rv-files{border-right:0;border-bottom:1px solid var(--rv-line)}
+  .rv-files a:not([aria-current=true]):not(.keep){display:none!important}
+  .rv-files .more-m{display:flex!important}
+  .code{font-size:12px}
+  .code .o{display:none}
+  .code .ln-row{grid-template-columns:38px max-content}
+  .wrap-lines .code .ln-row{grid-template-columns:38px minmax(0,1fr)}
+  .code .n{padding-right:6px}
+  .rv-decide .btns .rv-btn{flex:1 1 auto;justify-content:center}
+}
+.rv-files .more-m{display:none;align-items:center;padding:6px 10px;font-size:13px;color:var(--dim)}
+@media (pointer:coarse), (max-width:720px){
+  .rv-btn,.rv-tool{min-height:46px}
+  .rv-rounds a,.rv-files a{min-height:46px}
+}

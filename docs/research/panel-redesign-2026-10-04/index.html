@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Панель rig — чотири варіанти · етап 0</title>
+<link rel="stylesheet" href="shared/states.css">
+<script src="shared/theme.js"></script>
+<style>
+:root{--bg:#f4f3ef;--card:#fff;--ink:#1c1e22;--dim:#565a62;--line:#dcd9d1;--f:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;--m:ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111316;--card:#181b1f;--ink:#e2e4e8;--dim:#a4abb6;--line:#2a2e35}}
+:root[data-theme=dark]{--bg:#111316;--card:#181b1f;--ink:#e2e4e8;--dim:#a4abb6;--line:#2a2e35}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--f)}
+header{padding:22px 28px 6px;display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}
+h1{margin:0;font-size:24px}
+h2{font-size:18px;margin:22px 0 6px}
+header p{margin:4px 0 0;color:var(--dim);max-width:95ch}
+.ctl{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.ctl button{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer;color:var(--ink);font:inherit;font-size:13px}
+.ctl button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+main{padding:10px 28px 60px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:6px 0 18px;font-size:13px}
+.changes{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px 28px;margin:0 0 22px;font-size:14px}
+.changes section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 16px}
+.changes h3{margin:4px 0 6px;font-size:15px}
+.changes ul{margin:0;padding-left:18px}
+.changes li{margin:2px 0}
+table{border-collapse:separate;border-spacing:12px 0;margin-left:-12px;width:calc(100% + 24px)}
+th{text-align:left;vertical-align:bottom;padding:0 0 8px;font-weight:600}
+th small{display:block;font-weight:400;color:var(--dim);font-size:13px;max-width:42ch}
+th.d{color:var(--st-mergeable)}
+th.row{width:100px;font-family:var(--m);font-size:12px;color:var(--dim);vertical-align:top;padding-top:10px}
+td{padding:0 0 18px;vertical-align:top}
+.shot{display:block;position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card);height:260px;text-decoration:none;color:inherit}
+.shot.d{border:2px solid var(--st-mergeable)}
+.shot iframe{position:absolute;top:0;left:0;width:1440px;height:1000px;border:0;transform:scale(var(--k,.22));transform-origin:0 0;pointer-events:none}
+.shot .cap{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(transparent,var(--card) 60%);padding:24px 10px 8px;font-family:var(--m);font-size:12px}
+body.phone .shot{height:420px;width:200px}
+body.phone .shot iframe{width:390px;height:844px;--k:.5}
+.notes{max-width:95ch;margin-top:10px;color:var(--dim)}
+.notes a,header a{color:var(--ink)}
+@media (max-width:900px){header,main{padding-left:14px;padding-right:14px}table,thead,tbody,tr,th,td{display:block;width:auto}table{margin:0}th.row{padding-top:14px}.shot{height:220px}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Панель rig: чотири варіанти</h1>
+    <p>Етап 0 задачі rig-panel-2026-09-30, лише дизайн. <b>D «Гібрид» = B «Дошка» плюс те, чого B бракувало.</b> Це пропозиція. A, B і C лишились для порівняння, з виправленнями після візуального рев'ю. Стани, картки, API й дані в усіх однакові (<a href="design.md">design.md</a>). Мініатюри живі, клік відкриває сторінку.</p>
+  </div>
+  <div class="ctl">
+    <button id="desk" aria-pressed="true">комп'ютер</button><button id="phone" aria-pressed="false">телефон 390px</button>
+    <button data-theme-toggle>тема: <span data-theme-label></span></button>
+  </div>
+</header>
+<main>
+  <div class="legend" aria-label="словник станів">
+    <span class="st queued">в черзі</span><span class="st waiting">чекає</span><span class="st working">працює</span><span class="st reviewing">на рев'ю</span>
+    <span class="st mergeable">можна зливати</span><span class="st merged">злито</span><span class="st needs">потребує мене</span><span class="st gaveup">rig здався</span><span class="st paused">пауза</span>
+  </div>
+
+  <div class="changes">
+    <section><h3>Ревізія 3: друге візуальне рев'ю виправлено</h3><ul>
+      <li>Сторінки не прокручуються вбік на 390 і 360 px. Ширину тепер міряють відносно заданої ширини, а не <code>innerWidth</code>.</li>
+      <li>Диф на телефоні читається: на всю ширину, номери рядків не переносяться, є перемикач «перенос рядків», прокрутка лише всередині блоку коду.</li>
+      <li>Примітка кімнаті займає всю ширину. Вимкнене «злити» нічого не надсилає. Знахідки ведуть на справжні рядки.</li>
+      <li>«умови злиття» — один рядок тексту. Кожне «ще N» розгортається. «Злито за 7 днів (N)» показує всі N.</li>
+      <li>Компактна таблиця на 44 px — за замовчуванням на комп'ютері. На телефоні кожен рядок цілий є посиланням, а всі цілі для дотику ≥ 44 px.</li>
+      <li>На телефоні знизу закріплена панель: Зараз · Потребує мене · Проєкти · ще.</li>
+      <li>Після відповіді: «надіслано», «скасувати» 10 с, лічильник зменшується, повідомлення в Telegram відредаговано, картка зникає.</li>
+      <li>Перевірено на 96 рендерах: усі пройшли (<code>shots-v4/check3.json</code>).</li>
+    </ul></section>
+    <section><h3>D: що додано до B і звідки</h3><ul>
+      <li><b>Проєкти з етапами</b> (B мав 2/5): кожен проєкт — картка-список, етапи під парасолькою зі смужкою етапів. Взято з групованої таблиці A, переписано мовою B. На комп'ютері є перемикач «компактна таблиця».</li>
+      <li><b>«Чому не злито» одним рядком</b> під кожною задачею й карткою — рядок «умови злиття». Це колонка «ворота» з A.</li>
+      <li><b>Зараз</b>: зверху короткий підсумок «як погода» з C; живі кімнати з кроками; «Далі, за планом» окремо від «Щойно»; квоти з часом скидання.</li>
+      <li><b>Задача</b>: картка «Чому s1 ще не злито» — панель умов з A під заголовком з C. Поруч повний розділ «Рев'ю».</li>
+      <li>Навігація: «Зараз» перша; є перемикач uk · en.</li>
+    </ul></section>
+    <section><h3>Виправлено в A, B, C після візуального рев'ю</h3><ul>
+      <li>Спільний клас <code>.you</code> перейменовано на <code>.tag-you</code>. Тепер читаються «ТОБІ 19» в A, кімнати в A й колонка «Тобі» в B у темній темі.</li>
+      <li>Кнопки на кольорі мають контраст ≥ 4.5:1 в обох темах (<code>--on-go</code>, <code>--on-needs</code>, …). Сірий допоміжний текст теж ≥ 4.5:1, а найдрібніший текст тепер ≥ 11 px.</li>
+      <li>Без бокової прокрутки на 360 і 390 px. У A рядки й таблиці стають картками. У C на телефоні шкала часу стає вертикальним списком подій.</li>
+      <li>Навігація на телефоні переноситься в рядки, жодна сторінка не ховається за краєм.</li>
+      <li>Пункти черги в A не обрізаються, а на телефоні картка йде перед чергою. Прибрано «зразки» з A. У C тепер діють усі 19 пунктів і порядок «хто довше чекає».</li>
+      <li>Мова: «зайнято 3 при ліміті 2», «автозлиття», «перевірка» замість «check», «за замовчуванням». Тире замість дефіса. «Хто діє далі», «19 справ чекають на тебе». З «Що rig зробить сам» у C прибрано подію, яка вже минула.</li>
+      <li>Шрифти: Windows-шрифти лишились першими, але далі в стеку йдуть системні шрифти телефона. Знімки зроблено на цьому запасному варіанті.</li>
+    </ul></section>
+    <section><h3>Додано для всіх за відповідями власника</h3><ul>
+      <li>Повний розділ <b>«Рев'ю»</b> на сторінці задачі: кола з моделлю автора й рев'юера і позначкою «та сама модель»; знахідки з прив'язкою до file:line; диф зі списком файлів, коментарями в рядках і позначками «переглянуто»; рішення «злити / повернути / злити попри рев'ю / відкласти». На телефоні розділ згорнутий.</li>
+      <li>Моделі показано повним маршрутом. $ видно лише тоді, коли сума ненульова або платна. Злите за 7 днів згорнуте в окремий рядок у кожному проєкті. Службові кімнати показано лише тоді, коли вони застрягли.</li>
+    </ul></section>
+  </div>
+
+  <table>
+    <thead><tr><th></th>
+      <th class="d">D · «Гібрид»<small>B плюс те, чого бракувало. <b>Пропозиція.</b></small></th>
+      <th>A · «Пульт»<small>Таблиця, щільно. Найкращий інструмент для стола.</small></th>
+      <th>B · «Дошка»<small>Картки, світло, найкраще на телефоні.</small></th>
+      <th>C · «Хроніка»<small>Час головний. Найкращі ідеї: «погода», «чому ще не злито».</small></th></tr></thead>
+    <tbody>
+      <tr><th class="row">Зараз</th>
+        <td><a class="shot d" href="variant-d/now.html"><iframe src="variant-d/now.html" title="D now" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-d/now.html</span></a></td>
+        <td><a class="shot" href="variant-a/now.html"><iframe src="variant-a/now.html" title="A now" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-a/now.html</span></a></td>
+        <td><a class="shot" href="variant-b/now.html"><iframe src="variant-b/now.html" title="B now" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-b/now.html</span></a></td>
+        <td><a class="shot" href="variant-c/now.html"><iframe src="variant-c/now.html" title="C now" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-c/now.html</span></a></td></tr>
+      <tr><th class="row">Потребує мене</th>
+        <td><a class="shot d" href="variant-d/inbox.html"><iframe src="variant-d/inbox.html" title="D inbox" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-d/inbox.html</span></a></td>
+        <td><a class="shot" href="variant-a/inbox.html"><iframe src="variant-a/inbox.html" title="A inbox" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-a/inbox.html</span></a></td>
+        <td><a class="shot" href="variant-b/inbox.html"><iframe src="variant-b/inbox.html" title="B inbox" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-b/inbox.html</span></a></td>
+        <td><a class="shot" href="variant-c/inbox.html"><iframe src="variant-c/inbox.html" title="C inbox" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-c/inbox.html</span></a></td></tr>
+      <tr><th class="row">Проєкти</th>
+        <td><a class="shot d" href="variant-d/projects.html"><iframe src="variant-d/projects.html" title="D projects" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-d/projects.html</span></a></td>
+        <td><a class="shot" href="variant-a/projects.html"><iframe src="variant-a/projects.html" title="A projects" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-a/projects.html</span></a></td>
+        <td><a class="shot" href="variant-b/projects.html"><iframe src="variant-b/projects.html" title="B projects" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-b/projects.html</span></a></td>
+        <td><a class="shot" href="variant-c/projects.html"><iframe src="variant-c/projects.html" title="C projects" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-c/projects.html</span></a></td></tr>
+      <tr><th class="row">Задача + рев'ю</th>
+        <td><a class="shot d" href="variant-d/task.html"><iframe src="variant-d/task.html" title="D task" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-d/task.html</span></a></td>
+        <td><a class="shot" href="variant-a/task.html"><iframe src="variant-a/task.html" title="A task" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-a/task.html</span></a></td>
+        <td><a class="shot" href="variant-b/task.html"><iframe src="variant-b/task.html" title="B task" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-b/task.html</span></a></td>
+        <td><a class="shot" href="variant-c/task.html"><iframe src="variant-c/task.html" title="C task" loading="lazy" tabindex="-1"></iframe><span class="cap">variant-c/task.html</span></a></td></tr>
+    </tbody>
+  </table>
+  <div class="notes">
+    <p>Знімки ревізії 3 лежать у <code>shots-v4/</code> (там же <code>harness/check3.py</code>). Знімки ревізії 2 лежать у <code>shots-v2/</code> (їх знято в headless Chromium на LXC 109, на ширинах 1440, 390 і 360 px, у світлій і темній темах). Знімки першого рев'ю — у <code>shots/</code>, саме рев'ю — у <a href="visual-review.md">visual-review.md</a>.</p>
+    <p>Дані взяті з rig 4 жовтня о 00:25 UTC. Що додано для ілюстрації, перелічено в design.md, розділ 6. Кнопки нічого не роблять: вони показують, який API викликали б.</p>
+  </div>
+</main>
+<script>
+(function(){
+  var d=document.getElementById("desk"), p=document.getElementById("phone");
+  function set(ph){ document.body.classList.toggle("phone",ph); d.setAttribute("aria-pressed",!ph); p.setAttribute("aria-pressed",ph);
+    document.querySelectorAll(".shot").forEach(function(s){ var f=s.querySelector("iframe"); if(!ph){ f.style.setProperty("--k", s.clientWidth/1440); } else { f.style.removeProperty("--k"); } }); }
+  d.onclick=function(){set(false)}; p.onclick=function(){set(true)};
+  window.addEventListener("load",function(){set(false)}); window.addEventListener("resize",function(){ if(!document.body.classList.contains("phone")) set(false); });
+})();
+</script>
+</body>
+</html>

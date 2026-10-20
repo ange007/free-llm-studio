@@ -1,0 +1,31 @@
+---
+id: rig-model-2026-10-04-provider-map-s06-body-quirks-are-settings
+project: free-llm
+source: measurement
+severity: normal
+status: proposed
+depends_on: [rig-model-2026-10-04-provider-map-s01-one-map-for-the-gates]
+evidence:
+  - "docs/research/2026-10-04-provider-specific-code-audit.md rows 9-13: strip_thinking.py CACHE_KEY_PROVIDERS (f793579), EMPTY_TURN_PROVIDERS (4d4508c), REASONING_PREAMBLE_FAMILIES (baaf2b2)."
+priority: P2
+estimate_h: 4
+triage: "Name tuples still in strip_thinking.py:61,241,252,291 (provider/family names in code, violates policy) (2026-10-13)"
+---
+
+# Request-body quirks are adapter settings, not provider tuples in strip_thinking
+
+Slice 6 of 9 (audit section 7). These are real quirks that cannot be derived; they stay, but as data.
+
+## What to do
+In `strip_thinking.py` replace `CACHE_KEY_PROVIDERS`, `EMPTY_TURN_PROVIDERS` and `REASONING_PREAMBLE_FAMILIES` with the registry's
+`adapter.body` (`prompt_cache_key: room`, `empty_assistant_turn: fix`) and a `model_quirks` list (`pattern`, `strip: preamble`).
+Replace the two lane names in `AGENT_TIERS` with the lane list read from the config. `DEEPSEEK_MARKUP_RE` stays (it is content-keyed,
+not name-keyed) and is listed in the adapter table for visibility.
+
+## Acceptance
+- Behaviour unchanged for the three recorded cases (the fixtures of f793579, 4d4508c, baaf2b2) in a unit test.
+- Removing the Mistral adapter object turns both Mistral rules off; adding it to another provider turns them on, with no code change.
+- `grep -nE 'mistral|nemotron' strip_thinking.py` shows comments only.
+
+## Rules for every slice
+- Tests run only in the 109/105 slots, never locally. Each slice deploys alone; the replacement deletes what it replaces.

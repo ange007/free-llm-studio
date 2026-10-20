@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Потребує мене (19) · гібрид · free-llm</title>
+<link rel="stylesheet" href="../shared/states.css">
+<link rel="stylesheet" href="../variant-b/b.css">
+<link rel="stylesheet" href="d.css">
+<script src="../shared/theme.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><i><b style="background:var(--st-needs)"></b><b style="background:var(--st-working)"></b><b style="background:var(--st-waiting)"></b><b style="background:var(--st-merged)"></b></i>гібрид</div>
+  <nav class="nav" aria-label="розділи">
+    <a href="now.html">Зараз <span class="n live">6</span></a>
+    <a href="inbox.html" aria-current="page">Потребує мене <span class="n" data-badge="inbox">19</span></a>
+    <a href="projects.html">Проєкти</a>
+    <a href="task.html">Задача</a>
+    <a href="#">Стенд</a>
+    <a href="#">Провайдери</a>
+    <a href="#">Налаштування</a>
+  </nav>
+  <button class="lang" style="margin-left:auto" aria-label="мова інтерфейсу">uk · en</button>
+  <button class="theme" style="margin-left:0" data-theme-toggle>◐ <span data-theme-label></span></button>
+</header>
+<main>
+  <div class="stack">
+    <h1>Потребує мене</h1>
+    <p class="sub">19 карток. Тут лише те, де наступний крок твій. Відповідь у панелі закриває ту саму картку в Telegram.</p>
+    <div class="chips"><button class="chip-f" aria-pressed="true">усі <b>19</b></button><button class="chip-f" aria-pressed="false">питання <b>2</b></button><button class="chip-f" aria-pressed="false">рішення <b>7</b></button><button class="chip-f" aria-pressed="false">злиття <b>1</b></button><button class="chip-f" aria-pressed="false">rig здався <b>9</b></button></div>
+
+    <div class="group"><h2>Питання кімнат</h2><span class="cnt">2</span></div>
+    <article class="card needs big"><div class="in">
+      <div class="hd"><span class="ico-ask" style="color:var(--st-needs)"></span><span class="proj">vicus · етап s1 з 3 · кімната c8959f9b</span><span class="age">6 хв</span></div>
+      <div class="tt"><a href="task.html">vicus-prod-47-s1-manual-checkout-carries-hours</a></div>
+      <div class="q">Для драйвера manual: після «Оплатити» тариф активувати одразу чи лишати замовлення «очікує підтвердження адміністратора»?</div>
+      <div class="ctx">Від відповіді залежить, чи <code>TariffOrdersController::create()</code> ставить ACTIVE. Саме це рев'ю раніше назвало blocker.</div>
+      <div class="opts">
+        <button class="b opt" data-api="POST /api/ask choice:[0]"><span class="k">1</span>Чекати підтвердження адміністратора</button>
+        <button class="b opt" data-api="POST /api/ask choice:[1]"><span class="k">2</span>Активувати одразу</button>
+        <button class="b opt" data-api="POST /api/ask choice:[2]"><span class="k">3</span>Залежить від налаштування тарифу <span class="def">за замовчуванням</span></button>
+      </div>
+      <div class="deadline">◷ без відповіді за 18 хв кімната візьме варіант 3</div>
+      <div class="acts"><input type="text" placeholder="або свою відповідь…" aria-label="відповідь текстом" style="flex:1;min-width:200px"><button class="b" data-api="POST /api/ask text">надіслати</button></div>
+    </div></article>
+
+    <article class="card needs big"><div class="in">
+      <div class="hd"><span class="ico-shield" style="color:var(--st-needs)"></span><span class="proj">libs/php-foundation · кімната 92ef9061 · дозвіл</span><span class="age">2 хв</span></div>
+      <div class="tt"><a href="task.html">pf-03-auth-billing-tariff-have-almost-no-tests</a></div>
+      <div class="q"><code style="font-size:15px">composer require --dev mockery/mockery:^1.6</code></div>
+      <div class="ctx">Ризик: змінює composer.json і composer.lock у гілці кімнати.</div>
+      <div class="acts"><button class="b go" data-api="POST /api/confirm {accept:true}">дозволити</button><button class="b warn" data-api="POST /api/confirm {accept:false, reason}">відмовити з причиною</button></div>
+    </div></article>
+
+    <div class="group"><h2>Злиття</h2><span class="cnt">1</span></div>
+    <article class="card mergeable big"><div class="in">
+      <div class="hd"><span class="st mergeable icon-only"><span>можна зливати</span></span><span class="proj">libs/@foundation → main</span><span class="age">3 год</span></div>
+      <div class="tt"><a href="task.html">foundation-test-13-app-kernel-startup-crash</a></div>
+      <div class="gate-line ok"><b>усі виконані</b> чекає лише твого рішення</div>
+      <div class="rs">Умови злиття виконані. Автозлиття для проєкту вимкнене, тож рішення за тобою.</div>
+      <dl><dt>рев'ю</dt><dd>ok · раунд 1 · review · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</dd><dt>прогін</dt><dd>212 passed · голова 4c1d2e9</dd><dt>розмір</dt><dd>3 файли · +29 −12 · гігієна чиста</dd></dl>
+      <div class="acts"><button class="b go" data-api="POST /api/decide action=merge">злити</button><button class="b" data-api="POST /api/decide action=park">залишити гілку</button><button class="b" data-api="POST /api/decide action=reviewer">незалежний рев'юер</button><a class="b" href="task.html">диф</a></div>
+    </div></article>
+
+    <div class="group"><h2>Рішення, вердикт, розбиття</h2><span class="cnt">7</span></div>
+    <article class="card needs big"><div class="in">
+      <div class="hd"><span class="ico-decide" style="color:var(--st-needs)"></span><span class="proj">components/pie-js · рішення</span><span class="age">5 д</span></div>
+      <div class="tt"><a href="task.html">pie-js-21-a-full-layer-stack</a></div>
+      <div class="rs">pie-js-14 обрав B (растрова база + живий шар об'єктів), а не C (повний стек шарів із групами й масками). Чи потрібен C?</div>
+      <textarea rows="2" placeholder="рішення — додам у файл задачі й закомічу" style="margin-top:10px"></textarea>
+      <div class="acts"><button class="b pri" data-api="task-note (new) + dispatch">записати й запустити</button><button class="b" data-api="POST /api/dash/task-hold action=close">закрити: C не потрібен</button></div>
+    </div></article>
+    <article class="card needs big"><div class="in">
+      <div class="hd"><span class="ico-split" style="color:var(--st-needs)"></span><span class="proj">vicus · хоче розбиття людиною</span><span class="age">12 д</span></div>
+      <div class="tt"><a href="task.html">vicus-arch-46-task-edit-split</a></div>
+      <div class="rs">План lead дав етапи, що перетинаються у файлі <code>tasks/Edit.vue</code> (1 340 рядків).</div>
+      <div class="acts"><button class="b pri" data-api="POST /api/dash/task action=split (new)">хай lead розіб'є ще раз</button><button class="b" data-api="edit file (new)">розбити вручну</button><button class="b" data-api="dispatch whole (new)">запустити цілою</button></div>
+    </div></article>
+    <article class="card needs"><div class="mini"><span class="ico-decide" style="color:var(--st-needs)"></span><span class="tt"><a href="task.html">pie-js-07-pack-licences</a></span><span class="rs">вердикт: 4 з 4 пунктів позначено</span><button class="b go" data-api="task-hold close">прийняти</button><button type="button" class="b" data-api="task-note (new) + task-hold action=clear">повернути</button></div></article>
+    <article class="card needs"><div class="mini"><span class="ico-decide" style="color:var(--st-needs)"></span><span class="tt"><a href="task.html">pie-js-22-the-old-tree-is-still-in-the-repository</a></span><span class="rs">видалити дерево 2017 року чи лишити архівом?</span><a class="b" href="#">вирішити</a></div></article>
+    <article class="card needs"><div class="mini"><span class="ico-decide" style="color:var(--st-needs)"></span><span class="tt"><a href="task.html">kontrl-prod-28-mobile-app-gap</a></span><span class="rs">застосунок, PWA чи прибрати «coming soon»?</span><a class="b" href="#">вирішити</a></div></article>
+    <article class="card needs"><div class="mini"><span class="ico-decide" style="color:var(--st-needs)"></span><span class="tt"><a href="task.html">rig-host-32-nothing-reboots-the-hypervisor</a></span><span class="rs">призначити два перезавантаження serv1</span><a class="b" href="#">призначити</a></div></article>
+    <article class="card needs"><div class="mini"><span class="ico-ask" style="color:var(--st-needs)"></span><span class="tt"><a href="task.html">rig-model-63-a-lane-with-no-budget…</a></span><span class="rs">scout: 2 відкриті питання, немає check</span><a class="b" href="#">уточнити</a></div></article>
+
+    <div class="group"><h2>Rig здався</h2><span class="cnt">9</span></div>
+    <article class="card gaveup big"><div class="in">
+      <div class="hd"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="proj">components/pie-js · етап 2 з 5 · тримає s3, s4</span><span class="age">4 д</span></div>
+      <div class="tt"><a href="task.html">pie-js-12-s2-document-is-template</a></div>
+      <div class="rs">Кімната сказала <b>partial</b>, прогін червоний: 3 failed | 446 passed · 1 файл не завантажився.</div>
+      <div class="gate-line no"><b>прогін червоний</b> на голові 7d21c0e · рев'ю ok</div>
+      <dl><dt>спроби</dt><dd>2 · plan · gemini/gemini-3.5-flash-lite → strong · nvidia_nim/moonshotai/kimi-k3</dd><dt>база</dt><dd>future · рання кімната 6cd89d63 закінчила погано, кінець старої гілки не береться</dd></dl>
+      <div class="acts"><button class="b pri" data-api="dispatch from_scratch">з чистої бази</button><button class="b" data-api="room continue">продовжити</button><button class="b" data-api="split (new)">розбити</button><button class="b warn" data-api="task-hold close">закрити</button></div>
+    </div></article>
+    <article class="card gaveup"><div class="mini"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="tt"><a href="task.html">vicus-e2e-60-twenty-eight-red…</a></span><span class="rs">20 спроб / 6 год · рев'ю просило правки</span><button class="b" data-api="room continue">продовжити</button></div></article>
+    <article class="card gaveup"><div class="mini"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="tt"><a href="task.html">pie-js-04-pie-path-event</a></span><span class="rs">другий порожній прогін · validate 3 FAIL</span><button class="b" data-api="dispatch from_scratch">з чистої бази</button></div></article>
+    <article class="card gaveup"><div class="mini"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="tt"><a href="task.html">foundation-test-12-theme-core…</a></span><span class="rs">прогін не виміряно — base-state червоний раніше</span><button class="b" data-api="dispatch from_scratch">з чистої бази</button></div></article>
+    <article class="card gaveup"><div class="mini"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="tt"><a href="task.html">foundation-i18n-15-locales…</a></span><span class="rs">partial двічі</span><button class="b" data-api="split (new)">розбити</button></div></article>
+    <details class="fold capfold"><summary class="capped"><span class="chev">▸</span> ще 4: foundation-test-14 · foundation-test-15 · vicus-settings-59 · kontrl-e2e-61</summary>
+    <article class="card gaveup"><div class="mini"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="tt"><a href="task.html">foundation-test-14-app-widgets…</a></span><span class="rs">partial · vitest досі відсутній</span><button type="button" class="b" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button></div></article>
+    <article class="card gaveup"><div class="mini"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="tt"><a href="task.html">foundation-test-15-base-state…</a></span><span class="rs">другий порожній прогін (3be1fca4)</span><button type="button" class="b" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button></div></article>
+    <article class="card gaveup"><div class="mini"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="tt"><a href="task.html">vicus-settings-59-dotted…</a></span><span class="rs">другий порожній прогін (9a721b11)</span><button type="button" class="b" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button></div></article>
+    <article class="card gaveup"><div class="mini"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="tt"><a href="task.html">kontrl-e2e-61-six-feature-specs-red</a></span><span class="rs">другий порожній прогін (c0c54265)</span><button type="button" class="b" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button></div></article>
+    </details>
+
+    <details class="rigwork">
+      <summary><span class="st working icon-only"><span>працює</span></span>У роботі rig · 7, тут нічого не треба <span style="margin-left:auto;font-weight:400;color:var(--dim);font-size:13px">наступне: автозлиття pie-js-15-s3 о 00:37 ▸</span></summary>
+      <div class="mini"><span class="st mergeable icon-only"><span>можна зливати</span></span><span class="tt">pie-js-15-s3-render-hook-consumers</span><span class="rs">автозлиття о 00:37</span><button class="b" data-api="automerge_stop">зупинити</button></div>
+      <div class="mini"><span class="st working icon-only"><span>працює</span></span><span class="tt">pie-js-13-svg-is-an-envelope…</span><span class="rs">кімната · code · 9 хв</span></div>
+      <div class="mini"><span class="st reviewing icon-only"><span>на рев'ю</span></span><span class="tt">pie-js-25-the-desktop-e2e…</span><span class="rs">рев'ю раунд 2 · strong</span></div>
+    </details>
+  </div>
+</main>
+<nav class="tabbar" aria-label="розділи">
+  <a href="now.html"><span class="ti" aria-hidden="true">◉</span>Зараз<span class="cnt live">6</span></a>
+  <a href="inbox.html" aria-current="page"><span class="ti" aria-hidden="true">◆</span>Потребує мене<span class="cnt" data-badge="inbox">19</span></a>
+  <a href="projects.html"><span class="ti" aria-hidden="true">☰</span>Проєкти</a>
+  <details><summary><span class="ti" aria-hidden="true">⋯</span>ще</summary><div class="sheet">
+    <a href="task.html">Задача</a><a href="#">Стенд</a><a href="#">Провайдери</a><a href="#">Налаштування</a>
+    <button type="button" data-theme-toggle>тема: <span data-theme-label></span></button><button type="button">мова: uk · en</button></div></details>
+</nav>
+</body>
+</html>

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Потребує мене (19) · хроніка · free-llm</title>
+<link rel="stylesheet" href="../shared/states.css">
+<link rel="stylesheet" href="c.css">
+<script src="../shared/theme.js"></script>
+</head>
+<body>
+<header class="mast">
+  <div class="title">Хроніка<small>free-llm · 4 жовтня 2026 · 00:25 UTC</small></div>
+  <nav class="nav" aria-label="розділи">
+    <a href="now.html">Зараз <sup class="live">6</sup></a>
+    <a href="inbox.html" aria-current="page">Потребує мене <sup data-badge="inbox">19</sup></a>
+    <a href="projects.html">Проєкти</a>
+    <a href="task.html">Задача</a>
+    <a href="#">Стенд</a>
+  </nav>
+  <button class="theme" data-theme-toggle>тема: <span data-theme-label></span></button>
+</header>
+<main>
+  <p class="lede"><b>19 справ чекають на тебе.</b> Згори — дві кімнати, які стоять просто зараз і палять час. Далі все інше, починаючи з того, що чекає найдовше.</p>
+  <div class="feed">
+    <div class="pinned">
+      <div class="label">● стоять зараз</div>
+      <article class="item" style="--c:var(--st-needs)">
+        <div class="wait"><b>6 хв</b><span>кімната чекає</span></div>
+        <div>
+          <div class="kicker"><span class="ico-ask" style="color:var(--st-needs)"></span>питання кімнати · vicus · етап 1 з 3 · c8959f9b</div>
+          <h3><a href="task.html">vicus-prod-47-s1-manual-checkout-carries-hours</a></h3>
+          <div class="q">«Для драйвера manual: після “Оплатити” активувати тариф одразу чи лишати замовлення “очікує підтвердження адміністратора”?»</div>
+          <div class="acts" style="flex-direction:column;align-items:stretch">
+            <button class="b opt" data-api="POST /api/ask choice:[0]">Чекати підтвердження адміністратора</button>
+            <button class="b opt" data-api="POST /api/ask choice:[1]">Активувати одразу</button>
+            <button class="b opt" data-api="POST /api/ask choice:[2]">Залежить від налаштування тарифу <em>сама візьме о 00:43</em></button>
+          </div>
+          <div class="acts"><input class="t" type="text" placeholder="або відповісти своїми словами…" aria-label="відповідь"><button class="b" data-api="POST /api/ask text">надіслати</button></div>
+        </div>
+      </article>
+      <article class="item" style="--c:var(--st-needs);border-bottom:0">
+        <div class="wait"><b>2 хв</b><span>кімната чекає</span></div>
+        <div>
+          <div class="kicker"><span class="ico-shield" style="color:var(--st-needs)"></span>дозвіл · libs/php-foundation · 92ef9061</div>
+          <h3><a href="task.html">pf-03-auth-billing-tariff-have-almost-no-tests</a></h3>
+          <p>Кімната хоче виконати <code>composer require --dev mockery/mockery:^1.6</code>. Це змінить composer.lock у її гілці.</p>
+          <div class="acts"><button class="b go" data-api="POST /api/confirm accept:true">дозволити</button><button class="b warn" data-api="POST /api/confirm accept:false">відмовити з причиною</button></div>
+        </div>
+      </article>
+    </div>
+
+    <article class="item" style="--c:var(--st-needs)">
+      <div class="wait"><b>24 д</b><span>чекає вердикту</span></div>
+      <div><div class="kicker"><span class="ico-decide" style="color:var(--st-needs)"></span>вердикт · components/pie-js</div>
+        <h3><a href="task.html">pie-js-07-pack-licences</a></h3>
+        <p>Усі чотири пункти позначені ще 10 вересня. Rig не закриває задачу сам, і вона висить у списку відкритих.</p>
+        <div class="acts"><button class="b go" data-api="task-hold close">прийняти й закрити</button><button class="b" data-api="task-note + clear (new)">повернути з приміткою</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-needs)">
+      <div class="wait"><b>19 д</b><span>чекає рішення</span></div>
+      <div><div class="kicker"><span class="ico-decide" style="color:var(--st-needs)"></span>рішення · kontrl</div>
+        <h3><a href="task.html">kontrl-prod-28-mobile-app-gap</a></h3>
+        <p>Посібник на <code>/panel/dashboard</code> обіцяє «Mobile app for workers: coming soon». Що з цим робити: застосунок, PWA чи прибрати обіцянку?</p>
+        <div class="acts"><button class="b pri" data-api="task-note (new)">записати рішення</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-needs)">
+      <div class="wait"><b>18 д</b><span>лише ти</span></div>
+      <div><div class="kicker"><span class="ico-decide" style="color:var(--st-needs)"></span>дія власника · free-llm</div>
+        <h3><a href="task.html">rig-host-32-nothing-reboots-the-hypervisor</a></h3>
+        <p>Потрібні два навмисні перезавантаження serv1, і призначити їх можеш лише ти: одне чисте, друге — щоб довести, що watchdog це переживає.</p>
+        <div class="acts"><button class="b" data-api="task-note (new)">призначено на…</button><button class="b" data-api="task-hold close">зроблено</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-needs)">
+      <div class="wait"><b>12 д</b><span>хоче розбиття</span></div>
+      <div><div class="kicker"><span class="ico-split" style="color:var(--st-needs)"></span>розбити · vicus</div>
+        <h3><a href="task.html">vicus-arch-46-task-edit-split</a></h3>
+        <p>План від lead дав етапи, які перетинаються в <code>tasks/Edit.vue</code> (1 340 рядків). Правила такому плану не довіряють.</p>
+        <div class="acts"><button class="b pri" data-api="task action=split (new)">хай lead спробує ще</button><button class="b" data-api="edit (new)">розбити вручну</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>6 д</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span> rig здався · kontrl</div>
+        <h3><a href="task.html">kontrl-e2e-61-six-feature-specs-red</a></h3>
+        <p>Другий порожній прогін (c0c54265): кімната попрацювала й лишила файл задачі без змін.</p>
+        <div class="acts"><button class="b pri" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button><button class="b warn" data-api="task-hold close">закрити</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-needs)">
+      <div class="wait"><b>5 д</b><span>чекає рішення</span></div>
+      <div><div class="kicker"><span class="ico-decide" style="color:var(--st-needs)"></span> рішення · components/pie-js</div>
+        <h3><a href="task.html">pie-js-21-a-full-layer-stack</a></h3>
+        <p>pie-js-14 обрав B (растр + живий шар об'єктів). Чи потрібен повний стек шарів C?</p>
+        <div class="acts"><button class="b pri" data-api="task-note (new)">записати рішення</button><button class="b" data-api="task-hold close">C не потрібен</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>5 д</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span> rig здався · vicus</div>
+        <h3><a href="task.html">vicus-settings-59-dotted-globalsettings-calls-return-null</a></h3>
+        <p>Другий порожній прогін (9a721b11).</p>
+        <div class="acts"><button class="b pri" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button><button class="b warn" data-api="task-hold close">закрити</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-needs)">
+      <div class="wait"><b>4 д</b><span>чекає рішення</span></div>
+      <div><div class="kicker"><span class="ico-decide" style="color:var(--st-needs)"></span> рішення · components/pie-js</div>
+        <h3><a href="task.html">pie-js-22-the-old-tree-is-still-in-the-repository</a></h3>
+        <p>Дерево 2017 року досі в репозиторії. Видалити його чи лишити архівом?</p>
+        <div class="acts"><button class="b pri" data-api="task-note (new)">записати рішення</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>4 д</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span>rig здався · pie-js · тримає s3 і s4</div>
+        <h3><a href="task.html">pie-js-12-s2-document-is-template</a></h3>
+        <p>Дві спроби. Друга, на strong (nvidia_nim/moonshotai/kimi-k3), сказала <i>partial</i>: 3 тести червоні, один файл тестів не завантажився. Поки цей етап стоїть, ланцюг pie-js-12 не рухається.</p>
+        <div class="acts"><button class="b pri" data-api="dispatch from_scratch">з чистої бази</button><button class="b" data-api="split (new)">розбити</button><button class="b warn" data-api="task-hold close">закрити</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>4 д</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span> rig здався · libs/@foundation</div>
+        <h3><a href="task.html">foundation-test-12-theme-core-runs-only-beside-kontrl</a></h3>
+        <p>Прогін не виміряно: theme-core не дійшов, бо base-state червоний раніше.</p>
+        <div class="acts"><button class="b pri" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button><button class="b warn" data-api="task-hold close">закрити</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>4 д</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span> rig здався · libs/@foundation</div>
+        <h3><a href="task.html">foundation-test-15-base-state-runs-only-beside-kontrl</a></h3>
+        <p>Другий порожній прогін (3be1fca4).</p>
+        <div class="acts"><button class="b pri" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button><button class="b warn" data-api="task-hold close">закрити</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>2 д</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span> rig здався · libs/@foundation</div>
+        <h3><a href="task.html">foundation-i18n-15-locales-in-the-boot-bundle</a></h3>
+        <p>Двічі partial на strong. Рев'ю просило правки.</p>
+        <div class="acts"><button class="b pri" data-api="split (new)">розбити</button><button class="b" data-api="dispatch from_scratch">з чистої бази</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>2 д</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span> rig здався · libs/@foundation</div>
+        <h3><a href="task.html">foundation-test-14-app-widgets-missing-vitest-and-vite</a></h3>
+        <p>Partial: залежності перенесено у file:, але vitest досі відсутній.</p>
+        <div class="acts"><button class="b pri" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button><button class="b warn" data-api="task-hold close">закрити</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>1 д</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span> rig здався · vicus</div>
+        <h3><a href="task.html">vicus-e2e-60-twenty-eight-red-after-yesterdays-work</a></h3>
+        <p>room-outcome-audit здався після 20 спроб і 6 годин.</p>
+        <div class="acts"><button class="b pri" data-api="room continue">продовжити кімнату</button><button class="b" data-api="dispatch from_scratch">з чистої бази</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-needs)">
+      <div class="wait"><b>1 д</b><span>чекає уточнення</span></div>
+      <div><div class="kicker"><span class="ico-ask" style="color:var(--st-needs)"></span> уточнити · free-llm</div>
+        <h3><a href="task.html">rig-model-63-a-lane-with-no-budget-waits-its-turn-instead-of-refusing</a></h3>
+        <p>Scout не склав план: два відкриті питання, і немає команди перевірки.</p>
+        <div class="acts"><button class="b pri" data-api="task-clarify (new)">відповісти</button></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-mergeable)">
+      <div class="wait"><b>3 год</b><span>чекає злиття</span></div>
+      <div><div class="kicker"><span class="st mergeable icon-only"><span>можна зливати</span></span>злиття · libs/@foundation → main</div>
+        <h3><a href="task.html">foundation-test-13-app-kernel-startup-crash</a></h3>
+        <p>Умови злиття виконані з 21:25: рев'ю ok, 212 тестів зелені на поточній голові, 3 файли. Автозлиття для проєкту вимкнене.</p>
+        <div class="acts"><button class="b go" data-api="decide merge">злити</button><button class="b" data-api="decide park">залишити гілку</button><a class="b" href="task.html">диф</a></div></div>
+    </article>
+    <article class="item" style="--c:var(--st-gaveup)">
+      <div class="wait"><b>2 год</b><span>rig здався</span></div>
+      <div><div class="kicker"><span class="st gaveup icon-only"><span>rig здався</span></span> rig здався · components/pie-js</div>
+        <h3><a href="task.html">pie-js-04-pie-path-event</a></h3>
+        <p>Другий порожній прогін (8e3e47c9). Validate: 3 FAIL, з них 12 червоних були в базі й раніше.</p>
+        <div class="acts"><button class="b pri" data-api="POST /api/dash/task dispatch from_scratch">з чистої бази</button><button class="b warn" data-api="task-hold close">закрити</button></div></div>
+    </article>
+  </div>
+</main>
+<nav class="tabbar" aria-label="розділи">
+  <a href="now.html"><span class="ti" aria-hidden="true">◉</span>Зараз<span class="cnt live">6</span></a>
+  <a href="inbox.html" aria-current="page"><span class="ti" aria-hidden="true">◆</span>Потребує мене<span class="cnt" data-badge="inbox">19</span></a>
+  <a href="projects.html"><span class="ti" aria-hidden="true">☰</span>Проєкти</a>
+  <details><summary><span class="ti" aria-hidden="true">⋯</span>ще</summary><div class="sheet">
+    <a href="task.html">Задача</a><a href="#">Стенд</a><a href="#">Провайдери</a><a href="#">Налаштування</a>
+    <button type="button" data-theme-toggle>тема: <span data-theme-label></span></button><button type="button">мова: uk · en</button></div></details>
+</nav>
+</body>
+</html>

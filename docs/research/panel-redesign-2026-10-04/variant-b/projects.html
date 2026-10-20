@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Проєкти · дошка · free-llm</title>
+<link rel="stylesheet" href="../shared/states.css">
+<link rel="stylesheet" href="b.css">
+<script src="../shared/theme.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><i><b style="background:var(--st-needs)"></b><b style="background:var(--st-working)"></b><b style="background:var(--st-waiting)"></b><b style="background:var(--st-merged)"></b></i>дошка</div>
+  <nav class="nav" aria-label="розділи">
+    <a href="now.html">Зараз <span class="n live">6</span></a>
+    <a href="inbox.html">Потребує мене <span class="n" data-badge="inbox">19</span></a>
+    <a href="projects.html" aria-current="page">Проєкти</a>
+    <a href="task.html">Задача</a>
+    <a href="#">Стенд</a>
+  </nav>
+  <button class="theme" data-theme-toggle>◐ <span data-theme-label></span></button>
+</header>
+<main>
+  <h1>Хто діє далі</h1>
+  <p class="sub">45 відкритих задач у 7 проєктах (40 задач і етапів + 5 парасольок, які показані картками своїх етапів). Колонки — за тим, хто робить наступний крок. Перетягувати не можна: стан вимірюється, а не ставиться.</p>
+  <div class="chips" role="toolbar" aria-label="проєкти">
+    <button class="chip-f" aria-pressed="true">усі <b>45</b></button>
+    <button class="chip-f" aria-pressed="false">pie-js <b>25</b></button>
+    <button class="chip-f" aria-pressed="false">vicus <b>7</b></button>
+    <button class="chip-f" aria-pressed="false">@foundation <b>5</b></button>
+    <button class="chip-f" aria-pressed="false">kontrl <b>3</b></button>
+    <button class="chip-f" aria-pressed="false">free-llm <b>3</b></button>
+    <button class="chip-f" aria-pressed="false">php-foundation <b>1</b></button>
+    <button class="chip-f" aria-pressed="false">poster-gen <b>1</b></button>
+  </div>
+
+  <div class="board">
+    <section class="col you" aria-label="Тобі">
+      <header><h2>Тобі</h2><span class="cnt">19</span><span class="hint">найдовше чекають — згори</span></header>
+
+      <article class="card needs umb"><div class="in">
+        <div class="hd"><span class="st needs icon-only"><span>потребує мене</span></span><span class="proj">vicus · парасолька</span><span class="age">6 хв</span></div>
+        <div class="tt"><a href="task.html">vicus-prod-47-no-checkout</a></div>
+        <div class="rs">Кімната етапу s1 питає: драйвер <code>manual</code> — активувати тариф одразу чи чекати підтвердження?</div>
+        <div class="bar"><span class="stages"><i class="needs"></i><i class="waiting"></i><i class="waiting"></i></span> 0 з 3 злито</div>
+        <div class="acts"><a class="b pri" href="inbox.html">відповісти</a><span class="pill">reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span></div>
+      </div></article>
+
+      <article class="card needs"><div class="in">
+        <div class="hd"><span class="ico-shield" style="color:var(--st-needs)"></span><span class="proj">libs/php-foundation · дозвіл</span><span class="age">2 хв</span></div>
+        <div class="tt"><a href="task.html">pf-03-auth-billing-tariff-have-almost-no-tests</a></div>
+        <div class="rs"><code>composer require --dev mockery/mockery:^1.6</code></div>
+        <div class="acts"><button class="b go" data-api="POST /api/confirm accept:true">дозволити</button><button class="b warn" data-api="POST /api/confirm accept:false">відмовити</button></div>
+      </div></article>
+
+      <article class="card gaveup umb"><div class="in">
+        <div class="hd"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="proj">pie-js · парасолька</span><span class="age">4 д</span></div>
+        <div class="tt"><a href="task.html">pie-js-12-a-template-is-not-a-document</a></div>
+        <div class="rs">Етап s2 здався: partial, прогін червоний (3 failed | 446 passed). Він тримає s3 і s4.</div>
+        <div class="bar"><span class="stages"><i class="merged"></i><i class="gaveup"></i><i class="waiting"></i><i class="waiting"></i><i class="paused"></i></span> 1 з 5</div>
+        <ul class="stagelist">
+          <li><span class="st merged icon-only"><span>злито</span></span>s1-history-serialize · ca4197a</li>
+          <li class="cur"><span class="st gaveup icon-only"><span>rig здався</span></span>s2-document-is-template</li>
+          <li><span class="st waiting icon-only"><span>чекає</span></span>s3-editor-round-trip</li>
+          <li><span class="st waiting icon-only"><span>чекає</span></span>s4-element-save-load</li>
+          <li><span class="st paused icon-only"><span>пауза</span></span>s5-loader-double-decode · пауза власника</li>
+        </ul>
+        <div class="acts"><button class="b pri" data-api="POST /api/dash/task dispatch from_scratch">s2 з чистої бази</button><button class="b" data-api="split (new)">розбити s2</button></div>
+      </div></article>
+
+      <article class="card mergeable"><div class="in">
+        <div class="hd"><span class="st mergeable icon-only"><span>можна зливати</span></span><span class="proj">libs/@foundation</span><span class="age">3 год</span></div>
+        <div class="tt"><a href="task.html">foundation-test-13-app-kernel-startup-crash</a></div>
+        <div class="rs">Умови злиття виконані, але автозлиття для проєкту вимкнене.</div>
+        <div class="meta"><span class="chk green">212 passed</span><span>рев'ю ok</span><span>3 файли · +29 −12</span></div>
+        <div class="acts"><button class="b go" data-api="POST /api/decide action=merge">злити</button><a class="b" href="task.html">диф</a></div>
+      </div></article>
+
+      <article class="card needs"><div class="in">
+        <div class="hd"><span class="ico-decide" style="color:var(--st-needs)"></span><span class="proj">pie-js · рішення</span><span class="age">5 д</span></div>
+        <div class="tt"><a href="task.html">pie-js-21-a-full-layer-stack</a></div>
+        <div class="rs">pie-js-14 обрав B (растр + об'єкти). Чи потрібен повний стек шарів C?</div>
+        <div class="acts"><a class="b" href="inbox.html">вирішити</a></div>
+      </div></article>
+
+      <article class="card needs"><div class="in">
+        <div class="hd"><span class="ico-split" style="color:var(--st-needs)"></span><span class="proj">vicus · розбити</span><span class="age">12 д</span></div>
+        <div class="tt"><a href="task.html">vicus-arch-46-task-edit-split</a></div>
+        <div class="rs">Хоче розбиття людиною: етапи плану перетинались в Edit.vue (1 340 рядків).</div>
+      </div></article>
+
+      <article class="card gaveup"><div class="in">
+        <div class="hd"><span class="st gaveup icon-only"><span>rig здався</span></span><span class="proj">vicus</span><span class="age">1 д</span></div>
+        <div class="tt"><a href="task.html">vicus-e2e-60-twenty-eight-red-after-yesterdays-work</a></div>
+        <div class="rs">room-outcome-audit здався: 20 спроб / 6 год. Рев'ю просило правки.</div>
+        <div class="meta"><span class="pill">strong · nvidia_nim/moonshotai/kimi-k3</span><span>485 викл. · 13 відм.</span></div>
+      </div></article>
+      <details class="fold capfold"><summary class="capped"><span class="chev">▸</span> ще 12: 4 рішення · 7 «rig здався» · 1 уточнення</summary>
+        <a class="foldrow" href="task.html"><span class="st needs icon-only"><span>рішення</span></span><span><b>pie-js-22-the-old-tree-is-still-in-the-repository</b><br><small>видалити дерево 2017 року чи лишити архівом?</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st needs icon-only"><span>рішення</span></span><span><b>kontrl-prod-28-mobile-app-gap</b><br><small>застосунок, PWA чи прибрати «coming soon»?</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st needs icon-only"><span>рішення</span></span><span><b>rig-host-32-nothing-reboots-the-hypervisor</b><br><small>призначити два перезавантаження serv1</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st needs icon-only"><span>вердикт</span></span><span><b>pie-js-07-pack-licences</b><br><small>4 з 4 пунктів позначено</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st gaveup icon-only"><span>rig здався</span></span><span><b>pie-js-04-pie-path-event</b><br><small>другий порожній прогін</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st gaveup icon-only"><span>rig здався</span></span><span><b>foundation-test-12-theme-core…</b><br><small>прогін не виміряно</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st gaveup icon-only"><span>rig здався</span></span><span><b>foundation-i18n-15-locales…</b><br><small>partial двічі</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st gaveup icon-only"><span>rig здався</span></span><span><b>foundation-test-14-app-widgets…</b><br><small>partial · vitest відсутній</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st gaveup icon-only"><span>rig здався</span></span><span><b>foundation-test-15-base-state…</b><br><small>другий порожній прогін</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st gaveup icon-only"><span>rig здався</span></span><span><b>vicus-settings-59-dotted…</b><br><small>другий порожній прогін</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st gaveup icon-only"><span>rig здався</span></span><span><b>kontrl-e2e-61-six-feature-specs-red</b><br><small>другий порожній прогін</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st needs icon-only"><span>уточнити</span></span><span><b>rig-model-63-a-lane-with-no-budget…</b><br><small>scout: 2 відкриті питання</small></span></a>
+      </details>
+    </section>
+
+    <section class="col" aria-label="Rig працює">
+      <header><h2>Rig працює</h2><span class="cnt">7</span><span class="hint">6 кімнат живі</span></header>
+
+      <article class="card working"><div class="in">
+        <div class="hd"><span class="st working icon-only"><span>працює</span></span><span class="proj">pie-js</span><span class="age">3 с</span></div>
+        <div class="tt"><a href="task.html">pie-js-13-svg-is-an-envelope-not-vectors</a></div>
+        <div class="rs">Кімната запускає vitest для packages/core/src/svg.</div>
+        <div class="meta"><span class="pill">code · openrouter/openrouter/free</span><span>9 хв · крок 61/300</span></div>
+      </div></article>
+
+      <article class="card working umb"><div class="in">
+        <div class="hd"><span class="st working icon-only"><span>працює</span></span><span class="proj">pie-js · парасолька</span><span class="age">8 с</span></div>
+        <div class="tt"><a href="task.html">pie-js-24-s15-add-image-object</a></div>
+        <div class="rs">s1-asset-table: кімната редагує asset-table.ts. lead розбив задачу після 300 кроків.</div>
+        <div class="bar"><span class="stages"><i class="working"></i><i class="waiting"></i><i class="waiting"></i><i class="waiting"></i><i class="waiting"></i></span> 0 з 5</div>
+        <div class="meta"><span class="pill">reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span><span>1116 викл.</span></div>
+      </div></article>
+
+      <article class="card working"><div class="in">
+        <div class="hd"><span class="st working icon-only"><span>працює</span></span><span class="proj">poster-gen</span><span class="age">11 хв</span></div>
+        <div class="tt"><a href="task.html">poster-gen-01-warnings-in-the-png</a></div>
+        <div class="rs">Автофікс #3 після 3 кіл рев'ю. Далі за драбиною — plan-paid.</div>
+        <div class="meta"><span class="pill">code → strong · nvidia_nim/moonshotai/kimi-k3</span><span class="verdict">діагноз ·3</span></div>
+      </div></article>
+
+      <article class="card working"><div class="in">
+        <div class="hd"><span class="st working icon-only"><span>працює</span></span><span class="proj">kontrl</span><span class="age">1 хв</span></div>
+        <div class="tt"><a href="task.html">kontrl-ts-16e-vue-components-lang-ts</a></div>
+        <div class="rs">Повтор #1 о 00:40 після 429. room-outcome-audit тримає задачу.</div>
+        <div class="meta"><span class="pill">code · openrouter/openrouter/free</span><span>282 / 572 відмовлено</span></div>
+      </div></article>
+
+      <article class="card reviewing"><div class="in">
+        <div class="hd"><span class="st reviewing icon-only"><span>на рев'ю</span></span><span class="proj">pie-js</span><span class="age">8 хв</span></div>
+        <div class="tt"><a href="task.html">pie-js-25-the-desktop-e2e-suite-has-26-standing-failures</a></div>
+        <div class="rs">Рев'ю, раунд 2. У раунді 1 був blocker: бандл замінили на «dummy».</div>
+        <div class="meta"><span class="pill">strong · nvidia_nim/moonshotai/kimi-k3</span><span class="chk green">526 passed</span></div>
+      </div></article>
+
+      <article class="card reviewing umb"><div class="in">
+        <div class="hd"><span class="st reviewing icon-only"><span>на рев'ю</span></span><span class="proj">pie-js · парасолька</span><span class="age">~10 хв</span></div>
+        <div class="tt"><a href="task.html">pie-js-14-the-layer-model-question</a></div>
+        <div class="rs">s13-strokes-become-objects: рев'ю, раунд 3 (review-static).</div>
+        <div class="bar"><span class="stages"><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="reviewing"></i><i class="waiting"></i></span> 8 з 10</div>
+      </div></article>
+
+      <article class="card mergeable umb"><div class="in">
+        <div class="hd"><span class="st mergeable icon-only"><span>можна зливати</span></span><span class="proj">pie-js · парасолька</span><span class="age">о 00:37</span></div>
+        <div class="tt"><a href="task.html">pie-js-15-a-placed-object-is-a-dead-end</a></div>
+        <div class="rs">s3 зіллється сама через 12 хв, тоді закриється й парасолька.</div>
+        <div class="bar"><span class="stages"><i class="merged"></i><i class="merged"></i><i class="mergeable"></i></span> 2 з 3</div>
+        <div class="acts"><button class="b" data-api="POST /api/decide action=automerge_stop">зупинити автозлиття</button></div>
+      </div></article>
+    </section>
+
+    <section class="col" aria-label="Чекає">
+      <header><h2>Чекає</h2><span class="cnt">14</span><span class="hint">інших задач, паузи чи черги</span></header>
+      <article class="card paused"><div class="in">
+        <div class="hd"><span class="st paused icon-only"><span>пауза</span></span><span class="proj">pie-js</span><span class="age">до 02:00</span></div>
+        <div class="tt"><a href="task.html">pie-js-24-s18-crisp-rendering-at-zoom-and-hidpi</a></div>
+        <div class="rs">Квота lane review вичерпана. Задача піде сама о 02:00 UTC.</div>
+      </div></article>
+      <article class="card paused"><div class="in">
+        <div class="hd"><span class="st paused icon-only"><span>пауза</span></span><span class="proj">pie-js · етап s5</span><span class="age">2 д</span></div>
+        <div class="tt"><a href="task.html">pie-js-12-s5-loader-double-decode</a></div>
+        <div class="rs">Пауза власника: «не чіпати loader до релізу 0.4».</div>
+        <div class="acts"><button class="b" data-api="POST /api/dash/task-hold action=clear">зняти паузу</button></div>
+      </div></article>
+      <article class="card waiting"><div class="in">
+        <div class="hd"><span class="st waiting icon-only"><span>чекає</span></span><span class="proj">pie-js</span><span class="age">4 д</span></div>
+        <div class="tt"><a href="task.html">pie-js-24-s16-saved-document-carries-objects</a></div>
+        <div class="rs">Чекає pie-js-12-s4 (той теж чекає) і pie-js-24-s15 (0 з 5).</div>
+      </div></article>
+      <article class="card queued"><div class="in">
+        <div class="hd"><span class="st queued icon-only"><span>в черзі</span></span><span class="proj">free-llm</span><span class="age">25 д</span></div>
+        <div class="tt"><a href="task.html">rig-model-04-more-free-capacity</a></div>
+        <div class="rs">Автозапуск не бере: це репозиторій самого rig, кімнату тут запускає людина.</div>
+        <div class="acts"><button class="b" data-api="POST /api/dash/task action=dispatch">запустити</button></div>
+      </div></article>
+      <details class="fold capfold"><summary class="capped"><span class="chev">▸</span> ще 10 чекають по ланцюгах етапів</summary>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>pie-js-12-s3-editor-round-trip</b><br><small>чекає s2</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>pie-js-12-s4-element-save-load</b><br><small>чекає s3</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>pie-js-24-s15-s2-image-object-type</b><br><small>чекає s1</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>pie-js-24-s15-s3-image-command-and-tool</b><br><small>чекає s2</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>pie-js-24-s15-s4-element-add-image-api</b><br><small>чекає s3</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>pie-js-24-s15-s5-image-e2e</b><br><small>чекає s4</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>pie-js-24-s14-eraser-erases-ink-not-photo</b><br><small>чекає s13</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>pie-js-24-s17-svg-export-emits-object-vectors</b><br><small>чекає s13</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>vicus-prod-47-s2-page-says-what-happens-next</b><br><small>чекає s1</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st waiting icon-only"><span>чекає</span></span><span><b>vicus-prod-47-s3-cancel-hidden-on-free</b><br><small>чекає s2</small></span></a>
+      </details>
+    </section>
+
+    <section class="col" aria-label="Злито">
+      <header><h2>Злито</h2><span class="cnt">7 д · 9</span></header>
+      <article class="card merged"><div class="in"><div class="hd"><span class="st merged icon-only"><span>злито</span></span><span class="proj">pie-js</span><span class="age">2 жов</span></div>
+        <div class="tt"><a href="task.html">pie-js-12-s1-history-serialize</a></div><div class="meta"><code>ca4197a</code> → future</div></div></article>
+      <article class="card merged"><div class="in"><div class="hd"><span class="st merged icon-only"><span>злито</span></span><span class="proj">kontrl</span><span class="age">29 вер</span></div>
+        <div class="tt"><a href="task.html">kontrl-tariff-34-benefits-not-editable</a></div><div class="meta"><code>d587cfa</code> → master · 17 файлів</div></div></article>
+      <article class="card merged"><div class="in"><div class="hd"><span class="st merged icon-only"><span>злито</span></span><span class="proj">vicus</span><span class="age">28 вер</span></div>
+        <div class="tt"><a href="task.html">vicus-web-50-server-rendering</a></div><div class="meta">закрито вручну</div></div></article>
+      <details class="fold capfold"><summary class="capped"><span class="chev">▸</span> ще 6</summary>
+        <a class="foldrow" href="task.html"><span class="st merged icon-only"><span>злито</span></span><span><b>pie-js-24-s12-text-becomes-object</b><br><small>1 жов</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st merged icon-only"><span>злито</span></span><span><b>pie-js-15-s2-neutral-tool-state</b><br><small>30 вер</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st merged icon-only"><span>злито</span></span><span><b>foundation-test-11-inverted-coverage</b><br><small>28 вер</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st merged icon-only"><span>злито</span></span><span><b>rig-panel-2026-09-29-the-notices-block…</b><br><small>2 жов</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st merged icon-only"><span>злито</span></span><span><b>rig-host-2026-10-01-a-guard-that-fails-says-so</b><br><small>1 жов</small></span></a>
+        <a class="foldrow" href="task.html"><span class="st merged icon-only"><span>злито</span></span><span><b>rig-model-2026-09-30-lanes-serve-their-weakest-model</b><br><small>30 вер</small></span></a>
+      </details>
+    </section>
+  </div>
+</main>
+<nav class="tabbar" aria-label="розділи">
+  <a href="now.html"><span class="ti" aria-hidden="true">◉</span>Зараз<span class="cnt live">6</span></a>
+  <a href="inbox.html"><span class="ti" aria-hidden="true">◆</span>Потребує мене<span class="cnt" data-badge="inbox">19</span></a>
+  <a href="projects.html" aria-current="page"><span class="ti" aria-hidden="true">☰</span>Проєкти</a>
+  <details><summary><span class="ti" aria-hidden="true">⋯</span>ще</summary><div class="sheet">
+    <a href="task.html">Задача</a><a href="#">Стенд</a><a href="#">Провайдери</a><a href="#">Налаштування</a>
+    <button type="button" data-theme-toggle>тема: <span data-theme-label></span></button><button type="button">мова: uk · en</button></div></details>
+</nav>
+</body>
+</html>

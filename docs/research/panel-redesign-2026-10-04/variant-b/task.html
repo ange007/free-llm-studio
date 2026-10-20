@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>vicus-prod-47-no-checkout · дошка · free-llm</title>
+<link rel="stylesheet" href="../shared/states.css">
+<link rel="stylesheet" href="../shared/review.css">
+<link rel="stylesheet" href="b.css">
+<script src="../shared/theme.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><i><b style="background:var(--st-needs)"></b><b style="background:var(--st-working)"></b><b style="background:var(--st-waiting)"></b><b style="background:var(--st-merged)"></b></i>дошка</div>
+  <nav class="nav" aria-label="розділи">
+    <a href="now.html">Зараз <span class="n live">6</span></a>
+    <a href="inbox.html">Потребує мене <span class="n" data-badge="inbox">19</span></a>
+    <a href="projects.html">Проєкти</a>
+    <a href="task.html" aria-current="page">Задача</a>
+    <a href="#">Стенд</a>
+  </nav>
+  <button class="theme" data-theme-toggle>◐ <span data-theme-label></span></button>
+</header>
+<main>
+  <article class="card needs"><div class="in" style="padding:16px 20px 18px">
+    <div class="hero">
+      <div>
+        <div class="hd"><a href="projects.html">vicus</a> · парасолька · відкрита 30 вер · 6 спроб · 12 кіл рев'ю</div>
+        <h1>vicus-prod-47-no-checkout</h1>
+        <div class="about">У vicus немає жодного виклику платіжного шлюзу. Тарифне замовлення має пройти оплату, а для драйвера manual — сказати, що буде далі.</div>
+      </div>
+      <div class="acts" style="align-content:start"><button class="b" data-api="GET /api/dash/task raw">файл задачі</button><button class="b" data-api="split (new)">розбити інакше</button><button class="b warn" data-api="task-hold close">закрити</button></div>
+    </div>
+  </div></article>
+    <article class="card needs next-card"><div class="in">
+      <div class="next" style="margin:0;flex-direction:column;align-items:stretch">
+        <span><span class="st needs chip">потребує мене</span> <b>Далі: ти.</b> Кімната етапу s1 (c8959f9b) питає, 6 хв тому:</span>
+        <span style="font-size:16px;font-weight:700">Для драйвера manual: активувати тариф одразу чи чекати підтвердження адміністратора?</span>
+        <div class="opts" style="display:grid;gap:8px">
+          <button type="button" class="b opt" data-api="POST /api/ask {cid:c8959f9b, choice:[0]}" data-answer="Чекати підтвердження адміністратора">Чекати підтвердження адміністратора</button>
+          <button type="button" class="b opt" data-api="POST /api/ask {cid:c8959f9b, choice:[1]}" data-answer="Активувати одразу">Активувати одразу</button>
+          <button type="button" class="b opt" data-api="POST /api/ask {cid:c8959f9b, choice:[2]}" data-answer="Залежить від налаштування тарифу">Залежить від налаштування тарифу <span class="def">за замовчуванням</span></button>
+        </div>
+        <span style="font-size:13px;color:var(--st-needs)">без відповіді о 00:43 кімната візьме варіант 3</span>
+      </div>
+    </div></article>
+
+  <div class="twocol">
+    <div>
+      <article class="card sec"><div class="in">
+        <h2><span class="ico-umbrella" style="color:var(--dim)"></span>Етапи <small>розбив lead 3 жов 22:02 · $0.00</small></h2>
+        <div class="umb"><div class="bar"><span class="stages"><i class="needs"></i><i class="waiting"></i><i class="waiting"></i></span> 0 з 3 злито · парасолька закриється сама після s3</div>
+        <ul class="stagelist" style="font-size:13px">
+          <li class="cur"><span class="st needs chip">питання</span> s1-manual-checkout-carries-hours <span class="chk unm" style="margin-left:auto">перевірка ще не запускалась</span></li>
+          <li><span class="st waiting chip">чекає s1</span> s2-page-says-what-happens-next <span class="chk none" style="margin-left:auto">перевірку задано</span></li>
+          <li><span class="st waiting chip">чекає s2</span> s3-cancel-hidden-on-free <span class="chk none" style="margin-left:auto">перевірку задано</span></li>
+        </ul></div>
+      </div></article>
+
+      <article class="card sec"><div class="in">
+        <h2>Умови злиття для s1 <small>automerge_conditions() · 00:24</small></h2>
+        <ul class="checklist">
+          <li><span class="na">○</span><span class="k">рев'ю</span><span class="na">ще не було</span></li>
+          <li><span class="na">○</span><span class="k">прогін</span><span class="na">не виміряно — комітів ще немає</span></li>
+          <li><span class="na">○</span><span class="k">перевірка</span><span><code>php artisan test --filter=ManualCheckout</code> — ще не запускалась</span></li>
+          <li><span class="ok">✓</span><span class="k">гігієна</span><span>чисто</span></li>
+          <li><span class="ok">✓</span><span class="k">конфлікти</span><span>зливається з master чисто</span></li>
+          <li><span class="no">✕</span><span class="k">авто</span><span>для vicus лише рев'ю, тож злиття вирішуєш ти</span></li>
+        </ul>
+      </div></article>
+
+      <article class="card sec"><div class="in">
+        <h2>Витрати</h2>
+        <div class="spend"><div><b>$0.49</b><span>усього</span></div><div><b class="spend-lc">$0.41</b><span>last-chance · plan-paid</span></div><div><b class="spend-lead">$0.00</b><span>lead · split + рев'ю</span></div></div>
+      </div></article>
+    </div>
+
+    <div>
+      <article class="card sec"><div class="in">
+        <h2>Спроби <small>найновіша згори</small></h2>
+        <div class="attempt"><div class="h"><span class="st needs icon-only"><span>питає</span></span><span class="d">c8959f9b</span> s1 · 3 жов 23:44 <span class="pill">reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span></div>
+          <div class="end">питає тебе · 433 виклики · 14.0M токенів · $0.08</div>
+          <div class="sw">база: master. Рання кімната decbf9ea закінчила погано (test-red, review-loop, misreport), тому кінець старої гілки не береться.</div></div>
+        <div class="attempt"><div class="h"><span class="st gaveup icon-only"><span>здалася</span></span><span class="d">c262813d</span> 3 жов 21:10 <span class="pill">plan · gemini/gemini-3.5-flash-lite</span></div>
+          <div class="end bad">error · жодного коміту · прочитала 12 файлів (uk.json — 1 175 рядків)</div></div>
+        <div class="attempt"><div class="h"><span class="st gaveup icon-only"><span>здалася</span></span><span class="d">69f6fdf6</span> 2 жов <span class="pill">reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span></div>
+          <div class="end bad">300 кроків · 828 викликів · 49.7M токенів → задачу розбито</div>
+          <div class="sw">чистий раунд: lane_switch · 2 663 подій → нотатка 315 токенів · strong</div></div>
+        <div class="attempt"><div class="h"><span class="st gaveup icon-only"><span>здалася</span></span><span class="d">479478ed</span> 30 вер 09:54 <span class="pill">reasoning</span> → <span class="pill paid">plan-paid</span></div>
+          <div class="end bad">done, але прогін червоний · 12 кіл рев'ю · 3 автофікси</div>
+          <div class="sw">30 вер 19:39 модель перемкнено: 4 невдалі раунди, reasoning провалив задачу 4 рази. Драбина: reasoning → strong → plan-paid. <span class="spend-lc">last-chance $0.41</span></div></div>
+        <details class="fold capfold"><summary class="capped"><span class="chev">▸</span> ще 2: decbf9ea · d096a1a4</summary>
+        <div class="attempt"><div class="h"><span class="st gaveup icon-only"><span>здалася</span></span><span class="d">decbf9ea</span> 30 вер <span class="pill">reasoning · nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span></div><div class="end bad">test-red · review-loop · misreport</div></div>
+        <div class="attempt"><div class="h"><span class="st gaveup icon-only"><span>здалася</span></span><span class="d">d096a1a4</span> 30 вер 08:19 <span class="pill">plan · gemini/gemini-3.5-flash-lite</span></div><div class="end bad">без вердикту після 2 кіл · регресія: 32 червоних тести проти 12</div></div>
+        </details>
+      </div></article>
+
+      <article class="card sec"><div class="in">
+        <h2>Рев'ю 479478ed <small>12 кіл</small></h2>
+        <div class="round"><span class="n">12</span><div><div class="v"><b style="color:var(--st-needs)">правки</b> · review-static</div><div class="f"><span class="sev blocker">blocker</span><code>TariffOrdersController.php:188</code> change() ставить ACTIVE до checkout</div></div></div>
+        <div class="round"><span class="n">9</span><div><div class="v"><b style="color:var(--faint)">без вердикту</b> · review</div><div class="f">порожня відповідь, це не заперечення</div></div></div>
+        <div class="round"><span class="n">3</span><div><div class="v"><b style="color:var(--st-needs)">правки</b> · reasoning <span class="flag-same">та сама модель</span></div><div class="f">nvidia_nim/nvidia/nemotron-3-super-120b-a12b рецензував власний код</div></div></div>
+        <a class="capped" style="display:block;text-decoration:none" href="#review">усі 12 кіл, диф і рішення — у розділі «Рев'ю» нижче ↓</a>
+      </div></article>
+    </div>
+  </div>
+  <section class="rvw" id="review">
+    <div class="rv-head">
+      <button type="button" class="rv-toggle" aria-expanded="true" aria-controls="rv-body"><span class="chev">▸</span><h2>Рев'ю</h2></button>
+      <span class="sub">спроба 479478ed · 12 кіл · 6 файлів <span class="add">+124</span> <span class="del">−13</span> · 2 знахідки відкриті · 1 твій коментар не надіслано</span>
+      <div class="rv-headacts" role="group" aria-label="рішення">
+        <button type="button" class="rv-btn go" disabled title="умови злиття не виконані: прогін червоний" data-api="POST /api/decide action=merge">злити</button>
+        <button type="button" class="rv-btn fix" data-api="POST /api/send {cid, note} + POST /api/decide action=fix">повернути на виправлення</button>
+        <button type="button" class="rv-btn over" data-api="POST /api/decide action=overrule (позначиться як «перекрито»)">злити попри рев'ю</button>
+        <button type="button" class="rv-btn" data-api="POST /api/decide action=park">відкласти</button>
+      </div>
+    </div>
+    <div class="rv-body" id="rv-body">
+      <h3>Кола рев'ю: хто писав і хто перевіряв</h3>
+      <table class="rv-rounds">
+        <thead><tr><th>коло</th><th>автор (код)</th><th>рев'юер</th><th>вердикт</th><th>знахідки</th></tr></thead>
+        <tbody>
+          <tr><td>12</td><td class="mdl"><span class="lane-n">plan-paid</span>gemini/gemini-3.6-flash</td><td class="mdl"><span class="lane-n">review-static</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-ch">правки</span></td><td><a href="#L-toc-188">TariffOrdersController.php:188</a> blocker</td></tr>
+          <tr><td>10</td><td class="mdl"><span class="lane-n">plan-paid</span>gemini/gemini-3.6-flash</td><td class="mdl"><span class="lane-n">review-static</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-ch">правки</span></td><td><a href="#L-toc-101">TariffOrdersController.php:101</a> major</td></tr>
+          <tr><td>9</td><td class="mdl"><span class="lane-n">plan-paid</span>gemini/gemini-3.6-flash</td><td class="mdl"><span class="lane-n">review</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-no">без вердикту</span></td><td>порожня відповідь, це не заперечення</td></tr>
+          <tr><td>3</td><td class="mdl"><span class="lane-n">reasoning</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td class="mdl"><span class="lane-n">reasoning</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b <span class="flag-same" title="рев'юер - та сама модель, що писала код">та сама модель</span></td><td><span class="v-ch">правки</span></td><td>незалежності не було: модель перевіряла власний код</td></tr>
+          <tr><td>2</td><td class="mdl"><span class="lane-n">reasoning</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td class="mdl"><span class="lane-n">review</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b <span class="flag-same">та сама модель</span></td><td><span class="v-ch">правки</span></td><td>2 major</td></tr>
+        </tbody>
+      </table>
+      <details class="fold rv-more"><summary><span class="chev">▸</span> ще 7 кіл: 11, 8, 7, 6, 5, 4, 1</summary>
+      <table class="rv-rounds">
+        <tbody>
+          <tr><td>11</td><td class="mdl"><span class="lane-n">plan-paid</span>gemini/gemini-3.6-flash</td><td class="mdl"><span class="lane-n">review-static</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-ch">правки</span></td><td>те саме, що в колі 10</td></tr>
+          <tr><td>8</td><td class="mdl"><span class="lane-n">plan-paid</span>gemini/gemini-3.6-flash</td><td class="mdl"><span class="lane-n">review</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-no">діагноз</span></td><td>0 знахідок</td></tr>
+          <tr><td>7</td><td class="mdl"><span class="lane-n">plan-paid</span>gemini/gemini-3.6-flash</td><td class="mdl"><span class="lane-n">review</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-ch">правки</span></td><td>1 major</td></tr>
+          <tr><td>6</td><td class="mdl"><span class="lane-n">plan-paid</span>gemini/gemini-3.6-flash</td><td class="mdl"><span class="lane-n">review</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-ch">правки</span></td><td>1 major</td></tr>
+          <tr><td>5</td><td class="mdl"><span class="lane-n">plan-paid</span>gemini/gemini-3.6-flash</td><td class="mdl"><span class="lane-n">review</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-ch">правки</span></td><td>2 major</td></tr>
+          <tr><td>4</td><td class="mdl"><span class="lane-n">reasoning</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td class="mdl"><span class="lane-n">review</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b <span class="flag-same">та сама модель</span></td><td><span class="v-ch">правки</span></td><td>1 major</td></tr>
+          <tr><td>1</td><td class="mdl"><span class="lane-n">reasoning</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td class="mdl"><span class="lane-n">review-static</span>nvidia_nim/nvidia/nemotron-3-super-120b-a12b</td><td><span class="v-ch">правки</span></td><td>1 major</td></tr>
+        </tbody>
+      </table>
+      </details>
+
+      <h3>Зміни</h3>
+      <div class="rv-diff">
+        <nav class="rv-files" aria-label="файли">
+          <div class="h"><span>6 файлів · переглянуто 2</span><span>/api/files</span></div>
+          <a href="#f-toc" data-for="toc" aria-current="true"><span class="unseen">○</span><span class="p">app/Http/Controllers/Api/Panel/TariffOrdersController.php</span><span class="n"><span class="add">+64</span> <span class="del">−12</span></span><span class="fd">2 знахідки · 1 коментар</span></a>
+          <details class="fold" open data-phone-closed><summary class="more-m"><span class="chev">▸</span> ще 5 файлів</summary>
+            <a href="#" class="keep" data-api="GET /api/diff?cid&amp;project&amp;file=TariffExpiryCheck.php"><span class="unseen">○</span><span class="p">app/Console/Commands/TariffExpiryCheck.php</span><span class="n"><span class="add">+41</span></span></a>
+            <a href="#" class="keep" data-api="GET /api/diff ... TariffLifecycleSettingsKeyEnum.php"><span class="seen">✓</span><span class="p">app/Enums/Settings/TariffLifecycleSettingsKeyEnum.php</span><span class="n"><span class="add">+9</span></span></a>
+            <a href="#" class="keep" data-api="GET /api/diff ... Index.vue"><span class="seen">✓</span><span class="p">resources/js/src/pages/panel/tariffs/Index.vue</span><span class="n"><span class="add">+6</span> <span class="del">−1</span></span></a>
+            <a href="#" class="keep" data-api="GET /api/diff ... lang/uk.json"><span class="unseen">○</span><span class="p">lang/uk.json</span><span class="n"><span class="add">+2</span></span></a>
+            <a href="#" class="keep" data-api="GET /api/diff ... lang/en.json"><span class="unseen">○</span><span class="p">lang/en.json</span><span class="n"><span class="add">+2</span></span></a>
+          </details>
+        </nav>
+        <div class="rv-code" id="f-toc" data-file="toc">
+          <div class="fh"><code>app/Http/Controllers/Api/Panel/TariffOrdersController.php</code>
+            <button type="button" class="rv-tool rv-wrap" aria-pressed="false">перенос рядків</button>
+            <button type="button" class="rv-tool" aria-pressed="false" data-api="POST /api/viewed {cid, file, viewed:true}">переглянуто</button></div>
+          <div class="code">
+            <div class="hunk">@@ -99,6 +99,9 @@ public function create(TariffOrderRequest $request)</div>
+            <div class="ln-row"><span class="o">99</span><span class="n">99</span><span class="c">        $order = $this-&gt;orders-&gt;create($request-&gt;validated());</span></div>
+            <div class="ln-row"><span class="o">100</span><span class="n">100</span><span class="c">        $order-&gt;load('tariff');</span></div>
+            <div class="ln-row a" id="L-toc-101"><span class="o"></span><span class="n">101</span><span class="c">+       return $this-&gt;gateway($order)-&gt;checkout($order);   // manual: no message to the user</span></div>
+            <div class="note major"><div class="box"><div class="who"><span class="sev major">major</span> рев'ю, коло 10 · review-static</div>create() досі віддає сирий checkout: для драйвера manual користувач не бачить, що далі.</div></div>
+            <div class="ln-row"><span class="o">102</span><span class="n">102</span><span class="c">    }</span></div>
+            <div class="hunk">@@ -180,9 +182,21 @@ public function change(TariffOrderRequest $request)</div>
+            <div class="ln-row"><span class="o">180</span><span class="n">182</span><span class="c">        $order = $this-&gt;orders-&gt;forUser($request-&gt;user());</span></div>
+            <div class="ln-row d"><span class="o">181</span><span class="n"></span><span class="c">-       return $this-&gt;checkout($order);</span></div>
+            <div class="ln-row a"><span class="o"></span><span class="n">183</span><span class="c">+       if ($order-&gt;isImmediate()) {</span></div>
+            <div class="ln-row a"><span class="o"></span><span class="n">184</span><span class="c">+           $order-&gt;status = TariffOrderStatus::ACTIVE;</span></div>
+            <div class="ln-row a"><span class="o"></span><span class="n">185</span><span class="c">+           $order-&gt;save();</span></div>
+            <div class="ln-row a"><span class="o"></span><span class="n">186</span><span class="c">+       }</span></div>
+            <div class="ln-row a"><span class="o"></span><span class="n">187</span><span class="c">+       if ($order-&gt;driver() === 'manual') {</span></div>
+            <div class="ln-row a" id="L-toc-188"><span class="o"></span><span class="n">188</span><span class="c">+           return response()-&gt;json(['status' =&gt; $order-&gt;status]);</span></div>
+            <div class="note finding"><div class="box"><div class="who"><span class="sev blocker">blocker</span> рев'ю, коло 12 · review-static</div>change() ставить ACTIVE до checkout, а для manual не кличе шлюз. Відкладені зміни не отримують checkout зовсім.</div></div>
+            <div class="ln-row a"><span class="o"></span><span class="n">189</span><span class="c">+       }</span></div>
+            <div class="ln-row a"><span class="o"></span><span class="n">190</span><span class="c">+       return $this-&gt;gateway($order)-&gt;checkout($order);</span></div>
+            <div class="note mine"><div class="box"><div class="who">ти · чернетка <button type="button" class="rv-tool" data-api="POST /api/comment/drop {cid, index}">видалити</button></div>Для manual має бути стан «очікує підтвердження», не ACTIVE. Це рішення з питання s1.</div></div>
+            <div class="ln-row"><span class="o">183</span><span class="n">191</span><span class="c">    }</span></div>
+          </div>
+          <div class="rv-add"><button type="button" class="rv-tool" data-api="POST /api/comment {cid, project, file, side, line, text}">+ коментар до рядка…</button> на телефоні — кнопкою, на комп'ютері — клік по номеру рядка</div>
+        </div>
+      </div>
+
+      <div class="rv-decide">
+        <textarea placeholder="примітка для кімнати — піде разом з коментарями" aria-label="примітка для кімнати"></textarea>
+        <div class="btns">
+          <button type="button" class="rv-btn go" disabled title="умови злиття не виконані" data-api="POST /api/decide action=merge">злити</button>
+          <button type="button" class="rv-btn fix" data-api="POST /api/send {cid, note} + POST /api/decide action=fix">повернути на виправлення <small>(1 коментар + 2 знахідки)</small></button>
+          <button type="button" class="rv-btn over" data-api="POST /api/decide action=overrule (позначиться як «перекрито»)">злити попри рев'ю</button>
+          <button type="button" class="rv-btn" data-api="POST /api/decide action=park">відкласти</button>
+        </div>
+        <div class="why">«Злити» вимкнене і нічого не надсилає: <b>прогін червоний</b> на голові 4c4af77. «Злити попри рев'ю» лишається видимим у картці й у списку кімнат як перекрите.</div>
+      </div>
+    </div>
+  </section>
+</main>
+<nav class="tabbar" aria-label="розділи">
+  <a href="now.html"><span class="ti" aria-hidden="true">◉</span>Зараз<span class="cnt live">6</span></a>
+  <a href="inbox.html"><span class="ti" aria-hidden="true">◆</span>Потребує мене<span class="cnt" data-badge="inbox">19</span></a>
+  <a href="projects.html"><span class="ti" aria-hidden="true">☰</span>Проєкти</a>
+  <details><summary><span class="ti" aria-hidden="true">⋯</span>ще</summary><div class="sheet">
+    <a href="task.html" aria-current="page">Задача</a><a href="#">Стенд</a><a href="#">Провайдери</a><a href="#">Налаштування</a>
+    <button type="button" data-theme-toggle>тема: <span data-theme-label></span></button><button type="button">мова: uk · en</button></div></details>
+</nav>
+</body>
+</html>

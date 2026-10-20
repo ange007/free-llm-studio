@@ -1,0 +1,639 @@
+{
+ "index.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/now.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/inbox.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/projects.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/task.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-b/now.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/inbox.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/projects.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/task.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-c/now.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/inbox.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/projects.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/task.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-d/now.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/inbox.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/projects.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/task.html|desk|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "index.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/now.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/inbox.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/projects.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/task.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-b/now.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/inbox.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/projects.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/task.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-c/now.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/inbox.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/projects.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/task.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-d/now.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/inbox.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/projects.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/task.html|phone|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "index.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/now.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/inbox.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/projects.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/task.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-b/now.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/inbox.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/projects.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/task.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-c/now.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/inbox.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/projects.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/task.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-d/now.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/inbox.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/projects.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/task.html|p360|light": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "index.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/now.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/inbox.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/projects.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/task.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-b/now.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/inbox.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/projects.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/task.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-c/now.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/inbox.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/projects.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/task.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-d/now.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/inbox.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/projects.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/task.html|desk|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "index.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/now.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/inbox.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/projects.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/task.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-b/now.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/inbox.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/projects.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/task.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-c/now.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/inbox.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/projects.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/task.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-d/now.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/inbox.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/projects.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/task.html|phone|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "index.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/now.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/inbox.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/projects.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-a/task.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-b/now.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/inbox.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/projects.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-b/task.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-c/now.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/inbox.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/projects.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-c/task.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "variant-d/now.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/inbox.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/projects.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": []
+ },
+ "variant-d/task.html|p360|dark": {
+  "overflow": 0,
+  "wide": [],
+  "low": [],
+  "small": [],
+  "overflow_review_open": 0
+ },
+ "toggle": "dark"
+}

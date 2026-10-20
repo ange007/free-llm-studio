@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Проєкти · пульт · free-llm</title>
+<link rel="stylesheet" href="../shared/states.css">
+<link rel="stylesheet" href="a.css">
+<script src="../shared/theme.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b></b>free-llm · пульт</div>
+  <nav class="nav" aria-label="розділи">
+    <a href="now.html">Зараз <span class="badge" style="background:var(--st-working);color:var(--on-working)">6</span></a>
+    <a href="inbox.html">Потребує мене <span class="badge" data-badge="inbox">19</span></a>
+    <a href="projects.html" aria-current="page">Проєкти</a>
+    <a href="task.html">Задача</a>
+    <a class="ext" href="#">Стенд</a>
+    <a class="ext" href="#">Провайдери</a>
+    <a class="ext" href="#">Налаштування</a>
+  </nav>
+  <div class="tool"><button class="btn-ghost" data-theme-toggle>тема: <span data-theme-label></span></button></div>
+</header>
+
+<div class="ticker" aria-label="стан rig">
+  <div class="you">тобі <b>19</b></div>
+  <div>працює <b>4</b></div>
+  <div>рев'ю <b>2</b></div>
+  <div>кімнат <b>6/6</b></div>
+  <div class="ok">запобіжник <b>ok</b></div>
+  <div class="warn">lane review <b>квота · до 02:00</b></div>
+  <div class="warn"><a href="now.html" style="text-decoration:none">автозапуск <b>відмовляє · lane зайнято 3 при ліміті 2</b></a></div>
+  <div>пул <b>2 готові · 31 тримаються · 12 виключено</b></div>
+  <div>витрати за 24 год <b>$0.13</b></div>
+  <div>оновлено <b>00:25 UTC</b></div>
+</div>
+
+<main>
+  <h1>Кімнати зараз <span class="d">6 з 6 місць</span></h1>
+  <section class="rooms" aria-label="живі кімнати">
+    <a class="room you" href="task.html"><div class="t"><span class="st needs icon-only"><span>потребує мене</span></span>vicus-prod-47-s1</div>
+      <div class="l">ЧЕКАЄ НА ТЕБЕ · питання 6 хв</div>
+      <div class="m"><span><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span><span>433</span></div></a>
+    <a class="room you" href="inbox.html"><div class="t"><span class="st needs icon-only"><span>потребує мене</span></span>pf-03-auth-billing</div>
+      <div class="l">ДОЗВІЛ · composer require</div>
+      <div class="m"><span><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span><span>493</span></div></a>
+    <a class="room" href="#"><div class="t"><span class="st working icon-only"><span>працює</span></span>pie-js-24-s15-s1</div>
+      <div class="l">остання подія 8 с тому</div>
+      <div class="m"><span><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</span><span>1116</span></div></a>
+    <a class="room" href="#"><div class="t"><span class="st working icon-only"><span>працює</span></span>pie-js-13-svg</div>
+      <div class="l">остання подія 3 с тому · 9 хв</div>
+      <div class="m"><span><span class="lane">code</span> openrouter/openrouter/free</span><span>208</span></div></a>
+    <a class="room" href="#"><div class="t"><span class="st working icon-only"><span>працює</span></span>kontrl-ts-16e</div>
+      <div class="l">повтор #1 · 282 відмови з 572</div>
+      <div class="m"><span><span class="lane">code</span> openrouter/openrouter/free</span><span>572</span></div></a>
+    <a class="room" href="#"><div class="t"><span class="st working icon-only"><span>працює</span></span>poster-gen-01</div>
+      <div class="l">автофікс #3 · reasoning→strong</div>
+      <div class="m"><span><span class="lane">strong</span> nvidia_nim/moonshotai/kimi-k3</span><span>520</span></div></a>
+  </section>
+
+  <div class="bar" role="toolbar" aria-label="фільтр">
+    <div class="seg">
+      <button aria-pressed="true">усі <span class="n">45</span></button>
+      <button aria-pressed="false"><span class="st needs icon-only"><span>потребує мене</span></span>тобі <span class="n" data-badge="inbox">19</span></button>
+      <button aria-pressed="false"><span class="st working icon-only"><span>працює</span></span><span class="n">4</span></button>
+      <button aria-pressed="false"><span class="st reviewing icon-only"><span>на рев'ю</span></span><span class="n">2</span></button>
+      <button aria-pressed="false"><span class="st waiting icon-only"><span>чекає</span></span><span class="n">11</span></button>
+      <button aria-pressed="false"><span class="st paused icon-only"><span>пауза</span></span><span class="n">2</span></button>
+    </div>
+    <input class="search" type="search" placeholder="задача, гілка, кімната…" aria-label="пошук">
+    <span class="keys"><kbd>j</kbd><kbd>k</kbd> рядок · <kbd>↵</kbd> відкрити · <kbd>g</kbd><kbd>i</kbd> тобі</span>
+  </div>
+
+  <section class="grid" aria-label="задачі за проєктами">
+    <div class="cols" aria-hidden="true"><span></span><span>задача · причина</span><span>далі</span><span>кімната</span><span>перевірка</span><span>рев'ю</span><span>умови злиття</span><span>$</span><span>вік</span></div>
+
+    <!-- components/pie-js -->
+    <details open>
+      <summary class="proj"><span class="name">components/pie-js</span>
+        <span class="counts"><span>25 відкр.</span><span class="st working">2</span><span class="st reviewing">2</span><span class="st waiting">7</span><span>31 злито</span></span>
+        <span class="tag-you">5 тобі</span><span class="gear">⚙ авто: рев'ю+злиття</span></summary>
+
+      <div class="row mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="task.html">pie-js-07-pack-licences</a><div class="why">вердикт: 4 з 4 пунктів позначено — прийняти чи повернути?</div></div>
+        <div class="nx"><span class="tag-you">ти</span> вердикт <span class="when">· чекає 24 д</span></div>
+        <div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">24д</div></div>
+      <div class="row mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="task.html">pie-js-21-a-full-layer-stack</a><div class="why">рішення: pie-js-14 обрав B (растр + об'єкти), не C (повний стек шарів) — чи потрібен C?</div></div>
+        <div class="nx"><span class="tag-you">ти</span> рішення <span class="when">· 5 д</span></div>
+        <div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">5.2д</div></div>
+      <div class="row mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="task.html">pie-js-22-the-old-tree-is-still-in-the-repository</a><div class="why">рішення: дерево 2017 року досі в репо — видалити чи лишити архівом?</div></div>
+        <div class="nx"><span class="tag-you">ти</span> рішення <span class="when">· 4 д</span></div>
+        <div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">4.3д</div></div>
+      <div class="row mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">pie-js-04-pie-path-event</a><div class="why">другий порожній прогін (8e3e47c9) · validate 3 FAIL, 12 вже червоні в базі</div></div>
+        <div class="nx"><span class="tag-you">ти</span> з чистої бази / закрити</div>
+        <div class="rm"><span class="lane">plan</span> gemini/gemini-3.5-flash-lite</div><span class="chk none">немає</span><div class="rv"><span class="verdict changes">правки</span> ·1</div><div class="gt no">validate 3 FAIL</div><div class="age">0.1д</div></div>
+
+      <div class="row umb"><span class="st icon-only ico-umbrella" style="color:var(--dim)"><span>парасолька</span></span>
+        <div class="id"><a href="task.html">pie-js-12-a-template-is-not-a-document</a><div class="why"><span class="stages"><i class="merged"></i><i class="gaveup"></i><i class="waiting"></i><i class="waiting"></i><i class="paused"></i></span> &nbsp;1 з 5 злито · ланцюг стоїть на s2</div></div>
+        <div class="nx">s2 <span class="st gaveup icon-only"><span>rig здався</span></span> тримає s3, s4</div>
+        <div class="rm">—</div><span class="chk none">—</span><div class="rv">—</div><div class="gt">етапи</div><div class="age">5д</div></div>
+      <div class="row stage"><span class="st merged icon-only"><span>злито</span></span>
+        <div class="id"><a href="task.html">s1-history-serialize</a><div class="why">злито в future як ca4197a · 2 жовт</div></div>
+        <div class="nx">—</div><div class="rm"><span class="lane">code</span> openrouter/openrouter/free</div><span class="chk green">зелена</span><div class="rv"><span class="verdict ok">ok</span></div><div class="gt ok">злито</div><div class="sp">0.08</div><div class="age">2д</div></div>
+      <div class="row stage mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">s2-document-is-template</a><div class="why">partial · прогін червоний: 3 failed | 446 passed · 1 файл не завантажився</div></div>
+        <div class="nx"><span class="tag-you">ти</span> з чистої бази / розбити</div>
+        <div class="rm"><span class="lane">strong</span> nvidia_nim/moonshotai/kimi-k3</div><span class="chk red">червона</span><div class="rv"><span class="verdict ok">ok</span> ·1</div><div class="gt no">прогін червоний</div><div class="age">4.2д</div></div>
+      <div class="row stage"><span class="st waiting icon-only"><span>чекає</span></span>
+        <div class="id"><a href="task.html">s3-editor-round-trip</a><div class="why">чекає s2 (rig здався) — сама не рушить</div></div>
+        <div class="nx">s2</div><div class="rm">—</div><span class="chk none">задано</span><div class="rv">—</div><div class="gt">—</div><div class="age">4.2д</div></div>
+      <div class="row stage"><span class="st waiting icon-only"><span>чекає</span></span>
+        <div class="id"><a href="task.html">s4-element-save-load</a><div class="why">чекає s3</div></div>
+        <div class="nx">s3</div><div class="rm">—</div><span class="chk none">задано</span><div class="rv">—</div><div class="gt">—</div><div class="age">4.2д</div></div>
+      <div class="row stage"><span class="st paused icon-only"><span>пауза</span></span>
+        <div class="id"><a href="task.html">s5-loader-double-decode</a><div class="why">пауза власника: «не чіпати loader до релізу 0.4»</div></div>
+        <div class="nx">ти зняв паузу → rig</div><div class="rm"><span class="lane">review</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk unm">не виміряно</span><div class="rv"><span class="verdict none">—</span> ·1</div><div class="gt">немає зеленого прогону</div><div class="age">5д</div></div>
+
+      <div class="row umb"><span class="st icon-only ico-umbrella" style="color:var(--dim)"><span>парасолька</span></span>
+        <div class="id"><a href="task.html">pie-js-24-s15-add-image-object</a><div class="why"><span class="stages"><i class="working"></i><i class="waiting"></i><i class="waiting"></i><i class="waiting"></i><i class="waiting"></i></span> &nbsp;0 з 5 · lead розбив після 300 кроків (649 викликів)</div></div>
+        <div class="nx">s1 працює</div><div class="rm">—</div><span class="chk none">—</span><div class="rv">—</div><div class="gt">етапи</div><div class="sp"><span class="spend-lead">L 0.00</span></div><div class="age">0.2д</div></div>
+      <div class="row stage"><span class="st working icon-only"><span>працює</span></span>
+        <div class="id"><a href="task.html">s1-asset-table</a><div class="why">кімната працює · 1116 викликів · 8 с тому</div></div>
+        <div class="nx">rig · кімната <span class="when">40 хв</span></div><div class="rm"><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk unm">ще не запускалась</span><div class="rv">—</div><div class="gt">—</div><div class="sp">0.01</div><div class="age">0.2д</div></div>
+      <div class="more">s2 · s3 · s4 · s5 чекають по ланцюгу ▸</div>
+
+      <div class="row umb"><span class="st icon-only ico-umbrella" style="color:var(--dim)"><span>парасолька</span></span>
+        <div class="id"><a href="task.html">pie-js-14-the-layer-model-question</a><div class="why"><span class="stages"><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="merged"></i><i class="reviewing"></i><i class="waiting"></i></span> &nbsp;8 з 10 злито (pie-js-24-s05…s14)</div></div>
+        <div class="nx">s13 на рев'ю</div><div class="rm">—</div><span class="chk none">—</span><div class="rv">—</div><div class="gt">етапи</div><div class="age">4.3д</div></div>
+      <div class="more">8 злитих етапів s05…s12 ▸</div>
+      <div class="row stage"><span class="st reviewing icon-only"><span>на рев'ю</span></span>
+        <div class="id"><a href="task.html">pie-js-24-s13-strokes-become-objects</a><div class="why">рев'ю, раунд 3 · review-static · кімната завершила без звіту</div></div>
+        <div class="nx">rig · рев'ю <span class="when">~10 хв</span></div><div class="rm"><span class="lane">review</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk unm">не виміряно</span><div class="rv"><span class="verdict changes">правки</span> ·2</div><div class="gt">рев'ю просило правки (2)</div><div class="age">4.2д</div></div>
+      <div class="row stage"><span class="st waiting icon-only"><span>чекає</span></span>
+        <div class="id"><a href="task.html">pie-js-24-s14-eraser-erases-ink-not-photo</a><div class="why">чекає s13</div></div>
+        <div class="nx">s13</div><div class="rm">—</div><span class="chk none">задано</span><div class="rv">—</div><div class="gt">—</div><div class="age">4.2д</div></div>
+
+      <div class="row umb"><span class="st icon-only ico-umbrella" style="color:var(--dim)"><span>парасолька</span></span>
+        <div class="id"><a href="task.html">pie-js-15-a-placed-object-is-a-dead-end</a><div class="why"><span class="stages"><i class="merged"></i><i class="merged"></i><i class="mergeable"></i></span> &nbsp;2 з 3 злито · закриється сама після s3</div></div>
+        <div class="nx">s3 зливається</div><div class="rm">—</div><span class="chk none">—</span><div class="rv">—</div><div class="gt">етапи</div><div class="age">5д</div></div>
+      <div class="row stage"><span class="st mergeable icon-only"><span>можна зливати</span></span>
+        <div class="id"><a href="task.html">s3-render-hook-consumers</a><div class="why">умови злиття виконані · зіллється само</div></div>
+        <div class="nx">rig · автозлиття <span class="when">о 00:37 (12 хв)</span></div><div class="rm"><span class="lane">review</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk green">зелена</span><div class="rv"><span class="verdict ok">ok</span> ·1</div><div class="gt ok">відкриті</div><div class="age">4.2д</div></div>
+
+      <div class="row"><span class="st working icon-only"><span>працює</span></span>
+        <div class="id"><a href="task.html">pie-js-13-svg-is-an-envelope-not-vectors</a><div class="why">кімната працює · 208 подій · 3-тя спроба (баз: future)</div></div>
+        <div class="nx">rig · кімната <span class="when">9 хв</span></div><div class="rm"><span class="lane">code</span> openrouter/openrouter/free</div><span class="chk none">немає</span><div class="rv"><span class="verdict changes">правки</span> ·1</div><div class="gt">попередня: рев'ю правки</div><div class="age">4.3д</div></div>
+      <div class="row"><span class="st reviewing icon-only"><span>на рев'ю</span></span>
+        <div class="id"><a href="task.html">pie-js-25-the-desktop-e2e-suite-has-26-standing-failures</a><div class="why">рев'ю раунд 2 · раунд 1: blocker — бандл замінено на «// dummy pie-element.js»</div></div>
+        <div class="nx">rig · рев'ю <span class="when">strong</span></div><div class="rm"><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk none">немає</span><div class="rv"><span class="verdict changes">правки</span> ·1</div><div class="gt">526 passed · рев'ю</div><div class="age">4д</div></div>
+      <div class="row"><span class="st paused icon-only"><span>пауза</span></span>
+        <div class="id"><a href="task.html">pie-js-24-s18-crisp-rendering-at-zoom-and-hidpi</a><div class="why">квота lane review вичерпана (openrouter free-models-per-day) — відновиться о 02:00 UTC</div></div>
+        <div class="nx">rig · сама <span class="when">о 02:00</span></div><div class="rm"><span class="lane">review</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk unm">не виміряно</span><div class="rv">—</div><div class="gt">немає зеленого прогону</div><div class="age">4.2д</div></div>
+      <div class="row"><span class="st waiting icon-only"><span>чекає</span></span>
+        <div class="id"><a href="task.html">pie-js-24-s16-saved-document-carries-objects</a><div class="why">чекає pie-js-12-s4 (чекає), pie-js-24-s15 (0 з 5)</div></div>
+        <div class="nx">2 задачі</div><div class="rm">—</div><span class="chk none">задано</span><div class="rv">—</div><div class="gt">—</div><div class="age">4.2д</div></div>
+      <div class="row"><span class="st waiting icon-only"><span>чекає</span></span>
+        <div class="id"><a href="task.html">pie-js-24-s17-svg-export-emits-object-vectors</a><div class="why">чекає s13 (рев'ю) · s12 ✓ · s11 ✓</div></div>
+        <div class="nx">s13</div><div class="rm">—</div><span class="chk none">задано</span><div class="rv">—</div><div class="gt">—</div><div class="age">4.2д</div></div>
+      <details class="m7" open><summary class="more">злито за 7 днів (3) ▾ · старіші — через пошук</summary><div class="row"><span class="st merged icon-only"><span>злито</span></span><div class="id"><a href="task.html">pie-js-12-s1-history-serialize</a><div class="why">злито в future як ca4197a · 2 жов</div></div><div class="nx">—</div><div class="age">2д</div></div><div class="row"><span class="st merged icon-only"><span>злито</span></span><div class="id"><a href="task.html">pie-js-24-s12-text-becomes-object</a><div class="why">злито в future · 1 жов</div></div><div class="nx">—</div><div class="age">3д</div></div><div class="row"><span class="st merged icon-only"><span>злито</span></span><div class="id"><a href="task.html">pie-js-15-s2-neutral-tool-state</a><div class="why">злито в future · 30 вер</div></div><div class="nx">—</div><div class="age">4д</div></div></details>
+    </details>
+
+    <!-- libs/@foundation -->
+    <details open>
+      <summary class="proj"><span class="name">libs/@foundation</span>
+        <span class="counts"><span>5 відкр.</span><span class="st gaveup">4</span><span class="st mergeable">1</span><span>14 злито</span></span>
+        <span class="tag-you">5 тобі</span><span class="gear">⚙ авто: лише рев'ю</span></summary>
+      <div class="row mine"><span class="st mergeable icon-only"><span>можна зливати</span></span>
+        <div class="id"><a href="task.html">foundation-test-13-app-kernel-startup-crash</a><div class="why">умови злиття виконані · автозлиття вимкнене для libs/@foundation</div></div>
+        <div class="nx"><span class="tag-you">ти</span> злити</div><div class="rm"><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk none">немає</span><div class="rv"><span class="verdict ok">ok</span> ·1</div><div class="gt ok">відкриті</div><div class="age">5.2д</div></div>
+      <div class="row mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">foundation-test-12-theme-core-runs-only-beside-kontrl</a><div class="why">прогін не виміряно: theme-core не дійшов — base-state червоний раніше</div></div>
+        <div class="nx"><span class="tag-you">ти</span> з чистої бази / закрити</div><div class="rm"><span class="lane">review</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk unm">не виміряно</span><div class="rv"><span class="verdict ok">ok</span> ·1</div><div class="gt no">прогін не виміряно</div><div class="age">5.2д</div></div>
+      <div class="row mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">foundation-i18n-15-locales-in-the-boot-bundle</a><div class="why">partial двічі (strong, nvidia_nim/moonshotai/kimi-k3) · рев'ю просило правки</div></div>
+        <div class="nx"><span class="tag-you">ти</span> з чистої бази / розбити</div><div class="rm"><span class="lane">strong</span> nvidia_nim/moonshotai/kimi-k3</div><span class="chk none">немає</span><div class="rv"><span class="verdict changes">правки</span> ·1</div><div class="gt no">partial</div><div class="age">12д</div></div>
+      <div class="row mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">foundation-test-14-app-widgets-missing-vitest-and-vite</a><div class="why">partial: залежності перенесено у file:, vitest досі відсутній</div></div>
+        <div class="nx"><span class="tag-you">ти</span> з чистої бази / закрити</div><div class="rm"><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt no">partial</div><div class="sp">0.10</div><div class="age">5.2д</div></div>
+      <div class="row mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">foundation-test-15-base-state-runs-only-beside-kontrl</a><div class="why">другий порожній прогін (3be1fca4) — файл задачі не змінено</div></div>
+        <div class="nx"><span class="tag-you">ти</span> з чистої бази / закрити</div><div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">5.2д</div></div>
+      <details class="m7"><summary class="more">злито за 7 днів (1) ▸</summary><div class="row"><span class="st merged icon-only"><span>злито</span></span><div class="id"><a href="task.html">foundation-test-11-inverted-coverage</a><div class="why">закрито як розділена · 28 вер</div></div><div class="nx">—</div><div class="age">6д</div></div></details>
+    </details>
+
+    <!-- vicus -->
+    <details open>
+      <summary class="proj"><span class="name">vicus</span>
+        <span class="counts"><span>7 відкр.</span><span class="st needs">2</span><span class="st gaveup">2</span><span class="st waiting">2</span><span>57 злито</span></span>
+        <span class="tag-you">4 тобі</span><span class="gear">⚙ авто: лише рев'ю</span></summary>
+      <div class="row umb"><span class="st icon-only ico-umbrella" style="color:var(--dim)"><span>парасолька</span></span>
+        <div class="id"><a href="task.html">vicus-prod-47-no-checkout</a><div class="why"><span class="stages"><i class="needs"></i><i class="waiting"></i><i class="waiting"></i></span> &nbsp;0 з 3 · lead розбив після 4 спроб і 12 кіл рев'ю</div></div>
+        <div class="nx">s1 чекає на тебе</div><div class="rm">—</div><span class="chk none">—</span><div class="rv">12 кіл</div><div class="gt">етапи</div><div class="sp"><span class="spend-lc">LC 0.41</span></div><div class="age">0.2д</div></div>
+      <div class="row stage mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="task.html">s1-manual-checkout-carries-hours</a><div class="why">кімната питає: ручний драйвер — активувати тариф одразу чи чекати підтвердження?</div></div>
+        <div class="nx"><span class="tag-you">ти</span> питання <span class="when">· 6 хв · 3 варіанти</span></div><div class="rm"><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk unm">ще не запускалась</span><div class="rv">—</div><div class="gt">—</div><div class="sp">0.08</div><div class="age">0.2д</div></div>
+      <div class="row stage"><span class="st waiting icon-only"><span>чекає</span></span>
+        <div class="id"><a href="task.html">s2-page-says-what-happens-next</a><div class="why">чекає s1 · чернетка є в salvage 69f6fdf6</div></div>
+        <div class="nx">s1</div><div class="rm">—</div><span class="chk none">задано</span><div class="rv">—</div><div class="gt">—</div><div class="age">0.2д</div></div>
+      <div class="row stage"><span class="st waiting icon-only"><span>чекає</span></span>
+        <div class="id"><a href="task.html">s3-cancel-hidden-on-free</a><div class="why">чекає s2</div></div>
+        <div class="nx">s2</div><div class="rm">—</div><span class="chk none">задано</span><div class="rv">—</div><div class="gt">—</div><div class="age">0.2д</div></div>
+      <div class="row mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="task.html">vicus-arch-46-task-edit-split</a><div class="why">хоче розбиття людиною: етапи плану перетинались у 2 файлах (Edit.vue, 1 340 рядків)</div></div>
+        <div class="nx"><span class="tag-you">ти</span> розбити</div><div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="sp"><span class="spend-lead">L 0.00</span></div><div class="age">12д</div></div>
+      <div class="row mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">vicus-e2e-60-twenty-eight-red-after-yesterdays-work</a><div class="why">room-outcome-audit здався: 20 спроб / 6 год · рев'ю просило правки</div></div>
+        <div class="nx"><span class="tag-you">ти</span> продовжити / з чистої бази</div><div class="rm"><span class="lane">strong</span> nvidia_nim/moonshotai/kimi-k3 · 485</div><span class="chk none">немає</span><div class="rv"><span class="verdict changes">правки</span> ·1</div><div class="gt no">рев'ю правки</div><div class="age">12д</div></div>
+      <div class="row mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">vicus-settings-59-dotted-globalsettings-calls-return-null</a><div class="why">другий порожній прогін (9a721b11) — файл задачі не змінено</div></div>
+        <div class="nx"><span class="tag-you">ти</span> з чистої бази / закрити</div><div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">12д</div></div>
+      <details class="m7"><summary class="more">злито за 7 днів (1) ▸</summary><div class="row"><span class="st merged icon-only"><span>злито</span></span><div class="id"><a href="task.html">vicus-web-50-server-rendering</a><div class="why">закрито вручну · 28 вер</div></div><div class="nx">—</div><div class="age">6д</div></div></details>
+    </details>
+
+    <!-- kontrl -->
+    <details open>
+      <summary class="proj"><span class="name">kontrl</span>
+        <span class="counts"><span>3 відкр.</span><span class="st needs">1</span><span class="st gaveup">1</span><span class="st working">1</span><span>45 злито</span></span>
+        <span class="tag-you">2 тобі</span><span class="gear">⚙ авто: рев'ю+злиття</span></summary>
+      <div class="row mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="task.html">kontrl-prod-28-mobile-app-gap</a><div class="why">рішення: «Mobile app for workers: coming soon» — застосунок, PWA чи прибрати обіцянку?</div></div>
+        <div class="nx"><span class="tag-you">ти</span> рішення <span class="when">· 19 д</span></div><div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">19.6д</div></div>
+      <div class="row mine red"><span class="st gaveup icon-only"><span>rig здався</span></span>
+        <div class="id"><a href="task.html">kontrl-e2e-61-six-feature-specs-red</a><div class="why">другий порожній прогін (c0c54265) — файл задачі не змінено</div></div>
+        <div class="nx"><span class="tag-you">ти</span> з чистої бази / закрити</div><div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">10д</div></div>
+      <div class="row"><span class="st working icon-only"><span>працює</span></span>
+        <div class="id"><a href="task.html">kontrl-ts-16e-vue-components-lang-ts</a><div class="why">повтор кімнати (room-outcome-audit) · 282 з 572 викликів відмовлено · частина kontrl-ts-16</div></div>
+        <div class="nx">rig · повтор #1</div><div class="rm"><span class="lane">code</span> openrouter/openrouter/free</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">430 passed</div><div class="age">19.6д</div></div>
+      <details class="m7"><summary class="more">злито за 7 днів (1) ▸</summary><div class="row"><span class="st merged icon-only"><span>злито</span></span><div class="id"><a href="task.html">kontrl-tariff-34-benefits-not-editable</a><div class="why">злито в master як d587cfa · 29 вер</div></div><div class="nx">—</div><div class="age">5д</div></div></details>
+    </details>
+
+    <!-- free-llm -->
+    <details open>
+      <summary class="proj"><span class="name">free-llm</span>
+        <span class="counts"><span>3 відкр.</span><span class="st needs">2</span><span class="st queued">1</span><span>160 злито</span></span>
+        <span class="tag-you">2 тобі</span><span class="gear">⚙ авто: вимкнено</span></summary>
+      <div class="row mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="task.html">rig-host-32-nothing-reboots-the-hypervisor</a><div class="why">лише власник: два перезавантаження serv1 — чисте і з вимкненим watchdog</div></div>
+        <div class="nx"><span class="tag-you">ти</span> призначити <span class="when">· 18 д</span></div><div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">18д</div></div>
+      <div class="row mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="task.html">rig-model-63-a-lane-with-no-budget-waits-its-turn-instead-of-refusing</a><div class="why">scout: потрібне уточнення — 2 відкриті питання, немає check</div></div>
+        <div class="nx"><span class="tag-you">ти</span> уточнити</div><div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="sp"><span class="spend-lead">L 0.00</span></div><div class="age">19д</div></div>
+      <div class="row"><span class="st queued icon-only"><span>в черзі</span></span>
+        <div class="id"><a href="task.html">rig-model-04-more-free-capacity</a><div class="why">в черзі · не береться: автозапуск free-llm вимкнено</div></div>
+        <div class="nx">запуск вручну</div><div class="rm">—</div><span class="chk none">немає</span><div class="rv">—</div><div class="gt">—</div><div class="age">25д</div></div>
+      <details class="m7"><summary class="more">злито за 7 днів (4) ▸</summary><div class="row"><span class="st merged icon-only"><span>злито</span></span><div class="id"><a href="task.html">rig-panel-2026-09-29-the-notices-block-has-no-triage-only-a-count</a><div class="why">закрито вручну · 2 жов</div></div><div class="nx">—</div><div class="age">2д</div></div></details>
+    </details>
+
+    <!-- php-foundation, poster-gen -->
+    <details open>
+      <summary class="proj"><span class="name">libs/php-foundation</span>
+        <span class="counts"><span>1 відкр.</span><span class="st needs">1</span><span>2 злито</span></span><span class="tag-you">1 тобі</span><span class="gear">⚙ авто: лише рев'ю</span></summary>
+      <div class="row mine"><span class="st needs icon-only"><span>потребує мене</span></span>
+        <div class="id"><a href="inbox.html">pf-03-auth-billing-tariff-have-almost-no-tests</a><div class="why">кімната просить дозволу: composer require --dev mockery/mockery:^1.6</div></div>
+        <div class="nx"><span class="tag-you">ти</span> дозвіл <span class="when">· 2 хв</span></div><div class="rm"><span class="lane">reasoning</span> nvidia_nim/nvidia/nemotron-3-super-120b-a12b</div><span class="chk none">немає</span><div class="rv"><span class="verdict changes">правки</span> ·1</div><div class="gt">рев'ю правки</div><div class="sp">0.03</div><div class="age">5.2д</div></div>
+      <div class="more">злито за 7 днів (0)</div>
+    </details>
+    <details open>
+      <summary class="proj"><span class="name">components/poster-gen</span>
+        <span class="counts"><span>1 відкр.</span><span class="st working">1</span><span>0 злито</span></span><span class="gear">⚙ авто: рев'ю+злиття</span></summary>
+      <div class="row"><span class="st working icon-only"><span>працює</span></span>
+        <div class="id"><a href="task.html">poster-gen-01-warnings-in-the-png</a><div class="why">автофікс #3 на strong після 3 кіл рев'ю · модель: reasoning→code (квота)</div></div>
+        <div class="nx">rig · автофікс <span class="when">далі plan-paid</span></div><div class="rm"><span class="lane">strong</span> nvidia_nim/moonshotai/kimi-k3</div><span class="chk none">немає</span><div class="rv"><span class="verdict diag">діагноз</span> ·3</div><div class="gt no">рев'ю правки (3)</div><div class="sp">0.01</div><div class="age">26д</div></div>
+      <div class="more">злито за 7 днів (0)</div>
+    </details>
+    <details>
+      <summary class="proj"><span class="name" style="color:var(--dim)">5 проєктів без відкритих задач</span><span class="counts"><span>JQueryFormStyler-Modern · jQuery.myData · vue-block-builder · vue-edit-form-inputs · vue-image-crop</span></span></summary>
+    </details>
+  </section>
+  <div class="foot"><span>45 відкритих · 19 тобі · 6 кімнат · злите за 7 днів сховане</span><span>/api/dash/tasks + /api/dash/rooms · 00:25:12 UTC</span></div>
+</main>
+<nav class="tabbar" aria-label="розділи">
+  <a href="now.html"><span class="ti" aria-hidden="true">◉</span>Зараз<span class="cnt live">6</span></a>
+  <a href="inbox.html"><span class="ti" aria-hidden="true">◆</span>Потребує мене<span class="cnt" data-badge="inbox">19</span></a>
+  <a href="projects.html" aria-current="page"><span class="ti" aria-hidden="true">☰</span>Проєкти</a>
+  <details><summary><span class="ti" aria-hidden="true">⋯</span>ще</summary><div class="sheet">
+    <a href="task.html">Задача</a><a href="#">Стенд</a><a href="#">Провайдери</a><a href="#">Налаштування</a>
+    <button type="button" data-theme-toggle>тема: <span data-theme-label></span></button><button type="button">мова: uk · en</button></div></details>
+</nav>
+</body>
+</html>
