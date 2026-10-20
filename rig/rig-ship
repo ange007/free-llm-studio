@@ -252,7 +252,7 @@ TARGET_LISTS = {
     "litellm": {
         "serv1": "rig-notify",
         "109": "provider_map.py rig-inventory-local rig-notify",
-        "104": """budget_gate.py callers.py capability_carry.py chain-audit chain_deadline.py cooldown_bound.py copilot-signin
+        "104": """bench-key-migrate budget_gate.py callers.py capability_carry.py chain-audit chain_deadline.py cooldown_bound.py copilot-signin
             copilot_quota.py free_tier.py gateway_store.py key_health.py lane_demand.py lane_policy.py lane_roles.py lane_served.py
             day_window.py lane_wait.py lane_chain.py room_sticky.py room_switches.py last-chance-scrub last-chance-scrub.service last-chance-scrub.timer last_chance.py
             last_chance_gate.py latency_plan.py lead_gate.py lead_lane.py litellm-engine-watch litellm-memory-watch

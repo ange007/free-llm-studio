@@ -385,6 +385,11 @@ host = "gateway"
 live_path = "/usr/local/bin/last-chance-scrub"
 
 [[deploy_parity]]
+repo_path = "core/litellm/bench-key-migrate"
+host = "gateway"
+live_path = "/usr/local/bin/bench-key-migrate"
+
+[[deploy_parity]]
 repo_path = "core/litellm/cooldown_bound.py"
 host = "gateway"
 live_path = "/etc/litellm/cooldown_bound.py"

@@ -24,6 +24,7 @@ core/lib/notify.py
 
 # --- gateway code, tools, data and the units that sit beside them: devtools-stacks/litellm/
 core/litellm/allowance-rename
+core/litellm/bench-key-migrate
 core/lib/budget_gate.py
 core/litellm/cache_share.py
 core/litellm/callers.py
