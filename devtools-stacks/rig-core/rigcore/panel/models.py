@@ -167,8 +167,14 @@ def settled_free(row, item, kinds=None, free_account=False, now=None, flat=False
     ACCOUNT says so - the kind a refusal named for this key and model (`quota-state.json` `kinds`, from `learned`), else the owner's
     statement that the account is free (`free_account`, from `account`). Otherwise `(None, None)`: unknown, and unknown is paid.
     A flat/prepaid subscription (`flat`, see `provider_state.flat_billing`) is the exception to all of it: its models are prepaid, so
-    `(False, "prepaid")`, whatever `free` the catalogue stamped on a row - the paid switch is what turns them on and off."""
+    `(False, "prepaid")`, whatever `free` the catalogue stamped on a row - the paid switch is what turns them on and off.
+    The exception to the exception: a row the vendor gives away (the catalogue names its source for the free claim, and the row has no list price) is `(True, "price")`."""
     if flat:
+        # The one exception: a row the vendor itself gives away (the catalogue says free AND names where it read that - the vendor's free marker, a zero in the
+        # provider's own table - and states no list price). It costs the subscription nothing, so it is neither prepaid nor held by the subscription's spent window.
+        # A row stamped free by the account alone (no source) and one that has a list price stay prepaid, as measured on 2026-10-05.
+        if row.get("free") is True and row.get("price_source") and not any(isinstance(row.get(k), (int, float)) and row[k] > 0 for k in ("price_in", "price_out")):
+            return True, "price"
         return False, "prepaid"
     if row.get("included") and row.get("free") is not True:
         return False, "prepaid"                 # a subscription's model with no stated zero price: prepaid, of the priced class

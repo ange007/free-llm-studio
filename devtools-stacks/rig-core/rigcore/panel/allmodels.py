@@ -239,9 +239,17 @@ def spent_of(prow, hold, now):
     return spent if isinstance(spent, dict) and _num(spent.get("until")) and spent["until"] > now else None
 
 
+def spent_holds(spent, cost_class):
+    """True when a spent provider's window holds a row of this price class (`cost_of`): the gateway's own rule (`quota_state.scope`, read by `allowance.reading` from
+    providers-state.json `spent_scope`): a window of money or of a paid budget (`paid`) holds the priced and prepaid rows and not the free ones - a call that costs
+    nothing does not move a meter of money; a free band (`free`) holds the free rows only; any other window, or none said, holds the whole provider."""
+    scope = (spent or {}).get("scope")
+    return cost_class == "free" if scope == "free" else cost_class != "free" if scope == "paid" else True
+
+
 def status_of(joined, catalog_row, prow, spent, held, now, refusal=None):
     """`{code, until, reason}`: what the GATEWAY can do with this model now. `available`; `held` (this model, after a 429, until `until`);
-    `spent` (the provider's allowance, until `until`; `reason.code` `paced` when only today's pace stops it, `quota` also when the owner's daily
+    `spent` (the provider's allowance, until `until`, for the rows its window holds - `spent_holds`: a window of money leaves a free id available; `reason.code` `paced` when only today's pace stops it, `quota` also when the owner's daily
     money ceiling is reached: the gateway holds the account until 00:00 UTC); `paid_off` (a priced model, or one of unknown price, at a provider whose
     paid lane setting is `off`: no lane takes it, nothing returns by itself); or `refused` - by the plan (`plan_unavailable`), the catalogue
     (`deprecated`), or the provider's own state (`provider`: its chip's reason, worded as the card words it; `excluded`: the plan's reason for
@@ -266,7 +274,7 @@ def status_of(joined, catalog_row, prow, spent, held, now, refusal=None):
         return out("refused", reason={"code": "route_refused", "vars": refusal})
     if cost_of(joined, prow)["paid"] == "off":
         return out("paid_off", reason={"code": "paid_off", "vars": {}})
-    if spent:
+    if spent and spent_holds(spent, cost_of(joined, prow)["class"]):
         return out("spent", int(spent["until"]), {"code": "paced" if spent.get("paced") else "quota", "vars": {"why": spent.get("why") or ""}})
     mid = str(joined["id"])
     hit = held.get(mid) or held.get(_tail(mid))
@@ -459,16 +467,23 @@ def chip_of(index, rows):
     several ids, `x` and `x:free`, is still one chip). `p` the provider's place in the answer's `providers`, `s` the best status now of
     its rows - what the gateway can do with the model there now (`a` available, `h` held, `s` spent, `o` priced and the provider's paid lane
     setting is off, `r` refused - also a route the gateway's own records show refused lately) - and `u` when it returns, `z` on an available
-    chip that is available only through a priced row (1 the provider's paid setting is `all`, 2 only as a last resort), `c` the cheapest price class (`f` free, `p`
-    priced or prepaid, `u` unknown: the page marks every chip that is not `f` with `$`), `t` the best tool-call verdict (`o` ok, `c` claimed, `u` not measured, `f` failing); `w` is set when
+    chip that is available only through a priced row (1 the provider's paid setting is `all`, 2 only as a last resort), `c` the cheapest price class of the ids that make the chip
+    usable (`f` free, `p` priced or prepaid, `u` unknown: the page marks every chip that is not `f` with `$`; an available free id beats a spent priced one, so the chip
+    shows no `$`; a free id that is spent does not make an available priced one free), `m` the limits those ids' 429s named (`rpm`, `rpd`, `tpm`, `at`, `how`; absent when none), `t` the best tool-call verdict (`o` ok, `c` claimed, `u` not measured, `f` failing); `w` is set when
     it is USED from this provider (in a lane or under a gateway name), `a` when a gateway name reaches it, `n` how many ids it has."""
     best = min(rows, key=lambda r: STATE_RANK[r["status"]["code"]])
     code = best["status"]["code"]
-    untils = [r["status"]["until"] for r in rows if r["status"]["code"] == code and r["status"].get("until")]
-    chip = {"p": index, "s": STATE_CODE[code], "c": min((COST_CODE.get(r["cost"]["class"], "u") for r in rows), key=COST_RANK.get),
+    usable = [r for r in rows if r["status"]["code"] == code]        # the ids that make the chip what it is: the free one that is available, not the priced one that is spent
+    untils = [r["status"]["until"] for r in usable if r["status"].get("until")]
+    cheapest = min(usable, key=lambda r: COST_RANK[COST_CODE.get(r["cost"]["class"], "u")])
+    chip = {"p": index, "s": STATE_CODE[code], "c": COST_CODE.get(cheapest["cost"]["class"], "u"),
             "t": TOOLS_CODE[max((r["tools"]["code"] for r in rows), key=TOOLS_RANK.get)]}
     if untils:
         chip["u"] = min(untils)
+    learned = {key: cheapest["limits"].get(key) for key in ("rpm", "rpd", "tpm") if _num(cheapest["limits"].get(key)) is not None}
+    if learned:
+        source = cheapest.get("limits_source") or {}
+        chip["m"] = dict(learned, at=_num(source.get("at")), how=source.get("how"))      # the limits that id's own 429s named: the chip's tooltip says them and where they came from
     if code == "available":
         grade = min(grade_of(r) for r in rows if r["status"]["code"] == "available")
         if grade:

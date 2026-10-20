@@ -7,6 +7,8 @@ provider merge into ONE row per model with a chip per provider (its state now, w
 rating is the index's own, the lanes are those of every provider, and the default order is available now first, then the coding rating.
 (Who is the same model is `tests/test_panel_modelident.py`.)
 """
+import os
+import re
 import time
 
 import conftest  # noqa: F401  (puts rigcore on sys.path the way every other test does)
@@ -314,3 +316,83 @@ def test_a_use_is_counted_against_the_model_limit_else_its_capacity_else_the_pro
     other = am.use_of(usage, "m-two", None, 9)
     assert (other["calls"], other["limit"], other["shared"]) == (0, 900, True)
     assert am.use_of({"models": []}, "m-two", None, 9) is None and am.use_of(None, "m-one", 5, 9) is None
+
+
+# ---------------------------------------------------------------- one provider, two ids of one model: the chip is the id that makes it usable
+
+
+def test_the_chip_is_the_best_state_among_a_providers_ids_and_its_dollar_is_the_usable_ids():
+    spent_paid = row("p", "m", ident="m", status="spent", until=900, cost="prepaid", tools="claimed")
+    free_open = row("p", "m-free", ident="m", status="available", cost="free", call_as="x")
+    chip = am.chip_of(0, [spent_paid, free_open])
+    assert chip == {"p": 0, "s": "a", "c": "f", "t": "c", "w": 1, "a": 1, "n": 2}, "an available free id beats a spent priced one: ● and no $, and no return time of the spent one"
+    free_spent = row("p", "m-free", status="spent", until=800, cost="free")
+    priced_open = row("p", "m", status="available", cost="priced", paid="all")
+    chip = am.chip_of(0, [free_spent, priced_open])
+    assert chip["s"] == "a" and chip["c"] == "p" and chip["z"] == 1, "the free id is the one that waits: the chip is the priced id's, and shows its $"
+    both_spent = am.chip_of(0, [free_spent, row("p", "m", status="spent", until=700, cost="priced")])
+    assert both_spent["s"] == "s" and both_spent["u"] == 700 and both_spent["c"] == "f", "nothing is usable: the soonest return, and the cheaper of the ids that wait"
+    one = am.merge([group("p", spent_paid, free_open)], {})[1]
+    assert [r["id"] for r in one["m"]["providers"][0]["rows"]] == ["m", "m-free"] and [r["status"]["code"] for r in one["m"]["providers"][0]["rows"]] == ["spent", "available"], \
+        "the popover lists each id with its own state"
+    assert [r["cost"]["class"] for r in one["m"]["providers"][0]["rows"]] == ["prepaid", "free"]
+
+
+def test_a_spent_window_holds_the_rows_its_scope_says_and_a_money_window_leaves_the_free_ones():
+    priced, free = {"id": "m", "free": False}, {"id": "m-free", "free": True}
+    prow = {"enabled": True, "lanes_setting": {"paid": {"value": "all"}}}
+
+    def code(joined, scope):
+        spent = {"until": 5000, "why": "x"}
+        if scope:
+            spent["scope"] = scope
+        return am.status_of(joined, None, prow, spent, {}, 1000)["code"]
+
+    assert (code(priced, "paid"), code(free, "paid")) == ("spent", "available"), "money: a call that costs nothing does not move it"
+    assert (code(priced, "free"), code(free, "free")) == ("available", "spent"), "a free band holds the free rows only"
+    assert (code(priced, None), code(free, None), code(priced, "all"), code(free, "all")) == ("spent",) * 4, "no scope said: the whole provider, as before"
+    assert code(dict(free, free_from="prepaid", free=False), "paid") == "spent" and code({"id": "u", "free": None}, "paid") == "spent", "prepaid and unknown price are of the priced class"
+
+
+def test_the_gateways_scope_of_a_spent_window_reaches_the_row_through_the_allowance_reading():
+    from rigcore.panel import allowance
+    now = 1000
+    quota = {"spent": True, "spent_until": 5000, "spent_why": "x", "spent_scope": "paid", "billing": "flat"}
+    assert allowance.reading(quota, now=now)["spent"] == {"until": 5000, "why": "x", "scope": "paid"}
+    assert "scope" not in allowance.reading(dict(quota, spent_scope="all"), now=now)["spent"] and "scope" not in allowance.reading(dict(quota, spent_scope=None), now=now)["spent"]
+    assert allowance.reading(dict(quota, spent_scope="free"), now=now)["spent"]["scope"] == "free"
+
+
+def test_a_row_a_subscription_gives_away_is_free_and_every_other_row_of_it_is_prepaid():
+    item = {"id": "p", "env": ["P_KEY"]}
+    free_marker = {"id": "m-free", "free": True, "price_source": "the vendor's free marker"}
+    assert pm.settled_free(free_marker, item, flat=True) == (True, "price"), "the catalogue names its source and states no list price"
+    assert pm.settled_free(dict(free_marker, price_in=0, price_out=0), item, flat=True) == (True, "price"), "a stated zero"
+    assert pm.settled_free(dict(free_marker, price_in=0.15), item, flat=True) == (False, "prepaid"), "a list price: it draws on the subscription"
+    assert pm.settled_free({"id": "m", "free": True}, item, flat=True) == (False, "prepaid"), "stamped free by the account alone: still prepaid (measured 2026-10-05)"
+    assert pm.settled_free({"id": "m", "free": False, "price_source": "a table", "price_in": 1.0}, item, flat=True) == (False, "prepaid")
+
+
+def test_the_limits_a_chip_carries_are_those_its_own_429s_named_and_nothing_when_none_were():
+    learned = row("p", "m", cost="free")
+    learned["limits"] = {"rpm": 20, "rpd": None, "tpm": 90000, "learned": []}
+    learned["limits_source"] = {"how": "429", "at": 1700000000.5, "why": None}
+    assert am.chip_of(0, [learned])["m"] == {"rpm": 20, "tpm": 90000, "at": 1700000000.5, "how": "429"}
+    assert "m" not in am.chip_of(0, [row("p", "m")]), "nothing measured: no figure is invented, the page says so in words"
+
+
+# ---------------------------------------------------------------- the words of a limit nobody measured, in both languages
+
+
+PAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "devtools-stacks", "review-panel", "pages", "providers.html")
+
+
+def test_the_unknown_limit_and_the_unmeasured_tools_are_said_in_ukrainian_and_in_english():
+    text = open(PAGE, encoding="utf-8").read()
+    assert re.findall(r'\blimUnknown: "([^"]*)"', text) == ["ліміт невідомий — не виміряно; шлюз вивчить його з першої відмови 429",
+                                                           "limit unknown - not measured; the gateway learns it from the first 429"]
+    assert re.findall(r'\bpopTools: "([^"]*)", popToolsNone: "([^"]*)"', text) == [("виклики інструментів", "не виміряно"), ("tool calls", "not measured")]
+    for key in ("limSrcReg", "limSrcPolicy", "limSrc429At"):
+        assert len(re.findall(r"\b%s: \"" % key, text)) == 2, "%s is worded in both languages" % key
+    assert all("{date}" in found for found in re.findall(r'\blimSrc429At: "([^"]*)"', text)), "the day it was learned"
+    assert "mNoLimits" not in text and "mLimSrc429:" not in text, "what the new words replace is gone"

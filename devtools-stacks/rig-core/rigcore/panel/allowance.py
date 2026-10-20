@@ -18,6 +18,9 @@ import re
 import rigcore.panel.provider_state as _state
 
 
+SCOPES = ("free", "paid")                  # `spent_scope` of providers-state.json `quota` (the gateway's `quota_state.scope`); a missing or other word holds every model of the provider
+
+
 def _number(value):
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
@@ -42,7 +45,7 @@ def holds_of(usage, now):
 
 
 def reading(quota, held=None, waiting=None, now=0):
-    """`{spent, held}` for one provider: `spent` `{until, why}` (plus `paced: True` when only the day's pace holds it) or None, `held` `{n, first, last, models}` or None.
+    """`{spent, held}` for one provider: `spent` `{until, why}` (plus `paced: True` when only the day's pace holds it, `scope` `free` or `paid` when the window holds only the free or only the priced models) or None, `held` `{n, first, last, models}` or None.
 
     `quota` the provider's `quota` of providers-state.json, `held` its entry of `holds_of`, `waiting` its row of quota-replan.json's
     `waiting`. The gateway's own verdict leads; the holds and the replanner only fill what it does not say. `held` counts the models held
@@ -52,6 +55,8 @@ def reading(quota, held=None, waiting=None, now=0):
     spent = {"until": until, "why": str((quota or {}).get("spent_why") or "")} if until else None
     if spent and (quota or {}).get("spent_kind") == "paced":
         spent["paced"] = True                    # held by today's share of a longer window, which itself still has room
+    if spent and (quota or {}).get("spent_scope") in SCOPES:
+        spent["scope"] = quota["spent_scope"]          # which models the spent window holds out: `free` (a free band), `paid` (money: a free model is not held), else all
     if not spent and held.get("spent"):
         spent = held["spent"]
     if not spent and _number((waiting or {}).get("until")) and waiting["until"] > now:

@@ -326,8 +326,9 @@ addDict({
     recWhy_priced_strong: "платна модель {best} серед найсильніших — гроші лише останнім щаблем",
     recWhy_priced_not_worth: "платні моделі ({n}) не варті грошей: найкраща {best}",
     mw_plan_unavailable: "недоступна на цьому тарифі",
-    mLimits: "ліміти", mNoLimits: "провайдер лімітів не називав",
-    mLimSrc429: "з відповіді 429 провайдера", mLimSrcProbe: "з проби плану", mLimWhy: "причина: {why}",
+    mLimits: "ліміти", limUnknown: "ліміт невідомий — не виміряно; шлюз вивчить його з першої відмови 429",
+    limSrcReg: "реєстр", limSrcPolicy: "політика шлюзу", limSrc429At: "з відповіді 429 від {date}", mLimSrcProbe: "з проби плану", mLimWhy: "причина: {why}",
+    popTools: "виклики інструментів", popToolsNone: "не виміряно",
     qu_tokens: "токенів", qk_minute: "хвилина",
     why_no_traffic: "чекає: моделі додано, але через цього провайдера ще нічого не йшло",
     why_no_key_yet: "чекає: шлюз ще не бачить ключа — додай його й натисни «зберегти»",
@@ -494,8 +495,9 @@ addDict({
     recWhy_priced_strong: "a priced model {best} is among the strongest - money only as the last rung",
     recWhy_priced_not_worth: "the priced models ({n}) are not worth the money: best {best}",
     mw_plan_unavailable: "not on this plan",
-    mLimits: "limits", mNoLimits: "the provider named no limits",
-    mLimSrc429: "from the provider's 429 answer", mLimSrcProbe: "from a plan probe", mLimWhy: "why: {why}",
+    mLimits: "limits", limUnknown: "limit unknown - not measured; the gateway learns it from the first 429",
+    limSrcReg: "registry", limSrcPolicy: "gateway policy", limSrc429At: "learned from a 429 on {date}", mLimSrcProbe: "from a plan probe", mLimWhy: "why: {why}",
+    popTools: "tool calls", popToolsNone: "not measured",
     qu_tokens: "tokens", qk_minute: "minute",
     why_no_traffic: "waiting: models are added, but nothing has gone through this provider yet",
     why_no_key_yet: "waiting: the gateway does not see a key yet - add one and press save",
@@ -1011,15 +1013,36 @@ function allmProvLines(p){
   return out;
 }
 
+// The limits line of a model AT a provider is never blank: the figures its own 429s named (with the day they were learned), else the figures the registry or the
+// gateway's policy give the provider, each with where it came from, else the plain words that nothing was measured and the gateway learns it from the first 429.
+const dayOf = at => (at ? new Date(at * 1000).toISOString().slice(0, 10) : "");
+const limitFigures = v => [v.rpm != null ? "rpm " + num(v.rpm) : "", v.rpd != null ? "rpd " + num(v.rpd) : "", v.tpm != null ? "tpm " + num(v.tpm) : ""].filter(Boolean).join(" · ");
+function allmLimitsText(learned, how, at, p){
+  const got = limitFigures(learned || {});
+  if(got) return got + " (" + (how === "429" ? t("limSrc429At", {date: dayOf(at)}) : t("mLimSrcProbe")) + ")";
+  const L = (p && p.limits) || {}, d = L.documented || {};
+  const reg = limitFigures({rpm: d.rpm, rpd: d.day, tpm: d.tpm}), pol = [!d.rpm && L.rpm ? "rpm " + num(L.rpm) : "", L.request_cap ? t("gCap", {n: num(L.request_cap)}) : ""].filter(Boolean).join(" · ");
+  const known = [reg ? reg + " (" + t("limSrcReg") + ")" : "", pol ? pol + " (" + t("limSrcPolicy") + ")" : ""].filter(Boolean);
+  return known.length ? known.join(" · ") : t("limUnknown");
+}
+
 // ---- the table
 const ALLM_SYM = {a: "○", h: "◌", s: "◌", o: "$", r: "✕"};
 const allmSym = chip => (chip.s === "a" && chip.w ? "●" : ALLM_SYM[chip.s]);
 // `$` after the name: the model is priced (or of unknown price) and the provider's paid setting lets some lane use it; `$` in place of the circle: it does not.
 const allmPaid = chip => chip.c !== "f" && chip.s !== "o";
+// What a chip says when it is hovered: the provider, its state now, the price class of the id that makes it usable, its limits and, when nobody has measured it, its tool calls.
+const allmChipWord = chip => (chip.s === "a" ? t("stAvailable") : chip.s === "h" ? t("stHeld", {when: utcWhen(chip.u)}) : chip.s === "s" ? t("stSpent", {when: utcWhen(chip.u)})
+  : chip.s === "o" ? t("stPaidOff") : t("pcRefused"));
+const allmChipTip = chip => {
+  const p = ALLM.data.providers[chip.p], m = chip.m || {};
+  return [p.name + ": " + allmChipWord(chip), t(chip.c === "f" ? "mFree" : chip.c === "p" ? "mPaid" : "mPriceUnknown"), t("mLimits") + ": " + allmLimitsText(m, m.how, m.at, p),
+          chip.t === "u" ? t("popTools") + ": " + t("popToolsNone") : ""].filter(Boolean).join(" · ");
+};
 function allmChip(m, chip, on){
   const p = ALLM.data.providers[chip.p], when = chip.u && (chip.s === "h" || chip.s === "s") ? utcWhen(chip.u) : "";
   return "<button type=button class='mchip " + chip.s + (chip.w ? " w" : "") + (on ? "" : " off") + "' data-k='" + esc(m.k) + "' data-p=" + chip.p +
-    " aria-expanded=false aria-label='" + esc(p.name + (chip.s === "o" ? " · " + t("stPaidOff") : allmPaid(chip) ? " · " + t("popPaidTag") : "") +
+    " aria-expanded=false title='" + esc(allmChipTip(chip)) + "' aria-label='" + esc(p.name + (chip.s === "o" ? " · " + t("stPaidOff") : allmPaid(chip) ? " · " + t("popPaidTag") : "") +
     (chip.w ? " · " + t("popUsed") : "") + (when ? " · " + when : "")) + "'>" +
     "<span class=ps aria-hidden=true>" + allmSym(chip) + "</span>" + esc(p.name) + (allmPaid(chip) ? " <small class=pm>$</small>" : "") +
     (when ? " <small>" + esc(when) + "</small>" : "") + "</button>";
@@ -1060,9 +1083,7 @@ function allmChipStatus(chip, rows){
 }
 function allmPopRow(r, p, many){
   const x = r.tools || {}, l = r.limits || {}, u = r.use || {}, day = p.day || {};
-  const learned = [l.rpm != null ? "rpm " + num(l.rpm) : "", l.rpd != null ? "rpd " + num(l.rpd) : "", l.tpm != null ? "tpm " + num(l.tpm) : ""].filter(Boolean);
-  const src = r.limits_source;
-  const source = src ? t(src.how === "429" ? "mLimSrc429" : "mLimSrcProbe") + (src.why ? " (" + t("mLimWhy", {why: src.why}) + ")" : "") : "";
+  const src = r.limits_source || {}, why = src.why ? " (" + t("mLimWhy", {why: src.why}) + ")" : "";
   const line = (label, text) => (text ? "<div>" + (label ? "<b>" + esc(label) + ":</b> " : "") + esc(text) + "</div>" : "");
   const st = allmStatus(r);
   const names = ((r.alias || {}).aliases || []).map(a => a.name + " (" + t("ak_" + a.kind) + ")").join(", ");
@@ -1071,9 +1092,9 @@ function allmPopRow(r, p, many){
     (r.cost && r.cost.paid ? line("", r.cost.paid === "off" ? t("popPaidOff") : t("popPaidOn", {where: t("recLane_" + r.cost.paid)})) : "") +
     line("", [r.context ? t("mCtx", {n: num(r.context)}) : "", r.max_output ? t("mOut", {n: num(r.max_output)}) : ""].filter(Boolean).join(" · ")) +
     line("", allmUse(r)) + line("", u.resets_at ? t("useReset", {label: day.label || "UTC", when: utcWhen(u.resets_at)}) : "") +
-    line(t("mLimits"), (learned.join(" · ") + (source ? (learned.length ? " · " : "") + source : "")) || t("mNoLimits")) +
+    line(t("mLimits"), allmLimitsText(l, src.how, src.at, p) + why) +
     line(t("popLatency"), allmLatency(r)) +
-    line(t("toolsLabel"), [allmTools(r), x.rate != null ? Math.round(x.rate * 100) + " %" : "", x.when || "", x.from ? t("toolsFrom", {name: x.from}) : ""].filter(Boolean).join(" · ")) +
+    line(t("popTools"), (!x.code || x.code === "unmeasured") ? t("popToolsNone") : [allmTools(r), x.rate != null ? Math.round(x.rate * 100) + " %" : "", x.when || "", x.from ? t("toolsFrom", {name: x.from}) : ""].filter(Boolean).join(" · ")) +
     line(t("mLanesLabel"), (r.lanes || []).map(a => laneMark(a.lane, a.pos)).join(" ") || t("allmNoLane")) +
     "<div>" + allmCall(r) + "</div>" + line(t("namesLabel"), names);
 }

@@ -185,7 +185,7 @@ def test_the_table_is_collapsed_lazy_one_row_per_model_and_fits_every_screen(bro
     said = _text(pop)
     assert "m-bench" in said and "Acme" in said and "доступна" in said and "використовується звідси" in said
     assert "ціна: безкоштовна" in said and "сьогодні 40 із 100 (40 %) (ліміт з її 429)" in said and "доба провайдера 00:00 UTC, скидання" in said
-    assert "rpm 20 · rpd 100 · tpm 90 000" in said and "з відповіді 429 провайдера" in said, said
+    assert "rpm 20 · rpd 100 · tpm 90 000" in said and "з відповіді 429 від " + time.strftime("%Y-%m-%d", time.gmtime(api.NOW)) in said, said
     assert "p50 0.9 с · p95 2.0 с · перший токен p95 1.1 с" in said and "інструменти ✓ (через шлюз) · 100 % · 2026-10-20 04:48" in said
     assert "лейни: code·1" in said and "model: code-fb1 одна ланка лейна" in said and "контекст 32 000" in said
     assert "ліміти: rpm 30 · 1 000/день" in said and "сьогодні: 60 викл., 6 % з 1 000" in said and "доба провайдера: 00:00 UTC, скидання" in said
@@ -608,5 +608,61 @@ def test_the_card_says_which_models_are_free_and_whether_the_priced_ones_are_off
     assert "рекомендовано" in said_free and "усі лінії" in said_free and "запасу вистачає" in said_free, said_free
     assert "лише остання надія" in said_paid and "серед найсильніших" in said_paid, said_paid
     assert page.evaluate("document.documentElement.scrollWidth") <= page.evaluate("window.innerWidth")
+    assert errors == []
+    context.close()
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_one_providers_two_ids_of_a_model_are_one_chip_the_usable_one_wins_and_the_popover_lists_both(browser, review_server_live, size):
+    base_url, _token, rs, tmp_path = review_server_live
+    api.serve_dual(rs, tmp_path)                                  # beta: a subscription whose pace window is spent; the priced id waits, the vendor's free id does not
+    context, page, errors, fetched = _page(browser, base_url, size, "light")
+    _open(page)
+    chip = _chip(page, "dual-model", "Beta")
+    assert chip.count() == 1, "two ids, one chip"
+    assert chip.locator(".ps").inner_text() == "●" and "a" in chip.get_attribute("class").split() and chip.locator(".pm").count() == 0, "usable and used, through its free id: no $"
+    assert "платна" not in chip.get_attribute("aria-label") and "безкоштовна" in chip.get_attribute("title") and "UTC" not in _text(chip), "its tooltip says which price class it is"
+    said = _text(_pop(page, chip, size))
+    assert "dual-model" in said and "dual-model-free" in said, "the popover lists each id"
+    assert said.index("dual-model-free") > said.index("dual-model "), said
+    assert "пауза до" in said and "доступна" in said, "each id with its own state: the priced one waits for its window, the free one is available"
+    assert "ціна: безкоштовна" in said and "ціна: передплачена" in said, "and its own price class"
+    assert "dual-paid-name" in said and "dual-free-name" in said, "and the name to send for it"
+    _fits(page, size)
+    page.keyboard.press("Escape")
+    assert errors == []
+    context.close()
+
+
+@pytest.mark.parametrize("lang,unknown,tools,source", [
+    ("uk", "ліміт невідомий — не виміряно; шлюз вивчить його з першої відмови 429", "виклики інструментів: не виміряно", "реєстр"),
+    ("en", "limit unknown - not measured; the gateway learns it from the first 429", "tool calls: not measured", "registry")])
+def test_a_limit_nobody_measured_is_said_so_in_the_popover_and_the_tooltip_and_the_tools_too(browser, review_server_live, lang, unknown, tools, source):
+    base_url, _token, rs, tmp_path = review_server_live
+    api.serve_models(rs, tmp_path)
+    context, page, errors, fetched = _page(browser, base_url, "desk1440", "light", lang=lang)
+    _open(page)
+    # beta has no limit in the registry and none was learned for b-two: the line is not blank, it says so
+    chip = _chip(page, "b-two", "Beta")
+    assert unknown in chip.get_attribute("title"), chip.get_attribute("title")
+    said = _text(_pop(page, chip, "desk1440"))
+    assert unknown in said and (("ліміти: " if lang == "uk" else "limits: ") + unknown) in said, said
+    page.keyboard.press("Escape")
+    # acme's registry gives figures: they are said with where they came from; a learned one with the day it was learned
+    registry = _pop(page, _chip(page, "m-open", "Acme"), "desk1440")
+    assert "rpm 30" in _text(registry) and "(%s)" % source in _text(registry) and unknown not in _text(registry), _text(registry)
+    page.keyboard.press("Escape")
+    learned = _chip(page, "m-bench", "Acme")
+    day = time.strftime("%Y-%m-%d", time.gmtime(api.NOW))
+    assert "rpm 20 · rpd 100 · tpm 90" in learned.get_attribute("title") and day in learned.get_attribute("title") and unknown not in learned.get_attribute("title")
+    # the tool-call verdict nobody measured is said, not left out
+    nobody = _chip(page, "shared-model", "Acme")
+    assert tools in nobody.get_attribute("title"), nobody.get_attribute("title")
+    said = _text(_pop(page, nobody, "desk1440"))
+    assert tools in said, said
+    if lang == "en":
+        cyrillic = page.evaluate("Array.from(document.querySelectorAll('#allm *, #allm-pop *')).filter(n => n.childElementCount === 0 && /[а-яіїєґ]/i.test(n.textContent)).map(n => n.textContent)")
+        assert cyrillic == [] and not re.search(r"[а-яіїєґ]", chip.get_attribute("title"), re.I), "the English page carries no Ukrainian word"
+    page.keyboard.press("Escape")
     assert errors == []
     context.close()

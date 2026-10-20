@@ -269,7 +269,7 @@ def test_the_chip_of_each_provider_says_used_available_spent_held_or_refused(rev
     serve_models(rs, tmp_path)
     body = ask(base_url, token)
     by = models_of(body)
-    assert chips(body, "m-bench") == [{"p": 0, "s": "a", "c": "f", "t": "o", "w": 1, "a": 1}], "● used: it is under a gateway name"
+    assert chips(body, "m-bench") == [{"p": 0, "s": "a", "c": "f", "t": "o", "w": 1, "a": 1, "m": {"rpm": 20, "rpd": 100, "tpm": 90000, "at": NOW, "how": "429"}}], "● used: it is under a gateway name"
     assert chips(body, "m-priced") == [{"p": 0, "s": "o", "c": "p", "t": "c", "w": 1, "a": 1}], "$ priced, and acme's paid setting is off: the gateway will not take it"
     assert chips(body, "m-paid-ok") == [{"p": 0, "s": "o", "c": "p", "t": "o", "w": 1, "a": 1}]
     assert chips(body, "m-unknown") == [{"p": 0, "s": "o", "c": "u", "t": "u"}], "no price anywhere: the lane policy counts it as priced"
@@ -557,3 +557,73 @@ def test_a_route_the_gateway_recorded_as_refused_is_a_cross_with_its_reason_unti
     rs._CACHE.clear()
     assert state() == "a" and state("m-bench") == "a"
 
+
+
+# ---------------------------------------------------------------- one provider, two ids of one model: a priced one its spent window holds, a free one it does not
+DUAL_POLICY = "enabled: [acme, beta]\npaid: {acme: true, beta: true}\n"
+
+
+def serve_dual(rs, tmp_path, scope="paid", billing="flat"):
+    """`beta` is a subscription (`billing`) whose spent window (`scope`: what the gateway's `quota.spent_scope` says it holds out) is spent, and lists ONE model under
+    two ids: `dual-model` (priced, included in the subscription) and `dual-model-free` (the vendor's own free row: it names where it read that). Each id has a
+    gateway name of its own. `scope=None` leaves the window as one that holds the whole provider (the answer before the gateway said otherwise)."""
+    serve_models(rs, tmp_path, policy=DUAL_POLICY)
+    both = {"quality": 77.0, "categories": {"coding": 70.0}, "context": 64000, "included": True}
+
+    def catalogue(data):
+        data["models"]["beta"] += [dict(both, id="dual-model", price_in=1.0, price_out=2.0, free=False),
+                                   dict(both, id="dual-model-free", free=True, price_source="the vendor's free marker")]
+
+    def state(data):
+        quota = {"billing": billing, "spent": True, "spent_until": NOW + 2 * HOUR, "spent_why": "today's pace: 3 of 2.48 percent used", "spent_kind": "paced"}
+        if scope:
+            quota["spent_scope"] = scope
+        data["providers"]["beta"]["quota"] = quota
+        data["providers"]["beta"]["in_catalogue"] += 2
+
+    def plan(data):
+        data["providers"]["beta"]["lanes"].update({"dual-paid-name": ["dual-paid-name"], "dual-free-name": ["dual-free-name"]})
+
+    _write(rs, tmp_path, "model-catalog.json", catalogue)
+    _write(rs, tmp_path, "providers-state.json", state)
+    _write(rs, tmp_path, "plan-membership.json", plan)
+    path = tmp_path / "mirror" / "config.yaml"        # the panel reads the written file by lines (`models._entries`): an entry starts with its `model_name`
+    names = "".join("- model_name: %s\n  litellm_params:\n    model: beta/%s\n    api_key: os.environ/BETA_KEY\n" % pair
+                    for pair in (("dual-paid-name", "dual-model"), ("dual-free-name", "dual-model-free")))
+    path.write_text(path.read_text().replace("router_settings:", names + "router_settings:"))
+    rs._CACHE.clear()
+
+
+def test_a_spent_window_of_money_holds_the_priced_id_not_the_free_one_so_the_chip_is_usable_and_has_no_dollar(review_server_live):
+    base_url, token, rs, tmp_path = review_server_live
+    serve_dual(rs, tmp_path)
+    body = ask(base_url, token)
+    one = chips(body, "dual-model")
+    assert len(one) == 1, "two ids of one model at one provider are one chip"
+    rows = detail(base_url, token, "dual-model")[1]
+    by = {r["id"]: r for r in rows}
+    assert one[0]["s"] == "a" and one[0]["c"] == "f" and "z" not in one[0] and one[0]["n"] == 2 and one[0].get("w") == 1 and "u" not in one[0], \
+        ("the best state among its ids: the free id is available, the priced one is spent, and the chip is the free one's: no $", one, [(r["id"], r["alias"], r["lanes"], r["in_use"]) for r in rows])
+    assert sorted(by) == ["dual-model", "dual-model-free"], "the popover lists both ids"
+    assert by["dual-model"]["status"]["code"] == "spent" and by["dual-model"]["status"]["until"] == NOW + 2 * HOUR and by["dual-model"]["cost"]["class"] == "prepaid"
+    assert by["dual-model-free"]["status"]["code"] == "available" and by["dual-model-free"]["cost"]["class"] == "free" and by["dual-model-free"]["cost"]["paid"] is None
+    assert by["dual-model"]["alias"]["call_as"]["name"] == "dual-paid-name" and by["dual-model-free"]["alias"]["call_as"]["name"] == "dual-free-name", "each id has its own gateway name"
+    # the same provider and the same window when the gateway does not say what it holds (an older answer): the whole provider waits, as before
+    serve_dual(rs, tmp_path, scope=None)
+    body = ask(base_url, token)
+    assert chips(body, "dual-model")[0]["s"] == "s" and chips(body, "dual-model")[0]["u"] == NOW + 2 * HOUR
+    # a free band: only the free id waits, the priced one is usable (the provider's paid setting allows it)
+    serve_dual(rs, tmp_path, scope="free")
+    one = chips(ask(base_url, token), "dual-model")[0]
+    assert one["s"] == "a" and one["c"] == "p" and one["z"] == 1, "the free id is spent: the chip is the priced one's, and shows its $"
+    by = {r["id"]: r for r in detail(base_url, token, "dual-model")[1]}
+    assert by["dual-model"]["status"]["code"] == "available" and by["dual-model-free"]["status"]["code"] == "spent"
+
+
+def test_a_limit_nobody_measured_is_not_a_blank_the_figures_the_chip_has_are_in_the_answer(review_server_live):
+    base_url, token, rs, tmp_path = review_server_live
+    serve_models(rs, tmp_path)
+    body = ask(base_url, token)
+    assert chips(body, "m-bench")[0]["m"] == {"rpm": 20, "rpd": 100, "tpm": 90000, "at": NOW, "how": "429"}, "what its own 429s named, and when: for the chip's tooltip"
+    assert "m" not in chips(body, "m-open")[0] and "m" not in chips(body, "b-top")[0], "nothing measured: the page says so in words (the provider's own figures, or that none is known)"
+    assert detail(base_url, token, "b-two")[1][0]["limits"] == {"rpm": None, "rpd": None, "tpm": None, "learned": []}
