@@ -637,6 +637,126 @@ def _apply_condenser_fallback(target: str) -> str:
     return "a summary %s cannot write goes to the room's model after one try" % target
 
 
+# The `/goal` judge (openhands.sdk.conversation.goal.judge) renders EVERY LLM-convertible event of the conversation into one
+# prompt and sends it through the room's own LLM, so it bypasses the condenser that keeps the agent's calls at 20-36k tokens.
+# The budget is in characters because the judge has no token counter: measured 5.1 characters a token on a pie-js room
+# (1.5M characters = 295k tokens), 3 at the worst for code, so 120,000 characters stay under about 40k tokens - the size
+# the agent's own calls (condenser max_tokens 45000) already get through every link of the `code` lane. The lane's smallest
+# window today is 262,144 (`code`: Qwen3.8-27B); over it the link answers ContextWindowExceeded and the chain walk takes 240 s.
+GOAL_JUDGE_CHARS = 120000
+GOAL_JUDGE_TURN_CHARS = 4000      # one message or tool output: the head and the tail of a longer one
+GOAL_JUDGE_LAST_CHARS = 12000     # the newest turn is the agent's closing report: it gets a longer allowance
+
+
+def _goal_judge_budget() -> int:
+    """The judge prompt's transcript budget in characters: `RIG_GOAL_JUDGE_CHARS` when it is a positive number, else the constant."""
+    try:
+        value = int(os.environ.get("RIG_GOAL_JUDGE_CHARS", "") or 0)
+    except ValueError:
+        value = 0
+    return value if value > 0 else GOAL_JUDGE_CHARS
+
+
+def _clip_turn(text, cap):
+    """`text` itself when it fits `cap`, else its head and tail (60/40) around a line that says how much was cut."""
+    if len(text) <= cap:
+        return text
+    head = cap * 6 // 10
+    return "%s\n[... %d characters cut ...]\n%s" % (text[:head], len(text) - cap, text[len(text) - (cap - head):])
+
+
+def _bound_turns(turns, budget, turn_cap=GOAL_JUDGE_TURN_CHARS, last_cap=GOAL_JUDGE_LAST_CHARS):
+    """The `role: text` transcript of `turns` ([(role, text)], oldest first) in at most `budget` characters.
+
+    Each turn is clipped to `turn_cap` (the newest to `last_cap`); when the whole still exceeds `budget`, the first
+    turn (the task) and the newest turns that fit are kept and one line says how many turns in between were left out.
+    """
+    if not turns:
+        return ""
+    last = len(turns) - 1
+    lines = ["%s: %s" % (role, _clip_turn(text, last_cap if index == last else turn_cap)) for index, (role, text) in enumerate(turns)]
+    if sum(len(line) + 2 for line in lines) <= budget:
+        return "\n\n".join(lines)
+    note = "[... %d earlier turns left out: the first message and the newest turns follow ...]"
+    reserve = len(note % len(lines)) + 4
+    first = lines[0] if len(lines) > 1 and len(lines[0]) + len(lines[-1]) + reserve + 4 <= budget else None
+    used = reserve + (len(first) + 2 if first else 0)
+    kept = []
+    for line in reversed(lines[1:] if first else lines):
+        if used + len(line) + 2 > budget:
+            break
+        kept.append(line)
+        used += len(line) + 2
+    if not kept:                                              # the newest turn alone is over: it is the one thing kept
+        kept = [_clip_turn(lines[-1], max(budget - reserve - 70, 200))]
+    left_out = len(lines) - len(kept) - (1 if first else 0)
+    return "\n\n".join(([first] if first else []) + [note % left_out] + kept[::-1])
+
+
+def _apply_goal_judge_bound() -> str:
+    """Keep the `/goal` judge's prompt inside a budget instead of the whole transcript.
+
+    rig-canvas-2026-10-21-the-goal-judge-sends-the-whole-transcript: room e13dab9e's judge prompt was 295,006 tokens
+    (about 1.5M characters; file_editor and terminal outputs of up to 50 KB each, 184 actions) against a lane whose links
+    hold 262k: 13 tries of 240 s, the goal went `interrupted`, and the room had already said `done`. Seven rooms in 14 days
+    had judge calls over 240k tokens (up to 984k).
+
+    `judge_goal` is the one function that builds the prompt, and `GoalController` holds its own reference to it, so both
+    names are rebound. A transcript that fits the budget goes through the SDK untouched. A larger one is judged on the
+    view the agent itself sees (`View.from_events`: condensed, summaries in place of what was forgotten) with every turn
+    clipped and the oldest middle turns left out (`_bound_turns`). The patch fails open at each step except the bound:
+    whatever goes wrong while shrinking, the text sent is still cut to the budget.
+    """
+    try:
+        from openhands.sdk.conversation import goal as _goal
+        from openhands.sdk.conversation.goal import controller as _controller
+        from openhands.sdk.conversation.goal import judge as _judge
+    except Exception as error:  # noqa: BLE001
+        return "goal judge not importable (%s) - left unpatched" % error
+    if getattr(_judge, "_rig_goal_judge_bound", False):
+        return "already applied"
+    original_render = _judge._render_transcript
+    original_judge = _judge.judge_goal
+
+    def _render_transcript(events):
+        text = original_render(events)
+        budget = _goal_judge_budget()
+        if len(text) <= budget:
+            return text
+        try:
+            from openhands.sdk.event import LLMConvertibleEvent
+            from openhands.sdk.llm import content_to_str
+
+            turns = [(msg.role, body) for msg in LLMConvertibleEvent.events_to_messages(list(events))
+                     if msg.role != "system" and (body := "\n".join(content_to_str(msg.content)).strip())]
+            bounded = _bound_turns(turns, budget)
+        except Exception:  # noqa: BLE001 - the bound itself stays
+            _logger.debug("[rig] goal judge: per-turn bound failed, cutting the rendered text")
+            bounded = _clip_turn(text, budget)
+        _logger.warning("[rig] goal judge: transcript %d characters sent as %d (budget %d)", len(text), len(bounded), budget)
+        return bounded
+
+    def judge_goal(judge_llm, objective, events):
+        send = events
+        try:
+            from openhands.sdk.context.view import View
+            from openhands.sdk.event import LLMConvertibleEvent
+
+            convertible = [event for event in events if isinstance(event, LLMConvertibleEvent)]
+            if len(original_render(convertible)) > _goal_judge_budget():
+                send = View.from_events(events).events        # what the agent itself is shown, summaries included
+        except Exception:  # noqa: BLE001 - fail open: the whole list, bounded by the render below
+            _logger.debug("[rig] goal judge: no condensed view, bounding the whole transcript")
+        return original_judge(judge_llm, objective, send)
+
+    _judge._render_transcript = _render_transcript
+    _judge.judge_goal = judge_goal
+    _controller.judge_goal = judge_goal
+    _goal.judge_goal = judge_goal
+    _judge._rig_goal_judge_bound = True
+    return "patched goal.judge._render_transcript and judge_goal (budget %d characters)" % _goal_judge_budget()
+
+
 def _project_root(path):
     """The directory a marked section's file is named from: the nearest ancestor holding `.git`, else the file's own."""
     here = os.path.dirname(os.path.abspath(str(path)))
@@ -714,6 +834,11 @@ try:
                     else "no lane - the condenser is the room's model already")
 except Exception:  # never let this stop the server from starting
     _logger.exception("[rig] condenser fallback patch failed; continuing unpatched")
+
+try:
+    _logger.warning("[rig] goal judge: %s", _apply_goal_judge_bound())
+except Exception:  # never let this stop the server from starting
+    _logger.exception("[rig] goal judge patch failed; continuing unpatched")
 
 
 try:
