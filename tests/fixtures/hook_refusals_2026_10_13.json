@@ -1,0 +1,908 @@
+[
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "vendor/bin/phpunit",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npm run test:e2e",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npx vitest run packages/element/e2e/__tests__/a11y-fixes.spec.ts",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "which sk-run",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "sk-run install",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npx vitest run packages/core/src/__tests__/history.test.ts",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && git --no-pager diff --stat && git --no-pager diff base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && cat base-state/vitest.config.ts && echo \"=== package.json ===\" && cat base-state/package.json",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && git status && cat base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "node -e \"\nconst fs = require('fs');\nconst path = require('path');\nconst p = '/libs/@foundation/node_modules/vitest';\nconsole.log('exists:', fs.existsSync(p));\nif (fs.existsSync(p)) {\n    console.log('contents:', fs.readdirSync(p).slice(0,10).join(', '));\n}\n\"",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npx vitest run packages/element/e2e/__tests__/pie-js-25-the-desktop-e2e-suite-has.spec.ts",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -la packages/ ; ls -la ; find . -maxdepth 2 -name \"vitest.config*\" -not -path \"./node_modules/*\"",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "find packages -name \"vitest.config*\"",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "echo \"Need to install base-state dependencies: @casl/ability, detect-node, pinia, pinia-plugin-persistedstate, vue, vue-demi, vue-i18n, vue-router, lodash, vitest, jsdom\"",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cp /opt/data/cloud/mega/Domains/libs/@foundation/base-state/vitest.config.ts /tmp/vitest.config.ts.backup",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state && node -e \"const fs = require('fs'); console.log(fs.readFileSync('vitest.config.ts', 'utf8'))\"",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "rm /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat /opt/data/cloud/mega/Domains/libs/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "node --check /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -la /opt/data/cloud/mega/Domains/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -la /opt/data/cloud/mega/Domains/libs/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cp /opt/data/cloud/mega/Domains/libs/@foundation/base-state/vitest.config.ts /tmp/vitest.config.ts.bak",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/php-foundation && vendor/bin/phpunit",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -la phpunit*",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat /workspace/.worktrees/00000000-0000-0000-0000-000000000000/php-foundation/phpunit.xml",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && sed -n '1,50p' app/Providers/AppServiceProvider.php && rg -n \"APP_NAME|APP_URL\" .env.testing phpunit.xml",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && npx vitest run packages/element/e2e/a11y.spec.ts --in=705f4e9a",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && npx vitest run packages/element/e2e/__tests__/a11y-fixes.spec.ts",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && npx vitest run packages/element/e2e/a11y.spec.ts --reporter=verbose",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && ls -la base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat -n /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat /workspace/libs/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat -n base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && ls -la docs/plans/ && cat base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "diff /workspace/libs/@foundation/base-state/vitest.config.ts /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -la /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "python3 -c \"import pathlib; p=pathlib.Path('/workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/vitest.config.ts'); print('Line 41:', p.read_text().splitlines()[40])\"",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && npm test",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -la /workspace/kontrl/node_modules/.bin/vitest",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/app-kernel && vitest --version",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "find /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation -name vitest -type f -executable",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/app-kernel && npx vitest run --config vitest.config.ts",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -la /workspace/kontrl/node_modules/vitest/",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ln -sf /libs/@foundation/base-state/node_modules/.bin/vitest /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/app-kernel/node_modules/.bin/vitest",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "find /workspace/kontrl/node_modules -name \"vitest\" -type f -executable",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -la /workspace/kontrl/node_modules/.vite/vitest/",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/app-kernel && npm run test:own",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && find . -name \"vitest.config*\" -type f",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls /workspace/kontrl/node_modules/.vite/vitest/",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/app-kernel && find . -name \"vitest.config*\" -type f",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/app-kernel && ls -la node_modules/vitest",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npm test",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "sed -n '60,110p' /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js/packages/element/src/pie-editor/__tests__/ && rg -n \"include\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state && npx vitest run",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state && npx vitest --version",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd base-state && npx vitest run",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npx tsc --noEmit base-state/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "validate_code @foundation base-state/vitest.config.ts app-kernel/vitest.config.ts app-widgets/vitest.config.ts theme-core/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "find /workspace/.worktrees/00000000-0000-0000-0000-000000000000/kontrl -name \"phpunit*.xml*\" -type f",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cp /workspace/kontrl/phpunit.xml /workspace/.worktrees/00000000-0000-0000-0000-000000000000/kontrl/phpunit.xml",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat /workspace/kontrl/phpunit.xml",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && timeout 10s echo \"Attempting to check if sk-run is available...\" && which sk-run || echo \"sk-run not in PATH\"",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npx vitest run app-widgets/__tests__/foundation-test-14-app-widgets.spec.js",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && cat vitest.setup.ts && sed -n '1,40p' vitest.config.ts && sed -n '80,120p' packages/core/src/__tests__/helpers.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js/packages/element && npx vitest run discrete-drag.test.ts",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && npx vitest run packages/element/src/discrete-drag.test.ts",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && cat packages/element/vitest.config.ts && echo ===== && ls packages/element/src/__tests__/ && echo ===== && sed -n '1,60p' packages/element/src/__tests__/pie-editor.test.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js/packages/element && cat vitest.config.ts && echo ==TESTDIR== && ls src/__tests__/",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npx vitest run app-kernel/__tests__/foundation-test-13-app-kernel.spec.js",
+"expect": "deny"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cat app-kernel/vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -F vitest.config.ts",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "npm list vitest",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "ls -ld ../node_modules/vitest",
+"expect": "allow"
+},
+{
+"hook": "obs-cap-guard",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && npx vitest run packages/core/src/__tests__/document.test.ts",
+"expect": "deny"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"tsc\" scripts/",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && ls base-state/ && ls base-state/vitest.config.ts 2>&1; cd /workspace && for app in kontrl vicus; do echo \"== $app ==\"; grep -rn \"messagesReady\\|initializeI18n\" $app/resources/js 2>/dev/null | head; done",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"foundation\" /workspace/kontrl/vite.config.ts /workspace/vicus/vite.config.* 2>/dev/null | head; echo ---; ls /workspace/kontrl/resources/js/src/libs/i18n/locales/ /workspace/vicus/resources/js/src/libs/i18n/locales/ 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state && grep -rn \"from '@/\" . --include=\"*.ts\" | grep -v node_modules | head; echo \"---@themeConfig---\"; grep -rn \"@themeConfig\" . --include=\"*.ts\" | grep -v node_modules | head; echo \"---import.meta.glob---\"; grep -rn \"import.meta.glob\" . --include=\"*.ts\" | grep -v node_modules",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"i18n/locales\" /workspace/kontrl/vite.config.ts /workspace/vicus/vite.config.js 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && grep -rn \"detect-node\" base-state/ --include=\"*.ts\" --include=\"*.js\" | grep -v node_modules | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "ls /workspace/vicus/node_modules/vue /workspace/vicus/node_modules/vue-router /workspace/vicus/node_modules/detect-node >/dev/null && echo VICUS-OK; echo ---; grep -rn \"libs/@foundation\\|@foundation\" /workspace/vicus/package.json /workspace/kontrl/package.json 2>/dev/null | head; echo ---; ls /workspace/kontrl/resources/js/src/libs/i18n/locales/ /workspace/vicus/resources/js/src/libs/i18n/locales/ 2>&1",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cat /workspace/components/vue-edit-form-inputs/package.json | head -30; grep -rn \"vue-edit-form-inputs\" /workspace/kontrl/vite.config.ts /workspace/vicus/vite.config.* 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"vue-edit-form-inputs\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/app-widgets/composables /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/app-widgets/vue-form-inputs-plugins",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation && grep -rn \"messagesReady\" app-kernel app-widgets theme-core base-state --include='*.ts' --include='*.js' --include='*.vue' | grep -v i18n/utils.ts",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"from '@\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/acl /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/i18n /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/store --include=\"*.ts\" --include=\"*.spec.ts\"",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"from '@\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state --include=\"*.ts\" --include=\"*.spec.ts\" --exclude-dir=node_modules",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"from '@\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state --include=\"*.ts\" --include=\"*.spec.ts\"",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"JSON_EXTRACT\\|->>\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/php-foundation/src/ --include=\"*.php\" --exclude-dir=vendor",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"JSON_EXTRACT\\|->>\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/php-foundation/src/ || echo \"No JSON search patterns found\"",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "head -30 phpunit.xml && grep -rn \"json_each\\|JSON_SEARCH\" tests/ | head -5",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rln \"multi_lang\" resources/js resources/views 2>/dev/null | head; echo \"===builder lib===\"; grep -rln \"multi_lang\" /opt/data/cloud/mega/Domains/libs/php-foundation/src/InputsBuilder 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rln \"multi_lang\" --include=\"*.vue\" --include=\"*.ts\" --include=\"*.js\" --exclude-dir={vendor,node_modules,dist,build} --exclude='*.min.js' resources/ 2>/dev/null | head; echo \"===inputs builder multi_lang===\"; grep -rn \"multi_lang\" --include=\"*.php\" --exclude-dir={vendor,node_modules,dist,build} /opt/data/cloud/mega/Domains/libs/php-foundation/src/InputsBuilder/ 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"approval_hours\" app/ tests/ config/ routes/ 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "find resources/js/src -iname \"*setting*\" 2>/dev/null | head; echo \"===\"; grep -rln --exclude-dir={node_modules,dist,build} --exclude='*.min.js' \"multi_lang\" resources/js/src --include=\"*.vue\" --include=\"*.ts\" --include=\"*.js\" 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"multi_lang\" /opt/data/cloud/mega/Domains/libs/php-foundation/src/ 2>/dev/null | head -10",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "find /opt/data/cloud/mega/Domains/vicus/libs -maxdepth 5 -path \"*Settings*\" 2>/dev/null | head -10; echo \"---\"; grep -rn \"Foundation\\\\\\\\Settings\" /opt/data/cloud/mega/Domains/vicus/composer.json 2>/dev/null | head -3",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"approval_hours\" /opt/data/cloud/mega/Domains/libs/php-foundation/src/Tariff/Http/Controllers 2>/dev/null | head; echo \"---\"; find /opt/data/cloud/mega/Domains/libs/php-foundation/src/Tariff -name \"*.php\" | xargs grep -ln \"approval_hours\\|checkout\" 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"matching\" tests/Feature/ --include=\"*.php\" -l 2>/dev/null | head -5; echo \"===route===\"; grep -rn \"matching\" routes/ 2>/dev/null | head -5; echo \"===frontend multi_lang===\"; grep -rln \"multi_lang\" resources/js 2>/dev/null | head -5",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "sed -n '275,315p' app/Http/Controllers/Api/Panel/Tasks/TasksController.php; echo \"===ENUM CASES ITERATION===\"; grep -rn \"SettingsSectionEnum::cases()\\|SettingsSectionEnum::from\\|SettingsSectionEnum::tryFrom\" --include=\"*.php\" --exclude-dir={vendor,node_modules,dist,build} app/ tests/ 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -n \"Foundation\" composer.json; echo \"---\"; grep -rn \"namespace Foundation\\\\\\\\Settings\" --include=\"*.php\" --exclude-dir={vendor,node_modules,dist,build,storage} . 2>/dev/null | head -5",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"'checkout'\" app/ 2>/dev/null | head; echo \"===drivers===\"; ls app/Libraries 2>/dev/null; find app -name \"*.php\" | xargs grep -ln \"approval_hours\" 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "sed -n '255,310p' app/Http/Controllers/Api/Panel/Tasks/TasksController.php; echo \"===route===\"; grep -rn \"matching\\|TasksController\" routes/ 2>/dev/null | head -5",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"GlobalSettings\" database/seeders/ database/factories/ 2>/dev/null | head; echo \"===BASEENUMTRAIT===\"; cat /opt/data/cloud/mega/Domains/libs/php-foundation/src/Enums/BaseEnumTrait.php 2>/dev/null | head -40",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"namespace Foundation\\\\\\\\Settings\" --include=\"*.php\" --exclude-dir={vendor,node_modules,dist,build} . 2>/dev/null | head -5; echo \"---composer---\"; grep -n \"Foundation\" composer.json 2>/dev/null; echo \"---path repos---\"; ls -d ../../*found* /opt/data/* 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"GlobalSettings::get(\" --include=\"*.php\" app/ tests/ src/ 2>/dev/null | grep -v vendor",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"multi_lang\\|multiLang\\|multiLang\" /opt/data/cloud/mega/Domains/libs/php-foundation/src/Http/Inputs 2>/dev/null | head -5; echo \"===TextInput===\"; find /opt/data/cloud/mega/Domains/libs/php-foundation/src -name \"TextInput.php\" | head -2",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"approval_hours\" /opt/data/cloud/mega/Domains/libs/php-foundation/src/Tariff/ 2>/dev/null | head; echo \"===docs hunk===\"; git diff master...HEAD -- docs/TASKS/vicus-settings-59-dotted-globalsettings-calls-return-null.md",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"checkout\" --include=\"*.php\" --exclude-dir={vendor,node_modules,dist,build} --exclude='_ide_helper*' --exclude='.phpstorm.meta.php' app/ | grep -v \"checkout\" | head -3; grep -rln \"checkout\" --include=\"*.php\" app/Http app/Libraries 2>/dev/null | head; echo \"===who builds checkout===\"; grep -rn \"'checkout'\" --include=\"*.php\" app/ | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"multi_lang\" /opt/data/cloud/mega/Domains/libs/php-foundation/src/ --include=\"*.php\" | head -10",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"WorkCompleteStep\" --include=\"*.php\" --exclude-dir={vendor,node_modules,dist,build} --exclude='_ide_helper*' --exclude='.phpstorm.meta.php' app/ routes/ tests/ | grep -v \"Notifications/WorkCompleteStep.php\" | head; echo \"===MULTILANG FRONTEND===\"; grep -rln \"multi_lang\" --include=\"*.vue\" --include=\"*.js\" --include=\"*.ts\" --exclude-dir={vendor,node_modules,dist,build} resources/ 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -n \"reset(\\$title)\\|GlobalSettings::get\\|resolveAppName\" app/Notifications/WorkStatus.php app/Notifications/MessageSent.php app/Notifications/WorkCompleteStep.php; echo \"===subject-asserting tests===\"; grep -rln --include=\"*.php\" \"assertStringContainsString.*subject\\|->subject\" tests/Feature 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rln --exclude-dir={vendor,node_modules,dist,build} --exclude='*.min.js' \"multi_lang\" resources/js/src 2>/dev/null | head; echo \"===admin settings page===\"; find resources/js/src -path \"*ettings*\" -o -path \"*admin*\" -name \"*.vue\" 2>/dev/null | grep -i \"setting\" | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"detect-node\" /workspace/libs/@foundation/package.json /workspace/kontrl/package.json /workspace/vicus/package.json 2>&1",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"one-liner\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/ 2>/dev/null || grep -r \"const kontrl.*if.*throw\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/ 2>/dev/null",
+"expect": "deny"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"const kontrl.*if.*throw\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/@foundation/base-state/ --exclude-dir=node_modules 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"toSVG(\" -n .. | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"type: '\" -n packages/core | head -n 20",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"type: '\" -n packages/core/src | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"drawing\" -n packages/core/src | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"interface .*Operation\" -n packages/core/src | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"exportDocument\" -n . | head",
+"expect": "deny"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"exportDocument\" -n packages/core | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/php-foundation && grep -rn \"loadRoutesFrom\\|->routes\\|Route::\" src/ --include=\"*.php\" | grep -v vendor | head -30",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "find /workspace/.worktrees/00000000-0000-0000-0000-000000000000/php-foundation/src -name \"User.php\" -type f 2>/dev/null && grep -r \"namespace Foundation\\\\\\\\Auth\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/php-foundation/src --include=\"*.php\" | head -5",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"test\\|Test\" /workspace/kontrl/.github/workflows/ 2>/dev/null | head -20",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && grep -rn \"require('canvas')\\|from 'canvas'\\|data:image/svg\\|svg\" packages/core/src --include=*.ts -i | grep -v __tests__ | head -20",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js && grep -rn \"from 'canvas'\\|require('canvas')\\|image/svg\" packages/core/src --include='*.ts' | grep -v __tests__ | head -20",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"validate_code\" /projects/free-llm/devtools-stacks/serverkit-mcp/ 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"public function test\" /workspace/.worktrees/00000000-0000-0000-0000-000000000000/php-foundation/tests/Feature/Auth/ | wc -l",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"sk-validate\" /projects/free-llm/devtools-stacks/ --exclude-dir=node_modules --exclude-dir=vendor --exclude=\"*.min.js\" 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"sk-validate\" /projects/free-llm/devtools-stacks/app-host-scripts/ 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"def validate_code\" /projects/free-llm/devtools-stacks/ 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -r \"sk-validate\" /projects/free-llm/devtools-stacks/ 2>/dev/null",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"document.test\" -n /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js/packages/core/src/__tests__ | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -R \"document.test\" -n /workspace/.worktrees/00000000-0000-0000-0000-000000000000/pie-js/packages/core/src/__tests__  --exclude-dir={vendor,node_modules,dist,build} | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && grep -rn \"PaymentGateway\\|createCheckout\" app/ --include=\"*.php\" | head -30",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && grep -rn \"PaymentGateway\\|createCheckout\" app/ routes/ --exclude-dir={vendor,node_modules} 2>/dev/null | head -30",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && grep -rn \"checkout\\|billing.default\\|approval_hours\" tests/Feature/Panel/TariffOrdersDataTest.php tests/Feature/Panel/TariffLifecycleWorkflowTest.php tests/Feature/TariffChangeTest.php tests/Feature/AdminTariffApproveTest.php tests/Feature/Billing/BillingChecklistTest.php 2>/dev/null | head -20",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && ls -la && ls libs 2>/dev/null; echo \"=== i18n ===\"; grep -rn \"request_submitted_manual\" resources/js/src --include=\"*.json\" --include=\"*.js\" --exclude-dir=node_modules 2>/dev/null | head -8",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && grep -rn \"request_submitted_manual\\|pending_description_with_hours\" resources/js/src/i18n/ 2>/dev/null | head -10; echo \"---\"; ls resources/js/src/i18n/ 2>/dev/null || find resources/js -name \"*.json\" -path \"*locale*\" -not -path \"*/node_modules/*\" | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"checkout\" /workspace/kontrl/resources/js/src --include=\"*.ts\" --include=\"*.vue\" --include=\"*.js\" --exclude-dir={vendor,node_modules,dist,build} --exclude='*.min.js' 2>/dev/null | grep -v \"checkout.stripe\\|//\" | grep \"mode\\|redirect_url\\|location.href\" | head -8",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"checkout.mode\\|redirect_url\\|window.location.href\" /workspace/kontrl/resources/js/src/ --include=\"*.ts\" --include=\"*.vue\" --include=\"*.js\" 2>/dev/null | grep -v node_modules | grep -i \"checkout\\|tariff\" | head -10",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && grep -rn \"request_submitted_manual\\|pending_description_with_hours\" resources/lang/ | head -6",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && grep -rn \"PaymentGateway\" app/Providers/ bootstrap/ --include=\"*.php\" --exclude-dir=vendor 2>/dev/null | head -10",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "grep -rn \"approval_hours\\|ManualGateway\" /workspace/kontrl/tests --include=\"*.php\" --exclude-dir=vendor 2>/dev/null | head -10; echo \"=== kontrl ManualGateway usage ===\"; grep -rln \"ManualGateway\" /workspace/kontrl/app /workspace/kontrl/tests --include=\"*.php\" --exclude-dir=vendor 2>/dev/null | head",
+"expect": "allow"
+},
+{
+"hook": "deny-generated-reads",
+"origin": "live",
+"cmd": "cd /workspace/.worktrees/00000000-0000-0000-0000-000000000000/vicus && grep -rn \"PaymentGateway\" app/Providers/ bootstrap/ --include=\"*.php\" 2>/dev/null | head -10; echo \"=== routes webhook ===\"; grep -n \"webhook\\|tariff\" routes/api.php | head -30",
+"expect": "allow"
+}
+]

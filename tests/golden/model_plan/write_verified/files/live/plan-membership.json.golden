@@ -1,0 +1,299 @@
+{
+ "providers": {
+  "cerebras": {
+   "lanes": {},
+   "why_none": {
+    "code": "paused",
+    "vars": {
+     "until": "2026-09-16"
+    }
+   }
+  },
+  "cline_pass": {
+   "lanes": {},
+   "why_none": {
+    "code": "paused",
+    "vars": {
+     "until": null
+    }
+   }
+  },
+  "cohere": {
+   "lanes": {},
+   "why_none": {
+    "code": "quota_spent",
+    "vars": {
+     "until": 1788798600,
+     "why": "day: the provider says spent"
+    }
+   }
+  },
+  "deepinfra": {
+   "lanes": {},
+   "why_none": {
+    "code": "not_enabled",
+    "vars": {}
+   }
+  },
+  "github_copilot": {
+   "lanes": {
+    "last-chance": [
+     "last-chance-fb6",
+     "last-chance-fb7"
+    ],
+    "lead": [
+     "lead-fb8",
+     "lead-fb9"
+    ]
+   },
+   "why_none": null
+  },
+  "google": {
+   "lanes": {
+    "arbiter": [
+     "arbiter-fb1",
+     "arbiter-fb3",
+     "arbiter-fb5"
+    ],
+    "condense": [
+     "condense-fb1",
+     "condense-fb3"
+    ],
+    "lead": [
+     "lead-fb7"
+    ],
+    "plan": [
+     "plan"
+    ],
+    "plan-paid": [
+     "plan-paid"
+    ],
+    "reasoning": [
+     "reasoning"
+    ],
+    "review": [
+     "review",
+     "review-fb2"
+    ],
+    "review-static": [
+     "review-static-fb1",
+     "review-static-fb3"
+    ]
+   },
+   "why_none": null
+  },
+  "groq": {
+   "lanes": {
+    "bulk": [
+     "bulk-fb3",
+     "bulk-fb5"
+    ],
+    "fast": [
+     "fast-fb3"
+    ]
+   },
+   "why_none": null
+  },
+  "huggingface": {
+   "lanes": {},
+   "why_none": {
+    "code": "not_enabled",
+    "vars": {}
+   }
+  },
+  "kilo": {
+   "lanes": {},
+   "why_none": {
+    "code": "not_enabled",
+    "vars": {}
+   }
+  },
+  "llm7": {
+   "lanes": {},
+   "why_none": {
+    "code": "no_key",
+    "vars": {
+     "env": "LLM7_API_KEY"
+    }
+   }
+  },
+  "mistral": {
+   "lanes": {},
+   "why_none": {
+    "code": "no_eligible_model",
+    "vars": {
+     "n": 46,
+     "reason": "another modality by the route's name — an agentic tier needs text and tool calls"
+    }
+   }
+  },
+  "modelscope": {
+   "lanes": {
+    "last-chance": [
+     "last-chance",
+     "last-chance-fb1",
+     "last-chance-fb2"
+    ],
+    "lead": [
+     "lead",
+     "lead-fb1",
+     "lead-fb2"
+    ]
+   },
+   "why_none": null
+  },
+  "nim": {
+   "lanes": {
+    "arbiter": [
+     "arbiter",
+     "arbiter-fb2",
+     "arbiter-fb4"
+    ],
+    "bulk": [
+     "bulk",
+     "bulk-fb2"
+    ],
+    "code": [
+     "code",
+     "code-fb2",
+     "code-fb4"
+    ],
+    "condense": [
+     "condense",
+     "condense-fb2"
+    ],
+    "fast": [
+     "fast",
+     "fast-fb2"
+    ],
+    "lead": [
+     "lead-fb6"
+    ],
+    "plan": [
+     "plan",
+     "plan-fb1",
+     "plan-fb3",
+     "plan-fb4",
+     "plan-fb5"
+    ],
+    "reasoning": [
+     "reasoning",
+     "reasoning-fb1",
+     "reasoning-fb3",
+     "reasoning-fb4",
+     "reasoning-fb5"
+    ],
+    "review": [
+     "review-fb1",
+     "review-fb4",
+     "review-fb5",
+     "review-fb6"
+    ],
+    "review-static": [
+     "review-static",
+     "review-static-fb2"
+    ],
+    "strong": [
+     "strong",
+     "strong-fb2",
+     "strong-fb4"
+    ]
+   },
+   "why_none": null
+  },
+  "novita": {
+   "lanes": {},
+   "why_none": {
+    "code": "not_enabled",
+    "vars": {}
+   }
+  },
+  "ollama": {
+   "lanes": {
+    "bulk": [
+     "bulk-fb4"
+    ],
+    "fast": [
+     "fast-fb4"
+    ]
+   },
+   "why_none": null
+  },
+  "ollama_cloud": {
+   "lanes": {},
+   "why_none": {
+    "code": "not_enabled",
+    "vars": {}
+   }
+  },
+  "opencode-go": {
+   "lanes": {
+    "last-chance": [
+     "last-chance-fb3",
+     "last-chance-fb4",
+     "last-chance-fb5"
+    ],
+    "lead": [
+     "lead-fb3",
+     "lead-fb4",
+     "lead-fb5"
+    ]
+   },
+   "why_none": null
+  },
+  "openrouter": {
+   "lanes": {
+    "bulk": [
+     "bulk-fb1"
+    ],
+    "code": [
+     "code",
+     "code-fb1",
+     "code-fb3"
+    ],
+    "condense": [
+     "condense-fb4",
+     "condense-fb5"
+    ],
+    "fast": [
+     "fast-fb1"
+    ],
+    "plan": [
+     "plan-fb2"
+    ],
+    "reasoning": [
+     "reasoning-fb2"
+    ],
+    "review": [
+     "review-fb3"
+    ],
+    "review-static": [
+     "review-static-fb4",
+     "review-static-fb5"
+    ],
+    "strong": [
+     "strong",
+     "strong-fb1",
+     "strong-fb3"
+    ]
+   },
+   "why_none": null
+  },
+  "vercel": {
+   "lanes": {},
+   "why_none": {
+    "code": "not_enabled",
+    "vars": {}
+   }
+  },
+  "zenmux": {
+   "lanes": {},
+   "why_none": {
+    "code": "not_enabled",
+    "vars": {}
+   }
+  }
+ },
+ "version": 1,
+ "written": 1788791400
+}

@@ -1,0 +1,207 @@
+"""rig/pt.py (the CT 109 half of rig/slot-test): the parts that decide - argument parsing, seats, which baseline, which test
+modules a changed file selects, which failures are new. The runs themselves are proven live on CT 109, not here."""
+import importlib.util
+import os
+import subprocess
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("pt_under_test", os.path.join(ROOT, "rig", "pt.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+pt = _load()
+
+
+def test_no_arguments_is_an_error_not_the_full_suite():
+    with pytest.raises(ValueError):
+        pt.parse_args([])
+
+
+@pytest.mark.parametrize("args,mode,rest", [
+    (["--affected"], "affected", []),
+    (["--affected", "-k", "heir"], "affected", ["-k", "heir"]),
+    (["-x", "--full"], "full", ["-x"]),
+    (["--baseline"], "baseline", []),
+    (["tests/test_a.py", "tests/test_b.py"], "narrow", ["tests/test_a.py", "tests/test_b.py"]),
+    (["-k", "heir"], "narrow", ["-k", "heir"]),
+])
+def test_the_mode_comes_from_the_flag_and_the_rest_goes_to_pytest(args, mode, rest):
+    assert pt.parse_args(args) == (mode, rest)
+
+
+def test_a_full_run_has_the_single_seat_and_a_narrow_run_two():
+    full_locks, full_n, full_t, _ = pt.seat_for("full")
+    narrow_locks, narrow_n, narrow_t, _ = pt.seat_for("narrow")
+    assert full_locks == ["suite-seat-1"] and full_n == 3 and full_t == 1500
+    assert len(narrow_locks) == 2 and narrow_n == 2 and narrow_t == 600
+    assert not set(full_locks) & set(narrow_locks)
+    assert pt.seat_for("affected") == pt.seat_for("narrow")
+    assert pt.seat_for("baseline")[0] == full_locks
+
+
+def test_the_baseline_with_the_fewest_differing_files_wins_then_the_newest():
+    assert pt.pick_baseline({}) is None
+    assert pt.pick_baseline({"a": (40, 100), "b": (3, 50), "c": (3, 90)}) == "c"
+
+
+def test_a_changed_source_selects_the_modules_that_name_its_path_or_its_file_name():
+    tests = {
+        "tests/test_ship.py": "subprocess.run(['rig/rig-ship', '--check'])",
+        "tests/test_other.py": "calls rig-ship in a comment",
+        "tests/test_none.py": "nothing here",
+    }
+    got = pt.static_modules({"rig/rig-ship": None}, tests)
+    assert sorted(got) == ["tests/test_other.py", "tests/test_ship.py"]
+
+
+def test_a_generic_file_name_is_matched_by_its_full_path_only():
+    tests = {"tests/test_a.py": "see README.md", "tests/test_b.py": "reads docs/README.md"}
+    assert sorted(pt.static_modules({"docs/README.md": None}, tests)) == ["tests/test_b.py"]
+
+
+def test_a_changed_test_module_selects_itself():
+    got = pt.static_modules({"tests/test_x.py": None}, {"tests/test_x.py": "", "tests/test_y.py": "tests/test_x.py"})
+    assert sorted(got) == ["tests/test_x.py"]
+
+
+def test_a_changed_file_the_database_never_met_is_blind():
+    assert pt.blind_files(["a.py", "rig/rig-ship", "b.json"], {"a.py", "z.py"}) == ["b.json", "rig/rig-ship"]
+
+
+def test_a_baseline_is_built_in_chunks_that_keep_every_module_once():
+    mods = ["tests/test_%03d.py" % i for i in range(250)]
+    parts = pt.chunks_of(mods, 100)
+    assert [len(p) for p in parts] == [100, 100, 50]
+    assert sum(parts, []) == mods
+    assert pt.chunks_of([], 100) == []
+
+
+def _full_run(monkeypatch, tmp_path, mods, rcs, testmon=False, chunked_env=""):
+    """`run_full` over `mods` with run_pytest stubbed: the list of (modules, rest of the args) of every pytest process it started."""
+    monkeypatch.setattr(pt, "read_tests", lambda d: {m: "" for m in mods})
+    monkeypatch.setattr(pt, "CHUNK_FULL", 2)
+    monkeypatch.setattr(pt, "CHUNK_MODULES", 2)
+    monkeypatch.delenv("RIG_TEST_CHUNKED", raising=False)
+    if chunked_env:
+        monkeypatch.setenv("RIG_TEST_CHUNKED", chunked_env)
+    started, answers = [], list(rcs)
+
+    def run_pytest(d, mode, args, log, testmon=False, noselect=False, timeout=None, env_extra=None):
+        started.append(([a for a in args if a.endswith(".py")], [a for a in args if not a.endswith(".py")], timeout))
+        return answers.pop(0) if answers else 0
+
+    monkeypatch.setattr(pt, "run_pytest", run_pytest)
+    rc = pt.run_full(str(tmp_path), "full", [], str(tmp_path / "log"), testmon)
+    return rc, started
+
+
+MODS = ["tests/test_a.py", "tests/test_b.py", "tests/test_c.py", "tests/tier2/test_d.py"]
+
+
+def test_a_full_run_is_one_pytest_process_per_directory_and_names_the_worker_memory_limit(monkeypatch, tmp_path):
+    rc, started = _full_run(monkeypatch, tmp_path, MODS, [])
+    assert rc == 0
+    assert [s[0] for s in started] == [MODS[:3], MODS[3:]], "the top-level modules in one run, tier2 apart (its conftest would shadow)"
+    assert all("--worker-rss-limit-mb=%d" % pt.WORKER_RSS_LIMIT_MB in s[1] for s in started)
+
+
+def test_a_whole_run_that_dies_is_run_again_in_chunks_and_the_failures_of_a_finished_one_are_kept(monkeypatch, tmp_path):
+    rc, started = _full_run(monkeypatch, tmp_path, MODS, [124, 0, 1, 0])      # the whole top-level run times out; its chunks: green, red; then tier2
+    assert rc == 1
+    assert [s[0] for s in started] == [MODS[:3], MODS[:2], MODS[2:3], MODS[3:]]
+    rc, _ = _full_run(monkeypatch, tmp_path, MODS, [137, 4])                 # killed, then a chunk that cannot start: that exit code is the answer
+    assert rc == 4
+
+
+def test_the_chunks_are_still_there_when_asked_for_and_a_testmon_baseline_stays_in_them(monkeypatch, tmp_path):
+    _, started = _full_run(monkeypatch, tmp_path, MODS, [], chunked_env="1")
+    assert [s[0] for s in started] == [MODS[:2], MODS[2:3], MODS[3:]]
+    _, started = _full_run(monkeypatch, tmp_path, MODS, [], testmon=True)
+    assert [s[0] for s in started] == [MODS[:2], MODS[2:3], MODS[3:]]
+
+
+def test_tier2_modules_never_share_a_pytest_run_with_the_top_level_ones():
+    got = pt.by_dir(["tests/tier2/test_b.py", "tests/test_z.py", "tests/test_a.py", "tests/tier2/test_a.py"])
+    assert got == [["tests/test_a.py", "tests/test_z.py"], ["tests/tier2/test_a.py", "tests/tier2/test_b.py"]]
+    assert pt.by_dir([]) == []
+
+
+def test_the_summary_of_several_pytest_processes_is_added_up():
+    log = "x\n377 passed, 2 skipped, 69 warnings in 46.24s\nFAILED t::a - boom\n4 passed, 1 failed in 0.42s (0:00:00)\n18 deselected in 0.17s\n"
+    assert pt.summary_of(log) == "381 passed, 1 failed, 2 skipped, 18 deselected"
+    assert pt.summary_of("collected nothing") == "no tests ran"
+
+
+def test_the_modules_that_depend_on_a_changed_file_are_read_off_the_testmon_database(tmp_path):
+    import sqlite3
+    db = str(tmp_path / ".testmondata")
+    con = sqlite3.connect(db)
+    con.executescript("""
+        create table file_fp (id integer primary key, filename text);
+        create table test_execution (id integer primary key, test_name text);
+        create table test_execution_file_fp (test_execution_id integer, fingerprint_id integer);
+        insert into file_fp values (1, 'rig/a.py'), (2, 'rig/b.py'), (3, 'tests/test_x.py'), (4, 'tests/test_y.py');
+        insert into test_execution values (1, 'tests/test_x.py::test_one'), (2, 'tests/test_x.py::test_two[p]'), (3, 'tests/test_y.py::test_three');
+        insert into test_execution_file_fp values (1, 1), (1, 3), (2, 2), (2, 3), (3, 2), (3, 4);
+    """)
+    con.commit()
+    con.close()
+    assert pt.db_files(db) == {"rig/a.py", "rig/b.py", "tests/test_x.py", "tests/test_y.py"}
+    assert pt.db_dependents(db, ["rig/a.py"]) == {"tests/test_x.py"}
+    assert pt.db_dependents(db, ["rig/b.py"]) == {"tests/test_x.py", "tests/test_y.py"}
+    assert pt.db_dependents(db, ["rig/nothing.py"]) == set()
+    assert pt.db_test_count(db) == 3
+
+
+def test_only_failures_outside_the_baseline_are_new():
+    assert pt.failures_not_in(["FAILED t::a", "FAILED t::b", "ERROR t::c"], ["FAILED t::a"]) == ["ERROR t::c", "FAILED t::b"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the client is a bash script run from a Linux or Git Bash shell on a real checkout")
+def test_the_client_refuses_a_bad_slot_and_a_missing_request_before_it_touches_the_network():
+    script = os.path.join(ROOT, "rig", "slot-test")
+    bad = subprocess.run(["bash", script, "Bad_Slot", "tests/x.py"], capture_output=True, text=True, cwd=ROOT)
+    assert bad.returncode == 2 and "lowercase" in bad.stdout
+    bare = subprocess.run(["bash", script, "okslot"], capture_output=True, text=True, cwd=ROOT)
+    assert bare.returncode == 2 and "asked for by name" in bare.stdout
+
+
+@pytest.mark.parametrize("args,mode,rest", [
+    (["--tier3"], "tier3", []),
+    (["--tier3", "tests/tier3/test_task_page.py"], "tier3", ["tests/tier3/test_task_page.py"]),
+    (["-k", "contrast", "--tier3"], "tier3", ["-k", "contrast"]),
+    (["--panel-smoke"], "smoke", []),
+    (["--panel-smoke", "https://127.0.0.1:8100"], "smoke", ["https://127.0.0.1:8100"]),
+])
+def test_tier3_and_the_panel_smoke_are_modes_of_their_own(args, mode, rest):
+    assert pt.parse_args(args) == (mode, rest)
+
+
+def test_a_tier3_run_is_one_worker_one_browser_and_a_narrow_seat():
+    locks, workers, timeout, _ = pt.seat_for("tier3")
+    assert locks == pt.seat_for("narrow")[0] and workers == 1, "one pytest worker = one Chromium, inside the same test cap"
+    assert timeout > pt.seat_for("narrow")[2], "~260 browser tests take longer than a narrow run's ten minutes"
+    assert pt.seat_for("smoke")[0] == locks
+
+
+def test_tier3_runs_the_directory_unless_files_are_named():
+    assert pt.tier3_args([]) == ["tests/tier3"]
+    assert pt.tier3_args(["-k", "contrast"]) == ["-k", "contrast", "tests/tier3"]
+    assert pt.tier3_args(["tests/tier3/test_task_page.py"]) == ["tests/tier3/test_task_page.py"]
+
+
+def test_a_full_run_says_tier3_did_not_run_and_a_tier3_run_does_not(tmp_path, capsys):
+    log = tmp_path / "log"
+    log.write_text("100 passed in 5.0s\n", encoding="utf-8")
+    pt.report("full", str(tmp_path), str(log), 0, 0)
+    assert "NOT RUN" in capsys.readouterr().out
+    pt.report("tier3", str(tmp_path), str(log), 0, 0)
+    assert "NOT RUN" not in capsys.readouterr().out

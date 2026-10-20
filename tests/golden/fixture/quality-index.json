@@ -1,0 +1,4626 @@
+{
+ "a.xk2": {
+  "coding": 39.8,
+  "imputed": [
+   "coding",
+   "reasoning"
+  ],
+  "knowledge": 43.6,
+  "overall": 49.0,
+  "reasoning": 62.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "agentsa1": {
+  "agentic": 57.0,
+  "knowledge": 65.6,
+  "overall": 53.0,
+  "reasoning": 34.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "aion2.0": {
+  "overall": 46.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "aion20": {
+  "overall": 46.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "apodex1.1": {
+  "coding": 60.3,
+  "knowledge": 76.9,
+  "overall": 68.0,
+  "reasoning": 75.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "apodex11": {
+  "coding": 60.3,
+  "knowledge": 76.9,
+  "overall": 68.0,
+  "reasoning": 75.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "artigenzcoderds6.7b": {
+  "evalplus": 71.1,
+  "source": "evalplus"
+ },
+ "axk2": {
+  "coding": 39.8,
+  "imputed": [
+   "coding",
+   "reasoning"
+  ],
+  "knowledge": 43.6,
+  "overall": 49.0,
+  "reasoning": 62.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "btl4": {
+  "coding": 61.4,
+  "overall": 60.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "celeris1": {
+  "agentic": 36.3,
+  "coding": 18.1,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "knowledge": 63.3,
+  "overall": 55.0,
+  "reasoning": 47.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude2": {
+  "evalplus": 61.6,
+  "source": "evalplus"
+ },
+ "claude3.5sonnet": {
+  "coding": 19.4,
+  "imputed": [
+   "coding"
+  ],
+  "math": 25.7,
+  "overall": 40.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude35sonnet": {
+  "coding": 19.4,
+  "imputed": [
+   "coding"
+  ],
+  "math": 25.7,
+  "overall": 40.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude3haiku": {
+  "agentic": 9.1,
+  "evalplus": 68.8,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 41.6,
+  "knowledge": 42.5,
+  "overall": 42.0,
+  "reasoning": 40.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude3opus": {
+  "coding": 22.1,
+  "evalplus": 75.3,
+  "imputed": [
+   "coding",
+   "knowledge"
+  ],
+  "knowledge": 37.1,
+  "overall": 35.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude3sonnet": {
+  "evalplus": 66.7,
+  "source": "evalplus"
+ },
+ "claude4.1opus": {
+  "coding": 55.1,
+  "overall": 56.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude4.1opusthinking": {
+  "agentic": 40.3,
+  "imputed": [
+   "agentic",
+   "knowledge"
+  ],
+  "instructionFollowing": 66.6,
+  "knowledge": 59.4,
+  "overall": 63.0,
+  "reasoning": 73.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude41opus": {
+  "coding": 55.1,
+  "overall": 56.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude41opusthinking": {
+  "agentic": 40.3,
+  "imputed": [
+   "agentic",
+   "knowledge"
+  ],
+  "instructionFollowing": 66.6,
+  "knowledge": 59.4,
+  "overall": 63.0,
+  "reasoning": 73.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claude4sonnet": {
+  "agentic": 28.4,
+  "coding": 52.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 53.6,
+  "knowledge": 47.9,
+  "overall": 52.0,
+  "reasoning": 51.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudefable": {
+  "agentic": 89.1,
+  "coding": 89.5,
+  "instructionFollowing": 78.5,
+  "knowledge": 87.2,
+  "overall": 81.0,
+  "reasoning": 77.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudefable5": {
+  "agentic": 89.1,
+  "coding": 89.5,
+  "instructionFollowing": 78.5,
+  "knowledge": 87.2,
+  "overall": 81.0,
+  "reasoning": 77.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudefable5.1": {
+  "agentic": 60.8,
+  "coding": 90.4,
+  "knowledge": 97.5,
+  "overall": 77.0,
+  "reasoning": 79.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudefable51": {
+  "agentic": 60.8,
+  "coding": 90.4,
+  "knowledge": 97.5,
+  "overall": 77.0,
+  "reasoning": 79.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudehaiku4.5": {
+  "coding": 30.6,
+  "knowledge": 53.6,
+  "math": 28.9,
+  "overall": 44.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudehaiku45": {
+  "coding": 30.6,
+  "knowledge": 53.6,
+  "math": 28.9,
+  "overall": 44.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeinstant1": {
+  "evalplus": 50.6,
+  "source": "evalplus"
+ },
+ "claudemythos5": {
+  "agentic": 93.2,
+  "coding": 87.3,
+  "knowledge": 94.3,
+  "overall": 85.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus4.5": {
+  "agentic": 47.3,
+  "coding": 50.2,
+  "instructionFollowing": 39.5,
+  "knowledge": 59.6,
+  "math": 58.3,
+  "overall": 53.0,
+  "reasoning": 72.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus4.5thinking": {
+  "agentic": 51.5,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 70.0,
+  "knowledge": 72.9,
+  "overall": 67.0,
+  "reasoning": 74.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus4.6": {
+  "agentic": 63.5,
+  "coding": 50.3,
+  "instructionFollowing": 52.6,
+  "knowledge": 79.8,
+  "math": 58.6,
+  "overall": 62.0,
+  "reasoning": 67.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus4.6adaptive": {
+  "agentic": 53.1,
+  "imputed": [
+   "agentic",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 65.5,
+  "overall": 61.9,
+  "reasoning": 69.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus4.7": {
+  "agentic": 38.7,
+  "coding": 65.4,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 81.1,
+  "math": 60.8,
+  "overall": 59.0,
+  "reasoning": 67.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus4.7adaptive": {
+  "agentic": 64.7,
+  "coding": 62.8,
+  "knowledge": 79.6,
+  "overall": 61.0,
+  "reasoning": 49.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus4.8": {
+  "agentic": 76.7,
+  "coding": 73.1,
+  "instructionFollowing": 75.4,
+  "knowledge": 86.3,
+  "math": 65.4,
+  "overall": 73.0,
+  "reasoning": 55.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus45": {
+  "agentic": 47.3,
+  "coding": 50.2,
+  "instructionFollowing": 39.5,
+  "knowledge": 59.6,
+  "math": 58.3,
+  "overall": 53.0,
+  "reasoning": 72.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus45thinking": {
+  "agentic": 51.5,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 70.0,
+  "knowledge": 72.9,
+  "overall": 67.0,
+  "reasoning": 74.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus46": {
+  "agentic": 63.5,
+  "coding": 50.3,
+  "instructionFollowing": 52.6,
+  "knowledge": 79.8,
+  "math": 58.6,
+  "overall": 62.0,
+  "reasoning": 67.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus46thinking": {
+  "agentic": 53.1,
+  "imputed": [
+   "agentic",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 65.5,
+  "overall": 61.9,
+  "reasoning": 69.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus47": {
+  "agentic": 38.7,
+  "coding": 65.4,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 81.1,
+  "math": 60.8,
+  "overall": 59.0,
+  "reasoning": 67.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus47adaptive": {
+  "agentic": 64.7,
+  "coding": 62.8,
+  "knowledge": 79.6,
+  "overall": 61.0,
+  "reasoning": 49.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus47max": {
+  "agentic": 64.7,
+  "coding": 62.8,
+  "knowledge": 79.6,
+  "overall": 61.0,
+  "reasoning": 49.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus48": {
+  "agentic": 76.7,
+  "coding": 73.1,
+  "instructionFollowing": 75.4,
+  "knowledge": 86.3,
+  "math": 65.4,
+  "overall": 73.0,
+  "reasoning": 55.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudeopus5": {
+  "agentic": 85.6,
+  "coding": 89.7,
+  "knowledge": 97.5,
+  "overall": 84.0,
+  "reasoning": 75.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudesonnet3.5": {
+  "evalplus": 78.0,
+  "source": "evalplus"
+ },
+ "claudesonnet4.5": {
+  "agentic": 33.7,
+  "coding": 59.5,
+  "knowledge": 72.8,
+  "math": 34.8,
+  "overall": 45.0,
+  "reasoning": 19.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudesonnet4.6": {
+  "agentic": 50.5,
+  "coding": 61.8,
+  "instructionFollowing": 48.2,
+  "knowledge": 75.2,
+  "math": 49.0,
+  "overall": 59.0,
+  "reasoning": 67.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudesonnet45": {
+  "agentic": 33.7,
+  "coding": 59.5,
+  "knowledge": 72.8,
+  "math": 34.8,
+  "overall": 45.0,
+  "reasoning": 19.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudesonnet46": {
+  "agentic": 50.5,
+  "coding": 61.8,
+  "instructionFollowing": 48.2,
+  "knowledge": 75.2,
+  "math": 49.0,
+  "overall": 59.0,
+  "reasoning": 67.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "claudesonnet5": {
+  "agentic": 82.4,
+  "coding": 59.5,
+  "knowledge": 80.3,
+  "overall": 73.0,
+  "reasoning": 77.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "code13b": {
+  "evalplus": 52.4,
+  "source": "evalplus"
+ },
+ "code290k6.7b": {
+  "evalplus": 59.7,
+  "source": "evalplus"
+ },
+ "code33b": {
+  "evalplus": 49.4,
+  "source": "evalplus"
+ },
+ "codegemma2b": {
+  "evalplus": 33.6,
+  "source": "evalplus"
+ },
+ "codegemma7b": {
+  "evalplus": 54.3,
+  "source": "evalplus"
+ },
+ "codegen16b": {
+  "evalplus": 36.8,
+  "source": "evalplus"
+ },
+ "codegen216b": {
+  "evalplus": 16.5,
+  "source": "evalplus"
+ },
+ "codegen21b": {
+  "evalplus": 9.1,
+  "source": "evalplus"
+ },
+ "codegen23b": {
+  "evalplus": 12.8,
+  "source": "evalplus"
+ },
+ "codegen27b": {
+  "evalplus": 17.7,
+  "source": "evalplus"
+ },
+ "codegen2b": {
+  "evalplus": 29.3,
+  "source": "evalplus"
+ },
+ "codegen6b": {
+  "evalplus": 34.2,
+  "source": "evalplus"
+ },
+ "codellama13b": {
+  "evalplus": 45.5,
+  "source": "evalplus"
+ },
+ "codellama34b": {
+  "evalplus": 50.1,
+  "source": "evalplus"
+ },
+ "codellama70b": {
+  "evalplus": 65.9,
+  "source": "evalplus"
+ },
+ "codellama7b": {
+  "evalplus": 41.1,
+  "source": "evalplus"
+ },
+ "codemillenials34b": {
+  "evalplus": 67.7,
+  "source": "evalplus"
+ },
+ "codeqwen1.57b": {
+  "evalplus": 53.2,
+  "source": "evalplus"
+ },
+ "codeqwen1.57bchat": {
+  "evalplus": 73.8,
+  "source": "evalplus"
+ },
+ "codestral22bv0.1": {
+  "evalplus": 67.8,
+  "source": "evalplus"
+ },
+ "codet516b": {
+  "evalplus": 37.0,
+  "source": "evalplus"
+ },
+ "codet52b": {
+  "evalplus": 30.1,
+  "source": "evalplus"
+ },
+ "codet56b": {
+  "evalplus": 33.0,
+  "source": "evalplus"
+ },
+ "commanda": {
+  "agentic": 39.0,
+  "coding": 28.6,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 90.6,
+  "knowledge": 33.4,
+  "overall": 46.0,
+  "reasoning": 57.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "commandaplus": {
+  "agentic": 39.0,
+  "coding": 28.6,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 90.6,
+  "knowledge": 33.4,
+  "overall": 46.0,
+  "reasoning": 57.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "commandr": {
+  "evalplus": 60.1,
+  "source": "evalplus"
+ },
+ "composer2": {
+  "agentic": 50.7,
+  "coding": 57.5,
+  "overall": 55.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "composer2.5": {
+  "agentic": 61.6,
+  "coding": 47.0,
+  "overall": 56.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "composer25": {
+  "agentic": 61.6,
+  "coding": 47.0,
+  "overall": 56.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "dbrx": {
+  "evalplus": 62.9,
+  "source": "evalplus"
+ },
+ "deepseekcoder1.3b": {
+  "evalplus": 57.6,
+  "source": "evalplus"
+ },
+ "deepseekcoder1.3bbase": {
+  "evalplus": 36.8,
+  "source": "evalplus"
+ },
+ "deepseekcoder2.0": {
+  "overall": 48.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekcoder20": {
+  "overall": 48.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekcoder33b": {
+  "evalplus": 72.5,
+  "source": "evalplus"
+ },
+ "deepseekcoder33bbase": {
+  "evalplus": 44.5,
+  "source": "evalplus"
+ },
+ "deepseekcoder6.7b": {
+  "evalplus": 68.4,
+  "source": "evalplus"
+ },
+ "deepseekcoder6.7bbase": {
+  "evalplus": 49.2,
+  "source": "evalplus"
+ },
+ "deepseekcoder7binstructv1.5": {
+  "evalplus": 66.8,
+  "source": "evalplus"
+ },
+ "deepseekcoderv2": {
+  "evalplus": 78.7,
+  "source": "evalplus"
+ },
+ "deepseekllm2.0": {
+  "overall": 52.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekllm20": {
+  "overall": 52.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekmathv2": {
+  "overall": 47.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekr1": {
+  "agentic": 18.6,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 46.1,
+  "knowledge": 56.0,
+  "overall": 56.0,
+  "reasoning": 59.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekr1distillqwen32b": {
+  "imputed": [
+   "knowledge"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 45.9,
+  "overall": 38.0,
+  "reasoning": 27.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv2.5": {
+  "evalplus": 78.8,
+  "source": "evalplus"
+ },
+ "deepseekv3": {
+  "agentic": 36.4,
+  "coding": 24.9,
+  "evalplus": 79.8,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 39.9,
+  "knowledge": 50.8,
+  "math": 26.2,
+  "overall": 46.0,
+  "reasoning": 41.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv3.1": {
+  "agentic": 17.6,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 43.8,
+  "knowledge": 48.3,
+  "overall": 52.0,
+  "reasoning": 53.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv3.1reasoning": {
+  "agentic": 19.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 48.6,
+  "knowledge": 54.4,
+  "overall": 56.0,
+  "reasoning": 60.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv3.2": {
+  "agentic": 44.9,
+  "coding": 67.4,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 58.3,
+  "knowledge": 49.2,
+  "math": 40.2,
+  "overall": 56.0,
+  "reasoning": 52.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv3.2thinking": {
+  "overall": 55.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv31": {
+  "agentic": 17.6,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 43.8,
+  "knowledge": 48.3,
+  "overall": 52.0,
+  "reasoning": 53.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv31reasoning": {
+  "agentic": 19.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 48.6,
+  "knowledge": 54.4,
+  "overall": 56.0,
+  "reasoning": 60.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv32": {
+  "agentic": 44.9,
+  "coding": 67.4,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 58.3,
+  "knowledge": 49.2,
+  "math": 40.2,
+  "overall": 56.0,
+  "reasoning": 52.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv32thinking": {
+  "overall": 55.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv4.1flash": {
+  "agentic": 84.4,
+  "coding": 58.2,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 56.6,
+  "overall": 66.0,
+  "reasoning": 78.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv41flash": {
+  "agentic": 84.4,
+  "coding": 58.2,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 56.6,
+  "overall": 66.0,
+  "reasoning": 78.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv4flash0731": {
+  "agentic": 47.5,
+  "coding": 50.0,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 61.2,
+  "math": 80.0,
+  "overall": 55.0,
+  "reasoning": 70.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv4flashmax": {
+  "agentic": 47.5,
+  "coding": 50.0,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 61.2,
+  "math": 80.0,
+  "overall": 55.0,
+  "reasoning": 70.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv4pro0813": {
+  "agentic": 67.3,
+  "coding": 54.6,
+  "knowledge": 69.5,
+  "math": 80.4,
+  "overall": 64.0,
+  "reasoning": 60.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "deepseekv4promax": {
+  "agentic": 67.3,
+  "coding": 54.6,
+  "knowledge": 69.5,
+  "math": 80.4,
+  "overall": 64.0,
+  "reasoning": 60.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "devstral2": {
+  "overall": 31.1,
+  "scale": "перешкаловано з 0..61",
+  "source": "manual"
+ },
+ "dolphin2.6mixtral8x7b": {
+  "evalplus": 58.1,
+  "source": "evalplus"
+ },
+ "dots3notepreview": {
+  "agentic": 69.6,
+  "coding": 52.8,
+  "instructionFollowing": 86.3,
+  "knowledge": 73.5,
+  "overall": 66.0,
+  "reasoning": 68.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "exaone4.01.2b": {
+  "agentic": 8.7,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 36.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "exaone4.032b": {
+  "agentic": 0.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 38.2,
+  "knowledge": 67.3,
+  "overall": 58.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "exaone4012b": {
+  "agentic": 8.7,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 36.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "exaone4032b": {
+  "agentic": 0.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 38.2,
+  "knowledge": 67.3,
+  "overall": 58.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini1.0pro": {
+  "imputed": [
+   "knowledge"
+  ],
+  "knowledge": 22.4,
+  "overall": 15.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini1.5flash002": {
+  "evalplus": 71.5,
+  "source": "evalplus"
+ },
+ "gemini1.5pro": {
+  "coding": 25.3,
+  "imputed": [
+   "coding",
+   "knowledge"
+  ],
+  "knowledge": 44.1,
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini1.5pro002": {
+  "evalplus": 76.9,
+  "source": "evalplus"
+ },
+ "gemini10pro": {
+  "imputed": [
+   "knowledge"
+  ],
+  "knowledge": 22.4,
+  "overall": 15.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini15pro": {
+  "coding": 25.3,
+  "imputed": [
+   "coding",
+   "knowledge"
+  ],
+  "knowledge": 44.1,
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini2.5flash": {
+  "agentic": 5.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 45.3,
+  "knowledge": 51.4,
+  "math": 28.7,
+  "overall": 52.0,
+  "reasoning": 55.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini2.5pro": {
+  "agentic": 38.9,
+  "coding": 37.8,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 57.9,
+  "knowledge": 29.4,
+  "math": 35.2,
+  "overall": 51.0,
+  "reasoning": 68.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini25flash": {
+  "agentic": 5.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 45.3,
+  "knowledge": 51.4,
+  "math": 28.7,
+  "overall": 52.0,
+  "reasoning": 55.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini25pro": {
+  "agentic": 38.9,
+  "coding": 37.8,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 57.9,
+  "knowledge": 29.4,
+  "math": 35.2,
+  "overall": 51.0,
+  "reasoning": 68.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3.1flashlite": {
+  "coding": 52.3,
+  "knowledge": 72.0,
+  "overall": 55.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3.1pro": {
+  "agentic": 72.8,
+  "coding": 74.3,
+  "knowledge": 79.2,
+  "math": 54.3,
+  "overall": 67.0,
+  "reasoning": 50.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3.5flash": {
+  "agentic": 75.4,
+  "coding": 47.9,
+  "instructionFollowing": 86.9,
+  "knowledge": 67.3,
+  "math": 55.2,
+  "overall": 66.0,
+  "reasoning": 59.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3.5flashlite": {
+  "agentic": 51.8,
+  "coding": 39.7,
+  "knowledge": 65.0,
+  "overall": 57.0,
+  "reasoning": 60.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3.6flash": {
+  "agentic": 80.2,
+  "coding": 57.6,
+  "knowledge": 79.6,
+  "overall": 73.0,
+  "reasoning": 76.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3.7flash": {
+  "agentic": 65.7,
+  "coding": 74.8,
+  "knowledge": 83.1,
+  "overall": 73.0,
+  "reasoning": 77.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3.8flash": {
+  "agentic": 74.4,
+  "coding": 75.2,
+  "knowledge": 83.0,
+  "overall": 75.0,
+  "reasoning": 76.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini31flashlite": {
+  "coding": 52.3,
+  "knowledge": 72.0,
+  "overall": 55.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini31pro": {
+  "agentic": 72.8,
+  "coding": 74.3,
+  "knowledge": 79.2,
+  "math": 54.3,
+  "overall": 67.0,
+  "reasoning": 50.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini35flash": {
+  "agentic": 75.4,
+  "coding": 47.9,
+  "instructionFollowing": 86.9,
+  "knowledge": 67.3,
+  "math": 55.2,
+  "overall": 66.0,
+  "reasoning": 59.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini35flashlite": {
+  "agentic": 51.8,
+  "coding": 39.7,
+  "knowledge": 65.0,
+  "overall": 57.0,
+  "reasoning": 60.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini36flash": {
+  "agentic": 80.2,
+  "coding": 57.6,
+  "knowledge": 79.6,
+  "overall": 73.0,
+  "reasoning": 76.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini37flash": {
+  "agentic": 65.7,
+  "coding": 74.8,
+  "knowledge": 83.1,
+  "overall": 73.0,
+  "reasoning": 77.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini38flash": {
+  "agentic": 74.4,
+  "coding": 75.2,
+  "knowledge": 83.0,
+  "overall": 75.0,
+  "reasoning": 76.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3flash": {
+  "agentic": 22.8,
+  "coding": 66.7,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 66.2,
+  "knowledge": 76.6,
+  "math": 50.2,
+  "overall": 65.0,
+  "reasoning": 59.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3pro": {
+  "agentic": 50.0,
+  "coding": 61.6,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 86.1,
+  "knowledge": 82.5,
+  "math": 55.4,
+  "overall": 61.0,
+  "reasoning": 36.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemini3prodeepthink": {
+  "overall": 43.0,
+  "reasoning": 32.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "geminipro1.0": {
+  "evalplus": 58.5,
+  "source": "evalplus"
+ },
+ "geminipro1.5": {
+  "evalplus": 61.0,
+  "source": "evalplus"
+ },
+ "gemma1.12b": {
+  "evalplus": 20.5,
+  "source": "evalplus"
+ },
+ "gemma1.17b": {
+  "evalplus": 40.2,
+  "source": "evalplus"
+ },
+ "gemma2b": {
+  "evalplus": 15.2,
+  "source": "evalplus"
+ },
+ "gemma327b": {
+  "agentic": 35.8,
+  "coding": 14.7,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 36.0,
+  "knowledge": 37.7,
+  "overall": 37.0,
+  "reasoning": 26.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemma412b": {
+  "agentic": 18.5,
+  "coding": 31.1,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 90.1,
+  "knowledge": 53.8,
+  "math": 57.6,
+  "overall": 47.0,
+  "reasoning": 33.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemma426ba4b": {
+  "agentic": 23.0,
+  "coding": 37.6,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 88.7,
+  "knowledge": 33.3,
+  "overall": 54.0,
+  "reasoning": 66.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemma431b": {
+  "agentic": 41.8,
+  "coding": 22.6,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 92.8,
+  "knowledge": 42.2,
+  "overall": 51.0,
+  "reasoning": 68.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemma4e2b": {
+  "agentic": 8.9,
+  "coding": 12.5,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 44.0,
+  "knowledge": 33.1,
+  "overall": 38.0,
+  "reasoning": 32.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemma4e4b": {
+  "agentic": 8.9,
+  "coding": 14.2,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 52.1,
+  "knowledge": 33.1,
+  "overall": 43.0,
+  "reasoning": 43.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gemma7b": {
+  "evalplus": 30.9,
+  "source": "evalplus"
+ },
+ "glm4.5": {
+  "overall": 55.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm4.5air": {
+  "agentic": 24.8,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 43.5,
+  "knowledge": 41.2,
+  "overall": 50.0,
+  "reasoning": 53.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm4.6": {
+  "agentic": 43.7,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 42.4,
+  "knowledge": 46.5,
+  "math": 27.5,
+  "overall": 45.0,
+  "reasoning": 39.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm4.7": {
+  "agentic": 10.8,
+  "coding": 52.7,
+  "instructionFollowing": 82.8,
+  "knowledge": 32.2,
+  "math": 26.0,
+  "overall": 43.0,
+  "reasoning": 69.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm4.7flash": {
+  "overall": 46.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm45": {
+  "overall": 55.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm45air": {
+  "agentic": 24.8,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 43.5,
+  "knowledge": 41.2,
+  "overall": 50.0,
+  "reasoning": 53.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm46": {
+  "agentic": 43.7,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 42.4,
+  "knowledge": 46.5,
+  "math": 27.5,
+  "overall": 45.0,
+  "reasoning": 39.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm47": {
+  "agentic": 10.8,
+  "coding": 52.7,
+  "instructionFollowing": 82.8,
+  "knowledge": 32.2,
+  "math": 26.0,
+  "overall": 43.0,
+  "reasoning": 69.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm47flash": {
+  "overall": 46.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm5": {
+  "agentic": 42.8,
+  "coding": 49.5,
+  "instructionFollowing": 88.5,
+  "knowledge": 72.8,
+  "math": 56.9,
+  "overall": 54.0,
+  "reasoning": 52.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm5.1": {
+  "agentic": 46.9,
+  "coding": 52.1,
+  "instructionFollowing": 93.7,
+  "knowledge": 71.2,
+  "math": 64.1,
+  "overall": 60.0,
+  "reasoning": 71.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm5.2": {
+  "agentic": 78.4,
+  "coding": 38.0,
+  "instructionFollowing": 89.8,
+  "knowledge": 74.9,
+  "math": 80.7,
+  "overall": 67.0,
+  "reasoning": 74.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm5.3": {
+  "agentic": 78.6,
+  "coding": 55.0,
+  "knowledge": 69.1,
+  "overall": 64.0,
+  "reasoning": 75.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm5.3flash": {
+  "agentic": 75.1,
+  "coding": 55.2,
+  "knowledge": 71.7,
+  "overall": 64.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm51": {
+  "agentic": 46.9,
+  "coding": 52.1,
+  "instructionFollowing": 93.7,
+  "knowledge": 71.2,
+  "math": 64.1,
+  "overall": 60.0,
+  "reasoning": 71.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm52": {
+  "agentic": 78.4,
+  "coding": 38.0,
+  "instructionFollowing": 89.8,
+  "knowledge": 74.9,
+  "math": 80.7,
+  "overall": 67.0,
+  "reasoning": 74.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm53": {
+  "agentic": 78.6,
+  "coding": 55.0,
+  "knowledge": 69.1,
+  "overall": 64.0,
+  "reasoning": 75.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm53flash": {
+  "agentic": 75.1,
+  "coding": 55.2,
+  "knowledge": 71.7,
+  "overall": 64.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm5reasoning": {
+  "overall": 57.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm5turbo": {
+  "agentic": 57.1,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 89.7,
+  "knowledge": 53.8,
+  "overall": 63.0,
+  "reasoning": 70.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "glm5vturbo": {
+  "agentic": 57.1,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 74.0,
+  "knowledge": 54.8,
+  "overall": 62.0,
+  "reasoning": 69.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt3.5": {
+  "evalplus": 66.5,
+  "source": "evalplus"
+ },
+ "gpt3.5turbo": {
+  "evalplus": 70.2,
+  "source": "evalplus"
+ },
+ "gpt4": {
+  "evalplus": 79.3,
+  "source": "evalplus"
+ },
+ "gpt4.1": {
+  "agentic": 25.2,
+  "coding": 22.9,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 50.5,
+  "knowledge": 54.1,
+  "math": 28.1,
+  "overall": 47.0,
+  "reasoning": 67.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt4.1mini": {
+  "agentic": 28.8,
+  "coding": 22.9,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 44.4,
+  "knowledge": 49.0,
+  "math": 28.5,
+  "overall": 42.0,
+  "reasoning": 51.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt4.1nano": {
+  "agentic": 6.7,
+  "coding": 15.5,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 36.3,
+  "knowledge": 37.8,
+  "math": 25.6,
+  "overall": 38.0,
+  "reasoning": 35.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt41": {
+  "agentic": 25.2,
+  "coding": 22.9,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 50.5,
+  "knowledge": 54.1,
+  "math": 28.1,
+  "overall": 47.0,
+  "reasoning": 67.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt41mini": {
+  "agentic": 28.8,
+  "coding": 22.9,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 44.4,
+  "knowledge": 49.0,
+  "math": 28.5,
+  "overall": 42.0,
+  "reasoning": 51.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt41nano": {
+  "agentic": 6.7,
+  "coding": 15.5,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 36.3,
+  "knowledge": 37.8,
+  "math": 25.6,
+  "overall": 38.0,
+  "reasoning": 35.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt4o": {
+  "agentic": 11.5,
+  "evalplus": 79.7,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 39.2,
+  "knowledge": 44.9,
+  "math": 25.3,
+  "overall": 49.0,
+  "reasoning": 54.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt4omini": {
+  "coding": 15.7,
+  "evalplus": 77.8,
+  "imputed": [
+   "coding",
+   "knowledge"
+  ],
+  "instructionFollowing": 35.0,
+  "knowledge": 32.8,
+  "overall": 39.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt4turbo": {
+  "coding": 23.6,
+  "evalplus": 77.5,
+  "imputed": [
+   "coding"
+  ],
+  "overall": 24.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.1": {
+  "agentic": 46.8,
+  "coding": 45.5,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 89.3,
+  "knowledge": 63.6,
+  "math": 49.2,
+  "overall": 66.0,
+  "reasoning": 76.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.1codex": {
+  "agentic": 47.5,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 85.6,
+  "knowledge": 65.9,
+  "overall": 65.0,
+  "reasoning": 68.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.1codexmax": {
+  "agentic": 47.5,
+  "imputed": [
+   "agentic",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 62.9,
+  "overall": 52.2,
+  "reasoning": 64.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.2": {
+  "agentic": 23.1,
+  "coding": 46.5,
+  "instructionFollowing": 92.6,
+  "knowledge": 77.2,
+  "math": 57.5,
+  "overall": 51.0,
+  "reasoning": 53.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.2codex": {
+  "agentic": 53.1,
+  "coding": 67.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 93.7,
+  "knowledge": 67.1,
+  "overall": 69.0,
+  "reasoning": 77.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.2instant": {
+  "overall": 56.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.2pro": {
+  "overall": 68.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.3codex": {
+  "agentic": 62.8,
+  "coding": 52.0,
+  "instructionFollowing": 92.6,
+  "knowledge": 79.5,
+  "overall": 68.0,
+  "reasoning": 78.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.3codexspark": {
+  "overall": 54.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.3instant": {
+  "overall": 56.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.4": {
+  "agentic": 72.0,
+  "coding": 42.8,
+  "instructionFollowing": 90.6,
+  "knowledge": 74.3,
+  "math": 64.5,
+  "overall": 63.0,
+  "reasoning": 57.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.4mini": {
+  "agentic": 55.6,
+  "coding": 56.0,
+  "instructionFollowing": 89.8,
+  "knowledge": 57.0,
+  "math": 44.5,
+  "overall": 60.0,
+  "reasoning": 73.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.4nano": {
+  "agentic": 18.5,
+  "coding": 62.5,
+  "instructionFollowing": 93.2,
+  "knowledge": 47.1,
+  "math": 43.9,
+  "overall": 49.0,
+  "reasoning": 73.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.4pro": {
+  "agentic": 79.3,
+  "knowledge": 81.7,
+  "math": 69.0,
+  "overall": 72.0,
+  "reasoning": 70.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.5": {
+  "agentic": 77.6,
+  "coding": 51.9,
+  "instructionFollowing": 93.2,
+  "knowledge": 78.8,
+  "math": 69.6,
+  "overall": 69.0,
+  "reasoning": 64.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.5pro": {
+  "agentic": 80.6,
+  "knowledge": 79.8,
+  "math": 70.2,
+  "overall": 72.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.6luna": {
+  "agentic": 81.2,
+  "coding": 53.7,
+  "knowledge": 74.7,
+  "math": 94.4,
+  "overall": 66.0,
+  "reasoning": 51.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.6sol": {
+  "agentic": 93.6,
+  "coding": 62.0,
+  "instructionFollowing": 89.1,
+  "knowledge": 84.6,
+  "math": 97.0,
+  "overall": 79.0,
+  "reasoning": 70.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5.6terra": {
+  "agentic": 87.9,
+  "coding": 61.3,
+  "instructionFollowing": 87.1,
+  "knowledge": 77.1,
+  "math": 97.0,
+  "overall": 74.0,
+  "reasoning": 63.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt51": {
+  "agentic": 46.8,
+  "coding": 45.5,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 89.3,
+  "knowledge": 63.6,
+  "math": 49.2,
+  "overall": 66.0,
+  "reasoning": 76.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt51codex": {
+  "agentic": 47.5,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 85.6,
+  "knowledge": 65.9,
+  "overall": 65.0,
+  "reasoning": 68.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt51codexmax": {
+  "agentic": 47.5,
+  "imputed": [
+   "agentic",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 62.9,
+  "overall": 52.2,
+  "reasoning": 64.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt52": {
+  "agentic": 23.1,
+  "coding": 46.5,
+  "instructionFollowing": 92.6,
+  "knowledge": 77.2,
+  "math": 57.5,
+  "overall": 51.0,
+  "reasoning": 53.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt52codex": {
+  "agentic": 53.1,
+  "coding": 67.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 93.7,
+  "knowledge": 67.1,
+  "overall": 69.0,
+  "reasoning": 77.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt52instant": {
+  "overall": 56.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt52pro": {
+  "overall": 68.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt53codex": {
+  "agentic": 62.8,
+  "coding": 52.0,
+  "instructionFollowing": 92.6,
+  "knowledge": 79.5,
+  "overall": 68.0,
+  "reasoning": 78.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt53codexspark": {
+  "overall": 54.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt53instant": {
+  "overall": 56.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt54": {
+  "agentic": 72.0,
+  "coding": 42.8,
+  "instructionFollowing": 90.6,
+  "knowledge": 74.3,
+  "math": 64.5,
+  "overall": 63.0,
+  "reasoning": 57.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt54mini": {
+  "agentic": 55.6,
+  "coding": 56.0,
+  "instructionFollowing": 89.8,
+  "knowledge": 57.0,
+  "math": 44.5,
+  "overall": 60.0,
+  "reasoning": 73.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt54nano": {
+  "agentic": 18.5,
+  "coding": 62.5,
+  "instructionFollowing": 93.2,
+  "knowledge": 47.1,
+  "math": 43.9,
+  "overall": 49.0,
+  "reasoning": 73.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt54pro": {
+  "agentic": 79.3,
+  "knowledge": 81.7,
+  "math": 69.0,
+  "overall": 72.0,
+  "reasoning": 70.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt55": {
+  "agentic": 77.6,
+  "coding": 51.9,
+  "instructionFollowing": 93.2,
+  "knowledge": 78.8,
+  "math": 69.6,
+  "overall": 69.0,
+  "reasoning": 64.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt55pro": {
+  "agentic": 80.6,
+  "knowledge": 79.8,
+  "math": 70.2,
+  "overall": 72.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt56luna": {
+  "agentic": 81.2,
+  "coding": 53.7,
+  "knowledge": 74.7,
+  "math": 94.4,
+  "overall": 66.0,
+  "reasoning": 51.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt56sol": {
+  "agentic": 93.6,
+  "coding": 62.0,
+  "instructionFollowing": 89.1,
+  "knowledge": 84.6,
+  "math": 97.0,
+  "overall": 79.0,
+  "reasoning": 70.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt56terra": {
+  "agentic": 87.9,
+  "coding": 61.3,
+  "instructionFollowing": 87.1,
+  "knowledge": 77.1,
+  "math": 97.0,
+  "overall": 74.0,
+  "reasoning": 63.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5high": {
+  "agentic": 48.6,
+  "coding": 36.4,
+  "imputed": [
+   "agentic",
+   "coding",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 62.5,
+  "overall": 56.3,
+  "reasoning": 69.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5medium": {
+  "agentic": 49.6,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 86.3,
+  "knowledge": 65.4,
+  "overall": 67.0,
+  "reasoning": 73.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5mini": {
+  "overall": 45.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt5nano": {
+  "overall": 36.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gpt6astra": {
+  "agentic": 87.1,
+  "coding": 75.2,
+  "knowledge": 86.8,
+  "math": 85.2,
+  "overall": 82.0,
+  "reasoning": 89.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gptj6b": {
+  "evalplus": 11.0,
+  "source": "evalplus"
+ },
+ "gptneo2.7b": {
+  "evalplus": 6.7,
+  "source": "evalplus"
+ },
+ "gptoss120b": {
+  "agentic": 41.3,
+  "coding": 41.9,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 84.3,
+  "knowledge": 48.9,
+  "overall": 57.0,
+  "reasoning": 56.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "gptoss20b": {
+  "agentic": 37.0,
+  "coding": 23.0,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 79.2,
+  "knowledge": 40.8,
+  "overall": 51.0,
+  "reasoning": 44.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite4.01b": {
+  "agentic": 10.1,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 37.0,
+  "reasoning": 25.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite4.0350m": {
+  "agentic": 4.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 36.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite4.0h1b": {
+  "agentic": 8.1,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 37.0,
+  "reasoning": 25.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite4.0h350m": {
+  "agentic": 5.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 36.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite4.230b": {
+  "coding": 28.3,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 34.7,
+  "overall": 50.0,
+  "reasoning": 54.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite4.23b": {
+  "coding": 13.4,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 33.7,
+  "overall": 43.0,
+  "reasoning": 37.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite4.28b": {
+  "agentic": 39.1,
+  "coding": 17.5,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 84.4,
+  "knowledge": 58.5,
+  "overall": 47.0,
+  "reasoning": 51.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite401b": {
+  "agentic": 10.1,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 37.0,
+  "reasoning": 25.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite40350m": {
+  "agentic": 4.2,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 36.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite40h1b": {
+  "agentic": 8.1,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 37.0,
+  "reasoning": 25.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite40h350m": {
+  "agentic": 5.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 33.1,
+  "overall": 36.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite4230b": {
+  "coding": 28.3,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 34.7,
+  "overall": 50.0,
+  "reasoning": 54.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite423b": {
+  "coding": 13.4,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 33.7,
+  "overall": 43.0,
+  "reasoning": 37.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "granite428b": {
+  "agentic": 39.1,
+  "coding": 17.5,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 84.4,
+  "knowledge": 58.5,
+  "overall": 47.0,
+  "reasoning": 51.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok3beta": {
+  "math": 26.9,
+  "overall": 41.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok3mini": {
+  "overall": 46.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4": {
+  "agentic": 42.4,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 64.4,
+  "knowledge": 66.5,
+  "math": 38.5,
+  "overall": 61.0,
+  "reasoning": 67.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4.1": {
+  "overall": 57.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4.1fast": {
+  "agentic": 35.5,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 42.1,
+  "knowledge": 42.1,
+  "overall": 43.0,
+  "reasoning": 42.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4.1fastreasoning": {
+  "agentic": 53.9,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 63.1,
+  "knowledge": 50.4,
+  "overall": 59.0,
+  "reasoning": 71.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4.20": {
+  "agentic": 29.7,
+  "coding": 43.6,
+  "knowledge": 64.1,
+  "overall": 41.0,
+  "reasoning": 34.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4.3": {
+  "agentic": 67.3,
+  "coding": 59.3,
+  "instructionFollowing": 94.4,
+  "knowledge": 56.3,
+  "overall": 62.0,
+  "reasoning": 65.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4.5": {
+  "agentic": 81.7,
+  "coding": 64.7,
+  "knowledge": 80.1,
+  "overall": 69.0,
+  "reasoning": 44.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4.6": {
+  "agentic": 82.6,
+  "coding": 73.5,
+  "knowledge": 78.9,
+  "overall": 72.0,
+  "reasoning": 76.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok41": {
+  "overall": 57.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok41fast": {
+  "agentic": 35.5,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 42.1,
+  "knowledge": 42.1,
+  "overall": 43.0,
+  "reasoning": 42.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok41fastreasoning": {
+  "agentic": 53.9,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 63.1,
+  "knowledge": 50.4,
+  "overall": 59.0,
+  "reasoning": 71.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok420beta": {
+  "agentic": 29.7,
+  "coding": 43.6,
+  "knowledge": 64.1,
+  "overall": 41.0,
+  "reasoning": 34.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok43": {
+  "agentic": 67.3,
+  "coding": 59.3,
+  "instructionFollowing": 94.4,
+  "knowledge": 56.3,
+  "overall": 62.0,
+  "reasoning": 65.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok45": {
+  "agentic": 81.7,
+  "coding": 64.7,
+  "knowledge": 80.1,
+  "overall": 69.0,
+  "reasoning": 44.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok46": {
+  "agentic": 82.6,
+  "coding": 73.5,
+  "knowledge": 78.9,
+  "overall": 72.0,
+  "reasoning": 76.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grok4fastreasoning": {
+  "agentic": 36.8,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 60.3,
+  "knowledge": 48.0,
+  "overall": 58.0,
+  "reasoning": 71.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "grokbeta": {
+  "evalplus": 73.0,
+  "source": "evalplus"
+ },
+ "grokcodefast1": {
+  "agentic": 42.9,
+  "coding": 43.5,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 48.4,
+  "knowledge": 48.7,
+  "overall": 54.0,
+  "reasoning": 57.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "holo3122ba10b": {
+  "agentic": 73.2,
+  "overall": 67.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "holo335ba3b": {
+  "agentic": 79.5,
+  "overall": 71.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "hy3": {
+  "agentic": 58.9,
+  "coding": 52.9,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "knowledge": 57.6,
+  "overall": 64.0,
+  "reasoning": 75.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "hy3preview": {
+  "agentic": 40.2,
+  "coding": 47.3,
+  "imputed": [
+   "reasoning"
+  ],
+  "instructionFollowing": 54.8,
+  "knowledge": 36.9,
+  "overall": 46.0,
+  "reasoning": 62.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "hy4preview": {
+  "agentic": 71.7,
+  "coding": 60.1,
+  "imputed": [
+   "agentic"
+  ],
+  "knowledge": 79.0,
+  "overall": 68.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "incoder1.3b": {
+  "evalplus": 11.0,
+  "source": "evalplus"
+ },
+ "incoder6.7b": {
+  "evalplus": 12.2,
+  "source": "evalplus"
+ },
+ "inkling": {
+  "agentic": 57.6,
+  "coding": 49.0,
+  "instructionFollowing": 85.2,
+  "knowledge": 65.1,
+  "math": 78.9,
+  "overall": 60.0,
+  "reasoning": 74.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "inklingsmall": {
+  "agentic": 56.7,
+  "coding": 52.6,
+  "instructionFollowing": 89.6,
+  "knowledge": 66.0,
+  "math": 76.9,
+  "overall": 56.0,
+  "reasoning": 42.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "interfazebeta": {
+  "knowledge": 79.2,
+  "overall": 55.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kexaone": {
+  "agentic": 42.1,
+  "coding": 32.0,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 78.7,
+  "knowledge": 41.3,
+  "overall": 57.0,
+  "reasoning": 63.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimi26": {
+  "agentic": 61.0,
+  "coding": 58.2,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 56.6,
+  "math": 71.3,
+  "overall": 60.0,
+  "reasoning": 70.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimi3": {
+  "agentic": 91.0,
+  "coding": 71.7,
+  "knowledge": 82.1,
+  "overall": 80.0,
+  "reasoning": 78.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik2": {
+  "agentic": 33.9,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 48.6,
+  "knowledge": 52.8,
+  "math": 39.2,
+  "overall": 53.0,
+  "reasoning": 57.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik2.5": {
+  "agentic": 28.0,
+  "coding": 42.8,
+  "instructionFollowing": 85.8,
+  "knowledge": 55.5,
+  "math": 62.4,
+  "overall": 49.0,
+  "reasoning": 54.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik2.5reasoning": {
+  "agentic": 28.0,
+  "coding": 58.8,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 81.3,
+  "overall": 54.0,
+  "reasoning": 69.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik2.6": {
+  "agentic": 61.0,
+  "coding": 58.2,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 56.6,
+  "math": 71.3,
+  "overall": 60.0,
+  "reasoning": 70.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik2.7code": {
+  "agentic": 73.1,
+  "coding": 27.6,
+  "instructionFollowing": 76.6,
+  "knowledge": 65.5,
+  "overall": 55.0,
+  "reasoning": 75.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik25": {
+  "agentic": 28.0,
+  "coding": 42.8,
+  "instructionFollowing": 85.8,
+  "knowledge": 55.5,
+  "math": 62.4,
+  "overall": 49.0,
+  "reasoning": 54.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik25reasoning": {
+  "agentic": 28.0,
+  "coding": 58.8,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 81.3,
+  "overall": 54.0,
+  "reasoning": 69.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik27code": {
+  "agentic": 73.1,
+  "coding": 27.6,
+  "instructionFollowing": 76.6,
+  "knowledge": 65.5,
+  "overall": 55.0,
+  "reasoning": 75.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "kimik3": {
+  "agentic": 91.0,
+  "coding": 71.7,
+  "knowledge": 82.1,
+  "overall": 80.0,
+  "reasoning": 78.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lagunam.1": {
+  "agentic": 27.8,
+  "coding": 22.1,
+  "knowledge": 30.0,
+  "overall": 34.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lagunam1": {
+  "agentic": 27.8,
+  "coding": 22.1,
+  "knowledge": 30.0,
+  "overall": 34.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lagunas2.1": {
+  "agentic": 62.9,
+  "coding": 47.2,
+  "overall": 56.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lagunas21": {
+  "agentic": 62.9,
+  "coding": 47.2,
+  "overall": 56.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lagunaxs.2": {
+  "agentic": 20.9,
+  "coding": 18.6,
+  "knowledge": 30.0,
+  "overall": 31.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lagunaxs2": {
+  "agentic": 20.9,
+  "coding": 18.6,
+  "knowledge": 30.0,
+  "overall": 31.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2.51.2b": {
+  "overall": 16.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2.51.2bthinking": {
+  "overall": 16.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2.52.6b": {
+  "coding": 12.9,
+  "imputed": [
+   "coding"
+  ],
+  "instructionFollowing": 47.6,
+  "knowledge": 33.1,
+  "overall": 39.0,
+  "reasoning": 24.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2.5230m": {
+  "instructionFollowing": 9.7,
+  "knowledge": 21.1,
+  "overall": 34.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2.58ba1b": {
+  "agentic": 50.6,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 44.7,
+  "knowledge": 33.9,
+  "math": 27.7,
+  "overall": 37.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2.5vl450m": {
+  "knowledge": 21.1,
+  "overall": 37.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm224ba2b": {
+  "overall": 18.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2512b": {
+  "overall": 16.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2512bthinking": {
+  "overall": 16.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm25230m": {
+  "instructionFollowing": 9.7,
+  "knowledge": 21.1,
+  "overall": 34.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm2526b": {
+  "coding": 12.9,
+  "imputed": [
+   "coding"
+  ],
+  "instructionFollowing": 47.6,
+  "knowledge": 33.1,
+  "overall": 39.0,
+  "reasoning": 24.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm258ba1b": {
+  "agentic": 50.6,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 44.7,
+  "knowledge": 33.9,
+  "math": 27.7,
+  "overall": 37.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "lfm25vl450m": {
+  "knowledge": 21.1,
+  "overall": 37.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling2.61t": {
+  "overall": 42.6,
+  "scale": "перешкаловано з 0..61",
+  "source": "manual"
+ },
+ "ling2.6flash": {
+  "agentic": 49.3,
+  "coding": 23.3,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 46.6,
+  "knowledge": 43.7,
+  "overall": 41.0,
+  "reasoning": 42.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling26flash": {
+  "agentic": 49.3,
+  "coding": 23.3,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 46.6,
+  "knowledge": 43.7,
+  "overall": 41.0,
+  "reasoning": 42.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling3.0flash": {
+  "agentic": 51.6,
+  "coding": 44.8,
+  "instructionFollowing": 75.6,
+  "knowledge": 34.6,
+  "math": 73.7,
+  "overall": 55.0,
+  "reasoning": 71.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling3.0flashfp8": {
+  "agentic": 54.6,
+  "coding": 39.6,
+  "imputed": [
+   "agentic",
+   "reasoning"
+  ],
+  "instructionFollowing": 73.6,
+  "knowledge": 73.4,
+  "overall": 56.0,
+  "reasoning": 66.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling3.0flashvl": {
+  "coding": 45.2,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 39.2,
+  "overall": 62.0,
+  "reasoning": 74.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling3.0tiny": {
+  "coding": 11.5,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 33.1,
+  "overall": 53.0,
+  "reasoning": 62.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling30flash": {
+  "agentic": 51.6,
+  "coding": 44.8,
+  "instructionFollowing": 75.6,
+  "knowledge": 34.6,
+  "math": 73.7,
+  "overall": 55.0,
+  "reasoning": 71.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling30flashfp8": {
+  "agentic": 54.6,
+  "coding": 39.6,
+  "imputed": [
+   "agentic",
+   "reasoning"
+  ],
+  "instructionFollowing": 73.6,
+  "knowledge": 73.4,
+  "overall": 56.0,
+  "reasoning": 66.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling30flashvl": {
+  "coding": 45.2,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 39.2,
+  "overall": 62.0,
+  "reasoning": 74.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ling30tiny": {
+  "coding": 11.5,
+  "imputed": [
+   "coding"
+  ],
+  "knowledge": 33.1,
+  "overall": 53.0,
+  "reasoning": 62.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "llama3.1405b": {
+  "agentic": 7.8,
+  "imputed": [
+   "agentic",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 39.0,
+  "overall": 36.5,
+  "reasoning": 38.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "llama3.18b": {
+  "evalplus": 59.2,
+  "source": "evalplus"
+ },
+ "llama3.370b": {
+  "overall": 14.8,
+  "scale": "перешкаловано з 0..61",
+  "source": "manual"
+ },
+ "llama31405b": {
+  "agentic": 7.8,
+  "imputed": [
+   "agentic",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 39.0,
+  "overall": 36.5,
+  "reasoning": 38.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "llama370b": {
+  "evalplus": 70.5,
+  "overall": 30.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "llama38b": {
+  "evalplus": 55.8,
+  "source": "evalplus"
+ },
+ "llama38bbase": {
+  "evalplus": 40.5,
+  "source": "evalplus"
+ },
+ "llama4behemoth": {
+  "overall": 37.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "llama4maverick": {
+  "agentic": 36.3,
+  "coding": 19.6,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 50.5,
+  "knowledge": 50.2,
+  "math": 25.3,
+  "overall": 51.0,
+  "reasoning": 55.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "llama4scout": {
+  "agentic": 36.2,
+  "coding": 13.2,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 46.0,
+  "knowledge": 40.0,
+  "math": 25.3,
+  "overall": 42.0,
+  "reasoning": 40.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "magicoderscl7b": {
+  "evalplus": 63.9,
+  "source": "evalplus"
+ },
+ "magicodersds6.7b": {
+  "evalplus": 70.2,
+  "source": "evalplus"
+ },
+ "maithinking1": {
+  "agentic": 28.1,
+  "coding": 36.3,
+  "instructionFollowing": 94.7,
+  "knowledge": 78.8,
+  "math": 73.4,
+  "overall": 50.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mellum212ba2.5b": {
+  "knowledge": 31.0,
+  "overall": 42.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mellum212ba2.5bthinking": {
+  "knowledge": 47.4,
+  "overall": 52.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mellum212ba25b": {
+  "knowledge": 31.0,
+  "overall": 42.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mellum212ba25bthinking": {
+  "knowledge": 47.4,
+  "overall": 52.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mercury2": {
+  "overall": 42.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mercury2.5": {
+  "coding": 35.0,
+  "instructionFollowing": 80.1,
+  "knowledge": 47.1,
+  "overall": 53.0,
+  "reasoning": 67.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mercury25": {
+  "coding": 35.0,
+  "instructionFollowing": 80.1,
+  "knowledge": 47.1,
+  "overall": 53.0,
+  "reasoning": 67.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mimov2.5": {
+  "agentic": 56.6,
+  "coding": 43.4,
+  "knowledge": 63.9,
+  "overall": 55.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mimov2.5pro": {
+  "agentic": 60.3,
+  "coding": 44.9,
+  "instructionFollowing": 93.7,
+  "knowledge": 62.9,
+  "overall": 62.0,
+  "reasoning": 75.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mimov25": {
+  "agentic": 56.6,
+  "coding": 43.4,
+  "knowledge": 63.9,
+  "overall": 55.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mimov25pro": {
+  "agentic": 60.3,
+  "coding": 44.9,
+  "instructionFollowing": 93.7,
+  "knowledge": 62.9,
+  "overall": 62.0,
+  "reasoning": 75.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mimov2flash": {
+  "agentic": 48.0,
+  "coding": 53.3,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 46.5,
+  "knowledge": 40.4,
+  "overall": 50.0,
+  "reasoning": 46.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mimov2omni": {
+  "agentic": 52.6,
+  "coding": 47.9,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 64.1,
+  "knowledge": 44.3,
+  "overall": 60.0,
+  "reasoning": 72.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mimov2pro": {
+  "agentic": 54.9,
+  "coding": 51.4,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 84.0,
+  "knowledge": 51.9,
+  "overall": 62.0,
+  "reasoning": 67.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "minicpm51b": {
+  "instructionFollowing": 24.8,
+  "knowledge": 41.6,
+  "math": 5.4,
+  "overall": 40.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "minicpm52b": {
+  "coding": 16.6,
+  "imputed": [
+   "coding",
+   "reasoning"
+  ],
+  "knowledge": 33.1,
+  "overall": 44.0,
+  "reasoning": 58.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "minimaxm180k": {
+  "overall": 21.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "minimaxm2.5": {
+  "overall": 55.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "minimaxm2.7": {
+  "agentic": 43.9,
+  "coding": 42.1,
+  "instructionFollowing": 93.0,
+  "knowledge": 55.1,
+  "overall": 55.0,
+  "reasoning": 74.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "minimaxm25": {
+  "overall": 55.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "minimaxm27": {
+  "agentic": 43.9,
+  "coding": 42.1,
+  "instructionFollowing": 93.0,
+  "knowledge": 55.1,
+  "overall": 55.0,
+  "reasoning": 74.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "minimaxm3": {
+  "agentic": 58.4,
+  "coding": 52.8,
+  "instructionFollowing": 93.7,
+  "knowledge": 58.9,
+  "overall": 61.0,
+  "reasoning": 78.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ministral314b": {
+  "overall": 30.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ministral314breasoning": {
+  "overall": 47.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ministral33b": {
+  "overall": 16.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ministral33breasoning": {
+  "overall": 37.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ministral38b": {
+  "overall": 17.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ministral38breasoning": {
+  "overall": 38.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistral7b": {
+  "evalplus": 33.0,
+  "source": "evalplus"
+ },
+ "mistral7binstructv0.2": {
+  "evalplus": 36.5,
+  "source": "evalplus"
+ },
+ "mistral7bv0.3": {
+  "overall": 8.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistral7bv03": {
+  "overall": 8.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistral8x7b": {
+  "overall": 42.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistral8x7bv0.2": {
+  "overall": 37.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistral8x7bv02": {
+  "overall": 37.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistralcodealpaca7b": {
+  "evalplus": 42.1,
+  "source": "evalplus"
+ },
+ "mistralhermescodepro7bv1": {
+  "evalplus": 44.2,
+  "source": "evalplus"
+ },
+ "mistrallarge": {
+  "evalplus": 60.9,
+  "source": "evalplus"
+ },
+ "mistrallarge2": {
+  "agentic": 15.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 35.2,
+  "knowledge": 44.9,
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistrallarge3": {
+  "agentic": 37.9,
+  "coding": 22.5,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 41.7,
+  "knowledge": 50.3,
+  "overall": 48.0,
+  "reasoning": 45.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistralmedium3": {
+  "agentic": 11.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 45.7,
+  "knowledge": 43.2,
+  "overall": 45.0,
+  "reasoning": 42.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistralmedium3.5128b": {
+  "agentic": 77.1,
+  "coding": 60.1,
+  "instructionFollowing": 84.0,
+  "knowledge": 45.9,
+  "overall": 60.0,
+  "reasoning": 68.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistralmedium35128b": {
+  "agentic": 77.1,
+  "coding": 60.1,
+  "instructionFollowing": 84.0,
+  "knowledge": 45.9,
+  "overall": 60.0,
+  "reasoning": 68.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mistralsmall4": {
+  "agentic": 37.0,
+  "coding": 27.7,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 57.3,
+  "knowledge": 46.8,
+  "overall": 51.0,
+  "reasoning": 55.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mixtral8x22binstructv0.1": {
+  "evalplus": 68.2,
+  "overall": 26.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mixtral8x22binstructv01": {
+  "evalplus": 68.2,
+  "overall": 26.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "mixtral8x7binstructv0.1": {
+  "evalplus": 44.7,
+  "source": "evalplus"
+ },
+ "moonshotv1": {
+  "overall": 42.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "museglimmer30b": {
+  "agentic": 51.2,
+  "coding": 36.3,
+  "instructionFollowing": 80.1,
+  "knowledge": 52.4,
+  "math": 76.3,
+  "overall": 55.0,
+  "reasoning": 78.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "musespark": {
+  "agentic": 46.8,
+  "coding": 37.8,
+  "instructionFollowing": 93.2,
+  "knowledge": 72.9,
+  "math": 55.3,
+  "overall": 55.0,
+  "reasoning": 45.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "musespark1.1": {
+  "agentic": 76.1,
+  "coding": 56.6,
+  "knowledge": 90.6,
+  "overall": 72.0,
+  "reasoning": 74.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "musespark1.2": {
+  "agentic": 81.2,
+  "coding": 61.0,
+  "knowledge": 76.0,
+  "overall": 69.0,
+  "reasoning": 75.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "musespark1.3": {
+  "agentic": 76.2,
+  "coding": 73.2,
+  "knowledge": 70.9,
+  "overall": 69.0,
+  "reasoning": 78.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "musespark11": {
+  "agentic": 76.1,
+  "coding": 56.6,
+  "knowledge": 90.6,
+  "overall": 72.0,
+  "reasoning": 74.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "musespark12": {
+  "agentic": 81.2,
+  "coding": 61.0,
+  "knowledge": 76.0,
+  "overall": 69.0,
+  "reasoning": 75.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "musespark13": {
+  "agentic": 76.2,
+  "coding": 73.2,
+  "knowledge": 70.9,
+  "overall": 69.0,
+  "reasoning": 78.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron3.5lightning30ba3bnvfp4": {
+  "agentic": 10.8,
+  "coding": 18.5,
+  "instructionFollowing": 72.6,
+  "knowledge": 59.8,
+  "overall": 37.0,
+  "reasoning": 54.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron35lightning30ba3bnvfp4": {
+  "agentic": 10.8,
+  "coding": 18.5,
+  "instructionFollowing": 72.6,
+  "knowledge": 59.8,
+  "overall": 37.0,
+  "reasoning": 54.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron3nano30b": {
+  "agentic": 36.6,
+  "coding": 18.1,
+  "imputed": [
+   "agentic",
+   "coding",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 55.8,
+  "overall": 50.7,
+  "reasoning": 45.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron3nanoomni30ba3b": {
+  "agentic": 24.1,
+  "coding": 23.3,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 75.9,
+  "knowledge": 63.5,
+  "overall": 46.0,
+  "reasoning": 48.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron3super100b": {
+  "agentic": 39.4,
+  "coding": 36.4,
+  "imputed": [
+   "agentic",
+   "coding",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 58.8,
+  "overall": 47.9,
+  "reasoning": 61.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron3super120ba12b": {
+  "overall": 48.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron3ultra": {
+  "agentic": 27.3,
+  "coding": 53.7,
+  "instructionFollowing": 88.8,
+  "knowledge": 51.1,
+  "overall": 49.0,
+  "reasoning": 48.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron3ultra500b": {
+  "agentic": 27.3,
+  "coding": 53.7,
+  "instructionFollowing": 88.8,
+  "knowledge": 51.1,
+  "overall": 49.0,
+  "reasoning": 48.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotron415b": {
+  "overall": 15.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "nemotroncascade230b": {
+  "overall": 29.5,
+  "scale": "перешкаловано з 0..61",
+  "source": "manual"
+ },
+ "nemotronultra253b": {
+  "agentic": 3.0,
+  "imputed": [
+   "agentic",
+   "knowledge"
+  ],
+  "knowledge": 53.8,
+  "overall": 42.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "novapro": {
+  "agentic": 4.7,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 44.2,
+  "knowledge": 41.8,
+  "overall": 40.0,
+  "reasoning": 35.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "o1": {
+  "agentic": 34.8,
+  "coding": 37.9,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 85.9,
+  "knowledge": 62.8,
+  "math": 32.6,
+  "overall": 61.0,
+  "reasoning": 65.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "o1mini": {
+  "evalplus": 83.9,
+  "source": "evalplus"
+ },
+ "o1preview": {
+  "coding": 33.5,
+  "evalplus": 84.6,
+  "imputed": [
+   "coding",
+   "knowledge"
+  ],
+  "knowledge": 56.3,
+  "overall": 46.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "o1pro": {
+  "overall": 41.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "o3": {
+  "agentic": 46.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 87.4,
+  "knowledge": 64.5,
+  "math": 37.8,
+  "overall": 63.0,
+  "reasoning": 72.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "o3mini": {
+  "agentic": 13.8,
+  "coding": 22.9,
+  "imputed": [
+   "agentic"
+  ],
+  "knowledge": 66.7,
+  "overall": 46.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "o3pro": {
+  "imputed": [
+   "knowledge"
+  ],
+  "knowledge": 61.9,
+  "overall": 47.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "o4minihigh": {
+  "math": 43.2,
+  "overall": 50.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "openchat3.57b0106": {
+  "evalplus": 61.1,
+  "source": "evalplus"
+ },
+ "opencodeinterpreterds33b": {
+  "evalplus": 71.2,
+  "source": "evalplus"
+ },
+ "opencodeinterpreterds6.7b": {
+  "evalplus": 69.2,
+  "source": "evalplus"
+ },
+ "opencoder8b": {
+  "evalplus": 74.4,
+  "source": "evalplus"
+ },
+ "openhermes2.5code290k13b": {
+  "evalplus": 47.3,
+  "source": "evalplus"
+ },
+ "ornith1.035b": {
+  "agentic": 54.3,
+  "coding": 34.1,
+  "overall": 49.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith1.0397b": {
+  "agentic": 73.4,
+  "coding": 57.5,
+  "overall": 64.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith1.09b": {
+  "agentic": 24.0,
+  "coding": 25.9,
+  "overall": 35.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith1.535ba3b": {
+  "agentic": 44.2,
+  "coding": 49.9,
+  "knowledge": 37.0,
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith1.5397b": {
+  "agentic": 74.9,
+  "coding": 63.8,
+  "knowledge": 66.5,
+  "overall": 67.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith1.59b": {
+  "agentic": 26.1,
+  "coding": 26.6,
+  "knowledge": 29.7,
+  "overall": 34.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith1035b": {
+  "agentic": 54.3,
+  "coding": 34.1,
+  "overall": 49.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith10397b": {
+  "agentic": 73.4,
+  "coding": 57.5,
+  "overall": 64.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith109b": {
+  "agentic": 24.0,
+  "coding": 25.9,
+  "overall": 35.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith1535ba3b": {
+  "agentic": 44.2,
+  "coding": 49.9,
+  "knowledge": 37.0,
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith15397b": {
+  "agentic": 74.9,
+  "coding": 63.8,
+  "knowledge": 66.5,
+  "overall": 67.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "ornith159b": {
+  "agentic": 26.1,
+  "coding": 26.6,
+  "knowledge": 29.7,
+  "overall": 34.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "phi22.7b": {
+  "evalplus": 49.7,
+  "source": "evalplus"
+ },
+ "phi3mini4k": {
+  "evalplus": 56.7,
+  "source": "evalplus"
+ },
+ "phi4": {
+  "agentic": 0.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 28.7,
+  "knowledge": 38.9,
+  "overall": 37.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "phindcodellama34bv2": {
+  "evalplus": 67.1,
+  "source": "evalplus"
+ },
+ "pokeeisaac28b": {
+  "overall": 46.0,
+  "reasoning": 38.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "polycoder2.7b": {
+  "evalplus": 6.1,
+  "source": "evalplus"
+ },
+ "pythoncode13b": {
+  "evalplus": 30.5,
+  "source": "evalplus"
+ },
+ "quasar438b": {
+  "agentic": 65.2,
+  "coding": 54.8,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "knowledge": 40.3,
+  "overall": 59.0,
+  "reasoning": 73.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen1.572bchat": {
+  "evalplus": 60.4,
+  "source": "evalplus"
+ },
+ "qwen2.51m": {
+  "overall": 47.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen2.572b": {
+  "overall": 37.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen2.5coder32b": {
+  "evalplus": 82.1,
+  "source": "evalplus"
+ },
+ "qwen2.5coder32binstruct": {
+  "imputed": [
+   "knowledge"
+  ],
+  "knowledge": 32.1,
+  "overall": 33.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen2.5vl32b": {
+  "overall": 37.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen251m": {
+  "overall": 47.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen2572b": {
+  "overall": 37.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen25coder32b": {
+  "imputed": [
+   "knowledge"
+  ],
+  "knowledge": 32.1,
+  "overall": 33.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen25vl32b": {
+  "overall": 37.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.5122ba10b": {
+  "agentic": 24.9,
+  "coding": 51.1,
+  "instructionFollowing": 93.0,
+  "knowledge": 73.2,
+  "overall": 49.0,
+  "reasoning": 48.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.527b": {
+  "agentic": 15.5,
+  "coding": 56.9,
+  "instructionFollowing": 92.8,
+  "knowledge": 71.6,
+  "overall": 50.0,
+  "reasoning": 51.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.535ba3b": {
+  "agentic": 13.7,
+  "coding": 47.5,
+  "instructionFollowing": 88.8,
+  "knowledge": 70.4,
+  "overall": 44.0,
+  "reasoning": 40.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.5397b": {
+  "agentic": 30.9,
+  "coding": 34.8,
+  "knowledge": 54.0,
+  "math": 74.2,
+  "overall": 50.0,
+  "reasoning": 59.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.5397breasoning": {
+  "agentic": 48.0,
+  "imputed": [
+   "agentic",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 63.0,
+  "overall": 57.1,
+  "reasoning": 61.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.5flash": {
+  "math": 28.6,
+  "overall": 42.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.5plus": {
+  "math": 39.5,
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.627b": {
+  "agentic": 47.2,
+  "coding": 41.4,
+  "instructionFollowing": 82.4,
+  "knowledge": 46.7,
+  "math": 72.8,
+  "overall": 54.0,
+  "reasoning": 74.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.635ba3b": {
+  "agentic": 36.0,
+  "coding": 25.6,
+  "instructionFollowing": 78.3,
+  "knowledge": 43.3,
+  "math": 71.5,
+  "overall": 47.0,
+  "reasoning": 70.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.6maxpreview": {
+  "agentic": 56.0,
+  "coding": 43.4,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 69.8,
+  "math": 41.4,
+  "overall": 55.0,
+  "reasoning": 70.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.6plus": {
+  "agentic": 52.5,
+  "coding": 52.6,
+  "instructionFollowing": 85.5,
+  "knowledge": 57.9,
+  "math": 62.4,
+  "overall": 59.0,
+  "reasoning": 60.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.7flash": {
+  "overall": 49.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.7max": {
+  "agentic": 63.9,
+  "coding": 69.5,
+  "instructionFollowing": 91.1,
+  "knowledge": 69.8,
+  "math": 82.1,
+  "overall": 72.0,
+  "reasoning": 75.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.7plus": {
+  "agentic": 58.1,
+  "coding": 57.9,
+  "instructionFollowing": 91.1,
+  "knowledge": 59.3,
+  "math": 78.3,
+  "overall": 67.0,
+  "reasoning": 74.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.827b": {
+  "agentic": 82.4,
+  "coding": 55.6,
+  "instructionFollowing": 84.7,
+  "knowledge": 47.0,
+  "overall": 69.0,
+  "reasoning": 77.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.8flashnext": {
+  "agentic": 41.0,
+  "coding": 55.0,
+  "instructionFollowing": 88.0,
+  "knowledge": 52.2,
+  "overall": 60.0,
+  "reasoning": 75.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3.8max": {
+  "agentic": 83.6,
+  "coding": 68.0,
+  "instructionFollowing": 90.7,
+  "knowledge": 67.4,
+  "overall": 77.0,
+  "reasoning": 86.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3235b2507": {
+  "knowledge": 72.0,
+  "overall": 51.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3235b2507reasoning": {
+  "math": 30.2,
+  "overall": 43.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen35122ba10b": {
+  "agentic": 24.9,
+  "coding": 51.1,
+  "instructionFollowing": 93.0,
+  "knowledge": 73.2,
+  "overall": 49.0,
+  "reasoning": 48.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3527b": {
+  "agentic": 15.5,
+  "coding": 56.9,
+  "instructionFollowing": 92.8,
+  "knowledge": 71.6,
+  "overall": 50.0,
+  "reasoning": 51.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3535ba3b": {
+  "agentic": 13.7,
+  "coding": 47.5,
+  "instructionFollowing": 88.8,
+  "knowledge": 70.4,
+  "overall": 44.0,
+  "reasoning": 40.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen35397b": {
+  "agentic": 30.9,
+  "coding": 34.8,
+  "knowledge": 54.0,
+  "math": 74.2,
+  "overall": 50.0,
+  "reasoning": 59.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen35397breasoning": {
+  "agentic": 48.0,
+  "imputed": [
+   "agentic",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 63.0,
+  "overall": 57.1,
+  "reasoning": 61.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen35flash": {
+  "math": 28.6,
+  "overall": 42.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen35plus": {
+  "math": 39.5,
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3627b": {
+  "agentic": 47.2,
+  "coding": 41.4,
+  "instructionFollowing": 82.4,
+  "knowledge": 46.7,
+  "math": 72.8,
+  "overall": 54.0,
+  "reasoning": 74.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3635ba3b": {
+  "agentic": 36.0,
+  "coding": 25.6,
+  "instructionFollowing": 78.3,
+  "knowledge": 43.3,
+  "math": 71.5,
+  "overall": 47.0,
+  "reasoning": 70.3,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen36maxpreview": {
+  "agentic": 56.0,
+  "coding": 43.4,
+  "imputed": [
+   "reasoning"
+  ],
+  "knowledge": 69.8,
+  "math": 41.4,
+  "overall": 55.0,
+  "reasoning": 70.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen36plus": {
+  "agentic": 52.5,
+  "coding": 52.6,
+  "instructionFollowing": 85.5,
+  "knowledge": 57.9,
+  "math": 62.4,
+  "overall": 59.0,
+  "reasoning": 60.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen37flash": {
+  "overall": 49.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen37max": {
+  "agentic": 63.9,
+  "coding": 69.5,
+  "instructionFollowing": 91.1,
+  "knowledge": 69.8,
+  "math": 82.1,
+  "overall": 72.0,
+  "reasoning": 75.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen37plus": {
+  "agentic": 58.1,
+  "coding": 57.9,
+  "instructionFollowing": 91.1,
+  "knowledge": 59.3,
+  "math": 78.3,
+  "overall": 67.0,
+  "reasoning": 74.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3827b": {
+  "agentic": 82.4,
+  "coding": 55.6,
+  "instructionFollowing": 84.7,
+  "knowledge": 47.0,
+  "overall": 69.0,
+  "reasoning": 77.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen38flashnext": {
+  "agentic": 41.0,
+  "coding": 55.0,
+  "instructionFollowing": 88.0,
+  "knowledge": 52.2,
+  "overall": 60.0,
+  "reasoning": 75.8,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen38max": {
+  "agentic": 83.6,
+  "coding": 68.0,
+  "instructionFollowing": 90.7,
+  "knowledge": 67.4,
+  "overall": 77.0,
+  "reasoning": 86.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3max": {
+  "agentic": 42.1,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 52.0,
+  "knowledge": 49.6,
+  "overall": 54.0,
+  "reasoning": 55.4,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "qwen3omni30ba3b": {
+  "agentic": 6.1,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 35.2,
+  "knowledge": 39.1,
+  "overall": 38.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "sakanafugu": {
+  "agentic": 77.3,
+  "coding": 55.1,
+  "knowledge": 79.7,
+  "overall": 69.0,
+  "reasoning": 69.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "sakanafuguultra": {
+  "agentic": 80.0,
+  "coding": 77.8,
+  "knowledge": 81.7,
+  "overall": 77.0,
+  "reasoning": 77.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "santacoder1.1b": {
+  "evalplus": 14.0,
+  "source": "evalplus"
+ },
+ "sarvam105b": {
+  "agentic": 25.0,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 39.4,
+  "knowledge": 42.5,
+  "overall": 39.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "sarvam30b": {
+  "agentic": 17.4,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 29.1,
+  "knowledge": 37.3,
+  "overall": 37.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "seed1.6": {
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "seed1.6flash": {
+  "overall": 43.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "seed16": {
+  "overall": 48.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "seed16flash": {
+  "overall": 43.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "seed2.0lite": {
+  "overall": 47.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "seed2.0mini": {
+  "overall": 42.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "seed20lite": {
+  "overall": 47.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "seed20mini": {
+  "overall": 42.5,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "solar10.7binstructv1.0": {
+  "evalplus": 36.7,
+  "source": "evalplus"
+ },
+ "solarpro2": {
+  "agentic": 15.8,
+  "imputed": [
+   "agentic"
+  ],
+  "instructionFollowing": 38.5,
+  "knowledge": 40.9,
+  "overall": 39.0,
+  "reasoning": 21.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "solarpro3": {
+  "agentic": 49.5,
+  "coding": 13.7,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 87.1,
+  "knowledge": 43.5,
+  "overall": 52.0,
+  "reasoning": 43.2,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "soofis30ba3b": {
+  "knowledge": 43.3,
+  "overall": 49.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "speechlesscodellama34bv2.0": {
+  "evalplus": 66.7,
+  "source": "evalplus"
+ },
+ "speechlesscodemistral7bv1.0": {
+  "evalplus": 45.1,
+  "source": "evalplus"
+ },
+ "speechlesscoderds6.7b": {
+  "evalplus": 65.2,
+  "source": "evalplus"
+ },
+ "speechlesscoding7b16ktora": {
+  "evalplus": 50.6,
+  "source": "evalplus"
+ },
+ "speechlessstarcoder215b": {
+  "evalplus": 62.6,
+  "source": "evalplus"
+ },
+ "speechlessstarcoder27b": {
+  "evalplus": 54.0,
+  "source": "evalplus"
+ },
+ "stablecode3b": {
+  "evalplus": 35.7,
+  "source": "evalplus"
+ },
+ "stablelm7b": {
+  "evalplus": 2.4,
+  "source": "evalplus"
+ },
+ "starchat215bv0.1": {
+  "evalplus": 67.9,
+  "source": "evalplus"
+ },
+ "starcoder15b": {
+  "evalplus": 37.7,
+  "source": "evalplus"
+ },
+ "starcoder215b": {
+  "evalplus": 37.8,
+  "source": "evalplus"
+ },
+ "starcoder215binstructv0.1": {
+  "evalplus": 62.8,
+  "source": "evalplus"
+ },
+ "starcoder23b": {
+  "evalplus": 27.4,
+  "source": "evalplus"
+ },
+ "starcoder27b": {
+  "evalplus": 29.9,
+  "source": "evalplus"
+ },
+ "starcoderbase1b": {
+  "evalplus": 12.2,
+  "source": "evalplus"
+ },
+ "starcoderbase3b": {
+  "evalplus": 15.9,
+  "source": "evalplus"
+ },
+ "starcoderbase7b": {
+  "evalplus": 21.3,
+  "source": "evalplus"
+ },
+ "step3.5flash": {
+  "overall": 49.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "step3.7flash": {
+  "agentic": 50.4,
+  "coding": 37.9,
+  "instructionFollowing": 82.1,
+  "knowledge": 51.1,
+  "overall": 56.0,
+  "reasoning": 71.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "step35flash": {
+  "overall": 49.9,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "step37flash": {
+  "agentic": 50.4,
+  "coding": 37.9,
+  "instructionFollowing": 82.1,
+  "knowledge": 51.1,
+  "overall": 56.0,
+  "reasoning": 71.7,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "swe1.7": {
+  "agentic": 79.1,
+  "coding": 58.4,
+  "overall": 66.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "swe17": {
+  "agentic": 79.1,
+  "coding": 58.4,
+  "overall": 66.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "trinitylargepreview": {
+  "agentic": 36.8,
+  "coding": 27.0,
+  "imputed": [
+   "agentic",
+   "coding",
+   "reasoning",
+   "knowledge"
+  ],
+  "knowledge": 55.4,
+  "overall": 53.6,
+  "reasoning": 45.6,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "trinitylargethinking": {
+  "agentic": 36.8,
+  "coding": 27.0,
+  "imputed": [
+   "agentic",
+   "coding"
+  ],
+  "instructionFollowing": 67.8,
+  "knowledge": 47.6,
+  "overall": 52.0,
+  "reasoning": 47.1,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "vicuna13b": {
+  "evalplus": 15.9,
+  "source": "evalplus"
+ },
+ "vicuna7b": {
+  "evalplus": 11.6,
+  "source": "evalplus"
+ },
+ "wavecoderultra6.7b": {
+  "evalplus": 66.5,
+  "source": "evalplus"
+ },
+ "whiterabbitneo33bv1": {
+  "evalplus": 66.4,
+  "source": "evalplus"
+ },
+ "wizardcoder15bv1.0": {
+  "evalplus": 52.4,
+  "source": "evalplus"
+ },
+ "wizardcoder33bv1.1": {
+  "evalplus": 73.2,
+  "source": "evalplus"
+ },
+ "wizardcoderpython34bv1.0": {
+  "evalplus": 63.9,
+  "source": "evalplus"
+ },
+ "wizardcoderpython7bv1.0": {
+  "evalplus": 47.3,
+  "source": "evalplus"
+ },
+ "xdanl1chatrlv17b": {
+  "evalplus": 37.1,
+  "source": "evalplus"
+ },
+ "xwincoder34b": {
+  "evalplus": 67.2,
+  "source": "evalplus"
+ },
+ "z1": {
+  "overall": 43.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "zaya174bpreview": {
+  "coding": 22.9,
+  "knowledge": 59.0,
+  "math": 56.4,
+  "overall": 45.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "zaya18b": {
+  "instructionFollowing": 35.6,
+  "knowledge": 67.3,
+  "math": 62.6,
+  "overall": 58.0,
+  "source": "benchlm",
+  "updated": "September 10, 2026"
+ },
+ "zephyr7b": {
+  "evalplus": 29.0,
+  "source": "evalplus"
+ },
+ "zyte1b": {
+  "evalplus": 4.7,
+  "source": "evalplus"
+ }
+}

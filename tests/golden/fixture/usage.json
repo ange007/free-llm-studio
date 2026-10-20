@@ -1,0 +1,30 @@
+{
+ "day": {
+  "rows": [
+   {
+    "alias": "code",
+    "calls": 40
+   },
+   {
+    "alias": "review",
+    "calls": 25
+   },
+   {
+    "alias": "fast",
+    "calls": 90
+   },
+   {
+    "alias": "bulk",
+    "calls": 120
+   },
+   {
+    "alias": "reasoning",
+    "calls": 12
+   },
+   {
+    "alias": "code-fb1",
+    "calls": 30
+   }
+  ]
+ }
+}

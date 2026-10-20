@@ -1,0 +1,795 @@
+{
+ "executable": 4505,
+ "modules": {
+  "chain": {
+   "executable": 409,
+   "names": {
+    "chain_for": [
+     "195",
+     "199",
+     "245-249",
+     "375",
+     "399-400",
+     "403",
+     "408-422",
+     "448-449",
+     "466",
+     "476-477",
+     "485-490"
+    ],
+    "plan_lane": [
+     "20",
+     "52",
+     "58-59",
+     "74-76",
+     "85"
+    ]
+   },
+   "unreached": 45
+  },
+  "cli": {
+   "executable": 28,
+   "names": {
+    "<module level>": [
+     "1"
+    ]
+   },
+   "unreached": 1
+  },
+  "eligibility": {
+   "executable": 199,
+   "names": {
+    "capability_barred": [
+     "14"
+    ],
+    "denied": [
+     "11",
+     "32"
+    ],
+    "eligible": [
+     "9-10",
+     "22-23",
+     "63-70",
+     "90"
+    ],
+    "request_tokens_for": [
+     "4"
+    ],
+    "why_not_in_lane": [
+     "8",
+     "15",
+     "20"
+    ]
+   },
+   "unreached": 20
+  },
+  "evidence": {
+   "executable": 377,
+   "names": {
+    "StoredProbes": [
+     "25-26",
+     "28"
+    ],
+    "_probe_fresh": [
+     "1-5"
+    ],
+    "_reliability_days": [
+     "20-21"
+    ],
+    "_reliability_rate": [
+     "13",
+     "17-18",
+     "24"
+    ],
+    "_slow_by_p95": [
+     "4-7"
+    ],
+    "_spend_log_successes": [
+     "2-16"
+    ],
+    "answer_evidence": [
+     "10",
+     "22-24"
+    ],
+    "answer_share": [
+     "3-4"
+    ],
+    "answered_now": [
+     "10-11",
+     "24",
+     "29-32",
+     "34"
+    ],
+    "big_unusable": [
+     "17"
+    ],
+    "head_p95_limit": [
+     "3-4"
+    ],
+    "late_routes": [
+     "6"
+    ],
+    "latency_record": [
+     "4",
+     "10"
+    ],
+    "latency_text": [
+     "4-5"
+    ],
+    "link_evidence": [
+     "2-11"
+    ],
+    "probe_failure_kind": [
+     "8",
+     "15-17"
+    ],
+    "probe_verdict": [
+     "15-16"
+    ],
+    "reliability_legend": [
+     "3",
+     "5"
+    ],
+    "reliability_record": [
+     "19-23",
+     "40-41"
+    ],
+    "resting": [
+     "7-8",
+     "11-12"
+    ],
+    "tools_evidence": [
+     "19",
+     "22"
+    ]
+   },
+   "unreached": 86
+  },
+  "lane_rules": {
+   "executable": 148,
+   "names": {
+    "below_room_floor": [
+     "5",
+     "7"
+    ],
+    "clears_strict_floor": [
+     "10"
+    ],
+    "condense_window": [
+     "7"
+    ],
+    "default_lanes": [
+     "3"
+    ],
+    "outcomes_evidence": [
+     "9",
+     "12-20"
+    ],
+    "provider_headroom": [
+     "11",
+     "15",
+     "18-19",
+     "22-23"
+    ],
+    "quantile": [
+     "4"
+    ],
+    "resolve_lane_rules": [
+     "7",
+     "27-28",
+     "39-41"
+    ],
+    "room_lane_min_daily": [
+     "9-10"
+    ],
+    "room_window": [
+     "8-9"
+    ],
+    "window_room_share": [
+     "3-6"
+    ]
+   },
+   "unreached": 36
+  },
+  "limits": {
+   "executable": 209,
+   "names": {
+    "chain_rank": [
+     "9"
+    ],
+    "entry_request_cap": [
+     "2-3"
+    ],
+    "model_limit": [
+     "12"
+    ],
+    "share_account_rates": [
+     "22",
+     "76",
+     "139"
+    ]
+   },
+   "unreached": 7
+  },
+  "local": {
+   "executable": 97,
+   "names": {
+    "_find_row": [
+     "1"
+    ],
+    "learned_row": [
+     "4"
+    ],
+    "local_base": [
+     "14",
+     "19-20",
+     "22-24",
+     "30"
+    ],
+    "local_unserved": [
+     "24",
+     "27-28"
+    ]
+   },
+   "unreached": 12
+  },
+  "marked": {
+   "executable": 167,
+   "names": {
+    "_lead_lane_fits": [
+     "2"
+    ],
+    "last_chance_broken": [
+     "4"
+    ],
+    "last_chance_violations": [
+     "3"
+    ],
+    "lead_eligible": [
+     "22",
+     "24",
+     "28"
+    ],
+    "no_free_head": [
+     "18-20"
+    ],
+    "plan_last_chance": [
+     "12"
+    ],
+    "plan_lead": [
+     "11",
+     "54",
+     "75"
+    ],
+    "split_by_last_chance": [
+     "3"
+    ]
+   },
+   "unreached": 14
+  },
+  "ordering": {
+   "executable": 514,
+   "names": {
+    "_read_live_lanes": [
+     "8-9"
+    ],
+    "banded": [
+     "7-8"
+    ],
+    "below_floor_head": [
+     "9"
+    ],
+    "busy_fallback": [
+     "9-18"
+    ],
+    "fast_second": [
+     "6-19"
+    ],
+    "floor_reason": [
+     "3-16",
+     "18-25"
+    ],
+    "head_gaps": [
+     "5",
+     "16",
+     "18"
+    ],
+    "lane_booking": [
+     "6"
+    ],
+    "lane_booking_share": [
+     "6"
+    ],
+    "lane_head_bound": [
+     "5-6"
+    ],
+    "lead_penalty": [
+     "16"
+    ],
+    "lead_reasons": [
+     "12-13",
+     "15-16",
+     "20",
+     "24-25",
+     "27",
+     "31-32"
+    ],
+    "live_members": [
+     "4"
+    ],
+    "measured_head_first": [
+     "20-21"
+    ],
+    "measured_p95": [
+     "5"
+    ],
+    "one_head_per_provider": [
+     "33-34",
+     "39",
+     "41-42",
+     "45",
+     "49",
+     "53",
+     "55-59",
+     "79",
+     "83",
+     "98",
+     "101",
+     "105-110",
+     "121-122",
+     "124",
+     "126-130",
+     "136-138"
+    ],
+    "over_lane_bound": [
+     "7"
+    ],
+    "quality_order": [
+     "19",
+     "22"
+    ],
+    "single_shot_order": [
+     "13-17"
+    ],
+    "slow_over_weak": [
+     "8-19",
+     "21-24"
+    ]
+   },
+   "unreached": 131
+  },
+  "preview": {
+   "executable": 479,
+   "names": {
+    "main": [
+     "43-45",
+     "55",
+     "60-64",
+     "69-74",
+     "82-83",
+     "93-94",
+     "98-99",
+     "116-123",
+     "131-133",
+     "143-144",
+     "194",
+     "206",
+     "215",
+     "217-220",
+     "222",
+     "225-226",
+     "229-230",
+     "239",
+     "242-243",
+     "246-247",
+     "251-253",
+     "256-258",
+     "261",
+     "264",
+     "269-270",
+     "275",
+     "285",
+     "287",
+     "289-291",
+     "293",
+     "295-296",
+     "329",
+     "343-344",
+     "353",
+     "356-360",
+     "367",
+     "379",
+     "407-411",
+     "428-429",
+     "491-492",
+     "511",
+     "513-514",
+     "527",
+     "533",
+     "573",
+     "591",
+     "598-599",
+     "609",
+     "612-613",
+     "616-619",
+     "622-626",
+     "632-633",
+     "636",
+     "638"
+    ]
+   },
+   "unreached": 115
+  },
+  "quota": {
+   "executable": 192,
+   "names": {
+    "credit_capacity": [
+     "6",
+     "10"
+    ],
+    "failing_providers": [
+     "21",
+     "23",
+     "27-28"
+    ],
+    "free_tier_of": [
+     "3-8"
+    ],
+    "paced_names": [
+     "4",
+     "8"
+    ],
+    "paused_now": [
+     "14-15",
+     "18"
+    ],
+    "provider_state_row": [
+     "2-5"
+    ],
+    "purse_capacity": [
+     "13-14"
+    ],
+    "quota_pauses": [
+     "6",
+     "11-12",
+     "16-22"
+    ],
+    "scarce_baskets": [
+     "17"
+    ],
+    "scarce_capacity": [
+     "7-11"
+    ],
+    "scarce_names": [
+     "2-5"
+    ],
+    "settled_free": [
+     "5-13"
+    ],
+    "spent_quotas": [
+     "7"
+    ],
+    "tail_verified": [
+     "8",
+     "12",
+     "22",
+     "24"
+    ],
+    "verify_answer": [
+     "5",
+     "11-12"
+    ]
+   },
+   "unreached": 60
+  },
+  "report": {
+   "executable": 93,
+   "names": {
+    "catalogue_notes": [
+     "13",
+     "16",
+     "18"
+    ],
+    "why_none": [
+     "12-13",
+     "19",
+     "29",
+     "32",
+     "37"
+    ],
+    "write_answer_seen": [
+     "5",
+     "12-13"
+    ],
+    "write_plan_membership": [
+     "7-8"
+    ]
+   },
+   "unreached": 14
+  },
+  "rows": {
+   "executable": 123,
+   "names": {
+    "deployments_missing_serving_headers": [
+     "21-24",
+     "26-27"
+    ],
+    "deployments_without_a_key": [
+     "8-9",
+     "18"
+    ],
+    "ensure_callback": [
+     "8-20",
+     "22-24"
+    ],
+    "hook_callbacks": [
+     "4"
+    ],
+    "local_context_fallbacks": [
+     "21"
+    ]
+   },
+   "unreached": 27
+  },
+  "scoring": {
+   "executable": 265,
+   "names": {
+    "_log_scale": [
+     "4"
+    ],
+    "backfill_ratings": [
+     "6",
+     "15-16",
+     "24",
+     "35-36"
+    ],
+    "measured_agentic": [
+     "23"
+    ],
+    "measures": [
+     "13-14",
+     "18-19"
+    ],
+    "monthly_cost": [
+     "4-10"
+    ],
+    "near_index_key": [
+     "14",
+     "24",
+     "29-32"
+    ],
+    "score": [
+     "7-9",
+     "11-12",
+     "14-15",
+     "17-19",
+     "22"
+    ]
+   },
+   "unreached": 36
+  },
+  "settings": {
+   "executable": 148,
+   "names": {
+    "<module level>": [
+     "2",
+     "2",
+     "2",
+     "2",
+     "2-3",
+     "3",
+     "3",
+     "3",
+     "3"
+    ]
+   },
+   "unreached": 10
+  },
+  "stability": {
+   "executable": 254,
+   "names": {
+    "clearly_faster": [
+     "6",
+     "9",
+     "13"
+    ],
+    "head_failed": [
+     "5",
+     "8"
+    ],
+    "hold_head": [
+     "21",
+     "25",
+     "28-30"
+    ],
+    "member_dead": [
+     "10",
+     "15",
+     "17"
+    ],
+    "urgent_order": [
+     "5-6"
+    ],
+    "widen_blocker": [
+     "2-18"
+    ],
+    "widen_lane": [
+     "6-31",
+     "33-34",
+     "38-44",
+     "47-85"
+    ],
+    "widen_notice": [
+     "2-3",
+     "6"
+    ],
+    "widen_report": [
+     "3",
+     "8-9",
+     "11-14",
+     "16-20"
+    ]
+   },
+   "unreached": 121
+  },
+  "state": {
+   "executable": 24,
+   "names": {},
+   "unreached": 0
+  },
+  "stores": {
+   "executable": 113,
+   "names": {
+    "env_names": [
+     "24",
+     "26",
+     "28",
+     "31-32"
+    ],
+    "load_module": [
+     "16-19",
+     "21"
+    ],
+    "load_usage": [
+     "15",
+     "18-19"
+    ],
+    "missing_key_name": [
+     "4"
+    ],
+    "notify_warn": [
+     "2-7"
+    ],
+    "patience_for": [
+     "5-6"
+    ],
+    "step_tokens": [
+     "7-8"
+    ]
+   },
+   "unreached": 24
+  },
+  "write": {
+   "executable": 337,
+   "names": {
+    "adapt_main": [
+     "7-8",
+     "11-12",
+     "18-20",
+     "32",
+     "34-35",
+     "41-43",
+     "47"
+    ],
+    "main": [
+     "644-645",
+     "667",
+     "669",
+     "686",
+     "708-709",
+     "720-723",
+     "748",
+     "759",
+     "768",
+     "770-771",
+     "773-776",
+     "784",
+     "829-830",
+     "832-833",
+     "836-842",
+     "851-852",
+     "855-858",
+     "860-863",
+     "868",
+     "872-873",
+     "929",
+     "931",
+     "952-959",
+     "965-966",
+     "973-974",
+     "977-986",
+     "988-989",
+     "999-1007",
+     "1010-1017",
+     "1019-1026",
+     "1028",
+     "1030-1032",
+     "1057-1058"
+    ]
+   },
+   "unreached": 116
+  },
+  "writer": {
+   "executable": 329,
+   "names": {
+    "_payload_of": [
+     "2-8"
+    ],
+    "_put_payload": [
+     "2-9",
+     "11"
+    ],
+    "_twin_fits": [
+     "3",
+     "6",
+     "8-9"
+    ],
+    "add_standbys": [
+     "16",
+     "19",
+     "22"
+    ],
+    "alias_stale_links": [
+     "27"
+    ],
+    "as_entry": [
+     "36"
+    ],
+    "paid_fallback_violations": [
+     "19",
+     "23-28"
+    ],
+    "paid_to_the_tail": [
+     "21",
+     "26",
+     "29-34",
+     "36-39"
+    ],
+    "pin_admitted": [
+     "11-13",
+     "19-20"
+    ],
+    "pinned_head": [
+     "17",
+     "25-27",
+     "32-34",
+     "36-37",
+     "43-44",
+     "46-47"
+    ],
+    "resolve_pinned_candidate": [
+     "21-25"
+    ],
+    "route_missing": [
+     "2-9"
+    ],
+    "step_off_routes": [
+     "16-29",
+     "32-72",
+     "74"
+    ],
+    "twin_first": [
+     "11",
+     "21",
+     "26"
+    ],
+    "write_stepped_off": [
+     "2"
+    ]
+   },
+   "unreached": 135
+  }
+ },
+ "unassigned": [],
+ "unreached": 1010
+}

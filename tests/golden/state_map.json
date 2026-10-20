@@ -1,0 +1,267 @@
+{
+ "ADAPT_SLOW": {
+  "readers": [
+   "slow_tail"
+  ],
+  "writers": [
+   "gather"
+  ]
+ },
+ "BOOKED": {
+  "readers": [
+   "lead_reasons",
+   "measures",
+   "provider_headroom",
+   "select"
+  ],
+  "writers": [
+   "_book"
+  ]
+ },
+ "DEGRADED": {
+  "readers": [
+   "commit"
+  ],
+  "writers": [
+   "demote_non_serving_head",
+   "lane_report",
+   "read_served"
+  ]
+ },
+ "DERIVED_FLOOR": {
+  "readers": [
+   "eligible"
+  ],
+  "writers": [
+   "resolve_lane_rules"
+  ]
+ },
+ "EVIDENCE": {
+  "readers": [
+   "build_pool",
+   "eligible",
+   "evidence_note"
+  ],
+  "writers": [
+   "resolve_lane_rules"
+  ]
+ },
+ "FLOORS": {
+  "readers": [
+   "build_pool"
+  ],
+  "writers": [
+   "resolve_lane_rules"
+  ]
+ },
+ "HEAD_COUNT": {
+  "readers": [
+   "provider_headroom"
+  ],
+  "writers": [
+   "hold_head",
+   "one_head_per_provider"
+  ]
+ },
+ "LANE_SUMMARY": {
+  "readers": [
+   "lane_report"
+  ],
+  "writers": [
+   "plan_lanes"
+  ]
+ },
+ "LEARNED": {
+  "readers": [
+   "_find_row",
+   "learned_row",
+   "local_unserved"
+  ],
+  "writers": [
+   "build_pool"
+  ]
+ },
+ "NO_FREE_LANES": {
+  "readers": [
+   "assemble",
+   "check"
+  ],
+  "writers": [
+   "gather",
+   "plan_lanes"
+  ]
+ },
+ "NO_HEADROOM": {
+  "readers": [
+   "floor_reason"
+  ],
+  "writers": [
+   "one_head_per_provider",
+   "plan_lane"
+  ]
+ },
+ "OUTCOME_MOVES": {
+  "readers": [
+   "lane_report"
+  ],
+  "writers": [
+   "quality_order"
+  ]
+ },
+ "OUTCOME_RANK": {
+  "readers": [
+   "build_pool",
+   "lane_report",
+   "outcome_applied",
+   "outcome_class",
+   "outcome_notes",
+   "outcome_signs",
+   "outcome_words"
+  ],
+  "writers": [
+   "resolve_lane_rules"
+  ]
+ },
+ "POLICY_CACHE": {
+  "readers": [
+   "_twin_fits",
+   "add_standbys",
+   "alias_stale_links",
+   "as_entry",
+   "assemble",
+   "measures",
+   "pinned_head",
+   "role"
+  ],
+  "writers": [
+   "dry_run",
+   "gather"
+  ]
+ },
+ "PROBE_REGIME": {
+  "readers": [
+   "eligible"
+  ],
+  "writers": [
+   "build_pool"
+  ]
+ },
+ "QUOTA_KINDS": {
+  "readers": [],
+  "writers": [
+   "build_pool",
+   "settled_free"
+  ]
+ },
+ "QUOTA_ROWS": {
+  "readers": [],
+  "writers": [
+   "gather",
+   "quota_rows"
+  ]
+ },
+ "REQUEST_CAPPED": {
+  "readers": [
+   "local_context_fallbacks"
+  ],
+  "writers": [
+   "request_caps_on_deployments"
+  ]
+ },
+ "ROUTE_MISSING_SAID": {
+  "readers": [],
+  "writers": [
+   "route_missing"
+  ]
+ },
+ "SERVED": {
+  "readers": [
+   "commit",
+   "demote_non_serving_head",
+   "lane_degraded"
+  ],
+  "writers": [
+   "read_served"
+  ]
+ },
+ "SERVED_WEEK": {
+  "readers": [
+   "commit"
+  ],
+  "writers": [
+   "read_served"
+  ]
+ },
+ "STEPPED_OFF_WRITE": {
+  "readers": [
+   "commit"
+  ],
+  "writers": [
+   "assemble"
+  ]
+ },
+ "TOOLS_OPTIONAL_TIERS": {
+  "readers": [
+   "_cut_midchain",
+   "capability_barred",
+   "eligible",
+   "lanes_if_measured",
+   "local_window_fits",
+   "member_dead",
+   "select",
+   "why_not_in_lane",
+   "wrong_modality"
+  ],
+  "writers": [
+   "gather",
+   "note_lane_modes"
+  ]
+ },
+ "URGENT": {
+  "readers": [
+   "_hold",
+   "_serve",
+   "commit",
+   "hold_marked",
+   "urgent_order"
+  ],
+  "writers": [
+   "main"
+  ]
+ },
+ "WIDEN_NOTES": {
+  "readers": [
+   "lane_report"
+  ],
+  "writers": [
+   "widen_report"
+  ]
+ },
+ "_ENV_NAMES": {
+  "readers": [],
+  "writers": [
+   "env_names"
+  ]
+ },
+ "_JSON_CACHE": {
+  "readers": [],
+  "writers": [
+   "load_json_cached"
+  ]
+ },
+ "_PREVIOUS": {
+  "readers": [
+   "live_members",
+   "previous_position"
+  ],
+  "writers": [
+   "_read_live_lanes"
+  ]
+ },
+ "_USAGE_CACHE": {
+  "readers": [],
+  "writers": [
+   "load_usage"
+  ]
+ }
+}

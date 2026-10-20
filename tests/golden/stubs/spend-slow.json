@@ -1,0 +1,17 @@
+{"recent": [
+ ["mistral/codestral-2508", 1788791340, 14.0], ["mistral/codestral-2508", 1788791250, 14.4], ["mistral/codestral-2508", 1788791160, 14.8],
+ ["mistral/codestral-2508", 1788791070, 15.2], ["mistral/codestral-2508", 1788790980, 15.6], ["mistral/codestral-2508", 1788790890, 16.0],
+ ["mistral/codestral-2508", 1788790800, 16.4], ["mistral/codestral-2508", 1788790710, 16.8], ["mistral/codestral-2508", 1788790620, 17.2],
+ ["mistral/codestral-2508", 1788790530, 17.6], ["mistral/codestral-2508", 1788790440, 18.0], ["mistral/codestral-2508", 1788790350, 18.4],
+ ["nvidia_nim/mistralai/mistral-nemotron", 1788791100, null], ["nvidia_nim/mistralai/mistral-nemotron", 1788790700, null],
+ ["gemini/gemini-2.5-flash", 1788791350, 70.0, "flash-25"], ["gemini/gemini-2.5-flash", 1788791230, 71.0, "flash-25"], ["gemini/gemini-2.5-flash", 1788791110, 72.0, "flash-25"],
+ ["gemini/gemini-2.5-flash", 1788790990, 73.0, "flash-25"], ["gemini/gemini-2.5-flash", 1788790870, 74.0, "flash-25"], ["gemini/gemini-2.5-flash", 1788790750, 75.0, "flash-25"]
+],
+"median": {
+ "mistral/codestral-2508": [40, 3.0, 5.0],
+ "nvidia_nim/mistralai/mistral-nemotron": [30, 4.0, 9.0],
+ "gemini/gemini-2.5-flash": [50, 6.0, 12.0]
+},
+"lanes": {
+ "gemini/gemini-2.5-flash": {"flash-25": [50, 12.0]}
+}}

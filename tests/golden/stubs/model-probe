@@ -1,0 +1,33 @@
+"""Stand-in for /usr/local/bin/model-probe in the model-plan golden run: the verdict of a route is a fixed function of its name
+(recorded behaviour, never a live call). About one route in ten is refused, one is busy (429), one slow; the rest answer."""
+import zlib
+
+OUT = "/etc/litellm/probe.json"
+
+# The verdicts were recorded when OpenRouter's basket was named `openrouter-free`; the stub keeps them under the account's present name.
+RECORDED_AS = {"openrouter": "openrouter-free"}
+
+
+class tool_probe:
+    @staticmethod
+    def load_probes(path):
+        return {}
+
+
+def _n(provider, model):
+    return zlib.crc32(("%s|%s" % (RECORDED_AS.get(provider, provider), model)).encode("utf-8")) % 10
+
+
+def probe_cached(provider, model, timeout=30, force=False, store=None):
+    n = _n(provider, model)
+    if n == 0:
+        return {"ok": False, "latency": 0, "error": "HTTP 404 model not found"}
+    if n == 1:
+        return {"ok": False, "latency": 800, "error": "HTTP 429 rate limit"}
+    if n == 2:
+        return {"ok": True, "slow": True, "latency": 31000, "when": "just now"}
+    return {"ok": True, "latency": 200 + 90 * n, "when": "just now"}
+
+
+def _spent_note(provider, model):
+    return "allowance spent (quota gate)" if provider == "cohere" else ""

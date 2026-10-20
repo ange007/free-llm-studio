@@ -1,0 +1,597 @@
+> test
+> npm run test:page-builder && npm run test:vefi:vue3 && npm run test:vefi:vue2
+
+
+> test:page-builder
+> npm test --prefix ../components/vue-block-builder
+
+
+> vue-block-builder@0.1.0 test
+> vitest run
+
+
+ RUN  v1.6.1 /workspace/components/vue-block-builder
+
+stderr | src/__tests__/unit/composables/useDataSource.spec.ts > useDataSource — error handling > sets error.value on non-200 response
+[PB][DataSource] Fetch failed: Error: HTTP 404 Not Found
+    at performFetch (/workspace/components/vue-block-builder/src/composables/useDataSource.ts:153:23)
+    at flushCallbacks (/workspace/components/vue-block-builder/src/__tests__/unit/composables/useDataSource.spec.ts:61:1)
+    at /workspace/components/vue-block-builder/src/__tests__/unit/composables/useDataSource.spec.ts:286:9
+    at runTest (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:781:11)
+    at runSuite (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:909:15)
+    at runSuite (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:909:15)
+    at runFiles (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:958:5)
+    at startTests (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:967:3)
+    at file:///workspace/components/vue-block-builder/node_modules/vitest/dist/chunks/runtime-runBaseTests.oAvMKtQC.js:116:7
+    at withEnv (file:///workspace/components/vue-block-builder/node_modules/vitest/dist/chunks/runtime-runBaseTests.oAvMKtQC.js:83:5)
+
+stderr | src/__tests__/unit/composables/useDataSource.spec.ts > useDataSource — error handling > sets error.value when fetch throws
+[PB][DataSource] Fetch failed: Error: network error
+    at /workspace/components/vue-block-builder/src/__tests__/unit/composables/useDataSource.spec.ts:295:58
+    at file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:135:14
+    at file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:60:26
+    at runTest (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:781:17)
+    at runSuite (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:909:15)
+    at runSuite (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:909:15)
+    at runFiles (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:958:5)
+    at startTests (file:///workspace/components/vue-block-builder/node_modules/@vitest/runner/dist/index.js:967:3)
+    at file:///workspace/components/vue-block-builder/node_modules/vitest/dist/chunks/runtime-runBaseTests.oAvMKtQC.js:116:7
+    at withEnv (file:///workspace/components/vue-block-builder/node_modules/vitest/dist/chunks/runtime-runBaseTests.oAvMKtQC.js:83:5)
+
+ ✓ src/__tests__/unit/store/history-state.spec.ts (23)
+ ✓ src/__tests__/unit/composables/useDataSource.spec.ts (15)
+ ✓ src/__tests__/unit/store/profiles.spec.ts (22)
+ ✓ src/__tests__/unit/composables/useKeyboardShortcuts.spec.ts (24)
+Deprecation Warning [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/legacy-js-api
+
+Deprecation Warning [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/legacy-js-api
+
+Deprecation Warning [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/legacy-js-api
+
+Deprecation Warning [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/legacy-js-api
+
+Deprecation Warning [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/legacy-js-api
+
+Deprecation Warning [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/legacy-js-api
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Hero — variant option (WS3) > getSectionSpecificOptions includes variant select, default split-media
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Hero — variant option (WS3) > getDefaultSchema seeds variant: split-media (backward-compatible default)
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Hero — variant option (WS3) > readClasses pushes pb-hero--<variant> for every variant
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Hero — variant option (WS3) > readClasses defaults to pb-hero--split-media (getDefaultSchema is always layered in — backward-compatible)
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Hero — variant option (WS3) > form-submit-label option only appears for the with-form variant
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "badge"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Cta — variant option (WS3) > getSectionSpecificOptions includes variant select, default band
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "image"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Cta — variant option (WS3) > getChildSlots declares an optional image role (for split-image)
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "image"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Cta — variant option (WS3) > readClasses omits pb-cta--band (kept classless for the default look)
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "image"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Cta — variant option (WS3) > readClasses pushes pb-cta--boxed / pb-cta--split-image
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "image"!
+[PB][Builder] Wrong item identifier: "header"!
+[PB][Builder] Wrong item identifier: "text"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "button"!
+[PB][Builder] Wrong item identifier: "image"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Price — billing-toggle option (WS3) > getSectionSpecificOptions includes billing-toggle switch, default false
+[PB][Builder] Wrong item identifier: "price-card"!
+[PB][Builder] Item 'price-card' not added {
+  identifier: 'price-card',
+  data: { main: { title: 'Basic', price: '9', 'price-yearly': '90' } }
+}
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Price — billing-toggle option (WS3) > getDefaultSchema seeds price-yearly on each default plan
+[PB][Builder] Wrong item identifier: "price-card"!
+[PB][Builder] Item 'price-card' not added {
+  identifier: 'price-card',
+  data: { main: { title: 'Basic', price: '9', 'price-yearly': '90' } }
+}
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Price — billing-toggle option (WS3) > PriceCard hides price-yearly/period-yearly fields when parent billing-toggle is off
+[PB][Builder] Wrong item identifier: "price-card"!
+[PB][Builder] Item 'price-card' not added {
+  identifier: 'price-card',
+  data: { main: { title: 'Basic', price: '9', 'price-yearly': '90' } }
+}
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Price — billing-toggle option (WS3) > PriceCard shows price-yearly/period-yearly fields when parent billing-toggle is on
+[PB][Builder] Wrong item identifier: "price-card"!
+[PB][Builder] Item 'price-card' not added {
+  identifier: 'price-card',
+  data: { main: { title: 'Basic', price: '9', 'price-yearly': '90' } }
+}
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Statistics — count-up option (WS3) > getSectionSpecificOptions includes count-up switch, default true
+[PB][Builder] Wrong item identifier: "header"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Statistics — count-up option (WS3) > getDefaultSchema seeds count-up: true
+[PB][Builder] Wrong item identifier: "header"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Testimonial — layout option (WS3) > getSectionSpecificOptions includes layout select, default grid
+[PB][Builder] Wrong item identifier: "testimonial-item"!
+[PB][Builder] Item 'testimonial-item' not added {
+  identifier: 'testimonial-item',
+  data: {
+    main: { quote: [Object], author: [Object], role: [Object], rating: 5 }
+  }
+}
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Testimonial — layout option (WS3) > readClasses pushes pb-testimonial--slider only for slider layout
+[PB][Builder] Wrong item identifier: "testimonial-item"!
+[PB][Builder] Item 'testimonial-item' not added {
+  identifier: 'testimonial-item',
+  data: {
+    main: { quote: [Object], author: [Object], role: [Object], rating: 5 }
+  }
+}
+[PB][Builder] Wrong item identifier: "testimonial-item"!
+[PB][Builder] Item 'testimonial-item' not added {
+  identifier: 'testimonial-item',
+  data: {
+    main: { quote: [Object], author: [Object], role: [Object], rating: 5 }
+  }
+}
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > Testimonial — layout option (WS3) > getDefaultSchema seeds layout: grid + rating on every item (rating already existed — verified)
+[PB][Builder] Wrong item identifier: "testimonial-item"!
+[PB][Builder] Item 'testimonial-item' not added {
+  identifier: 'testimonial-item',
+  data: {
+    main: { quote: [Object], author: [Object], role: [Object], rating: 5 }
+  }
+}
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > LogoCloud — grayscale-hover option (WS3) > getSectionSpecificOptions includes grayscale-hover switch, default true
+[PB][Builder] Wrong item identifier: "header"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > LogoCloud — grayscale-hover option (WS3) > readClasses pushes pb-logocloud--grayscale by default
+[PB][Builder] Wrong item identifier: "header"!
+
+stderr | src/__tests__/unit/sections/ws3-options.spec.ts > LogoCloud — grayscale-hover option (WS3) > readClasses omits pb-logocloud--grayscale when disabled
+[PB][Builder] Wrong item identifier: "header"!
+
+stderr | src/__tests__/unit/sections/insertion.spec.ts > SchemaElementList.addByName — landing sections > addByName("class Hero extends BaseSection {
+  static _identifier = "hero";
+  static _canBeInserted = true;
+  static getEditTemplate() {
+    return void 0;
+  }
+  static getRenderTemplate() {
+    return void 0;
+  }
+  static getIcon() {
+    return "layout-text-sidebar-reverse";
+  }
+  static getTitle() {
+    return "Hero";
+  }
+  static getDescription() {
+    return "Landing hero section with title, subtitle and CTA buttons";
+  }
+  static getCategory() {
+    return "marketing";
+  }
+  static getKeywords() {
+    return ["hero", "banner", "landing", "header", "cover"];
+  }
+  static getPreview() {
+    return __vite_ssr_import_1__.default;
+  }
+  static getVariants() {
+    return __vite_ssr_import_3__.default;
+  }
+  canBeInserted() {
+    return true;
+  }
+  allowsManualChildInsertion() {
+    return false;
+  }
+  getChildSlots() {
+    return [
+      { role: "badge", identifier: "badge" },
+      {
+        role: "title",
+        identifier: "header",
+        required: true,
+        defaultData: { text: { en: "Your Hero Title", uk: "Заголовок секції" }, size: 1 }
+      },
+      {
+        role: "subtitle",
+        identifier: "text",
+        defaultData: { text: { en: "Describe your product or service.", uk: "Опишіть продукт." } }
+      },
+      { role: "image", identifier: "image" },
+      {
+        role: "button-primary",
+        identifier: "button",
+        defaultData: { text: { en: "Get Started", uk: "Розпочати" }, url: "#", variant: "primary" }
+      },
+      {
+        role: "button-secondary",
+        identifier: "button",
+        defaultData: { text: { en: "Learn More", uk: "Дізнатись" }, url: "#", variant: "secondary" }
+      }
+    ];
+  }
+  getSectionSpecificO<response clipped><NOTE>Due to the max output limit, only part of the full response has been shown to you.</NOTE>ilder/src/sections/render/bootstrap/Slider.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/render.spec.ts > Slider render > arrows=false hides prev/next buttons
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <Slider> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Slider.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/render.spec.ts > Slider render > dots=true with children renders dot indicators
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <Slider> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Slider.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/render.spec.ts > Price render > highlight-popular=true adds scale class to popular child
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <Price> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Price.vue
+         <Root>
+
+stdout | unknown test
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+stderr | src/__tests__/component/sections/composed-render-hero.spec.ts > Hero composed render > renders title + subtitle children
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbHeroBootstrap> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Hero.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/composed-render-hero.spec.ts > Hero composed render > image-position=left adds flex-row-reverse class (image visually on left)
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbHeroBootstrap> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Hero.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/composed-render-hero.spec.ts > Hero composed render > image-position=right omits flex-row-reverse class (image visually on right)
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbHeroBootstrap> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Hero.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/composed-render-hero.spec.ts > Hero composed render > image-position=none hides image col
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbHeroBootstrap> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Hero.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/composed-render-hero.spec.ts > Hero composed render > content-align=center applies text-center class
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbHeroBootstrap> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Hero.vue
+         <Root>
+
+stdout | unknown test
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+stdout | unknown test
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+stderr | src/__tests__/component/sections/composed-render-card.spec.ts > Card composed render > renders all 6 children when present
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbCardBootstrap> at /workspace/components/vue-block-builder/src/blocks/render/bootstrap/Card.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/composed-render-card.spec.ts > Card composed render > image-position=none hides image child
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbCardBootstrap> at /workspace/components/vue-block-builder/src/blocks/render/bootstrap/Card.vue
+         <Root>
+
+stdout | unknown test
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ ✓ src/__tests__/unit/store/history-state.spec.ts (23)
+ ✓ src/__tests__/unit/composables/useDataSource.spec.ts (15)
+ ✓ src/__tests__/unit/store/profiles.spec.ts (22)
+ ✓ src/__tests__/unit/composables/useKeyboardShortcuts.spec.ts (24)
+ ✓ src/__tests__/unit/editor/OptionsModal.spec.ts (22)
+ ✓ src/__tests__/unit/sections/ws3-options.spec.ts (29)
+ ✓ src/__tests__/unit/sections/insertion.spec.ts (28)
+ ✓ src/__tests__/unit/composables/useImageBrowser.spec.ts (15)
+stdout | unknown test
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+stderr | src/__tests__/component/sections/composed-render-cta.spec.ts > Cta composed render > renders title + buttons
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbCtaBootstrap> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Cta.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/composed-render-cta.spec.ts > Cta composed render > content-align=center applies text-center class
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbCtaBootstrap> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Cta.vue
+         <Root>
+
+stderr | src/__tests__/component/sections/composed-render-cta.spec.ts > Cta composed render > content-align=end applies text-end class
+[Vue warn]: injection "Symbol(pinia)" not found.
+
+found in
+
+---> <PbElement> at /workspace/components/vue-block-builder/src/editor/PbElement.vue
+       <PbCtaBootstrap> at /workspace/components/vue-block-builder/src/sections/render/bootstrap/Cta.vue
+         <Root>
+
+stdout | unknown test
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ ✓ src/__tests__/unit/store/history-state.spec.ts (23)
+ ✓ src/__tests__/unit/composables/useDataSource.spec.ts (15)
+ ✓ src/__tests__/unit/store/profiles.spec.ts (22)
+ ✓ src/__tests__/unit/composables/useKeyboardShortcuts.spec.ts (24)
+stdout | unknown test
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ ✓ src/__tests__/unit/store/history-state.spec.ts (23)
+ ✓ src/__tests__/unit/composables/useDataSource.spec.ts (15)
+ ✓ src/__tests__/unit/store/profiles.spec.ts (22)
+ ✓ src/__tests__/unit/composables/useKeyboardShortcuts.spec.ts (24)
+ ✓ src/__tests__/unit/store/history-state.spec.ts (23)
+ ✓ src/__tests__/unit/composables/useDataSource.spec.ts (15)
+ ✓ src/__tests__/unit/store/profiles.spec.ts (22)
+ ✓ src/__tests__/unit/composables/useKeyboardShortcuts.spec.ts (24)
+stdout | unknown test
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ ✓ src/__tests__/unit/store/history-state.spec.ts (23)
+ ✓ src/__tests__/unit/composables/useDataSource.spec.ts (15)
+ ✓ src/__tests__/unit/store/profiles.spec.ts (22)
+ ✓ src/__tests__/unit/composables/useKeyboardShortcuts.spec.ts (24)
+ ✓ src/__tests__/unit/store/history-state.spec.ts (23)
+ ✓ src/__tests__/unit/composables/useDataSource.spec.ts (15)
+ ✓ src/__tests__/unit/store/profiles.spec.ts (22)
+ ✓ src/__tests__/unit/composables/useKeyboardShortcuts.spec.ts (24)
+ ✓ src/__tests__/unit/editor/OptionsModal.spec.ts (22)
+ ✓ src/__tests__/unit/sections/ws3-options.spec.ts (29)
+ ✓ src/__tests__/unit/sections/insertion.spec.ts (28)
+ ✓ src/__tests__/unit/composables/useImageBrowser.spec.ts (15)
+ ✓ src/__tests__/unit/composables/useHistoryStorage.spec.ts (13)
+ ✓ src/__tests__/unit/store/themes.spec.ts (13)
+ ✓ src/__tests__/unit/composables/useClipboard.spec.ts (9)
+ ✓ src/__tests__/unit/core/base-element-main-profile.spec.ts (7)
+ ✓ src/__tests__/unit/sections/pr4-sections.spec.ts (21)
+ ✓ src/__tests__/unit/core/section-variants.spec.ts (7)
+ ✓ src/__tests__/unit/adapter-registry.spec.ts (12)
+ ✓ src/__tests__/unit/PluginRegistry.spec.ts (11)
+ ✓ src/__tests__/unit/sections/registration.spec.ts (16)
+ ✓ src/__tests__/unit/composables/useThemeColor.spec.ts (14)
+ ✓ src/__tests__/unit/core/animation.spec.ts (10)
+ ✓ src/__tests__/unit/core/readable-ink.spec.ts (19)
+ ✓ src/__tests__/unit/base-section.spec.ts (10)
+ ✓ src/__tests__/unit/store/brand-kit.spec.ts (7)
+ ✓ src/__tests__/unit/composables/profile-data.spec.ts (8)
+ ✓ src/__tests__/unit/sections/section-options-composition.spec.ts (16)
+ ✓ src/__tests__/unit/core/section-dividers.spec.ts (5)
+ ✓ src/__tests__/unit/core/element-transform.spec.ts (11)
+ ✓ src/__tests__/unit/usePageBuilderI18n.spec.ts (9)
+ ✓ src/__tests__/unit/editor/ElementSidebar.spec.ts (3)
+ ✓ src/__tests__/unit/adapters/native-adapter-templates.spec.ts (5)
+ ✓ src/__tests__/unit/blocks/pr4-blocks.spec.ts (12)
+ ✓ src/__tests__/unit/sections/form-completeness.spec.ts (7)
+ ✓ src/__tests__/unit/plugins/plugin-registry-overlay.spec.ts (6)
+ ✓ src/__tests__/unit/core/edit-form-scoping.spec.ts (3)
+ ✓ src/__tests__/unit/core/responsive-setters.spec.ts (5)
+ ✓ src/__tests__/unit/sections/form.spec.ts (9)
+ ✓ src/__tests__/unit/core/treeUtils.spec.ts (8)
+ ✓ src/__tests__/unit/core/insertAt.spec.ts (6)
+ ✓ src/__tests__/unit/resolveAllData.spec.ts (6)
+ ✓ src/__tests__/unit/utils/colorContrast.spec.ts (15)
+ ✓ src/__tests__/unit/core/element-meta.spec.ts (5)
+ ✓ src/__tests__/unit/utils/options-helpers.spec.ts (6)
+ ✓ src/__tests__/unit/composed-children/findChildByRole.spec.ts (3)
+ ✓ src/__tests__/unit/sections/hero-options.spec.ts (5)
+ ✓ src/__tests__/unit/adapters/bootstrap-vue3.spec.ts (5)
+ ✓ src/__tests__/unit/composed-children/auto-init-from-slots.spec.ts (3)
+ ✓ src/__tests__/unit/composables/useTimeAgo.spec.ts (4)
+ ✓ src/__tests__/unit/composables/responsive-data.spec.ts (7)
+ ✓ src/__tests__/unit/renderer-self-registration.spec.ts (3)
+ ✓ src/__tests__/unit/blocks/card-options.spec.ts (6)
+ ✓ src/__tests__/unit/composables/useIcon.spec.ts (4)
+ ✓ src/__tests__/unit/composables/useBlock-readClasses.spec.ts (3)
+ ✓ src/__tests__/unit/composed-children/badge.spec.ts (4)
+ ✓ src/__tests__/unit/store/rtl.spec.ts (5)
+ ✓ src/__tests__/unit/store/active-device.spec.ts (3)
+ ✓ src/__tests__/unit/composed-children/locked-insertion.spec.ts (4)
+ ✓ src/__tests__/unit/ssr.spec.ts (3)
+ ❯ src/__tests__/unit/core/css-readback.spec.ts (0)
+ ✓ src/__tests__/component/editor/StatusBar.spec.ts (13)
+ ✓ src/__tests__/component/sections/render.spec.ts (28)
+ ✓ src/__tests__/component/sections/composed-render-hero.spec.ts (5)
+ ✓ src/__tests__/unit/composables/useCustomJsRunner.spec.ts (7)
+ ✓ src/__tests__/unit/composables/useFocusOrderScanner.spec.ts (11)
+ ✓ src/__tests__/unit/composables/useExporter.spec.ts (9)
+ ✓ src/__tests__/component/sections/composed-render-card.spec.ts (2)
+ ✓ src/__tests__/component/plugins/BuilderIconPickerPlugin.spec.ts (6)
+ ✓ src/__tests__/component/plugins/BuilderIconBrowser.spec.ts (7)
+ ✓ src/__tests__/component/sections/composed-render-cta.spec.ts (3)
+ ✓ src/__tests__/unit/composables/useAnimationObserver.spec.ts (3)
+ ✓ src/__tests__/component/editor/ChildrenManager.spec.ts (4)
+ ✓ src/__tests__/component/editor/HistoryDropdown.spec.ts (4)
+ ✓ src/__tests__/component/editor/CanvasFrame.spec.ts (6)
+ ✓ src/__tests__/unit/composables/useWindowWidth.spec.ts (3)
+ ✓ src/__tests__/component/editor/DeviceToggle.spec.ts (3)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/__tests__/unit/core/css-readback.spec.ts [ src/__tests__/unit/core/css-readback.spec.ts ]
+Error: Failed to resolve import "vue-demi" from "../vue-edit-form-inputs/src/components/EditFormInputs.vue". Does the file exist?
+ ❯ TransformPluginContext._formatError node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:49258:41
+ ❯ TransformPluginContext.error node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:49253:16
+ ❯ normalizeUrl node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:64307:23
+ ❯ async file:/workspace/components/vue-block-builder/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:64439:39
+ ❯ TransformPluginContext.transform node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:64366:7
+ ❯ PluginContainer.transform node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:49099:18
+ ❯ loadAndTransform node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:51978:27
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed | 72 passed (73)
+      Tests  668 passed (668)
+   Start at  11:53:45
+   Duration  20.55s (transform 4.42s, setup 4.80s, collect 19.12s, tests 2.08s, environment 15.20s, prepare 7.67s)

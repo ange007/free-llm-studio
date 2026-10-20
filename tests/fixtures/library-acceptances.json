@@ -1,0 +1,20 @@
+{
+ "_about": "Acceptance texts a room can be shown as its DONE WHEN, for the tier-1 invariant in tests/test_done_when_is_a_call_the_room_can_make.py. `violations` is what the invariant must report against the profile rigcore.dispatch.profile_for chooses for `project` (and the task file's `tools:`): `tool:<name>` for a ServerKit tool outside the profile, `app:<name>` for an app= that is not the room's own project. The foundation-i18n-15 clause is quoted from docs/research/2026-10-14-library-changes-proven-on-consumers.md section 6; the rest of that acceptance is not in this repo.",
+ "entries": [
+  {"id": "foundation-i18n-15", "project": "libs/@foundation", "tools": "",
+   "acceptance": "The locale files are in the boot bundle and both apps' full e2e green (vicus baseline 61 passed / 18 skipped, kontrl its own).",
+   "violations": []},
+  {"id": "foundation-i18n-15-edited", "project": "libs/@foundation", "tools": "",
+   "acceptance": "The locale files are in the boot bundle.",
+   "violations": []},
+  {"id": "library-names-a-consumer-suite", "project": "libs/php-foundation", "tools": "",
+   "acceptance": "run_tests(app=\"kontrl\") is green with the new trait.",
+   "violations": ["app:kontrl"]},
+  {"id": "application-names-its-own-suite", "project": "kontrl", "tools": "",
+   "acceptance": "run_tests(app=\"kontrl\") is green and the full e2e passes (61 passed, 18 skipped).",
+   "violations": []},
+  {"id": "library-asks-for-the-app-profile", "project": "libs/@foundation", "tools": "app",
+   "acceptance": "The full e2e of the application passes.",
+   "violations": []}
+ ]
+}

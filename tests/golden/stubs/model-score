@@ -1,0 +1,10 @@
+"""Stand-in for /usr/local/bin/model-score in the model-plan golden run: a fixed score per route, never a live call."""
+import zlib
+
+# The verdicts were recorded when OpenRouter's basket was named `openrouter-free`; the stub keeps them under the account's present name.
+RECORDED_AS = {"openrouter": "openrouter-free"}
+
+
+def score_model(provider, model, timeout=90):
+    n = zlib.crc32(("%s|%s" % (RECORDED_AS.get(provider, provider), model)).encode("utf-8")) % 5
+    return {"score": 2 + n, "checked": 6, "latency": 900 + 100 * n}

@@ -1,0 +1,22 @@
+# Words that belong to ONE rig and must never appear in the universal install docs
+# (SETUP-NEW-RIG.md, SETUP-NEW-RIG.uk.md) or in install.sh. One per line, matched as whole words,
+# case-sensitive. Lines starting with # and blank lines are ignored.
+# Instance facts go to docs/instance/our-rig-notes.md instead.
+#
+# Our guest ids
+102
+104
+105
+107
+108
+109
+110
+# Our hypervisor
+serv1
+# Our projects
+kontrl
+vicus
+php-foundation
+# Our paths
+/mnt/mega
+/mnt/pve/mega-domains

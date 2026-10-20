@@ -1,0 +1,23 @@
+{
+ "counts": {
+  "rig-import": {
+   "core/litellm/last_chance.py": 1,
+   "core/litellm/last_chance_gate.py": 1,
+   "core/litellm/model-usage-json": 3
+  },
+  "rig-notify": {
+   "core/lib/notify.py": 3
+  },
+  "rig-notify-path": {
+   "core/lib/notify.py": 1
+  },
+  "task-id": {
+   "core/litellm/litellm-local-fixes": 1,
+   "core/litellm/litellm-snapshot": 1,
+   "core/litellm/model-daily-cap": 1,
+   "core/litellm/modelplan/write.py": 1,
+   "core/litellm/provider-apply": 1
+  }
+ },
+ "why": "docs/research/2026-10-18-core-as-a-dependency-design.md W0: matches of each pattern of rig/core-greps in each file of rig/core-bound.txt (files and patterns with no match are not listed). A count may only fall: lower it in the commit that removes a match (python3 tests/test_core_greps.py --update), never raise it."
+}

@@ -1,0 +1,24 @@
+{
+  "_source": "Reconstructed from the owner's measurements of room 8d7a5ef7 (vicus-prod-47). Its goal record was already retired from run-snapshots on LXC 109, so only the facts stated in the task file are encoded. No secrets.",
+  "objective": "Add points reading to app/Services/ReadPoints.php and keep tests/Feature/ReadPointsTest.php passing",
+  "rounds": [
+    {"round": 0, "head": "a000000", "test_green": true, "test_line": "Tests: 301 passed (1200 assertions)",
+     "base_changed": ["app/Services/ReadPoints.php", "tests/Feature/ReadPointsTest.php"], "base_deleted_tests": [], "round_changed": []},
+    {"round": 1, "head": "b111111", "test_green": false, "test_line": "Tests: 6 failed, 295 passed (1190 assertions)",
+     "base_changed": ["app/Services/ReadPoints.php", "app/Enums/Level.php"], "base_deleted_tests": [],
+     "round_changed": ["app/Services/ReadPoints.php", "app/Enums/Level.php"]},
+    {"round": 2, "head": "c222222", "test_green": false, "test_line": "Tests: 7 failed, 290 passed (1150 assertions)",
+     "base_changed": ["app/Services/ReadPoints.php", "tests/Feature/PaymentGatewayTest.php", "tests/Feature/ReadPointsTest.php"],
+     "base_deleted_tests": ["tests/Feature/PaymentGatewayTest.php", "tests/Feature/ReadPointsTest.php"],
+     "round_changed": ["tests/Feature/PaymentGatewayTest.php", "tests/Feature/ReadPointsTest.php"]},
+    {"round": 3, "head": "d333333", "test_green": false, "test_line": "Tests: 12 failed, 285 passed (1100 assertions)",
+     "base_changed": ["app/Services/ReadPoints.php", "app/Enums/Level.php"], "base_deleted_tests": [],
+     "round_changed": ["app/Enums/Level.php"]},
+    {"round": 4, "head": "e444444", "test_green": false, "test_line": "Tests: 12 failed, 285 passed (1100 assertions)",
+     "base_changed": ["app/Services/ReadPoints.php", "composer.json"], "base_deleted_tests": [],
+     "round_changed": ["composer.json"]}
+  ],
+  "round4_composer_base": {"require": {"php": "^8.2", "laravel/framework": "^11.0"}},
+  "round4_composer_head": {"require": {"php": "^8.2", "laravel/framework": "^11.0", "bensampo/laravel-enum": "^6.0"}},
+  "composer_lock_lines": ["\"name\": \"laravel/framework\","]
+}

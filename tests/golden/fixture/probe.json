@@ -1,0 +1,865 @@
+{
+ "google|gemini-2.5-flash": {
+  "latency": 668,
+  "ok": true,
+  "out": 2,
+  "text": "Готово",
+  "ts": 1787077435,
+  "when": "2026-08-18 21:23"
+ },
+ "google|gemini-2.5-flash-image": {
+  "error": "HTTP 429 [{ \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your ",
+  "latency": 174,
+  "ok": false,
+  "ts": 1786616006,
+  "when": "2026-08-13 13:13"
+ },
+ "google|gemini-2.5-flash-lite": {
+  "error": "HTTP 404 [{ \"error\": { \"code\": 404, \"message\": \"This model models/gemini-2.5-flash-lite is no longe",
+  "latency": 162,
+  "ok": false,
+  "ts": 1787077480,
+  "when": "2026-08-18 21:24"
+ },
+ "google|gemini-2.5-pro": {
+  "error": "HTTP 404 [{ \"error\": { \"code\": 404, \"message\": \"This model models/gemini-2.5-pro is no longer avail",
+  "latency": 177,
+  "ok": false,
+  "ts": 1787077480,
+  "when": "2026-08-18 21:24"
+ },
+ "google|gemini-3-flash-preview": {
+  "latency": 963,
+  "ok": true,
+  "out": 3,
+  "retried_with": 512,
+  "text": "Готово.",
+  "ts": 1787089116,
+  "when": "2026-08-19 00:38"
+ },
+ "google|gemini-3-pro-preview": {
+  "error": "HTTP 429 [{ \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your ",
+  "latency": 475,
+  "ok": false,
+  "ts": 1786134606,
+  "when": "2026-08-07 23:30"
+ },
+ "google|gemini-3.1-flash-lite": {
+  "latency": 2172,
+  "ok": true,
+  "out": 3,
+  "text": "Готово.",
+  "ts": 1787096323,
+  "when": "2026-08-19 02:38"
+ },
+ "google|gemini-3.1-flash-lite-image": {
+  "error": "HTTP 429 [{ \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your ",
+  "latency": 165,
+  "ok": false,
+  "ts": 1787077432,
+  "when": "2026-08-18 21:23"
+ },
+ "google|gemini-3.1-flash-lite-preview": {
+  "latency": 617,
+  "ok": true,
+  "out": 3,
+  "text": "Готово.",
+  "ts": 1787096323,
+  "when": "2026-08-19 02:38"
+ },
+ "google|gemini-3.1-pro-preview": {
+  "error": "HTTP 429 [{ \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your ",
+  "latency": 172,
+  "ok": false,
+  "ts": 1786471658,
+  "when": "2026-08-11 21:07"
+ },
+ "google|gemini-3.1-pro-preview-customtools": {
+  "error": "HTTP 429 [{ \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your ",
+  "latency": 185,
+  "ok": false,
+  "ts": 1786471658,
+  "when": "2026-08-11 21:07"
+ },
+ "google|gemini-3.5-flash": {
+  "latency": 1935,
+  "ok": true,
+  "out": 2,
+  "retried_with": 512,
+  "text": "готово",
+  "ts": 1787077363,
+  "when": "2026-08-18 21:22"
+ },
+ "google|gemini-3.5-flash-lite": {
+  "latency": 558,
+  "ok": true,
+  "out": 2,
+  "text": "Готово",
+  "ts": 1787094213,
+  "when": "2026-08-19 02:03"
+ },
+ "google|gemini-3.6-flash": {
+  "latency": 2805,
+  "ok": true,
+  "out": 2,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1787077360,
+  "when": "2026-08-18 21:22"
+ },
+ "google|gemini-3.7-flash": {
+  "error": "HTTP 503 [{ \"error\": { \"code\": 503, \"message\": \"This model is currently experiencing high demand. S",
+  "latency": 1966,
+  "ok": false,
+  "retried_with": 512,
+  "ts": 1787094212,
+  "when": "2026-08-19 02:03"
+ },
+ "google|gemini-flash-latest": {
+  "error": "HTTP 503 [{ \"error\": { \"code\": 503, \"message\": \"This model is currently experiencing high demand. S",
+  "latency": 4739,
+  "ok": false,
+  "retried_with": 512,
+  "ts": 1787077402,
+  "when": "2026-08-18 21:23"
+ },
+ "google|gemma-4-26b-a4b-it": {
+  "error": "повільніша за 30 с — у хвіст ланцюжка",
+  "latency": 30091,
+  "ok": false,
+  "slow": true,
+  "ts": 1787077432,
+  "when": "2026-08-18 21:23"
+ },
+ "google|gemma-4-31b-it": {
+  "latency": 1448,
+  "ok": true,
+  "out": 0,
+  "text": "<thought>* Input: \"Скажи одне слово: гот",
+  "ts": 1786128099,
+  "when": "2026-08-07 21:41"
+ },
+ "groq|llama-3.1-8b-instant": {
+  "latency": 132,
+  "ok": true,
+  "out": 5,
+  "text": "Готово!",
+  "ts": 1786655901,
+  "when": "2026-08-14 00:18"
+ },
+ "groq|openai/gpt-oss-120b": {
+  "latency": 367,
+  "ok": true,
+  "out": 40,
+  "retried_with": 512,
+  "text": "ready",
+  "ts": 1788754972,
+  "when": "2026-09-07 07:22"
+ },
+ "groq|openai/gpt-oss-20b": {
+  "latency": 223,
+  "ok": true,
+  "out": 44,
+  "retried_with": 512,
+  "text": "ready",
+  "ts": 1788721971,
+  "when": "2026-09-06 22:12"
+ },
+ "groq|qwen/qwen3.6-27b": {
+  "latency": 251,
+  "ok": true,
+  "out": 32,
+  "text": "<think> Here's a thinking process: 1. **",
+  "ts": 1786475069,
+  "when": "2026-08-11 22:04"
+ },
+ "groq|qwen/qwen3.8-27b": {
+  "latency": 225,
+  "ok": true,
+  "out": 2,
+  "text": "Ready",
+  "ts": 1788777109,
+  "when": "2026-09-07 13:31"
+ },
+ "mistral|codestral-2508": {
+  "latency": 309,
+  "ok": true,
+  "out": 3,
+  "text": "Go!",
+  "ts": 1788777048,
+  "when": "2026-09-07 13:30"
+ },
+ "mistral|devstral-2512": {
+  "error": "HTTP 402 {\"detail\":\"Check your subscription on https://admin.mistral.ai/subscription\"}",
+  "latency": 123,
+  "ok": false,
+  "ts": 1786562128,
+  "when": "2026-08-12 22:15"
+ },
+ "mistral|devstral-medium-latest": {
+  "latency": 344,
+  "ok": true,
+  "out": 5,
+  "text": "Готово.",
+  "ts": 1786471388,
+  "when": "2026-08-11 21:03"
+ },
+ "mistral|glm-5-2": {
+  "error": "HTTP 402 {\"detail\":\"Check your subscription on https://admin.mistral.ai/subscription\"}",
+  "latency": 211,
+  "ok": false,
+  "ts": 1786562074,
+  "when": "2026-08-12 22:14"
+ },
+ "mistral|ministral-3b-2512": {
+  "latency": 240,
+  "ok": true,
+  "out": 5,
+  "text": "Готово!",
+  "ts": 1788227687,
+  "when": "2026-09-01 04:54"
+ },
+ "mistral|mistral-large-2512": {
+  "error": "HTTP 403 {\"object\":\"error\",\"message\":\"This model is not available in your subscription tier\",\"type\"",
+  "latency": 123,
+  "ok": false,
+  "ts": 1788227688,
+  "when": "2026-09-01 04:54"
+ },
+ "mistral|mistral-medium-3": {
+  "error": "HTTP 429 {\"object\":\"error\",\"message\":\"Rate limit exceeded\",\"type\":\"rate_limited\",\"param\":null,\"code",
+  "latency": 149,
+  "ok": false,
+  "ts": 1788745431,
+  "when": "2026-09-07 04:43"
+ },
+ "mistral|mistral-medium-3-5": {
+  "error": "HTTP 429 {\"object\":\"error\",\"message\":\"Rate limit exceeded\",\"type\":\"rate_limited\",\"param\":null,\"code",
+  "latency": 139,
+  "ok": false,
+  "ts": 1788777082,
+  "when": "2026-09-07 13:31"
+ },
+ "mistral|mistral-medium-3.5": {
+  "error": "HTTP 429 {\"object\":\"error\",\"message\":\"Rate limit exceeded\",\"type\":\"rate_limited\",\"param\":null,\"code",
+  "latency": 157,
+  "ok": false,
+  "ts": 1788777082,
+  "when": "2026-09-07 13:31"
+ },
+ "nim|deepseek-ai/deepseek-v4-flash-0731": {
+  "error": "slower than 30 s — to the tail of the chain",
+  "latency": 30085,
+  "ok": false,
+  "retried_with": 512,
+  "slow": true,
+  "ts": 1788651543,
+  "when": "2026-09-06 02:39"
+ },
+ "nim|deepseek-ai/deepseek-v4-pro-0813": {
+  "error": "slower than 20 s — to the tail of the chain",
+  "latency": 20167,
+  "ok": false,
+  "slow": true,
+  "ts": 1788790733,
+  "when": "2026-09-07 17:18"
+ },
+ "nim|google/gemma-4-31b-it": {
+  "error": "повільніша за 30 с — у хвіст ланцюжка",
+  "latency": 30102,
+  "ok": false,
+  "slow": true,
+  "ts": 1787881910,
+  "when": "2026-08-28 04:51"
+ },
+ "nim|meta/llama-3.1-70b-instruct": {
+  "latency": 491,
+  "ok": true,
+  "out": 5,
+  "text": "Готово.",
+  "ts": 1787087352,
+  "when": "2026-08-19 00:09"
+ },
+ "nim|meta/llama-3.1-8b-instruct": {
+  "latency": 560,
+  "ok": true,
+  "out": 3,
+  "text": "Да",
+  "ts": 1787087353,
+  "when": "2026-08-19 00:09"
+ },
+ "nim|meta/muse-glimmer-30b": {
+  "latency": 988,
+  "ok": true,
+  "out": 149,
+  "retried_with": 512,
+  "text": "ready",
+  "ts": 1788777109,
+  "when": "2026-09-07 13:31"
+ },
+ "nim|minimaxai/minimax-m3": {
+  "latency": 533,
+  "ok": true,
+  "out": 5,
+  "text": "Готово.",
+  "ts": 1788572719,
+  "when": "2026-09-05 04:45"
+ },
+ "nim|moonshotai/kimi-k2.6": {
+  "error": "HTTP 404 {\"status\":404,\"title\":\"Not Found\",\"detail\":\"Function '23d4f03a-b8a6-4adb-a183-7daa083a09cc",
+  "latency": 269,
+  "ok": false,
+  "ts": 1786471658,
+  "when": "2026-08-11 21:07"
+ },
+ "nim|moonshotai/kimi-k3": {
+  "latency": 15236,
+  "ok": true,
+  "out": 50,
+  "retried_with": 512,
+  "text": "ready",
+  "ts": 1788745452,
+  "when": "2026-09-07 04:44"
+ },
+ "nim|nvidia/nemotron-3-nano-30b-a3b": {
+  "latency": 798,
+  "ok": true,
+  "out": 32,
+  "text": "The user asks in Russian: \"Скажи одне сл",
+  "ts": 1786561742,
+  "when": "2026-08-12 22:09"
+ },
+ "nim|nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": {
+  "latency": 1697,
+  "ok": true,
+  "out": 38,
+  "text": "ready",
+  "ts": 1788777085,
+  "when": "2026-09-07 13:31"
+ },
+ "nim|nvidia/nemotron-3-super-120b-a12b": {
+  "error": "HTTP 503 {\"error\":{\"message\":\"Service temporarily overloaded\",\"type\":\"Service Unavailable\",\"code\":5",
+  "latency": 415,
+  "ok": false,
+  "ts": 1788754971,
+  "when": "2026-09-07 07:22"
+ },
+ "nim|nvidia/nemotron-3-ultra-550b-a55b": {
+  "latency": 22302,
+  "ok": true,
+  "out": 15,
+  "text": "ready",
+  "ts": 1788777107,
+  "when": "2026-09-07 13:31"
+ },
+ "nim|openai/gpt-oss-120b": {
+  "error": "повільніша за 30 с — у хвіст ланцюжка",
+  "latency": 30128,
+  "ok": false,
+  "slow": true,
+  "ts": 1788399911,
+  "when": "2026-09-03 04:45"
+ },
+ "nim|openai/gpt-oss-20b": {
+  "error": "slower than 30 s — to the tail of the chain",
+  "latency": 30099,
+  "ok": false,
+  "slow": true,
+  "ts": 1788659120,
+  "when": "2026-09-06 04:45"
+ },
+ "nim|poolside/laguna-xs-2.1": {
+  "error": "повільніша за 30 с — у хвіст ланцюжка",
+  "latency": 30112,
+  "ok": false,
+  "slow": true,
+  "ts": 1787170706,
+  "when": "2026-08-19 23:18"
+ },
+ "nim|stepfun-ai/step-3.7-flash": {
+  "latency": 7072,
+  "ok": true,
+  "out": 68,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1786575427,
+  "when": "2026-08-13 01:57"
+ },
+ "nim|thinkingmachines/inkling": {
+  "latency": 6769,
+  "ok": true,
+  "out": 490,
+  "retried_with": 512,
+  "text": "Готово.",
+  "ts": 1786561681,
+  "when": "2026-08-12 22:08"
+ },
+ "nim|z-ai/glm-5.2": {
+  "error": "повільніша за 40 с — у хвіст ланцюжка",
+  "latency": 40139,
+  "ok": false,
+  "slow": true,
+  "ts": 1786471272,
+  "when": "2026-08-11 21:01"
+ },
+ "ollama|qwen3:8b": {
+  "latency": 19026,
+  "ok": true,
+  "out": 140,
+  "retried_with": 512,
+  "text": "Ready.",
+  "ts": 1788777081,
+  "when": "2026-09-07 13:31"
+ },
+ "opencode-go|glm-5": {
+  "latency": 3397,
+  "ok": true,
+  "out": 205,
+  "retried_with": 512,
+  "text": "Готово.",
+  "ts": 1787622544,
+  "when": "2026-08-25 04:49"
+ },
+ "opencode-go|glm-5.1": {
+  "latency": 3681,
+  "ok": true,
+  "out": 199,
+  "retried_with": 512,
+  "text": "Готово.",
+  "ts": 1787077487,
+  "when": "2026-08-18 21:24"
+ },
+ "opencode-go|glm-5.2": {
+  "latency": 6187,
+  "ok": true,
+  "out": 148,
+  "retried_with": 512,
+  "text": "Ready",
+  "ts": 1788711340,
+  "when": "2026-09-06 19:15"
+ },
+ "opencode-go|glm-5.3": {
+  "latency": 7226,
+  "ok": true,
+  "out": 125,
+  "retried_with": 512,
+  "text": "Ready",
+  "ts": 1788711357,
+  "when": "2026-09-06 19:15"
+ },
+ "opencode-go|glm-5.3-flash": {
+  "latency": 3056,
+  "ok": true,
+  "out": 111,
+  "retried_with": 512,
+  "text": "Ready",
+  "ts": 1788711348,
+  "when": "2026-09-06 19:15"
+ },
+ "opencode-go|gpt-5.6-luna": {
+  "error": "HTTP 500 {\"type\":\"error\",\"error\":{\"type\":\"error\",\"message\":\"Internal server error\"}}",
+  "latency": 478,
+  "ok": false,
+  "ts": 1788711332,
+  "when": "2026-09-06 19:15"
+ },
+ "opencode-go|grok-4.5": {
+  "error": "HTTP 503 {\"error\":{\"type\":\"server_error\",\"message\":\"Error from provider (Console Go): Upstream requ",
+  "latency": 473,
+  "ok": false,
+  "ts": 1788721980,
+  "when": "2026-09-06 22:13"
+ },
+ "opencode-go|grok-4.6": {
+  "error": "HTTP 401 {\"type\":\"error\",\"error\":{\"type\":\"ModelError\",\"message\":\"Model grok-4.6 is not supported fo",
+  "latency": 445,
+  "ok": false,
+  "ts": 1788711332,
+  "when": "2026-09-06 19:15"
+ },
+ "opencode-go|hy3": {
+  "error": "невідомий сервіс opencode-go",
+  "latency": 0,
+  "ok": false,
+  "ts": 1786487178,
+  "when": "2026-08-12 01:26"
+ },
+ "opencode-go|hy4-preview": {
+  "latency": 4076,
+  "ok": true,
+  "out": 100,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1788486417,
+  "when": "2026-09-04 04:46"
+ },
+ "opencode-go|kimi-k2.5": {
+  "latency": 1183,
+  "ok": true,
+  "out": 32,
+  "text": "The user is asking me to say one word: \"",
+  "ts": 1787077391,
+  "when": "2026-08-18 21:23"
+ },
+ "opencode-go|kimi-k2.7-code": {
+  "latency": 3422,
+  "ok": true,
+  "out": 24,
+  "own_sampling": true,
+  "text": "Ready",
+  "ts": 1788773391,
+  "when": "2026-09-07 12:29"
+ },
+ "opencode-go|kimi-k3": {
+  "latency": 1595,
+  "ok": true,
+  "out": 112,
+  "retried_with": 512,
+  "text": "Ready",
+  "ts": 1788721977,
+  "when": "2026-09-06 22:12"
+ },
+ "opencode-go|mimo-v2-pro": {
+  "error": "HTTP 400 {\"error\":{\"type\":\"server_error\",\"message\":\"Error from provider (Console Go): Upstream requ",
+  "latency": 756,
+  "ok": false,
+  "ts": 1787097932,
+  "when": "2026-08-19 03:05"
+ },
+ "opencode-go|mimo-v2.5": {
+  "latency": 1643,
+  "ok": true,
+  "out": 48,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1787449875,
+  "when": "2026-08-23 04:51"
+ },
+ "opencode-go|mimo-v2.5-pro": {
+  "latency": 1796,
+  "ok": true,
+  "out": 16,
+  "text": "Ready",
+  "ts": 1788721974,
+  "when": "2026-09-06 22:12"
+ },
+ "opencode-go|minimax-m2.5": {
+  "latency": 2566,
+  "ok": true,
+  "out": 55,
+  "retried_with": 512,
+  "text": "Готово.",
+  "ts": 1787077386,
+  "when": "2026-08-18 21:23"
+ },
+ "opencode-go|minimax-m3": {
+  "latency": 1216,
+  "ok": true,
+  "out": 14,
+  "text": "<think>The user asks for one word: \"read",
+  "ts": 1788721973,
+  "when": "2026-09-06 22:12"
+ },
+ "opencode-go|muse-spark-1.2": {
+  "empty": true,
+  "error": "порожня відповідь (finish=None, вихід 32, бюджет 32)",
+  "finish": null,
+  "latency": 2769,
+  "ok": false,
+  "ts": 1787190199,
+  "when": "2026-08-20 04:43"
+ },
+ "opencode-go|muse-spark-1.2-contributor": {
+  "error": "HTTP 403 {\"type\":\"error\",\"error\":{\"type\":\"DataPolicyError\",\"message\":\"This model collects data used",
+  "latency": 428,
+  "ok": false,
+  "ts": 1787449761,
+  "when": "2026-08-23 04:49"
+ },
+ "opencode-go|qwen3.6-plus": {
+  "latency": 2544,
+  "ok": true,
+  "out": 67,
+  "text": "готово",
+  "ts": 1787622539,
+  "when": "2026-08-25 04:48"
+ },
+ "opencode-go|qwen3.7-max": {
+  "latency": 4235,
+  "ok": true,
+  "out": 225,
+  "text": "Готово",
+  "ts": 1788486410,
+  "when": "2026-09-04 04:46"
+ },
+ "opencode-go|qwen3.7-plus": {
+  "latency": 6897,
+  "ok": true,
+  "out": 327,
+  "text": "Готово",
+  "ts": 1788486406,
+  "when": "2026-09-04 04:46"
+ },
+ "opencode-go|qwen3.8-max": {
+  "latency": 2560,
+  "ok": true,
+  "out": 27,
+  "text": "ready",
+  "ts": 1788721980,
+  "when": "2026-09-06 22:13"
+ },
+ "openrouter|deepseek/deepseek-v4-pro": {
+  "latency": 3686,
+  "ok": true,
+  "out": 4,
+  "text": "Готово",
+  "ts": 1786128616,
+  "when": "2026-08-07 21:50"
+ },
+ "openrouter|dots-studio/dots-3-note-preview:free": {
+  "latency": 1660,
+  "ok": true,
+  "out": 84,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1786988099,
+  "when": "2026-08-17 20:34"
+ },
+ "openrouter|google/gemini-3.1-flash-lite": {
+  "latency": 634,
+  "ok": true,
+  "out": 3,
+  "text": "Готово.",
+  "ts": 1787087313,
+  "when": "2026-08-19 00:08"
+ },
+ "openrouter|google/gemini-3.5-flash-lite": {
+  "latency": 731,
+  "ok": true,
+  "out": 2,
+  "text": "Готово",
+  "ts": 1787095901,
+  "when": "2026-08-19 02:31"
+ },
+ "openrouter|google/gemini-3.6-flash": {
+  "latency": 951,
+  "ok": true,
+  "out": 28,
+  "text": "ay one",
+  "ts": 1787095902,
+  "when": "2026-08-19 02:31"
+ },
+ "openrouter|google/gemma-4-26b-a4b-it:free": {
+  "error": "HTTP 429 {\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":{\"raw\":\"google/gemma-4",
+  "latency": 201,
+  "ok": false,
+  "ts": 1788777109,
+  "when": "2026-09-07 13:31"
+ },
+ "openrouter|google/gemma-4-31b-it:free": {
+  "error": "HTTP 429 {\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":{\"raw\":\"google/gemma-4",
+  "latency": 149,
+  "ok": false,
+  "ts": 1788777082,
+  "when": "2026-09-07 13:31"
+ },
+ "openrouter|inclusionai/ling-3.0-flash-fin:free": {
+  "latency": 842,
+  "ok": true,
+  "out": 35,
+  "retried_with": 512,
+  "text": "Ready",
+  "ts": 1788777083,
+  "when": "2026-09-07 13:31"
+ },
+ "openrouter|inclusionai/ling-3.0-flash-sante:free": {
+  "latency": 863,
+  "ok": true,
+  "out": 31,
+  "text": "ready",
+  "ts": 1788754979,
+  "when": "2026-09-07 07:22"
+ },
+ "openrouter|inclusionai/ling-3.0-flash:free": {
+  "error": "HTTP 404 {\"error\":{\"message\":\"This model is unavailable for free. The paid version is available now",
+  "latency": 288,
+  "ok": false,
+  "ts": 1786128612,
+  "when": "2026-08-07 21:50"
+ },
+ "openrouter|liquid/lfm-2.5-2.6b:free": {
+  "error": "HTTP 404 {\"error\":{\"message\":\"No endpoints found for liquid/lfm-2.5-2.6b:free.\",\"code\":404},\"user_i",
+  "latency": 78,
+  "ok": false,
+  "retried_with": 512,
+  "ts": 1787077388,
+  "when": "2026-08-18 21:23"
+ },
+ "openrouter|minimax/minimax-m2.7:free": {
+  "latency": 3445,
+  "ok": true,
+  "out": 93,
+  "retried_with": 512,
+  "text": "ready",
+  "ts": 1788754978,
+  "when": "2026-09-07 07:22"
+ },
+ "openrouter|minimax/minimax-m3:free": {
+  "latency": 1534,
+  "ok": true,
+  "out": 2,
+  "text": "Ready",
+  "ts": 1788777049,
+  "when": "2026-09-07 13:30"
+ },
+ "openrouter|nvidia/nemotron-3-nano-30b-a3b:free": {
+  "latency": 627,
+  "ok": true,
+  "out": 32,
+  "text": "The user asks in Russian: \"Скажи одне сл",
+  "ts": 1787449907,
+  "when": "2026-08-23 04:51"
+ },
+ "openrouter|nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": {
+  "error": "HTTP 429 {\"error\":{\"message\":\"Rate limit exceeded: free-models-per-day-high-balance. \",\"code\":429,\"",
+  "latency": 83,
+  "ok": false,
+  "ts": 1788643099,
+  "when": "2026-09-06 00:18"
+ },
+ "openrouter|nvidia/nemotron-3-super-120b-a12b:free": {
+  "error": "HTTP 429 {\"error\":{\"message\":\"Rate limit exceeded: free-models-per-day-high-balance. \",\"code\":429,\"",
+  "latency": 91,
+  "ok": false,
+  "ts": 1788651842,
+  "when": "2026-09-06 02:44"
+ },
+ "openrouter|nvidia/nemotron-3-ultra-550b-a55b:batch": {
+  "error": "HTTP 404 {\"error\":{\"message\":\"This model is only available through the Batch API. Use the /api/beta",
+  "latency": 91,
+  "ok": false,
+  "ts": 1787008221,
+  "when": "2026-08-18 02:10"
+ },
+ "openrouter|nvidia/nemotron-3-ultra-550b-a55b:free": {
+  "latency": 18398,
+  "ok": true,
+  "out": 23,
+  "text": "Готово",
+  "ts": 1787795157,
+  "when": "2026-08-27 04:45"
+ },
+ "openrouter|nvidia/nemotron-3-ultra-550b-a55b|free": {
+  "error": "невідомий сервіс openrouter|nvidia/nemotron-3-ultra-550b-a55b",
+  "latency": 0,
+  "ok": false,
+  "ts": 1786471223,
+  "when": "2026-08-11 21:00"
+ },
+ "openrouter|openai/gpt-5.6-luna-pro:batch": {
+  "error": "HTTP 404 {\"error\":{\"message\":\"This model is only available through the Batch API. Use the /api/beta",
+  "latency": 289,
+  "ok": false,
+  "ts": 1787008190,
+  "when": "2026-08-18 02:09"
+ },
+ "openrouter|openai/gpt-5.6-luna:batch": {
+  "error": "HTTP 404 {\"error\":{\"message\":\"This model is only available through the Batch API. Use the /api/beta",
+  "latency": 65,
+  "ok": false,
+  "ts": 1787008190,
+  "when": "2026-08-18 02:09"
+ },
+ "openrouter|openai/gpt-5.6-terra-pro:batch": {
+  "error": "HTTP 404 {\"error\":{\"message\":\"This model is only available through the Batch API. Use the /api/beta",
+  "latency": 248,
+  "ok": false,
+  "ts": 1787008190,
+  "when": "2026-08-18 02:09"
+ },
+ "openrouter|openai/gpt-5.6-terra:batch": {
+  "error": "HTTP 404 {\"error\":{\"message\":\"This model is only available through the Batch API. Use the /api/beta",
+  "latency": 73,
+  "ok": false,
+  "ts": 1787008190,
+  "when": "2026-08-18 02:09"
+ },
+ "openrouter|openai/gpt-oss-20b:free": {
+  "latency": 4273,
+  "ok": true,
+  "out": 60,
+  "retried_with": 512,
+  "text": "готово",
+  "ts": 1786129713,
+  "when": "2026-08-07 22:08"
+ },
+ "openrouter|poolside/laguna-s-2.1:free": {
+  "latency": 677,
+  "ok": true,
+  "out": 3,
+  "text": "Ready!",
+  "ts": 1788790733,
+  "when": "2026-09-07 17:18"
+ },
+ "openrouter|poolside/laguna-xs-2.1:free": {
+  "latency": 14016,
+  "ok": true,
+  "out": 154,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1786987919,
+  "when": "2026-08-17 20:31"
+ },
+ "openrouter|qwen/qwen3.5-397b-a17b": {
+  "latency": 8094,
+  "ok": true,
+  "out": 453,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1787008217,
+  "when": "2026-08-18 02:10"
+ },
+ "openrouter|qwen/qwen3.6-plus": {
+  "latency": 2595,
+  "ok": true,
+  "out": 79,
+  "retried_with": 512,
+  "text": "готово",
+  "ts": 1787008221,
+  "when": "2026-08-18 02:10"
+ },
+ "openrouter|qwen/qwen3.7-plus": {
+  "latency": 5252,
+  "ok": true,
+  "out": 263,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1787008198,
+  "when": "2026-08-18 02:09"
+ },
+ "openrouter|qwen/qwen3.8-27b": {
+  "latency": 4186,
+  "ok": true,
+  "out": 60,
+  "retried_with": 512,
+  "text": "Готово",
+  "ts": 1787008275,
+  "when": "2026-08-18 02:11"
+ },
+ "openrouter|stealth/ox-alpha": {
+  "latency": 18231,
+  "ok": true,
+  "out": 53,
+  "retried_with": 512,
+  "text": "готово",
+  "ts": 1787449870,
+  "when": "2026-08-23 04:51"
+ },
+ "openrouter|z-ai/glm-5.2:free": {
+  "error": "HTTP 404 {\"error\":{\"message\":\"This model is unavailable for free. The paid version is available now",
+  "latency": 295,
+  "ok": false,
+  "ts": 1788702231,
+  "when": "2026-09-06 16:43"
+ }
+}

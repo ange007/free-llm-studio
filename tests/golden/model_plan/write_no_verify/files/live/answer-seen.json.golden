@@ -1,0 +1,32 @@
+{
+ "routes": {
+  "gemini/gemini-2.5-flash": 1788791400,
+  "gemini/gemini-3-flash-preview": 1788791400,
+  "gemini/gemini-3.1-flash-lite": 1788791400,
+  "gemini/gemini-3.5-flash": 1788791400,
+  "gemini/gemini-3.5-flash-lite": 1788791400,
+  "gemini/gemma-4-26b-a4b-it": 1788791400,
+  "gemini/gemma-4-31b-it": 1788791400,
+  "groq/openai/gpt-oss-120b": 1788791400,
+  "groq/openai/gpt-oss-20b": 1788791400,
+  "groq/qwen/qwen3.8-27b": 1788791400,
+  "mistral/codestral-2508": 1788791400,
+  "mistral/ministral-3b-2512": 1788791400,
+  "mistral/ministral-8b-2512": 1788791400,
+  "nvidia_nim/meta/muse-glimmer-30b": 1788791400,
+  "nvidia_nim/mistralai/mistral-nemotron": 1788791400,
+  "nvidia_nim/moonshotai/kimi-k3": 1788791400,
+  "nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": 1788791400,
+  "nvidia_nim/nvidia/nemotron-3-super-120b-a12b": 1788791400,
+  "nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b": 1788791400,
+  "nvidia_nim/z-ai/glm-5.3-flash": 1788791400,
+  "ollama_chat/qwen3:4b": 1788791400,
+  "ollama_chat/qwen3:8b": 1788791400,
+  "openrouter/inclusionai/ling-3.0-flash-fin:free": 1788791400,
+  "openrouter/inclusionai/ling-3.0-flash-sante:free": 1788791400,
+  "openrouter/inclusionai/ling-3.0-flash-vl:free": 1788791400,
+  "openrouter/poolside/laguna-s-2.1:free": 1788791400
+ },
+ "version": 1,
+ "written": 1788791400
+}

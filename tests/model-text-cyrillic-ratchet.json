@@ -1,0 +1,21 @@
+{
+ "oh-telegram/bridge.py": {
+  "ask_deadlines": 1,
+  "card_act": 30,
+  "handle": 77,
+  "handle_callback": 28,
+  "nudge_announced": 1,
+  "stuck_recover": 11,
+  "take_reviews": 3
+ },
+ "rigcore/dispatch.py": {
+  "start_conversation": 4
+ },
+ "rigcore/gate/rounds.py": {
+  "pre_review_gate": 1,
+  "round_regression_check": 1
+ },
+ "rigcore/review/escalate.py": {
+  "escalate_implementer": 3
+ }
+}

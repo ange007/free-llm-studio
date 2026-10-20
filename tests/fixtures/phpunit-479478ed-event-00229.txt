@@ -1,0 +1,428 @@
+WARN  Metadata found in doc-comment for method Tests\Feature\Admin\AdminAccessGateTest::test_unauthenticated_request_is_rejected(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\Admin\AdminAccessGateTest::test_regular_user_is_forbidden(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\Billing\WorkFinishDocumentTest::test_work_without_work_data_gets_budget_fallback_documents(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\Billing\WorkFinishDocumentTest::test_work_with_work_data_uses_recorded_lines_not_budget(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\MailTest::registerMailTest(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\PaymentGatewayTest::all_gateways_return_correct_name(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\PaymentGatewayTest::gateways_fall_back_to_manual_when_credentials_are_missing(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\PaymentGatewayTest::gateways_return_redirect_mode_when_test_credentials_are_set(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\PaymentGatewayTest::webhooks_reject_invalid_or_missing_data(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\PaymentGatewayTest::test_credentials_section_is_well_formed(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\PublicApiSurfaceTest::test_public_endpoint_responds_in_expected_shape(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\PublicApiSurfaceTest::test_guarded_endpoint_rejects_unauthenticated(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   WARN  Metadata found in doc-comment for method Tests\Feature\WorkLimitActiveTest::test_завершена_робота_місця_не_займає(). Metadata in doc-comments is deprecated and will no longer be supported in PHPUnit 12. Update your test code to use attributes instead.
+
+   PASS  Tests\Unit\ExampleTest
+  ✓ basic test                                                                                                                                                                                                                                           0.01s
+
+   FAIL  Tests\Feature\Admin\AdminAccessGateTest
+  ⨯ unauthenticated request is rejected with data set #0
+  ⨯ unauthenticated request is rejected with data set #1
+  ⨯ unauthenticated request is rejected with data set #2
+  ⨯ unauthenticated request is rejected with data set #3
+  ⨯ unauthenticated request is rejected with data set #4
+  ⨯ unauthenticated request is rejected with data set #5
+  ⨯ unauthenticated request is rejected with data set #6
+  ⨯ unauthenticated request is rejected with data set #7
+  ⨯ unauthenticated request is rejected with data set #8
+  ⨯ unauthenticated request is rejected with data set #9
+  ⨯ unauthenticated request is rejected with data set #10
+  ⨯ unauthenticated request is rejected with data set #11
+  ⨯ unauthenticated request is rejected with data set #12
+  ⨯ unauthenticated request is rejected with data set #13
+  ⨯ unauthenticated request is rejected with data set #14
+  ⨯ unauthenticated request is rejected with data set #15
+  ⨯ unauthenticated request is rejected with data set #16
+  ⨯ unauthenticated request is rejected with data set #17
+  ⨯ unauthenticated request is rejected with data set #18
+  ⨯ unauthenticated request is rejected with data set #19
+  ⨯ unauthenticated request is rejected with data set #20
+  ⨯ unauthenticated request is rejected with data set #21
+  ⨯ unauthenticated request is rejected with data set #22
+  ⨯ unauthenticated request is rejected with data set #23
+  ⨯ unauthenticated request is rejected with data set #24
+  ⨯ unauthenticated request is rejected with data set #25
+  ⨯ unauthenticated request is rejected with data set #26
+  ⨯ unauthenticated request is rejected with data set #27
+  ⨯ unauthenticated request is rejected with data set #28
+  ⨯ unauthenticated request is rejected with data set #29
+  ⨯ unauthenticated request is rejected with data set #30
+  ⨯ unauthenticated request is rejected with data set #31
+  ⨯ unauthenticated request is rejected with data set #32
+  ⨯ unauthenticated request is rejected with data set #33
+  ⨯ unauthenticated request is rejected with data set #34
+  ⨯ unauthenticated request is rejected with data set #35
+  ⨯ unauthenticated request is rejected with data set #36
+  ⨯ unauthenticated request is rejected with data set #37
+  ⨯ unauthenticated request is rejected with data set #38
+  ⨯ unauthenticated request is rejected with data set #39
+  ⨯ unauthenticated request is rejected with data set #40
+  ⨯ unauthenticated request is rejected with data set #41
+  ⨯ unauthenticated request is rejected with data set #42
+  ⨯ unauthenticated request is rejected with data set #43
+  ⨯ unauthenticated request is rejected with data set #44
+  ⨯ unauthenticated request is rejected with data set #45
+  ⨯ unauthenticated request is rejected with data set #46
+  ⨯ unauthenticated request is rejected with data set #47
+  ⨯ unauthenticated request is rejected with data set #48
+  ⨯ unauthenticated request is rejected with data set #49
+  ⨯ regular user is forbidden with data set #0
+  ⨯ regular user is forbidden with data set #1
+  ⨯ regular user is forbidden with data set #2
+  ⨯ regular user is forbidden with data set #3
+  ⨯ regular user is forbidden with data set #4
+  ⨯ regular user is forbidden with data set #5
+  ⨯ regular user is forbidden with data set #6
+  ⨯ regular user is forbidden with data set #7
+  ⨯ regular user is forbidden with data set #8
+  ⨯ regular user is forbidden with data set #9
+  ⨯ regular user is forbidden with data set #10
+  ⨯ regular user is forbidden with data set #11
+  ⨯ regular user is forbidden with data set #12
+  ⨯ regular user is forbidden with data set #13
+  ⨯ regular user is forbidden with data set #14
+  ⨯ regular user is forbidden with data set #15
+  ⨯ regular user is forbidden with data set #16
+  ⨯ regular user is forbidden with data set #17
+  ⨯ regular user is forbidden with data set #18
+  ⨯ regular user is forbidden with data set #19
+  ⨯ regular user is forbidden with data set #20
+  ⨯ regular user is forbidden with data set #21
+  ⨯ regular user is forbidden with data set #22
+  ⨯ regular user is forbidden with data set #23
+  ⨯ regular user is forbidden with data set #24
+  ⨯ regular user is forbidden with data set #25
+  ⨯ regular user is forbidden with data set #26
+  ⨯ regular user is forbidden with data set #27
+  ⨯ regular user is forbidden with data set #28
+  ⨯ regular user is forbidden with data set #29
+  ⨯ regular user is forbidden with data set #30
+  ⨯ regular user is forbidden with data set #31
+  ⨯ regular user is forbidden with data set #32
+  ⨯ regular user is forbidden with data set #33
+  ⨯ regular user is forbidden with data set #34
+  ⨯ regular user is forbidden with data set #35
+  ⨯ regular user is forbidden with data set #36
+  ⨯ regular user is forbidden with data set #37
+  ⨯ regular user is forbidden with data set #38
+  ⨯ regular user is forbidden with data set #39
+  ⨯ regular user is forbidden with data set #40
+  ⨯ regular user is forbidden with data set #41
+  ⨯ regular user is forbidden with data set #42
+  ⨯ regular user is forbidden with data set #43
+  ⨯ regular user is forbidden with data set #44
+  ⨯ regular user is forbidden with data set #45
+  ⨯ regular user is forbidden with data set #46
+  ⨯ regular user is forbidden with data set #47
+  ⨯ regular user is forbidden with data set #48
+  ⨯ regular user is forbidden with data set #49
+
+   FAIL  Tests\Feature\AdminTariffApproveTest
+  ⨯ адмін підтверджує замовлення і тариф стає чинним
+  ⨯ підтверджене замовлення отримує строк
+  ⨯ адмін може відхилити
+  ⨯ звичайний користувач до адмінських маршрутів не ходить
+
+   FAIL  Tests\Feature\AuthApiTest
+  ⨯ seeders create required auth records
+  ⨯ login via real api route
+  ⨯ access protected route without token
+  ⨯ access protected route with token
+
+   FAIL  Tests\Feature\AuthManualTest
+  ⨯ user can login and access protected route
+
+   FAIL  Tests\Feature\Billing\BillingChecklistTest
+  ⨯ admin approve updates user tariff id
+  ⨯ webhook idempotency duplicate order doesnt crash
+  ⨯ panel data returns tariffs and current
+  ⨯ panel create order returns checkout
+  ⨯ tariff allows feature flag
+  ⨯ admin approve sends notification
+  ⨯ expiry command expires and notifies
+  ⨯ commission config exists
+  ⨯ stripe webhook endpoint activates user and is idempotent
+  ⨯ work finish writes commission on invoice and act
+
+   PASS  Tests\Feature\Billing\PaymentGatewayBindingTest
+  ✓ payment gateway interface resolves from container                                                                                                                                                                                                    0.03s
+
+   FAIL  Tests\Feature\Billing\WorkFinishDocumentTest
+  ⨯ work without work data gets budget fallback documents
+  ⨯ work with work data uses recorded lines not budget
+
+   PASS  Tests\Feature\ExampleTest
+  ✓ basic test                                                                                                                                                                                                                                           0.13s
+
+   FAIL  Tests\Feature\MailTest
+  ⨯ register mail test
+
+   FAIL  Tests\Feature\Middleware\MiddlewareStackTest
+  ⨯ authenticate returns 401 json for unauthenticated api call
+  ⨯ redirect if authenticated sends signed in user to home
+  ⨯ redirect if authenticated lets guest through
+  ⨯ trim strings preserves password whitespace
+  ⨯ verify csrf token has no blanket exceptions
+  ⨯ encrypt cookies has no blanket exceptions
+  ⨯ prevent requests during maintenance has no blanket exceptions
+  ⨯ trust hosts covers only own subdomains
+  ⨯ trust proxies trusts all and reads forwarded headers
+  ⨯ record client context captures first requests agent
+  ⨯ record client context does not overwrite on second call
+  ⨯ security headers are present on public route
+
+   FAIL  Tests\Feature\NotificationLocaleTest
+  ⨯ українцю лист повністю українською
+  ⨯ англомовному той самий лист англійською
+  ⨯ без вибору діє мова застосунку
+  ⨯ вибір мови в панелі запамʼятовується
+
+   FAIL  Tests\Feature\Panel\TariffCheckoutContractTest
+  ⨯ create returns order checkout and change
+  ⨯ create returns manual mode by default
+  ⨯ create returns redirect mode when gateway is configured
+  ⨯ data returns null access until on free tariff
+
+   FAIL  Tests\Feature\Panel\TariffLifecycleWorkflowTest
+  ⨯ tariff orders index endpoint
+
+   FAIL  Tests\Feature\Panel\TariffOrdersDataTest
+  ⨯ tariffs list has localized title and description
+  ⨯ tariffs list localizes for en locale
+  ⨯ current tariff has localized fields
+  ⨯ pending order tariff has localized fields
+  ⨯ description is never missing
+
+   PASS  Tests\Feature\PaymentGatewayTest
+  ✓ all gateways return correct name                                                                                                                                                                                                                     0.03s
+  ✓ gateways fall back to manual when credentials are missing                                                                                                                                                                                            0.02s
+  ✓ gateways return redirect mode when test credentials are set                                                                                                                                                                                          0.06s
+  ✓ webhooks reject invalid or missing data                                                                                                                                                                                                              0.02s
+  ✓ credentials section is well formed                                                                                                                                                                                                                   0.02s
+
+   FAIL  Tests\Feature\PublicApiSurfaceTest
+  ⨯ public endpoint responds in expected shape with data set #0
+  ⨯ public endpoint responds in expected shape with data set #1
+  ⨯ public endpoint responds in expected shape with data set #2
+  ⨯ public endpoint responds in expected shape with data set #3
+  ⨯ public endpoint responds in expected shape with data set #4
+  ⨯ public endpoint responds in expected shape with data set #5
+  ⨯ public endpoint responds in expected shape with data set #6
+  ⨯ public endpoint responds in expected shape with data set #7
+  ⨯ public endpoint responds in expected shape with data set #8
+  ⨯ public endpoint responds in expected shape with data set #9
+  ⨯ guarded endpoint rejects unauthenticated with data set #0
+  ⨯ guarded endpoint rejects unauthenticated with data set #1
+  ⨯ guarded endpoint rejects unauthenticated with data set #2
+  ⨯ guarded endpoint rejects unauthenticated with data set #3
+  ⨯ guarded endpoint rejects unauthenticated with data set #4
+  ⨯ guarded endpoint rejects unauthenticated with data set #5
+  ⨯ guarded endpoint rejects unauthenticated with data set #6
+  ⨯ guarded endpoint rejects unauthenticated with data set #7
+  ⨯ guarded en<response clipped><NOTE>Due to the max output limit, only part of the full response has been shown to you.</NOTE>─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkLimitActiveTest > завершена робота місця не займає with data set "завершено"                                                                                                                                      QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkLimitActiveTest > завершена робота місця не займає with data set "прийнято"                                                                                                                                       QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkLimitActiveTest > завершена робота місця не займає with data set "оплачено"                                                                                                                                       QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkLimitActiveTest > завершена робота місця не займає with data set "скасовано"                                                                                                                                      QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkLimitActiveTest > завершена робота місця не займає with data set "complete (стара назва done)"                                                                                                                    QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkLimitActiveTest > завершена робота місця не займає with data set "invoiced (стара назва accepted)"                                                                                                                QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkLimitActiveTest > нуль означає без межі                                                                                                                                                                           QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkStartTest > на неузгодженому тз робота не стартує                                                                                                                                                                 QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkStartTest > незамкнене тз теж не дає старту                                                                                                                                                                       QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkStartTest > на узгодженому тз старт проходить                                                                                                                                                                     QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkStartTest > зміна тз під час роботи доходить до виконавця                                                                                                                                                         QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\WorkStartTest > поки роботи немає нікого не турбуємо                                                                                                                                                                  QueryException
+  could not find driver (Connection: sqlite, Database: /opt/data/cloud/mega/Domains/vicus/database/database.sqlite, SQL: select exists (select 1 from "main".sqlite_master where name = 'migrations' and type = 'table') as "exists")
+
+  at vendor/laravel/framework/src/Illuminate/Database/Connection.php:838
+    834▕             $exceptionType = $this->isUniqueConstraintError($e)
+    835▕                 ? UniqueConstraintViolationException::class
+    836▕                 : QueryException::class;
+    837▕
+  ➜ 838▕             throw new $exceptionType(
+    839▕                 $this->getNameWithReadWriteType(),
+    840▕                 $query,
+    841▕                 $this->prepareBindings($bindings),
+    842▕                 $e,
+
+
+
+  Tests:    297 failed, 8 passed (78 assertions)
+  Duration: 10.94s

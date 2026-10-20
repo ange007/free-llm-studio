@@ -1,0 +1,91 @@
+{
+ "models": {
+  "-|gpt-4.1": {
+   "at": 1788791400.0,
+   "key": "-",
+   "model": "gpt-4.1",
+   "provider": "github_copilot",
+   "usable": false
+  },
+  "-|gpt-5-mini": {
+   "at": 1788791400.0,
+   "key": "-",
+   "model": "gpt-5-mini",
+   "provider": "github_copilot",
+   "usable": true
+  },
+  "-|kimi-k3": {
+   "at": 1788791400.0,
+   "key": "-",
+   "model": "kimi-k3",
+   "provider": "github_copilot",
+   "usable": true
+  },
+  "GROQ_API_KEY|golden/inherits-tools-g0": {
+   "at": 1788791400.0,
+   "key": "GROQ_API_KEY",
+   "model": "golden/inherits-tools-g0",
+   "provider": "groq",
+   "tools": true,
+   "tools_at": 1788791400.0
+  },
+  "GROQ_API_KEY|golden/inherits-tools-g1": {
+   "at": 1788791400.0,
+   "key": "GROQ_API_KEY",
+   "model": "golden/inherits-tools-g1",
+   "provider": "groq",
+   "tools": true,
+   "tools_at": 1788791400.0
+  },
+  "GROQ_API_KEY|golden/inherits-tools-g2": {
+   "at": 1788791400.0,
+   "key": "GROQ_API_KEY",
+   "model": "golden/inherits-tools-g2",
+   "provider": "groq",
+   "tools": true,
+   "tools_at": 1788791400.0
+  },
+  "NVIDIA_NIM_API_KEY|golden/inherits-tools-2": {
+   "at": 1788791400.0,
+   "key": "NVIDIA_NIM_API_KEY",
+   "model": "golden/inherits-tools-2",
+   "provider": "nim",
+   "tools": false,
+   "tools_at": 1788791400.0
+  },
+  "NVIDIA_NIM_API_KEY|golden/inherits-tools-4": {
+   "at": 1788791400.0,
+   "key": "NVIDIA_NIM_API_KEY",
+   "model": "golden/inherits-tools-4",
+   "provider": "nim",
+   "tools": true,
+   "tools_at": 1788791400.0
+  },
+  "NVIDIA_NIM_API_KEY|golden/inherits-tools-5": {
+   "at": 1788791400.0,
+   "key": "NVIDIA_NIM_API_KEY",
+   "model": "golden/inherits-tools-5",
+   "provider": "nim",
+   "tools": true,
+   "tools_at": 1788791400.0
+  }
+ },
+ "plans": {
+  "-": {
+   "period": 1790087400,
+   "plan": "pro",
+   "probes": 4
+  }
+ },
+ "probes": {
+  "groq": {
+   "day": "2026-09-07",
+   "n": 3
+  },
+  "nim": {
+   "day": "2026-09-07",
+   "n": 3
+  }
+ },
+ "version": 1
+}

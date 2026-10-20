@@ -1,0 +1,45 @@
+{
+ "version": 1,
+ "written": 1788791340,
+ "baskets": {
+  "github_copilot": {
+   "basket": "github_copilot",
+   "billing": "flat",
+   "read_at": 1788791340,
+   "source": "golden fixture",
+   "plan": "pro",
+   "windows": [
+    {
+     "kind": "monthly",
+     "unit": "requests",
+     "limit": 300,
+     "used": 40,
+     "left": 260,
+     "reserve": 90,
+     "reset": 1790087400,
+     "percent": 13.3,
+     "estimated": false
+    }
+   ]
+  },
+  "cohere": {
+   "basket": "cohere",
+   "billing": "free",
+   "read_at": 1788791340,
+   "source": "golden fixture",
+   "plan": null,
+   "windows": [
+    {
+     "kind": "day",
+     "unit": "requests",
+     "limit": 100,
+     "used": 100,
+     "left": 0,
+     "reset": 1788798600,
+     "percent": 100.0,
+     "status": "spent"
+    }
+   ]
+  }
+ }
+}
