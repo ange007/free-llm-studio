@@ -619,7 +619,9 @@ def test_record_returns_each_steps_status_and_a_failed_push_is_a_failure(tmp_pat
 
     got = rs.record(rs.Git(str(repo)), two, one, types.SimpleNamespace(pipe=pipe))
     assert got["installed"] == "ok" and got["main_checkout"] == "ok" and got["ct109"] == two[:7]
-    assert got["push"].startswith("FAILED") and list(rs.record_failures(got)) == ["push"]        # the repo has no origin
+    # the repo has no origin: both pushes fail (installed and main, which follows it), each named
+    assert got["push"].startswith("FAILED") and got["main"].startswith("FAILED push") and list(rs.record_failures(got)) == ["push", "main"]
+    assert _g(repo, "rev-parse", "main").decode().strip() == two                                 # main moved with installed (fast-forward)
     assert _g(repo, "rev-parse", "installed").decode().strip() == two and _g(repo, "rev-parse", "HEAD").decode().strip() == two
     assert rs.finish_record(j.Run(), got, "done") == j.RECORD_FAILED
 

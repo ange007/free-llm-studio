@@ -392,6 +392,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   before is kept: tag `archive/pre-squash` (the old installed tip), `archive/*` tags for branches with work outside it, and
   `refs/archive/agents/*` for 193 agent branches, all on the 105 mirror and in CT 109's test repo (tier tests read old
   commits as fixtures). Task evidence that cites an old sha carries the commit's subject next to it.
+- `main` follows `installed`: the record step fast-forwards it to the shipped commit and pushes it; a `main` with commits the live
+  line lacks is left where it is and said ("not moved").
 
 ### Git mirrors
 - Rule: MEGA syncs project files but excludes `.git` (`-dnG:.git` in `.megaignore`), so git history travels only

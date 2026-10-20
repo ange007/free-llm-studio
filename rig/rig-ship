@@ -2451,6 +2451,15 @@ def record(g, sha, base, tr):
     p = g.run("push", "-q", "origin", "installed", check=False)
     steps["push"] = "ok" if p.returncode == 0 else "FAILED " + p.stderr.decode("utf-8", "replace").strip()
     say("  push origin installed: %s" % steps["push"])
+    # `main` follows the live line (since the 2026-10-20 squash both name one commit); fast-forward only, a diverged main is left and said.
+    if g.run("rev-parse", "-q", "--verify", "refs/heads/main", check=False).returncode == 0:
+        if g.run("merge-base", "--is-ancestor", "main", sha, check=False).returncode == 0:
+            g.run("branch", "-f", "main", sha)
+            p = g.run("push", "-q", "origin", "main", check=False)
+            steps["main"] = "ok" if p.returncode == 0 else "FAILED push: " + p.stderr.decode("utf-8", "replace").strip()
+        else:
+            steps["main"] = "not moved: main has commits the live line has not"
+        say("  branch main -> %s: %s" % (sha[:8], steps["main"]))
     if main_checkout:
         p = subprocess.run(["git", "-C", main_checkout, "reset", "-q", "--mixed", "installed"], stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
