@@ -226,7 +226,7 @@ def silent_minutes(row, now):
     return None if then is None else max(0.0, (now - then) / 60.0)
 
 
-def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=()):
+def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(), answer=None):
     """The state of one room a `/api/dash/rooms` row describes, or None when it is not live and not worth a card.
 
     `{state, next_actor, reason, silent_min, stuck_in_min, live}`. The reason codes are the liveness words: `alive`,
@@ -234,8 +234,10 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
     `gave_up`. `live` is true for a room that is running or waiting for a confirmation, and only for those.
 
     Given the room's `task` (an open task row), the task's own answer decides whenever it is anything but plain
-    `working`: that is what the inbox says about the same task, so the two pages cannot disagree. What this adds
-    is only the liveness of a working room (quiet, stuck).
+    `working`: that is what the inbox says about the same task, so the two pages cannot disagree. `answer` is the
+    inbox's own answer for that task when the caller has it (`inbox.inbox_answer`, which judges the task by its
+    record room, its carried stages and the project's auto-merge): it is used as it is, never judged a second time
+    from this row. What this adds is only the liveness of a working room (quiet, stuck).
     """
     now = time.time() if now is None else now
     limits = limits or DEFAULT_THRESHOLDS
@@ -254,9 +256,11 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
         return out
 
     if task is not None:
-        own = task_state(task, dict(row, room_id=str(row.get("cid") or ""), ask_open=ask_open), open_ids)
+        own = answer or task_state(task, dict(row, room_id=str(row.get("cid") or ""), ask_open=ask_open), open_ids)
         if own["state"] != "working":
-            return done(own["state"], own["reason"]["code"], **own["reason"]["vars"])
+            out = done(own["state"], own["reason"]["code"], **own["reason"]["vars"])
+            out["next_actor"] = own.get("next_actor") or out["next_actor"]      # the task's own (a mergeable task of an auto-merge project is the rig's)
+            return out
 
     if status == "waiting_for_confirmation" or row.get("verdict") == "confirm":
         return done("needs", "asks", what=str(row.get("pending_action") or "")[:120])

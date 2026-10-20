@@ -24,6 +24,7 @@ import rigcore.panel.roomadmission as _roomadmission
 import rigcore.panel.dash_rooms as _dash_rooms
 import rigcore.panel.dash_tables as _dash_tables
 import rigcore.panel.dispatching as _dispatching
+import rigcore.panel.rooms as _rooms
 import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.stores as _stores
 import rigcore.panel.taskrows as _taskrows
@@ -142,7 +143,8 @@ def panel_now():
         {"rooms": _dash_rooms.dash_rooms, "tasks": _dash_tables.dash_tasks, "queues": _dash_tables.dash_queues, "health": _throughput.dash_health,
          "units": _legacy_panel._rigcore_now.failed_units_here, "marks": _throughput.throughput_audit_marks,
          "asks": bridge_asks, "deciding": deciding_now, "automerge": lambda: _legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()),
-         "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1)},
+         "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1),
+         "goals": lambda: _rooms.cause_stores()[0]},           # the goal records, read once per 5 s: the merges auto-merge has scheduled
         _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE))
     return dict(answer, holds=task_holds_listed()) if isinstance(answer, dict) else answer
 

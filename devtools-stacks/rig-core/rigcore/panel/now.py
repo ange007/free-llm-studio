@@ -289,11 +289,14 @@ def shown_row(row):
     return not row["rig_owned"] or row["state"] == "gaveup" or (bool(row["review_of"]) and not row["on_parent"])
 
 
-def room_rows(rooms, now, limits, tasks=None, asks=None, deciding=None):
-    """One row per room worth a card. With the open `tasks`, a room's state is its task's (`states.room_state`
-    asks `task_state`), so the inbox and this page say the same of the same task; a room that is not running and
-    is not its task's latest is an old attempt and is left to the task."""
-    asks = asks or {}
+def room_rows(rooms, now, limits, tasks=None, asks=None, deciding=None, judged=None):
+    """One row per room worth a card. With the open `tasks`, a room's state is its task's, so the inbox and this page say the same of
+    the same task: `judged` is the inbox's own answer per task (`inbox.task_answers`) and is used as it is - judged again here, from the
+    canvas's room row, a stage 0 carried to its last stage read "needs you: merge refused" (that row has no `carried_ok`) and a green
+    branch of an auto-merge project read as the owner's merge, while the inbox said both were the rig's (2026-10-20, pie-js-32). Without
+    `judged`, `states.room_state` asks `task_state`. A room that is not running and is not its task's latest is an old attempt and is left
+    to the task."""
+    asks, judged = asks or {}, judged or {}
     by_cid = {str(r.get("cid") or ""): r for r in rooms if not r.get("review_of")}
     live = _states.speaking_rooms_by_task(rooms)
     index = {}
@@ -307,7 +310,8 @@ def room_rows(rooms, now, limits, tasks=None, asks=None, deciding=None):
         task, ids = index.get((row.get("project") or "", row.get("task")), (None, ()))
         if task is not None and cid != str(_states.task_room(task, row.get("project") or "", live).get("room_id") or ""):
             continue
-        got = _states.room_state(dict(row, deciding=(deciding or {}).get(cid)), now, limits, task, cid in asks, ids)
+        got = _states.room_state(dict(row, deciding=(deciding or {}).get(cid)), now, limits, task, cid in asks, ids,
+                                 answer=judged.get((row.get("project") or "", row.get("task"))) if task is not None else None)
         if got is None:
             continue
         detail = str(row.get("fail_detail") or "")
@@ -331,9 +335,30 @@ def room_rows(rooms, now, limits, tasks=None, asks=None, deciding=None):
     return out
 
 
-def plan_events(files, last, pause, dispatches, marks, now):
-    """"\"Next, as planned\" (what the rig will do by its own clock) and \"Just now\" (what it did in the last hours)."""
-    ahead, recent = [], []
+def scheduled_merges(goals, now):
+    """`[{at, task, project}]`: the automatic merges the bridge has scheduled (`decide.auto_merge_pass`: `automerge_at`, set when every
+    condition passed, the merge `AUTOMERGE_DELAY_MINUTES` later) out of the goal records, soonest first. The panel said "the rig merges it
+    itself" and never when: the owner read a branch waiting its 30 minutes as one nothing happens to (2026-10-20, pie-js-32-s3)."""
+    out = []
+    for row in goals or []:
+        if not isinstance(row, dict) or not row.get("automerge_at") or row.get("automerge_stopped") or row.get("merged"):
+            continue
+        try:
+            at = float(row["automerge_at"])
+        except (TypeError, ValueError):
+            continue
+        if at < now - RECENT_H * 3600:                           # a schedule nobody kept is not a plan
+            continue
+        projects = row.get("projects") or [row.get("project")]
+        out.append({"at": at, "code": "automerge", "vars": {"task": str(row.get("task") or row.get("title") or "")[:160],
+                                                               "project": str((projects or [""])[0] or "")}})
+    return sorted(out, key=lambda r: r["at"])
+
+
+def plan_events(files, last, pause, dispatches, marks, now, merges=()):
+    """"\"Next, as planned\" (what the rig will do by its own clock) and \"Just now\" (what it did in the last hours). `merges` are the
+    automatic merges scheduled (`scheduled_merges`)."""
+    ahead, recent = list(merges or ()), []
     for row in quotas(dict(files, replan={}), now):               # a window that is low or spent is what the rig is waiting on
         if row.get("reset") and float(row["reset"]) > now and row.get("level") in ("warn", "down"):
             ahead.append({"at": float(row["reset"]), "code": "quota_reset", "vars": {"quota": "%s · %s" % (row["provider"], row["kind"])}})
@@ -394,7 +419,9 @@ def now_answer(sources, mirror, autodispatch_dir, now=None):
     limits = _states.room_limits(read_policy(mirror))
     asks = _try(sources, "asks", errors, {})
     deciding = _try(sources, "deciding", errors, {})
-    rows = room_rows(rooms, now, limits, tasks, asks, deciding)
+    # the inbox first: it is the one judgement of every open task, and the room cards below say what it says
+    inbox = _inbox.inbox_answer(tasks, asks, rooms, automerge=_try(sources, "automerge", errors, ()), now=now, deciding=deciding)
+    rows = room_rows(rooms, now, limits, tasks, asks, deciding, judged=_inbox.task_answers(inbox))
     why = lanes_agree(why_line(last, pause, now), sum(1 for r in rows if r["live"]))
     shown = [r for r in rows if shown_row(r)]
     alive = [r for r in shown if r["live"]]
@@ -403,7 +430,6 @@ def now_answer(sources, mirror, autodispatch_dir, now=None):
     stuck = [r for r in shown if r["reason"]["code"] != "review_wait" and (r["status"] == "stuck" or r["reason"]["code"] in ("stuck", "room_stuck"))]
     # the header's "working": a reviewer on a task card counts, the task room waiting on it and a stuck room do not
     doing = [r for r in rows if r["live"] and (shown_row(r) or r["on_parent"]) and r["state"] != "gaveup" and r["reason"]["code"] != "review_wait"]
-    inbox = _inbox.inbox_answer(tasks, asks, rooms, automerge=_try(sources, "automerge", errors, ()), now=now, deciding=deciding)
     return {
         "at": int(now), "errors": errors, "why": why,
         # "live" is the rooms running now and nothing else: the heading, the weather and the badge all read it.
@@ -418,7 +444,8 @@ def now_answer(sources, mirror, autodispatch_dir, now=None):
         "health": health_rows(data, last, why, units, now), "rooms": rows,
         "rig_owned_hidden": sum(1 for r in rows if not shown_row(r)),
         "thresholds": {"quiet_min": limits["quiet_min"], "stuck_min": limits["stuck_min"], "lanes": limits["lanes"]},
-        "plan": plan_events(files, last, pause, _try(sources, "dispatches", errors, []), _try(sources, "marks", errors, []), now),
+        "plan": plan_events(files, last, pause, _try(sources, "dispatches", errors, []), _try(sources, "marks", errors, []), now,
+                            merges=scheduled_merges(_try(sources, "goals", errors, []), now)),
         "queue": dispatch_queue(last, inbox),
         # one entry per provider, the spent ones first (rigcore.panel.allowance: the /providers card reads the same function)
         "quotas": _allowance.blocks(quotas(dict(files, replan={}), now), _read_dict(os.path.join(mirror, "providers-state.json")).get("providers"),

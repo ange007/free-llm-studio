@@ -263,7 +263,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
                               working=(project, row.get("id") or "") in busy or _working.room_active(room)))
             else:
                 rig.append({"project": project, "task": row.get("id") or "", "state": answer["state"], "reason": answer["reason"],
-                            "room": cid})
+                            "next_actor": answer["next_actor"], "room": cid})
                 if row.get("assumptions") and not room.get("room_id"):
                     info.append(_card("assumptions", INFO, row, room, project, answer, now))
                     info[-1]["assumptions"] = list(row["assumptions"])
@@ -282,6 +282,19 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     cards.sort(key=lambda c: (GROUPS.index(c["group"]), -c["waiting_min"], c["id"]))
     groups = {name: sum(1 for c in cards if c["group"] == name) for name in GROUPS}
     return dict({"cards": cards, "info": info, "rig": rig, "closed": closed, "groups": groups}, **counts(cards, rig))
+
+
+def task_answers(answer):
+    """`{(project, task): {state, next_actor, reason}}` out of an `inbox_answer`: the one judgement of every open task, for a page that
+    shows the same tasks another way (the Now page's room cards) and must not judge them a second time. A card is the owner's; a question
+    card whose task is closed (`task_open` false) judges no task."""
+    out = {}
+    for row in (answer or {}).get("rig") or []:
+        out[(row["project"], row["task"])] = {"state": row["state"], "next_actor": row.get("next_actor") or "rig", "reason": row["reason"]}
+    for card in (answer or {}).get("cards") or []:
+        if card.get("task") and card.get("task_open", True):
+            out.setdefault((card["project"], card["task"]), {"state": card["state"], "next_actor": "owner", "reason": card["reason"]})
+    return out
 
 
 def ask_request(asks, cid, choice=None, text=""):
