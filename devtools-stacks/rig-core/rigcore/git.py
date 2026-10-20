@@ -1363,7 +1363,7 @@ def restore_tree_script(repo, path, branch, lock=""):
 if [ -f "$p/.git" ] && git -C "$p" rev-parse HEAD >/dev/null 2>&1; then
   if git -C "$p" symbolic-ref -q HEAD >/dev/null 2>&1; then echo RIG_TREE:healthy; exit 0; fi
   git -C "$p" merge-base --is-ancestor HEAD "refs/heads/$b" 2>/dev/null \
-    || { echo "RIG_TREE:refused:$p is on a detached HEAD that holds commits branch $b lacks"; exit 0; }
+    || { echo "RIG_TREE:refused:it is on a detached HEAD that holds commits branch $b lacks"; exit 0; }
   out=$(git -C "$p" checkout -q "$b" 2>&1) && echo RIG_TREE:reattached \
     || echo "RIG_TREE:refused:detached HEAD, checkout of $b failed: $(printf %s "$out" | tail -n 2 | tr '\n' ' ')"
   exit 0
@@ -1376,10 +1376,10 @@ if [ -e "$p" ] || [ -L "$p" ]; then
     if [ -z "$(find "$p" -mindepth 1 -maxdepth 1 ! -name .git ! -name node_modules 2>/dev/null | head -n 1)" ]; then
       rm -rf "$p/.git"; [ -L "$p/node_modules" ] && rm -f "$p/node_modules"
     else
-      aside="$p.rig-aside-$(date +%s)"; mv "$p" "$aside" || { echo "RIG_TREE:refused:cannot move $p aside"; exit 0; }
+      aside="$p.rig-aside-$(date +%s)"; mv "$p" "$aside" || { echo "RIG_TREE:refused:cannot move it aside"; exit 0; }
     fi
   fi
-  [ -z "$aside" ] && { rmdir "$p" 2>/dev/null || { echo "RIG_TREE:refused:$p holds files that are not a git init skeleton"; exit 0; }; }
+  [ -z "$aside" ] && { rmdir "$p" 2>/dev/null || { echo "RIG_TREE:refused:it holds files that are not a git init skeleton"; exit 0; }; }
 fi
 out=$(git -C "$r" worktree add -f -f "$p" "$b" 2>&1) || { [ -n "$aside" ] && [ ! -e "$p" ] && mv "$aside" "$p"; echo "RIG_TREE:refused:$(printf %s "$out" | tail -n 2 | tr '\n' ' ')"; exit 0; }
 if [ -n "$aside" ]; then
