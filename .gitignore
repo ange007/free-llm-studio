@@ -1,0 +1,78 @@
+# Key material, in every shape it has actually arrived in.
+#
+# This is not a precaution written from imagination: an ssh private key
+# (`devtools-stacks/serverkit-mcp/id_sk`) sat in this tree from 2026-08-04 until 2026-09-10, carried here by
+# `stacks-backup`, and the provider keys sat in `keys.md` from 2026-08-21 until 2026-09-09. Both were in the
+# MEGA account's sync and its version history for that whole time. `rig/publish-audit.py` is the check that
+# found them; this file is the check that keeps them out of a history, where a mistake is permanent.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+id_rsa*
+id_ed25519*
+id_sk*
+*_rsa
+*_ed25519
+*.pub
+keys.md
+authorized_keys
+
+# Backups and one-off scratch. Every patch script in `rig/` writes a `.bak-<slug>` beside the file it
+# changes; those belong on the host that was patched, not in the history of the tool that patched it.
+*.bak
+*.bak-*
+*.orig
+# The scratch directory the convention already names: throwaway probe scripts an agent copies to a host
+# with scp and deletes when done. It was never actually ignored - 50 of them were sitting untracked.
+.scratch/
+*~
+*.b64
+*.tmp
+
+# Throwaway probes. They are written to be deleted after the run, and they carry fake credentials with a
+# deliberately recognisable shape - which is exactly what a secret scanner reports.
+rig/.*probe*.spec.ts
+rig/.*probe*.mjs
+
+# Rebuildable or huge.
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+dist/
+build/
+coverage/
+.playwright-mcp/
+playwright-report/
+test-results/
+*.log
+
+# Editors and desktops. (This file replaced a 591-byte version written on 2026-09-05 which was overwritten
+# rather than extended; the entries below are the ordinary ones it would have carried. The old text is still
+# in the MEGA account's version history if anything specific is missed.)
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# the model-plan golden test records files the planner writes, backups included (tests/test_model_plan_golden.py)
+!tests/golden/model_plan/**
+
+# Rig-written state in the devtools mirror (rewritten by the rig; rig-mirror-drift counts these as rolling)
+devtools-stacks/litellm/cloudflare-credits.json
+devtools-stacks/litellm/openrouter-credits.json
+devtools-stacks/litellm/model-limits.json
+devtools-stacks/litellm/plan-membership.json
+devtools-stacks/litellm/quota-replan.json
+devtools-stacks/litellm/quota-state.json
+devtools-stacks/litellm/units-gateway.txt
+# The gateway's installed registry, carried into the mirror by litellm-usage-push for the panel to read; the tracked one is core/litellm/providers-registry.json
+devtools-stacks/litellm/providers-registry.json

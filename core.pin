@@ -1,0 +1,3 @@
+commit bbfdc5dd8a52f40528f0a281c487ffdf8d4f54c9
+tree 5c292ddafe5f60117d5ec490039b00c672d99e7a
+subject model-plan: tools_direct_shown lives with its one reader (eligibility); evidence is back under the size limit; FLOWS names lanes_if_measured as a reader of TOOLS_OPTIONAL_TIERS

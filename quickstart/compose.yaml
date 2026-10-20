@@ -1,0 +1,94 @@
+# One machine, no mirror, no application host — the smallest thing that works.
+#
+# The full rig is three machines and restores itself from a configuration mirror. That is right once it
+# is running and wrong as a first step: nobody has a mirror before they have a rig. This file is the
+# other end — docker, one host, three containers, and the agent editing files in a directory you choose.
+#
+#   cp .env.example .env && $EDITOR .env      # bot token, chat id, one provider key
+#   docker compose up -d
+#   docker compose logs -f oh-telegram        # wait for "вебхук: слухаю порт 8099"
+#
+# What you get: an agent you drive from a Telegram topic, on free models, editing ${PROJECTS_ROOT}.
+# What you do not get, and would have to add from SETUP-NEW-RIG.md: running tests on a separate
+# application host (ServerKit), the configuration mirror, the watchers, dev-domain monitoring.
+services:
+
+  litellm:
+    # On the full rig this runs as a uv tool under systemd; in docker it is one container and the
+    # prisma trap from SETUP-NEW-RIG 4a-2 does not exist, because the image already carries it.
+    image: ghcr.io/berriai/litellm:main-stable
+    container_name: litellm
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
+      # Only the providers you actually have keys for need to be set; the config below skips the rest.
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - NVIDIA_NIM_API_KEY=${NVIDIA_NIM_API_KEY:-}
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+    volumes:
+      - ./litellm.config.yaml:/app/config.yaml:ro
+    networks: [rig]
+
+  agent-canvas:
+    image: ghcr.io/openhands/agent-canvas:latest
+    container_name: agent-canvas
+    restart: unless-stopped
+    # A generous ceiling so a runaway conversation dies by itself instead of pushing the bridge into swap.
+    mem_limit: 8g
+    ports:
+      # Bound to localhost on purpose: this API creates conversations and runs commands.
+      # Put it behind a reverse proxy with auth before exposing it anywhere.
+      - 127.0.0.1:8000:8000
+    environment:
+      - OH_CONVERSATION_WORKTREE_ROOT=/workspace/.worktrees
+      # Events are pushed to the bridge instead of being polled for. Measured on the full rig:
+      # polling was 98% of the API load and up to seconds of delay.
+      - OH_WEBHOOKS=[{"base_url":"http://oh-telegram:8099/hook","headers":{"X-Bridge-Token":"${WEBHOOK_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
+      - OH_MAX_CONCURRENT_RUNS=${MAX_CONCURRENT_RUNS:-2}
+      - OH_SECRET_KEY=${OH_SECRET_KEY}
+      - LOCAL_BACKEND_API_KEY=${LOCAL_BACKEND_API_KEY}
+      # Projects belong to another uid, so git refuses to read them without safe.directory. The file
+      # lives in mounted state, so it survives recreating the container.
+      - GIT_CONFIG_GLOBAL=/home/openhands/.openhands/gitconfig
+    volumes:
+      - ./state/canvas:/home/openhands/.openhands
+      # Your code. `/workspace` is the canonical name — skills, plans and project AGENTS.md all use it.
+      - ${PROJECTS_ROOT}:/workspace
+      # The UI's workspace picker reads /projects and there is no variable for it.
+      - ${PROJECTS_ROOT}:/projects
+      # An empty read-only .git over the root: canvas runs `git init` in a conversation's working
+      # directory, and a conversation without its own tree would otherwise create a repository in the
+      # root of your projects — which then answers `git` questions instead of the project itself.
+      - ./state/no-git:/workspace/.git:ro
+    networks: [rig]
+
+  oh-telegram:
+    # Built from the bridge in this repository: devtools-stacks/oh-telegram.
+    build: ../devtools-stacks/oh-telegram
+    container_name: oh-telegram
+    restart: unless-stopped
+    depends_on: [agent-canvas]
+    environment:
+      - TG_BOT_TOKEN=${TG_BOT_TOKEN}
+      # Empty lets nobody in — that is the default on purpose. Get your id with /id to the bot.
+      - TG_ALLOWED_CHATS=${TG_ALLOWED_CHATS}
+      - CANVAS_URL=http://agent-canvas:8000
+      - CANVAS_SESSION_KEY=${LOCAL_BACKEND_API_KEY}
+      - LITELLM_URL=http://litellm:4000
+      - LITELLM_KEY=${LITELLM_MASTER_KEY}
+      - WEBHOOK_TOKEN=${WEBHOOK_TOKEN}
+      # Polling is the safety net behind the webhooks, not the way news arrives.
+      - POLL_RUNNING=12
+      - POLL_SECONDS=20
+      - POLL_IDLE=30
+      - POLL_DONE=30
+      - CANVAS_PROJECT_ROOT=/workspace
+    volumes:
+      - ./state/bridge:/app/data
+    networks: [rig]
+
+networks:
+  rig:
+    driver: bridge

@@ -1,0 +1,559 @@
+#!/usr/bin/env python3
+"""Measure models at the size we actually work at, because at 200 tokens every model looks fast.
+
+Tonight's evidence: GLM-5.2 through Mistral benched at 0.53 s per solved task on tiny prompts — the best number in the
+table — and then took 250 to 280 seconds per call at 60k input, because the provider answers 429 and LiteLLM retries
+until one gets through. Sixty-four rate-limit events for fourteen completed calls. A model chosen on small-prompt speed
+is chosen on a number that does not exist in production.
+
+So this sends a real payload: actual project files concatenated to the target size, with one question whose answer is
+checkable from the text (a line count). What gets recorded per route is what matters at size — did it answer, how long
+it took, and whether the answer was right. Three attempts, because one rate-limited call is noise and three in a row is
+a verdict.
+
+Results go to /etc/litellm/bench-big.json, keyed `provider|model` like the small bench, and `model-plan` prefers them
+when scoring speed.
+"""
+import argparse
+import datetime
+import glob
+import io
+import json
+import os
+import re
+import subprocess
+import statistics
+import sys
+import time
+import urllib.error
+import urllib.request
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+OUT = "/etc/litellm/bench-big.json"
+PROJECTS = "/mnt/mega"
+ENDPOINTS_FROM = "/usr/local/bin/model-probe"
+TARGET_CHARS = 120000            # ~30k tokens: the size we actually work at
+
+
+def endpoints():
+    """Reuse the prober's table so a provider is configured in exactly one place.
+
+    Asked for, not parsed: the prober builds its table from the provider registry at runtime, and the regex
+    below can only see the entries typed into its source - which is why a provider that the registry knows
+    about answered `unknown service` here.
+    """
+    spec = {}
+    try:
+        printed = subprocess.check_output([sys.executable, ENDPOINTS_FROM, "--endpoints"],
+                                          stderr=subprocess.DEVNULL, timeout=60)
+        table = json.loads(printed.decode("utf-8"))
+        for name, pair in table.items():
+            if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                spec[name] = (pair[0], pair[1])
+        if spec:
+            return spec
+    except Exception:                                             # noqa: BLE001 - fall back to the regex
+        spec = {}
+    body = io.open(ENDPOINTS_FROM, encoding="utf-8").read()
+    block = re.search(r"ENDPOINTS = \{(.*?)\n\}", body, re.DOTALL)
+    if not block:
+        return spec
+    for name, url, keyvar in re.findall(r'"([^"]+)":\s*\(\s*"([^"]+)",\s*"([^"]*)"', block.group(1)):
+        spec[name] = (url, keyvar)
+    return spec
+
+
+def key(name):
+    if not name:
+        return ""
+    if os.environ.get(name):
+        return os.environ[name]
+    try:
+        for line in io.open("/etc/litellm/.env", encoding="utf-8"):
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def payload():
+    """~30k tokens of code-like text with counted separators, so the answer is checkable and the size is real."""
+    block = """<?php
+
+namespace App\\Http\\Controllers\\Api\\Panel;
+
+use App\\Http\\Controllers\\BaseController;
+use Foundation\\Http\\Requests\\ApiRequest;
+use Illuminate\\Http\\JsonResponse;
+
+class SampleController extends BaseController
+{
+    public function index(ApiRequest $request): JsonResponse
+    {
+        $data = $request->validate(['id' => 'required|integer']);
+        $items = Sample::where('owner_id', $data['id'])
+            ->with(['related:id,title,price'])
+            ->orderBy('created_at')
+            ->get(['id', 'identifier', 'title', 'price']);
+
+        return new SuccessJsonResponse(['items' => $items]);
+    }
+
+    public function store(ApiRequest $request): JsonResponse
+    {
+        // title/description are stored as {en, uk} json — resolve to the UI locale before sending
+        $payload = $request->validate(['title' => 'required|array', 'price' => 'required|numeric']);
+        $item = Sample::create($payload);
+
+        return new InsertJsonResponse($item->id);
+    }
+}
+"""
+    chunks, count = [], 0
+    while sum(len(c) for c in chunks) < TARGET_CHARS:
+        count += 1
+        chunks.append("\n\n===== file_%03d.php =====\n" % count)
+        chunks.append(block)
+    text = "".join(chunks)
+    # trim to size on a block boundary so the separator count stays honest
+    while len(text) > TARGET_CHARS and count > 1:
+        cut = text.rfind("\n\n===== file_")
+        text = text[:cut]
+        count -= 1
+    question = ("\n\nQuestion: how many times does the separator line starting with "
+                "\"===== file_\" appear in the text above? Answer with the number only, no words.")
+    return text + question, str(count)
+
+
+def ask(url, keyvar, model, prompt, timeout):
+    # 24 tokens would be enough for "118", but models with mandatory reasoning spend the budget on it
+    # and the answer is cut off — then the bench measures the output ceiling, not attention to context.
+    body = {"model": model, "max_tokens": 400,
+            "messages": [{"role": "user", "content": prompt}]}
+    headers = {"Content-Type": "application/json", "User-Agent": "context-bench/1.0"}
+    api_key = key(keyvar)
+    if keyvar:
+        if not api_key:
+            return None, 0, "no key %s" % keyvar
+        headers["Authorization"] = "Bearer " + api_key
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
+    start = time.time()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            data = json.load(response)
+        took = time.time() - start
+        text = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        return text, took, None
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")[:120]
+        except Exception:                                    # noqa: BLE001
+            detail = ""
+        return None, time.time() - start, "HTTP %s %s" % (e.code, " ".join(detail.split())[:80])
+    except Exception as e:                                   # noqa: BLE001 - a failure is the result
+        return None, time.time() - start, str(e)[:90]
+
+
+
+CONFIG = "/etc/litellm/config.yaml"
+TIER_NAMES = {"plan", "plan-paid", "code", "review", "reasoning", "fast", "bulk"}
+PREFIX_TO_PROVIDER = {
+    "nvidia_nim": "nim", "gemini": "google", "groq": "groq", "mistral": "mistral",
+    "openrouter": "openrouter", "ollama": "ollama", "ollama_chat": "ollama", "openai": "opencode-go",
+}
+
+
+def routes_from_config():
+    """Every distinct provider:model the live tier chains point at — measured as production calls it."""
+    found, alias = [], None
+    seen = set()
+    for line in io.open(CONFIG, encoding="utf-8"):
+        stripped = line.strip()
+        if stripped.startswith("- model_name:"):
+            name = stripped.split(":", 1)[1].strip()
+            # Only what actually serves the tiers: each tier's primary and its first two fallbacks.
+            base = re.sub(r"-fb[0-9]+$", "", name)
+            step = re.search(r"-fb([0-9]+)$", name)
+            alias = name if (base in TIER_NAMES and (not step or int(step.group(1)) <= 2)) else None
+        elif stripped.startswith("model:") and alias:
+            route = stripped.split(":", 1)[1].strip()
+            alias = None
+            if "/" not in route:
+                continue
+            prefix, _, model = route.partition("/")
+            provider = PREFIX_TO_PROVIDER.get(prefix)
+            if not provider or provider == "ollama":
+                continue
+            pair = "%s:%s" % (provider, model)
+            if pair not in seen:
+                seen.add(pair)
+                found.append(pair)
+    return found
+
+
+TOOL_ASK = ("In the file /workspace/app/Sample.php replace the line 'old value' with 'new value'. "
+            "Use the edit_file tool — as an actual tool call, not as text.")
+
+TOOL_SCHEMA = [{
+    "type": "function",
+    "function": {
+        "name": "edit_file",
+        "description": "Replace a line in a file.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "enum": ["view", "create", "str_replace"]},
+                "path": {"type": "string", "description": "An absolute path"},
+                "old_str": {"type": "string", "description": "The line being replaced"},
+            },
+            "required": ["command", "path", "old_str"],
+        },
+    },
+}]
+
+
+SYSTEM_NUDGE = ("You are an engineering agent. Actions happen only through the tools provided: to change a file, "
+                "return a tool call with every required field rather than a description of what you would do.")
+
+
+
+
+TRANSIENT = ("429", "rate limit", "quota", "resource exhausted", "timed out", "timeout",
+             "503", "502", "504", "temporarily", "too many requests", "connection")
+
+
+def transient(note):
+    """An error about availability, not about ability: such a run disproves nothing."""
+    text = str(note or "").lower()
+    return any(mark in text for mark in TRANSIENT)
+
+
+def merge_record(previous, fresh):
+    """Keep the knowledge already gained when a new run could not get any.
+
+    The store used to treat the latest run as the truth. For an unstable platform it is the opposite: one timeout
+    erased a measured 2.6 s and a correct call, and the model dropped out of every tier until the next good run.
+    """
+    if not previous:
+        return fresh
+    merged = dict(previous)
+    merged["last_checked"] = fresh.get("when")
+    answered = bool(fresh.get("big_ok"))
+    # A run that made no attempt at all (`--tools-only`, tries=0) is not a verdict about size: its zeros used
+    # to overwrite a measured 1/1 and the latency, and the model looked unchecked. Zero attempts is not a failure.
+    tried_size = bool(fresh.get("big_tries"))
+    if tried_size and (answered or not transient(fresh.get("big_error"))):
+        for field in ("big_ok", "big_tries", "big_correct", "big_latency", "big_worst",
+                      "big_error", "chars", "when"):
+            if field in fresh:
+                merged[field] = fresh[field]
+    elif tried_size:
+        merged["last_error"] = fresh.get("big_error")
+    # A tool-call verdict is written only when attempts actually happened.
+    verdict, note = fresh.get("tools_ok"), fresh.get("tools_note")
+    if verdict is None and transient(note):
+        merged["tools_last_error"] = note
+    else:
+        for field in ("tools_ok", "tools_note", "tools_rate", "tools_forced"):
+            if field in fresh:
+                merged[field] = fresh[field]
+        if verdict is False and transient(note):
+            # "0/3, and the forced attempt died with a 429" is not a verdict on the model, it is a spent quota.
+            merged["tools_ok"] = previous.get("tools_ok")
+            merged["tools_rate"] = previous.get("tools_rate")
+            merged["tools_note"] = "%s (the previous verdict was kept: the attempts hit a limit)" % note
+    return merged
+
+def tools_rate(note):
+    """The share of successful calls from the measurements, 0..1 — the planner ranks by this, not by yes/no."""
+    text = str(note or "")
+    if "tool_choice=required" in text:
+        return 0.34                                        # only works when forced: worse than doing it unprompted
+    match = re.search(r"\b(\d)/(\d)\b", text)
+    if match and int(match.group(2)):
+        return round(int(match.group(1)) / float(match.group(2)), 2)
+    return None
+
+def tool_call_ok(url, keyvar, model, timeout):
+    """Well-formed tool call? Plain attempt first, then one with a system prompt — the agent always sends one.
+
+    Judging a bare user message punished models that work in our loop: OpenHands prefixes every request with a system
+    prompt about the tools. The verdict is the better of the two attempts; needing the second one is worth remembering,
+    not worth a veto.
+    """
+    # Three attempts, each the way our agent asks — with the system prompt about tools. One attempt
+    # measures a coin toss: minimax-m3 returned prose today, landed in the ban list, and made a correct
+    # call on the very next request. Gemma did the opposite. So the share matters, not the single fact.
+    results, notes, unknown = [], [], None
+    for _ in range(3):
+        ok, note = _tool_attempt(url, keyvar, model, timeout, system=SYSTEM_NUDGE)
+        if ok is None:
+            unknown = note                                  # no key, 404, a limit — none of these is a verdict
+            break
+        results.append(bool(ok))
+        if note:
+            notes.append(note)
+    if unknown is not None and not results:
+        return None, unknown
+    if not results:
+        return None, "could not ask"
+
+    hits = sum(1 for r in results if r)
+    rate = "%d/%d" % (hits, len(results))
+    if hits == len(results):
+        return True, rate
+    if hits:
+        return True, "%s — unstable (%s)" % (rate, "; ".join(notes[:2]))
+    # Not one unprompted call: the question remains whether it can at all, or only when asked directly.
+    forced, forced_note = _tool_attempt(url, keyvar, model, timeout, system=SYSTEM_NUDGE, forced=True)
+    if forced:
+        return True, "0/3 unprompted, but with tool_choice=required — a correct call"
+    if forced is None:
+        # The provider would not let us ask — that is not the model's answer. Measured 2026-09-04: OpenCode
+        # returns 400 "tool_choice does not support being set to required or object in thinking mode", i.e.
+        # forcing is unavailable for EVERY model with a thinking mode. A veto for that would record a
+        # gateway restriction as the model's defect: qwen3.7-plus got "cannot call tools" that way, while over
+        # five attempts it calls 3/5 (and always with the right fields when it does).
+        return None, "0/3 unprompted; forcing unavailable: %s" % (forced_note or "no answer")
+    return False, "0/3: %s; forced: %s" % ("; ".join(notes[:2]), forced_note or "also no")
+
+
+def _google_native_tool(model, timeout, system=None, forced=False):
+    """Google through its native generateContent — the path LiteLLM actually takes.
+
+    Google's OpenAI-compatible gateway answers the same requests with prose, while the native one returns a correct functionCall.
+    We measured the gateway while working through the native one, so the "cannot call tools" verdict was about the wrong route.
+    """
+    api_key = key("GEMINI_API_KEY")
+    if not api_key:
+        return None, "no key"
+    url = ("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
+           % (model, api_key))
+    body = {"contents": [{"role": "user", "parts": [{"text": TOOL_ASK}]}],
+            "tools": [{"functionDeclarations": [{
+                "name": "edit_file",
+                "description": "Replace a line in a file",
+                "parameters": {"type": "OBJECT",
+                               "properties": {"command": {"type": "STRING"},
+                                              "path": {"type": "STRING"},
+                                              "old_str": {"type": "STRING"}},
+                               "required": ["command", "path", "old_str"]}}]}]}
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    if forced:
+        body["toolConfig"] = {"functionCallingConfig": {"mode": "ANY"}}
+    request = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as e:
+        return None, "HTTP %s %s" % (e.code, " ".join(e.read().decode("utf-8", "replace")[:80].split()))
+    except Exception as e:                                   # noqa: BLE001
+        return None, str(e)[:70]
+    parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+    call = next((p["functionCall"] for p in parts if "functionCall" in p), None)
+    if not call:
+        return False, "no call, only text"
+    args = call.get("args") or {}
+    missing = [f for f in ("command", "path", "old_str") if not args.get(f)]
+    if missing:
+        return False, "missing fields: %s" % ", ".join(missing)
+    return True, ""
+
+
+def _tool_attempt(url, keyvar, model, timeout, system=None, forced=False):
+    if "generativelanguage.googleapis.com" in str(url):
+        return _google_native_tool(model, timeout, system=system, forced=forced)
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": TOOL_ASK})
+    body = {
+        "model": model,
+        "max_tokens": 300,
+        "tools": TOOL_SCHEMA,
+        "messages": messages,
+    }
+    if forced:
+        body["tool_choice"] = "required"
+    headers = {"Content-Type": "application/json", "User-Agent": "context-bench/1.0"}
+    api_key = key(keyvar)
+    if keyvar:
+        if not api_key:
+            return None, "no key"
+        headers["Authorization"] = "Bearer " + api_key
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")[:200]
+        except Exception:                                    # noqa: BLE001
+            detail = ""
+        flat = " ".join(detail.split())
+        # "Function id …" is a complaint about the shape of an identifier this bench composes, not about the
+        # model: in real work LiteLLM composes those ids. A veto for such a 400 would be a veto for our own formatting.
+        if e.code == 400 and "function id" in flat.lower():
+            return None, "our tool-id format did not suit the service"
+        return None, "HTTP %s %s" % (e.code, flat[:60])
+    except Exception as e:                                   # noqa: BLE001
+        return None, str(e)[:70]
+
+    message = ((data.get("choices") or [{}])[0].get("message") or {})
+    calls = message.get("tool_calls") or []
+    if not calls:
+        return False, "no call, only text"
+    call = (calls[0] or {}).get("function") or {}
+    if call.get("name") != "edit_file":
+        return False, "a different name: %s" % str(call.get("name"))[:30]
+    try:
+        args = json.loads(call.get("arguments") or "{}")
+    except ValueError:
+        return False, "the arguments are not JSON"
+    missing = [f for f in ("command", "path", "old_str") if not args.get(f)]
+    if missing:
+        return False, "missing fields: %s" % ", ".join(missing)
+    if args.get("command") not in ("view", "create", "str_replace"):
+        return False, "command outside the enumeration: %s" % str(args.get("command"))[:30]
+    return True, ""
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("routes", nargs="*", help="service:model; by default the tiers' current primaries")
+    parser.add_argument("--tries", type=int, default=3)
+    parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument("--tools-only", action="store_true",
+                        help="the tool-call check only: three small requests, no 30k")
+    parser.add_argument("--from-config", action="store_true",
+                        help="take the routes from the live config.yaml")
+    parser.add_argument("--stale", type=int, default=0, metavar="DAYS",
+                        help="only routes whose record is undated or older than DAYS, oldest first")
+    parser.add_argument("--limit", type=int, default=0, metavar="N",
+                        help="measure at most N routes (with --stale, the N oldest)")
+    args = parser.parse_args()
+
+    if args.tools_only:
+        # A 30k measurement spends the very quota we are measuring: at Gemini there are twenty a day.
+        # For the call check three small requests are enough.
+        args.tries = 0
+    spec = endpoints()
+    if args.from_config:
+        routes = routes_from_config()
+    else:
+        routes = args.routes or [
+            "mistral:glm-5-2", "nim:nvidia/nemotron-3-nano-30b-a3b", "nim:minimaxai/minimax-m3",
+            "groq:openai/gpt-oss-120b", "google:gemini-3.5-flash", "mistral:codestral-2508",
+    ]
+    if args.stale or args.limit:
+        # Oldest first, and "never measured" is older than any date. The store is read here as well as
+        # below, which is cheap and keeps the selection honest about what is already known.
+        known = {}
+        if os.path.exists(OUT):
+            try:
+                known = json.load(io.open(OUT, encoding="utf-8"))
+            except (OSError, ValueError):
+                known = {}
+
+        def age_of(route):
+            provider, _, model = route.partition(":")
+            record = known.get("%s|%s" % (provider, model)) or {}
+            when = str(record.get("last_checked") or record.get("when") or "")[:10]
+            if not when:
+                return 10 ** 6                                    # never measured: the oldest thing there is
+            try:
+                seen = datetime.date.fromisoformat(when)
+            except ValueError:
+                return 10 ** 6
+            return (datetime.date.today() - seen).days
+
+        picked = sorted(((age_of(route), route) for route in routes), key=lambda row: -row[0])
+        if args.stale:
+            picked = [row for row in picked if row[0] >= args.stale]
+        if args.limit:
+            picked = picked[:args.limit]
+        routes = [route for _age, route in picked]
+        print("%d route(s) whose measurement is %s%s"
+              % (len(routes), ("%d days old or more" % args.stale) if args.stale else "the oldest",
+                 (", at most %d this run" % args.limit) if args.limit else ""))
+        for age, route in picked:
+            print("   %-40s %s" % (route[:40], "never measured" if age >= 10 ** 6 else "%d days" % age))
+        if not routes:
+            print("nothing is that stale - the measurements are current")
+            return 0
+
+    prompt, expected = payload()
+    print("payload: %d characters (~%d tokens), the correct answer: %s"
+          % (len(prompt), len(prompt) // 4, expected))
+    print()
+    print("%-34s %6s %8s %8s %6s %s" % ("route", "passed", "median", "max", "exact", "failures"))
+
+    store = {}
+    if os.path.exists(OUT):
+        try:
+            store = json.load(io.open(OUT, encoding="utf-8"))
+        except (OSError, ValueError):
+            store = {}
+
+    for route in routes:
+        provider, _, model = route.partition(":")
+        if provider not in spec:
+            print("%-34s unknown service" % route[:34])
+            continue
+        url, keyvar = spec[provider]
+        times, wrong, errors = [], 0, []
+        for _ in range(args.tries):
+            text, took, err = ask(url, keyvar, model, prompt, args.timeout)
+            if err:
+                errors.append(err)
+                continue
+            times.append(took)
+            if expected not in (text or ""):
+                wrong += 1
+        ok = len(times)
+        median = statistics.median(times) if times else 0
+        worst = max(times) if times else 0
+        correct = ok - wrong
+        print("%-34s %d/%-4d %7.1fs %7.1fs %5s %s"
+              % (route[:34], ok, args.tries, median, worst,
+                 "%d/%d" % (correct, ok) if ok else "—",
+                 (errors[0][:34] if errors else "")))
+        tools_ok, tools_note = tool_call_ok(url, keyvar, model, args.timeout)
+        print("%-34s tool call: %s" % ("", "ok" if tools_ok else (tools_note or "did not work")))
+        key = "%s|%s" % (provider, model)
+        previous = store.get(key) or {}
+        fresh = {
+            "tools_ok": tools_ok, "tools_note": tools_note or None,
+            "tools_forced": bool(tools_note and "tool_choice=required" in tools_note) or None,
+            "tools_rate": tools_rate(tools_note),
+            "big_latency": int(median * 1000) if times else None,
+            "big_worst": int(worst * 1000) if times else None,
+            "big_ok": ok, "big_tries": args.tries, "big_correct": correct,
+            "big_error": errors[0][:120] if errors else None,
+            "chars": len(prompt),
+            "when": time.strftime("%Y-%m-%d %H:%M"),
+        }
+        store[key] = merge_record(previous, fresh)
+
+    io.open(OUT, "w", encoding="utf-8").write(json.dumps(store, ensure_ascii=False, indent=1, sort_keys=True))
+    print()
+    print("wrote: %s" % OUT)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

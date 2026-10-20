@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "rig-ops": {
+      "command": "wsl",
+      "args": [
+        "-e",
+        "bash",
+        "-lc",
+        "~/.local/bin/uv run --script ~/Domains/free-llm/rig/mcp/rig_ops.py"
+      ]
+    }
+  }
+}

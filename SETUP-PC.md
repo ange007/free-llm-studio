@@ -1,0 +1,272 @@
+# Coding agents on a workstation, through the rig's gateway
+
+The gateway is not only for the canvas. It answers **both** protocols on one port, so a coding agent on a
+laptop can use the same measured routing, the same daily-allowance guards and the same dashboard as the
+rooms - with nothing installed locally:
+
+| what the client speaks | endpoint | how it authenticates |
+|---|---|---|
+| Anthropic (Claude Code, Claude-compatible clients) | `http://192.168.1.162:4000/v1/messages` | `x-api-key` or `ANTHROPIC_AUTH_TOKEN` |
+| OpenAI (opencode, Codex, Cline, Continue, Aider, Zed) | `http://192.168.1.162:4000/v1` | `Authorization: Bearer …` |
+
+Measured on 2026-09-08 from a different host, with a workstation key:
+
+```
+anthropic 200  {"type":"message","role":"assistant","model":"claude-sonnet-5", …}
+openai    200  models visible to the key: 15
+plan-paid 403  key not allowed to access model
+```
+
+## 1. Get a key. Not the master key.
+
+The master key opens every route, including the paid ones, and has no ceiling; it stays on the gateway host.
+A workstation gets its own key - free lanes only, 60 requests a minute, a 2 USD/30 d tripwire (free models
+bill zero, so any movement means something is routing to a paid model and the key stops instead of the bill
+growing):
+
+```bash
+# on the gateway host (LXC 104)
+workstation-key                  # prints the key once; re-run to see what that key may do
+workstation-key --name laptop    # one key per machine, so one can be revoked without the others
+workstation-key --refresh        # bring an issued key's model list up to date, secret unchanged
+```
+
+`--refresh` is not a formality. The key on this workstation was issued before the `lane` alias existed, so
+it could not reach the one model name every launcher asks for:
+
+```
+  [!!] the key cannot reach: lane, agent
+       `workstation-key --refresh` brings it up to date without changing the secret
+```
+
+Keep it in your own password store. It is not in this repository and must not be - this file is published.
+
+### On Windows, one command instead of four variables
+
+```powershell
+.\install.ps1 -Url http://192.168.1.162:4000 -Key sk-...
+```
+
+It proves the gateway **before** writing anything - an installer that leaves a working-looking config
+pointing at a dead gateway turns into an authentication error inside an agent, which sends the reader
+looking in the wrong place. The real run, on 2026-09-08:
+
+```
+  gateway   http://192.168.1.162:4000  (health: 200)
+  lane      answered (answered as lane)
+  config    C:\Users\<you>\.config\free-llm\client.env (written)
+  launcher  C:\Users\<you>\AppData\Local\free-llm\bin\llm-agent.ps1 (written)
+  launcher  llm-claude.cmd (written)
+  launcher  llm-opencode.cmd (written)
+  launcher  llm-codex.cmd (written)
+  PATH      C:\Users\<you>\AppData\Local\free-llm\bin added for this user
+```
+
+Run it again and it changes nothing, which is what an installer must do because re-running is the first
+thing anybody does after a failure:
+
+```
+  config    ...\client.env (unchanged)
+  launcher  ...\llm-agent.ps1 (unchanged)
+  launcher  llm-claude.cmd (unchanged)
+  PATH      ...\free-llm\bin already there
+```
+
+Then, in a new terminal:
+
+```
+> llm-claude --show
+  config    C:\Users\<you>\.config\free-llm\client.env
+  gateway   http://192.168.1.162:4000  (health: 200)
+  lane      lane   small: fast
+  command   claude
+  key       sk-BkT... (25 characters, not printed)
+
+> llm-claude                 # Claude Code against the gateway, on the `lane` alias
+> llm-opencode               # opencode, same key, OpenAI protocol (adds --model lane itself)
+> llm-codex                  # Codex, same key
+> llm-claude --lane code     # pin one session to a lane by hand
+```
+
+That is configuration. The proof that it *routes* is an agent that starts and answers with nothing typed -
+measured 2026-09-08 on this workstation:
+
+```
+> llm-claude -p "reply with the single word ready" --max-turns 4 --output-format json
+{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"ready",
+ "duration_ms":62729,"total_cost_usd":0.137313,
+ "modelUsage":{"lane":{"inputTokens":44421,"outputTokens":270,"contextWindow":200000}}}
+```
+
+**Ignore `total_cost_usd`.** It is the client's own estimate against Anthropic's price list for a model that
+was never called. The gateway's answer for the same session, from the key itself:
+
+```
+> workstation-key --name pc
+  alias     pc
+  rpm       60 | budget 2.0 USD / 30d | spent 0.0
+```
+
+`spent 0.0` is the real number: a free lane bills zero, which is the whole point. The 2 USD budget is a
+tripwire - if it ever moves, something is routing to a paid model and the key stops instead of the bill
+growing.
+
+Sixty-two seconds for one word is also real, and normal for a free reasoning head: it thinks out loud first.
+If that matters for a particular task, `--lane fast` picks the quick lane for one session.
+
+If you write your own PowerShell wrapper, know this one: do **not** declare parameters for the arguments you
+pass through. A `[Parameter()]` attribute turns the script into an advanced function, which brings
+PowerShell's common parameters with it - and `-p` then uniquely prefix-matches `-PipelineVariable` and
+swallows the next token. `llm-claude -p "..."` reached Claude Code as a bare `--print` with no prompt until
+the launcher was changed to read `$args` and take the agent name from an environment variable.
+
+The key lives in `client.env` and nowhere else: not in the environment of your shell, not in its history.
+The file's ACL is broken from inheritance and granted to your account only - the equivalent of `chmod 600`:
+
+```
+> icacls %USERPROFILE%\.config\free-llm\client.env
+  ...\client.env DESKTOP\you:(R,W)
+  Successfully processed 1 files; Failed processing 0 files
+```
+
+The same three launchers exist for Unix (`llm-claude`, `llm-opencode`, `llm-codex` - symlinks to
+`llm-agent`) and read the same path, so a machine with both Git Bash and PowerShell has one configuration
+rather than two that drift.
+
+The gateway itself is **not** installed on Windows and should not be: we have never measured LiteLLM there.
+`install.ps1` is the client half only.
+
+## 2. Claude Code
+
+Claude Code reads the base URL, the token, and which model to use for the main and the small-fast slot:
+
+```bash
+# bash / zsh
+export ANTHROPIC_BASE_URL=http://192.168.1.162:4000
+export ANTHROPIC_AUTH_TOKEN=sk-…            # the workstation key
+export ANTHROPIC_MODEL=lane                # follows the guard: always the lane measured to work
+export ANTHROPIC_SMALL_FAST_MODEL=fast      # titles, summaries, cheap turns
+claude
+```
+
+```powershell
+# PowerShell
+$env:ANTHROPIC_BASE_URL = "http://192.168.1.162:4000"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-…"
+$env:ANTHROPIC_MODEL = "lane"
+$env:ANTHROPIC_SMALL_FAST_MODEL = "fast"
+claude
+```
+
+A client that insists on sending real Claude model ids works too: the gateway carries an alias table
+(`router_settings.model_group_alias`), so `claude-opus-5` -> `reasoning`, `claude-sonnet-5` -> `code`,
+`claude-haiku-4-5` and `claude-fable-5` -> `fast`, and the same for the 4.5 and 3.5 names. `model-plan`
+rewrites only `router_settings.fallbacks`, so the table survives every re-plan.
+
+## 3. OpenAI-protocol clients
+
+```bash
+export OPENAI_BASE_URL=http://192.168.1.162:4000/v1
+export OPENAI_API_KEY=sk-…
+# opencode
+opencode --model lane
+# Codex / Cline / Continue: set the base URL and key in their own settings, then pick `code` as the model
+```
+
+## 4. Which lane to pick
+
+Names are lanes, not models: what sits behind a lane is decided by measurement and changes. `model-guard`
+measures each of them with a real request and tools offered, and the dashboard shows the current answer at
+`http://review.local/dash` (block **Agent lanes**).
+
+| lane | for | as measured on 2026-09-08 |
+|---|---|---|
+| `reasoning` | the hard turn: a plan, a design decision, a long diff | nemotron-3-ultra-550b, 9.4 s |
+| `code` | ordinary agent work, the default | nemotron-3-ultra-550b, 6.4 s |
+| `review` | reading a change and judging it | shares the NIM allowance; 429 under load |
+| `fast` | titles, summaries, one-liners | the cheap quick lane |
+| `plan` | **not for long agent loops** | codestral-2508: answers in 1.5 s and abandons a task in minutes |
+| `bulk` | mass, unattended, tolerant of a bad answer | measured at 0 tool calls out of 3 |
+
+`plan` and `bulk` are in `agent_unfit` in the policy for the reason written next to them: they answer a probe
+perfectly and cannot carry a hundred-step loop.
+
+**Prefer the name `lane`.** It is not a lane - it is an alias `model-guard` re-points at whichever lane it
+last measured as working, and never at one in `agent_unfit`. The canvas gets that decision through
+`canvas-lane-follow`; a workstation gets it through this name. Typing `code` into a shell profile is how a
+laptop ends up on a lane the rig moved off hours ago.
+
+One thing to expect in a reply: the free heads reason out loud, so `content` can begin with a `thinking`
+block and carry the answer in the `text` block after it. Claude Code handles that; a `curl` check should read
+the text block rather than `content[0]`.
+
+## 5. What you are sharing
+
+The free daily allowances are **the same ones the rig's rooms use** - one NIM quota across every model we
+reach through it. An agent in a tight loop on a laptop is the fastest way to empty it, which is why the key
+is capped at 60 requests a minute. If the lanes start answering `429`, look at the dashboard before assuming
+the gateway is broken: `Limits` shows what is spent and when it resets, and `Agent lanes` shows what still
+answers.
+
+## 6. When it does not work
+
+```bash
+# is the lane alive at all?
+curl -s http://192.168.1.162:4000/v1/models -H "Authorization: Bearer sk-…" | head -c 200
+# does the Anthropic front door answer?
+curl -s -X POST http://192.168.1.162:4000/v1/messages \
+  -H "x-api-key: sk-…" -H "anthropic-version: 2023-06-01" -H "Content-Type: application/json" \
+  -d '{"model":"claude-sonnet-5","max_tokens":25,"messages":[{"role":"user","content":"say ready"}]}'
+```
+
+`403 key not allowed to access model` means you named a paid lane. `429` means the allowance is spent - the
+dashboard says until when. A `200` with text that is not text (`<unk>…`) means a model has gone bad: that is
+what `model-guard` watches for, and it will have taken the model out within the hour.
+
+---
+
+# Агенти на ПК через наш шлюз
+
+Шлюз відповідає **обома** протоколами на одному порті, тому агент на ноутбуці користується тією самою
+маршрутизацією за замірами, тими самими вартовими лімітів і тим самим стендом, що й кімнати, — і локально
+ставити нічого не треба.
+
+**Ключ.** Мастер-ключ відкриває все, включно з платним, і не має стелі — він лишається на хості шлюзу. Для ПК
+береться свій: лише безкоштовні смуги, 60 запитів на хвилину, 2 USD/30 днів як сигналізація (безкоштовні
+моделі коштують нуль, тож будь-який рух означає, що щось пішло на платну модель — і ключ стане, а не рахунок
+виросте). Видається командою `python3 /usr/local/bin/workstation-key` на LXC 104. У репозиторії ключа немає й
+бути не може — цей файл публікується.
+
+**Claude Code:**
+
+```powershell
+$env:ANTHROPIC_BASE_URL = "http://192.168.1.162:4000"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-…"
+$env:ANTHROPIC_MODEL = "lane"
+$env:ANTHROPIC_SMALL_FAST_MODEL = "fast"
+claude
+```
+
+Клієнт, який надсилає справжні id моделей Anthropic, теж працює: у шлюзі є таблиця псевдонімів
+(`claude-opus-5` → `reasoning`, `claude-sonnet-5` → `code`, `claude-haiku-4-5` і `claude-fable-5` → `fast`).
+
+**Клієнти протоколу OpenAI** (opencode, Codex, Cline, Continue): `OPENAI_BASE_URL=http://192.168.1.162:4000/v1`
+і той самий ключ.
+
+**Яку смугу брати. Найкраще — `lane`.** Це не смуга, а псевдонім, який `model-guard` сам переставляє на ту
+смугу, яку щойно заміряв як робочу, і ніколи — на ту, що в `agent_unfit`. Канва отримує це рішення через
+`canvas-lane-follow`, ПК — через цю назву. Вписати `code` у профіль оболонки — це рівно те, як ноутбук
+залишається на смузі, з якої риг з'їхав три години тому.
+
+Смуги напряму: `code` для звичайної роботи, `reasoning` для важкого, `fast` для дрібниць. **`plan` і `bulk`
+не бери для довгих агентських циклів** — у політиці вони в `agent_unfit`: відповідають на пробу бездоганно й
+кидають задачу за хвилини (codestral: 1.5 с на пробі, три кімнати по 4–7 хвилин без жодного записаного рядка).
+
+І одна очікувана дрібниця у відповіді: безкоштовні моделі думають уголос, тому `content` може починатися
+блоком `thinking`, а сама відповідь буде в `text` після нього. Claude Code це розуміє; перевірка через `curl`
+має читати саме текстовий блок, а не `content[0]`.
+
+**Що ти ділиш.** Безкоштовні добові норми — ті самі, якими живуть кімнати рига, а в NIM це одна норма на всі
+моделі. Агент у щільному циклі вичерпує її найшвидше — тому ключ і обмежений 60 запитами на хвилину. Якщо
+смуги почали віддавати `429`, спершу подивись стенд (`Ліміти` — скільки витрачено й коли скидається, `Смуги
+агента` — що ще відповідає), а не вважай шлюз зламаним.

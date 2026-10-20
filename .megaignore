@@ -1,0 +1,67 @@
+﻿-:Thumbs.db
+-:desktop.ini
+-:~*
+-:*~.*
+-:*.crdownload
+-:*.sb-????????-??????
+-:*.tmp
+-dpG:.claude/worktrees
+-dpG:storage/debugbar
+-dpG:storage/framework
+-fnG:*.log
+-fnG:*.swp
+-fnG:*.tmp
+-fnG:.DS_Store
+-dnG:.cache
+-dnG:.idea
+-dnG:.next
+-dnG:.nuxt
+-dnG:.output
+-dnG:.pnpm-store
+-dnG:.venv
+-dnG:.vscode
+-dnG:.yarn
+-dnG:__pycache__
+-dnG:bower_components
+-dnG:build
+-dnG:dist
+-dnG:logs
+-dnG:node_modules
+-dnG:out
+-dnG:playwright-report
+-dnG:temp
+-dnG:test-results
+-dnG:tmp
+-dnG:vendor
+-dnG:venv
+-dnG:.git
+-fnG:.env
+-fnG:.env.local
+-fnG:.env.backup
+-dnG:cache
+-dnG:storybook-static-vue3
+-dnG:coverage
+-dnG:framework
+-dnG:debugbar
+
+# Carried over from this tree's own previous rules: the canvas's local state is per-machine.
+-dnG:.openhands
+
+# And the rule tonight taught us: keys never leave the host they belong to. An ssh private key
+# (serverkit-mcp/id_sk) was synced here from 2026-08-04 to 2026-09-10 because `stacks-backup` copied it and
+# nothing excluded it. That script now refuses key material; this is the second fence.
+-fnG:id_sk
+-fnG:id_sk.pub
+-fnG:id_rsa
+-fnG:id_ed25519
+-fnG:*.pem
+-fnG:*.key
+-fnG:keys.md
+-fnG:authorized_keys
+
+# An agent's own throwaway verification scripts (.sh/.js/.mjs/.ts, one-off probes) belong in `.scratch/`,
+# never loose in a project root or synced anywhere - the same reasoning as `.git` above: a probe never
+# needs to reach the owner's own machine, and it is meant to be deleted by the agent that wrote it, not
+# preserved by a sync. See the matching .gitignore entry for the split between this and the *kept*
+# `rig/.<slug>.py` patch scripts, which stay tracked on purpose.
+-dnG:.scratch

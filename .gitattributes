@@ -1,0 +1,4 @@
+# Screenshots and evidence images stay in git but out of git archive: test trees shipped to CT 109
+# (rig/slot-test) were 148 MB, 73 MB of them PNGs no test reads.
+docs/**/*.png export-ignore
+docs/**/*.jpg export-ignore

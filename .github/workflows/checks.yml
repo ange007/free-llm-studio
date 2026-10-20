@@ -1,0 +1,78 @@
+# The two checks worth running on every change, and nothing else.
+#
+# Not a build: there is nothing to build here. What can actually go wrong in a pull request is a secret
+# slipping into a document and a shell script that does not parse — both cheap to catch, both expensive
+# to discover afterwards.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  no-secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Live key shapes
+        run: |
+          # Shapes, not values: an `sk-` followed by twenty characters is a key wherever it appears.
+          # The scanners themselves contain these patterns, so they are excluded by name.
+          if grep -rInE 'sk-[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{30,}|xoxb-[0-9A-Za-z-]{20,}' . \
+               --exclude-dir=.git \
+               --exclude='make-public.sh' --exclude='publish-audit.sh' --exclude='checks.yml'; then
+            echo "::error::something shaped like a live key is in the tree"
+            exit 1
+          fi
+          echo "no key shapes found"
+
+      - name: Files that must never be committed
+        run: |
+          fail=0
+          for path in keys.md devtools-stacks/oh-telegram/data/state.json; do
+            if git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
+              echo "::error::$path is tracked — it is in .gitignore for a reason"
+              fail=1
+            fi
+          done
+          # An .env is configuration with secrets in it; .env.example is the template and is fine.
+          for f in $(git ls-files '*.env' ':!:*.env.example'); do
+            echo "::error::$f is tracked"
+            fail=1
+          done
+          exit $fail
+
+  scripts-parse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: bash -n on every shell script
+        run: |
+          fail=0
+          for f in $(git ls-files '*.sh'); do
+            bash -n "$f" || { echo "::error file=$f::does not parse"; fail=1; }
+          done
+          exit $fail
+
+      - name: python -m compileall on every python file
+        run: |
+          # Compile only, no imports: these scripts talk to a live rig and must not run in CI.
+          python3 -m compileall -q $(git ls-files '*.py') || exit 1
+
+      - name: compose files are valid yaml
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys, yaml
+          bad = 0
+          for f in subprocess.run(['git','ls-files','*compose*.yaml','*compose*.yml'],
+                                  capture_output=True, text=True).stdout.split():
+              try:
+                  yaml.safe_load(open(f, encoding='utf-8'))
+              except Exception as e:
+                  print(f'::error file={f}::{e}')
+                  bad = 1
+          sys.exit(bad)
+          PY

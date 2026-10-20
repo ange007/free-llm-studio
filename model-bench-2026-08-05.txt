@@ -1,0 +1,43 @@
+модель         code   bug  json logic    бал        мс
+reasoning         +     +     +     +      4     51977
+ds-flash          +     +     +     -      3      8648
+plan              +     +     +     +      4     17509
+review            +     +     +     +      4     35845
+ling              +     +     +     +      4      5929
+codestral         +     -     +     +      3      1245
+devstral          +     +     +     -      3      2197
+omni              +     +     +     +      4      4755
+nano              -     +     +     +      3      7103
+north-code        +     +     +     +      4     46794
+laguna            +     +     +     -      3     17788
+flash-lite        +     +     +     +      4      2108
+flash-25          +     +     +     +      4      7090
+ministral8        +     +     +     +      4      1400
+fast              +     -     +     +      3      1121
+step              -     +     -     +      2    200410
+minimax           +     +     +     -      3     28507
+super-or          +     +     +     +      4      8288
+openrouter        +     +     +     +      4     48933
+gemma26           -     +     +     +      3     39840
+
+=== рейтинг (бал, потім швидкість) ===
+  4/4  ministral8      1400 мс
+  4/4  flash-lite      2108 мс
+  4/4  omni            4755 мс
+  4/4  ling            5929 мс
+  4/4  flash-25        7090 мс
+  4/4  super-or        8288 мс
+  4/4  plan           17509 мс
+  4/4  review         35845 мс
+  4/4  north-code     46794 мс
+  4/4  openrouter     48933 мс
+  4/4  reasoning      51977 мс
+  3/4  fast            1121 мс
+  3/4  codestral       1245 мс
+  3/4  devstral        2197 мс
+  3/4  nano            7103 мс
+  3/4  ds-flash        8648 мс
+  3/4  laguna         17788 мс
+  3/4  minimax        28507 мс
+  3/4  gemma26        39840 мс
+  2/4  step          200410 мс

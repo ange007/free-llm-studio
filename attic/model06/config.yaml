@@ -1,0 +1,1120 @@
+model_list:
+- model_name: image
+  litellm_params:
+    model: gemini/gemini-3.1-flash-lite-image
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 180
+    rpm: 1
+- model_name: image-pro
+  litellm_params:
+    model: gemini/gemini-3-pro-image
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 240
+    rpm: 1
+- model_name: gemma26
+  litellm_params:
+    model: gemini/gemma-4-26b-a4b-it
+    max_tokens: 4096
+    rpm: 1
+    tpm: 16000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 16384
+- model_name: codestral
+  litellm_params:
+    model: mistral/codestral-2508
+    max_tokens: 8192
+    api_key: os.environ/MISTRAL_API_KEY
+    timeout: 120
+    rpm: 1
+    tpm: 1000
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: ministral8
+  litellm_params:
+    model: mistral/ministral-8b-2512
+    max_tokens: 8192
+    api_key: os.environ/MISTRAL_API_KEY
+    timeout: 90
+    rpm: 1
+    tpm: 1000
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: mistral-large
+  litellm_params:
+    model: mistral/mistral-large-2512
+    api_key: os.environ/MISTRAL_API_KEY
+    timeout: 180
+    rpm: 1
+    tpm: 1000
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: cheap
+  litellm_params:
+    model: gemini/gemma-4-31b-it
+    max_tokens: 4096
+    rpm: 1
+    tpm: 16000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 16384
+- model_name: nemo-mistral
+  litellm_params:
+    model: nvidia_nim/mistralai/mistral-nemotron
+    rpm: 1
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 240
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: flash-25
+  litellm_params:
+    model: gemini/gemini-2.5-flash
+    max_tokens: 8192
+    rpm: 1
+    tpm: 250000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: flash-lite-31
+  litellm_params:
+    model: gemini/gemini-3.1-flash-lite
+    max_tokens: 8192
+    rpm: 1
+    tpm: 250000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: flash-3
+  litellm_params:
+    model: gemini/gemini-3-flash-preview
+    max_tokens: 8192
+    rpm: 1
+    tpm: 250000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: ministral
+  litellm_params:
+    model: mistral/ministral-3b-2512
+    api_key: os.environ/MISTRAL_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+    tpm: 1000
+- model_name: code-local
+  litellm_params:
+    model: ollama_chat/qwen2.5-coder:7b
+    api_base: http://localhost:11434
+    timeout: 300
+    num_retries: 0
+    think: false
+    num_ctx: 32768
+- model_name: fast-local
+  litellm_params:
+    model: ollama_chat/qwen3:4b
+    api_base: http://localhost:11434
+    timeout: 300
+    num_retries: 0
+    think: false
+    num_ctx: 32768
+- model_name: agent
+  litellm_params:
+    model: ollama_chat/qwen3:8b
+    api_base: http://localhost:11434
+    timeout: 300
+    num_retries: 0
+    think: false
+    num_ctx: 40960
+- model_name: minimax
+  litellm_params:
+    model: nvidia_nim/minimaxai/minimax-m3
+    max_tokens: 8192
+    rpm: 1
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 140
+    num_retries: 0
+- model_name: smart-reserve
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
+    max_tokens: 8192
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 150
+    rpm: 1
+- model_name: deep-review
+  litellm_params:
+    model: nvidia_nim/deepseek-ai/deepseek-v4-pro
+    max_tokens: 8192
+    rpm: 1
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 150
+- model_name: flash-lite
+  litellm_params:
+    model: gemini/gemini-3.5-flash-lite
+    max_tokens: 8192
+    rpm: 1
+    tpm: 250000
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: mistral
+  litellm_params:
+    model: mistral/mistral-medium-latest
+    rpm: 1
+    tpm: 1000
+    api_key: os.environ/MISTRAL_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 24000
+    id: mistral-medium
+- model_name: devstral
+  litellm_params:
+    model: mistral/devstral-medium-latest
+    max_tokens: 8192
+    api_key: os.environ/MISTRAL_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+    tpm: 1000
+  model_info:
+    id: devstral-medium
+- model_name: gemini
+  litellm_params:
+    model: gemini/gemini-3.5-flash
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    id: gemini-35-flash
+- model_name: vision
+  litellm_params:
+    model: gemini/gemini-3.5-flash
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    id: vision-gemini
+- model_name: auto
+  litellm_params:
+    model: gemini/gemini-3.5-flash
+    api_key: os.environ/GEMINI_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    id: auto-gemini
+- model_name: qwen-groq
+  litellm_params:
+    model: groq/qwen/qwen3.6-27b
+    max_tokens: 8192
+    api_key: os.environ/GROQ_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+    tpm: 1000
+- model_name: oss-groq
+  litellm_params:
+    model: groq/openai/gpt-oss-120b
+    max_tokens: 8192
+    api_key: os.environ/GROQ_API_KEY
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+    tpm: 1000
+- model_name: cloud-fast
+  litellm_params:
+    model: groq/openai/gpt-oss-120b
+    rpm: 1
+    tpm: 1000
+    api_key: os.environ/GROQ_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 16384
+- model_name: reasoning-paid
+  litellm_params:
+    model: openai/qwen3.7-max
+    api_key: os.environ/OPENCODE_API_KEY
+    max_budget: 0.02
+    budget_duration: 1d
+    api_base: https://opencode.ai/zen/go/v1
+    drop_params: true
+    extra_headers:
+      x-opencode-session: rig-a9146e3c-b783-42a0-a644-b37318958db3
+  model_info:
+    id: sonnet-5
+- model_name: reasoning-paid-cheap
+  litellm_params:
+    model: openai/kimi-k2.7-code
+    api_key: os.environ/OPENCODE_API_KEY
+    max_budget: 0.02
+    budget_duration: 1d
+    api_base: https://opencode.ai/zen/go/v1
+    drop_params: true
+    extra_headers:
+      x-opencode-session: rig-a9146e3c-b783-42a0-a644-b37318958db3
+  model_info:
+    id: codex-mini
+- model_name: reasoning-paid-value
+  litellm_params:
+    model: openai/minimax-m3
+    api_key: os.environ/OPENCODE_API_KEY
+    max_budget: 0.01
+    budget_duration: 1d
+    api_base: https://opencode.ai/zen/go/v1
+    drop_params: true
+    extra_headers:
+      x-opencode-session: rig-a9146e3c-b783-42a0-a644-b37318958db3
+  model_info:
+    id: deepseek-v32
+- model_name: review-paid
+  litellm_params:
+    model: openai/glm-5.2
+    api_key: os.environ/OPENCODE_API_KEY
+    timeout: 180
+    num_retries: 1
+    stream: false
+    max_budget: 0.15
+    budget_duration: 1d
+    max_tokens: 8000
+    api_base: https://opencode.ai/zen/go/v1
+    drop_params: true
+    extra_headers:
+      x-opencode-session: rig-a9146e3c-b783-42a0-a644-b37318958db3
+  model_info:
+    id: review-deepseek-v4-pro
+- model_name: transcribe
+  litellm_params:
+    model: groq/whisper-large-v3-turbo
+    api_key: os.environ/GROQ_API_KEY
+    timeout: 90
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+    tpm: 1000
+  model_info:
+    id: transcribe-groq-whisper
+    mode: audio_transcription
+- model_name: nemotron-ultra-nim
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
+    max_tokens: 8192
+    rpm: 1
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    timeout: 150
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: gemini36
+  litellm_params:
+    model: gemini/gemini-3.6-flash
+    api_key: os.environ/GEMINI_API_KEY
+    rpm: 15
+    timeout: 90
+    max_tokens: 8192
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+- model_name: critic
+  litellm_params:
+    model: gemini/gemini-3.5-flash-lite
+    api_key: os.environ/GEMINI_API_KEY
+    max_tokens: 4096
+    rpm: 1
+    timeout: 60
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 1048576
+- model_name: code-was
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    max_input_tokens: 256000
+- model_name: review-was
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    max_input_tokens: 256000
+- model_name: ox-alpha
+  litellm_params:
+    model: openai/glm-5.3-flash
+    api_key: os.environ/OPENCODE_API_KEY
+    api_base: https://opencode.ai/zen/go/v1
+    drop_params: true
+    max_tokens: 16384
+    timeout: 300
+    rpm: 30
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 1048576
+    max_output_tokens: 131072
+    supports_function_calling: true
+    free_until: '2026-08-24'
+- model_name: reasoning-fb-nim
+  litellm_params:
+    model: nvidia_nim/minimaxai/minimax-m3
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    max_input_tokens: 1048576
+- model_name: review-fb-nim
+  litellm_params:
+    model: nvidia_nim/minimaxai/minimax-m3
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    max_input_tokens: 1048576
+- model_name: code-fb-nim
+  litellm_params:
+    model: nvidia_nim/minimaxai/minimax-m3
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    max_input_tokens: 1048576
+- model_name: plan-fb-nim
+  litellm_params:
+    model: nvidia_nim/minimaxai/minimax-m3
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    rpm: 1
+  model_info:
+    max_input_tokens: 1048576
+- model_name: plan
+  litellm_params:
+    model: gemini/gemini-3.1-flash-lite
+    timeout: 120
+    api_key: os.environ/GEMINI_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 250000
+    weight: 20
+  model_info:
+    max_input_tokens: 1048576
+- model_name: plan-fb1
+  litellm_params:
+    model: openai/google/gemini-3.1-flash-lite
+    timeout: 120
+    api_key: os.environ/CLINE_API_KEY
+    api_base: https://api.cline.bot/api/v1
+    drop_params: true
+    tpm: 250000
+  model_info:
+    max_input_tokens: 1048576
+- model_name: reasoning
+  litellm_params:
+    model: nvidia_nim/poolside/laguna-xs-2.1
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    max_input_tokens: 262144
+- model_name: reasoning-fb1
+  litellm_params:
+    model: openrouter/poolside/laguna-xs-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+- model_name: review
+  litellm_params:
+    model: nvidia_nim/poolside/laguna-xs-2.1
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    max_input_tokens: 262144
+- model_name: review-fb1
+  litellm_params:
+    model: openrouter/poolside/laguna-xs-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+- model_name: code
+  litellm_params:
+    model: nvidia_nim/poolside/laguna-xs-2.1
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 20
+  model_info:
+    max_input_tokens: 262144
+- model_name: code-fb1
+  litellm_params:
+    model: openrouter/poolside/laguna-xs-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+- model_name: fast
+  litellm_params:
+    model: mistral/codestral-2508
+    timeout: 120
+    api_key: os.environ/MISTRAL_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 500000
+  model_info:
+    max_input_tokens: 256000
+- model_name: fast-fb1
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 256000
+- model_name: fast-fb2
+  litellm_params:
+    model: openrouter/liquid/lfm-2.5-2.6b:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 65536
+- model_name: fast-fb3
+  litellm_params:
+    model: groq/qwen/qwen3.8-27b
+    timeout: 120
+    api_key: os.environ/GROQ_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 6000
+  model_info:
+    max_input_tokens: 131042
+- model_name: fast-fb4
+  litellm_params:
+    model: ollama/qwen3:8b
+    timeout: 120
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 40960
+- model_name: bulk
+  litellm_params:
+    model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+    timeout: 120
+    api_key: os.environ/NVIDIA_NIM_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 256000
+- model_name: bulk-fb1
+  litellm_params:
+    model: openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 256000
+- model_name: bulk-fb2
+  litellm_params:
+    model: mistral/codestral-2508
+    timeout: 120
+    api_key: os.environ/MISTRAL_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 500000
+  model_info:
+    max_input_tokens: 256000
+- model_name: bulk-fb3
+  litellm_params:
+    model: openrouter/inclusionai/ling-3.0-flash-fin:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+- model_name: bulk-fb4
+  litellm_params:
+    model: groq/qwen/qwen3.8-27b
+    timeout: 120
+    api_key: os.environ/GROQ_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 6000
+  model_info:
+    max_input_tokens: 131042
+- model_name: bulk-fb5
+  litellm_params:
+    model: ollama/qwen3:8b
+    timeout: 120
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 40960
+- model_name: plan-paid
+  litellm_params:
+    model: gemini/gemini-3.6-flash
+    timeout: 120
+    api_key: os.environ/GEMINI_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    tpm: 250000
+  model_info:
+    max_input_tokens: 1048576
+- model_name: plan-paid-fb1
+  litellm_params:
+    model: openai/google/gemini-3.6-flash
+    timeout: 120
+    api_key: os.environ/CLINE_API_KEY
+    api_base: https://api.cline.bot/api/v1
+    drop_params: true
+    tpm: 250000
+    rpm: 10
+  model_info:
+    max_input_tokens: 1048576
+- model_name: plan-paid-fb2
+  litellm_params:
+    model: ollama/qwen3:8b
+    timeout: 120
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 40960
+- model_name: code
+  litellm_params:
+    model: openrouter/poolside/laguna-xs-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 1
+  model_info:
+    max_input_tokens: 262144
+- model_name: plan
+  litellm_params:
+    model: openai/google/gemini-3.1-flash-lite
+    timeout: 120
+    api_key: os.environ/CLINE_API_KEY
+    api_base: https://api.cline.bot/api/v1
+    drop_params: true
+    tpm: 250000
+    weight: 1
+  model_info:
+    max_input_tokens: 1048576
+- model_name: review
+  litellm_params:
+    model: openrouter/poolside/laguna-xs-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 1
+  model_info:
+    max_input_tokens: 262144
+- model_name: reasoning
+  litellm_params:
+    model: openrouter/poolside/laguna-xs-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+    weight: 1
+  model_info:
+    max_input_tokens: 262144
+router_settings:
+  enable_pre_call_checks: true
+  fallbacks:
+  - cheap:
+    - gemma26
+    - flash-lite
+    - flash-lite-31
+  - smart-reserve:
+    - reasoning
+    - mistral
+    - agent
+  - mistral:
+    - reasoning
+    - devstral
+    - agent
+  - devstral:
+    - mistral
+    - agent
+  - gemini:
+    - bulk
+    - mistral
+    - agent
+  - vision:
+    - bulk
+  - auto:
+    - smart-reserve
+    - mistral
+    - agent
+  - agent:
+    - bulk
+    - reasoning
+  - cloud-fast:
+    - fast
+  - openrouter:
+    - smart-reserve
+  - smart-reserve-or:
+    - reasoning
+    - mistral
+    - agent
+  - minimax:
+    - smart-reserve
+    - mistral
+    - agent
+  - glm:
+    - review
+    - smart-reserve
+  - deep-review:
+    - reasoning
+    - mistral
+    - agent
+    - review-paid
+  - review-paid:
+    - deep-review
+    - reasoning
+    - mistral
+    - agent
+  - critic:
+    - fast
+    - gemma26
+    - minimax
+    - agent
+  - plan-fb1: []
+  - plan-fb2: []
+  - plan-fb3: []
+  - reasoning-fb1: []
+  - reasoning-fb2: []
+  - reasoning-fb3: []
+  - reasoning-fb4: []
+  - code-fb1: []
+  - code-fb2: []
+  - code-fb3: []
+  - code-fb4: []
+  - review-fb1: []
+  - review-fb2: []
+  - review-fb3: []
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - plan-fb1: []
+  - reasoning-fb1: []
+  - reasoning-fb2: []
+  - reasoning-fb3: []
+  - code-fb1: []
+  - review-fb1: []
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - plan-fb1: []
+  - reasoning-fb1: []
+  - reasoning-fb2: []
+  - code-fb1: []
+  - review-fb1: []
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - plan-fb1: []
+  - reasoning-fb1: []
+  - reasoning-fb2: []
+  - code-fb1: []
+  - review-fb1: []
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - plan-fb1: []
+  - reasoning-fb1: []
+  - reasoning-fb2: []
+  - code-fb1: []
+  - review-fb1: []
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - plan-fb1: []
+  - reasoning-fb1: []
+  - reasoning-fb2: []
+  - code-fb1: []
+  - review-fb1: []
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - plan-fb1: []
+  - reasoning-fb1: []
+  - reasoning-fb2: []
+  - code-fb1: []
+  - review-fb1: []
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - plan-fb1:
+    - plan-fb2
+    - plan-fb3
+    - plan-fb4
+  - plan-fb2:
+    - plan-fb3
+    - plan-fb4
+  - plan-fb3:
+    - plan-fb4
+  - reasoning-fb1:
+    - reasoning-fb2
+    - reasoning-fb3
+    - reasoning-fb4
+  - reasoning-fb2:
+    - reasoning-fb3
+    - reasoning-fb4
+  - reasoning-fb3:
+    - reasoning-fb4
+  - code-fb1:
+    - code-fb2
+    - code-fb3
+    - code-fb4
+    - code-fb5
+  - code-fb2:
+    - code-fb3
+    - code-fb4
+    - code-fb5
+  - code-fb3:
+    - code-fb4
+    - code-fb5
+  - code-fb4:
+    - code-fb5
+  - review-fb1:
+    - review-fb2
+    - review-fb3
+    - review-fb4
+  - review-fb2:
+    - review-fb3
+    - review-fb4
+  - review-fb3:
+    - review-fb4
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+  - fast-fb2:
+    - fast-fb3
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+  - bulk-fb3:
+    - bulk-fb4
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+    - fast-fb4
+  - fast-fb2:
+    - fast-fb3
+    - fast-fb4
+  - fast-fb3:
+    - fast-fb4
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+    - bulk-fb5
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+    - bulk-fb5
+  - bulk-fb3:
+    - bulk-fb4
+    - bulk-fb5
+  - bulk-fb4:
+    - bulk-fb5
+  - plan:
+    - plan-fb1
+  - reasoning:
+    - reasoning-fb1
+  - review:
+    - review-fb1
+  - code:
+    - code-fb1
+  - fast:
+    - fast-fb1
+    - fast-fb2
+    - fast-fb3
+    - fast-fb4
+  - fast-fb1:
+    - fast-fb2
+    - fast-fb3
+    - fast-fb4
+  - fast-fb2:
+    - fast-fb3
+    - fast-fb4
+  - fast-fb3:
+    - fast-fb4
+  - bulk:
+    - bulk-fb1
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+    - bulk-fb5
+  - bulk-fb1:
+    - bulk-fb2
+    - bulk-fb3
+    - bulk-fb4
+    - bulk-fb5
+  - bulk-fb2:
+    - bulk-fb3
+    - bulk-fb4
+    - bulk-fb5
+  - bulk-fb3:
+    - bulk-fb4
+    - bulk-fb5
+  - bulk-fb4:
+    - bulk-fb5
+  - plan-paid:
+    - plan-paid-fb1
+    - plan-paid-fb2
+  - plan-paid-fb1:
+    - plan-paid-fb2
+  cooldown_time: 60
+  allowed_fails: 4
+  retry_policy:
+    RateLimitErrorRetries: 1
+    InternalServerErrorRetries: 1
+    TimeoutErrorRetries: 1
+    ContentPolicyViolationErrorRetries: 0
+  num_retries: 2
+  context_window_fallbacks:
+  - plan:
+    - ox-alpha
+    - code
+  - code:
+    - ox-alpha
+    - plan
+  - review:
+    - ox-alpha
+    - code
+  - reasoning:
+    - ox-alpha
+    - code
+  - omni:
+    - ox-alpha
+    - code
+  - flash-lite:
+    - ox-alpha
+    - code
+  - agent:
+    - ox-alpha
+    - code
+  - auto:
+    - ox-alpha
+    - code
+  enable_health_check_routing: false
+  health_check_staleness_threshold: 3600
+  content_policy_fallbacks:
+  - reasoning:
+    - reasoning-fb1
+    - reasoning-fb2
+  - code:
+    - code-fb1
+    - code-fb2
+  - review:
+    - review-fb1
+    - review-fb2
+  - plan:
+    - plan-fb1
+    - plan-fb2
+  allowed_fails_policy:
+    RateLimitErrorAllowedFails: 12
+    InternalServerErrorAllowedFails: 2
+    TimeoutErrorAllowedFails: 3
+    AuthenticationErrorAllowedFails: 0
+    ContentPolicyViolationErrorAllowedFails: 2
+  model_group_alias:
+    claude-opus-5: reasoning
+    claude-sonnet-5: code
+    claude-fable-5: fast
+    claude-opus-4-5: reasoning
+    claude-sonnet-4-5: code
+    claude-haiku-4-5: fast
+    claude-haiku-4-5-20251001: fast
+    claude-3-5-haiku-20241022: fast
+    claude-3-5-sonnet-20241022: code
+    lane: plan
+    code-fb3: code
+    code-fb4: code
+    code-fb5: code
+    code-fb6: code
+    code-fb7: code
+    code-fb8: code
+    plan-fb3: plan
+    plan-fb4: plan
+    plan-fb5: plan
+    plan-fb6: plan
+    plan-fb7: plan
+    plan-fb8: plan
+    review-fb3: review
+    review-fb4: review
+    review-fb5: review
+    review-fb6: review
+    review-fb7: review
+    review-fb8: review
+    reasoning-fb1: reasoning
+    reasoning-fb4: reasoning
+    reasoning-fb5: reasoning
+    reasoning-fb6: reasoning
+    reasoning-fb7: reasoning
+    reasoning-fb8: reasoning
+    code-fb1: code
+    code-fb2: code
+    plan-fb1: plan
+    plan-fb2: plan
+    review-fb1: review
+    review-fb2: review
+    reasoning-fb2: reasoning
+    reasoning-fb3: reasoning
+  routing_strategy: simple-shuffle
+litellm_settings:
+  modify_params: true
+  callbacks:
+  - strip_thinking.handler
+  drop_params: true
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  maximum_spend_logs_retention_period: 30d
+  background_health_checks: true
+  health_check_interval: 900

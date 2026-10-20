@@ -1,0 +1,772 @@
+#!/usr/bin/env python3
+"""Every twenty minutes: prove the agent lanes still answer a real request, and repair them if they do not.
+
+Why this exists. Everything the rig automates about models watched the wrong thing:
+
+* `model-repair` asks each tier a **200-token** question. A route that answers that and dies on a 25k one
+  passes - which is how `gemma-4-26b:free` stayed at the head of `reasoning` through 489 calls and 21.5M
+  wasted tokens on 2026-09-07.
+* `model-refusals` counts **failures**. A model that answers HTTP 200 with tokens that are not text is a
+  success by that measure - which is how `nemotron-3-nano-omni` kept the same tier while a room filled with
+  `<unk><unk>…`, and how the bridge's own rescue lane turned out to be the same model.
+* `model-daily-cap` counts allowances, `model-autoroute` runs once a day and applies once a week.
+
+So the loop that was missing is this one: ask the lanes the question an agent asks - a request the size of a
+step, with tools offered - judge the answer the way an agent needs it, and act on what comes back.
+
+The decisions, in order, at most one repair per pass:
+
+    1. answers with a tool call                     -> nothing to do
+    2. answers prose or rubbish, twice in a row     -> deny that model for the agent tiers, re-plan, measure
+    3. nothing answers at all                       -> lower the quality floor one step, **once per window**,
+                                                       re-plan, measure
+    4. still nothing                                -> go **on limit** until the next reset: stop paying for
+                                                       probes, write the state, and continue by itself
+                                                       afterwards (one cheap check per pass lifts it early if
+                                                       the allowance comes back sooner)
+    5. all lanes healthy and a floor is below where  -> try one step back up, **at most once a day**, and put
+       it started                                      it straight back if that breaks anything
+
+Three rules keep it from thrashing, each of them a lesson from its own first run:
+
+* **Never act on one sample.** `plan` answered with a fenced ```json block, and ninety seconds later the same
+  lane and the same model answered with a real tool call. A bad verdict is re-asked once; only a repeat counts.
+* **A 429 is not a broken model.** It is a spent allowance, so it never produces a deny - it produces waiting.
+* **Lower once, restore once a day.** The first version re-tried the floor on every healthy pass: it raised 60
+  to 65, hit a 429, put it back, and charged eight full-size probes and two proxy restarts for a round trip to
+  where it started.
+
+Every change is marked (`# auto: model-guard`), dated and reversible; the floor a tier started from is kept in
+the state file so a restore goes back to what the policy said rather than to a number this tool invented. The
+measurements and the paused state go into `/etc/litellm/guard.json`, which `litellm-usage-push` carries to the
+dashboard and `canvas-lane-follow` reads on the devtools host. `--dry-run` changes nothing; `--force` ignores
+the once-per-window guards for a check by hand.
+"""
+import argparse
+import datetime
+import fcntl
+import io
+import atexit
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+POLICY = "/etc/litellm/providers.yaml"
+CONFIG = "/etc/litellm/config.yaml"
+OUT = "/etc/litellm/guard.json"
+# The catalogue is what knows how good a model is; the probe only knows how fast.
+CATALOGUE_PATH = "/etc/litellm/model-catalog.json"
+LOCK = "/run/model-guard.lock"
+PROXY = "http://127.0.0.1:4000"
+
+# Every lane an agent can run on. `plan` belongs here and not in some reference role: the canvas profiles
+# point at it, and the first dry run of this tool caught its head answering prose - `mistral/codestral-2508`
+# writing the tool call as a ```json block. That is what "the room wrote three tool calls as text" was.
+LANES = ("code", "review", "reasoning", "plan")
+# The size of a real agent step, measured rather than assumed: 13,547 requests over seven days on the four
+# lanes give a median of 46,745 prompt tokens (p90 62,955, largest 105,202). Health-check traffic and
+# anything under 2,000 tokens - titles, one-line summaries - are excluded from that number.
+AGENT_REQUEST_TOKENS = 46000
+# The sweep asks at that size, because the whole point is not to ask a smaller question than the work asks.
+PROBE_TOKENS = AGENT_REQUEST_TOKENS
+# And so does the rotation. It used to ask 8,000 to stay out of the rooms' way, but a lane that answered
+# real traffic inside LIVE_MINUTES is skipped entirely - so the probe is only paid for when the lane is
+# idle, and an idle lane competes with nothing. What the small question cost us is measurable: one route
+# returned "Request too large" on 88 of 88 real attempts while passing every 8,000-token rotation.
+ROTATE_TOKENS = AGENT_REQUEST_TOKENS
+# How long a real answer counts as proof that a lane works. Long enough to cover the gap between rooms'
+# steps, short enough that a lane which died ten minutes ago still gets asked.
+LIVE_MINUTES = 40
+PATIENCE = 75
+# Above this a lane still works but a room will not finish: at 60 s per step an iteration limit arrives
+# before an acceptance does (measured 2026-09-07, a room spent 679 steps and hit the wall).
+SLOW_SECONDS = 25
+MARK = "# auto: model-guard"
+FLOOR_STEP = 5
+FLOOR_MIN = 55
+# The floor each tier started from is remembered in the state file the first time one is lowered, so a
+# restore never invents a number: it goes back to what the policy actually said.
+
+TOOLS = [{
+    "type": "function",
+    "function": {
+        "name": "record_finding",
+        "description": "Record one finding about the repository under review.",
+        "parameters": {
+            "type": "object",
+            "properties": {"file": {"type": "string"}, "line": {"type": "integer"},
+                           "note": {"type": "string"}},
+            "required": ["file", "line", "note"],
+        },
+    },
+}]
+
+FILLER = ("The repository under review contains a Laravel application, a Vue 2 front end and a shared "
+          "component layer; this paragraph exists only to give the request a realistic size.\n")
+
+
+# Lines a human would act on. Anything else a guard prints belongs to the journal.
+NOTIFY_MARKS = ("[!!]", "=== ", "denied ", "lifted ", "paused ", "restor", "still dead", "rested ", "removed ")
+_NOTABLE = []
+
+
+def _tell_a_human():
+    """One message per run, at exit, describing what changed - or silence."""
+    if not _NOTABLE or "--dry-run" in sys.argv:
+        return
+    import subprocess
+    body = "%s on %s:\n%s" % (os.path.basename(sys.argv[0]), os.uname().nodename,
+                                "\n".join(_NOTABLE[:8]))
+    try:
+        subprocess.run(["/usr/local/bin/rig-notify", "--quiet", body], check=False, timeout=30)
+    except Exception:                                             # noqa: BLE001
+        pass
+
+
+atexit.register(_tell_a_human)
+
+
+def say(text):
+    print(text)
+    sys.stdout.flush()
+    if any(mark in str(text) for mark in NOTIFY_MARKS):
+        _NOTABLE.append(str(text).strip())
+
+
+def key():
+    for line in io.open("/etc/litellm/.env", encoding="utf-8"):
+        if line.startswith("LITELLM_MASTER_KEY="):
+            return line.split("=", 1)[1].strip().strip('"')
+    return ""
+
+
+def looks_like_text(answer):
+    """Is this an answer at all, or a model emitting noise?
+
+    Measured case: a model answered 200 with `<unk><unk>…` and mixed-script fragments while the gateway
+    counted every call as a success. The prompt is English, so a reply that is mostly outside the Latin
+    range, or carries the unknown-token marker, is not an answer.
+    """
+    if not answer:
+        return True
+    if "<unk>" in answer or "\ufffd" in answer:
+        return False
+    letters = [c for c in answer if c.isalpha()]
+    if len(letters) < 12:
+        return True
+    latin = sum(1 for c in letters if ord(c) < 0x250)
+    return (latin / float(len(letters))) > 0.7
+
+
+def probe(lane, token, size=None):
+    """(verdict, seconds, served model, detail). Verdicts: ok, slow, prose, garbage, dead.
+
+    `size` is the prompt in tokens. The full sweep asks at agent size (25k, the whole point of this tool);
+    a scheduled rotation asks smaller, because the sweep already covers the "dies on a real request" case
+    once a day and the probes themselves compete with the rooms for the same provider allowance.
+    """
+    size = size or PROBE_TOKENS
+    body = json.dumps({
+        "model": lane,
+        "messages": [{"role": "user", "content": FILLER * max(1, (size * 4) // len(FILLER))
+                      + "\nRecord one finding about app/Http/Controllers/TariffsController.php line 42 "
+                        "with the tool you have. Answer with the tool call only."}],
+        "tools": TOOLS, "tool_choice": "auto", "max_tokens": 200,
+    }).encode()
+    request = urllib.request.Request(PROXY + "/chat/completions", data=body, headers={
+        "Content-Type": "application/json", "Authorization": "Bearer " + token})
+    started = time.time()
+    try:
+        with urllib.request.urlopen(request, timeout=PATIENCE) as response:
+            data = json.load(response)
+            served = response.headers.get("x-litellm-model-name") or ""
+    except urllib.error.HTTPError as error:
+        return "dead", time.time() - started, "", "HTTP %s" % error.code
+    except Exception as error:                                    # noqa: BLE001 - the failure is the result
+        return "dead", time.time() - started, "", str(error)[:70]
+
+    took = time.time() - started
+    message = (data.get("choices") or [{}])[0].get("message", {}) or {}
+    served = served or str(data.get("model") or "")
+    content = str(message.get("content") or "")
+    if not looks_like_text(content):
+        return "garbage", took, served, "answer is not text: %s" % content[:60].replace("\n", " ")
+    if not message.get("tool_calls"):
+        return "prose", took, served, "prose: %s" % content[:60].replace("\n", " ")
+    return ("slow" if took > SLOW_SECONDS else "ok"), took, served, "tool call"
+
+
+def served_now(lane):
+    """The deployment currently at the head of a lane, read from the config the planner wrote."""
+    text = io.open(CONFIG, encoding="utf-8").read()
+    match = re.search(r"^- model_name: %s\n(?:  .*\n)*?    model:\s*(\S+)" % re.escape(lane), text, re.M)
+    return match.group(1) if match else ""
+
+
+def catalogue_key(served):
+    """A deny key that the planner will actually match: it compares a key against the model id."""
+    ids = []
+    try:
+        data = json.load(io.open("/etc/litellm/model-catalog.json", encoding="utf-8"))
+        for group in (data.get("models") or {}).values():
+            if isinstance(group, list):
+                ids += [str(item.get("id") or "") for item in group if isinstance(item, dict)]
+    except Exception:                                             # noqa: BLE001
+        return ""
+    candidates = [served]
+    for prefix in ("openrouter/", "nvidia_nim/", "gemini/", "mistral/", "ollama/", "groq/", "openai/"):
+        if served.startswith(prefix):
+            candidates.append(served[len(prefix):])
+    for candidate in candidates:
+        if candidate and any(candidate in model_id for model_id in ids):
+            return candidate
+    return ""
+
+
+def deny(model, verdict, detail, dry_run):
+    """Take a model out of the agent tiers, with the reason and the date, so it can be lifted later."""
+    text = io.open(POLICY, encoding="utf-8").read()
+    # Scoped to the `deny:` block. Unscoped, this matched any two-space key in the policy - and 43 of the
+    # 72 are not denies, including every key under `model_capacity:`. So the guard reported "already in
+    # deny" and returned False for 13 models it had never denied, among them gemini-3.5-flash-lite, gemma,
+    # kimi-k3 and minimax-m2.7. `model-repair` documents this same trap and scopes its edit.
+    block = ""
+    start = text.find("\ndeny:\n")
+    if start >= 0:
+        rest = text[start + 7:]
+        end = re.search(r"^[a-z_]+:", rest, re.M)
+        block = rest[:end.start()] if end else rest
+    if re.search(r"^  %s:" % re.escape(model), block, re.M):
+        say("  %s is already in deny" % model)
+        return False
+    # Every line of the comment carries its own `#`. The first version prefixed only the first one, and
+    # the second line - prose with a colon in it - made the whole policy unparseable for every tool that
+    # reads it.
+    entry = ('  %s:\n'
+             '    %s on %s: a %sk-token request with tools got "%s" (%s).\n'
+             '    # The gateway counts such a call as a success, so nothing that measures failures can see\n'
+             '    # it. Left in `fast` and `bulk`.\n'
+             '    reason: "%s at agent request size (%s)"\n'
+             '    tiers: [code, review, reasoning, plan, plan-paid]\n'
+             % (model, MARK, datetime.date.today().isoformat(), PROBE_TOKENS // 1000, verdict,
+                detail[:60].replace('"', "'").replace("\n", " "), verdict,
+                datetime.date.today().isoformat()))
+    if dry_run:
+        say("  would deny %s (%s)" % (model, verdict))
+        return True
+    fresh = text.replace("\ndeny:\n", "\ndeny:\n" + entry, 1)
+    # Parse before writing. Twice tonight a tool of mine left this file unreadable for every other tool;
+    # a failed check costs one skipped deny, an unparseable policy costs the whole rig.
+    try:
+        import yaml as _yaml
+        _yaml.safe_load(fresh)
+    except Exception as error:                                    # noqa: BLE001
+        say("  [!!] the deny entry would not parse (%s) - the policy is untouched" % str(error)[:70])
+        return False
+    io.open(POLICY + ".bak-guard", "w", encoding="utf-8").write(text)
+    io.open(POLICY, "w", encoding="utf-8", newline="\n").write(fresh)
+    say("  denied %s for the agent tiers: %s" % (model, verdict))
+    return True
+
+
+def floors():
+    """The `min_quality` of each agent tier, as written."""
+    text = io.open(POLICY, encoding="utf-8").read()
+    out, tier = {}, ""
+    for line in text.splitlines():
+        if line.startswith("  ") and not line.startswith("    ") and line.rstrip().endswith(":"):
+            tier = line.strip().rstrip(":")
+        match = re.match(r"^    min_quality:\s*(\d+)", line)
+        if match and tier:
+            out[tier] = int(match.group(1))
+    return out
+
+
+def set_floor(tier, value, why, dry_run):
+    text = io.open(POLICY, encoding="utf-8").read()
+    lines, out, inside = text.splitlines(True), [], False
+    changed = False
+    for line in lines:
+        if line.startswith("  ") and not line.startswith("    ") and line.rstrip().endswith(":"):
+            inside = line.strip().rstrip(":") == tier
+        if inside and re.match(r"^    min_quality:\s*\d+", line):
+            out.append("    %s on %s: %s\n" % (MARK, datetime.date.today().isoformat(), why))
+            out.append("    min_quality: %d\n" % value)
+            changed = True
+            continue
+        # drop a previous note of ours so they do not pile up
+        if inside and line.strip().startswith(MARK):
+            continue
+        out.append(line)
+    if not changed:
+        return False
+    if dry_run:
+        say("  would set %s min_quality to %d" % (tier, value))
+        return True
+    io.open(POLICY, "w", encoding="utf-8", newline="\n").write("".join(out))
+    say("  %s min_quality -> %d (%s)" % (tier, value, why))
+    return True
+
+
+def replan(dry_run):
+    if dry_run:
+        say("  would re-plan and restart the proxy")
+        return
+    result = subprocess.run(["bash", "-lc",
+                             "set -a; . /etc/litellm/.env; set +a; model-plan --apply --write"],
+                            capture_output=True, text=True, timeout=1800)
+    for line in (result.stdout or "").splitlines():
+        if "Wrote" in line or "restart" in line:
+            say("  " + line.strip())
+    # A re-plan restarts LiteLLM, and the first seconds after that are a router still loading its
+    # deployments - twelve seconds was enough for a config reload and not for a restart, which is how a
+    # forced pass came to measure a cold proxy and call every lane dead.
+    time.sleep(45)
+
+def point_agent_alias(lane, rows):
+    """`agent` in `router_settings.model_group_alias` -> the lane that answers, for clients off the canvas.
+
+    `model-plan` rewrites only `router_settings.fallbacks`, so this table survives re-planning; and it is
+    written only on a change, because the proxy has to restart to pick it up.
+    """
+    if not lane or lane_is_unfit(rows, lane):
+        return False
+    try:
+        import yaml
+        config = yaml.safe_load(io.open(CONFIG, encoding="utf-8").read()) or {}
+    except Exception as error:                                    # noqa: BLE001
+        say("  [!!] could not read the config for the alias: %s" % str(error)[:70])
+        return False
+    router = config.setdefault("router_settings", {})
+    table = router.setdefault("model_group_alias", {})
+    if table.get("lane") == lane:
+        return False
+    table["lane"] = lane
+    try:
+        io.open(CONFIG, "w", encoding="utf-8", newline="\n").write(
+            yaml.safe_dump(config, sort_keys=False, allow_unicode=True, width=110))
+        subprocess.run(["/usr/local/bin/litellm-reload", "--why", "model-guard"],
+                       capture_output=True, text=True, timeout=600)
+    except Exception as error:                                    # noqa: BLE001
+        say("  [!!] the alias was not moved: %s" % str(error)[:70])
+        return False
+    say("  `lane` now means %s - workstations follow without being told" % lane)
+    return True
+
+
+def load_state():
+    try:
+        return json.load(io.open(OUT, encoding="utf-8"))
+    except Exception:                                             # noqa: BLE001 - a missing file is a fresh start
+        return {}
+
+
+def next_reset():
+    """When the thing that is refusing us becomes available again.
+
+    Every free allowance we depend on - OpenRouter's daily band, the NIM quotas, the provider day counters
+    that `model-daily-cap` tracks - turns over at midnight UTC. So that boundary is what "until the limit
+    resets" means here, and it is what the paused state waits for. The opencode purse has its own longer
+    window; that one is not this tool's business - `opencode-usage` owns it.
+    """
+    now = datetime.datetime.now(datetime.timezone.utc)
+    tomorrow = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(tomorrow.timestamp())
+
+
+def when(ts, fmt="%m-%d %H:%M"):
+    return datetime.datetime.fromtimestamp(int(ts), datetime.timezone.utc).strftime(fmt)
+
+
+def measure(token, confirm_bad=True):
+    """One probe per lane, and a second one before believing bad news.
+
+    A single sample is noise: on the first run of this tool `plan` answered with a fenced ```json block
+    (verdict `prose`) and ninety seconds later the same lane, same model, answered with a real tool call.
+    Denying a model on one sample would have taken a working head out of the pool. So a bad verdict is
+    re-asked once, and only a verdict that repeats counts.
+    """
+    rows = {}
+    for lane in LANES:
+        verdict, took, served, detail = probe(lane, token)
+        if confirm_bad and verdict in ("prose", "garbage", "dead"):
+            if verdict == "dead" and "429" not in str(detail):
+                # Not a rate limit: either the route is gone or the proxy is still coming up. Give it a
+                # moment - the same "one sample is noise" rule, applied to the seconds after a restart.
+                time.sleep(20)
+            second, took2, served2, detail2 = probe(lane, token)
+            if second in ("ok", "slow"):
+                say("  %-10s %-8s %5.1fs  (first answer was %s - not repeated, so it does not count)"
+                    % (lane, second, took2, verdict))
+                verdict, took, served, detail = second, took2, served2, detail2
+            else:
+                # Two different complaints still mean unusable; keep the second, it is the fresher one.
+                verdict, took, served, detail = second, took2, (served2 or served), detail2
+                say("  %-10s %-8s %5.1fs  confirmed" % (lane, verdict, took2))
+        rows[lane] = {"verdict": verdict, "seconds": round(took, 1), "checked": int(time.time()),
+                      "served": served or served_now(lane), "detail": detail}
+        say("  %-10s %-8s %5.1fs  %-46s %s" % (lane, verdict, took, (served or "")[:46], detail[:40]))
+    return rows
+
+
+def live_traffic(lane):
+    """Real calls on this lane in the last `LIVE_MINUTES`: (successes, failures, avg seconds, served).
+
+    Free, and better evidence than a probe: a lane carrying a room's steps is answering by definition. The
+    query is the same table `model-usage-json` reads.
+    """
+    sql = ('SELECT count(*) FILTER (WHERE status = \'success\'), '
+           'count(*) FILTER (WHERE status <> \'success\'), '
+           'coalesce(round(avg(EXTRACT(EPOCH FROM ("endTime" - "startTime")))::numeric, 1), 0), '
+           'coalesce(max(model), \'\') '
+           'FROM "LiteLLM_SpendLogs" '
+           'WHERE coalesce(nullif(model_group,\'\'), model) = \'%s\' '
+           'AND "startTime" > (now() AT TIME ZONE \'UTC\') - interval \'%d minutes\''
+           % (lane.replace("\'", ""), LIVE_MINUTES))
+    try:
+        result = subprocess.run(
+            ["su", "-", "postgres", "-c",
+             "psql -d litellm -P pager=off -A -F'|' -t -c \"%s\"" % sql.replace('"', '\\"')],
+            capture_output=True, text=True, timeout=120)
+        parts = [p.strip() for p in (result.stdout or "").strip().split("|")]
+        if len(parts) == 4 and parts[0].isdigit():
+            return int(parts[0]), int(parts[1]), float(parts[2] or 0), parts[3]
+    except Exception:                                             # noqa: BLE001 - then we simply ask instead
+        pass
+    return 0, 0, 0.0, ""
+
+
+def rotate(state, token):
+    """One lane per pass, in turn - a full sweep costs 100k tokens of the allowance it is protecting.
+
+    Four lanes at 25k tokens each, every twenty minutes, would be seven million tokens a day spent on
+    watching rather than on work: the watchdog would be the thing exhausting the quota. So a scheduled pass
+    asks **one** lane, and a bad answer escalates to the full sweep immediately - which is the only case
+    where the whole picture is worth paying for.
+    """
+    index = int(state.get("rotate") or 0) % len(LANES)
+    lane = LANES[index]
+    state["rotate"] = (index + 1) % len(LANES)
+
+    # Evidence before questions: a lane that just carried real work does not need a synthetic request.
+    good, bad, avg, served = live_traffic(lane)
+    if good >= 2 and good > bad:
+        rows = dict(state.get("lanes") or {})
+        rows[lane] = {"verdict": "ok", "seconds": round(avg, 1), "checked": int(time.time()),
+                      "served": served or served_now(lane), "detail": "%d live calls, %d failed" % (good, bad),
+                      "evidence": "traffic"}
+        say("== %s: %d real calls in the last %d min (%d failed) - no probe needed"
+            % (lane, good, LIVE_MINUTES, bad))
+        return rows, lane
+
+    verdict, took, served, detail = probe(lane, token, ROTATE_TOKENS)
+    say("== %s (this pass's turn): %s %.1fs  %s" % (lane, verdict, took, detail[:50]))
+    if verdict in ("dead", "prose", "garbage"):
+        say("  escalating to a full sweep")
+        return None, lane
+    rows = dict(state.get("lanes") or {})
+    rows[lane] = {"verdict": verdict, "seconds": round(took, 1), "checked": int(time.time()),
+                  "served": served or served_now(lane), "detail": detail,
+                  "evidence": "probe %dk" % (ROTATE_TOKENS // 1000)}
+    return rows, lane
+
+
+def usable(rows):
+    return [lane for lane in LANES if (rows.get(lane) or {}).get("verdict") in ("ok", "slow")]
+
+
+def broken(rows):
+    """Lanes whose head answers, but not with something an agent can use."""
+    return [lane for lane in LANES if (rows.get(lane) or {}).get("verdict") in ("prose", "garbage")]
+
+
+def out_of_capacity(rows):
+    """Lanes that did not answer at all. A 429 is not a broken model - it is a spent allowance."""
+    return [lane for lane in LANES if (rows.get(lane) or {}).get("verdict") == "dead"]
+
+
+def only_quota(rows):
+    """Every failure is a rate limit - so there is nothing to fix, only something to wait for.
+
+    This distinction is why the first forced run misbehaved: it read `HTTP 429` as "nothing above the floor
+    answers" and stepped three floors down. No floor makes a spent allowance answer; it only leaves a worse
+    pool behind for tomorrow.
+    """
+    bad = [lane for lane in LANES if (rows.get(lane) or {}).get("verdict") not in ("ok", "slow")]
+    if not bad:
+        return False
+    return all("429" in str((rows.get(lane) or {}).get("detail") or "") for lane in bad)
+
+
+def unfit():
+    """Model ids that must not lead a lane the rooms use, from `agent_unfit` in the policy."""
+    try:
+        import yaml
+        data = yaml.safe_load(io.open(POLICY, encoding="utf-8").read()) or {}
+        return list((data.get("agent_unfit") or {}).keys())
+    except Exception:                                             # noqa: BLE001 - then nothing is excluded
+        return []
+
+
+def best_lane(rows):
+    """The lane to send rooms to: fastest that answers **and** is not led by a model measured to give up.
+
+    A lane whose head is in `agent_unfit` still gets reported as it measured - it does answer - it just stops
+    being recommended, because what a room needs is a hundred steps and not one.
+    """
+    barred = unfit()
+    def fit(lane):
+        served = str((rows.get(lane) or {}).get("served") or "")
+        return not any(name in served for name in barred)
+
+    def quality(lane):
+        """What the catalogue says about the model actually serving this lane.
+
+        This is the ranking that matters. Sorting by latency picked the smallest model in the catalogue
+        every time - on 2026-09-08 that was `ministral-8b` at 1.7 s, and four rooms in a row finished
+        within minutes having done nothing. Speed is a tie-break, not a criterion.
+        """
+        served = str((rows.get(lane) or {}).get("served") or "").split("/")[-1].split(":")[0]
+        if not served:
+            return 0.0
+        try:
+            data = json.load(open(CATALOGUE_PATH, encoding="utf-8")) or {}
+        except Exception:                                          # noqa: BLE001 - then nothing is known
+            return 0.0
+        for group in (data.get("models") or {}).values():
+            if not isinstance(group, list):
+                continue
+            for item in group:
+                if isinstance(item, dict) and str(item.get("id") or "").split("/")[-1].split(":")[0] == served:
+                    return float(item.get("quality") or 0)
+        return 0.0
+
+    for want in ("ok", "slow"):
+        pool = [lane for lane in LANES
+                if (rows.get(lane) or {}).get("verdict") == want and fit(lane)]
+        if pool:
+            # Best quality first; among equals, the faster one.
+            return max(pool, key=lambda lane: (quality(lane), -rows[lane]["seconds"]))
+    # Everything that answers is unfit for a room. Name it anyway - the dashboard should show what there
+    # is - but the caller learns it is unfit and holds the work rather than feeding it to a model measured
+    # to abandon tasks in minutes.
+    for want in ("ok", "slow"):
+        pool = [lane for lane in LANES if (rows.get(lane) or {}).get("verdict") == want]
+        if pool:
+            return min(pool, key=lambda lane: rows[lane]["seconds"])
+    return ""
+
+
+def lane_is_unfit(rows, lane):
+    """Is this lane's head one of the models measured to give up on a task?"""
+    served = str((rows.get(lane) or {}).get("served") or "")
+    return any(name in served for name in unfit())
+
+
+def write_state(state, rows, actions, paused_until, note, best):
+    state.update({
+        # The shape consumers read. See docs/contract.md: add a field freely, change one and bump this.
+        "version": 1,
+        "written": int(time.time()),
+        "lanes": rows,
+        "actions": actions,
+        "agent_lanes_ok": bool(usable(rows)),
+        "usable_lanes": usable(rows),
+        "recommended_lane": best,
+        # True when the only lane that answers cannot carry a room: the follower holds instead of moving
+        # the profiles there, because a room on such a model ends in minutes with nothing written.
+        "recommended_unfit": bool(best) and lane_is_unfit(rows, best),
+        "paused_until": paused_until,
+        "paused_reason": note if paused_until else "",
+        "floors": floors(),
+    })
+    io.open(OUT, "w", encoding="utf-8").write(json.dumps(state, ensure_ascii=False, indent=1))
+    return state
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dry-run", action="store_true", help="measure and report, change nothing")
+    parser.add_argument("--force", action="store_true",
+                        help="ignore the once-per-window guards (for checking by hand)")
+    parser.add_argument("--rotate", action="store_true",
+                        help="ask one lane in turn instead of all four; a bad answer escalates by itself")
+    args = parser.parse_args()
+
+    lock = io.open(LOCK, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        say("another pass is running")
+        return 0
+
+    token = key()
+    if not token:
+        say("  [!!] no LITELLM_MASTER_KEY")
+        return 1
+
+    state = load_state()
+    now = int(time.time())
+    actions = []
+    paused_until = int(state.get("paused_until") or 0)
+
+    # ---- paused: everything was spent, so wait for the reset instead of paying for probes -------------
+    if paused_until > now and not args.force:
+        waiting = state.get("recommended_lane") or LANES[0]
+        verdict, took, served, detail = probe(waiting, token)
+        say("on limit until %s UTC - one cheap check of %s: %s (%.1fs)"
+            % (when(paused_until, "%H:%M"), waiting, verdict, took))
+        if verdict in ("ok", "slow"):
+            # The allowance came back early (a provider window is not always a calendar day).
+            say("  it answers again - lifting the pause %d min early"
+                % ((paused_until - now) // 60))
+            rows = {waiting: {"verdict": verdict, "seconds": round(took, 1), "served": served,
+                              "detail": detail}}
+            write_state(state, rows, [{"kind": "resume", "lane": waiting, "early": True}], 0, "", waiting)
+            return 0
+        write_state(state, state.get("lanes") or {}, [], paused_until,
+                    state.get("paused_reason") or "", state.get("recommended_lane") or "")
+        return 0
+    if paused_until and paused_until <= now:
+        say("the reset has passed - measuring again")
+        actions.append({"kind": "resume", "after": paused_until})
+        paused_until = 0
+
+    if args.rotate:
+        rows, lane = rotate(state, token)
+        if rows is not None:
+            best = best_lane(rows) or state.get("recommended_lane") or ""
+            moved = [{"kind": "alias", "lane": best}] if point_agent_alias(best, rows) else []
+            write_state(state, rows, moved, 0, "", best)
+            say("%s is fine; %s next pass" % (lane, LANES[int(state.get("rotate") or 0)]))
+            return 0
+
+    say("== the agent lanes, asked a %dk-token question with tools (the full size, once a day)"
+        % (PROBE_TOKENS // 1000))
+    rows = measure(token)
+
+    # ---- a head that answers rubbish: take it out, once, and let the planner choose again ------------
+    bad = broken(rows)
+    if bad and not args.dry_run:
+        for lane in bad:
+            model = catalogue_key(rows[lane]["served"] or served_now(lane))
+            if not model:
+                say("  %s: no catalogue id matches %s - left alone" % (lane, rows[lane]["served"]))
+                continue
+            if deny(model, rows[lane]["verdict"], rows[lane]["detail"], False):
+                actions.append({"kind": "deny", "model": model, "lane": lane,
+                                "verdict": rows[lane]["verdict"]})
+        if any(action["kind"] == "deny" for action in actions):
+            replan(False)
+            say("== after the re-plan")
+            rows = measure(token)
+    elif bad:
+        say("  would deny the heads of: %s" % ", ".join(bad))
+
+    # ---- nothing answered at all: lower the floor once per window, then wait for the reset -----------
+    if not usable(rows) and only_quota(rows) and not args.dry_run:
+        say("everything that failed failed with 429 - that is a spent allowance, not a floor problem")
+    elif not usable(rows) and not args.dry_run:
+        window = state.get("floor_window") or {}
+        already = int(window.get("until") or 0) > now
+        if already and not args.force:
+            say("the floor was already lowered in this window (until %s UTC) - not touching it again"
+                % when(window["until"]))
+        else:
+            current = floors()
+            original = state.get("floor_original") or {}
+            moved = False
+            for tier in LANES:
+                have = current.get(tier)
+                if have is None:
+                    continue
+                original.setdefault(tier, have)
+                if have - FLOOR_STEP < FLOOR_MIN:
+                    say("  %s is at %d already - %d is as low as this goes" % (tier, have, FLOOR_MIN))
+                    continue
+                if set_floor(tier, have - FLOOR_STEP,
+                             "nothing above %d answered a full-size request; restore %d when it does"
+                             % (have, original[tier]), False):
+                    actions.append({"kind": "floor", "tier": tier, "from": have, "to": have - FLOOR_STEP})
+                    moved = True
+            state["floor_original"] = original
+            if moved:
+                # One lowering, one re-plan, one re-measure. Whatever the answer, the floor is not
+                # touched again until the reset - repeating it every twenty minutes was pure churn:
+                # eight full-size probes and two proxy restarts to end where it started.
+                state["floor_window"] = {"lowered_at": now, "until": next_reset()}
+                replan(False)
+                say("== after lowering the floor")
+                rows = measure(token)
+
+    if not usable(rows) and not args.dry_run:
+        note = ("every agent lane is out: %s"
+                % "; ".join("%s %s (%s)" % (lane, rows[lane]["verdict"], rows[lane]["detail"][:40])
+                            for lane in LANES if lane in rows))
+        paused_until = next_reset()
+        say("nothing usable and the floor is spent -> on limit until %s UTC, then it continues by itself"
+            % when(paused_until))
+        actions.append({"kind": "pause", "until": paused_until,
+                        "capacity": out_of_capacity(rows), "broken": broken(rows)})
+        write_state(state, rows, actions, paused_until, note, "")
+        return 0
+
+    # ---- healthy: try the floor back up, but at most once a day ---------------------------------------
+    if usable(rows) == list(LANES) and not args.dry_run:
+        today = datetime.date.today().isoformat()
+        original = state.get("floor_original") or {}
+        current = floors()
+        low = [tier for tier in LANES
+               if tier in original and current.get(tier, 0) < original[tier]]
+        if not low:
+            pass
+        elif state.get("restore_tried_on") == today and not args.force:
+            say("the floor was already tried up today - leaving %s where they are" % ", ".join(low))
+        else:
+            state["restore_tried_on"] = today
+            for tier in low:
+                set_floor(tier, min(original[tier], current[tier] + FLOOR_STEP),
+                          "the lanes answered at %d; trying %d again"
+                          % (current[tier], min(original[tier], current[tier] + FLOOR_STEP)), False)
+                actions.append({"kind": "floor-restore", "tier": tier, "from": current[tier],
+                                "to": min(original[tier], current[tier] + FLOOR_STEP)})
+            replan(False)
+            say("== after trying the floor back up")
+            after = measure(token)
+            if len(usable(after)) < len(LANES):
+                say("  it broke again - putting the floor back and leaving it until tomorrow")
+                for action in [a for a in actions if a["kind"] == "floor-restore"]:
+                    set_floor(action["tier"], action["from"],
+                              "restoring %d broke the lanes again on %s" % (action["to"], today), False)
+                replan(False)
+                rows = measure(token)
+            else:
+                rows = after
+
+    best = best_lane(rows)
+    if point_agent_alias(best, rows):
+        actions.append({"kind": "alias", "lane": best})
+    write_state(state, rows, actions, 0, "", best)
+    say("usable: %s | recommended for the agents: %s"
+        % (", ".join(usable(rows)) or "none", best or "none"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
