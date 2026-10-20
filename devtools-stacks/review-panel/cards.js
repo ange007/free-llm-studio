@@ -1,0 +1,383 @@
+// The owner's card: one task or room that waits for the owner, as the server describes it (rigcore.panel.inbox), drawn
+// and acted on. Shared by the inbox (/inbox) and the task page (/task), which shows the card of its own task on top.
+// The server decides which actions a card offers and whether each can be used now; this file draws them and says what
+// each one sends. Needs panel.js (esc, t, post, get, ask, toast, holdAnswer, actionBtn, stateChip, foreign, openRaw).
+addDict({
+  uk: {
+    i_k_ask: "питання кімнати", i_k_confirm: "дозвіл", i_k_merge: "злиття", i_k_changes: "правки після рев'ю",
+    i_k_split: "розбиття", i_k_contradiction: "суперечність", i_k_verdict: "вердикт", i_k_decision: "рішення",
+    i_k_gaveup: "rig здався", i_k_assumptions: "припущення", i_room: "кімната {c}",
+    i_ago: "{t} тому", i_default: "за замовчуванням", i_deadline: "без відповіді за {n} хв кімната візьме: {d}",
+    i_textPh: "або свою відповідь…", i_reasonPh: "причина відмови (необов'язково)", i_tgNote: "Повідомлення в Telegram буде оновлено.",
+    i_delivered: "Передано кімнаті.", i_failed: "Не вдалося: {e}", i_done: "Зроблено.", i_refused: "Кімната не прийняла: {e}",
+    i_min: "{n} хв", i_hour: "{n} год", i_day: "{n} д",
+    i_splitting: "Lead розбиває задачу. Це кілька хвилин.", i_split_split: "Розбито на {n} етапів.",
+    i_split_person: "Lead не зміг розбити надійно: {why}", i_split_other: "Розбиття: {s} {why}", i_split_lost: "Результат розбиття не з'явився.",
+    i_askMissing: "Текст питання не збережено. Відкрий кімнату, щоб побачити, про що вона питає.",
+    i_askStale: "Кімната вже не працює: відповідь знову відкриє її.", i_open: "відкрити кімнату",
+    i_askDead: "Відповісти не можна: {why}. Закрий задачу або відкрий на ній нову кімнату.",
+    i_roomSays: "кімната каже", i_staleAsk: "Кімната {room} питала без тексту питання і вже не працює: питання закрито як застаріле. Варіанти були: {options}",
+    e_error: "Остання кімната завершилась помилкою: {err}", e_error_other: "Остання кімната завершилась помилкою, а її причини в записах немає.", e_error_rig: "Остання кімната впала на збої rig, а не на задачі: {err}",
+    e_earlier: "Позначка audit стосується попередньої спроби {mark}. Остання кімната {room} закінчила, і audit не вважає її порожньою: файл задачі вона, схоже, змінила.",
+    e_review: "Кімната закінчила, але рев'ю просило правки. Їх уже {rounds} {rounds|раз|рази|разів} віддавали кімнаті, і rig далі не йде.",
+    e_partial: "Кімната сама сказала, що зробила лише частину. Її слова нижче.", e_blocked: "Кімната сама сказала, що не змогла продовжити. Її слова нижче.",
+    e_red: "Кімната закінчила, але прогін або перевірка червоні.",
+    i_taskSays: "слова задачі",
+    dc_merge: "зливаю", dc_fix: "передаю правки задачі", dc_overrule: "перекриваю рев'ю", dc_park: "лишаю гілку", dc_other: "виконую рішення",
+    tr_deciding: "{verb}… {t}", tr_deciding_slow: "{verb}… {t}: rig не відповів понад 5 хв, але рішення не втрачено",
+    i_infoLine: "Scout вибрав це сам; перевизнач, якщо не згоден:", i_assume: "змінити", i_noteTitle: "Рішення для задачі", i_notePh: "Що вирішено? Це піде в файл задачі.",
+    i_reopenTitle: "Що не зроблено?", i_reopenPh: "Примітка: з неї стане відкритий пункт у файлі задачі.",
+    i_assumeTitle: "Нове припущення", i_assumePh: "Що має бути замість цього?",
+    r_confirm: "Кімната чекає дозволу виконати дію.",
+    r_merge_ok: "Умови злиття виконані. Автозлиття для проєкту вимкнене, тож рішення за тобою.",
+    r_changes_returned: "Рев'ю просило правки, а кімната вже не працює. Їх уже віддавали кімнаті: {rounds} {rounds|раз|рази|разів}.",
+    r_split: "План не розбив задачу надійно: потрібне розбиття людиною.",
+    r_contradiction: "Scout знайшов суперечність, яку не розв'язати самому. Подробиці нижче.",
+    r_verdict: "Усі пункти ({boxes}) позначено: прийняти чи повернути?", r_decision: "Задача чекає твого рішення. Подробиці нижче.",
+    r_owner_park: "Rig зупинився на цій задачі й чекає тебе: {reason}",
+    r_merge_refused: "Робота зелена, але злиття відхилено з причини, яку вирішуєш ти: {why}",
+    tr_gate_failing: "Прогін, validate або перевірка задачі червоні ({why}): це правки кімнати, rig віддає їх сам, від тебе нічого не треба.",
+    tr_fix_round_pending: "Рев'ю повернуло правки: rig сам запускає раунд виправлень або наступний рівень, від тебе нічого не треба.",
+    tr_review_again: "Рев'ю схвалило іншу голову, ніж є в гілки ({why}): rig робить нове рев'ю сам.",
+    tr_check_unmeasured: "Перевірку задачі не вдалося запустити ({why}); її заміряють знову, від тебе нічого не треба.",
+    tr_retry_rung: "Кімната нічого не лишила в дереві. Одна повторна спроба на наступному рівні, щойно є вільна лінія.",
+    tr_unread: "Rig ще не може прочитати, що лишила кімната: перечитує щопроходу, а за добу спитає тебе.",
+    tr_look_pending: "Місток ще не подивився, що кімната лишила в дереві.",
+    r_empty_rooms: "Збій rig: за добу на цю задачу відкрито кімнат {opened}, порожніх з них {rooms}. Кімната не змогла передати задачу новій, і rig не відкриватиме нових, поки не зміниться причина.",
+    r_out_of_steps: "Кімната вичерпала кроки.", r_gave_up: "Кімнату покинуто після повторів.",
+    r_review_exhausted: "Рев'ю просило правки {rounds} разів, а далі rig не йде.",
+    r_room_error: "Кімната завершилась помилкою, і rig її не повторює. Продовжити, почати з чистої бази чи закрити - твоє рішення.", r_room_stuck: "Кімната застрягла.",
+    tr_merged: "Задачу злито.", tr_paused: "Задача на паузі.", tr_fix_round: "Кімната працює над правками рев'ю, раунд {rounds}.", tr_room: "Кімната працює над задачею.",
+    tr_review_running: "Іде рев'ю.", tr_depends_on: "Чекає на {on}.", tr_carried: "Етап 0 схвалено: окремо не зливається, його несе останній етап.", tr_carried_by: "Етап 0 схвалено: окремо не зливається, зайде в базу разом з етапом {stage}.", tr_blocked_on: "Чекає: файл задачі каже, що вона заблокована.",
+    tr_umbrella: "Парасолька: сама не запускається, зіллється, коли злиті всі етапи. Відкритих етапів: {n}.",
+    tr_umbrella_stuck: "Парасолька чекає на етапи: відкритих {n}, на {stuck} rig здався (перший: {first}).", tr_queued: "У черзі: кімнати ще немає.",
+    tr_merge_ok: "Умови злиття виконані, автозлиття ввімкнене: rig зіллє сам.",
+    a_text: "надіслати", a_allow: "дозволити", a_refuse: "відмовити", a_merge: "злити", a_park: "відкласти",
+    a_reviewer: "незалежний рев'юер", a_fix: "повернути на виправлення", a_overrule: "злити попри рев'ю",
+    a_resplit: "хай lead розіб'є ще раз", a_open: "відкрити файл", a_whole: "запустити цілою", a_clarify: "відповісти й запустити",
+    a_accept: "прийняти й закрити", a_reopen: "повернути", a_note: "записати рішення", a_dispatch: "запустити", a_newroom: "нова кімната на задачі",
+    a_clear: "скинути позначку, спробувати ще раз", a_close: "закрити", a_scratch: "з чистої бази", a_continue: "продовжити", a_split: "розбити", a_override: "змінити припущення",
+    a_done: "готово ({n})",
+    c_title: "{a}?", c_merge: "Злити гілку {task} у основну?", c_overrule: "Злити {task}, хоча рев'ю просило правки? Це буде записано як «попри рев'ю».",
+    c_scratch: "Почати {task} з чистої бази? Попередню гілку кімната не продовжить.", c_close: "Закрити {task}? Файл піде в done/ з приміткою «закрито вручну».",
+    c_clear: "Скинути позначку room-outcome-audit на {task} і дозволити машині спробувати ще раз?",
+    c_split: "Попросити lead розбити {task} ще раз? Модель думає кілька хвилин; позначку «розбиття людиною» буде знято.",
+    c_whole: "Запустити {task} цілою? Позначку «розбиття людиною» буде знято з файлу, і почнеться кімната.",
+  },
+  en: {
+    i_k_ask: "room question", i_k_confirm: "permission", i_k_merge: "merge", i_k_changes: "changes after review",
+    i_k_split: "split", i_k_contradiction: "contradiction", i_k_verdict: "verdict", i_k_decision: "decision",
+    i_k_gaveup: "rig gave up", i_k_assumptions: "assumptions", i_room: "room {c}",
+    i_ago: "{t} ago", i_default: "default", i_deadline: "with no answer in {n} min the room takes: {d}",
+    i_textPh: "or your own answer…", i_reasonPh: "reason for refusing (optional)", i_tgNote: "The Telegram message will be updated.",
+    i_delivered: "Passed to the room.", i_failed: "Failed: {e}", i_done: "Done.", i_refused: "The room did not take it: {e}",
+    i_min: "{n} min", i_hour: "{n} h", i_day: "{n} d",
+    i_splitting: "The lead is splitting the task. It takes a few minutes.", i_split_split: "Split into {n} stages.",
+    i_split_person: "The lead could not split it reliably: {why}", i_split_other: "Split: {s} {why}", i_split_lost: "No split result appeared.",
+    i_askMissing: "The question's text was not kept. Open the room to see what it asks.",
+    i_askStale: "The room has stopped: an answer will resume it.", i_open: "open the room",
+    i_askDead: "It cannot be answered: {why}. Close the task or start a new room on it.",
+    i_roomSays: "the room says", i_staleAsk: "Room {room} asked with no question text and has stopped: the question was closed as stale. The options were: {options}",
+    e_error: "The last room ended in an error: {err}", e_error_other: "The last room ended in an error, and the records do not say why.", e_error_rig: "The last room died on a rig fault, not on the task: {err}",
+    e_earlier: "The audit mark is about an earlier attempt, {mark}. The last room, {room}, finished and the audit does not call it empty: it seems to have changed the task file.",
+    e_review: "The room finished, but the review asked for changes. They were handed to the room {rounds} time(s) already, and the rig goes no further.",
+    e_partial: "The room itself said it did only part of the work. Its words are below.", e_blocked: "The room itself said it could not go on. Its words are below.",
+    e_red: "The room finished, but its run or check is red.",
+    i_taskSays: "the task's words",
+    dc_merge: "merging", dc_fix: "handing the changes to the task", dc_overrule: "overruling the review", dc_park: "keeping the branch", dc_other: "carrying out the decision",
+    tr_deciding: "{verb}… {t}", tr_deciding_slow: "{verb}… {t}: the rig has not answered in over 5 min, but the decision is not lost",
+    i_infoLine: "The scout chose these itself; override one if you disagree:", i_assume: "change", i_noteTitle: "Decision for the task", i_notePh: "What is decided? It goes into the task file.",
+    i_reopenTitle: "What is not done?", i_reopenPh: "A note: it becomes an open box in the task file.",
+    i_assumeTitle: "New assumption", i_assumePh: "What should it be instead?",
+    r_confirm: "The room waits for permission to act.",
+    r_merge_ok: "The merge conditions are met. Auto-merge is off for the project, so the decision is yours.",
+    r_changes_returned: "Review asked for changes and the room is no longer working. They were handed to the room {rounds} time(s) already.",
+    r_split: "The plan could not split the task reliably: a person has to split it.",
+    r_contradiction: "The scout found a contradiction it cannot settle. Details below.",
+    r_verdict: "All boxes ({boxes}) are ticked: accept or send back?", r_decision: "The task waits for your decision. Details below.",
+    r_owner_park: "The rig stopped on this task and waits for you: {reason}",
+    r_merge_refused: "The work is green, but the merge was refused for a reason you decide: {why}",
+    tr_gate_failing: "The run, the validate gate or the task check is red ({why}): the room's to fix, the rig hands it back itself, nothing is asked of you.",
+    tr_fix_round_pending: "The review returned changes: the rig starts the fix round or the next rung by itself, nothing is asked of you.",
+    tr_review_again: "The review approved another head than the branch has ({why}): the rig reviews again by itself.",
+    tr_check_unmeasured: "The task check could not be run ({why}); it is measured again, nothing is asked of you.",
+    tr_retry_rung: "The room left nothing in the tree. One retry on the next rung as soon as a lane is free.",
+    tr_unread: "The rig cannot read what the room left yet: it tries again every pass and asks you after a day.",
+    tr_look_pending: "The bridge has not yet looked at what the room left in its tree.",
+    r_empty_rooms: "Rig fault: {opened} rooms were opened on this task today, {rooms} of them empty. A room could not hand the task to a new one, and the rig opens no more until the reason changes.",
+    r_out_of_steps: "The room ran out of steps.", r_gave_up: "The room was given up after retries.",
+    r_review_exhausted: "Review asked for changes {rounds} times and the rig goes no further.",
+    r_room_error: "The room ended in an error and the rig does not retry it. Continue, restart from a clean base or close - your call.", r_room_stuck: "The room is stuck.",
+    tr_merged: "The task is merged.", tr_paused: "The task is paused.", tr_fix_round: "The room is working on the review's changes, round {rounds}.", tr_room: "A room is working on the task.",
+    tr_review_running: "Review is running.", tr_depends_on: "Waits for {on}.", tr_carried: "Stage 0 is approved: it is not merged alone, it is carried to the last stage.", tr_carried_by: "Stage 0 is approved: it is not merged alone, it lands with stage {stage}.", tr_blocked_on: "Waits: the task file says it is blocked.",
+    tr_umbrella: "Umbrella: it is never run itself and merges when every stage is merged. Open stages: {n}.",
+    tr_umbrella_stuck: "The umbrella waits for its stages: {n} open, the rig gave up on {stuck} (first: {first}).", tr_queued: "Queued: no room yet.",
+    tr_merge_ok: "The merge conditions are met and auto-merge is on: the rig merges it itself.",
+    a_text: "send", a_allow: "allow", a_refuse: "refuse", a_merge: "merge", a_park: "park",
+    a_reviewer: "independent reviewer", a_fix: "send back to fix", a_overrule: "merge despite review",
+    a_resplit: "let the lead split again", a_open: "open the file", a_whole: "run it whole", a_clarify: "answer and run",
+    a_accept: "accept and close", a_reopen: "send back", a_note: "record the decision", a_dispatch: "run", a_newroom: "start a new room on the task",
+    a_clear: "clear the mark, try again", a_close: "close", a_scratch: "from a clean base", a_continue: "continue", a_split: "split", a_override: "change an assumption",
+    a_done: "done ({n})",
+    c_title: "{a}?", c_merge: "Merge the {task} branch into main?", c_overrule: "Merge {task} although review asked for changes? It is recorded as \"despite review\".",
+    c_scratch: "Start {task} again from a clean base? The room will not continue the old branch.", c_close: "Close {task}? The file moves to done/ with the note \"closed by hand\".",
+    c_clear: "Clear room-outcome-audit's mark on {task} and let the machine try again?",
+    c_split: "Ask the lead to split {task} again? The model thinks for a few minutes; the \"split by a person\" mark is removed.",
+    c_whole: "Run {task} whole? The \"split by a person\" mark is removed from the file and a room starts.",
+  },
+});
+
+const Cards = (() => {
+  const ageWord = minutes => minutes < 90 ? t("i_min", {n: minutes}) : minutes < 2880 ? t("i_hour", {n: Math.round(minutes / 60)}) : t("i_day", {n: Math.round(minutes / 1440)});
+  const room8 = c => c.room ? c.room.slice(0, 8) : "";
+  const taskArgs = c => ({project: c.project, task: c.task});
+  const edit = (c, extra) => post("/api/dash/task", Object.assign(taskArgs(c), extra));
+
+  // The server's reason as a sentence: the code and its numbers are the server's, the words are this page's.
+  function reasonText(c){
+    // how a given-up task's last attempt really ended (rigcore.panel.ending): a room that died on an error
+    if(c.ended){
+      const e = c.ended.vars || {};
+      const tail = c.ended.code !== "error" ? "" : e.fault === "rig" ? "_rig" : e.kind === "other" ? "_other" : "";     // "ended in an error: the room ended in an error" says nothing twice
+      return t("e_" + c.ended.code + tail,
+        {err: esc(t("err_" + e.kind)), mark: esc(e.mark), room: esc(e.room), rounds: esc(e.rounds)});
+    }
+    return reasonWords(c.reason);
+  }
+
+  // A decision the rig is carrying out (`rigcore.panel.decisions`): «зливаю… 0:45». The one sentence for it, on every page and in the
+  // Review section's status row. `age_s` is the server's, `slow` is true after five minutes.
+  const clock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  function deciding(p){
+    const key = "dc_" + p.action, verb = t(t(key) === key ? "dc_other" : key), age = Number(p.age_s) || 0;
+    return t(p.slow || age >= 300 ? "tr_deciding_slow" : "tr_deciding", {verb, t: clock(age)});
+  }
+
+  // A reason the server gave as a code and numbers, as a sentence: a task's own (`tr_`: the states the rig works on) or a
+  // card's (`r_`: the owner's). "" for a code with no words (a room's question has its own text). The records' words are
+  // foreign text, marked so.
+  function reasonWords(reason){
+    const v = {}, vars = (reason && reason.vars) || {}, code = (reason || {}).code;
+    if(code === "deciding") return deciding(vars);
+    Object.keys(vars).forEach(k => { v[k] = esc(vars[k]); });
+    ["what", "note", "why", "reason"].forEach(k => { v[k] = vars[k] ? foreign(vars[k]) : ""; });
+    for(const prefix of ["tr_", "r_"]){
+      const text = t(prefix + code, v);
+      if(text !== prefix + code) return text;
+    }
+    return "";
+  }
+
+  // Where a task or room is opened: its room's page when it has a room, else the task's.
+  const href = c => c.room ? "/task?cid=" + encodeURIComponent(c.room) : "/task?" + new URLSearchParams({project: c.project, task: c.task});
+
+  // The room's own words, in the language it wrote them, folded: they are evidence, not the card's message.
+  const says = c => c.why ? "<details class=says><summary>" + esc(t("i_roomSays")) + "</summary><div class=why>" + foreign(c.why) + "</div></details>" : "";
+  // The task file's own words a reason quotes (a decision's, a contradiction's, what blocks it): foreign text, folded.
+  const fold = (summary, raw) => raw ? "<details class=says><summary>" + esc(summary) + "</summary><div class=why>" + foreign(raw) + "</div></details>" : "";
+  const taskSays = reason => { const v = (reason && reason.vars) || {}; return fold(t("i_taskSays"), v.what || v.why); };
+  // What a task page offers elsewhere: the decisions in its Review section, "open the file" in its header. It shows each once.
+  const DECISIONS = ["merge", "fix", "overrule", "park", "reviewer", "open"];
+
+  function optionsHtml(c, href){
+    const a = c.ask;
+    const off = !a.can_answer;
+    const link = href ? " <a href='" + href + "'>" + esc(t("i_open")) + "</a>" : "";   // a task page is already the room's page
+    return (a.missing ? "<div class=q>" + esc(t("i_askMissing")) + link + "</div>" : "<div class=q>" + esc(a.question) + "</div>") +
+      says(c) +
+      (!a.can_answer ? "<div class=why>" + esc(t("i_askDead", {why: (t("off_" + a.off) === "off_" + a.off ? a.off || "" : t("off_" + a.off)) + (a.why ? " (" + a.why + ")" : "")})) + "</div>"
+        : a.room_on ? "" : "<div class=why>" + esc(t("i_askStale")) + "</div>") +
+      "<div class=opts role=group>" + a.options.map((o, i) =>
+        "<button type=button class=btn data-opt=" + i + " aria-pressed=false" + (off ? " disabled" : "") + "><span class=k>" + (i + 1) +
+        "</span><span>" + esc(o) + "</span>" + (o === a.default ? "<small>" + esc(t("i_default")) + "</small>" : "") + "</button>").join("") + "</div>" +
+      (a.left_min != null ? "<div class=why>◷ " + esc(t("i_deadline", {n: a.left_min, d: a.default})) + "</div>" : "") +
+      "<div class=acts>" + (a.multi ? "<button type=button class='btn ok' data-multi disabled>" + esc(t("a_done", {n: 0})) + "</button>" : "") +
+      (a.can_answer ? "<input type=text data-text placeholder='" + esc(t("i_textPh")) + "' aria-label='" + esc(t("i_textPh")) + "'>" : "") +
+      actionsHtml(c.actions, x => t("a_" + x.key)) + "</div>";
+  }
+
+  function bodyHtml(c, href, own){
+    if(c.kind === "ask") return optionsHtml(c, href);
+    const text = reasonText(c);
+    const body = (c.kind === "confirm" && c.pending ? "<div class=q><code>" + esc(c.pending) + "</code></div>" : "") +
+      (text ? "<div class=rs>" + text + "</div>" : "") + (c.kind !== "confirm" ? taskSays(c.reason) : "") +
+      (c.kind !== "confirm" ? says(c) : "") + failHtml(c.error);
+    const reason = c.kind === "confirm"
+      ? "<input type=text data-reason placeholder='" + esc(t("i_reasonPh")) + "' aria-label='" + esc(t("i_reasonPh")) + "'>" : "";
+    const acts = actionsHtml(c.actions.filter(x => !own || DECISIONS.indexOf(x.key) < 0), x => t("a_" + x.key));
+    return body + (acts || reason ? "<div class=acts>" + reason + acts + "</div>" : "");
+  }
+
+  // `href`: where the title links; `titled` false leaves the title out, and with it the decisions the Review section of the
+  // page already offers (a card on its own task's page).
+  function html(c, href, titled){
+    const where = [c.project, c.room ? t("i_room", {c: room8(c)}) : ""].filter(Boolean).join(" · ");
+    return "<article class='pcard " + c.state + " kind-" + c.kind + "' data-id='" + esc(c.id) + "'>" +
+      "<div class=hd>" + stateChip(c.state, "", t("i_k_" + c.kind)) + "<span>" + esc(where) + "</span>" +
+      "<span class=age>" + esc(t("i_ago", {t: ageWord(c.waiting_min)})) + "</span></div>" +
+      (titled === false ? "" : "<div class=tt><a href='" + href + "'>" + esc(c.task || room8(c)) + "</a></div>") +
+      bodyHtml(c, href, titled === false) + "<div class=sentline data-sent></div></article>";
+  }
+
+  // The scout's assumptions: nothing waits on them, each can be overruled.
+  function assumptionButton(c, i, action){
+    return action ? actionBtn({key: "override", on: action.on, off: action.off, style: ""}, t("i_assume")).replace("<button ", "<button data-i=" + i + " ") : "";
+  }
+  function infoHtml(c, href){
+    if(c.kind === "ask_stale") return "<article class='pcard queued kind-assumptions' data-id='" + esc(c.id) + "'><div class=hd>" +
+      stateChip("queued", "", t("i_k_ask")) + "<span>" + esc(c.project) + "</span></div><div class=tt><a href='" + href + "'>" + esc(c.task || room8(c)) +
+      "</a></div><div class=rs>" + esc(t("i_staleAsk", {room: room8(c), options: (c.options || []).join(" / ")})) + "</div></article>";
+    const action = c.actions.find(x => x.key === "override");
+    const rows = (c.assumptions || []).map((a, i) => "<li>" + foreign(a) + " " + assumptionButton(c, i, action) + "</li>").join("");
+    return "<article class='pcard queued kind-assumptions' data-id='" + esc(c.id) + "'><div class=hd>" +
+      stateChip("queued", "", t("i_k_assumptions")) + "<span>" + esc(c.project) + "</span></div>" +
+      "<div class=tt><a href='" + href + "'>" + esc(c.task) + "</a></div><div class=rs>" + esc(t("i_infoLine")) + "</div><ul>" + rows + "</ul></article>";
+  }
+
+  // ------------------------------------------------------------ what each button sends, by the server's action key.
+  // A key that is not here is not offered by the server either (tests/test_panel_inbox.py walks both lists).
+  const SEND = {
+    allow: (c, el) => post("/api/confirm", {cid: c.room, accept: true}),
+    refuse: (c, el) => post("/api/confirm", {cid: c.room, accept: false, reason: (el.querySelector("[data-reason]") || {value: ""}).value}),
+    merge: c => post("/api/decide", {cid: c.room, action: "merge"}),
+    park: c => post("/api/decide", {cid: c.room, action: "park"}),
+    reviewer: c => post("/api/decide", {cid: c.room, action: "reviewer"}),
+    fix: c => post("/api/decide", {cid: c.room, action: "fix"}),
+    overrule: c => post("/api/decide", {cid: c.room, action: "overrule"}),
+    scratch: c => post("/api/dash/task", Object.assign({action: "dispatch", from_scratch: true}, taskArgs(c))),
+    dispatch: c => post("/api/dash/task", Object.assign({action: "dispatch"}, taskArgs(c))),
+    newroom: c => post("/api/dash/task", Object.assign({action: "dispatch"}, taskArgs(c))),
+    continue: c => post("/api/dash/room", {action: "continue", cid: c.room}),
+    close: c => post("/api/dash/task-hold", Object.assign({action: "close"}, taskArgs(c))),
+    accept: c => post("/api/dash/task-hold", Object.assign({action: "close"}, taskArgs(c))),
+    clear: c => post("/api/dash/task-hold", Object.assign({action: "clear"}, taskArgs(c))),
+    resplit: c => edit(c, {action: "split"}),
+    split: c => edit(c, {action: "split"}),
+    whole: c => edit(c, {action: "whole"}),
+    note: (c, el, text) => edit(c, {action: "note", text}),
+    reopen: (c, el, text) => edit(c, {action: "note", text, reopen: true}),
+    override: (c, el, text, index) => edit(c, {action: "assume", index, text}),
+  };
+  // Taking these back is not possible once the room has them, so they ask first; answers have the undo window instead.
+  const CONFIRM = {merge: "c_merge", overrule: "c_overrule", scratch: "c_scratch", clear: "c_clear", close: "c_close", accept: "c_close",
+                   resplit: "c_split", split: "c_split", whole: "c_whole"};
+  // These need the owner's own words first: [dialog title, placeholder]. The text is what the file gets.
+  const WRITES = {note: ["i_noteTitle", "i_notePh"], reopen: ["i_reopenTitle", "i_reopenPh"], override: ["i_assumeTitle", "i_assumePh"]};
+  const HOLD = {allow: true, refuse: true};
+
+  async function openFile(c){
+    const d = await get("/api/dash/task?project=" + encodeURIComponent(c.project) + "&task=" + encodeURIComponent(c.task));
+    if(d.error) toast(d.error, "bad"); else openRaw(d.raw);
+  }
+
+  // After an answer is handed over: what the bridge did with it, from the file it leaves for the panel.
+  async function watchResult(c, pending){
+    for(let i = 0; i < 12; i++){
+      await new Promise(done => setTimeout(done, 2500));
+      try{
+        const r = (await get("/api/answer/result?cid=" + encodeURIComponent(c.room))).result;
+        if(r && r.id === pending){ if(r.state === "refused") toast(t("i_refused", {e: r.text}), "bad"); return; }
+      } catch(error){ return; }
+    }
+  }
+
+  // The split runs on the lead lane for minutes: say how it ended when it has.
+  async function watchSplit(c, host){
+    toast(t("i_splitting"));
+    for(let i = 0; i < 100; i++){
+      await new Promise(done => setTimeout(done, 3000));
+      let job;
+      try{ job = await get("/api/dash/task-job?project=" + encodeURIComponent(c.project) + "&task=" + encodeURIComponent(c.task)); } catch(error){ continue; }
+      if(job.state === "running") continue;
+      if(job.state === "none") return toast(t("i_split_lost"), "bad");
+      if(job.status === "split") toast(t("i_split_split", {n: (job.stages || []).length}));
+      else toast(job.status === "person" ? t("i_split_person", {why: job.why}) : t("i_split_other", {s: job.status, why: job.why}), "bad");
+      return host.reload();
+    }
+    toast(t("i_split_lost"), "bad");
+  }
+
+  // An answer is shown as sent at once and handed over when the undo window ends. Undo puts everything back as it was.
+  function answer(el, c, button, label, send, host){
+    const line = el.querySelector("[data-sent]");
+    const controls = Array.prototype.filter.call(el.querySelectorAll(".opts .btn, .acts .btn, .acts input"), x => !x.disabled);
+    el.dataset.busy = "1";
+    host.hold(1);
+    controls.forEach(x => { x.disabled = true; });
+    if(button) button.setAttribute("aria-pressed", "true");
+    holdAnswer(line, {label, note: t("i_tgNote"), send,
+      done: reply => {
+        host.hold(-1); el.dataset.busy = "";
+        if(el.contains(document.activeElement)) document.activeElement.blur();
+        toast(t("i_delivered"));
+        host.answered(c);
+        if(reply.pending) watchResult(c, reply.pending);
+      },
+      undo: () => {
+        host.hold(-1); el.dataset.busy = "";
+        controls.forEach(x => { x.disabled = false; });
+        Array.prototype.forEach.call(el.querySelectorAll(".opts .btn"), x => x.setAttribute("aria-pressed", "false"));
+        el.querySelectorAll("[data-multi]").forEach(x => { x.disabled = true; });
+      }});
+  }
+
+  // One action: confirm or ask for words where it needs them, send, say what happened, ask the host to reload.
+  async function run(c, key, button, el, host, index){
+    let text;
+    if(WRITES[key]){
+      const old = key === "override" ? (c.assumptions || [])[index] : "";
+      text = await ask({action: button.textContent, target: c.task, what: t(WRITES[key][0]), input: {placeholder: t(WRITES[key][1]), value: old || ""}});
+      if(!text) return;
+    } else if(CONFIRM[key] && !(await ask({action: button.textContent, target: c.task, what: t(CONFIRM[key], {task: c.task}), danger: key !== "merge" && key !== "whole"}))) return;
+    button.disabled = true;
+    let reply;
+    try{ reply = await SEND[key](c, el, text, index); } catch(error){ reply = {ok: false, error: String(error)}; }
+    button.disabled = false;
+    if(!reply || !reply.ok){ toast(t("i_failed", {e: (reply && reply.error) || "?"}), "bad"); return host.reload(); }
+    toast(t("i_done"));
+    if(reply.pending && (key === "resplit" || key === "split")) return watchSplit(c, host);
+    if(reply.pending) watchResult(c, reply.pending);
+    host.reload();
+  }
+
+  async function act(el, c, button, host){
+    const key = button.dataset.a;
+    if(key === "open") return openFile(c);
+    if(key === "text"){
+      const box = el.querySelector("[data-text]"), text = box.value.trim();
+      if(!text){ box.focus(); return; }
+      return answer(el, c, button, text, () => post("/api/ask", {cid: c.room, text}), host);
+    }
+    if(HOLD[key]) return answer(el, c, button, button.textContent, () => SEND[key](c, el), host);
+    if(SEND[key]) return run(c, key, button, el, host, button.dataset.i === undefined ? undefined : Number(button.dataset.i));
+  }
+
+  // One listener on `root` for every card inside it. `host`: find(el) -> the card of a `.pcard`, reload(), hold(+1|-1)
+  // while an answer waits out its undo window, answered(card) once it was handed over.
+  function wire(root, host){
+    root.addEventListener("click", event => {
+      const el = event.target.closest(".pcard");
+      const button = event.target.closest("button");
+      if(!el || !button || button.disabled) return;
+      const c = host.find(el);
+      if(!c) return;
+      if(button.dataset.opt !== undefined){
+        if(c.ask.multi){
+          button.setAttribute("aria-pressed", button.getAttribute("aria-pressed") === "true" ? "false" : "true");
+          const picked = el.querySelectorAll(".opts [aria-pressed=true]").length, done = el.querySelector("[data-multi]");
+          done.disabled = !picked; done.textContent = t("a_done", {n: picked});
+          return;
+        }
+        const i = Number(button.dataset.opt);
+        return answer(el, c, button, c.ask.options[i], () => post("/api/ask", {cid: c.room, choice: [i]}), host);
+      }
+      if(button.dataset.multi !== undefined){
+        const picks = Array.prototype.map.call(el.querySelectorAll(".opts [aria-pressed=true]"), x => Number(x.dataset.opt));
+        return answer(el, c, null, picks.map(i => c.ask.options[i]).join("; "), () => post("/api/ask", {cid: c.room, choice: picks}), host);
+      }
+      if(button.dataset.a) act(el, c, button, host);
+    });
+  }
+
+  return {html, infoHtml, wire, run, openFile, reason: reasonText, reasonWords, deciding, clock, taskSays, fold, href, ago: ageWord, SEND, HOLD};
+})();

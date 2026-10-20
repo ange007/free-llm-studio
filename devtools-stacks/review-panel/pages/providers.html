@@ -1,0 +1,1505 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<meta name="provider-key-pin" content="__PROVIDER_KEY_PIN__">
+<title>провайдери</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<style>
+/* What is left after panel.css: the provider card and the class group. The tokens, the top bar, the
+   pills, the state chip, the buttons, the save bar and the fields live there. */
+main{max-width:1000px;padding:14px 18px 48px}
+h2{font-size:13px;margin:18px 0 2px}
+.lede{color:var(--dim);font-size:12px;margin:0 0 12px;max-width:78ch}
+.prov{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;margin:8px 0}
+.prov.need{border-left:3px solid var(--st-needs)}
+.prov .head{display:flex;align-items:center;gap:4px 9px;cursor:pointer;flex-wrap:wrap;min-height:32px}
+.prov .head b{font-size:13px;font-weight:600}
+.prov .nums{margin-left:auto;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.prov .why{flex:1 0 100%;font-size:12px;color:var(--dim)}
+.prov .why[data-chip=needs]{color:var(--st-needs)}
+.prov .why[data-chip=gaveup]{color:var(--st-gaveup)}
+.prov .truth{flex:1 0 100%;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.prov .body{display:none;margin-top:8px;border-top:1px solid var(--line);padding-top:4px}
+.prov.open .body{display:block}
+/* The four blocks of an open card: key, money, limits, details. */
+.blk{margin:12px 0}
+.blk>h4{margin:0 0 4px;font-size:12px;font-weight:600;color:var(--dim)}
+.blk .field{margin:6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:2px 10px}
+.field input,.field select{width:100%;min-width:0}
+/* The lane setting: one row per price class (a select, who chose it, the recommendation under it); targets are 44px at every width. */
+.lane{margin:8px 0;display:grid;gap:3px;min-width:0}
+.lane .lh{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.lane label{font-size:13px;font-weight:600}
+.lane select{width:100%;min-width:0;max-width:100%;min-height:44px}
+.lane .rec{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.lane .rec .btn{min-height:44px;margin-top:2px}
+.lane-ord{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.lane-ord[hidden]{display:none}
+.lane-ord label{margin:0}
+.lane-ord input{width:6em;min-height:44px}
+.blk>.hint{font-size:11px;color:var(--dim);margin:0 0 4px}
+.paidonly{display:none}
+.prov.paid .paidonly{display:block}
+/* A limit box says whose figure it holds: the provider's, until the reader types a value of their own. */
+.cap .src{font-weight:600}
+.cap .own{display:none}
+.cap.edited .own{display:inline}
+.cap.edited .theirs{display:none}
+.cap .why-en{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+details.blk>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--dim);min-height:32px;
+  display:flex;align-items:center}
+/* The card's own bar: nothing to say while the card is closed and clean. */
+.prov .savebar{display:none}
+.prov.open .savebar,.prov.dirty .savebar,.prov.busy .savebar,.prov.told .savebar{display:flex}
+.prov [data-dirtymark],.prov [data-do=cancel]{display:none}
+.prov.dirty [data-dirtymark]{display:inline}
+.prov.dirty [data-do=cancel]{display:inline-block}
+/* The registry grew from twenty entries to forty-nine, of which thirty-nine have no key. A flat list of
+   them is unreadable, so each class folds and the ones with nothing added start folded. */
+.group{margin-bottom:6px}
+.gh{display:flex;align-items:baseline;gap:8px;cursor:pointer;user-select:none;flex-wrap:wrap}
+.gh .caret{color:var(--dim);display:inline-block;width:10px}
+.group.open .gh .caret{transform:rotate(90deg)}
+.group .gbody{display:none}
+.group.open .gbody{display:block}
+.gh .tally{color:var(--dim);font-weight:400;font-size:12px}
+details.fold>summary{cursor:pointer;color:var(--dim);font-size:12px;min-height:32px;display:flex;align-items:center}
+details.fold .chiprow{margin-top:4px}
+/* The models fold of a card: a closed fold costs one 44px line, an open one draws at most one chunk of rows (the rest on
+   demand), so a provider with 250 models stays as light as one with five. Targets are 44px at every width, text 11px or more. */
+.mfold{margin:12px 0}
+details.mfold>summary{min-height:44px;font-weight:600}   /* as specific as details.fold>summary, which sets 32px, and later in the sheet */
+.mtools{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+.mtools .btn,.mshow{min-height:44px;min-width:44px}
+.mshow{width:100%;margin-top:6px}
+.mlist{min-width:0}
+.mrow{border-top:1px solid var(--line);min-width:0}
+.mh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-height:44px;padding:6px 0;cursor:pointer;min-width:0}
+.mname{flex:1 1 0;min-width:0;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.mq{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
+.mfacts{flex:1 0 100%;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.mrow.off .mname{color:var(--dim)}
+.mrow .bad{color:var(--bad)}
+.mmore{display:none;font-size:12px;color:var(--dim);padding:0 0 8px;overflow-wrap:anywhere}
+.mrow.open .mmore{display:block}
+.mmore div{margin:3px 0}
+html[data-density="compact"] .prov{padding:7px 9px}
+@media (max-width:640px){
+  .prov .head,.gh,details.fold>summary,details.blk>summary{min-height:44px}
+  .grid{grid-template-columns:1fr 1fr}
+  /* An open card is under 1.3 screens: the long explanations keep two lines (the whole text is the
+     tooltip), and the registry's prose under each limit box waits in Деталі's tooltip instead. */
+  .cap .why-en{display:none}
+  .blk{margin:8px 0}
+  .blk .field{margin:4px 0}
+  /* the lane block is the longest in a card: its one explanation keeps a line (the whole text is the tooltip) */
+  .blk>.hint{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+  .lane{margin:6px 0}
+  #filters .fchip{min-height:44px}
+  .prov .nums{margin-left:0}
+  .blk>h4{margin-bottom:0}
+  .prov .savebar{margin-top:6px;padding:4px 8px}
+}
+</style>
+
+<nav class=topbar id=topbar></nav>
+
+<main>
+  <!-- The dashboard shows what the providers did; this page is where they are configured. Separate on
+       purpose: there is a lot of data here, and a screen you read and a screen you change want different
+       rules. -->
+  <h2 id=h-title></h2>
+  <p class=lede id=lede></p>
+  <details class=fold id=filters><summary id=filters-sum></summary>
+    <div class=chiprow id=chips><span id=chips-access style="display:contents"></span><span id=chips-tags style="display:contents"></span></div>
+  </details>
+  <div class=tbar id=tbar></div>
+  <div id=providers><div class=sk></div><div class=sk style="width:62%"></div></div>
+  <div id=results></div>
+</main>
+
+<script>
+addDict({
+  uk: {
+    title: "Провайдери", sub: "ключі, ліміти й платний режим",
+    lede: "Групи — за тим, як провайдер поводиться. Ключ шифрується публічним ключем шлюзу і у дзеркало відкритим не потрапляє; збереження застосовується одразу, а відповідь шлюзу з'явиться нижче за хвилину-дві.",
+    key: "Ключ", keySet: "ключ уже є — введи, щоб замінити", noKey: "ключ не потрібен",
+    keyHint: "шифрується публічним ключем шлюзу; приватна половина з нього не виходить",
+    save: "зберегти", saving: "…", saved: "збережено — шлюз застосує за ~2 хв", check: "лише перевірити",
+    noPub: "шлюз ще не опублікував публічний ключ — запусти provider-request-carry",
+    docs: "ліміти провайдера", source: "звідки числа",
+    laneFree: "безкоштовні моделі", lanePaid: "платні моделі", lanePrepaid: "платні моделі (підписка)",
+    laneHint: "де цей провайдер може працювати; рекомендація рахується з його даних і ніколи не перебиває ваш вибір",
+    laneOwn: "вибрано вами", laneAuto: "автоматично", laneApply: "застосувати рекомендацію", laneApplied: "рекомендацію надіслано",
+    laneOrder: "місце в черзі (1 — першим)",
+    offWord: "вимкнено", filters: "фільтри", unsaved: "не збережено",
+    blkKey: "Ключ", blkMoney: "Гроші", blkLimits: "Ліміти", blkDetails: "Деталі",
+    limitTheirs: "дає провайдер", limitNone: "провайдер меж не оголошує", limitOwn: "твоя межа", limitMoneyNone: "стелі немає, тож шлюз нічого не обмежує; звична межа провайдера: {n} — не діє, поки не вкажеш свою", limitMoneyOwn: "твоя стеля: шлюз вимкне провайдера з усіх lane до 00:00 UTC, щойно його виклики за сьогодні (за прайсом) дійдуть до цієї суми",
+    quota: "{n} % добової квоти",
+    secNeeds: "Потребує тебе", secNeedsNote: "зламано, або чекає на твій крок",
+    why_not_added: "ключа ще немає",
+    why_failing: "не працює: {error}",
+    why_key_invalid: "не працює: провайдер відхиляє ключ ({error}) — заміни ключ на цій сторінці",
+    why_plan_refused: "не працює: акаунт відмовляє, це недоступно на його плані ({error})",
+    why_probe_only: "чекає: лише проба шлюзу повернула помилку ({error}), реальних викликів не було — це ще не відмова",
+    why_plan_excluded: "не маршрутизується: {text} — скидання квоти цього не змінить",
+    why_discovery_empty: "чекає: ключ і вхід є, але провайдер не повернув жодної моделі — «зберегти» тут нічого не додасть",
+    why_signin_pending: "чекає: відкрий картку й авторизуй код входу",
+    why_press_save: "чекає: увійшли, але моделі ще не додано — натисни «зберегти»",
+    why_quota_spent: "квоту вичерпано до {until} {time} — повернеться сама, шлюз його поки не питає, нічого робити не треба",
+    why_quota_spent_estimated: "квоту вичерпано; має повернутися близько {until} {time} (оцінка за періодом, який називає провайдер: {error}) — сама, нічого робити не треба",
+    why_quota_spent_unknown: "квоту вичерпано; коли повернеться — невідомо (провайдер не називає скидання: {error}) — сама, нічого робити не треба",
+    secSpent: "Квоту вичерпано",secSpentNote: "квота скінчилась до відомого скидання: це не поломка і не крок для тебе",
+    why_off_by_choice_flat_rate: "вимкнено свідомо: рядок «платні моделі» вимкнено (платна підписка)",
+    why_off_by_choice_paid: "вимкнено свідомо: рядок «платні моделі» вимкнено (платний провайдер)",
+    why_disabled: "вимкнено: рядок «безкоштовні моделі» вимкнено (ключ є, але провайдера не ввімкнено) — «зберегти» його вмикає",
+    why_not_supported: "чекає: увійшли, але шлюз ще не вміє перелічити його моделі",
+    planLabel: "план",
+    blkQuota: "Квота",
+    why_models_held: "частина моделей утримується до {until} {time} (їх {n}) — решта працює, відпустить саме, нічого робити не треба",
+    lanesLabelSpent: "лейни (чекають скидання до {until})", heldLabel: "утримується", heldText: "моделей: {n}; найраніше відпустить {first}, найпізніше {last}",
+    lanesLabel: "лейни", lanesNone: "у жодному лейні", lanesKeyNone: "ключ є, у лейнах немає (у жодному лейні)",
+    lanesUnknown: "план ще не опублікував лейни", lanesStale: "дані плану застаріли (старші за 6 год)",
+    excludedLabel: "виключено",
+    enabledLabel: "увімкнено",
+    en_paid_switch: "налаштуванням «платні моделі»", en_lead_or_last_chance: "як провайдера сильної разової лінії або «останньої надії»",
+    en_planned: "бо план дав йому лейни",
+    ex_paused: "на паузі до {until}",
+    ex_quota_spent: "виключено до скидання: квота вичерпана до {until}{why}",
+    ex_failing: "не працює ({error})",
+    ex_not_enabled: "провайдера не ввімкнено",
+    ex_no_key: "ключа немає",
+    ex_scarce_not_member: "мало квоти: лише останнє ланка lead / last-chance, якщо ви його там позначите",
+    ex_no_eligible_model: "немає придатної моделі ({n}: {reason})",
+    ex_refused_by_plan: "план відмовив",
+    qPlan: "план {plan}, близько {perDay} на день",
+    qPct: "{kind}: {pct} % використано", qLeft: "{kind}: {left} з {limit} {unit} лишилось",
+    qReset: ", скидання {when}", qStatus: ", статус: {status}", qEstimate: " (оцінка)", qFreeOnly: " (лише безкоштовні)",
+    qUsed: "{kind}: витрачено {used} {unit}, ліміт ще невідомий", qSrcApi: " (за даними API провайдера)", qSrcEst: " (оцінка: {why})", qUnpriced: "; {n} викликів без ціни в журналі — сума занижена",
+    qCredits: "{unit}: сьогодні витрачено близько {used} із {budget}",
+    qPaidUntil: "підписка оплачена до {when}", qSpent: "квота вичерпана до {when}", qSpentNoDate: "квота вичерпана",
+    qPaced: "денна частка використана — пауза до {when}", qToday: "сьогодні {u} з {m}", qUsedOf: "{u} з {m} {n}",
+    why_quota_paced: "денна частка використана: {u} з {m} — пауза до {time}{month}", why_quota_paced_bare: "денна частка використана — пауза до {time}",
+    why_quota_paced_month: " · {k}: {p} (скидання через {in})",
+    ex_quota_paced: "поза lane до кінця денної частки: пауза до {until}",
+    qk_day: "день", qk_week: "тиждень", qk_monthly: "місяць", qk_month: "місяць",
+    qu_requests: "запитів", qu_usd: "USD", qu_neurons: "нейронів", qu_percent: "%",
+    toolsLabel: "виклик інструментів", toolsMeasured: "підтверджено", toolsInherited: "імовірно", toolsRefused: "відмовлено", toolsFrom: "успадковано від {name}",
+    modelsLabel: "моделі плану", modelsUsable: "доступні", modelsRefused: "недоступна на цьому тарифі", modelsLimits: "ліміти з відповідей 429", perDay: "{n}/день", perMinute: "{n}/хв",
+    mfold: "моделі ({n})", mf_all: "усі ({n})", mf_lane: "у лейні ({n})", mf_usable: "доступні ({n})",
+    mLoading: "завантажую моделі…", mFail: "не вдалося завантажити моделі: {why}", mEmpty: "за цим фільтром моделей немає",
+    mMore: "показати ще {n}", mCtx: "контекст {n}", mCtxFrom: "контекст успадковано від {name}", mOut: "вихід до {n}",
+    mtMeasured: "інструменти ✓", mtDeclared: "інструменти ✓ (заявлено)", mtInherited: "інструменти ~ від {name}",
+    mtRefused: "інструменти ✗", mtUnknown: "інструменти ?",
+    mtHowMeasured: "виміряно пробою", mtHowDeclared: "про це заявляє сам провайдер",
+    mFree: "безкоштовна", mPrice: "${in} / ${out} за 1M токенів", mPaid: "платна", mPriceUnknown: "ціна невідома (вважається платною)",
+    mFreeAccount: "безкоштовна (ціни немає, але акаунт безкоштовний)", mFreeLearned: "безкоштовна (так відповів сам акаунт)",
+    splitPrepaid: "передплата", splitPrepaidOff: "{n} моделей входять у підписку; зараз вимкнено — рядок «платні моделі (підписка)» вмикає й вимикає підписку",
+    splitPrepaidOn: "{n} моделей входять у підписку; увімкнено — рядок «платні моделі (підписка)» вмикає й вимикає підписку",
+    mPrepaid: "передплачена (входить у підписку)",
+    recPrepaid: "передплачені",
+    recWhy_no_prepaid_models: "у підписку не входить жодна модель",
+    recWhy_prepaid_strong: "передплачена модель {best} серед найсильніших — підписка лише останнім щаблем",
+    recWhy_prepaid_not_worth: "передплачені моделі ({n}) не варті підписки: найкраща {best}",
+    splitFree: "безкоштовні моделі", splitFreeText: "{n} — доступні завжди, рядок «платні моделі» їх не торкається",
+    splitPaid: "платні моделі", splitPaidOff: "{n} — вимкнено: рядок «платні моделі» стоїть на «вимкнено»", splitPaidOn: "{n} — увімкнено",
+    recLabel: "рекомендовано", recFree: "безкоштовні", recPaid: "платні",
+    recLane_all: "усі лінії", recLane_strong_last: "сильна разова лінія і остання надія", recLane_last: "лише остання надія", recLane_off: "вимкнено",
+    recWhy_no_free_models: "придатних безкоштовних моделей немає",
+    recWhy_scarce_strong: "малий запас ({per_day}/день), але найкраща модель {best} — її місце там, де важить кожен запит",
+    recWhy_scarce_weak: "малий запас, і найкраща модель {best} нижча за поріг {floor} — сильній лінії її не віддають",
+    recWhy_large_allowance: "великий запас ({per_day}/день), найкраща модель {best}",
+    recWhy_enough_allowance: "запасу вистачає для звичайних ліній, найкраща модель {best}",
+    recWhy_no_priced_models: "платних моделей немає",
+    recWhy_priced_strong: "платна модель {best} серед найсильніших — гроші лише останнім щаблем",
+    recWhy_priced_not_worth: "платні моделі ({n}) не варті грошей: найкраща {best}",
+    mLanes: "лейни: {names}", mNoLane: "у жодному лейні: {why}", mLanesUnknown: "лейни невідомі: план їх не опублікував",
+    mw_provider_in_none: "провайдер не потрапив у жоден лейн", mw_not_chosen: "план обрав інші моделі",
+    mw_no_tools: "не викликає інструменти", mw_no_rating: "без оцінки якості", mw_plan_unavailable: "недоступна на цьому тарифі",
+    m24: "24 год: {calls} викл., провалів {failed}, p90 {p90}", mCats: "категорії", mImputed: "оцінено за іншими", mRatingSrc: "оцінка: {src}",
+    mMeasured: "оцінка: виміряна на наших задачах ({date}), n={n} · {verdict}", mMeasuredPass: "пройшла наш тест", mMeasuredFail: "не пройшла наш тест",
+    mQualityFrom: "оцінка успадкована від {name}", mLimits: "ліміти", mNoLimits: "провайдер лімітів не називав",
+    mLimSrc429: "з відповіді 429 провайдера", mLimSrcProbe: "з проби плану", mLimWhy: "причина: {why}",
+    qu_tokens: "токенів", qk_minute: "хвилина",
+    why_no_traffic: "чекає: моделі додано, але через цього провайдера ще нічого не йшло",
+    why_no_key_yet: "чекає: шлюз ще не бачить ключа — додай його й натисни «зберегти»",
+    why_all_failing: "не працює: {failed} із {calls} викликів провалилось",
+    why_degraded: "працює з помилками: {failed} із {calls} викликів провалилось ({pct} %)",
+    why_ok: "{calls} викликів, провалів: {failed}",
+    leadStatus: "сильна разова лінія", leadPlace: "місце {n}", leadNoPlace: "місце не задано — в кінці",
+    leadSpend: "витрачено: ${day} за добу, ${week} за тиждень", leadKind: "{kind}: {calls} викл. ${usd}",
+    lcStatus: "остання надія", lcPlace: "місце {n} у черзі", lcNoPlace: "місце не задано — в кінці черги", lcSpend: "витрачено: ${day} за добу, ${week} за тиждень ({calls} викликів)", lcRoom: "кімната {room}, щабель {rung}: ${usd}",
+    pending: "чекає на шлюз",
+    results: "Відповіді шлюзу", nothing: "поки нічого",
+    secAdded: "Додано", secNotAdded: "Не додано",
+    remove: "прибрати",
+    removeAsk: "Шлюз забуде ключ і виведе провайдера з маршрутизації. Кошик каталогу й заміри лишаються — вони коштували справжніх запитів, і якщо провайдер повернеться, міряти його з нуля не доведеться.",
+    baseUrl: "Адреса", saveBase: "зберегти адресу",
+    baseHint: "приватна адреса; шлюз зробить один запит і ввімкне провайдера, якщо там щось відповідає",
+    stateNote: "що бачить шлюз", waiting: "чекаю на відповідь шлюзу…",
+    secAddedNote: "ключ у шлюзі: це наша потужність або наша проблема",
+    secNotAddedNote: "каталог, а не стан: ключа немає, трафіку немає, і сюди нічого не маршрутизується",
+    getKey: "де взяти ключ", howToGet: "як отримати", signIn: "вхід, а не ключ",
+    altBase: "інша адреса",
+    keyInsecure: "введення ключа працює лише через https — відкрий цю сторінку за адресою {url}",
+    keyNoCrypto: "браузер не дає WebCrypto на цьому походженні — ключ не шифрується, тому поле закрите",
+    keyPinBad: "опублікований ключ шлюзу не той, що закріплений у панелі (sha256 {got}… замість {want}…). Ключ НЕ надіслано. Перевір дзеркало і перезапусти provider-request-carry.",
+    keyNoKey: "шлюз ще не опублікував ключ, шифрувати нічим — ключ не надіслано",
+    keyEncFail: "не вдалося зашифрувати в браузері: {why}. Ключ не надіслано.",
+    signinStart: "увійти", signinAgain: "увійти ще раз", signinForget: "забути вхід",
+    signinForgetAsk: "Шлюз видалить збережений токен і файли пристрою; провайдер повернеться до стану «не додано».",
+    signinQueued: "запитую код у шлюзу…", signinWaiting: "чекаю на код від шлюзу…",
+    signinRelayed: "шлюз не відповів напряму — запит пішов через файловий обмін, ~2 хв",
+    signinPending: "очікує авторизації", signinWaitUser: "код отримано — авторизуй і почекай на оновлення сторінки",
+    signinTimeout: "коду ще немає — спробуй ще раз за хвилину", signinCode: "код: {code}",
+    signinCodeToast: "{provider}: код отримано, відкрий посилання й авторизуй",
+    signedIn: "увійшли", signinAge: "{age} тому", signinNoPlan: "увійшли, але без активного плану",
+    stSaved: "збережено на панелі — чекаю, поки файловий обмін віднесе це до шлюзу (приблизно раз на 2 хв)",
+    stPicked: "шлюз забрав запит — записує значення й перевіряє маршрут",
+    stStalled: "уже понад 10 хв без відповіді — перевір provider-request-carry на гіпервізорі",
+    stFail: "не вдалося: {why}",
+    routeOk: "маршрут працює: {detail}",
+    routeMissing: "маршрут не перевірено — не задано: {names}",
+    routeError: "провайдер відповів помилкою: {detail}",
+    routeNone: "збережено; перевірка маршруту не потрібна для цього провайдера",
+    lastSave: "останнє збереження",
+    valueSet: "значення вже є — введи, щоб замінити", plainHint: "не секрет: передається як є",
+  },
+  en: {
+    title: "Providers", sub: "keys, limits and paid mode",
+    lede: "Grouped by how a provider behaves. A key is encrypted to the gateway's public key and never reaches the mirror in the open; saving applies straight away and the gateway's answer appears below within a minute or two.",
+    key: "Key", keySet: "a key is already set - type to replace it", noKey: "no key needed",
+    keyHint: "encrypted to the gateway's public key; the private half never leaves it",
+    save: "save", saving: "…", saved: "saved - the gateway applies it within ~2 min", check: "check only",
+    noPub: "the gateway has not published its public key yet - run provider-request-carry",
+    docs: "the provider's limits", source: "where the numbers come from",
+    laneFree: "free models", lanePaid: "paid models", lanePrepaid: "paid models (subscription)",
+    laneHint: "where this provider may work; the recommendation is worked out from its data and never overrides your choice",
+    laneOwn: "your choice", laneAuto: "automatic", laneApply: "apply the recommendation", laneApplied: "the recommendation was sent",
+    laneOrder: "place in the line (1 = first)",
+    offWord: "off", filters: "filters", unsaved: "not saved",
+    blkKey: "Key", blkMoney: "Money", blkLimits: "Limits", blkDetails: "Details",
+    limitTheirs: "the provider's figure", limitNone: "the provider publishes no limit", limitOwn: "your cap", limitMoneyNone: "no ceiling, so the gateway limits nothing; the provider's usual figure: {n} - not enforced until you set your own", limitMoneyOwn: "your ceiling: the gateway holds the provider out of every lane until 00:00 UTC once its calls today (at list price) reach this much",
+    quota: "{n} % of the day's quota",
+    secNeeds: "Needs you", secNeedsNote: "broken, or waiting on a step of yours",
+    why_not_added: "no key yet",
+    why_failing: "not working: {error}",
+    why_key_invalid: "not working: the provider rejects its key ({error}) - replace the key on this page",
+    why_plan_refused: "not working: the account refuses, this is not on its plan ({error})",
+    why_probe_only: "waiting: only the gateway's probe returned an error ({error}), no real calls - this is not a failure yet",
+    why_plan_excluded: "not routed: {text} - the quota reset will not change that",
+    why_discovery_empty: "waiting: the key and sign-in are there, but the provider returned no models - save has nothing to add",
+    why_signin_pending: "waiting: open the card and authorise the sign-in code",
+    why_press_save: "waiting: signed in, but no models added yet - press save",
+    why_quota_spent: "quota spent until {until} {time} - it comes back by itself, the gateway does not ask it meanwhile, nothing to do",
+    why_quota_spent_estimated: "quota spent; it should come back about {until} {time} (estimated from the period the provider names: {error}) - by itself, nothing to do",
+    why_quota_spent_unknown: "quota spent; when it comes back is unknown (the provider names no reset: {error}) - by itself, nothing to do",
+    secSpent: "Quota spent",secSpentNote: "the allowance ran out until a known reset: not a fault and not a step for you",
+    why_off_by_choice_flat_rate: "off by choice: the \"paid models\" switch is off (a paid subscription)",
+    why_off_by_choice_paid: "off by choice: the \"paid models\" switch is off (a paid provider)",
+    why_disabled: "off: the \"free models\" switch is off (a key is there but the provider is not enabled) - save enables it",
+    why_not_supported: "waiting: signed in, but the gateway cannot list its models yet",
+    planLabel: "plan",
+    blkQuota: "Quota",
+    why_models_held: "some models are held until {until} {time} ({n} of them) - the rest work, they release by themselves, nothing to do",
+    lanesLabelSpent: "lanes (waiting for the reset, until {until})", heldLabel: "held", heldText: "models: {n}; the earliest releases {first}, the latest {last}",
+    lanesLabel: "lanes", lanesNone: "in no lane", lanesKeyNone: "a key is there, in no lane",
+    lanesUnknown: "the plan has not published its lanes yet", lanesStale: "the plan data is stale (older than 6 h)",
+    excludedLabel: "excluded",
+    enabledLabel: "enabled",
+    en_paid_switch: "by the \"paid models\" setting", en_lead_or_last_chance: "as a strong-single-shot or last-chance provider",
+    en_planned: "because the plan gave it lanes",
+    ex_paused: "paused until {until}",
+    ex_quota_spent: "excluded until the reset: quota spent until {until}{why}",
+    ex_failing: "failing ({error})",
+    ex_not_enabled: "the provider is not enabled",
+    ex_no_key: "no key",
+    ex_scarce_not_member: "scarce quota: only the last-resort lane lead / last-chance, if you mark it there",
+    ex_no_eligible_model: "no eligible model ({n}: {reason})",
+    ex_refused_by_plan: "refused by the plan",
+    qPlan: "plan {plan}, about {perDay} a day",
+    qPct: "{kind}: {pct} % used", qLeft: "{kind}: {left} of {limit} {unit} left",
+    qReset: ", resets {when}", qStatus: ", status: {status}", qEstimate: " (estimate)", qFreeOnly: " (free only)",
+    qUsed: "{kind}: {used} {unit} spent, limit not known yet", qSrcApi: " (from the provider's API)", qSrcEst: " (estimate: {why})", qUnpriced: "; {n} calls have no price in the spend log, so the sum is low",
+    qCredits: "{unit}: about {used} of {budget} used today",
+    qPaidUntil: "subscription paid until {when}", qSpent: "quota spent until {when}", qSpentNoDate: "quota spent",
+    qPaced: "today's share used - paused until {when}", qToday: "today {u} of {m}", qUsedOf: "{u} of {m} {n}",
+    why_quota_paced: "today's share used: {u} of {m} - paused until {time}{month}", why_quota_paced_bare: "today's share used - paused until {time}",
+    why_quota_paced_month: " · {k}: {p} (resets in {in})",
+    ex_quota_paced: "out of the lanes until today's share is over: paused until {until}",
+    qk_day: "day", qk_week: "week", qk_monthly: "month", qk_month: "month",
+    qu_requests: "requests", qu_usd: "USD", qu_neurons: "neurons", qu_percent: "%",
+    toolsLabel: "tool calling", toolsMeasured: "shown", toolsInherited: "likely", toolsRefused: "refused", toolsFrom: "inherited from {name}",
+    modelsLabel: "plan models", modelsUsable: "usable", modelsRefused: "not on this plan", modelsLimits: "limits its 429s named", perDay: "{n}/day", perMinute: "{n}/min",
+    mfold: "models ({n})", mf_all: "all ({n})", mf_lane: "in a lane ({n})", mf_usable: "usable ({n})",
+    mLoading: "loading the models…", mFail: "could not load the models: {why}", mEmpty: "no models under this filter",
+    mMore: "show {n} more", mCtx: "context {n}", mCtxFrom: "context inherited from {name}", mOut: "output up to {n}",
+    mtMeasured: "tools ✓", mtDeclared: "tools ✓ (declared)", mtInherited: "tools ~ from {name}",
+    mtRefused: "tools ✗", mtUnknown: "tools ?",
+    mtHowMeasured: "shown by a probe", mtHowDeclared: "the provider says so",
+    mFree: "free", mPrice: "${in} / ${out} per 1M tokens", mPaid: "paid", mPriceUnknown: "price unknown (counted as paid)",
+    mFreeAccount: "free (no price stated, but the account is a free one)", mFreeLearned: "free (the account itself answered so)",
+    splitPrepaid: "prepaid", splitPrepaidOff: "{n} models are included in the subscription; off now - the \"paid models (subscription)\" row turns the subscription on and off",
+    splitPrepaidOn: "{n} models are included in the subscription; on - the \"paid models (subscription)\" row turns the subscription on and off",
+    mPrepaid: "prepaid (included in the subscription)",
+    recPrepaid: "prepaid",
+    recWhy_no_prepaid_models: "no model is included in the subscription",
+    recWhy_prepaid_strong: "a prepaid model {best} is among the strongest - the subscription only as the last rung",
+    recWhy_prepaid_not_worth: "the prepaid models ({n}) are not worth the subscription: best {best}",
+    splitFree: "free models", splitFreeText: "{n} - always available, the paid-requests switch does not touch them",
+    splitPaid: "paid models", splitPaidOff: "{n} - off: the \"paid models\" row is set to \"off\"", splitPaidOn: "{n} - on",
+    recLabel: "recommended", recFree: "free", recPaid: "paid",
+    recLane_all: "every lane", recLane_strong_last: "the strong single-shot lane and last chance", recLane_last: "last chance only", recLane_off: "off",
+    recWhy_no_free_models: "no usable free models",
+    recWhy_scarce_strong: "a small allowance ({per_day}/day), but the best model is {best} - it belongs where every request counts",
+    recWhy_scarce_weak: "a small allowance, and the best model {best} is under the floor {floor} - the strong lane does not get it",
+    recWhy_large_allowance: "a large allowance ({per_day}/day), best model {best}",
+    recWhy_enough_allowance: "the allowance is enough for the ordinary lanes, best model {best}",
+    recWhy_no_priced_models: "no priced models",
+    recWhy_priced_strong: "a priced model {best} is among the strongest - money only as the last rung",
+    recWhy_priced_not_worth: "the priced models ({n}) are not worth the money: best {best}",
+    mLanes: "lanes: {names}", mNoLane: "in no lane: {why}", mLanesUnknown: "lanes unknown: the plan has not published them",
+    mw_provider_in_none: "the provider is in no lane", mw_not_chosen: "the plan chose other models",
+    mw_no_tools: "does not call tools", mw_no_rating: "no quality rating", mw_plan_unavailable: "not on this plan",
+    m24: "24 h: {calls} calls, {failed} failed, p90 {p90}", mCats: "categories", mImputed: "estimated from the others", mRatingSrc: "rating: {src}",
+    mMeasured: "rating: measured on our own tasks ({date}), n={n} · {verdict}", mMeasuredPass: "passed our test", mMeasuredFail: "did not pass our test",
+    mQualityFrom: "rating inherited from {name}", mLimits: "limits", mNoLimits: "the provider named no limits",
+    mLimSrc429: "from the provider's 429 answer", mLimSrcProbe: "from a plan probe", mLimWhy: "why: {why}",
+    qu_tokens: "tokens", qk_minute: "minute",
+    why_no_traffic: "waiting: models are added, but nothing has gone through this provider yet",
+    why_no_key_yet: "waiting: the gateway does not see a key yet - add one and press save",
+    why_all_failing: "not working: {failed} of {calls} calls failed",
+    why_degraded: "working with errors: {failed} of {calls} calls failed ({pct} %)",
+    why_ok: "{calls} calls, failed: {failed}",
+    leadStatus: "strong single-shot lane", leadPlace: "place {n}", leadNoPlace: "no place set - at the back",
+    leadSpend: "spent: ${day} today, ${week} this week", leadKind: "{kind}: {calls} calls ${usd}",
+    lcStatus: "last chance", lcPlace: "place {n} in the queue", lcNoPlace: "no place set - at the back of the queue", lcSpend: "spent: ${day} today, ${week} this week ({calls} calls)", lcRoom: "room {room}, rung {rung}: ${usd}",
+    pending: "waiting for the gateway",
+    results: "What the gateway answered", nothing: "nothing yet",
+    secAdded: "Added", secNotAdded: "Not added",
+    remove: "remove",
+    removeAsk: "The gateway forgets the key and takes the provider out of routing. The catalogue basket and the measurements stay - they cost real requests, and a provider that comes back should not be measured from nothing again.",
+    baseUrl: "Endpoint", saveBase: "save the endpoint",
+    baseHint: "a private address; the gateway makes one request and enables the provider if something answers there",
+    stateNote: "what the gateway sees", waiting: "waiting for the gateway to answer…",
+    secAddedNote: "a key is in the gateway: our capacity, or our problem",
+    secNotAddedNote: "a catalogue rather than a status: no key, no traffic, and nothing routed here",
+    getKey: "where to get a key", howToGet: "how to get it", signIn: "a sign-in, not a key",
+    altBase: "a different host",
+    keyInsecure: "the key box needs https - open this page at {url}",
+    keyNoCrypto: "this browser offers no WebCrypto on this origin, so nothing can be encrypted and the box is closed",
+    keyPinBad: "the gateway key the panel was served is not the pinned one (sha256 {got}… instead of {want}…). The key was NOT sent. Check the mirror and re-run provider-request-carry.",
+    keyNoKey: "the gateway has published no key, so there is nothing to encrypt to - the key was not sent",
+    keyEncFail: "the browser could not encrypt: {why}. The key was not sent.",
+    signinStart: "sign in", signinAgain: "sign in again", signinForget: "forget this sign-in",
+    signinForgetAsk: "The gateway deletes the stored token and device files; the provider goes back to not added.",
+    // The gateway answers this one directly now (owner decision, 2026-09-14), so `signinQueued` is what
+    // is shown while that call is in flight - a second or two - and `signinRelayed` is the honest
+    // sentence for the fallback, which is the only path that is still ~2 minutes long.
+    signinQueued: "asking the gateway for a code…", signinWaiting: "waiting for the gateway for a code…",
+    signinRelayed: "the gateway did not answer directly - queued on the file relay instead, ~2 min",
+    signinPending: "waiting to be authorised", signinWaitUser: "code received - authorise it, then wait for the page to refresh",
+    signinTimeout: "no code yet - try again in a minute", signinCode: "code: {code}",
+    signinCodeToast: "{provider}: code received, open the link and authorise",
+    signedIn: "signed in", signinAge: "{age} ago", signinNoPlan: "signed in, but no active plan",
+    stSaved: "saved on the panel - waiting for the file relay to carry it to the gateway (about every 2 min)",
+    stPicked: "the gateway has picked the request up - writing the values and checking the route",
+    stStalled: "no answer for over 10 min - check provider-request-carry on the hypervisor",
+    stFail: "failed: {why}",
+    routeOk: "route works: {detail}",
+    routeMissing: "route not checked - not set: {names}",
+    routeError: "the provider answered with an error: {detail}",
+    routeNone: "saved; this provider needs no route check",
+    lastSave: "last save",
+    valueSet: "a value is already set - type to replace it", plainHint: "not a secret: sent as typed",
+  }
+});
+
+
+// The gateway pulls a request within about two minutes and writes a result next to it. Queueing one and
+// saying "saved" leaves the reader in front of a card that still says the old thing, so the page waits
+// for the answer and reads out the lines the gateway wrote - `would forget CEREBRAS_API_KEY; would take
+// 'cerebras' out of enabled, free_providers and paid` is the whole story of what happened.
+
+// ---------------------------------------------------------------- the key, encrypted here
+//
+// The panel used to receive the key in the clear and encrypt it with `openssl pkeyutl -encrypt` - which
+// is PKCS#1 v1.5, and which meant the plaintext crossed the LAN and passed through the panel process.
+// It is encrypted here instead, with RSA-OAEP/SHA-256, because that is the only RSA encryption scheme
+// WebCrypto implements; the gateway was taught to open it before this page was changed.
+//
+// Two things are checked before anything is encrypted:
+//
+//   * the origin. `crypto.subtle` is undefined outside a secure context - measured on this panel's own
+//     http origin - so on http the box is disabled and says where to go instead. It is not a fallback
+//     to sending the key in the clear: that path no longer exists on the server either.
+//   * the key. Its SHA-256 must equal the pin that arrived in this document. The key travels through
+//     the MEGA mirror, so a substituted one is the attack this defends against, and the answer is to
+//     refuse - nothing is sent, and the reason names both hashes.
+//
+// What this does not defend against: this page itself arriving altered. Over https from the panel's own
+// certificate that means trusting the panel host, which is the same trust the token already assumes.
+const PROVIDER_KEY_PIN =
+  (document.querySelector("meta[name=provider-key-pin]") || {content: ""}).content;
+// The https origin to send somebody to when they opened the panel over http. Same host, the TLS port.
+const SECURE_URL = location.protocol === "https:" ? location.href
+  : "https://" + location.hostname + ":8100" + location.pathname;
+const CAN_ENCRYPT = !!(window.isSecureContext && window.crypto && window.crypto.subtle &&
+                       window.crypto.subtle.importKey && PROVIDER_KEY_PIN);
+
+// Why the box is closed, when it is: the reason belongs on the card, not in a console.
+// What /api/dash/providers said about the published key: false when the gateway has published
+// nothing, or has published something whose hash is not the pinned one. The card needs it as well
+// as the banner, because a box that cannot encrypt must not look as though it can.
+let CAN_WRITE = true, CAN_WRITE_WHY = "";
+const keyBoxOpen = () => CAN_ENCRYPT && CAN_WRITE;
+
+function keyClosedWhy(){
+  // The key first: a key that is not the pinned one is a security answer, and it is the one that
+  // names what to check. The origin is a matter of which URL to open.
+  if(!CAN_WRITE) return CAN_WRITE_WHY || t("noPub");
+  if(!window.isSecureContext) return t("keyInsecure", {url: SECURE_URL});
+  if(!(window.crypto && window.crypto.subtle)) return t("keyNoCrypto");
+  if(!PROVIDER_KEY_PIN) return t("keyNoKey");
+  return "";
+}
+
+const hex = buffer => Array.prototype.map
+  .call(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, "0")).join("");
+
+// One imported key per page load. `null` means "not tried yet"; a rejection is remembered so a bad pin
+// is not re-fetched once per keystroke.
+let KEY_IMPORTED = null, KEY_WHY = "";
+
+async function providerKey(){
+  if(KEY_IMPORTED) return KEY_IMPORTED;
+  if(KEY_WHY) throw new Error(KEY_WHY);
+  // `fetch` rather than the shared `get()`: this endpoint answers 409 with the reason in the body,
+  // and `get()` throws on the status before the body is read. Losing that sentence turned "the key
+  // is not the pinned one, here are both hashes" into "no key published".
+  let answer = null;
+  try {
+    const raw = await fetch("/api/dash/provider-key", {headers: {"Accept": "application/json"}});
+    answer = await raw.json();
+  } catch(error){ KEY_WHY = t("keyNoKey"); throw new Error(KEY_WHY); }
+  if(!answer || !answer.der){ KEY_WHY = String(answer && answer.error || t("keyNoKey")); throw new Error(KEY_WHY); }
+  // base64 DER -> bytes. The server sends the PEM body, which already is the base64 of the DER.
+  const der = Uint8Array.from(atob(answer.der), character => character.charCodeAt(0));
+  const got = hex(await crypto.subtle.digest("SHA-256", der));
+  if(got !== PROVIDER_KEY_PIN){
+    // Refused, not used. This is the whole point of the pin: a key from the mirror that nobody pinned
+    // is a key somebody may have put there.
+    KEY_WHY = t("keyPinBad", {got: got.slice(0, 16), want: PROVIDER_KEY_PIN.slice(0, 16)});
+    throw new Error(KEY_WHY);
+  }
+  KEY_IMPORTED = await crypto.subtle.importKey(
+    "spki", der, {name: "RSA-OAEP", hash: "SHA-256"}, false, ["encrypt"]);
+  return KEY_IMPORTED;
+}
+
+// The ciphertext, base64, or a throw with a sentence. Nothing is logged and nothing is kept: the
+// plaintext exists as a string in this function and in the input the caller clears straight after.
+async function encryptSecret(value){
+  const key = await providerKey();
+  const cipher = await crypto.subtle.encrypt({name: "RSA-OAEP"}, key,
+                                             new TextEncoder().encode(value));
+  let out = "";
+  const bytes = new Uint8Array(cipher);
+  for(let index = 0; index < bytes.length; index += 1) out += String.fromCharCode(bytes[index]);
+  return btoa(out);
+}
+
+let LAST_RESULTS = [];
+
+// The gateway's route check, as a sentence. `route` is {state: ok|missing|error|none, missing: [...],
+// detail}; the detail is the provider's own error text with every key value scrubbed by the gateway.
+function routeLine(route){
+  if(!route) return "";
+  if(route.state === "ok") return t("routeOk", {detail: route.detail || ""});
+  if(route.state === "missing") return t("routeMissing", {names: (route.missing || []).join(", ")});
+  if(route.state === "error") return t("routeError", {detail: route.detail || ""});
+  if(route.state === "unchecked") return route.detail || "";
+  return t("routeNone");
+}
+
+// The sentence for one request's state, and whether it is a failure. Pure, so the stages can be read
+// without a network in between.
+// The gateway's own sentences about the lane setting (and the queue marks it derives): the answer to the save that was just pressed.
+const GATEWAY_LANE_LINE = /^(lanes for|recommended lanes|last chance|lead:)/i;
+function requestLine(status){
+  if(status.stage === "saved") return {text: t("stSaved") + (status.stalled ? " - " + t("stStalled") : ""),
+                                      bad: !!status.stalled};
+  if(status.stage === "picked_up") return {text: t("stPicked") + (status.stalled ? " - " + t("stStalled") : ""),
+                                          bad: !!status.stalled};
+  const result = status.result || {};
+  if(!result.ok) return {text: t("stFail", {why: result.error || (result.did || []).join("; ") || "?"}),
+                         bad: true};
+  const route = routeLine(result.route);
+  // The last-chance sentence is the answer to that switch, so it stays on the line next to the route.
+  const lc = (result.did || []).filter(line => GATEWAY_LANE_LINE.test(String(line))).join("; ");
+  return {text: route ? [route, lc].filter(Boolean).join(" · ") : ((result.did || []).join("; ") || t("saved")),
+          bad: !!(result.route && (result.route.state === "missing" || result.route.state === "error"))};
+}
+
+// After a Save: follow the request through saved -> picked up -> answered, without a reload. The answer is
+// written into the card's own bar (`[data-said]`), which is part of the card: a redraw patches the cards
+// and leaves a card that is waiting on an answer alone, so the line is never lost mid-wait. The card is
+// looked up again on every tick because the card of a language switch is a new element.
+const cardOf = id => document.querySelector(".prov[data-id='" + id + "']");
+
+function say(card, line){
+  const box = card && card.querySelector("[data-said]");
+  if(!box) return;
+  box.textContent = line.text;
+  box.classList.toggle("bad", !!line.bad);
+  card.classList.add("told");
+}
+
+async function watchRequest(provider, request){
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  for(let tries = 0; tries < 300; tries += 1){
+    let status;
+    try { status = await get("/api/dash/provider-status?request=" + encodeURIComponent(request)); }
+    catch(error){ await wait(5000); continue; }
+    const line = requestLine(status);
+    say(cardOf(provider), line);
+    if(status.stage === "done"){
+      toast(provider + ": " + line.text, line.bad ? "bad" : "");
+      const card = cardOf(provider);
+      if(card) card.classList.remove("busy");
+      await load();
+      return;
+    }
+    await wait(3000);
+  }
+  const card = cardOf(provider);
+  if(card) card.classList.remove("busy");
+}
+
+// The two device-code sign-in providers (rig-panel-75). Explicit ids, not a generic switch on the
+// registry's `auth` field: `vertex` also carries `auth: connected_account` and is a service-account file
+// to place, not a flow to drive, and this page must not offer it a "sign in" button it cannot honour.
+const SIGNIN_PROVIDERS = {github_copilot: true, openai_codex: true};
+
+
+const humanAge = seconds => span(Math.max(60, seconds));
+
+// The code and the link, into the card. Both paths below put them there: the gateway's own API answers
+// with them in the POST's own response, and the file relay answers with them in a result file minutes
+// later - the same four fields either way, so they are rendered in one place rather than two.
+function showSigninCode(card, answer){
+  const box = card.querySelector('[data-signin-code]');
+  if(!box || !answer.user_code) return;
+  box.innerHTML = esc(t("signinCode", {code: answer.user_code})) + " " +
+    "<a href='" + esc(answer.verification_uri || "") + "' target=_blank rel=noopener>" +
+    esc(answer.verification_uri || "") + "</a>";
+}
+
+// The FALLBACK path only. When the gateway's control API cannot be reached the request goes back on the
+// file relay, and then `signin_start`'s result carries the device code within the carrier's own ~2 minute
+// cycle. Whether the *user* has since authorised it is a different, unbounded wait: that answer comes
+// from `copilot-signin status` (live through the API, or folded into `providers-state.json` when it is
+// not) and reaches this page on the next `draw()`, which `boot()` already re-runs every two minutes - so
+// the card is left to redraw itself rather than polling a second time for an answer this loop cannot
+// usefully wait for.
+async function watchSignin(provider, before, said, card){
+  if(said) said.textContent = t("signinWaiting");
+  for(let tries = 0; tries < 13; tries += 1){
+    await new Promise(done => setTimeout(done, tries ? 15000 : 4000));
+    let data;
+    try { data = await get("/api/dash/providers"); } catch(error){ continue; }
+    LAST_RESULTS = data.results || [];
+    if(JSON.stringify(LAST_RESULTS) === before) continue;
+    const mine = LAST_RESULTS.filter(result => (result.provider || "") === provider &&
+                                                result.action === "signin_start").pop();
+    if(!mine) continue;
+    if(!mine.ok){
+      if(said) said.textContent = String(mine.error || "");
+      toast(provider + ": " + String(mine.error || ""), "bad");
+      return;
+    }
+    showSigninCode(card, mine);
+    if(said) said.textContent = t("signinWaitUser");
+    toast(t("signinCodeToast", {provider: provider}), "");
+    return;
+  }
+  if(said) said.textContent = t("signinTimeout");
+}
+
+// Grouping by class is gone. A class puts a provider in one box when it belongs in several - a gateway
+// that sells a coding plan is an aggregator and a subscription, and a reader looking for either found it
+// under only one. The tags say all of it at once, so the tags are the classification and the sections
+// answer the question a reader arrives with: what needs me, what works, what is only a catalogue.
+//
+// Which sections are open travels in the URL. The default is not remembered.
+const SECTIONS = [
+  {name: "needs", label: "secNeeds", note: "secNeedsNote", open: true},
+  {name: "spent", label: "secSpent", note: "secSpentNote", open: true},
+  {name: "added", label: "secAdded", note: "secAddedNote", open: true},
+  {name: "notadded", label: "secNotAdded", note: "secNotAddedNote", open: false},
+];
+// The server decides what is broken and what waits on the owner (`needs_you`) and what has simply run out until a known reset
+// (reason `quota_spent`, the same for every provider); the page only files it.
+// "Not added" is the server's corrected answer (reason `not_added`), the one the chip and the head read: the gateway's raw `state` says
+// `not_added` for a key-less local runtime the head already calls "added, switched off", and the section must agree with the head.
+const notAdded = row => (row.reason ? row.reason.code === "not_added" : providerState(row) === "not_added");
+const sectionOf = row => notAdded(row) ? "notadded"
+  : (row.needs_you ? "needs" : (String((row.reason || {}).code || "").indexOf("quota_spent") === 0 ? "spent" : "added"));
+const sectionOpen = (name, byDefault) => {
+  const said = urlNow().get("sec." + name);
+  if(said === "1") return true;
+  if(said === "0") return false;
+  return byDefault;
+};
+
+let DATA = {}, FORCE = false;
+const caps = () => DATA.caps || {};
+
+// ---------------------------------------------------------------- what one card says
+
+// A reason with a `kind` (off by choice: flat_rate | paid) has one sentence per kind: why_<code>_<kind>.
+// Today's share of a window in its own unit ("3%" of "3%", or "120" of "150 requests"): the day's pace, not the window's limit.
+const isShare = unit => unit === "%" || unit === "percent";
+const dayFigures = (unit, used, budget) => ({u: num(used) + (isShare(unit) ? "%" : ""),
+  m: num(budget) + (isShare(unit) ? "%" : " " + (DICT[lang]["qu_" + unit] ? t("qu_" + unit) : (unit || "")))});
+// A paused account that has spent nothing (reason `quota_paced`): the day's figures, the pause, and the window's own use and reset.
+const pacedReason = v => {
+  if(v.day_budget == null) return t("why_quota_paced_bare", v);
+  const month = isShare(v.unit) ? num(v.used) + "%" : t("qUsedOf", {u: num(v.used), m: num(v.limit), n: DICT[lang]["qu_" + v.unit] ? t("qu_" + v.unit) : (v.unit || "")});
+  const kind = DICT[lang]["qk_" + v.window] ? t("qk_" + v.window) : String(v.window || "");
+  return t("why_quota_paced", Object.assign({}, v, dayFigures(v.unit, v.day_used || 0, v.day_budget), {month: v.used == null ? "" :
+    t("why_quota_paced_month", {k: kind, p: month, in: v.reset ? span(Math.max(0, v.reset - Date.now() / 1000)) : "—"})}));
+};
+const reasonText = row => (row.reason && row.reason.code === "plan_excluded"
+  ? t("why_plan_excluded", {text: excludedText({code: row.reason.vars.ex_code, vars: row.reason.vars.ex_vars})})
+  : row.reason && row.reason.code === "quota_paced" ? pacedReason(row.reason.vars || {})
+  : row.reason
+  ? t("why_" + row.reason.code + ((row.reason.vars || {}).kind ? "_" + row.reason.vars.kind : ""), row.reason.vars)
+  : "");
+
+// When a spent allowance comes back, and which models are held now: `row.allowance_state` (rigcore.panel.allowance, one answer for
+// this card and the Now page's quota block).
+const spentUntil = row => (((row.allowance_state || {}).spent) || {}).until || 0;
+const heldOf = row => (row.allowance_state || {}).held || null;
+
+// Where the card's lanes come from: the plan's real output (`row.lanes`, `lanes_known`, `lanes_stale`), never a guess.
+const lanesLine = row => {
+  if(!row.added && !row.key_present && !Object.keys(row.lanes || {}).length) return "";
+  const names = Object.keys(row.lanes || {}).map(lane => lane + " " + row.lanes[lane]);
+  const stale = row.lanes_stale ? " · " + t("lanesStale") : "";
+  if(!row.lanes_known) return t("lanesUnknown");
+  return (names.length ? names.join(", ") : t(row.key_present ? "lanesKeyNone" : "lanesNone")) + stale;
+};
+
+// Why the plan left it out of every lane (`row.excluded`: a code and its numbers).
+const excludedText = e => {
+  const v = Object.assign({}, e.vars || {});
+  ["until"].forEach(k => { if(typeof v[k] === "number") v[k] = utcWhen(v[k]); });
+  if(e.code === "quota_spent") v.why = v.why ? " (" + v.why + ")" : "";
+  return t("ex_" + e.code, v);
+};
+const excludedLine = row => (row.excluded ? excludedText(row.excluded) : "");
+
+// The provider's own quota, one line per window (`row.quota_lines`): used share, or what is left of what limit, the reset,
+// the provider's status word, and "estimate" when the reading is not the provider's own count.
+const quotaTexts = row => (row.quota_lines || []).map(q => {
+  if(q.type === "plan") return t("qPlan", {plan: q.plan || "?", perDay: q.per_day == null ? "?" : num(q.per_day)});
+  if(q.type === "credits") return t("qCredits", {unit: q.unit || "", used: num(Math.round((q.used || 0) * 10) / 10), budget: q.budget == null ? "?" : num(q.budget)}) +
+    (q.reset ? t("qReset", {when: utcWhen(q.reset)}) : "");
+  if(q.type === "paid_until") return t("qPaidUntil", {when: utcWhen(q.reset)});
+  if(q.type === "spent") return q.until ? t(q.paced ? "qPaced" : "qSpent", {when: utcWhen(q.until)}) + (q.why ? " (" + q.why + ")" : "") : t("qSpentNoDate");
+  const kind = DICT[lang]["qk_" + q.kind] ? t("qk_" + q.kind) : q.kind;
+  const counted = q.left != null && q.limit != null;
+  const unit = DICT[lang]["qu_" + q.unit] ? t("qu_" + q.unit) : (q.unit || "");
+  const spentOnly = !counted && q.percent == null && q.used != null;      // a dollar budget with no limit learned yet
+  const source = q.source === "api" ? t("qSrcApi") : q.estimated ? (q.source_why ? t("qSrcEst", {why: q.source_why}) : t("qEstimate")) : "";
+  return (counted ? t("qLeft", {kind: kind, left: num(q.left), limit: num(q.limit), unit: unit})
+                  : spentOnly ? t("qUsed", {kind: kind, used: num(Math.round(q.used * 100) / 100), unit: unit})
+                  : t("qPct", {kind: kind, pct: Math.round(q.percent == null ? 0 : q.percent)})) +
+    (q.reset ? t("qReset", {when: utcWhen(q.reset)}) : "") +
+    (q.day_budget ? " · " + t("qToday", dayFigures(q.unit, q.day_used || 0, q.day_budget)) : "") +
+    (q.status && q.status !== "ok" ? t("qStatus", {status: q.status}) : "") +
+    source + (q.unpriced_calls ? t("qUnpriced", {n: num(q.unpriced_calls)}) : "") + (q.free_only ? t("qFreeOnly") : "");
+}).filter(Boolean);
+
+// What the account's plan gives, from the gateway's learned rows (`row.models`, any provider): the models it does not give at
+// all ("not on this plan"), the ones a call answered, and the per-day / per-minute limits each model's own 429 named.
+const modelsLine = row => {
+  const m = row.models;
+  if(!m) return "";
+  const list = (names, more) => names.join(", ") + (more ? " +" + more : "");
+  const limit = r => r.model + " " + [r.day != null ? t("perDay", {n: r.day}) : "", r.minute != null ? t("perMinute", {n: r.minute}) : ""]
+    .filter(Boolean).join(" ");
+  const usable = m.usable || [], unavailable = m.unavailable || [], limits = m.limits || [];
+  return [usable.length ? t("modelsUsable") + ": " + list(usable, m.usable_more) : "",
+          unavailable.length ? t("modelsRefused") + ": " + list(unavailable, m.unavailable_more) : "",
+          limits.length ? t("modelsLimits") + ": " + list(limits.map(limit), m.limits_more) : ""]
+    .filter(Boolean).join("; ");
+};
+
+// How the provider's models stand on tool calling (`row.tools`, from the gateway): shown to call a tool, "likely" because the same model
+// does at another provider (and not yet shown here), or refused. A model is in exactly one of the three.
+const toolsLine = row => {
+  const m = row.tools;
+  if(!m) return "";
+  const list = (names, more) => names.join(", ") + (more ? " +" + more : "");
+  const inherited = (m.inherited || []).map(r => r.model + " (" + t("toolsFrom", {name: r.from}) + ")");
+  return [(m.measured || []).length ? t("toolsMeasured") + ": " + list(m.measured, m.measured_more) : "",
+          inherited.length ? t("toolsInherited") + ": " + list(inherited, m.inherited_more) : "",
+          (m.refused || []).length ? t("toolsRefused") + ": " + list(m.refused, m.refused_more) : ""]
+    .filter(Boolean).join("; ");
+};
+
+// ---------------------------------------------------------------- the models fold
+//
+// The rows are the server's join (`/api/dash/provider-models`, rigcore.panel.models); this only words and draws them, and filters
+// them by the flags they carry. They are fetched when the fold is first opened and drawn one chunk at a time, so a provider
+// with 250 models never puts 250 rows in the page.
+const MODELS = {}, MODEL_VIEW = {}, MODEL_CHUNK = 30;
+const MODEL_PASS = {all: () => true, lane: m => m.in_lane, usable: m => !m.unavailable};
+const word = (prefix, key) => (DICT.uk[prefix + key] !== undefined ? t(prefix + key) : String(key));
+
+const toolsWord = m => {
+  const code = (m.tools || {}).code || "unknown";
+  return t("mt" + code.charAt(0).toUpperCase() + code.slice(1), {name: (m.tools || {}).from || ""});
+};
+const priceWord = m => {
+  if(m.free_from === "prepaid") return t("mPrepaid");
+  if(m.free === true) return t(m.free_from === "account" ? "mFreeAccount" : m.free_from === "learned" ? "mFreeLearned" : "mFree");
+  const p = m.price;
+  if(p && (p.in != null || p.out != null)) return t("mPrice", {in: num(p.in), out: num(p.out)});
+  return t(m.free === false ? "mPaid" : "mPriceUnknown");
+};
+// The coded reason a model is in no lane: the plan's own code for the whole provider, else one about the model.
+const whyWord = why => (DICT.uk["ex_" + why.code] !== undefined ? excludedText(why) : t("mw_" + why.code));
+const lanesWord = m => (m.in_lane ? t("mLanes", {names: m.lanes.join(", ")})
+  : m.why_none ? t("mNoLane", {why: whyWord(m.why_none)}) : t("mLanesUnknown"));
+const callsWord = m => t("m24", {calls: num(m.calls), failed: num(m.failed),
+  p90: m.p90_s == null ? "—" : span(Math.round(m.p90_s))});
+
+const modelMore = m => {
+  const cats = Object.keys(m.categories || {}).map(k => k + " " + num(m.categories[k]) + ((m.imputed || []).indexOf(k) >= 0 ? "~" : ""));
+  const tools = m.tools || {};
+  const how = tools.code === "measured" ? t("mtHowMeasured") : tools.code === "declared" ? t("mtHowDeclared")
+    : tools.code === "inherited" ? t("toolsFrom", {name: tools.from}) : "";
+  const limits = (m.limits || []).map(l => word("qu_", l.unit) + " / " + word("qk_", l.window) + ": " + num(l.value));
+  const src = m.limits_source;
+  const source = src ? t(src.how === "429" ? "mLimSrc429" : "mLimSrcProbe") + (src.why ? " (" + t("mLimWhy", {why: src.why}) + ")" : "") : "";
+  const line = (label, text) => (text ? "<div>" + (label ? "<b>" + esc(label) + ":</b> " : "") + esc(text) + "</div>" : "");
+  return line(t("mCats"), cats.join(", ") + (cats.length && (m.imputed || []).length ? " (~ " + t("mImputed") + ")" : "")) +
+    line("", m.rating_source ? t("mRatingSrc", {src: m.rating_source}) : "") +
+    line("", m.measured ? t("mMeasured", {date: m.measured.date || "?", n: num(m.measured.n), verdict: t(m.measured.passed ? "mMeasuredPass" : "mMeasuredFail")}) : "") +
+    line("", m.quality_from ? t("mQualityFrom", {name: m.quality_from}) : "") +
+    line("", m.context_from ? t("mCtxFrom", {name: m.context_from}) : "") +
+    line("", m.max_output ? t("mOut", {n: num(m.max_output)}) : "") +
+    line(t("toolsLabel"), how) +
+    line(t("mLimits"), limits.length ? limits.join(", ") + (source ? " · " + source : "") : (source || t("mNoLimits")));
+};
+
+const modelRow = (m, index, view) => {
+  const facts = [m.context ? t("mCtx", {n: num(m.context)}) : "", toolsWord(m), priceWord(m), lanesWord(m), callsWord(m)]
+    .filter(Boolean).map(esc).join(" · ");
+  const open = view.open.has(m.id);
+  return "<div class='mrow" + (m.unavailable ? " off" : "") + (open ? " open" : "") + "' data-i='" + index + "'>" +
+    "<div class=mh role=button tabindex=0 aria-expanded=" + open + ">" +
+      "<span class=mname>" + esc(m.id) + "</span><span class=mq>" + (m.quality == null ? "?" : num(m.quality)) + "</span>" +
+      "<span class=mfacts>" + (m.unavailable ? "<b class=bad>" + esc(t("modelsRefused")) + "</b> · " : "") + facts + "</span></div>" +
+    "<div class=mmore>" + (open ? modelMore(m) : "") + "</div></div>";
+};
+
+// One fold's inside: the three filters (each with its count), the first `shown` rows that pass, and «show more» for the rest.
+function drawModels(id, box){
+  const answer = MODELS[id], view = MODEL_VIEW[id] = MODEL_VIEW[id] || {filter: "all", shown: MODEL_CHUNK, open: new Set()};
+  if(!answer.ok){ box.innerHTML = "<div class=err>" + esc(t("mFail", {why: answer.error || "?"})) + "</div>"; return; }
+  const all = answer.models || [], pass = MODEL_PASS[view.filter];
+  const rows = [];
+  all.forEach((m, i) => { if(pass(m)) rows.push([m, i]); });
+  box.innerHTML =
+    "<div class=mtools role=group>" + Object.keys(MODEL_PASS).map(name =>
+      "<button class=btn data-mf='" + name + "' aria-pressed=" + (view.filter === name) + ">" +
+      esc(t("mf_" + name, {n: all.filter(MODEL_PASS[name]).length})) + "</button>").join("") + "</div>" +
+    "<div class=mlist>" + rows.slice(0, view.shown).map(pair => modelRow(pair[0], pair[1], view)).join("") + "</div>" +
+    (rows.length > view.shown ? "<button class='btn mshow' data-mshow=1>" + esc(t("mMore", {n: rows.length - view.shown})) + "</button>" : "") +
+    (rows.length ? "" : "<div class=sub>" + esc(t("mEmpty")) + "</div>");
+}
+
+async function openModels(fold){
+  const id = fold.dataset.models, box = fold.querySelector(".mbox");
+  if(!MODELS[id] || Date.now() - MODELS[id].at > 60000){
+    if(!MODELS[id]) box.innerHTML = "<div class=sub>" + esc(t("mLoading")) + "</div>";
+    try { MODELS[id] = Object.assign(await get("/api/dash/provider-models?provider=" + encodeURIComponent(id)), {at: Date.now()}); }
+    catch(error){
+      if(!MODELS[id]){ box.innerHTML = "<div class=err>" + esc(t("mFail", {why: String(error && error.message || error)})) + "</div>"; return; }
+    }
+  }
+  drawModels(id, box);
+}
+
+// One input per name the registry lists in `env`. A name in `env_plain` (an account id, a region) is a
+// plain text box sent as typed; every other name is a secret and goes through the browser encryption.
+// Which is which is the registry's statement, never a guess from how the name looks.
+const envField = (row, name) => {
+  const plain = (row.env_plain || []).indexOf(name) >= 0;
+  const label = (row.env || []).length > 1 ? name : t("key");
+  if(plain){
+    return "<div class=field><label>" + esc(label) + "</label>" +
+      "<input type=text data-f='plain:" + esc(name) + "' data-plain='" + esc(name) + "' autocomplete=off" +
+        " placeholder='" + (row.key_present ? esc(t("valueSet")) : "") + "'>" +
+      "<div class=hint>" + esc(t("plainHint")) + "</div></div>";
+  }
+  // Disabled rather than hopeful: on an origin without WebCrypto, or with a key that is not the pinned
+  // one, there is nothing this box could safely do with a key.
+  return "<div class=field><label>" + esc(label) + "</label>" +
+    "<input type=password data-f='secret:" + esc(name) + "' data-secret='" + esc(name) + "'" +
+      (keyBoxOpen() ? "" : " disabled") +
+      " placeholder='" + (row.seen ? esc(t("keySet")) : "sk-…") + "'>" +
+    "<div class=hint>" + esc(keyBoxOpen() ? t("keyHint") : keyClosedWhy()) + "</div></div>";
+};
+
+// A limit box. It is pre-filled with the provider's published figure, and says so until the reader types a
+// value of their own - and an untouched box is not sent (see `payloadOf`).
+const capField = (key, row) => {
+  const spec = caps()[key] || {};
+  if(!spec.key) return "";
+  const limits = row.limits || {};
+  const theirs = key === "provider_rpm" ? limits.rpm
+               : key === "provider_tpm" ? limits.tpm
+               : key === "provider_request_cap" ? limits.request_cap
+               : key === "capacity" ? limits.day
+               : key === "usd_day" ? limits.usd_day : undefined;
+  const has = theirs !== undefined && theirs !== null && theirs !== "";
+  // The money ceiling is the one box whose figure is the OWNER's, never the provider's: what the provider publishes is only a hint, because it is not enforced.
+  const money = key === "usd_day", own = money && row.money_day !== undefined && row.money_day !== null;
+  const shown = money ? (own ? row.money_day : "") : (has ? theirs : "");
+  return "<div class='field cap" + (spec.paid_only ? " paidonly" : "") + "'" + (own ? " data-own=1" : "") + ">" +
+    "<label title='" + esc(spec.why || "") + "'>" + esc(lang === "uk" ? spec.uk : spec.en) + "</label>" +
+    "<input type=number data-f='cap:" + esc(key) + "' data-cap='" + esc(key) + "' value='" +
+      esc(String(shown)) + "'" + (money ? " step=any" : "") + " min='" + esc(String(spec.min ?? 0)) +
+      "' max='" + esc(String(spec.max ?? 99999999)) + "'>" +
+    "<div class=hint><span class='src theirs'>" + esc(money ? t("limitMoneyNone", {n: has ? "$" + theirs : "-"}) : t(has ? "limitTheirs" : "limitNone")) + "</span>" +
+      "<span class='src own'>" + esc(t(money ? "limitMoneyOwn" : "limitOwn")) + "</span></div>" +
+    (spec.why ? "<div class='hint why-en' title='" + esc(spec.why) + "'>" + foreign(spec.why) + "</div>" : "") +
+    "</div>";
+};
+
+// What the newest answer for this provider said, on the provider's own row: a refusal or a route that
+// does not work is a pill next to the name and a line in the body, not only a toast that is gone.
+const lastLine = row => {
+  const last = row.last_result;
+  if(!last) return null;
+  const route = last.route ? routeLine(last.route) : "";
+  const bad = !last.ok || (last.route && (last.route.state === "missing" || last.route.state === "error"));
+  // The gateway's own sentence for the last-chance mark rides on the same line: it is the result of
+  // the save that was just pressed, and the only place that says whether the mark was taken.
+  const lc = (last.did || []).filter(line => GATEWAY_LANE_LINE.test(String(line))).join("; ");
+  const text = !last.ok ? t("stFail", {why: last.error || "?"}) : [route, lc].filter(Boolean).join(" · ");
+  return text ? {text: text, bad: !!bad} : null;
+};
+
+const money = value => Number(value || 0).toFixed(3);
+const mark = (on, place, noPlace) => on ? (place ? place : noPlace) : t("offWord");
+
+// What the rig would recommend for this provider's two price classes and why, in one line each (`row.recommended`, the rigcore rule).
+const recLine = (row, kind) => {
+  const rec = row.recommended;
+  if(!rec || !rec[kind]) return "";
+  const why = rec[kind + "_reason"] || {code: "", vars: {}};
+  const vars = Object.assign({}, why.vars || {});
+  ["best", "floor"].forEach(k => { if(typeof vars[k] === "number") vars[k] = Math.round(vars[k]); });
+  if(vars.best == null) vars.best = "?";
+  if(vars.per_day != null) vars.per_day = num(vars.per_day);
+  return "<b>" + esc(t("recLabel")) + " · " + esc(t(kind === "free" ? "recFree" : row.flat_rate ? "recPrepaid" : "recPaid")) + ":</b> " + esc(t("recLane_" + rec[kind])) +
+    " · " + esc(t("recWhy_" + why.code, vars));
+};
+
+// The last-chance line: whether the provider is in the queue and where, and what the queue has spent
+// through it - per room, with the rung that put the room there. "" when there is nothing to say.
+const lcLine = row => {
+  const spent = row.last_chance_spend;
+  if(!row.last_chance && !spent) return "";
+  let text = mark(row.last_chance, row.last_chance_order && t("lcPlace", {n: row.last_chance_order}), t("lcNoPlace"));
+  if(spent){
+    text += " · " + t("lcSpend", {day: money(spent.day_usd), week: money(spent.week_usd), calls: spent.day_calls || 0});
+    (spent.rooms || []).forEach(room => {
+      text += " · " + t("lcRoom", {room: room.room, rung: room.rung || "?", usd: money(room.usd)});
+    });
+  }
+  return text;
+};
+
+// The lead line: whether the provider presides over single-shot planning, where it stands, and what the
+// lane spent through it per caller kind (split, review, scout). "" when there is nothing to say.
+const leadLine = row => {
+  const spent = row.lead_spend;
+  if(!row.lead && !spent) return "";
+  let text = mark(row.lead, row.lead_order && t("leadPlace", {n: row.lead_order}), t("leadNoPlace"));
+  if(spent){
+    text += " · " + t("leadSpend", {day: money(spent.day_usd), week: money(spent.week_usd)});
+    ["split", "review", "scout"].forEach(kind => {
+      const k = (spent.kinds || {})[kind] || {};
+      text += " · " + t("leadKind", {kind: kind, calls: k.calls || 0, usd: money(k.usd)});
+    });
+  }
+  return text;
+};
+
+// The device-code sign-in card (rig-panel-75). `row.signin` comes straight from providers-state.json -
+// pending | signed-in | no-plan, or absent - so this reads what the gateway last measured rather than
+// tracking a state of its own across redraws.
+const signinBlock = row => {
+  const s = row.signin || {state: "absent"};
+  // Where this state came from. `rig-api` is the live answer; the file is a fallback that can be two
+  // minutes stale, and a reader of a card that has not caught up deserves to know that.
+  const stale = row.signin_via && row.signin_via !== "rig-api"
+    ? " <span class=sub title='" + esc(row.signin_why || "") + "'>· " + esc(row.signin_via) + "</span>" : "";
+  const button = (what, label) => "<button class='btn' data-do=" + what + ">" + esc(t(label)) + "</button>";
+  if(s.state === "signed-in"){
+    return "<span class='pill run'>" + esc(t("signedIn")) + "</span> " + esc(s.account || "") +
+      (s.age_s ? " · " + esc(t("signinAge", {age: humanAge(s.age_s)})) : "") + " " +
+      button("signin", "signinAgain") + " " + button("signin-forget", "signinForget") + stale;
+  }
+  if(s.state === "no-plan"){
+    return "<span class='pill err'>" + esc(t("signinNoPlan")) + "</span> " + esc(s.account || "") +
+      (s.detail ? " · " + foreign(s.detail) : "") + " " + button("signin-forget", "signinForget") + stale;
+  }
+  if(s.state === "pending"){
+    return "<span class='pill wait'>" + esc(t("signinPending")) + "</span> " + stale +
+      "<div data-signin-code=1>" +
+      (s.user_code ? esc(t("signinCode", {code: s.user_code})) + " " +
+        "<a href='" + esc(s.verification_uri || "") + "' target=_blank rel=noopener>" +
+        esc(s.verification_uri || "") + "</a>" : "") + "</div>";
+  }
+  return esc(row.credential || "") + " " + button("signin", "signinStart") + stale + " <div data-signin-code=1></div>";
+};
+
+// The key block: what to put in, and where to get it. A connected account has no key to paste (Copilot,
+// Codex, Vertex sign in through the vendor's own flow), and a key box there was an invitation to paste the
+// wrong thing.
+const keyBlock = row =>
+  (row.key_url && !row.seen ? "<div class=row><a href='" + esc(row.key_url) + "' target=_blank>" +
+    esc(t("getKey")) + "</a></div>" : "") +
+  (row.key_how ? "<div class=row><b>" + esc(t("howToGet")) + ":</b> " + foreign(row.key_how) + "</div>" : "") +
+  (row.klass === "local"
+    ? "<div class=field><label>" + esc(t("baseUrl")) + "</label>" +
+      "<input type=url data-base=1 value='" + esc(row.api_base || "") + "' placeholder='http://127.0.0.1:1234/v1'>" +
+      "<div class=hint>" + esc(t("baseHint")) + "</div>" +
+      "<button class='btn' data-do=base style='margin-top:6px'>" + esc(t("saveBase")) + "</button></div>"
+    // Explicit ids, not a generic switch on `row.auth`: `vertex` is `connected_account` too and is a
+    // service-account file to place, which this button cannot drive.
+    : SIGNIN_PROVIDERS[row.id] ? "<div class=row>" + signinBlock(row) + "</div>"
+    : row.credential ? "<div class=row><span class='pill wait'>" + esc(t("signIn")) + "</span> " +
+        esc(row.credential) + "</div>"
+    : row.secret === false ? "<div class=row>" + esc(t("noKey")) + "</div>"
+    : (row.env || []).map(name => envField(row, name)).join(""));
+
+// The lane setting (rig-panel-2026-10-06), ONE row per price class - the policy's `lanes:` entry, read by rigcore.panel.lane_setting
+// (`row.lanes_setting`): four choices, who made the choice, and the rig's recommendation under it with a tap that applies it WITHOUT
+// recording it as the owner's choice. The recommendation and the owner mark are live slots: they follow the gateway while the card is open.
+const LANE_VALUES = ["all", "strong_last", "last", "off"];
+const laneRow = (row, kind) => {
+  const one = ((row.lanes_setting || {})[kind]) || {value: "all"};
+  const id = "lane-" + row.id + "-" + kind;
+  const label = t(kind === "free" ? "laneFree" : row.flat_rate ? "lanePrepaid" : "lanePaid");
+  return "<div class=lane data-lanerow='" + kind + "'><div class=lh><label for='" + esc(id) + "'>" + esc(label) + "</label>" +
+    "<span data-live='owner-" + kind + "'><span class=pill data-laneowner='" + (one.owner_set ? "own" : "auto") + "'>" +
+      esc(t(one.owner_set ? "laneOwn" : "laneAuto")) + "</span></span></div>" +
+    "<select id='" + esc(id) + "' data-f='lane:" + kind + "' data-lane='" + kind + "'>" +
+      LANE_VALUES.map(v => "<option value='" + v + "'" + (v === one.value ? " selected" : "") + ">" + esc(t("recLane_" + v)) + "</option>").join("") +
+    "</select>" +
+    "<div class=rec data-live='rec-" + kind + "'>" + (recLine(row, kind) ? "<span data-lanerec='" + kind + "'>" + recLine(row, kind) + "</span>" +
+      (one.differs ? " <button class=btn data-do='lane-apply:" + kind + ":" + esc(one.recommended) + "'>" + esc(t("laneApply")) + "</button>" : "") : "") + "</div>" +
+  "</div>";
+};
+// Its place among the strong lane's and last chance's providers: shown while a class is in one of them (`syncCard`).
+const laneOrder = row =>
+  "<div class='field lane-ord' data-laneord=1><label>" + esc(t("laneOrder")) + "</label>" +
+  "<input type=number data-f=laneorder data-laneorder=1 min=1 max=99 value='" +
+    esc(((row.lanes_setting || {}).order) == null ? "" : String(row.lanes_setting.order)) + "'></div>";
+
+const rowLine = (name, text, bad) => text
+  ? "<div class=row data-" + name + "=1" + (bad ? " style='color:var(--bad)'" : "") + ">" + text + "</div>" : "";
+
+// The header: name, one state chip, one reason line that names the next step when there is one. The access
+// word is a small grey label, and the quota share carries its unit.
+const headHtml = (row, data) => {
+  const access = accessOf(row), last = lastLine(row);
+  const accessWord = (data.access || {})[access] ? accessLabel(data.access, access) : "";
+  const share = row.percent > 100 ? "err" : (row.percent > 80 ? "wait" : "");
+  const chip = providerChip(row);
+  return "<b>" + esc(row.name) + "</b> " + providerPill(row) +
+    (last && last.bad ? " <span class='pill err' title='" + esc(last.text) + "'>" + esc(last.text.slice(0, 80)) + "</span>" : "") +
+    "<span class=nums>" + esc(accessWord) + (accessWord && row.seen ? " · " : "") +
+    (row.seen ? "<span class='pill " + share + "'>" + esc(t("quota", {n: row.percent})) + "</span>" : "") + "</span>" +
+    "<div class=why data-chip='" + esc(chip) + "'>" + esc(reasonText(row)) + "</div>" +
+    // Where the plan really put it, and why it did not: the plan's output, not the policy's wish.
+    // A spent provider keeps its lanes as fallbacks and the gateway takes it out of every candidate list until the reset: say so.
+    (lanesLine(row) ? "<div class=truth data-lanes=1><b>" + esc(spentUntil(row) ? t("lanesLabelSpent", {until: utcWhen(spentUntil(row))}) : t("lanesLabel")) +
+      ":</b> " + esc(lanesLine(row)) + "</div>" : "") +
+    // Some of its models are held after a 429 (the gateway's holds): how many, and the earliest and the latest release.
+    (heldOf(row) ? "<div class=truth data-held=1><b>" + esc(t("heldLabel")) + ":</b> " +
+      esc(t("heldText", {n: heldOf(row).n, first: utcWhen(heldOf(row).first), last: utcWhen(heldOf(row).last)})) + "</div>" : "") +
+    // On because the plan routes it, not because the policy lists it: say what put it there (`row.enabled_why`).
+    (row.enabled && row.enabled_why && row.enabled_why !== "listed"
+      ? "<div class=truth data-enabled=1><b>" + esc(t("enabledLabel")) + ":</b> " + esc(t("en_" + row.enabled_why)) + "</div>" : "") +
+    (excludedLine(row) ? "<div class=truth data-excluded=1><b>" + esc(t("excludedLabel")) + ":</b> " + esc(excludedLine(row)) + "</div>" : "");
+};
+
+const card = (row, data) => {
+  const state = providerState(row), access = accessOf(row), tags = row.tags || [];
+  const limits = row.limits || {}, last = lastLine(row);
+  // Everything a search should look inside, on the card rather than recomputed per keystroke: the tags and
+  // the access word are in here too, in both languages, so the text box reaches what the chips reach.
+  const find = [row.name, row.id, state, t("state_" + state), access, accessLabel(data.access, access),
+                tags.join(" "), tags.map(tag => registryLabel(data.tags, tag, tag)).join(" "),
+                (row.env || []).join(" ")].join(" ").toLowerCase();
+  return "<div class='prov" + (row.paid_on ? " paid" : "") + (row.needs_you ? " need" : "") +
+    "' data-id='" + esc(row.id) + "' data-access='" + esc(access) + "' data-tags='" + esc(tags.join(" ")) +
+    "' data-find='" + esc(find) + "'>" +
+    "<div class=head role=button tabindex=0 aria-expanded=false data-live=head>" + headHtml(row, data) + "</div>" +
+    "<div class=body>" +
+      "<section class=blk><h4>" + esc(t("blkKey")) + "</h4>" + keyBlock(row) + "</section>" +
+      "<section class=blk><h4>" + esc(t("blkMoney")) + "</h4>" +
+        "<div class=hint title='" + esc(t("laneHint")) + "'>" + esc(t("laneHint")) + "</div>" +
+        laneRow(row, "free") + laneRow(row, "paid") + laneOrder(row) +
+        "<div data-live=money>" +
+          // which of its models are free (always available) and which are priced or of unknown price (gated by the switch above)
+          // a subscription's models are prepaid: neither "always available" nor priced, and the switch is the subscription itself
+          rowLine("splitprepaid", row.model_split && row.model_split.prepaid && "<b>" + esc(t("splitPrepaid")) + ":</b> " +
+                  esc(t(row.paid_on ? "splitPrepaidOn" : "splitPrepaidOff", {n: row.model_split.prepaid}))) +
+          rowLine("splitfree", row.model_split && row.model_split.free && "<b>" + esc(t("splitFree")) + ":</b> " + esc(t("splitFreeText", {n: row.model_split.free}))) +
+          rowLine("splitpaid", row.model_split && row.model_split.paid && "<b>" + esc(t("splitPaid")) + ":</b> " +
+                  esc(t(row.paid_on ? "splitPaidOn" : "splitPaidOff", {n: row.model_split.paid}))) +
+          rowLine("lcline", lcLine(row) && "<b>" + esc(t("lcStatus")) + ":</b> " + esc(lcLine(row))) +
+          rowLine("leadline", leadLine(row) && "<b>" + esc(t("leadStatus")) + ":</b> " + esc(leadLine(row))) +
+        "</div></section>" +
+      (quotaTexts(row).length ? "<section class=blk data-quota=1><h4>" + esc(t("blkQuota")) + "</h4><div data-live=quota>" +
+        quotaTexts(row).map(text => "<div class=row data-qline=1>" + esc(text) + "</div>").join("") + "</div></section>" : "") +
+      // Collapsed; its rows are fetched and drawn by `openModels` when it is first opened.
+      (row.model_count ? "<details class='fold mfold' data-models='" + esc(row.id) + "'><summary>" +
+        esc(t("mfold", {n: row.model_count})) + "</summary><div class=mbox></div></details>" : "") +
+      "<section class=blk><h4>" + esc(t("blkLimits")) + "</h4><div class=grid>" +
+        ["provider_rpm", "provider_tpm", "provider_request_cap", "capacity", "usd_day"]
+          .map(key => capField(key, row)).join("") + "</div></section>" +
+      "<details class=blk><summary>" + esc(t("blkDetails")) + "</summary>" +
+        (row.description && (row.description[lang] || row.description.en) ? "<div class=row data-description=1>" + esc(row.description[lang] || row.description.en) + "</div>" : "") +
+        "<div class=row>" + foreign(row.why || "") +
+          (row.limits_doc ? " · <a href='" + esc(row.limits_doc) + "' target=_blank>" + esc(t("docs")) + "</a>" : "") +
+        "</div>" +
+        "<div class=row>" + (row.env || []).map(name => "<code>" + esc(name) + "</code>").join(" ") + " " +
+          tags.map(tag => "<span class=pill title='" + esc(registryNote(data.tags, tag)) + "'>" +
+                          esc(registryLabel(data.tags, tag, tag)) + "</span>").join(" ") + "</div>" +
+        "<div data-live=lines>" +
+          rowLine("note", row.note && "<b>" + esc(t("stateNote")) + ":</b> " + foreign(row.note)) +
+          rowLine("planmodels", modelsLine(row) && "<b>" + esc(t("modelsLabel")) + ":</b> " + esc(modelsLine(row))) +
+          rowLine("tools", toolsLine(row) && "<b>" + esc(t("toolsLabel")) + ":</b> " + esc(toolsLine(row))) +
+          rowLine("lastsave", last &&"<b>" + esc(t("lastSave")) + ":</b> " + esc(last.text), last && last.bad) +
+          rowLine("source", limits.source && "<b>" + esc(t("source")) + ":</b> " + foreign(limits.source)) +
+          rowLine("altbase", row.api_base_alt && "<b>" + esc(t("altBase")) + ":</b> <code>" + esc(row.api_base_alt) +
+                  "</code> " + foreign(row.api_base_alt_note || "")) +
+        "</div></details>" +
+    "</div>" +
+    // The card's own bar: "not saved", save, cancel - and after a save the live status line, which stays
+    // until the gateway has given its final answer.
+    "<div class=savebar><span class=dirtymark data-dirtymark>" + esc(t("unsaved")) + "</span>" +
+      "<button class='btn go' data-do=save>" + esc(t("save")) + "</button>" +
+      "<button class='btn quiet' data-do=cancel>" + esc(t("cancel")) + "</button>" +
+      "<button class=btn data-do=check>" + esc(t("check")) + "</button>" +
+      (notAdded(row) ? "" : "<button class=btn data-do=remove>" + esc(t("remove")) + "</button>") +
+      "<span class=said data-said></span></div>" +
+    "</div>";
+};
+
+// ---------------------------------------------------------------- what the reader has done to a card
+//
+// A card is "changed" when a tracked control differs from its baseline (panel.js `changedFields`): one
+// definition, shared with /settings. The classes below are what the stylesheet and the refresh read.
+function syncCard(box){
+  const paid = box.querySelector("[data-lane=paid]");
+  if(paid) box.classList.toggle("paid", paid.value !== "off");
+  // the place in the line means something only while a class is in the strong lane / last chance
+  const queued = Array.prototype.some.call(box.querySelectorAll("[data-lane]"), pick => pick.value === "last" || pick.value === "strong_last");
+  const place = box.querySelector("[data-laneord]");
+  if(place) place.hidden = !queued;
+  box.querySelectorAll(".cap").forEach(cap => cap.classList.toggle("edited",
+    changedFields(cap).length > 0 || cap.dataset.own === "1"));
+  box.classList.toggle("dirty", changedFields(box).length > 0);
+}
+function initCard(box){
+  if(box.dataset.ready) return;
+  markWas(box);
+  box.dataset.ready = "1";
+  syncCard(box);
+}
+// A card that is open, changed, or waiting on the gateway is never rebuilt, only refreshed in its live slots.
+const keepCard = box => !FORCE && ["open", "dirty", "busy", "told"].some(name => box.classList.contains(name));
+// The one case a kept card is rebuilt - the language changed - carries what the reader did across.
+function carry(old, next){
+  ["open", "busy", "told"].forEach(name => next.classList.toggle(name, old.classList.contains(name)));
+  initCard(next);
+  old.querySelectorAll("[data-f]").forEach(node => {
+    const mine = next.querySelector("[data-f='" + node.dataset.f + "']");
+    if(!mine) return;
+    if(node.type === "checkbox") mine.checked = node.checked; else mine.value = node.value;
+  });
+  [["[data-said]", "className"], ["[data-signin-code]", ""]].forEach(([selector, cls]) => {
+    const was = old.querySelector(selector), now = next.querySelector(selector);
+    if(!was || !now) return;
+    now.innerHTML = was.innerHTML;
+    if(cls) now.className = was.className;
+  });
+  syncCard(next);
+}
+
+// ---------------------------------------------------------------- one redraw: patch, never rebuild
+const groupBody = name => document.querySelector(".group[data-g='" + name + "'] .cards");
+
+// The list's one failure: said where the list is, and the skeleton is rebuilt on the next good answer.
+function fail(why){
+  const host = $("providers");
+  host.dataset.ready = "";
+  host.innerHTML = "<div class=err>" + esc(why) + "</div>";
+}
+
+function skeleton(){
+  const host = $("providers");
+  if(!host.dataset.ready){
+    host.innerHTML = "<div id=shut></div>" + SECTIONS.map(section =>
+      "<div class='group" + (sectionOpen(section.name, section.open) ? " open" : "") + "' data-g='" + section.name + "'>" +
+      "<h2 class=gh role=button tabindex=0><span class=caret>&#9656;</span> <span data-l></span> <span class=tally></span></h2>" +
+      "<div class=gbody><p class=lede data-n></p><div class=cards></div><div class='sub empty'></div></div></div>").join("");
+    host.dataset.ready = "1";
+  }
+  SECTIONS.forEach(section => {
+    const group = host.querySelector(".group[data-g='" + section.name + "']");
+    group.querySelector("[data-l]").textContent = t(section.label);
+    group.querySelector("[data-n]").textContent = t(section.note);
+    group.querySelector(".empty").textContent = t("noData");
+  });
+}
+
+async function load(){
+  const data = await get("/api/dash/providers");
+  DATA = data;
+  $("h-title").innerHTML = esc(t("title")) + " <span>" + esc(t("sub")) + "</span>";
+  $("lede").textContent = t("lede");
+  $("filters-sum").textContent = t("filters");
+  if(data.error){ fail(data.error); return; }
+
+  // Two different reasons the key box may be shut, and both are worth reading: the gateway has published
+  // nothing or something that is not pinned (the server's own sentence), and this origin cannot encrypt
+  // (the page's). Set before the cards are built, because `card()` reads them.
+  CAN_WRITE = !!data.can_write;
+  CAN_WRITE_WHY = String(data.can_write_why || "");
+  const shut = (data.can_write ? "" : (data.can_write_why || t("noPub"))) || (CAN_ENCRYPT ? "" : keyClosedWhy());
+  LAST_RESULTS = data.results || [];
+  skeleton();
+  $("shut").innerHTML = shut ? "<div class=err>" + esc(shut) + "</div>" : "";
+
+  // What is broken first, then what waits on the owner, then the rest by name.
+  const rows = (data.rows || []).slice().sort((left, right) =>
+    ((left.rank ?? 3) - (right.rank ?? 3)) || String(left.name).localeCompare(String(right.name), locale()));
+  patchKeyed(rows, {
+    parents: SECTIONS.map(section => groupBody(section.name)),
+    key: row => row.id, parentOf: row => groupBody(sectionOf(row)),
+    html: row => card(row, data), keep: keepCard, carry: carry,
+  });
+  document.querySelectorAll(".prov").forEach(initCard);
+  SECTIONS.forEach(section => {
+    const group = document.querySelector(".group[data-g='" + section.name + "']");
+    const count = group.querySelectorAll(".prov").length;
+    group.querySelector(".tally").textContent = count;
+    group.querySelector(".empty").style.display = count ? "none" : "";
+    // "needs you" with nothing in it is not a section worth a heading.
+    group.hidden = (section.name === "needs" || section.name === "spent") && !count;
+  });
+
+  $("results").innerHTML = "<h2>" + esc(t("results")) + "</h2>" +
+    (LAST_RESULTS.length
+      ? LAST_RESULTS.slice(-6).reverse().map(result =>
+          "<div class=row>" + (result.ok ? "✓ " : "✗ ") + esc(result.provider || "?") + ": " +
+          esc((result.did || [result.error || ""]).join("; ").slice(0, 240)) + "</div>").join("")
+      : "<div class=sub>" + esc(t("nothing")) + "</div>") +
+    ((data.pending || []).length
+      ? (data.pending || []).map(name =>
+          "<div class=row><span class='pill wait'>" + esc(t("pending")) + "</span> " + esc(name) + "</div>").join("")
+      : "");
+
+  if(!FILTERS) wireFilter(data); else FILTERS();
+}
+
+// ---------------------------------------------------------------- what a card's buttons do
+
+// The request one card's save sends. Only what the reader changed in the limit boxes travels: the boxes are
+// pre-filled with the provider's published figures, and writing those back as if they were our caps was what
+// a key save used to do. A switch is a value either way, so false is sent too.
+async function payloadOf(box, kind){
+  const payload = {provider: box.dataset.id, action_kind: kind === "save" ? "apply" : "check"};
+  box.querySelectorAll("[data-plain]").forEach(input => {
+    if(input.value.trim()){
+      payload.plain = payload.plain || {};
+      payload.plain[input.dataset.plain] = input.value.trim();
+    }
+  });
+  // Every secret is encrypted here; if that cannot be done the request is abandoned, because no path is
+  // left that would carry a key in the clear.
+  for(const secret of box.querySelectorAll("[data-secret]")){
+    if(!secret.value) continue;
+    payload.secrets_enc = payload.secrets_enc || {};
+    payload.secrets_enc[secret.dataset.secret] = await encryptSecret(secret.value);
+  }
+  changedFields(box).forEach(input => {
+    if(!input.dataset.cap) return;
+    if(input.value !== "") payload[input.dataset.cap] = Number(input.value);
+    else if(input.dataset.cap === "usd_day") payload.usd_day = null;     // an emptied ceiling box: the owner takes the ceiling away
+  });
+  // The lane setting: ONLY a class the reader changed travels, and it is recorded as theirs (`lanes_owner` is left at the gateway's default,
+  // true), so a class they did not touch is never marked as their choice. A change of the place alone carries the classes that are in a
+  // queue (the gateway takes the place together with a class).
+  const lanes = {};
+  changedFields(box).forEach(input => { if(input.dataset.lane) lanes[input.dataset.lane] = input.value; });
+  const place = box.querySelector("[data-laneorder]");
+  const placeChanged = place && place.value !== "" && changedFields(box).indexOf(place) >= 0;
+  if(placeChanged && !Object.keys(lanes).length){
+    box.querySelectorAll("[data-lane]").forEach(pick => { if(pick.value === "last" || pick.value === "strong_last") lanes[pick.dataset.lane] = pick.value; });
+  }
+  if(Object.keys(lanes).length){
+    payload.lanes = lanes;
+    if(placeChanged) payload.lanes_order = Number(place.value);
+  }
+  return payload;
+}
+
+async function act(box, kind){
+  const name = box.querySelector(".head b").textContent;
+  const said = box.querySelector("[data-said]");
+  const tell = (text, bad) => { said.textContent = text; said.classList.toggle("bad", !!bad); box.classList.add("told"); };
+
+  if(kind === "cancel"){
+    revertFields(box);
+    syncCard(box);
+    return;
+  }
+  // The two device-code verbs (rig-panel-75) have no key box to read and no caps to send.
+  if(kind === "signin"){
+    tell(t("signinQueued"));
+    const before = JSON.stringify(LAST_RESULTS);
+    const answer = await post("/api/dash/provider", {provider: box.dataset.id, action_kind: "signin_start"});
+    if(!answer.ok){ tell(String(answer.error), true); toast(said.textContent, "bad"); return; }
+    // Which of the two answered, said out loud rather than inferred from how long it took. The gateway's
+    // own API returns the device code in this very response; the file relay returns a receipt and the code
+    // arrives minutes later, and only then is there anything to wait for.
+    if(answer.via === "rig-api" && answer.user_code){
+      showSigninCode(box, answer);
+      tell(t("signinWaitUser"));
+      toast(t("signinCodeToast", {provider: box.dataset.id}), "");
+      return;
+    }
+    tell(answer.via === "relay" ? t("signinRelayed") : t("signinWaiting"));
+    toast(said.textContent, "");
+    watchSignin(box.dataset.id, before, said, box);
+    return;
+  }
+  if(kind === "signin-forget"){
+    const yes = await ask({action: t("signinForget"), target: name, what: t("signinForgetAsk"), danger: true});
+    if(!yes) return;
+    tell(t("saving"));
+    const answer = await post("/api/dash/provider", {provider: box.dataset.id, action_kind: "signin_forget"});
+    // "saved" only when the gateway has actually done it. On the relay nothing has been forgotten yet, and
+    // saying so is the difference between a slow path and a path that looks broken.
+    tell(!answer.ok ? String(answer.error) : answer.via === "relay" ? t("signinRelayed") : t("saved"), !answer.ok);
+    toast(said.textContent, answer.ok ? "" : "bad");
+    if(answer.ok) load();
+    return;
+  }
+
+  let payload;
+  if(kind === "remove"){
+    // Names what will happen and to what: a dialog reading "Cerebras" over a sentence saying the key is
+    // forgotten and the measurements are not.
+    const yes = await ask({action: t("remove"), target: name, what: t("removeAsk"), danger: true});
+    if(!yes) return;
+    payload = {provider: box.dataset.id, action_kind: "remove"};
+  } else if(kind === "base"){
+    payload = {provider: box.dataset.id, action_kind: "set_base",
+               api_base: (box.querySelector("[data-base]") || {value: ""}).value.trim()};
+  } else if(kind.indexOf("lane-apply:") === 0){
+    // the recommendation, applied: written, but NOT recorded as the owner's choice (the class stays automatic)
+    const [, which, value] = kind.split(":");
+    payload = {provider: box.dataset.id, action_kind: "apply", lanes: {[which]: value}, lanes_owner: false};
+  } else {
+    try { payload = await payloadOf(box, kind); }
+    catch(error){
+      box.querySelectorAll("[data-secret]").forEach(input => { input.value = ""; });
+      tell(t("keyEncFail", {why: String(error && error.message || error)}), true);
+      toast(said.textContent, "bad");
+      return;
+    }
+  }
+
+  tell(t("saving"));
+  box.classList.add("busy");
+  const answer = await post("/api/dash/provider", payload);
+  // In the card's bar and in a toast: the answer to a save is worth reading even after the card is folded.
+  tell(answer.ok ? t("stSaved") : String(answer.error), !answer.ok);
+  toast(said.textContent, answer.ok ? "" : "bad");
+  box.querySelectorAll("[data-secret],[data-plain]").forEach(input => { input.value = ""; });
+  if(answer.ok && kind === "save"){
+    // Handed to the gateway: what was typed is now the baseline, and a limit the reader set is theirs.
+    changedFields(box).forEach(input => { const cap = input.closest(".cap"); if(cap) cap.dataset.own = "1"; });
+    markWas(box);
+  }
+  syncCard(box);
+  if(answer.ok && answer.request) watchRequest(box.dataset.id, answer.request);
+  else box.classList.remove("busy");
+}
+
+// One listener each, on the list: a card that is patched, moved or rebuilt needs no wiring of its own.
+const listBox = $("providers");
+listBox.addEventListener("click", event => {
+  const group = event.target.closest(".gh");
+  if(group){
+    const section = group.parentNode;
+    const open = !section.classList.contains("open");
+    section.classList.toggle("open", open);
+    urlPut("sec." + section.dataset.g, open ? "1" : "0");
+    return;
+  }
+  const head = event.target.closest(".head");
+  if(head){
+    const open = head.parentNode.classList.toggle("open");
+    head.setAttribute("aria-expanded", open ? "true" : "false");
+    return;
+  }
+  const button = event.target.closest("[data-do]");
+  if(button) act(button.closest(".prov"), button.dataset.do);
+});
+listBox.addEventListener("keydown", event => {
+  if((event.key === "Enter" || event.key === " ") && event.target.matches(".head,.gh")){
+    event.preventDefault();
+    event.target.click();
+  }
+});
+// The models fold: opening it fetches (`toggle` does not bubble, so it is caught on the way down); a filter, «show more» and a row
+// act on the fold they sit in. A row's detail is built the first time it is opened.
+listBox.addEventListener("toggle", event => {
+  if(event.target.matches && event.target.matches("details[data-models]") && event.target.open) openModels(event.target);
+}, true);
+const openFold = node => node.closest("details[data-models]");
+listBox.addEventListener("click", event => {
+  const fold = openFold(event.target);
+  if(!fold || !event.target.closest(".mbox")) return;
+  const id = fold.dataset.models, view = MODEL_VIEW[id], box = fold.querySelector(".mbox");
+  const filter = event.target.closest("[data-mf]");
+  if(filter){ view.filter = filter.dataset.mf; view.shown = MODEL_CHUNK; drawModels(id, box); return; }
+  if(event.target.closest("[data-mshow]")){ view.shown += MODEL_CHUNK; drawModels(id, box); return; }
+  const head = event.target.closest(".mh");
+  if(head){
+    const row = head.parentNode, model = MODELS[id].models[Number(row.dataset.i)];
+    const open = row.classList.toggle("open");
+    head.setAttribute("aria-expanded", open ? "true" : "false");
+    view.open[open ? "add" : "delete"](model.id);
+    if(open && !row.querySelector(".mmore").firstChild) row.querySelector(".mmore").innerHTML = modelMore(model);
+  }
+});
+listBox.addEventListener("keydown", event => {
+  if((event.key === "Enter" || event.key === " ") && event.target.matches(".mh")){
+    event.preventDefault();
+    event.target.click();
+  }
+});
+["input", "change"].forEach(name => listBox.addEventListener(name, event => {
+  const box = event.target.closest(".prov");
+  if(box) syncCard(box);
+}));
+
+// ---------------------------------------------------------------- chips and the text box
+//
+// Classes group by shape - one base URL and a key, or a purse, or a local daemon. That is not the
+// question a reader arrives with, which is what a provider costs and what it speaks. The chips answer
+// that: `access` is one of a few and the tags are a small vocabulary, both from the registry. One row, and
+// only words the registry has translated: a tag that repeats an access chip (free-tier / free_tier) is not
+// shown twice, and a slug with no label is not shown at all.
+let FILTERS = null, accessChips = null, tagChips = null;
+
+const cards = () => Array.prototype.slice.call(document.querySelectorAll(".prov"));
+const query = () => String(($("prov-filter") || {value: ""}).value).trim().toLowerCase();
+
+// AND across the tag chips: two tags mean a provider that carries both. OR within access, because a
+// provider has exactly one of them - two access chips ANDed could only ever match nothing.
+function chipHit(box, tags, accesses){
+  const has = String(box.dataset.tags || "").split(" ").filter(Boolean);
+  for(let i = 0; i < tags.length; i += 1) if(has.indexOf(tags[i]) < 0) return false;
+  if(accesses.length && accesses.indexOf(box.dataset.access) < 0) return false;
+  return true;
+}
+
+// Returns the function that re-applies the filter to whatever cards exist now.
+function wireFilter(data){
+  const runFilter = makeFilter($("tbar"), "q.prov", cards, box => String(box.dataset.find || ""), {
+    id: "prov-filter",
+    also: box => chipHit(box, Array.from(tagChips.chosen()), Array.from(accessChips.chosen())),
+    // A group whose every card is filtered out says nothing; a group a search reached into has to open
+    // itself, or the hit stays folded away.
+    after: () => {
+      const narrowed = query() || tagChips.chosen().size || accessChips.chosen().size;
+      document.querySelectorAll(".group").forEach(group => {
+        const live = Array.prototype.slice.call(group.querySelectorAll(".prov"))
+          .filter(box => box.style.display !== "none").length;
+        group.style.display = (narrowed && !live) ? "none" : "";
+        if(narrowed && live) group.classList.add("open");
+      });
+    },
+  });
+  // What each chip would leave behind, counted against the rest of the selection and the text box.
+  const countWith = (family, value) => {
+    const tags = Array.from(tagChips ? tagChips.chosen() : []);
+    const accesses = Array.from(accessChips ? accessChips.chosen() : []);
+    const list = family === "tag" ? tags : accesses;
+    if(list.indexOf(value) < 0) list.push(value);
+    const wanted = query();
+    return cards().filter(box => chipHit(box, tags, accesses) &&
+      (!wanted || String(box.dataset.find || "").indexOf(wanted) >= 0)).length;
+  };
+
+  const access = Object.keys(data.access || {});
+  accessChips = chipRow($("chips-access"), "access",
+    access.map(value => ({value: value, label: accessLabel(data.access, value), note: registryNote(data.access, value)})),
+    {lead: t("access"), count: value => countWith("access", value), onChange: () => runFilter()});
+  const repeatsAccess = slug => (data.access || {})[slug.replace(/-/g, "_")] || slug === "unknown-terms";
+  const slugs = Object.keys(data.tags || {}).filter(slug => !repeatsAccess(slug));
+  tagChips = chipRow($("chips-tags"), "tag",
+    slugs.map(slug => ({value: slug, label: registryLabel(data.tags, slug, slug), note: registryNote(data.tags, slug)})),
+    {lead: t("tags"), count: value => countWith("tag", value), onChange: () => runFilter()});
+  runFilter();
+  // The filters fold on a phone: a first card 1.3 screens down is the page's whole first impression.
+  $("filters").open = !(window.matchMedia && window.matchMedia("(max-width:640px)").matches);
+  FILTERS = () => { accessChips.draw(); tagChips.draw(); runFilter(); };
+}
+
+// ---------------------------------------------------------------- boot
+guardUnsaved(() => !!document.querySelector(".prov.dirty"));
+
+// A language switch rebuilds every card (the words changed) and carries each card's open state, typed
+// values and status line across; the chips are drawn again in the new language.
+async function onLang(){
+  FORCE = true;
+  FILTERS = null;
+  try { await boot(); } finally { FORCE = false; }
+}
+
+async function boot(){
+  applyAppearance();
+  drawTopbar();
+  return load().catch(fail);
+}
+
+applyAppearance();
+boot();
+// The two-minute refresh patches the cards, so it can run under an open card; it waits only while
+// something typed has not been saved.
+setInterval(() => { if(!document.querySelector(".prov.dirty")) boot(); }, 120000);
+</script>

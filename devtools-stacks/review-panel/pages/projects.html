@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>проєкти</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script src="/static/cards.js"></script>
+<script src="/static/taskctl.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* Only this page's layout. The state chip, the pills, the buttons, the folds and the phone bar are panel.css and panel.js's; the
+   words of a task's reason are cards.js's. One row component: a table row on a desk, a stacked row on a phone. */
+main.redo{max-width:1180px}
+.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.phead,.proj>summary{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(0,2.3fr) minmax(0,1.2fr) minmax(0,1.1fr) minmax(0,1.4fr) 18px;gap:4px 14px;align-items:center}
+.phead{padding:10px 12px 4px;font-size:12px;color:var(--dim);font-weight:600}
+.proj{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 8px}
+.proj>summary{list-style:none;cursor:pointer;padding:6px 12px;min-height:46px}
+.proj>summary::-webkit-details-marker{display:none}
+.proj>summary::after{content:"\25B8";color:var(--dim);justify-self:end;transition:transform .12s}
+.proj[open]>summary::after{transform:rotate(90deg)}
+.proj[open]>summary{border-bottom:1px solid var(--line)}
+.pname{font-weight:700;overflow-wrap:break-word}
+.pname small{display:block;font-weight:400;font-size:12px;color:var(--dim)}
+.pstates{display:flex;flex-wrap:wrap;gap:4px 6px}
+.cell{min-width:0;overflow-wrap:anywhere;font-size:13px}
+.cell .lbl{display:none;color:var(--dim)}
+.cell code{font-size:12px}
+.pset{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.pset label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
+.pset input[type=number]{width:70px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.pset select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.pset select:disabled{color:var(--dim);border-style:dashed}
+@media (pointer:coarse),(max-width:720px){.pset input[type=number],.pset select{min-height:44px}}   /* the priority box was 70x30 under a thumb */
+.pset .hint{flex:1 1 100%;margin:0}
+.trow{position:relative;display:grid;grid-template-columns:200px minmax(0,1fr) auto;gap:2px 14px;align-items:start;padding:8px 12px;border-top:1px solid var(--line);min-height:46px}
+.tl>.trow:first-child{border-top:0}
+.trow.d1{padding-left:36px}
+.th{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.tid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:600;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.tid:hover{text-decoration:underline}
+.trs{font-size:13.5px;margin-top:2px;overflow-wrap:anywhere}
+.tab{font-size:12.5px;color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
+.ta{font-size:12px;color:var(--dim);white-space:nowrap}
+.proj .fold{border:0;border-top:1px solid var(--line);border-radius:0 0 12px 12px;padding:0}
+.proj .fold>summary{padding:0 12px}
+.proj .fold .sub{margin:6px 12px 10px}
+.trow details.raw,.trow details.says{margin:0;position:relative;z-index:1}
+.trow details.says>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:13px;color:var(--dim)}
+#empties{margin:8px 0}
+.top .acts{display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:720px){
+  .phead{display:none}
+  .proj>summary{grid-template-columns:minmax(0,1fr) 18px}
+  .proj>summary>*{grid-column:1 / -1;min-width:0}
+  .proj>summary>.pname{grid-column:1}
+  .proj>summary::after{grid-column:2;grid-row:1}
+  .cell .lbl{display:inline}
+  .cell.empty{display:none}
+  .trow{grid-template-columns:minmax(0,1fr);padding:8px 12px 10px}
+  .trow.d1{padding-left:26px}
+  .tid::after{content:"";position:absolute;inset:0}
+  .ta{white-space:normal}
+}
+</style>
+<body>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <div class=top><h1 id=h1></h1><div class=acts><button type=button class=btn id=newp></button><button type=button class='btn ok' id=add></button></div></div>
+  <p class=sub id=sub></p>
+  <div class=err id=err hidden></div>
+  <div class=phead id=phead aria-hidden=true></div>
+  <div id=list><div class=sk></div><div class=sk style="width:62%"></div></div>
+  <details class=fold id=empties data-o=":empties" hidden><summary id=empties-h></summary><div id=empties-list></div></details>
+  <p class=sub id=empty hidden></p>
+</main>
+
+<script>
+addDict({
+  uk: {
+    pj_title: "Проєкти", pj_add: "додати задачу", pj_sub: "Відкритих задач: {tasks} · проєктів: {n} · потребує мене: {count} · rig здався: {gaveup}",
+    pj_h_proj: "Проєкт", pj_h_open: "Відкриті задачі", pj_h_run: "Зараз працює", pj_h_merge: "Останнє злиття", pj_h_wait: "Найдовше чекає на мене",
+    pj_held_pause: "кімнати призупинено", pj_open: "відкритих: {n}",pj_noopen: "відкритих немає", pj_noproject: "без проєкту", pj_empty: "Проєктів із задачами немає.",
+    pj_more: "і ще {n}", pj_you: "тобі", pj_umbrella: "парасолька, етапів: {n}", pj_now: "щойно", pj_changed: "змінено {t}",
+    pj_closed: "Закриті: {week} за 7 днів, усього {total}", pj_closedShown: "Показано останні {shown} із {total}.",
+    pj_merged: "злито", pj_byHand: "закрито вручну", pj_summary: "що зроблено", pj_settings: "налаштування проєкту", pj_emptyN: "ще {n} без задач",
+    pj_loadFail: "Не вдалося прочитати проєкти.",
+    pol_auto: "Автоматизація", pol_off: "вимк", pol_auto_review: "авто-рев'ю", pol_auto_merge: "авто-злиття",
+    pol_par: "Кімнат паралельно", pol_rooms1: "1 кімната", pol_rooms2: "2 кімнати", pol_rooms3: "3 кімнати", pol_safe: "безпечно паралельно",
+    pol_prio: "Пріоритет", pol_prio_hint: "Вищий іде першим; нижчі проєкти отримують лінії лише тоді, коли вищим нічого диспетчеризувати.",
+    pol_hint: "Автоматизація: «вимк» чекає твого рішення в панелі, «авто-рев'ю» запускає рев'ю саме, «авто-злиття» зливає саме. Кілька кімнат одразу можна, лише коли їхні дерева нічого не ділять, крім читання.",
+    pol_askMerge: "Кімнати проєкту {project} зливатимуться самі, без рішення в панелі. Увімкнути?",
+    pol_askSafe: "Позначити {project} як «безпечно паралельно»? Друга й третя кімнати працюватимуть одночасно, коли їхні задачі не перетинаються файлами, а npm install у спільний node_modules буде заборонено: залежності ставить rig.",
+    pol_done: "{project}: збережено", pol_fail: "Не збережено: сервер відхилив зміну.",
+    at_title: "Нова задача", at_project: "Проєкт", at_name: "Назва (стане id)", at_goal: "Мета", at_accept: "Приймання (одне речення, яке можна перевірити)",
+    at_sev: "Важливість", at_parent: "Батьківська задача (необов'язково)", at_dep: "Залежить від (необов'язково)", at_queue: "одразу в чергу", at_none: "—",
+    sev_critical: "критична", sev_minor: "дрібна", sev_moderate: "помірна", sev_major: "велика",
+    at_create: "створити", at_cancel: "скасувати", at_ok: "Задачу {id} створено і закомічено.", at_fail: "Не створено: {e}",
+    at_needProject: "Виберіть проєкт.", at_needName: "Потрібна назва.", at_needAccept: "Приймання обов'язкове: одне речення, яке можна перевірити.",
+  },
+  en: {
+    pj_title: "Projects", pj_add: "add a task", pj_sub: "Open tasks: {tasks} · projects: {n} · needs me: {count} · the rig gave up: {gaveup}",
+    pj_h_proj: "Project", pj_h_open: "Open tasks", pj_h_run: "Running now", pj_h_merge: "Last merge", pj_h_wait: "Waiting longest for me",
+    pj_held_pause: "running rooms paused", pj_open: "open: {n}",pj_noopen: "nothing open", pj_noproject: "no project", pj_empty: "No project has tasks.",
+    pj_more: "and {n} more", pj_you: "you", pj_umbrella: "umbrella, stages: {n}", pj_now: "just now", pj_changed: "changed {t}",
+    pj_closed: "Closed: {week} in 7 days, {total} in all", pj_closedShown: "Showing the latest {shown} of {total}.",
+    pj_merged: "merged", pj_byHand: "closed by hand", pj_summary: "what was done", pj_settings: "project settings", pj_emptyN: "{n} more with no tasks",
+    pj_loadFail: "Could not read the projects.",
+    pol_auto: "Automation", pol_off: "off", pol_auto_review: "auto-review", pol_auto_merge: "auto-merge",
+    pol_par: "Rooms in parallel", pol_rooms1: "1 room", pol_rooms2: "2 rooms", pol_rooms3: "3 rooms", pol_safe: "parallel-safe",
+    pol_prio: "Priority", pol_prio_hint: "Higher goes first; lower projects get lanes only when higher ones have nothing to dispatch.",
+    pol_hint: "Automation: \"off\" waits for your decision in the panel, \"auto-review\" starts the review by itself, \"auto-merge\" merges by itself. Several rooms at once only when their trees share nothing but read-only dependencies.",
+    pol_askMerge: "Project {project}'s rooms will merge themselves, with no decision in the panel. Turn it on?",
+    pol_askSafe: "Mark {project} as parallel-safe? A second and third room will work at once when their tasks do not overlap in files, and npm install into the shared node_modules is refused: the rig installs the dependencies.",
+    pol_done: "{project}: saved", pol_fail: "Not saved: the server refused the change.",
+    at_title: "New task", at_project: "Project", at_name: "Title (becomes the id)", at_goal: "Goal", at_accept: "Acceptance (one checkable sentence)",
+    at_sev: "Severity", at_parent: "Parent task (optional)", at_dep: "Depends on (optional)", at_queue: "queue it now", at_none: "—",
+    sev_critical: "critical", sev_minor: "minor", sev_moderate: "moderate", sev_major: "major",
+    at_create: "create", at_cancel: "cancel", at_ok: "Task {id} created and committed.", at_fail: "Not created: {e}",
+    at_needProject: "Pick a project.", at_needName: "A title is needed.", at_needAccept: "Acceptance is required: one checkable sentence.",
+  },
+});
+
+const PJ = {data: null, policy: {}, names: [], open: new Set()};     // `open`: the rows and folds the owner has open, kept across a redraw
+const PLACE = {y: null, target: "", done: false};                      // where the owner was: restored once, after the first draw
+const list = $("list");
+const emptiesList = $("empties-list");
+const fmtDate = day => day ? new Date(day + "T12:00:00").toLocaleDateString(locale(), {day: "numeric", month: "short"}) : "";
+const ago = minutes => minutes < 2 ? t("pj_now") : t("i_ago", {t: Cards.ago(minutes)});
+const cell = (label, value) => "<div class='cell" + (value ? "" : " empty") + "'><span class=lbl>" + esc(label) + ":</span> " + (value || "—") + "</div>";
+const openAttr = key => PJ.open.has(key) ? " open" : "";
+const linkOf = (p, id, room) => Cards.href({project: p.project, task: id, room: room});
+
+// ---------------------------------------------------------------- one project: its row, then what is under it
+function summaryHtml(p, order){
+  const chips = order.filter(s => p.open[s]).map(s => stateChip(s, "", t("st_" + s) + " " + p.open[s])).join("");
+  const run = p.running.length ? "<code>" + esc(p.running[0]) + "</code>" + (p.running.length > 1 ? " " + esc(t("pj_more", {n: p.running.length - 1})) : "") : "";
+  const merge = p.last_merge ? esc(fmtDate(p.last_merge.at)) + " · <code>" + esc(p.last_merge.id) + "</code>" : "";
+  const o = p.oldest;
+  const wait = o ? esc(ago(o.minutes)) + " · " + esc(t("i_k_" + o.kind)) + " · <code>" + esc(o.task || o.room.slice(0, 8)) + "</code>" : "";
+  return "<summary><div class=pname>" + esc(p.project || t("pj_noproject")).replace(/\//g, "/<wbr>") + "<small>" + esc(t("pj_open", {n: p.total})) + "</small></div>" +
+    "<div class=pstates>" + (p.held ? "<span class='pill wait'>" + esc(p.held.text) + (p.held.pause_rooms ? " · " + esc(t("pj_held_pause")) : "") + "</span>" : "") + (chips ||"<span class=sub>" + esc(t("pj_noopen")) + "</span>") + "</div>" +
+    cell(t("pj_h_run"), run) + cell(t("pj_h_merge"), merge) + cell(t("pj_h_wait"), wait) + "</summary>";
+}
+
+function policyHtml(project){
+  const p = PJ.policy[project];
+  if(!p) return "";
+  const opt = (value, word, now) => "<option value='" + esc(value) + "'" + (String(value) === String(now) ? " selected" : "") + ">" + esc(word) + "</option>";
+  const levels = ["off", "auto-review", "auto-merge"].map(v => opt(v, t("pol_" + v.replace("-", "_")), p.level)).join("");
+  const rooms = [1, 2, 3].map(n => opt(n, t("pol_rooms" + n), p.parallel_rooms || 1)).join("");
+  return "<details class=fold data-o='" + esc(project) + ":set'" + openAttr(project + ":set") + "><summary>" + esc(t("pj_settings")) + "</summary><div class=pset data-project='" + esc(project) + "'><label>" + esc(t("pol_auto")) + " <select data-pf=level data-was='" + esc(p.level) + "'>" + levels + "</select></label>" +
+    "<label>" + esc(t("pol_par")) + " <select data-pf=parallel_rooms data-was='" + esc(p.parallel_rooms || 1) + "'" + (p.parallel_safe ? "" : " disabled") + ">" + rooms + "</select></label>" +
+    "<button type=button class=btn data-pf=parallel_safe aria-pressed=" + !!p.parallel_safe + ">" + (p.parallel_safe ? "✓ " : "") + esc(t("pol_safe")) + "</button>" +
+    "<label title='" + esc(t("pol_prio_hint")) + "'>" + esc(t("pol_prio")) + " <input type=number step=1 min=-1000 max=1000 data-pf=priority data-was='" + esc(p.priority || 0) + "' value='" + esc(p.priority || 0) + "'></label>" +
+    "<p class='sub hint'>" + esc(t("pol_hint")) + " " + esc(t("pol_prio_hint")) + "</p></div></details>";
+}
+
+function taskHtml(p, k){
+  const why = (Cards.reason(k) || (k.kind ? esc(t("i_k_" + k.kind)) : "")) + Cards.taskSays(k.reason);
+  return "<div class='trow d" + k.depth + "' data-id='" + esc(k.id) + "'><div class=th>" + stateChip(k.state, "", t("st_" + k.state)) +
+    (k.mine && k.state !== "needs" ? "<span class='pill wait'>" + esc(t("pj_you")) + "</span>" : "") + (k.umbrella ? "<span class=pill>" + esc(t("pj_umbrella", {n: k.stages})) + "</span>" : "") + "</div>" +
+    "<div class=tm><a class=tid href='" + linkOf(p, k.id, k.room) + "'>" + esc(k.id || k.room.slice(0, 8)) + "</a>" + (why ? "<div class=trs>" + why + "</div>" : "") +
+    (k.about ? "<div class=tab>" + foreign(k.about) + "</div>" : "") + (k.id ? TaskCtl.taskButtons(p.project, k.id, k.held, {working: k.state === "working"}) : "") + "</div><div class=ta>" + (k.age_min ? esc(t("pj_changed", {t: ago(k.age_min)})) : "") + "</div></div>";
+}
+
+function closedRowHtml(p, r){
+  const word = r.how === "merged" ? t("pj_merged") : t("pj_byHand");
+  return "<div class='trow closed'><div class=th>" + stateChip(r.how === "merged" ? "merged" : "queued", "", word) + "</div><div class=tm><a class=tid href='" + linkOf(p, r.id) + "'>" + esc(r.id) + "</a>" +
+    "<div class=trs>" + esc(fmtDate(r.at)) + (r.sha ? " · <code>" + esc(r.sha) + "</code>" : "") + "</div>" +
+    (r.summary ? "<details class=raw><summary>" + esc(t("pj_summary")) + "</summary><div class=tab>" + foreign(r.summary) + "</div></details>" : "") + "</div><div class=ta></div></div>";
+}
+
+function closedHtml(p){
+  const c = p.closed;
+  if(!c.rows.length) return "";
+  return "<details class=fold data-o='" + esc(p.project) + ":closed'" + openAttr(p.project + ":closed") + "><summary>" + esc(t("pj_closed", {week: c.week, total: c.total})) + "</summary>" +
+    c.rows.map(r => closedRowHtml(p, r)).join("") + (c.total > c.rows.length ? "<p class=sub>" + esc(t("pj_closedShown", {shown: c.rows.length, total: c.total})) + "</p>" : "") + "</details>";
+}
+
+const projectHtml = p => "<details class=proj data-o='" + esc(p.project) + "'" + openAttr(p.project) + ">" + summaryHtml(p, PJ.data.order) + policyHtml(p.project) +
+  (p.project ? TaskCtl.projectButtons(p.project, p.held) : "") + "<div class=tl>" + p.tasks.map(k => taskHtml(p, k)).join("") + "</div>" + closedHtml(p) + "</details>";
+
+const draw = () => keepFolds(drawAll);   // panel.js: a redraw must not close what was opened
+function drawAll(){
+  const d = PJ.data;
+  $("h1").textContent = t("pj_title");
+  $("add").textContent = t("pj_add");
+  $("newp").textContent = t("tc_np_btn");
+  $("sub").textContent = t("pj_sub", {tasks: d.tasks, n: d.projects.length, count: d.count, gaveup: d.gaveup});
+  $("phead").innerHTML = ["proj", "open", "run", "merge", "wait"].map(k => "<span>" + esc(t("pj_h_" + k)) + "</span>").join("") + "<span></span>";
+  list.querySelectorAll(".sk").forEach(el => el.remove());
+  // an open row, or one with a control in use, keeps its own DOM: a redraw must not close what the owner is reading
+  const bare = d.projects.filter(p => !p.total && !p.closed.rows.length);       // a project with nothing open and nothing closed: one line, not a card
+  const isBare = p => bare.indexOf(p) >= 0;
+  patchKeyed(d.projects, {parents: [list, emptiesList], key: p => p.project, html: projectHtml, parentOf: p => isBare(p) ? emptiesList : list, keep: el => el.contains(document.activeElement)});
+  $("empties").hidden = !bare.length;
+  $("empties-h").textContent = t("pj_emptyN", {n: bare.length});
+  $("empty").hidden = d.projects.length > 0;
+  $("empty").textContent = t("pj_empty");
+  applyTitle(d.count);
+}
+
+async function load(){
+  try{
+    const d = await get("/api/projects");
+    if(d.error){ $("err").hidden = false; $("err").innerHTML = esc(t("pj_loadFail")) + " " + foreign(d.error); return; }
+    $("err").hidden = true;
+    PJ.data = d;
+    draw();
+    restorePlace();
+  } catch(error){
+    $("err").hidden = false; $("err").textContent = t("pj_loadFail");
+  }
+}
+function onLang(){ if(PJ.data) draw(); }
+
+// ---------------------------------------------------------------- what is open stays open, and where you were
+// The open projects and the scroll position live in this history entry, and the last project opened in the fragment
+// (`/projects#components%2Fpie-js`), so Back from a task lands on the same open project at the same place, and a link with
+// a fragment (the task page's project name) opens that project and scrolls to it.
+history.scrollRestoration = "manual";
+const kept = history.state || {};
+(kept.open || []).forEach(key => PJ.open.add(key));
+try{ PLACE.target = decodeURIComponent(location.hash.slice(1)); } catch(error){ PLACE.target = ""; }
+if(PLACE.target) PJ.open.add(PLACE.target);
+PLACE.y = typeof kept.y === "number" ? kept.y : null;
+function keepPlace(){
+  const last = Array.from(PJ.open).filter(key => key.indexOf(":") < 0).pop();
+  history.replaceState({open: Array.from(PJ.open), y: window.scrollY}, "", location.pathname + location.search + (last ? "#" + encodeURIComponent(last) : ""));
+}
+function restorePlace(){
+  if(PLACE.done) return;
+  PLACE.done = true;
+  if(PLACE.y !== null) return void window.scrollTo(0, PLACE.y);
+  const el = Array.prototype.find.call(document.querySelectorAll("[data-o]"), x => x.dataset.o === PLACE.target);
+  if(el) el.scrollIntoView({block: "start"});
+}
+document.body.addEventListener("toggle", event => {
+  const key = event.target.dataset && event.target.dataset.o;
+  if(key) event.target.open ? PJ.open.add(key) : PJ.open.delete(key);
+  if(PLACE.done) keepPlace();
+}, true);
+document.body.addEventListener("click", event => { if(event.target.closest("a")) keepPlace(); }, true);
+window.addEventListener("pagehide", keepPlace);
+document.addEventListener("visibilitychange", () => { if(document.hidden) keepPlace(); });
+
+// ---------------------------------------------------------------- a project's automation, kept where it was on /tasks
+// The same storage and the same endpoint as the settings schema's `where: "project"` items: `level`, `parallel_rooms`, `parallel_safe`, `priority`.
+const POLICY_KEY = {level: "policy__", parallel_rooms: "parallel__", parallel_safe: "safe__", priority: "priority__"};
+async function loadPolicy(){
+  let settings;
+  try{ settings = await get("/api/dash/settings"); } catch(error){ return; }
+  PJ.policy = {};
+  (settings.schema || []).forEach(item => {
+    if(item.where !== "project") return;
+    const stored = (settings.values || {})[item.key], info = PJ.policy[item.project] || (PJ.policy[item.project] = {});
+    const field = item.policy_field || "level";
+    info[field] = stored !== undefined ? stored : item.default;
+    info[field + "_key"] = item.key;
+  });
+  PJ.names = Object.keys(PJ.policy).sort();
+}
+
+async function setPolicy(el, value){
+  const box = el.closest("[data-project]"), project = box.dataset.project, field = el.dataset.pf, info = PJ.policy[project];
+  const undo = () => { if(el.dataset.was !== undefined) el.value = el.dataset.was; };
+  const what = field === "level" && value === "auto-merge" ? "pol_askMerge" : field === "parallel_safe" && value ? "pol_askSafe" : "";
+  if(what && !(await ask({action: t(field === "level" ? "pol_auto_merge" : "pol_safe"), target: project, what: t(what, {project}), danger: true}))) return undo();
+  const key = info[field + "_key"] || POLICY_KEY[field] + project;
+  const reply = await post("/api/dash/settings", {values: {[key]: value}});
+  if(!reply.ok){ undo(); return toast(t("pol_fail"), "bad"); }
+  info[field] = value;
+  if(el.dataset.was !== undefined) el.dataset.was = String(value);
+  else { el.setAttribute("aria-pressed", String(value)); el.textContent = (value ? "✓ " : "") + t("pol_safe"); box.querySelector("[data-pf=parallel_rooms]").disabled = !value; }
+  toast(t("pol_done", {project}));
+}
+document.body.addEventListener("change", event => {
+  const el = event.target.closest("select[data-pf], input[data-pf]");
+  if(el) setPolicy(el, ["parallel_rooms", "priority"].includes(el.dataset.pf) ? Number(el.value) : el.value);
+});
+document.body.addEventListener("click", event => {
+  const el = event.target.closest("button[data-pf]");
+  if(el) setPolicy(el, el.getAttribute("aria-pressed") !== "true");
+});
+
+// ---------------------------------------------------------------- a new task
+function addTask(){
+  const projects = PJ.names.length ? PJ.names : PJ.data.projects.map(p => p.project).filter(Boolean);
+  const options = (items, word) => items.map(v => "<option value='" + esc(v) + "'>" + esc(word ? word(v) : v) + "</option>").join("");
+  const field = (id, label, control) => "<label class=f for=" + id + ">" + esc(label) + "</label>" + control;
+  const dialog = document.createElement("dialog");
+  dialog.className = "ask";
+  dialog.innerHTML = "<form class=in><h3>" + esc(t("at_title")) + "</h3>" +
+    field("at-project", t("at_project"), "<select id=at-project>" + options(projects) + "</select>") +
+    field("at-title", t("at_name"), "<input type=text id=at-title autocomplete=off>") +
+    field("at-goal", t("at_goal"), "<textarea id=at-goal></textarea>") +
+    field("at-accept", t("at_accept"), "<input type=text id=at-accept autocomplete=off>") +
+    field("at-sev", t("at_sev"), "<select id=at-sev>" + options(["minor", "moderate", "major", "critical"], v => t("sev_" + v)) + "</select>") +
+    field("at-parent", t("at_parent"), "<select id=at-parent></select>") + field("at-dep", t("at_dep"), "<select id=at-dep></select>") +
+    "<label class=switch><input type=checkbox id=at-queue checked> " + esc(t("at_queue")) + "</label><div class=said id=at-said></div>" +
+    "<div class=acts><button type=button class=btn id=at-cancel>" + esc(t("at_cancel")) + "</button><button type=submit class='btn ok'>" + esc(t("at_create")) + "</button></div></form>";
+  document.body.appendChild(dialog);
+  const q = id => dialog.querySelector("#" + id);
+  const fill = () => {
+    const mine = ((PJ.data.projects.find(p => p.project === q("at-project").value) || {}).tasks || []).map(k => k.id).filter(Boolean).sort();
+    ["at-parent", "at-dep"].forEach(id => { q(id).innerHTML = "<option value=''>" + esc(t("at_none")) + "</option>" + options(mine); });
+  };
+  q("at-project").onchange = fill;
+  fill();
+  q("at-cancel").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.querySelector("form").onsubmit = async event => {
+    event.preventDefault();
+    const say = html => { q("at-said").innerHTML = html; };
+    const title = q("at-title").value.trim(), accept = q("at-accept").value.trim();
+    if(!q("at-project").value) return say(esc(t("at_needProject")));
+    if(!title) return say(esc(t("at_needName")));
+    if(!accept) return say(esc(t("at_needAccept")));
+    say("…");
+    const reply = await post("/api/dash/add-task", {project: q("at-project").value, title, goal: q("at-goal").value, acceptance: accept,
+      severity: q("at-sev").value, parent: q("at-parent").value, depends_on: q("at-dep").value, queue: q("at-queue").checked});
+    if(!reply.ok) return say(esc(t("at_fail", {e: ""})) + foreign(reply.error || "?"));
+    dialog.close();
+    toast(t("at_ok", {id: reply.id}));
+    load();
+  };
+  dialog.showModal();
+}
+$("add").onclick = addTask;
+$("newp").onclick = () => TaskCtl.newProject({reload: load});
+TaskCtl.wire(document.body, {reload: load});             // run now, edit, pause and resume on every task row and project (taskctl.js)
+
+applyAppearance();
+drawTopbar();
+loadPolicy().then(load);
+setInterval(() => { if(!document.hidden && !document.querySelector("dialog[open]")) load(); }, 15000);
+</script>

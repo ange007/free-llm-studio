@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>зараз</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* Only this page's layout. Every component (state chip, card, row, ring, meter, health, buttons, the phone bar)
+   is panel.css's, shared with every page built on them. */
+main.redo{max-width:1560px}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
+@media (max-width:900px){.three{grid-template-columns:minmax(0,1fr)}}
+.gauge{display:grid;gap:2px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.gauge:last-child{border-bottom:0}
+.gauge .v{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.gauge small{color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+/* one provider of the quota block; a spent provider's other windows are grey, never a green reserve */
+.qprov{padding:2px 0;border-bottom:2px solid var(--line)}
+.qprov:last-of-type{border-bottom:0}
+.gauge.dim>span,.gauge.dim .v{color:var(--dim)}
+.meter.dim>i{background:var(--dim)}
+.gauge .hl,.weather .hl{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.rooms+details.fold,.rooms+.sub+details.fold{margin-top:10px}
+.weather .whl{display:block}
+.weather a.hl{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
+.top{display:flex;gap:10px;align-items:center}
+.top .ttl{min-width:0;display:grid;gap:3px}
+.top .ttl a{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+</style>
+<body data-own-badges>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <h1 id=h1></h1>
+  <p class=sub id=stamp></p>
+  <p class=weather id=weather></p>
+  <div id=why></div>
+  <div class=pills id=health aria-label="health"></div>
+
+  <h2 id=h-rooms></h2>
+  <div class=rooms id=rooms></div>
+  <details class=fold id=other hidden></details>
+  <details class=fold id=day hidden></details>
+  <p class=sub id=roomnote></p>
+  <div class=err id=err hidden></div>
+
+  <div class=three>
+    <section class=pcard id=plan></section>
+    <section class=pcard id=queue></section>
+    <section class=pcard id=quotas></section>
+  </div>
+</main>
+
+<script>
+addDict({
+  uk: {
+    n_day: "За добу", n_title: "Зараз", n_sub: "Що відбувається і як воно працює. Оновлюється кожні 15 с.", n_updated: "оновлено",
+    n_rooms: "Кімнати", n_roomsSub: "{n} {n|жива|живі|живих}", n_reviewOf: "рев'ю: {task}", n_ringNote: "кільце — кроки цього прогону з {b}", n_noRooms: "Живих кімнат немає.",
+    n_ago: "тому", n_step: "крок {n}/{b}", n_events: "подій: {n}", n_calls: "викликів: {n}", n_refused: "відмов: {n}",
+    n_answer: "відповісти", n_open: "відкрити",
+    n_other: "ще {n}: {parts}", n_o_error: "помилка {n}", n_o_paused: "пауза {n}", n_o_stuck: "застрягли {n}", n_o_other: "інші {n}",
+    n_alive: "живе · {t}", n_quiet: "тиша {m} хв · застрягне через {l} хв", n_stuck: "застрягла {m} хв",
+    n_asks: "чекає тебе", n_retry: "повтор #{a}", n_paused: "пауза", n_error: "помилка", n_gave_up: "rig здався",
+    n_review_wait: "чекає рев'ю", n_reviewFor: "рев'ю для {c} · {task} · {s}", n_reviewLine: "рев'ю: {c} {w}", n_rv_working: "працює · {t}", n_rv_quiet: "мовчить · {t}", n_rv_stuck: "застрягло · {t}", n_rv_needs: "чекає підтвердження · {t}",
+    n_service: "службова", n_showAll: "показати всі службові · {n}", n_hideAll: "сховати службові · {n}",
+    n_roomNote: "Рев'ю показане на картці своєї задачі (окремою карткою - якщо задачі в списку немає); інші службові кімнати (scout) - лише застряглі або з помилкою. Пороги: «тиша» після {q} хв, «застрягла» після {s} хв{lanes}.",
+    n_laneNote: "; для lane {lane}: {q} і {s} хв",
+    n_weatherUp: "Rig працює.", n_weatherHeld: "Rig працює, але нові кімнати не відкриваються.",
+    n_weatherOff: "Автозапуск вимкнено: нові кімнати не відкриваються.",
+    n_weatherDown: "Автозапуск не відповідає.", n_weatherWorking: "Працюють: {n}", n_weatherReviews: " (з них рев'ю: {n})", n_weatherReviewWait: "чекають рев'ю: {n}", n_weatherAsks: "{n} чекають на тебе",
+    n_weatherQuiet: "{n} мовчать", n_weatherStuck: "{n} застрягли",
+    w_lanes_full: "Нові кімнати не відкриваються", d_lanes_full: "Усі місця для кімнат зайняті: {active} з {max_active}.",
+    w_lane_held: "Нові кімнати не відкриваються: lane без вільної ланки", d_lane_held: "{line}",
+    w_breaker: "Автозапуск зупинив запобіжник", d_breaker: "Три останні кімнати завершилися погано. Потрібно скинути вручну.",
+    w_day_cap: "Ліміт кімнат на добу вичерпано", d_day_cap: "Нові кімнати відкриються завтра.",
+    w_gap: "Автозапуск чекає паузи між кімнатами", d_gap: "",
+    w_cooloff: "Після невдалої спроби автозапуск перечікує", d_cooloff: "",
+    w_switch_off: "Автозапуск вимкнено", d_switch_off: "Вмикається в налаштуваннях.", n_switchLink: "відкрити «Автозапуск задач»",
+    w_lane_paused: "Lane на паузі", d_lane_paused: "Відновляться о {at} UTC.",
+    w_panel_error: "Автозапуск не бачить панель", d_panel_error: "",
+    w_audit_unreadable: "Автозапуск не читає журнал audit", d_audit_unreadable: "",
+    w_refused: "Автозапуск відмовився", d_refused: "", w_dry: "Автозапуск у режимі dry", d_dry: "Він знає, що відкрив би, але нічого не відкриває.",
+    w_nothing: "Нових задач для запуску немає", d_nothing: "", w_dispatched: "Автозапуск щойно відкрив кімнату", d_dispatched: "",
+    w_unknown: "Автозапуск ще не писав свого рішення", d_unknown: "",
+    n_why: "чому саме так",
+    h_gateway: "шлюз", h_canvas: "canvas", h_dispatch: "автозапуск", h_snapshot: "знімок витрат", h_mirror: "дзеркало конфігу", h_units: "таймери",
+    h_unitsDown: "таймери: збоїв {n}", h_snapshotAge: "{n} хв", h_dispatchHeld: "відмовляє", h_dispatchOff: "вимкнено", h_dispatchStale: "мовчить {n} хв",
+    p_plan: "Що робить rig", p_ahead: "Далі, за планом", p_recent: "Щойно", p_none: "нічого",
+    p_quota_reset: "квота {quota} повернеться", p_replan: "повернеться квота {provider}, rig перепланує маршрути",
+    p_lane_resumes: "lane знову відкриються", p_dispatched: "відкрито кімнату {task}",
+    p_audit_told: "audit: потрібна людина — {task}", p_audit_retried: "audit: повтор {task}", p_audit_replaced: "audit: замінено {task}",
+    p_refused: "автозапуск відмовив",
+    q_notCounted: "Черга не рахується, поки автозапуск вимкнено. Ось відкриті задачі за станом:", q_openSub: "відкритих задач: {n}",
+    q_title: "Черга", q_sub: "готових: {e} · тримаються: {h} · виключено: {x}", q_ready: "Готові — візьме, щойно звільниться місце",
+    q_held: "Тримаються — чому", q_none: "порожньо", q_audit: "твоя черга", q_raw: "що сказав диспетчер",
+    o_title: "Квоти й запас", o_left: "лишилось {l} з {m} {u}", o_reset: "скидання о {at} UTC, через {in}",
+    o_credit: "нижче порогу ${f} — last-chance закрито", o_creditOk: "поріг ${f}",
+    o_spent: "вичерпано до {at}", o_spentIn: "повернеться через {in}", o_out: "баланс вичерпано ({v})", o_pct: "лишилось {l} % з 100 %",
+    u_neurons: "нейронів", u_requests: "запитів", u_magicubes: "магікубів",
+    o_waitingUntil: "повернеться о {at} UTC, через {in}", o_in: "{t}",
+    o_spentWin: "{k}: {u} з {m} — до {at} (через {in})", o_spentPay: "потрібна оплата або поповнення рахунку (HTTP 402) — до {at} (через {in})",
+    o_spentCeiling: "денну стелю витрат досягнуто — до {at} (через {in})", o_ceilingUsed: "{u} з {m} за сьогодні",
+    o_spentCredit: "кредит витрачено — до {at} (через {in})", o_creditUsed: "{u} з {m} використано", o_why: "що сказав шлюз",
+    k_free_band: "безкоштовні запити", k_daily_money_ceiling: "денна стеля витрат", k_credit: "кредит", k_monthly: "місяць", k_weekly: "тиждень",
+    o_paced: "денна частка використана: {u} з {m} — пауза до {at} UTC", o_pacedMonth: " · {k}: {p} (скидання через {in})", o_today: "сьогодні {u} з {m}",
+    o_pacedUsed: "{u} з {m} {n}", o_pacedPause: "денна частка використана — пауза до {at} UTC",
+    f_title: "Lane без запасу", f_single: "лише одна ланка", f_concentrated: "{c} з {n} ланок через {p}, незалежних провайдерів: {i}",
+    f_guard_dead: "не відповідає", f_guard_prose: "пише виклик інструмента текстом", f_guard_garbage: "відповідає сміттям",
+    f_ok: "усі lane мають запас", u_title: "Збої таймерів", u_none: "жодного", u_gateway: "шлюз", u_devtools: "devtools",
+    n_unavailable: "Джерело не відповіло: {s}",
+  },
+  en: {
+    n_day: "Last 24 h", n_title: "Now", n_sub: "What is happening and how it works. Refreshes every 15 s.", n_updated: "updated",
+    n_rooms: "Rooms", n_reviewOf: "review: {task}", n_roomsSub: "{n} live", n_ringNote: "the ring is the steps of this run, of {b}", n_noRooms: "No live rooms.",
+    n_ago: "ago", n_step: "step {n}/{b}", n_events: "events: {n}", n_calls: "calls: {n}", n_refused: "refused: {n}",
+    n_answer: "answer", n_open: "open",
+    n_other: "{n} more: {parts}", n_o_error: "error {n}", n_o_paused: "paused {n}", n_o_stuck: "stuck {n}", n_o_other: "other {n}",
+    n_alive: "alive · {t}", n_quiet: "quiet {m} min · stuck in {l} min", n_stuck: "stuck {m} min",
+    n_asks: "waiting for you", n_retry: "retry #{a}", n_paused: "paused", n_error: "error", n_gave_up: "rig gave up",
+    n_review_wait: "waiting for review", n_reviewFor: "review for {c} · {task} · {s}", n_reviewLine: "review: {c} {w}", n_rv_working: "working · {t}", n_rv_quiet: "quiet · {t}", n_rv_stuck: "stuck · {t}", n_rv_needs: "waiting for confirmation · {t}",
+    n_service: "rig-owned", n_showAll: "show all rig-owned · {n}", n_hideAll: "hide rig-owned · {n}",
+    n_roomNote: "A review is a line on its task's card (a card of its own when the task is not listed); other rig-owned rooms (scouts) are shown only when stuck or errored. Thresholds: \"quiet\" after {q} min, \"stuck\" after {s} min{lanes}.",
+    n_laneNote: "; lane {lane}: {q} and {s} min",
+    n_weatherUp: "The rig is working.", n_weatherHeld: "The rig is working, but no new rooms are being opened.",
+    n_weatherOff: "Autodispatch is switched off: no new rooms are being opened.",
+    n_weatherDown: "The dispatcher is not answering.", n_weatherWorking: "Working: {n}", n_weatherReviews: " (of them reviews: {n})", n_weatherReviewWait: "waiting for review: {n}", n_weatherAsks: "{n} wait for you",
+    n_weatherQuiet: "{n} are quiet", n_weatherStuck: "{n} are stuck",
+    w_lanes_full: "New rooms are not being opened", d_lanes_full: "Every room slot is taken: {active} of {max_active}.",
+    w_lane_held: "New rooms are not being opened: the lane has no free link", d_lane_held: "{line}",
+    w_breaker: "The breaker stopped autodispatch", d_breaker: "The last three rooms ended badly. Someone has to reset it.",
+    w_day_cap: "Today's room cap is spent", d_day_cap: "New rooms open tomorrow.",
+    w_gap: "Autodispatch waits between rooms", d_gap: "",
+    w_cooloff: "Autodispatch is cooling off after a failed try", d_cooloff: "",
+    w_switch_off: "Autodispatch is switched off", d_switch_off: "It is switched on in the settings.", n_switchLink: "open Starting tasks by itself",
+    w_lane_paused: "The lane is paused", d_lane_paused: "It resumes at {at} UTC.",
+    w_panel_error: "Autodispatch cannot reach the panel", d_panel_error: "",
+    w_audit_unreadable: "Autodispatch cannot read the audit record", d_audit_unreadable: "",
+    w_refused: "Autodispatch refused", d_refused: "", w_dry: "Autodispatch is in dry mode", d_dry: "It knows what it would open, and opens nothing.",
+    w_nothing: "Nothing to dispatch", d_nothing: "", w_dispatched: "Autodispatch just opened a room", d_dispatched: "",
+    w_unknown: "Autodispatch has not written its decision yet", d_unknown: "",
+    n_why: "why exactly",
+    h_gateway: "gateway", h_canvas: "canvas", h_dispatch: "autodispatch", h_snapshot: "usage snapshot", h_mirror: "config mirror", h_units: "timers",
+    h_unitsDown: "timers: {n} failed", h_snapshotAge: "{n} min", h_dispatchHeld: "refusing", h_dispatchOff: "off", h_dispatchStale: "silent {n} min",
+    p_plan: "What the rig does", p_ahead: "Next, as planned", p_recent: "Just happened", p_none: "nothing",
+    p_quota_reset: "the {quota} quota comes back", p_replan: "the {provider} quota comes back, the rig re-plans routes",
+    p_lane_resumes: "lanes open again", p_dispatched: "opened a room for {task}",
+    p_audit_told: "audit: needs a person — {task}", p_audit_retried: "audit: retry {task}", p_audit_replaced: "audit: replaced {task}",
+    p_refused: "autodispatch refused",
+    q_notCounted: "The queue is not counted while autodispatch is off. The open tasks, by state:", q_openSub: "open tasks: {n}",
+    q_title: "Queue", q_sub: "{e} ready · {h} held · {x} excluded", q_ready: "Ready - taken as soon as there is room",
+    q_held: "Held - why", q_none: "empty", q_audit: "your queue", q_raw: "the dispatcher's own words",
+    o_title: "Quotas and reserve", o_left: "{l} left of {m} {u}", o_reset: "resets at {at} UTC, in {in}",
+    o_credit: "below the ${f} floor - last-chance is closed", o_creditOk: "floor ${f}",
+    o_spent: "spent until {at}", o_spentIn: "back in {in}", o_out: "balance spent ({v})", o_pct: "{l} % left of 100 %",
+    u_neurons: "neurons", u_requests: "requests", u_magicubes: "magicubes",
+    o_waitingUntil: "back at {at} UTC, in {in}", o_in: "{t}",
+    o_spentWin: "{k}: {u} of {m} used - until {at} (in {in})", o_spentPay: "payment or a balance top-up needed (HTTP 402) - until {at} (in {in})",
+    o_spentCeiling: "daily spending ceiling reached - until {at} (in {in})", o_ceilingUsed: "{u} of {m} today",
+    o_spentCredit: "credit spent - until {at} (in {in})", o_creditUsed: "{u} of {m} used", o_why: "the gateway's own words",
+    k_free_band: "free requests", k_daily_money_ceiling: "daily spending ceiling", k_credit: "credit", k_monthly: "month", k_weekly: "week",
+    o_paced: "today's share used: {u} of {m} - paused until {at} UTC", o_pacedMonth: " · {k}: {p} (resets in {in})", o_today: "today {u} of {m}",
+    o_pacedUsed: "{u} of {m} {n}", o_pacedPause: "today's share used - paused until {at} UTC",
+    f_title: "Lanes short of fallbacks", f_single: "a single link", f_concentrated: "{c} of {n} links through {p}, independent providers: {i}",
+    f_guard_dead: "does not answer", f_guard_prose: "writes a tool call as text", f_guard_garbage: "answers with garbage",
+    f_ok: "every lane has a fallback", u_title: "Failed timers", u_none: "none", u_gateway: "gateway", u_devtools: "devtools",
+    n_unavailable: "A source did not answer: {s}",
+  },
+});
+
+const NOW = {data: null, showAll: false};
+const utc = epoch => new Date(epoch * 1000).toISOString().slice(11, 16);
+// A wait of a day or more also says when: "24 дн 14 год (31.10 07:12 UTC)".
+const inTime = epoch => {
+  const left = Math.max(0, Math.round(epoch - Date.now() / 1000));
+  return span(left) + (left >= 86400 ? " (" + utcWhen(epoch) + ")" : "");
+};
+const dim = html => "<small>" + html + "</small>";
+const ago = minutes => minutes == null ? "" : span(Math.round(minutes * 60)) + " " + t("n_ago");
+
+// The room's liveness, in words. The state itself (colour, icon) arrives from the API and is not recomputed here.
+function roomWord(r){
+  const v = r.reason.vars || {};
+  switch(r.reason.code){
+    case "alive": return t("n_alive", {t: ago(r.silent_min)});
+    case "quiet": return t("n_quiet", {m: v.minutes, l: v.left});
+    case "stuck": return t("n_stuck", {m: v.minutes});
+    case "retry": return t("n_retry", {a: v.attempts});
+    default: return DICT.uk["n_" + r.reason.code] !== undefined ? t("n_" + r.reason.code) : t("st_" + r.state);
+  }
+}
+
+// A reviewer's room is named by the task it reviews (the server resolves it), never by the message its first line was.
+const roomName = r => (r.review || r.review_of) && r.task ? t("n_reviewOf", {task: r.task}) : (r.task || r.cid);
+
+// "review: 75390744 working · 3 min ago", each a link to the reviewer; its state is the reviewer's own, not the task's
+const reviewLine = v => "<a href='/task?cid=" + encodeURIComponent(v.cid) + "'>" + esc(t("n_reviewLine", {c: v.cid, w: t(
+  v.state === "gaveup" ? "n_rv_stuck" : v.state === "needs" ? "n_rv_needs" : v.code === "quiet" ? "n_rv_quiet" : "n_rv_working", {t: ago(v.silent_min)})})) + "</a>";
+
+function roomHtml(r){
+  const route = [r.queue, r.model].filter(Boolean).join(" · ");
+  const link = "/task?cid=" + encodeURIComponent(r.cid);
+  const meta = [r.run_steps != null ? "<span>" + esc(t("n_step", {n: r.run_steps, b: r.budget})) + "</span>" : "",
+    "<span>" + esc(t("n_events", {n: num(r.steps)})) + "</span>",
+    "<span>" + esc(t("n_calls", {n: num(r.calls)})) + "</span>",
+    r.refusals ? "<span>" + esc(t("n_refused", {n: num(r.refusals)})) + "</span>" : "",
+    r.tokens ? "<span>" + esc(mtok(r.tokens)) + "</span>" : "",
+    r.duration_s != null ? "<span>" + esc(span(r.duration_s)) + "</span>" : ""].join("");
+  return "<article class='pcard room " + r.state + "'><div class=top>" +
+    (r.ring != null ? "<div class=ring style='--c:var(--st-" + r.state + ");--p:" + r.ring + "' data-l='" + r.run_steps + "'></div>" : "") +
+    "<div class=ttl><a href='" + link + "'>" + esc(roomName(r)) + "</a>" +
+    stateChip(r.state, "", roomWord(r)) + (r.rig_owned ? " " + dim(esc(t("n_service"))) : "") + "</div></div>" +
+    (route ? "<div class=meta><span class=route>" + esc(route) + "</span></div>" : "") +
+    (r.review_parent && !r.on_parent ? "<div class=doing><a href='/task?cid=" + encodeURIComponent(r.review_parent.cid) + "'>" +
+      esc(t("n_reviewFor", {c: r.review_parent.cid, task: r.review_parent.task, s: t("st_" + r.review_parent.state)})) + "</a></div>" : "") +
+    (r.reviews || []).map(v => "<div class=doing>" + reviewLine(v) + "</div>").join("") +
+    (r.note ? "<div class=doing>" + esc(r.note) + "</div>" : "") + failHtml(r.error) +
+    "<div class=meta>" + meta + "</div>" +
+    (r.state === "needs" ? "<div class=acts><a class='btn ok' href='" + link + "'>" + esc(t("n_answer")) + "</a></div>" : "") +
+    "</article>";
+}
+
+function whyOf(d){
+  const w = d.why || {code: "unknown"};
+  const known = k => DICT.uk[k] !== undefined;
+  const code = known("w_" + w.code) ? w.code : "refused";
+  return {code, held: !!w.held, vars: {active: w.active, max_active: w.max_active, at: w.until ? utc(w.until) : "", line: w.line || w.detail || ""},
+          detail: known("w_" + w.code) ? "" : (w.detail || ""), stale: w.stale};
+}
+
+function drawWeather(d){
+  const w = whyOf(d), c = d.weather || {};
+  const head = w.stale ? t("n_weatherDown") : (w.held ? t(w.code === "switch_off" ? "n_weatherOff" : "n_weatherHeld") : t("n_weatherUp"));
+  const bits = [t("n_weatherWorking", {n: c.working || 0}) + (c.reviews ? t("n_weatherReviews", {n: c.reviews}) : "")];
+  if(c.review_wait) bits.push(t("n_weatherReviewWait", {n: c.review_wait}));
+  if(c.asks) bits.push(t("n_weatherAsks", {n: c.asks}));
+  if(c.quiet) bits.push(t("n_weatherQuiet", {n: c.quiet}));
+  if(c.stuck) bits.push(t("n_weatherStuck", {n: c.stuck}));
+  const bad = (d.health || []).filter(h => h.level === "down" || h.level === "warn");
+  // a stuck room is one tap away, whether it is a task's room or a reviewer's (the count includes rig-owned rooms)
+  const stuck = (c.stuck_rooms || []).map(r => "<a class='hl down' href='/task?cid=" + encodeURIComponent(r.cid) + "'>" + esc(roomName(r)) + "</a>").join(" ");
+  // the counts are one sentence (a label and its number never break apart), the health warnings a separate line under it
+  const sentence = (head + " " + bits.join(", ") + ".").replace(/: (?=\d)/g, ": ");
+  // tasks somebody took by hand (`holds`, with the sentence already worded server-side): the rig opens no room on them until the hold ends
+  // a hold on a whole project has the task `*`: its link is the project's row, not a task page
+  const taken = (d.holds || []).map(h => "<span class=whl><a class=hl href='" + (h.task === "*" ? "/projects#" + encodeURIComponent(h.project) :
+    "/task?project=" + encodeURIComponent(h.project) + "&task=" + encodeURIComponent(h.task)) + "'>" +
+    esc(h.task === "*" ? h.project : h.task) + "</a> " + esc(h.text) + "</span>").join("");
+  $("weather").innerHTML = esc(sentence) + (stuck ? " " + stuck : "") + taken +
+    (bad.length ? "<span class=whl>" + bad.map(h => "<span class='hl " + h.level + "'>" + esc(healthWord(h)) + "</span>").join(" ") + "</span>" : "");
+}
+
+function drawWhy(d){
+  const w = whyOf(d);
+  if(!w.held){ $("why").innerHTML = ""; return; }
+  const detail = t("d_" + w.code, w.vars);
+  const toSwitch = w.code === "switch_off" ? " <a href='/settings#work'>" + esc(t("n_switchLink")) + "</a>" : "";
+  $("why").innerHTML = "<div class='callout' role=status><span class='st needs'></span><div><div class=big>" +
+    esc(t("w_" + w.code)) + "</div><div class=sub>" + esc(detail) + toSwitch +
+    (w.detail ? " " + foreign(w.detail) : "") + "</div></div>" +
+    "<a class=btn href='#queue' style='margin-left:auto'>" + esc(t("n_why")) + "</a></div>";
+}
+
+function healthWord(h){
+  const base = t("h_" + h.key);
+  if(h.key === "units" && h.count) return t("h_unitsDown", {n: h.count});
+  return base;
+}
+
+function drawHealth(d){
+  $("health").innerHTML = (d.health || []).map(h => {
+    let note = "";
+    if(h.key === "snapshot" || h.key === "mirror") note = t("h_snapshotAge", {n: h.age_min});
+    if(h.key === "dispatch") note = h.level === "down" ? t("h_dispatchStale", {n: Math.round(h.age_min)}) :
+      (h.level === "warn" ? t(whyOf(d).code === "switch_off" ? "h_dispatchOff" : "h_dispatchHeld") : "");
+    return "<span><span class='hl " + h.level + "'>" + esc(h.key === "units" && h.count ? healthWord(h) : t("h_" + h.key)) +
+      "</span>" + (note ? dim(esc(note)) : "") + "</span>";
+  }).join("");
+}
+
+function drawRooms(d){
+  const all = d.rooms || [];
+  // a live reviewer is a line on its task's card (`on_parent`); one with no task card, a stuck or an errored one is a card of its own
+  const shown = all.filter(r => !r.rig_owned || r.state === "gaveup" || (r.review_of && !r.on_parent) || NOW.showAll);
+  const alive = shown.filter(r => r.live), other = shown.filter(r => !r.live);
+  const ring = alive.find(r => r.ring != null);
+  $("h-rooms").innerHTML = esc(t("n_rooms")) + " <span>" + esc(t("n_roomsSub", {n: (d.weather || {}).live || 0}) +
+    (ring ? " · " + t("n_ringNote", {b: ring.budget}) : "")) + "</span>";
+  const box = $("rooms");
+  if(!alive.length) box.innerHTML = "<div class=sub>" + esc(t("n_noRooms")) + "</div>";
+  else {
+    Array.prototype.forEach.call(box.querySelectorAll(":scope > :not([data-k])"), el => el.remove());
+    patchKeyed(alive, {parents: [box], key: r => r.cid, html: roomHtml, parentOf: () => box, keep: () => false});
+  }
+  // errored, paused and retried rooms are not live: one folded line, so the live ones are on the first screen
+  const parts = {};
+  other.forEach(r => { const k = r.status === "error" || r.status === "paused" || r.status === "stuck" ? r.status : "other"; parts[k] = (parts[k] || 0) + 1; });
+  const fold = $("other");
+  fold.hidden = !other.length;
+  if(other.length){
+    const opened = fold.open;
+    fold.innerHTML = "<summary>" + esc(t("n_other", {n: other.length, parts: Object.keys(parts).map(k => t("n_o_" + k, {n: parts[k]})).join(" · ")})) +
+      "</summary><div class=rooms>" + other.map(roomHtml).join("") + "</div>";
+    fold.open = opened;
+  }
+  const th = d.thresholds || {}, lanes = Object.keys(th.lanes || {});
+  const hidden = d.rig_owned_hidden || 0;
+  $("roomnote").innerHTML = esc(t("n_roomNote", {q: th.quiet_min, s: th.stuck_min,
+      lanes: lanes.map(l => t("n_laneNote", {lane: l, q: th.lanes[l].quiet_min, s: th.lanes[l].stuck_min})).join("")})) + " " +
+    (hidden || NOW.showAll ? "<button type=button class=btn id=showall aria-pressed=" + NOW.showAll + ">" +
+      esc(t(NOW.showAll ? "n_hideAll" : "n_showAll", {n: hidden})) + "</button>" : "");
+  const btn = $("showall");
+  if(btn) btn.onclick = () => { NOW.showAll = !NOW.showAll; drawRooms(NOW.data); };
+}
+
+function planText(row){
+  const v = Object.assign({}, row.vars || {});
+  return t("p_" + row.code, v);
+}
+
+// The daily health line rig-health-daily writes: its own Ukrainian sentences, folded under the rooms.
+function drawDay(d){
+  const day = d.day || {}, fold = $("day");
+  fold.hidden = !(day.summary || []).length;
+  if(fold.hidden) return;
+  const opened = fold.open;
+  fold.innerHTML = "<summary>" + esc(t("n_day")) + " · " + esc(day.day) + "</summary>" +
+    (day.summary || []).map(line => "<div class=sub>" + esc(line) + "</div>").join("");
+  fold.open = opened;
+}
+
+function drawPlan(d){
+  const p = d.plan || {}, rows = (list, cls) => list.length ? list.map(r =>
+    "<div class='prow" + cls + "'><span class=k>" + utc(r.at) + "</span><span>" + esc(planText(r)) + "</span></div>").join("") :
+    "<div class=sub>" + esc(t("p_none")) + "</div>";
+  $("plan").innerHTML = "<h2>" + esc(t("p_plan")) + "</h2><div class=sec-h>" + esc(t("p_ahead")) + "</div>" + rows(p.ahead || [], " fut") +
+    "<div class=sec-h>" + esc(t("p_recent")) + "</div>" + rows(p.recent || [], "");
+}
+
+function drawQueue(d){
+  const q = d.queue || {}, pool = q.pool || {};
+  const ready = (q.ready || []).map((r, i) => "<div class=prow><span class=k>№ " + (i + 1) + "</span><span>" +
+    esc(r.project) + " / <a href='/task?" + new URLSearchParams({project: r.project, task: r.task}) + "'><b>" + esc(r.task) + "</b></a>" + (r.note && lang === "uk" ? " <span class=sub>" + esc(r.note) + "</span>" : "") + "</span></div>").join("");
+  // The reason is one Ukrainian line (rigcore.panel.holds); the dispatcher's own sentence is folded under it. No line: the sentence.
+  const reasonOf = g => lang === "uk" && g.line ? esc(g.line) + "<details class=says><summary>" + esc(t("q_raw")) + "</summary><div class=why>" + foreign(g.raw) + "</div></details>" : foreign(g.raw);
+  const held = (q.held || []).map(g => "<div class=prow><span class=k>×" + g.count + "</span><span>" + esc(g.project) + ": " +
+    reasonOf(g) + (g.unblock && lang === "uk" ? " <b>→ " + esc(g.unblock) + "</b>" : "") + (g.category === "audit" ? " → <a href='/inbox'>" + esc(t("q_audit")) + "</a>" : "") + "</span></div>").join("");
+  if(q.counted === false){
+    const open = q.open || {}, total = Object.keys(open).reduce((n, k) => n + open[k], 0);
+    $("queue").innerHTML = "<h2>" + esc(t("q_title")) + " <small>" + esc(t("q_openSub", {n: total})) + "</small></h2>" +
+      "<p class=sub>" + esc(t("q_notCounted")) + "</p>" +
+      Object.keys(open).sort((x, y) => open[y] - open[x]).map(k => "<div class=prow><span class=k>" + open[k] + "</span><span>" + esc(t("st_" + k)) + "</span></div>").join("");
+    return;
+  }
+  $("queue").innerHTML = "<h2>" + esc(t("q_title")) + " <small>" + esc(t("q_sub", {e: pool.eligible || 0, h: pool.held || 0,
+      x: (pool.audit || 0) + (pool.other || 0)})) + "</small></h2>" +
+    "<div class=sec-h>" + esc(t("q_ready")) + "</div>" + (ready || "<div class=sub>" + esc(t("q_none")) + "</div>") +
+    "<div class=sec-h>" + esc(t("q_held")) + "</div>" + (held || "<div class=sub>" + esc(t("q_none")) + "</div>");
+}
+
+// One window, in its OWN unit (`r.unit`: neurons, requests, magicubes, usd, or `%` for a window that states only a share). `r.dim`: the
+// provider is spent and this is not the window that binds it - drawn grey, never as a reserve.
+function windowHtml(r, spentProvider){
+  if(spentProvider && r.binding && r.unit !== "usd"){        // one line per state: the provider's head says spent and when it returns; its binding window does not also say how much is left
+    return "<div class='gauge dim binding' data-window='" + esc(r.kind) + "'><span>" + esc(kindWord(r)) + "</span><span class=v></span>" +
+      dim(esc(r.reset ? t("o_reset", {at: utc(r.reset), in: inTime(r.reset)}) : "")) + "</div>";
+  }
+  const cls = "gauge" + (r.dim ? " dim" : "") + (r.binding ? " binding" : "");
+  let value = "", note = "", meter = "";
+  if(r.unit === "usd"){
+    const money = v => (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(2);
+    // A credit that is spent or under its floor is information, whether or not it holds the account: "$10.20 of $10 used".
+    if(r.kind === "daily money ceiling"){            // the owner's ceiling: what today has spent of it, not a balance with a floor
+      value = t("o_ceilingUsed", {u: money(r.used), m: money(r.limit)});
+      note = r.reset ? t("o_reset", {at: utc(r.reset), in: inTime(r.reset)}) : "";
+    } else {
+    value = r.level === "down" ? (r.limit ? t("o_creditUsed", {u: money(r.used), m: "$" + num(r.limit)}) : t("o_out", {v: money(r.left)})) : money(r.left);
+    note = t(r.level === "down" ? "o_credit" : "o_creditOk", {f: r.floor});
+    }
+  } else {
+    value = r.unit === "%" ? t("o_pct", {l: num(r.left)}) : t("o_left", {l: num(r.left), m: num(r.limit), u: unitWord(r.unit)});
+    const share = r.limit ? Math.max(1, Math.round(100 * r.left / r.limit)) : 0;
+    meter = "<span class='meter " + (r.dim ? "dim" : r.level === "down" ? "out" : r.level === "warn" ? "low" : "") + "' style='--v:" + share + "%'><i></i></span>";
+    note = r.reset ? t("o_reset", {at: utc(r.reset), in: inTime(r.reset)}) : "";
+    if(r.day_budget) note += (note ? " · " : "") + t("o_today", dayFigures(r));      // a paced window: today's share, used or not
+  }
+  return "<div class='" + cls + "' data-window='" + esc(r.kind) + "'><span>" + esc(kindWord(r)) + "</span>" +
+    "<span class=v>" + esc(value) + meter + "</span>" + dim(esc(note)) + "</div>";
+}
+const unitWord = unit => (DICT[lang] && DICT[lang]["u_" + unit] !== undefined ? t("u_" + unit) : unit || "");
+// A window's name in words: the dictionary's (`k_free_band`), else the provider's own kind with its unit - never a bare code.
+const kindWord = r => {
+  const key = "k_" + String(r.kind).replace(/\s+/g, "_");
+  return DICT[lang] && DICT[lang][key] !== undefined ? t(key) : String(r.kind) + (r.unit && r.unit !== "%" && r.unit !== "usd" ? " (" + unitWord(r.unit) + ")" : "");
+};
+
+// The sentence of a spent account, built from the numbers: the window at its limit (used of limit, when it returns), a payment refusal, a
+// spent credit. `null` when nothing allows one - the gateway's own words are then all there is. The raw words always ride in the tooltip.
+const bindingWindow = e => (e.windows || []).find(w => w.binding && w.unit !== "usd" && w.limit);
+// Today's share of a window, in its own unit: "3%" of a share window, "120" of "150 requests".
+const dayFigures = r => ({u: num(r.day_used) + (r.unit === "%" ? "%" : ""), m: num(r.day_budget) + (r.unit === "%" ? "%" : " " + unitWord(r.unit))});
+// A paused account that has spent nothing: today's share of a longer window is used (`reason` "paced"). Never worded "spent".
+function pacedText(e){
+  const w = bindingWindow(e);
+  if(!w || !w.day_budget) return t("o_pacedPause", {at: utc(e.spent.until)});
+  const month = w.unit === "%" ? num(w.used) + "%" : t("o_pacedUsed", {u: num(w.used), m: num(w.limit), n: unitWord(w.unit)});
+  return t("o_paced", Object.assign({at: utc(e.spent.until)}, dayFigures(w))) +
+    t("o_pacedMonth", {k: kindWord(w), p: month, in: w.reset ? span(Math.max(0, w.reset - Date.now() / 1000)) : "—"});
+}
+function spentText(e){
+  if(e.reason === "paced") return pacedText(e);
+  const when = {at: utcWhen(e.spent.until), in: inTime(e.spent.until)};
+  if(e.reason === "payment") return t("o_spentPay", when);
+  const w = bindingWindow(e);
+  if(e.reason === "window" && w) return t("o_spentWin", Object.assign({k: kindWord(w), u: num(w.used !== undefined ? w.used : w.limit - w.left), m: num(w.limit)}, when));
+  if(e.reason === "ceiling") return t("o_spentCeiling", when);
+  if(e.reason === "credit") return t("o_spentCredit", when);
+  return null;
+}
+
+// One provider of the quota block: the spent one leads with when it comes back and why (even with no window of its own), then the window
+// that binds it, then its other windows dimmed. The same function the /providers card reads (rigcore.panel.allowance).
+function providerHtml(e){
+  const title = e.name || e.provider, text = e.spent ? spentText(e) : null, tip = " title='" + esc(e.spent ? e.spent.why || "" : "") + "'";
+  const head = !e.spent ? "" : text
+    ? "<div class='gauge spent' data-spent=1" + (e.reason === "paced" ? " data-paced=1" : "") + tip + "><span><b>" + esc(title) + "</b></span><span class=v><span class='hl " +
+      (e.reason === "paced" ? "warn" : "down") + "'>" + esc(text) + "</span></span></div>"      // a pause for the day's share is not a spent allowance
+    : "<div class='gauge spent' data-spent=1" + tip + "><span><b>" + esc(title) + "</b></span><span class=v><span class='hl down'>" +
+      esc(t("o_spent", {at: utcWhen(e.spent.until)})) + "</span></span>" + dim(esc(t("o_spentIn", {in: inTime(e.spent.until)})) +
+      (e.spent.why ? " · " : "")) + (e.spent.why ? "<small lang=en>" + esc(e.spent.why) + "</small>" : "") + "</div>";
+  const said = text && (e.reason === "window" || e.reason === "paced") ? bindingWindow(e) : null;    // the window the sentence already says: not a second line for it
+  const ordered = (e.windows || []).filter(r => r !== said).sort((x, y) => (y.binding ? 1 : 0) - (x.binding ? 1 : 0));
+  return "<div class=qprov data-qprov='" + esc(e.provider) + "'>" +
+    (e.spent ? head : "<div class=gauge><span><b>" + esc(title) + "</b></span></div>") + ordered.map(r => windowHtml(r, !!e.spent)).join("") + "</div>";
+}
+
+function drawQuotas(d){
+  const fb = (d.fallbacks || []).map(f => {
+    const text = f.code === "concentrated" ? t("f_concentrated", {c: f.top_count, n: f.links, p: f.top, i: f.independent}) :
+      f.code === "single" ? t("f_single") : t("f_" + f.code) + (f.detail ? " · " + f.detail : "");
+    return "<div class=gauge><span>lane " + esc(f.lane) + "</span><span class=v><span class='hl " + f.level + "'>" + esc(text) + "</span></span></div>";
+  }).join("");
+  const u = d.units || {};
+  const units = ["gateway", "devtools"].map(host => (u[host] || []).length ?
+    "<div class=gauge><span>" + esc(t("u_" + host)) + "</span><span class=v><span class='hl down'>" + (u[host] || []).length + "</span></span>" +
+    dim(esc((u[host] || []).join(" · "))) + "</div>" : "").join("");
+  $("quotas").innerHTML = "<h2>" + esc(t("o_title")) + "</h2>" + ((d.quotas || []).map(providerHtml).join("") || "<div class=sub>" + esc(t("q_none")) + "</div>") +
+    "<div class=sec-h>" + esc(t("f_title")) + "</div>" + (fb || "<div class=sub>" + esc(t("f_ok")) + "</div>") +
+    "<div class=sec-h>" + esc(t("u_title")) + "</div>" + (units || "<div class=sub>" + esc(t("u_none")) + "</div>");
+}
+
+const draw = d => keepFolds(() => drawAll(d));   // panel.js: a redraw must not close what was opened
+function drawAll(d){
+  NOW.data = d;
+  document.title = t("n_title") + " · FreeLLM";
+  $("h1").textContent = t("n_title");
+  $("stamp").textContent = t("n_sub") + " " + t("n_updated") + " " + new Date().toLocaleTimeString(locale());
+  const errs = Object.keys(d.errors || {});
+  $("err").hidden = !errs.length;
+  $("err").textContent = errs.length ? t("n_unavailable", {s: errs.join(", ")}) : "";
+  setBadges({live: (d.weather || {}).live || 0, inbox: d.inbox || 0});
+  drawWeather(d); drawWhy(d); drawHealth(d); drawRooms(d); drawDay(d); drawPlan(d); drawQueue(d); drawQuotas(d);
+}
+
+async function load(){
+  try{
+    const d = await get("/api/now");
+    if(d.error){ $("err").hidden = false; $("err").textContent = d.error; return; }
+    draw(d);
+  } catch(error){
+    $("err").hidden = false; $("err").textContent = String(error);
+  }
+}
+function onLang(){ if(NOW.data) draw(NOW.data); }
+
+applyAppearance();
+drawTopbar();
+load();
+setInterval(() => { if(!document.hidden) load(); }, 15000);
+</script>

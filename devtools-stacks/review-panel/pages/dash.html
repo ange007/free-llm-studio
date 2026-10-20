@@ -1,0 +1,2113 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>стенд</title>
+<link rel="stylesheet" href="/static/panel.css">
+<link rel="stylesheet" href="/static/dash.css">
+<link rel="stylesheet" href="/static/uplot.min.css">
+<script src="/static/panel.js"></script>
+<script src="/static/uplot.min.js"></script>
+
+<nav class=topbar id=topbar></nav>
+<div class=tabs id=tabs></div>
+<div class=stamp id=stamp></div>
+
+<main>
+  <div id=pausebar></div>
+  <div class=sub id=tabempty></div>
+
+  <!-- rig-panel-2026-09-28-the-dashboard-shows-throughput: merges, dispatches, outcomes, timing,
+       fix rounds and calls/refusals over the last 1/7/30 days - see dash_throughput(). -->
+  <section data-block=throughput>
+    <h2 id=h-throughput></h2>
+    <div id=throughput><div class=sk style="width:60%"></div></div>
+  </section>
+
+  <!-- rig-panel-2026-09-24: every notice rig-notify recorded on any host, with or without Telegram. -->
+  <section data-block=notices>
+    <h2 id=h-notices></h2>
+    <div id=notices><div class=sk style="width:40%"></div></div>
+  </section>
+
+  <!-- What `model-guard` measured: each agent lane asked a full-size question with tools. This is the
+       block that would have shown the two failures nobody saw - a head answering with non-text tokens,
+       and a head writing tool calls as prose - because both are `ok` to anything counting HTTP codes. -->
+  <section data-block=lanes>
+    <h2 id=h-lanes></h2>
+    <div id=lanes><div class=sk></div></div>
+  </section>
+
+  <section data-block=cards>
+    <h2 id=h-cards></h2>
+    <div class=cards id=cards><div class=sk style="width:320px"></div></div>
+  </section>
+
+  <section data-block=history>
+    <h2 id=h-history></h2>
+    <div id=history><div class=sk></div></div>
+  </section>
+
+  <section data-block=rooms>
+    <h2 id=h-rooms></h2>
+    <div id=rooms><div class=sk></div><div class=sk style="width:80%"></div></div>
+  </section>
+
+  <section data-block=tasks>
+    <h2 id=h-tasks></h2>
+    <div id=tasks><div class=sk></div><div class=sk style="width:70%"></div></div>
+  </section>
+
+  <section data-block=demos>
+    <h2 id=h-demos></h2>
+    <div id=demos><div class=sk style="width:50%"></div></div>
+  </section>
+
+  <!-- Where capacity comes from. The registry says what each provider needs; the numbers come from the
+       gateway's own snapshot, so "installed" is answered by traffic rather than by a checkbox. -->
+  <section data-block=providers>
+    <h2 id=h-providers></h2>
+    <div id=providers><div class=sk></div><div class=sk style="width:65%"></div></div>
+  </section>
+
+  <section data-block=routes>
+    <h2 id=h-routes></h2>
+    <div id=routes><div class=sk></div><div class=sk style="width:70%"></div></div>
+  </section>
+
+  <section data-block=queues>
+    <h2 id=h-queues></h2>
+    <div id=queues><div class=sk></div><div class=sk style="width:60%"></div></div>
+  </section>
+
+  <section data-block=limits>
+    <h2 id=h-limits></h2>
+    <div id=limits><div class=sk style="width:45%"></div></div>
+  </section>
+
+  <section data-block=services>
+    <h2 id=h-services></h2>
+    <div id=services><div class=sk style="width:55%"></div></div>
+  </section>
+
+  <section data-block=failures>
+    <h2 id=h-failures></h2>
+    <div id=failures><div class=sk style="width:55%"></div></div>
+  </section>
+
+  <section data-block=usage>
+    <h2 id=h-usage></h2>
+    <div id=usage><div class=sk style="width:40%"></div></div>
+  </section>
+
+  <section data-block=policy>
+    <h2 id=h-policy></h2>
+    <div id=policy><div class=sk style="width:50%"></div></div>
+  </section>
+</main>
+
+<script>
+// The same language key every page uses, so one switch decides for all four.
+addDict({
+  uk: {
+    notices: "Сповіщення", noticesSub: "усе, що rig-notify записав на кожному хості — з Telegram чи без",
+    noticesNone: "сповіщень ще немає", noticesUnread: "непрочитаних: {n}", noticesMark: "позначити все прочитаним",
+    noticesAllRead: "усе прочитано", noticesHighest: "найвища", noticesNewest: "найновіше",
+    noticesMore: "ще {n}", noticesMarkShown: "позначити показані прочитаними", noticesMarkOne: "прочитано",
+    noticesAnyHost: "усі хости", noticesAnyCategory: "усі категорії", noticesAnySeverity: "будь-яка важливість",
+    noticesUnreadOnly: "лише непрочитані",
+    noticesMarkAllConfirm: "Позначити всі {n} непрочитаних сповіщення прочитаними? Це незворотно — «повернути як непрочитане» немає.",
+    noticeOpenRoom: "відкрити кімнату", noticeOpenTask: "відкрити задачу {task}",
+    noticesCount: "усього {n}, згорнуто за текстом", noticesTimes: "×{n}", noticesSources: "файли",
+    tg_sent: "Telegram: надіслано", tg_off: "Telegram: вимкнено", tg_notconfigured: "Telegram не налаштовано",
+    tg_held: "Telegram: притримано як повтор", tg_duplicate: "Telegram: той самий текст щойно був",
+    tg_queued: "Telegram: чекає кінця тихих годин", tg_failed: "Telegram: не дійшло", tg_pending: "Telegram: ще вирішується",
+    tg_ntfy: "ntfy: надіслано", tg_ntfyfailed: "ntfy: не дійшло", tg_muted: "Telegram: вимкнено для цієї категорії",
+    cards: "Разом", history: "Доба", historySub: "виклики й відмови по годинах",
+    rooms: "Кімнати", roomsSub: "що канва тримає зараз",
+    // rig-panel-2026-09-29-the-same-project-shows-three-different-counts-with-no-unit: this block's
+    // own per-project count is canvas rooms held - the review list and /tasks count something else
+    // with the same bare number.
+    roomsCountUnit: "кімнат",
+    tasks: "Задачі", tasksSub: "відкриті файли docs/TASKS, закриті — done/",
+    tasksOpenTree: "усе дерево задач і як вони пов'язані &rarr; /projects",
+    queues: "Черги моделей", limits: "Ліміти", limitsSub: "платні смуги й наші власні межі",
+    failures: "Відмови за причиною", failuresSub: "з поля error_class у спенд-лозі",
+    services: "Сервіси за добу", servicesSub: "наш власний рахунок проти межі в політиці",
+    demos: "Демо", demosSub: "піднімається на вимогу, джерела не чіпаються",
+    demoUp: "підняти", demoDown: "прибрати", demoOpen: "відкрити", demoRaised: "працює",
+    demoName: "назва", demoWhere: "звідки",
+    demoAfterRaise: "адреса зʼявиться після підняття", demoIdle: "не піднято",
+    demoNone: "готових тек із index.html не знайшов", demoAsk: "Підняти демо {name} з {subdir}?",
+    demoAskDown: "Прибрати демо {name}?", demoDone: "готово: {url}", demoFail: "не вийшло: {e}",
+    roomRun: "продовжити", roomDelete: "видалити", roomStop: "спинити",
+    roomAskStop: "Скасувати запит, що зараз у льоті, і поставити кімнату на паузу. Зроблене лишається; продовжити можна кнопкою «продовжити».",
+    ownTree: "своя тека", shared: "спільне дзеркало",
+    sharedWhy: "кімната редагує дзеркало напряму — друга кімната в цій самій теці перезапише її правки",
+    roomAskRun: "Продовжити кімнату {cid}? Вона піде далі з того місця, де стала.",
+    roomAskDelete: "Видалити кімнату {cid}? Зникне запис на сервері; гілка, файли задачі й теми в ТГ лишаються.",
+    // a-room-that-runs-out-of-steps-can-be-given-more
+    roomContinueSteps: "продовжити +N кроків", roomRequeue: "у чергу", roomAbandon: "видалити (вичерпані кроки)",
+    roomAskContinueSteps: "На скільки кроків просити продовжити? (кожен прогін і так дає повний свіжий ліміт)",
+    roomAskContinue: "Продовжити кімнату {cid}? Надішлю повідомлення закінчити з того місця, де стала - підняти саму стелю кроків канва не дає, тож прогін піде на повний свіжий ліміт.",
+    roomAskRequeue: "Повернути задачу {cid} в чергу? Кімнату прибрано, гілка лишається, проект звільняється - диспетчер візьме задачу знову.",
+    roomAskAbandon: "Видалити кімнату {cid} і облишити задачу? Проект звільняється; гілка лишається як є.",
+    colService: "сервіс", colCap: "межа на добу", colUsedShare: "використано", colServedAs: "як зветься",
+    countedByUs: "рахуємо самі — сервіс не публікує квоту", noCap: "без добової межі",
+    paidLane: "платний", freeLane: "безкоштовний",
+    usage: "Витрати й активність", policy: "Політика",
+    review: "рев'ю змін", dash: "стенд", canvas: "канва", code: "код",
+    updated: "оновлено", none: "—", noRooms: "кімнат немає", noData: "даних немає",
+    // rig-panel-90: що це за кімната і чим воно скінчилось.
+    colBecame: "що сталося",
+    verdict_alive: "працює", verdict_paused: "на паузі", verdict_retrying: "перезапускають",
+    verdict_stranded: "застрягла — треба людина", verdict_failed: "впала",
+    verdict_merged: "влита", verdict_mergeable: "готова до вливання", verdict_done: "зробила",
+    verdict_finished: "скінчилась", verdict_unknown: "невідомо",
+    verdict_confirm: "чекає дозволу",
+    failFinal: "повторювати марно", failRetry: "можна повторити",
+    failUnread: "причину не прочитати",
+    failFinalWhy: "канва сама позначила помилку як таку, що не минеться від повтору",
+    rawStatusWhy: "слово канви, як є — решта в цій колонці це наше прочитання",
+    lane_work: "Робота", lane_machinery: "Механіка", lane_debris: "Сміття",
+    laneBroken: "з них впало {n}",
+    laneWhy_work: "кімнати, які хтось замовив: є задача, проект або гілка",
+    laneWhy_machinery: "рев'юери й дочірні кімнати — їх відкриває сам ріг",
+    laneWhy_debris: "ні задачі, ні проекту, ні гілки, і вже не працює — повертатись нема до чого",
+    originDispatch: "з панелі", originReviewer: "рев'юер", originBridge: "з Телеграму",
+    originUnknown: "невідомо ким",
+    colId: "id", colStatus: "статус", colTask: "задача", colModel: "модель", colSteps: "кроки",
+    colPrompt: "промпт", colAnswer: "відповідь", colUpdated: "оновлено", colOpen: "відкрити",
+    colCache: "з кешу, 7д", cacheTip: "частка промпту з кешу провайдера; без кешу: {zero} викликів; причина: {cause}",
+    causeProviderNoCache: "провайдер не дає кешу", causeRigPrefix: "префікс зламали ми", causeReplicaMiss: "промах репліки",
+    colProject: "проект", colOpenN: "відкрито", colDoneN: "закрито", colWhatOpen: "що відкрито",
+    colTier: "рівень", colFirst: "перша модель", colChain: "черга далі",
+    colQueue: "черга", colStarted: "початок", colFor: "триває", colRooms: "кімнат",
+    colLane: "смуга", colKind: "що саме", colUsed: "використано", colResets: "скидається",
+    colReason: "причина", colFailures: "відмов", colTokens: "токенів",
+    unkeyed: "без ключа", partlyKeyed: "{n} без ключа",
+    tokFromGateway: "порахував шлюз, за ключем цієї кімнати",
+    tokFromCanvas: "порахувала канва — у кімнати немає власного ключа, тому шлюз не вміє відділити її",
+    unkeyedWhy: "кімнату створено без власного ключа шлюзу, тому її запитів у журналі витрат не "
+                + "відрізнити від чужих: ціна й відмови по ній невідомі, а не нульові",
+    keysOff: "ціну по кімнатах не запитати: {why}",
+    colServed: "модель, що відповіла", colCalls: "викликів", colAvg: "сер. час", colSpend: "витрати",
+    lcRoomLine: "остання надія: ${usd} · {n} викл. · щабель {rung} · {provider}",
+    colDeny: "заборонено", colWhere: "де", colChecked: "вирішено",
+    daysOld: "дн", noDate: "без дати",
+    colKind: "тип", colDuration: "на скільки",
+    kindLabel_temporal: "часове", kindLabel_structural: "структурне",
+    kindLabel_capability: "спроможність", kindLabel_policy: "рішення", kindLabel_none: "без типу",
+    durUntil: "до {date}", durIndefinite: "безстроково",
+    durRecheck: "безстроково — наступна перевірка {date}",
+    durPolicy: "безстроково — рішення, не вимір",
+    durUnclassified: "без типу — рішення людини",
+    durTemporalOverdue: "минув власний `until` — це мало б зникнути автоматично",
+    durRecheckDue: "перевірку прострочено з {date}",
+    lastCheck: "остання перевірка: {text}",
+    decidedOn: "дата в описі: {date}",
+    cardRunning: "кімнат у роботі", cardRooms: "кімнат на сервері", cardOpen: "відкритих задач",
+    cardDone: "закритих", cardTokens: "промпт-токенів у кімнатах", cardCalls: "викликів за добу",
+    cardFailed: "з них відмов",
+    cardRoomShare: "прив'язано до кімнати", cardRoomShareNone: "немає даних",
+    cardRoomShareWhy: "{room} із {total} запитів шлюзу за добу несуть ключ кімнати (room-*) і можуть бути "
+                      + "приписані певній кімнаті. {bridge} — трафік бриджа з Телеграму: має власний "
+                      + "заголовок з кімнатою й задачею, але не окремий ключ. {healthcheck} — внутрішня "
+                      + "перевірка стану. {other} — майстер-ключ без жодного маркера: сторожові скрипти, "
+                      + "панель та все, для чого кімнати немає. Низька частка — не поломка: більшість "
+                      + "трафіку шлюзу цей механізм ніколи не мав охоплювати.",
+    perTask: "Ціна задачі", perTaskSub: "сума по кімнатах з тим самим тегом",
+    hour: "за годину", day: "за добу", showHour: "показати годину", showDay: "показати добу",
+    showRest: "показати решту", hideRest: "сховати решту",
+    restNote: "решта — image, vision, cheap, critic та інші: існують, але їх дивлять раз на місяць",
+    paidOn: "увімкнено", paidOff: "вимкнено", pins: "піни", noPins: "немає",
+    snapshot: "знімок", minutesAgo: "хв тому", mirror: "дзеркало", justNow: "щойно",
+    noReader: "немає джерела", ceiling: "стеля", floor: "запас", balance: "баланс",
+    spentToday: "витрачено сьогодні", freeBand: "безкоштовна смуга", requestsLeft: "запитів лишилось",
+    ourCaps: "наші межі", stepCost: "межа ціни кроку", 
+    ago: "тому", open: "відкрити", topic: "тема",
+    taskGo: "взяти в роботу", taskGoHint: "створити кімнату по цьому файлу задачі",
+    taskReview: "рев'ю", taskReviewHint: "поставити незалежного рев'ювера на гілку цієї кімнати - " +
+                "його вердикт разом із заявою кімнати відкриває ворота",
+    taskReviewSent: "рев'ювера замовлено - вердикт прийде сам",
+    gateOpen: "ворота відкриті", gateShut: "ворота закриті",
+    checkGreen: "перевірка зелена", checkRed: "перевірка червона", checkUnmeasured: "перевірка не виміряна",
+    roomReviewOf: "рецензує", roomReviewOfHint: "рецензує кімнату {cid}",
+    roomHeld: "тримається", roomHeldHint: "room-outcome-audit тримає цю кімнату: власна смуга " +
+              "«{lane}» зараз недоступна. Спроба {attempts} з {limit} (або до {hours} год), " +
+              "тримається з {since} - відновиться сама, щойно смуга запрацює.",
+    roomGaveUp: "здався", roomGaveUpHint: "room-outcome-audit тримав цю кімнату і здався: власна " +
+                "смуга так і не відповіла в межах ліміту спроб чи часу. Не тримається більше - " +
+                "потрібна людина.",
+    closeBox: "закрити", acceptance: "Приймання", evidence: "Заміри, з яких вона відкрита",
+    settings: "Налаштування", sec_appearance: "Вигляд", save: "зберегти",
+    providers: "Провайдери", providersSub: "звідки беруться безкоштовні токени",
+    provWhere: "ключі й ліміти — на сторінці провайдерів",
+    provIdle: "ще {n} додано в реєстр, але без трафіку",
+    laneIdle: "{n} платних смуг вимкнено — не показані",
+    settingsTab: "налаштування",
+    provEdit: "змінити", provAdd: "додати",
+    provKey: "Ключ", provKeySet: "ключ уже є — введи, щоб замінити", provNoSecret: "ключ не потрібен",
+    provKeyHint: "шифрується публічним ключем шлюзу; у дзеркало відкритим не потрапляє",
+    provCheck: "перевірити", provApply: "застосувати", provCheckFirst: "спершу перевірка",
+    provQueued: "запит поставлено — шлюз забере за ~2 хв і напише результат",
+    provNoKey: "шлюз ще не опублікував публічний ключ — запусти provider-request-carry",
+    provLimitsDoc: "ліміти провайдера", provFlow: "перевірка показує, що змінилось би; застосування пише",
+    colProvider: "провайдер", colCalls: "викликів", colFailedN: "провалів", colOfDay: "від добової",
+    colDayCap: "на добу", colRpm: "запитів/хв",
+    savedLocal: "збережено в цьому браузері", savedBoth: "збережено",
+    sections: "розділи", todoList: "Пункти", changed: "змінено", taskClosed: "закрита",
+    claims: "каже", roomClaims: "Кімната повідомила",
+    roomClaimsHint: "власне слово кімнати через submit_task_outcome_v1 - поруч зі станом, який панель " +
+                    "виводить сама, а не замість нього. Це заявка, а не рішення: до done/ файл " +
+                    "переїжджає лише коли поруч із нею стоїть вердикт рев'ю (merge_allowed).",
+    taskAsk: "Створити кімнату по {task}? Агент прочитає файл задачі і працюватиме за ним.",
+    lanes: "Смуги агента", lanesSub: "заміряно повним запитом з інструментами",
+    tabMain: "Головне", tabRouting: "Маршрутизація", tabHistory: "Історія",
+    routes: "Здоров'я маршрутів", routesSub: "чому модель стоїть там, де стоїть",
+    colRoute: "маршрут", colYield: "відповідає", colBlame: "винен сам", colFactor: "множник",
+    colCeiling: "стеля входу", colRest: "відпочинок", colWhy: "з чого",
+    ours: "наші збої", oursNote: "не дійшли до провайдера — це наше: {day} за добу, {win} за вікно",
+    restingNow: "відпочивають: {n}", answeringAll: "відповідають на все: {n} з {all}",
+    healthCalm: "нічого не зламано — цікава колонка тут «відповідає»",
+    healthWindows: "вікно {fast} хв, доба {slow} год, мінімум спроб {min}, поріг поломки {floor}",
+    healthAge: "заміряно {n} хв тому", showKinds: "з чого", restUntil: "до {at}",
+    purposes: "Запити за призначенням", purpose_work: "робота", purpose_liveness: "живучість",
+    purpose_bench: "бенчмарк",
+    tabEmpty: "на цій вкладці зараз нічого немає — джерела відповіли порожнім",
+    laneNone: "заміри ще не робились", laneChosen: "вибрана", laneFloors: "поріг якості",
+    lanePaused: "Смуги вичерпані.", laneResumes: "Ліміт скинеться через {min} хв — і робота піде далі сама.",
+    colLane: "смуга", colVerdict: "вердикт", colAnswerIn: "відповідь", colModel: "модель",
+    colDetail: "що саме", v_ok: "викликала інструмент", v_slow: "повільно", v_prose: "текстом замість виклику",
+    v_garbage: "не текст", v_dead: "не відповіла", v_undefined: "—",
+    throughput: "Пропускна здатність", throughputSub: "за останні 1, 7 і 30 днів",
+    tpWin1: "1 д", tpWin7: "7 д", tpWin30: "30 д",
+    tpMetric: "показник", tpMerged: "Задач злито",
+    tpMergedWhy: "рішення панелі зі станом merged (reviews/*.decision.result) за {win}",
+    tpDoneCommits: "· з них коміт у done/", tpDoneCommitsWhy: "коміти \"merged, task moved to done/\" за {win} — перевірка навпаки",
+    tpRoomsStarted: "Кімнат запущено", tpRoomsStartedWhy: "rig-autodispatch: \"dispatched: room\" у журналі за {win}",
+    tpRoomsStartedActions: "· з них у actions.log панелі", tpRoomsStartedActionsWhy: "actions.log: дispatch з 'ok': True за {win}",
+    tpOutcomes: "Кімнати: із комітами проти порожніх",
+    tpOutcomesWhy: "room-outcome-audit told+retried за {win}, за kind",
+    tpEmpty: "порожньо", tpCommitted: "коміти без опису", tpUnknownKind: "невідомо",
+    tpReplaced: "замінено (збій доріжки)", tpReplacedWhy: "room-outcome-audit: replaced-мітки за {win} — збій доріжки, окремо",
+    tpDispatchToMerge: "Диспетч→злиття, медіана",
+    tpDispatchToMergeWhy: "медіана хвилин від dispatch до merged за {win}, з {matched} із {of} задач",
+    tpFixRounds: "Кіл виправлень/задачу", tpFixRoundsWhy: "медіана auto_fix_rounds за {win}, з {matched} із {of} задач",
+    tpCallsRefusals: "Виклики/відмови на задачу",
+    tpCallsRefusalsWhy: "сума calls/refusals dash_rooms() за {win}, з {matched} із {of} задач",
+    tpIdle: "Простій доріжок за 24 год",
+    tpIdleWhy: "години, коли \"lanes in use\" < {max} при \"eligible\" > 0 (журнал rig-autodispatch)",
+    tpUnmeasured: "не вимірюється", tpMinutes: "{n} хв", tpHours: "{n} год", tpNone: "—",
+    tpProjects: "За проектом",
+  },
+  en: {
+    notices: "Notices", noticesSub: "everything rig-notify recorded on every host - with or without Telegram",
+    noticesNone: "no notices yet", noticesUnread: "unread: {n}", noticesMark: "mark all read",
+    noticesAllRead: "all read", noticesHighest: "highest", noticesNewest: "newest",
+    noticesMore: "{n} more", noticesMarkShown: "mark shown read", noticesMarkOne: "read",
+    noticesAnyHost: "all hosts", noticesAnyCategory: "all categories", noticesAnySeverity: "any severity",
+    noticesUnreadOnly: "unread only",
+    noticesMarkAllConfirm: "Mark all {n} unread notices read? This cannot be undone - there is no mark-unread.",
+    noticeOpenRoom: "open the room", noticeOpenTask: "open task {task}",
+    noticesCount: "{n} in all, folded by text", noticesTimes: "x{n}", noticesSources: "files",
+    tg_sent: "Telegram: sent", tg_off: "Telegram: switched off", tg_notconfigured: "Telegram not configured",
+    tg_held: "Telegram: held as a repeat", tg_duplicate: "Telegram: the same text just went out",
+    tg_queued: "Telegram: waiting for quiet hours to end", tg_failed: "Telegram: not delivered",
+    tg_pending: "Telegram: still deciding", tg_ntfy: "ntfy: posted", tg_ntfyfailed: "ntfy: not delivered",
+    tg_muted: "Telegram: muted for this category",
+    cards: "Totals", history: "A day", historySub: "calls and failures by hour",
+    rooms: "Rooms", roomsSub: "what the canvas holds right now",
+    roomsCountUnit: "rooms",
+    tasks: "Tasks", tasksSub: "open files in docs/TASKS, closed in done/",
+    tasksOpenTree: "the full task tree, and how they relate &rarr; /projects",
+    queues: "Model queues", limits: "Limits", limitsSub: "paid lanes and our own ceilings",
+    failures: "Failures by reason", failuresSub: "from error_class in the spend log",
+    services: "Services today", servicesSub: "our own count against the policy's ceiling",
+    demos: "Demos", demosSub: "raised on demand, sources untouched",
+    demoUp: "raise", demoDown: "take down", demoOpen: "open", demoRaised: "up",
+    demoName: "name", demoWhere: "from",
+    demoAfterRaise: "the address appears once it is up", demoIdle: "not up",
+    demoNone: "no directory with an index.html found", demoAsk: "Raise demo {name} from {subdir}?",
+    demoAskDown: "Take demo {name} down?", demoDone: "done: {url}", demoFail: "failed: {e}",
+    roomRun: "continue", roomDelete: "delete", roomStop: "stop",
+    roomAskStop: "Cancel the request in flight and put the room on pause. What it has done stays; `continue` starts it again.",
+    ownTree: "own worktree", shared: "shared mirror",
+    sharedWhy: "this room edits the mirror directly - a second room in the same directory overwrites its edits",
+    roomAskRun: "Continue room {cid}? It resumes from where it stopped.",
+    roomAskDelete: "Delete room {cid}? The record goes from the server; the branch, the task file and the Telegram topic stay.",
+    // a-room-that-runs-out-of-steps-can-be-given-more
+    roomContinueSteps: "continue +N steps", roomRequeue: "back to the queue", roomAbandon: "delete (out of steps)",
+    roomAskContinueSteps: "How many more steps to ask for? (every run gets a full fresh budget regardless)",
+    roomAskContinue: "Continue room {cid}? Sends a message to finish from where it stopped - the canvas has no way to raise the step ceiling itself, so the run gets a full fresh budget.",
+    roomAskRequeue: "Hand task {cid} back to the queue? The room is removed, the branch stays, the project is freed - the dispatcher will take the task again.",
+    roomAskAbandon: "Delete room {cid} and give up on the task? The project is freed; the branch stays as it is.",
+    colService: "service", colCap: "a day", colUsedShare: "used", colServedAs: "named as",
+    countedByUs: "counted by us - the service publishes no quota", noCap: "no daily ceiling",
+    paidLane: "paid", freeLane: "free",
+    usage: "Spend and activity", policy: "Policy",
+    review: "review changes", dash: "dashboard", canvas: "canvas", code: "code",
+    updated: "updated", none: "—", noRooms: "no rooms", noData: "no data",
+    // rig-panel-90: what a room is, and what became of it.
+    colBecame: "what happened",
+    verdict_alive: "alive", verdict_paused: "paused", verdict_retrying: "being retried",
+    verdict_stranded: "stranded — needs a person", verdict_failed: "failed",
+    verdict_merged: "merged", verdict_mergeable: "cleared to merge", verdict_done: "reported done",
+    verdict_finished: "stopped", verdict_unknown: "unknown",
+    verdict_confirm: "needs a decision",
+    failFinal: "retrying will not help", failRetry: "worth another try",
+    failUnread: "cause could not be read",
+    failFinalWhy: "the canvas classified its own error as not retryable",
+    rawStatusWhy: "the canvas's own word — everything else in this column is this panel reading it",
+    lane_work: "Work", lane_machinery: "Machinery", lane_debris: "Debris",
+    laneBroken: "{n} of them failed",
+    laneWhy_work: "rooms somebody asked for: a task, a project or a branch names them",
+    laneWhy_machinery: "reviewers and child rooms — the rig opens these itself",
+    laneWhy_debris: "no task, no project, no branch, and stopped — nothing to come back to",
+    originDispatch: "panel dispatch", originReviewer: "reviewer", originBridge: "Telegram",
+    originUnknown: "nobody knows",
+    colId: "id", colStatus: "status", colTask: "task", colModel: "model", colSteps: "steps",
+    colPrompt: "prompt", colAnswer: "answer", colUpdated: "updated", colOpen: "open",
+    colCache: "cached, 7d", cacheTip: "share of the prompt served from the provider's cache; no cache on {zero} of calls; cause: {cause}",
+    causeProviderNoCache: "the provider gives no cache", causeRigPrefix: "the rig broke the prefix", causeReplicaMiss: "a replica miss",
+    colProject: "project", colOpenN: "open", colDoneN: "closed", colWhatOpen: "what is open",
+    colTier: "tier", colFirst: "first model", colChain: "queue behind it",
+    colQueue: "queue", colStarted: "started", colFor: "running for", colRooms: "rooms",
+    colLane: "lane", colKind: "what", colUsed: "used", colResets: "resets",
+    colReason: "reason", colFailures: "failures", colTokens: "tokens",
+    unkeyed: "no key", partlyKeyed: "{n} with no key",
+    tokFromGateway: "counted by the gateway, under this room's own key",
+    tokFromCanvas: "counted by the canvas - the room has no key of its own, so the gateway cannot "
+                   + "tell its traffic from anybody else's",
+    unkeyedWhy: "this room was started without a gateway key of its own, so its requests cannot be "
+                + "told from anybody else's in the spend log: its cost and its refusals are unknown, "
+                + "not zero",
+    keysOff: "cost per room could not be asked for: {why}",
+    colServed: "model that answered", colCalls: "calls", colAvg: "avg", colSpend: "spend",
+    lcRoomLine: "last chance: ${usd} · {n} calls · rung {rung} · {provider}",
+    colDeny: "denied", colWhere: "where", colChecked: "decided",
+    daysOld: "d ago", noDate: "no date",
+    colKind: "kind", colDuration: "for how long",
+    kindLabel_temporal: "temporal", kindLabel_structural: "structural",
+    kindLabel_capability: "capability", kindLabel_policy: "policy", kindLabel_none: "unclassified",
+    durUntil: "until {date}", durIndefinite: "indefinite",
+    durRecheck: "indefinite — next check {date}",
+    durPolicy: "indefinite — a decision, not a measurement",
+    durUnclassified: "unclassified — needs a human decision",
+    durTemporalOverdue: "past its own `until` — this should already have lifted automatically",
+    durRecheckDue: "a recheck has been due since {date}",
+    lastCheck: "last check: {text}",
+    decidedOn: "dated in its own reason: {date}",
+    cardRunning: "rooms working", cardRooms: "rooms on the server", cardOpen: "open tasks",
+    cardDone: "closed", cardTokens: "prompt tokens in rooms", cardCalls: "gateway calls a day",
+    cardFailed: "of those failed",
+    cardRoomShare: "room-attributed", cardRoomShareNone: "no data",
+    cardRoomShareWhy: "{room} of {total} gateway calls today carry a room key (room-*) and can be traced "
+                      + "to one room. {bridge} are the Telegram bridge's own traffic: it carries a header "
+                      + "naming the room and task but no key of its own. {healthcheck} is the internal "
+                      + "liveness probe. {other} is the master key with no marker at all - watchdogs, the "
+                      + "panel, and everything this mechanism was never built to cover. A low share is "
+                      + "not a bug: most gateway traffic was never meant to be room-attributed.",
+    perTask: "Cost per task", perTaskSub: "summed over rooms with the same tag",
+    hour: "last hour", day: "last day", showHour: "show the hour", showDay: "show the day",
+    showRest: "show the rest", hideRest: "hide the rest",
+    restNote: "the rest - image, vision, cheap, critic and others: real, but read once a month",
+    paidOn: "on", paidOff: "off", pins: "pins", noPins: "none",
+    snapshot: "snapshot", minutesAgo: "min ago", mirror: "mirror", justNow: "just now",
+    noReader: "no source", ceiling: "ceiling", floor: "reserve", balance: "balance",
+    spentToday: "spent today", freeBand: "free band", requestsLeft: "requests left",
+    ourCaps: "our ceilings", stepCost: "step cost limit", 
+    ago: "ago", open: "open", topic: "topic",
+    taskGo: "start work", taskGoHint: "create a room from this task file",
+    taskReview: "review", taskReviewHint: "put an independent reviewer on this room's branch - its " +
+                "verdict, together with the room's own claim, is what opens the gate",
+    taskReviewSent: "reviewer asked for - the verdict arrives by itself",
+    gateOpen: "gate open", gateShut: "gate shut",
+    checkGreen: "check green", checkRed: "check red", checkUnmeasured: "check unmeasured",
+    roomReviewOf: "reviews", roomReviewOfHint: "reviews room {cid}",
+    roomHeld: "held", roomHeldHint: "room-outcome-audit is holding this room: its own lane " +
+              "({lane}) is unusable right now. Attempt {attempts} of {limit} (or up to {hours} h), " +
+              "held since {since} - resumes on its own once the lane answers.",
+    roomGaveUp: "gave up", roomGaveUpHint: "room-outcome-audit held this room and gave up: its own " +
+                "lane never came back inside the attempt or time bound. No longer held - this one " +
+                "needs a person.",
+    closeBox: "close", acceptance: "Acceptance", evidence: "The measurement that opened it",
+    settings: "Settings", sec_appearance: "Appearance", save: "save",
+    providers: "Providers", providersSub: "where the free tokens come from",
+    provWhere: "keys and limits live on the providers page",
+    provIdle: "{n} more are in the registry with no traffic",
+    laneIdle: "{n} paid lanes are off and not shown",
+    settingsTab: "settings",
+    provEdit: "change", provAdd: "add",
+    provKey: "Key", provKeySet: "a key is already set - type to replace it", provNoSecret: "no key needed",
+    provKeyHint: "encrypted to the gateway's public key; it never reaches the mirror in the open",
+    provCheck: "check", provApply: "apply", provCheckFirst: "check it first",
+    provQueued: "queued - the gateway picks it up within two minutes and writes a result",
+    provNoKey: "the gateway has not published its public key yet - run provider-request-carry",
+    provLimitsDoc: "the provider's limits", provFlow: "check shows what would change; apply writes it",
+    colProvider: "provider", colCalls: "calls", colFailedN: "failed", colOfDay: "of the day",
+    colDayCap: "per day", colRpm: "requests/min",
+    savedLocal: "saved in this browser", savedBoth: "saved",
+    sections: "sections", todoList: "Items", changed: "changed", taskClosed: "closed",
+    claims: "says", roomClaims: "The room reported",
+    roomClaimsHint: "the room's own word through submit_task_outcome_v1 - beside the status this page " +
+                    "infers, not instead of it. A claim is not a decision: the file reaches done/ only " +
+                    "when a review verdict (merge_allowed) stands beside it.",
+    taskAsk: "Start a room on {task}? The agent reads the task file and works from it.",
+    lanes: "Agent lanes", lanesSub: "measured with a full-size request and tools offered",
+    tabMain: "Main", tabRouting: "Routing", tabHistory: "History",
+    routes: "Route health", routesSub: "why a model sits where it sits in the queue",
+    colRoute: "route", colYield: "answers", colBlame: "its own fault", colFactor: "factor",
+    colCeiling: "input ceiling", colRest: "resting", colWhy: "of what",
+    ours: "our own failures", oursNote: "never reached a provider - ours: {day} today, {win} in the window",
+    restingNow: "resting: {n}", answeringAll: "answering everything: {n} of {all}",
+    healthCalm: "nothing is broken - the column worth reading here is what answers",
+    healthWindows: "window {fast} min, day {slow} h, minimum attempts {min}, broken floor {floor}",
+    healthAge: "measured {n} min ago", showKinds: "of what", restUntil: "until {at}",
+    purposes: "Requests by purpose", purpose_work: "work", purpose_liveness: "liveness",
+    purpose_bench: "bench",
+    tabEmpty: "nothing on this tab at the moment - its sources answered empty",
+    laneNone: "not measured yet", laneChosen: "chosen", laneFloors: "quality floor",
+    lanePaused: "The lanes are spent.", laneResumes: "The allowance resets in {min} min - it continues by itself.",
+    colLane: "lane", colVerdict: "verdict", colAnswerIn: "answered in", colModel: "model",
+    colDetail: "what exactly", v_ok: "called the tool", v_slow: "slow", v_prose: "tool call as text",
+    v_garbage: "not text", v_dead: "no answer", v_undefined: "—",
+    throughput: "Throughput", throughputSub: "over the last 1, 7 and 30 days",
+    tpWin1: "1d", tpWin7: "7d", tpWin30: "30d",
+    tpMetric: "metric", tpMerged: "Tasks merged",
+    tpMergedWhy: "panel decisions with state merged (reviews/*.decision.result) over {win}",
+    tpDoneCommits: "· of which a done/ commit", tpDoneCommitsWhy: "\"merged, task moved to done/\" commits over {win} - the cross-check",
+    tpRoomsStarted: "Rooms started", tpRoomsStartedWhy: "rig-autodispatch: \"dispatched: room\" in the journal over {win}",
+    tpRoomsStartedActions: "· of which in the panel's actions.log", tpRoomsStartedActionsWhy: "actions.log: dispatch with 'ok': True over {win}",
+    tpOutcomes: "Rooms: ended with commits vs. empty",
+    tpOutcomesWhy: "room-outcome-audit told+retried over {win}, by kind",
+    tpEmpty: "empty", tpCommitted: "committed, no writeup", tpUnknownKind: "unknown",
+    tpReplaced: "replaced (lane failure)", tpReplacedWhy: "room-outcome-audit: replaced marks over {win} - a lane failure, counted apart",
+    tpDispatchToMerge: "Dispatch-to-merge, median",
+    tpDispatchToMergeWhy: "median minutes from dispatch to merged over {win}, {matched} of {of} tasks matched",
+    tpFixRounds: "Fix rounds/task", tpFixRoundsWhy: "median auto_fix_rounds over {win}, {matched} of {of} tasks matched",
+    tpCallsRefusals: "Calls/refusals per task",
+    tpCallsRefusalsWhy: "sum of dash_rooms()'s calls/refusals over {win}, {matched} of {of} tasks matched",
+    tpIdle: "Lanes idle hours (24h)",
+    tpIdleWhy: "hours where \"lanes in use\" < {max} while \"eligible\" > 0 (rig-autodispatch's journal)",
+    tpUnmeasured: "unmeasured", tpMinutes: "{n} min", tpHours: "{n} h", tpNone: "—",
+    tpProjects: "By project",
+  }
+});
+
+// ---------------------------------------------------------------- tabs
+//
+// Measured before this split: fourteen blocks, 7 569px of document on a 1280x720 desktop - ten and a
+// half screens, seventeen on a phone - and one refresh fetched eight endpoints whether or not anybody
+// could see the blocks behind them. The two tallest are `policy` (1 524px) and `usage` (1 037px), and
+// `policy` and `catalogue` are the two slowest endpoints, behind blocks that are read about once a week.
+//
+// `needs` is what the tab fetches. It is the point of the change: sitting on `main` all day costs four
+// requests a minute instead of eight, and the two slow ones are only fetched when somebody asks for
+// them by opening the tab.
+const TAB_SPECS = [
+  {name: "main", label: "tabMain",
+   blocks: ["throughput", "notices", "lanes", "cards", "rooms", "tasks", "limits"],
+   needs: ["health", "throughput", "notices", "rooms", "tasks", "usage"]},
+  // Where a request goes and what serves it: the chains, the providers behind them, the day's
+  // allowances, the models the policy refuses, and the demos this host serves over HTTP.
+  {name: "routing", label: "tabRouting",
+   blocks: ["routes", "queues", "providers", "services", "policy", "demos"],
+   needs: ["routes", "queues", "providers", "usage", "policy", "catalogue", "demos"]},
+  {name: "history", label: "tabHistory",
+   blocks: ["history", "usage", "failures"],
+   needs: ["usage"]},
+];
+
+// rig-panel-70: the same one gate, read out of the document by panel.js. The blocks and the fetches
+// come out together - a hidden block that still costs a request is the exact bug the `needs` list
+// above exists to prevent - and a tab left with nothing on it is not rendered at all, so no tab whose
+// backing routes are dormant ever reaches the strip. Two names, because `rooms` and `tasks` happen to
+// be both a block and an endpoint.
+const ROOM_BLOCKS = ["rooms", "tasks"];
+const TABS = (ROOMS_ON ? TAB_SPECS : TAB_SPECS.map(tab => ({
+  name: tab.name, label: tab.label,
+  blocks: tab.blocks.filter(block => ROOM_BLOCKS.indexOf(block) < 0),
+  needs: tab.needs.filter(block => ROOM_BLOCKS.indexOf(block) < 0),
+}))).filter(tab => tab.blocks.length > 0);
+
+const tabNow = () => {
+  const said = urlNow().get("tab");
+  return TABS.filter(tab => tab.name === said).length ? said : TABS[0].name;
+};
+const tabSpec = () => TABS.filter(tab => tab.name === tabNow())[0];
+const onTab = block => tabSpec().blocks.indexOf(block) >= 0;
+
+function drawTabs(){
+  const here = tabNow();
+  $("tabs").innerHTML = TABS.map(tab =>
+    "<button type=button data-tab='" + esc(tab.name) + "'" +
+    (tab.name === here ? " class=on" : "") + " aria-pressed=" + (tab.name === here) + ">" +
+    esc(t(tab.label)) + (tab.blocks.indexOf("notices") >= 0
+      ? " <span id=nbadge class=pill style='display:none;background:var(--bad,#c33);color:#fff'></span>" : "") +
+    "</button>").join("");
+  noticeBadge();
+  $("tabs").querySelectorAll("[data-tab]").forEach(button => {
+    button.onclick = () => {
+      if(button.dataset.tab === tabNow()) return;
+      urlPut("tab", button.dataset.tab);
+      // The blocks of the tab being left keep their last content; nothing is fetched for them again.
+      window.scrollTo(0, 0);
+      boot();
+    };
+  });
+  document.querySelectorAll("main section[data-block]").forEach(section => {
+    section.style.display = onTab(section.dataset.block) ? "" : "none";
+  });
+  // The lane-pause banner belongs to the lanes block, which lives on one tab.
+  $("pausebar").style.display = onTab("lanes") ? "" : "none";
+}
+
+// A block has something to show when it drew one of the things it exists to draw: a table, the chart,
+// a total, a health item. A block that managed only a line of prose - "даних немає" - has an empty
+// state rather than content, and counting that as content is why an empty tab said nothing the first
+// time this was measured: three blocks each explaining themselves separately.
+const blockDrew = block => {
+  const box = $(block);
+  return !!box && !!box.querySelector("table.rt, .chart, .card, .item");
+};
+
+// Said once for the tab, and only after every draw on it has settled - a block still waiting on its
+// endpoint is not an empty block.
+function sayIfEmpty(){
+  const drew = tabSpec().blocks.filter(blockDrew);
+  $("tabempty").textContent = drew.length ? "" : t("tabEmpty");
+}
+
+// This one takes an ISO stamp; the review page's takes epoch seconds, which is why `ago` is the one
+// helper that stayed on the page rather than moving into panel.js.
+function ago(stamp){
+  if(!stamp) return t("none");
+  const secs = Math.max(0, (Date.now() - Date.parse(stamp)) / 1000);
+  return secs < 90 ? t("justNow") : span(secs);
+}
+
+// Resuming makes sense where the run stopped short. A finished room is not resumed - it is
+// re-dispatched with a new brief, which is a different decision and belongs elsewhere.
+const RESUMABLE = ['error', 'stuck', 'idle', 'paused'];
+
+const statusPill = s => {
+  const cls = s === "running" ? "run" : (s === "error" || s === "stuck" ? "err"
+            : (s === "finished" ? "" : "wait"));
+  return "<span class='pill " + cls + "'>" + esc(s) + "</span>";
+};
+
+function onLang(){
+  applyLang();
+  drawTabs();
+  boot();
+}
+
+function applyLang(){
+  document.documentElement.lang = lang;
+  const heads = {"h-throughput": ["throughput", "throughputSub"],
+                 "h-notices": ["notices", "noticesSub"], "h-cards": ["cards", ""],
+                 "h-history": ["history", "historySub"], "h-rooms": ["rooms", "roomsSub"],
+                 "h-tasks": ["tasks", "tasksSub"], "h-queues": ["queues", ""],
+                 "h-providers": ["providers", "providersSub"],
+                 "h-limits": ["limits", "limitsSub"], "h-failures": ["failures", "failuresSub"],
+                 "h-usage": ["usage", ""], "h-policy": ["policy", ""],
+                 "h-services": ["services", "servicesSub"],
+                 "h-demos": ["demos", "demosSub"], "h-lanes": ["lanes", "lanesSub"],
+                 "h-routes": ["routes", "routesSub"]};
+  for(const id in heads){
+    const [title, sub] = heads[id];
+    $(id).innerHTML = t(title) + (sub ? " <span id='" + id + "-sub'>" + t(sub) + "</span>"
+                                      : " <span id='" + id + "-sub'></span>");
+  }
+}
+
+// ---------------------------------------------------------------- blocks
+
+// rig-panel-2026-09-24: the notices inbox. One row per host and text-shape, newest first; the badge on
+// the tab is the unread count. rig-panel-2026-09-24: the notices block folds and pages - folded by default
+// to one summary line (remembered per browser), paged by the server, filtered by host, category, severity
+// and "unread only"; "read" per row, "mark shown read", and "mark all read".
+let NOTICE_UNREAD = 0;
+const NOTICE_VIEW = {rows: [], host: "", category: "", severity: "", unread: false};
+const noticesOpen = () => localStorage.getItem("noticesOpen") === "1";
+
+function noticeBadge(){
+  const badge = $("nbadge");
+  if(!badge) return;
+  badge.textContent = NOTICE_UNREAD ? String(NOTICE_UNREAD) : "";
+  badge.style.display = NOTICE_UNREAD ? "" : "none";
+}
+
+const noticeSev = r => (r.severity === "urgent" || r.severity === "critical") ? "bad"
+                                                                              : (r.severity === "test" ? "ok" : "old");
+
+function noticeTg(r){
+  const key = "tg_" + String(r.telegram || "pending").replace(/[^a-z]/g, "");
+  const said = t(key);
+  return (said === key ? String(r.telegram || "") : said) + (r.telegram_detail ? " (" + r.telegram_detail + ")" : "");
+}
+
+function noticeHead(r){
+  return "<b>" + esc(r.host) + "</b> · " + esc(r.source) + (r.category ? " · " + esc(r.category) : "") +
+    (r.severity === "critical" ? " · <b>critical</b>" : "") + " · " + esc(ago(r.iso)) +
+    (r.count > 1 ? " · " + esc(t("noticesTimes", {n: r.count})) : "");
+}
+
+// rig-panel-2026-09-27 follow-up: notice_groups() (Python) already confirmed `r.cid`/`r.task` name a
+// room or a task that really exists - this only chooses which one link to show, room winning when a
+// notice somehow carries both (a notice that names a room is about that room first).
+function noticeLink(r){
+  if(r.cid) return " · <a href='/task?cid=" + encodeURIComponent(r.cid) + "'>" + esc(t("noticeOpenRoom")) + "</a>";
+  if(r.task) return " · <a href='/projects'>" + esc(t("noticeOpenTask", {task: r.task})) + "</a>";
+  return "";
+}
+
+function noticeRow(r){
+  return "<div class='item " + noticeSev(r) + "' style='display:block;margin:0 0 6px;" +
+    (r.unread ? "border-left:3px solid var(--bad,#c33);padding-left:8px" : "opacity:.85") + "'>" +
+    noticeHead(r) + noticeLink(r) + " · <span class=sub>" + esc(noticeTg(r)) + "</span>" +
+    (r.unread ? " <button type=button data-nread='" + esc(r.key) + "'>" + esc(t("noticesMarkOne")) + "</button>" : "") +
+    "<div style='white-space:pre-wrap;word-break:break-word;margin-top:3px'>" + esc(r.text) + "</div></div>";
+}
+
+function noticeQuery(offset, limit){
+  const view = NOTICE_VIEW;
+  const params = new URLSearchParams({limit: String(limit), offset: String(offset)});
+  if(view.host) params.set("host", view.host);
+  if(view.category) params.set("category", view.category);
+  if(view.severity) params.set("severity", view.severity);
+  if(view.unread) params.set("unread", "1");
+  return "/api/dash/notices?" + params.toString();
+}
+
+function noticeSelect(name, values, anyKey){
+  return "<select data-nfilter='" + name + "'><option value=''>" + esc(t(anyKey)) + "</option>" +
+    (values || []).map(v => "<option" + (NOTICE_VIEW[name] === v ? " selected" : "") + ">" + esc(v) + "</option>").join("") +
+    "</select>";
+}
+
+async function drawNotices(more){
+  const open = noticesOpen();
+  const offset = more ? NOTICE_VIEW.rows.length : 0;
+  // A refresh keeps as many rows as are already on screen; "more" asks for the next page.
+  const limit = more ? 20 : Math.min(100, Math.max(20, NOTICE_VIEW.rows.length));
+  const data = await get(noticeQuery(offset, limit));
+  NOTICE_UNREAD = data.unread || 0;
+  noticeBadge();
+  NOTICE_VIEW.rows = more ? NOTICE_VIEW.rows.concat(data.notices || []) : (data.notices || []);
+  const s = data.summary || {};
+  // rig-panel-2026-09-29-nested-clickable-rows-trigger-the-wrong-action: "mark all read" used to sit
+  // inline inside the same clickable div that toggles this block open/closed - live, on the real
+  // panel, an expand-click landed on it instead and read-marked ~212 real notices with no way back.
+  // The button is now a sibling of the toggle, in its own `.noticesHead` flex row (own hit area, own
+  // right-aligned slot), never inside `#noticesToggle` at all - and it asks before it acts, since it
+  // just proved it can fire by accident with real, irreversible consequences.
+  const line = "<div class=noticesHead>" +
+    "<div class=sub id=noticesToggle role=button tabindex=0 aria-expanded=" + open +
+      " style='cursor:pointer'>" + (open ? "▾ " : "▸ ") +
+      (s.unread ? "<b>" + esc(t("noticesUnread", {n: s.unread})) + "</b>" : esc(t("noticesAllRead"))) +
+      (s.highest ? " · " + esc(t("noticesHighest")) + " <b>" + esc(s.highest) + "</b>" : "") +
+      (s.newest_iso ? " · " + esc(t("noticesNewest")) + " " + esc(ago(s.newest_iso)) : "") +
+      " · " + esc(t("noticesCount", {n: data.total || 0})) + "</div>" +
+    (s.unread ? "<button type=button id=noticesMark class=noticesMarkBtn>" + esc(t("noticesMark")) + "</button>" : "") +
+    "</div>";
+  let body = "";
+  if(!open){
+    // Folded: an unread critical notice still shows its one line.
+    body = (s.critical_unread || []).map(r => "<div class='item bad' style='display:block;margin:0 0 4px'>" +
+      noticeHead(r) + " · " + esc(String(r.text || "").split("\n")[0].slice(0, 160)) + "</div>").join("");
+  } else {
+    const f = data.facets || {};
+    const filters = "<div class=sub style='margin:0 0 8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'>" +
+      noticeSelect("host", f.host, "noticesAnyHost") + noticeSelect("category", f.category, "noticesAnyCategory") +
+      noticeSelect("severity", f.severity, "noticesAnySeverity") +
+      "<label><input type=checkbox id=noticesUnreadOnly" + (NOTICE_VIEW.unread ? " checked" : "") + "> " +
+      esc(t("noticesUnreadOnly")) + "</label></div>";
+    const rows = NOTICE_VIEW.rows;
+    const left = Math.max(0, (data.matched || 0) - rows.length);
+    const shownUnread = rows.filter(r => r.unread).length;
+    const foot = "<div class=sub style='margin-top:6px;display:flex;gap:6px;flex-wrap:wrap'>" +
+      (left ? "<button type=button id=noticesMore>" + esc(t("noticesMore", {n: left})) + "</button>" : "") +
+      (shownUnread ? "<button type=button id=noticesMarkShown>" + esc(t("noticesMarkShown")) + "</button>" : "") +
+      "</div>";
+    const files = (data.sources || []).map(src =>
+      esc(String(src.file).split("/").pop()) + " " + esc(Math.round(src.minutes)) + t("uMin")).join(", ");
+    body = filters + (rows.length ? rows.map(noticeRow).join("") : "<div class=sub>" + esc(t("noticesNone")) + "</div>") +
+      foot + (files ? "<div class=sub style='margin-top:6px'>" + esc(t("noticesSources")) + ": " + files + "</div>" : "");
+  }
+  $("notices").innerHTML = line + body;
+  const toggle = $("noticesToggle");
+  const flip = event => {
+    if(event && event.target && event.target.tagName === "BUTTON") return;
+    localStorage.setItem("noticesOpen", noticesOpen() ? "0" : "1");
+    drawNotices();
+  };
+  toggle.onclick = flip;
+  toggle.onkeydown = event => { if(event.key === "Enter" || event.key === " ") { event.preventDefault(); flip(); } };
+  const markRead = async body => { await post("/api/dash/notices", Object.assign({action: "read"}, body)); await drawNotices(); };
+  const all = $("noticesMark");
+  // rig-panel-2026-09-29-nested-clickable-rows-trigger-the-wrong-action: this button just proved,
+  // live, that it can fire by accident (see the comment above `line`) - a lightweight confirm (the
+  // same `ask()` dialog every other real action on the panel uses, not a second click and not a
+  // browser `confirm()`) is cheap for something with no undo.
+  if(all) all.onclick = async () => {
+    const ok = await ask({action: t("noticesMark"), danger: true,
+      what: t("noticesMarkAllConfirm", {n: s.unread || 0})});
+    if(!ok) return;
+    all.disabled = true; markRead({all: true});
+  };
+  const shown = $("noticesMarkShown");
+  if(shown) shown.onclick = () => { shown.disabled = true;
+    markRead({keys: NOTICE_VIEW.rows.filter(r => r.unread).map(r => r.key)}); };
+  const moreButton = $("noticesMore");
+  if(moreButton) moreButton.onclick = () => { moreButton.disabled = true; drawNotices(true); };
+  $("notices").querySelectorAll("[data-nread]").forEach(button => {
+    button.onclick = () => { button.disabled = true; markRead({keys: [button.dataset.nread]}); };
+  });
+  $("notices").querySelectorAll("[data-nfilter]").forEach(select => {
+    select.onchange = () => { NOTICE_VIEW[select.dataset.nfilter] = select.value; NOTICE_VIEW.rows = []; drawNotices(); };
+  });
+  const onlyUnread = $("noticesUnreadOnly");
+  if(onlyUnread) onlyUnread.onchange = () => { NOTICE_VIEW.unread = onlyUnread.checked; NOTICE_VIEW.rows = []; drawNotices(); };
+  return data;
+}
+
+// rig-panel-2026-09-28-the-dashboard-shows-throughput: "Пропускна здатність" - dash_throughput()'s own
+// numbers, over the last 1/7/30 days. Every cell's `title=` names its own window and source; a figure
+// `dash_throughput()` could not measure (`null`) reads as "—" (`num()`'s own null case already does
+// this for a plain count) plus, where the reason is not obvious from the label alone, the server's own
+// sentence appended after an em-dash.
+async function drawThroughput(){
+  const data = await get("/api/dash/throughput");
+  const wins = data.windows_days || [1, 7, 30];
+  const winLabel = d => (d === 1 ? t("tpWin1") : (d === 7 ? t("tpWin7") : t("tpWin30")));
+  const winOf = d => (data.by_window || {})[String(d)] || {};
+  const isNone = v => v === null || v === undefined;
+
+  const cell = (v, why, fmt) => "<td class=num title='" + esc(why) + "'>" +
+    (isNone(v) ? t("tpNone") : (fmt ? fmt(v) : num(v))) + "</td>";
+  const metricRow = (label, sub, get1, whyKey, extra) => ["<td" + (sub ? " class=sub" : "") + ">" +
+    esc(t(label)) + "</td>"].concat(wins.map(d => {
+      const w = winOf(d);
+      const why = t(whyKey, Object.assign({win: winLabel(d)}, (extra ? extra(w) : {})));
+      return cell(get1(w), why);
+    }));
+
+  const rows = [];
+  rows.push(metricRow("tpMerged", false, w => (w.merged || {}).decisions, "tpMergedWhy"));
+  rows.push(metricRow("tpDoneCommits", true, w => (w.merged || {}).done_commits, "tpDoneCommitsWhy"));
+  rows.push(metricRow("tpRoomsStarted", false, w => (w.rooms_started || {}).journal, "tpRoomsStartedWhy"));
+  rows.push(metricRow("tpRoomsStartedActions", true, w => (w.rooms_started || {}).actions_log,
+    "tpRoomsStartedActionsWhy"));
+  const outcome = (label, key, whyKey) => metricRow(label, false,
+    w => (w.outcomes ? w.outcomes[key] : null), whyKey);
+  rows.push(outcome("tpEmpty", "empty", "tpOutcomesWhy"));
+  rows.push(outcome("tpCommitted", "committed_no_writeup", "tpOutcomesWhy"));
+  rows.push(outcome("tpUnknownKind", "unknown", "tpOutcomesWhy"));
+  rows.push(outcome("tpReplaced", "replaced", "tpReplacedWhy"));
+
+  rows.push(["<td>" + esc(t("tpDispatchToMerge")) + "</td>"].concat(wins.map(d => {
+    const dm = winOf(d).dispatch_to_merge_minutes || {};
+    const why = t("tpDispatchToMergeWhy", {win: winLabel(d), matched: dm.matched || 0, of: dm.of || 0});
+    return cell(dm.median, why, v => t("tpMinutes", {n: Math.round(v)}));
+  })));
+  rows.push(["<td>" + esc(t("tpFixRounds")) + "</td>"].concat(wins.map(d => {
+    const fr = winOf(d).fix_rounds || {};
+    const why = t("tpFixRoundsWhy", {win: winLabel(d), matched: fr.matched || 0, of: fr.of || 0});
+    return cell(fr.median, why);
+  })));
+  rows.push(["<td>" + esc(t("tpCallsRefusals")) + "</td>"].concat(wins.map(d => {
+    const cr = winOf(d).calls_refusals || {};
+    const why = t("tpCallsRefusalsWhy", {win: winLabel(d), matched: cr.matched || 0, of: cr.of || 0});
+    return cell(cr.calls, why, () => num(cr.calls) + " / " + num(cr.refusals));
+  })));
+
+  let html = table([t("tpMetric"), t("tpWin1"), t("tpWin7"), t("tpWin30")], rows,
+                   {name: "throughput", keys: [0]});
+
+  const idleWhy = t("tpIdleWhy", {max: data.max_active_lanes || 2});
+  const idleText = isNone(data.lanes_idle_hours_24h)
+    ? t("tpNone") + " — " + esc(data.lanes_idle_reason || t("tpUnmeasured"))
+    : esc(t("tpHours", {n: data.lanes_idle_hours_24h}));
+  html += "<div class=sub style='margin-top:8px' title='" + esc(idleWhy) + "'>" +
+    esc(t("tpIdle")) + ": " + idleText + "</div>";
+
+  // Per-project breakdown, collapsed by default (groupByProject()/wireGroupToggles(), panel.js) - one
+  // row per project already, so each group folds exactly one project's own little table.
+  const projects = data.projects || {};
+  const projRows = Object.keys(projects).map(name => ({project: name, windows: (projects[name] || {}).windows || {}}));
+  if(projRows.length){
+    html += "<h3 style='margin:14px 0 6px;font-size:13px'>" + esc(t("tpProjects")) + "</h3>" +
+      groupByProject(projRows).map(g => {
+        const w = (g.items[0].item.windows) || {};
+        const projTable = table([t("tpMetric"), t("tpWin1"), t("tpWin7"), t("tpWin30")], [
+          ["<td>" + esc(t("tpMerged")) + "</td>"].concat(wins.map(d =>
+            "<td class=num>" + num((w[String(d)] || {}).merged_decisions) + "</td>")),
+          ["<td>" + esc(t("tpRoomsStarted")) + "</td>"].concat(wins.map(d =>
+            "<td class=num>" + num((w[String(d)] || {}).rooms_started_journal) + "</td>")),
+          ["<td>" + esc(t("tpEmpty") + "/" + t("tpCommitted") + "/" + t("tpUnknownKind") + "/" + t("tpReplaced")) +
+            "</td>"].concat(wins.map(d => {
+              const o = (w[String(d)] || {}).outcomes;
+              return "<td class=num>" + (o ? [o.empty, o.committed_no_writeup, o.unknown, o.replaced].join("/")
+                                            : t("tpNone")) + "</td>";
+            })),
+        ], {name: "throughput-" + g.project});
+        const open = groupOpen("dash-throughput", g);
+        return "<details class=grp data-page=dash-throughput data-proj='" + esc(g.project) + "'" +
+          (open ? " open" : "") + ">" +
+          "<summary style='padding:6px 2px;font-weight:600;font-size:12px'>" + esc(g.project) +
+          "</summary>" + projTable + "</details>";
+      }).join("");
+  }
+
+  $("throughput").innerHTML = html;
+  wireTables($("throughput"));
+  wireGroupToggles($("throughput"), "dash-throughput");
+  return data;
+}
+
+// The health strip (canvas, gateway, snapshot and mirror age) moved to Зараз (`/`, pages/now.html). This still
+// fetches the one answer the lanes block below is drawn from.
+async function drawHealth(){
+  drawLanes(await get("/api/dash/health"));
+}
+
+// A verdict says what an agent gets, not what HTTP said: `ok`/`slow` answered with a real tool call,
+// `prose` wrote one as text, `garbage` sent tokens that are not text, `dead` did not answer at all.
+const VERDICT_CLASS = {ok: "ok", slow: "old", prose: "bad", garbage: "bad", dead: "bad"};
+
+function drawLanes(data){
+  const guard = data.guard || {};
+  const lanes = guard.lanes || {};
+  const held = data.lane_pause || {};
+  if(held.until){
+    const left = Math.max(0, Math.round((held.until * 1000 - Date.now()) / 60000));
+    $("pausebar").innerHTML = "<div class='err' style='margin:0 0 12px'>" +
+      "<b>" + t("lanePaused") + "</b> " + t("laneResumes", {min: left}) +
+      (held.reason ? "<div class=sub style='margin-top:4px'>" + esc(held.reason) + "</div>" : "") +
+      "</div>";
+  } else { $("pausebar").innerHTML = ""; }
+
+  const names = Object.keys(lanes);
+  if(!names.length){
+    $("lanes").innerHTML = emptyNote("unmeasured", t("laneNone"));
+    return;
+  }
+  const rows = names.map(name => {
+    const row = lanes[name] || {};
+    const cls = VERDICT_CLASS[row.verdict] || "";
+    const recommended = guard.recommended_lane === name;
+    return ["<td><b>" + esc(name) + "</b>" + (recommended ? " <span class='pill'>" + t("laneChosen") +
+              "</span>" : "") + "</td>",
+            "<td><span class='pill " + (cls === "ok" ? "" : (cls === "bad" ? "err" : "wait")) + "'>" +
+              t("v_" + row.verdict, {}) + "</span></td>",
+            "<td>" + (row.seconds == null ? "—" : row.seconds + " s") + "</td>",
+            "<td>" + modelCell(row.served) + "</td>",
+            "<td class=sub>" + esc(row.detail || "") + "</td>",
+            "<td class=sub>" + (row.checked ? at(row.checked) : "—") + "</td>"];
+  });
+  const floors = guard.floors || {};
+  const floorLine = Object.keys(floors).length
+    ? "<div class=sub style='margin-top:6px'>" + t("laneFloors") + ": " +
+      names.filter(n => floors[n] != null).map(n => n + " " + floors[n]).join(", ") + "</div>"
+    : "";
+  $("lanes").innerHTML = table([t("colLane"), t("colVerdict"), t("colAnswerIn"), t("colModel"),
+                                t("colDetail"), t("colChecked")], rows,
+                               {name: "lanes", keys: [0, 1]}) + floorLine;
+  wireTables($("lanes"));
+}
+
+let chart = null;
+
+// The chart is drawn by uPlot, which is vendored on this host: the sparkline before it could show a shape
+// and nothing else - no hours, no values, nothing to compare. Hovering now reads out the hour under the
+// cursor with both numbers.
+function drawHistory(usageData){
+  const points = usageData.history || [];
+  const box = $('history');
+  if(!points.length){ box.innerHTML = '<div class=sub>' + t('noData') + '</div>'; return; }
+  if(typeof uPlot === 'undefined'){
+    box.innerHTML = '<div class=sub>' + points.length + ' ' + t('history') + '</div>';
+    return;
+  }
+  const stamps = points.map(p => Date.parse(p.hour.replace(' ', 'T') + ':00Z') / 1000);
+  const calls = points.map(p => p.calls);
+  const failed = points.map(p => p.failed);
+  const tokens = points.map(p => Math.round((p.tok_in || 0) / 1e6 * 10) / 10);
+  box.innerHTML = '<div id=chart class=chart></div>';
+  const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const axis = token('--dim'), grid = token('--line');
+  const width = Math.max(320, box.clientWidth - 12);
+  if(chart){ chart.destroy(); chart = null; }
+  chart = new uPlot({
+    width: width,
+    height: 190,
+    cursor: {y: false},
+    legend: {live: true},
+    scales: {x: {time: true}},
+    axes: [
+      {stroke: axis, grid: {stroke: grid}, ticks: {stroke: grid}},
+      {stroke: axis, grid: {stroke: grid}, ticks: {stroke: grid}},
+      {side: 1, stroke: axis, grid: {show: false}, scale: 'M'},
+    ],
+    series: [
+      {label: t('colUpdated')},
+      {label: t('colCalls'), stroke: token('--accent'), width: 1.6, fill: 'rgba(76,141,255,0.12)'},
+      {label: t('colFailures'), stroke: token('--bad'), width: 1.6},
+      {label: t('colPrompt') + ', M', stroke: token('--good'), width: 1.2, scale: 'M', dash: [4, 3]},
+    ],
+  }, [stamps, calls, failed, tokens], $('chart'));
+}
+
+// rig-panel-90. What a room's verdict looks like. `run`/`err`/`wait` are the three tints panel.css
+// defines; anything else renders plain, which is the right weight for "it ended and nothing is owed".
+// Named `ROOM_` and not `VERDICT_CLASS`: the lanes block above already owns that name for the gateway's
+// own per-lane verdicts, and the two are different vocabularies on one page.
+const ROOM_VERDICT_CLASS = {alive: "run", merged: "run", mergeable: "run", done: "",
+                            retrying: "wait", paused: "wait", finished: "", debris: "",
+                            failed: "err", stranded: "err", confirm: "wait"};
+
+// The canvas's own word stays on the row next to the verdict. The verdict is this panel's reading of it
+// and must never be mistaken for the server's answer - that is the difference between a dashboard and a
+// story about one.
+function verdictPill(r){
+  const cls = ROOM_VERDICT_CLASS[r.verdict] === undefined ? "wait" : ROOM_VERDICT_CLASS[r.verdict];
+  let out = "<span class='pill " + cls + "' title='" + esc(r.verdict_why || "") + "'>" +
+            esc(t("verdict_" + r.verdict)) + "</span>";
+  if(r.fail_unread){
+    out += " <span class='pill err' title='" + esc(r.fail_unread) + "'>" + t("failUnread") + "</span>";
+  }
+  if(r.fail_code){
+    out += " <span class='pill err' title='" + esc(r.fail_detail || "") + "'><code>" +
+           esc(r.fail_code) + "</code></span>";
+    if(r.fail_retryable === false)
+      out += " <span class='pill err' title='" + esc(t("failFinalWhy")) + "'>" + t("failFinal") +
+             "</span>";
+    if(r.fail_retryable === true)
+      out += " <span class='pill wait'>" + t("failRetry") + "</span>";
+  }
+  // rig-panel-confirm: what the room is stuck on, and the risk the analyser gave it - the same two
+  // facts the Telegram prompt already shows, now on the row a room without any binding still has.
+  if(r.verdict === "confirm"){
+    if(r.pending_action) out += " <span class=sub>" + esc(r.pending_action) + "</span>";
+    if(r.pending_risk) out += " <span class='pill wait' title='" + esc(t("roomConfirmRisk")) + "'>" +
+      esc(r.pending_risk) + "</span>";
+  }
+  out += " <span class=sub title='" + esc(t("rawStatusWhy")) + "'>" + esc(r.status) + "</span>";
+  return out;
+}
+
+const ORIGIN_KEY = {"panel-dispatch": "originDispatch", reviewer: "originReviewer",
+                    bridge: "originBridge", unknown: "originUnknown"};
+
+function originPill(r){
+  if(!r.origin) return "";
+  const key = ORIGIN_KEY[r.origin];
+  const word = key ? t(key) : r.origin;
+  const cls = r.origin === "unknown" ? "pill err" : "pill";
+  return " <span class='" + cls + "' title='" + esc(r.origin_why || "") + "'>" + esc(word) + "</span>";
+}
+
+async function drawRooms(){
+  const data = await get("/api/dash/rooms");
+  if(data.error){ $("rooms").innerHTML = "<div class=err>" + esc(data.error) + "</div>"; return data; }
+  // rig-panel-53: a lookup from cid to row, so a reviewer row below can link to the room it
+  // reviews - the room it reviews is on this same page, sorted apart from it only by `updated`.
+  const byCid = {};
+  data.rows.forEach(x => { byCid[x.cid] = x; });
+  // rig-panel-90: one row builder, used by all three sections below, so a room that moves between
+  // them keeps the same shape. Nothing is dropped from the list - the folded sections carry a count.
+  const ROOM_HEAD = [t("colId"), t("colBecame"), t("colTask"), t("colQueue"), t("colModel"),
+     t("colSteps"), t("colPrompt"), t("colCalls"), t("colSpend"), t("colFailures"),
+     t("colStarted"), t("colFor"), t("colUpdated"), t("colOpen")];
+  const roomCells = r => [
+      "<td><code>" + r.cid.slice(0, 8) + "</code></td>",
+      // rig-panel-53: the gate pill, from the same renderer the overview row and the task modal
+      // already use (`gateBits()`, unchanged) - only for a task row; a reviewer has no gate of its
+      // own to show, so `finished` next to a shut gate does not read as done alone.
+      // rig-panel-90: `verdictPill()` replaces the bare `statusPill()` and keeps the raw status on
+      // the row beside it - the reading and the server's own word, never one instead of the other.
+      "<td>" + verdictPill(r) + (r.kind === "task" ? gateBits(r) : "") + heldBits(r) + "</td>",
+      "<td>" + esc(r.task) + (r.project ? " <span class=pill>" + esc(r.project) + "</span>" : "") +
+        originPill(r) +
+        // rig-panel-53: a reviewer conversation, visibly tied to the room it reviews rather than
+        // listed as an ordinary row with nothing beside it - links to the parent's own canvas
+        // conversation when the parent is still on this page.
+        (r.kind === "review"
+          ? " <span class='pill' title='" +
+            esc(t("roomReviewOfHint", {cid: (r.review_of || "").slice(0, 8)})) + "'>" +
+            esc(t("roomReviewOf")) +
+            (byCid[r.review_of] && byCid[r.review_of].canvas_url
+              ? " <a href='" + byCid[r.review_of].canvas_url + "' target=_blank><code>" +
+                esc((r.review_of || "").slice(0, 8)) + "</code></a>"
+              : " <code>" + esc((r.review_of || "").slice(0, 8)) + "</code>") +
+            "</span>"
+          : "") +
+        (r.key_alias
+          ? ""
+          : " <span class='pill err' title='" + esc(r.keyed || t("unkeyedWhy")) + "'>" +
+            esc(t("unkeyed")) + "</span>") +
+        (r.workdir
+          ? "<div class=sub><span class='pill " + (r.worktree ? "run" : "err") + "' title='" +
+            esc(r.worktree ? r.workdir : t("sharedWhy")) + "'>" +
+            esc(r.worktree ? t("ownTree") : t("shared")) + "</span> " +
+            (r.branch ? "<code>" + esc(r.branch) + "</code>" : "<code>" + esc(r.workdir) + "</code>") +
+            "</div>"
+          : "") + "</td>",
+      "<td><code>" + esc(r.queue || t("none")) + "</code></td>",
+      "<td>" + modelCell(r.model) + "</td>",
+      "<td class=num>" + num(r.events) + "</td>",
+      // Where the token number came from is on the cell, because for a keyed room it is the
+      // gateway's count and for the rest it is the canvas's, and the two are not interchangeable.
+      "<td class=num title='" + esc(t(r.tokens_from === "gateway" ? "tokFromGateway"
+                                                                 : "tokFromCanvas")) + "'>" +
+        mtok(r.prompt_tokens) + "</td>",
+      "<td class=num>" + (r.key_alias ? num(r.calls) : t("none")) + "</td>",
+      "<td class=num title='" + esc(r.key_alias || "") + "'>" +
+        (r.spend == null ? t("none") : "$" + Number(r.spend).toFixed(4)) +
+        (r.budget ? "<span class=sub> / $" + Number(r.budget).toFixed(2) + "</span>" : "") +
+        // The pay-as-you-go queue's share of what this room cost, and the rung that put it there.
+        (r.last_chance_usd !== null && r.last_chance_usd !== undefined
+          ? "<div class=sub data-lc=1>" + esc(t("lcRoomLine", {usd: Number(r.last_chance_usd).toFixed(4),
+              n: r.last_chance_calls || 0, rung: r.last_chance_rung || "?", provider: r.last_chance_provider || "?"})) +
+            "</div>" : "") + "</td>",
+      "<td class=num>" + (r.key_alias ? num(r.refusals) : t("none")) + "</td>",
+      "<td class=num>" + at(r.created) + "</td>",
+      "<td class=num>" + span(r.duration_s) + "</td>",
+      "<td class=num>" + ago(r.updated) + "</td>",
+      "<td>" + (r.canvas_url ? "<a href='" + r.canvas_url + "' target=_blank>" + t("canvas") + "</a>" : "") +
+        (r.topic_url ? " · <a href='" + r.topic_url + "' target=_blank>" + t("topic") + "</a>" : "") +
+        (RESUMABLE.indexOf(r.status) >= 0
+          ? " · <button class='pill btn' data-run='" + r.cid + "'" + offWorking(r.working) + ">" + t("roomRun") + "</button>" : "") +
+        (r.status === "running" || r.status === "idle"
+          ? " · <button class='pill btn' data-stop='" + r.cid + "'>" + t("roomStop") + "</button>" : "") +
+        (r.status === "running" || r.status === "waiting_for_confirmation"
+          ? "" : " · <button class='pill btn' data-del='" + r.cid + "'" + offWorking(r.working) + ">" + t("roomDelete") +
+                 "</button>") +
+        // rig-panel-confirm: reject through the decision itself, not through delete - deleting a
+        // room mid-confirmation loses the run the same way deleting a running one would.
+        (r.status === "waiting_for_confirmation"
+          ? " · <button class='pill btn' data-confirm-yes='" + r.cid + "'>" + t("roomConfirmYes") +
+            "</button> · <button class='pill btn' data-confirm-no='" + r.cid + "'>" +
+            t("roomConfirmNo") + "</button>"
+          : "") +
+        // a-room-that-runs-out-of-steps-can-be-given-more: its own ending, its own way forward -
+        // continuing cannot raise the step ceiling (measured; there is no API for it), so it is a fresh
+        // run instead, offered honestly as that.
+        (r.fail_code === "MaxIterationsReached"
+          ? " · <button class='pill btn' data-continue='" + r.cid + "'" + offWorking(r.working) + ">" + t("roomContinueSteps") + "</button>" +
+            " · <button class='pill btn' data-requeue='" + r.cid + "'" + offWorking(r.working) + ">" + t("roomRequeue") + "</button>" +
+            " · <button class='pill btn' data-abandon='" + r.cid + "'>" + t("roomAbandon") + "</button>"
+          : "") + "</td>",
+    ];
+
+  // The three sections, and what each one is for.
+  //
+  //   work       what somebody asked for. Open, always. `loose` rooms - the ones no tag ties to any
+  //              task - render here too and not in a fold: a room nobody can account for that is still
+  //              spending is the loudest thing on this page, not the quietest.
+  //   machinery  reviewers and child rooms. The rig opens these itself, one per room it reviews, and
+  //              they doubled the length of the list for the owner while telling them nothing they had
+  //              asked about. Folded, with a count, and one click from open.
+  //   debris     rooms nothing will come back to: no task, no project, no branch, and stopped. Folded,
+  //              with a count and the reason.
+  //
+  // Folded is not hidden. Every row is still in the payload, still in the DOM, still counted in the
+  // summary line, and one click away. What is bought is that the first thing on the screen is the work.
+  const of = lane => data.rows.filter(r => r.lane === lane);
+  const BROKEN = ["failed", "stranded"];
+  // rig-panel-2026-09-27 (scope addition): grouped by project through the same groupByProject() the
+  // review list and the tasks page use - evidence 04 measured two rooms of one task (pie-js-15,
+  // 902c23b8 and 0c6429f5) as unrelated rows in a flat 13-row table.
+  const section = (name, rows, open) => rows.length
+    ? "<details" + (open ? " open" : "") + " style='margin:10px 0'>" +
+      "<summary style='cursor:pointer;padding:5px 0;font-weight:600'>" + esc(t("lane_" + name)) +
+      " <span class=sub>" + rows.length + " \u00b7 " + esc(t("laneWhy_" + name)) + "</span>" +
+      // A fold states its own broken count, so nothing that failed can be concealed by being folded.
+      (rows.filter(r => BROKEN.indexOf(r.verdict) >= 0).length
+        ? " <span class='pill err'>" +
+          esc(t("laneBroken", {n: rows.filter(r => BROKEN.indexOf(r.verdict) >= 0).length})) +
+          "</span>"
+        : "") + "</summary>" +
+      groupByProject(rows).map(g => {
+        // rig-panel-2026-09-27 follow-up: a room whose task is already claimed by another row in
+        // this same project (a retry after an abandon, say) used to sit beside it as an unrelated
+        // row - `siblings` (groupByProject(), shared) folds it under the room that is still primary.
+        const cells = g.items.map(entry => roomCells(entry.item))
+          .concat(g.items.reduce((all, entry) => all.concat(entry.subtasks.map(roomCells)), []))
+          .concat(g.items.reduce((all, entry) => all.concat(entry.siblings.map(roomCells)), []));
+        // Owner feedback, 2026-09-27: closed by default like every other groupByProject() list; a
+        // fold still says how many of its rooms read broken, in the same words the overview row does.
+        const open = groupOpen("dash-rooms", g);
+        const summary = reasonSummary(g.items.map(e => e.item));
+        return "<details class=grp data-page=dash-rooms data-proj='" + esc(g.project) + "'" +
+          (open ? " open" : "") + ">" +
+          "<summary style='padding:6px 2px;font-weight:600;font-size:12px'>" + esc(g.project) +
+          " <span class=sub>" + cells.length + " " + esc(t("roomsCountUnit")) +
+          (summary ? " · " + summary : "") + "</span></summary>" +
+          table(ROOM_HEAD, cells, {name: "rooms-" + name + "-" + g.project, keys: [2, 1]}) +
+          "</details>";
+      }).join("") + "</details>"
+    : "";
+  const roomTable = data.rows.length
+    ? "<div class=sub style='margin-bottom:6px'>" + esc(data.census || "") + "</div>" +
+      section("work", of("work").concat(of("loose")), true) +
+      section("machinery", of("machinery"), false) +
+      section("debris", of("debris"), false)
+    // An empty list says which kind of empty it is. It used to say "no rooms" whether the canvas held
+    // nothing or could not be read, and those want different actions.
+    : emptyNote("nothing", data.census || t("noRooms"));
+
+  // Cost per task: the same tag can carry several rooms, and the sum is what the task actually cost.
+  // It is money now as well as tokens. It was called "Cost per task" while summing only tokens, which
+  // is the same mistake in the small that this whole change is about in the large.
+  const byTask = {};
+  data.rows.forEach(r => {
+    const key = r.task || "—";
+    const row = byTask[key] || (byTask[key] = {task: key, project: r.project || "?", rooms: 0,
+                                             prompt: 0, answer: 0, steps: 0,
+                                             seconds: 0, first: null, spend: 0, refusals: 0,
+                                             keyed: 0});
+    row.rooms += 1; row.prompt += r.prompt_tokens || 0;
+    row.answer += r.completion_tokens || 0; row.steps += r.events || 0;
+    row.seconds += r.duration_s || 0;
+    if(r.key_alias){ row.keyed += 1; row.spend += r.spend || 0; row.refusals += r.refusals || 0; }
+    if(r.created && (!row.first || r.created < row.first)) row.first = r.created;
+  });
+  const costRow = key => [
+    "<td>" + esc(key) + (byTask[key].keyed < byTask[key].rooms
+      ? " <span class='pill err' title='" + esc(t("unkeyedWhy")) + "'>" +
+        esc(t("partlyKeyed", {n: byTask[key].rooms - byTask[key].keyed})) + "</span>" : "") + "</td>",
+    "<td class=num>" + byTask[key].rooms + "</td>",
+    "<td class=num>" + num(byTask[key].steps) + "</td>",
+    "<td class=num>" + mtok(byTask[key].prompt) + "</td>",
+    "<td class=num>" + (byTask[key].keyed ? "$" + byTask[key].spend.toFixed(4) : t("none")) + "</td>",
+    "<td class=num>" + (byTask[key].keyed ? num(byTask[key].refusals) : t("none")) + "</td>",
+    "<td class=num>" + at(byTask[key].first) + "</td>",
+    "<td class=num>" + span(byTask[key].seconds) + "</td>"];
+  // rig-panel-2026-09-27 (scope addition): "Ціна задачі" through groupByProject() too, so a task's
+  // cost sits under the same project heading its rooms and its file do, rather than in one flat list
+  // sorted only by spend.
+  const perTaskGrouped = groupByProject(Object.keys(byTask).map(key => byTask[key]))
+    .map(g => {
+      const sorted = g.items.map(entry => entry.item.task)
+        .sort((a, b) => byTask[b].spend - byTask[a].spend || byTask[b].prompt - byTask[a].prompt);
+      const open = groupOpen("dash-cost", g);
+      return "<details class=grp data-page=dash-cost data-proj='" + esc(g.project) + "'" +
+        (open ? " open" : "") + ">" +
+        "<summary style='padding:6px 2px;font-weight:600;font-size:12px'>" + esc(g.project) +
+        " <span class=sub>" + sorted.length + "</span></summary>" +
+        table([t("colTask"), t("colRooms"), t("colSteps"), t("colPrompt"), t("colSpend"),
+               t("colFailures"), t("colStarted"), t("colFor")],
+              sorted.map(costRow), {name: "pertask-" + g.project, keys: [0, 1]}) +
+        "</details>";
+    }).join("");
+  // Both tables are written at once. `innerHTML +=` re-parses the block, which threw away the click
+  // handlers attached before it - the room "continue" and "delete" buttons had been dead since the cost
+  // table was added below them.
+  $("rooms").innerHTML =
+    (data.keys_error ? "<div class=err>" + esc(t("keysOff", {why: data.keys_error})) + "</div>" : "") +
+    roomTable +
+    "<h2 style='margin:18px 0 8px'>" + t("perTask") +
+    " <span>" + t("perTaskSub") + "</span></h2>" +
+    perTaskGrouped;
+  wireTables($("rooms"));
+  wireGroupToggles($("rooms"), "dash-rooms");
+  // rig-panel-53: the review button gateBits() may now render on a task row needs the same click
+  // handler drawTasks()'s table already wires - without this, pressing it would do nothing.
+  wireReview($("rooms"));
+
+  document.querySelectorAll('#rooms [data-run]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.run;
+      const said = await ask({action: t('roomRun'), target: cid.slice(0, 8),
+                              what: t('roomAskRun', {cid: cid.slice(0, 8)})});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'run', cid: cid});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error}), 'bad');
+      boot();
+    };
+  });
+  document.querySelectorAll('#rooms [data-stop]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.stop;
+      const said = await ask({action: t('roomStop'), target: cid.slice(0, 8),
+                              what: t('roomAskStop'), danger: true});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'stop', cid: cid});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error}), 'bad');
+      boot();
+    };
+  });
+  document.querySelectorAll('#rooms [data-del]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.del;
+      const said = await ask({action: t('roomDelete'), target: cid.slice(0, 8),
+                              what: t('roomAskDelete', {cid: cid.slice(0, 8)}), danger: true});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'delete', cid: cid});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error}), 'bad');
+      boot();
+    };
+  });
+  // a-room-that-runs-out-of-steps-can-be-given-more
+  document.querySelectorAll('#rooms [data-continue]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.continue;
+      const got = prompt(t('roomAskContinueSteps'), '150');
+      if(got === null) return;
+      const steps = parseInt(got, 10) || 150;
+      const said = await ask({action: t('roomContinueSteps'), target: cid.slice(0, 8),
+                              what: t('roomAskContinue', {cid: cid.slice(0, 8)})});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'continue', cid: cid, steps: steps});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error}), 'bad');
+      boot();
+    };
+  });
+  document.querySelectorAll('#rooms [data-requeue]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.requeue;
+      const said = await ask({action: t('roomRequeue'), target: cid.slice(0, 8),
+                              what: t('roomAskRequeue', {cid: cid.slice(0, 8)}), danger: true});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'requeue', cid: cid});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error}), 'bad');
+      boot();
+    };
+  });
+  document.querySelectorAll('#rooms [data-abandon]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.abandon;
+      const said = await ask({action: t('roomAbandon'), target: cid.slice(0, 8),
+                              what: t('roomAskAbandon', {cid: cid.slice(0, 8)}), danger: true});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'abandon', cid: cid});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error}), 'bad');
+      boot();
+    };
+  });
+  // rig-panel-confirm: the panel's own path to `respond_confirmation()` - a room in
+  // `waiting_for_confirmation` used to be answerable only from Telegram (measured on 61d5eee1,
+  // components/pie-js, 2026-09-27: without it the room would have waited forever, silently).
+  document.querySelectorAll('#rooms [data-confirm-yes]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.confirmYes;
+      const said = await ask({action: t('roomConfirmYes'), target: cid.slice(0, 8),
+                              what: t('roomAskConfirmYes', {cid: cid.slice(0, 8)})});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/confirm', {cid: cid, accept: true});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error}), 'bad');
+      boot();
+    };
+  });
+  document.querySelectorAll('#rooms [data-confirm-no]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.confirmNo;
+      const reason = prompt(t('roomAskConfirmNo'), '');
+      if(reason === null) return;
+      const said = await ask({action: t('roomConfirmNo'), target: cid.slice(0, 8),
+                              what: t('roomAskConfirmReject', {cid: cid.slice(0, 8)}), danger: true});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/confirm', {cid: cid, accept: false, reason: reason});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error}), 'bad');
+      boot();
+    };
+  });
+  return data;
+}
+
+// ---------------------------------------------------------------- providers
+//
+// Two things on one screen: what each provider is doing today (from the gateway's snapshot) and what it
+// would take to add one (from the registry). A key typed here never touches the mirror in the open - the
+// server encrypts it to the gateway's published public key, and the gateway pulls the request.
+
+async function drawProviders(){
+  const data = await get("/api/dash/providers");
+  // The services block needs to know which providers are paid and whether they are switched on; this is
+  // the only place that already has it.
+  window.__providers = data;
+  if(data.error){ $("providers").innerHTML = "<div class=err>" + esc(data.error) + "</div>"; return; }
+  // Only what is carrying traffic. The rest are on /providers, where they can be given a key - fourteen
+  // rows of zeros here said nothing and took most of a screen.
+  const rows = (data.in_use || data.rows || []).map(row => {
+    const share = row.percent > 100 ? "err" : (row.percent > 80 ? "wait" : "");
+    const access = accessOf(row);
+    return ["<td><b>" + esc(row.name) + "</b> <span class='pill " + accessLook(data.access, access) +
+              "'>" + esc(accessLabel(data.access, access)) + "</span>" +
+              "<div class=sub>" + esc(row.why.slice(0, 96)) + "</div></td>",
+            "<td>" + providerPill(row) + "</td>",
+            "<td class=num>" + num(row.calls) + "</td>",
+            "<td class=num>" + (row.failed ? "<span style='color:var(--bad)'>" + num(row.failed) +
+              "</span>" : "0") + "</td>",
+            "<td class=num><span class='pill " + share + "'>" + row.percent + "%</span></td>",
+            "<td class=num>" + (row.request_cap || "—") + "</td>",
+            "<td class=num>" + (row.rpm || "—") + "</td>",
+            ];
+  });
+  const results = (data.results || []).slice(-3).reverse().map(result =>
+    "<div class=sub>" + (result.ok ? "✓ " : "✗ ") + esc(result.provider || "?") + ": " +
+    esc((result.did || [result.error || ""]).join("; ").slice(0, 200)) + "</div>").join("");
+  $("providers").innerHTML =
+    table([t("colProvider"), t("colStatus"), t("colCalls"), t("colFailedN"), t("colOfDay"),
+           t("colDayCap"), t("colRpm")], rows, {name: "providers", keys: [0, 4]}) +
+    "<div class=sub>" + t("provWhere") +
+      (data.idle_count ? " · " + t("provIdle", {n: data.idle_count}) : "") + "</div>" +
+    (data.can_write ? "" : "<div class=err>" + t("provNoKey") + "</div>") + results;
+  wireTables($("providers"));
+}
+
+// ---------------------------------------------------------------- settings
+//
+// The page knows nothing about any particular setting: the server serves a schema and this renders it. A
+// setting whose `where` is `browser` lives in localStorage (the server only holds the default a new browser
+// inherits); `host` is written by the panel; `gateway` values are shown but not editable here, because they
+// belong to the gateway host and travel as an encrypted request.
+
+// rig-panel-49: the gate, rendered in one place. The overview row and the task detail modal both call
+// this, so the four-condition rule for offering a review cannot hold in one view and not the other -
+// which is exactly what it did before, the row having a working button and the modal no markup at all.
+// No merge action here on purpose: the row renders none either, even with the gate open. Merge is a
+// person's decision in Telegram (rig-canvas-23), and this renders the row, no more and no less.
+// Mirrors the server's own ACTIVE_ROOM (review-server.py) - "still an open task, not done". A second,
+// independent list rather than a fetch, the same shape RESUMABLE below already uses for the same reason.
+const ACTIVE_ROOM = ["running", "idle", "paused", "stuck", "waiting_for_confirmation"];
+
+function gateBits(room){
+  const r = room || {};
+  const gate = (r.merge_ok || r.merge_why)
+    ? " <span class='pill' title='" + esc(r.merge_why || "") + "'>" +
+      t(r.merge_ok ? "gateOpen" : "gateShut") + "</span>"
+    : "";
+  // 2026-09-14: offering "review" while the room is still working reviews work that has not settled -
+  // `status` unset (the modal's room object may not carry one yet) is treated as active, not finished,
+  // so an incomplete fetch never opens the button by accident.
+  const stillWorking = r.working || ACTIVE_ROOM.indexOf(r.status || "running") >= 0;
+  const askRev = (r.room_id && r.branch && !r.merge_ok && !r.reviewed && !stillWorking)
+    ? " <button class='pill btn' data-review='" + esc(r.room_id) + "'" +
+      " title='" + esc(t("taskReviewHint")) + "'>" + t("taskReview") + "</button>"
+    : "";
+  // rig-bridge-2026-10-03-a-stage-is-done-when-its-check-passes: the task's own `check:` - only a task that
+  // declares one has a state. Red and unmeasured are never drawn as passing.
+  const checkKey = {green: "checkGreen", red: "checkRed", unmeasured: "checkUnmeasured"}[r.check_state];
+  const check = checkKey
+    ? " <span class='pill " + (r.check_state === "green" ? "" : "err") + "' title='" + esc(r.check_line || "") + "'>" +
+      t(checkKey) + "</span>"
+    : "";
+  return gate + check + askRev;
+}
+
+// rig-panel-85: room-outcome-audit holds a room whose own lane went unusable rather than leaving it
+// in bare `error` - the same "explain the status, don't just show a bare word" pattern gateBits()
+// already uses for the merge gate. r.held/r.held_gave_up come straight off dash_rooms(), which reads
+// them from room-outcome-audit's own room-audit.json; a room nothing is holding gets neither pill.
+function heldBits(room){
+  const r = room || {};
+  if(r.held){
+    return " <span class='pill wait' title='" + esc(t("roomHeldHint", {
+      lane: r.held_lane || "?", attempts: r.held_attempts, limit: r.held_limit,
+      hours: r.held_max_age_h, since: ago(r.held_since)
+    })) + "'>" + t("roomHeld") + "</span>";
+  }
+  if(r.held_gave_up){
+    return " <span class='pill err' title='" + esc(t("roomGaveUpHint")) + "'>" +
+      t("roomGaveUp") + "</span>";
+  }
+  return "";
+}
+
+// The click behind that button, wired the same way wherever the button was rendered. `after` lets the
+// modal close itself before the page reloads under it; the row passes nothing and just reboots.
+function wireReview(root, after){
+  root.querySelectorAll('[data-review]').forEach(el => {
+    el.onclick = async () => {
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'review', cid: el.dataset.review});
+      if(!answer.ok){ toast(t('demoFail', {e: answer.error}), 'bad'); }
+      else { toast(t('taskReviewSent')); }
+      if(after) after();
+      boot();
+    };
+  });
+}
+
+// rig-panel-2026-09-27 follow-up: this page's own task modal (showTask()) was deleted here - dead
+// since the "Задачі" section below was trimmed to counts+link, its only caller gone with it. The
+// modal is back, rebuilt for /tasks (PAGE_TASKS, where a task row can be clicked again) rather than
+// here: this page's own gateBits()/heldBits()/wireReview() stay, since the rooms table below still
+// calls them directly.
+
+// rig-panel-2026-09-27 clause 04: the tree itself moved to its own page (/tasks, same tree the review
+// list draws). This section is what /dash keeps of it - the counts, and the link - the way the
+// provider registry left a summary here when it moved off this page onto /providers.
+async function drawTasks(rooms){
+  const data = await get("/api/dash/tasks");
+  const projects = Object.keys(data).sort();
+  let open = 0, done = 0;
+  const rows = projects.map(p => {
+    open += data[p].open.length; done += data[p].done;
+    return ["<td><code>" + esc(p) + "</code></td>",
+            "<td class=num>" + data[p].open.length + "</td>",
+            "<td class=num>" + data[p].done + "</td>"];
+  });
+  $("tasks").innerHTML =
+    "<div class=sub style='margin-bottom:8px'><a href='/projects'>" + t("tasksOpenTree") + "</a></div>" +
+    table([t("colProject"), t("colOpenN"), t("colDoneN")], rows, {name: "tasks", keys: [0, 1]});
+  wireTables($("tasks"));
+  return {open: open, done: done};
+}
+
+async function drawDemos(){
+  const data = await get('/api/dash/demos');
+  // cached_warm keeps serving the last good answer while a refresh runs behind it - right, but if the
+  // refresh itself keeps failing the page would show that stale answer forever with no signal. The
+  // server flips is_stale once the gap since the last successful refresh passes five TTL cycles (10
+  // min on the 120 s TTL here) - see cache_last_ok() in review-server.
+  const staleNote = data.is_stale
+    ? emptyNote("stale", data.stale_since
+        ? t("staleAge", {n: agedFor((Date.now() / 1000 - data.stale_since) / 60)}) : "")
+    : "";
+  const raised = data.raised || {};
+  const up = Object.keys(raised).map(name => [
+    '<td><code>' + esc(name) + '</code></td>',
+    "<td><span class='pill run'>" + t('demoRaised') + '</span></td>',
+    '<td><code>' + esc(raised[name].subdir) + '</code></td>',
+    "<td><a href='" + esc(raised[name].url) + "' target=_blank>" + t('demoOpen') + '</a>' +
+      (raised[name].url_alt ? " · <a href='" + esc(raised[name].url_alt) +
+        "' target=_blank>" + esc(raised[name].url_alt.replace('http://', '')) + '</a>' : '') +
+      '</td>',
+    "<td><button class='pill btn' data-down='" + esc(name) + "'>" + t('demoDown') + '</button></td>']);
+  // rig-panel-compose-demo: by name as well - a demo raised earlier from another folder is the same demo.
+  const free = (data.candidates || []).filter(c =>
+    !Object.keys(raised).some(name => name === c.suggested || raised[name].subdir === c.subdir));
+  const rows = free.map(c => [
+    '<td><code>' + esc(c.suggested) + '</code></td>',
+    '<td><span class=pill>' + t('demoIdle') + '</span></td>',
+    '<td><code>' + esc(c.subdir) + '</code></td>',
+    '<td class=sub>' + t('demoAfterRaise') + '</td>',
+    "<td><button class='pill btn' data-up='" + esc(c.subdir) + "' data-name='" + esc(c.suggested) +
+      "'>" + t('demoUp') + '</button></td>']);
+  $('demos').innerHTML = staleNote + ((up.length + rows.length)
+    ? table([t('demoName'), t('colStatus'), t('demoWhere'), '', ''], up.concat(rows),
+            {name: 'demos', keys: [0, 1]})
+    : '<div class=sub>' + t('demoNone') + '</div>');
+  wireTables($('demos'));
+
+  document.querySelectorAll('#demos [data-up]').forEach(el => {
+    el.onclick = async () => {
+      const name = el.dataset.name, subdir = el.dataset.up;
+      const said = await ask({action: t('demoUp'), target: name,
+                              what: t('demoAsk', {name: name, subdir: subdir})});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/demo',
+                                {action: 'up', name: name, subdir: subdir, kind: 'static'});
+      toast(answer.ok ? t('demoDone', {url: 'http://' + name + '.now'})
+                      : t('demoFail', {e: answer.error || (answer.output || '').slice(0, 200)}),
+            answer.ok ? '' : 'bad');
+      drawDemos();
+    };
+  });
+  document.querySelectorAll('#demos [data-down]').forEach(el => {
+    el.onclick = async () => {
+      const name = el.dataset.down;
+      const said = await ask({action: t('demoDown'), target: name,
+                              what: t('demoAskDown', {name: name}), danger: true});
+      if(!said) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/demo', {action: 'down', name: name});
+      if(!answer.ok) toast(t('demoFail', {e: answer.error || (answer.output || '').slice(0, 200)}), 'bad');
+      drawDemos();
+    };
+  });
+}
+
+// The health file answers one question per route and the contract says which number decides the
+// queue: `yield`. Today `blame` is zero on all but five routes, so a block that led with failures would
+// read as if nothing were happening; this leads with what answers.
+async function drawRoutes(){
+  const data = await get("/api/dash/routes");
+  const sub = $("h-routes-sub");
+  if(sub) sub.textContent = data.age_minutes == null ? ""
+    : t("healthAge", {n: Math.round(data.age_minutes)});
+  if(data.error){
+    // A version this panel does not read, or no file yet: say which, and stop.
+    $("routes").innerHTML = "<div class=err>" + esc(data.error) + "</div>";
+    return;
+  }
+  const rows = data.rows || [];
+  if(!rows.length){ $("routes").innerHTML = "<div class=sub>" + esc(t("noData")) + "</div>"; return; }
+
+  const windows = data.windows || {};
+  const faults = data.client_faults || {};
+  const purposes = (data.purposes || {}).by_purpose || {};
+  const purposeOrder = ["work", "liveness", "bench"].filter(p => purposes[p]);
+  const share = value => (value == null ? t("none")
+    : Math.round(Number(value) * 100) + "%");
+
+  const line = rows.map(row => {
+    const resting = row.rest_until && row.rest_until * 1000 > Date.now();
+    const yieldLook = row.yield == null ? "" : (row.yield >= 0.9 ? "run"
+      : (row.yield >= 0.5 ? "wait" : "err"));
+    // Only failures the model itself caused count against it - the contract is explicit, and the
+    // proxy's own failures are counted separately below.
+    const blameLook = !row.blame ? "" : (row.blame >= 0.35 ? "err" : "wait");
+    return [
+      "<td>" + modelCell(row.basket + "/" + row.model) + "</td>",
+      "<td class=num><span class='pill " + yieldLook + "'>" + share(row.yield) + "</span>" +
+        "<div class=sub>" + num(row.ok_24h) + " / " + num(row.attempts_24h) + "</div></td>",
+      "<td class=num>" + (row.blame ? "<span class='pill " + blameLook + "'>" + share(row.blame) +
+        "</span>" : "<span class=sub>0</span>") + "</td>",
+      "<td class=num>" + (row.factor == null ? t("none") : Number(row.factor).toFixed(2)) + "</td>",
+      "<td class=num>" + (row.ceiling ? num(row.ceiling) : "<span class=sub>" + t("none") +
+        "</span>") + "</td>",
+      "<td>" + (resting
+        ? "<span class='pill err'>" + esc(t("restUntil", {at: at(row.rest_until * 1000)})) +
+          "</span><div class=sub>" + esc(row.rest_reason) + "</div>"
+        : "<span class=sub>" + t("none") + "</span>") + "</td>",
+      // The class breakdown on demand: one button per route, the numbers already in the page.
+      "<td>" + (row.failures
+        ? "<button class='pill btn' data-kinds='" + esc(row.key) + "'>" + num(row.failures) +
+          "</button><div class=sub data-kindsof='" + esc(row.key) + "' style='display:none'>" +
+          esc(Object.keys(row.kinds).map(name => name + " " + row.kinds[name]).join(" · ")) +
+          "</div>"
+        : "<span class=sub>" + t("none") + "</span>") +
+        (row.answer_note ? "<div class=sub>" + esc(row.answer_note) + "</div>" : "") + "</td>",
+    ];
+  });
+
+  const calm = !data.resting && !rows.filter(row => row.blame).length;
+  $("routes").innerHTML =
+    "<div class=sub style='margin-bottom:8px'>" +
+      esc(t("answeringAll", {n: data.answering_all, all: rows.length})) + " · " +
+      esc(t("restingNow", {n: data.resting})) +
+      (calm ? " · " + esc(t("healthCalm")) : "") +
+      "<div>" + esc(t("healthWindows", {fast: windows.fast_minutes, slow: windows.slow_hours,
+                                        min: windows.min_attempts, floor: windows.broken_floor})) +
+      "</div></div>" +
+    // Ours, kept apart from every provider's numbers on purpose.
+    "<div class=sub style='margin-bottom:8px'><b>" + esc(t("ours")) + ":</b> " +
+      esc(t("oursNote", {day: num(faults.day), win: num(faults.window)})) +
+      (Object.keys(faults.reasons || {}).length
+        ? "<button class='pill btn' data-kinds='client' style='margin-left:6px'>" +
+          esc(t("showKinds")) + "</button><div class=sub data-kindsof='client' " +
+          "style='display:none'>" +
+          esc(Object.keys(faults.reasons).sort((a, b) => faults.reasons[b] - faults.reasons[a])
+            .map(name => name + " " + faults.reasons[name]).join(" · ")) + "</div>"
+        : "") +
+      (faults.note ? "<div>" + esc(faults.note) + "</div>" : "") + "</div>" +
+    (purposeOrder.length
+      ? "<div class=sub style='margin-bottom:8px'><b>" + esc(t("purposes")) + ":</b> " +
+          purposeOrder.map(p => esc(t("purpose_" + p)) + " " + num(purposes[p].rows) +
+            " (" + (purposes[p].share == null ? t("none") : purposes[p].share.toFixed(1) + "%") + ")" +
+            " · 429 " + num(purposes[p].refused_429)).join("   ") +
+        "</div>"
+      : "") +
+    table([t("colRoute"), t("colYield"), t("colBlame"), t("colFactor"), t("colCeiling"),
+           t("colRest"), t("colWhy")], line, {name: "routes", keys: [0, 1]});
+  wireTables($("routes"));
+
+  document.querySelectorAll("#routes [data-kinds]").forEach(button => {
+    button.onclick = () => {
+      const box = document.querySelector("#routes [data-kindsof='" + button.dataset.kinds + "']");
+      if(box) box.style.display = box.style.display === "none" ? "" : "none";
+    };
+  });
+}
+
+let queuesAll = localStorage.getItem("dashQueuesAll") === "1";
+
+async function drawQueues(){
+  const data = await get("/api/dash/queues");
+  const sub = $("h-queues-sub");
+  if(sub) sub.textContent = data.age_hours == null ? "" :
+    t("mirror") + " config.yaml, " + (data.age_hours < 0.1 ? t("justNow") : data.age_hours + " h " + t("ago"));
+  if(data.error){ $("queues").innerHTML = "<div class=err>" + esc(data.error) + "</div>"; return; }
+  const main = data.main || [];
+  const primary = main.map(name => data.chains.filter(c => c.alias === name)[0]).filter(Boolean);
+  const rest = data.chains.filter(c => main.indexOf(c.alias) < 0);
+  const oldMirror = data.age_hours != null && data.age_hours * 60 > STALE_MIRROR_MINUTES
+    ? t("staleAge", {n: agedFor(data.age_hours * 60)}) : "";
+  const rowsFor = chains => chains.map(c => [
+    "<td><code>" + esc(c.alias) + "</code></td>",
+    "<td>" + modelCell(data.deployments[c.alias]) + "</td>",
+    // A step is named by its alias; what is worth reading beside it is who would serve it, which is
+    // what the parenthesised route was for - and it was the whole route, four times over, in one cell.
+    "<td class=chain>" + (c.chain.length
+      ? c.chain.map(n => esc(n) + " " + routeProvider(data.deployments[n])).join(" → ")
+      : "<span class=sub>" + t("none") + "</span>") + "</td>"]);
+  $("queues").innerHTML =
+    table([t("colTier"), t("colFirst"), t("colChain")],
+          rowsFor(queuesAll ? primary.concat(rest) : primary), {name: "queues", keys: [0, 1]}) +
+    (oldMirror ? emptyNote("stale", oldMirror) : "") +
+    "<div class=sub style='margin-top:8px'><button class='pill btn' id=queues-toggle>" +
+      (queuesAll ? t("hideRest") : t("showRest")) + " (" + rest.length + ")</button> " +
+      "<span style='margin-left:8px'>" + t("restNote") + "</span></div>";
+  wireTables($("queues"));
+  const toggle = $("queues-toggle");
+  if(toggle) toggle.onclick = () => {
+    queuesAll = !queuesAll;
+    localStorage.setItem("dashQueuesAll", queuesAll ? "1" : "0");
+    drawQueues();
+  };
+}
+
+function drawLimits(limits, stale){
+  // A paid lane that is switched off and has never been used is not a limit anybody is watching.
+  // `lane_on` is the policy's `paid:` switch for this lane (usage.json version 2; it was called
+  // `enabled`, which is also what the services card's rows called a different fact - see drawServices).
+  const all = (limits.rows || []);
+  const visible = all.filter(r => r.lane_on || r.percent != null || r.value != null || r.limit != null);
+  const hiddenLanes = all.length - visible.length;
+  const rows = visible.map(r => {
+    let used = t("none"), cls = "";
+    if(r.percent != null){
+      used = r.percent + "%";
+      cls = r.percent >= (r.ceiling_percent || 85) ? "err" : (r.percent >= 60 ? "wait" : "run");
+    } else if(r.kind === "balance"){
+      used = "$" + Number(r.value || 0).toFixed(2);
+      cls = (r.value || 0) <= (r.floor || 0) ? "err" : "run";
+    } else if(r.limit != null){
+      used = num(r.left) + " / " + num(r.limit);
+      cls = r.left === 0 ? "err" : (r.left < r.limit * 0.1 ? "wait" : "run");
+    } else if(!r.known){
+      used = t("noReader");
+      cls = "wait";
+    }
+    const resets = r.resets_at
+      ? (typeof r.resets_at === "number"
+          ? new Date(r.resets_at * 1000).toLocaleString(locale())
+          : new Date(r.resets_at).toLocaleString(locale()))
+      : t("none");
+    const extra = [];
+    if(r.spent_today != null) extra.push(t("spentToday") + " $" + Number(r.spent_today).toFixed(2));
+    if(r.floor != null) extra.push(t("floor") + " $" + Number(r.floor).toFixed(2));
+    if(r.note) extra.push(r.note);
+    return ["<td><code>" + esc(r.lane) + "</code></td>",
+            "<td><span class='pill " + (r.lane_on ? "run" : "") + "'>" +
+              (r.lane_on ? t("paidOn") : t("paidOff")) + "</span></td>",
+            "<td>" + esc(r.kind) + (extra.length ? "<div class=sub>" + esc(extra.join(" · ")) +
+              "</div>" : "") + "</td>",
+            "<td class=num><span class='pill " + cls + "'>" + used + "</span></td>",
+            "<td class=num>" + resets + "</td>"];
+  });
+  const caps = limits.caps || {};
+  const capLine = [];
+  if(caps.max_step_cost != null) capLine.push(t("stepCost") + " $" + caps.max_step_cost);
+  for(const key of ["provider_request_cap", "model_request_cap", "provider_rpm", "model_rpm"]){
+    const obj = caps[key] || {};
+    const parts = Object.keys(obj).map(k => k + " " + obj[k]);
+    if(parts.length) capLine.push(key + ": " + parts.join(", "));
+  }
+  $("limits").innerHTML =
+    (hiddenLanes ? "<div class=sub>" + t("laneIdle", {n: hiddenLanes}) + "</div>" : "") +
+    (rows.length ? table([t("colLane"), t("colStatus"), t("colKind"), t("colUsed"),
+                          t("colResets")], rows, {name: "limits", keys: [0, 3]})
+                 : emptyNote(stale ? "stale" : "nothing", stale)) +
+    (capLine.length ? "<div class=sub style='margin-top:8px'>" + t("ourCaps") + ": " +
+       esc(capLine.join(" · ")) + "</div>" : "");
+  wireTables($("limits"));
+}
+
+function drawServices(usageData, providerData, stale){
+  // Only providers actually doing something. A row of zeros for a provider with no key says nothing, and
+  // there are thirteen of them; the providers page is where they get one.
+  // Keyed by `allowance`, not `id`: `usageData.allowances` below is itself keyed by allowance (the
+  // policy's own name, `opencode-go` rather than the registry's `opencode`), and `dash_providers` now
+  // carries that same alias on each row for exactly this lookup. Keying by `id` alone missed opencode-go,
+  // fell through to the row's own `enabled` - a different providers.yaml list, the free auto-route set,
+  // which opencode-go is rightly absent from - and showed a paid, switched-on lane as off. The other two
+  // rows whose id and allowance differ are free lanes and return above this, which is why only one was
+  // wrong. That field is now called `auto_routed`, and it is used below for the one question it answers.
+  const paidState = {};
+  ((providerData || {}).rows || []).forEach(row => { paidState[row.allowance || row.id] = row; });
+  const all = (usageData.allowances || []);
+  // A free auto-routed service with no traffic today is still listed: zero is a fact about a lane the
+  // router may pick at any moment. This is what `auto_routed` is for, and the only thing it decides.
+  const shown = all.filter(r => (r.calls || 0) > 0 || r.auto_routed === true);
+  const hidden = all.length - shown.length;
+  const rows = shown.map(r => {
+    const share = r.percent == null ? null : r.percent;
+    const cls = share == null ? "" : (share >= 100 ? "err" : (share >= 70 ? "wait" : "run"));
+    const used = share == null ? "<span class=sub>" + t("noCap") + "</span>"
+                               : "<span class='pill " + cls + "'>" + share + "%</span>";
+    const extra = [];
+    if(r.rpm) extra.push("rpm " + r.rpm);
+    if(r.request_cap) extra.push("cap " + num(r.request_cap));
+    if(r.free === false) extra.push(lang === "uk" ? "платний" : "paid");
+    return ["<td><code>" + esc(r.provider) + "</code>" +
+              (extra.length ? " <span class=sub>" + esc(extra.join(" · ")) + "</span>" : "") + "</td>",
+            // Free, paid-and-off, paid-and-on: three states, and the snapshot's own `free` flag is
+            // missing for the subscription - which is how a paid purse came to read as a free tier.
+            "<td>" + (() => {
+               const known = paidState[r.provider] || {};
+               const paid = known.free === false || r.free === false;
+               if(!paid) return "<span class='pill run'>" + t("freeLane") + "</span>";
+               // One source, not two behind an `||`. `paid_on` is the policy's `paid:` switch for this
+               // lane, resolved server-side by the name this row is keyed under. What used to stand
+               // behind it - the allowance row's auto-route membership - answers whether the router may
+               // pick a *free* provider on its own, which is never an answer about a paid lane: it is
+               // `false` for every one of them by construction, so as a fallback it could only ever be
+               // wrong (rig-panel-81, rig-panel-83). A lane whose switch cannot be resolved now reads
+               // off, which is the truthful answer to "we could not find the switch".
+               const on = known.paid_on === true;
+               return "<span class='pill " + (on ? "wait" : "") + "'>" + t("paidLane") + " · " +
+                      (on ? t("paidOn") : t("paidOff")) + "</span>";
+             })() + "</td>",
+            "<td class=num>" + num(r.calls) + "</td>",
+            "<td class=num>" + (r.failed ? "<span class='pill " +
+              (r.failed > r.calls / 2 ? "err" : "wait") + "'>" + num(r.failed) + "</span>" : t("none")) +
+              "</td>",
+            "<td class=num>" + (r.day_capacity == null ? t("none") : num(r.day_capacity)) + "</td>",
+            "<td class=num>" + used + "</td>",
+            "<td class=sub>" + esc((r.served_as || []).join(", ")) + "</td>"];
+  });
+  const hiddenLine = hidden ? "<div class=sub>" + t("provIdle", {n: hidden}) + "</div>" : "";
+  $("services").innerHTML = hiddenLine + (rows.length
+    ? table([t("colService"), t("colStatus"), t("colCalls"), t("colFailures"), t("colCap"),
+             t("colUsedShare"), t("colServedAs")], rows, {name: "services", keys: [0, 5]})
+    : emptyNote(stale ? "stale" : "nothing", stale)) +
+    "<div class=sub style='margin-top:8px'>" + t("countedByUs") + "</div>";
+  wireTables($("services"));
+}
+
+let failWindow = localStorage.getItem("dashFailWindow") || "hour";
+
+function drawFailures(usageData, stale){
+  const all = usageData.failures || {};
+  const win = all[failWindow] || [];
+  const other = failWindow === "hour" ? "day" : "hour";
+  const button = "<button class='pill btn' id=fail-switch>" +
+                 (other === "hour" ? t("showHour") : t("showDay")) + "</button>";
+  const rows = win.slice(0, 14).map(r => [
+    "<td><code>" + esc(r.alias) + "</code></td>",
+    "<td><span class='pill " + (r.reason === "RateLimitError" ? "wait" : "err") + "'>" +
+      esc(r.reason) + "</span></td>",
+    "<td class=num>" + num(r.failures) + "</td>",
+    "<td class=num>" + mtok(r.tok_in) + "</td>"]);
+  const wasted = win.reduce((s, r) => s + (r.tok_in || 0), 0);
+  $("failures").innerHTML =
+    "<div class=sub style='margin-bottom:8px'>" + (failWindow === "hour" ? t("hour") : t("day")) +
+      " · " + mtok(wasted) + " " + (lang === "uk" ? "токенів у нікуди" : "tokens thrown away") +
+      " &nbsp; " + button + "</div>" +
+    (rows.length ? table([t("colTier"), t("colReason"), t("colFailures"), t("colTokens")], rows,
+                         {name: "failures", keys: [0, 1]})
+                 : emptyNote(stale ? "stale" : "nothing", stale));
+  wireTables($("failures"));
+  const switcher = $("fail-switch");
+  if(switcher) switcher.onclick = () => {
+    failWindow = other;
+    localStorage.setItem("dashFailWindow", failWindow);
+    drawFailures(usageData);
+  };
+}
+
+let usageWindow = localStorage.getItem("dashWindow") || "hour";
+
+// The usage table itself. It was inline in drawUsage(), which made it impossible to draw the four
+// blocks that share its payload without also drawing it.
+function drawUsageTable(data, stale){
+  const win = data[usageWindow] || {rows: [], totals: {}};
+  const totals = win.totals || {};
+  const other = usageWindow === "hour" ? "day" : "hour";
+  const button = "<button class='pill btn' id=win-switch>" +
+                 (other === "hour" ? t("showHour") : t("showDay")) + "</button>";
+  const failShare = totals.calls ? Math.round(100 * (totals.failed || 0) / totals.calls) : 0;
+  // The prompt-cache share of each served model over seven days (`cache_share` in usage.json, agent-lane calls over 20k tokens).
+  const cacheOf = {};
+  for(const m of ((data.cache_share || {}).models || [])) cacheOf[m.model] = m;
+  const causeKey = {provider_no_cache: "causeProviderNoCache", rig_prefix: "causeRigPrefix", replica_miss: "causeReplicaMiss"};
+  const cacheCell = served => {
+    const c = cacheOf[served];
+    if(!c || c.cached_share == null) return "<td class=num>" + t("none") + "</td>";
+    const zero = c.zero_share == null ? "?" : Math.round(100 * c.zero_share) + "%";
+    const tip = t("cacheTip", {zero: zero, cause: c.cause ? t(causeKey[c.cause] || c.cause) : "—"});
+    return "<td class=num title=\"" + esc(tip) + "\">" + Math.round(100 * c.cached_share) + "%" +
+           (c.cause ? " <span class='pill wait'>" + esc(t(causeKey[c.cause] || c.cause)) + "</span>" : "") + "</td>";
+  };
+  const rows = win.rows.slice(0, 24).map(r => {
+    const bad = r.failed && r.calls ? Math.round(100 * r.failed / r.calls) : 0;
+    return ["<td><code>" + esc(r.alias) + "</code></td>",
+            "<td>" + modelCell(r.served) + "</td>",
+            "<td class=num>" + num(r.calls) + "</td>",
+            "<td class=num>" + (r.failed
+              ? "<span class='pill " + (bad >= 50 ? "err" : "wait") + "'>" + r.failed + " (" + bad + "%)</span>"
+              : t("none")) + "</td>",
+            "<td class=num>" + (r.avg_s ? r.avg_s.toFixed(1) + "s" : t("none")) + "</td>",
+            "<td class=num>" + mtok(r.tok_in) + "</td>",
+            cacheCell(r.served),
+            "<td class=num>" + num(r.tok_out) + "</td>",
+            "<td class=num>" + (r.spend ? "$" + r.spend.toFixed(4) : t("none")) + "</td>"];
+  });
+  $("usage").innerHTML =
+    "<div class=sub style='margin-bottom:8px'>" + (usageWindow === "hour" ? t("hour") : t("day")) + ": " +
+      num(totals.calls) + " " + t("colCalls") + " · " + t("colFailures") + " " + num(totals.failed) +
+      " (" + failShare + "%) · " + mtok(totals.tok_in) + " " + t("colPrompt") + " · " +
+      num(totals.tok_out) + " " + t("colAnswer") + " · $" + (totals.spend || 0).toFixed(4) + " · " +
+      t("snapshot") + " " + (data.age_minutes == null ? "?" : Math.round(data.age_minutes) + " " +
+      t("minutesAgo")) + " &nbsp; " + button + "</div>" +
+    (rows.length ? table([t("colTier"), t("colServed"), t("colCalls"), t("colFailures"), t("colAvg"),
+                          t("colPrompt"), t("colCache"), t("colAnswer"), t("colSpend")], rows,
+                         {name: "usage", keys: [0, 2]})
+                 : emptyNote(stale ? "stale" : (data.age_minutes == null ? "unmeasured" : "nothing"),
+                             stale));
+  wireTables($("usage"));
+  const switcher = $("win-switch");
+  if(switcher) switcher.onclick = () => {
+    usageWindow = other;
+    localStorage.setItem("dashWindow", usageWindow);
+    drawUsage();
+  };
+}
+
+async function drawUsage(){
+  const data = await get("/api/dash/usage");
+  if(data.error && !(data.hour || data.day)){
+    if(onTab("usage")) $("usage").innerHTML = "<div class=err>" + esc(data.error) + "</div>";
+    return data;
+  }
+  // One fetch, five blocks, and they are spread over three tabs.
+  // One snapshot behind four blocks, so its age is the same answer for all four.
+  const stale = data.age_minutes != null && data.age_minutes > STALE_SNAPSHOT_MINUTES
+    ? t("staleAge", {n: agedFor(data.age_minutes)}) : "";
+  if(onTab("usage")) drawUsageTable(data, stale);
+  if(onTab("limits")) drawLimits(data.limits || {}, stale);
+  if(onTab("services")) drawServices(data, window.__providers || null, stale);
+  if(onTab("failures")) drawFailures(data, stale);
+  if(onTab("history")) drawHistory(data);
+  return data;
+}
+
+
+// Whose model is this? The same id exists behind several providers here, so a deny entry that names only
+// the model leaves the reader to guess which door was closed.
+let CATALOGUE_INDEX = null;
+async function loadCatalogue(){
+  if(CATALOGUE_INDEX !== null) return CATALOGUE_INDEX;
+  CATALOGUE_INDEX = {};
+  try {
+    const data = await get("/api/dash/catalogue");
+    Object.keys(data.models || {}).forEach(basket => {
+      (data.models[basket] || []).forEach(item => {
+        const key = String(item.id || "").split("/").pop().split(":")[0].toLowerCase();
+        if(!key) return;
+        (CATALOGUE_INDEX[key] = CATALOGUE_INDEX[key] || []).push(basket);
+      });
+    });
+  } catch(error){ /* the block is still useful without it */ }
+  return CATALOGUE_INDEX;
+}
+
+function providersOf(modelId){
+  const index = CATALOGUE_INDEX || {};
+  // The server marks a suffix rule with a leading `*` for the reader (`shown` in `dash_policy`); that
+  // mark is never part of a real model id, and left in it defeated every substring match below - the
+  // one case this fallback exists for.
+  const key = String(modelId || "").replace(/^\*/, "")
+                                    .split("/").pop().split(":")[0].toLowerCase();
+  if(index[key]) return [{model: key, exact: true, baskets: index[key]}];
+  // A deny key is often a fragment (`gemma`) or an explicit suffix rule (`-contributor`), and either can
+  // match more than one catalogue id - every id it matches is a door this rule closes, so all of them
+  // are returned rather than only the first found.
+  return Object.keys(index)
+    .filter(name => name.includes(key) || key.includes(name))
+    .sort()
+    .map(name => ({model: name, exact: false, baskets: index[name]}));
+}
+
+async function drawPolicy(){
+  await loadCatalogue();
+  const data = await get("/api/dash/policy");
+  const sub = $("h-policy-sub");
+  if(sub) sub.textContent = data.age_hours == null ? "" :
+    t("mirror") + " providers.yaml, " + (data.age_hours < 0.1 ? t("justNow")
+                                                              : data.age_hours + " h " + t("ago"));
+  const pins = (data.pins || []).map(p =>
+    "<span class=pill>" + esc(p.tier) + " → " + esc(p.model) +
+    (p.until ? " · " + esc(p.until) : "") + "</span>").join(" ");
+  // Today, as an ISO date, so a `until`/`recheck_after` string compares against it lexically - both are
+  // written `YYYY-MM-DD` by the same tools that write `pin_head.until`.
+  const today = new Date().toISOString().slice(0, 10);
+  // rig-panel-2026-09-15: a deny row's duration comes from its own `kind` now, not from a regex over the
+  // reason text's embedded date - that derivation, and the blanket ">= 14 days" amber pill that read the
+  // same age for a three-week-old data-policy decision and a three-week-old expired daily limit, are
+  // retired below for every row that carries a real `kind`. The two that carry none are flagged instead,
+  // always, as needing a human to classify them - not guessed into a bucket and not read by age either.
+  const denyDuration = d => {
+    if(d.kind === "temporal"){
+      if(!d.until) return {text: t("noDate"), cls: "", title: ""};
+      const overdue = d.until < today;
+      return {text: t("durUntil", {date: d.until}), cls: overdue ? "wait" : "",
+              title: overdue ? t("durTemporalOverdue") : ""};
+    }
+    if(d.kind === "structural" || d.kind === "capability"){
+      if(!d.recheck_after) return {text: t("durIndefinite"), cls: "", title: ""};
+      const due = d.recheck_after < today;
+      return {text: t("durRecheck", {date: d.recheck_after}), cls: due ? "wait" : "",
+              title: [due ? t("durRecheckDue", {date: d.recheck_after}) : "",
+                      d.recheck ? t("lastCheck", {text: d.recheck}) : ""].filter(Boolean).join(" · ")};
+    }
+    if(d.kind === "policy") return {text: t("durPolicy"), cls: "", title: ""};
+    // Absent `kind`: exactly the two entries the done half of this task left unlabelled on purpose,
+    // because their own reasons did not fit any of the four kinds. `err` (not `wait`) on purpose - this
+    // is not "look again later", it is "nobody has decided what this is yet".
+    return {text: t("durUnclassified"), cls: "err",
+            title: d.decided ? t("decidedOn", {date: d.decided}) : ""};
+  };
+  const deny = (data.deny || []).map(d => {
+    const kind = "<span class='pill" + (d.kind ? "" : " err") + "'>" +
+      esc(t("kindLabel_" + (d.kind || "none"))) + "</span>";
+    const dur = denyDuration(d);
+    const duration = "<span class='pill " + dur.cls + "'" +
+      (dur.title ? " title='" + esc(dur.title) + "'" : "") + ">" + esc(dur.text) + "</span>";
+    // Whose model: the same id exists behind several providers, so the name alone does not say which
+    // door was closed. A substring/fragment key (`-contributor`) can match more than one catalogue id;
+    // `providersOf` now says which one each basket belongs to instead of only the first it happens to find.
+    const owners = providersOf(d.model);
+    return ["<td><code>" + esc(d.model) + "</code>" +
+      // The deny names a model and nothing else; these are the baskets that serve it, so the row says
+      // which doors the ban actually closed.
+      (owners.length
+        ? "<div>" + owners.map(hit => hit.exact
+            ? hit.baskets.map(name => "<span class='pill route'>" + esc(name) + "</span>").join(" ")
+            : "<span class='pill route'>" + esc(hit.model) + ": " +
+              hit.baskets.map(esc).join(", ") + "</span>"
+          ).join(" ") + "</div>"
+        : "") + "</td>",
+      "<td>" + kind + "</td>",
+      "<td>" + esc(d.reason || t("none")) + "</td>",
+      "<td>" + (d.tiers || []).map(x => "<span class=pill>" + esc(x) + "</span>").join(" ") + "</td>",
+      "<td class=num>" + duration + "</td>"];
+  });
+  // The list used to be cut to the first twenty of twenty-three with nothing saying so. It sorts and it
+  // filters now, so the whole list is the useful thing to show.
+  $("policy").innerHTML =
+    "<div class=sub style='margin-bottom:8px'>" + t("pins") + ": " + (pins || t("noPins")) + "</div>" +
+    (deny.length
+      ? table([t("colDeny"), t("colKind"), t("colReason"), t("colWhere"), t("colDuration")], deny,
+              {name: "deny", keys: [0, 4]})
+      : emptyNote(data.age_hours == null ? "unmeasured" : "nothing")) +
+    (data.age_hours != null && data.age_hours * 60 > STALE_MIRROR_MINUTES
+      ? emptyNote("stale", t("staleAge", {n: agedFor(data.age_hours * 60)})) : "");
+  wireTables($("policy"));
+  return data;
+}
+
+async function boot(){
+  applyLang();
+  drawTabs();
+  // Before any table draws: every provider pill below goes through `modelCell`, which reads the account
+  // map to say who pays for a route rather than reading the first path element. Awaited once - the call
+  // is cached for the life of the page, so the 60-second refresh does not re-fetch it.
+  await loadAccounts();
+  const want = tabSpec();
+  const need = block => want.needs.indexOf(block) >= 0;
+  $("stamp").textContent = t("updated") + " " + new Date().toLocaleTimeString(locale());
+
+  const settled = [];
+  const health = need("health")
+    ? drawHealth().catch(e => { $("lanes").innerHTML = "<div class=err>" + esc(e) + "</div>"; })
+    : null;
+  if(health) settled.push(health);
+  if(need("throughput")) settled.push(drawThroughput()
+    .catch(e => { $("throughput").innerHTML = "<div class=err>" + esc(e) + "</div>"; }));
+  if(need("notices")) settled.push(drawNotices()
+    .catch(e => { $("notices").innerHTML = "<div class=err>" + esc(e) + "</div>"; }));
+  const rooms = need("rooms")
+    ? await drawRooms().catch(e => {
+        $("rooms").innerHTML = "<div class=err>" + esc(e) + "</div>";
+        return {rows: []};
+      })
+    : {rows: []};
+  const tasks = need("tasks")
+    ? await drawTasks(rooms).catch(e => {
+        $("tasks").innerHTML = "<div class=err>" + esc(e) + "</div>";
+        return {open: 0, done: 0};
+      })
+    : {open: 0, done: 0};
+  // rig-panel-2026-09-27 (owner addition): the open task backlog, the same number this tab's own
+  // "Задачі" section already shows.
+  applyTitle(tasks.open);
+  // Awaited, not fired and forgotten: the services block reads what this one leaves behind, and used
+  // to race it.
+  if(need("providers")) await drawProviders()
+    .catch(e => { $("providers").innerHTML = "<div class=err>" + esc(e) + "</div>"; });
+  if(need("routes")) settled.push(drawRoutes()
+    .catch(e => { $("routes").innerHTML = "<div class=err>" + esc(e) + "</div>"; }));
+  if(need("queues")) settled.push(drawQueues()
+    .catch(e => { $("queues").innerHTML = "<div class=err>" + esc(e) + "</div>"; }));
+  if(need("demos")) settled.push(drawDemos()
+    .catch(e => { $("demos").innerHTML = "<div class=err>" + esc(e) + "</div>"; }));
+  // `policy` pulls the catalogue as well, to say whose model each deny closed the door on. Both are
+  // the slow endpoints, and both are behind this one tab.
+  if(need("policy")) settled.push(drawPolicy()
+    .catch(e => { $("policy").innerHTML = "<div class=err>" + esc(e) + "</div>"; }));
+  const usage = need("usage")
+    ? await drawUsage().catch(e => {
+        if(onTab("usage")) $("usage").innerHTML = "<div class=err>" + esc(e) + "</div>";
+        return {};
+      })
+    : {};
+
+  if(onTab("cards")){
+  const live = (rooms.rows || []).filter(r => r.status === "running" || r.status === "idle").length;
+  const tokens = (rooms.rows || []).reduce((s, r) => s + (r.prompt_tokens || 0), 0);
+  const day = (usage.day || {}).totals || {};
+  // rig-overseer-2026-09-13 (per-room keys): the panel's own room table already shows "—" rather than
+  // "$0" for an unkeyed room, but nothing on this page ever said what share of the *gateway's* traffic
+  // is behind that "—" at all - a person had to run the join in `usage.json`'s own SQL by hand to find
+  // it was 1.8%. `room_share` is written by `model-usage-json` from the same `metadata->>
+  // 'user_api_key_alias'` column the failure/cap watchdogs already read, so this number is the honest
+  // one rather than a guess from what the room list happens to show.
+  const roomShare = (usage.room_share || {}).day || {};
+  const card = (value, label, title) =>
+    "<div class=card" + (title ? " title='" + esc(title) + "'" : "") +
+    "><b>" + value + "</b><span>" + t(label) + "</span></div>";
+  // rig-panel-70: the first five count rooms, the tokens rooms spent, and task files dispatched into
+  // rooms. With the rooms half not configured every one of them would print a confident zero, which
+  // reads as "nothing is running" rather than "this panel does not do that" - so they are not drawn.
+  // The last two are the gateway's own day and are drawn in either configuration.
+  $("cards").innerHTML =
+    (ROOMS_ON
+      ? card(live, "cardRunning") + card((rooms.rows || []).length, "cardRooms") +
+        card(tasks.open, "cardOpen") + card(tasks.done, "cardDone") +
+        card(mtok(tokens), "cardTokens") +
+        card(roomShare.total ? roomShare.share_pct + "%" : t("cardRoomShareNone"), "cardRoomShare",
+             t("cardRoomShareWhy", {room: num(roomShare.room || 0), total: num(roomShare.total || 0),
+                                    bridge: num(roomShare.bridge || 0),
+                                    healthcheck: num(roomShare.healthcheck || 0),
+                                    other: num(roomShare.other || 0)}))
+      : "") +
+    card(num(day.calls), "cardCalls") + card(num(day.failed), "cardFailed");
+  }
+  await Promise.all(settled);
+  sayIfEmpty();
+}
+
+// The refresh interval is a setting now, so the timer is owned rather than fired once at load: 0 means
+// "do not refresh on its own", which is what somebody reading a table wants.
+let refreshTimer = null;
+
+function scheduleRefresh(){
+  if(refreshTimer){ clearInterval(refreshTimer); refreshTimer = null; }
+  const seconds = refreshSeconds();
+  if(seconds > 0) refreshTimer = setInterval(boot, Math.max(15, seconds) * 1000);
+}
+
+applyAppearance();
+drawTopbar();
+drawTabs();
+boot();
+scheduleRefresh();
+</script>

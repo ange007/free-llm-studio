@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>the panel moved to https</title>
+<style>
+ :root{color-scheme:dark light}
+ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+   font:15px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#e6e8ec}
+ .box{max-width:34rem;padding:1.5rem 1.75rem;border:1px solid #2a2f3a;border-radius:12px;background:#161a21}
+ h1{margin:0 0 .5rem;font-size:1.05rem;font-weight:600}
+ p{margin:.5rem 0;color:#a8b0bd}
+ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6e8ec;word-break:break-all}
+ a{color:#6aa9ff}
+ .thin{font-size:13px;color:#79818f}
+</style>
+<div class=box>
+  <h1>Going to the panel's https port</h1>
+  <p>The provider key box needs a secure origin, so the pages live on <code>__TLS_PORT__</code>.
+     Your saved settings are coming with you.</p>
+  <p><code id=where></code></p>
+  <p class=thin>Not moving? <a id=go href="#">open it now</a> &middot;
+     <a id=stay href="#">stay on the plain port</a> (reads work there; the key box will be disabled).</p>
+</div>
+<script>
+// Read on this origin, handed over in the fragment, adopted once on the other side. The fragment is not
+// sent to the server, so nothing here is written to a log.
+var KEYS = __CARRIED_KEYS__;
+var carry = {};
+try {
+  for (var i = 0; i < KEYS.length; i += 1) {
+    var value = localStorage.getItem(KEYS[i]);
+    if (value !== null) carry[KEYS[i]] = value;
+  }
+} catch (error) { carry = {}; }
+var target = "https://" + location.hostname + ":__TLS_PORT__" + location.pathname + location.search;
+var full = target + (Object.keys(carry).length
+  ? "#carry=" + encodeURIComponent(JSON.stringify(carry)) : "");
+document.getElementById("where").textContent = target;
+document.getElementById("go").href = full;
+document.getElementById("stay").href = location.pathname +
+  (location.search ? location.search + "&plain=1" : "?plain=1");
+location.replace(full);
+</script>
+</html>

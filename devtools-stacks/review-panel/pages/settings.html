@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>налаштування</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<style>
+/* Everything else came from panel.css: the tokens, the top bar, the fields, the buttons, the save bar. */
+main{max-width:880px;padding:14px 18px 48px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px 12px}
+.field select,.field input[type=text],.field input[type=number],.field input[type=password]{width:100%;max-width:460px}
+.field textarea{width:100%;min-height:9em;background:var(--bg);color:var(--ink);border:1px solid var(--line);
+  border-radius:8px;padding:8px;font-size:13px;resize:vertical}
+.sh{font-size:12px;font-weight:600;color:var(--dim);margin:14px 0 2px}
+/* The categories as one aligned checklist: the box sits beside its label, the hint under the label. */
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 18px;margin:4px 0}
+.checks .field{margin:4px 0}
+.field .hint{margin-left:0}
+.field .switch+.hint{margin-left:29px}
+/* The two controls that are not a form control: a segmented choice and a stepper. Buttons over one hidden input; every
+   target is 44px, and nothing is wider than the column, so there is no sideways scroll at 360. */
+.seg{display:flex;max-width:460px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.seg button{flex:1 1 0;min-width:0;min-height:44px;padding:0 6px;border:0;border-left:1px solid var(--line);
+  background:none;color:var(--dim);font-size:13px;cursor:pointer}
+.seg button:first-child{border-left:0}
+.seg button[aria-checked=true]{background:var(--sel);color:var(--ink);font-weight:600;box-shadow:inset 0 -3px 0 var(--accent)}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.stepper button{width:44px;height:44px;border:0;background:none;color:var(--ink);font-size:20px;cursor:pointer}
+.stepper button:disabled{color:var(--dim);opacity:.5;cursor:default}
+.stepper output{min-width:44px;text-align:center;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.hist{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:10px;padding-top:8px;
+  border-top:1px solid var(--line);font-size:11px;color:var(--dim)}
+.hist:empty{display:none}
+.hist .btn{min-height:44px;font-size:13px}
+dialog.ask button{min-height:44px}
+details.how{margin-top:2px}
+details.how>summary{cursor:pointer;color:var(--dim);font-size:11px;min-height:24px;display:flex;align-items:center}
+details.how>div{font-size:11px;color:var(--dim);overflow-wrap:anywhere}
+@media (max-width:640px){
+  main{padding-bottom:110px}
+  details.how>summary{min-height:44px}
+}
+</style>
+
+<nav class=topbar id=topbar></nav>
+
+<main>
+  <!-- The dashboard shows what is happening; this page changes it. Keeping them apart is the point: a
+       screen you read and a screen you act on have different rules, and mixing them makes both worse. -->
+  <div id=cards><div class=sk></div><div class=sk style="width:50%"></div></div>
+
+  <!-- rig-panel-2026-09-27-tasks-page-owns-automation-and-adding-tasks clause 1: the sheet of every
+       project under Domains moved off this page. What is left of it is one line and a link. -->
+  <section>
+    <p class=sub><a href=/projects id=projects-moved></a></p>
+  </section>
+
+  <!-- One save for the page: it says how many fields differ from what is stored, writes only those, and
+       never discards what it did not write. -->
+  <div class="savebar page" id=savebar hidden>
+    <span class=dirtymark id=dirtycount></span>
+    <button class="btn go" id=save></button>
+    <button class="btn quiet" id=cancel></button>
+    <span class=said id=said></span>
+  </div>
+</main>
+
+<script>
+addDict({
+  uk: {
+    h_work: "Робота", s_work: "автозапуск задач і скільки кімнат працює водночас",
+    askGo: "Так, змінити", undo: "повернути", today: "сьогодні", yesterday: "учора",
+    histBy: "змінено: {what} · {who}, {when}", whoPanel: "панель", whoMcp: "агент", whoOther: "{name}",
+    h_appearance: "Вигляд", s_appearance: "тема, щільність, мова панелі, як часто оновлювати",
+    h_messenger_where: "Куди", s_messenger_where: "платформа, куди йдуть сповіщення, токен бота, чат",
+    h_messenger_what: "Що й коли", s_messenger_what: "які сповіщення надсилати і коли мовчати",
+    h_messenger_who: "Хто може діяти", s_messenger_who: "кому з чату дозволено витрачати квоту й змінювати стан",
+    h_rig: "Rig", s_rig: "що відрізняє цей rig від такого самого — /etc/rig.conf",
+    h_dispatch: "Диспетчеризація", s_dispatch: "стартова інструкція для кожної нової кімнати",
+    h_operator: "Оператор", s_operator: "тестові слоти на 109: скільки живуть і скільки диска займають",
+    save: "зберегти", cancel: "скасувати", changed: "змінено: {n}",
+    msgTest: "надіслати тестове", msgSending: "надсилаю…",
+    tokenPresent: "є, {n} символів", tokenAbsent: "немає", tokenReplace: "введи новий, щоб замінити",
+    tokenHttps: "замінити токен можна лише через https — відкрий цю сторінку за адресою {url}",
+    chatGoes: "зараз піде в {chat}", chatPinned: "закріплено", chatFallback: "не закріплено",
+    howWorks: "як це працює", noReader: "поки ніхто це не читає — лежить на цьому хості, аж поки читач з'явиться",
+    nothingToSave: "нічого зберігати — усі поля вже такі, як показано",
+    savedWhere: "збережено: {names} — {where}",
+    refusedWhy: "не збережено: {name} — {why}",
+    whereBrowser: "у цьому браузері", whereHost: "на хості панелі", whereBridge: "у містку",
+    whereRig: "у /etc/rig.conf", whereProject: "у політиці проєкту",
+    projectsMoved: "автоматизація налаштовується на вкладці «проєкти»",
+    criticalAlways: "Критичні сповіщення приходять завжди",
+    criticalWhy: "повний диск чи пул зупиняє всі кімнати, і тиша це приховає: ні вимкнена категорія, ні тихі години їх не стримують",
+  },
+  en: {
+    h_work: "Work", s_work: "starting tasks by itself, and how many rooms work at once",
+    askGo: "Yes, change it", undo: "undo", today: "today", yesterday: "yesterday",
+    histBy: "changed: {what} · {who}, {when}", whoPanel: "the panel", whoMcp: "an agent", whoOther: "{name}",
+    h_appearance: "Appearance", s_appearance: "theme, density, panel language, how often to refresh",
+    h_messenger_where: "Where", s_messenger_where: "platform, where notices go, the bot token, the chat",
+    h_messenger_what: "What and when", s_messenger_what: "which notices to send and when to stay quiet",
+    h_messenger_who: "Who may act", s_messenger_who: "who in the chat may spend quota and change state",
+    h_rig: "Rig", s_rig: "what makes this rig different from another one just like it - /etc/rig.conf",
+    h_dispatch: "Dispatch", s_dispatch: "a standing instruction for every new room",
+    h_operator: "Operator", s_operator: "test slots on 109: how long they live and how much disk they take",
+    save: "save", cancel: "cancel", changed: "changed: {n}",
+    msgTest: "send a test message", msgSending: "sending…",
+    tokenPresent: "present, {n} characters", tokenAbsent: "absent", tokenReplace: "type a new one to replace it",
+    tokenHttps: "the token can be replaced only over https - open this page at {url}",
+    chatGoes: "a notice goes to {chat}", chatPinned: "pinned", chatFallback: "not pinned",
+    howWorks: "how it works", noReader: "nothing reads this yet - it waits on this host until something does",
+    nothingToSave: "nothing to save - every field already says what it says",
+    savedWhere: "saved: {names} - {where}",
+    refusedWhy: "not saved: {name} - {why}",
+    whereBrowser: "in this browser", whereHost: "on the panel host", whereBridge: "in the bridge",
+    whereRig: "in /etc/rig.conf", whereProject: "in the project policy",
+    projectsMoved: "automation for a project is set on the projects tab",
+    criticalAlways: "Critical notices always arrive",
+    criticalWhy: "a full disk or pool stops every room and silence would hide it: neither a muted category nor quiet hours holds them back",
+  }
+});
+
+// ---------------------------------------------------------------- one renderer, every card
+//
+// There is no markup per setting on this page. `/api/dash/settings` serves the settings registry's schema with the
+// dynamic choices already resolved - the messenger's chat list is whatever the bridge has learned - and,
+// for anything marked secret, `present` plus a length instead of a value. Adding a setting is a schema
+// entry and nothing else.
+//
+// `where` picks the write path, and it is the only thing the cards disagree about:
+//   browser  localStorage on this origin; the host keeps the default a fresh browser inherits
+//   host     POST /api/dash/settings   -> the settings registry's store, /var/lib/rig/settings.json
+//   bridge   POST /api/dash/messenger  -> the bridge's own files: .env for the token, and
+//            data/allowed-users.json for the allowlist
+//   rig      POST /api/dash/rigconf    -> /etc/rig.conf, what differs between one rig and the next
+//   gateway  refused here: it is applied on the gateway, as an encrypted request (see /providers)
+//
+// What the page knows per card: its name, whether it has the test button, and whether it prints where a
+// notice would go. Not one of its fields.
+const CARDS = [
+  {name: "work", history: true},
+  {name: "appearance"},
+  {name: "messenger_where", notice: true, test: true},
+  {name: "messenger_what", critical: true},
+  {name: "messenger_who"},
+  {name: "rig"},
+  {name: "dispatch"},
+  {name: "operator", history: true},
+];
+const WHERE_WORD = {browser: "whereBrowser", host: "whereHost", project: "whereProject",
+                    bridge: "whereBridge", rig: "whereRig"};
+
+let DATA = {schema: [], values: {}, secrets: {}, reads: {}, notice: {}}, ITEMS = {}, FORCE = false;
+
+// The https origin of this page: where a secret may be typed. Same host, the TLS port.
+const SECURE_URL = "https://" + location.hostname + ":8100" + location.pathname;
+const labelOf = item => (lang === "uk" ? item.uk : item.en) || item.key;
+const hintOf = item => (lang === "uk" ? item.hint_uk : item.hint_en) || "";
+const headOf = item => (lang === "uk" ? item.head_uk : item.head_en) || "";
+const placeholderOf = item => (lang === "uk" && item.placeholder_uk) || item.placeholder || "";
+const served = item => (DATA.values[item.key] !== undefined ? DATA.values[item.key] : item.default);
+const text = value => String(value === undefined || value === null ? "" : value);
+
+// What the control shows: this browser's own choice when it has one, and the host's value when it has
+// not. For a `browser` setting that second term is the whole point of the server-side default.
+function valueOf(item){
+  if(item.where === "browser"){
+    const stored = localStorage.getItem(LOCAL_PREFIX + item.key);
+    if(stored !== null && stored !== "") return item.kind === "number" ? Number(stored) : stored;
+  }
+  return served(item);
+}
+
+function controlOf(item){
+  const now = valueOf(item);
+  const mark = " data-f='" + esc(item.key) + "' data-key='" + esc(item.key) + "'";
+  // The widgets are buttons over a hidden input; `syncWidgets` paints them from it.
+  if(item.widget === "segmented"){
+    return "<div class=seg role=radiogroup data-widget=segmented aria-label='" + esc(labelOf(item)) + "'>" +
+      (item.choices || []).map(choice => "<button type=button role=radio data-v='" + esc(choice.value) + "'>" +
+        esc(lang === "uk" ? choice.uk : choice.en) + "</button>").join("") + "</div><input type=hidden" + mark +
+      " value='" + esc(text(now)) + "'>";
+  }
+  if(item.widget === "stepper"){
+    return "<div class=stepper role=group data-widget=stepper aria-label='" + esc(labelOf(item)) + "'>" +
+      "<button type=button data-step=-1 aria-label='-1'>&minus;</button><output></output>" +
+      "<button type=button data-step=1 aria-label='+1'>+</button></div><input type=hidden" + mark +
+      " value='" + esc(text(now)) + "'>";
+  }
+  if(item.kind === "choice"){
+    return "<select" + mark + ">" + (item.choices || []).map(choice =>
+      "<option value='" + esc(choice.value) + "'" + (String(choice.value) === text(now) ? " selected" : "") + ">" +
+      esc(lang === "uk" ? choice.uk : choice.en) + "</option>").join("") + "</select>";
+  }
+  if(item.kind === "secret"){
+    // Rendered without a value, always - the answer never carried one. An empty box on save means "leave
+    // what is there", so a redraw cannot clear a working token.
+    const said = DATA.secrets[item.key] || {};
+    // A secret is typed only on the https origin: the plain port would carry it across the LAN unencrypted, and the server refuses it
+    // there too. No box at all, so nothing can be typed that would be sent.
+    if(location.protocol !== "https:") return "<div class=hint>" + esc(t("tokenHttps", {url: SECURE_URL})) + "</div>";
+    return "<input type=password" + mark + " autocomplete=off placeholder='" +
+      esc(said.present ? t("tokenReplace") : placeholderOf(item)) + "'>";
+  }
+  if(item.kind === "switch"){
+    return "<label class=switch><input type=checkbox" + mark + (now ? " checked" : "") + "><span>" +
+      esc(labelOf(item)) + "</span></label>";
+  }
+  if(item.kind === "textarea"){
+    return "<textarea" + mark + " rows=6 placeholder='" + esc(placeholderOf(item)) + "'>" + esc(text(now)) + "</textarea>";
+  }
+  return "<input type=" + (item.kind === "number" ? "number" : "text") + mark + " value='" + esc(text(now)) +
+    "' placeholder='" + esc(placeholderOf(item)) + "'>";
+}
+
+// How a field works: where it is stored and what reads it. That part is the author's, in English, and says
+// so (`lang=en`); it is folded away, one disclosure per field or per checklist.
+const howLine = item => foreign(item.where + " - " + ((DATA.reads || {})[item.key] || t("noReader")));
+const howBox = lines => "<details class=how><summary>" + esc(t("howWorks")) + "</summary>" + lines + "</details>";
+
+// One field: its label, its control and a one-line hint in the page's language.
+function fieldOf(item, inList){
+  const said = DATA.secrets[item.key];
+  const state = said ? (said.present ? t("tokenPresent", {n: said.len}) : t("tokenAbsent")) : "";
+  const hint = hintOf(item);
+  const top = item.kind === "switch" ? "" :
+    "<label>" + esc(labelOf(item)) + (state ? " <span class=where data-live=" + esc(item.key) + ">" + esc(state) + "</span>" : "") + "</label>";
+  return "<div class=field>" + top + controlOf(item) +
+    (hint ? "<div class=hint>" + esc(hint) + "</div>" : "") +
+    (inList ? "" : howBox("<div>" + howLine(item) + "</div>")) + "</div>";
+}
+
+// A run of switches is one aligned checklist with one disclosure under it, not a stack of loose rows.
+function fieldsOf(items, title){
+  let out = "", run = [];
+  const flush = () => {
+    if(run.length) out += "<div class=checks>" + run.map(item => fieldOf(item, true)).join("") + "</div>" +
+      howBox(run.map(item => "<div>" + esc(labelOf(item)) + ": " + howLine(item) + "</div>").join(""));
+    run = [];
+  };
+  items.forEach(item => {
+    const head = headOf(item);
+    if(item.kind === "switch" && head) flush();
+    // A heading the card's own title or the label already says is not printed twice.
+    if(head && head !== title && head !== labelOf(item)) out += "<div class=sh>" + esc(head) + "</div>";
+    if(item.kind === "switch"){ run.push(item); return; }
+    flush();
+    out += fieldOf(item);
+  });
+  flush();
+  return out;
+}
+
+// "змінено: ..., хто, коли · повернути" - the newest change to one of this card's keys, from the registry's history. One
+// tap puts back what it replaced.
+const pad2 = n => String(n).padStart(2, "0");
+function whenOf(iso){
+  const at = new Date(iso), now = new Date(), midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((midnight(now) - midnight(at)) / 864e5);
+  const day = days === 0 ? t("today") : days === 1 ? t("yesterday") : pad2(at.getDate()) + "." + pad2(at.getMonth() + 1);
+  return day + " " + pad2(at.getHours()) + ":" + pad2(at.getMinutes());
+}
+function shown(item, value){
+  const choice = (item.choices || []).find(one => String(one.value) === String(value));
+  return choice ? (lang === "uk" ? choice.uk : choice.en) : text(value);
+}
+function histOf(items){
+  const keys = items.map(item => item.key);
+  const entry = (DATA.history || []).find(one => keys.includes(one.key) && !one.project);
+  if(!entry) return "";
+  const item = ITEMS[entry.key], who = {panel: "whoPanel", mcp: "whoMcp"}[entry.who];
+  return "<span>" + esc(t("histBy", {what: labelOf(item) + ": " + shown(item, entry.was) + " → " + shown(item, entry.now),
+                      who: who ? t(who) : t("whoOther", {name: entry.who}), when: whenOf(entry.at)})) + "</span> " +
+    "<button class='btn quiet' data-undo='" + esc(entry.key) + "'>" + esc(t("undo")) + "</button>";
+}
+
+function cardHtml(spec){
+  const items = (DATA.schema || []).filter(item => item.section === spec.name);
+  const hist = spec.history ? histOf(items) : "";
+  const title = t("h_" + spec.name);
+  // Where a notice would really go, resolved the way the notifier resolves it.
+  const notice = (spec.notice && DATA.notice)
+    ? "<div class=row data-live=notice><b>" + esc(t("chatGoes", {chat: DATA.notice.goes_to || t("none")})) +
+      "</b> <span class='pill " + (DATA.notice.pinned ? "run" : "wait") + "'>" +
+      esc(DATA.notice.pinned ? t("chatPinned") : t("chatFallback")) + "</span></div>" : "";
+  const critical = spec.critical
+    ? "<div class=hint><b>" + esc(t("criticalAlways")) + "</b> - " + esc(t("criticalWhy")) + "</div>" : "";
+  return "<section data-card='" + esc(spec.name) + "'><h2>" + esc(title) + " <span>" + esc(t("s_" + spec.name)) +
+    "</span></h2><div class=card>" + notice + fieldsOf(items, title) + critical +
+    (spec.history ? "<div class=hist data-live=hist>" + hist + "</div>" : "") +
+    (spec.test ? "<div class=field><button class=btn data-test=1>" + esc(t("msgTest")) +
+      "</button> <span class=sub data-tested></span></div>" : "") + "</div></section>";
+}
+
+// ---------------------------------------------------------------- what has changed, and what saving does
+const cardsBox = () => $("cards");
+const dirty = () => changedFields(cardsBox());
+
+function syncWidgets(root){
+  (root || document).querySelectorAll("[data-widget]").forEach(box => {
+    const input = box.nextElementSibling, item = ITEMS[input.dataset.f], now = input.value;
+    if(box.dataset.widget === "segmented"){
+      box.querySelectorAll("[data-v]").forEach(button => button.setAttribute("aria-checked", String(button.dataset.v === now)));
+    } else {
+      box.querySelector("output").textContent = now;
+      box.querySelector("[data-step='-1']").disabled = Number(now) <= item.min;
+      box.querySelector("[data-step='1']").disabled = Number(now) >= item.max;
+    }
+  });
+}
+
+function renderBar(note){
+  syncWidgets();
+  const count = dirty().length;
+  $("dirtycount").textContent = count ? t("changed", {n: count}) : "";
+  $("save").style.display = $("cancel").style.display = count ? "" : "none";
+  if(note){ $("said").textContent = note.text; $("said").classList.toggle("bad", !!note.bad); }
+  else if(count){ $("said").textContent = ""; }
+  $("savebar").hidden = !(count || $("said").textContent);
+}
+
+// The value a control holds, as the setting's own type.
+function readOf(node){
+  const item = ITEMS[node.dataset.f];
+  if(item.kind === "switch") return node.checked;
+  if(item.kind === "number") return Number(node.value);
+  return node.value;
+}
+
+// Writes only the fields that differ from what is stored, each to its owner, and rebases exactly the
+// ones that were written: a field that was refused stays changed, and a field in another card that nobody
+// touched is neither read nor redrawn.
+// A setting that spends something asks first, in one sentence, and cancelling puts the control back.
+const confirmOf = (item, now) => {
+  if(!item.confirm_uk || item.confirm_at === undefined) return "";
+  const over = item.kind === "number" ? now > item.confirm_at : String(now) === String(item.confirm_at);
+  return over ? ((lang === "uk" ? item.confirm_uk : item.confirm_en) || item.confirm_uk).replace("{value}", String(now)) : "";
+};
+
+async function save(){
+  const nodes = [];
+  for(const node of dirty()){
+    const words = confirmOf(ITEMS[node.dataset.f], readOf(node));
+    if(words && !(await ask({action: t("askGo"), what: words}))){ node.value = node.dataset.was; continue; }
+    nodes.push(node);
+  }
+  const host = {}, bridge = {}, rig = {}, local = [];
+  nodes.forEach(node => {
+    const item = ITEMS[node.dataset.f], now = readOf(node);
+    if(item.where === "browser"){
+      // Both places, one save. localStorage is what this browser reads on the next paint; the host copy is
+      // the default a browser with nothing stored inherits, and without it the operator could only ever
+      // change their own browser.
+      localStorage.setItem(LOCAL_PREFIX + item.key, String(now));
+      local.push(item.key);
+      if(String(now) !== String(served(item))) host[item.key] = now;
+    } else if(item.where === "host" || item.where === "project") host[item.key] = now;
+    else if(item.where === "bridge") bridge[item.key] = now;
+    else if(item.where === "rig") rig[item.key] = now;
+  });
+
+  const names = keys => keys.map(key => labelOf(ITEMS[key])).join(", ");
+  const said = [], written = new Set(local);
+  let ok = true;
+  const sent = async (url, body, where, keys) => {
+    const answer = await post(url, body);
+    const refused = answer.refused || {};
+    // A save that refused one field still wrote the others (`changed`), so each key is judged alone.
+    keys.forEach(key => {
+      if((answer.ok || key in (answer.changed || {})) && !(key in refused)) written.add(key);
+    });
+    const good = keys.filter(key => written.has(key) && !local.includes(key));
+    if(good.length) said.push(t("savedWhere", {names: names(good), where: t(where)}));
+    Object.keys(refused).forEach(key => {
+      ok = false;
+      said.push(t("refusedWhy", {name: ITEMS[key] ? labelOf(ITEMS[key]) : key, why: String(refused[key])}));
+    });
+    if(!answer.ok && !Object.keys(refused).length){
+      ok = false;
+      said.push(String((lang === "uk" && answer.error_uk) || answer.error || "?"));
+    }
+  };
+  if(Object.keys(host).length) await sent("/api/dash/settings", {values: host}, "whereHost", Object.keys(host));
+  if(Object.keys(bridge).length) await sent("/api/dash/messenger", Object.assign({action: "save"}, bridge), "whereBridge", Object.keys(bridge));
+  if(Object.keys(rig).length) await sent("/api/dash/rigconf", {values: rig}, "whereRig", Object.keys(rig));
+  if(local.length) said.push(t("savedWhere", {names: names(local), where: t("whereBrowser")}));
+  if(!said.length) said.push(t("nothingToSave"));
+
+  nodes.forEach(node => { if(written.has(node.dataset.f)) node.dataset.was = fieldValue(node); });
+  const line = said.join(" · ");
+  syncWidgets();
+  toast(line, ok ? "" : "bad");
+  applyAppearance();
+  // The answers (is the token there now, is the chat pinned) come from the server, so the cards are patched
+  // again: the ones still holding a refused field are only refreshed in their live slots.
+  await draw();
+  renderBar({text: line, bad: !ok});
+}
+
+// A messenger that is configured and silent is the failure worth catching here rather than at 3 a.m.
+async function testSection(button){
+  const box = button.parentNode.querySelector("[data-tested]");
+  box.textContent = t("msgSending");
+  const chat = document.querySelector("[data-key=chat]");
+  const answer = await post("/api/dash/messenger", {action: "test", chat: chat ? chat.value : ""});
+  box.textContent = answer.ok ? answer.said : String(answer.error);
+  toast(box.textContent, answer.ok ? "" : "bad");
+}
+
+// ---------------------------------------------------------------- one redraw: patch, never rebuild
+// A card with a changed field is kept; a language switch rebuilds it and carries the changed values across.
+const keepCard = card => !FORCE && changedFields(card).length > 0;
+function carry(old, next){
+  markWas(next);
+  next.dataset.ready = "1";
+  old.querySelectorAll("[data-f]").forEach(node => {
+    // Only what was typed and not saved travels; a control nobody touched shows what the host now says (an undo changes it).
+    if(node.dataset.was === fieldValue(node)) return;
+    const mine = next.querySelector("[data-f='" + node.dataset.f + "']");
+    if(!mine) return;
+    if(node.type === "checkbox") mine.checked = node.checked; else mine.value = node.value;
+  });
+  syncWidgets(next);
+}
+
+async function draw(){
+  DATA = await get("/api/dash/settings");
+  ITEMS = {};
+  (DATA.schema || []).forEach(item => { ITEMS[item.key] = item; });
+  $("projects-moved").textContent = t("projectsMoved");
+  $("save").textContent = t("save");
+  $("cancel").textContent = t("cancel");
+  const box = cardsBox();
+  box.querySelectorAll(".sk").forEach(node => node.remove());
+  patchKeyed(CARDS, {parents: [box], key: spec => spec.name, parentOf: () => box,
+                     html: cardHtml, keep: keepCard, carry: carry});
+  box.querySelectorAll("[data-card]:not([data-ready])").forEach(card => { markWas(card); card.dataset.ready = "1"; });
+  renderBar();
+  // The Now page links here: /settings#work
+  const target = location.hash.length > 1 && box.querySelector("[data-card='" + location.hash.slice(1).replace(/[^a-z_]/g, "") + "']");
+  if(target && !draw.scrolled){ draw.scrolled = true; target.scrollIntoView(); }
+}
+
+// One listener for every field of every card.
+$("cards").addEventListener("input", () => renderBar());
+$("cards").addEventListener("change", () => renderBar());
+$("cards").addEventListener("click", async event => {
+  const button = event.target.closest("[data-test]");
+  if(button) testSection(button);
+  const pick = event.target.closest("[data-v]"), step = event.target.closest("[data-step]"), undo = event.target.closest("[data-undo]");
+  if(pick || step){
+    const input = (pick || step).closest("[data-widget]").nextElementSibling, item = ITEMS[input.dataset.f];
+    input.value = pick ? pick.dataset.v : String(Math.min(item.max, Math.max(item.min, Number(input.value) + Number(step.dataset.step))));
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+  }
+  if(undo){
+    const answer = await post("/api/dash/settings", {undo: undo.dataset.undo});
+    toast(answer.ok ? t("savedWhere", {names: labelOf(ITEMS[undo.dataset.undo]), where: t("whereHost")}) : String(answer.error || "?"), answer.ok ? "" : "bad");
+    await draw();
+  }
+});
+$("save").onclick = save;
+$("cancel").onclick = () => { revertFields(cardsBox()); renderBar(); };
+guardUnsaved(() => dirty().length > 0);
+
+// panel.js switches the language and calls this back.
+async function onLang(){
+  FORCE = true;
+  try { await draw(); } finally { FORCE = false; }
+}
+
+async function boot(){
+  applyAppearance();
+  drawTopbar();
+  try {
+    await draw();
+  } catch(error){
+    cardsBox().innerHTML = "<div class=err>" + esc(error) + "</div>";
+  }
+}
+
+boot();
+</script>

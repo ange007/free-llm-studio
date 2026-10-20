@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>задача</title>
+<link rel="stylesheet" href="/static/panel.css">
+<link rel="stylesheet" href="/static/review.css">
+<script src="/static/panel.js"></script>
+<script>applyAppearance()</script>
+<script src="/static/cards.js"></script>
+<script src="/static/taskctl.js"></script>
+<script src="/static/review.js"></script>
+<style>
+/* Only this page's layout. The card, the chip, the buttons and the dialogs are panel.css and panel.js's; the Review section is review.css. */
+main.redo{max-width:1180px}
+main.redo>.pcard{margin:0 0 14px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 18px;align-items:start}
+.hero h1{overflow-wrap:anywhere}
+.hero .hd{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;color:var(--dim);font-size:13px}
+.hero .about{margin:6px 0 0;max-width:80ch;overflow-wrap:anywhere}
+.hero .acts{margin:0;justify-content:flex-end;max-width:26em}   /* the waiting note («кімната працює») has a long max-content: unbounded, the auto column took the whole row and the title got 0px */
+.stages{display:inline-flex;gap:3px;vertical-align:middle}
+.stages i{display:block;width:18px;height:8px;border-radius:3px;background:var(--st-queued)}
+.stages i.waiting{background:var(--st-waiting)} .stages i.working{background:var(--st-working)} .stages i.reviewing{background:var(--st-reviewing)}
+.stages i.mergeable{background:var(--st-mergeable)} .stages i.merged{background:var(--st-merged)} .stages i.needs{background:var(--st-needs)}
+.stages i.gaveup{background:var(--st-gaveup)} .stages i.paused{background:var(--st-paused)} .stages i.deciding{background:var(--st-deciding)}
+.cardbox{margin:0 0 14px;display:grid;gap:10px}
+.callout .st{font-size:16px}
+.tgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:"stages attempts" "check attempts" "assume attempts" "spend attempts";gap:0 14px;margin:0 0 4px}
+.tgrid>.pcard{margin:0 0 14px;--c:var(--line)}
+.tgrid .a-stages{grid-area:stages} .tgrid .a-attempts{grid-area:attempts} .tgrid .a-check{grid-area:check}
+.tgrid .a-assume{grid-area:assume} .tgrid .a-spend{grid-area:spend}
+.merge-line{margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+.merge-line.need{color:var(--ink)} .merge-line.go{color:var(--st-mergeable)}
+.checklist{list-style:none;margin:0;padding:0}
+.checklist li{display:grid;grid-template-columns:22px 92px minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:baseline}
+.checklist li:last-child{border-bottom:0}
+.checklist .k{color:var(--dim)} .checklist .ok{color:var(--st-mergeable);font-weight:700} .checklist .no{color:var(--st-gaveup);font-weight:700} .checklist .na{color:var(--dim)}
+.checklist li>span:last-child{min-width:0;overflow-wrap:anywhere}
+.checklist details{margin-top:4px;font-size:13px} .checklist details>summary{cursor:pointer;color:var(--dim)}
+.pcard h2 small{font-weight:400}
+.stagelist{list-style:none;margin:8px 0 0;padding:0}
+.stagelist li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.stagelist li:last-child{border-bottom:0}
+.stagelist .chk{margin-left:auto;color:var(--dim);font-size:12.5px}
+.attempt{padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.attempt:last-child{border-bottom:0}
+.attempt .h{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.attempt .d{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--dim)}
+.attempt .end{margin-top:3px;overflow-wrap:anywhere} .attempt .end.bad{color:var(--st-gaveup)}
+.attempt .sw{margin-top:3px;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
+.attempt .st{font-size:12px}
+.pill.route{white-space:normal;overflow-wrap:anywhere}
+.chk-s{margin:0 0 6px;font-weight:600} .chk-s .ok{color:var(--st-mergeable)} .chk-s .no{color:var(--st-gaveup)} .chk-s .na{color:var(--dim)}
+.pill.paid{border-color:var(--st-needs);color:var(--st-needs)}
+.spend{display:flex;flex-wrap:wrap;gap:6px 22px}
+.spend div{display:grid} .spend b{font-size:18px} .spend span{color:var(--dim);font-size:12px}
+.spend .lc{color:var(--st-needs)}
+.assumes{margin:0;padding:0;list-style:none}
+.assumes li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.assumes li:last-child{border-bottom:0}
+.assumes li>span{min-width:0;overflow-wrap:anywhere;flex:1 1 200px}
+.fold.capfold{margin:6px 0 0;border:0;padding:0;background:none}
+main.redo>#file{margin:0 0 14px;--c:var(--line)}
+.todo{list-style:none;margin:0;padding:0}
+.todo li{display:flex;gap:8px;padding:4px 0;font-size:14px;overflow-wrap:anywhere}
+.todo li.done{color:var(--dim)}
+@media (max-width:900px){
+  .tgrid{grid-template-columns:minmax(0,1fr);grid-template-areas:"stages" "attempts" "check" "assume" "spend"}
+  .hero{grid-template-columns:minmax(0,1fr)} .hero .acts{justify-content:flex-start}
+}
+</style>
+<body>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <div class=err id=err hidden></div>
+  <article class=pcard id=hero hidden></article>
+  <div class=cardbox id=next></div>
+  <article class=pcard id=why hidden></article>
+  <article class=pcard id=file hidden></article>
+  <div class=tgrid id=tgrid></div>
+  <section id=review></section>
+</main>
+
+<script>
+addDict({
+  uk: {
+    k_proj: "проєкт", k_umbrella: "парасолька", k_stage_of: "етап {p}",
+    k_fileH: "Приймання", k_fileSub: "з файлу задачі", k_todo: "Пункти: {done} з {n}", k_evidence: "Заміри, з яких задачу відкрито", k_depends: "залежить від {d}",
+    k_none: "Такої задачі немає: ні відкритої, ні в кімнатах.", k_loadFail: "Не вдалося прочитати задачу: {e}",
+    k_err_unknown: "Кімнати {room} немає ні в canvas, ні в записах rig.",
+    k_err_ambiguous: "Початку номера «{room}» відповідає кілька кімнат: відкрий задачу зі списку.",
+    k_err_no_task: "Кімната {room} не належить жодній задачі (це службова кімната rig), а задачу, яку вона рев'ювала, не знайдено.",
+    k_err_bad_ref: "Це не схоже на номер кімнати.", k_err_no_ref: "У посиланні не сказано, яка це задача й з якого проєкту.",
+    k_openRoom: "відкрити canvas", k_fromReviewer: "відкрито з рев'ю-кімнати {c}",
+    k_next_you: "Далі: ти.", k_next_rig: "Далі: rig.", k_next_nobody: "Далі: ніхто, задача зроблена.",
+    k_why: "Чому {id} ще не злито", k_whyMerged: "{id} злито", k_whySmall: "умови злиття",
+    k_chk_green: "зелена на цій голові", k_chk_red: "червона", k_chk_unmeasured: "не виміряна", k_chk_not_run: "ще не запускалась",
+    k_review: "рев'ю", k_run: "прогін", k_check: "перевірка", k_hygiene: "гігієна", k_validate: "validate", k_gate: "ворота", k_automerge: "автозлиття",
+    k_review_ok: "схвалено, кіл: {rounds}", k_review_overruled: "схвалення перекрито тобою, кіл: {rounds}", k_review_running: "рев'ю йде",
+    k_review_changes: "правки: блокерів {blockers}, усіх знахідок {findings}, кіл {rounds}", k_review_void: "рев'ю завершилось без вердикту: це не заперечення, а порожня відповідь",
+    k_review_none: "ще не було: кімната не закінчила",
+    k_run_green: "зелений {line} {scope}", k_run_base: "{vs_base} ({line})", k_run_red: "червоний: {line}", k_run_none: "не виміряно: комітів ще немає",
+    k_check_green: "зелена: {cmd}", k_check_red: "червона: {cmd} {line}", k_check_unmeasured: "не виміряна: {cmd} {line}", k_check_not_run: "ще не запускалась: {cmd}",
+    k_hygiene_ok: "{line}", k_hygiene_fail: "{line}", k_hygiene_none: "ще не перевірено",
+    k_validate_ok: "{line}", k_validate_fail: "{line}", k_validate_none: "ще не перевірено",
+    k_gate_open: "відкриті: {why}", k_gate_shut: "{why}",
+    k_automerge_on: "для {project} ввімкнене: умови виконані, зіллється само", k_automerge_waits: "для {project} ввімкнене: зіллє само, коли умови вище виконаються",
+    k_automerge_off: "для {project} вимкнене: злиття вирішуєш ти",
+    k_mergeAuto: "Зіллється само: усі умови виконані.", k_mergeOwner: "Усі умови виконані: злиття за тобою (кнопка «злити» у Рев'ю).",
+    k_mergeNeed: "Зіллється, коли: {list}. Після цього {then}.", k_thenAuto: "rig зіллє сам", k_thenOwner: "злиття вирішуєш ти",
+    k_mergeStages: "Парасолька зіллється, коли злиті всі її етапи: {merged} з {total}.", k_mergeStagesStuck: " Rig здався на етапах: {stuck}, перший: {first}.",
+    k_mergeVerdict: "Задача закриється, коли ти приймеш або повернеш пункти її списку ({boxes}). Гілки в неї немає.", k_mergeNoRoom: "Кімнати ще немає: зливати нічого. Задача зіллється після роботи кімнати.",
+    k_jump: "до рев'ю ↓", k_validate_unverified: "нічого не перевірено: {line}", k_hygiene_unverified: "нічого не перевірено: {line}",
+    n_validate_unverified: "validate справді щось перевірить", n_hygiene_unverified: "гілку справді перевірять на зайві файли",
+    n_review_changes: "рев'ю схвалить правки (блокерів {blockers}, знахідок {findings})", n_review_running: "рев'ю закінчиться",
+    n_review_void: "рев'ю дасть вердикт", n_review_none: "відбудеться рев'ю", n_run_red: "прогін стане зеленим", n_run_none: "з'явиться прогін тестів",
+    n_check_red: "перевірка зазеленіє", n_check_unmeasured: "перевірку виміряють", n_check_not_run: "перевірку запустять",
+    n_hygiene_fail: "з гілки приберуть зайві файли", n_hygiene_none: "гілку перевірять на зайві файли",
+    n_validate_fail: "validate пройде", n_validate_none: "validate запустять", n_gate_shut: "ворота відкриються: {why}",
+    hyg_files: "{n} {n|файл|файли|файлів}",
+    k_prev: "Попередня спроба {c}: ", k_base: "База: ", k_stagesH: "Етапи", k_stagesOf: "{n} з {m} злито", k_stageCheck: "перевірку задано",
+    k_attemptsH: "Спроби", k_attemptsSub: "найновіша згори", k_detail: "детальніше {n}", k_moreAttempts: "ще {n}: {list}", k_checkH: "Перевірка", k_assumeH: "Припущення",
+    k_assumeSub: "scout вибрав їх сам; перевизнач, якщо не згоден", k_spendH: "Витрати", k_spendTotal: "усього", k_spendLc: "last-chance · на оплату",
+    hyg_junk: "сміття/ігноровані", hyg_binary: "великий бінарник (>1 МБ)", hyg_mass_delete: "масове видалення", hyg_root_file: "новий файл у корені",
+    k_s_finished: "закінчила", k_s_running: "працює", k_s_idle: "очікує", k_s_error: "помилка", k_s_stuck: "застрягла", k_s_paused: "пауза",
+    k_cmd: "команда", k_cur: "поточна", k_switch: "модель перемкнено {at}: {from} → {to}. {why}", k_rung_code: "щабель: код", k_rung_strong: "щабель: сильний", k_rung_split: "щабель: розбиття на етапи", "k_rung_last-chance": "щабель: остання спроба (платна)", k_rung_park: "щабель: власнику", k_rung: "драбина: {rung} · {why}", k_clean: "чистий раунд: {reason} · {events} подій → нотатка {tokens} токенів · {lane}",
+    k_regress: "коло {round} гірше за коло {best}: {why}", k_steps: "{steps} кроків · {calls} викликів · ${usd}", k_fixr: "кіл рев'ю {r}, автофіксів {f}",
+    k_stuck: "застрягла", k_new: "нова",
+  },
+  en: {
+    k_proj: "project", k_umbrella: "umbrella", k_stage_of: "stage of {p}",
+    k_fileH: "Acceptance", k_fileSub: "from the task file", k_todo: "Items: {done} of {n}", k_evidence: "The measurement that opened the task", k_depends: "depends on {d}",
+    k_none: "No such task: not open and not in any room.", k_loadFail: "Could not read the task: {e}",
+    k_err_unknown: "There is no room {room}, in the canvas or in the rig's records.",
+    k_err_ambiguous: "The start of the id \"{room}\" fits several rooms: open the task from a list.",
+    k_err_no_task: "Room {room} belongs to no task (it is a service room of the rig), and the task it reviewed was not found.",
+    k_err_bad_ref: "That does not look like a room id.", k_err_no_ref: "The link does not say which task, in which project.",
+    k_openRoom: "open the canvas", k_fromReviewer: "opened from review room {c}",
+    k_next_you: "Next: you.", k_next_rig: "Next: the rig.", k_next_nobody: "Next: nobody, the task is done.",
+    k_why: "Why {id} is not merged yet", k_whyMerged: "{id} is merged", k_whySmall: "merge conditions",
+    k_chk_green: "green on this head", k_chk_red: "red", k_chk_unmeasured: "not measured", k_chk_not_run: "not run yet",
+    k_review: "review", k_run: "run", k_check: "check", k_hygiene: "hygiene", k_validate: "validate", k_gate: "gate", k_automerge: "auto-merge",
+    k_review_ok: "approved, rounds: {rounds}", k_review_overruled: "approval overruled by you, rounds: {rounds}", k_review_running: "review is running",
+    k_review_changes: "changes: {blockers} blockers, {findings} findings in all, {rounds} rounds", k_review_void: "review ended with no verdict: an empty answer, not an objection",
+    k_review_none: "none yet: the room has not finished",
+    k_run_green: "green {line} {scope}", k_run_base: "red only where the base is red too, no new failure ({line})", k_run_red: "red: {line}", k_run_none: "not measured: no commits yet",
+    k_check_green: "green: {cmd}", k_check_red: "red: {cmd} {line}", k_check_unmeasured: "not measured: {cmd} {line}", k_check_not_run: "not run yet: {cmd}",
+    k_hygiene_ok: "{line}", k_hygiene_fail: "{line}", k_hygiene_none: "not checked yet",
+    k_validate_ok: "{line}", k_validate_fail: "{line}", k_validate_none: "not checked yet",
+    k_gate_open: "open: {why}", k_gate_shut: "{why}",
+    k_automerge_on: "on for {project}: the conditions are met, it merges by itself", k_automerge_waits: "on for {project}: it merges by itself once the conditions above are met",
+    k_automerge_off: "off for {project}: the merge is yours to decide",
+    k_mergeAuto: "It merges by itself: every condition is met.", k_mergeOwner: "Every condition is met: the merge is yours (the \"merge\" button in Review).",
+    k_mergeNeed: "It merges when: {list}. After that {then}.", k_thenAuto: "the rig merges it", k_thenOwner: "the merge is yours to decide",
+    k_mergeStages: "The umbrella merges when all its stages are merged: {merged} of {total}.", k_mergeStagesStuck: " The rig gave up on stages: {stuck}, the first is {first}.",
+    k_mergeVerdict: "The task closes when you accept or send back the items on its list ({boxes}). It has no branch.", k_mergeNoRoom: "There is no room yet: nothing to merge. The task merges after a room has worked on it.",
+    k_jump: "to the review ↓", k_validate_unverified: "nothing was verified: {line}", k_hygiene_unverified: "nothing was verified: {line}",
+    n_validate_unverified: "validate verifies something", n_hygiene_unverified: "the branch is really checked for stray files",
+    n_review_changes: "review approves the changes ({blockers} blockers, {findings} findings)", n_review_running: "review finishes",
+    n_review_void: "review gives a verdict", n_review_none: "a review happens", n_run_red: "the run turns green", n_run_none: "a test run exists",
+    n_check_red: "the check turns green", n_check_unmeasured: "the check is measured", n_check_not_run: "the check runs",
+    n_hygiene_fail: "the branch loses its stray files", n_hygiene_none: "the branch is checked for stray files",
+    n_validate_fail: "validate passes", n_validate_none: "validate runs", n_gate_shut: "the gate opens: {why}",
+    hyg_files: "{n} files",
+    k_prev: "Previous attempt {c}: ", k_base: "Base: ", k_stagesH: "Stages", k_stagesOf: "{n} of {m} merged", k_stageCheck: "check set",
+    k_attemptsH: "Attempts", k_attemptsSub: "newest first", k_detail: "details {n}", k_moreAttempts: "{n} more: {list}", k_checkH: "Check", k_assumeH: "Assumptions",
+    k_assumeSub: "the scout chose these itself; override one if you disagree", k_spendH: "Spend", k_spendTotal: "total", k_spendLc: "last-chance · pay as you go",
+    hyg_junk: "junk/already ignored", hyg_binary: "large binary (>1 MB)", hyg_mass_delete: "mass deletion", hyg_root_file: "new file at the root",
+    k_s_finished: "finished", k_s_running: "running", k_s_idle: "idle", k_s_error: "error", k_s_stuck: "stuck", k_s_paused: "paused",
+    k_cmd: "command", k_cur: "current", k_switch: "model switched {at}: {from} → {to}. {why}", k_rung_code: "rung: code", k_rung_strong: "rung: strong", k_rung_split: "rung: split into stages", "k_rung_last-chance": "rung: last chance (paid)", k_rung_park: "rung: owner", k_rung: "ladder: {rung} · {why}", k_clean: "clean round: {reason} · {events} events → note of {tokens} tokens · {lane}",
+    k_regress: "round {round} was worse than round {best}: {why}", k_steps: "{steps} steps · {calls} calls · ${usd}", k_fixr: "{r} review rounds, {f} auto-fixes",
+    k_stuck: "stuck", k_new: "new",
+  },
+});
+
+const TASK = {data: null};
+const params = new URLSearchParams(location.search);
+const when = iso => iso ? new Date(iso).toLocaleString(locale(), {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
+const ts = value => value ? new Date(value * 1000).toLocaleString(locale(), {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
+const word = (prefix, code, vars) => { const key = prefix + code, text = t(key, vars); return text === key ? "" : text; };
+const ico = {ok: "✓", no: "✕", na: "○"};
+const box = id => $(id);
+
+// ---------------------------------------------------------------- the header and the next step
+// The Review section is there when the task has a room whose work is judged: an umbrella is judged by its stages, a verdict task has no branch.
+const hasReview = P => !!P.review.cid && !P.umbrella;
+// «← Потребує мене»: where the owner came from, when it was one of the lists of this panel (the browser's Back also works; this is the visible cue).
+const BACK = {"/": "barNow", "/inbox": "barInbox", "/projects": "barProjects"};
+function backLink(){
+  try{
+    const from = new URL(document.referrer);
+    return from.origin === location.origin && BACK[from.pathname] ? "<a href='" + esc(from.pathname + from.search) + "'>← " + esc(t(BACK[from.pathname])) + "</a>" : "";
+  } catch(error){ return ""; }
+}
+function hero(P){
+  const parent = P.parent ? t("k_stage_of", {p: "<a href='" + Cards.href({project: P.project, task: P.parent}) + "'>" + esc(P.parent) + "</a>"}) : "";
+  const deps = P.depends_on ? t("k_depends", {d: P.depends_on.replace(/,/g, " ").split(/\s+/).filter(Boolean).map(id =>
+    "<a href='" + Cards.href({project: P.project, task: id}) + "'>" + esc(id) + "</a>").join(", ")}) : "";
+  const stages = P.umbrella && P.stages ? "<span class=stages>" + P.stages.rows.map(s => "<i class='" + esc(s.state) + "' title='" + esc(s.id) + "'></i>").join("") + "</span> " +
+    esc(t("k_stagesOf", {n: P.stages.merged, m: P.stages.total})) : stateChip(P.state, "", t("st_" + P.state));
+  // The words are cards.js's. The owner's moves on the task are the card's own when it is the owner's turn (it sits right
+  // below), so the header repeats none of them then: each decision is offered once on the page.
+  // An umbrella is never run itself: no split, no clean start, no mark to clear; its stages are where the work is.
+  const mine = P.open && !P.next
+    ? (P.umbrella ? "" : "<button type=button class=btn data-h=split" + offWorking(P.working) + ">" + esc(t("a_split")) + "</button><button type=button class=btn data-h=scratch" + offWorking(P.working) + ">" + esc(t("a_scratch")) + "</button>") +
+      "<button type=button class='btn warn' data-h=close" + offWorking(P.working) + ">" + esc(t("a_close")) + "</button>" +
+      (P.hold && !P.umbrella ? "<button type=button class=btn data-h=clear" + offWorking(P.working) + ">" + esc(t("a_clear")) + "</button>" : "") : "";
+  const jump = hasReview(P) ? "<a class=btn href='#review' data-to-review>" + esc(t("k_jump")) + "</a>" : "";
+  const acts = (P.open ? "<button type=button class=btn data-h=open>" + esc(t("a_open")) + "</button>" + mine : "") +
+    TaskCtl.taskButtons(P.project, P.task, P.held, {working: P.working, scope: P.held && P.held.scope, open: P.open, quiet: true});    // the hold's words are the header's own (`P.taken`)
+  box("hero").hidden = false;
+  box("hero").className = "pcard " + (P.umbrella ? "waiting" : P.state);
+  box("hero").innerHTML = "<div class=hero><div><div class=hd>" + backLink() + "<a href='/projects#" + encodeURIComponent(P.project) + "'>" + esc(P.project) + "</a><span>" + stages + "</span>" +
+    (P.umbrella ? "<span>" + esc(t("k_umbrella")) + "</span>" : "") + (parent ? "<span>" + parent + "</span>" : "") + (deps ? "<span>" + deps + "</span>" : "") +
+    (P.from_reviewer ? "<span class=pill>" + esc(t("k_fromReviewer", {c: P.from_reviewer})) + "</span>" : "") + "</div><h1>" + esc(P.task) + "</h1>" +
+    (P.taken ? "<p class='sub taken'>" + esc(P.taken) + "</p>" : "") +
+    (P.about ? "<p class=about>" + foreign(P.about) + "</p>" : "") + "</div><div class=acts>" + jump + acts + (P.working && P.open ? "<p class='sub woff'>" + esc(t("off_working")) + "</p>" : "") + "</div></div>";
+  document.title = P.task + " · FreeLLM";
+}
+
+function nextStep(P){
+  const holder = box("next");
+  const busy = holder.querySelector("[data-busy='1']") || holder.contains(document.activeElement);
+  if(busy) return;
+  if(P.next){
+    holder.innerHTML = "<div class=sec-h><b>" + esc(t("k_next_you")) + "</b></div>" + Cards.html(P.next, "", false);
+    return;
+  }
+  const text = Cards.reasonWords(P.reason);
+  const who = P.next_actor === "owner" ? "k_next_you" : P.next_actor === "nobody" ? "k_next_nobody" : "k_next_rig";
+  holder.innerHTML = "<div class='callout' style='--c:var(--st-" + esc(P.state) + ")'>" + stateChip(P.state, "", t("st_" + P.state)) + "<span class=big>" + esc(t(who)) + "</span><span>" + text + "</span></div>";
+}
+
+// ---------------------------------------------------------------- why not merged
+// The hygiene items by kind in the fixed order (panel.js hygieneGroups); a dozen files of one folder are one line, not a dozen paths.
+function hygieneHtml(items){
+  return hygieneGroups(items).map(g => {
+    const byDir = {};
+    g.items.forEach(x => { const i = String(x.path || "").indexOf("/"), d = i > 0 ? x.path.slice(0, i + 1) : ""; (byDir[d] = byDir[d] || []).push(x); });
+    const parts = Object.keys(byDir).map(d => {
+      const xs = byDir[d], first = xs[0], pre = first.project ? first.project + "/" : "";
+      return d && xs.length >= 3 ? "<code>" + esc(pre + d) + "</code> " + esc(t("hyg_files", {n: xs.length})) + " " + esc(first.what)
+        : xs.map(x => "<code>" + esc(pre + x.path) + "</code> " + esc(x.what)).join("; ");
+    });
+    return "<div><b>" + esc(t("hyg_" + g.kind)) + "</b> (" + g.items.length + "): " + parts.join("; ") + "</div>";
+  }).join("");
+}
+// What would merge the task, in one line, from the rows of the list below it (rigcore.panel.taskpage `merge`).
+function mergeLine(P){
+  const m = P.why.merge;
+  if(!m || m.code === "merged") return "";
+  const text = m.code === "auto" ? t("k_mergeAuto") : m.code === "owner" ? t("k_mergeOwner") :
+    m.code === "verdict" ? t("k_mergeVerdict", {boxes: esc(m.vars.boxes)}) : m.code === "no_room" ? t("k_mergeNoRoom") :
+    m.code === "stages" ? t("k_mergeStages", {merged: esc(m.vars.merged), total: esc(m.vars.total)}) +
+      (m.vars.stuck ? t("k_mergeStagesStuck", {stuck: esc(m.vars.stuck), first: esc(m.vars.first)}) : "") :
+    t("k_mergeNeed", {list: m.need.map(n => {
+      const v = Object.assign({}, n.vars, {why: n.vars && n.vars.why ? foreign(n.vars.why) : ""});
+      ["blockers", "findings"].forEach(k => { if(v[k] !== undefined) v[k] = esc(v[k]); });
+      return word("n_" + n.key + "_", n.code, v) || esc(t("k_" + n.key));
+    }).join("; "), then: t(m.vars.then === "auto" ? "k_thenAuto" : "k_thenOwner")});
+  return "<p class='merge-line " + (m.code === "need" || m.code === "stages" ? "need" : "go") + "'>" + text + "</p>";
+}
+function line(item, P){
+  const raw = item.vars || {}, v = {project: esc(P.project), cmd: raw.cmd ? "<code>" + esc(raw.cmd) + "</code>" : ""};
+  // the words of the records (a test line, a gate's reason) are the rig's own, in the language it wrote them
+  ["line", "why", "scope"].forEach(k => { v[k] = raw[k] ? foreign(raw[k]) : ""; });
+  ["rounds", "findings", "blockers"].forEach(k => { v[k] = esc(raw[k]); });
+  const text = t("k_" + item.key + "_" + item.code, v);
+  const more = (raw.items || []).length ? "<details><summary>" + esc(t("k_detail", {n: raw.items.length})) + "</summary>" + hygieneHtml(raw.items) + "</details>" : "";
+  const excerpt = raw.excerpt ? "<details><summary>" + esc(t("k_detail", {n: ""})) + "</summary><code>" + esc(raw.excerpt) + "</code></details>" : "";
+  return "<li><span class=" + item.status + " aria-label='" + item.status + "'>" + ico[item.status] + "</span><span class=k>" + esc(t("k_" + item.key)) + "</span><span>" + text + more + excerpt + "</span></li>";
+}
+function whyCard(P){
+  const el = box("why");
+  const merged = P.state === "merged";
+  el.hidden = false;
+  el.className = "pcard sec gate-card " + (merged ? "merged" : "gaveup");
+  const prev = P.why.previous ? "<p class=why>" + esc(t("k_prev", {c: P.why.previous.cid8})) + "</p>" + Cards.fold(t("i_roomSays"), P.why.previous.ending) + failHtml(P.why.previous.error) : "";
+  const base = P.why.base_note ? "<p class=why>" + esc(t("k_base")) + "</p>" + Cards.fold(t("i_roomSays"), P.why.base_note) : "";
+  el.innerHTML = "<h2>" + esc(t(merged ? "k_whyMerged" : "k_why", {id: P.task})) + " <small>" + esc(t("k_whySmall")) + "</small></h2>" +
+    mergeLine(P) + (P.why.items.length ? "<ul class=checklist>" + P.why.items.map(i => line(i, P)).join("") + "</ul>" : "") + prev + base;
+}
+
+// ---------------------------------------------------------------- the rest of the page
+function stagesCard(P){
+  if(!P.stages) return "";
+  const rows = P.stages.rows.map(s => "<li>" + stateChip(s.state, "", t("st_" + s.state)) + " <a href='" + Cards.href({project: P.project, task: s.id, room: s.room}) + "'>" + esc(s.id) + "</a>" +
+    "<span class=chk>" + (s.check_line ? foreign(s.check_line) : esc(t("k_stageCheck"))) + "</span></li>").join("");
+  return "<article class='pcard a-stages'><h2>" + esc(t("k_stagesH")) + " <small>" + esc(t("k_stagesOf", {n: P.stages.merged, m: P.stages.total})) + "</small></h2>" +
+    "<span class=stages>" + P.stages.rows.map(s => "<i class='" + esc(s.state) + "'></i>").join("") + "</span><ul class=stagelist>" + rows + "</ul></article>";
+}
+function attemptHtml(a, P){
+  const chip = a.status === "error" || a.verdict === "stranded" ? "gaveup" : (a.status === "running" || a.status === "idle") ? "working" : a.current && P.state === "merged" ? "merged" : "queued";
+  const route = [a.lane, a.model].filter(Boolean).join(" · ");
+  const lane = route ? "<span class='pill route'>" + esc(route) + "</span>" : "";
+  const rungName = a.ladder && a.ladder.rung ? a.ladder.rung : "";
+  const rung = rungName ? "<span class='pill rung'>" + esc(t("k_rung_" + rungName)) + "</span>" : "";
+  const rungWhy = rungName && (a.ladder.rejections || rungName !== "code") ? "<div class=sw>" + esc(t("k_rung", {rung: rungName, why: a.ladder.why || ""})) + "</div>" : "";
+  const switches = a.switches.map(s => "<div class=sw>" + esc(t("k_switch", {at: ts(s.at), from: s.from || "?", to: s.to || "?", why: s.why || ""})) + "</div>").join("");
+  const clean = a.clean_rounds.map(c => "<div class=sw>" + esc(t("k_clean", {reason: c.reason || "", events: c.events || 0, tokens: c.note_tokens || 0, lane: c.worker_lane || ""})) + "</div>").join("");
+  const regress = a.regressions.map(r => "<div class=sw>" + esc(t("k_regress", {round: r.round, best: r.best_round, why: ((lang === "uk" ? r.reasons : r.reasons_en) || r.reasons || []).join("; ")})) + "</div>").join("");
+  return "<div class=attempt><div class=h>" + stateChip(chip, "", word("k_s_", a.status) || a.status || "?") + "<span class=d>" + esc(a.cid8) + "</span>" + esc(when(a.created)) +
+    (a.current ? " <span class=pill>" + esc(t("k_cur")) + "</span>" : "") + lane + rung +
+    (a.last_chance > 0 ? "<span class='pill paid'>$" + a.last_chance.toFixed(2) + "</span>" : "") + "</div>" +
+    (a.ending ? Cards.fold(t("i_roomSays"), a.ending) : "") + failHtml(a.error) +
+    "<div class=sw>" + esc(t("k_steps", {steps: a.steps, calls: a.calls, usd: a.spend.toFixed(2)})) + (a.review_rounds || a.fix_rounds ? " · " + esc(t("k_fixr", {r: a.review_rounds, f: a.fix_rounds})) : "") + "</div>" +
+    rungWhy + switches + clean + regress + (a.base_note ? "<div class=sw>" + esc(t("k_base")) + "</div>" + Cards.fold(t("i_roomSays"), a.base_note) : "") + "</div>";
+}
+function attemptsCard(P){
+  if(!P.attempts.length) return "";
+  const shown = P.attempts.slice(0, P.attempts_shown), rest = P.attempts.slice(P.attempts_shown);
+  return "<article class='pcard a-attempts'><h2>" + esc(t("k_attemptsH")) + " <small>" + esc(t("k_attemptsSub")) + "</small></h2>" + shown.map(a => attemptHtml(a, P)).join("") +
+    (rest.length ? "<details class='fold capfold'><summary>" + esc(t("k_moreAttempts", {n: rest.length, list: rest.map(a => a.cid8).join(" · ")})) + "</summary>" + rest.map(a => attemptHtml(a, P)).join("") + "</details>" : "") + "</article>";
+}
+function checkCard(P){
+  const c = P.check;
+  if(!c) return "";
+  const v = c.vars || {}, word_ = {ok: "✓", no: "✕", na: "○"}[c.status];
+  return "<article class='pcard a-check'><h2>" + esc(t("k_checkH")) + " <small>" + esc(t("k_cmd")) + "</small></h2><p class=chk-s><span class=" + c.status + ">" + word_ +
+    "</span> " + esc(t("k_chk_" + c.code)) + "</p>" + (v.cmd ? "<p><code>" + esc(v.cmd) + "</code></p>" : "") + (v.line ? "<p class=why>" + foreign(v.line) + "</p>" : "") + "</article>";
+}
+function assumeCard(P){
+  if(!P.assumptions.length) return "";
+  const rows = P.assumptions.map((a, i) => "<li><span>" + foreign(a) + "</span><button type=button class=btn data-assume=" + i + "" + offWorking(P.working) + ">" + esc(t("i_assume")) + "</button></li>").join("");
+  return "<article class='pcard a-assume'><h2>" + esc(t("k_assumeH")) + " <small>" + esc(t("k_assumeSub")) + "</small></h2><ul class=assumes>" + rows + "</ul></article>";
+}
+function spendCard(P){
+  if(!P.spend) return "";
+  return "<article class='pcard a-spend'><h2>" + esc(t("k_spendH")) + "</h2><div class=spend><div><b>$" + P.spend.total.toFixed(2) + "</b><span>" + esc(t("k_spendTotal")) +
+    "</span></div><div><b class=lc>$" + P.spend.last_chance.toFixed(2) + "</b><span>" + esc(t("k_spendLc")) + "</span></div></div></article>";
+}
+
+// What the task file itself asks (the old task modal's acceptance, boxes and evidence): the file's words, read once per task.
+function drawFile(){
+  const F = TASK.file, el = box("file");
+  const todo = (F && F.todo) || [], evidence = (F && F.evidence) || [];
+  el.hidden = !F || F.error || !(F.acceptance || todo.length || evidence.length);
+  if(el.hidden) return;
+  el.innerHTML = "<h2>" + esc(t("k_fileH")) + " <small>" + esc(t("k_fileSub")) + "</small></h2>" +
+    (F.acceptance ? "<p>" + foreign(F.acceptance) + "</p>" : "") +
+    (todo.length ? "<div class=sec-h>" + esc(t("k_todo", {done: todo.filter(x => x.done).length, n: todo.length})) + "</div><ul class=todo>" +
+      todo.map(x => "<li class='" + (x.done ? "done" : "") + "'><span aria-hidden=true>" + (x.done ? "✓" : "○") + "</span><span>" + foreign(x.text) + "</span></li>").join("") + "</ul>" : "") +
+    (evidence.length ? "<div class=sec-h>" + esc(t("k_evidence")) + "</div><ul class=todo>" + evidence.map(x => "<li>" + foreign(x) + "</li>").join("") + "</ul>" : "");
+}
+
+const draw = () => keepFolds(drawAll);   // panel.js: a redraw must not close what was opened
+function drawAll(){
+  const P = TASK.data;
+  hero(P); nextStep(P); whyCard(P); drawFile();
+  box("tgrid").innerHTML = stagesCard(P) + attemptsCard(P) + checkCard(P) + assumeCard(P) + spendCard(P);
+  box("review").hidden = !hasReview(P);
+  if(hasReview(P)) Review.mount(box("review"), P, {reload: load});
+  if(hasReview(P) && P.from_reviewer && TASK.openedFor !== P.cid){ TASK.openedFor = P.cid; Review.open(); }    // a reviewer's link is about its review
+}
+
+// ---------------------------------------------------------------- reading and acting
+async function load(){
+  const url = "/api/dash/task-page?" + (params.get("cid") ? "cid=" + encodeURIComponent(params.get("cid")) :
+    new URLSearchParams({project: params.get("project") || "", task: params.get("task") || ""}));
+  try{
+    const answer = await fetch(url), d = await answer.json().catch(() => ({}));
+    // An answer the page cannot draw says why in words (a code the server gives, words of this page): never the status line of a request.
+    if(!answer.ok || d.error){ return showError(d.code ? t("k_err_" + d.code, {room: esc(d.room)}) : t("k_loadFail", {e: esc(d.error || answer.status)}), !!d.code); }
+    $("err").hidden = true;
+    TASK.data = d;
+    draw();
+    if(TASK.fileOf !== d.project + "/" + d.task && d.open){
+      TASK.fileOf = d.project + "/" + d.task;
+      get("/api/dash/task?" + new URLSearchParams({project: d.project, task: d.task})).then(f => { TASK.file = f; drawFile(); }).catch(() => {});
+    }
+  } catch(error){
+    showError(t("k_loadFail", {e: esc(String(error.message || error))}), false);
+  }
+}
+function showError(html, room){
+  const box = $("err"), canvas = room && typeof OUT !== "undefined" && OUT.length && OUT[0][1] === "navCanvas" ? OUT[0][0] : "";
+  box.hidden = false;
+  box.innerHTML = html + (canvas ? " <a href='" + esc(canvas) + "'>" + esc(t("k_openRoom")) + "</a>" : "");
+}
+function onLang(){ if(TASK.data) draw(); }
+
+const pseudo = () => ({project: TASK.data.project, task: TASK.data.task, room: TASK.data.cid, assumptions: TASK.data.assumptions});
+document.addEventListener("click", event => {
+  if(event.target.closest("a[data-to-review]")){ event.preventDefault(); Review.open(); box("review").scrollIntoView({block: "start"}); return; }
+  const b = event.target.closest("button[data-h], button[data-assume]");
+  if(!b || b.disabled || !TASK.data) return;
+  if(b.dataset.h === "open") return Cards.openFile(pseudo());
+  if(b.dataset.h) return Cards.run(pseudo(), b.dataset.h, b, null, {reload: load});
+  Cards.run(pseudo(), "override", b, null, {reload: load}, Number(b.dataset.assume));
+});
+Cards.wire(box("next"), {find: () => TASK.data && TASK.data.next, reload: load, hold: () => {}, answered: () => load()});
+TaskCtl.wire(document.body, {reload: load});             // run now, edit, pause and resume of this task (taskctl.js)
+
+applyAppearance();
+drawTopbar();
+load();
+setInterval(() => { if(!document.hidden && !document.querySelector("dialog[open]")) load(); }, 20000);
+</script>

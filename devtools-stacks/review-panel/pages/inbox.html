@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>потребує мене</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script src="/static/cards.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* Only this page's layout. The card, the chip, the buttons, the undo line and the phone bar are panel.css and panel.js's. */
+main.redo{max-width:980px}
+.cards{display:grid;gap:10px}
+#more{margin-top:10px}
+#g-rig .prow{display:flex;gap:10px;align-items:center;min-height:36px;overflow-wrap:anywhere}
+</style>
+<body>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <h1 id=h1></h1>
+  <p class=sub id=sub></p>
+  <div class=chiprow id=filters></div>
+  <div class=err id=err hidden></div>
+
+  <section id=s-ask hidden><div class=grp><h2 id=h-ask></h2><span class=n id=n-ask></span></div><div class=cards id=g-ask></div></section>
+  <section id=s-merge hidden><div class=grp><h2 id=h-merge></h2><span class=n id=n-merge></span></div><div class=cards id=g-merge></div></section>
+  <section id=s-decide hidden><div class=grp><h2 id=h-decide></h2><span class=n id=n-decide></span></div><div class=cards id=g-decide></div></section>
+  <section id=s-gaveup hidden><div class=grp><h2 id=h-gaveup></h2><span class=n id=n-gaveup></span></div><div class=cards id=g-gaveup></div>
+    <details class=fold id=hint><summary id=hint-h></summary><div class=sub id=hint-b></div></details>
+    <details class=fold id=more hidden><summary id=more-h></summary><div class=cards id=g-gaveup-more></div></details></section>
+  <p class=sub id=empty hidden></p>
+  <details class=fold id=rig hidden><summary id=rig-h></summary><div id=g-rig></div></details>
+  <details class=fold id=info hidden><summary id=info-h></summary><div class=cards id=g-info></div></details>
+</main>
+
+<script>
+addDict({
+  uk: {
+    i_title: "Потребує мене", i_sub: "Рішень: {n} · rig здався: {g}. Тут лише те, де наступний крок твій. Відповідь у панелі закриває ту саму картку в Telegram.",
+    i_empty: "Нічого не чекає на тебе.", i_all: "усі",
+    i_g_ask: "Питання кімнат", i_g_merge: "Злиття і правки після рев'ю", i_g_decide: "Рішення, вердикт, розбиття", i_g_gaveup: "Rig здався",
+    i_hint_h: "що роблять кнопки?", i_hint_1: "з чистої бази: rig починає заново на новій гілці, стару кімната не продовжує.",
+    i_hint_2: "продовжити: та сама кімната працює далі (кнопка вимкнена, коли кімнати вже немає).",
+    i_hint_3: "скинути позначку: rig знімає свою відмітку «порожній прогін» і сам пробує ще раз.",
+    i_hint_4: "розбити: lead ділить задачу на етапи.", i_hint_5: "закрити: задача йде в done з приміткою «закрито вручну».",
+    i_more: "ще {n}", i_rig: "У роботі rig · {n}, тут нічого не треба",
+    i_info: "Припущення scout і закриті питання · {n}, тут нічого не треба",
+  },
+  en: {
+    i_title: "Needs me", i_sub: "Decisions: {n} · rig gave up: {g}. Only what is yours to do next. An answer in the panel closes the same card in Telegram.",
+    i_empty: "Nothing is waiting for you.", i_all: "all",
+    i_g_ask: "Room questions", i_g_merge: "Merges and review changes", i_g_decide: "Decisions, verdicts, splits", i_g_gaveup: "The rig gave up",
+    i_hint_h: "what do the buttons do?", i_hint_1: "from a clean base: the rig starts again on a new branch; the old one is not continued.",
+    i_hint_2: "continue: the same room works on (the button is off when the room is gone).",
+    i_hint_3: "clear the mark: the rig removes its \"empty run\" mark and tries again by itself.",
+    i_hint_4: "split: the lead divides the task into stages.", i_hint_5: "close: the task goes to done with the note \"closed by hand\".",
+    i_more: "{n} more", i_rig: "The rig is working on · {n}, nothing to do here",
+    i_info: "Scout's assumptions and closed questions · {n}, nothing to do here",
+  },
+});
+
+const INBOX = {data: null, filter: "all", held: 0, gone: {}};
+const SHOWN_GAVEUP = 3;       // the rig-gave-up group shows this many; the rest fold behind "ще N"
+const GROUP_OF = {ask: "ask", confirm: "ask", merge: "merge", changes: "merge", split: "decide", contradiction: "decide",
+                  verdict: "decide", decision: "decide", gaveup: "gaveup"};
+const cardHtml = c => Cards.html(c, Cards.href(c));
+const infoHtml = c => Cards.infoHtml(c, Cards.href(c));
+
+// A card answered a moment ago stays out of the list until the bridge has taken the answer; a minute is far more than it needs.
+const GONE_MS = 60000;
+const isGone = c => Date.now() - (INBOX.gone[c.id] || 0) < GONE_MS;
+const liveCards = () => (INBOX.data.cards || []).filter(c => !isGone(c));
+const shownCards = () => liveCards().filter(c => INBOX.filter === "all" || GROUP_OF[c.kind] === INBOX.filter);
+// The badge counts what the owner decides; the tasks the rig gave up on are counted apart (rigcore.panel.inbox `counts`).
+const gaveupCount = () => liveCards().filter(c => GROUP_OF[c.kind] === "gaveup").length;
+const openCount = () => Math.max(0, liveCards().length - gaveupCount() - INBOX.held);
+const paintBadge = () => setBadges(Object.assign({}, BADGES, {inbox: openCount()}));
+
+function drawFilters(){
+  const all = liveCards();
+  const n = g => all.filter(c => GROUP_OF[c.kind] === g).length;
+  if(INBOX.filter !== "all" && !n(INBOX.filter)) INBOX.filter = "all";
+  const chips = [["all", all.length]].concat(["ask", "merge", "decide", "gaveup"].map(g => [g, n(g)])).filter(p => p[0] === "all" || p[1]);
+  $("filters").innerHTML = chips.map(p => "<button type=button class='fchip" + (INBOX.filter === p[0] ? " on" : "") + "' data-f='" + p[0] +
+    "' aria-pressed=" + (INBOX.filter === p[0]) + ">" + esc(p[0] === "all" ? t("i_all") : t("i_g_" + p[0])) + " <b>" + p[1] + "</b></button>").join("");
+  $("filters").hidden = all.length === 0;
+  Array.prototype.forEach.call($("filters").querySelectorAll("[data-f]"), b => {
+    b.onclick = () => { INBOX.filter = b.dataset.f; draw(); };
+  });
+}
+
+const draw = () => keepFolds(drawAll);   // panel.js: a redraw must not close what was opened
+function drawAll(){
+  const d = INBOX.data;
+  drawFilters();
+  const cards = shownCards();
+  document.title = (openCount() ? "(" + openCount() + ") " : "") + t("i_title") + " · FreeLLM";
+  $("h1").textContent = t("i_title");
+  $("sub").textContent = t("i_sub", {n: openCount(), g: gaveupCount()});
+  // a card being answered, or with text typed in it, keeps its own DOM: a redraw must not eat what the owner is doing
+  const cap = INBOX.filter === "gaveup" ? Infinity : SHOWN_GAVEUP;
+  const folded = new Set(cards.filter(c => c.kind === "gaveup").slice(cap === Infinity ? 0 : cap).map(c => c.id));
+  patchKeyed(cards, {parents: ["ask", "merge", "decide", "gaveup", "gaveup-more"].map(g => $("g-" + g)), key: c => c.id, html: cardHtml,
+    parentOf: c => $(folded.has(c.id) ? "g-gaveup-more" : "g-" + GROUP_OF[c.kind]), keep: el => el.dataset.busy === "1" || el.contains(document.activeElement)});
+  ["ask", "merge", "decide", "gaveup"].forEach(g => {
+    const n = cards.filter(c => GROUP_OF[c.kind] === g).length;
+    $("s-" + g).hidden = !n;
+    $("h-" + g).textContent = t("i_g_" + g);
+    $("n-" + g).textContent = n;
+  });
+  $("hint-h").textContent = t("i_hint_h");
+  $("hint-b").innerHTML = [1, 2, 3, 4, 5].map(i => esc(t("i_hint_" + i))).join("<br>");
+  $("more").hidden = !folded.size;
+  $("more-h").textContent = t("i_more", {n: folded.size});
+  const rig = d.rig || [];
+  $("rig").hidden = !rig.length;
+  $("rig-h").textContent = t("i_rig", {n: rig.length});
+  $("g-rig").innerHTML = rig.map(r => "<div class=prow>" + stateChip(r.state, "", t("st_" + r.state)) + "<span>" + esc(r.project) + " / <a href='" + Cards.href(r) + "'>" + esc(r.task) + "</a></span></div>").join("");
+  $("empty").hidden = liveCards().length > 0;
+  $("empty").textContent = t("i_empty");
+  const info = d.info || [];
+  $("info").hidden = !info.length;
+  $("info-h").textContent = t("i_info", {n: info.length});
+  $("g-info").innerHTML = info.map(infoHtml).join("");
+  paintBadge();
+}
+
+async function load(){
+  try{
+    const d = await get("/api/inbox");
+    if(d.error){ $("err").hidden = false; $("err").textContent = d.error; return; }
+    $("err").hidden = true;
+    INBOX.data = d;
+    draw();
+  } catch(error){
+    $("err").hidden = false; $("err").textContent = String(error);
+  }
+}
+function onLang(){ if(INBOX.data) draw(); }
+
+// ---------------------------------------------------------------- acting on a card (cards.js)
+const cardOf = el => INBOX.data && (INBOX.data.cards || []).concat(INBOX.data.info || []).find(c => c.id === el.dataset.id);
+Cards.wire(document, {find: cardOf, reload: load,
+  hold: delta => { INBOX.held += delta; paintBadge(); },
+  answered: c => { INBOX.gone[c.id] = Date.now(); draw(); }});
+
+applyAppearance();
+drawTopbar();
+load();
+setInterval(() => { if(!document.hidden) load(); }, 15000);
+</script>

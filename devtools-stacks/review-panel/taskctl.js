@@ -1,0 +1,315 @@
+// taskctl.js - the owner's controls on the project list and its task rows: run a task now (with a lane, and "start anyway" where the dispatcher
+// has an owner override), edit or move a task file, pause and resume a task or a project, and make a new project. Needs panel.js (esc, t, addDict,
+// get, post, ask, toast, foreign). A page asks for the buttons (`TaskCtl.taskButtons`, `TaskCtl.projectButtons`), wires its root once
+// (`TaskCtl.wire(root, {reload})`) and `TaskCtl.newProject({reload})` opens the form behind its own button. Every write is a POST with the panel
+// token to the endpoints the server already guards: this file decides nothing a gate decides, it shows which gate said no.
+
+addDict({
+  uk: {
+    tc_cancel: "скасувати", tc_loading: "Читаю…", tc_load_fail: "Не вдалося: сервер не відповів.", tc_save: "зберегти", tc_close: "закрити",
+    tc_run_btn: "запустити", tc_edit_btn: "редагувати", tc_pause: "пауза", tc_resume: "відновити", tc_resume_project: "відновити проєкт",
+    tc_run_title: "Запустити задачу зараз", tc_lane: "Лінія (lane)", tc_lane_auto: "автоматично ({lane})",
+    tc_gates_ok: "Усі перевірки диспетчера пройдено: {n}.", tc_run: "запустити", tc_anyway: "запустити попри це", tc_starting: "Запускаю…",
+    tc_started: "{task}: відкрито кімнату {cid}.", tc_cleared_note: "Позначку знято (cleared_on записано), але запуск відхилено далі.",
+    tc_g_paused: "Шлюз", tc_g_task: "Файл задачі", tc_g_hold: "Утримання або парк", tc_g_ticked: "Чекбокси", tc_g_check: "Перевірка задачі",
+    tc_g_room: "Кімнати й лінії", tc_g_preflight: "Проєкт готовий", tc_g_lane: "Лінія", tc_g_carry: "Тест етапу 0", tc_g_origin: "Основа гілки",
+    tc_g_override: "Дозвіл", tc_g_other: "Відмова",
+    tc_o_clear: "«Запустити попри це» запише cleared_on у файл задачі (власний важіль власника в диспетчера, використовується раз) і запустить; решту перевірок буде запитано знову.",
+    tc_o_owner: "«Запустити попри це» піде попереду раундів виправлень, що чекають на лінію; більше нічого не знімається.",
+    tc_edit_title: "Редагувати задачу", tc_title: "Назва", tc_goal: "Текст під назвою (мета, чекбокси, розділи)", tc_accept: "Приймання (одне речення, яке можна перевірити)",
+    tc_prio: "Пріоритет (важливість)", tc_deps: "Залежить від (id через кому)", tc_where: "Де лежить задача", tc_note: "Причина або підсумок",
+    tc_s_queue: "черга (docs/TASKS)", tc_s_proposed: "пропозиції (proposed)", tc_s_done: "закриті (done)", tc_s_rejected: "відхилені (rejected)",
+    tc_sev_critical: "критична", tc_sev_major: "велика", tc_sev_moderate: "помірна", tc_sev_minor: "дрібна",
+    tc_saved: "{task}: збережено, коміт {commit}.", tc_edit_hint: "Одна зміна — один коміт у дереві проєкту, без push. Поки над задачею працює кімната, редагувати не можна.",
+    tc_pause_task: "Поставити задачу на паузу", tc_pause_project: "Поставити проєкт на паузу",
+    tc_pause_task_what: "На цій задачі не відкриється жодна кімната, а кімнати rig, що вже працюють, буде призупинено.",
+    tc_pause_project_what: "У цьому проєкті не відкриється жодна кімната.",
+    tc_why: "Причина (необов'язково)", tc_hours: "Годин (не заповнено: за налаштуванням, до 72)", tc_pause_rooms: "призупинити й кімнати, що вже працюють у проєкті",
+    tc_paused: "{target}: на паузі.", tc_resume_what: "Зняти паузу: диспетчер знову зможе відкривати кімнати.", tc_resumed: "{target}: паузу знято.",
+    tc_how: "Скільки", tc_for_hours: "на кілька годин (до 72)", tc_until_resume: "доки я не відновлю",
+    tc_held_open: "пауза без строку", tc_held_until: "пауза до {when}", tc_paused_open: "{target}: на паузі, доки ти не відновиш.",
+    tc_np_btn: "новий проєкт", tc_np_title: "Новий проєкт", tc_np_name: "Назва (одне слово: a-z 0-9 . _ @ -)",
+    tc_np_hint: "Тека створюється просто в корені проєктів; поза ним нічого не створюється й не клонується. Назва, що вже є, відхиляється.",
+    tc_np_preview: "переглянути", tc_np_create: "створити", tc_np_path: "Буде створено", tc_np_files: "Файли: {files}",
+    tc_np_git: "git init, гілка {branch}, перший коміт; нічого не відправляється.", tc_np_auto: "Автоматизація проєкту вимкнена, поки її не ввімкнено в налаштуваннях проєкту.",
+    tc_np_later: "Тут не робиться, потрібне окремо:", tc_np_nd_hooks: "охоронні хуки кімнат (oh-hooks-apply)", tc_np_nd_suite: "набір тестів проєкту",
+    tc_np_nd_stack: "стек на VM 105 (sk-run)", tc_np_nd_automation: "рівень автоматизації (поки вимкнено)", tc_np_done: "Проєкт {name} створено.",
+    tc_c_bad_action: "Невідома дія.", tc_c_invalid: "Назва — одне слово з маленьких літер, цифр і . _ @ - , з літери, 2-41 символ, наприклад shop-api.",
+    tc_c_reserved: "{name} не може бути назвою проєкту: це контейнер або службова тека.", tc_c_exists: "{name} уже є: поверх нічого не створюю.",
+    tc_c_no_root: "Корінь проєктів на цьому хості недоступний.", tc_c_stale: "Те, що буде створено, змінилося після перегляду: переглянь ще раз.",
+    tc_c_failed: "Проєкт {name} створити не вдалося; усе зроблене прибрано.",
+    tc_c_working: "Над цією задачею працює кімната: зміни зараз заборонені.", tc_c_bad_ref: "Яка задача в якому проєкті?",
+    tc_c_no_task: "Такого файлу задачі в проєкті немає.", tc_c_duplicate: "Ідентифікатор задачі є більш ніж в одному місці: {names}. Прибери зайве вручну.",
+    tc_c_bad_target: "Перенести можна лише в: {values}.", tc_c_bad_title: "Потрібна назва: один рядок, не довший за {limit} символів.",
+    tc_c_bad_goal: "Текст довший за {limit} символів.", tc_c_no_acceptance: "Потрібне приймання: одне речення, яке можна перевірити.",
+    tc_c_bad_severity: "Пріоритет має бути одним із: {values}.", tc_c_self_depends: "Задача не може залежати від самої себе.",
+    tc_c_unknown_depends: "Таких задач у проєкті немає: {names}.", tc_c_cycle: "Ці залежності змусили б задачі чекати одна одну назавжди.",
+    tc_c_need_reason: "Для відхилення потрібна причина.", tc_c_no_front: "У файлі немає шапки: поля тут змінити не можна.",
+    tc_c_target_exists: "{path} уже існує: нічого не перезаписую.", tc_c_unchanged: "Нічого не змінилося.", tc_c_commit: "Зміну не закомічено: {why}",
+  },
+  en: {
+    tc_cancel: "cancel", tc_loading: "Reading…", tc_load_fail: "Failed: the server did not answer.", tc_save: "save", tc_close: "close",
+    tc_run_btn: "run", tc_edit_btn: "edit", tc_pause: "pause", tc_resume: "resume", tc_resume_project: "resume the project",
+    tc_run_title: "Run the task now", tc_lane: "Lane", tc_lane_auto: "automatic ({lane})",
+    tc_gates_ok: "Every dispatcher check passed: {n}.", tc_run: "run", tc_anyway: "start anyway", tc_starting: "Starting…",
+    tc_started: "{task}: room {cid} opened.", tc_cleared_note: "The mark is cleared (cleared_on written), but the start was refused further on.",
+    tc_g_paused: "Gateway", tc_g_task: "Task file", tc_g_hold: "Hold or park", tc_g_ticked: "Boxes", tc_g_check: "The task's check",
+    tc_g_room: "Rooms and lanes", tc_g_preflight: "Project ready", tc_g_lane: "Lane", tc_g_carry: "Stage-0 test", tc_g_origin: "Branch base",
+    tc_g_override: "Override", tc_g_other: "Refused",
+    tc_o_clear: "\"Start anyway\" writes cleared_on in the task file (the owner's own lever with the dispatcher, used once) and then runs it; the other checks are asked again.",
+    tc_o_owner: "\"Start anyway\" goes ahead of the fix rounds waiting for a lane; nothing else is lifted.",
+    tc_edit_title: "Edit the task", tc_title: "Title", tc_goal: "Text under the title (goal, boxes, sections)", tc_accept: "Acceptance (one checkable sentence)",
+    tc_prio: "Priority (severity)", tc_deps: "Depends on (ids, comma separated)", tc_where: "Where the task lives", tc_note: "Reason or outcome",
+    tc_s_queue: "queue (docs/TASKS)", tc_s_proposed: "proposed", tc_s_done: "done", tc_s_rejected: "rejected",
+    tc_sev_critical: "critical", tc_sev_major: "major", tc_sev_moderate: "moderate", tc_sev_minor: "minor",
+    tc_saved: "{task}: saved, commit {commit}.", tc_edit_hint: "One change is one commit in the project's tree, never pushed. While a room works the task it cannot be edited.",
+    tc_pause_task: "Pause the task", tc_pause_project: "Pause the project",
+    tc_pause_task_what: "No room is opened on this task, and the rig's rooms already working on it are paused.",
+    tc_pause_project_what: "No room is opened in this project.",
+    tc_why: "Reason (optional)", tc_hours: "Hours (empty: the setting's default, at most 72)", tc_pause_rooms: "also pause the rooms already working in the project",
+    tc_paused: "{target}: paused.", tc_resume_what: "Lift the pause: the dispatcher may open rooms again.", tc_resumed: "{target}: pause lifted.",
+    tc_how: "How long", tc_for_hours: "for a number of hours (at most 72)", tc_until_resume: "until I resume",
+    tc_held_open: "paused, no end", tc_held_until: "paused until {when}", tc_paused_open: "{target}: paused until you resume it.",
+    tc_np_btn: "new project", tc_np_title: "New project", tc_np_name: "Name (one word: a-z 0-9 . _ @ -)",
+    tc_np_hint: "The folder is made directly in the projects root; nothing is created or cloned outside it. A name that already exists is refused.",
+    tc_np_preview: "preview", tc_np_create: "create", tc_np_path: "Will be created", tc_np_files: "Files: {files}",
+    tc_np_git: "git init, branch {branch}, a first commit; nothing is pushed.", tc_np_auto: "The project's automation is off until it is switched on in the project's settings.",
+    tc_np_later: "Not done here, needed separately:", tc_np_nd_hooks: "the rooms' guard hooks (oh-hooks-apply)", tc_np_nd_suite: "the project's test suite",
+    tc_np_nd_stack: "the stack on VM 105 (sk-run)", tc_np_nd_automation: "the automation level (off for now)", tc_np_done: "Project {name} created.",
+    tc_c_bad_action: "Unknown action.", tc_c_invalid: "A name is one word of lower-case letters, digits and . _ @ - starting with a letter, 2-41 characters, for example shop-api.",
+    tc_c_reserved: "{name} cannot be a project name: it is a container or a tool folder.", tc_c_exists: "{name} already exists: nothing is created over it.",
+    tc_c_no_root: "The projects root is not available on this host.", tc_c_stale: "What would be created has changed since the preview: preview again.",
+    tc_c_failed: "The project {name} could not be created; whatever was made has been removed.",
+    tc_c_working: "A room is working on this task: changes are off for now.", tc_c_bad_ref: "Which task, in which project?",
+    tc_c_no_task: "The project has no such task file.", tc_c_duplicate: "The task id exists in more than one place: {names}. Remove one by hand.",
+    tc_c_bad_target: "It can only be moved to: {values}.", tc_c_bad_title: "A title is needed: one line, at most {limit} characters.",
+    tc_c_bad_goal: "The text is longer than {limit} characters.", tc_c_no_acceptance: "The acceptance is needed: one checkable sentence.",
+    tc_c_bad_severity: "The priority must be one of: {values}.", tc_c_self_depends: "A task cannot depend on itself.",
+    tc_c_unknown_depends: "These tasks do not exist in the project: {names}.", tc_c_cycle: "These dependencies would make tasks wait for each other for good.",
+    tc_c_need_reason: "A rejection needs its reason.", tc_c_no_front: "The file has no front matter: its fields cannot be changed here.",
+    tc_c_target_exists: "{path} already exists: nothing is overwritten.", tc_c_unchanged: "Nothing changed.", tc_c_commit: "The change was not committed: {why}",
+  },
+});
+
+const TaskCtl = (() => {
+  const WHO = "owner";
+  const enc = encodeURIComponent;
+
+  // What a refusal says: the page's own words for its code (filled from `values`), else the server's sentence as it came.
+  function said(reply){
+    const key = "tc_c_" + (reply && reply.code);
+    return reply && reply.code && t(key) !== key ? esc(t(key, reply.values || {})) : foreign((reply && reply.error) || "?");
+  }
+
+  // One dialog: a title, a body, a line that says what happened, and a row of buttons. `acts` redraws the row.
+  function modal(title, wide){
+    const dialog = document.createElement("dialog");
+    dialog.className = "ask" + (wide ? " wide" : "");
+    dialog.innerHTML = "<form class=in method=dialog onsubmit='return false'><h3>" + esc(title) + "</h3><div data-body></div><div class=said data-said></div><div class=acts data-acts></div></form>";
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.appendChild(dialog);
+    const box = {
+      el: dialog,
+      f: name => dialog.querySelector("[data-f=" + name + "]"),
+      body: html => { dialog.querySelector("[data-body]").innerHTML = html; },
+      say: (html, fine) => { const line = dialog.querySelector("[data-said]"); line.className = "said" + (fine ? " fine" : ""); line.innerHTML = html; },
+      close: () => dialog.close(),
+      acts: list => {
+        const row = dialog.querySelector("[data-acts]");
+        row.innerHTML = list.map((a, i) => "<button type=button data-i=" + i + (a.cls ? " class=" + a.cls : "") + (a.off ? " disabled" : "") + ">" + esc(a.label) + "</button>").join("");
+        row.querySelectorAll("button").forEach(button => { button.onclick = () => list[Number(button.dataset.i)].run(); });
+      },
+    };
+    dialog.showModal();
+    return box;
+  }
+
+  // The page does not redraw a row that holds the focus (`patchKeyed`'s `keep`), and a closed dialog gives the focus back to the button that opened it:
+  // let go of it, or the row would show the old state until the owner clicked elsewhere.
+  const done = (opts, text) => {
+    toast(text);
+    if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    if(opts && opts.reload) opts.reload();
+  };
+
+  // ------------------------------------------------------------ run now
+  const gateRow = g => "<div class=gate><b>" + esc(t("tc_g_" + g.gate) === "tc_g_" + g.gate ? t("tc_g_other") : t("tc_g_" + g.gate)) + ":</b> " + foreign(g.why) + "</div>";
+
+  function drawRun(box, project, task, info, opts, lane){
+    const bad = info.gates.filter(g => !g.ok), first = bad[0], override = first ? first.override : "";
+    const options = "<option value=''>" + esc(t("tc_lane_auto", {lane: info.default_lane || "?"})) + "</option>" +
+      info.lanes.map(l => "<option value='" + esc(l) + "'" + (l === lane ? " selected" : "") + ">" + esc(l) + "</option>").join("");
+    box.body("<p class=what><span class=target>" + esc(task) + "</span></p><label class=f for=tc-lane>" + esc(t("tc_lane")) + "</label>" +
+      "<select id=tc-lane data-f=lane>" + options + "</select>" + (info.default_why ? "<p class=sub>" + foreign(info.default_why) + "</p>" : "") +
+      (bad.length ? bad.map(gateRow).join("") : "<p class=sub>" + esc(t("tc_gates_ok", {n: info.gates.length})) + "</p>") +
+      (info.cleared_on ? "<p class=sub>" + esc(t("tc_cleared_note")) + "</p>" : ""));
+    box.say(override ? esc(t("tc_o_" + override)) : "", true);
+    const start = why => () => startRun(box, project, task, info, opts, why);
+    const acts = [{label: t("tc_cancel"), run: box.close}];
+    if(!first) acts.push({label: t("tc_run"), cls: "go", run: start("")});
+    else if(override) acts.push({label: t("tc_anyway"), cls: "danger", run: start(override)});
+    box.acts(acts);
+  }
+
+  async function startRun(box, project, task, info, opts, override){
+    const lane = box.f("lane").value;
+    box.say(esc(t("tc_starting")), true);
+    let reply;
+    try{ reply = await post("/api/dash/task", Object.assign({action: "dispatch", project, task}, lane ? {lane} : {}, override ? {override} : {})); }
+    catch(error){ return box.say(esc(t("tc_load_fail"))); }
+    if(reply.ok){ box.close(); return done(opts, t("tc_started", {task, cid: String(reply.cid || "").slice(0, 8)})); }
+    // refused: which gate said no, and "start anyway" only where the dispatcher has an owner override for it
+    const refused = reply.gate ? {gate: reply.gate, ok: false, why: reply.error || "", override: reply.override || ""} : null;
+    if(!refused) return box.say(said(reply));
+    drawRun(box, project, task, Object.assign({}, info, {gates: [refused], cleared_on: reply.cleared_on || ""}), opts, lane);
+  }
+
+  async function runNow(project, task, opts){
+    const box = modal(t("tc_run_title"));
+    box.say(esc(t("tc_loading")), true);
+    box.acts([{label: t("tc_cancel"), run: box.close}]);
+    let info;
+    try{ info = await get("/api/dash/run-options?project=" + enc(project) + "&task=" + enc(task)); }
+    catch(error){ return box.say(esc(t("tc_load_fail"))); }
+    drawRun(box, project, task, info, opts, "");
+  }
+
+  // ------------------------------------------------------------ edit and move
+  async function edit(project, task, opts){
+    const box = modal(t("tc_edit_title"), true);
+    box.say(esc(t("tc_loading")), true);
+    box.acts([{label: t("tc_cancel"), run: box.close}]);
+    let d;
+    try{ d = await get("/api/dash/task-edit?project=" + enc(project) + "&task=" + enc(task)); }
+    catch(error){ return box.say(esc(t("tc_load_fail"))); }
+    const field = (id, label, control) => "<label class=f for=tc-e-" + id + ">" + esc(label) + "</label>" + control;
+    const options = (items, now, word) => items.map(v => "<option value='" + esc(v) + "'" + (v === now ? " selected" : "") + ">" + esc(word(v)) + "</option>").join("");
+    box.body("<p class=sub><span class=target>" + esc(task) + "</span> " + esc(d.path) + "</p>" +
+      field("title", t("tc_title"), "<input type=text id=tc-e-title data-f=title maxlength=200 value='" + esc(d.title) + "'>") +
+      field("goal", t("tc_goal"), "<textarea id=tc-e-goal data-f=goal class=tall>" + esc(d.goal) + "</textarea>") +
+      field("accept", t("tc_accept"), "<input type=text id=tc-e-accept data-f=acceptance value='" + esc(d.acceptance) + "'>") +
+      field("sev", t("tc_prio"), "<select id=tc-e-sev data-f=severity>" + (d.severity ? "" : "<option value='' selected>—</option>") +
+        options(d.severities, d.severity, v => t("tc_sev_" + v)) + "</select>") +
+      field("deps", t("tc_deps"), "<input type=text id=tc-e-deps data-f=depends_on list=tc-e-others value='" + esc(d.depends_on.join(", ")) + "'>" +
+        "<datalist id=tc-e-others>" + d.others.map(v => "<option value='" + esc(v) + "'>").join("") + "</datalist>") +
+      field("to", t("tc_where"), "<select id=tc-e-to data-f=to>" + options(d.states, d.state, v => t("tc_s_" + v)) + "</select>") +
+      "<div data-note hidden>" + field("note", t("tc_note"), "<input type=text id=tc-e-note data-f=note maxlength=1000>") + "</div>" +
+      "<p class=sub>" + esc(t("tc_edit_hint")) + "</p>");
+    const note = box.el.querySelector("[data-note]"), to = box.f("to");
+    to.onchange = () => { note.hidden = !(to.value === "rejected" || to.value === "done") || to.value === d.state; };
+    box.say("", true);
+    box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_save"), cls: "go", run: async () => {
+      box.say(esc(t("tc_loading")), true);
+      let reply;
+      try{
+        reply = await post("/api/dash/task-edit", {project, task, title: box.f("title").value, goal: box.f("goal").value, acceptance: box.f("acceptance").value,
+          severity: box.f("severity").value, depends_on: box.f("depends_on").value, to: to.value, note: box.f("note").value});
+      } catch(error){ return box.say(esc(t("tc_load_fail"))); }
+      if(!reply.ok) return box.say(said(reply));
+      box.close();
+      done(opts, t("tc_saved", {task, commit: reply.commit}));
+    }}]);
+  }
+
+  // ------------------------------------------------------------ pause and resume
+  // A task is paused with `POST /api/dash/task` hold, a whole project with `POST /api/dash/project` hold (the same store, task `*`).
+  async function pause(project, task, opts){
+    const box = modal(t(task ? "tc_pause_task" : "tc_pause_project"));
+    box.body("<p class=what><span class=target>" + esc(task || project) + "</span> " + esc(t(task ? "tc_pause_task_what" : "tc_pause_project_what")) + "</p>" +
+      "<label class=f for=tc-h-why>" + esc(t("tc_why")) + "</label><input type=text id=tc-h-why data-f=why maxlength=300>" +
+      "<label class=f for=tc-h-mode>" + esc(t("tc_how")) + "</label><select id=tc-h-mode data-f=mode><option value=hours>" + esc(t("tc_for_hours")) + "</option><option value=open>" + esc(t("tc_until_resume")) + "</option></select>" +
+      "<div data-hours><label class=f for=tc-h-hours>" + esc(t("tc_hours")) + "</label><input type=number id=tc-h-hours data-f=hours min=1 max=72 step=1></div>" +
+      (task ? "" : "<label class=switch><input type=checkbox data-f=rooms> " + esc(t("tc_pause_rooms")) + "</label>"));
+    const mode = box.f("mode");
+    mode.onchange = () => { box.el.querySelector("[data-hours]").hidden = mode.value === "open"; };
+    box.say("", true);
+    // "until I resume" is the same hold with no end of its own (`indefinite`): it never touches the project's automation level, which is Settings'.
+    box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_pause"), cls: "go", run: async () => {
+      const open = mode.value === "open";
+      const body = Object.assign({action: "hold", project, who: WHO, why: box.f("why").value.trim()}, open ? {indefinite: true} : {hours: box.f("hours").value || undefined},
+        task ? {task} : {pause_rooms: box.f("rooms").checked});
+      let reply;
+      try{ reply = await post(task ? "/api/dash/task" : "/api/dash/project", body); } catch(error){ return box.say(esc(t("tc_load_fail"))); }
+      if(!reply.ok) return box.say(foreign(reply.error || "?"));
+      box.close();
+      done(opts, t(open ? "tc_paused_open" : "tc_paused", {target: task || project}));
+    }}]);
+  }
+
+  async function resume(project, task, opts){
+    if(!(await ask({action: t("tc_resume"), target: task || project, what: t("tc_resume_what")}))) return;
+    let reply;
+    try{ reply = await post(task ? "/api/dash/task" : "/api/dash/project", Object.assign({action: "release", project}, task ? {task} : {})); }
+    catch(error){ return toast(t("tc_load_fail"), "bad"); }
+    if(!reply.ok) return toast(reply.error || "?", "bad");
+    done(opts, t("tc_resumed", {target: task || project}));
+  }
+
+  // ------------------------------------------------------------ a new project: preview, then confirm
+  function newProject(opts){
+    const box = modal(t("tc_np_title"));
+    box.body("<label class=f for=tc-np-name>" + esc(t("tc_np_name")) + "</label><input type=text id=tc-np-name data-f=name maxlength=41 autocomplete=off autocapitalize=none spellcheck=false placeholder='shop-api'>" +
+      "<p class=sub>" + esc(t("tc_np_hint")) + "</p><div data-plan></div>");
+    const name = box.f("name"), slot = box.el.querySelector("[data-plan]");
+    const ask1 = () => {
+      slot.innerHTML = "";
+      box.say("", true);
+      box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_np_preview"), cls: "go", run: preview}]);
+    };
+    async function call(action, extra){
+      try{ return await post("/api/dash/new-project", Object.assign({action, name: name.value.trim()}, extra || {})); }
+      catch(error){ return {ok: false, error: t("tc_load_fail")}; }
+    }
+    async function preview(){
+      box.say(esc(t("tc_loading")), true);
+      const reply = await call("preview");
+      if(!reply.ok) return box.say(said(reply));
+      const plan = reply.plan;
+      slot.innerHTML = "<p class=what>" + esc(t("tc_np_path")) + ": <span class=target>" + esc(plan.path) + "</span></p><ul class=plan>" +
+        "<li>" + esc(t("tc_np_files", {files: plan.files.map(f => f.path).join(", ")})) + "</li><li>" + esc(t("tc_np_git", {branch: plan.branch})) + "</li><li>" + esc(t("tc_np_auto")) + "</li></ul>" +
+        "<p class=sub>" + esc(t("tc_np_later")) + " " + reply.not_done.map(k => esc(t("tc_np_nd_" + k))).join("; ") + ".</p>";
+      box.say("", true);
+      box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_np_create"), cls: "go", run: async () => {
+        box.say(esc(t("tc_loading")), true);
+        const made = await call("create", {confirm: plan.digest});
+        if(!made.ok) return box.say(said(made));
+        box.close();
+        done(opts, t("tc_np_done", {name: made.name}));
+      }}]);
+    }
+    name.oninput = ask1;                                   // another name is another plan: it is previewed again before it can be confirmed
+    name.onkeydown = event => { if(event.key === "Enter"){ event.preventDefault(); preview(); } };
+    ask1();
+    name.focus();
+  }
+
+  // ------------------------------------------------------------ the buttons a page draws
+  // Which kind of pause is on, when it ends if it does, who took it and why: "paused until 14:30 UTC · owner · release freeze" or "paused, no end · owner".
+  const heldLine = h => [t(h.indefinite ? "tc_held_open" : "tc_held_until", {when: utcWhen(h.until)}), h.who, h.why].filter(Boolean).join(" · ");
+  const button = (act, project, task, label, off) => "<button type=button class=btn data-tc=" + act + " data-project='" + esc(project) + "' data-task='" + esc(task || "") + "'" +
+    (off ? " disabled title='" + esc(t("tc_c_working")) + "'" : "") + ">" + esc(label) + "</button>";
+  // `held`: the hold on the task (or, with `scope` "project", the one on its whole project: then the button gives the project back). `working`: a room
+  // works the task, so run and edit are off (the server refuses them too); pause and resume are the brake and stay on. `open` false: a closed or
+  // proposed task is only edited.
+  function taskButtons(project, task, held, opts){
+    const o = opts || {}, project_wide = held && o.scope === "project";
+    const brake = held ? button("resume", project, project_wide ? "" : task, t(project_wide ? "tc_resume_project" : "tc_resume")) : button("pause", project, task, t("tc_pause"));
+    return "<div class=tbtns>" + (o.open === false ? "" : button("run", project, task, t("tc_run_btn"), o.working)) + button("edit", project, task, t("tc_edit_btn"), o.working) +
+      (o.open === false ? "" : brake) + "</div>" + (held && !o.quiet ? "<div class=tab data-held>" + esc(heldLine(held)) + "</div>" : "");
+  }
+  const projectButtons = (project, held) => "<div class=pctl>" + button(held ? "resume" : "pause", project, "", t(held ? "tc_resume" : "tc_pause")) +
+    (held ? "<span class=sub data-held>" + esc(heldLine(held)) + "</span>" : "") + "</div>";
+
+  const ACT = {run: runNow, edit, pause, resume};
+  function wire(root, opts){
+    root.addEventListener("click", event => {
+      const el = event.target.closest("[data-tc]");
+      if(!el || !ACT[el.dataset.tc]) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ACT[el.dataset.tc](el.dataset.project, el.dataset.task, opts);
+    });
+  }
+
+  return {runNow, edit, pause, resume, newProject, taskButtons, projectButtons, wire};
+})();
