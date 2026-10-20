@@ -405,6 +405,21 @@ host = "gateway"
 live_path = "/etc/litellm/lane_wait.py"
 
 [[deploy_parity]]
+repo_path = "core/litellm/call_meter.py"
+host = "gateway"
+live_path = "/etc/litellm/call_meter.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/pool_limits.py"
+host = "gateway"
+live_path = "/etc/litellm/pool_limits.py"
+
+[[deploy_parity]]
+repo_path = "core/litellm/model_throttle.py"
+host = "gateway"
+live_path = "/etc/litellm/model_throttle.py"
+
+[[deploy_parity]]
 repo_path = "core/litellm/room_sticky.py"
 host = "gateway"
 live_path = "/etc/litellm/room_sticky.py"

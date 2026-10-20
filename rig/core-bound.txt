@@ -26,6 +26,7 @@ core/lib/notify.py
 core/litellm/allowance-rename
 core/litellm/bench-key-migrate
 core/lib/budget_gate.py
+core/litellm/call_meter.py
 core/litellm/cache_share.py
 core/litellm/callers.py
 core/litellm/capability_carry.py
@@ -118,10 +119,12 @@ core/litellm/modelplan/state.py
 core/litellm/modelplan/stores.py
 core/litellm/modelplan/write.py
 core/litellm/modelplan/writer.py
+core/litellm/model_throttle.py
 core/litellm/nim-triage
 core/litellm/openrouter-tools-declared
 core/litellm/plan_gate.py
 core/litellm/plan_limits.py
+core/litellm/pool_limits.py
 core/litellm/policy-drift
 core/litellm/provider-apply
 core/litellm/provider-audit
