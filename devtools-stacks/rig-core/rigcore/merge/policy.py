@@ -17,6 +17,7 @@ import rigcore.gate.tests as _tests
 import rigcore.gate.validate as _validate
 import rigcore.merge.dirt as _dirt
 import rigcore.merge.finish as _finish
+import rigcore.merge.heirok as _heirok
 from rigcore import canvas as _canvas
 from rigcore import findings as _findings
 from rigcore import records as _records
@@ -485,6 +486,11 @@ def merge_gate(cid):
     stale = review_approval_stale(cid, row)
     if stale:
         return False, stale
+    # rig-review-2026-10-19: an heir's approval counts only when a review of its own approved this head, and never over a head or tree that a
+    # room of its lineage had rejected (`merge.heirok`). Read here, so the button, the command and the watchdog all meet it.
+    heir_why = _heirok.approval_refusal(cid, row)
+    if heir_why:
+        return False, heir_why
     # A pinned copy (core/ + core.pin) changes only through its own tool: a branch that edits core/ without core.pin never merges.
     pin_ok, pin_why = core_pin_gate(_records.row_projects(row), row.get("branch"))
     if not pin_ok:

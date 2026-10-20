@@ -16,11 +16,12 @@ NO_TASK = "no task"                # the state `git_finish_branch` answers a roo
 LINEAGE_LIMIT = 24                 # rooms looked at in one walk: a lineage is a handful, a cycle or a runaway chain is not read on
 
 
-def of_room(cid, row=None):
-    """The task slug of `cid`: its own record's `task`, else the nearest room it continues (`records.LINEAGE_KEYS`: the room it was made
-    from, the one it reviews, resolves for or speaks for) whose record has one. "" when no record on the way names a task. Reads records
-    only, except that the room's own record is read as `records.recall_goal` always did (a missing file is restored from the canvas tags); its
-    ancestors are only looked at (`peek_goal`: no canvas call, nothing written). `row` is `cid`'s record when the caller already holds it."""
+def lineage(cid, row=None):
+    """`(room id, record)` for `cid` and then every room it continues, nearest first (`records.LINEAGE_KEYS`: the room it was made from, the
+    one it reviews, resolves for or speaks for): breadth-first, cycle-safe, at most `LINEAGE_LIMIT` rooms. Reads records only. The room's own
+    is read as `records.recall_goal` always did (a missing file is restored from the canvas tags); an ancestor's is only looked at (`peek_goal`,
+    else the record set aside once the canvas forgot the room, `peek_retired`: no canvas call, nothing written). A room with no record on the
+    way is walked past with an empty one. `row` is `cid`'s record when the caller already holds it."""
     seen, queue = set(), [(str(cid or ""), row)]
     while queue and len(seen) < LINEAGE_LIMIT:
         here, held = queue.pop(0)
@@ -28,11 +29,19 @@ def of_room(cid, row=None):
             continue
         seen.add(here)
         own = here == str(cid or "")
-        record = held if isinstance(held, dict) and held else ((_records.recall_goal(here) if own else _records.peek_goal(here)) or {})
+        record = held if isinstance(held, dict) and held else \
+            ((_records.recall_goal(here) if own else (_records.peek_goal(here) or _records.peek_retired(here))) or {})
+        yield here, record
+        queue.extend((str(record[key]), None) for key in _records.LINEAGE_KEYS if record.get(key))
+
+
+def of_room(cid, row=None):
+    """The task slug of `cid`: its own record's `task`, else the nearest room it continues (`lineage`) whose record has one. "" when no
+    record on the way names a task."""
+    for _here, record in lineage(cid, row):
         got = str(record.get("task") or "").strip()
         if got:
             return got
-        queue.extend((str(record[key]), None) for key in _records.LINEAGE_KEYS if record.get(key))
     return ""
 
 

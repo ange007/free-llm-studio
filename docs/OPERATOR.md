@@ -1000,6 +1000,19 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   sweep what an older merge left behind: `merge-crosscheck --leftovers` on CT 109 (read-only) lists merged rooms whose task file is still open on
   the base, and merged task rooms that name no task; a listed task is a candidate (a file rewritten on purpose after the merge is open rightly).
 
+### An heir's `review_ok` counts for the head a review of its own approved; a lineage rejection of a head blocks it (`rigcore.merge.heirok`, 2026-10-20)
+- Rule: the merge gate (`merge_gate`, after `review_approval_stale`) judges an heir's (`inherit_of`) `review_ok`. A round of the heir's own
+  (`parked.has_own_review`) that approved exactly the head being merged counts. Otherwise a head - or a tree: a rebase or an amend that moves the
+  head and leaves the code - that any room of the lineage (`roomtask.lineage`) rejected is refused until a review of the heir passes it; an
+  approval bound to no head at all (nothing says what it judged) is refused as carried. An approval bound to exactly this head, with nothing
+  rejected on the way, and an owner's overrule are not touched. The refusal (`merge.heir_*` in the catalogues, uk and en) is not one the rig finds
+  by itself: it is the owner's card (`merge_refused_other`), who has the review run again or overrules.
+- Why: pie-js-40, 2026-10-18: the heir 6a396b94 merged over a `review_ok` while its predecessor's round 1 had rejected the code. The 30-day record
+  (23 merges, 10 of them on a predecessor's branch) holds no merge of a head or tree a lineage review had rejected: the gate was open, not used.
+  What did happen twice (6a396b94, 9a6c51e2) is an heir's own review passing a LATER head than the one rejected, with the carried findings in its
+  brief (`review.recheck.brief_block`: "fixed, or still there"); that stays allowed. pie-js-40's was a `lower-rated reviewer` on the last-chance
+  lane that did not see `annotate-object.ts:225` still open: a reviewer's miss, which no gate on the record can tell from a right `ok`.
+
 ### The author of a review round is who served the turns since the last round
 - Rule: `review_rounds_history[].author_model` is the served model with most successful calls of the room's key since the previous
   round landed (`independence.author_served`; all calls for a first round), and the round row carries `author_shares`. The reviewer

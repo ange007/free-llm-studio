@@ -835,6 +835,21 @@ def branch_head(cid, project):
         return None
 
 
+def commit_tree(project, sha):
+    """The tree id of commit `sha` in `project`'s repository, or None when it cannot be read: two commits with one tree are one piece of code
+    (a rebase or an amend moves the head and leaves the work as it was)."""
+    sha = str(sha or "").strip()
+    if not project or not re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+        return None
+    try:
+        out = _canvas.oh_post("/bash/execute_bash_command",
+                      {"command": "git -C %s rev-parse %s^{tree}" % ("%s/%s" % (_config.CANON_ROOT, project), sha),
+                       "timeout": 60}) or {}
+        return " ".join(str(out.get("stdout") or "").split())[:40] or None
+    except Exception:                                            # noqa: BLE001
+        return None
+
+
 def _kept_under_a_running_room(cid, project, host_home):
     """The text (also under the room's card and in the journal) for a tree that was NOT removed because its room would not stop: removing a
     tree under a room that is still running is how a room ends in `Stale file handle` (d6eb44ce, 2026-10-14)."""
@@ -1577,4 +1592,4 @@ BASE_RULE_SH = (
     'BASE=$(git -C "@R@" rev-parse --abbrev-ref HEAD 2>/dev/null); fi; '
 )
 _hooks.set_task_done(task_done_sentence)
-__all__ = ['VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'git_secrets_in_staged', 'git_start_branch', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']
+__all__ = ['VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'commit_tree', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'git_secrets_in_staged', 'git_start_branch', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']
