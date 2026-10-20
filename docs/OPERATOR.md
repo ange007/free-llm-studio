@@ -1013,6 +1013,38 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   brief (`review.recheck.brief_block`: "fixed, or still there"); that stays allowed. pie-js-40's was a `lower-rated reviewer` on the last-chance
   lane that did not see `annotate-object.ts:225` still open: a reviewer's miss, which no gate on the record can tell from a right `ok`.
 
+### An approval from a reviewer rated under the review lane's floor or under its author does not merge alone (`rigcore.common.reviewstrength`, 2026-10-21)
+- Rule: every landed round records `review_strength` (`strong`/`weak`) and `review_strength_info` (model, `overall` rating, floor, floor source, author rating,
+  `clause`, round); the history row carries `strength`, `strength_clause`, `reviewer_rating`, `floor`, `author_rating`. Weak is a rating under the floor
+  (`below_floor`), under the AUTHOR's (`below_author`: the best `overall` of the model that served the reviewed turns and any other with a quarter of them, as
+  `independence.pick_for_task` reads them; an unknown author rating switches that clause off, the floor still applies), an UNKNOWN rating (`unknown`,
+  fail-closed: an unrated model is no evidence) or a round with no reviewer pick. A round whose pick carries no `overall` was chosen before this was
+  installed (a reviewer in flight): it is not judged, and a record with no `review_strength` is read as one from before. The floor is `independence.review_floor`: the planner's own rule (0.5 quantile of `overall`, as for the
+  `review` tier) read over the distinct rated models the gateway serves, because the planner derives its floor each run and publishes it nowhere (59.9 here
+  on 2026-10-21, 57 in `model-plan --check`). No model or provider name is in the rule; with fewer than 3 rated models there is no floor: the floor clause is off, an unknown rating is still weak and the author clause still applies.
+- A weak `ok` is refused by `merge_gate` (button, command, auto-merge and watchdog alike; `merge.weak_approval`, uk and en): it names the reviewer's model, its
+  rating against the bar it failed (the floor, or the author's rating) and the findings still open (those of the last `changes` round and the approving round's own).
+  It matches no `REFUSAL_TABLE` row, so it is the owner's card (`merge_refused_other`); the owner's overrule passes as always. `start.second_review` asks ONCE
+  per approved head, automatically, for a review on a model rated at or over BOTH the floor and the author's rating (`reviewstrength.needed_rating`; `review_min_rating` on the record -> `choose_reviewer_lane(min_rating=)`, `review_refused` lets that head be read again; the other
+  refusals stand), and says so on the card; with no such model it says that instead (`review_second: none`). A stronger reader that asks for changes withdraws a weak `ok` at once,
+  without the arbiter's hold that protects a strong one. A weak `no` blocks exactly as any `no` does.
+- Read it: `rig/weak-review-report --config -` on CT 109 (read-only; `ssh <104> cat /etc/litellm/config.yaml | ...`) lists the merges of the last 30 days by the reviewer they rested on.
+  Reading of 2026-10-21 (56 merged rooms on record): 21 would have been held - 0 under the floor, 5 with an unknown reviewer rating (records from before
+  `reviewer_model` was kept) and 16 over the floor but under the author (usually a 61-72 reviewer over a 77 author). pie-js-40's heir (6a396b94, reviewer
+  rated 70.5, author 77) is one of the 16: the floor clause alone would not have held it, the author clause does. The owner chose this on 2026-10-21 ("a second review, automatic").
+- Review fixes (independent review, same day). (A, B) The record says only what is true: `review_second` is `pending` while the ask is made and no reviewer runs
+  (a refusal that passes - no place, a reviewer still due, a tree not ready - or an error; `landing.collect_reviewer_verdicts` retries every 5 min through
+  `start.sweep_second_review`), `asked` only once a reviewer STARTED, `none` only when a lane answers and none reaches the bar (or 6 h of pending), `done` when a
+  round landed; a second reader that gives no verdict with no other to follow, or a stop, makes it `none` (`reviewstrength.give_up_second`), never "running".
+  (C) While a weak `ok` has its second review `asked` or `pending` for the CURRENT head (`review_second_head == review_ok_head`; another head's state is ignored)
+  the refusal is the rig's wait: `refusal_gate` says `second_review`, `cause` does nothing, the panel says "waiting", and no verdict card is sent (the second review
+  speaks); the review is asked BEFORE the card. (D) The first pick prefers a lane whose head reaches max(floor, the author's `overall`) by `overall` (the ranking is
+  by `agentic`, the strength by `overall`); with none, the ranking stands. (E) The reviewer is judged by who answered its room (its key's spend, `independence.judged_pick`):
+  every model with a quarter of its calls counts and the weakest decides (an unrated one: unknown); a lane that fell to a weak `-fbN` link is that link's word; a static
+  review has no key of its own and keeps the lane head. (F) The author bar counts models with a real share (a quarter) of the work over the WHOLE room, on the room's
+  work lanes only (`independence.WORK_LANES`: the review pool's agent lanes and the ladder's rungs; a call on the condenser or another one-shot lane, read from the spend
+  row's `model_group`, is nobody's work; a row naming no lane stays); the reviewed-turns window still names the author model itself.
+
 ### The author of a review round is who served the turns since the last round
 - Rule: `review_rounds_history[].author_model` is the served model with most successful calls of the room's key since the previous
   round landed (`independence.author_served`; all calls for a first round), and the round row carries `author_shares`. The reviewer
