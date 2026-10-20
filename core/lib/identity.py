@@ -237,7 +237,8 @@ def of_params(reg, params):
 
 def of_spend(reg, row, deployments=None):
     """A spend-log row: the endpoint of its `api_base` (a request URL is fine), else its own provider field when that is a non-generic
-    name, else the deployment its `model_id` joins to. `openai` in the provider field is never explicit."""
+    name, else the deployment its `model_id` joins to, else the head of its `model` when that is a non-generic route word (a failed call
+    logs the route and nothing else). `openai` in the provider field is never explicit."""
     found = reg.endpoint(row.get("api_base")) if row.get("api_base") else NONE
     if found.sure:
         return found
@@ -249,7 +250,8 @@ def of_spend(reg, row, deployments=None):
         if wanted and wanted == str((deployment.get("model_info") or {}).get("id") or deployment.get("model_id") or ""):
             joined = of_params(reg, deployment)
             return joined if joined.sure else found
-    return found
+    entry = reg.by_prefix(str(row.get("model") or "").partition("/")[0])
+    return Who(entry, "prefix", (entry,)) if entry is not None else found
 
 
 def of_row(reg, row):

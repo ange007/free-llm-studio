@@ -124,6 +124,10 @@ check("... with an unknown base, still none", identity.of_spend(REG, {"provider"
 check("... its request URL names the endpoint", ident(identity.of_spend(REG, {"provider": "openai", "api_base": HETZNER + "/chat/completions"})) == "hetzner")
 check("... a `model_id` joins the config", ident(identity.of_spend(REG, {"provider": "openai", "model_id": "id-code"}, [deployment("code", route, HETZNER)])) == "hetzner")
 check("... an unknown `model_id` joins nothing", identity.of_spend(REG, {"provider": "openai", "model_id": "nope"}, [deployment("code", route, HETZNER)]).entry is None)
+routed = next(e for e in REG.entries if identity._word(e.get("prefix")) and identity._word(e.get("prefix")) not in REG.generic)
+failed = identity.of_spend(REG, {"model": identity._word(routed["prefix"]) + "/some-model:free", "api_base": "", "provider": ""})
+check("a failed call that logged only its route is filed by the route's head", (ident(failed), failed.by) == (routed["id"], "prefix"))
+check("... a generic head names nobody", identity.of_spend(REG, {"model": "openai/some-model"}).entry is None)
 named = identity.of_spend(REG, {"custom_llm_provider": "gemini", "model": "m"})
 check("a spend row's own provider field names an entry when it is no generic word", (ident(named), named.by) == ("google", "named"))
 

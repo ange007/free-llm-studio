@@ -84,6 +84,7 @@ litellm/allowance-rename	{prefix}/bin/allowance-rename	755	tool	-
 litellm/bench-key-migrate	{prefix}/bin/bench-key-migrate	755	tool	-
 litellm/chain-audit	{prefix}/bin/chain-audit	755	tool	-
 litellm/copilot-signin	{prefix}/bin/copilot-signin	755	tool	-
+litellm/identity-shadow	{prefix}/bin/identity-shadow	755	tool	-
 litellm/last-chance-scrub	{prefix}/bin/last-chance-scrub	755	tool	-
 litellm/litellm-engine-watch	{prefix}/bin/litellm-engine-watch	755	tool	-
 litellm/litellm-local-fixes	{prefix}/bin/litellm-local-fixes	755	tool	-
