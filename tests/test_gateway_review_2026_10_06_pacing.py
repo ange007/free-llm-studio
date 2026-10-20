@@ -46,7 +46,7 @@ def test_a_window_ahead_of_pace_is_held_until_midnight_and_the_budget_does_not_m
     world.run(_net(monthly=67), now=NOW + 600)                  # five points in ten minutes against a day's 3.8
     monthly = _windows(world)["monthly"]
     assert monthly["day_budget"] == 3.8 and monthly["day_left"] == 38.0 and monthly["day_used"] == 5.0
-    until, why, _free = qs_module().spent(world.rows()["alpha-plan"], NOW + 600)
+    until, why, _free = qs_module().spent(world.rows()["alpha-plan"], NOW + 600)[:3]
     assert until == TOMORROW and "pace" in why
     world.run(_net(monthly=67), now=NOW + DAY + 5)              # the next UTC day: a fresh budget from what is left
     again = _windows(world)["monthly"]
@@ -101,7 +101,7 @@ def test_three_thousand_calls_in_one_day_hold_a_counted_allowance_until_midnight
     world = World(tmp_path, monkeypatch, [_counted_free()])
     world.run(calls=lambda hosts, since: [("m", 0)])
     world.run(now=NOW + 3600, calls=lambda hosts, since: [("m", 400)])                  # a day is 300 (3000 over ten days)
-    until, why, _free = qs_module().spent(world.rows()["eps-free"], NOW + 3600)
+    until, why, _free = qs_module().spent(world.rows()["eps-free"], NOW + 3600)[:3]
     assert until == TOMORROW and "pace" in why
 
 

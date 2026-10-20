@@ -33,7 +33,7 @@ def test_a_window_with_room_is_not_spent():
 
 def test_the_providers_own_status_spends_a_window_until_its_reset():
     qs = _qs()
-    until, why, free_only = qs.spent(_row(_w(percent=100.0, status="rate-limited")), NOW)
+    until, why, free_only = qs.spent(_row(_w(percent=100.0, status="rate-limited")), NOW)[:3]
     assert until == NOW + 5 * DAY and "rate-limited" in why and free_only is False
 
 
@@ -59,7 +59,7 @@ def test_a_window_with_hold_false_is_shown_but_never_holds():
 def test_a_hold_the_watcher_derived_wins_while_it_lasts_and_is_forgotten_after():
     qs = _qs()
     held = _w(percent=1.0, hold_until=NOW + 3600, hold_why="today's share is used")
-    until, why, _free = qs.spent(_row(held), NOW)
+    until, why, _free = qs.spent(_row(held), NOW)[:3]
     assert until == NOW + 3600 and "today" in why
     assert qs.spent(_row(held), NOW + 7200) is None
 
@@ -76,7 +76,7 @@ def test_the_latest_end_among_spent_windows_wins_and_free_only_needs_all_of_them
     band = _w(kind="free band", percent=100.0, reset=NOW + DAY, free_only=True)
     month = _w(percent=100.0, reset=NOW + 9 * DAY)
     assert qs.spent(_row(band), NOW)[2] is True
-    until, _why, free_only = qs.spent(_row(band, month), NOW)
+    until, _why, free_only = qs.spent(_row(band, month), NOW)[:3]
     assert until == NOW + 9 * DAY and free_only is False
 
 

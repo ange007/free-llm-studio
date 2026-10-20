@@ -181,7 +181,7 @@ def test_a_subscription_with_a_rate_limited_monthly_window_is_spent_until_its_re
     assert windows["rolling"]["percent"] == 20 and windows["rolling"]["usd"] == 12 and windows["rolling"]["hours"] == 5
     assert windows["monthly"]["period_end"] is True and windows["monthly"]["reset"] == MONTH_END
     assert windows["monthly"]["status"] == "rate-limited"
-    until, why, free_only = qs_module().spent(row, NOW)
+    until, why, free_only = qs_module().spent(row, NOW)[:3]
     assert until == MONTH_END and "monthly" in why and free_only is False
     assert net.calls[0].get_header("Authorization") == "Bearer secret-value"
     assert net.calls[0].get_header("User-agent")                       # a CDN answers 403 to Python-urllib
@@ -217,7 +217,7 @@ def test_a_metered_provider_reads_a_free_band_and_a_credit_and_holds_only_the_ba
     assert credit["unit"] == "usd" and credit["left"] == 6.0 and credit["used"] == 4.0 and credit["hold"] is False
     assert qs_module().spent(row, NOW) is None
     world.run(beta_net(remaining=0), now=NOW + 60)
-    until, _why, free_only = qs_module().spent(world.rows()["beta"], NOW + 60)
+    until, _why, free_only = qs_module().spent(world.rows()["beta"], NOW + 60)[:3]
     assert until == TOMORROW and free_only is True                      # the priced models still draw on the credit
 
 
@@ -313,7 +313,7 @@ def test_the_days_budget_is_remembered_across_runs_and_spending_it_holds_until_m
     window = world.rows()["gamma-seat"]["windows"][0]
     assert window["day_budget"] == 7 and window["day_left"] == 100 and window["limit"] == 100
     assert window["per_day"] == 6                                       # the rest, re-spread over the days that are left
-    until, why, _free = qs_module().spent(world.rows()["gamma-seat"], NOW + 600)
+    until, why, _free = qs_module().spent(world.rows()["gamma-seat"], NOW + 600)[:3]
     assert until == TOMORROW and "today" in why
 
 
@@ -335,7 +335,7 @@ def test_only_the_owners_reserve_left_is_spent_until_the_monthly_reset(tmp_path,
     world.run()
     write_token(token, chat=30)
     world.run(now=NOW + 60)
-    until, why, _free = qs_module().spent(world.rows()["gamma-seat"], NOW + 60)
+    until, why, _free = qs_module().spent(world.rows()["gamma-seat"], NOW + 60)[:3]
     assert until == MONTH_END and "reserve" in why
 
 
@@ -437,7 +437,7 @@ def test_a_provider_added_by_one_registry_object_gets_a_row_and_the_gate_rules_a
     world.run(net)
     row = world.rows()["eps"]
     assert row["billing"] == "prepaid" and row["windows"][0]["percent"] == 100.0
-    until, _why, _free = qs_module().spent(row, NOW)
+    until, _why, _free = qs_module().spent(row, NOW)[:3]
     assert until == MONTH_END                                           # nothing left holds it to the month's end
     net = Net({"https://eps.example/balance": {"balance": {"remaining": 5, "granted": 20}}})
     world.run(net, now=NOW + 60)

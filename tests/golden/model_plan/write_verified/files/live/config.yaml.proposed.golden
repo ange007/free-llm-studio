@@ -343,6 +343,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: bulk-fb1
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -352,6 +353,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: bulk-fb2
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -361,6 +363,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: bulk-fb3
   litellm_params:
     model: groq/golden/inherits-tools-g0
@@ -371,6 +374,7 @@ model_list:
     tpm: 8000
   model_info:
     max_input_tokens: 7000
+    free: true
 - model_name: bulk-fb4
   litellm_params:
     model: ollama_chat/qwen3:4b
@@ -382,6 +386,7 @@ model_list:
     think: false
   model_info:
     max_input_tokens: 6144
+    free: true
 - model_name: bulk-fb5
   litellm_params:
     model: groq/golden/inherits-tools-g1
@@ -392,6 +397,7 @@ model_list:
     tpm: 8000
   model_info:
     max_input_tokens: 7000
+    free: true
 - model_name: fast
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -401,6 +407,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: fast-fb1
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -410,6 +417,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: fast-fb2
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -419,6 +427,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: fast-fb3
   litellm_params:
     model: groq/golden/inherits-tools-g1
@@ -429,6 +438,7 @@ model_list:
     tpm: 8000
   model_info:
     max_input_tokens: 7000
+    free: true
 - model_name: fast-fb4
   litellm_params:
     model: ollama_chat/qwen3:4b
@@ -440,6 +450,7 @@ model_list:
     think: false
   model_info:
     max_input_tokens: 6144
+    free: true
 - model_name: code
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -450,6 +461,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: code-fb1
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -459,6 +471,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: code-fb2
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -468,6 +481,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: code-fb3
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -477,6 +491,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: code-fb4
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -486,6 +501,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: review
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -506,6 +522,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: review-fb1
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -515,6 +532,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: review-fb3
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -524,6 +542,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: review-fb4
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -533,6 +552,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: review-fb5
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -542,6 +562,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: review-fb6
   litellm_params:
     model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
@@ -551,6 +572,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
 - model_name: reasoning
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -562,6 +584,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: reasoning-fb1
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -571,6 +594,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: reasoning-fb2
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -580,6 +604,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: reasoning-fb3
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -589,6 +614,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: reasoning-fb4
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -598,6 +624,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: reasoning-fb5
   litellm_params:
     model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
@@ -607,6 +634,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
 - model_name: plan
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -618,6 +646,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: plan-fb1
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -627,6 +656,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: plan-fb2
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -636,6 +666,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: plan-fb3
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -645,6 +676,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: plan-fb4
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b
@@ -654,6 +686,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: plan-fb5
   litellm_params:
     model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
@@ -663,6 +696,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
 - model_name: plan-paid
   litellm_params:
     model: gemini/gemini-3.6-flash
@@ -673,6 +707,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: strong
   litellm_params:
     model: nvidia_nim/z-ai/glm-5.3-flash
@@ -683,6 +718,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: strong-fb1
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -692,6 +728,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: strong-fb2
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -701,6 +738,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: strong-fb3
   litellm_params:
     model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
@@ -710,6 +748,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
 - model_name: strong-fb4
   litellm_params:
     model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
@@ -719,6 +758,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
 - model_name: review-static
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -728,6 +768,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: review-static-fb1
   litellm_params:
     model: gemini/gemini-2.5-flash-lite
@@ -738,6 +779,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: review-static-fb2
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -747,6 +789,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: review-static-fb3
   litellm_params:
     model: gemini/gemini-3.1-flash-lite
@@ -757,6 +800,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: review-static-fb4
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -766,6 +810,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: review-static-fb5
   litellm_params:
     model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
@@ -775,6 +820,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
 - model_name: arbiter
   litellm_params:
     model: nvidia_nim/meta/muse-glimmer-30b
@@ -784,6 +830,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: arbiter-fb1
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -794,6 +841,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: arbiter-fb2
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -803,6 +851,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: arbiter-fb3
   litellm_params:
     model: gemini/gemini-3.7-flash
@@ -813,6 +862,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: arbiter-fb4
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -822,6 +872,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: arbiter-fb5
   litellm_params:
     model: gemini/gemini-3.6-flash
@@ -832,6 +883,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: condense
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -841,6 +893,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: condense-fb1
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -851,6 +904,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: condense-fb2
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -860,6 +914,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: condense-fb3
   litellm_params:
     model: gemini/gemini-3-flash-preview
@@ -870,6 +925,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: condense-fb4
   litellm_params:
     model: openrouter/inclusionai/ling-3.0-flash-fin:free
@@ -879,6 +935,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: condense-fb5
   litellm_params:
     model: openrouter/inclusionai/ling-3.0-flash-sante:free
@@ -888,6 +945,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: lead
   litellm_params:
     model: openai/Qwen/Qwen3-Coder-480B
@@ -899,6 +957,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: lead-fb1
   litellm_params:
     model: openai/deepseek-ai/DeepSeek-V3.2
@@ -910,6 +969,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: lead-fb2
   litellm_params:
     model: openai/zai-org/GLM-5
@@ -921,6 +981,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: lead-fb3
   litellm_params:
     model: openai/kimi-k3
@@ -935,6 +996,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: lead-fb4
   litellm_params:
     model: openai/qwen3.8-max
@@ -949,6 +1011,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: lead-fb5
   litellm_params:
     model: openai/qwen3.7-max
@@ -963,6 +1026,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: lead-fb6
   litellm_params:
     model: nvidia_nim/moonshotai/kimi-k3
@@ -972,6 +1036,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: lead-fb7
   litellm_params:
     model: gemini/gemini-3.8-flash
@@ -982,6 +1047,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: lead-fb8
   litellm_params:
     model: github_copilot/kimi-k3
@@ -990,6 +1056,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: lead-fb9
   litellm_params:
     model: github_copilot/gpt-5-mini
@@ -998,6 +1065,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: last-chance
   litellm_params:
     model: openai/Qwen/Qwen3-Coder-480B
@@ -1009,6 +1077,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: last-chance-fb1
   litellm_params:
     model: openai/deepseek-ai/DeepSeek-V3.2
@@ -1020,6 +1089,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: last-chance-fb2
   litellm_params:
     model: openai/zai-org/GLM-5
@@ -1031,6 +1101,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: last-chance-fb3
   litellm_params:
     model: openai/kimi-k3
@@ -1045,6 +1116,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: last-chance-fb4
   litellm_params:
     model: openai/qwen3.8-max
@@ -1059,6 +1131,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: last-chance-fb5
   litellm_params:
     model: openai/grok-4.5
@@ -1073,6 +1146,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: last-chance-fb6
   litellm_params:
     model: github_copilot/kimi-k3
@@ -1081,6 +1155,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: last-chance-fb7
   litellm_params:
     model: github_copilot/gpt-5-mini
@@ -1089,6 +1164,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: code
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -1099,6 +1175,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: plan
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -1109,6 +1186,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 128000
+    free: true
 - model_name: review
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -1120,6 +1198,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: reasoning
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -1130,6 +1209,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: strong
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -1140,6 +1220,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 router_settings:
   enable_pre_call_checks: true
   fallbacks:

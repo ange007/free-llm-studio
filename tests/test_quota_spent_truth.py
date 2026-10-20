@@ -48,7 +48,7 @@ def test_a_spent_signal_overrides_the_estimate_and_learns_the_limit(tmp_path, mo
     got = window(w)
     assert got["left"] == 0 and got["status"] == "spent" and got["hold"] is True
     assert got["hold_until"] == NOV and got["hold_why"] == WHY and got["limit"] == 3582 and got["percent"] == 100.0
-    until, why, _free = qs_module().spent(w.rows()["zeta"], OCT)
+    until, why, _free = qs_module().spent(w.rows()["zeta"], OCT)[:3]
     assert until == NOV and WHY in why
     learned = json.loads(w.state.read_text(encoding="utf-8"))["learned"]["zeta|month"]
     assert learned["limit"] == 3582 and learned["date"] == "2026-10-07" and learned["reset"] == int(NOV)

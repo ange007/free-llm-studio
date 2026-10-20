@@ -343,6 +343,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 256000
+    free: true
 - model_name: bulk-fb2
   litellm_params:
     model: openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
@@ -352,6 +353,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 256000
+    free: true
     since: 1788791400
 - model_name: bulk-fb3
   litellm_params:
@@ -371,6 +373,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: bulk-fb5
   litellm_params:
@@ -381,6 +384,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
 - model_name: bulk-fb1
   litellm_params:
     model: groq/qwen/qwen3.8-27b
@@ -391,6 +395,7 @@ model_list:
     tpm: 8000
   model_info:
     max_input_tokens: 6000
+    free: true
 - model_name: bulk-fb6
   litellm_params:
     model: ollama_chat/qwen3:4b
@@ -402,6 +407,7 @@ model_list:
     think: false
   model_info:
     max_input_tokens: 6144
+    free: true
 - model_name: fast
   litellm_params:
     model: nvidia_nim/moonshotai/kimi-k3
@@ -411,6 +417,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: fast-fb3
   litellm_params:
     model: mistral/codestral-2508
@@ -429,6 +436,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
 - model_name: fast-fb2
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
@@ -438,6 +446,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 256000
+    free: true
 - model_name: fast-fb1
   litellm_params:
     model: groq/qwen/qwen3.8-27b
@@ -448,6 +457,7 @@ model_list:
     tpm: 8000
   model_info:
     max_input_tokens: 6000
+    free: true
 - model_name: fast-fb5
   litellm_params:
     model: ollama_chat/qwen3:4b
@@ -459,6 +469,7 @@ model_list:
     think: false
   model_info:
     max_input_tokens: 6144
+    free: true
 - model_name: code
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -469,6 +480,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: code-fb1
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -478,6 +490,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: code-fb2
   litellm_params:
@@ -489,6 +502,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: code-fb3
   litellm_params:
@@ -500,6 +514,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: code-fb4
   litellm_params:
@@ -510,6 +525,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
     since: 1788791400
 - model_name: review
   litellm_params:
@@ -531,6 +547,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: review-fb1
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -540,6 +557,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: review-fb3
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -549,6 +567,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: review-fb4
   litellm_params:
@@ -559,6 +578,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
     since: 1788791400
 - model_name: reasoning
   litellm_params:
@@ -571,6 +591,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: reasoning-fb1
   litellm_params:
@@ -581,6 +602,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: reasoning-fb2
   litellm_params:
     model: openrouter/poolside/laguna-s-2.1:free
@@ -590,6 +612,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: reasoning-fb3
   litellm_params:
@@ -600,6 +623,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
     since: 1788791400
 - model_name: plan
   litellm_params:
@@ -612,6 +636,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: plan-fb1
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b
@@ -621,6 +646,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: plan-fb2
   litellm_params:
@@ -631,6 +657,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: plan-fb3
   litellm_params:
@@ -641,6 +668,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
     since: 1788791400
 - model_name: plan-paid
   litellm_params:
@@ -652,6 +680,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: strong
   litellm_params:
     model: nvidia_nim/moonshotai/kimi-k3
@@ -662,6 +691,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: strong-fb1
   litellm_params:
@@ -672,6 +702,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: strong-fb2
   litellm_params:
@@ -682,6 +713,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: strong-fb3
   litellm_params:
@@ -692,6 +724,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: strong-fb4
   litellm_params:
@@ -702,6 +735,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
     since: 1788791400
 - model_name: strong-fb5
   litellm_params:
@@ -712,6 +746,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
     since: 1788791400
 - model_name: review-static
   litellm_params:
@@ -722,6 +757,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: review-static-fb1
   litellm_params:
@@ -733,6 +769,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: review-static-fb2
   litellm_params:
@@ -743,6 +780,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: review-static-fb3
   litellm_params:
@@ -754,6 +792,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: review-static-fb4
   litellm_params:
@@ -764,6 +803,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: review-static-fb5
   litellm_params:
@@ -774,6 +814,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    free: true
     since: 1788791400
 - model_name: arbiter
   litellm_params:
@@ -784,6 +825,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
 - model_name: arbiter-fb1
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
@@ -794,6 +836,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: arbiter-fb2
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
@@ -803,6 +846,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: arbiter-fb3
   litellm_params:
@@ -814,6 +858,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: arbiter-fb4
   litellm_params:
@@ -824,6 +869,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: arbiter-fb5
   litellm_params:
@@ -835,6 +881,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: condense
   litellm_params:
@@ -845,6 +892,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: condense-fb1
   litellm_params:
@@ -864,6 +912,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: condense-fb3
   litellm_params:
@@ -875,6 +924,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: condense-fb4
   litellm_params:
@@ -885,6 +935,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: condense-fb5
   litellm_params:
@@ -896,6 +947,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: lead
   litellm_params:
@@ -908,6 +960,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: lead-fb1
   litellm_params:
@@ -920,6 +973,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: lead-fb2
   litellm_params:
@@ -932,6 +986,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: lead-fb3
   litellm_params:
@@ -947,6 +1002,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: lead-fb4
   litellm_params:
@@ -962,6 +1018,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: lead-fb5
   litellm_params:
@@ -977,6 +1034,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: lead-fb6
   litellm_params:
@@ -987,6 +1045,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: lead-fb7
   litellm_params:
@@ -998,6 +1057,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: lead-fb8
   litellm_params:
@@ -1007,6 +1067,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: lead-fb9
   litellm_params:
@@ -1016,6 +1077,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: last-chance
   litellm_params:
@@ -1028,6 +1090,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: last-chance-fb1
   litellm_params:
@@ -1040,6 +1103,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: last-chance-fb2
   litellm_params:
@@ -1052,6 +1116,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: last-chance-fb3
   litellm_params:
@@ -1067,6 +1132,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: last-chance-fb4
   litellm_params:
@@ -1082,6 +1148,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: last-chance-fb5
   litellm_params:
@@ -1097,6 +1164,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    free: true
     since: 1788791400
 - model_name: last-chance-fb6
   litellm_params:
@@ -1106,6 +1174,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: last-chance-fb7
   litellm_params:
@@ -1115,6 +1184,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    free: true
     since: 1788791400
 - model_name: code
   litellm_params:
@@ -1126,6 +1196,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 - model_name: plan
   litellm_params:
@@ -1137,6 +1208,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 1048576
+    free: true
     since: 1788791400
 - model_name: review
   litellm_params:
@@ -1149,6 +1221,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 1048576
+    free: true
 - model_name: reasoning
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -1159,6 +1232,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    free: true
 - model_name: strong
   litellm_params:
     model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
@@ -1169,6 +1243,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    free: true
     since: 1788791400
 router_settings:
   enable_pre_call_checks: true
