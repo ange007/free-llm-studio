@@ -203,7 +203,7 @@ def install_source(script_rel_path, repo_files, placeholder_marker):
     with open(os.path.join(REPO_ROOT, *script_rel_path.split("/")), encoding="utf-8") as handle:
         filled = placeholder_marker not in handle.read()
     if filled:
-        ref = subprocess.run(["git", "log", "-1", "--format=%H", "--", script_rel_path], cwd=REPO_ROOT,
+        ref = subprocess.run(["git", "log", "-1", "--format=%H", HISTORY_REF, "--", script_rel_path], cwd=REPO_ROOT,
                              capture_output=True, text=True).stdout.strip()
         if not ref:
             pytest.skip("the commit that filled the script's constants is not in this checkout")
