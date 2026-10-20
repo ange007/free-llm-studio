@@ -177,6 +177,7 @@ def quota_of(item, rows, now, spent=None):
     paced = bool(hit and row and quota_state.paced(row, now) and (not gate or abs(float(gate[0]) - float(quota_state.spent(row, now)[0])) < 1))
     return {"billing": row.get("billing"), "scarce": quota_state.is_scarce(row, threshold, now) if row else False,
             "spent": bool(hit), "spent_until": hit[0] if hit else None, "spent_why": hit[1] if hit else "",
+            "spent_scope": quota_state.scope(hit) if hit else None,      # `free` (a free band), `paid` (money or a paid budget: the free models are not held) or `all`
             "spent_kind": "paced" if paced else None,
             "per_day": quota_state.per_day(row) if row else None, "plan": row.get("plan"), "read_at": row.get("read_at"),
             "windows": [{key: window.get(key) for key in keep} for window in quota_state.windows_of(row)]}

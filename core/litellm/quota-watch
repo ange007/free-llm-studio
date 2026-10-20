@@ -612,6 +612,8 @@ def finish(meter, vals, reset, kind, now, prior, share, estimated=False, extra=N
               "per_day": None, "extra": dict(extra or {})}
     if meter.get("period_days"):
         window["period_days"] = meter["period_days"]
+    if isinstance(meter.get("paid_only"), bool):             # the registry says whether the window is money (else `quota_state.paid_only` reads its unit)
+        window["paid_only"] = meter["paid_only"]
     if seen is not None:
         window["seen_max"] = seen
     if plan:

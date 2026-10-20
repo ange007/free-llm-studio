@@ -144,10 +144,11 @@ def gather(run):
     # at the reset) may place the models again.
     _state.QUOTA_ROWS.clear()                                # this run's quota state, read once (quota-watch writes it)
     quota_spent = _quota.spent_quotas()
-    for basket, (until, why, free_only) in sorted(quota_spent.items()):
+    for basket, hit in sorted(quota_spent.items()):
+        until, why = hit[0], hit[1]
         if basket in enabled:
             print("  %s has a used-up quota window (%s) until %s — its %smodels are in no lane until then"
-                  % (basket, why, time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until)), "free-band " if free_only else ""))
+                  % (basket, why, time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until)), _quota.SCOPE_WORDS[_quota.spent_scope(hit)]))
     # A scarce allowance is in no room lane, and is the last link
     # of the lanes it is a member of (`lead:` / `last_chance:`); see `scarce_baskets`.
     scarce_set = _quota.scarce_baskets(pol)
@@ -263,8 +264,9 @@ def build_pool(run):
             if prov in paced:
                 m["_paced"] = True
             hit = quota_spent.get(provider_map.basket_of(prov) or prov)
-            # a window used up as a whole holds no model the catalogue marks free by the vendor's own marker: calls to it do not move the meter
-            if hit and (not hit[2] and not provider_map.free_marked(prov, m.get("id")) or hit[2] and (m.get("free") or str(m.get("id") or "").endswith(":free"))):
+            # what a used-up window holds is the window's scope (`holds_model`): a free band the free models, a window of money or of a paid budget the
+            # priced and included ones, any other the whole account but the models the vendor marks free (calls to them do not move its meter)
+            if hit and _quota.holds_model(hit, prov, m):
                 spent_out[prov] = spent_out.get(prov, 0) + 1      # no new member until the reset; a live one stays (`hold_members`)
                 m["_spent"] = hit[0]
             models.append(m)

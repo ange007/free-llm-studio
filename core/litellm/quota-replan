@@ -187,7 +187,7 @@ def register(gate, now, state):
     spent = gate.spent_now(now, state=state)
     quota = gate.quota_402(now, state=state)
     by_provider = {row["provider"]: (basket, row) for basket, row in quota.items()}
-    for provider, (until, why, _free) in spent.items():
+    for provider, (until, why, *_scope) in spent.items():
         entry = waiting.setdefault(provider, {"seen": now})
         entry.update({"until": until, "next_check": until, "why": why, "kind": "clock", "basket": provider})
         if provider in by_provider:

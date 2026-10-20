@@ -3,6 +3,25 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-20 — a spent window of money holds the priced rows of its account, not the free ones
+
+* **`quota_state.paid_only`, `quota_state.scope`, `quota_state.holds`; the gate, the cooldowns view and the planner's pool read one rule.** Measured on the gateway: a subscription's
+  pace window (3 of 2.48 percent of a month's daily share) was spent, the journal said `opencode-go is out of the candidate lists until 2026-10-21 00:00 UTC` and the planner said
+  `35 model(s) left out of every lane`, while the vendor's `-free` model was in use through the vendor's own client with no limit hit: a call that costs nothing does not move a meter
+  of money. The gate already kept the rows the registry's `free_marker` names (`keep`); the cooldowns view (`deployment_links`) still called them spent, the planner's probes
+  (`provider_spent`) refused them (`rejected beam-free ... skipped: today's pace`), a free row with no marker was held, and the rule lived in three places. Now a window is
+  `paid_only` when it measures money (`unit: usd`), or a share used (`percent`) of a budget with a dollar figure, on a billed account (not a free one: there a dollar window is the free
+  tier's allowance), or when its registry meter says `paid_only: true|false`; a free band (`free_only`) is never one. `spent` and `spent_all` answer
+  `(until, why, free_only, paid_only)`; `quota_state.scope` reads a record as `free`, `paid` or `all`, and `quota_state.holds` is the one rule: a `free_only` window holds the free rows,
+  a `paid_only` window the priced and included ones (a free row stays: the vendor's own marker, a `:free` id, a row the planner wrote with `model_info.free`), any other window the account
+  but the marked rows. A hold (a key at its limit, a model after a 429) holds a free row as before. The planner writes `model_info.free` only for a row of the vendor's own price zero:
+  an included row of a flat-rate account is written at price zero as well and does move the subscription's window, so a price of zero alone is not read. The planner's line says what
+  is taken out (`its priced and included models are in no lane`), and the journal line names the scope (`[its priced and included models; the free ones stay]`).
+  `provider-state` adds `quota.spent_scope` (`free`, `paid`, `all`) beside `spent_until`, so the panel draws a provider's chips from the same rule.
+  `tests/paid-window-free-rows.py`: which window is paid only, a spent money window (a pace hold, dollars) holds the priced and the included rows and not the free ones, a free band and a
+  window of requests are as they were, a rate-limit hold still holds a free row, `deployment_links` and `provider_spent` agree with the filter, the planner's pool agrees (a row with a list
+  price is not free, an included row is not free), the writer flags only the vendor's free rows.
+
 ## 2026-10-20 — the counters fail open, and it is tested
 
 * **`quota_gate.holds_now`, `is_meter_label`: a counter that raises no longer takes the other books with it.** The account counter and the model throttle sit in the path of every request,

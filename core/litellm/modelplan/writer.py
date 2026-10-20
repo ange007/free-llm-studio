@@ -424,6 +424,7 @@ def as_entry(alias, item):
         headers = provider_map.serving_headers(base)
         if headers:
             params["extra_headers"] = headers
+    free_row = False
     if item.get("free"):
         # `free` is the flag the lane rules read, not a price. A dollar-budget account (free credits, `lane_policy.is_usd_budget`) is
         # charged at list price, so its row carries the catalogue's price or none: LiteLLM's own model map then prices it, and a
@@ -431,6 +432,8 @@ def as_entry(alias, item):
         if not lane_policy.is_usd_budget(item["provider"]):
             params["input_cost_per_token"] = 0
             params["output_cost_per_token"] = 0
+            if not item.get("_prepaid"):
+                free_row = True                     # zero is also what an included row of a flat-rate account is written at: only this flag says the vendor's own row costs nothing
         else:
             for key, field in (("input_cost_per_token", "price_in"), ("output_cost_per_token", "price_out")):
                 if float(item.get(field) or 0) > 0:
@@ -443,6 +446,8 @@ def as_entry(alias, item):
     entry = {"model_name": alias, "litellm_params": params}
     if item.get("context"):
         entry["model_info"] = {"max_input_tokens": item["context"]}
+    if free_row:
+        entry.setdefault("model_info", {})["free"] = True        # `quota_gate.free_row`: a window of money (`quota_state.paid_only`) does not hold this row
     if item.get("_measured_pass") and item.get("_measured_until"):
         # A measured pass placed this model here (`chain.measured_candidates`): the owner's word for this model on this lane, narrower than the
         # mark that keeps its provider out of the other lanes. The stamp says which lane and until when, so the rule that polices the marks

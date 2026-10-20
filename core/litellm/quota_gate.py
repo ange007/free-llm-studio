@@ -15,6 +15,10 @@ A provider is spent when, and only until its own reset:
     window's stop, what is left is down to its floor, or the watcher derived a hold. Out until the window's own
     reset. A window marked `free_only` (OpenRouter's `:free` band) takes out the free deployments only: a priced
     model draws on the credit balance instead.
+    A window measured in money, or in a share of a paid or subscription budget (`quota_state.paid_only`: `unit: usd`, or `percent` of a budget with a dollar
+    figure on a billed account, or the registry meter saying `paid_only`), takes out the priced and included deployments only - the mirror of `free_only`:
+    a deployment that costs nothing (the vendor's own free row `model_info.free`, its free marker, a `:free` id) does not move it. Rate limits and holds (a key or a model
+    after a 429) still hold the free deployments: only the money window exempts them.
   * a provider in `providers.yaml` `paused:` with a `retry_after` date (a Mistral quota 402, the OpenRouter
     band): out until 00:00 UTC of that date, the moment `model-plan` itself stops treating it as paused.
     A pause that says `free_only: true` takes out the free deployments of its provider only.
@@ -148,6 +152,7 @@ WINDOW_RE = re.compile(r"per[ _-]?(day|minute|min)\b|\b(daily)\b", re.I)
 # callback's, and the one `lane_wait` imports): the holds live in a module both find in sys.modules.
 HOLDS = sys.modules.setdefault("rig_quota_holds", types.ModuleType("rig_quota_holds")).__dict__.setdefault("rows", {})
 HOLD_TAG = "hold "                     # the key of a hold in `spent_now`'s answer starts with this
+SCOPE_SAYS = {"free": " [its free models only]", "paid": " [its priced and included models; the free ones stay]"}      # what the journal line adds for a window that holds part of an account
 PUBLISH_EVERY = 60.0                   # seconds between two refreshes of the holds file while requests arrive (a restart is seen within this)
 HOLDS_FILE = os.environ.get("QUOTA_GATE_HOLDS_FILE", "/run/litellm/holds.json")   # the holds, published for scripts outside the proxy
 _KEY_NAMES = {}                        # key value -> env var name (the value is only a dict key, never printed)
@@ -782,14 +787,15 @@ def deployment_links(model_list, now=None, holds=None, spent=None):
     out = {}
     for entry in model_list or []:
         params = (entry or {}).get("litellm_params") or {}
-        provider, free = provider_of({"litellm_params": {"model": params.get("model"), "api_base": params.get("api_base")}})
+        deployment = {"litellm_params": {"model": params.get("model"), "api_base": params.get("api_base")}, "model_info": (entry or {}).get("model_info")}
+        provider, free = provider_of(deployment)
         key = str(params.get("api_key") or "")
         key = key.split("os.environ/", 1)[1] if key.startswith("os.environ/") else "-"
         pool = pool_of(provider, params.get("model"), key)
         model = pool[1] if pool else str(params.get("model") or "")
         row = {"model": model, "provider": provider, "until": 0, "why": "", "kind": ""}
         hit = spent.get(provider)
-        if hit and (free or not hit[2]):
+        if hit and holds_row(hit, provider, free, deployment):
             row.update(until=hit[0], why=hit[1], kind="spent")
         for name, why in (((key, model), "a 429 held it"), ((key, ACCOUNT_MODEL), "the key is at its account limit")):
             pooled = held.get(name)
@@ -805,8 +811,18 @@ def spent_402_why(row):
     return "HTTP 402, %s (%s)" % (what, row["source"])
 
 
+def _wider(old, new):
+    """The record of one provider that two baskets of it spent: the one of the wider scope; two records of different scopes (a free band and a paid window)
+    hold the whole account until the later of the two ends."""
+    if quota_state is None or quota_state.scope(old) == quota_state.scope(new):
+        return new if quota_state is None or quota_state.scope(new) == "all" or new[0] > old[0] else old
+    if "all" in (quota_state.scope(old), quota_state.scope(new)):
+        return old if quota_state.scope(old) == "all" else new
+    return (max(old[0], new[0]), "%s; %s" % (old[1], new[1]), False, False)
+
+
 def spent_now(now=None, quota=None, policy=None, pstate=None, state=None):
-    """{provider: (until epoch, why, free_only)} for every provider known to be out until its reset.
+    """{provider: (until epoch, why, free_only[, paid_only])} for every provider known to be out until its reset; `quota_state.scope` reads what a record holds out.
 
     `quota` is `{basket: row}` of the quota state (the file when None); the paths are parameters so a test can point
     them at a fixture. A reading that cannot be made leaves its provider out of the answer - which is what "fail open" means here.
@@ -818,11 +834,10 @@ def spent_now(now=None, quota=None, policy=None, pstate=None, state=None):
         hits = quota_state.spent_all(now, rows) if quota_state is not None else {}
     except Exception:                                       # noqa: BLE001 - no verdict, nothing removed
         rows, hits = {}, {}
-    for basket, (until, why, free_only) in hits.items():
-        free_only = bool(free_only)
+    for basket, (until, why, free_only, *rest) in hits.items():
         provider = _name(basket)
-        if provider not in out or not free_only:
-            out[provider] = (until, "%s (%s)" % (why, basket), free_only)
+        found = (until, "%s (%s)" % (why, basket), bool(free_only), bool(rest and rest[0]))
+        out[provider] = _wider(out[provider], found) if provider in out else found
     paused_free = set(_paused(policy or POLICY_FILE, free_only=True))
     for basket, until in _paused(policy or POLICY_FILE).items():
         if now >= until:
@@ -857,7 +872,8 @@ def provider_spent(basket, model="", spent=None, now=None):
         if not hit:
             return None
         free = model.endswith(":free") or model.rsplit("/", 1)[-1] == "free"
-        if hit[2] and not free:
+        marker = provider_map.free_marked(basket, model)          # no price is known to a caller that holds the model id only
+        if not holds(hit, free, marker, marker, provider.startswith(HOLD_TAG)):
             return None
         return hit[0], hit[1]
     except Exception:                                       # noqa: BLE001
@@ -892,13 +908,38 @@ def marker_free(deployment):
     return bool(basket) and provider_map.free_marked(basket, params.get("model"))
 
 
+def holds(hit, free_route, free_row, marker, hold):
+    """`quota_state.holds`, with the rule it had before it existed when that module cannot be imported (a free band holds the free routes, any other record
+    the account but its vendor-marked rows)."""
+    if quota_state is not None:
+        return quota_state.holds(hit, free_route, free_row, marker, hold)
+    return bool(free_route) if hit[2] else bool(free_route or hold or not marker)
+
+
+def price_free(deployment):
+    """True when the planner wrote this deployment as the vendor's own free row (`model_info.free`, set by `modelplan.writer.as_entry` for a row of price zero
+    that is not a subscription's included one). A price of zero in `litellm_params` is not read: an included row of a flat-rate account is written at zero
+    too, and it moves the subscription's window; an absent flag is unknown, never free."""
+    info = (deployment or {}).get("model_info")
+    return isinstance(info, dict) and info.get("free") is True
+
+
+def holds_row(hit, provider, free_route, deployment):
+    """True when the spent record `hit` of `provider` keeps this deployment out: by the record's scope (`quota_state.holds`; a free band holds the free rows,
+    a window of money or of a paid budget the priced and included ones, any other window the account but the rows its vendor marks free) and never by
+    a hold (a key at its limit, a model after a 429), which holds a free row as it holds any other."""
+    marker = marker_free(deployment)
+    return holds(hit, free_route, marker or price_free(deployment), marker, provider.startswith(HOLD_TAG))
+
+
 def keep(deployment, spent, now=None):
-    """False when this deployment belongs to a provider that is spent (a marker-free model of one spent as a whole stays)."""
+    """False when this deployment belongs to a provider that is spent and the record's scope holds it (a free row of an account whose window is
+    money or a paid budget stays, so does a vendor-marked one of an account spent as a whole)."""
     provider, free = provider_of(deployment, now)
     hit = spent.get(provider)
     if not hit:
         return True
-    return not free and (hit[2] or (not provider.startswith(HOLD_TAG) and marker_free(deployment)))
+    return not holds_row(hit, provider, free, deployment)
 
 
 class QuotaGate(CustomLogger):
@@ -1093,13 +1134,13 @@ class QuotaGate(CustomLogger):
                     del self._learned[provider], self._balance[provider]
             for provider, row in self._learned.items():
                 self._spent.setdefault(provider, row)
-            for provider, (until, why, _free) in self._spent.items():
+            for provider, hit in self._spent.items():
                 if provider.startswith(HOLD_TAG):            # a hold has its own journal line, when it changes
                     continue
                 if not self._said.get(provider):
                     self._said[provider] = True
-                    print("quota_gate: %s is out of the candidate lists until %s - %s"
-                          % (provider, time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until)), why))
+                    print("quota_gate: %s is out of the candidate lists until %s - %s%s"
+                          % (provider, time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(hit[0])), hit[1], SCOPE_SAYS.get(quota_state.scope(hit) if quota_state else "all", "")))
             for provider in [p for p, said in self._said.items() if said and p not in self._spent]:
                 self._said[provider] = False
                 print("quota_gate: %s is back in the candidate lists" % provider)

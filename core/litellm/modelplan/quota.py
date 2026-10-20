@@ -194,12 +194,49 @@ def flat_rate_baskets():
     return {basket for basket, spec in registry_quota().items() if spec.get("billing") in ("flat", "prepaid")}
 
 
+SCOPE_WORDS = {"all": "", "free": "free-band ", "paid": "priced and included "}      # what a spent window takes out of the lanes, for the planner's line
+
+
+def spent_scope(hit):
+    """`"free"`, `"paid"` or `"all"`: which models a spent record of `spent_quotas` takes out (`quota_state.scope`; there is no record without the module)."""
+    return quota_state.scope(hit)
+
+
+def _zero(value):
+    try:
+        return value is not None and float(value) == 0.0
+    except (TypeError, ValueError):
+        return False
+
+
+def _positive(value):
+    try:
+        return value is not None and float(value) > 0.0
+    except (TypeError, ValueError):
+        return False
+
+
+def holds_model(hit, prov, model):
+    """True when the spent record `hit` of the account `prov` keeps catalogue row `model` out of every lane: the scope of the window decides
+    (`quota_state.holds`, the rule the gateway's quota gate applies at call time to the same row): a free band the free rows, a window of money or of a paid
+    budget the priced and included ones (a row that costs nothing - a price of zero in both directions, the catalogue's `free`, the vendor's own marker - stays),
+    any other window the account but the rows its vendor marks free."""
+    mid = str(model.get("id") or "")
+    marker = provider_map.free_marked(prov, mid)
+    priced = any(_positive(model.get(key)) for key in ("price_in", "price_out"))      # a list price is money, whatever `free` says (free credits are charged at list)
+    # `free` is also what the planner sets on an included row of a flat-rate account (`_prepaid`: it costs the lane nothing per call, yet it is the subscription's own
+    # allowance), so only the catalogue's own flag counts: a free row of the vendor, not one the subscription pays for
+    flagged = bool(model.get("free")) and not model.get("_prepaid") and not priced
+    free_row = marker or (_zero(model.get("price_in")) and _zero(model.get("price_out"))) or flagged
+    return quota_state.holds(hit, mid.endswith(":free"), free_row, marker)
+
+
 def spent_quotas(now=None):
     """`{basket: (until, why, free_only)}` for every account whose quota state has a used-up window now.
 
     The consequence is the planner's: no NEW member of the account until `until`; a live one stays listed (the gateway's quota
     gate drops it at call time by the same record, `lane_wait` waits; `stability.hold_members`). `free_only`: only the free band is used up (a priced model draws
-    on the credit)."""
+    on the credit); `paid_only` (a fourth field): only money, or a share of a paid budget, is used up - the models that cost nothing stay (`holds_model`)."""
     if quota_state is None:
         return {}
     return quota_state.spent_all(now, quota_rows())

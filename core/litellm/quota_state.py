@@ -13,7 +13,7 @@ The file:  {"version": 1, "written": epoch, "baskets": {basket: row}}   (basket 
   (+ top-level "learned": {"basket|kind": {"limit", "at", "date", "reset", "source"}}, the limits calibrated from spent signals)
   window  {"kind": "rolling"|"weekly"|"monthly"|"day"|"free band"|"credit"|..., "unit": "percent"|"requests"|"usd"|"neurons",
            "percent": float|None, "left": float|None, "limit": float|None, "used": float|None, "reset": epoch|None,
-           "status": str|None, "free_only": bool, "hold": True|None|False (True only while held: hold_until + hold_why; False never holds), "stop_percent": float, "floor_share": float,
+           "status": str|None, "free_only": bool, "paid_only": bool|None (money or a share of a paid budget; None: read off the unit, `paid_only()`), "hold": True|None|False (True only while held: hold_until + hold_why; False never holds), "stop_percent": float, "floor_share": float,
            "hold_until": epoch|None, "hold_why": str, "hold_kind": "pace" (only when the hold is today's share used, see `paced`),
            "estimated": bool, "usd": float|None,
            "reserve": int|None, "per_day": int|None, "extra": {...}}
@@ -204,10 +204,30 @@ def window_spent(window, now):
     return None
 
 
+def paid_only(window, row=None):
+    """True when this window measures MONEY, or a share of a paid or subscription budget, so a call that costs nothing does not move it.
+
+    The window says so itself (`paid_only: true|false`, from the registry meter); else it is read off its unit: dollars (`unit: usd`), or a
+    share used (`unit: percent`) of a budget with a dollar figure (`usd`), on an account that is billed (`billing` of the row is not
+    `free`: on a free account a dollar window is the allowance of the free tier, and the rows it holds are the free ones). A window that
+    counts requests or neurons is not read this way: a free row uses those up as well. `free_only` windows are the mirror and never paid-only."""
+    if window.get("free_only"):
+        return False
+    said = window.get("paid_only")
+    if isinstance(said, bool):
+        return said
+    if str((row or {}).get("billing") or "") == "free":
+        return False
+    unit = str(window.get("unit") or "")
+    return unit == "usd" or (unit == "percent" and bool(_number(window.get("usd"))))
+
+
 def spent(row, now=None):
-    """`(until, why, free_only)` while any window of the row is spent, else None. `until` is the LATEST end among the spent
+    """`(until, why, free_only, paid_only)` while any window of the row is spent, else None. `until` is the LATEST end among the spent
     windows (the provider is back when the last of them resets); `free_only` is True only when every spent window concerns
-    the free deployments alone (OpenRouter's `:free` band: a priced model draws on the credit instead)."""
+    the free deployments alone (OpenRouter's `:free` band: a priced model draws on the credit instead); `paid_only` is True only when
+    every spent window is money or a share of a paid budget (`paid_only`): the rows that cost nothing do not move it, so they stay.
+    A reader that knows three fields reads the first three: both flags are False for a window that holds everything."""
     now = time.time() if now is None else now
     hits = [(w, window_spent(w, now)) for w in windows_of(row)]
     hits = [(w, hit) for w, hit in hits if hit]
@@ -215,7 +235,36 @@ def spent(row, now=None):
         return None
     until = max(hit[0] for _w, hit in hits)
     why = "; ".join(hit[1] for _w, hit in hits)
-    return until, why, all(bool(w.get("free_only")) for w, _hit in hits)
+    return (until, why, all(bool(w.get("free_only")) for w, _hit in hits), all(paid_only(w, row) for w, _hit in hits))
+
+
+def scope(hit):
+    """`"free"`, `"paid"` or `"all"`: which rows a spent record (`spent`, `spent_all`, `quota_gate.spent_now`) holds out. `free`: the free deployments
+    only (a `free_only` window); `paid`: the priced and included ones only (a `paid_only` window); `all`: every deployment of the account.
+    A record of three fields (a hold, a 402, a pause) has no paid scope."""
+    if not hit:
+        return "all"
+    if len(hit) > 2 and hit[2]:
+        return "free"
+    return "paid" if len(hit) > 3 and hit[3] else "all"
+
+
+def holds(hit, free_route=False, free_row=False, marker=False, hold=False):
+    """True when the spent record `hit` keeps one deployment out; the one rule of the gate (at call time) and of the planner (which models a lane may place).
+
+    `free_route`: its id names the free band (`:free`); `free_row`: it costs nothing (a price of zero in both directions, the catalogue's `free`, or the vendor's
+    own free marker); `marker`: the vendor says it is free; `hold`: `hit` is a hold on a key or a model after a 429, not a window.
+      * a `free_only` window (scope `free`) holds the free rows only: a priced one draws on the credit;
+      * a `paid_only` window (scope `paid`: money or a share of a paid budget) holds the priced and included rows only: a row that costs nothing does
+        not move it, so it stays - the mirror of the free band;
+      * any other window holds the whole account but the rows the vendor marks free (their calls do not move its meter); a hold holds them too.
+    Rate limits are not here: they are holds, and a hold holds a free row as it holds any other."""
+    kind = "all" if hold else scope(hit)
+    if kind == "free":
+        return bool(free_route or free_row)
+    if kind == "paid":
+        return not (free_route or free_row)
+    return bool(free_route or hold or not marker)
 
 
 def paced(row, now=None):
@@ -228,7 +277,7 @@ def paced(row, now=None):
 
 
 def spent_all(now=None, rows=None):
-    """{basket: (until, why, free_only)} for every basket in the state that is spent now."""
+    """{basket: (until, why, free_only, paid_only)} for every basket in the state that is spent now."""
     now = time.time() if now is None else now
     rows = load() if rows is None else rows
     out = {}
