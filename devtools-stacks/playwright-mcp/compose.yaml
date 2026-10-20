@@ -1,0 +1,27 @@
+services:
+  playwright-mcp:
+    # Межа памʼяті тут, а не через `docker update`: та тримається на контейнері й зникає разом із
+    # ним при перестворенні. Стеля щедра - сенс у тому, щоб винний упав сам, а не виштовхав
+    # місток і canvas у своп.
+    mem_limit: 1500m
+    # Pinned to a digest, not a tag: `stack-update.timer` pulls every night and this image had replaced
+    # itself three times unreviewed (rig-canvas-27). The registry publishes no semver tags, so a digest
+    # is the only pin there is. Moving it is a deliberate act - read devtools-stacks/agent-canvas/
+    # ROLLBACK-20260912-2200.md first, then change this line and `docker compose up -d`.
+    # the browser every room drives; its compose line passes --port/--host/--headless/--isolated/--allowed-hosts, and upstream renaming one of those flags would fail the container at start
+    image: mcr.microsoft.com/playwright/mcp@sha256:dda1f7f9b812e22946635c8af7df9288b96d3b9e3f0f1b8576d6823e2031c1de
+    container_name: playwright-mcp
+    restart: unless-stopped
+    # `--ignore-https-errors`: dev-сайти під ddev мають самопідписані сертифікати, і без цього
+    # кожен перехід на https падає з ERR_CERT_AUTHORITY_INVALID.
+    # HTTP transport so it works from the OpenHands GUI container, which has
+    # no node/npx to run an stdio MCP server itself.
+    # `--allowed-hosts` is a Host-header allow list, so it has to name *this* rig: it used to name
+    # 192.168.1.232 and devtools.local, which on any other host allows nothing and protects nothing.
+    # `rig-stack-env` fills PLAYWRIGHT_ALLOWED_HOSTS in this stack's .env from `hostname -I` and
+    # `hostname`; the in-file default is loopback, which is true everywhere (rig-host-29).
+    command: ["--port", "8931", "--host", "0.0.0.0", "--headless", "--ignore-https-errors", "--isolated", "--allowed-hosts", "${PLAYWRIGHT_ALLOWED_HOSTS:-localhost:8931}"]
+    ports:
+      - 8931:8931
+    init: true
+    shm_size: 1gb

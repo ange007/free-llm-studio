@@ -1,0 +1,27 @@
+services:
+  ntfy:
+    # The memory limit lives here, not in `docker update`: that one is attached to the container and
+    # disappears with it when the container is recreated. The ceiling is generous — the point is that
+    # the guilty container falls over itself instead of pushing the bridge and canvas into swap.
+    mem_limit: 128m
+    image: binwiederhier/ntfy:latest
+    container_name: ntfy
+    command: serve
+    restart: unless-stopped
+    ports:
+      - 8934:80
+    environment:
+      # `NTFY_BASE_URL` is a per-rig fact (this container's own routable address), not something to
+      # commit as a literal — `rig-host-29` measured this rig's address surviving verbatim onto a
+      # fresh LXC (122) that has no business pointing at it. `rig/parameterise-compose.py` writes the
+      # real per-host value into a colocated `.env`; the inline default below is deliberately generic
+      # (never another rig's address) for the host that has not had that script run yet.
+      - NTFY_BASE_URL=${NTFY_BASE_URL:-http://localhost:8934}
+      - NTFY_CACHE_FILE=/var/cache/ntfy/cache.db
+      - NTFY_CACHE_DURATION=72h
+      - NTFY_BEHIND_PROXY=false
+      - NTFY_AUTH_FILE=/var/lib/ntfy/user.db
+      - NTFY_AUTH_DEFAULT_ACCESS=read-write
+    volumes:
+      - ./cache:/var/cache/ntfy
+      - ./etc:/var/lib/ntfy

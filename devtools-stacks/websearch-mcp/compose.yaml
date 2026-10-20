@@ -1,0 +1,19 @@
+services:
+  websearch-mcp:
+    # The memory limit lives here, not in `docker update`: that one is attached to the container and
+    # disappears with it when the container is recreated. The ceiling is generous — the point is that
+    # the guilty container falls over itself instead of pushing the bridge and canvas into swap.
+    mem_limit: 256m
+    build: .
+    container_name: websearch-mcp
+    restart: unless-stopped
+    ports:
+      - 8937:8937
+    environment:
+      - SEARXNG_URL=http://searxng:8080
+    networks:
+      - searxnet
+networks:
+  searxnet:
+    name: searxng_default
+    external: true

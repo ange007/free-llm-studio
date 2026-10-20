@@ -1,0 +1,215 @@
+services:
+  db:
+    restart: unless-stopped
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: vicus
+      POSTGRES_USER: vicus
+      POSTGRES_PASSWORD: vicus
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - vicus
+
+  app:
+    restart: unless-stopped
+    # The e2e browser lives here and knocks on Reverb by the name from VITE_REVERB_HOST. Inside the
+    # docker network that name does not resolve, so the console check failed on the environment rather
+    # than on the application. Through the host gateway it leads where a person's browser leads.
+    extra_hosts:
+      - "vicus.now:host-gateway"
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: 0:0
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/vicus}
+        target: /app
+        bind: {create_host_path: false}
+      - playwright_browsers:/root/.cache/ms-playwright
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/components
+        target: /components
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      # The host has to match the one the site is opened by: in the letters this is a link, and vicus.local
+      # exists nowhere except in this line.
+      APP_URL: http://vicus.now
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-vicus}
+      DB_USERNAME: vicus
+      DB_PASSWORD: vicus
+    depends_on:
+      - db
+    networks:
+      - vicus
+
+  # The mail catcher. The application is configured for SMTP 1025 — without this service every
+  # notification fails with "Connection refused", and before the worker existed it failed inside a person's request.
+  # The web interface is on 8025: there you see the letters that go no further.
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - 8025:8025
+    networks:
+      - vicus
+  # The queue worker. Without it `QUEUE_CONNECTION=database` would mean that letters and notifications
+  # land in a table and stay there forever; with `sync` they went inside the user's request, so any
+  # SMTP delay became the delay of a button.
+  queue:
+    restart: unless-stopped
+    build:
+      context: .
+    command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600 --timeout=90
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/vicus}
+        target: /app
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      # The host has to match the one the site is opened by: in the letters this is a link, and vicus.local
+      # exists nowhere except in this line.
+      APP_URL: http://vicus.now
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-vicus}
+      DB_USERNAME: vicus
+      DB_PASSWORD: vicus
+    depends_on:
+      - db
+    networks:
+      - vicus
+
+  # The scheduler. The Kernel registers tariff:expiry-check, tariff:check-work-limits and
+  # tariff:apply-scheduled — without this process not one of them ever ran.
+  scheduler:
+    restart: unless-stopped
+    build:
+      context: .
+    command: php artisan schedule:work
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/vicus}
+        target: /app
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      # The host has to match the one the site is opened by: in the letters this is a link, and vicus.local
+      # exists nowhere except in this line.
+      APP_URL: http://vicus.now
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-vicus}
+      DB_USERNAME: vicus
+      DB_PASSWORD: vicus
+    depends_on:
+      - db
+    networks:
+      - vicus
+  # The broadcast server. The application is configured for it (BROADCAST_DRIVER=reverb, VITE_REVERB_*),
+  # the client knocks on vicus.now:8080 — and until 2026-08-28 was refused, because this service was not here:
+  # eight console errors per page load and silently dead live updates (collaborative editing of work
+  # items, chat, the typing indicator). It mirrors `app`: the same image, the same mounts, the same
+  # environment; the difference is only the command and the published port. The keys come from .env in
+  # the mounted source, so they are not in the compose file.
+  reverb:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: 0:0
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/vicus}
+        target: /app
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/components
+        target: /components
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-vicus}
+      DB_USERNAME: vicus
+      DB_PASSWORD: vicus
+    ports:
+      - 8080:8080
+    depends_on:
+      - db
+    networks:
+      - vicus
+
+  web:
+    restart: unless-stopped
+    image: nginx:alpine
+    volumes:
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/vicus
+        target: /app
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./nginx.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      - app
+    labels:
+      traefik.enable: true
+      traefik.http.routers.vicus.rule: Host("vicus.now")
+      traefik.http.routers.vicus.entrypoints: web
+      traefik.http.services.vicus.loadbalancer.server.port: 80
+    networks:
+      - vicus
+      - proxy
+
+volumes:
+  db_data:
+  playwright_browsers:
+
+networks:
+  vicus:
+  proxy:
+    external: true
+    name: proxy

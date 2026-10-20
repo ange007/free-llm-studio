@@ -1,0 +1,37 @@
+services:
+  conversation-mcp:
+    # The memory limit lives here, not in `docker update`: that one is attached to the container and
+    # disappears with it when the container is recreated. The ceiling is generous — the point is that
+    # the guilty container falls over itself instead of pushing the bridge and canvas into swap.
+    mem_limit: 256m
+    build: .
+    container_name: conversation-mcp
+    restart: unless-stopped
+    ports:
+    - 8938:8938
+    env_file: .env
+    environment:
+    # The agent server is reachable by name only from its own network; the port is bound to localhost on the host.
+    - CANVAS_URL=http://agent-canvas:8000
+    # Empty is the live rig's answer and means "the canvas enforces nothing", which is what pinning
+    # LOCAL_BACKEND_API_KEY produces. It is here so a host that does enforce can fill it in one place.
+    - CANVAS_SESSION_KEY=${CANVAS_SESSION_KEY:-}
+    # The panel decides which lanes an agent may pick and makes every lane change (`switch_model`); it answers on the devtools host.
+    - PANEL_URL=${PANEL_URL:-}
+    volumes:
+    # The panel's own write token, read-only: `switch_model` is a write.
+    - /var/lib/review-server/panel-token:/panel-token:ro
+    # ai_command (module + its tasks as data), installed by oh-provision into /root/canvas-workspace.
+    - /root/canvas-workspace/ai_command.py:/usr/local/lib/rig/ai_command.py:ro
+    - /root/canvas-workspace/ai-tasks.json:/usr/local/lib/rig/ai-tasks.json:ro
+    # The settings registry's store (ai.allow_paid, ai.room_daily_cap), read-only; the directory, so an atomic replace is seen.
+    - /var/lib/rig:/rig:ro
+    # The per-room daily call counts, the same files the host CLI writes.
+    - /var/lib/rig/ai-usage:/var/lib/rig/ai-usage
+    networks:
+    - default
+    - proxy_default
+
+networks:
+  proxy_default:
+    external: true

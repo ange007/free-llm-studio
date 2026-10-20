@@ -1,0 +1,34 @@
+use_default_settings: true
+
+server:
+  secret_key: "cf520eff6865fdba475878dc51579a807a5c3c6227e4d084e328dd5a0d7fadcc"
+  limiter: false          # no browser here, and the limiter blocks tool clients
+  public_instance: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: ""
+  formats:
+    - html
+    - json               # the only reason this instance exists
+
+ui:
+  static_use_hash: true
+
+engines:
+  - name: google
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: startpage
+    disabled: true       # blocks datacentre IPs, produces empty results
+  - name: wikipedia
+    disabled: false
+  - name: github
+    disabled: false
+  - name: stackoverflow
+    disabled: false

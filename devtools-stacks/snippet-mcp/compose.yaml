@@ -1,0 +1,23 @@
+services:
+  snippet-mcp:
+    # The same ceiling as conversation-mcp: one HTTP call per tool call, nothing held in memory.
+    mem_limit: 256m
+    build: .
+    container_name: snippet-mcp
+    restart: unless-stopped
+    ports:
+    - 8939:8939
+    # LITELLM_URL and LITELLM_KEY: the same two lines as conversation-mcp's .env, copied by hand -
+    # rig-stack-env does not write this stack's .env yet.
+    env_file: .env
+    environment:
+    # Only to name the calling room in the spend log; reachable by name on proxy_default.
+    - CANVAS_URL=http://agent-canvas:8000
+    - CANVAS_SESSION_KEY=${CANVAS_SESSION_KEY:-}
+    networks:
+    - default
+    - proxy_default
+
+networks:
+  proxy_default:
+    external: true

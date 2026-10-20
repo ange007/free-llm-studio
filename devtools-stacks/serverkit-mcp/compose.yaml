@@ -1,0 +1,27 @@
+services:
+  serverkit-mcp:
+    # The memory limit lives here, not in `docker update`: that one is attached to the container and
+    # disappears with it when the container is recreated. The ceiling is generous — the point is that
+    # the guilty container falls over itself instead of pushing the bridge and canvas into swap.
+    mem_limit: 512m
+    build: .
+    container_name: serverkit-mcp
+    restart: unless-stopped
+    ports:
+    - 8933:8933
+    environment:
+    - SERVERKIT_BASE_URL=${SERVERKIT_BASE_URL}
+    - SERVERKIT_EMAIL=${SERVERKIT_EMAIL}
+    - SERVERKIT_PASSWORD=${SERVERKIT_PASSWORD}
+    - SK_SSH_HOST=${SK_SSH_HOST}
+    - SK_SSH_KEY=/app/id_sk
+    volumes:
+    - ./id_sk:/app/id_sk:ro
+    # The one trimmer for long test/build output, shared with the canvas hook obs-cap.py: oh-provision installs it
+    # next to the hooks. A missing file is created by docker as a directory and the import then fails, which
+    # server.py answers with the old head+tail cut - so a host that never ran oh-provision still works.
+    - /root/.openhands-canvas/hooks/obs_trim.py:/app/obs_trim.py:ro
+    # The untouched log of every trimmed run. The canvas mounts the same directory read-only at the same path, so a room
+    # can open the `raw_log` a result names.
+    - /var/lib/rig/sk-raw:/sk-raw
+

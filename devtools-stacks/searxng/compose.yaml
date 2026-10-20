@@ -1,0 +1,37 @@
+services:
+  searxng:
+    # The memory limit lives here, not in `docker update`: that one is attached to the container and
+    # disappears with it when the container is recreated. The ceiling is generous — the point is that
+    # the guilty container falls over itself instead of pushing the bridge and canvas into swap.
+    mem_limit: 512m
+    # Pinned to a digest, not a tag: `stack-update.timer` pulls every night and this image had replaced
+    # itself three times unreviewed (rig-canvas-27). The registry publishes no semver tags, so a digest
+    # is the only pin there is. Moving it is a deliberate act - read devtools-stacks/agent-canvas/
+    # ROLLBACK-20260912-2200.md first, then change this line and `docker compose up -d`.
+    # the only web search rooms have, through websearch-mcp; settings.yml is version-checked by the image and a bump that outruns the mounted file stops the container dead
+    image: searxng/searxng@sha256:e084201aa606fafce2151c8dc2844c9c3309025e90fbe7163b4f5e5183e474f0
+    container_name: searxng
+    restart: unless-stopped
+    ports:
+      - 8936:8080
+    environment:
+      # `SEARXNG_BASE_URL` is a per-rig fact (this container's own routable address), not something to
+      # commit as a literal — `rig-host-29` measured this rig's address surviving verbatim onto a
+      # fresh LXC (122) that has no business pointing at it. `rig/parameterise-compose.py` writes the
+      # real per-host value into a colocated `.env`; the inline default below is deliberately generic
+      # (never another rig's address) for the host that has not had that script run yet.
+      - SEARXNG_BASE_URL=${SEARXNG_BASE_URL:-http://localhost:8936/}
+      - SEARXNG_SECRET_KEY_FILE=
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:rw
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"

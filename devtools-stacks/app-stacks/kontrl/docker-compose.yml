@@ -1,0 +1,263 @@
+services:
+  db:
+    restart: unless-stopped
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: kontrl
+      POSTGRES_USER: kontrl
+      POSTGRES_PASSWORD: kontrl
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - kontrl
+
+  app:
+    # An e2e run opens pages from inside this container, and the broadcast client goes to
+    # `kontrl.now` — without this line the name does not exist there, and the console is full of ERR_NAME_NOT_RESOLVED.
+    extra_hosts:
+      - "kontrl.now:host-gateway"
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: 0:0
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
+        target: /app
+        bind: {create_host_path: false}
+      - playwright_browsers:/root/.cache/ms-playwright
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/components
+        target: /components
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      APP_URL: http://kontrl.local
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-kontrl}
+      DB_USERNAME: kontrl
+      DB_PASSWORD: kontrl
+    depends_on:
+      - db
+    networks:
+      - kontrl
+
+  # The queue worker. The application declares 14 notifications as queued; with QUEUE_CONNECTION=sync
+  # they went inside a person's request, so any mail delay became their delay.
+  queue:
+    restart: unless-stopped
+    build:
+      context: .
+    command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600 --timeout=90
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
+        target: /app
+        bind: {create_host_path: false}
+      - playwright_browsers:/root/.cache/ms-playwright
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/components
+        target: /components
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      APP_URL: http://kontrl.local
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-kontrl}
+      DB_USERNAME: kontrl
+      DB_PASSWORD: kontrl
+    depends_on:
+      - db
+    networks:
+      - kontrl
+
+  # The scheduler. The Kernel registers 13 commands — none of them ever ran, because the process that
+  # launches them did not exist in the stack.
+  scheduler:
+    restart: unless-stopped
+    build:
+      context: .
+    command: php artisan schedule:work
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
+        target: /app
+        bind: {create_host_path: false}
+      - playwright_browsers:/root/.cache/ms-playwright
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/components
+        target: /components
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      APP_URL: http://kontrl.local
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-kontrl}
+      DB_USERNAME: kontrl
+      DB_PASSWORD: kontrl
+    depends_on:
+      - db
+    networks:
+      - kontrl
+
+  # The mail catcher: the application is configured for an SMTP that does not exist on this host.
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - 8026:8025
+    networks:
+      - kontrl
+
+  # The broadcast server. BROADCAST_DRIVER=reverb had been set all along with nobody to listen: the
+  # client loaded Echo and got a connection refused on every opening of the panel. Port 8082, because 8080
+  # on this host is already held by vicus's reverb.
+  reverb:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: 0:0
+    command: php artisan reverb:start --host=0.0.0.0 --port=8082
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
+        target: /app
+        bind: {create_host_path: false}
+      - playwright_browsers:/root/.cache/ms-playwright
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/components
+        target: /components
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      APP_URL: http://kontrl.local
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-kontrl}
+      DB_USERNAME: kontrl
+      DB_PASSWORD: kontrl
+    ports:
+      - 8082:8082
+    depends_on:
+      - db
+    networks:
+      - kontrl
+
+  # The render node for public pages. Laravel calls it over HTTP (config/ssr.php) rather than starting it
+  # itself; `panel`/`admin` are not rendered at all (skip_segments). A separate service, because a process
+  # started by hand dies with the container and the site quietly falls back to an empty shell — that is,
+  # to exactly the state SSR was meant to remove.
+  ssr:
+    # The same extra_hosts as in app: the render pulls data through APP_HOST (VITE_SSR_API_BASE is
+    # baked into the build), and inside the container that name does not otherwise resolve — and the page
+    # is silently served without the builder's sections.
+    extra_hosts:
+      - "kontrl.now:host-gateway"
+    restart: unless-stopped
+    build:
+      context: .
+    # dist/ is a build output (gitignored) in the MEGA tree; it went missing and ssr restart-looped on
+    # ERR_MODULE_NOT_FOUND dist/server/server-entry.js until 2026-09-27. Build first when it is absent.
+    command: sh -c '[ -f dist/server/server-entry.js ] || npm run build; exec npm run ssr:serve'
+    volumes:
+      - type: bind
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
+        target: /app
+        bind: {create_host_path: false}
+      - playwright_browsers:/root/.cache/ms-playwright
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/components
+        target: /components
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/libs
+        target: /libs
+        bind: {create_host_path: false}
+    environment:
+      APP_ENV: local
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      APP_KEY: base64:jvs7btLOg3ky3gmZARyiU5TFJF2PGMPjRRD9s5/5oak=
+      APP_URL: http://kontrl.local
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-kontrl}
+      DB_USERNAME: kontrl
+      DB_PASSWORD: kontrl
+    depends_on:
+      - db
+    networks:
+      - kontrl
+
+  web:
+    restart: unless-stopped
+    image: nginx:alpine
+    volumes:
+      - type: bind
+        source: /opt/data/cloud/mega/Domains/kontrl
+        target: /app
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./nginx.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      - app
+    labels:
+      traefik.enable: true
+      traefik.http.routers.kontrl.rule: Host("kontrl.now")
+      traefik.http.routers.kontrl.entrypoints: web
+      traefik.http.services.kontrl.loadbalancer.server.port: 80
+    networks:
+      - kontrl
+      - proxy
+
+volumes:
+  db_data:
+  playwright_browsers:
+
+networks:
+  kontrl:
+  proxy:
+    external: true
+    name: proxy

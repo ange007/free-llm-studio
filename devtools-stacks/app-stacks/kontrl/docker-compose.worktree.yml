@@ -1,0 +1,19 @@
+# An overlay for working in a task tree: `docker compose -f docker-compose.yml -f docker-compose.worktree.yml`.
+#
+# The source is substituted by the SRC variable in the base file. Here there are only the dependencies: copying
+# them into every tree is impossible (vendor 142 MB + node_modules 819 MB with a few GB free), so they are mounted
+# read-only. vendor/ comes from sk-run's keyed cache or the canonical checkout, whichever was installed from the
+# tree's own composer.lock (SK_VENDOR); node_modules is the canonical checkout's, and sk-run refuses the node verbs
+# for a tree whose package-lock.json differs. A write into either fails - a good breakage, the divergence is visible.
+services:
+  app:
+    volumes:
+      # SK_VENDOR is set by sk-run: the canonical vendor/ when the tree's composer.lock is the canonical checkout's, else
+      # the entry `sk-run install kontrl --in=<key>` installed from the tree's own lock. No default on purpose: a run
+      # that did not choose one must fail to parse, not borrow packages that may be for another lock.
+      - ${SK_VENDOR:?sk-run sets SK_VENDOR}:/app/vendor:ro
+      - /opt/data/cloud/mega/Domains/kontrl/node_modules:/app/node_modules:ro
+      # The Vite manifest (public/build) is not tracked, so a tree does not have it — and every template with
+      # @vite throws, while the test sees a 500. Measured: without this line, 6 failures where master is
+      # green. UI work needs a build of its own — that is the e2e slot's business, not a unit run's.
+      - /opt/data/cloud/mega/Domains/kontrl/public/build:/app/public/build:ro
