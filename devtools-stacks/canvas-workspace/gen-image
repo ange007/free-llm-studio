@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Generate an image and write it to a file. A thin alias of `ai image` (canvas-workspace/ai_command.py).
+
+    gen-image "a flat icon of a red circle on white" out.png
+    gen-image --model pro "detailed product shot of a teal mug" mug.png
+
+The command line, the output line and the exit codes are what they always were; the work - the provider, its models
+and the key lookup - is the `image` task in ai-tasks.json, so there is one way to make an image. The API key stays on the
+server side (OPENROUTER_API_KEY in the environment).
+
+Cost, measured: $0.034 per image on the default model, about ten times that on `pro`. The daily cap for paid work is
+$0.50, so mention in your report how many images you generated. A gen-image call is an explicit request for a paid
+picture, so it does not wait for the owner's `ai.allow_paid` setting (which governs the other, implicit paid tasks).
+"""
+import argparse
+import os
+import sys
+
+for _dir in ("/usr/local/lib/rig", os.path.dirname(os.path.abspath(__file__))):
+    if os.path.exists(os.path.join(_dir, "ai_command.py")):
+        sys.path.insert(0, _dir)
+        break
+
+import ai_command  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Generate an image into a file")
+    ap.add_argument("prompt")
+    ap.add_argument("output")
+    ap.add_argument("--model", default="default", choices=["default", "flash", "pro"])
+    args = ap.parse_args()
+
+    here = os.path.dirname(os.path.abspath(ai_command.__file__))
+    result = ai_command.ai_command("image", args.prompt, room=os.environ.get("RIG_ROOM_ID", ""), model=args.model,
+                                   output=args.output, tasks_file=os.path.join(here, "ai-tasks.json"), paid_ok=True)
+    if result.get("ok"):
+        print(result["line"])
+        return 0
+    print(result.get("error"), file=sys.stderr)
+    return 2 if result.get("code") == "no_key" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

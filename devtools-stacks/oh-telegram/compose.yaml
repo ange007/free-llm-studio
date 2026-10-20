@@ -1,0 +1,110 @@
+services:
+  oh-telegram:
+    # The memory limit lives here, not in `docker update`: that one is attached to the container and
+    # disappears with it when the container is recreated. The ceiling is generous — the point is that
+    # the guilty container falls over itself instead of pushing the bridge and canvas into swap.
+    mem_limit: 1g
+    build: .
+    container_name: oh-telegram
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # The gate measures a run itself, with the same ServerKit tool: the address is the container host
+      # and the published port, because oh-telegram and serverkit-mcp are on different docker networks.
+      - SK_MCP_URL=${SK_MCP_URL}
+      # legacy — over the LAN; Canvas — only through the proxy network, because its port is closed outside
+      - OH_BASE_URL=${OH_BASE_URL}
+      - CANVAS_URL=${CANVAS_URL:-http://agent-canvas:8000}
+      - CANVAS_SESSION_KEY=${CANVAS_SESSION_KEY}
+      - CANVAS_PROJECT_ROOT=${CANVAS_PROJECT_ROOT:-/workspace}
+      # the default backend for new topics; every topic can have its own (/backend)
+      - OH_BACKEND=canvas
+      # rig-bridge-2026-09-15: bridge.py's own fallback language (English/Ukrainian nudges, warnings,
+      # hand-off prompts) until an operator picks one with /lang - see bridge.py's own "language"
+      # section for why this indirection (rig.conf -> rig-stack-env -> .env -> here) exists: the
+      # container has no mount of /etc/rig.conf itself. `:-en` covers a stack whose .env predates this
+      # variable (rig-stack-env has not been re-run yet) the same way CANVAS_URL's own default
+      # does just above.
+      - DEFAULT_LANG=${DEFAULT_LANG:-en}
+      # Task trees: every task works in its own tree, so a claim on a project is no longer needed in order
+      # to edit. The path is identical on all sides — otherwise a git worktree is unusable.
+      - WORKTREE_TASKS=1
+      - STATE_PATH=/data/state.json
+      # Who wrote an uncommitted file in a main tree: the canvas hook and the bridge share this folder (the canvas
+      # state mount below), rigcore.merge.dirt is its one reader.
+      - DIRT_LEDGER_DIR=/canvas/dirt-writes
+      # Polling is a safety net, not the way news arrives. The webhooks were measured 2026-09-04: the
+      # listener took 176,800 batches, events arrive within a second, and `hook_touch` makes a conversation
+      # due immediately. So the interval only covers a lost hook: a canvas restart, a dropped batch, a
+      # conversation created past the bridge. It used to be 1.5 s per live conversation — a call for
+      # information that had already arrived.
+      - POLL_SECONDS=20
+      - HISTORY_MESSAGES=12
+      - SYNC_HISTORY_MESSAGES=12
+      - TOOL_EVENTS=summary
+      - STREAM_DELTAS=on
+      - AUTO_CLOSE_TOPIC=off
+      - RICH_TABLES=on
+      - LITELLM_URL=${LITELLM_URL}
+      - TRANSCRIBE_MODEL=transcribe
+      - POLL_RUNNING=12
+      - POLL_IDLE=30
+      - POLL_DONE=30
+      - ASK_BUTTONS=on
+      # rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: this file is published
+      # (free-llm-core) - no default here is this rig's own address. The stale-changes sweep's own
+      # "which attempt does the panel recommend" check (bridge.py's `recommended_attempt_cids()`)
+      # reads the panel's `/api/tasks` at this address; empty skips that one check and logs once,
+      # rather than guessing this rig's own `http://192.168.1.232:8099`. Set the real value in this
+      # stack's own `.env`, never here.
+      - PANEL_BASE_URL=${PANEL_BASE_URL:-}
+      # rig-core step 00 (docs/research/2026-09-29-rig-core-module-design.md section 3.4): the
+      # container's own copy of PYTHONPATH, mirroring every host script's `sys.path.insert(0,
+      # "/usr/local/lib/free-llm")` - so `import rigcore` resolves the same way in both places, and a
+      # `docker exec` process (goal-watch.py) inherits it too.
+      - PYTHONPATH=/usr/local/lib/free-llm
+    volumes:
+      - ./data:/data
+      # The canvas state: the bridge writes the /dbreset permission here, and the data guard reads it back.
+      - /root/.openhands-canvas:/canvas
+      # the code is mounted over what is baked into the image: otherwise an edit to bridge.py only takes
+      # effect after a rebuild, and that is exactly why three patches were inert today.
+      - ./bridge.py:/app/bridge.py:ro
+      # The settings registry's store (rigcore.common.settings): /var/lib/rig/settings.json, the one file that holds
+      # the panel's settings, every project's policy and the room limit. The DIRECTORY is mounted, read-only: an
+      # atomic replace of the file would leave a single-file bind mount pointing at the old inode.
+      - /var/lib/rig:/rig:ro
+      # rig-core step 00: the rigcore package (and infra_fault/rig_origin/room_keys beside it) at the
+      # same path as outside, so the relative `rigcore` symlink the installer maintains resolves
+      # identically in the container - a directory bind mount has no inode trap, so the installer's
+      # atomic symlink swap is visible in here the moment it happens, with no restart required to see
+      # a *new* release land (a restart is still what makes the running process import it).
+      - /usr/local/lib/free-llm:/usr/local/lib/free-llm:ro
+      - /root/oh-subagents:/subagents:ro
+      # the pre_tool_use hook: Canvas itself reads hooks only from {project}/.openhands/hooks.json,
+      # so the bridge passes this configuration into every conversation it creates.
+      - /root/canvas-workspace/hooks.json:/hooks.json:ro
+      # The panel's own write token, read-only: `create_room` asks the panel for a room's own gateway key (the panel holds the management
+      # token this container does not), and the panel takes writes only with this token (`PANEL_TOKEN_FILE`, /panel-token).
+      - /var/lib/review-server/panel-token:/panel-token:ro
+      # The agent profiles by stack and the non-worker roles (`rigcore.dispatch.profile_for`), the same file the panel chooses a task's profile from.
+      - /etc/openhands/worker-tool-profiles.json:/etc/openhands/worker-tool-profiles.json:ro
+      # rig-bridge-2026-09-15: read-only spend numbers litellm-usage-push already carries off
+      # the gateway every 15 minutes - budget_watch() reads this instead of the admin-only
+      # /spend/logs its virtual key was never allowed to call.
+      - /mnt/mega/free-llm/devtools-stacks/litellm/usage.json:/usage.json:ro
+      # rig-bridge-2026-10-03-the-reviewer-is-the-authors-model: the ratings the reviewer choice compares
+      # (`rigcore.review.independence`), carried by litellm-usage-push beside usage.json.
+      - /mnt/mega/free-llm/devtools-stacks/litellm/quality-index.json:/quality-index.json:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+    networks:
+      - default
+      - proxy_default
+
+networks:
+  proxy_default:
+    external: true

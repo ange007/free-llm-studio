@@ -1,0 +1,62 @@
+{
+  "_about": "ai_command tasks, as data (canvas-workspace/ai_command.py). Add a task with one entry and no code. A chat task names no model: it runs on `lane` (a gateway alias the planner fills). Change `lane` to the planner's own single-call lane once it exists.",
+  "lane": "fast",
+  "paid_lanes": ["plan-paid", "review-paid", "reasoning-paid", "code-paid"],
+  "max_tokens": 800,
+  "timeout": 120,
+  "max_input_chars": 20000,
+  "tasks": {
+    "condense": {
+      "aliases": ["стиснути", "зжати", "зіжми", "стисни"],
+      "about": "shorten a text, keeping names, numbers, paths and decisions",
+      "system": "Shorten the text the user sends to a quarter of its length or less. Keep every name, number, file path, command and decision exactly as written. Drop repetition and pleasantries. Output only the shortened text, in the language of the text.",
+      "max_input_chars": 60000
+    },
+    "summarize": {
+      "aliases": ["підсумувати", "підсумок", "summarise"],
+      "about": "a short summary of a text",
+      "system": "Summarise the text the user sends in at most eight lines. Lead with the outcome. Keep names, numbers and paths exact. Output only the summary, in the language of the text.",
+      "max_input_chars": 60000
+    },
+    "translate": {
+      "aliases": ["перекласти", "переклад"],
+      "about": "translate into the language named on the first line (`to: en`), keep code and paths verbatim",
+      "system": "The first line of the user's message is `to: <language>`. Translate everything after it into that language. Code, commands, file paths and identifiers stay verbatim. Output only the translation."
+    },
+    "classify": {
+      "aliases": ["класифікувати"],
+      "about": "pick one label: first line `labels: a, b, c`, then the text",
+      "system": "The first line of the user's message is `labels: <comma separated labels>`. Read the text after it and answer with exactly one of those labels and nothing else.",
+      "max_tokens": 20
+    },
+    "extract": {
+      "aliases": ["витягти", "виділити"],
+      "about": "extract what the first line asks for (`want: ...`) from the text, as JSON",
+      "system": "The first line of the user's message is `want: <what to extract>`. Extract exactly that from the text after it and answer with one JSON value and nothing else. Use null for what the text does not contain.",
+      "output": "json"
+    },
+    "measure": {
+      "aliases": ["виміряти"],
+      "about": "run one of our own stages on a named gateway alias (--model ALIAS) to measure an unrated model; prints text, seconds and token use with --json",
+      "system": "You are doing one small stage of a software task. Follow the instructions in the user's message exactly and answer only with what they ask for.",
+      "lane_arg": true,
+      "max_tokens": 1500,
+      "max_input_chars": 12000
+    },
+    "image": {
+      "aliases": ["згенерувати зображення", "зображення", "картинка"],
+      "about": "generate a picture into a file (paid; `ai image \"prompt\" out.png [--model default|flash|pro]`)",
+      "kind": "image",
+      "paid": true,
+      "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+      "key_env": "OPENROUTER_API_KEY",
+      "default_model": "default",
+      "models": {
+        "default": "google/gemini-3.1-flash-lite-image",
+        "flash": "google/gemini-3.1-flash-image",
+        "pro": "google/gemini-3-pro-image"
+      },
+      "max_input_chars": 4000
+    }
+  }
+}

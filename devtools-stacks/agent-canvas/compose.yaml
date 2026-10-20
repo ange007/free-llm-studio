@@ -1,0 +1,118 @@
+services:
+  agent-canvas:
+    # The memory limit lives here, not in `docker update`: that one is attached to the container and
+    # disappears with it when the container is recreated. The ceiling is generous — the point is that
+    # the guilty container falls over itself instead of pushing the bridge and canvas into swap.
+    mem_limit: 8g
+    # Pinned to a digest, not a tag: `stack-update.timer` pulls every night and this image had replaced
+    # itself three times unreviewed (rig-canvas-27). The registry publishes no semver tags, so a digest
+    # is the only pin there is. Moving it is a deliberate act - read devtools-stacks/agent-canvas/
+    # ROLLBACK-20260912-2200.md first, then change this line and `docker compose up -d`.
+    # runs every room; three unreviewed version jumps in 16 days (rig-canvas-27)
+    image: ghcr.io/openhands/agent-canvas@sha256:37575e4ece410efb267bee5a8e3119591a54e611fa0f75e06107f5d889e05c4c
+    container_name: agent-canvas
+    restart: unless-stopped
+    healthcheck:
+      # rig-host-2026-09-22: a bind mount is resolved once, at container start. If /mnt/mega on the
+      # host is not yet the NFS export at that instant (109 raced VM 105 or the mount unit), Docker
+      # binds whatever local directory sits there instead and the container keeps that view for its
+      # whole life, even after the real tree appears on top - every room created in that state edits
+      # a lookalike directory, not the shared tree, and nothing asks the container to double check.
+      # /workspace/.keepme lives only on the real tree (it is `$WORKSPACE_ROOT/.keepme`, the same
+      # mount as everything else under /workspace), so its absence here means the wrong filesystem.
+      # This does not undo a bad bind by itself - only `docker compose up -d --force-recreate` (or
+      # `pct reboot 109` if the LXC's own mp0 is what raced) does that - but it turns the silent
+      # wrong-filesystem into a loud, monitorable `unhealthy` instead of a string of unrelated 500s
+      # discovered by luck, which is how this was found the first time.
+      test: ["CMD-SHELL", "test -e /workspace/.keepme"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    ports:
+      # One entrance: /api/automation/* -> automation, /api/* -> agent-server, everything else -> UI.
+      - 127.0.0.1:8000:8000
+    environment:
+      # --- native instead of our crutches (agent-server 1.43) ---
+      # The server makes a git tree per conversation itself: a branch off the default one, and the hint
+      # to the agent is appended to its system message. The root must be the same directory the
+      # application host sees (/opt/data/cloud/mega/Domains/.worktrees), or a run would measure other code.
+      - OH_CONVERSATION_WORKTREE_ROOT=/workspace/.worktrees
+      # Events come to the bridge by webhook. Polling produced 98% of the load on this API and a delay of
+      # several seconds; the server knows the moment of an action and posts the batch at once. `flush_delay`
+      # is small because we need freshness, not fewer requests: the batch goes to the same container over
+      # the docker network.
+      - OH_WEBHOOKS=[{"base_url":"http://oh-telegram:8099/hook","headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"},"event_buffer_size":1,"flush_delay":1.0,"num_retries":3}]
+      # The limit on concurrent steps belongs where the steps are. The bridge keeps its own task queue.
+      - OH_MAX_CONCURRENT_RUNS=2
+      - LOCAL_BACKEND_API_KEY=${LOCAL_BACKEND_API_KEY}
+      - OH_SECRET_KEY=${OH_SECRET_KEY}
+      # the key for gen-image: we have no free image models, only paid ones through OpenRouter
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      # The projects belong to another uid, so git refuses to read them without safe.directory.
+      # The file sits in mounted state, so it survives the container being recreated.
+      - GIT_CONFIG_GLOBAL=/home/openhands/.openhands/gitconfig
+      # /opt/rig-tools goes ahead of the image's own tools directory on the agent-server's
+      # sys.path (`extend_python_path` inserts each entry at position 0, so the last one wins).
+      # The entrypoint's default is just /opt/agent-canvas/tools and it starts the server with
+      # `--import-modules canvas_ui_tool`; our directory carries a canvas_ui_tool that patches
+      # the sub-agent profile load and then executes the image's real module. Without it a
+      # sub-agent whose definition names an LLM profile is handed the stored Fernet ciphertext
+      # instead of the key and every delegation 401s - see room-delegation-04 and the docstring
+      # in devtools-stacks/canvas-workspace/rig-tools/canvas_ui_tool.py.
+      - OH_EXTRA_PYTHON_PATH=/opt/agent-canvas/tools:/opt/rig-tools
+      # The condenser's summaries run on this gateway lane, not on the room's own model (canvas_ui_tool.py,
+      # `_apply_condenser_lane`). `plan` today (gemini flash-lite, fast); a dedicated `condense` alias is for the
+      # planner to add, and then this line changes. Empty = the SDK's behaviour.
+      - RIG_CONDENSER_LANE=condense
+    volumes:
+      # Its own state, separate from the legacy server (/root/.openhands).
+      - /root/.openhands-canvas:/home/openhands/.openhands
+      # The whole projects root rather than a list of directories: a project created in a conversation is
+      # visible at once, and its name matches the one ServerKit knows it by on the application host.
+      # The path /workspace is canonical — that is what the shared-code map, the skills and the projects'
+      # AGENTS.md call it. The landmark for cross-project conversations sits in the root as an ordinary
+      # AGENTS.md (a nested bind would create the file inside the synced directory just the same).
+      - ${WORKSPACE_ROOT}:/workspace
+      # An empty .git over the root: canvas runs `git init` in a conversation's working directory for the
+      # Changes tab, and a conversation without its own directory lands in /workspace — that is, in the
+      # projects root. That is how a repository with no commits on branch task/task-… appeared in Domains:
+      # git then walked upwards and answered about it instead of the project, and a tree with an unreadable
+      # pointer reported its branch as its own. The sandboxes are protected the same way.
+      - /root/oh-workspace/no-git:/workspace/.git:ro
+      # The same root under /projects: the UI shows this directory in the workspace picker, and there is
+      # nothing to change it with — no env exists for that.
+      - ${WORKSPACE_ROOT}:/projects
+      # The same path as on the application host: a git worktree holds absolute paths, so a tree created
+      # there is readable here only under an identical path. /workspace stays as it was — that is the
+      # canonical view for plans, skills and cross-project conversations.
+      - ${PROJECTS_ROOT}:${PROJECTS_ROOT}
+      - /root/canvas-workspace/gen-image:/usr/local/bin/gen-image:ro
+      - /root/canvas-workspace/rg:/usr/local/bin/rg:ro
+      # rig-canvas-2026-09-23-the-agent-has-passwordless-sudo-in-the-canvas: the image's own /etc/sudoers
+      # carries a trailing `openhands ALL=(ALL) NOPASSWD:ALL` (uid 10001 is the terminal's own uid), and
+      # since that line sits after `@includedir /etc/sudoers.d` in the same file, it is the last matching
+      # rule sudo evaluates and would out-rank anything dropped into sudoers.d instead - so the fix has to
+      # replace the file itself, not add beside it. The owner's 2026-09-28 decision keeps sudo for package
+      # installs only; oh-provision (step 4) writes the source file at mode 0440 root:root, the one mode
+      # sudo accepts for this path.
+      - /root/canvas-workspace/sudoers-openhands:/etc/sudoers:ro
+      # Read by OH_EXTRA_PYTHON_PATH above. Nothing of the image is overwritten: the agent-server
+      # is a PyInstaller binary, its SDK lives in an embedded archive, and a file dropped into
+      # site-packages does not reach it - so the fix has to be a module the server imports.
+      - /root/canvas-workspace/rig-tools:/opt/rig-tools:ro
+      # The settings registry's store, read-only: deny-npm-install.py reads each project's parallel-safe flag from it.
+      # The directory, not the file, so an atomic replace of settings.json is seen.
+      - /var/lib/rig:/rig:ro
+      # The untouched logs of long test/build runs that serverkit-mcp trimmed (its `raw_log` path), same path as there.
+      - /var/lib/rig/sk-raw:/sk-raw:ro
+      # ai_command: one call to a small model without a room (tasks as data). `gen-image` is a thin alias of it.
+      - /root/canvas-workspace/ai_command.py:/usr/local/lib/rig/ai_command.py:ro
+      - /root/canvas-workspace/ai-tasks.json:/usr/local/lib/rig/ai-tasks.json:ro
+    networks:
+      # The same network as Traefik's — so it reaches the container by name, without a LAN port.
+      - proxy_default
+
+networks:
+  proxy_default:
+    external: true

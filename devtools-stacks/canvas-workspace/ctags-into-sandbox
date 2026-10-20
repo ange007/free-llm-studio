@@ -1,0 +1,93 @@
+#!/bin/sh
+# Put universal-ctags where a room can run it, without touching the container image.
+#
+# WHY THIS SHAPE
+#
+# `code-index` wants a real parser for PHP/JS/TS/Python. universal-ctags 5.9.0 is installed on the
+# devtools host (192.168.1.232), but measured 2026-09-22 it is NOT inside `agent-canvas`, which is
+# where a room's `terminal` actually runs - there are no separate OpenHands runtime containers here,
+# `docker ps` shows only agent-canvas.
+#
+# Three ways in were considered:
+#
+#   apt install inside the container   lost on every container recreation and image update.
+#   a new bind mount                   needs `docker run` again, and rule 3 of this rig is that
+#                                      agent-canvas is never restarted while a room is live.
+#   an existing bind mount             `/root/canvas-workspace/rig-tools -> /opt/rig-tools` is
+#                                      already mounted, and `rg` is already delivered to rooms by
+#                                      exactly this trick (`/root/canvas-workspace/rg ->
+#                                      /usr/local/bin/rg`). Nothing restarts, nothing is rebuilt,
+#                                      and a recreated container picks it up again because the
+#                                      files live on the host side of the mount.
+#
+# The binary is dynamically linked, and the container image has libxml2/jansson/yaml/seccomp/lzma/z
+# missing or at other versions, so the host's own copies travel with it and a two-line wrapper sets
+# LD_LIBRARY_PATH. Measured: without the libraries the binary dies with
+# "error while loading shared libraries: libyaml-0.so.2"; with them, `--version` and a real parse of
+# /workspace/components/pie-js both succeed inside the container.
+#
+# Idempotent: run it again after a host upgrade or a container recreation. It asserts at the end.
+
+set -e
+
+MOUNT_SRC=/root/canvas-workspace/rig-tools
+DEST="$MOUNT_SRC/ctags.d"
+WRAPPER="$MOUNT_SRC/ctags"
+IN_CONTAINER=/opt/rig-tools/ctags
+CONTAINER=agent-canvas
+LIBS="libxml2.so.2 libjansson.so.4 libyaml-0.so.2 libseccomp.so.2 liblzma.so.5 libz.so.1"
+
+SOURCE=$(command -v ctags || true)
+if [ -z "$SOURCE" ]; then
+    echo "no ctags on this host - install it first:  apt-get install -y universal-ctags" >&2
+    exit 1
+fi
+if ! "$SOURCE" --version | head -1 | grep -q "Universal Ctags"; then
+    echo "$SOURCE is not universal-ctags; code-index needs the universal build for JSON output" >&2
+    exit 1
+fi
+if [ ! -d "$MOUNT_SRC" ]; then
+    echo "$MOUNT_SRC does not exist - this is not the devtools host, or the mount moved" >&2
+    exit 1
+fi
+
+mkdir -p "$DEST"
+cp -f "$SOURCE" "$DEST/ctags.bin"
+for lib in $LIBS; do
+    for dir in /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu; do
+        if [ -e "$dir/$lib" ]; then
+            cp -f "$dir/$lib" "$DEST/$lib"
+            break
+        fi
+    done
+done
+
+cat > "$WRAPPER" <<'WRAP'
+#!/bin/sh
+# universal-ctags, carried into the sandbox through a bind mount that already existed - so no
+# container restart and no image change. The shared libraries beside it are the host's own.
+here=$(dirname "$0")/ctags.d
+LD_LIBRARY_PATH="$here${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$here/ctags.bin" "$@"
+WRAP
+
+chmod 0755 "$WRAPPER" "$DEST/ctags.bin"
+chmod 0644 "$DEST"/*.so* 2>/dev/null || true
+rm -f "$MOUNT_SRC/ctags.probe"
+
+echo "host:      $("$WRAPPER" --version | head -1)"
+if docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; then
+    got=$(docker exec "$CONTAINER" "$IN_CONTAINER" --version 2>&1 | head -1)
+    echo "container: $got"
+    case "$got" in
+        "Universal Ctags"*) ;;
+        *) echo "FAILED: $IN_CONTAINER does not run inside $CONTAINER" >&2; exit 1 ;;
+    esac
+    tags=$(docker exec "$CONTAINER" "$IN_CONTAINER" --quiet=yes --output-format=json \
+        --fields=+nsSl --extras= --languages=TypeScript -f - \
+        /workspace/components/pie-js/packages/plugin-draw/src/stroke-geometry.ts 2>/dev/null | wc -l)
+    echo "container: parsed a real TS file, $tags tags"
+    [ "$tags" -gt 10 ] || { echo "FAILED: the parse produced almost nothing" >&2; exit 1; }
+else
+    echo "container: $CONTAINER is not running - wrapper installed, not verified"
+fi
+echo "code-index will find it at $IN_CONTAINER with no configuration."

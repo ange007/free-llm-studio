@@ -1,0 +1,34 @@
+{
+  "pre_tool_use": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "name": "hooks-dispatch",
+          "command": "python3 /home/openhands/.openhands/hooks/hooks-dispatch.py",
+          "tools": [],
+          "timeout": 15,
+          "max_iterations": 3,
+          "async_": false
+        }
+      ]
+    }
+  ],
+  "post_tool_use": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "name": "record-dirt",
+          "command": "python3 /home/openhands/.openhands/hooks/record-dirt.py",
+          "tools": [],
+          "timeout": 15,
+          "max_iterations": 3,
+          "async_": false
+        }
+      ]
+    }
+  ]
+}
