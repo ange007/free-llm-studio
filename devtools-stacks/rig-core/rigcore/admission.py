@@ -1,0 +1,418 @@
+"""`rigcore.admission` - the bridge side of the one start/resume gate. The rule is `rigcore.common.places.admit`; this
+module only reads the rooms the canvas lists and words the refusal. Every path that starts or resumes a room on the
+bridge host asks `may_start` (a new room, a fix round, a heir, a reviewer) or `may_resume` (a room that already
+exists): `dispatch.start_conversation`, `room.resume_or_push`, `room.inject`, the stale-`changes` sweep, a fix round,
+goal-watch's redrive and queue. review-server asks the same rule for the panel's `run`/`continue`.
+"""
+import hashlib
+import os
+import shlex
+import threading
+import time
+
+from rigcore import canvas as _canvas
+import rigcore.common.config as _config
+import rigcore.common.editsig as _editsig
+import rigcore.common.filestore as _fs
+import rigcore.common.holds as _holds
+import rigcore.common.hooks as _hooks
+import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.parked as _parked
+import rigcore.common.places as _places
+import rigcore.common.settings as _settings
+import rigcore.common.taskfile as _taskfile
+from rigcore import common as _common
+from rigcore import records as _records
+
+PLACE_GRANT_S = 600          # a start just approved counts while the canvas still shows its room as not started
+TASKLESS_GRANT_S = 60        # ...but a start with no task name cannot be matched to its room, so it counts briefly
+GRANT_LOCK_WAIT_S = 30       # how long a start waits for another process's check-and-grant before it answers "busy"
+_LOCK = threading.RLock()    # in one process, the check and its grant are one step...
+
+
+class _GrantStore:
+    """The grants not yet visible as a lane, kept in a file: goal-watch's room jobs, the bridge and the panel are
+    separate processes, and a grant held in one process's memory is invisible to the others - four of them could each
+    see the same free lane and together exceed `rooms.max_running`. `may_start` holds `lock()` from its check to its
+    grant, so across processes too the two are one step. A grant is `{"cid", "own", "task", "projects", "until"}`;
+    `clear`, iteration, `len` and `==` are kept for the callers that only look."""
+
+    def path(self):
+        return os.environ.get("RIG_ADMISSION_GRANTS") or os.path.join(_config.GATE_DIR, "admission-grants.json")
+
+    def load(self):
+        """The grants still alive (a missing or unreadable file is no grants)."""
+        rows = _fs.read_json(self.path(), default=[], want=list)
+        now = time.time()
+        return [g for g in rows if isinstance(g, dict) and float(g.get("until") or 0) > now]
+
+    def save(self, rows):
+        _fs.write_json(self.path(), list(rows))
+
+    def lock(self):
+        return _fs.path_lock(self.path(), wait=GRANT_LOCK_WAIT_S)
+
+    def clear(self):
+        with self.lock():
+            self.save([])
+
+    def __iter__(self):
+        return iter(self.load())
+
+    def __len__(self):
+        return len(self.load())
+
+    def __eq__(self, other):
+        return self.load() == other
+
+    __hash__ = None
+
+
+_GRANTS = _GrantStore()
+
+
+def rooms(task=""):
+    """Every listed room as a `places.room_row`, plus the grants not yet visible. Grants for `task` itself are the
+    asker's own earlier approval (a fix round asks, then its heir starts) and are not counted against it."""
+    return _with_grants(_canvas_rows(), task)
+
+
+def _canvas_rows():
+    """The canvas half of `rooms()`: one row per listed room. Slow (it calls the canvas), so `may_start` reads it before
+    it takes the grants lock."""
+    rows = []
+    for room in _canvas.conversations(limit=100):
+        cid = str(room.get("id") or "")
+        tags = room.get("tags") or {}
+        # Only a silent room that has a project, is not abandoned or handed over and has no rig step in flight needs the canvas's
+        # events (`places.stale` calls the reader only then): the start gate asks for them one room after another under its lock.
+        stale = (str(room.get("execution_status") or "").lower() in _places.SILENT_STATES
+                 and bool(tags.get("project") or tags.get("projects"))
+                 and _places.stale(_records.recall_goal(cid), lambda: _canvas.room_step(cid, room.get("created_at"))))
+        rows.append(_places.room_row(room, stale, task=str(tags.get("task") or (_records.recall_goal(room.get("id")) or {})
+                                                           .get("task") or "")))
+    return rows
+
+
+def _with_grants(rows, task=""):
+    """The grants half of `rooms()`: read afresh (under the lock, when the caller holds it), laid over the canvas rows."""
+    grants = _GRANTS.load()
+    by_cid = {r["cid"]: r for r in rows}
+    for grant in grants:
+        if grant["cid"] and grant["cid"] in by_cid:
+            row = by_cid[grant["cid"]]
+            row.update(lane=True, holds=row["holds"] or not row["reviewer"])   # started or resumed a moment ago, not yet shown running
+        elif grant["cid"] and grant.get("own"):
+            # A grant on the room's OWN id (known before it was created): counted as one lane until that room shows
+            # up, whatever else its task holds. Matching by task (below) lost it the moment a sibling room of the same
+            # task was listed, and double counted a reviewer's: 2026-10-10 "лейни зайняті: 4 з 3".
+            rows.append({"cid": grant["cid"], "task": grant["task"], "projects": grant["projects"], "reviewer": False,
+                         "status": "granted", "holds": True, "lane": True})
+        elif grant["task"] and (grant["task"] == task
+                                or any(r["task"] == grant["task"] and r["holds"] for r in rows)):
+            continue
+        else:
+            rows.append({"cid": grant["cid"] or "granted:%s" % grant["task"], "task": grant["task"],
+                         "projects": grant["projects"], "reviewer": False, "status": "granted", "holds": True,
+                         "lane": True})
+    return rows
+
+
+def _sentence(refusal):
+    code, limit, named = refusal["code"], refusal["limit"], _places.named(refusal)
+    if code == "full":
+        return "лейни зайняті: %d з %d (%s)" % (len(refusal["rooms"]), limit, named)
+    if code == "fix_first":
+        return "лейн потрібен раундам правок, що чекають (%s): завершення перевіреної роботи йде перед новою задачею" % named
+    if code == "on_it":
+        return "%s: кімната %s вже працює над цією задачею" % (refusal["project"], named)
+    return "%s: кімната(и) %s тримає місце (ліміт %d%s)" % (
+        refusal["project"], named, limit,
+        ", проект не позначений безпечним для паралельної роботи" if code == "unsafe" else "")
+
+
+def rounds_waiting():
+    """The fix rounds that have a verdict and no lane yet (`parked.waiting_rounds`); [] when the records cannot be read -
+    the priority is a courtesy to reviewed work, never a reason to refuse everything. Only the rounds the fix loop would start
+    (`fix_round_startable`; the panel's recommended attempt is not read here, it is an HTTP call per start) count."""
+    try:
+        waiting = _parked.waiting_rounds(_parked.load_rows(_config.SNAP_DIR))
+        if not waiting:
+            return []
+        held, policy = rooms(), _records.project_policy_all()     # one read of the places for all the rounds
+        return [w for w in waiting if fix_round_startable(w, rooms=held, policy=policy)[0]]
+    except Exception:                                          # noqa: BLE001
+        return []
+
+
+def task_done_refusal(projects, task, replaces="", reviewer=False, root=""):
+    """"" when a room may work `task`, else why not: the task is already done on the project's base branch
+    (`common.taskdone`, asked through the hook `rigcore.git` registers). A reviewer or resolver serves a merge and is
+    never refused; neither is a room continuing one whose own work is merged - that room is the one that closed the
+    task, and its own branch, when the base already contains it, is passed on so the probe can tell."""
+    if reviewer or not task or not projects:
+        return ""
+    row = (_records.recall_goal(replaces) or {}) if replaces else {}
+    if _mergetruth.is_merged(row):
+        return ""
+    return _hooks.task_done_why(projects, task, str(row.get("branch") or row.get("parked") or ""), root)
+
+
+def fix_round_startable(entry, recommended=None, root="", rooms=None, policy=None):
+    """`(ok, why)`: would the fix loop start the round waiting as `entry` (`{"cid", "task", "projects"}`, the shape of
+    `parked.waiting_rounds`)? THE one test the bridge's fix sweep, the dispatcher and the panel share, so a lane is held only for
+    a round that will really start. It does not: when `recommended` (`{task: cid}`, the panel's recommended attempt per task)
+    names another attempt of its task, when the task is already done on the base branch (`task_done_refusal`; `root`, the
+    projects root, for a caller that reads the repositories itself), or - when the caller hands over the `rooms` it counts
+    (`places.room_row` shapes) and the project `policy` - when the round's project has no place for it (`places.admit`, the one
+    rule): a lane kept for a round that cannot take a place there is kept for nothing (2026-10-16: 139 refusals "kept for
+    the fix round" against 23 skips of the same rounds, "no place - limit 3"). A lane being full is not a reason: the round waits for it."""
+    cid, task = str(entry.get("cid") or ""), str(entry.get("task") or "")
+    rec = (recommended or {}).get(task) if task else None
+    if rec and str(rec) != cid:
+        return False, "not the recommended attempt of task %s (the panel recommends %s)" % (task, str(rec)[:8])
+    projects = [p for p in entry.get("projects") or [] if p]
+    done = task_done_refusal(projects, task, replaces=cid, root=root)
+    if done:
+        return False, "no place - %s" % done
+    if rooms is not None and projects:
+        refusal = _places.admit(rooms, projects, task, policy or {}, None, replaces=cid)
+        if refusal:
+            return False, "no place - %s" % _sentence(refusal)
+    return True, ""
+
+
+HOLD_REFUSALS = "task-hold-refusals.json"      # `{"<project>/<task>": signature}`: a refusal already told, until the file or the park changes
+
+
+def task_file_state(project, task):
+    """`(fields, text, in_done)` of the task file, read through the canvas shell (this host has no project tree): `in_done` when the
+    file sits under docs/TASKS/done/. `fields` is None when the file cannot be read - unknown holds nothing."""
+    tasks = "%s/%s/docs/TASKS" % (_config.CANVAS_PROJECT_ROOT, project)
+    one = shlex.quote(str(task) + ".md")
+    script = ('cd %s 2>/dev/null || exit 0; if [ -f done/%s ]; then echo @@IN-DONE@@; elif [ -f %s ]; then cat %s; fi'
+              % (shlex.quote(tasks), one, one, one))
+    try:
+        said = str((_canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 30}) or {}).get("stdout") or "")
+    except Exception:                                            # noqa: BLE001
+        return None, "", False
+    if "@@IN-DONE@@" in said:
+        return {}, "", True
+    meta, _body = _taskfile.parse(said) if said.strip() else (None, "")
+    return (_taskfile.flat(meta) if meta is not None else None), said, False
+
+
+def task_hold_detail(project, task, fields, in_done, predecessor, parks, rows, text="", parent_done="", continuing=""):
+    """`(kind, sentence)` when no further room may be made on `task` now, else `("", "")`: the file (`file`: done, blocked; `decision`: asked of a
+    person - `taskfile.person_hold`, the dispatcher's own reading, when the file `text` is given), an operator stop on the predecessor
+    (`operator_stop`), and the owner's hold (`parked.owner_hold_detail`: its kind - a park kind, `ladder`, `rejected`, `carried`, `ready_unmerged`,
+    `held`). The dispatcher asks the same `parked` functions: one rule."""
+    why = _parked.file_hold(fields, in_done, parent_done=parent_done)
+    if why:
+        return "file", why
+    why = _taskfile.person_hold(fields, text) if text and not in_done else ""
+    if why:
+        return "decision", why
+    if _places.operator_stopped(predecessor):
+        return "operator_stop", "an operator stop is on record for the room it would continue"
+    return _parked.owner_hold_detail(rows, parks, project, task, _editsig.cleared_used(_config.SNAP_DIR, project, task, (fields or {}).get("cleared_on")),
+                                     folder=_config.SNAP_DIR, sig=_taskfile.brief_sig(text) if text else "", continuing=continuing)
+
+
+def task_hold_why(project, task, fields, in_done, predecessor, parks, rows, text="", parent_done="", continuing=""):
+    """The sentence of `task_hold_detail`, "" when nothing holds the task."""
+    return task_hold_detail(project, task, fields, in_done, predecessor, parks, rows, text, parent_done, continuing)[1]
+
+
+def task_hold_refusal(projects, task, replaces="", reviewer=False, operator=False):
+    """"" when another room may be opened on `task`, else why not: the task is parked for the owner, its file says `blocked_on:`
+    or sits in `done/`, or the operator stopped the room this one would continue (`task_hold_why`). THE check for every heir,
+    clean round, findings room and fix round (`dispatch.start_conversation`); the dispatcher asks the same `parked` rule.
+    A reviewer or resolver serves a merge and is exempt; `operator` is a person's explicit act (the owner's second room,
+    a /new): they may override. A refusal is told once - one log line, the predecessor marked `task_parked: held` so no pass asks
+    again - and remembered per task (`HOLD_REFUSALS`) until the task file or the park changes."""
+    project = next((p for p in (projects or []) if p), "")
+    if reviewer or operator or not task or not project:
+        return ""
+    key = "%s/%s" % (project, task)
+    predecessor = (_records.recall_goal(replaces) or {}) if replaces else {}
+    fields, text, in_done = task_file_state(project, task)
+    parks = _parked.read_parks(_config.SNAP_DIR)
+    why = task_hold_why(project, task, fields, in_done, predecessor, parks,
+                        [] if in_done else _parked.load_rows(_config.SNAP_DIR), text, continuing=replaces)
+    path = os.path.join(_config.GATE_DIR, HOLD_REFUSALS)
+    told = _fs.read_json(path, default={}, want=dict)
+    if not why:
+        if key in told:
+            _fs.update_json(path, lambda store: (store.pop(key, None), store)[1], default={})
+        return ""
+    taken = _holds.active(_config.SNAP_DIR, project, task)
+    by_hand = bool(taken) and why == _holds.sentence(taken)     # a hold by a person lapses: the predecessor is NOT marked parked (that mark would outlive the hold)
+    signature = hashlib.sha1(("%s|%s|%s%s" % (text, (parks.get(key) or {}).get("at"), predecessor.get(_places.OPERATOR_STOP),
+                                              "|held %s" % taken.get("since") if by_hand else "")).encode("utf-8", "replace")).hexdigest()
+    if told.get(key) == signature:
+        return why
+    _common.log("gate:", "%s: no further room - %s" % (key, why))
+    if replaces and not by_hand and not why.startswith("room "):    # "room X's branch ...": that hold IS the predecessor's record, marking it would lift it
+        _records.update_goal(replaces, lambda row: row.__setitem__("task_parked", row.get("task_parked") or "held"))
+        try:
+            _records.card_record_outcome(replaces, "held", "held", _i18n.t("admission.task_held", why=why[:300]), "bridge")
+        except Exception as e:                                   # noqa: BLE001 - the refusal stands whether or not the card was told
+            _common.log("gate:", "the card was not told: %s" % str(e)[:80])
+    _fs.update_json(path, lambda store: (store.__setitem__(key, signature), store)[1], default={})
+    return why
+
+
+NOT_A_PARK = ("carried", "ready_unmerged", "rejected")    # holds on a NEW room only: a room already working there is the loop's own, not given up on
+
+
+def parked_hold(projects, task, continuing=""):
+    """`(kind, sentence)` when `task` is parked for the owner - a park kind, a cap or an ended ladder (`parked.owner_hold_detail`, the dispatcher's
+    own rule, read-only) - or taken by hand (`common.holds`, kind `held`) - else `("", "")`. Not the holds that only refuse a NEW room (`NOT_A_PARK`): a fix round or a review loop goes on there.
+    `continuing` is the room asking, so the caps do not count it against itself. The task file is read (the owner's `cleared_on`) only when a
+    hold is found, so a task nothing holds costs the record folder and nothing more."""
+    project = next((p for p in (projects or []) if p), "")
+    if not project or not task:
+        return "", ""
+    taken = _holds.active(_config.SNAP_DIR, project, task)
+    if taken:                         # taken by hand (`common.holds`): no task file to read, no `cleared_on` to ask. The holder's own room (`owner_started`) goes on.
+        own = continuing and (_records.recall_goal(continuing) or {}).get("owner_started")
+        return ("", "") if own else (_holds.HELD, _holds.sentence(taken))
+    parks, rows = _parked.read_parks(_config.SNAP_DIR), _parked.load_rows(_config.SNAP_DIR)
+
+    def held(cleared, sig=""):
+        got = _parked.owner_hold_detail(rows, parks, project, task, cleared, folder=_config.SNAP_DIR, sig=sig, write=False, continuing=continuing)
+        return ("", "") if got[0] in NOT_A_PARK else got
+    if not held(None)[0]:
+        return "", ""
+    fields, text, _in_done = task_file_state(project, task)
+    cleared = _editsig.cleared_used(_config.SNAP_DIR, project, task, (fields or {}).get("cleared_on"), write=False)
+    return held(cleared, _taskfile.brief_sig(text) if text else "")
+
+
+def may_start(projects, task, replaces="", reviewer=False, owner=False, grant=True, cid="", operator=False):
+    """(ok, why): may a room on `task` start or resume in `projects` now? THE bridge-side gate: it asks
+    `places.admit` against `rooms.max_running`, `rooms.count_reviewers` and the project's own limit.
+
+    `replaces` is the room this one continues (see `places`), `reviewer` marks a reviewer/helper room, `owner` the
+    owner's explicit second room on a held task. `grant` keeps the approval for PLACE_GRANT_S, because the canvas shows
+    a room running only some time after it was sent its work - a sweep approving four rooms in a row would otherwise
+    see empty lanes four times. `grant=False` is a read-only question. A list that cannot be read answers "no": busy
+    is the safe side.
+    """
+    wanted = [p for p in (projects or []) if p]
+    done_why = task_done_refusal(wanted, task, replaces, reviewer)
+    if done_why:
+        return False, done_why
+    if not (reviewer or owner or operator):                      # a parked task gets no start or resume, whoever asks (a person's own act may override)
+        held_kind, held_why = parked_hold(wanted, task, replaces)
+        if held_kind:
+            return False, held_why
+    try:
+        # the canvas and the waiting rounds (a probe each) are read before any lock is taken
+        snapshot = (_canvas_rows(), _records.project_policy_all(), [] if (replaces or reviewer or owner) else rounds_waiting())
+    except Exception:                                            # noqa: BLE001
+        return False, "кімнати не прочитались - місця не відомі"
+    if not grant:                                                # a read-only question changes nothing: no lock to hold
+        return _decide(wanted, task, replaces, reviewer, owner, grant, cid, snapshot)
+    try:
+        guard = _GRANTS.lock()
+        guard.__enter__()
+    except (TimeoutError, OSError):                              # another process holds the gate too long: busy is the safe side
+        return False, "ворота зайняті"
+    try:
+        with _LOCK:
+            return _decide(wanted, task, replaces, reviewer, owner, grant, cid, snapshot)
+    finally:
+        guard.__exit__(None, None, None)
+
+
+def _decide(wanted, task, replaces, reviewer, owner, grant, cid, snapshot):
+    """The check and its grant. With `grant` the caller holds `_GRANTS.lock()` and `_LOCK`; the grants are read here,
+    under them, and laid over the canvas rows read before."""
+    everyone = _with_grants(snapshot[0], task)
+    policy = snapshot[1]
+    # A new room waits behind the fix rounds already holding a verdict (`places.admit`, `fix_first`); a continuation,
+    # a reviewer and the owner's own start never do, so the records are read only for the rest.
+    waiting = snapshot[2]
+    refusal = _places.admit(everyone, wanted, task, policy, _settings.get("rooms.max_running"),
+                            _settings.get("rooms.count_reviewers"), replaces=replaces, reviewer=reviewer, owner=owner,
+                            waiting=waiting)
+    if refusal:
+        return False, _sentence(refusal)
+    if grant and not (reviewer and not _settings.get("rooms.count_reviewers")):
+        kept = [g for g in _GRANTS.load() if not (task and g["task"] == task)]
+        # `cid` is the room being created, known before the canvas lists it: the grant is that room's own lane, so
+        # the canvas row and the grant can never both count (the replaced room is not the lane's holder).
+        kept.append({"cid": str(cid or replaces or ""), "own": bool(cid), "task": task or "", "projects": wanted,
+                        "until": time.time() + (PLACE_GRANT_S if (task or cid) else TASKLESS_GRANT_S)})
+        _GRANTS.save(kept)
+    return True, ""
+
+
+UNREADABLE = "кімната не читається"          # the one refusal that is about the room, not about free places
+OPERATOR_STOPPED = "кімнату зупинив оператор - автоматично її не будять"   # ...and the one that is about the operator, not the lanes
+
+
+def stopped_by_operator(cid):
+    """True when the goal record says the operator stopped this room or abandoned its task's other attempt
+    (`places.operator_stopped`): no automatic path wakes it. A record that cannot be read is not a stop."""
+    try:
+        return _places.operator_stopped(_records.recall_goal(str(cid or "")) or {})
+    except Exception:                                            # noqa: BLE001
+        return False
+
+
+def may_resume(cid, owner=False, grant=True, operator=False):
+    """(ok, why): may the existing room `cid` start working again? A room already running needs nothing.
+
+    `operator=True` is a person's own resume (Telegram's resume and retry buttons): it is not refused for a stop the operator
+    made, and, once admitted, it clears that stop. Every other caller is automatic and is refused a stopped room."""
+    cid = str(cid or "")
+    try:
+        conv = _canvas.oh_get("/conversations/" + cid) or {}
+    except Exception:                                            # noqa: BLE001
+        return False, UNREADABLE
+    if str(conv.get("execution_status") or "").lower() in _places.LANE_STATES:
+        return True, ""
+    if not operator and stopped_by_operator(cid):
+        return False, OPERATOR_STOPPED
+    tags = conv.get("tags") or {}
+    row = _records.recall_goal(cid) or {}
+    may, why = _hooks.room_gate(cid, row, tags, operator=operator)    # the card is open, the tree is there (rigcore.gate.tree)
+    if not may:
+        return False, why
+    projects = _records.row_projects(row) or [p for p in str(tags.get("projects") or tags.get("project") or "").split(",") if p]
+    ok, why = may_start(projects, str(row.get("task") or tags.get("task") or ""), replaces=cid,
+                        reviewer=bool(tags.get("reviewof")), owner=owner, grant=grant, operator=operator)
+    if ok and operator and grant:
+        _records.clear_operator_stop(cid)
+    return ok, why
+
+
+def worktree_missing_on_disk(path):
+    """True only when `path` is a room's checkout `<root>/.worktrees/<id>/<leaf>` as THIS host spells it, the host can see the
+    `.worktrees` root, and the checkout has no `.git` link FILE (a `git init` skeleton is a directory). A path outside `.worktrees`, or a host that cannot see the trees at
+    all, answers False: unknown is not gone. The panel's read of the same question the bridge asks the canvas shell
+    (`git.tree_missing`); `rigcore.gate.tree` and the dispatcher both read it here."""
+    text = str(path or "").rstrip("/")
+    marker = "/.worktrees/"
+    if marker not in text:
+        return False
+    if not os.path.isdir(text.split(marker, 1)[0] + marker[:-1]):
+        return False
+    return not os.path.isfile(os.path.join(text, ".git"))
+
+
+def room_holds_nothing_why(held, tags, project, task, workdir, projects_root):
+    """"" while a room may still do something for its task and so holds its project, else why it holds nothing: the one reading
+    (`places.holds_nothing_why`) with its three facts read from this host - the room's card (`held` the goal record, `tags` the
+    canvas tags), the task file under `<projects_root>/<project>/docs/TASKS/done/`, the room's tree (`workdir`) on disk. The
+    dispatcher's project lock and the panel's one-room-per-project admission both ask it, so they agree. A fact this host cannot
+    read is not "nothing to do": the room keeps holding."""
+    done = bool(project and task) and _taskfile.task_in_done(os.path.join(str(projects_root), project, "docs", "TASKS"), task)
+    return _places.holds_nothing_why(held, tags, task_done=done, tree_gone=worktree_missing_on_disk(workdir))
+
+
+__all__ = ['fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']

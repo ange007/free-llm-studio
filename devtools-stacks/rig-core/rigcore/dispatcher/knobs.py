@@ -1,0 +1,199 @@
+"""`rigcore.dispatcher.knobs` - the dispatcher's settings: where it reads and writes, the numbers its rules compare with, the states that hold a project.
+
+Every number is env-overridable from the unit file and every one is a refusal when it does not hold; they are written down in one place so that
+reading this file tells the whole story. The script and the other modules read them by these names (`ad.PROJECTS_ROOT`, `_knobs.GOAL_DIR`), and a
+test that patches one on the script's module patches it here (`_legacy_dispatcher.install`).
+
+How many rooms may be working at once is not a number here: it is the registry's `rooms.max_running` (`rigcore.common.settings`), the one limit the
+bridge's Telegram dispatch and the dashboard obey too. With three or four rooms the agent server's own API went from 0.04 s to 60 s per read, which
+is why its range stops at 4.
+"""
+import os
+
+import rigcore.common.config as _config
+import rigcore.dispatcher.optional  # noqa: F401  - sets AUTODISPATCH_SPLIT=off when the splitter cannot be imported, before SPLIT_MODE reads it
+
+
+PANEL = _config.rig_setting("PANEL_URL", "http://127.0.0.1:8099")
+
+PANEL_STATE = os.environ.get("PANEL_STATE", "/var/lib/review-server")
+
+ACTIONS_LOG = os.path.join(PANEL_STATE, "actions.log")
+
+ROOM_AUDIT = os.path.join(PANEL_STATE, "room-audit.json")
+
+LANE_PAUSE = os.path.join(PANEL_STATE, "lane-pause.json")
+
+# The split-before-dispatch step. `off` skips it. Records of rooms that ended badly come from room-failures; the
+# gateway key is read from the bridge's own .env (never printed), the URL from /etc/rig.conf.
+SPLIT_MODE = os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower()
+
+ROOM_FAILURES = os.environ.get("ROOM_FAILURES_OUT", os.path.join(PANEL_STATE, "room-failures.jsonl"))
+
+SPLIT_KEY_FILE = os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env")
+
+SPLIT_RETRY_H = float(os.environ.get("AUTODISPATCH_SPLIT_RETRY_H", "6"))
+
+PLAN_RECORDS_DIR = os.environ.get("AUTODISPATCH_PLAN_DIR", os.path.join(PANEL_STATE, "plans"))
+
+# The scout: `off` skips it. Its thresholds (files, lines, lanes, reminder of a contradiction) are the `scout` object of
+# this policy file; absent, rigcore.scout.DEFAULT_POLICY stands.
+SCOUT_MODE = os.environ.get("AUTODISPATCH_SCOUT", "on").strip().lower()
+
+SCOUT_POLICY_FILE = os.environ.get("AUTODISPATCH_SCOUT_POLICY", os.path.join(PANEL_STATE, "scout-policy.json"))
+
+# `off` keeps the pool's own order instead of putting staged / checked tasks before those that still need the scout.
+PREFER_DIRECT = os.environ.get("AUTODISPATCH_PREFER_DIRECT", "on").strip().lower()
+
+PROJECTS_ROOT = _config.rig_setting("PROJECTS_ROOT", "/mnt/mega")
+
+USAGE_MIRROR = os.environ.get("LITELLM_USAGE_MIRROR",
+                              "/mnt/mega/free-llm/devtools-stacks/litellm/usage.json")
+
+NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+
+# rig-canvas-2026-09-29-a-room-resends-sixteen-million-tokens-per-fix-round, Phase 4: the observation-
+# trim + read-cache pilot (obs-cap-guard.py / dedupe-reads.py) is opt-in per conversation, read fresh off
+# hooks-state/pilot-<cid>.json - nothing else needs to change for a room to get it. This is the
+# automatic attach point the research doc named: this scheduler already learns a fresh room's cid the
+# moment `dispatch()` succeeds (see `cid = str(answer.get("cid") or "")` below), on the same host
+# `pilot-room-flag` is installed on - no bridge.py/review-server change, no new watcher process, no
+# ssh. Empty string disables the canary outright without touching this file (see
+# `maybe_enable_pilot_canary()`'s own docstring for the one-command rollback).
+PILOT_CANARY_PROJECTS = {p.strip() for p in
+                         os.environ.get("PILOT_CANARY_PROJECTS", "components/pie-js").split(",")
+                         if p.strip()}
+
+PILOT_ROOM_FLAG_BIN = os.environ.get("PILOT_ROOM_FLAG_BIN", "/usr/local/bin/pilot-room-flag")
+
+# The router's own config, as the mirror already carries it (byte-identical to the gateway's
+# /etc/litellm/config.yaml, checked 2026-09-22). It is the only place that says which deployments
+# a lane may reach - the usage snapshot counts services, it does not map them to lanes.
+ROUTER_CONFIG = os.environ.get("AUTODISPATCH_ROUTER_CONFIG",
+                               "/mnt/mega/free-llm/devtools-stacks/litellm/config.yaml")
+
+# Names the lane instead of asking the canvas. For verifying this gate against a doctored snapshot
+# without touching the canvas's live active profile - the same role `LITELLM_USAGE_MIRROR` plays
+# for the snapshot itself. Absent in every real run.
+LANE_OVERRIDE = os.environ.get("AUTODISPATCH_LANE", "").strip()
+
+LANE_GATE_TRIES = 4        # candidates tried in one tick when the top one's own lane fails the lane or budget gate
+
+# A caller this rig can tell apart from a person's dispatch in `actions.log`, forever, without parsing
+# anything else. The five-day incident was only reconstructable because that log records the caller.
+USER_AGENT = "rig-autodispatch/1 (+scheduled dispatch; free-llm)"
+
+# The most rooms this may open in one UTC day - now only an absurdity ceiling, not a throttle. Owner
+# decision 2026-09-27: tasks on this rig can be tiny and number in the tens or hundreds, and "four" was
+# never a safety limit, it was 2026-09-15's own busiest day of dispatches that produced work - a fixed
+# daily cap just throttled real work once `rooms.max_running` (concurrency), the project lock (BUSY_STATES /
+# TROUBLED_STATES), TASK_COOLOFF_H and the failure breaker below already bound a runaway between them.
+# 200 is a number nothing sane reaches in a day even at one dispatch per 3-minute tick (480 ticks/day):
+# it exists only so a bug that somehow silenced every other guard still could not spend an unattended day
+# unbounded.
+MAX_PER_DAY = int(os.environ.get("AUTODISPATCH_MAX_PER_DAY", "200"))
+
+# The least time since the last dispatch *by anybody*, person or machine - 0 now, same owner decision,
+# 2026-09-27: a fixed 45-minute gap made sense when a handful of dispatches a day was the whole budget,
+# not when tasks are tiny and plentiful and `rooms.max_running` already stops two rooms competing for the same
+# lanes before either has proved itself. What this rule still keeps: "at most one dispatch per tick"
+# (run() always picks candidates[0] and returns - it never loops the pool), and the guard against *this
+# scheduler's own* failure looping, which is FAILURE_RETRY_COOLOFF_MIN below, not this constant - a
+# refused or failed attempt still waits before trying again; a plain gap between good dispatches does not.
+MIN_GAP_MIN = float(os.environ.get("AUTODISPATCH_MIN_GAP_MIN", "0"))
+
+# How long a refused or failed dispatch attempt keeps this scheduler from trying again on the next tick -
+# the one gap item 2 keeps once MIN_GAP_MIN is 0. A successful dispatch clears state["last_attempt"] at
+# once (see run()), so this only ever fires after a refusal, an exception in dispatch(), or this process
+# dying mid-call (the mark is written *before* the POST, not after, on purpose - see the comment at that
+# write): a failure cannot loop every tick, however short the tick is.
+FAILURE_RETRY_COOLOFF_MIN = float(os.environ.get("AUTODISPATCH_FAILURE_RETRY_COOLOFF_MIN", "10"))
+
+# item 3 - the failure breaker, replacing what MAX_PER_DAY was really defending against. "A room ended
+# badly" means: the canvas called it `error`, or it reached `finished` with no commit on its own branch,
+# or it barely started - fewer than FAILURE_MIN_CALLS calls - and still made no commit. 50 is not invented
+# for this: it is bridge.py's own NO_COMMIT_RUNG1, the call count past which that ladder already treats
+# "no commit yet" as worth intervening on rather than normal reading-before-writing. Reusing it means the
+# two guards on this rig agree on what "barely started" means instead of each picking its own number.
+FAILURE_MIN_CALLS = int(os.environ.get("AUTODISPATCH_FAILURE_MIN_CALLS", "50"))
+
+# How long the machine keeps off a task it already sent a room for. Not one flat number: the room's own record says why it ended
+# (rigcore.common.cooloff.cooloff_hold, one pure function). A room that blamed a red base, or ran on a base that does not load its
+# suite, is re-sent as soon as the base record is gone; a review that asked for changes or rejected has no clock (the ladder and rejected_hold decide); done, approved or
+# merge-waiting rooms keep TASK_COOLOFF_H (ready_unmerged holds them anyway); a room with no commit or barely started keeps it too,
+# as the runaway guard; partial work with commits waits TASK_COOLOFF_PARTIAL_H; anything unread waits TASK_COOLOFF_H. A `cleared_on:`
+# dated on or after the dispatch re-admits the task at once. recently_dispatched_tasks() reads the
+# window from the actions log, so it spans the longer of the two.
+TASK_COOLOFF_H = float(os.environ.get("AUTODISPATCH_TASK_COOLOFF_H", "24"))
+
+TASK_COOLOFF_PARTIAL_H = float(os.environ.get("AUTODISPATCH_TASK_COOLOFF_PARTIAL_H", "6"))
+
+# rig-autodispatch-2026-09-27-a-refused-dispatch-should-not-hold-back-a-task-nothing-was-wrong-with:
+# measured 2026-09-27 ~06:40 UTC - a canvas hiccup ([Errno 104] Connection reset by peer, surfaced as
+# "no profile to start with") put components/pie-js into a flat twelve-hour project cool-off and
+# pie-js-13 into a same-task cool-off, although no room was ever created and nothing about that
+# project or that task was actually wrong. A dispatch failure is now classified first
+# (classify_dispatch_failure(), below): an infra-transient one - no HTTP response at all, or a 5xx from
+# the endpoint's own side - sets no cool-off of any kind and is simply retried the next tick. Only a
+# genuine preflight refusal (a 4xx: "room already on it", the project over its parallel limit, "no open
+# task file", ...) backs the *project* off, and it now escalates - 30 min, 1 h, 2 h, 4 h - rather than
+# jumping straight to a flat number; PROJECT_BACKOFF_CAP_H is only the ceiling that escalation cannot
+# pass, and it resets the moment a dispatch into that project actually succeeds. There is no separate
+# same-task cool-off here any more (the old `state["refused"]` dict) - a project-caused refusal is about
+# the project, and the real same-task protection is TASK_COOLOFF_H above, which only ever counts a task
+# actually dispatched (a room created for it), now that review-server logs a refused attempt distinctly
+# (rig-panel-2026-09-27-a-refused-dispatch-must-not-log-as-a-dispatch).
+PROJECT_BACKOFF_STEPS_MIN = (30.0, 60.0, 120.0, 240.0)
+
+PROJECT_BACKOFF_CAP_H = float(os.environ.get("AUTODISPATCH_PROJECT_BACKOFF_CAP_H", "6"))
+
+# How long a hold may still run for its link to count as free. `lane_wait` (the gateway) sleeps a request to the earliest
+# return of its chain when that is inside CHAIN_DEADLINE_SECONDS (240) minus a link's minimum (20): a hold shorter than that
+# is waited out inside the room's own call. A per-day hold or a provider spent until its reset is far past it.
+SHORT_HOLD_S = float(os.environ.get("AUTODISPATCH_SHORT_HOLD_S", "180"))
+
+# How old the carried usage snapshot may be. `litellm-usage-push.timer` runs every 15 minutes, so an hour
+# is four missed cycles: by then the number is not "today's spend", it is a guess.
+SNAPSHOT_MAX_MIN = float(os.environ.get("AUTODISPATCH_SNAPSHOT_MAX_MIN", "60"))
+
+# The paid purse, as the gateway's own snapshot reports it. Free lanes carry the work, so this is a
+# backstop rather than the main gate, and it is set where it stops a genuine emergency only.
+PURSE_MAX_PCT = float(os.environ.get("AUTODISPATCH_PURSE_MAX_PCT", "95"))
+
+# A task file past this length is a survey, not a unit of work. Measured on the corpus: the files over
+# 6000 words are `pie-js-02` (8905, whose own successor task says it describes a codebase that no longer
+# exists), `rig-host-32` (7790) and `rig-model-63` (9213) - none of them a thing a room can finish.
+MAX_WORDS = int(os.environ.get("AUTODISPATCH_MAX_WORDS", "6000"))
+
+# Projects a machine may not dispatch into. `free-llm` is this rig's own repository: a room there rewrites
+# the gateway, the panel, the bridge - and this scheduler. That is a change a person starts.
+DENY_PROJECTS = set(x for x in os.environ.get("AUTODISPATCH_DENY", "free-llm").split(",") if x)
+
+# A room in any of these states holds its project: two branches off one project still have to be merged
+# past each other. The same list the dispatch endpoint enforces with.
+#
+# `waiting_for_confirmation` joined this set 2026-09-27: measured the same day, room 61d5eee1
+# (components/pie-js) sat in that execution_status after its security analyzer flagged a risky command
+# (`rm -rf packs/* examples/*`) - a state neither BUSY_STATES nor TROUBLED_STATES caught before, so the
+# project lock could miss it and let a second machine-dispatched room straight into the same project
+# while the first was still waiting on a person's yes/no. It is not in LANE_STATES (below), so it never
+# counted as a running lane either before or after this - only the project lock changes.
+BUSY_STATES = ("running", "idle", "paused", "stuck", "waiting_for_confirmation")
+
+# And these hold it for a machine, though not for a person. An `error` room is a project whose last
+# attempt failed and which nothing has looked at yet: `room-outcome-audit` may still be about to retry it,
+# replace it or hold it, and a scheduler that opened a second room there would be racing that recovery for
+# the one lane the project has. Measured while this was being written - `ec726fc7` on `vicus` went from
+# `running` to `error` between two runs of this script, and the endpoint's own rule (which counts only
+# BUSY_STATES) would have let a second vicus room straight in. A person can still dispatch there from the
+# panel; this is the "a project whose last room ended badly cools off" rule. The cool-off used to end only when
+# the audit or a person resolved that room - and for a room canvas calls not retryable the audit only reports once, so on
+# 2026-10-04 one such room shut libs/@foundation (5 tasks) for good. It now ends by rigcore.common.stale: while the rig can
+# still recover the room, and at most ERROR_HOLD_H hours after its last event.
+TROUBLED_STATES = ("error",)
+
+GOAL_DIR = os.environ.get("AUTODISPATCH_GOAL_DIR", "/opt/stacks/oh-telegram/data/run-snapshots")
+
+MEASURE_JOBS = os.environ.get("RIG_MEASURE_JOBS", "/var/lib/rig-autodispatch/measure-jobs")   # long base measurements (`rigcore.common.measurejob`)
+
+__all__ = ['ACTIONS_LOG', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'MIN_GAP_MIN', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_H', 'TASK_COOLOFF_PARTIAL_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']

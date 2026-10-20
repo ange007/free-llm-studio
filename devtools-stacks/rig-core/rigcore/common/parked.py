@@ -1,0 +1,744 @@
+"""`rigcore.common.parked` - when a task stops being given to rooms, and when it is the owner's turn instead. Host-safe, no model.
+
+Measured 2026-10-06 over 48 h: 538M prompt tokens, 14k calls, no merge from the work done in the window. Three causes live
+here, one rule each, shared by the bridge (which hands a branch from room to room) and rig-autodispatch (which opens rooms):
+
+1. A failing branch was handed on by call count, whatever the progress. pie-js-24-s15 went through 11 heirs on one branch,
+   every review said "restore sticker-object.ts / sticker-tool.ts to base", the red line "97 failed | 471 passed" repeated
+   across the heirs, and nobody restored anything. `should_park(chain)`: the two last rooms of a task ended with the same red
+   test line, or with the same open review blocker, or the task already had `MAX_HEIRS` handovers - the next heir would
+   inherit the same damage, so the task is parked for the owner instead.
+2. A task whose branch is green, review-approved and unmerged got more attempts (poster-gen-01: 6, foundation-test-12: 4,
+   e2e-60: 2 approved on Sep 29, then 3 that made it worse). `ready_unmerged(rows, ...)`: that branch is waiting for the
+   owner's merge; the dispatcher holds the task instead of opening another room.
+
+A park is `task-parks.json` beside the goal records (the one directory bridge and dispatcher both read): `{"<project>/<task>":
+{kind, why, cid, branch, at}}`. A task file's own `cleared_on: YYYY-MM-DD` dated on or after `at` lifts it (the convention the
+dispatcher already honours for audit marks), so the owner edits the file they were already reading.
+"""
+import calendar
+import hashlib
+import os
+import re
+import subprocess
+import time
+
+import rigcore.common.attempts as _attempts
+import rigcore.common.cause as _cause
+import rigcore.common.editsig as _editsig
+import rigcore.common.filestore as _fs
+import rigcore.common.fixbudget as _fixbudget
+import rigcore.common.holds as _holds
+import rigcore.common.i18n as _i18n
+import rigcore.common.ladder as _ladder
+import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.roomburn as _roomburn
+import rigcore.common.taskfile as _taskfile
+
+MAX_HEIRS = 3                          # handovers of one task in its lifetime; the 4th would be the 4th inheritor of one branch
+FILE = "task-parks.json"
+SPLIT_PERSON = "split_person"          # the park kind of a split that ended with a person: tied to the task file's version (`task_sig`)
+CHAIN_LIMIT = 30
+FIX_HOLD_S = 3 * 3600                  # how long a verdict that asked for changes keeps its project for the round
+# What differs between two runs of the same failure and is not the failure: clock times, dates, durations.
+_PARKS_NOISE = re.compile(r"\d{4}-\d\d-\d\d[t ]?[\d:.]*z?|\b\d{1,2}:\d\d(?::\d\d)?(?:\.\d+)?\b|\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|m)\b", re.I)
+
+
+def red_signature(line):
+    """The test line of a red run with the noise taken off (`97 failed | 471 passed` stays, `12.4s` and times go). "" for no line."""
+    return " ".join(_PARKS_NOISE.sub(" ", str(line or "").lower()).split())[:160]
+
+
+def blockers(findings):
+    """`{(where, what)}` of the open findings that block: severity `blocker`, or no severity said at all."""
+    out = set()
+    for item in findings or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("severity") or "blocker").lower() != "blocker":
+            continue
+        where = " ".join(str(item.get("where") or item.get("file") or "").split())
+        what = " ".join(str(item.get("what") or item.get("text") or "").lower().split())[:90]
+        if where or what:
+            out.add((where.split(":")[0], what))
+    return out
+
+
+def chain_of(cid, load):
+    """The rooms of a task, oldest first, ending at `cid`: `load(cid)` is a goal record, `inherit_of` names its predecessor."""
+    rows, seen, here = [], set(), str(cid or "")
+    while here and here not in seen and len(rows) < CHAIN_LIMIT:
+        seen.add(here)
+        row = load(here)
+        if not isinstance(row, dict) or not row:
+            break
+        rows.append(row)
+        here = str(row.get("inherit_of") or "")
+    return list(reversed(rows))
+
+
+_PARKS_FAILED_FILES = re.compile(r"(\d+) test files? failed", re.I)
+
+
+def _parks_epoch(stamp):
+    """An epoch from a number or an ISO stamp (`2026-10-04T13:28:51Z`); None when it is neither."""
+    try:
+        return float(stamp)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return calendar.timegm(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def has_own_review(row):
+    """True when the room was reviewed itself: a verdict of its own, or a review round recorded after the room was made. A clean-round
+    heir is CARRIED the predecessor's findings and rounds (`handover.CARRY_KEYS`; its ladder is `ladder_history`), so before its own review they say nothing about it
+    (live: 461f2e75, heir of 1b878ff1, review_verdict None, identical findings). An heir's bare verdict is the predecessor's too (pie-js-32-s2's
+    ad90de1a: a carried `changes` started a fix round and spent the last-chance rung): only a round recorded after it was made is its own."""
+    if row.get("review_verdict") and not row.get("inherit_of"):
+        return True
+    made = _parks_epoch(row.get("created"))
+    rounds = row.get("review_rounds_history") or []
+    at = _parks_epoch((rounds[-1] if rounds and isinstance(rounds[-1], dict) else {}).get("at"))
+    return bool(made and at and at > made)
+
+
+def failed_file_count(line):
+    """N of "N test files failed to load" in a run's line; 0 when it says none."""
+    found = _PARKS_FAILED_FILES.search(str(line or ""))
+    return int(found.group(1)) if found else 0
+
+
+def is_base_red(line, base_red):
+    """True when `line` is what the BASE itself reports (`base_red`: the dispatcher's note of a base that does not run, see
+    `note_base_red`): the same line, or the same number of test files failing to load. A room cannot be blamed for it, and parking on
+    it would blame the owner's base on the task."""
+    if not base_red:
+        return False
+    count = failed_file_count(line)
+    return bool(red_signature(line) == base_red.get("signature") or (count and count == int(base_red.get("failed_files") or 0)))
+
+
+def should_park(chain, base_red=None):
+    """`(kind, why)` when the task must not get another heir, else None. `chain` is `chain_of` (the room about to hand over last);
+    `base_red` is `read_base_red` of its project. Kinds: `same_red`, `same_blocker`, `heir_cap`. `why` is in the language in effect: it goes on the card.
+
+    The same red line counts only when it is the ROOMS' line: not the base's own red result, and measured on the same branch head both
+    times (a moved head is work, not a repeat). The same blocker counts only when the newest room has had its own review."""
+    if len(chain) >= 2:
+        last, before = chain[-1], chain[-2]
+        red = red_signature(last.get("test_line")) if last.get("test_green") is False else ""
+        same_red = red and red == (red_signature(before.get("test_line")) if before.get("test_green") is False else "")
+        head = str(last.get("test_head") or "")
+        if same_red and head and head == str(before.get("test_head") or "") and not is_base_red(last.get("test_line"), base_red):
+            return "same_red", _i18n.t("common.parked.same_red", red=red[:110])
+        same = sorted(blockers(last.get("review_findings")) & blockers(before.get("review_findings"))) if has_own_review(last) else []
+        if same:
+            where, what = same[0]
+            return "same_blocker", _i18n.t("common.parked.same_blocker", where=where or "?", what=what[:80])
+    # `handovers` is carried from heir to heir, so the count survives a predecessor whose record was swept away.
+    heirs = max(len(chain) - 1, int((chain[-1] if chain else {}).get("handovers") or 0))
+    if heirs >= MAX_HEIRS:
+        return "heir_cap", _i18n.t("common.parked.heir_cap", n=heirs, word=handovers_word(heirs))
+    return None
+
+
+# A task is many rooms: heirs of one branch, and fresh attempts the dispatcher opens on a branch of their own. Measured 2026-10-10
+# (72 goal records, 4 days, 1 merge): pie-js-24-s18 had four attempts, and the newest (0255d9cf) was rejected for the very
+# findings the review gave an earlier one (4c29a237: "backing-store cap 4096, the task fixes 8192", "no ResizeObserver") - a fresh
+# attempt was told nothing of them; pie-js-24-s15 had eight rooms. The heir cap above sees one branch's chain, never the attempts.
+MAX_REJECTED = 3                       # rooms of one task its own review rejected; the next would be a fourth try at the same work
+REJECTED_VERDICTS = ("changes", "diagnosis")
+
+
+def task_rooms(rows, project, task):
+    """The task's own rooms (no reviewer), oldest first by `created`: heirs and fresh attempts alike."""
+    mine = [r for r in rows or [] if isinstance(r, dict) and not r.get("review_of") and str(r.get("task") or "") == str(task or "")
+            and project in _projects_of(r)]
+    return sorted(mine, key=lambda r: _parks_epoch(r.get("created")) or 0.0)
+
+
+def rejected_by_review(row):
+    """True when the room's OWN review (not findings carried to it) rejected its work."""
+    return has_own_review(row) and str(row.get("review_verdict") or "") in REJECTED_VERDICTS
+
+
+def _since_last_approval(rooms):
+    """The reviewed rooms after the newest one its own review approved - an approval resets the count. A room the calls ceiling cut
+    (`ceiling_cut`, stamped by the bridge) counts as one: it was never reviewed, but its ladder rung is the task's state."""
+    reviewed = [r for r in rooms if has_own_review(r) or r.get("ceiling_cut")]
+    for index in range(len(reviewed) - 1, -1, -1):
+        if str(reviewed[index].get("review_verdict") or "") == "ok":
+            return reviewed[index + 1:]
+    return reviewed
+
+
+def newest_rejected(rows, project, task):
+    """The task's newest room its own review rejected (or the calls ceiling cut) since the last approval, or None - the room whose
+    ladder a new room starts from."""
+    for row in reversed(_since_last_approval(task_rooms(rows, project, task))):
+        if rejected_by_review(row) or row.get("ceiling_cut"):
+            return row
+    return None
+
+
+def rejected_hold(rows, project, task, since=None):
+    """`(kind, why)` when the task's own reviews rejected `MAX_REJECTED` of its rooms since the last approval (and since `since`,
+    the owner's `cleared_on` as an epoch) - the dispatcher then opens no new room on it, the owner decides; else None."""
+    rooms = [r for r in task_rooms(rows, project, task) if since is None or (_parks_epoch(r.get("created")) or 0.0) > since]
+    rejected = [r for r in _since_last_approval(rooms) if rejected_by_review(r)]
+    limit = max(MAX_REJECTED, _attempts.backstop())          # a higher `rooms.decide_after` leaves room for the decision before the count parks
+    if len(rejected) < limit:
+        return None
+    names = ", ".join(str(r.get("_cid") or "?")[:8] for r in rejected[-limit:])
+    return "rejected", _i18n.t("common.parked.rejected", n=len(rejected), names=names)
+
+
+def carried_findings(rows, project, task):
+    """`(findings, row)`: the open findings of the task's newest room its own review rejected - what a new room of the task must
+    read first, whatever branch it starts on; `([], None)` when there are none, or a later room's own review approved."""
+    rooms = _since_last_approval(task_rooms(rows, project, task))
+    for row in reversed(rooms):
+        found = [f for f in (row.get("review_findings") or []) if isinstance(f, dict) and str(f.get("what") or "").strip()]
+        if rejected_by_review(row) and found:
+            return found, row
+    return [], None
+
+
+def _own_rounds(row):
+    """The review rounds a room was judged in itself: an heir is carried its predecessor's older ones (`has_own_review`)."""
+    made = _parks_epoch(row.get("created"))
+    return [h for h in row.get("review_rounds_history") or [] if isinstance(h, dict) and (not made or (_parks_epoch(h.get("at")) or 0.0) > made)]
+
+
+def real_attempts(rows, project, task, since=None):
+    """The task's rooms that WORKED on it since the last approval (and since `since`): not a reviewer, not a room made and removed again (a
+    duplicate, an infrastructure fault) - the attempts a cap or a decision may count."""
+    rooms = [r for r in task_rooms(rows, project, task) if since is None or (_parks_epoch(r.get("created")) or 0.0) > since]
+    for index in range(len(rooms) - 1, -1, -1):
+        if has_own_review(rooms[index]) and str(rooms[index].get("review_verdict") or "") == "ok":
+            rooms = rooms[index + 1:]                 # an approval resets the count
+            break
+    return [r for r in rooms if _attempts.worked(r, has_own_review(r))]
+
+
+def cut_state(root, project, task):
+    """Whether the splitter can cut `task`, read from its file under `root`: `yes`; `done` (it is already split: `blocked_on`, stage files open or
+    done - its rooms were rejected by design); `no` (a stage, no file, `run_whole`, a `carried_from:` or a stage-0 check - `check_expect: runs` -
+    whose cut would break the stage-0 carry, the splitter switched off with `AUTODISPATCH_SPLIT=off`)."""
+    if not root or not _attempts.can_split(task) or os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower() == "off":
+        return "no"
+    tasks_dir = os.path.join(root, project, "docs", "TASKS")
+    try:
+        with open(os.path.join(tasks_dir, task + ".md"), encoding="utf-8", errors="replace") as fh:
+            text = fh.read(200000)
+    except OSError:
+        return "no"
+    if _taskfile.has_stages(tasks_dir, task) or _taskfile.says_split(text):
+        return "done"
+    if _taskfile.owner_runs_whole(text) or _taskfile.field(text, "carried_from").strip() or _taskfile.field(text, "check_expect").strip() == STAGE0_EXPECT:
+        return "no"
+    return "yes"
+
+
+def cut_possible(root, project, task):
+    """True when a SPLIT decision can happen: `cut_state` is `yes`."""
+    return cut_state(root, project, task) == "yes"
+
+
+def cleared_since(folder, root, project, task):
+    """The epoch the task file's `cleared_on:` first reached the rig (`editsig.cleared_used`, read only), or None: only rooms made after it count
+    in a decision. For the callers that have no dispatcher tick to hand it over (the bridge's end of a ladder, review-server's lane pick)."""
+    try:
+        with open(os.path.join(root, project, "docs", "TASKS", task + ".md"), encoding="utf-8", errors="replace") as fh:
+            value = _taskfile.field(fh.read(200000), "cleared_on")
+    except OSError:
+        return None
+    return _editsig.cleared_used(folder, project, task, value, write=False)
+
+
+def attempt_decision(rows, project, task, since=None, after=None, root=""):
+    """`attempts.decide_attempts` for the task's rooms its own review rejected since the last approval (and since `since`, the owner's `cleared_on`
+    as an epoch): what the rooms have in common decides escalate, split or park once `rooms.decide_after` of them failed (`rigcore.common.attempts`).
+    `root` (the projects root) is how it knows the task can be cut at all (`cut_possible`); without it the answer is never `split`."""
+    failed = [r for r in real_attempts(rows, project, task, since) if rejected_by_review(r) or r.get("ceiling_cut")]
+    return _attempts.decide_attempts([_attempts.facts(r, _own_rounds(r), has_own_review(r)) for r in failed], after,
+                                     lambda: cut_possible(root, project, task), strong=_ladder.STRONG_LANE)
+
+
+def approved_after(rows, project, task, epoch):
+    """True when a room of the task was approved by its OWN review after `epoch`: a park made on carried counts is not the task's any more."""
+    for row in task_rooms(rows, project, task):
+        rounds = [h for h in _own_rounds(row) if isinstance(h, dict)]
+        if rounds and str(rounds[-1].get("verdict") or "") == "ok" and (_parks_epoch(rounds[-1].get("at")) or 0.0) > float(epoch or 0):
+            return True
+    return False
+
+
+def ladder_end(rows, project, task, since=None, decision=None):
+    """`(rung, why)` when the newest room of `task` that has a ladder ended it - `split` (every lane of the ladder rejected the task: it is
+    cut into stages) or `park` (the same for a stage: the owner decides) - and no later approval or `since` (the owner's `cleared_on` as an
+    epoch) supersedes it; else `("", "")`. The room's `ladder_state` is written by `lanes.rotate_worker` and kept for its heirs as `ladder_history`; `ladder.state_of` reads the task's view of it (and an older record the same way).
+
+    The rooms' evidence (`attempt_decision`, or the one the caller already has) speaks too: findings spread over many files are a `split` even when
+    the ladder did not end, and a stage parked by the ladder says WHICH findings repeated instead of "every rung rejected"."""
+    ended = ("", "")
+    for row in reversed(_since_last_approval(task_rooms(rows, project, task))):
+        state = _ladder.state_of(row)               # a record from before `ladder_state` is read under the current rules
+        if not state:
+            continue
+        if state["rung"] in ("split", "park") and (since is None or float(state.get("at") or 0) > since):
+            ended = (state["rung"], str(state.get("why") or ""))
+        break
+    decision = decision or attempt_decision(rows, project, task, since)
+    if decision["action"] == _attempts.SPLIT and ended[0] != "split":
+        return "split", decision["why"]
+    if decision["action"] == _attempts.PARK and ended[0] == "park":
+        return "park", decision["why"]
+    return ended
+
+
+def handovers_word(n):
+    """The word for "handovers" after the number `n` (the number stands before it): one form for 1, one for 2-4, one for the rest
+    (Ukrainian declines it three ways; English uses two of them)."""
+    n = abs(int(n))
+    if n % 100 not in (11, 12, 13, 14) and n % 10 == 1:
+        return _i18n.t("common.parked.handovers_one")
+    if n % 100 not in (11, 12, 13, 14) and n % 10 in (2, 3, 4):
+        return _i18n.t("common.parked.handovers_few")
+    return _i18n.t("common.parked.handovers_many")
+
+
+def _parks_file(folder):
+    return os.path.join(folder, FILE)
+
+
+CLOSED = "closed_at"                   # stamped on a park whose task is over (`rigcore.common.parkclose`): the entry stays as a record and holds nothing
+
+
+def read_parks(folder, include_closed=False):
+    """`{"<project>/<task>": entry}`; {} when there is no file or it is not readable. A park closed because its task is done or gone
+    (`CLOSED`) is a record, not a hold: every reader that decides anything (the dispatcher, the bridge, the gates) gets only the open ones;
+    `include_closed` is for the list and the sweep."""
+    store = _parks_json(_parks_file(folder))
+    if include_closed:
+        return store
+    return {key: entry for key, entry in store.items() if not (isinstance(entry, dict) and entry.get(CLOSED))}
+
+
+_parks_update = _editsig.update_store               # one writer at a time for a store in the folder: parks come from the events loop and the review threads at once
+
+
+def park(folder, project, task, kind, why, cid="", branch="", now=None, sig=""):
+    """Record the park. The same room parking twice keeps its first time; ANOTHER room parking the same task replaces the entry with
+    a new time, so a `cleared_on` the owner dated against the old park cannot lift the new one. `sig` (`task_sig`) ties the park to
+    one version of the task file: it lifts as soon as the file differs (`owner_hold`), and a park of a new version replaces the old."""
+    key = "%s/%s" % (project, task)
+    def put(store):
+        if key in store and not store[key].get(CLOSED) and store[key].get("cid") == str(cid)[:8] and store[key].get("sig", "") == sig:
+            return False                              # (a closed park is a record: a new park of the task replaces it)
+        entry = {"kind": kind, "why": str(why)[:400], "cid": str(cid)[:8], "branch": str(branch), "at": now or time.time()}
+        store[key] = dict(entry, sig=sig) if sig else entry
+        return True
+    return _parks_update(folder, FILE, put)
+
+
+BASE_FILE = "base-red.json"
+BASE_RED_TTL_S = 2 * 86400.0
+
+
+def note_base_red(folder, project, line, now=None):
+    """The dispatcher's note that `project`'s base does not run its suite (`onbase.suite_on_base` came back red): `line` is the run's
+    line. The bridge reads it (`read_base_red`) so a red line every room shares is not taken for the rooms' own failure."""
+    entry = {"signature": red_signature(line), "failed_files": failed_file_count(line), "line": str(line)[:200], "at": now or time.time()}
+    def put(store):
+        if {k: v for k, v in (store.get(project) or {}).items() if k != "at"} == {k: v for k, v in entry.items() if k != "at"}:
+            return False
+        store[project] = entry
+        return True
+    return _parks_update(folder, BASE_FILE, put)
+
+
+def read_base_red(folder, project, now=None):
+    """The base's own red result for `project`, or {} when none was noted in the last two days."""
+    entry = _parks_json(os.path.join(folder, BASE_FILE)).get(project) or {}
+    return entry if entry and (now or time.time()) - float(entry.get("at") or 0) < BASE_RED_TTL_S else {}
+
+
+BROKEN_FILE = "base-broken.json"
+
+
+def note_base_broken(folder, project, head, line, runner="", now=None):
+    """`project`'s base does not LOAD its suite (a parse or fatal error before any test: `onbase` measured it, `line` is
+    `file:line message`). Kept per project until the base is green again; the dispatcher holds the project meanwhile
+    (`read_base_broken`). True when this is news - a new base head or another failure - which is the one moment a person is told."""
+    entry = {"head": str(head)[:40], "line": str(line)[:240], "runner": str(runner or ""), "at": now or time.time()}
+
+    news = []
+
+    def put(store):
+        seen = store.get(project) or {}
+        news.append(not (seen.get("head") == entry["head"] and seen.get("line") == entry["line"]))
+        store[project] = entry if news[-1] else dict(seen, at=entry["at"], runner=entry["runner"])   # `at` is when it was last measured
+        return True
+    _parks_update(folder, BROKEN_FILE, put)
+    return bool(news and news[0])
+
+
+def read_base_broken(folder, project):
+    """`{head, line, runner, at}` while `project`'s base is noted broken, else {}."""
+    return _parks_json(os.path.join(folder, BROKEN_FILE)).get(project) or {}
+
+
+def clear_base_broken(folder, project):
+    """The base loads again: forget the note. True when there was one."""
+    return _parks_update(folder, BROKEN_FILE, lambda store: store.pop(project, None) is not None)
+
+
+def _parks_json(path):
+    return _fs.read_status(path, {}, dict)[0]
+
+
+def task_sig(root, project, task):
+    """A hash of the task file's content ("" when it cannot be read): what a park of one version of the file is tied to."""
+    try:
+        with open(os.path.join(root, project, "docs", "TASKS", task + ".md"), "rb") as fh:
+            return hashlib.sha1(fh.read()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def lifted(entry, cleared_at):
+    """True when the owner's `cleared_on` (an epoch, or None) is dated on or after the park."""
+    return cleared_at is not None and cleared_at >= float((entry or {}).get("at") or 0)
+
+
+def load_rows(folder):
+    """Every goal record in `folder`, unreadable ones skipped."""
+    return [dict(row, _cid=cid) for cid, row in _fs.iter_json(folder, ".goal.json")]
+
+
+def _projects_of(row):
+    return {str(p) for p in [row.get("project")] + list(row.get("projects") or []) if p}
+
+
+def waits_for_merge(row):
+    """The merge gate's own answer when it has given one (`merge_ok` True or False: False means junk files, no green run, the room says
+    blocked - live 2026-10-06, all five tasks this would have held had it False), else the three facts it is made of."""
+    if "merge_ok" in row and row["merge_ok"] is not None:
+        return row["merge_ok"] is True
+    return bool(row.get("test_green") and row.get("review_ok") and row.get("merge_asked"))
+
+
+STAGE0_EXPECT = "runs"                # `check_expect: runs` (`gate.check.EXPECT_RUNS`): the stage-0 test, red on purpose
+
+
+_CARRIED_FROM = re.compile(r"^carried_from: *([A-Za-z0-9][A-Za-z0-9._-]*) *$", re.M)
+_names_cache = {}
+
+
+def carried_from_names(text):
+    """The stage-0 task ids the task-file lines in `text` name as `carried_from:` (the front matter, or `git grep` output of those lines)."""
+    return set(_CARRIED_FROM.findall(str(text or "")))
+
+
+def open_carry_names(root, project):
+    """The stage-0 task ids some OPEN task file of `project` (`<root>/<project>/docs/TASKS/*.md`, not `done/`) names in `carried_from:`.
+    One directory listing, kept until the folder's own mtime changes (a task file added, closed or moved changes it), so the rows of a whole
+    pass cost one stat. A stage 0 nobody names is a plain stage: a split made before `carried_from:` existed merges its stage 0 as it always did."""
+    folder = os.path.join(root, project, "docs", "TASKS")
+    try:
+        stamp = os.stat(folder).st_mtime_ns
+        hit = _names_cache.get(folder)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        names = set()
+        for name in os.listdir(folder):
+            if name.endswith(".md"):
+                with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
+                    names |= carried_from_names(handle.read(4000))
+    except OSError:
+        return set()
+    _names_cache[folder] = (stamp, names)
+    return names
+
+
+def is_carried(row, names):
+    """A stage-0 room that is carried: `check_expect: runs` AND an open task file of its project names it in `carried_from:` (`names`, from
+    `open_carry_names`, or the bridge's own read of the same files). Its red test is never merged into the project base on its own: it stays on
+    the room's branch, and the LAST stage of its split takes the approved head in (docs/research/2026-10-14-role-contracts.md P7 (b)), so the
+    test and the change that turns it green reach the base together. The stages between are cut from the base as usual and never see it."""
+    row = row or {}
+    return str(row.get("check_expect") or "") == STAGE0_EXPECT and str(row.get("task") or "") in names
+
+
+def carried_sha(row):
+    """The head the review approved for a stage-0 room (`review_ok_head`): the commit the last stage merges, never the branch name
+    (the branch may move after the approval)."""
+    return str((row or {}).get("review_ok_head") or "")
+
+
+def commit_exists(root, sha):
+    """True when `sha` names a commit in the repository at `root` (`git cat-file -e`)."""
+    if not re.fullmatch(r"[0-9a-f]{7,40}", str(sha or "")):
+        return False
+    try:
+        return subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "cat-file", "-e", sha + "^{commit}"],
+                              capture_output=True, timeout=30).returncode == 0
+    except Exception:                                              # noqa: BLE001 - a repository that cannot be asked has no proof
+        return False
+
+
+def _carried_rows(rows, project, names, task=None):
+    """The stage-0 records the gate approved to be carried and that are still not in the base (a merged, parked, superseded or
+    handed-over record is not one), of `task` or of every task of `project`. `names`: `is_carried`'s."""
+    return [row for row in rows
+            if (task is None or str(row.get("task") or "") == task) and project in _projects_of(row) and row.get("branch") and is_carried(row, names)
+            and row.get("carried_ok") is True and not (row.get("merged") or row.get("parked") or row.get("superseded_by")
+                                                       or row.get("review_of") or row.get("handed_over") or row.get("task_parked"))]
+
+
+def carried_room(rows, project, task, root=None, names=None):
+    """The record of `task`'s stage-0 room that the gate approved to be carried and whose approved head (`carried_sha`) is known and, when
+    `root` (the projects folder) is given, still exists there, else None. The last stage merges that head; the newest record when there are
+    several. A room whose head is gone is not it: the stage is released for a new room and the last stage waits for that one.
+    `names` is `is_carried`'s; read from `root` when not given."""
+    found = None
+    names = names if names is not None else open_carry_names(root, project) if root else set()
+    for row in _carried_rows(rows, project, names, task):
+        sha = carried_sha(row)
+        if sha and (root is None or commit_exists(os.path.join(root, project), sha)):
+            found = row
+    return found
+
+
+def merged_carries(rows):
+    """`{(project, stage-0 task, stage-0 head): the merge commit}` for every last stage that MERGED and recorded the stage-0 head it contained
+    (`carried_merged_from`, `carried_merged_sha`, written at its merge verdict by `merge.policy.merge_verdict`). A squash patch (the conflict
+    resolver) or a rebase never makes that head an ancestor of the base, so the record, not ancestry, says the test landed with it."""
+    out = {}
+    for row in rows:
+        if row.get("merged") and row.get("carried_merged_sha") and row.get("carried_merged_from"):
+            for project in _projects_of(row):
+                out[(project, str(row["carried_merged_from"]), str(row["carried_merged_sha"]))] = (
+                    str(row.get("merged_commit") or row.get("merged_head") or row["carried_merged_sha"]))
+    return out
+
+
+def carried_branches(rows, project, root=None, names=None):
+    """The branches of `project`'s approved, unmerged stage-0 rooms: nothing may delete them while a last stage depends on them.
+    `names` is `is_carried`'s; read from `root` when not given."""
+    names = names if names is not None else open_carry_names(root, project) if root else set()
+    return {str(row.get("branch")) for row in _carried_rows(rows, project, names)}
+
+
+def ready_unmerged(rows, project, task):
+    """The record of a branch of `task` that is green, review-approved and not merged - or None. A branch the owner declined
+    (`parked`), a superseded one, a reviewer's own room, and a branch any record of which says merged, are not waiting."""
+    merged = {r.get("branch") for r in rows if _mergetruth.is_merged(r) and r.get("branch")}
+    for row in rows:
+        branch = row.get("branch")
+        if (str(row.get("task") or "") != task or project not in _projects_of(row) or not branch or branch in merged
+                or _mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by") or row.get("review_of")
+                or row.get("handed_over") or row.get("task_parked")):
+            continue
+        if waits_for_merge(row):
+            return row
+    return None
+
+
+def awaiting_fix_round(rows, project, now=None):
+    """The records of `project` whose review asked for changes within `FIX_HOLD_S` and whose first fix round has not gone out. The
+    dispatcher counts each as holding its place: a round of an existing room outranks a new room of another task (880cacb2 waited
+    1h24m behind two fresh dispatches). Bounded, so a round that can never be sent cannot shut the project for good."""
+    now = time.time() if now is None else now
+    out = []
+    for row in rows:
+        history = row.get("review_rounds_history") or [{}]
+        at = float((history[-1] or {}).get("at") or 0)
+        if (row.get("review_verdict") != "changes" or not row.get("review_findings") or not row.get("branch")
+                or project not in _projects_of(row) or now - at > FIX_HOLD_S or _fixbudget.review_rounds(row)
+                or _mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by") or row.get("review_of")
+                or row.get("handed_over") or row.get("task_parked")):
+            continue
+        out.append(row)
+    return out
+
+
+def auto_round_coming(row, startable=True):
+    """True when the rig itself will run, or is about to run, the next round for `row` (a goal record whose review returned `changes`): a
+    fix round while the review budget lasts, else the next rung of the ladder (`cause.decide_end`: `fix_round` or `next_rung`), or the
+    dispatcher's split. False - the owner's turn - when the round cannot start (`startable`, from `admission.fix_round_startable`), the ladder
+    parked the task, or the budget is spent and no ladder state names a rung left. The panel reads this as `cause.fix_pending`."""
+    row = row or {}
+    if row.get("review_verdict") != "changes" or _mergetruth.is_merged(row) or row.get("superseded_by") or row.get("parked") or not startable:
+        return False
+    spent = _fixbudget.spent(row)
+    step = _cause.decide_end(_cause.COMMITTED, _cause.REVIEW_CHANGES, {"fix_spent": spent})
+    if step["action"] not in (_cause.FIX_ROUND, _cause.NEXT_RUNG):
+        return False
+    rung = _ladder.state_of(row).get("rung")
+    if rung == "park":
+        return False
+    return not spent or rung in ("code", "strong", "split")
+
+
+def waiting_rounds(rows, now=None):
+    """`[{"cid", "task", "projects"}]`: every record in any project whose fix round waits (`awaiting_fix_round`), one entry per
+    record. The rows `places.admit(waiting=...)` reads: finishing reviewed work comes before starting new work."""
+    out, seen = [], set()
+    for project in sorted({p for row in rows for p in _projects_of(row)}):
+        for row in awaiting_fix_round(rows, project, now):
+            cid = str(row.get("_cid") or "")
+            if cid not in seen:
+                seen.add(cid)
+                out.append({"cid": cid, "task": str(row.get("task") or ""), "projects": sorted(_projects_of(row))})
+    return out
+
+
+CLEARED_ON_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+
+
+def cleared_epoch(text):
+    """The end of the day a `cleared_on:` field names, as an epoch (23:59:59 UTC), or None when it names no readable date.
+    End of day: a mark from earlier the same day a person cleared it reads as cleared."""
+    match = CLEARED_ON_RE.search(text or "")
+    if not match:
+        return None
+    year, month, day = (int(part) for part in match.groups())
+    try:
+        return calendar.timegm((year, month, day, 23, 59, 59, 0, 0, 0))
+    except (ValueError, OverflowError):
+        return None
+
+
+SIG_KINDS = (_cause.PARK_EMPTY, _cause.PARK_CHECK_UNMEASURABLE, _cause.PARK_UNREAD)   # parks tied to the file's VERSION: an owner edit or a once-used `cleared_on` lifts them
+
+
+def _way_out(kind):
+    if kind == _cause.PARK_ATTEMPTS_DAY:
+        return "write `cleared_on:` with today's date in the task file (clear it from the card)"
+    if kind == _cause.PARK_ATTEMPTS:
+        return "edit the task file: only a change of what the room is briefed with lifts it"
+    return "edit the task file or write `cleared_on:` with today's date"
+
+
+def _cap_hold(entry, project, task, cleared, folder, now, continuing=""):
+    """`(kind, sentence)` when one of the caps of retry-by-cause (docs/research/2026-10-15) is reached, else ("", ""). All caps are counted HERE and nowhere
+    else, so the dispatcher and the bridge (every heir, findings room and fix round) are held by the same count: rooms that left nothing for this
+    version of the file (`EMPTIES_PER_SIG`), rooms opened for this version (`ATTEMPTS_PER_SIG`: lifted only by an edit of the brief) and rooms opened for
+    the task in the last day (`ATTEMPTS_PER_DAY`: from the `roomburn` ledger, never lifted by an edit; a once-used `cleared_on` lifts it)."""
+    empties = _editsig.empties_of(entry)
+    if len(empties) >= _cause.EMPTIES_PER_SIG:
+        return _cause.PARK_EMPTY, "parked for the owner (empty): %s; %s" % (_cause.empty_reason(empties), _way_out(_cause.PARK_EMPTY))
+    # the room being continued (its own fix round, its heir) is not an attempt against the cap it is continuing: it was counted when it opened
+    ledger = _roomburn.read(folder)
+    own = 1 if continuing and int(entry.get("rooms") or 0) and any(
+        e.get("event") == "opened" and str(e.get("room") or "")[:8] == str(continuing)[:8] and float(e["at"]) > float(entry.get("owner_edit_at") or 0)
+        for e in ledger) else 0                  # only when it was counted under THIS version (an edit resets the count: a room from before it is not in it)
+    if int(entry.get("rooms") or 0) - own >= _cause.ATTEMPTS_PER_SIG:
+        return _cause.PARK_ATTEMPTS, ("parked for the owner (attempts): %d rooms were opened for this version of the task file; %s"
+                                      % (_cause.ATTEMPTS_PER_SIG, _way_out(_cause.PARK_ATTEMPTS)))
+    day = _roomburn.opened_since(ledger, project, task, max(now - _roomburn.DAY, float(cleared or 0)), exclude=continuing)
+    if day >= _cause.ATTEMPTS_PER_DAY:
+        return _cause.PARK_ATTEMPTS_DAY, ("parked for the owner (attempts_day): %d rooms were opened for this task in the last day; %s"
+                                          % (_cause.ATTEMPTS_PER_DAY, _way_out(_cause.PARK_ATTEMPTS_DAY)))
+    return "", ""
+
+
+def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", sig="", now=None, write=True, continuing=""):
+    """`(kind, sentence)` that holds `task` for the owner, `("", "")` when nothing does. THE one reading of "no further room on this task" that the
+    dispatcher (`rig-autodispatch.judge_task`) and the bridge (`admission.task_hold_refusal`: every heir, findings room and fix round) share, and the
+    panel's card words (`kind`: a park kind, `ladder`, `rejected`, `carried`, `ready_unmerged`).
+    `rows` are the goal records (`load_rows`), `parks` the park store (`read_parks`), `cleared` the epoch the task file's `cleared_on` FIRST reached the rig
+    (`editsig.cleared_used`: a value is used once), `root` the projects root (the stage-0 carry, the file's brief hash) and `folder` the goal-records
+    folder, which holds the stores of the file's version and the rooms ledger (`sig`: the brief hash when the caller has the text but not the file).
+    Causes: a park (lifted by a once-used `cleared_on`; the kinds tied to the file's version also by an owner edit), the caps, a ladder that ended in
+    `park`, `MAX_REJECTED` rooms rejected by their own review since the last approval, a stage-0 branch carried to the last stage, and a branch that is
+    green, approved and unmerged; before all of them, a hold by a person or an agent that took the task by hand (`common.holds`, kind `held`)."""
+    now = time.time() if now is None else now
+    key = "%s/%s" % (project, task)
+    taken = _holds.active(folder, project, task, now)
+    if taken:                            # somebody took the task by hand (`common.holds`): first of all, and no `cleared_on` lifts it - only its end or a release
+        return _holds.HELD, _holds.sentence(taken, now)
+    entry = {}
+    if folder:
+        sig = sig or (_editsig.file_sig(root, project, task) if root else "")
+        entry = _editsig.observe(folder, project, task, sig, now, write=write) if sig else (_editsig.read_sig_store(folder).get(key) or {})
+    park = (parks or {}).get(key)
+    if entry.get("_new") and park and park.get("kind") in SIG_KINDS and str(park.get("sig") or "").startswith("v") and write:
+        # the store has no entry for the task (lost, or never written): that is "version unknown", never an edit - the park's own version stands
+        _editsig.adopt_version(folder, project, task, park["sig"])
+        entry = dict(entry, version=int(str(park["sig"])[1:] or 0))
+    elif entry.get("_new") and park and park.get("kind") in SIG_KINDS:
+        entry = dict(entry, version=int(str(park.get("sig") or "v0")[1:] or 0))
+    if park and park.get("kind") == SPLIT_PERSON:
+        # the split ended with a person: held while the file is the version that ended so, whatever `cleared_on` says
+        now_sig = task_sig(root, project, task) if root else ""
+        if (now_sig and now_sig != park.get("sig")) or (not now_sig and lifted(park, cleared)):
+            park = None
+        else:
+            return SPLIT_PERSON, "the split of the task ended with a person (%s): not asked again until the task file changes" % (park.get("why") or "no reason kept")
+    elif park and park.get("kind") in SIG_KINDS and entry and _editsig.version_tag(entry) != park.get("sig"):
+        park = None                                             # the brief was edited by the owner since: the park is of the old version
+    if park and park.get("kind") in ("ladder", "rejected") and approved_after(rows, project, task, park.get("at")):
+        park = None                                             # made on the ladder's counts (carried ones too): a room's own review approved since
+    if park and not lifted(park, cleared):
+        return str(park.get("kind") or "parked"), "parked for the owner (%s, room %s, %s): %s" % (
+            park.get("kind") or "?", park.get("cid") or "?", park.get("branch") or "no branch", park.get("why") or "")
+    if entry:
+        capped = _cap_hold(entry, project, task, cleared, folder, now, continuing)
+        if capped[0]:
+            return capped
+    decision = attempt_decision(rows, project, task, since=cleared, root=root)
+    ended, ended_why = ladder_end(rows, project, task, since=cleared, decision=decision)
+    if ended == "park":                  # a STAGE every rung of the ladder rejected: it is not split again (rigcore.common.ladder)
+        return "ladder", "parked for the owner (ladder): %s" % ended_why
+    if ended == "split" and root and cut_state(root, project, task) == "no":
+        ended = ""                       # the cut cannot happen (run_whole, already split, splitter off, a stage-0 task): the plain count still guards
+    # a task whose ladder ended in `split` is cut into stages by pick_after_split, not held: its rooms were rejected by design
+    rejected = None
+    if ended != "split":
+        # what the rejected rooms have in common says whether another room can help (`rigcore.common.attempts`); the plain count stays as the backstop
+        rejected = ("rejected", decision["why"]) if decision["action"] == _attempts.PARK else rejected_hold(rows, project, task, since=cleared)
+    if rejected:
+        return "rejected", "parked for the owner (%s): %s" % rejected
+    carried = carried_room(rows, project, task, root or None)
+    if carried:                          # a stage 0 that passed its gate is never merged alone, and another room on it would only redo it
+        # (a stage 0 whose approved head is gone is no carry: it is released here and gets a new room; the last stage waits on it)
+        return "carried", ("room %s's stage-0 branch %s is approved and carried to the last stage: it is not merged on its own and gets no new room"
+                           % (str(carried.get("_cid") or "?")[:8], carried.get("branch")))
+    ready = ready_unmerged(rows, project, task)
+    if ready:
+        return "ready_unmerged", ("room %s's branch %s is green and review-approved but not merged - the task waits for the owner's merge, "
+                                  "not another attempt" % (str(ready.get("_cid") or "?")[:8], ready.get("branch")))
+    return "", ""
+
+
+def owner_hold(rows, parks, project, task, cleared, root="", folder="", sig="", now=None, write=True, continuing=""):
+    """The sentence of `owner_hold_detail`, "" when nothing holds the task for the owner."""
+    return owner_hold_detail(rows, parks, project, task, cleared, root, folder, sig, now, write, continuing)[1]
+
+
+def file_hold(fields, in_done=False, now=None, parent_done=""):
+    """The sentence when the task FILE itself says no room: it sits in `docs/TASKS/done/`, or it says `blocked_on:` and no
+    `cleared_on:` dated today or later clears it (an older date is a mark's clearing, not the owner's answer to the block). `parent_done` is the id of the stage's parent
+    when that parent is under `done/` (`taskfile.parent_in_done`): a parent merged whole leaves its stages pointless."""
+    if in_done:
+        return "the task file is under docs/TASKS/done/"
+    if parent_done:
+        return "its parent %s is under docs/TASKS/done/: it merged whole, so this stage has nothing left to do" % parent_done
+    said = str((fields or {}).get("blocked_on") or "").strip()
+    if not said:
+        return ""
+    cleared = cleared_epoch((fields or {}).get("cleared_on"))
+    if cleared is not None and cleared >= (now if now is not None else time.time()):
+        return ""
+    return "the file says it is blocked: blocked_on: %s" % said[:90]
+
+
+__all__ = ["approved_after", "attempt_decision", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+           "has_own_review", "is_base_red", "lifted", "load_rows", "newest_rejected", "note_base_red", "park", "read_base_red", "read_parks",
+           "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "waits_for_merge"]

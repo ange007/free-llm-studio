@@ -1,0 +1,283 @@
+"""`rigcore.superseded` - close an older attempt of a task once a newer attempt exists and the old one has sat idle.
+
+rig-canvas-2026-10-10: a task keeps every attempt it ever had (8 rooms on one task), each paused or in error, none of
+them going anywhere. `merge.finish.supersede_sibling_attempts` retires siblings when one of them MERGES; this retires
+the ones nobody will return to when nothing merged. Same marks, same rule: the goal record says `superseded_by`, the
+branch is kept (`parked`), the room's gateway key is revoked, nothing is deleted.
+
+A room is closed when all of these hold: it is an attempt (a task tag, not a reviewer), it sits in `error` or
+`paused`, it has been idle longer than the setting, another attempt of the same project and task was created after it,
+its record is not merged, parked or already superseded, and its own worktree holds no uncommitted work. A tree that
+cannot be read counts as holding work. Host-safe: records, a canvas list and two injected calls, nothing else.
+"""
+import datetime
+
+import rigcore.common.i18n as _i18n
+import rigcore.common.places as _places
+import rigcore.common.treekeep as _treekeep
+import rigcore.records as _records
+
+CLOSABLE = ("error", "paused")
+DEFAULT_HOURS = 24.0
+# rig-room-2026-10-19-a-room-loses-its-worktree-while-it-runs: what these sweeps never end. A room that is running, or paused while its heir is
+# still being put on its branch, keeps its tree; the status is the canvas's, read again (`live`) right before each room is ended. A sweep ends
+# rooms that have gone quiet, so a room that is only `idle`/`stuck` for the sweep's own silence window is still its business.
+WORKING = _places.LANE_STATES
+
+
+def _epoch(stamp):
+    try:
+        when = datetime.datetime.fromisoformat(str(stamp or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when.timestamp() if when.tzinfo else when.replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+def _key(room):
+    tags = room.get("tags") or {}
+    task = str(tags.get("task") or "")
+    return (str(tags.get("project") or tags.get("projects") or ""), task) if task and not tags.get("reviewof") else None
+
+
+def _keeps(room, rooms, goals):
+    """Why this room is not ended now ("" when it may be): running, or paused while its heir is still pending (`treekeep.keep_why`)."""
+    status = str(room.get("execution_status") or "")
+    if not status:
+        return ""                                                 # a list item with no status: the live reading (`live`) decides, and it fails closed
+    heir = _treekeep.pending_heir(str(room.get("id") or ""), rooms, goals) if status == "paused" else ""
+    return _treekeep.keep_why(status, heir, WORKING)
+
+
+def _asked_live(room, live, kept, item):
+    """True when the live reading (`live(room)`: the canvas's status NOW, not the list's from earlier in the pass) says keep the room; the
+    reason is appended to `kept` (`item + (why,)`)."""
+    why = live(room) if live else ""
+    if why and kept is not None:
+        kept.append(tuple(item) + (why,))
+    return bool(why)
+
+
+def candidates(rooms, goals, now, hours=DEFAULT_HOURS):
+    """`[(room, newer_cid)]`: the rooms of `rooms` (canvas search items) to close. `goals` is `{cid: goal record}`."""
+    newest = {}
+    for room in rooms:
+        key, created = _key(room), _epoch(room.get("created_at"))
+        if key and created is not None and created >= newest.get(key, (0, ""))[0]:
+            newest[key] = (created, str(room.get("id") or ""))
+    out = []
+    for room in rooms:
+        cid, key = str(room.get("id") or ""), _key(room)
+        row = goals.get(cid) or {}
+        if not key or room.get("execution_status") not in CLOSABLE or row.get("review_of"):
+            continue
+        if row.get("merged") or row.get("parked") or row.get("superseded_by"):
+            continue
+        if _keeps(room, rooms, goals):
+            continue
+        created = _epoch(room.get("created_at"))
+        idle = _epoch(room.get("updated_at") or room.get("created_at"))
+        newer_created, newer = newest[key]
+        if created is None or idle is None or newer == cid or newer_created <= created:
+            continue
+        if now - idle >= hours * 3600:
+            out.append((room, newer))
+    return out
+
+
+def close(cid, newer, row, revoke):
+    """Mark one attempt superseded by `newer`, keep its branch, revoke its key. Returns the aliases revoked."""
+    branch = str(row.get("branch") or "")
+    row["superseded_by"] = str(newer)[:8]
+    row.pop("branch", None)
+    row["parked"] = branch
+    _records.save_goal(cid, row)
+    _records.card_record_outcome(cid, "superseded", "superseded",
+                                 _i18n.t("superseded.closed", newer=str(newer)[:8], branch=branch), "bridge")
+    return revoke(cid)
+
+
+def run(rooms, goals, now, hours, dirty, revoke, apply=False, live=None, kept=None):
+    """`(closed, skipped)`: lists of `(cid8, task, newer8)`; `skipped` are the ones whose tree holds work.
+    Without `apply` nothing is written and `closed` is what would be. `live(room)` is the canvas's status NOW (the list is older): a reason
+    to keep the room is appended to `kept` as `(cid8, task, newer8, why)` and the room is left alone."""
+    closed, skipped = [], []
+    for room, newer in candidates(rooms, goals, now, hours):
+        cid, task = str(room["id"]), str((room.get("tags") or {}).get("task") or "")
+        if _asked_live(room, live, kept, (cid[:8], task, newer[:8])):
+            continue
+        if dirty(room):
+            skipped.append((cid[:8], task, newer[:8]))
+            continue
+        if apply:
+            close(cid, newer, goals.get(cid) or _records.recall_goal(cid) or {}, revoke)
+        closed.append((cid[:8], task, newer[:8]))
+    return closed, skipped
+
+
+# ---------------------------------------------------------------------------------------- tasks that are already done
+
+
+DONE_HOURS = 1.0
+FINAL = ("finished", "deleted", "deleting")
+
+
+def done_candidates(rooms, goals, now, hours, done):
+    """`[(room, why)]`: the attempts of `rooms` whose task is already done on the project's base branch
+    (`common.taskdone`; `done(room)` answers "" or the reason, probed once per project and task by the caller).
+    rig-autodispatch-2026-10-11: three rooms kept working a pie-js task whose file had moved to `done/` on the base branch.
+    Not an attempt that is merged, parked or superseded already (the room that closed the task is merged - or, before its
+    merge is recorded, `done` answers "" because its own branch is in the base) and not one that moved within `hours`: a
+    merge in progress is seconds, an hour of silence is not a merge."""
+    out = []
+    for room in rooms:
+        cid, key = str(room.get("id") or ""), _key(room)
+        row = goals.get(cid) or {}
+        if not key or str(room.get("execution_status") or "") in FINAL or row.get("review_of"):
+            continue
+        if row.get("merged") or row.get("parked") or row.get("superseded_by"):
+            continue
+        if str((room.get("tags") or {}).get("merged") or "").strip().lower() in ("true", "1", "yes"):
+            continue
+        if _keeps(room, rooms, goals):
+            continue                                              # 2026-10-19: a room that is running is not "idle" because its record is old
+        idle = _epoch(room.get("updated_at") or room.get("created_at"))
+        if idle is None or now - idle < hours * 3600:
+            continue
+        why = done(room)
+        if why:
+            out.append((room, why))
+    return out
+
+
+def run_done(rooms, goals, now, hours, done, dirty, abandon, apply=False, live=None, kept=None):
+    """`(closed, skipped)`: lists of `(cid8, project, task, why)`. `abandon(cid)` removes the room, keeps its branch and
+    revokes its key (the panel's `abandon`); a room whose own tree holds uncommitted work is skipped. Without `apply`
+    nothing is done and `closed` is what would be. `live(room)` is the canvas's status NOW: a room it says to keep (running, or
+    paused with its heir pending) is appended to `kept` as `item + (why,)` and left alone."""
+    closed, skipped = [], []
+    for room, why in done_candidates(rooms, goals, now, hours, done):
+        tags = room.get("tags") or {}
+        cid = str(room["id"])
+        item = (cid[:8], str(tags.get("project") or tags.get("projects") or ""), str(tags.get("task") or ""), why)
+        if _asked_live(room, live, kept, item):
+            continue
+        if dirty(room):
+            skipped.append(item)
+            continue
+        if apply:
+            abandon(cid)
+        closed.append(item)
+    return closed, skipped
+
+
+# ---------------------------------------------------------------------------------- rooms nobody is coming back to
+
+
+STALE_HOURS = 24.0
+STALE_ENDABLE = ("paused", "idle", "finished", "error")
+
+
+def _short(cid):
+    return str(cid or "").replace("-", "").strip()[:8]
+
+
+def _reviewer_over(parent, by_short, held_of, done):
+    """"" while the room a reviewer reads is still alive, else why not: it is gone from the canvas, over (`places.subject_over_why`,
+    `places.ended_reason`: merged, closed, retired, abandoned), superseded by a newer attempt, or its task is already done."""
+    room = by_short.get(_short(parent))
+    held = held_of.get(_short(parent)) or {}
+    why = _places.subject_over_why(held, subject_exists=room is not None)
+    if not why and room is not None:
+        why = _places.ended_reason(held, room.get("tags"))
+    if not why and held.get("superseded_by"):
+        why = "the room it reviews was superseded by %s" % str(held["superseded_by"])[:8]
+    if not why and (held.get("handed_over") or held.get("task_parked")):
+        why = "the room it reviews was handed over to an heir or its task parked"   # the heir gets its own reviewer; 2026-10-19: two reviewers of a handed-over room stood paused for 14 h
+    if not why and room is not None:
+        gone = done(room)
+        why = "the task of the room it reviews is already done (%s)" % gone if gone else ""
+    return why
+
+
+def stale_candidates(rooms, goals, now, hours, done, recommended, owner):
+    """`[(room, rule, detail)]`: the rooms of `rooms` (canvas search items; `goals` is `{cid: goal record}`) a person will not
+    come back to, over for `hours`, in a state that does no work (paused, idle, error, or finished without a merge). Three rules:
+      task_done   its task is merged, closed or in `done/` (`places.holds_nothing_why`, `done(room)` for the task file);
+      superseded  a newer attempt of the same task exists and this is not the attempt the panel recommends (`recommended`,
+                  `{task: cid}` as the panel's own task list names it), or the record says `superseded_by`;
+      reviewer    a reviewer whose room is gone, merged, ended, superseded or on a finished task.
+    Never: a room a person stopped by hand (`places.stopped_by_hand`), one whose short id is in `owner` (the panel's next_actor
+    is the owner: a question, a park, a merge to confirm), the recommended attempt of its task, or any room that works."""
+    newest = {}
+    for room in rooms:
+        key, created = _key(room), _epoch(room.get("created_at"))
+        if key and created is not None and created >= newest.get(key, (0, ""))[0]:
+            newest[key] = (created, str(room.get("id") or ""))
+    by_short = {_short(room.get("id")): room for room in rooms}
+    held_of = {_short(cid): row for cid, row in goals.items()}
+    newest_review = {}                                            # {short id of the room read: (created, newest reviewer of it)}
+    for room in rooms:
+        read, created = _short((room.get("tags") or {}).get("reviewof")), _epoch(room.get("created_at"))
+        if read and created is not None and created >= newest_review.get(read, (0, ""))[0]:
+            newest_review[read] = (created, str(room.get("id") or ""))
+    out = []
+    for room in rooms:
+        cid, tags = str(room.get("id") or ""), room.get("tags") or {}
+        row, status = held_of.get(_short(cid)) or {}, str(room.get("execution_status") or "")
+        if status not in STALE_ENDABLE or _short(cid) in owner or _places.stopped_by_hand(row):
+            continue
+        if _keeps(room, rooms, goals):
+            continue                                              # paused while its heir is still being put on its branch
+        if status == "finished" and _places.ended_reason(row, tags):
+            continue                                              # a merged card that finished is how a card ends, not a stale room
+        idle = _epoch(room.get("updated_at") or room.get("created_at"))
+        if idle is None or now - idle < hours * 3600:
+            continue
+        parent = str(row.get("review_of") or tags.get("reviewof") or "")
+        if parent:
+            why = _reviewer_over(parent, by_short, held_of, done)
+            newer = newest_review.get(_short(parent), (0, ""))
+            if not why and newer[1] and newer[1] != cid and newer[0] > (_epoch(room.get("created_at")) or 0):
+                why = "a newer reviewer %s replaced it" % _short(newer[1])    # a hung reviewer is reaped and the next pass starts another
+            if why:
+                out.append((room, "reviewer", why))
+            continue
+        key = _key(room)
+        gone = done(room) if key else ""
+        why = _places.holds_nothing_why(row, tags, task_done=bool(gone))
+        if why:
+            out.append((room, "task_done", "its task is already done (%s)" % gone if gone else why))
+            continue
+        if not key:
+            continue
+        task = key[1]
+        if row.get("superseded_by"):
+            out.append((room, "superseded", str(row["superseded_by"])[:8]))
+            continue
+        pick, created = recommended.get(task), _epoch(room.get("created_at"))
+        newer_created, newer = newest[key]
+        if pick and _short(pick) != _short(cid) and created is not None and newer != cid and newer_created > created:
+            out.append((room, "superseded", _short(newer)))
+    return out
+
+
+def run_stale(rooms, goals, now, hours, done, recommended, owner, dirty, abandon, apply=False, live=None, kept=None):
+    """`(ended, skipped)`: lists of `(cid8, project, task, rule, detail)`; `skipped` are the rooms whose own tree holds
+    uncommitted work. With `apply` each ended room first gets one card note saying why (`stale_sweep.<rule>`), then
+    `abandon(cid)` - the panel's `abandon`: the room removed, its branch kept, its key revoked. Without it nothing is
+    done and `ended` is what would be."""
+    ended, skipped = [], []
+    for room, rule, detail in stale_candidates(rooms, goals, now, hours, done, recommended, owner):
+        tags, cid = room.get("tags") or {}, str(room["id"])
+        item = (cid[:8], str(tags.get("project") or tags.get("projects") or ""), str(tags.get("task") or ""), rule, detail)
+        if _asked_live(room, live, kept, item):
+            continue
+        if dirty(room):
+            skipped.append(item)
+            continue
+        if apply:
+            _records.card_record_outcome(cid, "stale_sweep", "abandoned",
+                                         _i18n.t("stale_sweep." + rule, detail=detail, hours="%g" % hours), "bridge")
+            abandon(cid)
+        ended.append(item)
+    return ended, skipped

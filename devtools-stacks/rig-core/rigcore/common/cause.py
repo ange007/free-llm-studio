@@ -1,0 +1,238 @@
+"""`rigcore.common.cause` - what happens next to a task after a room ended without its task file changing, decided by WHY it ended.
+
+Design: docs/research/2026-10-15-retry-by-cause-not-by-timer.md. Pure rules, no I/O (HOST_SAFE): the callers gather the facts
+(`rigcore.common.endfacts`) and write what these functions answer. There is no clock in this module except two grace periods that
+only say how long the bridge's own look at the tree may take (`LOOK_GRACE_S`) and how long a task may stay unreadable (`UNREAD_PARK_S`).
+
+    classify_end(room_row, goal_row, facts) -> {"kind", "why", "claim", "heads"}
+    gate_of(goal_row, head="")              -> the state of the gate, from the `check_*` fields and the review verdict
+    decide_end(kind, gate, ledger, now)     -> {"action", "why", "park_kind"}
+
+A room did WORK only through commits it made itself: the bridge's `agent` commits (checkpoints and the look at a finished tree) in
+`start_head..`, changing at least one path that is not junk and not a task file. Inherited commits, a best ref the room inherited, the
+rig's own commits (hygiene, autofix) and heads that survive only under an `attempt/` tag are not work.
+"""
+
+import rigcore.common.refusal as _refusal
+
+AGENT_AUTHOR = "agent"                   # the identity the bridge commits a room's tree under (`git.git_commit_task`)
+TASKS_DIR = "docs/TASKS/"
+LOOK_GRACE_S = 2 * 3600                  # how long a finished room's tree may stay unlooked-at before the answer is `unknown`
+UNREAD_PARK_S = 24 * 3600                # how long a room may stay unreadable (watcher up) before the owner is asked
+EMPTIES_PER_SIG = 2                      # rooms that left nothing, per version of the task file, before the owner is asked
+ATTEMPTS_PER_SIG = 6                     # rooms opened per version of the task file
+ATTEMPTS_PER_DAY = 4                     # rooms opened per task per day (never lifted by an edit)
+
+COMMITTED, EMPTY, SUPERSEDED, UNKNOWN, DEFERRED = "committed", "empty", "superseded", "unknown", "deferred"
+OK, RED, NAMED_TEST_MISSING, RIG_UNMEASURED = "ok", "red", "named_test_missing", "rig_unmeasured"
+REVIEW_CHANGES, REVIEW_STALE, MERGE_REFUSED_OTHER, NO_GATE = "review_changes", "review_stale", "merge_refused_other", "none"
+NONE, FIX_ROUND, NEXT_RUNG, RETRY_RUNG, OWNER, WAIT_LOOK, REREAD, NOTICE, REREVIEW = (
+    "none", "fix_round", "next_rung", "retry_rung", "owner", "wait_look", "reread", "notice", "rereview")
+# park kinds this module names (`parked.SIG_KINDS` lifts the first three by an owner edit or a once-used `cleared_on`)
+PARK_EMPTY, PARK_CHECK_UNMEASURABLE, PARK_UNREAD = "empty", "check_unmeasurable", "unread"
+PARK_RED_GATE_SAME = "red_gate_same"      # the same red gate verdict answered twice and red again: the owner's turn (an owner park, not lifted by a file edit)
+PARK_ATTEMPTS, PARK_ATTEMPTS_DAY = "attempts", "attempts_day"
+PARK_BASE_RED = "base_red"                 # the task check is red on the BASE too, or dies in a file outside the task's FILES while loading: no room edit turns it green
+BASE_RED = "base_red"                      # `check_cause` of such a check: measured, neither the room's fault nor the rig's
+GATE_FIX = (RED, REVIEW_CHANGES)           # `review_stale` is not a fix: the rig reviews the new head (`REREVIEW`)
+EXPECT_NO_MEASURE = ("runs", "measures")   # `check_expect` values whose job is a command that RUNS: never a "named test missing"
+LOAD_ERROR = "load_error"                  # `check_red_cause` of a red check whose test did not even load: a real defect even at stage 0
+
+
+def is_work_commit(commit, is_junk=None):
+    """True when `commit` (`{"sha", "author", "paths"}`) is work of the room: the agent identity, at least one path that is not junk and not
+    a task file under `docs/TASKS/`."""
+    if str((commit or {}).get("author") or "") != AGENT_AUTHOR:
+        return False
+    for path in (commit or {}).get("paths") or []:
+        path = str(path).replace("\\", "/")
+        if path.startswith(TASKS_DIR) or (is_junk is not None and is_junk(path)):
+            continue
+        return True
+    return False
+
+
+def _works(commits, is_junk):
+    return any(is_work_commit(c, is_junk) for c in commits or [])
+
+
+def classify_end(room_row, goal_row, facts):
+    """`{"kind", "why", "claim", "heads"}` for a finished room whose task file did not change.
+
+    `facts` (all gathered by the caller, none read here): `now`, `ended_at` (epoch), `pending` (the bridge's look at the tree is not
+    recorded yet: `records.work_pending(row, branch, ended_at, grace=None)`), `branch_exists` (True/False/None), `start_head` (the goal
+    record's), `commits` (the commits in `start_head..<tip>`, each `{"sha", "author", "paths"}`; None when unreadable), `tip_ahead` (commits of the
+    branch over the base: the old evidence, for a room without a `start_head`), `heads` (`[{"sha", "commits", "attempt_only"}]`: the
+    heads the look and the checkpoints recorded and the best ref, with their commits inside `start_head..` and whether they are reachable
+    only from an `attempt/` tag) and `is_junk` (a callable on a path)."""
+    goal = goal_row or {}
+    claim = " ".join(str((goal.get("outcome_note") or (room_row or {}).get("outcome_note") or "")).split())[:300]
+    heads = [str(h.get("sha") or "")[:12] for h in facts.get("heads") or [] if h.get("sha")]
+
+    def out(kind, why):
+        return {"kind": kind, "why": why, "claim": claim, "heads": heads}
+    now = float(facts.get("now") or 0)
+    ended = float(facts.get("ended_at") or 0)
+    if facts.get("pending"):
+        if not ended or now - ended < LOOK_GRACE_S:
+            return out(DEFERRED, "the bridge has not yet looked at what the room left in its tree")
+        return out(UNKNOWN, "the bridge's look at the tree is still unrecorded or unreadable after %d h" % (LOOK_GRACE_S // 3600))
+    is_junk = facts.get("is_junk")
+    start = str(facts.get("start_head") or "")
+    commits = facts.get("commits")
+    if _works(commits, is_junk) or any(_works(h.get("commits"), is_junk) and not h.get("attempt_only") for h in facts.get("heads") or []):
+        return out(COMMITTED, "the room made commits of its own that change non-junk files")
+    listed = facts.get("heads") or []
+    if listed and all(h.get("attempt_only") for h in listed):
+        return out(SUPERSEDED, "its heads survive only under an attempt tag: the owner threw the work away")
+    look = str(goal.get("left_work_state") or "")
+    clean = look in ("clean", "committed")
+    if facts.get("branch_exists") is False:
+        return out(EMPTY, "the branch does not exist and the look found a clean tree") if look == "clean" else \
+            out(UNKNOWN, "the branch does not exist and no clean look was recorded")
+    if not start:
+        if facts.get("tip_ahead") == 0 and look == "clean":
+            return out(EMPTY, "no start head on record; the branch holds nothing over the base and the look found a clean tree")
+        return out(UNKNOWN, "no start head on record, so inherited commits cannot be told from the room's own")
+    if commits is None:
+        return out(UNKNOWN, "the commits since the start head could not be read")
+    if clean:
+        return out(EMPTY, "no commit of the room's own since its start, and the look at the tree found it clean")
+    return out(UNKNOWN, "no look at the tree is recorded")
+
+
+def gate_of(goal_row, head=""):
+    """The gate of a room's work as one of `ok | red | named_test_missing | rig_unmeasured | review_changes | review_stale |
+    merge_refused_other | none`, from the goal record's `check_*` fields and review verdict. NEVER from the `merge_why` sentence (a human
+    line that words a consumer check "unverified" too). `head`: the branch head now, when the caller knows it (a review of an older head is stale)."""
+    row = goal_row or {}
+    verdict = str(row.get("review_verdict") or "")
+    expect = str(row.get("check_expect") or "")
+    cmd = str(row.get("check_cmd") or "")
+    state = str(row.get("check_state") or "")
+    if cmd and row.get("check_green") is False:           # a stage 0 (`runs`) that does not run is red too: its one job is a command that runs
+        return RED
+    if verdict in ("changes", "diagnosis"):
+        return REVIEW_CHANGES
+    if head and verdict == "ok" and str(row.get("review_head") or "") and str(row.get("review_head")) != head:
+        return REVIEW_STALE
+    if cmd and state == "unmeasured":
+        return NAMED_TEST_MISSING if (row.get("check_cause") == NAMED_TEST_MISSING and expect not in EXPECT_NO_MEASURE) else RIG_UNMEASURED
+    check_ok = not cmd or row.get("check_green") is True or expect == "runs"
+    if row.get("merge_ok") is False and check_ok and verdict == "ok":
+        return _refusal.refusal_gate(row, head)          # red / review_stale / rig_unmeasured / merge_refused_other, by the one table
+    blocked = row.get("automerge_blocked")
+    if (check_ok and verdict == "ok" and row.get("merge_ok") is True and isinstance(blocked, dict) and blocked.get("why")
+            and (not head or str(head).startswith(str(blocked.get("key") or "?").split(":")[0]))):
+        return MERGE_REFUSED_OTHER      # the gate is open, auto-merge keeps refusing for a standing reason: nobody else will act, the owner does
+    if check_ok and (row.get("merge_ok") is True or verdict == "ok"):
+        return OK
+    return NO_GATE
+
+
+def empty_reason(rooms):
+    """The sentence of a park for rooms that left nothing (`rooms`: `editsig.empties_of`, oldest first): which rooms, and what the last one CLAIMED against
+    what the tree held."""
+    ids = ", ".join(str(r.get("cid") or "?") for r in rooms)
+    claim = " ".join(str((rooms[-1] if rooms else {}).get("claim") or "").split())[:120]
+    return "room%s %s left nothing in the tree (the look found it clean)%s" % ("s" if len(rooms) > 1 else "", ids or "?",
+                                                                            ("; the last one claimed: %s" % claim) if claim else "")
+
+
+def _step(action, why, park_kind=""):
+    return {"action": action, "why": why, "park_kind": park_kind}
+
+
+def decide_end(kind, gate, ledger, now=0.0):
+    """What happens next - `{"action", "why", "park_kind"}` - for a room of `kind` (`classify_end`) at `gate` (`gate_of`).
+
+    `ledger`: `empties` (rooms that left nothing for this version of the file, INCLUDING this one), `version_rooms` and `day_rooms`
+    (rooms opened), `top_rung` (the room ran on the top rung), `collapsed` (`code` and `strong` resolve to the same links), `fix_spent` (the
+    review fix budget is used up), `check_heads` (distinct heads that ended on `named_test_missing`), `watcher_up`, `unknown_since` and
+    `paused_s` (how long it has been unreadable, and for how long the clock stood still)."""
+    led = ledger or {}
+    if kind == DEFERRED:
+        return _step(WAIT_LOOK, "the bridge has not looked yet")
+    if kind == SUPERSEDED:
+        return _step(NONE, "the owner threw this work away")
+    if kind == UNKNOWN:
+        if not led.get("watcher_up", True):
+            return _step(NOTICE, "the bridge's watcher is not running: nothing can be read, the clock stands still")
+        since = led.get("unknown_since")
+        waited = float(now or 0) - float(now if since is None else since) - float(led.get("paused_s") or 0)       # 0 is "before marks were dated": ancient, not now
+        if waited >= UNREAD_PARK_S:
+            return _step(OWNER, "what the room left could not be read for %d h" % (UNREAD_PARK_S // 3600), PARK_UNREAD)
+        return _step(REREAD, "what the room left could not be read yet")
+    if kind == COMMITTED:
+        if gate == REVIEW_STALE:
+            return _step(REREVIEW, "the review approved another head than the branch has: the rig reviews the new head")
+        if gate in GATE_FIX:
+            step = _step(NEXT_RUNG if led.get("fix_spent") else FIX_ROUND, "the gate is %s" % gate)
+        elif gate == NAMED_TEST_MISSING:
+            if int(led.get("check_heads") or 0) >= 2 or led.get("check_spent"):
+                return _step(OWNER, "the named test of the check was not found on two different heads (or the notes are spent): the file is the defect",
+                               PARK_CHECK_UNMEASURABLE)
+            step = _step(FIX_ROUND, "the named test of the check was not found: the room is told to create it")
+        elif gate == RIG_UNMEASURED:
+            return _step(NOTICE, "the check could not be run (the rig's fault): measured again next tick")
+        elif gate == MERGE_REFUSED_OTHER:
+            return _step(OWNER, "the merge was refused for a reason the owner decides")
+        else:
+            return _step(NONE, "the work waits for the owner's merge" if gate == OK else "no gate result yet")
+    elif kind == EMPTY:
+        if led.get("collapsed"):
+            return _step(OWNER, "the code and strong lanes resolve to the same links, a retry would be the same attempt", PARK_EMPTY)
+        if led.get("top_rung") or int(led.get("empties") or 0) >= EMPTIES_PER_SIG:
+            return _step(OWNER, "the room left nothing again" if not led.get("top_rung") else "the room left nothing on the top rung", PARK_EMPTY)
+        step = _step(RETRY_RUNG, "the room left nothing: one retry on the next rung")
+    else:
+        return _step(NONE, "unknown kind")
+    if int(led.get("version_rooms") or 0) >= ATTEMPTS_PER_SIG:
+        return _step(OWNER, "%d rooms were opened for this version of the file" % ATTEMPTS_PER_SIG, PARK_ATTEMPTS)
+    if int(led.get("day_rooms") or 0) >= ATTEMPTS_PER_DAY:
+        return _step(OWNER, "%d rooms were opened for this task today" % ATTEMPTS_PER_DAY, PARK_ATTEMPTS_DAY)
+    return step
+
+
+def red_gate_reason(goal_row):
+    """The room's own red gate while its review is ok or absent, as `[(source, line, excerpt), ...]` - empty when there is nothing to fix.
+
+    `source` is `validate` (the pre-merge validate_code FAIL on the room's files), `check` (the task's own check is red) or `run` (the last
+    test run is red). Read from the goal record's fields, as `gate_of` and `refusal_gate` read them. Never listed: a review that asks for
+    changes (the review's own fix round), a check the rig could not measure (`RIG_UNMEASURED`, `NAMED_TEST_MISSING`: a notice and the task file's
+    own rule), a base that does not load or is red (not the room's fault) and a stage-0 check (`EXPECT_NO_MEASURE`: red by design until the
+    later stages land) - except a stage-0 check whose test does not load (`LOAD_ERROR`), which is a real defect."""
+    row = goal_row or {}
+    if str(row.get("review_verdict") or "") in ("changes", "diagnosis"):
+        return []
+    out = []
+    if row.get("validate_ok") is False and not row.get("validate_overruled"):
+        out.append(("validate", str(row.get("validate_line") or ""), str(row.get("validate_excerpt") or "")))
+    expect = str(row.get("check_expect") or "")
+    by_design = expect in EXPECT_NO_MEASURE and row.get("check_red_cause") != LOAD_ERROR
+    if row.get("check_cmd") and row.get("check_green") is False and not by_design and not row.get("check_base_broken") and not row.get("base_red"):
+        out.append(("check", str(row.get("check_line") or ""), str(row.get("check_excerpt") or "")))
+        refresh = row.get("base_refresh") if isinstance(row.get("base_refresh"), dict) else {}
+        if refresh.get("state") == "conflict" and refresh.get("files") and refresh.get("head") == row.get("check_head"):
+            # the rig tried to bring the base's repair into the stale branch and it conflicts (nothing was merged): the files go into the brief
+            out.append(("base", "the base %s does not merge into your branch, it conflicts in: %s" % (str(refresh.get("base_head") or "")[:12],
+                                                                                                 ", ".join(refresh["files"])[:300]),
+                        "\n".join(refresh["files"])))
+    elif (not row.get("check_cmd") and row.get("test_green") is False and not row.get("test_base_broken")
+          and expect not in EXPECT_NO_MEASURE):
+        out.append(("run", str(row.get("test_line") or ""), str(row.get("test_fail_excerpt") or "")))
+    stale = row.get("test_stale_base") if isinstance(row.get("test_stale_base"), dict) else {}
+    refresh = row.get("base_refresh") if isinstance(row.get("base_refresh"), dict) else {}
+    if stale and refresh.get("state") == "conflict" and refresh.get("files") and refresh.get("head") == stale.get("head") and not any(o[0] == "base" for o in out):
+        # the full run failed tests the base has repaired since the branch was cut (`gate.tests`: kept unmeasured, not red, so no "run" item above);
+        # the base does not merge into the branch: the room reconciles the files, nothing else is asked of it
+        out.append(("base", "the base %s does not merge into your branch, it conflicts in: %s" % (str(refresh.get("base_head") or "")[:12],
+                                                                                             ", ".join(refresh["files"])[:300]),
+                    "\n".join(refresh["files"])))
+    return out
+
+
+__all__ = ["AGENT_AUTHOR","ATTEMPTS_PER_DAY", "ATTEMPTS_PER_SIG", "COMMITTED", "DEFERRED", "EMPTIES_PER_SIG", "EMPTY", "FIX_ROUND", "GATE_FIX",
+           "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NONE", "NOTICE", "OK", "OWNER", "REREVIEW", "PARK_ATTEMPTS",
+           "PARK_ATTEMPTS_DAY", "PARK_BASE_RED", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
+           "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "decide_end", "empty_reason", "gate_of", "is_work_commit", "red_gate_reason"]

@@ -1,0 +1,483 @@
+"""`rigcore.common.settings` - every owner setting in one table, and the one file that holds its value.
+
+A key listed in `SETTINGS` has exactly one source: `/var/lib/rig/settings.json` on the panel host (`STORE`), the
+directory of which is bind-mounted read-only into the containers that read it (`STORE_RO`). There is no environment
+override for a registry key and no mirrored copy; `get()` never looks at `os.environ`. Standard library only, so the
+panel, the bridge, rig-autodispatch and the canvas hook can all import it.
+
+The store is one JSON object. Its top level is the flat value of each rig-wide key, plus two reserved members:
+`projects` (a project's own level, parallel rooms and parallel-safe flag, in the shapes rig has always kept them) and
+`history` (the last `HISTORY_MAX` changes as `{at, who, key, was, now}`, which is what `undo()` reads).
+
+A setting is generic: key, kind, default, range, the file that reads it, when a change is seen, and its labels. Nothing
+here names a provider or a model.
+
+    get(key, project=None)         the stored value if it is valid, else the default
+    write(changes, who, project=None)   validate, then one atomic replace; returns (changed, refused)
+    undo(key, who, project=None)   put back the `was` of the newest history entry for the key
+"""
+import contextlib
+import os
+import re
+import time
+from dataclasses import dataclass, field
+
+import rigcore.common.filestore as _fs
+import rigcore.common.places as _places
+
+STORE = "/var/lib/rig/settings.json"
+STORE_RO = "/rig/settings.json"
+HISTORY_MAX = 50
+TEXT_MAX = 4000
+_TIME = re.compile(r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$")
+_CACHE = {"path": None, "stamp": None, "data": {}}
+
+
+@dataclass(frozen=True)
+class Setting:
+    key: str
+    kind: str                     # choice | int | float | bool | text | time | ids
+    default: object
+    group: str = ""               # work | notify | look | operator: what the owner decides when they set it
+    options: tuple = ()           # the allowed values of a choice; their labels are in the catalogue
+    min: float = None
+    max: float = None             # a number's range; a text's length
+    also: tuple = ()              # values allowed besides the range (a refresh of 0 means off)
+    scope: str = "rig"            # rig | project | browser (a browser keeps its own copy over this default)
+    reload: str = "read"          # read: the next read | tick: the next dispatcher tick | room: the next room
+    owner: str = ""               # the file that reads it, in a line
+    confirm_at: object = None     # a choice's value, or a number it must exceed, that asks first
+    page: dict = field(default_factory=dict)      # what only the page cares about: section, widget, placeholder...
+
+    def allowed(self):
+        return self.options
+
+    def text(self, language, part, option=None):
+        """The setting's own words in one language, from the message catalogue (`common.settings.<key>.<part>`; a choice's
+        label is `...choice.<value>`). Both languages are served at once (the page picks), so this is not `t()`; read at
+        call time, so an edited catalogue or a `/lang` change shows without a restart. A text the language lacks falls
+        back to English, then to ''."""
+        import rigcore.common.i18n as _i18n        # at call time: this module stays standard-library-only to import
+        text_id = "common.settings.%s.%s" % (self.key, part if option is None else "choice." + str(option))
+        return _i18n.catalogue(language).get(text_id) or _i18n.catalogue("en").get(text_id) or ""
+
+    @property
+    def uk(self):
+        return self.text("uk", "label")
+
+    @property
+    def en(self):
+        return self.text("en", "label")
+
+    @property
+    def hint_uk(self):
+        return self.text("uk", "hint")
+
+    @property
+    def hint_en(self):
+        return self.text("en", "hint")
+
+    @property
+    def confirm_uk(self):
+        return self.text("uk", "confirm")
+
+    @property
+    def confirm_en(self):
+        return self.text("en", "confirm")
+
+    @property
+    def head_uk(self):
+        return self.text("uk", "head")
+
+    @property
+    def head_en(self):
+        return self.text("en", "head")
+
+    @property
+    def placeholder_uk(self):
+        return self.text("uk", "placeholder")
+
+    @property
+    def placeholder_en(self):
+        return self.text("en", "placeholder")
+
+    @property
+    def choices(self):
+        """`(value, uk, en)` triples for a choice, labels from the catalogue."""
+        return tuple((value, self.text("uk", "", value), self.text("en", "", value)) for value in self.options)
+
+
+_LANGS = ("uk", "en")
+
+
+def _notice(key):
+    return Setting(key, "bool", True, "notify", page={"section": "messenger_what"})
+
+
+LEVELS = ("off", "auto-review", "auto-merge")
+
+SETTINGS = (
+    Setting("dispatch.mode", "choice", "dry", "work", reload="tick", owner="rig-autodispatch, at the top of every tick",
+            options=("off", "dry", "on"),
+            confirm_at="on",
+            page={"section": "work", "widget": "segmented"}),
+    # With three or four rooms the agent server's own API went from 0.04 s to 60 s per read, so the range stops at 4.
+    Setting("rooms.max_running", "int", 2, "work", min=1, max=4, reload="tick",
+            owner="rig-autodispatch, rigcore.dispatch (a Telegram task), the dashboard's idle-lane count",
+            confirm_at=2,
+            page={"section": "work", "widget": "stepper"}),
+    # 88 slots left by one day of test runs were 20 GB and filled the 109 root disk (2026-10-04); slotenv.gc reads both.
+    # Test-infrastructure knobs: the operator of the rig sets them, not the owner deciding what work runs, so they sit in
+    # their own "operator" card after the owner's cards, never in "work".
+    Setting("tests.slot_ttl_hours", "int", 2, "operator", min=1, max=168, owner="slotenv.gc, run by every rig-test-env call and hourly",
+            page={"section": "operator", "widget": "stepper"}),
+    Setting("tests.slots_max_gb", "int", 8, "operator", min=1, max=60, owner="slotenv.gc, run by every rig-test-env call and hourly",
+            page={"section": "operator", "widget": "stepper"}),
+    # 1.04 M terminal-log files (7.1 GB) older than five days sat in the canvas's bash_events on 2026-10-05; rig-worktree-gc prunes them daily.
+    Setting("canvas.bash_events_keep_days", "int", 5, "operator", min=1, max=365,
+            owner="rig-worktree-gc, once a day (prune_bash_events)",
+            page={"section": "operator", "widget": "stepper"}),
+    Setting("rooms.count_reviewers", "bool", True, "work", reload="tick",
+            owner="rigcore.common.places.admit (every start and resume), rig-autodispatch's lane count",
+            page={"section": "dispatch"}),
+    # Measured 2026-10-18: the tasks that did not merge after two rejecting rooms got the same finding again in the next one; a room is ~68 M tokens.
+    Setting("rooms.decide_after", "int", 2, "work", min=2, max=5, reload="tick",
+            owner="rigcore.common.attempts (read by parked.attempt_decision: rig-autodispatch, the bridge's admission, review-server's lane pick)",
+            page={"section": "work", "widget": "stepper"}),
+    # 2026-10-18: nothing told the rig that an operator or an agent had taken a task by hand; a hold lapses by itself after this many hours (the longest is 72).
+    Setting("holds.default_hours", "int", 4, "work", min=1, max=72, reload="read",
+            owner="rigcore.common.holds (the panel's task `hold`, the MCP tool task_hold), read by every gate through parked.owner_hold_detail",
+            page={"section": "work", "widget": "stepper"}),
+    # A project opts out with `hygiene_autoclean: false` in its own entry and adds lines with `hygiene_junk: [...]` (the entry keeps extra fields).
+    Setting("hygiene.autoclean", "bool", True, "work", reload="read", owner="rigcore.gate.hygiene.hygiene_clean_branch, at a room's ending",
+            page={"section": "work"}),
+    # Three pie-js stage rooms read a 3,058-line file whole and finished empty (2026-09-29); the gate only warns, 0 turns the warning off.
+    Setting("hygiene.big_file_lines", "int", 600, "work", min=100, max=5000, also=(0,), reload="read",
+            owner="rigcore.gate.hygiene.big_file_limit, at a room's ending",
+            page={"section": "work", "widget": "stepper"}),
+    # Measured 2026-10-06: 1,159 of 12,155 room observations were over 6,000 characters. The trim was a pilot that served 20 of
+    # 6,422 terminal commands; it is now the default and this is the way out. Read by obs-cap-guard.py in the canvas.
+    Setting("rooms.trim_terminal_output", "bool", True, "work", reload="read", owner="the canvas hook obs-cap-guard.py, on every terminal command",
+            page={"section": "work"}),
+    # The fixed prompt prefix is ~15k tokens of a room's first call (docs/research/2026-10-13-repo-context-by-source.md). The A/B of the
+    # trimmed system prompt is per profile (default: one) and of the on-demand rule sections is rig-wide; rig/prompt-prefix-ab.py reads both arms.
+    # The defaults are repeated in canvas-workspace/rig-tools/room_prompt_switch.py (stdlib only, the canvas has no rigcore); a test pins them.
+    Setting("rooms.lean_prompt_profiles", "text", "worker-app", "work", max=200, reload="room",
+            owner="the canvas launch patch (rig-tools/canvas_ui_tool.py `_apply_room_system_prompt`), on every room start",
+            page={"section": "work"}),
+    Setting("rooms.repo_context_on_demand", "bool", True, "work", reload="room",
+            owner="the canvas patch of Skill.load (rig-tools/canvas_ui_tool.py `_apply_on_demand_sections`), on every room start",
+            page={"section": "work"}),
+    # `ai_command` (canvas-workspace/ai_command.py): one call to a small model with no room. Each counts against the room that
+    # made it in the gateway's spend log; the cap is per room per UTC day.
+    Setting("ai.room_daily_cap", "int", 30, "work", min=0, max=1000, reload="read", owner="ai_command, before every call",
+            page={"section": "work", "widget": "stepper"}),
+    Setting("ai.allow_paid", "bool", False, "work", reload="read", owner="ai_command, before every call",
+            page={"section": "work"}),
+    # The SDK's ConfirmRisky has no notion of a path, and its analyzer rates every `rm -rf` HIGH whatever the model wrote
+    # (room 70993e8b waited 6 h on one inside its own worktree), so the bridge answers; rigcore.common.confine is the rule.
+    Setting("rooms.auto_confirm_up_to", "choice", "medium", "work", reload="tick",
+            options=("none", "low", "medium"),
+            owner="the bridge, rigcore.canvas.auto_confirm, on every room that waits for confirmation",
+            page={"section": "work", "widget": "segmented"}),
+    Setting("project.level", "choice", "auto-review", scope="project", options=LEVELS, reload="read",
+            owner="the bridge's review loop and merge policy, rig-autodispatch"),
+    Setting("project.parallel_rooms", "int", _places.PARALLEL_DEFAULT, scope="project", reload="tick",
+            min=_places.PARALLEL_MIN, max=_places.PARALLEL_MAX, owner="rigcore.common.places, rig-autodispatch"),
+    Setting("project.priority", "int", 0, scope="project", reload="tick", min=-1000, max=1000,
+            owner="rigcore.common.places.priority_of, rig-autodispatch rank()"),
+    Setting("project.parallel_safe", "bool", False, scope="project", reload="tick",
+            owner="rigcore.common.places, the canvas install guard"),
+    # Appended, never prepended, into `agent_context.system_message_suffix` - the one field the canvas already carries
+    # into a room's system prompt on every request - and only in the create request itself, never written back.
+    Setting("starting_instruction", "text", "", "work", max=TEXT_MAX, reload="room",
+            page={"section": "dispatch"}),
+    Setting("platform", "choice", "telegram", "notify",
+            options=("telegram", "ntfy", "none"),
+            page={"section": "messenger_where"}),
+    Setting("notify_chat", "text", "", "notify", max=80,
+            page={"section": "messenger_where", "kind": "choice", "choices_from": "notice_destinations"}),
+    Setting("rig_topic", "text", "", "notify", max=40, owner="the panel, from the bridge's task-topics.json (`rig:topic`)"),
+    _notice("notify_models"),
+    _notice("notify_holds"),
+    _notice("notify_rooms"),
+    _notice("notify_reviews"),
+    _notice("notify_worktrees"),
+    _notice("notify_overseer"),
+    _notice("notify_sites"),
+    _notice("notify_updates"),
+    _notice("notify_routing"),
+    _notice("notify_infra"),
+    _notice("notify_security"),
+    Setting("quiet_hours", "bool", False, "notify",
+            page={"section": "messenger_what"}),
+    Setting("quiet_from", "time", "23:00", "notify",
+            page={"section": "messenger_what", "placeholder": "23:00"}),
+    Setting("quiet_to", "time", "08:00", "notify",
+            page={"section": "messenger_what", "placeholder": "08:00"}),
+    # Whether the rig runs the projects that import a changed library. Until the consumer gate exists the text a library room reads
+    # says so (`prompts.consumers_rule`); only `on` may claim the rig proves the change on its consumers.
+    Setting("consumer_checks", "choice", "off", "operator", options=("off", "shadow", "on"), reload="room",
+            owner="rigcore.common.prompts (the library room's consumers sentence)",
+            page={"section": "operator", "widget": "segmented"}),
+    Setting("theme", "choice", "system", "look", scope="browser",
+            options=("dark", "light", "system"),
+            page={"section": "appearance"}),
+    Setting("density", "choice", "comfortable", "look", scope="browser",
+            options=("comfortable", "compact"),
+            page={"section": "appearance"}),
+    Setting("lang", "choice", "uk", "look", options=_LANGS,
+            page={"section": "appearance"}),
+    Setting("refresh", "int", 60, "look", scope="browser", min=15, max=900, also=(0,),
+            page={"section": "appearance"}),
+    Setting("filter", "choice", "open", "look",
+            options=("open", "merged", "noBranch", "all"),
+            page={"section": "appearance"}),
+)
+BY_KEY = {item.key: item for item in SETTINGS}
+RESERVED = ("projects", "history")
+
+
+# ------------------------------------------------------------------------------------------------ reading
+def _path():
+    return STORE if os.path.exists(STORE) else STORE_RO
+
+
+def read_store():
+    """The whole store, re-read only when the file changed; a half-written or unreadable file keeps the last good one."""
+    path = _path()
+    try:
+        info = os.stat(path)
+    except OSError:
+        return {}
+    stamp = (info.st_mtime_ns, info.st_size, info.st_ino)
+    if _CACHE["path"] != path or _CACHE["stamp"] != stamp:
+        found, status = _fs.read_status(path, {}, dict)
+        if status != "ok":
+            return _CACHE["data"]
+        _CACHE.update(path=path, stamp=stamp, data=found)
+    return _CACHE["data"]
+
+
+def projects():
+    """Every project's own entry as stored: a level string, or a dict with level, parallel_rooms, parallel_safe, priority."""
+    found = read_store().get("projects")
+    return found if isinstance(found, dict) else {}
+
+
+def check(setting, value):
+    """(True, the value as the setting's own type) or (False, why not)."""
+    kind = setting.kind
+    if kind == "choice":
+        return (True, str(value)) if str(value) in setting.allowed() else (False, "not one of " + ", ".join(setting.allowed()))
+    if kind in ("int", "float"):
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return False, "not a number"
+        try:
+            number = float(value) if kind == "float" else int(float(value))
+        except (ValueError, OverflowError):
+            return False, "not a number"
+        if kind == "int" and isinstance(value, (float, str)) and float(value) != number:
+            return False, "not a whole number"
+        if number not in setting.also and not ((setting.min is None or setting.min <= number)
+                                               and (setting.max is None or number <= setting.max)):
+            return False, "outside %s..%s" % (setting.min, setting.max)
+        return True, number
+    if kind == "bool":
+        return (True, value) if isinstance(value, bool) else (False, "not true or false")
+    if kind == "text":
+        if not isinstance(value, str):
+            return False, "not text"
+        return (True, value) if len(value) <= (setting.max or TEXT_MAX) else (False, "longer than %d characters" % (setting.max or TEXT_MAX))
+    if kind == "time":
+        return (True, str(value).strip()) if _TIME.match(str(value).strip()) else (False, "HH:MM, 24-hour")
+    if kind == "ids":
+        if not isinstance(value, list) or not all(isinstance(one, str) and one.isdigit() for one in value):
+            return False, "a list of digit strings"
+        return True, value
+    return False, "unknown kind " + kind
+
+
+def _project_value(setting, entry):
+    if setting.key == "project.parallel_rooms":
+        return _places.parallel_of(entry)[0]
+    if setting.key == "project.parallel_safe":
+        return _places.parallel_of(entry)[1]
+    if setting.key == "project.priority":
+        return _places.priority_of(entry)
+    level = entry.get("level") if isinstance(entry, dict) else entry
+    return level if level in setting.allowed() else setting.default
+
+
+def project_entry(project, policy=None):
+    """(level, parallel rooms, parallel-safe) of one project out of `policy` (the store's own by default)."""
+    entry = (projects() if policy is None else policy).get(project)
+    return tuple(_project_value(BY_KEY["project." + name], entry) for name in ("level", "parallel_rooms", "parallel_safe"))
+
+
+def dispatch_level(project, policy=None):
+    """The level rig-autodispatch goes by: a project nobody LISTED is `off` - the dispatcher opens no room there by itself (the owner
+    works on five projects; the default `auto-review` gave components/poster-gen 8 rooms nobody asked for, 2026-10-06). A listed
+    project has its own level. This is ONLY about who starts rooms: a room someone starts by hand in an unlisted project behaves as
+    always (`project.level`'s default, `auto-review`: fix rounds, hygiene, sweeps), and `records.project_policy` still says so."""
+    listed = projects() if policy is None else policy
+    return project_entry(project, listed)[0] if project in listed else "off"
+
+
+def get(key, project=None):
+    """The value in force: the store's if it is valid for the key, else the default. Never `os.environ`."""
+    setting = BY_KEY[key]
+    if setting.scope == "project":
+        return _project_value(setting, projects().get(project))
+    stored = read_store().get(key)
+    ok, value = check(setting, stored) if key in read_store() else (False, None)
+    return value if ok else setting.default
+
+
+def quiet_window():
+    """`(from, to)` as `HH:MM` strings while quiet hours are switched on, else None. The one reading of the three keys,
+    so a caller carries no quiet-hours default of its own."""
+    return (get("quiet_from"), get("quiet_to")) if get("quiet_hours") else None
+
+
+def notice_enabled(category):
+    """False only when the owner switched this category's notices off (`notify_<category>`); a category the registry
+    does not list is on."""
+    key = "notify_" + str(category)
+    return get(key) if key in BY_KEY else True
+
+
+def values():
+    """Every rig-wide key with the value in force."""
+    return {item.key: get(item.key) for item in SETTINGS if item.scope != "project"}
+
+
+def history(limit=HISTORY_MAX):
+    """The newest changes first."""
+    found = read_store().get("history")
+    return list(reversed(found if isinstance(found, list) else []))[:limit]
+
+
+def needs_confirm(key, value):
+    """The sentence the page asks before saving this value, or ""."""
+    setting = BY_KEY[key]
+    if not setting.confirm_uk or setting.confirm_at is None:
+        return ""
+    over = value > setting.confirm_at if setting.kind in ("int", "float") else value == setting.confirm_at
+    return setting.confirm_uk.replace("{value}", str(value)) if over else ""
+
+
+# ------------------------------------------------------------------------------------------------ writing
+def _save(store):
+    """One atomic replace, mode 0644. A directory (not a file) is what a container mounts, so this survives it."""
+    _fs.write_json(STORE, store, mode=0o644, keep=False, ensure_ascii=False, indent=1)
+
+
+def _with_project_field(setting, entry, value):
+    """The project's stored entry after one field changed, in the shape rig has always kept it: nothing at all when
+    every field is at its default, the bare level when only the level differs, else a dict."""
+    level, rooms, safe = project_entry(None, {None: entry})
+    now = {"level": level, "parallel_rooms": rooms, "parallel_safe": safe, "priority": _places.priority_of(entry)}
+    now[setting.key.split(".", 1)[1]] = value
+    extra = {k: v for k, v in entry.items() if k not in now} if isinstance(entry, dict) else {}
+    if not extra and not now["priority"] and (now["level"], now["parallel_rooms"], now["parallel_safe"]) == tuple(
+            BY_KEY[k].default for k in ("project.level", "project.parallel_rooms", "project.parallel_safe")):
+        return None
+    if not extra and not now["priority"] and now["parallel_rooms"] == _places.PARALLEL_DEFAULT and not now["parallel_safe"]:
+        return now["level"]
+    if not now["priority"]:
+        del now["priority"]                    # stored only when set: a project without one keeps the shape it always had
+    return dict(extra, **now)
+
+
+@contextlib.contextmanager
+def _locked():
+    """The store's writer lock: one writer at a time across processes (the panel, a patch), no lock file left in the
+    directory a container mounts."""
+    os.makedirs(os.path.dirname(STORE), exist_ok=True)
+    with _fs.dir_lock(STORE):
+        yield
+
+
+def write(changes, who, project=None):
+    """Validate every change, write the ones that differ in one atomic replace, record each in `history`.
+
+    Returns (changed, refused): both `{key: value or why}`. A refused key never stops the others. A project-scope
+    key needs `project`. A store that cannot be locked or written is a refusal under "the file", never a crash.
+    """
+    try:
+        return _write(changes, who, project)
+    except (OSError, TimeoutError) as error:
+        return {}, {"the file": str(error)[:120]}
+
+
+def _write(changes, who, project=None):
+    """Validate every change, write the ones that differ in one atomic replace, record each in `history`.
+
+    Returns (changed, refused): both `{key: value or why}`. A refused key never stops the others. A project-scope
+    key needs `project`.
+    """
+    changed, refused = {}, {}
+    with _locked():
+        store = dict(read_store())
+        store["projects"] = dict(projects())
+        trail = list(store.get("history") or [])
+        for key, value in (changes or {}).items():
+            setting = BY_KEY.get(key)
+            if setting is None:
+                refused[key] = "no such setting"
+                continue
+            ok, value = check(setting, value)
+            if not ok:
+                refused[key] = value
+                continue
+            if setting.scope == "project":
+                if not project:
+                    refused[key] = "which project?"
+                    continue
+                was = get(key, project)
+                entry = _with_project_field(setting, store["projects"].get(project), value)
+                if entry is None:
+                    store["projects"].pop(project, None)
+                else:
+                    store["projects"][project] = entry
+            else:
+                was = get(key)
+                store[key] = value
+            if was == value:
+                continue
+            changed[key] = value
+            trail.append(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), who=str(who)[:20], key=key,
+                              was=was, now=value, **({"project": project} if setting.scope == "project" else {})))
+        if changed:
+            store["history"] = trail[-HISTORY_MAX:]
+            try:
+                _save(store)
+            except OSError as error:
+                return {}, dict(refused, **{"the file": str(error)[:120]})
+    return changed, refused
+
+
+def list_project(project, level, who):
+    """Record `project` in the store at `level` even when that is the default, which `write` never stores. A project
+    nobody LISTED is not dispatched to (`dispatch_level`), so a project that runs on the default has to be listed by
+    name. A project that already has an entry, in any shape, is left exactly as it is. Returns True when it wrote."""
+    with _locked():
+        store = dict(read_store())
+        listed = dict(projects())
+        if project in listed or level not in BY_KEY["project.level"].allowed():
+            return False
+        listed[project] = level
+        trail = list(store.get("history") or [])
+        trail.append(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), who=str(who)[:20], key="project.level",
+                          was=BY_KEY["project.level"].default, now=level, project=project))
+        _save(dict(store, projects=listed, history=trail[-HISTORY_MAX:]))
+    return True
+
+
+def undo(key, who, project=None):
+    """Put back what the newest change to `key` (of `project`) replaced; (changed, refused) as `write`."""
+    for entry in history():
+        if entry.get("key") == key and entry.get("project") == project:
+            return write({key: entry["was"]}, who, project)
+    return {}, {key: "nothing to undo"}

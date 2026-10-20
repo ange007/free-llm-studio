@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""devtools-stacks/rig-core/install - the idempotent installer for the `rigcore` package (runs on 109
+as root). Design: docs/research/2026-09-29-rig-core-module-design.md section 5.2. Step 00 ships this
+with zero moved code, so the mechanism proves itself before anything depends on it (section 9.3).
+
+    install --ref <sha> --source-dir <dir> [--dry-run] [--no-restart]
+    install --ref <sha> --source-tar <path-or-'-'> [--dry-run] [--no-restart]
+    install --rollback [--dry-run] [--no-restart]
+
+1 source
+    `--source-dir` names a directory already holding the tree at `--ref`:
+    `devtools-stacks/rig-core/rigcore/`, `devtools-stacks/rig-core/moves.json` and
+    `devtools-stacks/oh-telegram/{bridge.py,goal-watch.py}`. `--source-tar` names a tar of the same
+    tree (or `-` to read one piped on stdin) - built with, e.g.:
+        git archive --format=tar <ref> devtools-stacks/rig-core devtools-stacks/oh-telegram/bridge.py \\
+            devtools-stacks/oh-telegram/goal-watch.py
+    piped over ssh from WSL (the MEGA mirror is not trusted for code - see the rig-change skill).
+2 idempotent
+    If the live MANIFEST's sha already equals `--ref` and every live file's md5 still matches what
+    that MANIFEST recorded, this prints "already installed" and exits 0 without touching anything.
+3 precheck
+    For every module this ref changes (its md5 differs from the currently-installed release's), the
+    *live* file's md5 must still equal the currently-installed release's md5 for that module -
+    otherwise something (a hand edit, an unfinished install) changed it out from under the release
+    record, and this stops rather than overwrite an unknown state. The old "live md5 must equal
+    origin/main" rule, per module, now that the unit is a package rather than one file.
+4 stage
+    Copies `rigcore/` into `.rigcore-releases/<sha12>/rigcore/`, with `MANIFEST.json` and `moves.json`
+    beside it (not inside the package, so neither is ever part of the package's own md5 parity set).
+5 verify
+    `compileall` on the host's own interpreter, then - unless `--no-restart` - an import of the staged
+    package inside the container on its own interpreter (3.12), because the import-safety rule (design
+    section 3.2: no network call, no thread, no write at import time) makes this side-effect free.
+6 swap
+    Stops `goal-watch.timer` for the duration (a partly-swapped tree must never run a goal-watch pass);
+    writes `bridge.py` in place if it changed (a `cat >`, never a replace - it is a single-file bind
+    mount); atomically re-points the `rigcore` symlink at the new release; restarts the `oh-telegram`
+    container, and `review-server` too if a HOST_SAFE module or `panel.*` changed; restarts the timer.
+7 post
+    `docker logs --since 2m` must carry no `Traceback`; prints the new MANIFEST's md5 table; keeps the
+    5 most recent releases.
+
+--rollback re-points the symlink at the previous release, restores `bridge.py` and `goal-watch.py` from their
+`.bak-<sha12>` (each is backed up under the outgoing release's label when an install replaces it), and restarts the same units. `--no-restart` skips every `systemctl`/`docker` call (a
+test driving stage/precheck/swap/rollback against a scratch `--root`, or an operator restarting the
+services by hand afterwards) - stage and the symlink swap still happen.
+"""
+import argparse
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# The generic half of an install - manifest, md5 table, precheck, release directories, the atomic symlink swap, rollback's pick - is
+# pkginstall.py beside this file; `modelplan-install` (the model planner's package on the gateway) is its second caller. The names are
+# bound here as well, so a test or a script that reads them off this module finds them.
+from pkginstall import (InstallError, KEEP_RELEASES, iter_py_files, live_matches_manifest, manifest_of,   # noqa: E402,F401
+                        md5_file, precheck, print_md5_table, prune_old_releases, read_current_manifest,
+                        run_visible, verify_compileall)
+import pkginstall  # noqa: E402
+
+DEFAULT_ROOT = "/usr/local/lib/free-llm"
+DEFAULT_BRIDGE_PATH = "/opt/stacks/oh-telegram/bridge.py"
+DEFAULT_GOAL_WATCH_PATH = "/opt/stacks/oh-telegram/data/tools/goal-watch.py"
+DEFAULT_CONTAINER = "oh-telegram"
+DEFAULT_CONTAINER_PYTHON = "python3"
+DEFAULT_REVIEW_SERVER_UNIT = "review-server"
+DEFAULT_GOAL_WATCH_TIMER = "goal-watch.timer"
+# The one helper every planned restart of the container goes through (host-scripts/goal-watch-quiesce): it stops
+# the timer AND waits for a pass already running, so the restart does not kill it (39 of 54 failed passes, 2026-10).
+DEFAULT_QUIESCE = "/usr/local/bin/goal-watch-quiesce"
+NOT_IN_THE_CONTAINER = ("panel", "dispatcher")      # review-server's and rig-autodispatch's modules: a change to one restarts no container
+
+
+# --------------------------------------------------------------------------------------------
+# md5 / manifest
+# --------------------------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------------------------
+# source tree
+# --------------------------------------------------------------------------------------------
+
+def load_source_tree(args):
+    """A scratch directory holding the tree at `--ref`, plus (rigcore_dir, moves_json_path,
+    bridge_path, goal_watch_path) inside it. The caller removes the scratch directory when done."""
+    tmp = tempfile.mkdtemp(prefix="rigcore-src-")
+    if args.source_dir:
+        # Copy rather than use in place: the caller's own directory (a test fixture, or a directory a
+        # previous step of the same session already extracted) must never be mutated by what follows.
+        shutil.copytree(args.source_dir, tmp, dirs_exist_ok=True)
+    else:
+        data = sys.stdin.buffer.read() if args.source_tar == "-" else open(args.source_tar, "rb").read()
+        with tarfile.open(fileobj=io.BytesIO(data)) as tf:
+            tf.extractall(tmp)  # noqa: S202 - operator-provided archive of this same repo, on our own host
+    rigcore_dir = os.path.join(tmp, "devtools-stacks", "rig-core", "rigcore")
+    moves_json = os.path.join(tmp, "devtools-stacks", "rig-core", "moves.json")
+    bridge_path = os.path.join(tmp, "devtools-stacks", "oh-telegram", "bridge.py")
+    goal_watch_path = os.path.join(tmp, "devtools-stacks", "oh-telegram", "goal-watch.py")
+    if not os.path.isdir(rigcore_dir):
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise InstallError(
+            "source tree has no devtools-stacks/rig-core/rigcore/ under it - a bad --source-dir/tar?")
+    return tmp, rigcore_dir, moves_json, bridge_path, goal_watch_path
+
+
+def load_host_safe(release_dir):
+    """`HOST_SAFE` from the *staged* release's own `rigcore/__init__.py` - never a copy hardcoded into
+    this installer, which would drift the moment the design's set changes."""
+    spec_path = os.path.join(release_dir, "rigcore", "__init__.py")
+    spec = importlib.util.spec_from_file_location("staged_rigcore_init", spec_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return set(getattr(mod, "HOST_SAFE", ()))
+
+
+def top_level_package(rel):
+    """`rel` (forward-slashed, rooted at `rigcore/`) -> the name `rigcore.HOST_SAFE`/`LAYERS` actually
+    use - e.g. `"common/config.py"` -> `"common"` (a sub-package's directory name), but also
+    `"outcome.py"` -> `"outcome"` (a top-level single-file module, `.py` stripped) - mirrors
+    `tests/test_rigcore_layers.py`'s own `_top_level_package()`. A bare `rel.split("/")[0]` is right
+    for `common/config.py` but wrong for `outcome.py` (it would keep the `.py` and never match the
+    bare `"outcome"` HOST_SAFE names `findings`, `outcome` and `infra_fault` all carry) - found live
+    running rig-core-2026-09-29-step-05's own install: outcome.py changed, HOST_SAFE, and
+    `touches_host_safe` silently said no, because `"outcome.py" != "outcome"`."""
+    first = rel.split("/")[0]
+    return first[:-3] if "/" not in rel and first.endswith(".py") else first
+
+
+def touches_host_safe(new_manifest, current_manifest, release_dir):
+    host_safe = load_host_safe(release_dir)
+    old_files = (current_manifest or {}).get("files", {})
+    for rel, new_md5 in new_manifest["files"].items():
+        if old_files.get(rel) == new_md5:
+            continue
+        top = top_level_package(rel)
+        if top in host_safe or top == "panel":
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------------------------
+# verify
+# --------------------------------------------------------------------------------------------
+
+def verify_container_import(container, staged_release_dir, python_bin):
+    stage_parent = staged_release_dir  # .../.rigcore-releases/<sha12> - visible at the same path inside
+                                        # the container, since the mount and PYTHONPATH share one root.
+    code = ("import sys; sys.path.insert(0, %r); import rigcore; "
+            "print('rigcore', rigcore.__version__, 'ok')" % stage_parent)
+    r = subprocess.run(["docker", "exec", container, python_bin, "-c", code],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise InstallError("container import check failed (exit %s):\n%s%s" %
+                           (r.returncode, r.stdout, r.stderr))
+    print("  [container import] %s" % r.stdout.strip())
+
+
+def post_check(container):
+    r = subprocess.run(["docker", "logs", "--since", "2m", container], capture_output=True, text=True)
+    log_text = (r.stdout or "") + (r.stderr or "")
+    if "Traceback" in log_text:
+        raise InstallError("docker logs --since 2m %s contains a Traceback - see above" % container)
+
+
+def quiesce(action):
+    """`pause` / `resume` goal-watch through the shared helper; a host that has not got it yet falls back to
+    the bare timer stop/start (which does not wait for a running pass - install host-scripts first)."""
+    if os.path.isfile(DEFAULT_QUIESCE):
+        run_visible([DEFAULT_QUIESCE, action])
+    else:
+        run_visible(["systemctl", "stop" if action == "pause" else "start", DEFAULT_GOAL_WATCH_TIMER])
+
+
+def needs_container_restart(bridge_changed, new_manifest, current_manifest):
+    """The container imports bridge.py and the rigcore modules; it does not import `panel.*` (review-server's) nor `dispatcher.*` (rig-autodispatch's) and
+    runs goal-watch.py as a fresh `docker exec` each pass. So a release that changed only panel.* and/or goal-watch.py
+    needs no restart of oh-telegram (52 restarts in 7 days, 2026-10; installs and deploys were most of them)."""
+    if bridge_changed or current_manifest is None:
+        return True
+    old_files = current_manifest.get("files", {})
+    for rel, new_md5 in new_manifest["files"].items():
+        if old_files.get(rel) != new_md5 and top_level_package(rel) not in NOT_IN_THE_CONTAINER:
+            return True
+    return any(rel not in new_manifest["files"] and top_level_package(rel) not in NOT_IN_THE_CONTAINER for rel in old_files)
+
+
+# --------------------------------------------------------------------------------------------
+# install / rollback
+# --------------------------------------------------------------------------------------------
+
+def do_install(args):
+    releases_dir = pkginstall.releases_dir_of(args.root, "rigcore")
+    live_link = os.path.join(args.root, "rigcore")
+    sha12 = args.ref[:12]
+
+    tmp, rigcore_dir, moves_json_src, bridge_src, goal_watch_src = load_source_tree(args)
+    try:
+        new_manifest = manifest_of(rigcore_dir, args.ref)
+        current_manifest = read_current_manifest(live_link)
+
+        if (current_manifest and current_manifest.get("sha") == args.ref
+                and live_matches_manifest(current_manifest, live_link)
+                and md5_file(args.bridge_path) == md5_file(bridge_src)):
+            print("already installed (%s)" % args.ref)
+            return 0
+
+        problems = precheck(new_manifest, current_manifest, live_link)
+        if problems:
+            for p in problems:
+                print("  [precheck] %s" % p)
+            raise InstallError(
+                "live rigcore does not match what this install expects - stop (rig-change: parity first)")
+
+        release_dir = os.path.join(releases_dir, sha12)
+        if args.dry_run:
+            print("[dry-run] would stage %s, swap %s onto it, and %s the bridge/goal-watch/container" %
+                 (release_dir, live_link, "restart" if not args.no_restart else "not restart"))
+            print_md5_table(new_manifest)
+            return 0
+
+        pkginstall.stage_release(release_dir, rigcore_dir, "rigcore", new_manifest)
+        if os.path.isfile(moves_json_src):
+            shutil.copyfile(moves_json_src, os.path.join(release_dir, "moves.json"))
+
+        verify_compileall(os.path.join(release_dir, "rigcore"))
+        if not args.no_restart:
+            verify_container_import(args.container, release_dir, args.container_python)
+
+        bridge_changed = md5_file(args.bridge_path) != md5_file(bridge_src)
+        goal_watch_changed = (os.path.isfile(goal_watch_src)
+                              and md5_file(args.goal_watch_path) != md5_file(goal_watch_src))
+        restart_review_server = touches_host_safe(new_manifest, current_manifest, release_dir)
+
+        restart_container = needs_container_restart(bridge_changed, new_manifest, current_manifest)
+        if not args.no_restart and restart_container:
+            quiesce("pause")
+        try:
+            if bridge_changed and os.path.isfile(args.bridge_path):
+                # Named after the release that is *live right now, about to be overwritten* - not
+                # this install's own new ref. `--rollback` restores from "bridge.py.bak-<sha12>"
+                # where <sha12> is the release it is rolling back *to*, so the label has to be the
+                # outgoing release's sha, or a rollback back to it can never find this file. Naming
+                # it after the incoming ref instead (the first version of this line) passed a live
+                # rehearsal that happened not to change bridge.py between two installs, and only
+                # failed on a unit test that does - see rig-core-2026-09-29-step-00's own commit.
+                backup_label = (current_manifest or {}).get("sha", args.ref)[:12]
+                shutil.copyfile(args.bridge_path, args.bridge_path + ".bak-%s" % backup_label)
+            if bridge_changed:
+                with open(bridge_src, "rb") as src, open(args.bridge_path, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+
+            pkginstall.swap_link(live_link, "rigcore", sha12)  # atomic: same directory, same filesystem
+
+            if goal_watch_changed:
+                if os.path.isfile(args.goal_watch_path):        # same label as bridge.py's: what `--rollback` looks for
+                    shutil.copyfile(args.goal_watch_path, args.goal_watch_path + ".bak-%s" % (
+                        (current_manifest or {}).get("sha", args.ref)[:12]))
+                shutil.copyfile(goal_watch_src, args.goal_watch_path)
+
+            if not args.no_restart:
+                if restart_container:
+                    run_visible(["docker", "restart", args.container])
+                else:
+                    print("  (oh-telegram not restarted: nothing it imports changed)")
+                if restart_review_server:
+                    run_visible(["systemctl", "restart", DEFAULT_REVIEW_SERVER_UNIT])
+        finally:
+            if not args.no_restart and restart_container:
+                quiesce("resume")
+
+        prune_old_releases(releases_dir)
+
+        if not args.no_restart:
+            post_check(args.container)
+        print_md5_table(new_manifest)
+        return 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def do_rollback(args):
+    releases_dir = pkginstall.releases_dir_of(args.root, "rigcore")
+    live_link = os.path.join(args.root, "rigcore")
+    if not os.path.islink(live_link):
+        raise InstallError("%s is not a symlink yet - nothing to roll back (has install ever run?)" % live_link)
+
+    current_sha12 = pkginstall.current_release(live_link)
+    previous_sha12 = pkginstall.previous_release(releases_dir, current_sha12)
+
+    print("rolling back %s -> %s" % (current_sha12, previous_sha12))
+    if args.dry_run:
+        print("[dry-run] would re-point the symlink and restore bridge.py.bak-%s if present" % previous_sha12)
+        return 0
+
+    if not args.no_restart:
+        quiesce("pause")
+    try:
+        pkginstall.swap_link(live_link, "rigcore", previous_sha12)
+
+        bak = args.bridge_path + ".bak-%s" % previous_sha12
+        if os.path.isfile(bak):
+            shutil.copyfile(bak, args.bridge_path)
+        goal_watch_bak = args.goal_watch_path + ".bak-%s" % previous_sha12
+        if os.path.isfile(goal_watch_bak):
+            shutil.copyfile(goal_watch_bak, args.goal_watch_path)
+
+        if not args.no_restart:
+            run_visible(["docker", "restart", args.container])
+            run_visible(["systemctl", "restart", DEFAULT_REVIEW_SERVER_UNIT])
+    finally:
+        if not args.no_restart:
+            quiesce("resume")
+
+    if not args.no_restart:
+        post_check(args.container)
+    manifest_path = os.path.join(releases_dir, previous_sha12, "MANIFEST.json")
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, encoding="utf-8") as fh:
+            print_md5_table(json.load(fh))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ref", help="the sha (or 'origin/main') this source tree was built from")
+    ap.add_argument("--source-dir", help="a directory already holding the tree at --ref")
+    ap.add_argument("--source-tar", help="a tar of the same tree; '-' reads it from stdin")
+    ap.add_argument("--root", default=DEFAULT_ROOT, help="live package root (default %(default)s)")
+    ap.add_argument("--bridge-path", default=DEFAULT_BRIDGE_PATH)
+    ap.add_argument("--goal-watch-path", default=DEFAULT_GOAL_WATCH_PATH)
+    ap.add_argument("--container", default=DEFAULT_CONTAINER)
+    ap.add_argument("--container-python", default=DEFAULT_CONTAINER_PYTHON,
+                    help="interpreter the container-side import check runs (default %(default)s)")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--rollback", action="store_true")
+    ap.add_argument("--no-restart", action="store_true",
+                    help="stage and swap, but skip every systemctl/docker call")
+    args = ap.parse_args(argv)
+
+    try:
+        if args.rollback:
+            return do_rollback(args)
+        if not args.source_dir and not args.source_tar:
+            ap.error("need --source-dir or --source-tar (see the module docstring's 'source' step)")
+        if not args.ref:
+            ap.error("--ref is required (the sha this source tree was built from)")
+        return do_install(args)
+    except InstallError as exc:
+        print("install: %s" % exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

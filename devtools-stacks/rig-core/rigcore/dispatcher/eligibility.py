@@ -1,0 +1,378 @@
+"""`rigcore.dispatcher.eligibility` - may a machine open a room on this task, in this project: the order of questions `judge_task` asks (a room on it,
+the owner's turn, what the audit read, the cool-off, overlap with a running room, the file's own shape, its check) and the project's own
+(`project_usable`: denied, held, full, backed off, a broken base, a staged tree). The answer is a sentence and a category, never a guess.
+"""
+import os
+import re
+import subprocess
+import time
+
+import rigcore.common.cause as _cause
+import rigcore.common.cooloff as _cooloff
+import rigcore.common.holds as _holds
+import rigcore.common.parked as _parked
+import rigcore.common.places as _places
+import rigcore.common.settings as _settings
+import rigcore.common.taskfile as _taskfile
+from rigcore import _legacy_dispatcher
+import rigcore.dispatcher.branches as _branches
+import rigcore.dispatcher.explain as _explain
+import rigcore.dispatcher.knobs as _knobs
+import rigcore.dispatcher.optional as _optional
+import rigcore.dispatcher.rooms as _rooms
+import rigcore.dispatcher.taskstate as _taskstate
+
+
+def same_task_cooloff(project, task, ago_h, row, judged=None):
+    """The sentence that holds `task` after a room was sent for it `ago_h` hours ago, or "" (rigcore.common.cooloff decides by how
+    the newest room ended, and gives way to the cause rules: what the audit READ the room to have left, `cause_step`). The owner's levers re-admit
+    it: a `cleared_on:` first seen on or after the dispatch, or an edit of what the room is briefed with (`editsig`: a brief hash no rig writer registered).
+    A file mtime is not a lever - a MEGA sync or the rig's own split commit touches the file too, and that would re-send in a loop."""
+    sent = time.time() - ago_h * 3600.0
+    cleared = _taskstate.cleared_used_of(project, task, row)
+    if cleared is not None and cleared >= sent:
+        return ""
+    if _taskstate.owner_edit_at(project, task) >= sent:
+        return ""                                                  # the owner changed the brief since: it starts fresh
+    rooms = _parked.task_rooms(_taskstate.run_read("rows"), project, task)
+    # the newest room that said how it ended: an heir that left nothing behind (no outcome, no review) would otherwise read as
+    # "unknown" and hide the verdict of the room it inherited from (kontrl-e2e-61-s0, 2026-10-12: four rooms, the last one empty)
+    said = [r for r in rooms if r.get("outcome") or r.get("review_verdict")]
+    room = (said or rooms or [None])[-1]
+    released = False
+    verdict = (judged or {}).get(task) or {}
+    if rooms and verdict.get("cid") and str(rooms[-1].get("_cid") or "")[:8] == str(verdict["cid"])[:8]:
+        step = _taskstate.cause_step(project, task, rooms[-1], verdict)
+        if step["action"] == _cause.OWNER:         # the owner decides (a park, or a merge refused for a reason that is theirs): no new room meanwhile
+            return ("parked for the owner (%s): %s" % (step["park_kind"], step["why"])) if step["park_kind"] else (
+                "waits for the owner's merge decision: %s" % step["why"])
+        if step["action"] == _cause.FIX_ROUND:       # the room's own fix round comes first: a hold - unless that round will never start (then the cause rules go on)
+            if _rooms.fix_round_will_start(project, task, rooms[-1]):
+                return _cooloff.FIX_FIRST
+            released = True
+        released = released or step["action"] in (_cause.NEXT_RUNG, _cause.RETRY_RUNG) or verdict.get("kind") == "superseded"
+    bad = False
+    if room and str(room.get("outcome") or "") != "done":
+        try:
+            bad = _rooms.room_ended_badly(project, room)[0]
+        except Exception:                                          # noqa: BLE001 - unread: not judged bad
+            bad = False
+    startable = True
+    if room and not released and _cause.gate_of(room) in (_cause.RED, _cause.NAMED_TEST_MISSING):
+        startable = _rooms.fix_round_will_start(project, task, rooms[-1] if rooms else room)
+    return _cooloff.cooloff_hold(room, ago_h, base_broken=bool(_parked.read_base_broken(_knobs.GOAL_DIR, project)),
+                                 base_red=bool(_parked.read_base_red(_knobs.GOAL_DIR, project)), bad_start=bad,
+                                 full_h=_knobs.TASK_COOLOFF_H, partial_h=_knobs.TASK_COOLOFF_PARTIAL_H, released=released, fix_startable=startable)
+
+
+def judge_task(project, row, audit, recent, state, holding=None):
+    """(True, "", "") if a machine may pick this task, else (False, the sentence that says why not, a
+    category).
+
+    `holding`: rig-autodispatch-2026-09-27-a-project-can-run-rooms-in-parallel - the other rooms already
+    working in this project (each `{"cid": ..., "branch": ...}`), when `project_usable()` has already
+    said the project's own limit and parallel-safe flag allow one more. Empty (the default, and every
+    project at the default limit of 1) means this check never runs at all - unchanged from today.
+
+    The category is one of "held" (a busy/cooling-off state that clears on its own - a room already on
+    the task, a project busy or in cool-off), "audit" (room-outcome-audit marked it and nobody has cleared
+    that mark), or "other" (everything else: the file's own shape, a dependency, a policy). It exists so
+    run() can report the shape of the pool rather than just its size - see
+    docs/TASKS/proposed/rig-autodispatch-2026-09-21-the-eligible-pool-only-ever-shrinks.md, which measured
+    that the eligible set only ever shrank and there was no way even to see it happening.
+
+    Ordered cheapest-and-most-decisive first so the printed reason is the most useful one."""
+    task = row["id"]
+
+    room_row = row.get("room") or {}
+    if _rooms.room_still_holds(room_row, str(row.get("recommended_cid") or "")):
+        return False, "room %s is on it" % (str(room_row.get("cid") or room_row.get("room_id") or "")[:8]
+                                            or "?"), "held"
+
+    # The owner's turn, not a room's: a parked task (a failing branch is not handed on) and a branch already green, reviewed and
+    # unmerged. Both cost rooms and tokens for nothing (2026-10-06: 538M prompt tokens in 48 h, no merge).
+    owner = _taskstate.task_owner_hold(project, task, row)
+    if owner:
+        return False, owner, "other"
+
+    # Retry by cause, not by timer (docs/research/2026-10-15): a room that ended and left the task file alone is read by room-outcome-audit, and what
+    # happens next is `cause.decide_end`'s. The only mark that still holds a task is `unknown` - what the room left cannot be read yet, so it is read
+    # again every pass and the owner is asked after a day it could have been read (`unread` park). An `empty` mark holds nothing: the retry is the next
+    # rung, the owner after a second empty (parks and caps are `parked.owner_hold`'s, above); `committed` and `superseded` leave no mark at all.
+    seen = ((audit or {}).get("marks") or {}).get(task)
+    park = (_taskstate.run_read("parks") or {}).get("%s/%s" % (project, task)) or {}
+    unread_lifted = park.get("kind") == _cause.PARK_UNREAD and str(park.get("cid") or "") == str(seen and seen["cid"] or "")[:8]
+    if seen and seen["kind"] == "unknown" and not unread_lifted:           # an `unread` park of THIS room that `owner_hold` no longer holds was lifted by the owner: it stays lifted
+        return False, ("what room %s left cannot be read yet (the bridge's look at its tree is not recorded or unreadable) - it is read again every pass"
+                       % (seen["cid"][:8] or "?")), "audit"
+    if seen and seen["kind"] == "empty":
+        # an empty room: one retry on the next rung - or the owner (a second empty, the top rung, the same links on both lanes): written as a park and held now
+        rooms = _parked.task_rooms(_taskstate.run_read("rows"), project, task)
+        step = _taskstate.cause_step(project, task, rooms[-1] if rooms else {}, ((audit or {}).get("judged") or {}).get(task) or {"cid": seen["cid"], "kind": "empty"})
+        if step["action"] == _cause.OWNER and step["park_kind"]:
+            return False, "parked for the owner (%s): %s" % (step["park_kind"], step["why"]), "other"
+
+    # `deferred`: the newest room has ended and room-outcome-audit has not read it yet (the bridge's look at its tree comes first) - no new room on a branch
+    # whose look is pending, bounded by LOOK_GRACE_S after the room ended (then the audit reads it `unknown`)
+    room_row = row.get("room") or {}
+    if str(room_row.get("status") or "") == "finished" and not room_row.get("merged") and room_row.get("cid"):
+        judged_cid = str((((audit or {}).get("judged") or {}).get(task) or {}).get("cid") or "")[:8]
+        last = room_row.get("last_step")           # the room's last AGENT step: `updated` is bumped by the rig's own tag writes
+        ended_at = last if last is not None else _places.epoch(room_row.get("updated"))
+        if judged_cid != str(room_row["cid"])[:8] and ended_at and time.time() - ended_at < _cause.LOOK_GRACE_S:
+            return False, ("the bridge has not yet looked at what room %s left - room-outcome-audit reads it after that look" % str(room_row["cid"])[:8]), "held"
+
+    if task in recent and not _taskstate.ladder_split_why(project, task, row):
+        # a task whose ladder ended in `split` is cut into stages by pick_after_split, not made to wait out a cool-off (its rooms
+        # were rejected or cut by design: a fresh room is not what comes next)
+        why = same_task_cooloff(project, task, recent[task], row, (audit or {}).get("judged"))
+        if why:
+            return False, why, "held"
+
+    refusal = _branches.holding_overlap(project, task, holding)
+    if refusal:
+        return False, refusal, "held"
+
+    if row.get("boxes") and not row.get("todo"):
+        return False, "every box in the file is ticked - it wants a verdict, not a room", "other"
+
+    if int(row.get("words") or 0) > _knobs.MAX_WORDS:
+        return False, ("%d words - a survey, not a unit of work; it wants splitting first"
+                       % row["words"]), "other"
+
+    severity = str(row.get("severity") or "")
+    if not _taskfile.severity(severity):
+        return False, "severity is %r, which this does not know how to rank" % severity, "other"
+
+    path = os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS", task + ".md")
+    fields, text = _taskstate.front_matter(path)
+    if fields is None:
+        return False, "the file has no front matter this can read", "other"
+
+    blocked = _parked.file_hold(fields, parent_done=_taskfile.parent_in_done(os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS"), fields, task))
+    if blocked:
+        return False, blocked, "other"
+
+    if not fields.get("acceptance"):
+        return False, "no acceptance criterion - a room would have no way to know it had finished", "other"
+
+    person = _taskfile.person_hold(fields, text)
+    if person:
+        return False, person, "other"
+
+    for dep in re.findall(r"[a-z0-9][a-z0-9\-]{6,}", fields.get("depends_on") or ""):
+        if os.path.exists(os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS", dep + ".md")):
+            if _parked.carried_room(_taskstate.run_read("rows"), project, dep, _knobs.PROJECTS_ROOT):
+                continue                  # its stage-0 room is approved and carried: nothing to wait for (the last stage merges its head, review-server `carried_base`)
+            return False, "it waits for %s, which is still open" % dep, "other"
+
+    # The static half of the check rule (can it be measured at all): no ServerKit run here, this runs for every open
+    # task. The run on the base is `check_on_base`, for the one task about to be dispatched.
+    code, why, mark = check_verdict(project, text, state, run=False, task=task)
+    if code:
+        return False, why, "other"
+    row["_check_mark"] = mark
+    return True, "", ""
+
+
+def check_verdict(project, text, state, run, task="?"):
+    """(code, sentence, mark) from rigcore.onbase for a task file's text: "" code when nothing holds it. `mark` is
+    `regression` for a bare suite or build, which is green on the base by nature and shown as regression only."""
+    if _optional.rig_onbase is None or not text:
+        return "", "", ""
+    try:
+        # a whole e2e measurement takes 10-16 min and this unit ends at 420 s: it runs as a job (`rigcore.common.measurejob`), the task is held
+        # as "measuring on base" until a later tick reads the result
+        got = _optional.rig_onbase.dispatch_verdict(project, os.path.join(_knobs.PROJECTS_ROOT, project), text,
+                                          state.setdefault("check_base", {}), run, jobs=_knobs.MEASURE_JOBS)
+        if got[0] == "check_base_unrunnable":
+            _parked.note_base_red(_knobs.GOAL_DIR, project, got[1])           # the bridge reads it: that red line is the base's, not a room's
+        return got
+    except Exception as error:                                         # noqa: BLE001 - a guard that cannot read says nothing
+        _explain.say_line("  check rule: %s/%s not judged (%s)" % (project, task, str(error)[:100]))
+        return "", "", ""
+
+
+BASE_BROKEN_RECHECK_S = 600         # a held project's base is measured again after this long (one suite run, within the tick's budget)
+
+
+def base_broken_hold(project):
+    """The sentence that holds `project` while its base does not LOAD its suite (the gate measured it and noted it: `parked.note_base_broken`),
+    else "". A room cannot be measured against such a base - every run dies before its first test - and cannot be told to repair
+    it (out of scope), so no new room is opened until a measurement of the base loads again; the note is then forgotten."""
+    entry = _parked.read_base_broken(_knobs.GOAL_DIR, project)
+    if not entry:
+        return ""
+    if _optional.rig_onbase is not None and time.time() - float(entry.get("at") or 0) >= BASE_BROKEN_RECHECK_S:
+        try:
+            run_state, broken = _optional.rig_onbase.recheck_broken(project, entry.get("runner") or "")
+        except Exception as error:                                     # noqa: BLE001 - a guard that cannot read keeps its hold
+            _explain.say_line("  base check: %s not re-measured (%s)" % (project, str(error)[:100]))
+            run_state, broken = None, ""
+        if run_state in ("green", "red") and not broken:
+            _parked.clear_base_broken(_knobs.GOAL_DIR, project)
+            _explain.say_line("  %s: its base loads its suite again - the hold is lifted" % project)
+            return ""
+        if run_state is not None:
+            _parked.note_base_broken(_knobs.GOAL_DIR, project, entry.get("head") or "", broken or entry.get("line") or "", entry.get("runner") or "")
+            entry = _parked.read_base_broken(_knobs.GOAL_DIR, project) or entry
+    return ("its base is broken (%s): every run there dies before its first test, so no room is opened until the base loads its suite again"
+            % str(entry.get("line") or "no detail")[:160])
+
+
+def canon_dirty_hold(project):
+    """The sentence that holds `project` for this pass while its canonical tree's index differs from HEAD (`git diff --cached --quiet
+    HEAD` exits 1), else "". Never legitimate - a room's `git checkout` was cut short and left stale files staged (2026-10-14) - and
+    a room opened there would be cut from, and measured against, that. Asked afresh every pass, so the hold ends the moment the index
+    equals HEAD; nothing resets the tree, and the person is told by `shared-checkout-write-watch`. Any other non-zero exit is a git
+    error, not a staged index: one line in the log and the project is read as before. Unstaged edits and new files are not staged."""
+    folder = os.path.join(_knobs.PROJECTS_ROOT, project)
+    if not os.path.exists(os.path.join(folder, ".git")):
+        return ""
+    try:
+        code = subprocess.run(["git", "-c", "safe.directory=" + folder, "-C", folder, "diff", "--cached", "--quiet", "HEAD"],
+                              capture_output=True, text=True, timeout=60).returncode
+    except Exception as error:                                         # noqa: BLE001 - a read that fails holds nothing
+        _explain.say_line("  canonical index: %s not read (%s)" % (project, str(error)[:100]))
+        return ""
+    if code not in (0, 1):
+        _explain.say_line("  canonical index: %s not read (git diff --cached exited %d) - not held" % (project, code))
+        return ""
+    if code == 0:
+        return ""
+    return ("its canonical tree has staged changes that HEAD does not: no room is opened until the index equals HEAD again "
+            "- a person resets it")
+
+
+def report_rig_gap(state, gap, task=""):
+    """Record a rig capability gap once per (project, verb) in `state["rig_gaps"]` and tell the RIG topic once (a stable
+    `kind`, so every later task and pass folds onto the same notice). A gap whose verb the rig can run now is dropped."""
+    store = state.setdefault("rig_gaps", {})
+    for key in [k for k, g in store.items() if not _optional.rig_measure.gap_open(g)]:
+        del store[key]
+    key = "%s|%s" % (gap["project"], gap["verb"])
+    if key not in store:
+        store[key] = dict(gap, since=time.time(), first_task=task)
+    _explain.tell("*rig gap: %s.* Tasks of that project whose check needs it are held until the rig can (the hold clears by itself); "
+         "this is the rig's problem, not the task's. First seen on %s." % (_optional.rig_measure.gap_sentence(gap), task or "?"),
+         urgent=True, kind="rig-gap-%s-%s" % (gap["project"], gap["verb"]), state=state, every_h=24 * 365)
+
+
+def check_on_base(entry, state, live):
+    """True when the task about to be dispatched may go. One ServerKit run on the base when its check names a test
+    that already exists (cached per base commit); a hold goes to the panel's held list like every other one, and the
+    task leaves this pass's eligible list. `live` False (a dry run) asks no run."""
+    _key, project, row = entry
+    path = os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS", row["id"] + ".md")
+    _fields, text = _taskstate.front_matter(path)
+    code, why, _mark = check_verdict(project, text, state, run=live, task=row["id"])
+    if live:
+        _legacy_dispatcher.write_state(state)       # the base run may have taken minutes: its answer is kept now, not at the end of a tick the unit may kill
+    if not code:
+        return True
+    if code == "check_holds_on_base" and live and _optional.rig_split is not None:
+        # the acceptance is a measurement and the base already gives it: the task is closed with the measured line, no room opened
+        sha, bad = _optional.rig_split.close_measured(os.path.join(_knobs.PROJECTS_ROOT, project), _knobs.PROJECTS_ROOT, row["id"], text,
+                                            why.split("(", 1)[-1].rstrip(")"), time.strftime("%Y-%m-%d", time.gmtime()))
+        why = "%s - %s" % (why, "closed (commit %s)" % sha[:8] if sha else "not closed: %s" % bad)
+    if code == "check_verb_refused" and _optional.rig_measure is not None and live:
+        gap = _optional.rig_measure.gap_of(_optional._checkplan.field(text, "check"), project)
+        if gap:
+            report_rig_gap(state, gap, row["id"])
+    _explain.say_line("  %s/%s: held before dispatch - %s" % (project, row["id"], why))
+    _explain._LAST.setdefault("held", []).append({"project": project, "why": why[:160], "category": "other", "code": _explain.hold_code(why),
+                                         "count": 1, "tasks": [row["id"]]})
+    _explain._LAST["eligible"] = [e for e in _explain._LAST.get("eligible") or [] if e.get("task") != row["id"]]
+    pool = _explain._LAST.get("pool")
+    if isinstance(pool, dict):
+        pool["eligible"] = max(0, int(pool.get("eligible") or 0) - 1)
+        pool["other"] = int(pool.get("other") or 0) + 1
+    return False
+
+
+def project_usable(project, busy_rooms, troubled_projects, state, policy=None):
+    """(True, "", "") when a machine may dispatch into this project at all, else (False, why, category) -
+    the category means what it means in judge_task()'s own docstring.
+
+    rig-autodispatch-2026-09-27-a-project-can-run-rooms-in-parallel: `busy_rooms` is no longer one room
+    holding the project shut - it is `{project: [{"cid", "branch"}, ...]}`, a count against that
+    project's own limit (1-3, default 1, set on /tasks). A limit above 1 only ever applies once the
+    project is also marked parallel-safe. Whether a *candidate* task may still go in under that limit is
+    answered per task, by judge_task()'s own overlap check, because it depends on which files the task
+    names, not on the project alone - this function only says "usable, and here is who else is there"."""
+    if project in _knobs.DENY_PROJECTS:
+        return (False, "this rig's own repository - a room here rewrites the rig, which a person starts",
+                "other")
+    taken = _holds.active(_knobs.GOAL_DIR, project, _holds.PROJECT)       # "project held by <who> until HH:MM UTC - <why>": the owner stopped the project (`common.holds`)
+    if taken:                          # English like every sentence here (`hold_code` matches its text); the gates and the panel word the same hold in the language in effect
+        until = "released" if _holds.is_indefinite(taken) else "%s UTC" % _holds.until_text(taken)       # an indefinite pause (the owner's "until I resume") has no end of its own
+        return False, "project held by %s until %s%s" % (taken.get("who") or "?", until, " - " + taken["why"] if taken.get("why") else ""), "held"
+    holding = busy_rooms.get(project) or []
+    policy = _settings.projects() if policy is None else policy
+    if [h for h in holding if not h.get("reviewer")]:
+        # rigcore.common.places.admit counts a task's attempts (a paused room and its heir) as one place and decides
+        # against the limit - the same rule the dispatch endpoint, the panel's resumes and the bridge's fix rounds use.
+        # The sentence names one room per place, so the panel's "N of limit" is the number of places, never of rooms.
+        # `max_running=None`: this asks about the project only; the lanes are counted once, below, by the same function.
+        limit, safe = _places.parallel_of(policy.get(project))
+        refusal = _places.admit(_rooms.place_rows({project: holding}), [project], "", policy, None)
+        if refusal and refusal["code"] == "limit":
+            return False, "room(s) %s working there (limit %d)" % (_places.named(refusal), limit), "held"
+        if refusal:
+            return False, "room(s) %s working there (not marked parallel-safe)" % _places.named(refusal), "held"
+        # under the limit and parallel-safe: judge_task() still has to clear each candidate task's own
+        # evidence paths against `holding`'s branches before it is actually eligible.
+    if project in troubled_projects:
+        hold = troubled_projects[project]
+        return False, ("room %s there ended in error and may still be recovered by the rig; it stops holding the project in "
+                       "%.1f h (rigcore.common.stale), after which its task is a card for a person"
+                       % (hold["cid"], hold["left"])), "held"
+    backoff = (state.get("project_backoff") or {}).get(project) or {}
+    minutes = float(backoff.get("minutes") or 0)
+    since = float(backoff.get("at") or 0)
+    if since and minutes and (time.time() - since) < minutes * 60:
+        return False, ("a dispatch there was project-caused-refused %.1f h ago, backed off %.0f min "
+                       "(step %d of escalating 30/60/120/240, capped %.0f h) - %.0f min left"
+                       % ((time.time() - since) / 3600.0, minutes, int(backoff.get("level") or 0),
+                          _knobs.PROJECT_BACKOFF_CAP_H, minutes - (time.time() - since) / 60.0)), "held"
+    broken_base = base_broken_hold(project)
+    if broken_base:
+        return False, broken_base, "held"
+    dirty_canon = canon_dirty_hold(project)
+    if dirty_canon:
+        return False, dirty_canon, "held"
+    folder = os.path.join(_knobs.PROJECTS_ROOT, project)
+    if not os.path.isdir(os.path.join(folder, ".git")):
+        return False, "not a git repository, so a room cannot get its own branch", "other"
+    try:
+        done = subprocess.run(["git", "-c", "safe.directory=" + folder, "-C", folder,
+                               "rev-parse", "--verify", "--quiet", "HEAD"],
+                              capture_output=True, text=True, timeout=30)
+    except Exception as error:                                         # noqa: BLE001
+        return False, "git will not answer here (%s)" % str(error)[:80], "other"
+    if done.returncode != 0:
+        return False, "no commit to branch from - a room needs its own worktree", "other"
+    # Owner projects only: a project nobody listed is `off` (rigcore.common.settings, `project.level`), and rooms are not opened in
+    # it by themselves. components/poster-gen got 8 rooms nobody asked for while the default was `auto-review`.
+    if _settings.dispatch_level(project, policy) == "off":
+        return False, "automation is off for it (project.level) - only a person starts a room here", "other"
+    return True, "", ""
+
+
+def project_priority(project):
+    """The owner's development priority of a project (settings.json `projects`), 0 when none: higher is dispatched first."""
+    return _places.priority_of(_settings.projects().get(project))
+
+
+def rank(project, row):
+    """Sort key, smallest first: the project's development priority (higher first, negated; the owner's setting, 0 when none),
+    then how bad it is, how checkable its acceptance tends to be, how long it has waited. Age last and negated, so that among
+    equals the oldest task goes first. A project below another is reached only when the pick loop finds nothing dispatchable
+    above it: a held, full or backed-off project never reaches the candidates, so its priority holds nothing back."""
+    return (-project_priority(project),
+            _taskfile.severity_rank(row.get("severity"), 9),
+            _taskfile.SOURCE_RANK.get(str(row.get("source") or ""), 5),
+            -float(row.get("age") or 0))
+
+
+__all__ = ['BASE_BROKEN_RECHECK_S', 'base_broken_hold', 'canon_dirty_hold', 'check_on_base', 'check_verdict', 'judge_task', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']

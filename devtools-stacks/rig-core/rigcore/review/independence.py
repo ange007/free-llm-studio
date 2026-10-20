@@ -1,0 +1,445 @@
+"""`rigcore.review.independence` - which lane reviews a room, chosen by the model that served the author.
+
+rig-bridge-2026-10-03-the-reviewer-is-the-authors-model, s1. A review is worth something when the reviewer
+is independent of the author and at least as capable. The old rotation compared lane-name families and
+skipped the check when either side was unknown, so 57% of review calls were served by the model that also
+wrote the work (nemotron-3-super, agentic 11.2).
+
+Rule (`choose_reviewer_lane`): among the free lanes the gateway answers for, a lane is eligible when its head
+model is not the author's served model and its rating (the quality index's `agentic`, else `overall`) is known
+and is at least the author's. Eligible lanes rank by rating, then by "not used by this task yet", then by pool
+order. An unknown author model or an unrated head is never independent. With no eligible lane the best
+available one is used (a different model first, then the higher rating) and the round says why in `reason`
+("same-model review" when it is the author's own model).
+"""
+import datetime
+import io
+import json
+import os
+import re
+import sys
+import urllib.parse
+import urllib.request
+
+from rigcore import common as _common
+import rigcore.common.config as _config
+import rigcore.common.ladder as _ladder
+from rigcore import gateway as _gateway
+from rigcore import records as _records
+from rigcore import room as _room
+
+# Free lanes a review may run on; a paid lane is never chosen for a review. `review-static` is last: it is a
+# one-shot completion, not an agent, and its head is unrated on the live gateway.
+REVIEW_POOL = ("lead", "strong", "reasoning", "review", "plan", "code", "review-static")
+# rig-model-2026-10-04-a-presiding-service-for-planning-and-review: the presiding lane. A candidate like the
+# others (its head model is the head of the lane, rated and compared the same way), with two differences: it is
+# a single-shot lane, so only the one-completion review may run on it (an agent room's key is refused by the
+# gateway, see `AGENT_POOL`); and it is allowed to be paid - the owner chose it - while every other lane here
+# is free. Among lanes that are independent and at least as capable, `lead` is preferred.
+LEAD_LANE = "lead"
+AGENT_POOL = tuple(lane for lane in REVIEW_POOL if lane not in (LEAD_LANE, "review-static"))
+QUALITY_INDEX_PATHS = tuple(p for p in (os.environ.get("RIG_QUALITY_INDEX", ""),
+                                        "/quality-index.json",    # the bridge container's mount
+                                        "/mnt/mega/free-llm/devtools-stacks/litellm/quality-index.json",
+                                        "/var/lib/review-server/quality-index.json",
+                                        "/etc/litellm/quality-index.json") if p)
+SAME_MODEL = "same-model review"
+INDEPENDENT = "independent"
+MIN_PREFIX = 8          # a shorter name is not allowed to match a longer one by prefix
+SIZE_TAIL = re.compile(r"^\d+(?:\.\d+)?[bm]")
+
+
+def model_key(model):
+    """The comparable part of a model name, the way `quality-index-build` keys its index: letters, digits and dots."""
+    text = str(model or "").lower().replace("+", "plus").split("/")[-1]
+    text = re.sub(r":free$|-latest$|-instruct$|-it$", "", text)
+    return re.sub(r"[^a-z0-9.]", "", text)
+
+
+def load_ratings(paths=None):
+    """The quality index as a dict, from the first readable path; {} when none is readable (nothing is rated)."""
+    for path in (paths if paths is not None else QUALITY_INDEX_PATHS):
+        try:
+            with io.open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data:
+            return data
+    return {}
+
+
+def _entry(model, index):
+    key = model_key(model)
+    if not key or not index:
+        return key, None
+    for cand in (key, key.replace(".", "")):
+        if isinstance(index.get(cand), dict):
+            return cand, index[cand]
+    # One name may extend the other only by a parameter size ("nemotron3super" / "nemotron3super120ba12b"); a
+    # version tail ("lagunaxs2.1" against "lagunaxs2") is a different model and does not match.
+    best = None
+    for name, value in index.items():
+        if not isinstance(value, dict):
+            continue
+        short, long_ = (name, key) if key.startswith(name) else (key, name) if name.startswith(key) else ("", "")
+        if len(short) >= MIN_PREFIX and SIZE_TAIL.match(long_[len(short):]):
+            if best is None or len(long_) - len(short) < best[0]:
+                best = (len(long_) - len(short), name)
+    return (best[1], index[best[1]]) if best else (key, None)
+
+
+# A serving variant is the same weights under another label: a quantisation tail never makes a different model.
+VARIANT_TAIL = re.compile(r"(?:fp\d+|bf16|int\d+|awq|gptq)$")
+
+
+def canonical(model, index):
+    """The identity two model strings are compared by. The index key when one matches, else the model's own key,
+    then made lane- and spelling-proof: dots dropped (the index lists "glm5.3flash" and "glm53flash" for one model,
+    so the name a lane head carries and the name the spend log carries must not decide independence) and a
+    quantisation tail removed. The same served model on another lane therefore has the same identity."""
+    key = _entry(model, index)[0].replace(".", "")
+    return VARIANT_TAIL.sub("", key) or key
+
+
+def rating_of(model, index):
+    """The model's `agentic` rating, else its `overall`, else None (unknown)."""
+    entry = _entry(model, index)[1] or {}
+    for field in ("agentic", "overall"):
+        try:
+            value = entry.get(field)
+            if value is not None:
+                return float(value)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _head_row(tiers, lane):
+    """The row of the deployment that heads `lane` (highest weight, first listed on a tie), or None when the gateway has
+    no such lane or marks it unavailable."""
+    best, best_w = None, None
+    for row in (tiers or []):
+        if str(row.get("alias") or "") != lane or str(row.get("state") or "ok").lower() not in ("ok", "slow", ""):
+            continue
+        try:
+            weight = float(row.get("weight")) if row.get("weight") is not None else 1.0
+        except (TypeError, ValueError):
+            weight = 1.0
+        if best_w is None or weight > best_w:
+            best, best_w = row, weight
+    return best
+
+
+def lane_head(tiers, lane):
+    """The model that heads `lane`, or "" when the gateway has no such lane or marks it unavailable."""
+    row = _head_row(tiers, lane)
+    return str(row.get("model") or "") if row else ""
+
+
+def _paid(tiers, lane):
+    """Whether the lane's HEAD is paid. 'Any deployment paid' dropped a whole free-headed lane because one rung of it
+    could cost money (rig-review-2026-10-10-the-reviewer-is-still-the-authors-model): the head is what answers."""
+    row = _head_row(tiers, lane)
+    return bool(row and row.get("paid"))
+
+
+def _other_lanes(tiers, pool):
+    """Gateway lanes outside `pool`, in gateway order: a lane's own name, never a `-fbN` link of another."""
+    seen = []
+    for row in (tiers or []):
+        alias = str(row.get("alias") or "")
+        if alias and alias not in pool and alias not in seen and _ladder.base_lane(alias) == alias:
+            seen.append(alias)
+    return seen
+
+
+def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, last="", rotate=False, exclude=(), also_authors=()):
+    """The review lane for a task whose author was served `author_model`: a dict with `lane`, `model`, `rating`,
+    `author_model`, `author_rating`, `same_model` and `reason` (INDEPENDENT, SAME_MODEL, "lower-rated reviewer", "unrated reviewer",
+    "author model unknown" or "no lane answered"). `exclude` lists models that must not review this round (a reviewer
+    that gave no verdict): a lane headed by one of them, under any lane name, is not a candidate. `also_authors` are the
+    other models that served a real share of the reviewed turns: each counts as the author's own model, and the reviewer
+    must rate at least as high as the best of them. Pure: no I/O."""
+    author_key = canonical(author_model, index) if author_model else ""
+    author_keys = {author_key} | {canonical(m, index) for m in (also_authors or ()) if m} if author_key else set()
+    rates = [r for r in (rating_of(m, index) for m in ([author_model] + list(also_authors or ())) if m) if r is not None]
+    author_rate = max(rates) if rates else None
+    used = set(used or ())
+    barred = {canonical(m, index) for m in (exclude or ()) if m}
+    cands = []
+
+    def add(lane, order):
+        head = lane_head(tiers, lane)
+        if not head or (_paid(tiers, lane) and lane != LEAD_LANE):
+            return
+        key, rate = canonical(head, index), rating_of(head, index)
+        if key in barred:
+            return
+        same = key in author_keys
+        eligible = bool(author_key) and not same and rate is not None \
+            and (author_rate is None or rate >= author_rate)
+        cands.append({"lane": lane, "model": head, "rating": rate, "same": same, "eligible": eligible,
+                      "rank": (eligible, eligible and lane == LEAD_LANE, rate if rate is not None else -1.0,
+                               lane not in used, -order)})
+
+    for order, lane in enumerate(pool):
+        add(lane, order)
+    # 3 rounds judged by their author's own model (b2316f73, a3e0ad89, a1f3492c): every pool lane was headed by it.
+    # Another lane the gateway serves is better than the author reading its own work, so with no pool lane
+    # that differs, the other gateway lanes join - after the pool, so they never outrank a pool lane.
+    if author_key and cands and all(c["same"] for c in cands):
+        for order, lane in enumerate(_other_lanes(tiers, pool), start=len(pool)):
+            add(lane, order)
+    out = {"author_model": author_model or "", "author_rating": author_rate}
+    if not cands:
+        out.update(lane="review", model="", rating=None, same_model=False, reason="no lane answered")
+        return out
+    # An eligible lane always outranks the others; with none, a different model beats the author's own.
+    pick = max(cands, key=lambda c: c["rank"] if c["eligible"] else (False, not c["same"]) + c["rank"][1:])
+    # One lane decides a task's review: the lane that judged the previous round judges this one too, so rounds do
+    # not overrule each other (dd910a25: review-static ok, strong ok, lead two blockers). Not when it is the
+    # author's own model, and not when the caller asks for a different, independent reviewer (`rotate`).
+    keep = next((c for c in cands if last and c["lane"] == last and not c["same"]), None) if not rotate else None
+    # Stickiness respects eligibility: a lane that is not independent-and-rated does not hold the seat against one
+    # that is.
+    if keep and (keep["eligible"] or not pick["eligible"]):
+        pick = keep
+    if pick["eligible"]:
+        reason = INDEPENDENT
+    elif pick["same"]:
+        reason = SAME_MODEL
+    elif not author_key:
+        reason = "author model unknown"
+    else:
+        reason = "unrated reviewer" if pick["rating"] is None else "lower-rated reviewer"
+    out.update(lane=pick["lane"], model=pick["model"], rating=pick["rating"], same_model=pick["same"], reason=reason)
+    return out
+
+
+# ------------------------------------------------------------------------------------- the served model
+
+
+def dominant_model(counts):
+    """(model, share) of the most-called model in {model: calls}, or ("", 0.0)."""
+    total = sum(int(v) for v in (counts or {}).values())
+    if not total:
+        return "", 0.0
+    model = max(counts, key=lambda m: int(counts[m]))
+    return str(model), int(counts[model]) / float(total)
+
+
+def spend_epoch(stamp):
+    """Epoch seconds of a spend-log `startTime` (ISO, "Z" or an offset, naive = UTC) or a number; None when unreadable."""
+    if isinstance(stamp, (int, float)):
+        return float(stamp)
+    text = str(stamp or "").strip().replace("Z", "+00:00")
+    try:
+        when = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when.timestamp()
+
+
+def served_counts(rows, since=None, until=None):
+    """{served model: successful calls} from spend rows as `room-failures.fetch_spend` shapes them (`served`, `ok`, `t`).
+    With `since` and/or `until` (epoch seconds) only the calls inside that window count; a row with no readable time never does."""
+    out = {}
+    for row in (rows or []):
+        model = str(row.get("served") or "")
+        if not model or not row.get("ok", True):
+            continue
+        if since is not None or until is not None:
+            when = spend_epoch(row.get("t"))
+            if when is None or (since is not None and when <= since) or (until is not None and when > until):
+                continue
+        out[model] = out.get(model, 0) + 1
+    return out
+
+
+def shares_of(counts):
+    """{model: share of the calls}, most-called first; {} for no calls."""
+    total = sum(int(v) for v in (counts or {}).values())
+    return {m: round(int(c) / float(total), 3) for m, c in sorted(counts.items(), key=lambda kv: -int(kv[1]))} if total else {}
+
+
+def last_round_at(row):
+    """When the previous review round landed (epoch), or None for a task's first round. A void round reviewed nothing,
+    so it does not close the window."""
+    stamps = [spend_epoch(h.get("at")) for h in ((row or {}).get("review_rounds_history") or [])
+              if isinstance(h, dict) and not h.get("void")]
+    stamps = [s for s in stamps if s is not None]
+    return max(stamps) if stamps else None
+
+
+def fetch_spend_rows(alias, days=3, call=None):
+    """The room's spend rows by key alias through the management route `room-failures` uses; None when the host
+    has no `room_keys` or the gateway does not answer. `call` replaces `room_keys.call` in tests."""
+    if not alias:
+        return None
+    if call is None:
+        for path in ("/usr/local/lib/free-llm", "/usr/local/lib"):
+            if path not in sys.path:
+                sys.path.append(path)
+        try:
+            import room_keys                                      # noqa: PLC0415
+        except Exception:                                         # noqa: BLE001 - the bridge container has none
+            return None
+        call = room_keys.call
+    end = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
+    start = end - datetime.timedelta(days=days + 1)
+    rows, page = [], 1
+    while page <= 10:
+        query = ("/spend/logs/v2?start_date=%s&end_date=%s&page=%d&page_size=1000&key_alias=%s"
+                 % (urllib.parse.quote(start.strftime("%Y-%m-%d %H:%M:%S")),
+                    urllib.parse.quote(end.strftime("%Y-%m-%d %H:%M:%S")), page, urllib.parse.quote(alias)))
+        try:
+            got = call(query, timeout=60)
+        except Exception:                                         # noqa: BLE001
+            return rows or None
+        for row in got.get("data") or []:
+            meta = row.get("metadata") or {}
+            rows.append({"served": row.get("model") or "", "t": row.get("startTime"),
+                         "ok": str(meta.get("status") or "").lower() != "failure"})
+        if page >= int(got.get("total_pages") or 1):
+            break
+        page += 1
+    return rows
+
+
+def room_served_rows(cid, row, days=3, call=None):
+    """What the panel's `/api/room-served` answers for room `cid`: its spend rows, trimmed to `served`, `t` and `ok`; None when the
+    key alias is unknown here or the gateway does not answer."""
+    rows = fetch_spend_rows(room_alias(cid, row), days=days, call=call)
+    return None if rows is None else [{"served": r["served"], "t": r["t"], "ok": r["ok"]} for r in rows]
+
+
+CID_OK = re.compile(r"^[0-9a-f-]{8,40}$")
+
+
+def room_served_answer(cid, days, snap_dir=None, call=None):
+    """`(payload, status)` for the panel route: `{"rows": [...]}` for a room with a record; 400 for a bad id, 404 for an unknown room,
+    502 when the gateway did not answer. Read-only; the alias is derived from the record, never taken from the caller."""
+    cid = str(cid or "")
+    if not CID_OK.match(cid):
+        return {"rows": None, "error": "bad room id"}, 400
+    try:
+        days = max(1, min(int(days), 30))
+    except (TypeError, ValueError):
+        days = 3
+    row = _records.peek_goal(cid, snap_dir)
+    if not row:
+        return {"rows": None, "error": "no such room"}, 404
+    rows = room_served_rows(cid, row, days=days, call=call)
+    return ({"rows": rows}, 200) if rows is not None else ({"rows": None, "error": "the gateway gave no rows"}, 502)
+
+
+def fetch_spend_rows_via_panel(cid, days=3, get=None):
+    """The room's spend rows from the panel (`/api/room-served`), for a process that cannot read the spend log itself: the
+    bridge container holds no management key (its own key is refused `/spend/logs`), so every review pick made there fell back to the
+    lane head. None with no panel, no answer or a refusal. `get(url, headers)` replaces the HTTP read in tests."""
+    base = str(_config.PANEL_BASE_URL or "").rstrip("/")
+    if not base or not cid:
+        return None
+    try:
+        token = io.open(_config.PANEL_TOKEN_FILE, encoding="utf-8").read().strip()
+    except OSError:
+        token = ""
+    url = "%s/api/room-served?%s" % (base, urllib.parse.urlencode({"cid": cid, "days": int(days)}))
+    headers = {"X-Panel-Token": token} if token else {}
+    try:
+        if get is None:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=45) as resp:
+                body = json.load(resp)
+        else:
+            body = get(url, headers)
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("review pick:", "the panel gave no spend rows: %s" % str(e)[:80])
+        return None
+    rows = body.get("rows") if isinstance(body, dict) else None
+    return rows if isinstance(rows, list) else None
+
+
+def spend_rows_for(cid, row, alias, days=3):
+    """The room's spend rows: read directly where the management key is, else through the panel."""
+    rows = fetch_spend_rows(alias, days=days) if alias else None
+    return rows if rows is not None else fetch_spend_rows_via_panel(cid, days=days)
+
+
+def room_alias(cid, row):
+    """The key alias a room's calls carry (`room-<cid8>-<task>`), or "" when `room_keys` is not importable."""
+    for path in ("/usr/local/lib/free-llm", "/usr/local/lib"):
+        if path not in sys.path:
+            sys.path.append(path)
+    try:
+        import room_keys                                          # noqa: PLC0415
+        return room_keys.alias_for(cid, str((row or {}).get("task") or ""))
+    except Exception:                                             # noqa: BLE001
+        return ""
+
+
+def author_served(cid, row, tiers, rows_fn=None, now=None):
+    """Who served the turns the reviewer is about to judge: `{"model", "source", "shares", "calls"}`.
+
+    The turns are the room's successful calls since the previous review round landed (all of them for a first round):
+    a room switches models mid-run, so the whole-room dominant model labelled 20 of 27 rounds wrongly. `source` is
+    "spend" (that window), "spend, whole room" (the window had no call, so the head stands on earlier turns), "lane head"
+    (the spend log is not readable here: the head of the lane the room stands on) or "unknown". `shares` is
+    {served model: share of the window's calls}. `rows_fn(alias)` replaces the spend read in tests."""
+    now = now if now is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()
+    since = last_round_at(row)
+    try:
+        alias = room_alias(cid, row)
+        days = 3 if since is None else max(3, int((now - since) // 86400) + 2)
+        rows = rows_fn(alias) if rows_fn else spend_rows_for(cid, row, alias, days)
+        windowed = served_counts(rows, since=since, until=now) if since is not None else served_counts(rows)
+        for counts, source in ((windowed, "spend"), (served_counts(rows), "spend, whole room")):
+            model, _share = dominant_model(counts)
+            if model:
+                return {"model": model, "source": source, "shares": shares_of(counts), "calls": sum(counts.values())}
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("review pick:", "spend could not be read: %s" % str(e)[:80])
+    try:
+        lane = _ladder.base_lane(_room.conversation_model(cid))
+    except Exception:                                             # noqa: BLE001
+        lane = ""
+    head = lane_head(tiers, lane) if lane else ""
+    return {"model": head, "source": "lane head" if head else "unknown", "shares": {head: 1.0} if head else {}, "calls": 0}
+
+
+def author_model(cid, row, tiers, rows_fn=None):
+    """(model, source) of `author_served`: the model that served most of the reviewed turns, and where that was read."""
+    served = author_served(cid, row, tiers, rows_fn)
+    return served["model"], served["source"]
+
+
+AUTHOR_SHARE_MIN = 0.25     # a model that served at least this share of the reviewed turns counts as an author too
+
+
+def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_POOL):
+    """The reviewer choice for task `cid`, with the author's model and where it was read from (`author_source`),
+    and every model that served a real share of the reviewed turns (`author_shares`)."""
+    tiers = tiers if tiers is not None else _gateway.litellm_tiers()
+    index = index if index is not None else load_ratings()
+    served = author_served(cid, row, tiers, rows_fn)
+    model, source = served["model"], served["source"]
+    also = [m for m, share in served["shares"].items() if m != model and share >= AUTHOR_SHARE_MIN]
+    used = (row or {}).get("review_models") or ()
+    # `last` is the lane of the last LANDED round: `review_models` also carries a lane the watchdog retired as stuck,
+    # which must not be kept for the retry. A retry after a stuck reviewer sets `review_rotate` (`lifecycle`).
+    history = [h for h in ((row or {}).get("review_rounds_history") or []) if isinstance(h, dict)]
+    pick = choose_reviewer_lane(model, tiers, index, used=used, pool=pool,
+                                last=str(history[-1].get("model") or "") if history else "",
+                                rotate=bool((row or {}).get("review_rotate")),
+                                exclude=(row or {}).get("review_void_models") or (), also_authors=also)
+    pick["author_source"] = source
+    pick["author_shares"] = served["shares"]
+    pick["author_calls"] = served["calls"]
+    return pick
+
+
+__all__ = ["REVIEW_POOL", "AGENT_POOL", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of",
+           "lane_head", "choose_reviewer_lane", "dominant_model", "served_counts", "shares_of", "spend_epoch", "last_round_at",
+           "fetch_spend_rows", "fetch_spend_rows_via_panel", "room_served_answer", "room_served_rows", "spend_rows_for", "room_alias", "author_served", "author_model", "pick_for_task"]

@@ -1,0 +1,234 @@
+"""`rigcore.common.attempts` - what to do with a task after its rooms were rejected, decided by the EVIDENCE the rooms left (pure rules, no I/O,
+HOST_SAFE).
+
+Measured 2026-10-18 (14 days of goal records on CT 109): a room costs ~1700 calls / ~68 M tokens, and of the tasks that needed a second
+rejecting room almost none merged after the third - what they had in common was that the review kept raising the same finding in the next room. The ladder (`rigcore.common.ladder`) moves ONE room up the lanes; the caps
+(`cause.ATTEMPTS_PER_SIG`, `parked.MAX_REJECTED`) count rooms and say "edit the task file". This module reads the rooms of a task TOGETHER and
+answers, after `rooms.decide_after` (default 2) rooms the task's own reviews rejected:
+
+    escalate  the same finding came back in more than one room and no room ran above its own lane yet: the next room starts on the stronger
+              lane with those findings in its brief - once;
+    split     the findings are spread over many files (the task is too big for one room): it is cut into stages by the existing splitter
+              (`rigcore.split`, run by rig-autodispatch), a stage once more at most;
+    park      the same finding survived the stronger lane, or `MAX_FAILED` rooms were rejected: the owner is asked, with the findings that
+              repeat and the lanes that were tried - never the bare "edit the task file";
+    continue  not enough evidence yet: the next room opens (with the last findings in its brief, one lane up - `decision["lane"]`).
+
+Callers hand over `facts(row, own_rounds)` of each failed room (a goal record read down to what is compared); `decide_attempts` never touches a record.
+A room is a real attempt (`worked`) only when it did something: a reviewer, a duplicate, a room an infrastructure fault killed before its first
+step leave none of the marks.
+"""
+import calendar
+import re
+import time
+
+from rigcore import findings as _findings
+import rigcore.common.i18n as _i18n
+import rigcore.common.ladder as _ladder
+
+DECIDE_AFTER = 2             # failed rooms before the evidence is read (setting `rooms.decide_after`)
+MAX_FAILED = 3               # failed rooms with no way left: the owner (`parked.MAX_REJECTED`); `backstop` raises it with the setting
+SPREAD_FILES = 4             # findings over this many files: the task is bigger than one room
+SHARED_WORDS = 3             # two findings on one file are one issue when they share this many content words...
+SAME_SHARE = 0.5             # ...or this share of all the words either uses (Jaccard)
+NESTED_STAGES = 1            # only a whole task is cut: a stage is never cut again (the stage-0 carry would break)
+MINOR = ("minor", "nit", "info", "style")
+CONTINUE, ESCALATE, SPLIT, PARK = "continue", "escalate", "split", "park"
+RANK_WORK, RANK_STRONG, RANK_MONEY = 0, 1, 2
+_WORD = re.compile(r"[a-z0-9_]+")
+STOPWORDS = frozenset("the and for with that this from not are was were but has have its into when then than they them their there which what "
+                      "will would should could does did out any all can may only also each both more most other such via per use used uses using "
+                      "after before over under same here where while about because still being been make made".split())
+
+
+def decide_after():
+    """The setting `rooms.decide_after`, else the default. Read when asked: the dispatcher's tick and the bridge both come here."""
+    try:
+        import rigcore.common.settings as _settings          # at call time: a setting that cannot be read is the default
+        return max(2, int(_settings.get("rooms.decide_after")))
+    except Exception:                                         # noqa: BLE001
+        return DECIDE_AFTER
+
+
+def backstop(after=None):
+    """Failed rooms with no way left: `MAX_FAILED`, and always one more than the decision point (a higher `rooms.decide_after` must leave room
+    for the escalation and the continue step before the plain count parks the task)."""
+    return max(MAX_FAILED, (decide_after() if after is None else int(after)) + 1)
+
+
+def lane_rank(lane):
+    """0 for a work lane, 1 for the strong one (`strong`, or `reasoning` on a gateway without it), 2 for money (`last-chance`, the paid lane)."""
+    lane = _ladder.base_lane(lane)
+    if lane in (_ladder.LAST_CHANCE_LANE, _ladder.PAID_LANE):
+        return RANK_MONEY
+    return RANK_STRONG if lane in (_ladder.STRONG_LANE, _ladder.LEGACY_STRONG) else RANK_WORK
+
+
+def lanes_run(row):
+    """The lanes a room ran on, in the order the record says: its own lane first, then every lane it was switched onto. An heir is CARRIED its
+    predecessor's switches and fix rounds (`handover.CARRY_KEYS`): of those only entries dated after the heir was made are its own (`created`).
+    The ladder (`model_ladder`, `model_failures`) is not carried any more: an heir's is its own (`ladder.split_record`); a record made before
+    that, an heir holding the ladder it was carried, has no `ladder_history` and its ladder is not its own."""
+    row = row or {}
+    made = _made_epoch(row.get("created"))
+    heir = bool(row.get("inherit_of"))
+    mine = _ladder.split_record(row)[0]
+
+    def own(entry):
+        return isinstance(entry, dict) and (not heir or float(entry.get("at") or 0) > made)
+    ladder = mine.get("model_ladder") if isinstance(mine.get("model_ladder"), dict) else {}
+    out = [str(ladder.get("own") or "")]
+    out += [str(s.get("to") or "") for s in row.get("model_switches") or [] if own(s) and not s.get("failed")]
+    out += [str(h.get("lane") or "") for h in row.get("fix_rounds_history") or [] if own(h)]
+    out += [str(k) for k in (mine.get("model_failures") or {})]
+    seen, ordered = set(), []
+    for lane in out:
+        lane = _ladder.base_lane(lane)
+        if lane and lane not in seen:
+            seen.add(lane)
+            ordered.append(lane)
+    return ordered
+
+
+def worked(row, own_review=False):
+    """True when the room did something on the task (a real attempt): its own review, a recorded outcome, work the bridge checkpointed or found
+    left in the tree, a fix round, a test run of its head, or a calls ceiling that cut it. A room that was made and removed leaves none of these."""
+    row = row or {}
+    return bool(own_review or row.get("outcome") or row.get("ceiling_cut") or row.get("checkpoint_heads") or row.get("left_work_heads")
+                or row.get("fix_rounds_history") or row.get("test_head") or row.get("review_rounds"))
+
+
+def _normal_finding(finding):
+    where = " ".join(str(finding.get("where") or finding.get("file") or "").split())
+    what = " ".join(str(finding.get("what") or finding.get("text") or "").split())
+    return {"file": where.split(":")[0], "where": where, "what": what, "hash": _findings.finding_hash({"where": where, "what": what}),
+            "severity": str(finding.get("severity") or "").lower()}
+
+
+def _made_epoch(stamp):
+    try:
+        return float(stamp)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return float(calendar.timegm(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S")))
+    except ValueError:
+        return 0.0
+
+
+def facts(row, own_rounds=None, own_review=False):
+    """What `decide_attempts` compares of a failed room (a goal record): `{"cid", "findings", "lanes", "rank"}`. `findings` are the room's OWN
+    review's findings that block (a minor one is no ground for a decision): the rounds it was rejected in (`own_rounds`: the history entries
+    from after the room was made - an heir is carried its predecessor's), else the findings of its last verdict - but only when the room HAS a
+    review of its own (`own_review`): a room cut before its first review holds only what it was carried, which is the predecessor's evidence,
+    not a second room raising it."""
+    rounds = [h for h in (own_rounds or []) if isinstance(h, dict) and str(h.get("verdict") or "changes") in ("changes", "diagnosis")]
+    raw = [f for h in rounds for f in (h.get("findings") or [])] or (list((row or {}).get("review_findings") or []) if own_review else [])
+    found, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict) or not str(item.get("what") or item.get("text") or "").strip():
+            continue
+        item = _normal_finding(item)
+        if item["severity"] in MINOR or item["hash"] in seen:
+            continue
+        seen.add(item["hash"])
+        found.append(item)
+    lanes = lanes_run(row)
+    return {"cid": str((row or {}).get("_cid") or "")[:8], "findings": found, "lanes": lanes,
+            "rank": max([lane_rank(l) for l in lanes] or [RANK_WORK])}
+
+
+def _finding_words(text):
+    """The content words of a finding: no stopwords, none of three letters or fewer."""
+    return {w for w in _WORD.findall(str(text or "").lower()) if len(w) > 3 and w not in STOPWORDS}
+
+
+def same_issue(a, b):
+    """Two findings are one issue when the arbiter's hash agrees (`findings.finding_hash`: the file without its line, the first words of the
+    message), or they sit in the same file and share `SHARED_WORDS` content words or `SAME_SHARE` of all the content words either uses."""
+    if a.get("hash") and a.get("hash") == b.get("hash"):
+        return True
+    if not a.get("file") or a.get("file") != b.get("file"):
+        return False
+    one, two = _finding_words(a.get("what")), _finding_words(b.get("what"))
+    shared = len(one & two)
+    return bool(shared and (shared >= SHARED_WORDS or shared / float(len(one | two)) >= SAME_SHARE))
+
+
+def repeated(failed):
+    """The findings of the newest failed room that an earlier failed room had raised too: `[(finding, [cids that raised it])]`."""
+    if len(failed) < 2:
+        return []
+    out = []
+    for finding in failed[-1]["findings"]:
+        rooms = [f["cid"] for f in failed[:-1] if any(same_issue(finding, g) for g in f["findings"])]
+        if rooms:
+            out.append((finding, rooms + [failed[-1]["cid"]]))
+    return out
+
+
+def spread(failed):
+    """The files the failed rooms' open findings sit in (each room's own last findings), sorted."""
+    return sorted({g["file"] for f in failed for g in f["findings"] if g["file"]})
+
+
+def stage_depth(task):
+    """How many stage cuts a task id carries (`<task>-s2-<slug>-s1-<slug>` is two)."""
+    return len(re.findall(r"-s\d+(?:-|$)", str(task or "")))
+
+
+def can_split(task):
+    return stage_depth(task) < NESTED_STAGES
+
+
+def _lanes_tried(failed):
+    names = []
+    for f in failed:
+        for lane in f["lanes"]:
+            if lane not in names:
+                names.append(lane)
+    return ", ".join(names) or "?"
+
+
+def _finding_brief(finding, size=90):
+    where = finding.get("where") or "?"
+    return "%s: %s" % (where, finding.get("what", "")[:size])
+
+
+def _attempt_answer(action, why="", lane="", findings=()):
+    return {"action": action, "why": why[:400], "lane": lane, "findings": list(findings)}
+
+
+def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LANE):
+    """`{"action", "why", "lane", "findings"}` for a task whose failed rooms (`facts`, oldest first) are `failed`.
+
+    Fewer than `after` failed rooms: `continue` (the ladder alone decides). Then: the same finding returned and no failed room ran above its own
+    lane yet - `escalate` (once: it is offered only for the room right after the decision point); findings over `SPREAD_FILES` files and a task
+    that CAN be cut (`can_cut`, a bool or a callable the caller answers from the task file: `parked.cut_possible`) - `split`; the same finding returned after the stronger lane, or `backstop()` failed rooms - `park` with the findings
+    and lanes in the sentence; anything else - `continue`, the next room one lane up with the last findings in its brief."""
+    after = decide_after() if after is None else max(2, int(after))
+    n = len(failed)
+    if n < after:
+        return _attempt_answer(CONTINUE)
+    again = repeated(failed)
+    files = spread(failed)
+    escalated = any(f["rank"] >= RANK_STRONG for f in failed) or n > after
+    last_rank = failed[-1]["rank"]
+    lift = strong if last_rank == RANK_WORK else ""
+    if again and not escalated:
+        what = "; ".join(_finding_brief(f, 70) for f, _rooms in again[:2])
+        return _attempt_answer(ESCALATE, _i18n.t("common.attempts.escalate", n=n, what=what, lane=strong), strong, [f for f, _r in again])
+    if len(files) >= SPREAD_FILES and (can_cut() if callable(can_cut) else can_cut):
+        return _attempt_answer(SPLIT, _i18n.t("common.attempts.split", n=n, files=len(files), names=", ".join(files[:4])), "", failed[-1]["findings"])
+    if again:
+        what = "; ".join(_finding_brief(f, 70) for f, _rooms in again[:2])
+        return _attempt_answer(PARK, _i18n.t("common.attempts.park_repeat", n=n, what=what, lanes=_lanes_tried(failed), cids=", ".join(again[0][1])),
+                     "", [f for f, _r in again])
+    if n >= backstop(after):
+        last = "; ".join(_finding_brief(f, 70) for f in failed[-1]["findings"][:2]) or "?"
+        return _attempt_answer(PARK, _i18n.t("common.attempts.park_other", n=n, lanes=_lanes_tried(failed), last=last, files=len(files)), "", failed[-1]["findings"])
+    return _attempt_answer(CONTINUE, _i18n.t("common.attempts.again", n=n, lane=lift or "its own"), lift, failed[-1]["findings"])
+
+
+__all__ = ["CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "NESTED_STAGES", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "can_split", "decide_after", "decide_attempts",
+           "facts", "lane_rank", "lanes_run", "repeated", "same_issue", "spread", "stage_depth", "worked"]

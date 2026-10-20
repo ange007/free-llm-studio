@@ -1,0 +1,400 @@
+"""`rigcore.review.start` - starting a reviewer over a finished branch.
+
+The one door every review comes through (`start_reviewer`: the overseer's ending loop, the panel's `.reviewer.json`, the `review`
+action, the merge button's fallback), the refusals that guard it (`review_refused`: nothing to read, too many silent reviewers, an
+unchanged head, a red check, a reviewer still due), the reviewer's tree and brief, and the one retry after a round that reached no
+verdict. A static review lands inside `start_reviewer` itself (`landing.land_review_round`) and a void round restarts a reviewer from
+`landing`, so `start` and `landing` import each other; each reaches the other only inside functions."""
+import time
+
+from rigcore import canvas as _canvas
+from rigcore import common as _common
+import rigcore.common.config as _config
+import rigcore.common.i18n as _i18n
+import rigcore.common.mailbox as _mailbox
+import rigcore.common.places as _places
+from rigcore import dispatch as _dispatch
+import rigcore.common.checkplan as _plan
+import rigcore.gate.check as _check
+import rigcore.gate.hygiene as _hygiene
+import rigcore.gate.validate as _validate
+from rigcore import git as _git
+from rigcore import notify as _notify
+from rigcore import records as _records
+import rigcore.review.brief as _brief
+import rigcore.review.independence as _independence
+import rigcore.review.lifecycle as _lifecycle
+import rigcore.review.recheck as _recheck
+import rigcore.review.static as _static
+import rigcore.review.spent as _spent
+import rigcore.review.tree as _revtree
+import rigcore.review.landing as _revlanding
+import rigcore.review.verdict as _revverdict
+
+
+REVIEW_RESTART_S = 3 * 3600      # a reviewer started and not answered yet is waited for this long before another one may start
+
+
+def reviewer_alive(parent):
+    """The identifier of this task's live reviewer, or None.
+
+    We search among the records rather than in the parent's `review_cid` field: that field is overwritten by
+    whichever of two passes saved last, and then the second reviewer reads a diff whose verdict nobody will ask for.
+    """
+    for rcid, row in _records.iter_goals():
+        if str(row.get("review_of") or "") != str(parent):
+            continue
+        try:
+            info = _canvas.oh_get("/conversations/" + rcid) or {}
+        except Exception:                                        # noqa: BLE001
+            continue
+        # Without "paused": hung reviewers are exactly what the watchdog pauses, so a pause here means "no longer
+        # working", not "still working". Otherwise one such record blocks a new one forever.
+        if (info.get("execution_status") or "") in ("running", "waiting_for_confirmation",
+                                                    "idle", ""):
+            return rcid
+    return None
+
+
+def reviewers_of(parent, branch=None):
+    """Every reviewer ever started for this task (on this branch, when one is named), as ids.
+
+    Counted from the goal records, not from the canvas, for two measured reasons.
+
+    The canvas link does not exist: `parent_conversation_id` is `None` on every reviewer **by
+    construction**. A conversation whose working directory differs from its parent's is refused a
+    parent (`422 {"detail":"Parent conversation ... belongs to a different workspace"}`), and
+    `start_reviewer` below hands the reviewer the task's own directory deliberately, after a measured
+    bug where an inheriting child reviewed `master` instead of the branch. `tags.reviewof` is the only
+    link the canvas carries, and `review_of` in the record is that same fact without a listing call.
+
+    And a record outlives the conversation. `reviewer_alive()` asks which reviewer is working *now*
+    and deliberately excludes `paused`, so it is blind to the dead ones - which is the entire
+    population this has to count.
+    """
+    out = []
+    want = str(branch or "")
+    for rcid, row in _records.iter_goals():
+        if str(row.get("review_of") or "") != str(parent):
+            continue
+        # A reviewer of another branch of the same task judged another diff and does not count against
+        # this one. A branch missing on either side is not a mismatch we can prove, so it still counts.
+        got = str(row.get("branch") or "")
+        if want and got and got != want:
+            continue
+        out.append(rcid)
+    return out
+
+
+def pending_reviewer(row, started, now=None):
+    """"" or why no second reviewer starts: one of `started` began after the subject's last verdict and less than
+    `REVIEW_RESTART_S` ago - it is still due (paused on a lane, slow), and a new one only duplicates it (four reviewers of one
+    room on 2026-10-15, each started when the one before paused)."""
+    now = time.time() if now is None else now
+    last = max([float(r.get("at") or 0) for r in (row.get("review_rounds_history") or []) if isinstance(r, dict)] or [0.0])
+    newest = 0.0
+    for rcid in started:
+        at = float((_records.recall_goal(rcid) or {}).get("review_started") or 0)
+        if at > last:
+            newest = max(newest, at)
+    if newest and now - newest < REVIEW_RESTART_S:
+        return "a reviewer started %d min ago has not answered yet - no second one" % int((now - newest) / 60)
+    return ""
+
+
+def review_refused(cid, projects=None, branch=None):
+    """Why another reviewer must not be started for this task - or "" when one may be.
+
+    Four rules, and deliberately not a fifth.
+
+    *Nothing to read.* `branch_is_empty` is the bridge's own count of what the branch holds over the
+    base (`branch_load`, `rev-list --count "$BASE"..<branch>`) - the same answer the overseer already
+    prints as "the branch carries nothing yet" before it refuses to finish a task. A reader sent to an empty
+    diff can only invent something. `None` there means we failed to count, which is not "empty" and
+    does not refuse: unknown is never a reason to stop reviewing.
+
+    *Too many that said nothing.* `len(reviewers_of(...)) - review_rounds`, per branch, against
+    `REVIEW_MAX_VOID`.
+
+    *Unchanged head.* The head did not move since the last verdict (`lifecycle.unchanged_head`).
+
+    *Red check.* The task's own check is red at this head (`gate.check.red_at_head`): goal-watch hands its output to the
+    room, and review starts once it is green. 16 of 135 rounds ran red; one room had ten in six hours.
+
+    And not: "the task room ended in `error`". That was the tempting fourth rule and it is wrong.
+    Measured on this rig the day this was written, all five task rooms were `error` or `paused`, and
+    the one room whose branch actually carries work (964ba9db, 88 commits over base) is itself
+    `error`. A room's last turn failing says nothing about whether the branch it left behind is worth
+    reading, so that rule would have stopped every review on this rig - the one outcome worse than
+    reviewing too often.
+    """
+    row = _records.recall_goal(cid) or {}
+    branch = branch or row.get("branch")
+    apps = _records.row_projects(row) if projects is None else [str(p) for p in (projects or [])]
+    if not branch:
+        return _i18n.t("review.reviewer.refuse_no_branch")
+    if _git.branch_is_empty(cid, apps, branch) is True:
+        return _i18n.t("review.reviewer.refuse_empty_branch", branch=branch)
+    # *Nothing new since the last verdict.* The verdict on this head stands; judging it again only repeats it.
+    head = _git.branch_head(cid, apps[0] if apps else None)
+    same = _lifecycle.unchanged_head(row, head)
+    if same:
+        return same
+    red = _check.red_at_head(row, head)
+    if red:
+        return red
+    started = reviewers_of(cid, branch)
+    pending = pending_reviewer(row, started)
+    if pending:
+        return pending
+    verdicts = int(row.get("review_rounds") or 0)
+    void = len(started) - verdicts
+    if void >= _config.REVIEW_MAX_VOID:
+        return _i18n.t("review.reviewer.refuse_void", branch=branch, started=len(started), verdicts=verdicts, void=void,
+                       limit=_config.REVIEW_MAX_VOID)
+    return ""
+
+
+def drop_review_if_subject_over(cid):
+    """"" when a reviewer may be started for room `cid`, else why not - the queued review is dropped with one log line. THE check
+    every way a review is queued (goal-watch's ending, the panel's `.reviewer.json`, the `review` action, a button) asks before a
+    conversation is created: `places.subject_over_why` over the record (merged, closed, retired, abandoned). 2026-10-15: three
+    reviewers, one after another, were started for the abandoned pie-js-39 and each was stopped only after it began. A room whose
+    conversation is merely gone is not over here: goal-watch still owes its unmerged work a review."""
+    why = _places.subject_over_why(_records.recall_goal(cid) or {})
+    if not why:
+        return ""
+    dropped = _mailbox.drop_review_requests(_config.REVIEW_DIR, cid)
+    _common.log("review:", "%s: no reviewer - %s; the queued review is dropped%s" % (str(cid)[:8], why, " (request removed)" if dropped else ""))
+    return why
+
+
+def is_main_tree(home):
+    """True when a reviewer would stand outside any room's own tree: no directory, or a project's main tree."""
+    return not _revtree.is_own_tree(home)
+
+
+def task_scope(cid, row):
+    """(files, contract): the task's `files` - the only ones its author may change - and the shared contract block
+    (`brief.contract_block`); ([], "") for a task with no task file."""
+    try:
+        facts = _check.task_facts(cid, row) or {}
+    except Exception:                                             # noqa: BLE001
+        return [], ""
+    files = list(facts.get("files") or [])
+    return files, _brief.contract_block(facts.get("acceptance"), facts.get("check"), files, str(facts.get("check_expect") or "").strip().lower())
+
+
+def start_reviewer(cid, projects, branch, title=None):
+    """Create a separate reviewer conversation over a finished branch. Returns its id or None.
+
+    Separate, because the author of the work is its worst reviewer: they know what they meant and read the diff as
+    intended rather than as written. This conversation takes no claim on the project (it only reads while the task
+    stands) and does not count as a task — otherwise a review would look like work and eat the limit.
+
+    rig-bridge-2026-09-28-review-that-converges: still the one door, but it may now resolve the round
+    itself, synchronously, without spawning anything - the static reviewer (item 3), tried first when
+    rotation (item 2, `next_review_lane`) picks `review-static` for this round. On a synchronous
+    landing this returns None, exactly like "did not start a reviewer": the round is already recorded
+    (`review_ok`/`review_verdict`/`review_models`) and the card already shown (`say_verdict`) by
+    `land_review_round`, and `goal-watch.py`'s own ending loop reads that straight off the record on
+    its next pass, the same way it would for any agent reviewer's landed verdict. A caller that shows
+    its own "could not start a reviewer" text on a plain `None` (a Telegram button, the panel) may say
+    that once, redundantly, beside the real verdict card underneath it - never a wrong recorded state.
+    """
+    # Before anything is created: is another reader wanted at all? This function is the one door -
+    # the overseer (`goal-watch.py`), the panel's `.reviewer.json`, the `revsub:` button and the merge
+    # button's review-missing fallback all arrive here - so the rule lives here instead of in four
+    # copies, and a fifth path added later inherits it.
+    if drop_review_if_subject_over(cid):
+        return None
+    stop = review_refused(cid, projects, branch)
+    if stop:
+        _common.log("review:", "%s: not starting a new reviewer - %s" % (str(cid)[:8], stop))
+        return None
+    row = _records.recall_goal(cid) or {}
+    # The head THIS round reads. The verdict binds to it, not to whatever the branch is when the reviewer finishes
+    # (a branch that moves during a review would otherwise be approved at a head nobody read), and a re-review's
+    # range starts at the head the last verdict was bound to (`review.recheck`).
+    try:
+        started_head = str(_git.branch_head(cid, (projects or [None])[0]) or "")
+    except Exception:                                             # noqa: BLE001
+        started_head = ""
+    if started_head:
+        row["review_started_head"] = started_head
+        try:
+            _records.update_goal(cid, lambda fresh: dict(fresh, review_started_head=started_head))
+        except Exception:                                         # noqa: BLE001
+            pass
+    recheck = _recheck.state(row, started_head)
+    # rig-bridge-2026-10-03-the-reviewer-is-the-authors-model: the lane is chosen by the model that served the
+    # author, not by a lane-name family (`review.independence`).
+    pick = _independence.pick_for_task(cid, row)
+    lane = pick["lane"]
+    _common.log("review:", "%s: lane %s (%s; author %s per %s)" % (str(cid)[:8], lane, pick["reason"],
+                                                          pick["author_model"] or "?", pick["author_source"]))
+    if lane in (_static.STATIC_REVIEW_LANE, _independence.LEAD_LANE):
+        # The presiding lane `lead` is single-shot: a review on it is the same one-completion static review,
+        # sent on the bridge key (an agent room's key is refused by the lane's gate). rig-model-2026-10-04.
+        landed = _static.run_static_review(cid, projects, branch, title, row=row, lane=lane)
+        if landed is not None:
+            verdict_model, findings, spoken, model_used = landed
+            _revlanding.land_review_round(cid, model_used, verdict_model, findings, spoken, pick=pick)
+            _common.log("review:", "%s: the static reviewer's verdict landed without a conversation" % str(cid)[:8])
+            return None
+        # The static path did not land one (lane missing, JSON never validated, bundle over the cap) -
+        # fall back to an agent room, on whichever lane rotation has not already spent this task.
+        row = _records.recall_goal(cid) or row
+        pick = _independence.pick_for_task(cid, row, pool=_independence.AGENT_POOL)
+        lane = pick["lane"]
+    # A project's memory is written by the same agents that later believe it. The only thing holding it together is
+    # a reader who opens the named files: a claim without a reference is not a claim. Said only when the diff
+    # touches PROJECT-BRIEF.md (rig-prompts-2026-10-04-review-prompts-disagree-on-what-a-finding-is).
+    touched = []
+    for project in (projects or []):
+        try:
+            touched += _validate.changed_file_paths(project, branch)
+        except Exception:                                         # noqa: BLE001
+            pass
+    # a-room-ends-with-a-card-the-owner-can-open: the branch this room merges into, by the same rule as
+    # the merge card (c15d74f) - pie-js has no master at all, so `git diff master..` was "unknown revision".
+    bases = [(p, _git.base_branch_name(p)) for p in (projects or [])]
+    base = next((n for _p, n in bases if n), "") or "master"
+    try:
+        task_text = _static._bundle_task_file_text(cid, projects)
+    except Exception:                                             # noqa: BLE001 - the objective stands in
+        task_text = ""
+    check = _plan.field(task_text, "check") if task_text else ""
+    expect = _plan.field(task_text, "check_expect").strip().lower() if task_text else ""
+    task_files, _contract = task_scope(cid, row)
+    brief = _brief.build(base, branch, projects,
+                         _brief.acceptance_of(task_text, _records.task_objective(row)),
+                         _brief.check_result(row, check, expect), check=check, expect=expect,
+                         project_brief=any(p.rsplit("/", 1)[-1] == "PROJECT-BRIEF.md" for p in touched),
+                         generated=[p for p in touched if _hygiene.path_is_generated(p)],
+                         recheck=_recheck.brief_block(recheck, branch) if recheck else "",
+                         files=task_files, diff_paths=touched,
+                         tools=_plan.field(task_text, "tools") if task_text else "",
+                         carried=_spent.carry_block(row, started_head))
+    if len(set(n for _p, n in bases if n)) > 1:
+        brief += (_common.NL + _common.NL + "The projects merge into different branches: %s - in each project's git "
+                  "commands use its own." % ", ".join("%s -> %s" % (p, n or "?") for p, n in bases))
+    # A child is obliged to take the parent's directory — the API demands it. For a task with a tree that is bad:
+    # conversations created before the trees were mounted into the sandbox hold a path that does not exist there,
+    # and the reviewer ended up in /workspace, i.e. reading master instead of the branch. So then — separately, with
+    # the tree's own directory. The link is held by `review_of` in the record, not by parenthood.
+    home = _git.task_home(cid, row)
+    # The path a task's conversation recorded may be one that was released since (the branch stays, the
+    # tree goes): the canvas would make the directory and `git init` it, and the reviewer would read an
+    # empty master. Re-add the tree on the branch, or stop with one notice.
+    if is_main_tree(home):
+        # The task has no tree of its own (it worked in the main tree, or its record holds no directory): the
+        # reviewer gets one checkout of the branch for itself - never the main tree, where `git checkout`
+        # switches what every merge starts from.
+        home, tree_why = _revtree.ensure(cid, projects, branch)
+        tree_ok = bool(home)
+    else:
+        # Locked for the review and the preview and merge after it: it stays locked until the branch merges or is
+        # abandoned (`merge.finish`, `git.drop_empty_branch`), so `rig-worktree-gc` cannot remove it from under them.
+        tree_ok, tree_why = _git.ensure_task_tree(home, projects, branch, lock="review of %s, branch unmerged" % str(cid)[:8])
+    if not tree_ok:
+        _common.log("review:", "%s: not starting a reviewer - %s" % (str(cid)[:8], tree_why))
+        try:
+            fresh = _records.recall_goal(cid) or {}
+            if fresh.get("tree_refused") != tree_why:
+                fresh["tree_refused"] = tree_why
+                _records.save_goal(cid, fresh)
+                text = _i18n.t("review.reviewer.not_started", why=tree_why, branch=branch)
+                if not _notify.card_note(cid, text):
+                    _notify.say_conv(cid, text)
+        except Exception as e:                                    # noqa: BLE001
+            _common.log("review:", "could not tell about the tree: %s" % str(e)[:80])
+        return None
+    kin = {}                                      # never `parent`: it would hand over the parent's directory
+    _dispatch.NO_PLACE[0] = ""
+    try:
+        # rig-prompts-2026-10-04-bridge-made-rooms-skip-the-worker-and-reviewer-profiles: the `reviewer` profile -
+        # terminal, three ServerKit runners, no skills, no ask tool - created idle on its lane.
+        conv = _dispatch.start_conversation(brief, title=_lifecycle.room_title(cid, row, branch),
+                                  projects=projects, tools_profile="review",
+                                  needs_claim=False, reviewer=True,
+                                  extra_tools=[_revverdict.REVIEW_TOOL_SPEC],
+                                  work_dir=home, no_topic=True, role="reviewer", task=_dispatch.task_of_room(cid, row),
+                                  tier=lane, of=cid, **kin)
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("review:", "the reviewer was not created: %s" % str(e)[:120])
+        return None
+    rcid = conv.get("id") if isinstance(conv, dict) else conv
+    if not rcid:
+        if _dispatch.NO_PLACE[0]:
+            # no lane or project place NOW is not a refusal by rule: the head stays unreviewed and the next pass asks again (pf-04, 6fa7fc88)
+            try:
+                _records.update_goal(cid, lambda fresh: dict(fresh, review_no_place={"at": time.time(), "why": _dispatch.NO_PLACE[0][:160]}))
+            except Exception:                                     # noqa: BLE001
+                pass
+        return None
+    on_lane = isinstance(conv, dict) and conv.get("rig_lane") == lane
+    # We read back where the reviewer ended up. Three in a row finished without a verdict precisely because they
+    # stood outside the repository — and that looked like a hung model, not like a wrong directory.
+    try:
+        got = str(((_canvas.oh_get("/conversations/" + str(rcid)) or {}).get("workspace") or {})
+                  .get("working_dir") or "")
+        if home and got and got.rstrip(chr(47)) != str(home).rstrip(chr(47)):
+            _common.log("review:", "%s stands in the wrong place: %s instead of %s" % (str(rcid)[:8], got, home))
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("review:", "could not re-read the reviewer's directory: %s" % str(e)[:80])
+    # A review runs on its own tier, not on the one inherited from the task. Measured: a `code`-tier model
+    # (ox-alpha) writes up to the budget limit and puts its conclusion at the end — at 6000 tokens it returned
+    # nothing, at 16384 it thought for 235 seconds. A judge whose entire output is the verdict cannot work that way;
+    # the other aliases answer the same question in 7-13 seconds.
+    # rig-bridge-2026-09-28-review-that-converges: `lane` is rotation's own pick (item 2), not always
+    # "review" any more - `switch_profile`/`switch_and_verify` can only ever hand a room *a lane*, so
+    # that is the actual granularity a round's model rotates at.
+    try:
+        if not on_lane:
+            _dispatch.switch_profile(rcid, lane)
+        _common.log("review:", "%s switched to lane %s" % (str(rcid)[:8], lane))
+    except Exception as e:                                       # noqa: BLE001
+        _common.log("review:", "the tier did not switch: %s" % str(e)[:120])
+    try:
+        fresh = _records.recall_goal(rcid) or {}
+        fresh["review_of"] = cid            # the mark by which this conversation is not a task
+        fresh["branch"] = branch
+        fresh["review_lane"] = lane          # `collect_reviewer_verdicts` reads this back for `review_models`
+        fresh["review_pick"] = pick          # `land_reviewer_verdict` hands it to the round's record
+        # rig-bridge-50: the wall clock the reviewer was actually dispatched, read back by
+        # `reviewer_verdict` to tell a `finished` that arrived suspiciously fast from one that had
+        # time to do real work. `execution_status` alone cannot make that distinction.
+        fresh["review_started"] = time.time()
+        fresh["review_read_head"] = started_head      # `lifecycle.duplicate_verdict`: one landed verdict per head
+        # rig-bridge-2026-09-22-a-reviewer-is-watched-by-nothing: tagged rather than left blank, so the panel can tell "unattributed" from
+        # "unread": the alias of the reviewer's own gateway key (`create_room` asked the panel for one), or why it has none.
+        fresh["keyed"] = _dispatch.key_state(conv)
+        _records.save_goal(rcid, fresh)
+    except Exception:                                            # noqa: BLE001
+        pass
+    _common.log("review:", "%s is reading branch %s" % (str(rcid)[:8], branch))
+    return rcid
+
+
+def retry_void_round(cid, prow):
+    """Ask once more, on a different model, after a round that reached no verdict. The first void round of a streak
+    only: a second one stops (`review_stop`). The model that gave nothing is excluded (`review_void_models`,
+    compared by `independence.canonical`, so the same model on another lane is out too). Returns the new reviewer's
+    id, or None when no retry was started (no other model, or the start was refused)."""
+    if int(prow.get("review_void") or 0) != 1 or not prow.get("branch"):
+        return None
+    fresh = _records.recall_goal(cid) or prow
+    pick = _independence.pick_for_task(cid, fresh)
+    if not pick.get("model"):
+        _common.log("review:", "%s: review without a verdict, no other model for a retry" % str(cid)[:8])
+        return None
+    _common.log("review:", "%s: review without a verdict from %s - retry on %s (%s)" % (
+        str(cid)[:8], ", ".join(fresh.get("review_void_models") or []) or "?", pick["lane"], pick["model"]))
+    again = start_reviewer(cid, _records.row_projects(fresh), fresh.get("branch"), fresh.get("title"))
+    if again:
+        _records.update_goal(cid, lambda row: row.__setitem__("review_cid", str(again)) or row)
+    return again
+
+
+__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'start_reviewer', 'task_scope']

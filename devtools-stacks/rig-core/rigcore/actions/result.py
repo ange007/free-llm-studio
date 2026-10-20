@@ -1,0 +1,405 @@
+"""`rigcore.actions.result` - the one reader of what a ServerKit run answered, and of the test output inside it.
+
+docs/plans/PLAN-actions-layer.md, step 1. Before this module five places read the same answer
+(`onbase.run_steps`, `gate.check.check_gate_run`, `gate.tests.gate_run` / `component_gate_run` /
+`component_gate_fallback`: DENIED, error, no exit code, non-zero exit), four more picked the failing lines
+out of it and six more read its summary. Now:
+
+- `interpret(got)` turns one `sk_call` answer into `{state, exit, line, excerpt, counts, said}`;
+- `shape(said, exit_code)` turns a run's text into the result schema
+  `{ok, exit, counts, failures: [{name, file, line, message}], first_error, raw_log_path, truncated}` plus `line`
+  (the summary a person reads) and `excerpt`;
+- `excerpt(said)` is the one picker of failing lines.
+
+The verdict is the EXIT CODE and nothing here turns red into green: a parser adds evidence, or the answer is
+`unmeasured` ("0 tests", no report, no exit code, refused, errored). Host-safe: depends on nothing of bridge.py's, no network.
+"""
+import re
+
+import rigcore.common.i18n as _i18n
+import rigcore.common.text as _text
+
+GREEN, RED, UNMEASURED, UNREACHABLE = "green", "red", "unmeasured", "unreachable"
+DENIED = "DENIED:"                     # what sk-run prints, as a line of its own, when it refuses before running
+
+_FAIL_MARKS = ("FAIL", "FAILED", "ERROR", "×", "✕", "⨯")
+_FAILED_FILE = re.compile(r"^FAIL\s+(\S+)")      # vitest/jest: a whole test file that failed to load or run
+_COUNT = re.compile(r"\b(\d+) (passed|failed|skipped)\b")
+_PW_COUNT = re.compile(r"^(\d+) (passed|failed|skipped)(?: \([\d.]+\s?\w+\))?$")
+_PY_COUNT = re.compile(r"^=*\s*\d+ \w+(?:, \d+ \w+)* in [\d.]+s\b")      # pytest's last line: `=== 1 failed, 2 passed in 0.2s ===`
+# A test runner's own summary: vitest/jest (`Tests  1 failed | 2 passed`, `Tests: 1 failed`), phpunit (`Tests: 3,
+# Assertions: 4`, `OK (3 tests, 4 assertions)`, `FAILURES!`), pytest (`1 failed, 2 passed`). A count of zero tests, and
+# `No test files found`, are not a report: a runner that collected nothing proved nothing.
+_TESTS_COUNT = re.compile(r"(?im)^[\s=]*(Tests?\b.*\b[1-9]\d*\s+(passed|failed|skipped|todo)|Tests:\s*[1-9]|OK \([1-9]\d* tests?"
+                          r"|[1-9]\d* (passed|failed)\b|FAILURES!)")
+_TESTS_NONE = re.compile(r"(?i)no test files found|no tests (found|executed)")
+# What every runner says when the name it was given selected NOTHING: vitest `No test files found, exiting with code 1`, jest `No tests found,
+# exiting with code 1`, phpunit `No tests executed!`, pytest `no tests ran in 0.01s` / `collected 0 items`.
+_NOT_COLLECTED = re.compile(r"(?im)^[\s=]*(no test files found\b.*|no tests found\b.*|no tests executed\b.*|no tests ran\b.*|collected 0 items\b.*)$")
+_APP_MARKS = ("Tests:", "OK (", "FAILURES", "ERRORS")
+_RED_WORDS = ("failed", "failures", "failure", "errors", "error")
+FAILURES_CAP = 50                      # `shape()` lists at most this many failing lines
+_DURATION = re.compile(r"\s+\d+(?:\.\d+)?\s*m?s$")   # `× name 12ms`, `⨯ name 0.05s`: differs run to run
+
+
+def denied_lines(said):
+    """The lines of `said` that are sk-run's own refusal."""
+    return [ln.strip() for ln in str(said or "").splitlines() if ln.strip().startswith(DENIED)]
+
+
+def denied(said):
+    """True when sk-run refused the command (it declines before it runs: there is no exit code to read)."""
+    return bool(denied_lines(said))
+
+
+def _is_fail_line(flat):
+    return flat.startswith(_FAIL_MARKS) or " ⨯ " in flat or "error TS" in flat
+
+
+def excerpt(said, limit=12):
+    """The failing lines of a run (a runner's FAIL/ERROR/×/✕/⨯ lines, a failed `Tests:` line, a tsc error), at most
+    `limit`, each cut at 200 characters and listed once; the last 800 characters when none is recognisable."""
+    picked = []
+    for raw in str(said or "").splitlines():
+        flat = raw.strip()
+        if _is_fail_line(flat) or (flat.startswith("Tests:") and ("failed" in flat or "error" in flat)):
+            if flat[:200] not in picked:
+                picked.append(flat[:200])
+    return "\n".join(picked[:limit]) or str(said or "")[-800:]
+
+
+def _failed_files(said):
+    seen = set()
+    for raw in said.splitlines():
+        found = _FAILED_FILE.match(" ".join(raw.split()))
+        if found:
+            seen.add(found.group(1))
+    return len(seen)
+
+
+def _with_failed_file_note(line, said):
+    """`line`, plus "· N test file(s) failed to load" when the run printed `FAIL <path>` lines - so a summary never
+    reads as all-green on a run whose exit code already called it red."""
+    count = _failed_files(said)
+    if not count:
+        return line
+    return "%s · %d test file%s failed to load" % (line, count, "" if count == 1 else "s")
+
+
+def _package_line(said):
+    """The summary a package's own runner printed (vitest, jest, mocha, node --test). "" = none."""
+    tests, mocha, node = [], [], []
+    for raw in said.splitlines():
+        flat = " ".join(raw.split())
+        found = re.match(r"^Tests:? (.*\b\d+ (passed|failed|skipped|todo|total)\b.*)$", flat)
+        if found:
+            tests.append(found.group(1))
+            continue
+        found = re.match(r"^(\d+) (passing|failing|pending)\b", flat)
+        if found:
+            mocha.append("%s %s" % found.groups())
+            continue
+        found = re.match(r"^# (pass|fail) (\d+)$", flat)
+        if found:
+            node.append("%s %s" % (found.group(2), found.group(1)))
+    if tests:
+        return "Tests: %s" % " ; ".join(tests[:4])
+    if mocha:
+        return "Tests: %s" % ", ".join(mocha)
+    if node:
+        return "Tests: %s" % ", ".join(node)
+    return ""
+
+
+def _app_line(said):
+    """The summary line of an application's suite (phpunit/artisan): from the first summary marker, else the tail."""
+    for mark in _APP_MARKS:
+        spot = said.find(mark)
+        if spot >= 0:
+            return " ".join(said[spot:spot + 200].split())
+    return " ".join(said[-200:].split())
+
+
+def shape(said, exit_code=None, style="app", raw_log_path=""):
+    """The result schema of a run's output: `{ok, exit, counts, failures, first_error, raw_log_path, truncated}`, plus
+    `line` (the summary for a person), `excerpt` (what failed) and nothing else.
+
+    `style` is "app" (phpunit-shaped marks; the tail when there are none) or "package" (a package's own runner;
+    "" when it printed no summary). `ok` is the exit code's verdict - None without one - never the parser's.
+    `counts` holds `reported` (the runner reported at least one test), `files_failed`, and `passed`/`failed`/`skipped`
+    from the runner's `Tests` line when it has them."""
+    said = _text.strip_ansi(str(said or ""))
+    flat_lines = [" ".join(raw.split()) for raw in said.splitlines()]
+    counts = {"reported": bool(_TESTS_COUNT.search(said)) and not _TESTS_NONE.search(said),
+              "files_failed": _failed_files(said)}
+    for flat in flat_lines:
+        if flat.startswith("Tests"):
+            for number, word in _COUNT.findall(flat):
+                counts[word] = int(number)
+            break
+    else:
+        # Playwright prints no `Tests` line: its summary is one count per line (`  18 skipped`, `  62 passed (11.4m)`)
+        for flat in flat_lines:
+            found = _PW_COUNT.match(flat)
+            if found:
+                counts[found.group(2)] = int(found.group(1))
+            elif _PY_COUNT.match(flat):
+                for number, word in _COUNT.findall(flat):
+                    counts[word] = int(number)
+    failures = []
+    for flat in flat_lines:
+        if _is_fail_line(flat):
+            found = _FAILED_FILE.match(flat)
+            failures.append({"name": flat[:200], "file": found.group(1) if found else "", "line": 0, "message": ""})
+    line = _package_line(said) if style == "package" else _app_line(said)
+    if line:
+        line = _with_failed_file_note(line, said)
+    text = excerpt(said)
+    return {"ok": None if exit_code is None else int(exit_code) == 0, "exit": exit_code, "counts": counts,
+            "failures": failures[:FAILURES_CAP], "first_error": failures[0]["name"] if failures else "",
+            "raw_log_path": raw_log_path, "truncated": len(said) > 800 and text == said[-800:],
+            "line": line, "excerpt": text}
+
+
+# A run that never got to a test: the interpreter or the runner died while LOADING the suite. PHP prints `Parse error: <msg> in
+# <file> on line N` (or `Fatal error: Uncaught ... in <file>:N`); the file is absolute and its prefix differs per container (the
+# canonical checkout, a room's tree), so it is cut back to the project-relative path before anything is compared or shown.
+_LOAD_PHP = re.compile(r"(?:PHP )?(Parse error|Fatal error|Uncaught [\w\\]+)(?::\s*|\s+)(.+?) in (\S+?\.php)(?: on line |:)(\d+)")
+_LOAD_JS = re.compile(r"(?m)^\s*(SyntaxError|ReferenceError|TypeError|Error): (.{3,200})$")
+_PROJECT_ROOTS = ("app", "tests", "src", "lib", "libs", "packages", "resources", "routes", "database", "config", "bootstrap",
+                  "components")
+
+
+def _project_relative(path):
+    parts = [p for p in str(path or "").replace("\\", "/").split("/") if p]
+    for i, part in enumerate(parts):
+        if part in _PROJECT_ROOTS and i < len(parts) - 1:
+            if part == "app" and parts[i + 1] in _PROJECT_ROOTS:
+                continue                  # the container's own `/app` mount (`/app/tests/...`, `/app/app/Models/...`), not the project's `app/`
+            return "/".join(parts[i:])
+    return "/".join(parts[-2:])
+
+
+def _php_failure(text):
+    found = _LOAD_PHP.search(text)
+    if found:
+        kind, message, path, line = found.groups()
+        return "%s:%s %s: %s" % (_project_relative(path), line, kind, " ".join(message.split())[:140])
+    return ""
+
+
+def load_failure(said):
+    """`file:line message` when a run died while loading its suite (a PHP parse or fatal error, a JS syntax error), else "". The
+    text is the same for the same failure wherever it ran (project-relative path, one line), so two runs can be compared by it."""
+    text = _text.strip_ansi(str(said or ""))
+    found = _php_failure(text)
+    if found:
+        return found
+    found = _LOAD_JS.search(text)
+    if found:
+        return "%s: %s" % (found.group(1), " ".join(found.group(2).split())[:160])
+    return ""
+
+
+# A red run whose test never loaded is not a failed assertion. Each runner's own words for "the suite did not load", in one place.
+# Every pattern is anchored at the start of a line, so a quoted source line (`except ImportError:` in a `--tb=long` traceback) or a
+# browser-console line (`Failed to load resource: ... 404`) is not one: vitest/jest (`Failed to load`, `Cannot find module`, `Failed
+# to resolve import`, `Transform failed`, a TS error), phpunit (`Cannot open file`, `Class "X" not found` with either quote), pytest
+# (`ERROR collecting`, `N errors during collection`, `E   ModuleNotFoundError`).
+_LINE_ERR = r"(?:Error:\s*)?"
+_LOAD_COLLECT = r"[\s_=]*ERROR collecting\b.*|[\s!=]*(?:Interrupted: )?\d+ errors? during collection.*|\s*Cannot open file\b.*"
+_LOAD_WORDS = re.compile(r"(?m)^(?:" + _LOAD_COLLECT
+                         + r"|\s*" + _LINE_ERR + r"(?:Failed to load(?! resource)\b.*|Cannot find (?:module|package)\b.*"
+                         r"|Failed to resolve (?:import|entry)\b.*|Transform failed\b.*)"
+                         r"|\S[^\n]*?\berror TS\d+:.*"
+                         r"|\s*(?:(?:PHP )?Fatal error:\s*|Uncaught )?" + _LINE_ERR + r"Class [\"'][^\"'\n]+[\"'] not found.*"
+                         r"|E\s+(?:ModuleNotFoundError|ImportError):.*|ImportError while importing\b.*)")
+# With a failed test reported the run loaded: only a collection failure of its own still says a test file did not.
+_LOAD_COLLECT_ONLY = re.compile(r"(?m)^(?:" + _LOAD_COLLECT + ")")
+
+
+def load_error(said):
+    """Why the run's test did not LOAD, else "". Recognised by the runner's own words and by its own counters: vitest/jest print
+    `FAIL <file>` for a file that died, but a failed assertion also counts one failed TEST (`Tests  1 failed`), so a failed file
+    with no failed test is a file that never loaded. A run that REPORTS a failed test has loaded - Playwright's `Error: expect(...)`
+    and vitest's `TypeError: x is not a function` are failed assertions of a test that is red on purpose - so it gives "" unless the
+    runner also says a file failed to collect. The bare JS error line is read only from a run that reported no test at all."""
+    text = _text.strip_ansi(str(said or ""))
+    counts = shape(text)["counts"]
+    if counts.get("failed"):
+        found = _LOAD_COLLECT_ONLY.search(text)
+        return " ".join(found.group(0).split())[:160] if found else ""
+    found = _LOAD_WORDS.search(text)
+    if found:
+        return " ".join(found.group(0).split())[:160]
+    if counts["files_failed"]:
+        return "%d test file%s failed to run and no test failed" % (counts["files_failed"], "" if counts["files_failed"] == 1 else "s")
+    return _php_failure(text) or ("" if counts["reported"] else load_failure(text))
+
+
+_SITE_PYTEST = re.compile(r"(?m)^[\s_=]*ERROR collecting (\S+)")
+_SITE_PYLINE = re.compile(r"(?m)^(\S+\.py):(\d+): ")
+_SITE_JSLINE = re.compile(r"(?m)^\s*(?:at |❯ )?([^\s(:]+\.(?:[mc]?[jt]sx?|vue)):(\d+)(?::\d+)?\b")
+_SYNTAX_WORDS = re.compile(r"(?i)\bsyntax ?error\b|\bparse ?error\b|\bunexpected (?:token|identifier|end of file|T_)")
+
+
+def _site_path(path):
+    path = str(path or "").strip().strip("'\"")
+    if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[\\/]", path):
+        return _project_relative(path)
+    return path.replace("\\", "/").lstrip("./") if path.startswith("./") else path.replace("\\", "/")
+
+
+def load_site(said):
+    """WHERE a run died while LOADING a file, as `{file, line, kind, syntax, message}`, else None. `file` is project-relative, `line` 0 when the
+    runner printed none, `kind` is `parse` (a syntax error: the file itself is broken), `import` (a module or class it needs is missing) or
+    `collect` (the runner's own `ERROR collecting`), `syntax` True for `parse`. Reads PHP (parse/fatal error `in <file>:<line>`), pytest
+    (`ERROR collecting <file>`), vitest/jest (`FAIL <file>` for a file that never loaded, a `file:line` next to the error). A run that
+    loaded and failed an assertion is None: this is about the suite not loading, never about a failing test."""
+    text = _text.strip_ansi(str(said or ""))
+    found = _LOAD_PHP.search(text)
+    if found:
+        kind, message, path, line = found.groups()
+        message = " ".join(message.split())[:140]
+        parse = bool(_SYNTAX_WORDS.search(kind) or _SYNTAX_WORDS.search(message))
+        return {"file": _site_path(path), "line": int(line), "kind": "parse" if parse else "import", "syntax": parse, "message": "%s: %s" % (kind, message)}
+    found = _SITE_PYTEST.search(text)
+    if found:
+        why = load_error(text)
+        tail = text[found.end():]
+        parse = bool(_SYNTAX_WORDS.search(tail[:3000]))
+        line = _SITE_PYLINE.search(tail)
+        return {"file": _site_path(found.group(1)), "line": int(line.group(2)) if line and line.group(1) == found.group(1) else 0,
+                "kind": "parse" if parse else "collect", "syntax": parse, "message": why or "ERROR collecting"}
+    why = load_error(text)
+    if why.endswith("failed to run and no test failed"):
+        why = ""                                   # the runner's counters alone say a file died, not why: no site to name
+    if not why and not load_failure(text):
+        return None
+    failed = re.search(r"(?m)^\s*FAIL\s+(\S+)", text)
+    if not failed and not _LOAD_JS.search(text):
+        return None
+    where = _SITE_JSLINE.search(text)
+    path = where.group(1) if where else (failed.group(1) if failed else "")
+    if not path:
+        return None
+    parse = bool(_SYNTAX_WORDS.search(text))
+    return {"file": _site_path(path), "line": int(where.group(2)) if where else 0, "kind": "parse" if parse else "import", "syntax": parse,
+            "message": (load_error(text) or load_failure(text))[:160]}
+
+
+def not_collected(said):
+    """The runner's own sentence when the run selected no test at all (`No test files found`, `No tests executed`, `no tests ran`), else "".
+    Only a run that reported no test says it: the file named was never collected - a task-side fault (the path or the runner's include
+    rule), not a red test."""
+    text = _text.strip_ansi(str(said or ""))
+    if shape(text)["counts"]["reported"]:
+        return ""
+    found = _NOT_COLLECTED.search(text)
+    return " ".join(found.group(0).split())[:160] if found else ""
+
+
+def crashed(said, exit_code):
+    """True when a run that exited non-zero never reported a single test: it did not fail tests, it did not run them."""
+    return exit_code is not None and int(exit_code) != 0 and not shape(said, exit_code)["counts"]["reported"]
+
+
+def failure_identity(name):
+    """One failing line of `shape()` as an identity: the runner's mark and a trailing duration dropped, the rest as
+    printed - `file > test` for a failing test, the file alone for a file that failed to load (or a file header)."""
+    rest = str(name or "").strip()
+    for mark in sorted(_FAIL_MARKS, key=len, reverse=True):
+        if rest.startswith(mark):
+            rest = rest[len(mark):]
+            break
+    return _DURATION.sub("", rest.strip()).strip() or str(name or "").strip()
+
+
+def failing_ids(said):
+    """{identity: how many times the run printed it} for a red run, or None when the report cannot account for the
+    run: no test report, no failing line at all, the `shape()` cap reached (more may be hidden), or fewer failing
+    lines than the runner's own `failed` count. An unreadable report is None, never a smaller set."""
+    shaped = shape(said)
+    names = [f["name"] for f in shaped["failures"]]
+    if not shaped["counts"]["reported"] or not names or len(names) >= FAILURES_CAP:
+        return None
+    ids = {}
+    for name in names:
+        key = failure_identity(name)
+        ids[key] = ids.get(key, 0) + 1
+    if sum(ids.values()) < int(shaped["counts"].get("failed") or 0):
+        return None
+    return ids
+
+
+def all_failing_ids(said):
+    """`failing_ids` without the `FAILURES_CAP` stop: every failing line of the output, however many. A Pest run prints each failing test two or three
+    times (the progress line, `FAILED`, the file's `FAIL`), so 27 failures are 62 lines and the capped reader gives up on exactly the big runs
+    (room a1fa90f1, 2026-10-18). Still None for an unreadable report: no test summary, no failing line, or fewer failing lines than the runner's own
+    `failed` count (the output itself was cut)."""
+    said = _text.strip_ansi(str(said or ""))
+    counts = shape(said)["counts"]
+    ids = {}
+    for raw in said.splitlines():
+        flat = " ".join(raw.split())
+        if _is_fail_line(flat):
+            key = failure_identity(flat[:200])
+            ids[key] = ids.get(key, 0) + 1
+    if not counts["reported"] or not ids or sum(ids.values()) < int(counts.get("failed") or 0):
+        return None
+    return ids
+
+
+def failing_files(said):
+    """The test files a run named as failed (`FAIL <path>` lines, every one: not capped), in the order printed."""
+    found = (_FAILED_FILE.match(" ".join(raw.split())) for raw in _text.strip_ansi(str(said or "")).splitlines())
+    return list(dict.fromkeys(m.group(1) for m in found if m))
+
+
+def interpret(got, label="", tool="", unreachable=""):
+    """One `sk_call` answer as `{state, exit, line, excerpt, counts, said, why}` (`why`: "" when it ran, else
+    `unreachable`, `denied`, `error` or `no_exit`).
+
+    `state`: `green` (exit 0), `red` (a non-zero exit; `line` names `label` and the code; `excerpt` says what failed, for any run that gave an exit code),
+    `unmeasured` (refused, errored, or no exit code - `line` says which) or `unreachable` (no answer at all:
+    infrastructure, not a verdict; `line` is `unreachable` or "serverkit did not answer on <tool>"). `said` is the output
+    without colour codes."""
+    out = {"state": UNREACHABLE, "exit": None, "line": unreachable or _i18n.t("actions.result.unreachable", tool=tool),
+           "excerpt": "", "counts": {}, "said": "", "why": "unreachable"}
+    if not isinstance(got, dict):
+        return out
+    said = _text.strip_ansi(str(got.get("output") or ""))
+    out["said"] = said
+    refusal = denied_lines(said)
+    if refusal:
+        return dict(out, state=UNMEASURED, why="denied",
+                    line=_i18n.t("actions.result.denied", reason=refusal[0][len(DENIED):].strip()[:160]))
+    if got.get("error"):
+        return dict(out, state=UNMEASURED, why="error", line=_i18n.t("actions.result.not_started", error=str(got.get("error"))[:160]))
+    code = got.get("exit_code")
+    if code is None:
+        return dict(out, state=UNMEASURED, why="no_exit",
+                    line=_i18n.t("actions.result.no_exit_labelled", label=label[:80]) if label
+                    else _i18n.t("actions.result.no_exit"))
+    shaped = shape(said, code)
+    out.update(exit=int(code), counts=shaped["counts"], excerpt=shaped["excerpt"], why="")
+    if int(code) != 0:
+        return dict(out, state=RED, line=_i18n.t("actions.result.red_code", label=label[:100], code=code))
+    return dict(out, state=GREEN, line="")
+
+
+def red_in_line(line):
+    """Whether a run's one summary line says it failed - by whole words only: `is_error` (a field of the JSON around
+    the line) is not an error and `0 failed` is not a failure. Used only where there is no exit code to read."""
+    head = _text.summary_head(line).lower()
+    if not head:
+        return False
+    words = re.findall(r"[a-z_]+|\d+", head)
+    for i, word in enumerate(words):
+        if word in _RED_WORDS and not (i and words[i - 1].isdigit() and int(words[i - 1]) == 0):
+            return True
+    return "no tests executed" in head
+
+
+__all__ = ['DENIED', 'FAILURES_CAP', 'GREEN', 'RED', 'UNMEASURED', 'UNREACHABLE', 'denied', 'denied_lines', 'excerpt',
+           'all_failing_ids', 'failing_files', 'failing_ids', 'failure_identity', 'interpret', 'load_failure', 'load_error', 'load_site', 'not_collected', 'crashed', 'red_in_line', 'shape']

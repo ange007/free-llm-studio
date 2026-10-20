@@ -1,0 +1,198 @@
+"""`rigcore.common.measure` - can a task's `check:` be measured at all, and what must it do on the base. No model.
+
+rig-gate-2026-10-04-a-check-is-measurable-before-dispatch-and-fail-to-pass-after. A check nobody could ever run, or
+one that is green before any work, proves nothing - and a room spent on it is a room lost (the merge blocker the
+2026-10-04 review measured: unmeasurable checks). Three rules, all decided from the line, the project's kind and its
+files, never from a project's name:
+
+1. `unmeasurable(cmd, project, facts)` - THE one answer to "can this be measured": the line maps to ServerKit calls
+   (`checkplan.plan_check`), the project's kind (`component`: a package with no compose stack, `application`) is given
+   the sk-run verb each call becomes, and the runner it needs is in the checkout (`runner_facts`). The dispatch guard
+   (rig-autodispatch, review-server), the scout's and the splitter's validation and the gate all ask it, so the four
+   cannot disagree about the same line.
+2. `base_class(cmd, files, exists)` - what the check must do on the base, from where its test file stands: `existing`
+   (it must be red there: green proves nothing), `creates` (its own test, "file not found" is expected), `regression`
+   (a bare suite or build, green on base by nature: marked so, exempt) or `unknown`.
+3. the stage's NEW test must fail on the base code (fail-to-pass); that run needs a tree and is `rigcore.gate.base`.
+
+Pure but for `runner_facts`, which reads a checkout's `package.json`, `composer.json` and `artisan`.
+"""
+import json
+import os
+import re
+
+import rigcore.common.checkplan as _plan
+
+# serverkit-mcp/server.py: the sk-run verb each runner tool is sent as (tests/test_stage_check_gate.py pins it).
+TOOL_VERB = {"run_unit_spec": "unit", "run_npm_script": "npm", "run_tests": "tests", "run_phpunit": "phpunit",
+             "run_e2e": "e2e"}
+# sk-run's own allow-list for a project kind with no compose stack (its `is_component` branch; pinned by the same test).
+# A kind not named here is given every verb.
+# `e2e` is for a component with its own Playwright config: sk-run runs its desktop projects only (`unmeasurable` below asks for the config).
+KIND_VERBS = {"component": ("npm", "install", "refresh-deps", "unit", "phpunit", "e2e", "init-demo", "tree-rm", "validate", "lint", "fix")}
+
+CLASS_EXISTING, CLASS_CREATES, CLASS_REGRESSION, CLASS_UNKNOWN = "existing", "creates", "regression", "unknown"
+PW_CONFIG = re.compile(r"^playwright\.config\.[cm]?[jt]s$")
+_PW_DEPTH = 3                          # a monorepo keeps the config in a package (`packages/element/playwright.config.ts`)
+_VITEST_CONFIG = ("vitest.config.js", "vitest.config.ts", "vitest.config.mjs", "vitest.config.mts")
+
+
+def kind_of(project):
+    """`component` for a package (components/*, libs/*: no compose stack of its own), else `application` - the split
+    sk-run's `apps` makes (`kind=component|application`) and its verb allow-list is keyed by."""
+    return "component" if _plan.is_library(project) else "application"
+
+
+def _json(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _has_pw_config(root):
+    """True when the checkout holds a `playwright.config.*` at most `_PW_DEPTH` directories down (no `node_modules`, no dot directory)."""
+    base = str(root).rstrip(os.sep).count(os.sep)
+    for here, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d != "node_modules" and not d.startswith(".") and here.count(os.sep) - base < _PW_DEPTH]
+        if any(PW_CONFIG.match(n) for n in names):
+            return True
+    return False
+
+
+def runner_facts(root):
+    """What runners a checkout has: `{scripts, package, vitest, playwright, artisan, phpunit}`, or None when `root` is
+    not a directory here (nothing to read: the caller then asks nothing of the runner)."""
+    if not root or not os.path.isdir(root):
+        return None
+    pkg = _json(os.path.join(root, "package.json"))
+    have = lambda name: os.path.isfile(os.path.join(root, name))                   # noqa: E731
+    text = json.dumps(pkg)
+    composer = json.dumps(_json(os.path.join(root, "composer.json")))             # the scout reads both the same way
+    return {"package": have("package.json"), "pw_config": _has_pw_config(root), "scripts": set((pkg.get("scripts") or {}).keys()),
+            "vitest": "vitest" in text or any(have(n) for n in _VITEST_CONFIG),
+            "playwright": "playwright" in text,
+            "artisan": have("artisan"),
+            "phpunit": "phpunit" in composer or have("phpunit.xml") or have("phpunit.xml.dist")}
+
+
+def _absent(step, facts):
+    """What a step's runner lacks in the checkout, "" when it has it."""
+    tool = step["tool"]
+    if tool == "run_npm_script":
+        if not facts["package"]:
+            return "no package.json"
+        if step["args"]["script"] not in facts["scripts"]:
+            return "package.json has no `%s` script" % step["args"]["script"]
+    elif tool == "run_unit_spec" and not (facts["package"] and facts["vitest"]):
+        return "vitest is not a dependency of the project"
+    elif tool == "run_e2e" and not facts["playwright"]:
+        return "playwright is not a dependency of the project"
+    elif tool == "run_tests" and not facts["artisan"]:
+        return "no artisan file"
+    elif tool == "run_phpunit" and not facts["phpunit"]:
+        return "phpunit is not a dependency of the project"
+    return ""
+
+
+# The codes of `unmeasurable` that are the RIG's gap (it cannot run what the project needs), not the task's (no check, a bad
+# line). A rig gap is told once to the rig topic and holds the task until the gap is closed; it is never "a person's split".
+RIG_GAP_CODES = ("verb_refused",)
+
+
+def is_rig_gap(code):
+    """True when `code` (the first item `unmeasurable` returned) is a capability the rig lacks, not a fault of the task."""
+    return code in RIG_GAP_CODES
+
+
+def gap_of(cmd, project):
+    """`{verb, kind, project}` of the first step of `cmd` that sk-run refuses for the project's kind, else None."""
+    steps, _why = _plan.plan_check(cmd)
+    kind = kind_of(project)
+    allowed = KIND_VERBS.get(kind)
+    for step in steps or ():
+        verb = TOOL_VERB.get(step["tool"], step["tool"])
+        if allowed and verb not in allowed:
+            return {"verb": verb, "kind": kind, "project": project}
+    return None
+
+
+def gap_open(gap):
+    """True while the gap still holds: the verb is still outside the kind's allow-list (asked again every pass, so a fixed rig clears it)."""
+    allowed = KIND_VERBS.get(gap.get("kind"))
+    return bool(allowed) and gap.get("verb") not in allowed
+
+
+def gap_sentence(gap):
+    """The one English sentence a rig gap is told and held with."""
+    return "the rig cannot run %s for %s %s yet" % (gap["verb"], gap["kind"], gap["project"])
+
+
+def unmeasurable(cmd, project, facts=None, expect=""):
+    """None when `cmd` can be measured for `project`, else `(code, why)` - `why` English, for a model or a log.
+
+    `no_runner`: the line maps to no ServerKit call. `verb_refused`: sk-run does not take that verb for the project's
+    kind. `runner_absent`: the checkout lacks what the runner needs (`facts` = `runner_facts(root)`; None = unknown,
+    not asked). `expect` = `runs` (stage 0 "make the check") builds the runner itself, so only the first two apply.
+    """
+    steps, why = _plan.plan_check(cmd)
+    if not steps:
+        return "no_runner", why
+    kind = kind_of(project)
+    allowed = KIND_VERBS.get(kind)
+    for step in steps:
+        verb = TOOL_VERB.get(step["tool"], step["tool"])
+        if kind == "component" and step["tool"] == "run_e2e":
+            # A component has Playwright desktop runs only: the mobile projects are never run, so a check that names one is no check here.
+            if _plan.is_mobile_name(step["args"].get("spec", "")):
+                return "no_runner", ("`%s` names a mobile spec: only the desktop projects of a component are run on this host"
+                                     % step["text"][:60])
+            if facts and expect != "runs" and not facts.get("pw_config"):
+                return "runner_absent", "`%s` cannot run in %s: it has no Playwright config" % (step["text"][:60], project)
+        if allowed and verb not in allowed:
+            return "verb_refused", ("`%s` (%s) is sent to sk-run as `%s`, which it refuses for a %s (%s): a package "
+                                    "without artisan, a compose stack or a browser"
+                                    % (step["text"][:60], step["tool"], verb, kind, project))
+    if facts and expect != "runs":
+        for step in steps:
+            lacks = _absent(step, facts)
+            if lacks:
+                return "runner_absent", "`%s` cannot run in %s: %s" % (step["text"][:60], project, lacks)
+    return None
+
+
+def specs_of(cmd, files):
+    """The test files `cmd` names, as paths. A vitest or playwright spec is its argument; a phpunit `--filter` is a
+    class name, found among `files` by its file stem (a method-name filter finds none: those are not returned)."""
+    steps, _why = _plan.plan_check(cmd)
+    out = []
+    for step in steps:
+        args = step["args"]
+        if step["tool"] in ("run_unit_spec", "run_e2e") and args.get("spec"):
+            out.append(args["spec"])
+        elif args.get("filter"):
+            out += [f for f in files if os.path.splitext(os.path.basename(f))[0] == args["filter"]]
+    return list(dict.fromkeys(out))
+
+
+def base_class(cmd, files, exists):
+    """What `cmd` must do on the base: `regression` when it names no test file (a bare suite or build: green on base
+    by nature, so exempt from red-on-base), `creates` when a test file it names is not there yet (red is expected),
+    `existing` when every one is (it must be red: green proves nothing), `unknown` when a filter names no file we can
+    find. `exists(path)` answers for the base."""
+    steps, _why = _plan.plan_check(cmd)
+    if not steps:
+        return CLASS_UNKNOWN
+    named = specs_of(cmd, files)
+    wants_file = any(s["tool"] in ("run_unit_spec", "run_e2e") or s["args"].get("filter") for s in steps)
+    if not wants_file:
+        return CLASS_REGRESSION
+    if any(not exists(p) for p in named):
+        return CLASS_CREATES
+    return CLASS_EXISTING if named else CLASS_UNKNOWN
+
+
+__all__ = ['RIG_GAP_CODES', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
+           'base_class', 'kind_of', 'runner_facts', 'specs_of', 'unmeasurable']

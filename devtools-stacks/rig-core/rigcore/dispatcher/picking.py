@@ -1,0 +1,284 @@
+"""`rigcore.dispatcher.picking` - the one call site of the scout and the splitter (`pick_after_split`: the first candidate that may be dispatched as
+it is), the lane and budget gate each candidate's own lane must pass, and the two dry runs the script's arguments reach (`--split-dry`, `--scout-dry`).
+"""
+import io
+import json
+import os
+import re
+import time
+
+import rigcore.common.parked as _parked
+import rigcore.common.taskfile as _taskfile
+import rigcore.dispatcher.eligibility as _eligibility
+import rigcore.dispatcher.explain as _explain
+import rigcore.dispatcher.knobs as _knobs
+import rigcore.dispatcher.laneread as _laneread
+import rigcore.dispatcher.optional as _optional
+import rigcore.dispatcher.panelio as _panelio
+import rigcore.dispatcher.scouting as _scouting
+import rigcore.dispatcher.taskstate as _taskstate
+
+
+def pick_after_split(candidates, state, live):
+    """The one call site of the scout and the splitter. Walks `candidates` best-first and returns the first
+    `(key, project, row)` that may be dispatched as it is.
+
+    A task with no stages is first scouted (once per task per base commit, cached in `state["scout"]`): small and
+    medium tasks carry the scout's plan (and its `assumptions:`) in their own front matter and are dispatched; one
+    with a real contradiction is marked `blocked_on: needs a person: ...` and told to a person (there is no
+    "unclear" route); a large one - or one with no runnable check, which gets a stage 0 "make the check" - goes to
+    the splitter, forced. A task the
+    scout could not plan falls back to the splitter's own rules. A large task with no stages is split (one planning
+    call per tick, scout or split) and is not dispatched this tick: its stage 1 is the next tick's candidate. `live`
+    False (dry run) says what would happen and calls nothing. Returns None when nothing may be dispatched now.
+    With the splitter absent or `AUTODISPATCH_SPLIT=off` it returns candidates[0]; `AUTODISPATCH_SCOUT=off` (or no
+    rigcore.scout) skips the scout only.
+    """
+    if _optional.rig_split is None or _knobs.SPLIT_MODE == "off":
+        if _optional.rig_split is None and _optional.SPLIT_WHY:
+            _explain.say_line("split: rigcore.split not importable (%s) - dispatching without it" % _optional.SPLIT_WHY)
+        return next((c for c in candidates if _eligibility.check_on_base(c, state, live)), None)
+    kept = state.setdefault("split", {})
+    scouting = _scouting.scout_on()
+    if _optional.rig_scout is None and _optional.SCOUT_WHY:
+        _explain.say_line("scout: rigcore.scout not importable (%s) - dispatching without it" % _optional.SCOUT_WHY)
+    if scouting and live:
+        _scouting.scout_reminders(state, _optional.rig_scout.load_policy(_knobs.SCOUT_POLICY_FILE))
+    called = False
+    records = None
+    _scouting._PROMOTED[0] = None
+    _scouting._KIND.clear()
+    candidates = _scouting.triage_order(candidates, state, live)
+    promoted = _scouting._PROMOTED[0]
+    for entry in candidates:
+        _key, project, row = entry
+        task = row["id"]
+        root = os.path.join(_knobs.PROJECTS_ROOT, project)
+        tasks_dir = os.path.join(root, "docs", "TASKS")
+        try:
+            with io.open(os.path.join(tasks_dir, task + ".md"), encoding="utf-8", errors="replace") as fh:
+                text = fh.read(200000)
+        except OSError:
+            if _eligibility.check_on_base(entry, state, live):
+                return entry
+            continue
+        if _optional.rig_split.has_stages(tasks_dir, task):
+            if _eligibility.check_on_base(entry, state, live):
+                return entry
+            continue
+        if _optional.rig_split.says_split(text):          # the file says it was split (a `cleared_on` lifted the block): never cut again
+            _explain.hold_task(project, task, "the file says it is blocked: blocked_on: %s - already split, not split again"
+                      % str(_taskfile.parse(text)[0].get("blocked_on"))[:90])
+            continue
+        if _optional.rig_split.owner_runs_whole(text):    # the owner pressed "whole": never scouted, sized or cut again
+            if _eligibility.check_on_base(entry, state, live):
+                return entry
+            continue
+        forced, extra, used = False, "", False
+        asked = _scouting._KIND.get((project, task), "")
+        ladder = _taskstate.ladder_split_why(project, task, row)
+        if _scouting.triage_ready() and _optional.rig_scout.is_bypass(text):
+            asked = _optional.rig_scout.TRIAGE_BYPASS
+        if ladder:
+            asked = _optional.rig_scout.TRIAGE_SCOUT if _scouting.triage_ready() else ""      # no shortcut past the split: its rooms were rejected
+        if _scouting.triage_ready() and asked in (_optional.rig_scout.TRIAGE_BYPASS, _optional.rig_scout.TRIAGE_STAGED, _optional.rig_scout.TRIAGE_DIRECT):
+            # a staged task, or one that is small with a measurable check, needs no plan: a room starts on it as it is
+            # (the splitter's own `estimate` agrees: triage already applied the same rules); `scout: skip` is the owner's
+            # own request for that
+            if asked == _optional.rig_scout.TRIAGE_BYPASS:
+                _explain.say_line("  %s/%s: `scout: skip` in the task file - dispatched as written, no scout, no split"
+                    % (project, task))
+            if _eligibility.check_on_base(entry, state, live):
+                return entry
+            continue
+        if scouting:
+            action, extra, used = _scouting.scout_step(project, task, text, root, state, live, called, force_large=ladder)
+            called = called or used
+            if action == "dispatch":
+                if _eligibility.check_on_base(entry, state, live):
+                    return entry
+                continue
+            if action == "skip":
+                continue
+            if action == "old" and entry is promoted and live:
+                # its scout could not answer: it was put first only to be scouted, so it does not jump the queue of
+                # tasks a room can start on - the next tick retries it in its own place, by the splitter's old rules
+                _explain.say_line("  %s/%s: not scouted - it waits behind the tasks a room can start on" % (project, task))
+                continue
+            forced = action == "split"
+        if ladder:
+            forced = True                                        # also when the scout is off or could not answer: the ladder says split
+            extra = (extra + "\n\n" if extra else "") + _taskstate.ladder_split_extra(project, task)
+        if records is None:
+            records = _panelio.read_room_failures()
+        est = _optional.rig_split.estimate(text, records, task,
+                                 exists=lambda p, r=root: os.path.isfile(os.path.join(r, *p.split("/"))))
+        if est.get("size_log"):          # log mode: what sizing would have decided, kept for setting the threshold from measured diffs
+            state.setdefault("size_log", {})[task] = dict(est["size_log"], at=time.time())
+            _explain.say_line("  %s/%s: size log - %s (not split: SIZE_SPLIT is log-only)" % (project, task, est["size_log"]["reason"]))
+        if not est["large"] and not forced:
+            if _eligibility.check_on_base(entry, state, live):
+                return entry
+            continue
+        why = ladder or "; ".join(est["reasons"]) or (_scouting.kept_scout_why(state, task) if forced else "")
+        if not live:
+            _explain.say_line("  DRY RUN: %s/%s is large (%s) - it would be split by one `strong` completion before dispatch"
+                % (project, task, why))
+            continue
+        last = kept.get(task) or {}
+        if last.get("status") in ("failed", "unavailable") \
+                and time.time() - float(last.get("at") or 0) < _knobs.SPLIT_RETRY_H * 3600:
+            _explain.say_line("  %s/%s: split %s at %s - retried after %.0f h" % (
+                project, task, last["status"], time.strftime("%H:%M", time.gmtime(last["at"])), _knobs.SPLIT_RETRY_H))
+            continue
+        if last.get("status") == "rig_gap" and _optional.rig_measure is not None and _optional.rig_measure.gap_open(last.get("gap") or {}):
+            _explain.hold_task(project, task, _optional.rig_measure.gap_sentence(last["gap"]), "rig_gap")      # asked again every pass: clears when the rig can
+            continue
+        if called and not used:
+            _explain.say_line("  %s/%s: large (%s) - its split waits for the next tick (one model call per tick)"
+                % (project, task, why))
+            continue
+        called = True
+        _explain.say_line("splitting %s/%s before dispatch: %s" % (project, task, why))
+        mine = (state.get("scout") or {}).get(task) or {} if forced else {}
+        stage0 = mine.get("stage0") or None            # a task with no runnable check: stage 0 makes the check
+        result = _optional.rig_split.run_split(root, project, task, _scouting.split_complete_for(task), _knobs.PROJECTS_ROOT, write=True,
+        complete_alt=_scouting.split_alt_complete_for(task),
+                                     records=records, force=forced, extra=extra,
+                                     role="scout" if forced else "split", first_stage=stage0,
+                                     min_stages=1 if stage0 else _optional.rig_split.MIN_STAGES,
+                                     assumptions=mine.get("assumptions") or None)
+        status = result["status"]
+        kept[task] = {"status": status, "at": time.time(), "why": str(result.get("why") or "")[:300],
+                      "stages": result.get("stages") or [], "gap": result.get("gap") or None}
+        # The plan as data, beside the panel's own state: the same record a later scout writes (rigcore.split.plan_record).
+        record = _optional.rig_split.plan_record(result)
+        if forced:
+            mine = (state.get("scout") or {}).get(task) or {}
+            record["route"] = "large"
+            record["scout"] = {k: mine.get(k) for k in ("why", "base", "elapsed_s", "at")}
+        saved = _optional.rig_split.save_plan_record(_knobs.PLAN_RECORDS_DIR, record)
+        if saved:
+            kept[task]["record"] = saved
+        _explain.say_line("  split result: %s%s" % (status, (" - " + result["why"][:300]) if result.get("why") else ""))
+        if status == "split":
+            _explain.say_line("  stages: %s" % ", ".join(result["stages"]))
+        sentence = _optional.rig_split.notice(result)
+        if status == "rig_gap" and result.get("gap") and _optional.rig_measure is not None:
+            _eligibility.report_rig_gap(state, result["gap"], task)         # the rig's topic, once - never the task's "split by a person"
+            _explain.hold_task(project, task, result["why"], "rig_gap")
+        elif sentence:
+            if status == "person":
+                # the same answer is not paid for again: held (`parked.owner_hold`) until the task file is no longer this version
+                # (the mark the splitter just committed is part of it)
+                _parked.park(_knobs.GOAL_DIR, project, task, _parked.SPLIT_PERSON, result.get("why") or "", sig=_parked.task_sig(_knobs.PROJECTS_ROOT, project, task))
+                _taskstate._RUN_READ.pop("parks", None)
+            _explain.tell(sentence, urgent=(status == "person"), kind="split-%s" % task, state=state, category="rooms",
+                 every_h=24 * 365, task=task)
+        if status == "small" or status == "has-stages":
+            if _eligibility.check_on_base(entry, state, live):
+                return entry
+            continue
+    return None
+
+
+def split_dry_run(project, task):
+    """`rig-autodispatch --split-dry <project> <task>`: ask the model, validate, print the stage files that would
+    be written. Writes nothing and marks nothing."""
+    if _optional.rig_split is None:
+        _explain.say_line("rigcore.split is not importable: %s" % _optional.SPLIT_WHY)
+        return 1
+    root = os.path.join(_knobs.PROJECTS_ROOT, project)
+    result = _optional.rig_split.run_split(root, project, task, _scouting.split_complete_for(task), _knobs.PROJECTS_ROOT, write=False,
+        complete_alt=_scouting.split_alt_complete_for(task),
+                                 records=_panelio.read_room_failures())
+    _explain.say_line("status: %s" % result["status"])
+    _explain.say_line("reasons: %s" % "; ".join(result.get("reasons") or []))
+    if result.get("why"):
+        _explain.say_line("why: %s" % result["why"])
+    for rel, body in (result.get("files") or {}).items():
+        _explain.say_line("")
+        _explain.say_line("=== %s" % rel)
+        _explain.say_line(body.rstrip())
+    return 0 if result["status"] in ("split", "small", "has-stages", "person") else 1
+
+
+def scout_dry_run(project, task, with_split=False):
+    """`rig-autodispatch --scout-dry <project> <task>`: scout one task (the model IS asked), print the plan, the
+    route and the time; writes nothing, marks nothing, keeps no cache. `--with-split` also asks the splitter, for a
+    task the scout calls large."""
+    if _optional.rig_scout is None or _optional.rig_split is None:
+        _explain.say_line("rigcore.scout is not importable: %s" % (_optional.SCOUT_WHY or _optional.SPLIT_WHY))
+        return 1
+    root = os.path.join(_knobs.PROJECTS_ROOT, project)
+    policy = _optional.rig_scout.load_policy(_knobs.SCOUT_POLICY_FILE)
+    started = time.time()
+    res = _optional.rig_scout.run_scout(root, project, task, _scouting.scout_complete_for(task), _knobs.PROJECTS_ROOT, write=False, policy=policy)
+    _explain.say_line("status: %s   route: %s (%s)   lane: %s   attempts: %s   %.1f s"
+        % (res["status"], res.get("route") or "-", res.get("why") or "-", res.get("lane") or "-",
+           res.get("attempts"), res.get("elapsed_s", time.time() - started)))
+    _explain.say_line(json.dumps(res.get("plan"), ensure_ascii=False, indent=1, sort_keys=True))
+    if res.get("assumptions"):
+        _explain.say_line(_optional.rig_scout.assumptions_text(res["assumptions"], 2000))
+    if res.get("stage0"):
+        _explain.say_line("stage 0 (make the check): %s" % json.dumps(res["stage0"], ensure_ascii=False, indent=1, sort_keys=True))
+    if res["status"] == "scouted" and res["route"] == "large" and with_split:
+        t0 = time.time()
+        got = _optional.rig_split.run_split(root, project, task, _scouting.split_complete_for(task), _knobs.PROJECTS_ROOT, write=False,
+        complete_alt=_scouting.split_alt_complete_for(task),
+                                  records=_panelio.read_room_failures(), force=True, extra=_optional.rig_scout.split_extra(res),
+                                  role="scout", first_stage=res.get("stage0"),
+                                  min_stages=1 if res.get("stage0") else _optional.rig_split.MIN_STAGES,
+                                  assumptions=res.get("assumptions") or None)
+        _explain.say_line("split of the large task: %s in %.1f s%s" % (got["status"], time.time() - t0,
+                                                         (" - " + got["why"][:300]) if got.get("why") else ""))
+        for sid in got.get("stages") or []:
+            _explain.say_line("  stage %s" % sid)
+        for rel, body in (got.get("files") or {}).items():
+            if re.search(r"-s\d+-", rel):
+                _explain.say_line("=== %s" % rel)
+                _explain.say_line(body.rstrip())
+    return 0 if res["status"] == "scouted" else 1
+
+
+def pick_with_lane_gate(candidates, state, live, lane):
+    """((key, project, row) or None, [(kind, why)]): the first candidate `pick_after_split` allows whose OWN lane passes the lane and the
+    budget gate, and the refusals met on the way.
+
+    The gate above `run` priced the default lane `lane`. The room a task gets runs on its own spec's lane (a scout's routing or `strong` for
+    a large task, else its agent profile's) - asked of the panel, which builds that spec - so that lane is priced too before anything is
+    sent. The gate is per task: a task whose own lane cannot be priced, or is over its allowance, does not stop the tick while a task behind
+    it runs on a lane that is fine - the next candidate is tried, `LANE_GATE_TRIES` at most."""
+    remaining, refused = list(candidates), []
+    for _attempt in range(_knobs.LANE_GATE_TRIES):
+        picked = pick_after_split(remaining, state, live)
+        if picked is None:
+            return None, refused
+        _key, project, row = picked
+        task = row["id"]
+        task_lane, task_why = _laneread.dispatch_lane(project, task)
+        why, kind = "", ""
+        if not task_lane:
+            _explain.say_line("refusing: %s" % task_why)
+            why, kind = task_why, "lane"
+        elif task_lane != lane:
+            task_links, why_chain = _laneread.lane_chain(task_lane)
+            if not task_links:
+                _explain.say_line("refusing: %s" % why_chain)
+                why, kind = why_chain, "lane"
+            else:
+                fine, line = _laneread.budget_ok(task_lane, task_links)
+                _explain.say_line("lane of %s/%s: %s - %s (%s)" % (project, task, task_lane, task_why, line if fine else "refusing: %s" % line))
+                if not fine:
+                    why, kind = line, "budget"
+        if not why:
+            return picked, refused
+        refused.append((kind, why))
+        remaining = [c for c in remaining if c[2] is not row]
+        if not remaining:
+            break
+        _explain.say_line("trying the next eligible task (%d left)" % len(remaining))
+    return None, refused
+
+
+__all__ = ['pick_after_split', 'pick_with_lane_gate', 'scout_dry_run', 'split_dry_run']

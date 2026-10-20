@@ -1,0 +1,453 @@
+"""`rigcore.common.taskfile` - the one entry (write) and one exit (read) of a task file, `<project>/docs/TASKS/**.md`.
+
+A task file is hand-written YAML front matter plus a markdown body. Every reader and writer in the rig goes through
+this module: `parse`/`read_task` give the front matter as a dict (a scalar is a string, a list is a list of strings),
+`render_task`/`lines`/`set_fields` write it back with the quoting a YAML reader needs, `write_task` puts a file on disk, and the
+enums a task may carry (`SEVERITIES`, `STATUSES`, `SOURCE_RANK`) are data here and nowhere else.
+
+The parser is tolerant on purpose: a hand-written file with a `check:` command that holds `: ` is still a file the
+dispatcher can read, where a strict YAML load would drop the whole front matter. It is stdlib-only, so the bridge's
+container (no PyYAML) and the sandbox hooks read the same way the host does.
+"""
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+
+import rigcore.common.filestore as _fs
+
+# Most urgent first; the index is the rank the dispatcher sorts by. One list for the panel's add-task form, the
+# dispatcher and the MCP listing - a severity one accepts and another refuses is a task that can never run.
+SEVERITIES = ("critical", "major", "moderate", "minor")
+SEVERITY_ALIAS = {"blocker": "critical", "urgent": "critical", "high": "major", "important": "major",
+                  "medium": "moderate", "normal": "moderate", "low": "minor", "info": "minor"}
+STATUSES = ("proposed", "done", "rejected", "superseded")
+# Which source of a task tends to carry a checkable acceptance criterion, best first (a ranking, not a whitelist).
+SOURCE_RANK = {"measurement": 0, "rig-scan": 1, "owner-report": 1, "analysis": 2, "owner-request": 3, "product": 4}
+
+
+# How a task file says it wants a person rather than an agent (Ukrainian and English: the corpus is both). Calibrated against every
+# open task file on the rig, 2026-09-21. THE one rule: the dispatcher (`rig-autodispatch.judge_task`) and the panel (the inbox's
+# `dispatch` offer, the dispatch endpoint) both ask `person_hold`. The Ukrainian words are written as escapes.
+WANTS_A_PERSON = re.compile(
+    r"(?iu)(\u0440\u0456\u0448\u0435\u043d\u043d\u044f\s+\u0432\u043b\u0430\u0441\u043d\u0438\u043a|\u0432\u043b\u0430\u0441\u043d\u0438\u043a\w*\s+(?:\u0432\u0438\u0440\u0456\u0448\u0443|\u043c\u0430\u0454\s+\u0432\u0438\u0440\u0456\u0448\u0438\u0442\u0438)|\u043f\u043e\u0442\u0440\w+\s+\u0440\u0456\u0448\u0435\u043d\u043d\u044f"
+    r"|decision\s+recorded|a\s+decision\s+(?:recorded|here|from)|owner'?s?\s+decision"
+    r"|needs?\s+the\s+owner|owner\s+must\s+decide)")
+
+
+def person_hold(fields, text=""):
+    """The sentence when the task's acceptance or title asks for a decision (the owner's call, not a room's), else "".
+    `fields` is the flat front matter, `text` the whole file (its first `# ` line is the title)."""
+    title = (re.search(r"^#\s+(.+)$", text or "", re.M) or [None, ""])[1] if "#" in (text or "") else ""
+    for where, what in (("acceptance", (fields or {}).get("acceptance")), ("title", title)):
+        if WANTS_A_PERSON.search(what or ""):
+            return ("its %s asks for a decision, not a change - that is the owner's call, not a room's" % where)
+    return ""
+
+
+def severity(value):
+    """The canonical severity a task's `severity:` names (an alias maps onto it), or "" when it names none."""
+    word = str(value or "").split("#")[0].strip().strip("\"'").lower()
+    word = SEVERITY_ALIAS.get(word, word)
+    return word if word in SEVERITIES else ""
+
+
+def severity_rank(value, unknown=len(SEVERITIES)):
+    """0 for the most urgent; `unknown` for a severity this does not know."""
+    word = severity(value)
+    return SEVERITIES.index(word) if word else unknown
+
+
+# --------------------------------------------------------------------------------------------------- reading
+
+
+_KEY = re.compile(r"^([A-Za-z_][\w-]*):(?:\s+(.*))?$")
+_BLOCK = re.compile(r"^[>|][-+]?\d*$")
+_DOUBLE = re.compile(r'^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
+_SINGLE = re.compile(r"^'((?:[^']|'')*)'\s*(?:#.*)?$")
+
+
+def split(text):
+    """`(front matter text, body)`; the front matter is None when the text has none."""
+    text = str(text or "")
+    if not text.startswith("---"):
+        return None, text
+    end = text.find("\n---", 3)
+    if end < 0:
+        return None, text
+    return text[3:end], text[end + 4:].lstrip("\n")
+
+
+def _key_of(line):
+    """The top-level key a front-matter line opens, or None (a continuation, a list item, a blank or a comment)."""
+    match = _KEY.match(line.rstrip())
+    return match.group(1) if match else None
+
+
+def _scalar(text):
+    """One value as written: a quoted string decoded, a plain one without its trailing comment."""
+    text = text.strip()
+    match = _DOUBLE.match(text)
+    if match:
+        try:
+            return json.loads('"%s"' % match.group(1))
+        except ValueError:
+            return match.group(1)
+    match = _SINGLE.match(text)
+    if match:
+        return match.group(1).replace("''", "'")
+    return re.sub(r"\s+#.*$", "", text)
+
+
+def _flow(inner):
+    """The items of a `[a, "b, c"]` list body, split on the commas outside quotes."""
+    items, current, quote = [], "", ""
+    for char in inner:
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char == ",":
+            items.append(current)
+            current = ""
+            continue
+        current += char
+    items.append(current)
+    return [_scalar(item) for item in items if item.strip()]
+
+
+def _value(inline, rest):
+    """The value of one key from its text after the colon and the indented lines that follow."""
+    inline = inline.strip()
+    if _BLOCK.match(inline):
+        return ("\n" if inline[0] == "|" else " ").join(line.strip() for line in rest)
+    if not inline and any(line.lstrip().startswith("-") for line in rest[:1]):
+        items = []
+        for line in rest:
+            stripped = line.strip()
+            if stripped == "-" or stripped.startswith("- "):
+                items.append(stripped[1:].strip())
+            elif items:
+                items[-1] = (items[-1] + " " + stripped).strip()
+        return [_scalar(item) for item in items]
+    text = " ".join([inline] + [line.strip() for line in rest]).strip()
+    if text.startswith("[") and text.endswith("]"):
+        return _flow(text[1:-1])
+    return _scalar(text)
+
+
+def parse_head(head):
+    """The front matter text as a dict. A scalar is a string and a list a list of strings (a date stays the text it
+    was written as); a key given twice keeps its last value."""
+    out, key, inline, rest = {}, None, "", []
+    for line in str(head or "").splitlines():
+        match = _KEY.match(line.rstrip())
+        if match:
+            if key is not None:
+                out[key] = _value(inline, rest)
+            key, inline, rest = match.group(1), match.group(2) or "", []
+        elif key is not None and line.strip() and not line.lstrip().startswith("#"):
+            rest.append(line)
+    if key is not None:
+        out[key] = _value(inline, rest)
+    return out
+
+
+def parse(text):
+    """`(front matter dict, body)`; the dict is empty when the text has no front matter."""
+    head, body = split(text)
+    return (parse_head(head) if head is not None else {}), body
+
+
+def flat(meta):
+    """`meta` with every value a string: a list joined by single spaces. What a reader that only asks "what does the
+    file say" wants (`evidence`, `depends_on`)."""
+    return {key: " ".join(str(item) for item in value) if isinstance(value, list) else str(value)
+            for key, value in (meta or {}).items()}
+
+
+def field(text, key):
+    """One front-matter field of a task's text as a string ("" when absent)."""
+    return flat(parse(text)[0]).get(key, "").strip()
+
+
+SPLIT_INTO = "split into"    # what a parent's `blocked_on:` starts with once it is split
+RUN_WHOLE = "run_whole"      # the front-matter key the panel's "whole" action writes: `<ISO time> by owner`
+
+
+def has_stages(tasks_dir, task):
+    """True when stage files `<task>-s<N>...` already exist, open or done, or the parent already says it waits."""
+    for where in (tasks_dir, os.path.join(tasks_dir, "done")):
+        try:
+            names = os.listdir(where)
+        except OSError:
+            continue
+        if any(re.match(r"^%s-s\d+(?:-|\.md$)" % re.escape(task), n) for n in names):
+            return True
+    return False
+
+
+def owner_runs_whole(text):
+    """True when the task file carries the owner's `run_whole:` decision. THE one predicate: the size split, the scout, the
+    split-before-dispatch path and every writer of `blocked_on` ask it, and none of them cuts or marks such a task."""
+    return bool(str(parse(text or "")[0].get(RUN_WHOLE) or "").strip())
+
+
+def says_split(text):
+    """True when the task file's own `blocked_on:` says it was split into stages: it is never split again."""
+    return str(parse(text)[0].get("blocked_on") or "").strip().startswith(SPLIT_INTO)
+
+
+def read_task(path, limit=200000):
+    """`(front matter dict, whole text)` of the file at `path`; the dict is None when the file cannot be read or has
+    no front matter."""
+    try:
+        with io.open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read(limit)
+    except OSError:
+        return None, ""
+    head, _body = split(text)
+    return (parse_head(head) if head is not None else None), text
+
+
+def read_flat(path, limit=200000):
+    """`read_task`, with every value a string."""
+    meta, text = read_task(path, limit)
+    return (flat(meta) if meta is not None else None), text
+
+
+# --------------------------------------------------------------------------------------------------- writing
+
+
+_PLAIN = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./@ =&,+-]*$")
+_RESERVED = {"true", "false", "null", "yes", "no", "on", "off", "~"}
+
+
+def quote(value):
+    """`value` as a YAML scalar: plain when a YAML reader returns the same text, else double-quoted."""
+    text = str(value)
+    if _PLAIN.match(text) and text == text.strip() and text.lower() not in _RESERVED:
+        return text
+    return json.dumps(text, ensure_ascii=False)
+
+
+def lines(key, value):
+    """The front-matter lines of one field: `key: value`, or `key:` and one quoted `  - item` per list item. None and
+    an empty string or list give no lines (the field is absent)."""
+    if value is None or value == [] or value == "":
+        return []
+    if isinstance(value, (list, tuple)):
+        return ["%s:" % key] + ["  - %s" % json.dumps(str(item).strip(), ensure_ascii=False) for item in value]
+    return ["%s: %s" % (key, quote(str(value).strip()))]
+
+
+def render_task(fields, body=""):
+    """A whole task file: `fields` (a dict, or `(key, value)` pairs in order) as front matter, then `body`."""
+    pairs = fields.items() if hasattr(fields, "items") else fields
+    head = [line for key, value in pairs for line in lines(key, value)]
+    return "\n".join(["---"] + head + ["---"]) + "\n" + ("\n" + body if body else "")
+
+
+def set_fields(text, fields, overwrite=True):
+    """`text` with each `key: value` of `fields` set in its front matter - the field's own lines replaced (a None or
+    empty value removes the field), or added at the end when absent. With `overwrite` false a field the file already
+    has is left as it is (an author's own value is never overwritten). None when the text has no front matter."""
+    head, _body = split(text)
+    if head is None:
+        return None
+    rows = head.split("\n")
+    for key, value in fields.items():
+        new = lines(key, value)
+        start = next((i for i, row in enumerate(rows) if _key_of(row) == key), None)
+        if start is None:
+            rows += new
+        elif overwrite:
+            stop = start + 1
+            while stop < len(rows) and _key_of(rows[stop]) is None:
+                stop += 1
+            while stop > start + 1 and not rows[stop - 1].strip():
+                stop -= 1
+            rows[start:stop] = new
+    return text[:3] + "\n".join(rows) + text[text.find("\n---", 3):]
+
+
+def write_task(path, text):
+    """Put a task file on disk: the whole text or nothing, through `filestore.atomic_write`. The one place a task
+    file is written to a path - a commit through `rigcore.split.commit_files` writes its own copy in a scratch
+    worktree."""
+    _fs.atomic_write(path, text)
+
+
+# A path a task file names: backtick-quoted and with a slash - the convention every task file here writes paths in.
+# Everything else in a file is prose, not a claim about which files the task touches.
+EVIDENCE_PATH_RE = re.compile(r"`([^`\s][^`]*?/[^`]*?)`")
+
+
+def evidence_paths(tasks_dir, task, _seen=()):
+    """The files a task claims to touch, for the parallel-room overlap check - [] means "unknown", which the caller must
+    count as an overlap. Its own `evidence:` and title (backticked paths), plus its `files:` list. A split stage names
+    its own `files:` (or none, for a stage that only adds tests), so a task with nothing of its own inherits its
+    `parent:`'s paths: one reader for hand-made and generated stages alike, nothing copied into the stage files."""
+    meta, text = read_flat("%s/%s.md" % (str(tasks_dir).rstrip("/"), task))
+    if meta is None:
+        return []
+    title = (re.search(r"^#\s+(.+)$", split(text)[1] or "", re.M) or [None, ""])[1]
+    out = [m.group(1).strip() for m in EVIDENCE_PATH_RE.finditer(meta.get("evidence", "") + " " + title)]
+    out += [p.strip("`'\"") for p in re.split(r"[,\s]+", meta.get("files", "")) if "/" in p or "." in p]
+    out = list(dict.fromkeys(p for p in out if p))
+    parent = meta.get("parent", "").strip()
+    if not out and parent and parent != task and parent not in _seen:
+        return evidence_paths(tasks_dir, parent, _seen + (task,))
+    return out
+
+
+# --------------------------------------------------------------------------------------------------- stages and their parent
+
+
+NL = chr(10)
+STAGE_CLOSED_NOTE = "Closed: its parent %s merged whole."
+
+
+def parent_of(path):
+    """The `parent:` a task file at `path` names, "" for none or an unreadable file."""
+    meta, _text = read_flat(path)
+    return (meta or {}).get("parent", "").strip().strip("\"'")
+
+
+def open_stages_of(tasks_dir, parent):
+    """The ids of the open tasks in `tasks_dir` (files directly in it, not `done/`) whose `parent:` names `parent`, and the
+    stages of those in turn. The one place that says which tasks a closing parent takes with it."""
+    tasks_dir = str(tasks_dir).rstrip("/")
+    try:
+        names = sorted(name[:-3] for name in os.listdir(tasks_dir) if name.endswith(".md"))
+    except OSError:
+        return []
+    parents = {name: parent_of("%s/%s.md" % (tasks_dir, name)) for name in names}
+    found, queue = [], [str(parent)]
+    while queue:
+        head = queue.pop(0)
+        for name in names:
+            if parents[name] == head and name != str(parent) and name not in found:
+                found.append(name)
+                queue.append(name)
+    return found
+
+
+def with_closed_note(text, parent):
+    """`text` with the one-line note that its parent merged whole appended; unchanged when the note is already there."""
+    note = STAGE_CLOSED_NOTE % parent
+    if note in (text or ""):
+        return text
+    base = text or ""
+    return base + ("" if base.endswith(NL) else NL) + NL + note + NL
+
+
+def parent_in_done(tasks_dir, fields, task=""):
+    """The id of the parent a task names when that parent is under `done/` (and not open), else "": a stage whose parent
+    already merged whole is pointless, and no room is made on it (`parked.file_hold`)."""
+    parent = str((fields or {}).get("parent") or "").strip().strip("\"'")
+    if not parent or parent == task or "/" in parent or ".." in parent:
+        return ""
+    tasks_dir = str(tasks_dir).rstrip("/")
+    if os.path.isfile("%s/done/%s.md" % (tasks_dir, parent)) and not os.path.isfile("%s/%s.md" % (tasks_dir, parent)):
+        if open_at_close(tasks_dir, parent, task) is False:
+            return ""                      # a follow-up made after the parent closed: nothing was made obsolete
+        return parent
+    return ""
+
+
+def _first_commit(tasks_dir, path):
+    """The oldest commit that ADDED `path` (relative to `tasks_dir`) in the repository holding it: its hash, "" when none (never
+    committed), None when git cannot say (no repository, git missing)."""
+    try:
+        done = subprocess.run(["git", "-C", tasks_dir, "log", "--no-renames", "--diff-filter=A", "--format=%H", "--", path],
+                              capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return (done.stdout.split() or [""])[-1]
+
+
+def open_at_close(tasks_dir, parent, task):
+    """Whether `task` was open when `parent` was closed (moved under `done/`): True when its file was added at or before the commit
+    that put the parent in `done/`, False when it was added after (a follow-up: it is not a stage the close made obsolete), None when
+    git cannot tell - a caller then keeps the old reading (obsolete). THE one reading `parent_in_done` (the dispatcher's and the panel's
+    refusal) shares with the close itself, which closes exactly the stages open at that moment (`open_stages_of`). A task with no commit
+    of its own yet was made after every close."""
+    closed = _first_commit(tasks_dir, "done/%s.md" % parent)
+    if closed is None or not closed:
+        return None
+    made = _first_commit(tasks_dir, "%s.md" % task)
+    if made is None:
+        return None
+    if not made:
+        return False
+    try:
+        later = subprocess.run(["git", "-C", tasks_dir, "merge-base", "--is-ancestor", made, closed], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if later.returncode in (0, 1):
+        return later.returncode == 0
+    return None
+
+
+# --------------------------------------------------------------------------------------------------- the brief's identity
+
+
+BRIEF_KEYS = ("title", "files", "check", "check_expect", "acceptance", "assumptions", "steps", "carried_from", "depends_on")
+_OUTCOME_HEAD = "## Outcome (rig,"
+_H2 = re.compile(r"^## ", re.M)
+
+
+def strip_outcome_section(body):
+    """`body` without its `## Outcome (rig, ...)` section: cut from that heading up to the NEXT `## ` heading, not to the end of
+    the file, so a note an owner appended after the section still counts as part of the brief."""
+    rest, out = str(body or ""), []
+    while True:
+        at = rest.find(_OUTCOME_HEAD)
+        if at < 0:
+            out.append(rest)
+            return "".join(out)
+        if at and rest[at - 1] != "\n":                     # the marker inside a line is not a heading: keep it, look past it
+            out.append(rest[:at + len(_OUTCOME_HEAD)])
+            rest = rest[at + len(_OUTCOME_HEAD):]
+            continue
+        out.append(rest[:at])
+        after = _H2.search(rest, at + len(_OUTCOME_HEAD))
+        if not after:
+            return "".join(out)
+        rest = rest[after.start():]
+
+
+def brief_sig(text):
+    """A hash of what a room is briefed with, from an ALLOW-list: the body (without the rig's Outcome section, up to the next `## `
+    heading) and the front-matter keys `BRIEF_KEYS`. `lane`, `scouted`, `cleared_on`, `blocked_on` and anything else are not part of it.
+    Whitespace does not count. "" for an empty text."""
+    text = str(text or "")
+    if not text.strip():
+        return ""
+    meta, body = parse(text)
+    parts = []
+    for key in BRIEF_KEYS:
+        value = meta.get(key)
+        if isinstance(value, (list, tuple)):
+            value = " ".join(str(item) for item in value)
+        parts.append("%s=%s" % (key, " ".join(str(value or "").split())))
+    if str(meta.get("run_whole") or "").strip():       # the owner's "run it whole": an owner edit; only added when set, so no existing hash moves
+        parts.append("run_whole=1")
+    parts.append(" ".join(strip_outcome_section(body).split()))
+    return hashlib.sha1("\n".join(parts).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def task_in_done(tasks_dir, task):
+    """True when task `task` sits under `<tasks_dir>/done/` and is not also open: its work is over, no room has anything left to do for it."""
+    tasks_dir = str(tasks_dir).rstrip("/")
+    return bool(task) and os.path.isfile("%s/done/%s.md" % (tasks_dir, task)) and not os.path.isfile("%s/%s.md" % (tasks_dir, task))
+
+
+__all__ = ["BRIEF_KEYS", "brief_sig", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
+           "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
+           "with_closed_note", "write_task"]

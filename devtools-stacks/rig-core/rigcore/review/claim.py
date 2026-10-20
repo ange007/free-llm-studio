@@ -1,0 +1,142 @@
+"""`rigcore.review.claim` - a room's own `outcome` claim: recorded, told once, and checked.
+
+`capture_outcome` reads the room's outcome tool call, writes it on the goal row and says it once in the topic (`say_outcome`) - as a
+claim, never as a decision. A `done` over a red or unmeasured run (`reject_done_over_bad_run`) or with an acceptance quote that is
+not a test result (`quote_problem_of`) is refused once and the room is told what to do."""
+from rigcore import canvas as _canvas
+from rigcore import common as _common
+import rigcore.common.fixbudget as _fixbudget
+import rigcore.common.i18n as _i18n
+import rigcore.common.prompts as _prompts
+from rigcore import notify as _notify
+from rigcore import outcome as _outcome
+from rigcore import records as _records
+from rigcore import room as _room
+
+
+# What a person sees in the topic for each state. The mark carries the distinction the task was
+# written to make: `done` and `blocked` are both `finished` to `execution_status`, and both used to
+# arrive in the topic looking identical.
+OUTCOME_MARKS = {"done": "✅", "partial": "🟡", "blocked": "⛔", "wrong-task": "❓"}
+
+
+def say_outcome(chat_id, thread, state, quote, notes):
+    """Put a room's claim in the topic a person is actually watching.
+
+    Said once per claim - the caller gates on the goal row, which survives a restart - and said as a
+    claim, not as a verdict: `rig-panel-34`'s principle worth not breaking is that the room reports,
+    the rig records, and a person decides. Nothing here closes a task or moves a file.
+    """
+    if not chat_id:
+        return
+    text = _i18n.t("review.reviewer.outcome_said", mark=OUTCOME_MARKS.get(state, "ℹ️"), state=state)
+    if notes:
+        text += _common.NL + str(notes)[:700]
+    if quote:
+        text += _common.NL + _common.NL + _i18n.t("review.reviewer.outcome_basis", quote=str(quote)[:700])
+    text += (_common.NL + _common.NL + _i18n.t("review.reviewer.outcome_claim_note"))
+    try:
+        _notify.say2(chat_id, thread, text)
+    except Exception as e:                                       # noqa: BLE001
+        _common.log("outcome:", "could not post to the topic: %s" % str(e)[:110])
+
+
+def done_refusal_text(row):
+    """The fix item a refused `done` gets (R9): what the run said, in English, and the two ways out."""
+    row = row or {}
+    line = " ".join(str(row.get("test_line") or row.get("test_unmeasured") or "").split())[:200]
+    if row.get("test_green") is False:
+        problem = "the last run is red (%s)" % (line or "no details")
+    elif row.get("outcome_quote_problem") and not _outcome.run_problem(row):
+        problem = "your acceptance_quote is not a test result - copy it from the output of one of the DONE WHEN calls"
+    else:
+        problem = "the last run did not reach the task's package (%s)" % (line or "no details")
+    return _prompts.numbered(["Your `done` was refused: %s. Make DONE WHEN green, or call %s with state=partial."
+                              % (problem, _prompts.OUTCOME_TOOL_NAME)])
+
+
+def reject_done_over_bad_run(cid):
+    """A `done` over a red or unmeasured last run is not accepted: the room is told once, the round counts
+    on its own counter (`done_refused_rounds`; it is no failure of the review loop's), and `merge_allowed` says why
+    (`policy.room_outcome_blocks`). Returns the problem text, "" when there is none or it was told before."""
+    row = _records.recall_goal(cid) or {}
+    problem = _outcome.done_claim_problem(row)
+    if not problem or row.get("outcome_rejected") == problem:
+        return ""
+    row["outcome_rejected"] = problem
+    if not _fixbudget.spent(row, "done_refused"):
+        if _room.deliver_review(cid, row.get("branch"), done_refusal_text(row)):
+            _fixbudget.bump(row, "done_refused")
+    _records.save_goal(cid, row)
+    try:
+        _notify.card_note(cid, _i18n.t("review.reviewer.done_rejected", problem=problem))
+    except Exception:                                            # noqa: BLE001
+        pass
+    _common.log("outcome:", "%s: done rejected - %s" % (str(cid)[:8], problem))
+    return problem
+
+
+def quote_problem_of(cid, state, quote):
+    """Why a `done`'s acceptance_quote is not a result ("" when it is, or the outcome is not `done`): checked against what the
+    room's own tool calls printed. When those cannot be read, only the "would pass" rule applies."""
+    if state != "done":
+        return ""
+    try:
+        haystack = _outcome.tool_output_text(_canvas.fetch_events(cid, kinds=["ObservationEvent"], limit=400))
+    except Exception:                                            # noqa: BLE001
+        haystack = None
+    return _outcome.quote_problem(quote, haystack or None)
+
+
+def capture_outcome(cid, chat_id=None, thread=None):
+    """Read a room's own outcome call, record it, and say it once where it can be seen.
+
+    Written into the goal row, which is what `save_goal` mirrors into the conversation's `tags` - so
+    the outcome arrives beside `branch`, `merged` and `testgreen` rather than in a store of its own.
+    Same shape as `review-server`'s `record_outcome()`: the room's **own event stream** is the
+    source, not any goal-record mirror, so a room whose row was lost still reports correctly.
+
+    `chat_id`/`thread` are optional so that a caller with no binding in hand (a sweep, a test) still
+    records; with them, the claim also reaches the topic. Returns the (state, quote, notes) that was
+    found, or None.
+
+    rig-bridge-37: this function had no caller at all from the day it was written until the day this
+    docstring was. See the module docstring of `rig/bridge-outcome-reaches-the-topic.py` for the
+    guard collision that dropped it.
+    """
+    try:
+        evs = _canvas.oh_get("/conversations/%s/events/search" % _canvas.events_target(cid), limit=40,
+                     sort_order="TIMESTAMP_DESC") or {}
+        items = evs.get("items") if isinstance(evs, dict) else evs
+        for ev in (items or []):
+            got = _outcome.outcome_tool_call(ev)
+            if not got:
+                continue
+            state, quote, notes = got
+            row = _records.recall_goal(cid) or {}
+            # The said-marker lives in the row rather than in memory so that a restart does not
+            # repeat the notice, and is not in TAG_FIELDS so it never reaches the conversation tags.
+            said = row.get("outcome_said") or ""
+            fresh = "%s|%s" % (state, str(notes)[:80])
+            if (row.get("outcome") == state and row.get("outcome_note") == notes and said == fresh
+                    and str(row.get("outcome_quote") or "") == str(quote or "")):      # a corrected quote is judged again
+                return got               # already recorded and already told; do not rewrite tags every poll
+            row["outcome"] = state
+            row["outcome_note"] = notes
+            if quote:
+                row["outcome_quote"] = quote
+            row["outcome_quote_problem"] = quote_problem_of(cid, state, quote)
+            tell = said != fresh
+            row["outcome_said"] = fresh
+            _records.save_goal(cid, row)          # -> tags_mirror -> conversation tags
+            _common.log("outcome:", "%s said: %s" % (str(cid)[:8], state))
+            if tell:
+                say_outcome(chat_id, thread, state, quote, notes)
+            reject_done_over_bad_run(cid)
+            return got
+    except Exception as e:                                       # noqa: BLE001
+        _common.log("outcome:", "could not be read: %s" % str(e)[:110])
+    return None
+
+
+__all__ = ['OUTCOME_MARKS', 'capture_outcome', 'done_refusal_text', 'quote_problem_of', 'reject_done_over_bad_run', 'say_outcome']

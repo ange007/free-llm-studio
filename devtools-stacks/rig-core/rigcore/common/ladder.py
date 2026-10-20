@@ -1,0 +1,430 @@
+"""`rigcore.common.ladder` - the escalation ladder of a rejected task, as pure rules (no I/O, HOST_SAFE).
+
+Owner decision 2026-10-12 (docs/research/2026-10-12-rejected-task-ladder.md), one ladder for every task:
+
+    code    the first attempt runs on the code lane (fast);
+    strong  after the review REJECTS the work (a counted `changes` verdict), the next attempt - the fix round or its heir - runs on
+            the `strong` lane, slow or not, with a client timeout derived from that lane's measured latency (`rung_timeout`);
+    split   when the strong attempt is rejected too, the task is cut into stages (the splitter, `rigcore.split`) and the work goes on
+            on the stages - each stage climbs the same ladder;
+    last-chance  a STAGE (never a whole task) whose code and strong attempts were both rejected gets ONE attempt on the `last-chance` lane
+            (owner, 2026-10-12) - only while the money rules allow it today (the lane is listed and its daily USD ceiling is not spent; the
+            gateway's gate and the paid purse's pacing refuse the rest at call time). No money, or a refused switch: it is parked at once and the
+            reason is said. A lane that failed a task once never gets it again, so a rejected last-chance attempt parks too;
+    park    a STAGE whose own ladder ends is not split again: it is parked for the owner (`rigcore.common.parked`).
+
+The rung is decided here and nowhere else: `next_step` reads the failures on record (`model_failures`, credited per lane by
+`credit_failures`) and answers the lane of the next attempt, or `split`/`park` when no lane is left. The stateful half (the goal record,
+`switch_and_verify`, the park) is `rigcore.lanes`; where a task STARTS is `first_rung`/`first_lane` below. Lanes are roles (`lane_roles`:
+`code` ranks speed first, `strong` may be slow), never providers or models. Sizing - which tasks are split BEFORE their first dispatch -
+lives in `rigcore.split.estimate`, not here.
+"""
+import math
+import re
+
+import rigcore.common.taskfile as _taskfile
+
+STRONG_LANE = "strong"
+PAID_LANE = "plan-paid"
+LAST_CHANCE_LANE = "last-chance"      # the pay-as-you-go queue: reached only by an explicit switch, never by the automatic ladder
+LEGACY_STRONG = "reasoning"            # what stands in for `strong` on a gateway that does not have it yet
+FAILED_ROUNDS_PER_SWITCH = 1          # one counted rejection moves the next attempt up a rung
+MODEL_FAIL_LIMIT = 1                  # a lane that failed the task once never gets it again
+RUNG_CODE, RUNG_STRONG, RUNG_SPLIT, RUNG_PARK = "code", "strong", "split", "park"
+RUNG_LAST = "last-chance"
+TIMEOUT_MARGIN = 1.5                  # the strong rung's client timeout is this many times the lane's slowest measured head
+TIMEOUT_CEILING = 900.0
+TIMEOUT_STEP = 30                     # the timeout is rounded up to this many seconds               # never above the longest per-call cap a lane has (`lead`'s 900 s)
+_STAGE_ID = re.compile(r"-s\d+(?:-|$)")
+
+
+def base_lane(name):
+    """A gateway lane name from whatever the canvas reports: no provider prefix, no `-fbN` link suffix."""
+    return re.sub(r"-fb\d+$", "", str(name or "").split("/")[-1])
+
+
+def is_stage(task):
+    """Whether a task id is a stage file of the splitter (`<task>-s<N>-<slug>`): a stage is never split again."""
+    return bool(_STAGE_ID.search(str(task or "")))
+
+
+_LANE_RE = re.compile(r"^[a-z][a-z0-9]{1,20}$")
+_NEVER_ROUTED = (PAID_LANE, LAST_CHANCE_LANE, "lead")      # money and the presiding lane are never a scout's pick
+
+
+def routed_lane(text):
+    """The lane a scout wrote into the task's front matter (`lane: fast`), or "". Only a plain lane name that is
+    not the paid, last-chance or presiding lane; the caller still checks the gateway serves it."""
+    lane = _taskfile.field(text, "lane").lower()
+    return lane if _LANE_RE.match(lane) and lane not in _NEVER_ROUTED else ""
+
+
+def first_rung(text):
+    """(lane, why): the lane a task's first attempt runs on - a lane the task file routes it to (`lane:` in the front matter), else
+    the code lane. A large task is not a reason for a stronger first rung: it is split before its first dispatch (`rigcore.split`)."""
+    routed = routed_lane(text)
+    if routed:
+        return routed, "the task file routes this task to lane %s" % routed
+    return DEFAULT_WORK_LANE, "first attempt on the %s lane (rung %s)" % (DEFAULT_WORK_LANE, RUNG_CODE)
+
+
+def build_ladder(own, strong=STRONG_LANE, stage=False):
+    """The lanes a task's worker moves along: its own (first) lane, then `strong`; for a STAGE (`stage`, `is_stage(task)`) then `last-chance`,
+    the one money attempt (owner, 2026-10-12). A whole task never has it: what follows `strong` for a task is the split, then the owner."""
+    own = base_lane(own)
+    if own in (PAID_LANE, LAST_CHANCE_LANE):
+        return [own]                          # a room put there by hand has nothing above it
+    lanes = [own] if own == strong or not strong else [lane for lane in (own, strong) if lane]
+    return lanes + [LAST_CHANCE_LANE] if stage else lanes
+
+
+def free_lanes(lanes, task=""):
+    """`lanes` of an old or a new record without the pay-as-you-go ones - except `last-chance` on a STAGE's ladder, where it is a rung."""
+    keep_last = is_stage(task)
+    return [l for l in lanes or [] if l not in (PAID_LANE, LAST_CHANCE_LANE) or (keep_last and l == LAST_CHANCE_LANE)]
+
+
+def rung_label(lanes, target):
+    """`code>strong>last-chance`: the rungs walked to reach `target`, for the gateway's spend row of the money lane."""
+    lanes = list(lanes or [])
+    return ">".join(lanes[:lanes.index(target) + 1]) if target in lanes else str(target)
+
+
+def credit_failures(failures, attributed, failed_total, lane):
+    """(failures, attributed) after crediting every failed round not yet credited to `lane` - the lane the
+    room was on, because only `rotate_worker` ever changes it, so all uncredited rounds ran there."""
+    failures = {k: int(v) for k, v in (failures or {}).items()}
+    fresh = max(0, int(failed_total) - int(attributed or 0))
+    if lane and fresh:
+        failures[lane] = failures.get(lane, 0) + fresh
+    return failures, max(int(attributed or 0), int(failed_total))
+
+
+HISTORY_KEY = "ladder_history"
+LADDER_KEYS = ("model_ladder", "model_failures", "model_attributed", "ladder_state", "model_failed_families")
+
+
+def split_record(row):
+    """`(own, history)`: the ladder record of a goal record, as the room's OWN (`LADDER_KEYS` of the room itself) and the HISTORY of the rooms
+    before it. An heir starts with an empty ladder of its own; what its predecessors' ladders held is kept under `ladder_history` (same keys,
+    failures summed along the chain), shown by the panel and read where the TASK's record is wanted (`task_view`), and never counted as the
+    heir's own rejections (2026-10-18, pie-js-32-s2: a carried `changes` and carried failures spent the last-chance rung and parked the task
+    on a rejection the heir never got).
+
+    A record made before the split has no `ladder_history`: an heir (`inherit_of`) with ladder keys holds them because it was CARRIED them,
+    so they are its history and its own ladder is empty - read as such with no migration script. The first decision on it writes the history."""
+    row = row or {}
+    keys = {k: row[k] for k in LADDER_KEYS if row.get(k)}
+    hist = row.get(HISTORY_KEY)
+    if isinstance(hist, dict):
+        return keys, hist
+    if row.get("inherit_of"):
+        return {}, keys
+    return keys, {}
+
+
+def fold_history(row, cid=""):
+    """The `ladder_history` of an heir of the room `row`: the predecessor's own ladder record added to the history it already had. Failures are
+    summed per lane, the credited-rounds mark is the larger (it is a running total), the ladder and the state are the newest known, the
+    families of the models that failed the task are collected. `cid` names the predecessor."""
+    own, hist = split_record(row)
+    failures = {}
+    for part in (hist.get("model_failures"), own.get("model_failures")):
+        for lane, n in (part or {}).items():
+            failures[str(lane)] = failures.get(str(lane), 0) + int(n or 0)
+    families = []
+    for fam in list(hist.get("model_failed_families") or []) + list(own.get("model_failed_families") or []):
+        if fam and fam not in families:
+            families.append(fam)
+    out = {"model_failures": failures, "model_attributed": max(int(own.get("model_attributed") or 0), int(hist.get("model_attributed") or 0)),
+           "model_failed_families": families, "from": str(cid or "")[:8]}
+    for key in ("model_ladder", "ladder_state"):
+        if own.get(key) or hist.get(key):
+            out[key] = own.get(key) or hist.get(key)
+    return out
+
+
+def task_view(row):
+    """`row` as the TASK's ladder record: the failures of its predecessors and its own added up, the credited rounds the larger, the ladder and
+    state its own when it has them, else the history's. For readers that ask where the task stands (`reached_lane`, `state_of`, the dispatcher's
+    start lane); the decision after a rejection (`lanes.rotate_worker`) counts the room's own ladder only. A room with no history is returned as is."""
+    own, hist = split_record(row)
+    if not hist:
+        return row
+    merged = fold_history(row)
+    view = dict(row or {})
+    view.update({k: merged[k] for k in ("model_failures", "model_attributed") if k in merged})
+    for key in ("model_ladder", "ladder_state"):
+        if key in merged:
+            view[key] = merged[key]
+    return view
+
+
+def failed_with_repeats(failed, bumps):
+    """The failed-round count the ladder reads when `bumps` review rounds came back with a finding an earlier round already raised: a repeat
+    means the current rung cannot fix that finding, so each one counts as one more failed round (`FAILED_ROUNDS_PER_SWITCH` rounds are a rung)."""
+    return int(failed) + max(0, int(bumps or 0)) * FAILED_ROUNDS_PER_SWITCH
+
+
+def same_served_model(served, lane, current, avoid=()):
+    """True when `lane` is not the lane the room is on and the model that mostly serves it (24 h, from the gateway's spend log:
+    `served` is {lane: model family}) is the model that mostly serves `current` - or one of `avoid`, the model families the room's
+    PREDECESSORS failed the task on (`history_of(row)["model_failed_families"]`: an heir does not carry their ladder, but a rung served
+    by the model that already failed the task is still no escalation).
+
+    A rung is judged by its lane name, but a lane is only a name for a chain: the escalation lane of a gateway can be served by the very
+    model that served the lane the room failed on (measured: `strong` 96% one model that also served `code`, `reasoning` and `review`), so a
+    room "escalated" from a model to itself. Unknown on either side is not a match: with no evidence a rung is still tried."""
+    if not served or not lane or lane == current:
+        return False
+    failed = {str(served.get(current) or "")} | {str(f or "") for f in avoid or ()}
+    theirs = str(served.get(lane) or "")
+    return bool(theirs) and theirs in failed
+
+
+def room_family(counts, families, min_share):
+    """The model family that answered most of one room's successful calls (`counts`: {model: calls}; `families`: {deployment string: family},
+    the gateway's own naming), or '' when no model has `min_share` of them or the model's name is not in `families`.
+
+    A lane's 24 h figure says who mostly serves the lane; the room's own count says which model the room actually failed on. A model is named
+    as the gateway names it, so it is matched exactly, then by the provider-less tail of a deployment string that names it (one match only)."""
+    counts = {str(k): int(v or 0) for k, v in (counts or {}).items() if isinstance(v, (int, float)) and v > 0}
+    total = sum(counts.values())
+    if not total:
+        return ""
+    top, calls = max(counts.items(), key=lambda kv: (kv[1], kv[0]))
+    if calls / float(total) < float(min_share):
+        return ""
+    families = families or {}
+    if top in families:
+        return str(families[top])
+    found = {fam for known, fam in families.items() if str(known).endswith("/" + top) or top.endswith("/" + str(known))}
+    return str(found.pop()) if len(found) == 1 else ""
+
+
+def pick_lane(ladder, failures, failed_total, usable, served=None, current="", avoid=()):
+    """The lane the next round runs on, or None when every lane is spent.
+
+    The wanted rung is `failed_total // FAILED_ROUNDS_PER_SWITCH` along the ladder (capped at the last).
+    From there it looks down the ladder, then back up it, skipping a lane that already failed this task
+    `MODEL_FAIL_LIMIT` times, any lane not in `usable`, and (when `served` is given) any other lane whose dominant served model is the one
+    that served the lane the room is on and failed (`same_served_model`).
+    """
+    if not ladder:
+        return None
+    rung = min(int(failed_total) // FAILED_ROUNDS_PER_SWITCH, len(ladder) - 1)
+    for lane in list(ladder[rung:]) + list(reversed(ladder[:rung])):
+        if int(failures.get(lane, 0)) >= MODEL_FAIL_LIMIT:
+            continue
+        if lane not in usable:
+            continue
+        if same_served_model(served, lane, current, avoid):
+            continue
+        return lane
+    return None
+
+
+def reached_lane(row, usable):
+    """The rung a task's earlier room had reached, read from its goal record (`model_ladder`, `model_failures`): the lane
+    `pick_lane` gives for the failed rounds on record, among `usable` - or "" when the record has no ladder (the room never failed
+    a round on one) or the answer is the ladder's own first rung, which a new room starts on anyway. The rejecting review itself is
+    a failed round `rotate_worker` had not yet credited, so the count is the larger of the credited ones and the review rounds."""
+    row = task_view(row)
+    record = (row or {}).get("model_ladder")
+    lanes = [l for l in free_lanes(record.get("lanes") if isinstance(record, dict) else [], (row or {}).get("task")) if l != LAST_CHANCE_LANE]
+    if not lanes:
+        return ""
+    failures = {str(k): int(v) for k, v in ((row or {}).get("model_failures") or {}).items()}
+    rounds = len([h for h in ((row or {}).get("review_rounds_history") or []) if isinstance(h, dict)])
+    failed = max(int((row or {}).get("model_attributed") or 0), sum(failures.values()), rounds)
+    lane = pick_lane(lanes, failures, failed, set(usable or ()))
+    if not lane and all(failures.get(l, 0) >= MODEL_FAIL_LIMIT for l in lanes):
+        return RUNG_SPLIT                      # every lane on the record failed: the answer is "the ladder ended", never "" (that is the first rung)
+    return lane if lane and lanes.index(lane) > 0 else ""
+
+
+def start_lane(first, reached, row):
+    """(lane, why): where a new attempt starts when the task's earlier room `row` had reached a rung (`reached`, from `reached_lane`)
+    above the task file's `first` one - never below it; ("", "") when `first` stands. The ladder orders the two; a `first` that is not
+    on it (a scout's routing) is below any rung the ladder reached. A `reached` of `split` (every lane failed) starts the new room on the
+    highest rung on record, never back on the first."""
+    row = task_view(row)
+    lanes = list(((row or {}).get("model_ladder") or {}).get("lanes") or [])
+    free = [l for l in lanes if l not in (PAID_LANE, LAST_CHANCE_LANE)]
+    if reached == RUNG_SPLIT and free:
+        reached = free[-1]
+    if reached and reached != first and (first not in lanes or lanes.index(reached) > lanes.index(first)):
+        failed = sum(int(v) for v in ((row or {}).get("model_failures") or {}).values())
+        return reached, ("room %s of this task was rejected on the ladder %s (%d failed round(s) on record) - the new room starts on %s, "
+                         "not below it" % (str((row or {}).get("_cid") or "?")[:8], ">".join(lanes), failed, reached))
+    return "", ""
+
+
+def retry_lane(own, strong=STRONG_LANE, empties=1):
+    """The lane the retry of a room that left NOTHING starts on, or "" when the owner is next (retry-by-cause, docs/research/2026-10-15).
+
+    An empty is not a rejected round, so it never moves `model_failures`, `ladder_state` or `model_ladder` (a recorded failure on the strong rung would
+    say `split` and send the task to the splitter instead of the owner). It has its own count, `empties` (the rooms of this version of the task
+    file that left nothing, the one being judged included): the first empty on `own` retries on `strong`; an empty on `strong` itself, a second
+    empty, or a room that ran on a paid lane is the owner's. Never a paid lane and never `last-chance`: a stage's money rung is not spent on an empty."""
+    own, strong = base_lane(own), base_lane(strong)
+    if not strong or int(empties) > 1 or strong in (PAID_LANE, LAST_CHANCE_LANE):
+        return ""
+    if own in (PAID_LANE, LAST_CHANCE_LANE, STRONG_LANE, LEGACY_STRONG, strong):
+        return ""
+    return strong
+
+
+def links_collapsed(own_links, strong_links):
+    """True when a retry on `strong` would be the same attempt: the two lanes resolve to the same links (`[(alias, service)]` chains are compared by
+    their services), or `strong` resolves to none at all. Unknown own links are not a collapse."""
+    mine = sorted(str(link[-1]) if isinstance(link, (tuple, list)) else str(link) for link in own_links or [])
+    theirs = sorted(str(link[-1]) if isinstance(link, (tuple, list)) else str(link) for link in strong_links or [])
+    return (not theirs) or (bool(mine) and mine == theirs)
+
+
+# ---------------------------------------------------------------------------------------------- the one lane owner
+#
+# Every decision about which lane a room runs on is made here and nowhere else: where a task starts (`first_lane`), where its heir
+# continues (`heir_lane`), where it goes next (`next_lane`, the one escalation ladder: own lane, `strong`), and how a
+# lane name becomes a model string (`lane_model`). The stateful half (the goal record, `switch_and_verify`) is `rigcore.lanes`.
+GATEWAY_PREFIX = "litellm_proxy"         # the provider prefix every gateway lane carries in a model string
+DEFAULT_WORK_LANE = "code"                # where a conversation starts when nothing routed it elsewhere
+RESOLVER_LANE = "reasoning"               # where a conflict resolver proposes its patch: a real reasoning lane, not the cheapest
+
+
+def lane_model(model, lane):
+    """The model string that puts a room on `lane`: the room's own provider prefix and the lane as the last path segment
+    (`litellm_proxy/code` and `strong` give `litellm_proxy/strong`); a bare name gains the gateway prefix. A fallback link
+    (`-fbN`) is never a place for a room to live, so it is cut."""
+    head = str(model or "").rsplit("/", 1)[0] if "/" in str(model or "") else GATEWAY_PREFIX
+    return head + "/" + base_lane(lane)
+
+
+def first_lane(text, served=None):
+    """(lane, why): the lane a new task room starts on - the task file's routing, else the code lane (`first_rung`); ("", why) - the
+    profile's own lane - when the gateway does not serve it right now (`served`, the aliases it lists; None when it could not be read),
+    and never an error."""
+    lane, why = first_rung(text or "")
+    if not lane:
+        return "", why
+    if served is None:
+        return "", "gateway lanes unreadable - default rung"
+    if lane not in set(served):
+        return "", "%s is not on the gateway - default rung" % lane
+    return lane, why
+
+
+def heir_lane(model, served=None, paid=(), text=""):
+    """The lane an heir continues on: its predecessor's own, as the canvas reports it - when that is a lane the heir may start on. Money is
+    the exception: neither the pay-as-you-go lane nor any lane the gateway marks paid (`paid`, the aliases) is inherited; they are spent only
+    by an explicit switch (`switch_and_verify` with a rung label). And the lane must be one the gateway serves right now (`served`, the
+    aliases it lists; None when it could not be read), checked the way `first_lane` checks its own. Else the heir takes `first_lane`'s answer
+    for its brief (`text`): the scout's routing or the default rung."""
+    lane = base_lane(model)
+    if lane in (LAST_CHANCE_LANE, PAID_LANE) or lane in set(paid or ()):
+        lane = ""
+    if lane and served is not None and lane in set(served):
+        return lane
+    return first_lane(text, served)[0]
+
+
+def next_lane(current, strong=STRONG_LANE):
+    """The next lane after `current` on the one escalation ladder (own lane, `strong`), or "" at the top. The pay-as-you-go lanes are not on
+    the ladder at all (`build_ladder`): a stuck room or a broken-tools escalation must not walk into money."""
+    lanes = build_ladder(current, strong)
+    own = base_lane(current)
+    return lanes[1] if own and len(lanes) > 1 and lanes[0] == own else ""
+
+
+# ---------------------------------------------------------------------------------------------- the state machine
+def rung_of(lane, ladder):
+    """The rung name of `lane` on `ladder`: the first lane is `code` (whatever the room's own lane is called), every later one `strong`; a
+    ladder of one lane that is the strong lane is `strong`."""
+    lane, lanes = base_lane(lane), list(ladder or [])
+    if lane == LAST_CHANCE_LANE:
+        return RUNG_LAST
+    if lane in lanes and lanes.index(lane) > 0:
+        return RUNG_STRONG
+    return RUNG_STRONG if lane in (STRONG_LANE, LEGACY_STRONG) else RUNG_CODE
+
+
+def next_step(ladder, failures, failed_total, usable, task="", money_why="", served=None, current="", avoid=()):
+    """What the next attempt of a rejected task is: `{"rung", "lane", "why"}`.
+
+    `rung` is `code` or `strong` with the `lane` the attempt runs on; `split` when every lane of the ladder has failed the task (the task
+    is cut into stages); `park` for the same on a STAGE (`is_stage`: a stage is never split again - the owner decides). A lane that did not
+    fail but is not `usable` now (down, cooling off) is not a failure of the task: the answer is that rung with `lane` "" - wait, do not
+    escalate past a lane that was never tried. The one exception is the money rung of a stage: when the only lane left is `last-chance` and it
+    is not usable, the money rules said no today (`money_why`): the stage is parked at once, with that reason."""
+    lane = pick_lane(ladder, failures, failed_total, usable, served, current, avoid)
+    if lane:
+        return {"rung": rung_of(lane, ladder), "lane": lane,
+                "why": "%d counted rejection(s); the next attempt runs on %s" % (int(failed_total), lane)}
+    same = [l for l in ladder or [] if same_served_model(served, l, current, avoid)]      # served by the model the room failed on: spent, not waited for
+    left = [l for l in ladder or [] if int((failures or {}).get(l, 0)) < MODEL_FAIL_LIMIT and l not in same]
+    if left == [LAST_CHANCE_LANE] and is_stage(task):
+        return {"rung": RUNG_PARK, "lane": "",
+                "why": "no money for the stage's one last-chance attempt today (%s): parked, not split again" % (money_why or "the lane is not usable")}
+    if left:
+        return {"rung": rung_of(left[0], ladder), "lane": "",
+                "why": "%s has not failed the task but is not usable now" % left[0]}
+    done = ", ".join("%s=%d" % (l, int((failures or {}).get(l, 0))) for l in ladder or []) or "no lane"
+    if same:
+        done += "; %s not taken: served by the model %s failed on" % (", ".join(same), current)
+    if is_stage(task):
+        return {"rung": RUNG_PARK, "lane": "", "why": "every rung rejected this stage (%s): a stage is not split again" % done}
+    return {"rung": RUNG_SPLIT, "lane": "", "why": "every rung rejected the task (%s): it is cut into stages" % done}
+
+
+def state_record(step, failed, at):
+    """The `ladder_state` the goal record, the panel and the dispatcher read: the rung of the NEXT attempt, its lane, why, and when."""
+    return {"rung": step["rung"], "lane": step["lane"], "why": step["why"], "rejections": int(failed), "at": at}
+
+
+def state_of(row, task=""):
+    """The ladder state of a goal record - what the panel shows and the dispatcher acts on - for a task already mid-ladder.
+
+    A record written by `rotate_worker` carries `ladder_state`: that stands. An older one (a ladder with the pay-as-you-go rung, failed
+    rounds counted two to a switch) is read under the CURRENT rules without any migration script: the pay-as-you-go lanes are dropped from its
+    `model_ladder`, the failed rounds on record (credited per lane, else the review rounds) are the rejections, and `next_step` says where
+    the task stands - so a task whose `strong` attempt was rejected reads `split` the next time anyone looks. {} when the record has no ladder."""
+    if (row or {}).get("review_ok"):
+        return {}                              # an approved room has no rejection to climb from (its older rounds are history)
+    row = task_view(row)                       # an heir that has not been rejected yet stands where its predecessors left the task
+    state = (row or {}).get("ladder_state")
+    if isinstance(state, dict) and state.get("rung"):
+        return state
+    record = (row or {}).get("model_ladder")
+    lanes = free_lanes(record.get("lanes") if isinstance(record, dict) else [], task or (row or {}).get("task"))
+    if not lanes:
+        return {}
+    failures = {str(k): int(v) for k, v in ((row or {}).get("model_failures") or {}).items()}
+    history = [h for h in ((row or {}).get("review_rounds_history") or []) if isinstance(h, dict)]
+    # an `ok`, a void round or a round over a run the base broke (`base_broken`) is no rejection
+    rejected = [h for h in history if str(h.get("verdict") or "changes") == "changes" and not h.get("base_broken")]
+    failed = max(int((row or {}).get("model_attributed") or 0), sum(failures.values()), len(rejected))
+    step = next_step(lanes, failures, failed, set(lanes), task or (row or {}).get("task"))
+    at = max([float(h.get("at") or 0) for h in history] or [0.0])
+    return dict(state_record(step, failed, at), derived=True)
+
+
+def rung_timeout(rows, lane, base, margin=TIMEOUT_MARGIN, ceiling=TIMEOUT_CEILING, step=TIMEOUT_STEP):
+    """The client timeout (seconds) of a room on `lane`, from the lane's own measured latency and limits - never a constant for a lane.
+
+    `rows` are the gateway's deployments (`rigcore.gateway.litellm_tiers`: `alias`, `p95`/`p90` what the planner measured over the recent
+    successful calls - today `model-plan --adapt` writes only `p90` - and `timeout`, the per-call limit of that link). A call on the lane may
+    land on ANY link of its chain, so what it may need is `margin` times the larger of the slowest measured head and the longest link
+    timeout. Rounded up to `step` seconds (so the SDK registry id does not change with every new measurement), never below `base` (the room
+    client's usual timeout) and never above `ceiling`; a lane the gateway does not list, or an unreadable gateway, gets `base`."""
+    own = [r for r in rows or [] if isinstance(r, dict) and base_lane(r.get("alias")) == base_lane(lane)]
+    measured = max([float(r.get("p95") or r.get("p90") or 0) for r in own] or [0.0])
+    limit = max([float(r.get("timeout") or 0) for r in own] or [0.0])
+    want = math.ceil(margin * max(measured, limit) / step) * step
+    return int(min(max(float(base), float(want)), max(float(ceiling), float(base))))
+
+
+__all__ = ['DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'GATEWAY_PREFIX', 'LAST_CHANCE_LANE', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
+           'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
+           'base_lane', 'build_ladder', 'credit_failures', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
+           'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record']

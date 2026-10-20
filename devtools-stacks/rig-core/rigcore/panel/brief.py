@@ -1,0 +1,177 @@
+"""`rigcore.panel.brief` - the first message a dispatched room reads: the worker brief (task, DONE WHEN, files, steps, scout assumptions), the
+skills inlined into it up to a cap, and the language it is written in.
+
+Moved out of `devtools-stacks/host-scripts/review-server` by `rig/rigcore-move` (review-server slim 1). The text is byte-stable for
+one task file (a prompt-cache prefix); review-server's own globals are reached lazily through `_legacy_panel`."""
+
+import os
+import re
+
+from rigcore import outcome as _outcome
+import rigcore.common.filestore as _fs
+import rigcore.common.taskfile as _taskfile
+import rigcore.panel.settings as _settings
+import rigcore.panel.worktrees as _worktrees
+from rigcore import _legacy_panel
+
+
+CANVAS_SKILLS_DIR = os.environ.get("CANVAS_SKILLS_DIR", "/root/.openhands-canvas/skills")
+CONTAINER_SKILLS_DIR = "/home/openhands/.openhands/skills"
+BRIEF_SKILLS_MAX = 2
+BRIEF_SKILLS_CHARS = 4000
+# rig-prompts-2026-10-04 (R1): FILES says where a needed extra file goes, DONE WHEN is the check as the
+# ServerKit calls the gate runs, and nothing here asks for a new task file (a room-written task file is
+# dispatched as a new task).
+WORKER_BRIEF = """TASK  %(task)s in %(project)s: %(title)s
+TASK FILE  %(taskfile)s%(boxes)s%(taskfile_note)s
+WORKDIR  %(workdir)s
+FILES you may change: %(files)s. Need another file? Write its path and why under `## Out of scope` in the task file. Leave that file alone.
+%(done)s
+STEPS:
+%(steps)s
+RULES
+  - First code change within 30 steps, or write `## Need more information` in the task file (what, why, next) and take at most 40 more steps.
+  - Nobody answers questions: decide, write why in the task file, continue.
+  - No git writes, no package installs in the terminal: the rig commits; `install_deps` installs.
+  - The same command twice with the same result: change the approach.
+  - Stuck after 2 different attempts: report `blocked` with the exact error and options.
+  - Bulk reading: a sub-agent (`task` tool, `code-explorer`) given a directory and a question.
+FINISH: call `%(outcome)s` once (done | partial | blocked | wrong-task); `acceptance_quote`: the last DONE WHEN result."""
+WORKER_STEPS_FIRST = ("Run `git status` in WORKDIR and note what you found in the task file; read the task "
+                      "file and `PROJECT-MAP.md`.")
+WORKER_STEPS_DEFAULT = (
+    "Work one slice at a time; after each, write the command and its output into the task file.",
+)
+WORKER_STEPS_LAST = "Run `validate_code` on the files you changed, then the DONE WHEN calls."
+
+
+def worker_profiles():
+    """worker-tool-profiles.json as a dict, {} when absent or unreadable - which keeps the old choice."""
+    return _fs.read_json(_legacy_panel.WORKER_TOOL_PROFILES, {}, dict)
+
+
+def task_front(path):
+    """(front matter dict, title) of a docs/TASKS file. ({}, "") when it cannot be read."""
+    text = _fs.read_text(path, 40000, None)
+    if text is None:
+        return {}, ""
+    meta, body = _taskfile.parse(text)
+    title = re.search(r"^#\s+(.+)$", body, re.M)
+    return meta, (title.group(1).strip() if title else "")
+
+
+def brief_skills(names, project, workdir):
+    """The skills a worker room gets in its brief instead of by keyword: at most BRIEF_SKILLS_MAX, inlined
+    while they fit in BRIEF_SKILLS_CHARS together, otherwise one line naming the file to read."""
+    out, used = [], 0
+    for name in list(dict.fromkeys(str(n).strip() for n in names if str(n).strip()))[:BRIEF_SKILLS_MAX]:
+        candidates = [(os.path.join(_legacy_panel.PROJECTS_ROOT, project, ".agents", "skills", name, "SKILL.md"),
+                       "%s/.agents/skills/%s/SKILL.md" % ((workdir or "/workspace/" + project).rstrip("/"), name)),
+                      (os.path.join(CANVAS_SKILLS_DIR, name, "SKILL.md"),
+                       "%s/%s/SKILL.md" % (CONTAINER_SKILLS_DIR, name))]
+        for host_path, room_path in candidates:
+            text = _fs.read_text(host_path, None, None)
+            if text is None:
+                continue
+            if text.startswith("---"):
+                end = text.find(_legacy_panel.NEWLINE + "---", 3)
+                text = text[end + 4:] if end > 0 else text
+            text = text.strip()
+            if used + len(text) <= BRIEF_SKILLS_CHARS:
+                out.append("SKILL %s" % name + _legacy_panel.NEWLINE + text)
+                used += len(text)
+            else:
+                out.append("SKILL %s: read `%s` before the step it covers." % (name, room_path))
+            break
+    return (_legacy_panel.NEWLINE + _legacy_panel.NEWLINE).join(out)
+
+
+def _brief_list(value):
+    if isinstance(value, (list, tuple)):
+        return [str(item).strip() for item in value if str(item).strip()]
+    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+
+
+def worker_brief(task, project, workdir, branch, task_path, profile_name="", boxes=""):
+    """The first message of a dispatched room. Everything it says is read from the task file, the room's
+    own tree and worker-tool-profiles.json, so the same inputs always give the same text."""
+    meta, title = task_front(task_path)
+    shared = "/workspace/" + str(project or "")
+    leaf = str(project or "").rstrip("/").rsplit("/", 1)[-1]
+    here = (workdir or shared).rstrip("/")
+    mine = "%s/docs/TASKS/%s.md" % (here, task)
+    taskfile, taskfile_note = mine, ""
+    key = None
+    if workdir and _worktrees.own_checkout(workdir, project):
+        key = re.search(r"/\.worktrees/([0-9a-f]{8})", here)
+        where = ("`%s` - your own checkout of `%s`%s. ServerKit: app `%s`, worktree/ref `%s`. Never "
+                 "write to `%s`."
+                 % (here, project, (" on branch `%s`" % branch) if branch else "", leaf,
+                    key.group(1) if key else "?", shared))
+        if not os.path.isfile(mine.replace("/workspace", _legacy_panel.PROJECTS_ROOT.rstrip("/"), 1)):
+            taskfile = "%s/docs/TASKS/%s.md" % (shared, task)
+            taskfile_note = (_legacy_panel.NEWLINE + "The task file is not in your branch yet: read it there, keep your "
+                             "notes in `%s`." % mine)
+    else:
+        where = "`%s` - the shared checkout (no worktree was cut). Write only inside it." % here
+    files = _brief_list(meta.get("files"))
+    check = " ".join(str(meta.get("check") or "").split())
+    acceptance = " ".join(str(meta.get("acceptance") or "").split())
+    table = worker_profiles().get("profiles") or {}
+    if _legacy_panel._prompts is not None:
+        done = _legacy_panel._prompts.done_when(check, acceptance, app=leaf, worktree=key.group(1) if key else "",
+                                  expect=str(meta.get("check_expect") or "").strip().lower(),
+                                  carried=str(meta.get("carried_from") or "").strip())
+        # A runner the room's profile does not carry is still the rig's check; say so instead of naming a
+        # call the room cannot make.
+        mine_tools = [t for row in table.values() if row.get("canvas_profile") == profile_name
+                      for t in (row.get("serverkit") or [])]
+        missing = [t for t in _legacy_panel._prompts.check_tools(check) if mine_tools and t not in mine_tools]
+        if missing:
+            done += _legacy_panel.NEWLINE + "  You have no %s here: the rig runs it after you stop." % ", ".join(missing)
+        # A library room (the `lib` profile, chosen by `dispatch.profile_for`) is not answerable for its consumers: the gate runs them.
+        if profile_name and (table.get("lib") or {}).get("canvas_profile") == profile_name:
+            done += _legacy_panel.NEWLINE + "  " + _legacy_panel._prompts.consumers_rule()
+        outcome = _legacy_panel._prompts.OUTCOME_TOOL_NAME
+    else:
+        done = ("DONE WHEN: `%s` runs and reports; the new test is red by design, change no code outside it." % check
+                if check and str(meta.get("check_expect") or "").strip().lower() == "runs"
+                else "DONE WHEN: `%s` passes. Run it yourself before you stop." % check if check
+                else "DONE WHEN: the acceptance line is met: \"%s\"" % acceptance if acceptance
+                else "DONE WHEN: the task file's own acceptance section is met.")
+        outcome = _outcome.OUTCOME_TOOL
+    # the scout's defaults for what the task leaves open (`assumptions:` in the front matter; the owner may have edited
+    # them): the room works to them and asks nobody
+    assumed = _brief_list(meta.get("assumptions"))
+    if assumed:
+        done += (_legacy_panel.NEWLINE + "ASSUMPTIONS (decided for you; work to them, do not ask; the task file wins if it says "
+                 "otherwise): " + "; ".join(assumed))
+    steps = [WORKER_STEPS_FIRST] + (_brief_list(meta.get("steps")) or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
+    brief = WORKER_BRIEF % {
+        "task": task, "project": project, "title": title or task, "taskfile": taskfile, "boxes": boxes,
+        "taskfile_note": taskfile_note, "workdir": where,
+        "files": ", ".join("`%s`" % f for f in files) if files else "only those the task file names",
+        "done": done, "outcome": outcome,
+        "steps": _legacy_panel.NEWLINE.join("  %d. %s" % (n, s) for n, s in enumerate(steps, 1))}
+    profile_skills = [s for row in table.values() if row.get("canvas_profile") == profile_name
+                      for s in (row.get("skills") or [])]
+    skills = brief_skills(_brief_list(meta.get("skills")) + profile_skills, project, workdir)
+    return brief + ((_legacy_panel.NEWLINE + _legacy_panel.NEWLINE + skills) if skills else "")
+
+
+def brief_language():
+    """The language line a dispatched brief carries, or "" when this rig has not named one.
+
+    `DEFAULT_LANG` in /etc/rig.conf, used only where nobody writes into the room; a person who does is
+    answered in their own language. Appended after the brief's %-substitution, never inside it: a `%` in
+    the value would otherwise be read as a format code.
+    """
+    want = _settings.rig_conf_get("DEFAULT_LANG").strip()
+    if not want:
+        return ""
+    heading = " The heading `## Потрібно більше даних` also counts." if want.lower() == "uk" else ""
+    return (_legacy_panel.NEWLINE + _legacy_panel.NEWLINE + "LANGUAGE: notes in " + want + "; answer a person in their own language."
+            + heading + _legacy_panel.NEWLINE)
+
+
+__all__ = ['BRIEF_SKILLS_CHARS', 'BRIEF_SKILLS_MAX', 'CANVAS_SKILLS_DIR', 'CONTAINER_SKILLS_DIR', 'WORKER_BRIEF', 'WORKER_STEPS_DEFAULT', 'WORKER_STEPS_FIRST', 'WORKER_STEPS_LAST', '_brief_list', 'brief_language', 'brief_skills', 'task_front', 'worker_brief', 'worker_profiles']

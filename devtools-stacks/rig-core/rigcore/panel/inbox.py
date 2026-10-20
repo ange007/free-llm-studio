@@ -1,0 +1,306 @@
+"""`rigcore.panel.inbox` - what `GET /api/inbox` answers (docs/research/panel-redesign-2026-10-04/design.md, 1.3):
+"Needs me", the items whose next actor is the owner, one card each.
+
+Who acts next is `rigcore.panel.states`' answer and nothing here second-guesses it: a task is a card exactly when
+`task_state(...)["next_actor"] == "owner"`, plus the questions the bridge holds open for rooms (`ask_open`, read from
+its state file). The number on the badge is `count`, the length of this list, so a counter and the list cannot
+disagree.
+
+A card carries a reason as a code plus numbers (the page owns the wording in both languages) and its actions. An
+action is `{key, style, on, off}`: the page maps a key to the request it sends, this table says which keys a kind
+of card offers and whether each can be used right now. `off` says why not as a code - `later` for a button whose
+endpoint is a later slice of the redesign (a disabled button sends nothing, so it can be drawn honestly today),
+`no_room` / `room_busy` for a room that is not there or not in a state the action fits.
+
+A question the bridge kept no text for, asked by a room that has stopped, is not a decision: the card would show
+two buttons and no question. It is closed as stale and left to the page's info fold (`info`, kind `ask_stale`).
+
+The numbers are one function, `counts`: `count` is the decisions (the badge), `gaveup` the tasks the rig gave up on,
+`open` every open task by state with those two folded in the same way. Every page that shows a count asks this answer.
+
+A card is only as live as what it points at (2026-10-14: a question on a finished room whose task another room had merged
+stayed in the list for two days, and the owner's answer went nowhere). The host hands over three questions as `gates` and the
+rules ask them: `task_closed(project, task)` ("" or why - the task file is in done/ or gone), `room_run(cid)` (`("", "")` or
+`(code, why)` - the room may not run: `no_tree` or `room_over`) and `dispatch_hold(project, task)` ("" or why - the rules the
+dispatcher obeys: the file, a decision asked of a person, a park). A card whose task is closed is not shown (`closed` lists it
+so the host can say so on the room's card); an action is `off` exactly when the endpoint it calls would refuse, with the
+endpoint's own sentence in `why`.
+
+Pure rules, no I/O: the host hands over the task rows, the bridge's open questions, the project policy and the gates.
+"""
+import time
+from collections import Counter
+
+import rigcore.panel.ending as _ending
+import rigcore.common.scrub as _scrub
+import rigcore.panel.stages as _stages
+import rigcore.panel.working as _working
+import rigcore.panel.states as _states
+
+# reason code -> (card kind, group). The groups are the page's headings, in this order.
+KIND_OF = {"ask": ("ask", "ask"), "confirm": ("confirm", "ask"),
+           "merge_ok": ("merge", "merge"), "changes_returned": ("changes", "merge"),
+           "merge_refused": ("merge", "merge"), "split": ("split", "decide"), "contradiction": ("contradiction", "decide"),
+           "verdict": ("verdict", "decide"), "decision": ("decision", "decide")}
+GAVEUP = ("gaveup", "gaveup")                 # every code of the `gaveup` state
+GROUPS = ("ask", "merge", "decide", "gaveup")
+INFO = "info"                                 # what the owner may override and nobody is waiting for
+
+# What each kind of card offers: (action key, style, what it needs). `needs`: "" nothing, "task" a project and a
+# task id, "room" a room, "decide" a room the merge decision can name, "continue" a room that can be resumed,
+# "answer" a room that takes an answer (it runs, or may be resumed), "dispatch" a task a new room may be started on, "later"
+# an endpoint a later slice builds.
+ACTIONS = {
+    "ask": [("text", "", "answer")],
+    "confirm": [("allow", "go", "room"), ("refuse", "warn", "room")],
+    "merge": [("merge", "go", "decide"), ("park", "", "decide"), ("reviewer", "", "decide")],
+    "changes": [("fix", "pri", "decide"), ("overrule", "", "decide"), ("park", "", "decide")],
+    "split": [("resplit", "pri", "task"), ("open", "", "task"), ("whole", "", "task")],
+    "contradiction": [("clarify", "pri", "later"), ("open", "", "task")],
+    "verdict": [("accept", "go", "task"), ("reopen", "", "task")],
+    "decision": [("note", "pri", "task"), ("close", "warn", "task")],         # a decision is the owner's: a room is never started on it
+    "gaveup": [("scratch", "pri", "task"), ("continue", "", "continue"), ("clear", "", "task"), ("split", "", "task"),
+               ("close", "warn", "task")],
+    "assumptions": [("override", "pri", "task"), ("open", "", "task")],
+    # a question on a room that cannot run any more: nothing can be answered, so the card closes the task or starts a new room on it
+    "ask_dead": [("close", "warn", "task"), ("newroom", "go", "dispatch")],
+}
+AUTOMERGE = "auto-merge"
+WHY_LIMIT = 200
+ROOM_ON = ("running", "idle", "waiting_for_confirmation")      # a room that can take an answer without being resumed
+
+
+def asks_from_state(state):
+    """`{conversation id: open question}` out of the bridge's state file: every binding that holds an `ask_open`
+    with options to pick from. A question with no options is a free-text one and reaches the room as a message."""
+    out = {}
+    for binding in ((state or {}).get("bindings") or {}).values():
+        ask = (binding or {}).get("ask_open") or {}
+        cid = str((binding or {}).get("conversation_id") or "")
+        if cid and ask.get("options"):
+            out[cid] = {"cid": cid, "question": str(ask.get("question") or ""), "options": list(ask["options"]),
+                        "multi": bool(ask.get("multi")), "default": str(ask.get("default") or ""),
+                        "wait_minutes": int(ask.get("wait_minutes") or 0), "asked_at": float(ask.get("asked_at") or 0),
+                        "chosen": sorted(ask.get("chosen") or [])}
+    return out
+
+
+def automerge_projects(policy):
+    """The projects set to merge green work by themselves, from the raw `project-policy.json` (a level string, or
+    a dict with a `level`)."""
+    return {project for project, raw in (policy or {}).items()
+            if (raw.get("level") if isinstance(raw, dict) else raw) == AUTOMERGE}
+
+
+def _room_run(card, gates):
+    """`(code, why)` when the card's room may not run (`gates["room_run"]`), else `("", "")`. A room that is working takes an
+    answer as it is; any other is resumed by one, and the same predicate the resume endpoint asks says whether it can be."""
+    if card["room_status"] in ROOM_ON or not card["room"] or not gates.get("room_run"):
+        return "", ""
+    return gates["room_run"](card["room"]) or ("", "")
+
+
+def _off(needs, card, gates):
+    """`(code, why)`: why an action cannot be used now, as a code and the endpoint's own sentence; `(None, "")` when it can."""
+    room = card["room"]
+    if needs == "later":
+        return "later", ""
+    if needs == "task" and not (card["project"] and card["task"] and card["task_open"]):
+        return "no_task", ""
+    if needs in ("room", "decide", "continue", "answer") and not room:
+        return "no_room", ""
+    if needs == "continue" and card["room_status"] in _states.BUSY_STATUSES:     # busy means running, nothing else
+        return "room_busy", ""
+    if needs in ("continue", "answer"):
+        code, why = _room_run(card, gates)
+        if code:
+            return code, why
+    if needs == "dispatch":
+        if not (card["project"] and card["task"] and card["task_open"]):
+            return "no_task", ""
+        why = gates["dispatch_hold"](card["project"], card["task"]) if gates.get("dispatch_hold") else ""
+        if why:
+            return "held", why
+    return None, ""
+
+
+def _actions(kind, card, gates):
+    out = []
+    if kind == "ask" and not card["ask"]["can_answer"]:
+        kind = "ask_dead"
+    for key, style, needs in ACTIONS.get(kind, []):
+        off, why = _off(needs, card, gates)
+        if off is None and _working.working_key_off(key, card.get("working")):      # a room is working on the task: only a look, an answer or the brake
+            off, why = _working.WORKING_OFF, _working.WORKING_WHY
+        out.append({"key": key, "style": style, "on": off is None, "off": off, "why": why})
+    return out
+
+
+def _waiting_min(row, room, now):
+    """Minutes the item has waited for the owner: the room's last event, else the task file's age."""
+    silent = _states.silent_minutes(room, now) if room.get("updated") else None
+    if silent is not None:
+        return int(silent)
+    return int(float(row.get("age") or 0) * 1440)
+
+
+def _why(room):
+    """The room's own words about where it stands, scrubbed, no markdown, cut at a word. Its failure is `error`."""
+    for key in ("merge_why", "outcome_note", "base_note"):
+        if room.get(key):
+            return _scrub.plain(room[key], WHY_LIMIT)
+    return ""
+
+
+def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False):
+    card = {"id": "%s:%s/%s" % (kind, project, row.get("id") or room.get("room_id") or ""), "kind": kind,
+            "group": group, "state": answer["state"], "reason": answer["reason"], "project": project,
+            "task": row.get("id") or "", "room": str(room.get("room_id") or ""),
+            "room_status": str(room.get("status") or "").lower(), "waiting_min": _waiting_min(row, room, now),
+            "why": _why(room), "blocked_on": _scrub.scrub(row.get("blocked_on"), WHY_LIMIT), "task_open": task_open,
+            "working": bool(working)}
+    last = last or room                    # the task's newest room: how the last attempt ended is its fact, not the file's mark
+    if last.get("fail_detail") or room.get("fail_detail"):
+        card["error"] = _scrub.error(last.get("fail_detail") or room["fail_detail"])
+    if ask:
+        card["ask"] = {key: ask[key] for key in ("question", "options", "multi", "default", "wait_minutes", "chosen")}
+        # a question the bridge kept no text for (a prose one) is said to be missing, never shown as empty; a
+        # question asked of a room that has since stopped is resumed by the answer, and the page says so
+        card["ask"]["question"] = _scrub.scrub(ask["question"], 600)
+        card["ask"]["missing"] = not card["ask"]["question"]
+        card["ask"]["room_on"] = card["room_status"] in ROOM_ON
+        run_code, run_why = _room_run(card, gates or {})
+        card["ask"]["can_answer"] = bool(card["room"]) and not run_code
+        card["ask"]["off"], card["ask"]["why"] = run_code or None, _scrub.scrub(run_why, WHY_LIMIT)
+        card["ask"]["left_min"] = (max(0, int(ask["wait_minutes"] - (now - ask["asked_at"]) / 60.0))
+                                   if ask["default"] and ask["wait_minutes"] and ask["asked_at"] else None)
+        card["waiting_min"] = int(max(0, now - ask["asked_at"]) / 60) if ask["asked_at"] else card["waiting_min"]
+    if kind == "confirm":
+        card["pending"] = _scrub.scrub(room.get("pending_action"), WHY_LIMIT)
+    if kind in ("gaveup", "merge", "changes"):
+        card["rounds"] = int(room.get("auto_fix_rounds") or 0)
+    if kind == "gaveup":
+        card["ended"] = _ending.ended(last, answer)
+    card["actions"] = _actions(kind, card, gates or {})
+    return card
+
+
+def ask_is_stale(ask, status):
+    """A question with no text, asked by a room that is not working now: nobody can answer what is not there."""
+    return not _scrub.scrub(ask.get("question")) and str(status or "").lower() not in ROOM_ON
+
+
+def _stale_ask(project, task, cid, ask):
+    return {"id": "ask_stale:%s/%s" % (project, task or cid[:8]), "kind": "ask_stale", "group": INFO, "project": project,
+            "task": task, "room": cid, "options": [_scrub.scrub(o, 80) for o in ask["options"][:4]]}
+
+
+def _umbrellas(judged, rows):
+    """An umbrella's answer carries its stages' standing (`stages.progress`): how many are open and which the rig gave up on.
+    `judged` is the project's `(row, room, cid, ask, answer)` list; the answers of umbrellas are completed in place."""
+    kids = _stages.children(_stages.parents(rows))
+    by_id = {row.get("id"): answer for row, _room, _cid, _ask, answer in judged}
+    for row, _room, _cid, _ask, answer in judged:
+        if answer["reason"]["code"] == "umbrella":
+            code, vars_ = _stages.progress({k: by_id[k]["state"] for k in kids.get(row.get("id"), []) if k in by_id})
+            answer["reason"] = {"code": code, "vars": vars_}
+
+
+def counts(cards, rig):
+    """The one count every page shows: `{count, gaveup, open}`. `count` is the decisions (cards that are not the rig
+    giving up), `gaveup` the given-up tasks, `open` every open task by state, with `needs` meaning exactly the
+    decisions (a mergeable task the owner decides is one of them) and `gaveup` exactly the given-up ones."""
+    gaveup = sum(1 for c in cards if c["group"] == "gaveup")
+    open_by_state = Counter(r["state"] for r in rig)
+    open_by_state.update({"needs": len(cards) - gaveup, "gaveup": gaveup})
+    return {"count": len(cards) - gaveup, "gaveup": gaveup, "open": {k: v for k, v in open_by_state.items() if v}}
+
+
+def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None):
+    """`{cards, info, rig, closed, count, gaveup, open, groups}`.
+
+    `tasks` is `/api/dash/tasks` (`{project: {open: [row...]}}`), `asks` the open questions
+    (`asks_from_state`), `rooms` the `/api/dash/rooms` rows (to name a room whose task is not open any more, and to say
+    how a task's last room ended), `automerge` the projects that merge green work themselves. `cards` are the items whose
+    next actor is the owner, in the page's order; `info` are the scout's assumptions and the stale questions, which
+    nobody waits for and are not counted; `rig` is the rest of the open tasks, the rig's own work, one line each
+    (`project`, `task`, `state`, `reason`, `room`), never counted. `count`, `gaveup` and `open` are `counts`: the badge is `count`.
+    A task is judged by the room running for it now when there is one (`states.task_room`), as the Now page does.
+    `deciding` is `{room id: decision being carried out}` (`decisions.pending_all`): such a task is the rig's, not a card.
+    `gates` are the host's three questions (see the module text); `closed` lists the cards not shown because their task is done or gone.
+    """
+    gates = gates or {}
+    now = time.time() if now is None else now
+    asks = dict(asks or {})
+    names = {str(r.get("cid") or ""): (r.get("project") or "", r.get("task") or "") for r in rooms or []}
+    status_of = {str(r.get("cid") or ""): str(r.get("status") or "") for r in rooms or []}
+    cards, info, rig, closed = [], [], [], []
+    live = _states.speaking_rooms_by_task(rooms)
+    busy = _working.working_tasks(rooms)                   # tasks a room works on now: their changing actions are off
+    newest = _states.latest_rooms_by_task(rooms)
+    for project, entry in sorted((tasks or {}).items()):
+        rows = (entry or {}).get("open") or []
+        ids = [row.get("id") for row in rows]
+        carriers = _stages.carriers(rows)                   # a stage 0 carried to a later stage lands with it: nothing for the owner to merge
+        rows = [row if row.get("carried_by") or row.get("id") not in carriers else dict(row, carried_by=carriers[row["id"]]) for row in rows]
+        judged = []
+        for row in rows:
+            room = dict(_states.task_room(row, project, live))
+            cid = str(room.get("room_id") or "")
+            ask = asks.pop(cid, None) if cid else None
+            room["deciding"] = (deciding or {}).get(cid)
+            if ask and ask_is_stale(ask, room.get("status")):
+                info.append(_stale_ask(project, row.get("id") or "", cid, ask))
+                ask = None
+            room["ask_open"] = bool(ask)
+            judged.append((row, room, cid, ask, _states.task_state(row, room, ids, project in automerge)))
+        _umbrellas(judged, rows)
+        for row, room, cid, ask, answer in judged:
+            if answer["next_actor"] == "owner":
+                kind, group = GAVEUP if answer["state"] == "gaveup" else KIND_OF.get(
+                    answer["reason"]["code"], ("merge", "merge"))
+                cards.append(_card(kind, group, row, room, project, answer, now, ask, newest.get((project, row.get("id"))), gates,
+                              working=(project, row.get("id") or "") in busy or _working.room_active(room)))
+            else:
+                rig.append({"project": project, "task": row.get("id") or "", "state": answer["state"], "reason": answer["reason"],
+                            "room": cid})
+                if row.get("assumptions") and not room.get("room_id"):
+                    info.append(_card("assumptions", INFO, row, room, project, answer, now))
+                    info[-1]["assumptions"] = list(row["assumptions"])
+    for cid, ask in sorted(asks.items()):                  # a question whose task is closed or has no file
+        project, task = names.get(cid, ("", ""))
+        if ask_is_stale(ask, status_of.get(cid, "")):
+            info.append(_stale_ask(project, task, cid, ask))
+            continue
+        gone = gates["task_closed"](project, task) if task and project and gates.get("task_closed") else ""
+        if gone:                                           # its task is done or gone: nobody can act on the question
+            closed.append({"room": cid, "project": project, "task": task, "kind": "ask", "why": gone})
+            continue
+        answer = {"state": "needs", "next_actor": "owner", "reason": {"code": "ask", "vars": {}}}
+        cards.append(_card("ask", "ask", {"id": task}, {"room_id": cid, "status": status_of.get(cid, "")}, project, answer, now, ask,
+                           gates=gates, task_open=False, working=(project, task) in busy))
+    cards.sort(key=lambda c: (GROUPS.index(c["group"]), -c["waiting_min"], c["id"]))
+    groups = {name: sum(1 for c in cards if c["group"] == name) for name in GROUPS}
+    return dict({"cards": cards, "info": info, "rig": rig, "closed": closed, "groups": groups}, **counts(cards, rig))
+
+
+def ask_request(asks, cid, choice=None, text=""):
+    """`(request, error)` for an answer given in the panel. `request` is what the bridge's `*.ask.json` carries:
+    the room, and either the picked options (indices into the question's own list) or free text. An answer is
+    taken only for a question that is open, and only for options it offered - the page cannot invent either."""
+    ask = asks.get(str(cid or ""))
+    if not ask:
+        return None, "no open question for this room"
+    text = " ".join(str(text or "").split())[:1000]
+    picks = sorted({int(i) for i in (choice or []) if str(i).lstrip("-").isdigit()})
+    if text and picks:
+        return None, "an option or a text, not both"
+    if text:
+        return {"cid": ask["cid"], "text": text}, ""
+    if not picks:
+        return None, "pick an option or write a text"
+    if any(i < 0 or i >= len(ask["options"]) for i in picks):
+        return None, "no such option"
+    if len(picks) > 1 and not ask["multi"]:
+        return None, "this question takes one answer"
+    return {"cid": ask["cid"], "choice": picks}, ""
