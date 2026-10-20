@@ -38,6 +38,11 @@ import rigcore.common.taskfile as _taskfile
 MAX_HEIRS = 3                          # handovers of one task in its lifetime; the 4th would be the 4th inheritor of one branch
 FILE = "task-parks.json"
 SPLIT_PERSON = "split_person"          # the park kind of a split that ended with a person: tied to the task file's version (`task_sig`)
+# The park kind of a task whose check the dispatcher measured green on the base before any work (`onbase`: done already, or it tests nothing). The
+# dispatcher holds such a task on every pass and no room, base or `cleared_on` changes that answer: only an edit of the file (a stricter check) or
+# closing the task does. Unparked it read "queued" on every page while it waited for nobody (pie-js-40-s1, 2026-10-19..21, its stage 2 behind it).
+CHECK_GREEN = "check_green_on_base"
+FILE_KINDS = (SPLIT_PERSON, CHECK_GREEN)   # parks tied to the file's raw content (`task_sig`): held while the file is that version, whatever `cleared_on` says
 CHAIN_LIMIT = 30
 FIX_HOLD_S = 3 * 3600                  # how long a verdict that asked for changes keeps its project for the round
 # What differs between two runs of the same failure and is not the failure: clock times, dates, durations.
@@ -674,11 +679,13 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         entry = dict(entry, version=int(str(park["sig"])[1:] or 0))
     elif entry.get("_new") and park and park.get("kind") in SIG_KINDS:
         entry = dict(entry, version=int(str(park.get("sig") or "v0")[1:] or 0))
-    if park and park.get("kind") == SPLIT_PERSON:
-        # the split ended with a person: held while the file is the version that ended so, whatever `cleared_on` says
+    if park and park.get("kind") in FILE_KINDS:
+        # the split ended with a person, or the check is green on the base: held while the file is the version that ended so, whatever `cleared_on` says
         now_sig = task_sig(root, project, task) if root else ""
         if (now_sig and now_sig != park.get("sig")) or (not now_sig and lifted(park, cleared)):
             park = None
+        elif park["kind"] == CHECK_GREEN:
+            return CHECK_GREEN, "%s: not dispatched again until the task file changes" % (park.get("why") or "its check is green on the base before any work")
         else:
             return SPLIT_PERSON, "the split of the task ended with a person (%s): not asked again until the task file changes" % (park.get("why") or "no reason kept")
     elif park and park.get("kind") in SIG_KINDS and entry and _editsig.version_tag(entry) != park.get("sig"):
@@ -739,6 +746,6 @@ def file_hold(fields, in_done=False, now=None, parent_done=""):
     return "the file says it is blocked: blocked_on: %s" % said[:90]
 
 
-__all__ = ["approved_after", "attempt_decision", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+__all__ = ["approved_after", "attempt_decision", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "is_base_red", "lifted", "load_rows", "newest_rejected", "note_base_red", "park", "read_base_red", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "waits_for_merge"]

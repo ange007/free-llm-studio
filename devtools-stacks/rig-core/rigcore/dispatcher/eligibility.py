@@ -275,6 +275,10 @@ def check_on_base(entry, state, live):
         sha, bad = _optional.rig_split.close_measured(os.path.join(_knobs.PROJECTS_ROOT, project), _knobs.PROJECTS_ROOT, row["id"], text,
                                             why.split("(", 1)[-1].rstrip(")"), time.strftime("%Y-%m-%d", time.gmtime()))
         why = "%s - %s" % (why, "closed (commit %s)" % sha[:8] if sha else "not closed: %s" % bad)
+    if code == _parked.CHECK_GREEN and live:
+        # the same base gives the same answer on every pass: the owner's turn (close it, or make the check stricter), parked so every page says so;
+        # the park is tied to the file's content, an edit lifts it and the next pass measures again
+        _parked.park(_knobs.GOAL_DIR, project, row["id"], _parked.CHECK_GREEN, why, sig=_parked.task_sig(_knobs.PROJECTS_ROOT, project, row["id"]))
     if code == "check_verb_refused" and _optional.rig_measure is not None and live:
         gap = _optional.rig_measure.gap_of(_optional._checkplan.field(text, "check"), project)
         if gap:

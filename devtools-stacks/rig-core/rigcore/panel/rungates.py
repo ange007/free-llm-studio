@@ -26,7 +26,8 @@ import rigcore.panel.worktrees as _worktrees
 from rigcore import _legacy_panel
 
 GATES = ("paused", "task", "hold", "ticked", "check", "room", "preflight")     # the order `dispatch_task` asks them in (its later gates only refuse a broken host)
-NO_CLEAR = frozenset({"held", "carried", "ready_unmerged", "attempts", "split_person", "file", "decision", "operator_stop"})   # holds a `cleared_on` does not lift
+NO_CLEAR = frozenset({"held", "carried", "ready_unmerged", "attempts", "split_person", "check_green_on_base", "file", "decision",
+                      "operator_stop"})   # holds a `cleared_on` does not lift
 OVERRIDES = ("clear", "owner")
 
 
