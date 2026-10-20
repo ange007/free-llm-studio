@@ -49,3 +49,19 @@ def fits(listed, alias):
 def allowed(setting, default, alias):
     """True when `alias` fits the patterns the host set under `setting` (else `default`)."""
     return fits(patterns(setting, default), alias)
+
+
+def request_meta(kwargs):
+    """The metadata dict a proxy request carries (`metadata`, or `litellm_metadata` on the routes that name it so); {} when there is none."""
+    meta = (kwargs or {}).get("metadata") or (kwargs or {}).get("litellm_metadata") or {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def alias_of(kwargs):
+    """The alias of the virtual key a request was made with ('' for the master key and for a request with no key)."""
+    return str(request_meta(kwargs).get("user_api_key_alias") or (kwargs or {}).get("user_api_key_alias") or "")
+
+
+def key_of(kwargs):
+    """The caller's own stable key: its alias, else the hash of the key it presented ('' when the request names neither)."""
+    return alias_of(kwargs) or str(request_meta(kwargs).get("user_api_key_hash") or "")

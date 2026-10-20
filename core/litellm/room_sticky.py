@@ -241,8 +241,7 @@ def decide(router, model, stream, kwargs, now):
     """`(key, lane, chain, start)` for a request this module acts on, else None. `start` is the group to ask first (None: the lane)."""
     if stream or "fallbacks" in kwargs or kwargs.get("specific_deployment"):
         return None
-    meta = kwargs.get("metadata") or kwargs.get("litellm_metadata") or {}
-    alias = str(meta.get("user_api_key_alias") or kwargs.get("user_api_key_alias") or "")
+    alias = callers.alias_of(kwargs)                         # the same reader every per-caller module uses
     lane = str(model)
     if not sticks(alias) or lane_chain.lane_of(lane) != lane:
         return None

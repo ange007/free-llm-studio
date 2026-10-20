@@ -532,6 +532,12 @@ def discover(item, classes, write, write_all=False, merge=False):
             keyless = True
 
     path = kind.get("models_path") or "/models"
+    # A provider whose listing does not sit beside its chat endpoint names it in the registry (`adapter.catalog.url`, the same
+    # field measured_rating reads): a subscription served under `/openai/v1` lists its models at `/v1/models`, and asking
+    # `<api_base>/models` there answered 404, so its catalogue came from a third-party table only.
+    listing = str((((item.get("adapter") or {}).get("catalog") or {}).get("url") or ""))
+    if listing and not hand and not copilot:
+        base, path = listing, ""
     if hand:
         # Named tool-capable in the provider's own listing; whether one earns a lane is the tool-call probe's
         # decision, not this list's. Context travels, so `min_context` sees it before any rating does.

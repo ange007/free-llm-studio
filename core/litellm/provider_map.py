@@ -25,7 +25,8 @@ Registry fields read (all optional but `id`):
   access         `local` marks the local floor (see `is_local`)
   owns_bare_prefix  the entry a generic-prefix route with no endpoint is filed under (the subscription lane)
   store_basket   the name the bench and probe stores file a route under, where it is not the basket
-  adapter        what a local runtime needs: `num_ctx`, `output_reserve`, `params`, `env_alias`
+  adapter        what a local runtime needs: `num_ctx`, `output_reserve`, `params`, `env_alias`; what an endpoint asks of every call: `session_header`
+                 (the header that carries a conversation's session id) and `user_agent` (true: the rig's own; or the text)
 
 A prefix word (`openai`) shared by several entries names none of them: only a host can. A host two entries share
 names neither. A registry that cannot be read is a loud error (`RegistryError`) the first time a name is asked:
@@ -135,14 +136,17 @@ def host_of(url):
     return text.rsplit("@", 1)[-1]
 
 
-# Headers an endpoint requires, keyed on the HOST that serves the request: {host: {header: file beside the gateway config that holds
-# its value}}. The one table of it - every gateway tool and the planner ask `serving_headers`, none copies it. Keyed on the host, not on
-# a provider label: a label only exists for a deployment the planner generated, while a hand-written `model_list` entry, a pinned head
-# and a direct call from a probe have only a URL. `ox-alpha` (hand-written) spent three days calling `https://opencode.ai/zen/go/v1`
-# with no session header - 51 `missing x-opencode-session` failures, 2026-09-10..13 - and 2026-10-18 `model-context-bench --tools-only`
-# got `HTTP 400 Missing ...` from a direct call that sent none, so the tool gate could never measure a model on that host.
-SERVING_HEADERS = {"opencode.ai": {"x-opencode-session": "opencode-session"}}
+# Headers an endpoint requires come from the registry entry that serves it (`adapter`), not from a table here: `session_header` names the
+# header that carries a conversation's session id, `user_agent` (true, or the string to send) asks for the rig's own user agent
+# rather than an SDK's. Asked of the ADDRESS, not of a provider label: a label only exists for a deployment the planner generated, while a
+# hand-written `model_list` entry, a pinned head and a direct call from a probe have only a URL (`View.at`: the exact `api_base`, the longest
+# one the URL starts with, else the host). `ox-alpha` (hand-written) spent three days calling `https://opencode.ai/zen/go/v1` with no
+# session header - 51 `missing x-opencode-session` failures, 2026-09-10..13 - and 2026-10-18 `model-context-bench --tools-only` got
+# `HTTP 400 Missing ...` from a direct call that sent none, so the tool gate could never measure a model on that host.
+# The value `serving_headers` gives a session header is the FIXED one of the entry, kept in the file `<entry id>-session` beside the gateway
+# config: the value of a caller with no conversation key. A request that has one gets its own (`session_header.py`).
 HEADER_FALLBACK = "rig"      # the value where the file is unreadable: an opaque id, shared by every caller on this box
+USER_AGENT_NAME, USER_AGENT_VERSION = "free-llm-rig", "1.0"      # what `adapter.user_agent: true` sends
 
 
 def _config_dir():
@@ -162,13 +166,41 @@ def _header_value(filename):
         return HEADER_FALLBACK
 
 
+def session_header(entry):
+    """The name of the header that carries a session id for `entry` (registry `adapter.session_header`), or ''."""
+    return str(((entry or {}).get("adapter") or {}).get("session_header") or "").strip()
+
+
+def user_agent(entry):
+    """The user agent `entry` asks the rig to send (registry `adapter.user_agent`: true for the rig's own, or the text), or ''."""
+    asked = ((entry or {}).get("adapter") or {}).get("user_agent")
+    if asked is True:
+        return "%s/%s" % (USER_AGENT_NAME, USER_AGENT_VERSION)
+    return str(asked).strip() if isinstance(asked, str) else ""
+
+
+def fixed_session(entry):
+    """The one session id every caller shares where it has no conversation key of its own (the file `<id>-session`)."""
+    return _header_value("%s-session" % (entry or {}).get("id"))
+
+
+def entry_serving(url):
+    """The registry entry serving an endpoint address (an `api_base`, a request URL or a bare host), or None; a registry that cannot be read is no entry."""
+    try:
+        return load().at(url) if url else None
+    except RegistryError:
+        return None
+
+
 def serving_headers(url):
-    """The headers the endpoint at `url` (an `api_base`, a request URL or a bare host) requires, or {} when it requires none."""
-    host = host_of(url).split(":", 1)[0]
-    for domain, wanted in SERVING_HEADERS.items():
-        if host == domain or host.endswith("." + domain):
-            return {name: _header_value(filename) for name, filename in wanted.items()}
-    return {}
+    """The headers the endpoint at `url` requires, or {} when it requires none: the session header with its fixed value, and the user agent."""
+    entry = entry_serving(url)
+    wanted = {}
+    if session_header(entry):
+        wanted[session_header(entry)] = fixed_session(entry)
+    if user_agent(entry):
+        wanted["User-Agent"] = user_agent(entry)
+    return wanted
 
 
 def _allowance(entry):

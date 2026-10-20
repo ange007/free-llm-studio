@@ -92,7 +92,7 @@ def callback_rows():
     469 s) and of a chain (`chain_deadline`: five links walked for 980 s), the two gates that refuse a lane's callers (`last_chance_gate`,
     `lead_gate`: first), the wait for a whole lane's earliest return (`lane_wait`, in the place of `rpm_gate`: 3,125 of 7,950 requests of
     the flood night answered 429 without waiting), the room's stickiness (`room_sticky`: 18% of a room's consecutive calls were answered by
-    another model with no failure between them) and the quota gate (a spent allowance answered every request 429: 2831 in 30 minutes)."""
+    another model with no failure between them), the session header (`session_header`: one fixed session id for every room) and the quota gate (a spent allowance answered every request 429: 2831 in 30 minutes)."""
     rows = [
         (_settings.LOCAL_WINDOW_MODULE, _settings.LOCAL_WINDOW_CALLBACK, {},
          "   local: %s added to litellm_settings.callbacks, so the context check can read a single-deployment local model"
@@ -119,6 +119,9 @@ def callback_rows():
         (_settings.ROOM_STICKY_MODULE, _settings.ROOM_STICKY_CALLBACK, {},
          "   %s added to litellm_settings.callbacks: a room keeps being served by the link of its lane that holds its prompt cache "
          "until that link fails" % _settings.ROOM_STICKY_CALLBACK),
+        (_settings.SESSION_HEADER_MODULE, _settings.SESSION_HEADER_CALLBACK, {},
+         "   %s added to litellm_settings.callbacks: a provider that asks for a session id per conversation gets the caller's own, "
+         "and the rig's user agent where it asks for one" % _settings.SESSION_HEADER_CALLBACK),
         (_settings.QUOTA_GATE_MODULE, _settings.QUOTA_GATE_CALLBACK, {},
          "   %s added to litellm_settings.callbacks: a provider whose daily allowance is spent leaves the candidate lists until "
          "its reset" % _settings.QUOTA_GATE_CALLBACK),

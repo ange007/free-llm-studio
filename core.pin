@@ -1,3 +1,3 @@
-commit 82bd17e0eb5103bd261bf90b198cdb5ce75f7dcc
-tree f2676c3a31a411e9d6b1e7c324b6da137c4e038d
-subject tests: the counters fail open (a pool_limits or call_meter that raises, an unreadable policy or limits file, a missing module); one defect found - a raising call_meter.holds took every other book with it
+commit 3103c1ef9e31e372058462e813d33d34bc8cd08a
+tree 2ec074568b48f8a346feb272f380e6ea052e13cc
+subject gateway: one session id per conversation for a provider that asks for it (registry adapter.session_header), and the rig's own user agent where it asks
