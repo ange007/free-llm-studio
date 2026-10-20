@@ -32,6 +32,7 @@ lib/budget_gate.py	{lib}/budget_gate.py	644	lib	-
 lib/envfile.py	{lib}/envfile.py	644	lib	-
 lib/env.py	{lib}/env.py	644	lib	-
 lib/filestore.py	{lib}/filestore.py	644	lib	-
+lib/identity.py	{lib}/identity.py	644	lib	-
 lib/notify.py	{lib}/notify.py	644	lib	-
 lib/pkginstall.py	{lib}/pkginstall.py	644	lib	-
 lib/prune_guard.py	{lib}/prune_guard.py	644	lib	-

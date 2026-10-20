@@ -1,0 +1,451 @@
+# -*- coding: utf-8 -*-
+"""One answer to "which provider is this", "which model is this" and "what does it cost", from the registry's data alone.
+
+Every reader of a route, an endpoint, a spend row, a catalogue row or a store key used to decide for itself which provider it
+named; they disagreed (twenty providers sit behind `openai/`, a port or a capital letter hid a host, a model and its free twin were
+one). The functions here are pure: they take the merged provider registry (`Registry`, built by the caller from the shipped file and
+the host's overlay - `merge_registry`) and the thing asked about, and read no file and no environment. A provider's quirk is a field
+of its registry entry, a word list is `model_words`, and nothing below names a provider or a model.
+
+The answer to "which provider" is a `Who`: the registry entry and HOW it was found (`by`). Only a `sure` answer may be filed, spent or
+priced against; a host guess keeps every entry on the host as `candidates`, so a guard can treat them all as the one it was asked about.
+
+  endpoint      the api_base is the entry's own (exact, or a request URL under it), after normalising scheme, host, default port, `/`
+  env_template  the api_base matches an `env_derived` template of the entry (`{VAR}` stands for one path segment)
+  prefix        the head of a written route (`litellm_params.model`) names one entry; a generic head names none
+  named         an explicit provider field (a catalogue row, a store key, a spend row's `custom_llm_provider`) names the entry
+  config        a route with a generic head that exactly one provider carries in the written config
+  host          a host only one entry has, without a path to prove it      (not sure)
+  host_owner    a host several entries share, resolved to the entry flagged `host_owner`   (not sure)
+  None          nothing says
+"""
+import collections
+import fnmatch
+import hashlib
+import json
+import re
+from urllib.parse import urlsplit
+
+import rating_match
+
+SURE = frozenset(("endpoint", "env_template", "prefix", "named", "config"))
+FREE, INCLUDED, PRICED, UNKNOWN = "free", "included", "priced", "unknown"
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
+_TOKEN = re.compile(r"(\{[^{}/]+\})")
+
+
+class Who(collections.namedtuple("Who", ("entry", "by", "candidates"))):
+    """`(entry, by, candidates)`: the registry entry (or None), how it was found, and every entry that could be meant."""
+    __slots__ = ()
+
+    def __new__(cls, entry=None, by=None, candidates=()):
+        return super(Who, cls).__new__(cls, entry, by, tuple(candidates))
+
+    @property
+    def sure(self):
+        return self.entry is not None and self.by in SURE
+
+
+NONE = Who()
+
+
+class Key(collections.namedtuple("Key", ("product", "line", "family"))):
+    """`product` the exact upstream id, `line` the product across snapshots, `family` the weights across providers (dashed strings)."""
+    __slots__ = ()
+
+    def flat(self):
+        """The family with nothing but letters and digits: for matching an index key, never an identity (`x-2.5` and `x-25` are alike here)."""
+        return rating_match.flat(self.family)
+
+
+def _word(value):
+    return str(value or "").strip().rstrip("/")
+
+
+class Entry(dict):
+    """A registry row (a dict) with the spellings it goes by: `allowance`, `store`, `words` (its prefix words), `names`."""
+
+    def __init__(self, row, generic):
+        dict.__init__(self, row)
+        raw = row.get("aliases")
+        self.aliases = tuple(str(a) for a in raw if str(a or "").strip()) if isinstance(raw, (list, tuple)) else ()
+        self.allowance = str(row.get("allowance") or row["id"])
+        self.store = str(row.get("store_basket") or self.allowance)
+        self.words = tuple(sorted({_word(row.get(key)) for key in ("prefix", "route_prefix")} - {""}))
+        self.names = frozenset(({self.allowance, self.store, str(row["id"])} | set(self.aliases) | (set(self.words) - generic)) - {""})
+        self.registry = None
+
+
+class Registry(object):
+    """Every lookup table, built once from the merged registry (shipped + the host's overlay)."""
+
+    def __init__(self, merged):
+        data = merged if isinstance(merged, dict) else {}
+        rows = [row for row in data.get("providers") or [] if isinstance(row, dict) and row.get("id")]
+        if not rows:
+            raise ValueError("the provider registry lists no providers")
+        end = data.get("endpoint") if isinstance(data.get("endpoint"), dict) else {}
+        self.ports = {str(k).lower(): int(v) for k, v in (end.get("default_ports") or {}).items()}
+        self.suffixes = sorted((str(s).rstrip("/") for s in end.get("request_suffixes") or [] if str(s).strip("/")), key=len, reverse=True)
+        self.model_words = {k: tuple(str(w) for w in v) for k, v in (data.get("model_words") or {}).items() if isinstance(v, (list, tuple))}
+        carriers = {}
+        for row in rows:
+            for key in ("prefix", "route_prefix"):
+                if _word(row.get(key)):
+                    carriers.setdefault(_word(row[key]), set()).add(row["id"])
+        # a prefix word is generic when the registry declares it, or when two entries share it
+        self.generic = {str(w) for w in end.get("generic_prefixes") or []} | {w for w, ids in carriers.items() if len(ids) > 1}
+        self.entries = [Entry(row, self.generic) for row in rows]
+        for entry in self.entries:
+            entry.registry = self
+        self.by_name = {}
+        for spellings in (lambda e: (e.allowance,), lambda e: (str(e["id"]),), lambda e: e.aliases, lambda e: (e.store,)):
+            for entry in self.entries:          # an allowance beats another entry's id; a former name never shadows a live one
+                for name in spellings(entry):
+                    self.by_name.setdefault(name, entry)
+        self.by_word = {w: next(e for e in self.entries if w in e.words) for w in carriers if w not in self.generic}
+        self.owner = next((e for e in self.entries if e.get("host_owner") or e.get("owns_bare_prefix")), None)
+        self._bases, self._hosts, self._templates = {}, {}, []
+        for entry in self.entries:
+            base = str(entry.get("api_base") or "").strip()
+            if base.startswith("os.environ/"):
+                self._bases.setdefault(base.rstrip("/"), []).append(entry)
+            elif base:
+                self._add(base, entry)
+            for value in (entry.get("env_derived") or {}).values():
+                self._add(str(value), entry)
+            for host in entry.get("hosts") or []:
+                parsed = self._parse(str(host))
+                if parsed:
+                    self._note_host(parsed[1], entry)
+        words = [w for role in ("weights_tail", "rating_variant") for w in self.model_words.get(role, ())]
+        self.tail = re.compile(r"(?:-(?:%s))+$" % "|".join(re.escape(w) for w in sorted(set(words), key=len, reverse=True))) if words else None
+
+    # -- the tables ----------------------------------------------------------------------------
+    def _add(self, url, entry):
+        parsed = self._parse(url)
+        if parsed is None:
+            return
+        base, host = parsed
+        if "{" in base:
+            body = "".join("[^/]+" if p.startswith("{") else re.escape(p) for p in _TOKEN.split(base) if p)
+            self._templates.append((re.compile("^%s(?:/.*)?$" % body), entry))
+        else:
+            self._bases.setdefault(base, []).append(entry)
+        self._note_host(host, entry)
+
+    def _note_host(self, host, entry):
+        if "{" in host:                              # a host built from a variable is matched by its template, not by name
+            return
+        rows = self._hosts.setdefault(host, [])
+        if not any(row is entry for row in rows):
+            rows.append(entry)
+
+    def _parse(self, text):
+        """`(base, host)` of an address: scheme and host lower-cased, the port dropped only where it is the scheme's default, no trailing
+        `/` and no request path. A bare host is read as the scheme a request would use. None for what is no address."""
+        text = str(text or "").strip()
+        text = text if _SCHEME.match(text) else "https://" + text
+        try:
+            parts = urlsplit(text)
+            host, port = parts.hostname, parts.port
+        except ValueError:
+            return None
+        if not host:
+            return None
+        scheme = parts.scheme.lower()
+        host = "[%s]" % host if ":" in host else host
+        if port is not None and port != self.ports.get(scheme):
+            host = "%s:%d" % (host, port)
+        path = parts.path.rstrip("/")
+        for suffix in self.suffixes:
+            if path.endswith(suffix):
+                path = path[:-len(suffix)].rstrip("/")
+                break
+        return "%s://%s%s" % (scheme, host, path), host
+
+    def entry(self, name):
+        """The entry a basket, id, former name or store name spells exactly, else None."""
+        return self.by_name.get(str(name or "").strip())
+
+    def by_prefix(self, word):
+        """The entry a non-generic prefix word (or a name) names, else None: a generic word names nobody."""
+        word = _word(word)
+        return None if not word or word in self.generic else self.by_word.get(word) or self.by_name.get(word)
+
+    def words(self, role):
+        """The `model_words` of one role, as the registry lists them."""
+        return self.model_words.get(role, ())
+
+    def model_key(self, upstream_id, who=None):
+        return model_key(upstream_id, who, self)
+
+    @staticmethod
+    def _one(rows, by):
+        found = {row["id"]: row for row in rows or []}
+        return Who(next(iter(found.values())), by, found.values()) if len(found) == 1 else Who(None, None, found.values())
+
+    def endpoint(self, url):
+        """The `Who` an endpoint address names: the exact base, a base it lies under (on a path boundary), an `env_derived` template, a
+        host only one entry has, else the `host_owner` of a shared host with every entry of the host as candidates."""
+        text = str(url or "").strip()
+        if not text:
+            return NONE
+        if text.startswith("os.environ/"):
+            return self._one(self._bases.get(text.rstrip("/")), "endpoint")
+        parsed = self._parse(text)
+        if parsed is None:
+            return NONE
+        base, host = parsed
+        found = self._one(self._bases.get(base), "endpoint")
+        under = [b for b in self._bases if base.startswith(b + "/")] if found.entry is None else []
+        if under:
+            found = self._one(self._bases[max(under, key=len)], "endpoint")
+        if found.entry is not None:
+            return found
+        for pattern, entry in self._templates:
+            if pattern.match(base):
+                return Who(entry, "env_template", (entry,))
+        rows = self._hosts.get(host) or []
+        if len(rows) == 1:
+            return Who(rows[0], "host", rows)
+        owner = [row for row in rows if row is self.owner]
+        return Who(owner[0] if owner else None, "host_owner" if owner else None, rows)
+
+
+# ---------------------------------------------------------------------------------------------- which provider
+def _named(reg, name):
+    entry = None if _word(name) in reg.generic else reg.entry(name)
+    return Who(entry, "named", (entry,)) if entry is not None else NONE
+
+
+def _params_of(value):
+    value = value if isinstance(value, dict) else {}
+    return value.get("litellm_params") if isinstance(value.get("litellm_params"), dict) else value
+
+
+def of_params(reg, params):
+    """A written deployment's `litellm_params` (or a router deployment): the endpoint of its `api_base`, else the head of its model
+    when that is no generic word, else nothing - a generic head with no known endpoint names no provider, and there is no owner of it."""
+    params = _params_of(params)
+    found = reg.endpoint(params.get("api_base")) if params.get("api_base") else NONE
+    if found.sure:
+        return found
+    entry = reg.by_prefix(str(params.get("model") or "").partition("/")[0])
+    return Who(entry, "prefix", (entry,)) if entry is not None else found
+
+
+def of_spend(reg, row, deployments=None):
+    """A spend-log row: the endpoint of its `api_base` (a request URL is fine), else its own provider field when that is a non-generic
+    name, else the deployment its `model_id` joins to. `openai` in the provider field is never explicit."""
+    found = reg.endpoint(row.get("api_base")) if row.get("api_base") else NONE
+    if found.sure:
+        return found
+    entry = reg.by_prefix(row.get("custom_llm_provider") or row.get("provider"))
+    if entry is not None:
+        return Who(entry, "named", (entry,))
+    wanted = str(row.get("model_id") or "")
+    for deployment in deployments or []:
+        if wanted and wanted == str((deployment.get("model_info") or {}).get("id") or deployment.get("model_id") or ""):
+            joined = of_params(reg, deployment)
+            return joined if joined.sure else found
+    return found
+
+
+def of_row(reg, row):
+    """A catalogue or measured row: its `provider` field alone. The id is not read, so a row `xai/grok-x` of an aggregator is the aggregator's."""
+    return _named(reg, (row or {}).get("provider"))
+
+
+def of_key(reg, key):
+    """A `basket|model` store key: the basket alone."""
+    return _named(reg, str(key or "").partition("|")[0])
+
+
+def of_route(reg, route, deployments, lane=None):
+    """A written route string. A non-generic head names its entry; a generic head only through the config: the deployments carrying exactly
+    that route, the lane's own and its `-fbN` links first, and exactly one provider among them."""
+    text = str(route or "")
+    head = text.partition("/")[0]
+    if head not in reg.generic:
+        entry = reg.by_prefix(head)
+        return Who(entry, "prefix", (entry,)) if entry is not None else NONE
+    mine = [d for d in deployments or [] if _params_of(d).get("model") == text]
+    own = re.compile(r"^%s(-fb\d+)?$" % re.escape(str(lane))) if lane else None
+    for group in ([d for d in mine if own.match(str(d.get("model_name") or ""))] if own else [], mine):
+        whos = {w.entry["id"]: w.entry for w in (of_params(reg, d) for d in group) if w.sure}
+        if len(whos) == 1:
+            entry = next(iter(whos.values()))
+            return Who(entry, "config", (entry,))
+        if whos:
+            return Who(None, None, whos.values())
+    return NONE
+
+
+def account_of(who):
+    """The basket (allowance) of the entry, else None."""
+    return who.entry.allowance if who.entry is not None else None
+
+
+def names_of(who):
+    """Every spelling of the provider; for an answer that is not sure, the union over every entry it could be (a guard fails closed)."""
+    rows = (who.entry,) if who.sure else who.candidates
+    return set().union(*(row.names for row in rows)) if rows else set()
+
+
+def store_name(who):
+    """The name a store files a record under, only for a sure answer: a guess is never written down."""
+    return who.entry.store if who.sure else None
+
+
+def same(first, second):
+    """True when two answers are one account."""
+    return first.entry is not None and second.entry is not None and first.entry["id"] == second.entry["id"]
+
+
+# ---------------------------------------------------------------------------------------------- which model
+def _route_stripped(who, upstream_id):
+    text = str(upstream_id or "").strip()
+    head, slash, rest = text.partition("/")
+    entry = who.entry if who is not None else None
+    return rest if slash and entry is not None and head.lower() in [w.lower() for w in entry.words] else text
+
+
+def model_key(upstream_id, who=None, reg=None):
+    """`Key(product, line, family)` of an id. `product` is the id lower-cased with only the route prefix `who`'s entry writes removed:
+    the vendor dir, every `:tag` and the tier stay, so a model and its free twin are two. `line` takes a trailing snapshot off the name
+    (the tier tag stays). `family` is `rating_match.canon` with the weights-tail words of the registry's `model_words` taken off: the
+    same weights at any provider, in any precision. `reg` defaults to the registry of `who`'s entry; with neither, only `canon` applies."""
+    product = _route_stripped(who, upstream_id).lower()
+    name, colon, tag = product.rpartition(":")
+    name, tag = (name, colon + tag) if colon else (product, "")      # the tier tag stays on the line, the snapshot before it goes
+    family = rating_match.canon(product)
+    reg = reg or (who.entry.registry if who is not None and who.entry is not None else None)
+    cut = reg.tail.search(family) if reg is not None and reg.tail is not None else None
+    if cut and cut.start() > 0:
+        family = family[:cut.start()]
+    return Key(product, (rating_match.unsnap(name) or name) + tag, family)
+
+
+# ---------------------------------------------------------------------------------------------- what does it cost
+def _pair(first, second):
+    try:
+        return (float(first), float(second)) if first is not None and second is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _stated(row):
+    """`(in, out)` a row states - a catalogue pair, a listing's `pricing`, or the cost fields the planner wrote (a prepaid row's zeros
+    are no statement) - or None. Only zero against above-zero is read, so the unit does not matter. Spend is never a price."""
+    pair = _pair(row.get("price_in"), row.get("price_out"))
+    listed = row.get("pricing")
+    if pair is None and isinstance(listed, (list, tuple)) and len(listed) == 2:
+        pair = _pair(listed[0], listed[1])
+    params = _params_of(row)
+    if pair is None and not row.get("_prepaid"):
+        pair = _pair(params.get("input_cost_per_token"), params.get("output_cost_per_token"))
+    return pair
+
+
+def _tier_covers(entry, product):
+    spec = entry.get("free_tier")
+    for pattern in (spec.get("models") or ()) if isinstance(spec, dict) else ():
+        want = str(pattern).lower()
+        if want in (product, product.rsplit("/", 1)[-1]) or fnmatch.fnmatchcase(product, want):
+            return True
+    return False
+
+
+def _kind(kinds, entry, ids):
+    key = None if entry.get("secret") is False else (entry.get("env") or [None])[0]
+    for ident in ids if key and kinds else ():
+        found = kinds.get("%s|%s" % (key, ident))
+        found = found.get("kind") if isinstance(found, dict) else found
+        if found in ("free", "paid"):
+            return found
+    return None
+
+
+def price_class(subject, who, row=None, kinds=None, free_accounts=(), tier_open=None):
+    """`(class, source)` of a model at a provider: `free`, `included`, `priced` or `unknown` (which policy treats as priced).
+
+    `subject` is the model id (or a row carrying it), `who` where it is served, `row` the catalogue row or written deployment with the
+    facts (`free`, `included`, `_prepaid`, `price_in`/`price_out`, `pricing`, cost fields), `kinds` the learned kinds `{"KEY|id": "free"|"paid"}`
+    already judged fresh, `free_accounts` the owner's free providers, `tier_open` whether the account has answered. First match wins:
+
+      0. the answer is not sure                                              unknown
+      1. the id ends with the entry's tier marker (`adapter.catalog.free_marker`)   free (marker)
+      2. the row is included or prepaid, or the account bills flat / by subscription   included
+      3. the registry's free tier covers the id and the account has answered       free (free_tier), above a stated price too
+      4. a stated zero, or a dollar-budget account                              free (price / budget)
+      5. a stated price above zero                                                priced
+      6. the learned kind for this key and this exact id                         free / priced (kind)
+      7. a free, non-metered account, or a local one                             free (account / local)
+      8. otherwise                                                               unknown
+    """
+    if isinstance(subject, dict):
+        row, subject = row or subject, subject.get("id") or subject.get("model")
+    row = row or {}
+    if not who.sure:
+        return UNKNOWN, "unsure"
+    entry = who.entry
+    raw = _route_stripped(who, subject)
+    product = raw.lower()
+    adapter = entry.get("adapter") if isinstance(entry.get("adapter"), dict) else {}
+    quota = adapter.get("quota") if isinstance(adapter.get("quota"), dict) else {}
+    marker = str((adapter.get("catalog") or {}).get("free_marker") or "").lower()
+    if marker and product.endswith(marker):
+        return FREE, "marker"
+    if row.get("included") is True or row.get("_included") or row.get("_prepaid"):
+        return INCLUDED, "row"
+    if entry.get("class") == "subscription" or quota.get("billing") == "flat":
+        return INCLUDED, "account"
+    if tier_open and _tier_covers(entry, product):
+        return FREE, "free_tier"
+    stated = _stated(row)
+    if (stated is not None and not any(stated)) or row.get("free") is True:
+        return FREE, "price"
+    if quota.get("billing") == "free" and any(isinstance(m, dict) and m.get("unit") == "usd" for m in quota.get("meters") or []):
+        return FREE, "budget"
+    if stated is not None:
+        return PRICED, "price"
+    kind = _kind(kinds, entry, (raw, product))
+    if kind:
+        return (FREE if kind == "free" else PRICED), "kind"
+    metered = entry.get("free") is False or quota.get("billing") == "metered"
+    if names_of(who) & set(free_accounts) and not metered:
+        return FREE, "account"
+    if entry.get("access") == "local":
+        return FREE, "local"
+    return UNKNOWN, "none"
+
+
+# ---------------------------------------------------------------------------------------------- the registry itself
+def merge_registry(shipped, local):
+    """`shipped` with the host's `local` registry laid over it. Providers are matched by `id`: a local entry with an id the shipped
+    registry has replaces those of its fields it names (the other fields stay), any other id is appended in the local file's order. Any
+    other top-level key merges one level deep, the local value winning."""
+    out = dict(shipped or {})
+    for key, value in (local or {}).items():
+        if key == "providers":
+            continue
+        out[key] = {**out[key], **value} if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    rows = [dict(row) if isinstance(row, dict) else row for row in (shipped or {}).get("providers") or []]
+    index = {row["id"]: place for place, row in enumerate(rows) if isinstance(row, dict) and row.get("id")}
+    for entry in (local or {}).get("providers") or []:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        if entry["id"] in index:
+            rows[index[entry["id"]]] = {**rows[index[entry["id"]]], **entry}
+        else:
+            index[entry["id"]] = len(rows)
+            rows.append(dict(entry))
+    out["providers"] = rows
+    return out
+
+
+def registry_hash(data):
+    """The sha256 of the registry's canonical JSON (sorted keys, no spaces), without a `_hash` key: what two hosts compare."""
+    body = {k: v for k, v in (data or {}).items() if k != "_hash"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()

@@ -1,3 +1,3 @@
-commit 55da6f72fc34d9ad3a9e8632e93bfc0ad55237d7
-tree 578d56fad86f99cb37595fa43cdb211a4cbb742e
-subject quota_gate: a spent window of money holds the priced rows of its account, not the free ones (the mirror of free_only)
+commit 861acf7728c747bea3504b84e0b54bce10d9d2be
+tree 4657a0a0bb73769aa57dd9764cf1049a4dec2c4d
+subject lib: one identity layer (identity.py): which provider, which model, which price class, from registry data; the corpus pins every reader's answer (no callers yet)
