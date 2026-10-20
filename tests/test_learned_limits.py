@@ -6,7 +6,6 @@ the gateway journal shows (Gemini, 2026-10-04: a body with `quotaValue`, and the
 violations carry no `quotaValue` at all - protobuf leaves a 0 out) and the documented ones of other providers.
 """
 import json
-import os
 import time
 
 import yaml
@@ -203,7 +202,8 @@ def test_a_429_with_no_figure_and_a_gate_without_the_store_still_hold_the_model(
     monkeypatch.setenv("GEMINI_API_KEY", "k-test-g")
     gate = _gate(tmp_path, monkeypatch)
     _failed(gate.QuotaGate(), model="gemini-3.6-flash", key="k-test-g", provider="gemini")
-    assert not os.path.exists(gate.plan_limits.FILE) and gate.HOLDS[GEMINI_POOL][0] > NOW
+    row = (gate.plan_limits.load().get("models") or {}).get("GEMINI_API_KEY|gemini-3.6-flash") or {}
+    assert not row.get("limits") and gate.HOLDS[GEMINI_POOL][0] > NOW, "no figure in the 429: no limit learned (the row holds only the throttle reading, model_throttle)"
     gate.HOLDS.clear()
     monkeypatch.setattr(gate, "plan_limits", None)
     _failed(gate.QuotaGate(), model="gemini-3.6-flash", key="k-test-g", provider="gemini", error=_Err429(PER_DAY))
