@@ -21,7 +21,7 @@ script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 SHARE = "/usr/local/share/review-panel/"
 INSTALLED = "e8f9936"
-SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", "--", "rig/.panel-batch-5-2026-10-04.py"], cwd=conftest.REPO_ROOT,
+SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", conftest.HISTORY_REF, "--", "rig/.panel-batch-5-2026-10-04.py"], cwd=conftest.REPO_ROOT,
                          capture_output=True, text=True).stdout.strip()
 BAK = ".bak-panel-batch-5-2026-10-04"
 AUTODISPATCH = "/usr/local/bin/rig-autodispatch"

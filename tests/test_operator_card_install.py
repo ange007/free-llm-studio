@@ -46,7 +46,7 @@ def _run(tmp_path, *args):
 
 def test_the_to_md5_is_the_committed_file_and_the_from_md5_is_the_base_file():
     module = _module()
-    first = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "-1", "--", SCRIPT],
+    first = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "-1", conftest.HISTORY_REF, "--", SCRIPT],
                            cwd=conftest.REPO_ROOT, capture_output=True, text=True).stdout.strip()
     for repo, _live, before, after, _py in module.FILES:
         # as the commit that added the script had it, so a later change to the page does not break this record

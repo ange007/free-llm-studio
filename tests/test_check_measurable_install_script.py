@@ -20,7 +20,7 @@ _spec = importlib.util.spec_from_file_location("check_measurable_install", SCRIP
 script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 INSTALLED = "d45591c"
-SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", "--", "rig/.check-measurable-before-dispatch-2026-10-04.py"],
+SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", conftest.HISTORY_REF, "--", "rig/.check-measurable-before-dispatch-2026-10-04.py"],
                          cwd=conftest.REPO_ROOT, capture_output=True, text=True).stdout.strip()
 BAK = ".bak-check-measurable-before-dispatch-2026-10-04"
 LIVE = {"/usr/local/bin/rig-autodispatch": "devtools-stacks/host-scripts/rig-autodispatch",

@@ -20,7 +20,7 @@ _spec = importlib.util.spec_from_file_location("room_burn_install", SCRIPT)
 script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 INSTALLED = "b4d6ac8"
-SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", "--", "rig/.room-burn-2026-10-04.py"],
+SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", conftest.HISTORY_REF, "--", "rig/.room-burn-2026-10-04.py"],
                          cwd=conftest.REPO_ROOT, capture_output=True, text=True).stdout.strip()
 BAK = ".bak-room-burn-2026-10-04"
 REPO_PATH = {"/usr/local/bin/review-server": "devtools-stacks/host-scripts/review-server",

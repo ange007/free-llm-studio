@@ -20,7 +20,7 @@ _spec = importlib.util.spec_from_file_location("one_project_limit_install", SCRI
 script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 INSTALLED = "59bd11e"
-SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", "--", "rig/.one-project-limit-2026-10-04.py"],
+SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", conftest.HISTORY_REF, "--", "rig/.one-project-limit-2026-10-04.py"],
                          cwd=conftest.REPO_ROOT, capture_output=True, text=True).stdout.strip()
 BAK = ".bak-one-project-limit-2026-10-04"
 HOSTS = {"devtools": {"/usr/local/bin/rig-autodispatch", "/usr/local/bin/review-server"},

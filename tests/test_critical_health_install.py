@@ -55,7 +55,7 @@ def _run(host, tmp_path, *args):
 
 def _as_committed_with_the_script(host, repo):
     """The file as the commit that added the script had it: a later change to the same file (a newer install) must not break this one."""
-    first = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "-1", "--", _path(host)],
+    first = subprocess.run(["git", "log", "--diff-filter=A", "--format=%H", "-1", conftest.HISTORY_REF, "--", _path(host)],
                            cwd=conftest.REPO_ROOT, capture_output=True, text=True).stdout.strip()
     done = subprocess.run(["git", "show", "%s:%s" % (first, repo)], cwd=conftest.REPO_ROOT, capture_output=True) if first else None
     if done is None or done.returncode != 0:

@@ -178,6 +178,14 @@ except ImportError:
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# The history before 2026-10-20 lives under the tag archive/pre-squash (the line was rebuilt as one commit per part of the
+# system with the same tree). A test that pins a one-off install script to "the commit that carries it" walks that history:
+# on the squashed line that commit is the per-component squash, which holds today's files, not the files the script was
+# written against. Without the tag (a clone that never fetched it) the tests walk HEAD as before.
+HISTORY_REF = "archive/pre-squash" if subprocess.run(
+    ["git", "rev-parse", "-q", "--verify", "refs/tags/archive/pre-squash^{commit}"], cwd=REPO_ROOT,
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0 else "HEAD"
+
 _INSTALL_SOURCES = {}
 
 

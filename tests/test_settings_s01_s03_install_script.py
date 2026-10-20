@@ -20,7 +20,7 @@ _spec = importlib.util.spec_from_file_location("settings_s01_s03_install", SCRIP
 script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 INSTALLED = "d2753a9"
-SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", "--", "rig/.settings-s01-s03-2026-10-04.py"],
+SHIPPED = subprocess.run(["git", "log", "-n1", "--format=%H", conftest.HISTORY_REF, "--", "rig/.settings-s01-s03-2026-10-04.py"],
                          cwd=conftest.REPO_ROOT, capture_output=True, text=True).stdout.strip()
 BAK = ".bak-settings-s01-s03-2026-10-04"
 RIGCORE = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core")
