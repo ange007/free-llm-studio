@@ -69,13 +69,32 @@ details.blk>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--di
 .gh .tally{color:var(--dim);font-weight:400;font-size:12px}
 details.fold>summary{cursor:pointer;color:var(--dim);font-size:12px;min-height:32px;display:flex;align-items:center}
 details.fold .chiprow{margin-top:4px}
-/* The models fold of a card: a closed fold costs one 44px line, an open one draws at most one chunk of rows (the rest on
-   demand), so a provider with 250 models stays as light as one with five. Targets are 44px at every width, text 11px or more. */
+/* The models table (the "Models" fold at the top): a closed fold costs one 44px line, an open one draws a chunk of rows per provider group
+   (the rest on demand), so hundreds of models stay as light as a few. Targets are 44px at every width, text 11px or more. */
 .mfold{margin:12px 0}
 details.mfold>summary{min-height:44px;font-weight:600}   /* as specific as details.fold>summary, which sets 32px, and later in the sheet */
-.mtools{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
-.mtools .btn,.mshow{min-height:44px;min-width:44px}
-.mshow{width:100%;margin-top:6px}
+.mshow{min-height:44px;min-width:44px;width:100%;margin:6px 0}
+.mlink{display:inline-flex;align-items:center;min-height:44px;margin:6px 0;text-decoration:none}
+.tbox{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px;margin:8px 0;min-width:0}
+.tbox h3{font-size:13px;margin:0 0 2px}
+.tbox .sub,.tbox .row{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.trow,.lrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-height:44px;padding:6px 0;border-top:1px solid var(--line);min-width:0}
+.mcall{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere;color:var(--ink)}
+.akind{font-size:11px;color:var(--dim)}
+.alanes>summary,.aprov>summary{cursor:pointer;color:var(--dim);font-size:12px;min-height:44px;display:flex;align-items:center}
+.fbar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;align-items:center}
+.allm .fchip,.allm .fbar .btn{min-height:44px;display:inline-flex;align-items:center;font-size:12px}
+.asel{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim);flex:1 1 220px;min-width:0}
+.asel select{min-height:44px;max-width:100%;min-width:0;flex:1 1 auto;font-size:12px;background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:0 8px}
+.agrp{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin:8px 0;padding:0 12px;min-width:0}
+details.agrp>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;cursor:pointer;padding:4px 0}
+.agrp .agh .mfacts{flex:1 1 auto}
+.agl{font-size:12px;color:var(--dim);overflow-wrap:anywhere;padding:0 0 6px}
+.mst{font-weight:600}
+.mst.ok{color:var(--good)}
+.mst.warn{color:var(--warn)}
+.mst.bad{color:var(--bad)}
+.mq small{font-size:11px;font-weight:400;color:var(--dim)}
 .mlist{min-width:0}
 .mrow{border-top:1px solid var(--line);min-width:0}
 .mh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-height:44px;padding:6px 0;cursor:pointer;min-width:0}
@@ -114,6 +133,9 @@ html[data-density="compact"] .prov{padding:7px 9px}
        rules. -->
   <h2 id=h-title></h2>
   <p class=lede id=lede></p>
+  <!-- Every provider's models in one table: closed by default, fetched when opened (the script below, `allmInit`). It sits outside
+       #providers, which the two-minute refresh patches. -->
+  <details class="fold mfold allm" id=allm><summary id=allm-sum></summary><div class=allbox id=allbox></div></details>
   <details class=fold id=filters><summary id=filters-sum></summary>
     <div class=chiprow id=chips><span id=chips-access style="display:contents"></span><span id=chips-tags style="display:contents"></span></div>
   </details>
@@ -190,12 +212,31 @@ addDict({
     qu_requests: "запитів", qu_usd: "USD", qu_neurons: "нейронів", qu_percent: "%",
     toolsLabel: "виклик інструментів", toolsMeasured: "підтверджено", toolsInherited: "імовірно", toolsRefused: "відмовлено", toolsFrom: "успадковано від {name}",
     modelsLabel: "моделі плану", modelsUsable: "доступні", modelsRefused: "недоступна на цьому тарифі", modelsLimits: "ліміти з відповідей 429", perDay: "{n}/день", perMinute: "{n}/хв",
-    mfold: "моделі ({n})", mf_all: "усі ({n})", mf_lane: "у лейні ({n})", mf_usable: "доступні ({n})",
-    mLoading: "завантажую моделі…", mFail: "не вдалося завантажити моделі: {why}", mEmpty: "за цим фільтром моделей немає",
-    mMore: "показати ще {n}", mCtx: "контекст {n}", mCtxFrom: "контекст успадковано від {name}", mOut: "вихід до {n}",
-    mtMeasured: "інструменти ✓", mtDeclared: "інструменти ✓ (заявлено)", mtInherited: "інструменти ~ від {name}",
-    mtRefused: "інструменти ✗", mtUnknown: "інструменти ?",
-    mtHowMeasured: "виміряно пробою", mtHowDeclared: "про це заявляє сам провайдер",
+    allmSum: "Моделі: {n} · доступні зараз {a}", allmSumBare: "Моделі: усі провайдери, рейтинг, ліміти й де вони використовуються",
+    allmFound: "знайдено моделей: {n}, провайдерів: {g}", allmNoLane: "у жодному лейні",
+    mLoading: "завантажую моделі…", mFail: "не вдалося завантажити моделі: {why}", mEmpty: "за цими фільтрами моделей немає",
+    mMore: "показати ще {n}", mCtx: "контекст {n}", mOut: "вихід до {n}", cardModels: "моделі цього провайдера ({n}) ›",
+    takeH: "Що взяти зараз", takeSub: "для IDE-агента (код з викликом інструментів): доступні просто зараз, безкоштовні (або платні, де ввімкнено платний режим), виклик інструментів виміряно ✓, є назва на шлюзі — найкращі за рейтингом кодування",
+    takeNone: "зараз жодна модель не підходить під усі умови",
+    connH: "Підключення до шлюзу з IDE (Roo Code, Zoo Code тощо)", connUrl: "адреса шлюзу (сумісна з OpenAI):", connNoUrl: "адреса шлюзу не задана (LITELLM_URL у /etc/rig.conf)",
+    connKey: "ключ — це твій ключ шлюзу; тут він ніколи не показується",
+    connKinds: "Назви: власна назва — одна модель; ланка лейна (…-fbN) — спершу ця модель, далі решта лейна; лейн — шлюз сам обирає всередині.", viaLane: "або лейн {lane}: ця модель там голова",
+    connLanes: "Найкращий вибір для IDE — назва лейна як model: шлюз сам бере голову й сам переходить на запасну модель, коли голова зайнята чи вичерпана. Назва окремої моделі прив'язує саме її.",
+    laneHead: "голова {id} ({provider}, рейтинг {rating})", laneNoHead: "голова невідома", laneLinks: "ланок: {n}", laneTools: "виклик інструментів обов'язковий", laneMore: "ще лейнів: {n}",
+    af_active: "активні провайдери", af_inuse: "взяті моделі", af_available: "доступні зараз", af_tools: "інструменти ✓", af_alias: "є назва на шлюзі",
+    ac_free: "лише безкоштовні", ac_priced: "платні", ac_unknown: "ціна невідома",
+    fMin: "рейтинг від", fAny: "будь-який", fSort: "сортування", sort_rating: "за рейтингом", sort_latency: "за швидкістю", fProviders: "провайдери ({n}, обрано {on})",
+    stAvailable: "доступна", stHeld: "утримується до {when}", stSpent: "вичерпано до {when}", stPaced: "пауза до {when}", stRefused: "відмовлено: {why}",
+    stDeprecated: "знята з підтримки {date}",
+    useCalls: "сьогодні {calls} викл.", useOf: "сьогодні {calls} із {limit} ({pct} %)", useLearned: "(ліміт з її 429)", useShared: "провайдер у цілому: {pct} % із {limit}",
+    useLabel: "сьогодні", useReset: "доба провайдера {label}, скидання {when}",
+    latLine: "p50 {p50} · p95 {p95} · перший токен p95 {ttft}",
+    tl_ok: "інструменти ✓ {via}", tl_failing: "інструменти ✗", tl_claimed: "інструменти ~ заявлено", tl_unmeasured: "інструменти ? не виміряно",
+    tv_proxy: "(через шлюз)", tv_direct: "(напряму в провайдера)", tv_probe: "(проба)", tv_claim: "", tv_inherited: "",
+    callAs: "model:", notExposed: "не відкрита на шлюзі", ak_own: "власна назва", ak_link: "одна ланка лейна", ak_lane: "лейн (шлюз обирає всередині)",
+    namesLabel: "назви на шлюзі", mLanesLabel: "лейни", rCoding: "код {n}", mq: "рейтинг {n}",
+    gCounts: "{total} моделей · доступні {avail} · безкоштовні {free} · інструменти ✓ {tools} · у використанні {use}", gShown: "за фільтрами {shown}",
+    gLimits: "ліміти: {text}", gPerDay: "{n}/день", gCap: "наша межа {n}/день", gToday: "сьогодні: {calls} викл., {pct} % з {cap}", gDay: "доба провайдера: {label}, скидання {when}",
     mFree: "безкоштовна", mPrice: "${in} / ${out} за 1M токенів", mPaid: "платна", mPriceUnknown: "ціна невідома (вважається платною)",
     mFreeAccount: "безкоштовна (ціни немає, але акаунт безкоштовний)", mFreeLearned: "безкоштовна (так відповів сам акаунт)",
     splitPrepaid: "передплата", splitPrepaidOff: "{n} моделей входять у підписку; зараз вимкнено — рядок «платні моделі (підписка)» вмикає й вимикає підписку",
@@ -217,10 +258,8 @@ addDict({
     recWhy_no_priced_models: "платних моделей немає",
     recWhy_priced_strong: "платна модель {best} серед найсильніших — гроші лише останнім щаблем",
     recWhy_priced_not_worth: "платні моделі ({n}) не варті грошей: найкраща {best}",
-    mLanes: "лейни: {names}", mNoLane: "у жодному лейні: {why}", mLanesUnknown: "лейни невідомі: план їх не опублікував",
-    mw_provider_in_none: "провайдер не потрапив у жоден лейн", mw_not_chosen: "план обрав інші моделі",
-    mw_no_tools: "не викликає інструменти", mw_no_rating: "без оцінки якості", mw_plan_unavailable: "недоступна на цьому тарифі",
-    m24: "24 год: {calls} викл., провалів {failed}, p90 {p90}", mCats: "категорії", mImputed: "оцінено за іншими", mRatingSrc: "оцінка: {src}",
+    mLanes: "лейни: {names}", mw_plan_unavailable: "недоступна на цьому тарифі",
+    mCats: "категорії", mImputed: "оцінено за іншими", mRatingSrc: "оцінка: {src}",
     mMeasured: "оцінка: виміряна на наших задачах ({date}), n={n} · {verdict}", mMeasuredPass: "пройшла наш тест", mMeasuredFail: "не пройшла наш тест",
     mQualityFrom: "оцінка успадкована від {name}", mLimits: "ліміти", mNoLimits: "провайдер лімітів не називав",
     mLimSrc429: "з відповіді 429 провайдера", mLimSrcProbe: "з проби плану", mLimWhy: "причина: {why}",
@@ -335,12 +374,31 @@ addDict({
     qu_requests: "requests", qu_usd: "USD", qu_neurons: "neurons", qu_percent: "%",
     toolsLabel: "tool calling", toolsMeasured: "shown", toolsInherited: "likely", toolsRefused: "refused", toolsFrom: "inherited from {name}",
     modelsLabel: "plan models", modelsUsable: "usable", modelsRefused: "not on this plan", modelsLimits: "limits its 429s named", perDay: "{n}/day", perMinute: "{n}/min",
-    mfold: "models ({n})", mf_all: "all ({n})", mf_lane: "in a lane ({n})", mf_usable: "usable ({n})",
-    mLoading: "loading the models…", mFail: "could not load the models: {why}", mEmpty: "no models under this filter",
-    mMore: "show {n} more", mCtx: "context {n}", mCtxFrom: "context inherited from {name}", mOut: "output up to {n}",
-    mtMeasured: "tools ✓", mtDeclared: "tools ✓ (declared)", mtInherited: "tools ~ from {name}",
-    mtRefused: "tools ✗", mtUnknown: "tools ?",
-    mtHowMeasured: "shown by a probe", mtHowDeclared: "the provider says so",
+    allmSum: "Models: {n} · available now {a}", allmSumBare: "Models: every provider, rating, limits and where they are used",
+    allmFound: "{n} models found across {g} providers", allmNoLane: "in no lane",
+    mLoading: "loading the models…", mFail: "could not load the models: {why}", mEmpty: "no models under these filters",
+    mMore: "show {n} more", mCtx: "context {n}", mOut: "output up to {n}", cardModels: "models of this provider ({n}) ›",
+    takeH: "What to take now", takeSub: "for an IDE agent (code with tool calls): available right now, free (or priced, where the paid switch is on), tool calls measured OK, with a name on the gateway - the best coding rating first",
+    takeNone: "no model fits every condition right now",
+    connH: "Using the gateway from an IDE (Roo Code, Zoo Code, ...)", connUrl: "gateway address (OpenAI-compatible):", connNoUrl: "the gateway address is not set (LITELLM_URL in /etc/rig.conf)",
+    connKey: "the key is your gateway key; it is never shown here",
+    connKinds: "Names: its own name is one model; a link of a lane (...-fbN) asks that model first, then the rest of the lane; a lane lets the gateway pick inside it.", viaLane: "or the lane {lane}: this model leads it",
+    connLanes: "The best default for an IDE is a lane name as the model: the gateway picks the head model and falls back by itself when it is busy or spent. A single model's name pins that one model.",
+    laneHead: "head {id} ({provider}, rating {rating})", laneNoHead: "head unknown", laneLinks: "{n} links", laneTools: "tool calls required", laneMore: "{n} more lanes",
+    af_active: "active providers", af_inuse: "models in use", af_available: "available now", af_tools: "tool calls OK", af_alias: "has a gateway name",
+    ac_free: "free only", ac_priced: "priced", ac_unknown: "price unknown",
+    fMin: "rating from", fAny: "any", fSort: "sort", sort_rating: "by rating", sort_latency: "by speed", fProviders: "providers ({n}, chosen {on})",
+    stAvailable: "available", stHeld: "held until {when}", stSpent: "spent until {when}", stPaced: "paused until {when}", stRefused: "refused: {why}",
+    stDeprecated: "retired {date}",
+    useCalls: "today {calls} calls", useOf: "today {calls} of {limit} ({pct} %)", useLearned: "(limit from its 429)", useShared: "the provider as a whole: {pct} % of {limit}",
+    useLabel: "today", useReset: "the provider's day {label}, resets {when}",
+    latLine: "p50 {p50} · p95 {p95} · first token p95 {ttft}",
+    tl_ok: "tools ✓ {via}", tl_failing: "tools ✗", tl_claimed: "tools ~ claimed", tl_unmeasured: "tools ? not measured",
+    tv_proxy: "(through the gateway)", tv_direct: "(straight at the provider)", tv_probe: "(a probe)", tv_claim: "", tv_inherited: "",
+    callAs: "model:", notExposed: "not exposed on the gateway", ak_own: "its own name", ak_link: "one link of a lane", ak_lane: "a lane (the gateway picks inside it)",
+    namesLabel: "names on the gateway", mLanesLabel: "lanes", rCoding: "code {n}", mq: "rating {n}",
+    gCounts: "{total} models · available {avail} · free {free} · tools OK {tools} · in use {use}", gShown: "under the filters {shown}",
+    gLimits: "limits: {text}", gPerDay: "{n}/day", gCap: "our cap {n}/day", gToday: "today: {calls} calls, {pct} % of {cap}", gDay: "the provider's day: {label}, resets {when}",
     mFree: "free", mPrice: "${in} / ${out} per 1M tokens", mPaid: "paid", mPriceUnknown: "price unknown (counted as paid)",
     mFreeAccount: "free (no price stated, but the account is a free one)", mFreeLearned: "free (the account itself answered so)",
     splitPrepaid: "prepaid", splitPrepaidOff: "{n} models are included in the subscription; off now - the \"paid models (subscription)\" row turns the subscription on and off",
@@ -362,10 +420,8 @@ addDict({
     recWhy_no_priced_models: "no priced models",
     recWhy_priced_strong: "a priced model {best} is among the strongest - money only as the last rung",
     recWhy_priced_not_worth: "the priced models ({n}) are not worth the money: best {best}",
-    mLanes: "lanes: {names}", mNoLane: "in no lane: {why}", mLanesUnknown: "lanes unknown: the plan has not published them",
-    mw_provider_in_none: "the provider is in no lane", mw_not_chosen: "the plan chose other models",
-    mw_no_tools: "does not call tools", mw_no_rating: "no quality rating", mw_plan_unavailable: "not on this plan",
-    m24: "24 h: {calls} calls, {failed} failed, p90 {p90}", mCats: "categories", mImputed: "estimated from the others", mRatingSrc: "rating: {src}",
+    mLanes: "lanes: {names}", mw_plan_unavailable: "not on this plan",
+    mCats: "categories", mImputed: "estimated from the others", mRatingSrc: "rating: {src}",
     mMeasured: "rating: measured on our own tasks ({date}), n={n} · {verdict}", mMeasuredPass: "passed our test", mMeasuredFail: "did not pass our test",
     mQualityFrom: "rating inherited from {name}", mLimits: "limits", mNoLimits: "the provider named no limits",
     mLimSrc429: "from the provider's 429 answer", mLimSrcProbe: "from a plan probe", mLimWhy: "why: {why}",
@@ -754,89 +810,262 @@ const toolsLine = row => {
     .filter(Boolean).join("; ");
 };
 
-// ---------------------------------------------------------------- the models fold
+// ---------------------------------------------------------------- the models table
 //
-// The rows are the server's join (`/api/dash/provider-models`, rigcore.panel.models); this only words and draws them, and filters
-// them by the flags they carry. They are fetched when the fold is first opened and drawn one chunk at a time, so a provider
-// with 250 models never puts 250 rows in the page.
-const MODELS = {}, MODEL_VIEW = {}, MODEL_CHUNK = 30;
-const MODEL_PASS = {all: () => true, lane: m => m.in_lane, usable: m => !m.unavailable};
+// Every provider's models in one place (`/api/dash/models`, rigcore.panel.allmodels), grouped by provider. The fold is closed by default and
+// nothing is fetched until it is opened; the SERVER filters, sorts and slices (hundreds of models never ride in one answer), so a filter
+// change asks again and a group's «show more» asks for its next chunk. This only words and draws what comes back. The filters live in the
+// URL fragment (`#models&free=1&provider=a,b`), so a link reopens the same view; a provider card's "models" link is such a link.
+const ALLM = {data: null, at: 0, seq: 0, err: "", f: null, openRow: new Set(), openGroup: new Set(), closedGroup: new Set()};
+const ALLM_CHUNK = 10, ALLM_LANES = 5;
+const ALLM_FLAGS = ["active", "inuse", "available", "tools", "alias"];
+const ALLM_COSTS = ["free", "priced", "unknown"];
+const ALLM_MIN = ["", "40", "50", "60", "70", "80"];
 const word = (prefix, key) => (DICT.uk[prefix + key] !== undefined ? t(prefix + key) : String(key));
+const csv = value => new Set(String(value || "").split(",").filter(Boolean));
+const modelCount = row => (row.model_split ? row.model_split.free + row.model_split.paid + (row.model_split.prepaid || 0) : 0);
 
-const toolsWord = m => {
-  const code = (m.tools || {}).code || "unknown";
-  return t("mt" + code.charAt(0).toUpperCase() + code.slice(1), {name: (m.tools || {}).from || ""});
+function allmFromHash(){
+  const parts = location.hash.replace(/^#/, "").split("&"), q = new URLSearchParams(parts.slice(1).join("&"));
+  return {on: parts[0] === "models", f: {provider: csv(q.get("provider")), cost: csv(q.get("cost")), min: q.get("min_rating") || "",
+    sort: q.get("sort") === "latency" ? "latency" : "rating", flags: new Set(ALLM_FLAGS.filter(key => q.get(key) === "1"))}};
+}
+function allmQuery(f, extra){
+  const q = new URLSearchParams();
+  if(f.provider.size) q.set("provider", Array.from(f.provider).join(","));
+  if(f.cost.size) q.set("cost", Array.from(f.cost).join(","));
+  ALLM_FLAGS.forEach(key => { if(f.flags.has(key)) q.set(key, "1"); });
+  if(f.min) q.set("min_rating", f.min);
+  if(f.sort !== "rating") q.set("sort", f.sort);
+  Object.keys(extra || {}).forEach(key => q.set(key, extra[key]));
+  return q.toString().replace(/%2C/g, ",");
+}
+const allmSave = () => {
+  const q = allmQuery(ALLM.f);
+  history.replaceState(null, "", location.pathname + location.search + "#models" + (q ? "&" + q : ""));
 };
-const priceWord = m => {
-  if(m.free_from === "prepaid") return t("mPrepaid");
-  if(m.free === true) return t(m.free_from === "account" ? "mFreeAccount" : m.free_from === "learned" ? "mFreeLearned" : "mFree");
-  const p = m.price;
+const allmFiltered = f => !!(f.provider.size || f.cost.size || f.min || f.sort !== "rating" || f.flags.size);
+
+// ---- one model's words
+const sec = value => (value == null ? "—" : (value < 10 ? Number(value).toFixed(1) : Math.round(value)) + t("uSec"));
+const allmWhy = reason => (!reason ? "" : reason.code === "plan_unavailable" ? t("mw_plan_unavailable")
+  : reason.code === "deprecated" ? t("stDeprecated", reason.vars || {})
+  : reason.code === "excluded" ? excludedText(reason.vars || {})
+  : reason.code === "provider" ? reasonText({reason: reason.vars}) : String(reason.code));
+// [tone, words]: the status NOW, with its return time and reason.
+const allmStatus = m => {
+  const s = m.status || {}, why = s.reason || {};
+  if(s.code === "available") return ["ok", t("stAvailable")];
+  if(s.code === "held") return ["warn", t("stHeld", {when: utcWhen(s.until)})];
+  if(s.code === "spent") return ["warn", t(why.code === "paced" ? "stPaced" : "stSpent", {when: utcWhen(s.until)})];
+  return ["bad", t("stRefused", {why: allmWhy(s.reason)})];
+};
+const allmUse = m => {
+  const u = m.use;
+  if(!u) return "";
+  if(u.limit == null) return t("useCalls", {calls: num(u.calls)});
+  const pct = u.percent == null ? "?" : num(u.percent);
+  if(u.shared) return t("useCalls", {calls: num(u.calls)}) + " · " + t("useShared", {pct: pct, limit: num(u.limit)});     // the limit is the provider's, not the model's
+  return t("useOf", {calls: num(u.calls), limit: num(u.limit), pct: pct}) + (u.limit_from === "learned" ? " " + t("useLearned") : "");
+};
+// Nothing is said of a model nobody has timed: a sentence per unknown only buries the rows that know something.
+const allmLatency = m => (m.latency ? t("latLine", {p50: sec(m.latency.p50), p95: sec(m.latency.p95), ttft: sec(m.latency.ttft_p95)}) : "");
+const allmRating = r => t("mq", {n: r.overall == null ? "?" : num(r.overall)}) + (r.coding == null ? "" : ", " + t("rCoding", {n: num(r.coding)}));
+const allmTools = m => {
+  const x = m.tools || {};
+  return t("tl_" + (x.code || "unmeasured"), {via: x.via ? t("tv_" + x.via) : "", name: x.from || ""});
+};
+const allmCost = m => {
+  const c = m.cost || {}, p = c.price;
+  if(c.class === "prepaid") return t("mPrepaid");
+  if(c.class === "free") return t(c.from === "account" ? "mFreeAccount" : c.from === "learned" ? "mFreeLearned" : "mFree");
   if(p && (p.in != null || p.out != null)) return t("mPrice", {in: num(p.in), out: num(p.out)});
-  return t(m.free === false ? "mPaid" : "mPriceUnknown");
+  return t(c.class === "priced" ? "mPaid" : "mPriceUnknown");
 };
-// The coded reason a model is in no lane: the plan's own code for the whole provider, else one about the model.
-const whyWord = why => (DICT.uk["ex_" + why.code] !== undefined ? excludedText(why) : t("mw_" + why.code));
-const lanesWord = m => (m.in_lane ? t("mLanes", {names: m.lanes.join(", ")})
-  : m.why_none ? t("mNoLane", {why: whyWord(m.why_none)}) : t("mLanesUnknown"));
-const callsWord = m => t("m24", {calls: num(m.calls), failed: num(m.failed),
-  p90: m.p90_s == null ? "—" : span(Math.round(m.p90_s))});
+const allmLanes = m => ((m.lanes || []).length ? t("mLanes", {names: m.lanes.map(l => l.lane + " " + l.pos).join(", ")}) : t("allmNoLane"));
+const allmCall = m => (m.alias && m.alias.call_as
+  ? esc(t("callAs")) + " <code class=mcall>" + esc(m.alias.call_as.name) + "</code> <span class=akind>" + esc(t("ak_" + m.alias.call_as.kind)) + "</span>"
+  : esc(t("notExposed")));
 
-const modelMore = m => {
-  const cats = Object.keys(m.categories || {}).map(k => k + " " + num(m.categories[k]) + ((m.imputed || []).indexOf(k) >= 0 ? "~" : ""));
-  const tools = m.tools || {};
-  const how = tools.code === "measured" ? t("mtHowMeasured") : tools.code === "declared" ? t("mtHowDeclared")
-    : tools.code === "inherited" ? t("toolsFrom", {name: tools.from}) : "";
-  const limits = (m.limits || []).map(l => word("qu_", l.unit) + " / " + word("qk_", l.window) + ": " + num(l.value));
+function allmMore(m, g){
+  const r = m.rating || {}, cats = Object.keys(m.categories || {}).map(k => k + " " + num(m.categories[k]) + ((m.imputed || []).indexOf(k) >= 0 ? "~" : ""));
+  const x = m.tools || {}, l = m.limits || {}, u = m.use || {}, day = g.day || {};
+  const learned = [l.rpm != null ? "rpm " + num(l.rpm) : "", l.rpd != null ? "rpd " + num(l.rpd) : "", l.tpm != null ? "tpm " + num(l.tpm) : ""].filter(Boolean);
+  const raw = (l.learned || []).map(e => word("qu_", e.unit) + " / " + word("qk_", e.window) + ": " + num(e.value));
   const src = m.limits_source;
   const source = src ? t(src.how === "429" ? "mLimSrc429" : "mLimSrcProbe") + (src.why ? " (" + t("mLimWhy", {why: src.why}) + ")" : "") : "";
   const line = (label, text) => (text ? "<div>" + (label ? "<b>" + esc(label) + ":</b> " : "") + esc(text) + "</div>" : "");
+  const names = ((m.alias || {}).aliases || []).map(a => a.name + " (" + t("ak_" + a.kind) + ")").join(", ");
   return line(t("mCats"), cats.join(", ") + (cats.length && (m.imputed || []).length ? " (~ " + t("mImputed") + ")" : "")) +
-    line("", m.rating_source ? t("mRatingSrc", {src: m.rating_source}) : "") +
-    line("", m.measured ? t("mMeasured", {date: m.measured.date || "?", n: num(m.measured.n), verdict: t(m.measured.passed ? "mMeasuredPass" : "mMeasuredFail")}) : "") +
-    line("", m.quality_from ? t("mQualityFrom", {name: m.quality_from}) : "") +
-    line("", m.context_from ? t("mCtxFrom", {name: m.context_from}) : "") +
+    line("", r.source ? t("mRatingSrc", {src: r.source}) : "") +
+    line("", r.measured ? t("mMeasured", {date: r.measured.date || "?", n: num(r.measured.n), verdict: t(r.measured.passed ? "mMeasuredPass" : "mMeasuredFail")}) : "") +
+    line("", r.from ? t("mQualityFrom", {name: r.from}) : "") +
     line("", m.max_output ? t("mOut", {n: num(m.max_output)}) : "") +
-    line(t("toolsLabel"), how) +
-    line(t("mLimits"), limits.length ? limits.join(", ") + (source ? " · " + source : "") : (source || t("mNoLimits")));
-};
-
-const modelRow = (m, index, view) => {
-  const facts = [m.context ? t("mCtx", {n: num(m.context)}) : "", toolsWord(m), priceWord(m), lanesWord(m), callsWord(m)]
-    .filter(Boolean).map(esc).join(" · ");
-  const open = view.open.has(m.id);
-  return "<div class='mrow" + (m.unavailable ? " off" : "") + (open ? " open" : "") + "' data-i='" + index + "'>" +
-    "<div class=mh role=button tabindex=0 aria-expanded=" + open + ">" +
-      "<span class=mname>" + esc(m.id) + "</span><span class=mq>" + (m.quality == null ? "?" : num(m.quality)) + "</span>" +
-      "<span class=mfacts>" + (m.unavailable ? "<b class=bad>" + esc(t("modelsRefused")) + "</b> · " : "") + facts + "</span></div>" +
-    "<div class=mmore>" + (open ? modelMore(m) : "") + "</div></div>";
-};
-
-// One fold's inside: the three filters (each with its count), the first `shown` rows that pass, and «show more» for the rest.
-function drawModels(id, box){
-  const answer = MODELS[id], view = MODEL_VIEW[id] = MODEL_VIEW[id] || {filter: "all", shown: MODEL_CHUNK, open: new Set()};
-  if(!answer.ok){ box.innerHTML = "<div class=err>" + esc(t("mFail", {why: answer.error || "?"})) + "</div>"; return; }
-  const all = answer.models || [], pass = MODEL_PASS[view.filter];
-  const rows = [];
-  all.forEach((m, i) => { if(pass(m)) rows.push([m, i]); });
-  box.innerHTML =
-    "<div class=mtools role=group>" + Object.keys(MODEL_PASS).map(name =>
-      "<button class=btn data-mf='" + name + "' aria-pressed=" + (view.filter === name) + ">" +
-      esc(t("mf_" + name, {n: all.filter(MODEL_PASS[name]).length})) + "</button>").join("") + "</div>" +
-    "<div class=mlist>" + rows.slice(0, view.shown).map(pair => modelRow(pair[0], pair[1], view)).join("") + "</div>" +
-    (rows.length > view.shown ? "<button class='btn mshow' data-mshow=1>" + esc(t("mMore", {n: rows.length - view.shown})) + "</button>" : "") +
-    (rows.length ? "" : "<div class=sub>" + esc(t("mEmpty")) + "</div>");
+    line(t("toolsLabel"), (x.via ? t("tv_" + x.via) : "") + (x.rate != null ? " · " + Math.round(x.rate * 100) + " %" : "") + (x.when ? " · " + x.when : "") +
+      (x.from ? " · " + t("toolsFrom", {name: x.from}) : "")) +
+    line(t("mLimits"), (learned.length ? learned.join(" · ") : "") + (raw.length ? (learned.length ? " · " : "") + raw.join(", ") : "") +
+      (source ? (learned.length || raw.length ? " · " : "") + source : "") || t("mNoLimits")) +
+    line(t("useLabel"), u.resets_at ? t("useReset", {label: day.label || "", when: utcWhen(u.resets_at)}) : "") +
+    line(t("namesLabel"), names) +
+    line(t("mLanesLabel"), (m.lanes || []).map(a => a.lane + " " + a.pos).join(", "));
 }
 
-async function openModels(fold){
-  const id = fold.dataset.models, box = fold.querySelector(".mbox");
-  if(!MODELS[id] || Date.now() - MODELS[id].at > 60000){
-    if(!MODELS[id]) box.innerHTML = "<div class=sub>" + esc(t("mLoading")) + "</div>";
-    try { MODELS[id] = Object.assign(await get("/api/dash/provider-models?provider=" + encodeURIComponent(id)), {at: Date.now()}); }
-    catch(error){
-      if(!MODELS[id]){ box.innerHTML = "<div class=err>" + esc(t("mFail", {why: String(error && error.message || error)})) + "</div>"; return; }
+const allmRow = (m, gi, ri, g) => {
+  const key = m.provider + "|" + m.id, open = ALLM.openRow.has(key), s = allmStatus(m), r = m.rating || {};
+  const coding = r.coding == null ? "" : t("rCoding", {n: num(r.coding)}) + (r.coding_imputed ? "~" : "");
+  const facts = [allmUse(m), allmLatency(m), allmTools(m), allmCost(m), allmLanes(m), m.context ? t("mCtx", {n: num(m.context)}) : ""]
+    .filter(Boolean).map(esc).join(" · ");
+  return "<div class='mrow" + (m.status.code === "refused" ? " off" : "") + (open ? " open" : "") + "' data-gi=" + gi + " data-ri=" + ri + ">" +
+    "<div class=mh role=button tabindex=0 aria-expanded=" + open + "><span class=mname>" + esc(m.id) + "</span>" +
+    "<span class=mq>" + (r.overall == null ? "?" : num(r.overall)) + (coding ? " <small>" + esc(coding) + "</small>" : "") + "</span>" +
+    "<span class=mfacts><b class='mst " + s[0] + "'>" + esc(s[1]) + "</b> · " + facts + " · " + allmCall(m) + "</span></div>" +
+    "<div class=mmore>" + (open ? allmMore(m, g) : "") + "</div></div>";
+};
+
+// ---- one group's header: the provider's state and its limits, then its rows
+function allmGroupLines(g){
+  const L = g.limits || {}, d = L.documented || {}, day = g.day || {}, out = [];
+  const given = [d.rpm || L.rpm ? "rpm " + num(d.rpm || L.rpm) : "", d.tpm ? "tpm " + num(d.tpm) : "", d.day ? t("gPerDay", {n: num(d.day)}) : "",
+                 L.request_cap ? t("gCap", {n: num(L.request_cap)}) : ""].filter(Boolean);
+  if(given.length) out.push(t("gLimits", {text: given.join(" · ")}));
+  if(L.calls != null) out.push(L.percent != null && L.day_capacity != null
+    ? t("gToday", {calls: num(L.calls), pct: num(L.percent), cap: num(L.day_capacity)}) : t("useCalls", {calls: num(L.calls)}));
+  if(day.resets_at) out.push(t("gDay", {label: day.label || "UTC", when: utcWhen(day.resets_at)}));
+  if(g.spent) out.push(t(g.spent.paced ? "qPaced" : "qSpent", {when: utcWhen(g.spent.until)}) + (g.spent.why ? " (" + g.spent.why + ")" : ""));
+  if(g.held) out.push(t("heldLabel") + ": " + t("heldText", {n: g.held.n, first: utcWhen(g.held.first), last: utcWhen(g.held.last)}));
+  const why = g.reason ? reasonText(g) : "";
+  if(why && g.chip !== "working") out.push(why);
+  return out;
+}
+function allmGroup(g, gi){
+  const open = ALLM.openGroup.has(g.id) ? true : ALLM.closedGroup.has(g.id) ? false : gi === 0, c = g.counts || {};
+  return "<details class=agrp data-id='" + esc(g.id) + "'" + (open ? " open" : "") + "><summary class=agh><b>" + esc(g.name) + "</b> " +
+    providerPill(g) + " <span class=mfacts>" + esc(t("gCounts", {total: num(c.total), avail: num(c.available), free: num(c.free), tools: num(c.tools_ok),
+      use: num(c.in_use)}) + (g.matching !== c.total ? " · " + t("gShown", {shown: num(g.matching)}) : "")) + "</span></summary>" +
+    "<div class=agl>" + allmGroupLines(g).map(line => "<div>" + esc(line) + "</div>").join("") + "</div>" +
+    "<div class=mlist>" + g.rows.map((m, ri) => allmRow(m, gi, ri, g)).join("") + "</div>" +
+    (g.rows.length < g.matching ? "<button class='btn mshow' data-more='" + esc(g.id) + "'>" + esc(t("mMore", {n: g.matching - g.rows.length})) + "</button>" : "") +
+    "</details>";
+}
+
+// ---- the two boxes at the top
+const allmTake = d => "<section class=tbox data-take=1><h3>" + esc(t("takeH")) + "</h3><div class=sub>" + esc(t("takeSub")) + "</div>" +
+  ((d.take || []).length ? d.take.map((m, i) => "<div class=trow data-take-row=1><span class=mq>" + (i + 1) + ".</span> <code class=mcall>" +
+    esc(m.alias.call_as.name) + "</code> <span class=akind>" + esc(t("ak_" + m.alias.call_as.kind)) + "</span><span class=mfacts>" +
+    [m.id, m.provider_name, allmRating(m.rating), allmTools(m), allmCost(m), allmLatency(m), allmUse(m),
+     m.alias.lane_head && m.alias.lane_head !== m.alias.call_as.name ? t("viaLane", {lane: m.alias.lane_head}) : ""]
+      .filter(Boolean).map(esc).join(" · ") + "</span></div>").join("") : "<div class=sub data-take-none=1>" + esc(t("takeNone")) + "</div>") + "</section>";
+const allmLaneRow = lane => "<div class=lrow><code class=mcall>" + esc(lane.alias) + "</code><span class=mfacts>" +
+  [lane.head ? t("laneHead", {id: lane.head.id, provider: lane.head.provider, rating: lane.head.rating.overall == null ? "?" : num(lane.head.rating.overall)}) : t("laneNoHead"),
+   t("laneLinks", {n: lane.links}), lane.tools_required ? t("laneTools") : ""].filter(Boolean).map(esc).join(" · ") + "</span></div>";
+const allmConn = d => {
+  const lanes = d.ide_lanes || [];
+  return "<section class=tbox data-conn=1><h3>" + esc(t("connH")) + "</h3>" +
+    "<div class=row>" + (d.base_url ? esc(t("connUrl")) + " <code class=mcall data-url=1>" + esc(d.base_url) + "</code>" : esc(t("connNoUrl"))) + "</div>" +
+    "<div class=sub>" + esc(t("connKey")) + "</div><div class=sub>" + esc(t("connLanes")) + "</div><div class=sub>" + esc(t("connKinds")) + "</div>" +
+    lanes.slice(0, ALLM_LANES).map(allmLaneRow).join("") +
+    (lanes.length > ALLM_LANES ? "<details class=alanes><summary>" + esc(t("laneMore", {n: lanes.length - ALLM_LANES})) + "</summary>" +
+      lanes.slice(ALLM_LANES).map(allmLaneRow).join("") + "</details>" : "") + "</section>";
+};
+
+// ---- the filters
+const allmChip = (attr, value, label, on, count) => "<button type=button class='fchip" + (on ? " on" : "") + "' " + attr + "='" + esc(value) + "' aria-pressed=" + on + ">" +
+  esc(label) + (count == null ? "" : " <i>" + num(count) + "</i>") + "</button>";
+const allmFilters = d => {
+  const f = ALLM.f, providers = d.providers || [];
+  return "<div class=fbar role=group data-flags=1>" +
+    ALLM_FLAGS.map(key => allmChip("data-af", key, t("af_" + key), f.flags.has(key))).join("") +
+    ALLM_COSTS.map(key => allmChip("data-ac", key, t("ac_" + key), f.cost.has(key))).join("") + "</div>" +
+    "<div class=fbar><label class=asel>" + esc(t("fMin")) + " <select data-amin=1>" +
+    ALLM_MIN.map(v => "<option value='" + v + "'" + (f.min === v ? " selected" : "") + ">" + esc(v || t("fAny")) + "</option>").join("") + "</select></label>" +
+    "<label class=asel>" + esc(t("fSort")) + " <select data-asort=1>" +
+    ["rating", "latency"].map(v => "<option value='" + v + "'" + (f.sort === v ? " selected" : "") + ">" + esc(t("sort_" + v)) + "</option>").join("") + "</select></label>" +
+    (allmFiltered(f) ? "<button type=button class='btn quiet' data-aclear=1>" + esc(t("clearChips")) + "</button>" : "") + "</div>" +
+    "<details class=aprov" + (f.provider.size ? " open" : "") + "><summary>" + esc(t("fProviders", {n: providers.length, on: f.provider.size})) + "</summary><div class=fbar>" +
+    providers.map(p => allmChip("data-ap", p.id, p.name, f.provider.has(p.id), p.count)).join("") + "</div></details>";
+};
+
+function allmDraw(){
+  const box = $("allbox"), d = ALLM.data;
+  $("allm-sum").textContent = d && d.ok ? t("allmSum", {n: num(d.counts.models), a: num(d.counts.available)}) : t("allmSumBare");
+  if(!d || !d.ok){ box.innerHTML = "<div class=err>" + esc(t("mFail", {why: ALLM.err || (d && d.error) || "?"})) + "</div>"; return; }
+  box.innerHTML = allmTake(d) + allmConn(d) + allmFilters(d) +
+    "<div class=sub data-found=1>" + esc(t("allmFound", {n: num(d.matching), g: d.groups.length})) + "</div>" +
+    (d.groups.length ? d.groups.map(allmGroup).join("") : "<div class=sub>" + esc(t("mEmpty")) + "</div>");
+}
+
+async function allmLoad(){
+  const seq = ++ALLM.seq;
+  if(!ALLM.data) $("allbox").innerHTML = "<div class=sub>" + esc(t("mLoading")) + "</div>";
+  try { const got = await get("/api/dash/models?" + allmQuery(ALLM.f)); if(seq !== ALLM.seq) return; ALLM.data = got; ALLM.err = ""; }
+  catch(error){ if(seq !== ALLM.seq) return; ALLM.err = String(error && error.message || error); }
+  ALLM.at = Date.now();
+  allmDraw();
+}
+async function allmMoreRows(id){
+  const g = ((ALLM.data || {}).groups || []).find(x => x.id === id);
+  if(!g) return;
+  const got = await get("/api/dash/models?" + allmQuery(ALLM.f, {provider: id, offset: g.rows.length, limit: ALLM_CHUNK}));
+  const more = (got.groups || [])[0];
+  if(more) g.rows = g.rows.concat(more.rows);
+  allmDraw();
+}
+const allmChanged = () => { allmSave(); allmDraw(); allmLoad(); };         // the chips answer at once; the rows follow the server
+const flip = (set, value) => { if(set.has(value)) set.delete(value); else set.add(value); };
+
+function allmApplyHash(){
+  const now = allmFromHash();
+  if(!now.on) return;
+  ALLM.f = now.f;
+  const fold = $("allm");
+  if(!fold.open){ fold.open = true; } else { allmLoad(); }
+  fold.scrollIntoView({block: "start"});
+}
+function allmWords(){
+  $("allm-sum").textContent = ALLM.data && ALLM.data.ok ? t("allmSum", {n: num(ALLM.data.counts.models), a: num(ALLM.data.counts.available)}) : t("allmSumBare");
+  if(ALLM.data) allmDraw();
+}
+function allmInit(){
+  ALLM.f = allmFromHash().f;
+  const fold = $("allm"), box = $("allbox");
+  fold.addEventListener("toggle", () => {
+    if(!fold.open){ history.replaceState(null, "", location.pathname + location.search); return; }
+    allmSave();
+    if(!ALLM.data || Date.now() - ALLM.at > 60000) allmLoad(); else allmDraw();
+  });
+  box.addEventListener("toggle", event => {                       // a group opened or closed by the reader is remembered across a redraw
+    const group = event.target.matches && event.target.matches("details.agrp") ? event.target : null;
+    if(!group) return;
+    const id = group.dataset.id;
+    (group.open ? ALLM.openGroup : ALLM.closedGroup).add(id);
+    (group.open ? ALLM.closedGroup : ALLM.openGroup).delete(id);
+  }, true);
+  box.addEventListener("click", event => {
+    const hit = selector => event.target.closest(selector);
+    const flag = hit("[data-af]"), cost = hit("[data-ac]"), prov = hit("[data-ap]"), more = hit("[data-more]"), head = hit(".mh");
+    if(flag){ flip(ALLM.f.flags, flag.dataset.af); allmChanged(); return; }
+    if(cost){ flip(ALLM.f.cost, cost.dataset.ac); allmChanged(); return; }
+    if(prov){ flip(ALLM.f.provider, prov.dataset.ap); allmChanged(); return; }
+    if(hit("[data-aclear]")){ ALLM.f = {provider: new Set(), cost: new Set(), min: "", sort: "rating", flags: new Set()}; allmChanged(); return; }
+    if(more){ allmMoreRows(more.dataset.more).catch(error => { ALLM.err = String(error && error.message || error); allmDraw(); }); return; }
+    if(head){
+      const row = head.parentNode, g = ALLM.data.groups[Number(row.dataset.gi)], m = g.rows[Number(row.dataset.ri)];
+      const open = row.classList.toggle("open");
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+      ALLM.openRow[open ? "add" : "delete"](m.provider + "|" + m.id);
+      if(open && !row.querySelector(".mmore").firstChild) row.querySelector(".mmore").innerHTML = allmMore(m, g);
     }
-  }
-  drawModels(id, box);
+  });
+  box.addEventListener("change", event => {
+    if(event.target.matches("[data-amin]")){ ALLM.f.min = event.target.value; allmChanged(); }
+    if(event.target.matches("[data-asort]")){ ALLM.f.sort = event.target.value; allmChanged(); }
+  });
+  box.addEventListener("keydown", event => {
+    if((event.key === "Enter" || event.key === " ") && event.target.matches(".mh")){ event.preventDefault(); event.target.click(); }
+  });
+  window.addEventListener("hashchange", allmApplyHash);
+  allmWords();
+  if(allmFromHash().on) allmApplyHash();
 }
 
 // One input per name the registry lists in `env`. A name in `env_plain` (an account id, a region) is a
@@ -1078,9 +1307,9 @@ const card = (row, data) => {
         "</div></section>" +
       (quotaTexts(row).length ? "<section class=blk data-quota=1><h4>" + esc(t("blkQuota")) + "</h4><div data-live=quota>" +
         quotaTexts(row).map(text => "<div class=row data-qline=1>" + esc(text) + "</div>").join("") + "</div></section>" : "") +
-      // Collapsed; its rows are fetched and drawn by `openModels` when it is first opened.
-      (row.model_count ? "<details class='fold mfold' data-models='" + esc(row.id) + "'><summary>" +
-        esc(t("mfold", {n: row.model_count})) + "</summary><div class=mbox></div></details>" : "") +
+      // The provider's models live in the table at the top of the page: one link, already filtered to this provider.
+      (modelCount(row) ? "<a class='btn mlink' href='#models&provider=" + encodeURIComponent(row.id) + "'>" +
+        esc(t("cardModels", {n: modelCount(row)})) + "</a>" : "") +
       "<section class=blk><h4>" + esc(t("blkLimits")) + "</h4><div class=grid>" +
         ["provider_rpm", "provider_tpm", "provider_request_cap", "capacity", "usd_day"]
           .map(key => capField(key, row)).join("") + "</div></section>" +
@@ -1383,34 +1612,6 @@ listBox.addEventListener("keydown", event => {
     event.target.click();
   }
 });
-// The models fold: opening it fetches (`toggle` does not bubble, so it is caught on the way down); a filter, «show more» and a row
-// act on the fold they sit in. A row's detail is built the first time it is opened.
-listBox.addEventListener("toggle", event => {
-  if(event.target.matches && event.target.matches("details[data-models]") && event.target.open) openModels(event.target);
-}, true);
-const openFold = node => node.closest("details[data-models]");
-listBox.addEventListener("click", event => {
-  const fold = openFold(event.target);
-  if(!fold || !event.target.closest(".mbox")) return;
-  const id = fold.dataset.models, view = MODEL_VIEW[id], box = fold.querySelector(".mbox");
-  const filter = event.target.closest("[data-mf]");
-  if(filter){ view.filter = filter.dataset.mf; view.shown = MODEL_CHUNK; drawModels(id, box); return; }
-  if(event.target.closest("[data-mshow]")){ view.shown += MODEL_CHUNK; drawModels(id, box); return; }
-  const head = event.target.closest(".mh");
-  if(head){
-    const row = head.parentNode, model = MODELS[id].models[Number(row.dataset.i)];
-    const open = row.classList.toggle("open");
-    head.setAttribute("aria-expanded", open ? "true" : "false");
-    view.open[open ? "add" : "delete"](model.id);
-    if(open && !row.querySelector(".mmore").firstChild) row.querySelector(".mmore").innerHTML = modelMore(model);
-  }
-});
-listBox.addEventListener("keydown", event => {
-  if((event.key === "Enter" || event.key === " ") && event.target.matches(".mh")){
-    event.preventDefault();
-    event.target.click();
-  }
-});
 ["input", "change"].forEach(name => listBox.addEventListener(name, event => {
   const box = event.target.closest(".prov");
   if(box) syncCard(box);
@@ -1488,6 +1689,7 @@ guardUnsaved(() => !!document.querySelector(".prov.dirty"));
 async function onLang(){
   FORCE = true;
   FILTERS = null;
+  allmWords();
   try { await boot(); } finally { FORCE = false; }
 }
 
@@ -1499,6 +1701,7 @@ async function boot(){
 
 applyAppearance();
 boot();
+allmInit();
 // The two-minute refresh patches the cards, so it can run under an open card; it waits only while
 // something typed has not been saved.
 setInterval(() => { if(!document.querySelector(".prov.dirty")) boot(); }, 120000);

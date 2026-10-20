@@ -226,7 +226,6 @@ def dash_providers():
         waiting = _mirror_json("quota-replan.json").get("waiting") or {}         # providers the replanner waits for
         for row in snapshot.get("allowances") or []:
             live.setdefault(str(row.get("provider") or ""), []).append(row)
-        catalogued = dash_catalogue().get("models") or {}
         full_catalogue = _mirror_json("model-catalog.json").get("models") or {}      # with prices: the split of free and paid models
         kinds_state = _mirror_json("quota-state.json").get("kinds")
 
@@ -288,9 +287,6 @@ def dash_providers():
                 "env": item.get("env") or [], "env_plain": item.get("env_plain") or [], "free": bool(item.get("free")),
                 "declared": bool(item.get("installed")),
                 "seen": bool(rows), "models": len(rows),
-                # How many models the catalogue holds for it: the card's fold "models (N)". The rows themselves come lazily from
-                # `dash_provider_models` - a provider with 200+ models must not weigh down this payload.
-                "model_count": len(catalogued.get(alias) or []),
                 # How many of them are free to use and how many are priced or of unknown price (both paid): the card's lines about
                 # its free models and its priced ones, and whether the paid switch gates the latter.
                 "model_split": _models.price_split(full_catalogue.get(alias), item, kinds_state,
@@ -772,8 +768,8 @@ def dash_accounts():
 
 
 def _mirror_json(name):
-    """One file of the gateway's mirror as a dict (`{}` when it is missing or unreadable), cached for a minute: the card's fold asks for
-    one provider at a time and the files are shared by all of them."""
+    """One file of the gateway's mirror as a dict (`{}` when it is missing or unreadable), cached for a minute: the models table asks for
+    every provider in one pass and the files are shared by all of them."""
     def produce():
         return _stores.mirror_json(name, {})                          # a file not carried yet is "nothing known"
     return _legacy_panel.cached("mirror:" + name, 60, produce)
@@ -793,31 +789,6 @@ def _free_account(item):
         return _stores.mirror_yaml("providers.yaml", {})              # no policy: no account is called free
     policy = _legacy_panel.cached("provider_models:policy", 60, produce)
     return bool({allowance_of(item), item.get("id")} & _names(policy, "free_providers"))
-
-
-def dash_provider_models(provider):
-    """`GET /api/dash/provider-models?provider=<id>`: the models of one provider joined from the catalogue, the learned limits, the plan's
-    lanes, the written config and the health snapshot (`rigcore.panel.models`). Returns (payload, status). Fetched when the card's fold
-    is opened, so a provider with 200+ models costs the page nothing until it is asked."""
-    provider = str(provider or "")
-    registry, why = _registry()
-    if why:
-        return {"ok": False, "error": "no registry: %s" % why}, 500
-    item = next((entry for entry in registry.get("providers") or [] if entry.get("id") == provider), None)
-    if item is None:
-        return {"ok": False, "error": "no provider `%s` in the registry" % provider_label(provider)}, 400
-    basket = allowance_of(item)
-    catalogue = (_mirror_json("model-catalog.json").get("models") or {}).get(basket)
-    plan = ((_mirror_json("plan-membership.json").get("providers") or {}).get(basket))
-    quota = ((_mirror_json("providers-state.json").get("providers") or {}).get(provider) or {}).get("quota")
-    answer = _models.provider_models(
-        item, catalogue if isinstance(catalogue, list) else [], _mirror_json("model-limits.json"), plan,
-        _mirror_json("health.json").get("routes"), _deployments(),
-        kinds=_mirror_json("quota-state.json").get("kinds"), free_account=_free_account(item),
-        flat=_view.flat_billing(item, quota), measured=_mirror_json("measured-rating.json").get("models"))
-    answer["ok"] = True
-    answer["plan_written"] = _mirror_json("plan-membership.json").get("written")
-    return answer, 200
 
 
 def _aliases():
@@ -878,4 +849,4 @@ def dash_all_models(query=None):
     return _all.page(built, _all.params_of(query)), 200
 
 
-__all__ = ['allowance_of', 'dash_accounts', 'dash_all_models', 'dash_catalogue', 'dash_provider_models', 'dash_providers', 'last_chance_spend', 'lead_spend', 'provider_key', 'provider_key_block', 'provider_label', 'provider_request', 'provider_request_status', 'secret_names']
+__all__ = ['allowance_of', 'dash_accounts', 'dash_all_models', 'dash_catalogue', 'dash_providers', 'last_chance_spend', 'lead_spend', 'provider_key', 'provider_key_block', 'provider_label', 'provider_request', 'provider_request_status', 'secret_names']

@@ -309,7 +309,6 @@
 "dash_messenger": "function",
 "dash_notices": "function",
 "dash_policy": "function",
-"dash_provider_models": "function",
 "dash_providers": "function",
 "dash_queues": "function",
 "dash_rooms": "function",

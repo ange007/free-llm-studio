@@ -1,7 +1,8 @@
-"""`rigcore.panel.models` - the models of ONE provider, joined from every file that knows something about them, for the
-`/providers` card's fold "models (N)" (rig-panel-2026-10-05-each-provider-card-lists-its-models).
+"""`rigcore.panel.models` - the models of ONE provider, joined from every file that knows something about them: the base of the
+`/providers` models table (`rigcore.panel.allmodels` adds the gateway names, tool verdicts, latency and use; it replaced the per-card fold of
+rig-panel-2026-10-05-each-provider-card-lists-its-models).
 
-The page does no joining: it draws what `provider_models` returns. One row per model, best quality first, each carrying
+The page does no joining: it draws what `provider_models` (through `allmodels`) returns. One row per model, best quality first, each carrying
 what the rig knows, one fact from one file:
 
   model-catalog.json      id, context, max output, price and `free`, quality (+ categories, `rating_source`) and the
@@ -11,7 +12,7 @@ what the rig knows, one fact from one file:
   config.yaml             the written deployments: which lane each model is really in (see `deployments_of`)
   health.json             24 h calls and failures of the route (`basket|model`), its p90 when the snapshot carries one
 
-Pure rules over dicts, no I/O and no `_legacy_panel` (the host's loader is `rigcore.panel.providers.dash_provider_models`).
+Pure rules over dicts, no I/O and no `_legacy_panel` (the host's loader is `rigcore.panel.providers.dash_all_models`).
 A missing or None field is "unknown" and never an error; a price that is not known is not "free".
 No provider is named here: the lanes, the prefix and the key variables all come from the registry entry handed in.
 """

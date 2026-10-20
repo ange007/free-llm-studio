@@ -164,6 +164,18 @@ def rows_of(body, provider):
     return {r["id"]: r for r in group["rows"]}
 
 
+def test_the_card_payload_carries_no_rows_and_no_per_card_fold(review_server_live):
+    base_url, token, rs, tmp_path = review_server_live
+    serve_models(rs, tmp_path, extra=244)
+    status, body = get_json(base_url, "/api/dash/providers", token)
+    assert status == 200
+    acme = {row["id"]: row for row in body["rows"]}["acme"]
+    assert "model_count" not in acme and "bulk-" not in json.dumps(acme), "250 models must not ride on the card payload"
+    assert acme["model_split"] == {"free": 249, "paid": 5}, "the card keeps its free / paid lines; only the rows moved to the table"
+    status, gone = get_json(base_url, "/api/dash/provider-models?provider=acme", token)
+    assert status == 404, "the per-card fold's endpoint is gone"
+
+
 def test_groups_by_provider_with_the_provider_state_and_limits_on_the_header(review_server_live):
     base_url, token, rs, tmp_path = review_server_live
     serve_models(rs, tmp_path)

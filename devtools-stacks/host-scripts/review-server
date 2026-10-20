@@ -2070,10 +2070,6 @@ class Handler(BaseHTTPRequestHandler):
             # filtered, sorted and sliced by the query. Route wiring only.
             body, status = dash_all_models(query)
             return self._json(body, status)
-        if parts.path == "/api/dash/provider-models":
-            # One provider's models, joined (rigcore.panel.models): asked when its card's fold is opened. Route wiring only.
-            body, status = dash_provider_models(str((query.get("provider") or [""])[0]))
-            return self._json(body, status)
         if parts.path == "/api/dash/notices":
             return self._json(dash_notices(query))
         if parts.path.startswith("/api/dash/"):
