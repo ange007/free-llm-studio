@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Merges that rested on a review by a model rated under the review lane's floor. Read-only; runs on CT 109 (where the goal records are).
+
+    weak-review-report [--days 30] [--floor N | --config FILE|-] [--snap DIR] [--json]
+
+rig-review-2026-10-20-a-weaker-reviewer-approves-alone (6). For every merged room whose merge falls in the last `--days` days, take the round
+its merge rested on (the last `ok` of its recorded rounds; a room the owner overruled is counted apart), the reviewer model that round names
+(`reviewer_model`), that model's `overall` rating in the quality index, and compare it with the author's (the round's `author_model` and the models
+with a real share of the turns, as `independence.pick_for_task` takes them; unknown: that clause is not applied) and with the floor: `--floor N`, or the floor derived from
+the gateway's own config the way `rigcore.review.independence.review_floor` does (`--config` names a gateway `config.yaml`, `-` reads it from
+stdin: `ssh <gateway> cat /etc/litellm/config.yaml | weak-review-report --config -`). An unknown model or rating counts as weak (fail-closed), listed
+apart. Both the live records (`*.goal.json`) and the retired ones (`*.goal.json.gone`) are read; nothing is written. rigcore is taken from the
+checkout this file is in. The records hold the last five rounds of a room and the oldest ones are cleaned up: the report says how many merged
+rooms it saw, and from which date."""
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "devtools-stacks", "rig-core"))
+from rigcore.review import independence as ind                # noqa: E402
+from rigcore.common import reviewstrength as strength                         # noqa: E402
+
+SNAP = os.environ.get("RUN_SNAP_DIR") or "/opt/stacks/oh-telegram/data/run-snapshots"
+
+
+def merge_time(row, path):
+    """(epoch, source): when the room merged - the ledger line in its `merge_records`, else `merged_git_at`, else the record file's own mtime."""
+    stamps = [float(r["at"]) for r in (row.get("merge_records") or []) if isinstance(r, dict) and r.get("at")]
+    if stamps:
+        return max(stamps), "ledger"
+    if row.get("merged_git_at"):
+        return float(row["merged_git_at"]), "merged_git_at"
+    return os.path.getmtime(path), "file mtime"
+
+
+def approving_round(row):
+    """The last landed `ok` round of the record, or None."""
+    rounds = [h for h in (row.get("review_rounds_history") or []) if isinstance(h, dict) and h.get("verdict") == "ok" and not h.get("void")]
+    return rounds[-1] if rounds else None
+
+
+def read(snap):
+    for path in sorted(glob.glob(os.path.join(snap, "*.goal.json")) + glob.glob(os.path.join(snap, "*.goal.json.gone"))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                row = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(row, dict) and (row.get("merged") or row.get("merged_git")):
+            yield os.path.basename(path).split(".")[0], row, path
+
+
+def floor_from_config(text, index):
+    """`(floor, source)` from a gateway config.yaml's `model:` lines (a route per line: the models the gateway serves)."""
+    rows = [{"model": m} for m in re.findall(r"^\s+model:\s*(\S+)", text, re.M)]
+    return ind.review_floor(rows, index)
+
+
+def report(snap, days, floor, source, index, now=None):
+    now = now if now is not None else time.time()
+    out = {"floor": floor, "floor_source": source, "days": days, "merged_rooms": 0, "in_window": 0, "overruled": [], "unattributed": [],
+           "weak": [], "unknown": [], "below_author": [], "strong": 0, "author_unknown": 0, "held": 0, "oldest_record": None}
+    for cid, row, path in read(snap):
+        when, how = merge_time(row, path)
+        out["merged_rooms"] += 1
+        if out["oldest_record"] is None or when < out["oldest_record"]:
+            out["oldest_record"] = when
+        if when < now - days * 86400:
+            continue
+        out["in_window"] += 1
+        base = {"room": cid[:8], "project": ",".join(row.get("projects") or []) or "?", "task": str(row.get("task") or row.get("title") or row.get("branch") or "")[:80],
+                "merged": time.strftime("%Y-%m-%d", time.gmtime(when)), "time_from": how}
+        if row.get("review_overruled"):
+            out["overruled"].append(base)
+            continue
+        rnd = approving_round(row)
+        if rnd is None:
+            out["unattributed"].append(base)
+            continue
+        model = str(rnd.get("reviewer_model") or "")
+        rating = ind.rating_of(model, index, ("overall",)) if model else None
+        author = author_rating(rnd, index)
+        got = strength.assess({"model": model, "overall": rating, "floor": floor, "author_overall": author})
+        item = dict(base, model=model or rnd.get("model") or "?", lane=rnd.get("model"), rating=rating, floor=floor, author=author,
+                    independence=rnd.get("independence"), round=rnd.get("round"))
+        if got["strength"] == strength.STRONG:
+            out["strong"] += 1
+            if author is None:
+                out["author_unknown"] += 1                           # held to the floor only
+        else:
+            out[{strength.UNKNOWN: "unknown", strength.BELOW_FLOOR: "weak", strength.BELOW_AUTHOR: "below_author"}[got["clause"]]].append(item)
+    out["held"] = len(out["weak"]) + len(out["unknown"]) + len(out["below_author"])
+    return out
+
+
+def author_rating(rnd, index, share_min=ind.AUTHOR_SHARE_MIN):
+    """The author's `overall` rating the way `independence.pick_for_task` takes it: the best of the round's author model and every model that
+    served at least `share_min` of the reviewed turns (`author_shares`); None when none of them is rated or the round names no author."""
+    models = [str(rnd.get("author_model") or "")] + [m for m, s in (rnd.get("author_shares") or {}).items() if isinstance(s, (int, float)) and s >= share_min]
+    rates = [r for r in (ind.rating_of(m, index, ("overall",)) for m in models if m) if r is not None]
+    return max(rates) if rates else None
+
+
+def text(rep):
+    d = rep["days"]
+    lines = ["merged rooms on record: %d (oldest merge %s), %d in the last %d days; review-lane floor %s (%s)" % (
+        rep["merged_rooms"], time.strftime("%Y-%m-%d", time.gmtime(rep["oldest_record"])) if rep["oldest_record"] else "-", rep["in_window"], d,
+        rep["floor"], rep["floor_source"]),
+        "rested on a reviewer passing both bars: %d (of them %d with the author's rating unknown: the floor only); overruled by the owner: %d; no ok round on record: %d" % (
+            rep["strong"], rep["author_unknown"], len(rep["overruled"]), len(rep["unattributed"])),
+        "WOULD BE HELD (weak): %d" % rep["held"],
+        "  under the floor: %d" % len(rep["weak"])]
+    for it in rep["weak"]:
+        lines.append("    %s  %s  %s  %s  model %s (lane %s)  rating %g  floor %g" % (it["merged"], it["room"], it["project"], it["task"], it["model"], it["lane"], it["rating"], it["floor"]))
+    lines.append("  rating UNKNOWN (fail-closed): %d" % len(rep["unknown"]))
+    for it in rep["unknown"]:
+        lines.append("    %s  %s  %s  %s  model %s (lane %s)  rating unknown" % (it["merged"], it["room"], it["project"], it["task"], it["model"], it["lane"]))
+    lines.append("  over the floor, under the author: %d" % len(rep["below_author"]))
+    for it in rep["below_author"]:
+        lines.append("    %s  %s  %s  %s  model %s  rating %g  author %g  (%s)" % (it["merged"], it["room"], it["project"], it["task"], it["model"], it["rating"], it["author"], it["independence"]))
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--days", type=int, default=30)
+    ap.add_argument("--floor", type=float, help="the review lane's floor, an `overall` rating")
+    ap.add_argument("--config", help="a gateway config.yaml ('-' = stdin): the floor is derived from the models it serves")
+    ap.add_argument("--snap", default=SNAP, help="the goal-records directory")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    index = ind.load_ratings()
+    if args.floor is not None:
+        floor, source = args.floor, "given"
+    elif args.config:
+        floor, source = floor_from_config(sys.stdin.read() if args.config == "-" else open(args.config, encoding="utf-8").read(), index)
+    else:
+        ap.error("name the floor: --floor N or --config FILE")
+    rep = report(args.snap, args.days, floor, source, index)
+    print(json.dumps(rep, indent=1, sort_keys=True) if args.json else text(rep))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
