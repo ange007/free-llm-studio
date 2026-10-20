@@ -265,7 +265,7 @@ TARGET_LISTS = {
             openrouter-tools-declared plan_gate.py plan_limits.py policy-drift pool_limits.py provider-apply provider-audit
             provider-discover provider-state provider_map.py prune_guard.py quality-index-build quota-replan
             quota-replan.service quota-replan.timer quota-watch quota_gate.py quota_rows.py quota_state.py
-            cache_share.py rating_match.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
+            cache_share.py identity.py rating_match.py rig-api rig-health rig-inventory-local rig-notify rig-notify@.service rig-run
             rig-unit-failed stream_deadline.py strip_thinking.py tool_probe.py workstation-key""",
         "105": "rig-inventory-local",
     },
@@ -307,6 +307,7 @@ LIVE_DIR_OVERRIDE = {
     ("litellm", "109", "provider_map.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "budget_gate.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "prune_guard.py"): "/usr/local/lib/free-llm",
+    ("litellm", "104", "identity.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "rating_match.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "providers-registry.json"): "/etc/litellm",
     ("litellm", "104", "tool_probe.py"): "/usr/local/lib/free-llm",

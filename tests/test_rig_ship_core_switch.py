@@ -16,8 +16,7 @@ from test_rig_ship import BASE_SHA, CORE_COMMIT, CORE_TREE, DS, NEW_SHA, PIN_TEX
 BOUND_LIST = os.path.join(conftest.REPO_ROOT, "rig", "core-bound.txt")
 # Where the free-llm-core repo holds each kind of file (the layout of its port branch): the stdlib helpers and the shared modules in
 # lib/, the gateway modules, tools and their own units in litellm/, the other units in systemd/, the example policy in policy/.
-CORE_LIB_NAMES = ("budget_gate.py", "prune_guard.py", "rating_match.py", "tool_probe.py", "env.py", "notify.py",
-                  "envfile.py", "filestore.py", "pkginstall.py")
+CORE_LIB_NAMES = tuple(sorted(n for n in os.listdir(os.path.join(conftest.REPO_ROOT, "core", "lib")) if n.endswith(".py")))   # the pinned core's own lib/
 CORE_ONLY = ("core/README.md", "core/install.sh", "core/install/manifest.tsv", "core/install/hooks.env.example", "core/tests/x.py",
              "core/litellm/ollama-watchdog", "core/systemd/ollama-watchdog.timer", "core/litellm/model-audit")
 

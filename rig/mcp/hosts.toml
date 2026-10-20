@@ -358,6 +358,11 @@ repo_path = "core/lib/envfile.py"
 host = "gateway"
 live_path = "/usr/local/lib/free-llm/envfile.py"
 
+[[deploy_parity]]
+repo_path = "core/lib/identity.py"
+host = "gateway"
+live_path = "/usr/local/lib/free-llm/identity.py"
+
 [[deploy_parity_tree]]
 repo_dir = "core/litellm/modelplan"
 host = "gateway"
