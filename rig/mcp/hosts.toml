@@ -477,3 +477,8 @@ repo_path = "core.pin"
 repo_line = "commit"
 host = "gateway"
 live_path = "/etc/litellm/CORE_PIN"
+
+[[deploy_parity]]
+repo_path = "core/litellm/session_header.py"
+host = "gateway"
+live_path = "/etc/litellm/session_header.py"
