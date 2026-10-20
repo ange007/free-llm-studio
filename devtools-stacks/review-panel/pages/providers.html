@@ -69,10 +69,12 @@ details.blk>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--di
 .gh .tally{color:var(--dim);font-weight:400;font-size:12px}
 details.fold>summary{cursor:pointer;color:var(--dim);font-size:12px;min-height:32px;display:flex;align-items:center}
 details.fold .chiprow{margin-top:4px}
-/* The models table (the "Models" fold at the top): a closed fold costs one 44px line, an open one draws a chunk of rows per provider group
-   (the rest on demand), so hundreds of models stay as light as a few. Targets are 44px at every width, text 11px or more. */
-.mfold{margin:12px 0}
-details.mfold>summary{min-height:44px;font-weight:600}   /* as specific as details.fold>summary, which sets 32px, and later in the sheet */
+/* The models table (a section below the cards, its own heading): one row per MODEL, a chip per provider that lists it. It draws a chunk of rows (the
+   rest on demand). Touch widths turn the table into a list of cards: no sideways scroll, 44px targets, text 11px or more. */
+.allm{margin:22px 0 12px}
+.allm h2{margin:0}
+.allm-head{background:none;border:0;color:inherit;font:inherit;font-weight:600;min-height:44px;padding:0;cursor:pointer;text-align:left;max-width:100%;overflow-wrap:anywhere}
+.allm-head:hover{color:var(--accent)}
 .mshow{min-height:44px;min-width:44px;width:100%;margin:6px 0}
 .mlink{display:inline-flex;align-items:center;min-height:44px;margin:6px 0;text-decoration:none}
 .tbox{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px;margin:8px 0;min-width:0}
@@ -86,26 +88,79 @@ details.mfold>summary{min-height:44px;font-weight:600}   /* as specific as detai
 .allm .fchip,.allm .fbar .btn{min-height:44px;display:inline-flex;align-items:center;font-size:12px}
 .asel{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim);flex:1 1 220px;min-width:0}
 .asel select{min-height:44px;max-width:100%;min-width:0;flex:1 1 auto;font-size:12px;background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:0 8px}
-.agrp{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin:8px 0;padding:0 12px;min-width:0}
-details.agrp>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;cursor:pointer;padding:4px 0}
-.agrp .agh .mfacts{flex:1 1 auto}
-.agl{font-size:12px;color:var(--dim);overflow-wrap:anywhere;padding:0 0 6px}
 .mst{font-weight:600}
 .mst.ok{color:var(--good)}
 .mst.warn{color:var(--warn)}
 .mst.bad{color:var(--bad)}
-.mq small{font-size:11px;font-weight:400;color:var(--dim)}
-.mlist{min-width:0}
-.mrow{border-top:1px solid var(--line);min-width:0}
-.mh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-height:44px;padding:6px 0;cursor:pointer;min-width:0}
-.mname{flex:1 1 0;min-width:0;font-size:13px;font-weight:600;overflow-wrap:anywhere}
 .mq{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
 .mfacts{flex:1 0 100%;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
-.mrow.off .mname{color:var(--dim)}
-.mrow .bad{color:var(--bad)}
-.mmore{display:none;font-size:12px;color:var(--dim);padding:0 0 8px;overflow-wrap:anywhere}
-.mrow.open .mmore{display:block}
-.mmore div{margin:3px 0}
+/* the table: a row per model; the header buttons sort (panel.css `.rt th.so`) */
+.mtab td{vertical-align:top}
+.mtab .mn{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.mtab .mo,.mtab .mc,.mtab .mx,.mtab .mt{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mtab .mo,.mtab .mc{color:var(--accent);font-weight:600}
+.mtab .ml{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.mtab .lb{display:none}
+.mtab .mt.o{color:var(--good)}
+.mtab .mt.f{color:var(--bad)}
+.mchips{display:flex;flex-wrap:wrap;gap:4px}
+.mchip{display:inline-flex;align-items:center;gap:5px;min-height:28px;border:1px solid var(--line);background:var(--raise);color:var(--ink);
+  border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;max-width:100%}
+.mchip small{font-size:11px;color:var(--dim)}
+.mchip .ps{font-size:13px;line-height:1}
+.mchip.a .ps{color:var(--good)}
+.mchip.h .ps,.mchip.s .ps{color:var(--warn)}
+.mchip.r,.mchip.o{color:var(--dim)}
+.mchip.o .ps{color:var(--warn);font-weight:700}
+.mchip .pm{font-size:11px;font-weight:700;color:var(--warn)}
+.mchip.r .ps{color:var(--bad)}
+.mchip.w{border-color:var(--accent);border-width:2px;padding:1px 9px;font-weight:600}
+.mchip.off{opacity:.4}
+.mchip[aria-expanded=true]{background:var(--sel);border-color:var(--accent)}
+.mchip:focus-visible{border-radius:999px}
+.mchip{-webkit-tap-highlight-color:transparent}
+@media (min-width:721px){
+  /* fixed columns: with the automatic layout the longest line of chips takes the width and the model's name wraps */
+  table.mtab{table-layout:fixed}
+  .mtab th[data-sort=name]{width:19%}
+  .mtab th[data-sort=overall]{width:8%}
+  .mtab th[data-sort=code]{width:7%}
+  .mtab th[data-sort=ctx]{width:9%}
+  .mtab th[data-sort=tools]{width:7%}
+  .mtab th[data-sort=prov]{width:38%}
+  .mtab th[data-sort=lanes]{width:12%}
+}
+.mpop{position:fixed;z-index:60;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #0006;
+  padding:8px 12px 10px;font-size:12px;max-height:min(72vh,540px);overflow:auto;overflow-wrap:anywhere;box-sizing:border-box}
+.mpop[hidden]{display:none}
+.mpop div{margin:3px 0}
+.mpop .pt{display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 4px}
+.mpop .pt b{flex:1 1 auto}
+.mpop .pclose{display:none;min-height:44px;min-width:44px;align-items:center;justify-content:center}
+.mpop .pone{border-top:1px solid var(--line);padding-top:4px;margin-top:6px}
+.mpop .pdim{color:var(--dim)}
+.mpop .pyes{color:var(--good)}
+.mpop .pno{color:var(--warn)}
+@media (hover:none),(max-width:720px){
+  .mchip{min-height:44px;padding:4px 12px}
+  .mchip.w{padding:3px 11px}
+}
+@media (max-width:720px){
+  .mtab,.mtab tbody,.mtab tr,.mtab td{display:block;width:auto}
+  table.mtab{border:0;background:none;border-radius:0;overflow:visible}      /* as specific as panel.css `table.rt`, and later */
+  .mtab thead{display:none}
+  .mtab tr.mr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin:8px 0;padding:8px 10px}
+  .mtab td{border:0;padding:0}
+  .mtab .mn{flex:1 0 100%;font-size:14px}
+  .mtab .mo,.mtab .mc{border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:var(--raise)}
+  .mtab .mx,.mtab .mt{font-size:12px;color:var(--dim)}
+  .mtab .lb{display:inline;font-size:11px;font-weight:400;color:var(--dim)}
+  .mtab .mp{flex:1 0 100%}
+  .mtab .ml{flex:1 0 100%}
+  .mtab .ml:empty{display:none}
+  .mpop{left:0!important;right:0;bottom:0;top:auto!important;width:auto!important;border-radius:12px 12px 0 0;max-height:70vh;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  .mpop .pclose{display:inline-flex}
+}
 html[data-density="compact"] .prov{padding:7px 9px}
 @media (max-width:640px){
   .prov .head,.gh,details.fold>summary,details.blk>summary{min-height:44px}
@@ -133,15 +188,19 @@ html[data-density="compact"] .prov{padding:7px 9px}
        rules. -->
   <h2 id=h-title></h2>
   <p class=lede id=lede></p>
-  <!-- Every provider's models in one table: closed by default, fetched when opened (the script below, `allmInit`). It sits outside
-       #providers, which the two-minute refresh patches. -->
-  <details class="fold mfold allm" id=allm><summary id=allm-sum></summary><div class=allbox id=allbox></div></details>
   <details class=fold id=filters><summary id=filters-sum></summary>
     <div class=chiprow id=chips><span id=chips-access style="display:contents"></span><span id=chips-tags style="display:contents"></span></div>
   </details>
   <div class=tbar id=tbar></div>
   <div id=providers><div class=sk></div><div class=sk style="width:62%"></div></div>
   <div id=results></div>
+  <!-- Every provider's models in one table, a section of its own below the cards (the script below, `allmInit`): its data is fetched when the section
+       comes near the screen or its heading is pressed, so the page opens as fast as without it. It sits outside #providers, which the two-minute
+       refresh patches. -->
+  <section class=allm id=allm aria-labelledby=allm-h>
+    <h2 id=allm-h><button type=button class=allm-head id=allm-sum></button></h2>
+    <div class=allbox id=allbox></div>
+  </section>
 </main>
 
 <script>
@@ -214,7 +273,7 @@ addDict({
     modelsLabel: "моделі плану", modelsUsable: "доступні", modelsRefused: "недоступна на цьому тарифі", modelsLimits: "ліміти з відповідей 429", perDay: "{n}/день", perMinute: "{n}/хв",
     allmSum: "Моделі: {n} · доступні зараз {a}", allmSumBare: "Моделі: усі провайдери, рейтинг, ліміти й де вони використовуються",
     allmFound: "знайдено моделей: {n}, провайдерів: {g}", allmNoLane: "у жодному лейні",
-    mLoading: "завантажую моделі…", mFail: "не вдалося завантажити моделі: {why}", mEmpty: "за цими фільтрами моделей немає",
+    mIdle: "Таблиця завантажиться, коли розділ наблизиться до екрана, або по натисканню на заголовок.", mLoading: "завантажую моделі…", mFail: "не вдалося завантажити моделі: {why}", mEmpty: "за цими фільтрами моделей немає",
     mMore: "показати ще {n}", mCtx: "контекст {n}", mOut: "вихід до {n}", cardModels: "моделі цього провайдера ({n}) ›",
     takeH: "Що взяти зараз", takeSub: "для IDE-агента (код з викликом інструментів): доступні просто зараз, безкоштовні (або платні, де ввімкнено платний режим), виклик інструментів виміряно ✓, є назва на шлюзі — найкращі за рейтингом кодування",
     takeNone: "зараз жодна модель не підходить під усі умови",
@@ -225,17 +284,25 @@ addDict({
     laneHead: "голова {id} ({provider}, рейтинг {rating})", laneNoHead: "голова невідома", laneLinks: "ланок: {n}", laneTools: "виклик інструментів обов'язковий", laneMore: "ще лейнів: {n}",
     af_active: "активні провайдери", af_inuse: "взяті моделі", af_available: "доступні зараз", af_tools: "інструменти ✓", af_alias: "є назва на шлюзі",
     ac_free: "лише безкоштовні", ac_priced: "платні", ac_unknown: "ціна невідома",
-    fMin: "рейтинг від", fAny: "будь-який", fSort: "сортування", sort_rating: "за рейтингом", sort_latency: "за швидкістю", fProviders: "провайдери ({n}, обрано {on})",
+    fMin: "рейтинг від", fAny: "будь-який", fSort: "сортування", sort_default: "за замовчуванням: доступні, код", dirAsc: "↑ за зростанням", dirDesc: "↓ за спаданням", fProviders: "провайдери ({n}, обрано {on})",
     stAvailable: "доступна", stHeld: "утримується до {when}", stSpent: "вичерпано до {when}", stPaced: "пауза до {when}", stRefused: "відмовлено: {why}",
     stDeprecated: "знята з підтримки {date}",
     useCalls: "сьогодні {calls} викл.", useOf: "сьогодні {calls} із {limit} ({pct} %)", useLearned: "(ліміт з її 429)", useShared: "провайдер у цілому: {pct} % із {limit}",
-    useLabel: "сьогодні", useReset: "доба провайдера {label}, скидання {when}",
+    useReset: "доба провайдера {label}, скидання {when}",
     latLine: "p50 {p50} · p95 {p95} · перший токен p95 {ttft}",
     tl_ok: "інструменти ✓ {via}", tl_failing: "інструменти ✗", tl_claimed: "інструменти ~ заявлено", tl_unmeasured: "інструменти ? не виміряно",
     tv_proxy: "(через шлюз)", tv_direct: "(напряму в провайдера)", tv_probe: "(проба)", tv_claim: "", tv_inherited: "",
     callAs: "model:", notExposed: "не відкрита на шлюзі", ak_own: "власна назва", ak_link: "одна ланка лейна", ak_lane: "лейн (шлюз обирає всередині)",
     namesLabel: "назви на шлюзі", mLanesLabel: "лейни", rCoding: "код {n}", mq: "рейтинг {n}",
-    gCounts: "{total} моделей · доступні {avail} · безкоштовні {free} · інструменти ✓ {tools} · у використанні {use}", gShown: "за фільтрами {shown}",
+    col_name: "Модель", col_overall: "Загал", col_code: "Код", col_ctx: "Контекст", col_tools: "Інстр.", col_prov: "Провайдери", col_lanes: "Лейни",
+    legend: "● використовується з цього провайдера · ○ доступна зараз · ◌ вичерпано або утримується (з часом повернення) · $ платна, вимкнено (шлюз її не візьме) · ✕ відмовлено. $ після назви — платна, але цей провайдер дозволяє її в якомусь лейні (якщо лише як останню надію — модель стоїть нижче за безкоштовні). ✕ також там, де записи шлюзу (перевірка, проба, журнал) показують недавню відмову маршруту. Наведи або торкнися мітки провайдера — подробиці саме про цю модель у нього. Лейни: ▲ голова, ·N місце в запасних.",
+    routeRefused: "записи шлюзу: маршрут відхилено — {what}{http}, {when} ({src})",
+    rr_entitlement: "акаунту потрібен інший план", rr_payment: "потрібна оплата", rr_auth: "ключ не прийнято", rr_gone: "провайдер цієї моделі не віддає",
+    rrs_verify: "перевірка шлюзу", rrs_probe: "проба", rrs_log: "журнал помилок шлюзу", takeLast: "платна, лише остання надія",
+    stPaidOff: "платна, вимкнено", popPaidOff: "платна модель: рядок «платні моделі» цього провайдера вимкнено, шлюз її не візьме", popPaidTag: "платна",
+    popPaidOn: "платна модель, дозволена цим провайдером: {where}",
+    popUsed: "використовується звідси", popMatch: "підходить під фільтри", popNoMatch: "не підходить під фільтри", popClose: "закрити",
+    popPrice: "ціна", popLatency: "швидкість", pcRefused: "відмовлено",
     gLimits: "ліміти: {text}", gPerDay: "{n}/день", gCap: "наша межа {n}/день", gToday: "сьогодні: {calls} викл., {pct} % з {cap}", gDay: "доба провайдера: {label}, скидання {when}",
     mFree: "безкоштовна", mPrice: "${in} / ${out} за 1M токенів", mPaid: "платна", mPriceUnknown: "ціна невідома (вважається платною)",
     mFreeAccount: "безкоштовна (ціни немає, але акаунт безкоштовний)", mFreeLearned: "безкоштовна (так відповів сам акаунт)",
@@ -258,10 +325,8 @@ addDict({
     recWhy_no_priced_models: "платних моделей немає",
     recWhy_priced_strong: "платна модель {best} серед найсильніших — гроші лише останнім щаблем",
     recWhy_priced_not_worth: "платні моделі ({n}) не варті грошей: найкраща {best}",
-    mLanes: "лейни: {names}", mw_plan_unavailable: "недоступна на цьому тарифі",
-    mCats: "категорії", mImputed: "оцінено за іншими", mRatingSrc: "оцінка: {src}",
-    mMeasured: "оцінка: виміряна на наших задачах ({date}), n={n} · {verdict}", mMeasuredPass: "пройшла наш тест", mMeasuredFail: "не пройшла наш тест",
-    mQualityFrom: "оцінка успадкована від {name}", mLimits: "ліміти", mNoLimits: "провайдер лімітів не називав",
+    mw_plan_unavailable: "недоступна на цьому тарифі",
+    mLimits: "ліміти", mNoLimits: "провайдер лімітів не називав",
     mLimSrc429: "з відповіді 429 провайдера", mLimSrcProbe: "з проби плану", mLimWhy: "причина: {why}",
     qu_tokens: "токенів", qk_minute: "хвилина",
     why_no_traffic: "чекає: моделі додано, але через цього провайдера ще нічого не йшло",
@@ -376,7 +441,7 @@ addDict({
     modelsLabel: "plan models", modelsUsable: "usable", modelsRefused: "not on this plan", modelsLimits: "limits its 429s named", perDay: "{n}/day", perMinute: "{n}/min",
     allmSum: "Models: {n} · available now {a}", allmSumBare: "Models: every provider, rating, limits and where they are used",
     allmFound: "{n} models found across {g} providers", allmNoLane: "in no lane",
-    mLoading: "loading the models…", mFail: "could not load the models: {why}", mEmpty: "no models under these filters",
+    mIdle: "The table loads when the section comes near the screen, or when its heading is pressed.", mLoading: "loading the models…", mFail: "could not load the models: {why}", mEmpty: "no models under these filters",
     mMore: "show {n} more", mCtx: "context {n}", mOut: "output up to {n}", cardModels: "models of this provider ({n}) ›",
     takeH: "What to take now", takeSub: "for an IDE agent (code with tool calls): available right now, free (or priced, where the paid switch is on), tool calls measured OK, with a name on the gateway - the best coding rating first",
     takeNone: "no model fits every condition right now",
@@ -387,17 +452,25 @@ addDict({
     laneHead: "head {id} ({provider}, rating {rating})", laneNoHead: "head unknown", laneLinks: "{n} links", laneTools: "tool calls required", laneMore: "{n} more lanes",
     af_active: "active providers", af_inuse: "models in use", af_available: "available now", af_tools: "tool calls OK", af_alias: "has a gateway name",
     ac_free: "free only", ac_priced: "priced", ac_unknown: "price unknown",
-    fMin: "rating from", fAny: "any", fSort: "sort", sort_rating: "by rating", sort_latency: "by speed", fProviders: "providers ({n}, chosen {on})",
+    fMin: "rating from", fAny: "any", fSort: "sort", sort_default: "default: available first, by code", dirAsc: "↑ ascending", dirDesc: "↓ descending", fProviders: "providers ({n}, chosen {on})",
     stAvailable: "available", stHeld: "held until {when}", stSpent: "spent until {when}", stPaced: "paused until {when}", stRefused: "refused: {why}",
     stDeprecated: "retired {date}",
     useCalls: "today {calls} calls", useOf: "today {calls} of {limit} ({pct} %)", useLearned: "(limit from its 429)", useShared: "the provider as a whole: {pct} % of {limit}",
-    useLabel: "today", useReset: "the provider's day {label}, resets {when}",
+    useReset: "the provider's day {label}, resets {when}",
     latLine: "p50 {p50} · p95 {p95} · first token p95 {ttft}",
     tl_ok: "tools ✓ {via}", tl_failing: "tools ✗", tl_claimed: "tools ~ claimed", tl_unmeasured: "tools ? not measured",
     tv_proxy: "(through the gateway)", tv_direct: "(straight at the provider)", tv_probe: "(a probe)", tv_claim: "", tv_inherited: "",
     callAs: "model:", notExposed: "not exposed on the gateway", ak_own: "its own name", ak_link: "one link of a lane", ak_lane: "a lane (the gateway picks inside it)",
     namesLabel: "names on the gateway", mLanesLabel: "lanes", rCoding: "code {n}", mq: "rating {n}",
-    gCounts: "{total} models · available {avail} · free {free} · tools OK {tools} · in use {use}", gShown: "under the filters {shown}",
+    col_name: "Model", col_overall: "Overall", col_code: "Code", col_ctx: "Context", col_tools: "Tools", col_prov: "Providers", col_lanes: "Lanes",
+    legend: "● used from this provider · ○ available now · ◌ spent or held (with the time it returns) · $ paid, off (the gateway will not take it) · ✕ refused. A $ after the name: priced, but this provider allows it in some lane (only as a last resort: the model ranks below the free ones). ✕ also where the gateway's records (verify, probe, error log) show a recent refusal of the route. Hover or tap a provider's mark for the details of this model at that provider. Lanes: ▲ head, ·N place among the fallbacks.",
+    routeRefused: "the gateway's records show this route refused: {what}{http}, {when} ({src})",
+    rr_entitlement: "the account needs a different plan", rr_payment: "payment is needed", rr_auth: "the key is not accepted", rr_gone: "the provider does not serve this model",
+    rrs_verify: "the gateway's verify", rrs_probe: "a probe", rrs_log: "the gateway's error log", takeLast: "paid, a last resort only",
+    stPaidOff: "paid, off", popPaidOff: "a priced model: this provider's \"paid models\" row is off, the gateway will not take it", popPaidTag: "paid",
+    popPaidOn: "a priced model this provider allows: {where}",
+    popUsed: "used from here", popMatch: "matches the filters", popNoMatch: "does not match the filters", popClose: "close",
+    popPrice: "price", popLatency: "speed", pcRefused: "refused",
     gLimits: "limits: {text}", gPerDay: "{n}/day", gCap: "our cap {n}/day", gToday: "today: {calls} calls, {pct} % of {cap}", gDay: "the provider's day: {label}, resets {when}",
     mFree: "free", mPrice: "${in} / ${out} per 1M tokens", mPaid: "paid", mPriceUnknown: "price unknown (counted as paid)",
     mFreeAccount: "free (no price stated, but the account is a free one)", mFreeLearned: "free (the account itself answered so)",
@@ -420,10 +493,8 @@ addDict({
     recWhy_no_priced_models: "no priced models",
     recWhy_priced_strong: "a priced model {best} is among the strongest - money only as the last rung",
     recWhy_priced_not_worth: "the priced models ({n}) are not worth the money: best {best}",
-    mLanes: "lanes: {names}", mw_plan_unavailable: "not on this plan",
-    mCats: "categories", mImputed: "estimated from the others", mRatingSrc: "rating: {src}",
-    mMeasured: "rating: measured on our own tasks ({date}), n={n} · {verdict}", mMeasuredPass: "passed our test", mMeasuredFail: "did not pass our test",
-    mQualityFrom: "rating inherited from {name}", mLimits: "limits", mNoLimits: "the provider named no limits",
+    mw_plan_unavailable: "not on this plan",
+    mLimits: "limits", mNoLimits: "the provider named no limits",
     mLimSrc429: "from the provider's 429 answer", mLimSrcProbe: "from a plan probe", mLimWhy: "why: {why}",
     qu_tokens: "tokens", qk_minute: "minute",
     why_no_traffic: "waiting: models are added, but nothing has gone through this provider yet",
@@ -812,52 +883,91 @@ const toolsLine = row => {
 
 // ---------------------------------------------------------------- the models table
 //
-// Every provider's models in one place (`/api/dash/models`, rigcore.panel.allmodels), grouped by provider. The fold is closed by default and
-// nothing is fetched until it is opened; the SERVER filters, sorts and slices (hundreds of models never ride in one answer), so a filter
-// change asks again and a group's «show more» asks for its next chunk. This only words and draws what comes back. The filters live in the
-// URL fragment (`#models&free=1&provider=a,b`), so a link reopens the same view; a provider card's "models" link is such a link.
-const ALLM = {data: null, at: 0, seq: 0, err: "", f: null, openRow: new Set(), openGroup: new Set(), closedGroup: new Set()};
-const ALLM_CHUNK = 10, ALLM_LANES = 5;
+// One row per MODEL (`/api/dash/models`, rigcore.panel.allmodels): its published rating, context, tool-call verdict, the lanes it holds and a chip
+// per provider that lists it (● used from there, ○ available now, ◌ spent or held until a time, ✕ refused). It is a section below the cards and nothing
+// is fetched until it comes near the screen or its heading is pressed; the rows come ONCE (kept a minute) and this page filters and sorts them itself,
+// so a filter or a sort costs no request.
+// A chip's popover (every fact about the model AT that provider) is fetched per model, the first time one of its chips is looked at. The view lives in
+// the URL fragment (`#models&cost=free&provider=a,b&sort=code&dir=desc`), so a link reopens it; a provider card's "models" link is such a link.
+const ALLM = {data: null, at: 0, err: "", f: null, shown: 0, detail: {}, byKey: {}, loading: null, arrive: false, align: false, pop: {el: null, pinned: false, timer: 0}};
+const ALLM_CHUNK = 60, ALLM_LANES = 5, ALLM_FRESH = 60000;
 const ALLM_FLAGS = ["active", "inuse", "available", "tools", "alias"];
 const ALLM_COSTS = ["free", "priced", "unknown"];
+const ALLM_COST_OF = {f: "free", p: "priced", u: "unknown"};
 const ALLM_MIN = ["", "40", "50", "60", "70", "80"];
+const ALLM_TOOLNAME = {o: "ok", c: "claimed", u: "unmeasured", f: "failing"};
+const ALLM_TOOLMARK = {o: "✓", c: "~", u: "?", f: "✗"};
+const ALLM_TOOLRANK = {o: 3, c: 2, u: 1, f: 0};
+// column: [the direction a first click sorts in, the value a model is sorted by]; the default order (available now, then the coding rating) is the server's
+const ALLM_COLS = {name: ["asc", m => m.n.toLowerCase()], overall: ["desc", m => m.o], code: ["desc", m => m.c], ctx: ["desc", m => m.x],
+  tools: ["desc", m => ALLM_TOOLRANK[m.t]], prov: ["desc", m => m.p.length], lanes: ["desc", m => m.l.length]};
 const word = (prefix, key) => (DICT.uk[prefix + key] !== undefined ? t(prefix + key) : String(key));
 const csv = value => new Set(String(value || "").split(",").filter(Boolean));
 const modelCount = row => (row.model_split ? row.model_split.free + row.model_split.paid + (row.model_split.prepaid || 0) : 0);
 
 function allmFromHash(){
   const parts = location.hash.replace(/^#/, "").split("&"), q = new URLSearchParams(parts.slice(1).join("&"));
-  return {on: parts[0] === "models", f: {provider: csv(q.get("provider")), cost: csv(q.get("cost")), min: q.get("min_rating") || "",
-    sort: q.get("sort") === "latency" ? "latency" : "rating", flags: new Set(ALLM_FLAGS.filter(key => q.get(key) === "1"))}};
+  const sort = ALLM_COLS[q.get("sort")] ? q.get("sort") : "", dir = q.get("dir");
+  return {on: parts[0] === "models", f: {provider: csv(q.get("provider")), cost: new Set(Array.from(csv(q.get("cost"))).filter(v => ALLM_COSTS.indexOf(v) >= 0)),
+    min: Number.isFinite(parseFloat(q.get("min_rating"))) ? String(parseFloat(q.get("min_rating"))) : "", sort: sort, dir: sort && (dir === "asc" || dir === "desc") ? dir : "",
+    flags: new Set(ALLM_FLAGS.filter(key => q.get(key) === "1"))}};
 }
-function allmQuery(f, extra){
+function allmQuery(f){
   const q = new URLSearchParams();
   if(f.provider.size) q.set("provider", Array.from(f.provider).join(","));
   if(f.cost.size) q.set("cost", Array.from(f.cost).join(","));
   ALLM_FLAGS.forEach(key => { if(f.flags.has(key)) q.set(key, "1"); });
   if(f.min) q.set("min_rating", f.min);
-  if(f.sort !== "rating") q.set("sort", f.sort);
-  Object.keys(extra || {}).forEach(key => q.set(key, extra[key]));
+  if(f.sort){ q.set("sort", f.sort); if(f.dir) q.set("dir", f.dir); }
   return q.toString().replace(/%2C/g, ",");
 }
 const allmSave = () => {
   const q = allmQuery(ALLM.f);
   history.replaceState(null, "", location.pathname + location.search + "#models" + (q ? "&" + q : ""));
 };
-const allmFiltered = f => !!(f.provider.size || f.cost.size || f.min || f.sort !== "rating" || f.flags.size);
+const allmChipFiltered = f => !!(f.provider.size || f.cost.size || f.flags.size);
+const allmFiltered = f => !!(allmChipFiltered(f) || f.min || f.sort);
+const allmDir = f => (f.sort ? f.dir || ALLM_COLS[f.sort][0] : "");
 
-// ---- one model's words
+// ---- the rows that pass the filters, in the asked order. A model passes when at least ONE of its provider chips passes every chip filter.
+function allmChipOk(chip){
+  const f = ALLM.f, p = ALLM.data.providers[chip.p];
+  if(f.provider.size && !f.provider.has(p.id)) return false;
+  if(f.flags.has("active") && !p.active) return false;
+  if(f.flags.has("inuse") && !chip.w) return false;
+  if(f.flags.has("available") && chip.s !== "a") return false;
+  if(f.flags.has("tools") && chip.t !== "o") return false;
+  if(f.flags.has("alias") && !chip.a) return false;
+  return !f.cost.size || f.cost.has(ALLM_COST_OF[chip.c]);
+}
+function allmView(){
+  const f = ALLM.f, floor = f.min ? Number(f.min) : null, chipFilter = allmChipFiltered(f);
+  const rows = ALLM.data.models.filter(m => (floor === null || (m.o != null && m.o >= floor)) && (!chipFilter || m.p.some(allmChipOk)));
+  if(!f.sort) return rows;
+  const col = ALLM_COLS[f.sort], sign = allmDir(f) === "asc" ? 1 : -1;
+  return rows.map((m, i) => [m, i, col[1](m)]).sort((a, b) => {
+    if(a[2] == null || b[2] == null) return a[2] == null && b[2] == null ? a[1] - b[1] : a[2] == null ? 1 : -1;      // an unknown value is last either way
+    return a[2] < b[2] ? -sign : a[2] > b[2] ? sign : a[1] - b[1];
+  }).map(one => one[0]);
+}
+
+// ---- one fact's words (the rows of a chip's popover and the "what to take now" box)
 const sec = value => (value == null ? "—" : (value < 10 ? Number(value).toFixed(1) : Math.round(value)) + t("uSec"));
 const allmWhy = reason => (!reason ? "" : reason.code === "plan_unavailable" ? t("mw_plan_unavailable")
   : reason.code === "deprecated" ? t("stDeprecated", reason.vars || {})
   : reason.code === "excluded" ? excludedText(reason.vars || {})
+  : reason.code === "route_refused" ? routeRefused(reason.vars || {})
   : reason.code === "provider" ? reasonText({reason: reason.vars}) : String(reason.code));
+// A route the gateway's own records show refused lately: the status code (when there is one), what it names, when, and the provider's own words.
+const routeRefused = v => t("routeRefused", {what: word("rr_", v.kind), http: v.http ? " (HTTP " + v.http + ")" : "", when: utcWhen(v.at), src: word("rrs_", v.source)}) +
+  (v.why ? ": " + v.why : "");
 // [tone, words]: the status NOW, with its return time and reason.
 const allmStatus = m => {
   const s = m.status || {}, why = s.reason || {};
   if(s.code === "available") return ["ok", t("stAvailable")];
   if(s.code === "held") return ["warn", t("stHeld", {when: utcWhen(s.until)})];
   if(s.code === "spent") return ["warn", t(why.code === "paced" ? "stPaced" : "stSpent", {when: utcWhen(s.until)})];
+  if(s.code === "paid_off") return ["warn", t("stPaidOff")];
   return ["bad", t("stRefused", {why: allmWhy(s.reason)})];
 };
 const allmUse = m => {
@@ -882,77 +992,137 @@ const allmCost = m => {
   if(p && (p.in != null || p.out != null)) return t("mPrice", {in: num(p.in), out: num(p.out)});
   return t(c.class === "priced" ? "mPaid" : "mPriceUnknown");
 };
-const allmLanes = m => ((m.lanes || []).length ? t("mLanes", {names: m.lanes.map(l => l.lane + " " + l.pos).join(", ")}) : t("allmNoLane"));
 const allmCall = m => (m.alias && m.alias.call_as
   ? esc(t("callAs")) + " <code class=mcall>" + esc(m.alias.call_as.name) + "</code> <span class=akind>" + esc(t("ak_" + m.alias.call_as.kind)) + "</span>"
   : esc(t("notExposed")));
+const laneMark = (lane, pos) => lane + (pos === "head" ? "▲" : "·" + String(pos).replace(/^fb/, ""));
+const ctxShort = n => (n >= 1000000 ? String(Math.round(n / 100000) / 10) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n));
 
-function allmMore(m, g){
-  const r = m.rating || {}, cats = Object.keys(m.categories || {}).map(k => k + " " + num(m.categories[k]) + ((m.imputed || []).indexOf(k) >= 0 ? "~" : ""));
-  const x = m.tools || {}, l = m.limits || {}, u = m.use || {}, day = g.day || {};
-  const learned = [l.rpm != null ? "rpm " + num(l.rpm) : "", l.rpd != null ? "rpd " + num(l.rpd) : "", l.tpm != null ? "tpm " + num(l.tpm) : ""].filter(Boolean);
-  const raw = (l.learned || []).map(e => word("qu_", e.unit) + " / " + word("qk_", e.window) + ": " + num(e.value));
-  const src = m.limits_source;
-  const source = src ? t(src.how === "429" ? "mLimSrc429" : "mLimSrcProbe") + (src.why ? " (" + t("mLimWhy", {why: src.why}) + ")" : "") : "";
-  const line = (label, text) => (text ? "<div>" + (label ? "<b>" + esc(label) + ":</b> " : "") + esc(text) + "</div>" : "");
-  const names = ((m.alias || {}).aliases || []).map(a => a.name + " (" + t("ak_" + a.kind) + ")").join(", ");
-  return line(t("mCats"), cats.join(", ") + (cats.length && (m.imputed || []).length ? " (~ " + t("mImputed") + ")" : "")) +
-    line("", r.source ? t("mRatingSrc", {src: r.source}) : "") +
-    line("", r.measured ? t("mMeasured", {date: r.measured.date || "?", n: num(r.measured.n), verdict: t(r.measured.passed ? "mMeasuredPass" : "mMeasuredFail")}) : "") +
-    line("", r.from ? t("mQualityFrom", {name: r.from}) : "") +
-    line("", m.max_output ? t("mOut", {n: num(m.max_output)}) : "") +
-    line(t("toolsLabel"), (x.via ? t("tv_" + x.via) : "") + (x.rate != null ? " · " + Math.round(x.rate * 100) + " %" : "") + (x.when ? " · " + x.when : "") +
-      (x.from ? " · " + t("toolsFrom", {name: x.from}) : "")) +
-    line(t("mLimits"), (learned.length ? learned.join(" · ") : "") + (raw.length ? (learned.length ? " · " : "") + raw.join(", ") : "") +
-      (source ? (learned.length || raw.length ? " · " : "") + source : "") || t("mNoLimits")) +
-    line(t("useLabel"), u.resets_at ? t("useReset", {label: day.label || "", when: utcWhen(u.resets_at)}) : "") +
-    line(t("namesLabel"), names) +
-    line(t("mLanesLabel"), (m.lanes || []).map(a => a.lane + " " + a.pos).join(", "));
-}
-
-const allmRow = (m, gi, ri, g) => {
-  const key = m.provider + "|" + m.id, open = ALLM.openRow.has(key), s = allmStatus(m), r = m.rating || {};
-  const coding = r.coding == null ? "" : t("rCoding", {n: num(r.coding)}) + (r.coding_imputed ? "~" : "");
-  const facts = [allmUse(m), allmLatency(m), allmTools(m), allmCost(m), allmLanes(m), m.context ? t("mCtx", {n: num(m.context)}) : ""]
-    .filter(Boolean).map(esc).join(" · ");
-  return "<div class='mrow" + (m.status.code === "refused" ? " off" : "") + (open ? " open" : "") + "' data-gi=" + gi + " data-ri=" + ri + ">" +
-    "<div class=mh role=button tabindex=0 aria-expanded=" + open + "><span class=mname>" + esc(m.id) + "</span>" +
-    "<span class=mq>" + (r.overall == null ? "?" : num(r.overall)) + (coding ? " <small>" + esc(coding) + "</small>" : "") + "</span>" +
-    "<span class=mfacts><b class='mst " + s[0] + "'>" + esc(s[1]) + "</b> · " + facts + " · " + allmCall(m) + "</span></div>" +
-    "<div class=mmore>" + (open ? allmMore(m, g) : "") + "</div></div>";
-};
-
-// ---- one group's header: the provider's state and its limits, then its rows
-function allmGroupLines(g){
-  const L = g.limits || {}, d = L.documented || {}, day = g.day || {}, out = [];
+// ---- the provider's own lines: its limits, today's use against them and its day
+function allmProvLines(p){
+  const L = p.limits || {}, d = L.documented || {}, day = p.day || {}, out = [];
   const given = [d.rpm || L.rpm ? "rpm " + num(d.rpm || L.rpm) : "", d.tpm ? "tpm " + num(d.tpm) : "", d.day ? t("gPerDay", {n: num(d.day)}) : "",
                  L.request_cap ? t("gCap", {n: num(L.request_cap)}) : ""].filter(Boolean);
   if(given.length) out.push(t("gLimits", {text: given.join(" · ")}));
   if(L.calls != null) out.push(L.percent != null && L.day_capacity != null
     ? t("gToday", {calls: num(L.calls), pct: num(L.percent), cap: num(L.day_capacity)}) : t("useCalls", {calls: num(L.calls)}));
   if(day.resets_at) out.push(t("gDay", {label: day.label || "UTC", when: utcWhen(day.resets_at)}));
-  if(g.spent) out.push(t(g.spent.paced ? "qPaced" : "qSpent", {when: utcWhen(g.spent.until)}) + (g.spent.why ? " (" + g.spent.why + ")" : ""));
-  if(g.held) out.push(t("heldLabel") + ": " + t("heldText", {n: g.held.n, first: utcWhen(g.held.first), last: utcWhen(g.held.last)}));
-  const why = g.reason ? reasonText(g) : "";
-  if(why && g.chip !== "working") out.push(why);
+  if(p.spent) out.push(t(p.spent.paced ? "qPaced" : "qSpent", {when: utcWhen(p.spent.until)}) + (p.spent.why ? " (" + p.spent.why + ")" : ""));
   return out;
 }
-function allmGroup(g, gi){
-  const open = ALLM.openGroup.has(g.id) ? true : ALLM.closedGroup.has(g.id) ? false : gi === 0, c = g.counts || {};
-  return "<details class=agrp data-id='" + esc(g.id) + "'" + (open ? " open" : "") + "><summary class=agh><b>" + esc(g.name) + "</b> " +
-    providerPill(g) + " <span class=mfacts>" + esc(t("gCounts", {total: num(c.total), avail: num(c.available), free: num(c.free), tools: num(c.tools_ok),
-      use: num(c.in_use)}) + (g.matching !== c.total ? " · " + t("gShown", {shown: num(g.matching)}) : "")) + "</span></summary>" +
-    "<div class=agl>" + allmGroupLines(g).map(line => "<div>" + esc(line) + "</div>").join("") + "</div>" +
-    "<div class=mlist>" + g.rows.map((m, ri) => allmRow(m, gi, ri, g)).join("") + "</div>" +
-    (g.rows.length < g.matching ? "<button class='btn mshow' data-more='" + esc(g.id) + "'>" + esc(t("mMore", {n: g.matching - g.rows.length})) + "</button>" : "") +
-    "</details>";
+
+// ---- the table
+const ALLM_SYM = {a: "○", h: "◌", s: "◌", o: "$", r: "✕"};
+const allmSym = chip => (chip.s === "a" && chip.w ? "●" : ALLM_SYM[chip.s]);
+// `$` after the name: the model is priced (or of unknown price) and the provider's paid setting lets some lane use it; `$` in place of the circle: it does not.
+const allmPaid = chip => chip.c !== "f" && chip.s !== "o";
+function allmChip(m, chip, on){
+  const p = ALLM.data.providers[chip.p], when = chip.u && (chip.s === "h" || chip.s === "s") ? utcWhen(chip.u) : "";
+  return "<button type=button class='mchip " + chip.s + (chip.w ? " w" : "") + (on ? "" : " off") + "' data-k='" + esc(m.k) + "' data-p=" + chip.p +
+    " aria-expanded=false aria-label='" + esc(p.name + (chip.s === "o" ? " · " + t("stPaidOff") : allmPaid(chip) ? " · " + t("popPaidTag") : "") +
+    (chip.w ? " · " + t("popUsed") : "") + (when ? " · " + when : "")) + "'>" +
+    "<span class=ps aria-hidden=true>" + allmSym(chip) + "</span>" + esc(p.name) + (allmPaid(chip) ? " <small class=pm>$</small>" : "") +
+    (when ? " <small>" + esc(when) + "</small>" : "") + "</button>";
+}
+function allmLanesCell(m){
+  if(!m.l.length) return "";
+  const by = {};
+  m.l.forEach(one => { (by[one[0]] = by[one[0]] || []).push(one[1]); });
+  const names = Object.keys(by);
+  return "<span class=lb>" + esc(t("col_lanes")) + "</span> " + names.slice(0, ALLM_LANES).map(name =>
+    "<span class=lt title='" + esc(by[name].map(pos => laneMark(name, pos)).join(" ")) + "'>" +
+    esc(name + by[name].map(pos => (pos === "head" ? "▲" : "·" + pos.replace(/^fb/, ""))).join("")) + "</span>").join(" ") +
+    (names.length > ALLM_LANES ? " +" + (names.length - ALLM_LANES) : "");
+}
+function allmRow(m){
+  const filtered = allmChipFiltered(ALLM.f), mark = ALLM_TOOLMARK[m.t];
+  const lab = key => "<span class=lb>" + esc(t(key)) + "</span> ";
+  return "<tr class=mr data-k='" + esc(m.k) + "'><td class=mn>" + esc(m.n) + "</td>" +
+    "<td class=mo>" + lab("col_overall") + (m.o == null ? "—" : num(m.o)) + "</td>" +
+    "<td class=mc>" + lab("col_code") + (m.c == null ? "—" : num(m.c) + (m.ci ? "~" : "")) + "</td>" +
+    "<td class=mx>" + lab("col_ctx") + (m.x ? esc(ctxShort(m.x)) : "—") + "</td>" +
+    "<td class='mt " + m.t + "' title='" + esc(allmTools({tools: {code: ALLM_TOOLNAME[m.t]}})) + "'>" + lab("col_tools") + mark + "</td>" +
+    "<td class=mp><div class=mchips>" + m.p.map(chip => allmChip(m, chip, !filtered || allmChipOk(chip))).join("") + "</div></td>" +
+    "<td class=ml>" + allmLanesCell(m) + "</td></tr>";
+}
+const allmHead = () => "<thead><tr>" + Object.keys(ALLM_COLS).map(key => {
+  const on = ALLM.f.sort === key;
+  return "<th class=so scope=col tabindex=0 data-sort='" + key + "' aria-sort='" + (on ? (allmDir(ALLM.f) === "asc" ? "ascending" : "descending") : "none") + "'>" +
+    esc(t("col_" + key)) + "</th>";
+}).join("") + "</tr></thead>";
+
+// ---- the popover of a chip: the model AT this provider
+function allmChipStatus(chip, rows){
+  const row = (rows || []).find(r => r.status.code === {a: "available", h: "held", s: "spent", o: "paid_off", r: "refused"}[chip.s]);
+  if(row) return allmStatus(row);
+  return chip.s === "a" ? ["ok", t("stAvailable")] : chip.s === "r" ? ["bad", t("pcRefused")] : chip.s === "o" ? ["warn", t("stPaidOff")]
+    : ["warn", t(chip.s === "h" ? "stHeld" : "stSpent", {when: utcWhen(chip.u)})];
+}
+function allmPopRow(r, p, many){
+  const x = r.tools || {}, l = r.limits || {}, u = r.use || {}, day = p.day || {};
+  const learned = [l.rpm != null ? "rpm " + num(l.rpm) : "", l.rpd != null ? "rpd " + num(l.rpd) : "", l.tpm != null ? "tpm " + num(l.tpm) : ""].filter(Boolean);
+  const src = r.limits_source;
+  const source = src ? t(src.how === "429" ? "mLimSrc429" : "mLimSrcProbe") + (src.why ? " (" + t("mLimWhy", {why: src.why}) + ")" : "") : "";
+  const line = (label, text) => (text ? "<div>" + (label ? "<b>" + esc(label) + ":</b> " : "") + esc(text) + "</div>" : "");
+  const st = allmStatus(r);
+  const names = ((r.alias || {}).aliases || []).map(a => a.name + " (" + t("ak_" + a.kind) + ")").join(", ");
+  return "<div class=pone><code class=mcall>" + esc(r.id) + "</code>" + (many ? " · <span class='mst " + st[0] + "'>" + esc(st[1]) + "</span>" : "") + "</div>" +
+    line(t("popPrice"), allmCost(r)) +
+    (r.cost && r.cost.paid ? line("", r.cost.paid === "off" ? t("popPaidOff") : t("popPaidOn", {where: t("recLane_" + r.cost.paid)})) : "") +
+    line("", [r.context ? t("mCtx", {n: num(r.context)}) : "", r.max_output ? t("mOut", {n: num(r.max_output)}) : ""].filter(Boolean).join(" · ")) +
+    line("", allmUse(r)) + line("", u.resets_at ? t("useReset", {label: day.label || "UTC", when: utcWhen(u.resets_at)}) : "") +
+    line(t("mLimits"), (learned.join(" · ") + (source ? (learned.length ? " · " : "") + source : "")) || t("mNoLimits")) +
+    line(t("popLatency"), allmLatency(r)) +
+    line(t("toolsLabel"), [allmTools(r), x.rate != null ? Math.round(x.rate * 100) + " %" : "", x.when || "", x.from ? t("toolsFrom", {name: x.from}) : ""].filter(Boolean).join(" · ")) +
+    line(t("mLanesLabel"), (r.lanes || []).map(a => laneMark(a.lane, a.pos)).join(" ") || t("allmNoLane")) +
+    "<div>" + allmCall(r) + "</div>" + line(t("namesLabel"), names);
+}
+function allmPopBody(m, chip, det){
+  const p = ALLM.data.providers[chip.p], rows = det ? ((det.providers || []).find(x => x.p === chip.p) || {}).rows || [] : null, st = allmChipStatus(chip, rows);
+  const ok = allmChipOk(chip);
+  return "<div class=pt><b>" + esc(m.n) + "</b><button type=button class='btn pclose' data-pclose=1 aria-label='" + esc(t("popClose")) + "'>✕</button></div>" +
+    "<div><span aria-hidden=true>" + allmSym(chip) + "</span> <b>" + esc(p.name) + "</b> · <span class='mst " + st[0] + "'>" + esc(st[1]) + "</span>" +
+    (chip.w ? " · " + esc(t("popUsed")) : "") + "</div>" +
+    (allmChipFiltered(ALLM.f) ? "<div class='" + (ok ? "pyes" : "pno") + "'>" + esc(t(ok ? "popMatch" : "popNoMatch")) + "</div>" : "") +
+    allmProvLines(p).map(line => "<div class=pdim>" + esc(line) + "</div>").join("") +
+    (rows ? rows.map(r => allmPopRow(r, p, rows.length > 1)).join("") : "<div class=pdim>" + esc(t("mLoading")) + "</div>");
+}
+function allmPopPlace(el){
+  const pop = $("allm-pop");
+  if(window.matchMedia("(max-width:720px)").matches){ pop.style.left = pop.style.top = pop.style.width = ""; return; }      // a sheet at the bottom of the screen
+  const r = el.getBoundingClientRect(), width = Math.min(380, window.innerWidth - 16);
+  pop.style.width = width + "px";
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) + "px";
+  const height = pop.offsetHeight, below = r.bottom + 6;
+  pop.style.top = Math.max(8, below + height > window.innerHeight - 8 && r.top - height - 6 > 8 ? r.top - height - 6 : below) + "px";
+}
+function allmPopClose(){
+  const pop = $("allm-pop"), st = ALLM.pop;
+  clearTimeout(st.timer);
+  if(st.el) st.el.setAttribute("aria-expanded", "false");
+  st.el = null; st.pinned = false;
+  if(pop) pop.hidden = true;
+}
+async function allmPopOpen(el, pinned){
+  const pop = $("allm-pop"), st = ALLM.pop, m = ALLM.byKey[el.dataset.k], chip = m && m.p.find(x => x.p === Number(el.dataset.p));
+  if(!chip) return;
+  if(st.el && st.el !== el) st.el.setAttribute("aria-expanded", "false");
+  st.el = el; st.pinned = pinned; el.setAttribute("aria-expanded", "true");
+  const known = ALLM.detail[m.k];
+  pop.innerHTML = allmPopBody(m, chip, known); pop.hidden = false; allmPopPlace(el);
+  if(known) return;
+  let det;
+  try { det = await get("/api/dash/models?model=" + encodeURIComponent(m.k)); ALLM.detail[m.k] = det; }
+  catch(error){ if(st.el === el) pop.innerHTML = allmPopBody(m, chip, {providers: []}) + "<div class=err>" + esc(t("mFail", {why: String(error && error.message || error)})) + "</div>"; return; }
+  if(st.el !== el) return;
+  pop.innerHTML = allmPopBody(m, chip, det); allmPopPlace(el);
 }
 
 // ---- the two boxes at the top
 const allmTake = d => "<section class=tbox data-take=1><h3>" + esc(t("takeH")) + "</h3><div class=sub>" + esc(t("takeSub")) + "</div>" +
   ((d.take || []).length ? d.take.map((m, i) => "<div class=trow data-take-row=1><span class=mq>" + (i + 1) + ".</span> <code class=mcall>" +
-    esc(m.alias.call_as.name) + "</code> <span class=akind>" + esc(t("ak_" + m.alias.call_as.kind)) + "</span><span class=mfacts>" +
-    [m.id, m.provider_name, allmRating(m.rating), allmTools(m), allmCost(m), allmLatency(m), allmUse(m),
+    esc(m.alias.call_as.name) + "</code> " + (m.cost.paid ? "<small class=pm>$</small> " : "") + "<span class=akind>" + esc(t("ak_" + m.alias.call_as.kind)) + "</span><span class=mfacts>" +
+    [m.id, m.provider_name, allmRating(m.rating), allmTools(m), allmCost(m), m.cost.paid === "last" || m.cost.paid === "strong_last" ? t("takeLast") : "", allmLatency(m), allmUse(m),
      m.alias.lane_head && m.alias.lane_head !== m.alias.call_as.name ? t("viaLane", {lane: m.alias.lane_head}) : ""]
       .filter(Boolean).map(esc).join(" · ") + "</span></div>").join("") : "<div class=sub data-take-none=1>" + esc(t("takeNone")) + "</div>") + "</section>";
 const allmLaneRow = lane => "<div class=lrow><code class=mcall>" + esc(lane.alias) + "</code><span class=mfacts>" +
@@ -969,103 +1139,139 @@ const allmConn = d => {
 };
 
 // ---- the filters
-const allmChip = (attr, value, label, on, count) => "<button type=button class='fchip" + (on ? " on" : "") + "' " + attr + "='" + esc(value) + "' aria-pressed=" + on + ">" +
+const allmChipBtn = (attr, value, label, on, count) => "<button type=button class='fchip" + (on ? " on" : "") + "' " + attr + "='" + esc(value) + "' aria-pressed=" + on + ">" +
   esc(label) + (count == null ? "" : " <i>" + num(count) + "</i>") + "</button>";
 const allmFilters = d => {
   const f = ALLM.f, providers = d.providers || [];
   return "<div class=fbar role=group data-flags=1>" +
-    ALLM_FLAGS.map(key => allmChip("data-af", key, t("af_" + key), f.flags.has(key))).join("") +
-    ALLM_COSTS.map(key => allmChip("data-ac", key, t("ac_" + key), f.cost.has(key))).join("") + "</div>" +
+    ALLM_FLAGS.map(key => allmChipBtn("data-af", key, t("af_" + key), f.flags.has(key))).join("") +
+    ALLM_COSTS.map(key => allmChipBtn("data-ac", key, t("ac_" + key), f.cost.has(key))).join("") + "</div>" +
     "<div class=fbar><label class=asel>" + esc(t("fMin")) + " <select data-amin=1>" +
     ALLM_MIN.map(v => "<option value='" + v + "'" + (f.min === v ? " selected" : "") + ">" + esc(v || t("fAny")) + "</option>").join("") + "</select></label>" +
-    "<label class=asel>" + esc(t("fSort")) + " <select data-asort=1>" +
-    ["rating", "latency"].map(v => "<option value='" + v + "'" + (f.sort === v ? " selected" : "") + ">" + esc(t("sort_" + v)) + "</option>").join("") + "</select></label>" +
+    "<label class=asel>" + esc(t("fSort")) + " <select data-asort=1><option value=''>" + esc(t("sort_default")) + "</option>" +
+    Object.keys(ALLM_COLS).map(key => "<option value='" + key + "'" + (f.sort === key ? " selected" : "") + ">" + esc(t("col_" + key)) + "</option>").join("") + "</select></label>" +
+    (f.sort ? "<button type=button class='btn quiet' data-adir=1>" + esc(t(allmDir(f) === "asc" ? "dirAsc" : "dirDesc")) + "</button>" : "") +
     (allmFiltered(f) ? "<button type=button class='btn quiet' data-aclear=1>" + esc(t("clearChips")) + "</button>" : "") + "</div>" +
     "<details class=aprov" + (f.provider.size ? " open" : "") + "><summary>" + esc(t("fProviders", {n: providers.length, on: f.provider.size})) + "</summary><div class=fbar>" +
-    providers.map(p => allmChip("data-ap", p.id, p.name, f.provider.has(p.id), p.count)).join("") + "</div></details>";
+    providers.map(p => allmChipBtn("data-ap", p.id, p.name, f.provider.has(p.id), p.count)).join("") + "</div></details>";
 };
 
 function allmDraw(){
   const box = $("allbox"), d = ALLM.data;
+  allmPopClose();
   $("allm-sum").textContent = d && d.ok ? t("allmSum", {n: num(d.counts.models), a: num(d.counts.available)}) : t("allmSumBare");
   if(!d || !d.ok){ box.innerHTML = "<div class=err>" + esc(t("mFail", {why: ALLM.err || (d && d.error) || "?"})) + "</div>"; return; }
+  const view = allmView(), shown = view.slice(0, ALLM.shown), seen = new Set();
+  view.forEach(m => m.p.forEach(chip => { if(!allmChipFiltered(ALLM.f) || allmChipOk(chip)) seen.add(chip.p); }));
   box.innerHTML = allmTake(d) + allmConn(d) + allmFilters(d) +
-    "<div class=sub data-found=1>" + esc(t("allmFound", {n: num(d.matching), g: d.groups.length})) + "</div>" +
-    (d.groups.length ? d.groups.map(allmGroup).join("") : "<div class=sub>" + esc(t("mEmpty")) + "</div>");
+    "<div class=sub data-found=1>" + esc(t("allmFound", {n: num(view.length), g: seen.size})) + "</div><div class=sub data-legend=1>" + esc(t("legend")) + "</div>" +
+    (view.length ? "<table class='rt mtab'>" + allmHead() + "<tbody>" + shown.map(allmRow).join("") + "</tbody></table>" +
+      (view.length > shown.length ? "<button class='btn mshow' data-more=1>" + esc(t("mMore", {n: view.length - shown.length})) + "</button>" : "")
+      : "<div class=sub>" + esc(t("mEmpty")) + "</div>");
 }
 
-async function allmLoad(){
-  const seq = ++ALLM.seq;
+// The rows come once and are good for a minute: a filter, a sort or a link into the section draws from what is held.
+function allmLoad(){
+  if(ALLM.loading) return ALLM.loading;
   if(!ALLM.data) $("allbox").innerHTML = "<div class=sub>" + esc(t("mLoading")) + "</div>";
-  try { const got = await get("/api/dash/models?" + allmQuery(ALLM.f)); if(seq !== ALLM.seq) return; ALLM.data = got; ALLM.err = ""; }
-  catch(error){ if(seq !== ALLM.seq) return; ALLM.err = String(error && error.message || error); }
-  ALLM.at = Date.now();
-  allmDraw();
+  ALLM.loading = get("/api/dash/models").then(got => {
+    ALLM.data = got; ALLM.err = ""; ALLM.detail = {}; ALLM.byKey = {};
+    (got.models || []).forEach(m => { ALLM.byKey[m.k] = m; });
+  }, error => { ALLM.err = String(error && error.message || error); }).then(() => {
+    ALLM.loading = null; ALLM.at = Date.now(); allmDraw();
+    // a link into the section came while it was an empty line: too short a page to scroll it to the top then, long enough now
+    if(ALLM.align){ ALLM.align = false; $("allm").scrollIntoView({block: "start"}); }
+  });
+  return ALLM.loading;
 }
-async function allmMoreRows(id){
-  const g = ((ALLM.data || {}).groups || []).find(x => x.id === id);
-  if(!g) return;
-  const got = await get("/api/dash/models?" + allmQuery(ALLM.f, {provider: id, offset: g.rows.length, limit: ALLM_CHUNK}));
-  const more = (got.groups || [])[0];
-  if(more) g.rows = g.rows.concat(more.rows);
-  allmDraw();
-}
-const allmChanged = () => { allmSave(); allmDraw(); allmLoad(); };         // the chips answer at once; the rows follow the server
+const allmStale = () => !ALLM.data || Date.now() - ALLM.at > ALLM_FRESH;
+const allmChanged = () => { ALLM.shown = ALLM_CHUNK; allmSave(); allmDraw(); };         // every control answers at once: nothing is asked of the server
 const flip = (set, value) => { if(set.has(value)) set.delete(value); else set.add(value); };
+const allmSortBy = key => {
+  const f = ALLM.f;
+  f.dir = f.sort === key ? (allmDir(f) === "asc" ? "desc" : "asc") : ALLM_COLS[key][0];
+  f.sort = key;
+  allmChanged();
+};
 
+// The data is asked for when the section comes near the screen, when its heading is pressed or when a link with `#models` in it lands here; a minute
+// later it is asked for again the next time one of those happens.
+const allmEnsure = () => (allmStale() ? allmLoad() : null);
+// A link `#models&...` scrolls to the section and applies the filters. The cards above it are still being drawn when the page opens with such a
+// link, and they push the section down: `ALLM.arrive` makes the first cards' draw put the section back at the top of the screen.
 function allmApplyHash(){
   const now = allmFromHash();
   if(!now.on) return;
-  ALLM.f = now.f;
-  const fold = $("allm");
-  if(!fold.open){ fold.open = true; } else { allmLoad(); }
-  fold.scrollIntoView({block: "start"});
+  ALLM.f = now.f; ALLM.shown = ALLM_CHUNK;
+  if(allmStale()){ ALLM.align = true; allmLoad(); } else allmDraw();
+  $("allm").scrollIntoView({block: "start"});
 }
+function allmArrive(){
+  if(!ALLM.arrive) return;
+  ALLM.arrive = false;
+  if(allmFromHash().on) $("allm").scrollIntoView({block: "start"});
+}
+const allmIdle = () => { if(!ALLM.data && !ALLM.loading) $("allbox").innerHTML = "<div class=sub data-idle=1>" + esc(t("mIdle")) + "</div>"; };
 function allmWords(){
   $("allm-sum").textContent = ALLM.data && ALLM.data.ok ? t("allmSum", {n: num(ALLM.data.counts.models), a: num(ALLM.data.counts.available)}) : t("allmSumBare");
-  if(ALLM.data) allmDraw();
+  if(ALLM.data) allmDraw(); else allmIdle();
 }
 function allmInit(){
-  ALLM.f = allmFromHash().f;
-  const fold = $("allm"), box = $("allbox");
-  fold.addEventListener("toggle", () => {
-    if(!fold.open){ history.replaceState(null, "", location.pathname + location.search); return; }
-    allmSave();
-    if(!ALLM.data || Date.now() - ALLM.at > 60000) allmLoad(); else allmDraw();
-  });
-  box.addEventListener("toggle", event => {                       // a group opened or closed by the reader is remembered across a redraw
-    const group = event.target.matches && event.target.matches("details.agrp") ? event.target : null;
-    if(!group) return;
-    const id = group.dataset.id;
-    (group.open ? ALLM.openGroup : ALLM.closedGroup).add(id);
-    (group.open ? ALLM.closedGroup : ALLM.openGroup).delete(id);
-  }, true);
+  ALLM.f = allmFromHash().f; ALLM.shown = ALLM_CHUNK;
+  const section = $("allm"), box = $("allbox"), pop = document.createElement("div"), st = ALLM.pop;
+  pop.id = "allm-pop"; pop.className = "mpop"; pop.hidden = true; pop.setAttribute("role", "dialog");
+  document.body.appendChild(pop);
+  $("allm-sum").addEventListener("click", allmEnsure);
+  if("IntersectionObserver" in window) new IntersectionObserver(entries => { if(entries.some(e => e.isIntersecting)) allmEnsure(); }, {rootMargin: "300px 0px"}).observe(section);
+  else allmEnsure();
+  const canHover = () => !!(window.matchMedia && window.matchMedia("(hover:hover)").matches);
   box.addEventListener("click", event => {
     const hit = selector => event.target.closest(selector);
-    const flag = hit("[data-af]"), cost = hit("[data-ac]"), prov = hit("[data-ap]"), more = hit("[data-more]"), head = hit(".mh");
+    const flag = hit("[data-af]"), cost = hit("[data-ac]"), prov = hit("[data-ap]"), chip = hit(".mchip"), sort = hit("th.so");
+    if(chip){
+      clearTimeout(st.timer);
+      if(st.el === chip && st.pinned) allmPopClose(); else allmPopOpen(chip, true);       // a tap (or a click) pins it; a hover only shows it
+      return;
+    }
     if(flag){ flip(ALLM.f.flags, flag.dataset.af); allmChanged(); return; }
     if(cost){ flip(ALLM.f.cost, cost.dataset.ac); allmChanged(); return; }
     if(prov){ flip(ALLM.f.provider, prov.dataset.ap); allmChanged(); return; }
-    if(hit("[data-aclear]")){ ALLM.f = {provider: new Set(), cost: new Set(), min: "", sort: "rating", flags: new Set()}; allmChanged(); return; }
-    if(more){ allmMoreRows(more.dataset.more).catch(error => { ALLM.err = String(error && error.message || error); allmDraw(); }); return; }
-    if(head){
-      const row = head.parentNode, g = ALLM.data.groups[Number(row.dataset.gi)], m = g.rows[Number(row.dataset.ri)];
-      const open = row.classList.toggle("open");
-      head.setAttribute("aria-expanded", open ? "true" : "false");
-      ALLM.openRow[open ? "add" : "delete"](m.provider + "|" + m.id);
-      if(open && !row.querySelector(".mmore").firstChild) row.querySelector(".mmore").innerHTML = allmMore(m, g);
-    }
+    if(sort){ allmSortBy(sort.dataset.sort); return; }
+    if(hit("[data-adir]")){ ALLM.f.dir = allmDir(ALLM.f) === "asc" ? "desc" : "asc"; allmChanged(); return; }
+    if(hit("[data-aclear]")){ ALLM.f = {provider: new Set(), cost: new Set(), min: "", sort: "", dir: "", flags: new Set()}; allmChanged(); return; }
+    if(hit("[data-more]")){ ALLM.shown += ALLM_CHUNK; allmDraw(); }
   });
   box.addEventListener("change", event => {
     if(event.target.matches("[data-amin]")){ ALLM.f.min = event.target.value; allmChanged(); }
-    if(event.target.matches("[data-asort]")){ ALLM.f.sort = event.target.value; allmChanged(); }
+    if(event.target.matches("[data-asort]")){
+      ALLM.f.sort = event.target.value; ALLM.f.dir = ALLM.f.sort ? ALLM_COLS[ALLM.f.sort][0] : "";
+      allmChanged();
+    }
   });
   box.addEventListener("keydown", event => {
-    if((event.key === "Enter" || event.key === " ") && event.target.matches(".mh")){ event.preventDefault(); event.target.click(); }
+    if((event.key === "Enter" || event.key === " ") && event.target.matches("th.so")){ event.preventDefault(); allmSortBy(event.target.dataset.sort); }
   });
+  box.addEventListener("mouseover", event => {
+    const chip = event.target.closest(".mchip");
+    if(!chip || !canHover() || st.el === chip) return;
+    clearTimeout(st.timer);
+    st.timer = setTimeout(() => allmPopOpen(chip, false), 120);
+  });
+  box.addEventListener("mouseout", event => {
+    const chip = event.target.closest(".mchip");
+    if(!chip || chip.contains(event.relatedTarget)) return;
+    clearTimeout(st.timer);
+    if(!st.pinned) st.timer = setTimeout(allmPopClose, 220);
+  });
+  pop.addEventListener("mouseenter", () => clearTimeout(st.timer));
+  pop.addEventListener("mouseleave", () => { if(!st.pinned) st.timer = setTimeout(allmPopClose, 220); });
+  pop.addEventListener("click", event => { if(event.target.closest("[data-pclose]")) allmPopClose(); });
+  document.addEventListener("click", event => { if(st.el && !event.target.closest(".mchip,#allm-pop")) allmPopClose(); });
+  document.addEventListener("keydown", event => { if(event.key === "Escape") allmPopClose(); });
+  window.addEventListener("scroll", () => { if(st.el && !window.matchMedia("(max-width:720px)").matches) allmPopClose(); }, {passive: true});
   window.addEventListener("hashchange", allmApplyHash);
   allmWords();
-  if(allmFromHash().on) allmApplyHash();
+  if(allmFromHash().on){ ALLM.arrive = true; allmApplyHash(); }
 }
 
 // One input per name the registry lists in `env`. A name in `env_plain` (an account id, a region) is a
@@ -1458,6 +1664,7 @@ async function load(){
       : "");
 
   if(!FILTERS) wireFilter(data); else FILTERS();
+  allmArrive();                    // a link into the models section waited for the cards above it to be drawn
 }
 
 // ---------------------------------------------------------------- what a card's buttons do

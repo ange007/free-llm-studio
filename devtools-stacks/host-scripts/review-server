@@ -24,6 +24,7 @@ No dependencies: stdlib http.server, one page, no build step. LAN only.
 import ast
 import base64
 import calendar
+import gzip
 import html
 import io
 import json
@@ -748,6 +749,7 @@ MIRROR = os.environ.get("LITELLM_MIRROR", "") or os.path.join(
     rigconf.get("PROJECTS_ROOT", "/mnt/mega"), rigconf.get("KIT_DIR", "free-llm"),
     "devtools-stacks", "litellm")
 DASH_TTL = 60
+GZIP_MIN_BYTES = 16384          # a JSON answer bigger than this is sent gzipped to a client that accepts it (`Handler._json`)
 
 
 def litellm_key():
@@ -1871,8 +1873,16 @@ class Handler(BaseHTTPRequestHandler):
         # The last guard on every answer: a secret this host holds (an upstream error that quotes its URL, a notice that carries one)
         # never leaves in clear, whatever built the payload.
         body = _scrub.mask_known(json.dumps(payload, ensure_ascii=False), known_secret_values()).encode()
+        # A big answer (the models table: ~235 KB of repeating small keys) crosses the wire as gzip to a client that asks for it (every browser):
+        # about a tenth of the bytes. A client that does not ask (urllib, curl) gets the plain body.
+        packed = len(body) > GZIP_MIN_BYTES and "gzip" in str(self.headers.get("Accept-Encoding") or "")
+        if packed:
+            body = gzip.compress(body, 5)
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -2066,8 +2076,8 @@ class Handler(BaseHTTPRequestHandler):
             body, status = provider_request_status(str((query.get("request") or [""])[0]))
             return self._json(body, status)
         if parts.path == "/api/dash/models":
-            # Every model of every provider as one table (rigcore.panel.allmodels): asked when the page's "Models" fold is opened,
-            # filtered, sorted and sliced by the query. Route wiring only.
+            # Every model as one compact row, a chip per provider that lists it (rigcore.panel.allmodels): asked once when the page's "Models" fold
+            # is opened (the page filters and sorts it); `?model=<k>` answers one model's rows at every provider (a chip's popover). Route wiring only.
             body, status = dash_all_models(query)
             return self._json(body, status)
         if parts.path == "/api/dash/notices":

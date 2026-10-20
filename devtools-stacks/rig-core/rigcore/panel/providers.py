@@ -801,7 +801,7 @@ def _aliases():
 def _build_all_models():
     """The whole models table (`rigcore.panel.allmodels.build_table`): every provider the registry knows that has models in the catalogue,
     each one `models.provider_models` (the join of catalogue, learned limits, plan lanes, health and written config) plus the names, tool
-    verdicts, latency, today's use and holds of the other mirrored files. Cached whole; each request only filters and slices it."""
+    verdicts, latency, today's use and holds of the other mirrored files, merged into one row per model. Cached whole; a request only reads it."""
     registry, why = _registry()
     if why:
         return {"error": "no registry: %s" % why}
@@ -813,7 +813,8 @@ def _build_all_models():
     catalogue = _mirror_json("model-catalog.json")
     plan = _mirror_json("plan-membership.json").get("providers") or {}
     states = _mirror_json("providers-state.json").get("providers") or {}
-    limits, health = _mirror_json("model-limits.json"), _mirror_json("health.json").get("routes")
+    limits, health_file = _mirror_json("model-limits.json"), _mirror_json("health.json")
+    health = health_file.get("routes")
     kinds, measured = _mirror_json("quota-state.json").get("kinds"), _mirror_json("measured-rating.json").get("models")
     deployments = _deployments()
     providers = []
@@ -833,20 +834,26 @@ def _build_all_models():
            "latency": (_mirror_json("reliability.json").get("_latency") or {}).get("deployments") or {},
            "usage_rows": {str(row.get("provider") or ""): row for row in usage.get("allowances") or []},
            "holds": _allowance.holds_of(usage, now), "required": (catalogue.get("policy") or {}).get("require_tool_calls") or [],
+           "index": _mirror_json("quality-index.json"),
+           # the gateway's own records of a refused route (`allmodels.refusal_of`): its probe, its health log and the verify in bench-big.json
+           "probe": _mirror_json("probe.json"), "health": health if isinstance(health, dict) else {}, "health_at": health_file.get("written"),
            "base_url": gateway + "/v1" if gateway else ""}
     return _all.build_table(providers, ctx, now)
 
 
 def dash_all_models(query=None):
-    """`GET /api/dash/models`: every model of every provider in one table, grouped by provider, with its rating, price, tool-call verdict,
-    limits and today's use against them, status now, latency, lanes and the name to send as `model` (`rigcore.panel.allmodels`; the
-    page's "Models" fold). `query` is the request's `parse_qs`: provider, cost, available, tools, alias, inuse, active, min_rating, sort,
-    limit, offset. Returns (payload, status). Built once a minute for all requests; fetched when the fold is opened and a group's
-    "more" is pressed, so hundreds of models cost the page nothing until they are asked for."""
+    """`GET /api/dash/models`: every model as one compact row (the merged rows of every provider that lists it, one chip per provider; see
+    `rigcore.panel.allmodels`), which the page's "Models" fold filters and sorts itself. With `?model=<k>` instead: that one model's
+    rows at every provider (what a chip's popover shows), fetched when a chip is looked at. `query` is the request's `parse_qs`.
+    Returns (payload, status). Built once a minute for all requests, fetched when the fold is opened."""
     built = _legacy_panel.cached("all_models", 60, _build_all_models)
     if built.get("error"):
         return {"ok": False, "error": built["error"]}, 500
-    return _all.page(built, _all.params_of(query)), 200
+    asked = ((query or {}).get("model") or [""])[0]
+    if not asked:
+        return _all.table(built), 200
+    one = _all.detail_of(built, asked)
+    return (one, 200) if one else ({"ok": False, "error": "no such model"}, 404)
 
 
 __all__ = ['allowance_of', 'dash_accounts', 'dash_all_models', 'dash_catalogue', 'dash_providers', 'last_chance_spend', 'lead_spend', 'provider_key', 'provider_key_block', 'provider_label', 'provider_request', 'provider_request_status', 'secret_names']
