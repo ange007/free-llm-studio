@@ -115,8 +115,8 @@ and `--yes`. The rollback commit deletes what the failed ship created; a deletio
 journal says that very ship created - or, with no journal, any file at all when the commit IS a rollback (its tree equals installed's) and
 installed never had the path - and only once it is gone from every host the table maps it to (still there: refused, with the list). A file
 the failed ship created as a NEW TARGET of an unchanged file is expected absent when the table of the commit being shipped does not map it.
-After the rollback is shipped `installed` contains the failed ship, so the feature branch must `git merge installed` before it ships again,
-and that merge reverts the feature: run `git revert <rollback sha>` right after it (--rollback prints the line).
+After the rollback is shipped `installed` contains the failed ship, so the feature branch must `git rebase installed` before it ships again,
+and that rebase drops the feature: run `git revert <rollback sha>` right after it (--rollback prints the line).
 
 Self-check (first thing, before any git or host is touched; exit 2, dry runs included): this file and rig/guard-committed must equal their
 blobs in HEAD of the checkout they live in, and that checkout must not be MEGA-synced - ship from a ship/* worktree under .claude/worktrees or
@@ -666,10 +666,22 @@ def ancestry_refusal(base_is_ancestor, installed_is_ancestor, base, installed, s
     for ok, ref, what in ((installed_is_ancestor, installed, "installed"), (base_is_ancestor, base, "the base")):
         if not ok:
             return ("%s (%s) is not an ancestor of %s: the commit was cut before a newer ship, and shipping it would put the older versions "
-                    "of those files back on the hosts. Merge `installed` into the branch first (git merge installed), test, ship the new head. "
-                    "If `installed` is a rollback commit (rig-ship --rollback), that merge reverts your feature: run `git revert <that commit>` right "
-                    "after it" % (what, ref[:8], sha[:8]))
+                    "of those files back on the hosts. Put the branch on top of `installed` first (git rebase installed), test, ship the new "
+                    "head. If `installed` is a rollback commit (rig-ship --rollback), the rebase drops your feature with it: re-apply it with "
+                    "`git revert <that commit>` right after" % (what, ref[:8], sha[:8]))
     return ""
+
+
+def merge_refusal(merges, base, sha):
+    """Why a commit must not be shipped because the line it adds holds merge commits, or ''. The installed line is one commit per change
+    (owner, 2026-10-20: the history was squashed per component, and from then on every change goes in as one commit). An agent's branch,
+    its review fixes and the operator's batching are squashed before a ship: `git merge --squash <branch>` then one `git commit` per change,
+    each "area: what changed and why". Pure: `merges` is `git rev-list --merges base..sha`."""
+    if not merges:
+        return ""
+    return ("%s..%s holds %d merge commit(s) (%s): the installed line takes one commit per change, never a merge. Squash it: from `installed`, "
+            "`git merge --squash <branch>` and one `git commit` per change (\"area: what changed and why\"), then ship that head"
+            % (base[:8], sha[:8], len(merges), ", ".join(m[:8] for m in merges[:3])))
 
 
 def resolve(path):
@@ -1714,6 +1726,7 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     installed = g.rev("installed")
     why = ancestry_refusal(g.run("merge-base", "--is-ancestor", base, sha, check=False).returncode == 0,
                            g.run("merge-base", "--is-ancestor", installed, sha, check=False).returncode == 0, base, installed, sha)
+    why = why or merge_refusal(g.run("rev-list", "--merges", "%s..%s" % (base, sha)).stdout.decode().split(), base, sha)
     if why:
         say("rig-ship %s..%s\n\nREFUSED - nothing was touched.\n  %s" % (base[:8], sha[:8], why))
         run.phase("plan", "refused", why=why)
@@ -2008,9 +2021,9 @@ def rollback(g, args, run):
         say("  none recorded")
     say("\nThen:\n  rig/rig-ship %s --from %s --dry-run\n  rig/rig-ship %s --from %s --yes" % (rb, failed, rb, failed))
     say("(an installer the failed ship ran - rigcore, modelplan - is run again from the rollback commit's tree, which is installed's)")
-    say("\nAfter the rollback is shipped `installed` is %s, which contains the failed ship, so rig-ship will ask the feature branch to `git merge installed` before it ships "
-        "again - and that merge brings in the rollback's reverts: the feature is silently GONE from the branch. Put it back right after the merge:\n"
-        "  git merge installed && git revert --no-edit %s" % (rb[:8], rb))
+    say("\nAfter the rollback is shipped `installed` is %s, which contains the failed ship, so rig-ship will ask the feature branch to `git rebase installed` before it ships "
+        "again - and that rebase brings in the rollback's reverts: the feature is silently GONE from the branch. Put it back right after the rebase:\n"
+        "  git rebase installed && git revert --no-edit %s" % (rb[:8], rb))
     run.note(rollback_commit=rb, failed=failed, installed=installed, created=[{"path": p, "host": h, "live": l} for p, h, l in gone],
              ship_command="rig/rig-ship %s --from %s --yes" % (rb, failed))
     run.phase("plan", "ok")

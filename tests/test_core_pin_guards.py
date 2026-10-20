@@ -27,7 +27,7 @@ OTHER = "d" * 40
 def test_the_ancestry_rule_names_what_is_missing_and_the_way_out():
     assert rs.ancestry_refusal(True, True, "b" * 40, "i" * 40, "c" * 40) == ""
     why = rs.ancestry_refusal(True, False, "b" * 40, "i" * 40, "c" * 40)
-    assert "installed (iiiiiiii) is not an ancestor of cccccccc" in why and "git merge installed" in why and "older versions" in why
+    assert "installed (iiiiiiii) is not an ancestor of cccccccc" in why and "git rebase installed" in why and "older versions" in why
     assert "the base (bbbbbbbb)" in rs.ancestry_refusal(False, True, "b" * 40, "i" * 40, "c" * 40)
 
 
@@ -57,7 +57,7 @@ def test_a_commit_that_does_not_contain_installed_is_refused_before_any_host_is_
     # run_main fails the test when a host is asked (live_md5s, live_core_pin) or record() is called; Transport is never used either
     rc = run_main(monkeypatch, git, argv)
     out = capsys.readouterr().out
-    assert rc == 2 and "REFUSED - nothing was touched" in out and "git merge installed" in out and "PLAN" not in out
+    assert rc == 2 and "REFUSED - nothing was touched" in out and "git rebase installed" in out and "PLAN" not in out
     assert git.asked and all(a[:2] == ("merge-base", "--is-ancestor") for a in git.asked)
 
 
@@ -83,7 +83,7 @@ def test_a_commit_that_contains_installed_goes_on_to_the_plan(monkeypatch, capsy
 
 
 @GIT
-def test_end_to_end_a_branch_cut_before_a_newer_ship_is_refused_until_installed_is_merged_in(tmp_path, monkeypatch, capsys):
+def test_end_to_end_a_branch_cut_before_a_newer_ship_is_refused_until_it_is_rebased_on_installed(tmp_path, monkeypatch, capsys):
     repo = str(tmp_path / "rig")
     env = dict(os.environ, HOME=str(tmp_path), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="t",
                GIT_AUTHOR_EMAIL="t@localhost", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@localhost")
@@ -114,10 +114,10 @@ def test_end_to_end_a_branch_cut_before_a_newer_ship_is_refused_until_installed_
     monkeypatch.setattr(rs, "live_md5s", lambda *a, **k: pytest.fail("a host was asked"))
     assert rs.main([feature, "--dry-run"]) == 2
     out = capsys.readouterr().out
-    assert "installed (%s) is not an ancestor of %s" % (fix[:8], feature[:8]) in out and "git merge installed" in out
-    git("merge", "-q", "--no-edit", "installed")
-    merged = git("rev-parse", "HEAD")
-    assert rs.main([merged, "--dry-run"]) == 0                    # a docs-only batch: nothing to put on a host, and no ancestry complaint
+    assert "installed (%s) is not an ancestor of %s" % (fix[:8], feature[:8]) in out and "git rebase installed" in out
+    git("rebase", "-q", "installed")                            # the hint: put the branch on top of installed, no merge commit
+    rebased = git("rev-parse", "HEAD")
+    assert rs.main([rebased, "--dry-run"]) == 0                    # a docs-only batch: nothing to put on a host, and no ancestry complaint
     assert "not an ancestor" not in capsys.readouterr().out
     assert git("rev-parse", "installed") == fix                   # a dry run moves nothing
 

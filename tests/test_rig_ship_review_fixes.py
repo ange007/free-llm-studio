@@ -247,10 +247,10 @@ def test_the_merge_of_installed_after_a_rollback_reverts_the_feature_and_the_pri
     assert run_main(monkeypatch, rs.Git(str(repo)), ["--rollback", f2], state_dir=tmp_path / "state") == 0
     out = capsys.readouterr().out
     rb = out.split("rollback commit: ")[1].split()[0]
-    assert "git merge installed && git revert --no-edit %s" % rb in out and "silently GONE" in out
+    assert "git rebase installed && git revert --no-edit %s" % rb in out and "silently GONE" in out
     feature_tree = _g(repo, "rev-parse", f2 + "^{tree}")
     _g(repo, "branch", "-f", "installed", rb)                                                    # the rollback was shipped: installed is the rollback commit
-    _g(repo, "merge", "-q", "--no-edit", "installed")                                            # what ancestry_refusal asks the feature branch for
+    _g(repo, "rebase", "-q", "installed")                                                           # what ancestry_refusal asks the feature branch for
     assert _g(repo, "rev-parse", "HEAD^{tree}") == _g(repo, "rev-parse", inst + "^{tree}")        # the feature is gone from the branch...
     _g(repo, "revert", "--no-edit", rb)
     assert _g(repo, "rev-parse", "HEAD^{tree}") == feature_tree                                  # ...and the revert puts it back
@@ -258,7 +258,7 @@ def test_the_merge_of_installed_after_a_rollback_reverts_the_feature_and_the_pri
 
 def test_the_ancestry_refusal_names_the_revert_too():
     why = rs.ancestry_refusal(True, False, "b" * 40, "i" * 40, "c" * 40)
-    assert "git merge installed" in why and "rollback commit" in why and "git revert" in why
+    assert "git rebase installed" in why and "rollback commit" in why and "git revert" in why
 
 
 # ---- 6. a failed daemon-reload fails the ship; the write rollback's result is printed ---------------------------------------------------------------

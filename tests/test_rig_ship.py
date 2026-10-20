@@ -400,6 +400,8 @@ class FakeGit:
     def run(self, *args, check=True, input=None):
         if args[0] == "ls-tree":
             return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+        if args[0] == "rev-list":                       # `--merges base..sha`: the merge commits the line adds (none unless a test says so)
+            return types.SimpleNamespace(returncode=0, stdout="\n".join(getattr(self, "merges", ())).encode(), stderr=b"")
         assert args[0] == "merge-base", args
         return types.SimpleNamespace(returncode=0 if self._ancestor else 1, stdout=b"", stderr=b"")
 
@@ -503,7 +505,22 @@ def test_a_batch_with_nothing_to_ship_still_records_after_the_ancestry_check(mon
 def test_a_record_only_batch_is_refused_when_installed_is_not_an_ancestor(monkeypatch, capsys):
     rc = run_main(monkeypatch, FakeGit([], {}, ancestor=False), ["NEW", "--yes"])      # record() would fail the test
     out = capsys.readouterr().out
-    assert rc == 2 and "not an ancestor" in out and "git merge installed" in out and "nothing was touched" in out
+    assert rc == 2 and "not an ancestor" in out and "git rebase installed" in out and "nothing was touched" in out
+
+
+def test_a_line_with_a_merge_commit_is_refused_and_the_refusal_says_how_to_squash(monkeypatch, capsys):
+    # owner, 2026-10-20: the installed line is one commit per change - a merge commit in base..sha is refused before anything is read.
+    git = FakeGit([], {})
+    git.merges = ("m" * 40, "n" * 40)
+    rc = run_main(monkeypatch, git, ["NEW", "--yes"])                                # record() would fail the test
+    out = capsys.readouterr().out
+    assert rc == 2 and "2 merge commit(s) (mmmmmmmm, nnnnnnnn)" in out and "git merge --squash" in out and "nothing was touched" in out
+
+
+def test_the_merge_rule_is_pure_and_quiet_for_a_line_without_merges():
+    assert rs.merge_refusal([], "b" * 40, "c" * 40) == ""
+    why = rs.merge_refusal(["m" * 40], "b" * 40, "c" * 40)
+    assert why.startswith("bbbbbbbb..cccccccc holds 1 merge commit(s) (mmmmmmmm)") and "one commit per change" in why
 
 
 def test_a_record_only_dry_run_moves_nothing_and_without_yes_off_a_terminal_it_refuses(monkeypatch, capsys):

@@ -380,6 +380,19 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `git branch -f installed HEAD`. rig-ops `deploy_parity` compares against the stale `main` checkout, so its "differ"
   results say nothing about what is installed: compare against `installed`. The branch exists (checked 2026-10-14).
 
+### One commit per change; the history before 2026-10-20 is archived
+- Rule: the installed line takes one commit per change, never a merge commit. An agent's branch (its steps, review fixes,
+  retries) is squashed before a ship: from `installed`, `git merge --squash <branch>`, then one `git commit` per change,
+  each "area: what changed and why". A task file goes in the commit of its change, or one commit per batch. rig-ship
+  refuses a shipped range that holds a merge commit (`merge_refusal`); a stale branch is rebased on `installed`, not merged.
+- Why: owner, 2026-10-20: «хотілось би зробити повний сквош + надалі чисто, щоб в нас на кожну маленьку зміну не робився
+  коміт». 1838 commits in 30 days (135 "Merge … into ship/X", 183 task-filing commits, 505 one-file agent steps) made
+  the history unreadable.
+- History: on 2026-10-20 the line was rebuilt as 14 per-component commits with the identical tree (`5724987`). Everything
+  before is kept: tag `archive/pre-squash` (the old installed tip), `archive/*` tags for branches with work outside it, and
+  `refs/archive/agents/*` for 193 agent branches, all on the 105 mirror and in CT 109's test repo (tier tests read old
+  commits as fixtures). Task evidence that cites an old sha carries the commit's subject next to it.
+
 ### Git mirrors
 - Rule: MEGA syncs project files but excludes `.git` (`-dnG:.git` in `.megaignore`), so git history travels only
   through the bare mirrors on the app host, `/srv/git/<project>.git`.
@@ -500,7 +513,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   pins (lines `commit <sha>` and `tree <sha>`); until then that check does nothing. When core/ files ship, the pinned
   core commit is written to `/etc/litellm/CORE_PIN` on 104 and read back in VERIFY.
   Refused before any host is read or written (dry runs too): a commit that does not contain `installed` (nor its `--from`
-  base) - a branch cut before a newer ship would put the older files back, so `git merge installed` into it first; a commit
+  base) - a branch cut before a newer ship would put the older files back, so `git rebase installed` into it first; a commit
   with `core/` and no `core.pin` (a rollback removes both and passes); a `core.pin` whose commit is not in the core
   checkout (`$CORE_PIN_REPO`, else `~/Domains/free-llm-core`), whose tree there is not the tree it names, or which is not
   on that checkout's `origin/main`. `--allow-unmerged-core` waives the last test, and the whole core check when there is no
@@ -564,9 +577,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
        unchanged file (a table row it added) is expected absent too, because the table of the rollback commit does not map it. The record
        step then moves `installed` to the rollback commit, whose tree is the old `installed`.
     4. **Shipping the feature again.** `installed` is now the rollback commit, which contains the failed ship, so rig-ship will ask the
-       feature branch for `git merge installed` - and that merge brings in the rollback's reverts: the feature is silently gone from the
-       branch. Right after the merge run `git revert --no-edit <rollback sha>` (`--rollback` prints both lines); the revert puts the feature
-       back on top of the merge, and the branch ships as an ordinary change.
+       feature branch for `git rebase installed` - and that rebase brings in the rollback's reverts: the feature is silently gone from the
+       branch. Right after the rebase run `git revert --no-edit <rollback sha>` (`--rollback` prints both lines); the revert puts the feature
+       back on top of the rebase, and the branch ships as an ordinary change.
     A failed ship from before the journal existed has no created-files list in `--rollback`'s output (the commit still accepts the deletions
     as above): compare `rig/rig-ship --parity` after the rollback.
   - **Rollback date.** The write script prints `STAMP <yyyymmdd>` (the host's date naming its `.bak-<date>-<sha8>` backups) and a
