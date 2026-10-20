@@ -52,7 +52,7 @@ def test_a_balance_under_the_cheapest_call_holds_until_the_refill_and_the_first_
     world.run(balance(0.4), now=NOON)
     window = credits_of(world)
     assert (window["available"], window["cheapest"], window["read_at"]) == (0.4, 0.5, NOON)
-    until, _why, free_only = qs_module().spent(world.rows()["mcube"], NOON)
+    until, _why, free_only = qs_module().spent(world.rows()["mcube"], NOON)[:3]
     assert until == NEXT_MIDNIGHT and not free_only                     # the refill clock, not RECHECK_HOURS
     assert "plain" not in world.rows()                                  # a plain provider has no credits window at all
     world.run(balance(0.5), now=NOON + 60)                              # the first reading that affords a call
