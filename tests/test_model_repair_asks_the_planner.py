@@ -35,6 +35,10 @@ class World:
                 raise AssertionError("model-repair must never write the policy")
 
             @staticmethod
+            def serving_path(path=None):
+                return path
+
+            @staticmethod
             def copy_config(*a, **k):
                 pass
 
@@ -44,7 +48,7 @@ class World:
 
         class Probe:
             @staticmethod
-            def store_key_of(route):
+            def store_key_served(route, lane=None, path=None):
                 return "basket|" + route.split("/")[-1] if route else None
 
             @staticmethod
