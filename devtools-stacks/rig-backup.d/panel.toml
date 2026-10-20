@@ -1,0 +1,109 @@
+# The review panel and the rig's own state on the devtools host (109): the panel's record, the owner's settings
+# (/var/lib/rig/settings.json), the dispatcher and overseer state, the panel's TLS key and the units and scripts that
+# have no source in the repo (task rig-host-2026-10-05-devtools-has-eleven-units-and-ten-scripts-in-no-repo).
+schema = 1
+component = "panel"
+description = "review-server, rig-autodispatch, overseer and watcher state, panel TLS key, repo-less units and scripts"
+
+[[path]]
+path = "/var/lib/review-server"
+exclude = ["*.bak*", "*.lock", "settings.json.theme-reset-*", "panel-token", "rig-api-token", "room-keys-token"]
+
+[[path]]
+path = "/var/lib/review-server"
+include = ["panel-token", "rig-api-token", "room-keys-token"]
+class = "secret"
+
+[[path]]
+path = "/etc/ssl/review-panel"          # panel.key, panel.crt, homelab-ca.crt: without them there is no operator port 8100
+class = "secret"
+
+[[path]]
+path = "/var/lib/rig"
+[[path]]
+path = "/var/lib/rig-autodispatch"
+exclude = ["*.bak*"]
+[[path]]
+path = "/var/lib/rig-overseer"
+[[path]]
+path = "/var/lib/rig-stale-holds"
+[[path]]
+path = "/var/lib/canvas-watch"
+[[path]]
+path = "/var/lib/model-watch"
+[[path]]
+path = "/var/lib/sk-worktree-rooms"
+[[path]]
+path = "/var/lib/stack-update"
+[[path]]
+path = "/var/lib/shared-checkout-write-watch"
+[[path]]
+path = "/var/lib/site-watch.json"
+[[path]]
+path = "/var/lib/oh-monitor-seen.json"
+[[path]]
+path = "/etc/rig.conf"
+[[path]]
+path = "/etc/litellm"                   # the model tools that run here keep their own small state beside the gateway's names
+exclude = ["*.bak*", ".env"]
+[[path]]
+path = "/etc/litellm/.env"
+class = "secret"
+
+[[path]]
+path = "/etc/systemd/system"            # includes the 18 rig-onfailure.conf drop-ins and the units no repo holds
+exclude = ["*.bak*", "*.new"]
+
+# Scripts that run on 109 and exist in no repo yet. When they are in the repo, delete these entries.
+[[path]]
+path = "/usr/local/bin/bridge-apply"
+[[path]]
+path = "/usr/local/bin/container-limits"
+[[path]]
+path = "/usr/local/bin/kit-export"
+[[path]]
+path = "/usr/local/bin/oh-context-meter"
+[[path]]
+path = "/usr/local/bin/pilot-room-flag"
+[[path]]
+path = "/usr/local/bin/plan-coverage"
+[[path]]
+path = "/usr/local/bin/project-notes-publish"
+[[path]]
+path = "/usr/local/bin/rig-mirror-drift"
+[[path]]
+path = "/usr/local/bin/state-backup"
+[[path]]
+path = "/usr/local/bin/task-forge"
+
+[[ignore]]
+path = "/etc/openhands"
+reason = "installed by oh-provision from devtools-stacks/etc-openhands"
+[[ignore]]
+path = "/var/lib/docker"
+reason = "images and layers: re-pulled"
+[[ignore]]
+path = "/var/lib/containerd"
+reason = "image store (27 GB): re-pulled"
+[[ignore]]
+path = "/var/lib/rig-slots"
+reason = "test slots: rebuilt from the repo"
+[[ignore]]
+path = "/var/lib/rig-cache"
+reason = "test caches"
+[[ignore]]
+path = "/var/lib/rig-backup"
+reason = "this tool's own staging, cache and records"
+[[ignore]]
+path = "/var/lib/rig-notify"
+reason = "kept by the notify component"
+[[ignore]]
+path = "/root/shadow-git"
+reason = "864 MB of snapshots over time of the project trees; history, the owner chose not to back it up (design review section 1)"
+[[ignore]]
+path = "/root/env-backups"
+reason = "world-readable copies of the user projects' .env files; the originals are on the app host"
+
+[restore]
+start = [["systemctl", "restart", "review-server"]]
+check = [["curl", "-fsS", "http://127.0.0.1:8099/api/now"]]

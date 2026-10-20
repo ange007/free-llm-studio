@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Say when a shared checkout was written while a room with its own worktree was running.
+
+The safety net under `deny-shared-checkout-writes.py`. That guard refuses the write inside the canvas;
+this one asks, afterwards and from outside, whether one got through anyway - by a route the guard does
+not see, from a room created before the guard existed, or because the guard itself broke.
+
+Measured 2026-09-21, and the reason this exists: room `ec726fc7` (project `vicus`) ran with
+`worktree: true` and a correct working directory, and wrote eight files into
+`/opt/data/cloud/mega/Domains/vicus` as well - the checkout `vicus-app-1` serves `/app` from. Nothing
+noticed. It was found by hand, hours later, because a test failed in a way that pointed at the wrong
+file. The eight files were plainly visible the whole time: `git status` in that checkout listed them
+with today's mtime while every other one of its 92 entries dated from 2026-09-05 to 09-15.
+
+So the question is cheap to ask, and this asks it the same way the investigation did:
+
+  * `git status --porcelain -uall` in the shared checkout - not a raw mtime walk. That filter is the
+    whole difference between a usable watchdog and one nobody reads: `.gitignore` already excludes
+    `node_modules`, `vendor`, `storage`, build output; and a file whose bytes were merely rewritten
+    identically (MEGA sync, `touch`) does not appear at all. Measured on this rig, a 36-hour mtime walk
+    of `kontrl` found 801 files and `git status` found 10.
+  * of those, only the ones whose mtime falls inside a room's run,
+  * and only for a room that had a **worktree of its own** for that same project - a room working
+    directly in the checkout is doing what it was asked to.
+
+It also asks the one question that needs no room's window: `git diff --cached --quiet HEAD` in each project's canonical checkout. An
+index that differs from HEAD is never legitimate - a room's `git checkout` was cut short by the reference-transaction guard
+(2026-10-14, kontrl: the files and index had switched, stale files stayed staged) - so that is an urgent notice naming the last
+room seen writing there, (rig-autodispatch asks the same question itself
+every pass and holds the project while the answer is yes; it notifies nobody). The tree is never reset: which copy is the good one is a person's call.
+
+It reports and never touches a file. Deleting one would be guessing which copy is the good one, and the
+one time this happened the answer took a `cmp` against the room's branch to establish. So the message
+says which room, which files, and whether the room's own tree holds the same path - identical bytes
+there mean the work is safe on the branch and the stray copy is the one to drop; different bytes mean
+somebody has to look.
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")          # appended: a checkout's own rigcore (the tests') wins over the install
+try:
+    import rigconf                                    # /etc/rig.conf: where this rig keeps its projects
+except Exception:                                     # noqa: BLE001 - a missing config is not a crash
+    rigconf = None
+ROOT = (rigconf.get("PROJECTS_ROOT", "/mnt/mega") if rigconf else None) or "/mnt/mega"
+PANEL = os.environ.get("PANEL_URL", "http://127.0.0.1:8099")
+PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
+NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+# `rig-notify` reads its Telegram credentials from `LITELLM_ENV`, default `/etc/litellm/.env` - which is
+# the gateway host's path and does not exist on this one (measured: /etc/litellm holds only bench.json and
+# probe.json here). On the devtools host the same two values live in the bridge's env file, so the
+# override it already documents is pointed at them rather than a second copy of the credentials being
+# made. Without this every call from here returns 1 and nobody is told anything.
+NOTIFY_ENV = os.environ.get("LITELLM_ENV", "")
+BRIDGE_ENV = "/opt/stacks/oh-telegram/.env"
+STATE = os.environ.get("SHARED_WRITE_STATE", "/var/lib/shared-checkout-write-watch/state.json")
+# The canvas calls the projects root /workspace; the panel reports a room's directory in that spelling.
+CANVAS_ROOT = "/workspace"
+
+# How far back to look at all. A room's own window is what actually decides a hit; this only keeps the
+# scan cheap and stops a months-old edit being re-reported after a state file is lost.
+LOOKBACK_H = float(os.environ.get("SHARED_WRITE_LOOKBACK_H", "48"))
+# A room's clock and the file's are not the same clock (NFS, and the panel's `updated` lags its last
+# action). Minutes, not seconds, so a write at the very edge of a run is still attributed to it.
+SLACK_S = float(os.environ.get("SHARED_WRITE_SLACK_S", "600"))
+
+# Paths a machine on this rig writes into a checkout as a matter of course. Everything here was seen
+# during calibration and none of it can come from a room's file editor.
+NOISE_PREFIXES = (".debris/", ".scratch/", "storage/", "bootstrap/cache/", ".phpunit.cache/",
+                  "public/build/", "public/hot", "playwright-report/", "test-results/",
+                  "tests/e2e/screenshots/", "measurements/", "devtools-stacks/litellm/",
+                  "node_modules/", "vendor/", ".openhands/")
+NOISE_SUFFIXES = (".log", ".lock", "PROJECT-MAP.md")
+
+MAX_LISTED = 15                                       # a message nobody reads is the same as no message
+
+
+def say(text):
+    print(text)
+    sys.stdout.flush()
+
+
+def panel_headers():
+    headers = {"Accept": "application/json"}
+    try:
+        token = io.open(PANEL_TOKEN_FILE, encoding="utf-8").read().strip()
+    except OSError:
+        token = ""
+    if token:
+        headers["X-Panel-Token"] = token
+    return headers
+
+
+def rooms():
+    """The panel's room list: who was running, on what, in what directory, and when."""
+    request = urllib.request.Request(PANEL + "/api/dash/rooms", headers=panel_headers())
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            got = json.loads(response.read().decode() or "{}")
+    except (urllib.error.URLError, ValueError, OSError) as error:
+        say("  [!!] the panel did not answer (%s) - nothing can be cross-referenced" % str(error)[:120])
+        return None
+    return [r for r in (got.get("rows") or []) if isinstance(r, dict)]
+
+
+def when(text):
+    """An ISO timestamp from the panel as epoch seconds, or 0."""
+    text = str(text or "").strip().replace("Z", "+00:00")
+    if not text:
+        return 0.0
+    try:
+        import datetime
+        return datetime.datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def dirty(checkout):
+    """{relative path: mtime} for everything git says differs from the index, untracked included."""
+    if not os.path.isdir(os.path.join(checkout, ".git")) and not os.path.exists(os.path.join(checkout, ".git")):
+        return {}
+    try:
+        done = subprocess.run(["git", "-c", "safe.directory=*", "-C", checkout,
+                               "status", "--porcelain", "-uall"],
+                              capture_output=True, text=True, timeout=300)
+    except Exception as error:                        # noqa: BLE001
+        say("  [!!] git status failed in %s: %s" % (checkout, str(error)[:120]))
+        return {}
+    out = {}
+    for line in done.stdout.splitlines():
+        rel = line[3:].strip()
+        if not rel:
+            continue
+        if " -> " in rel:                             # a rename: the destination is the written file
+            rel = rel.split(" -> ", 1)[1]
+        rel = rel.strip('"')
+        if rel.startswith(NOISE_PREFIXES) or rel.endswith(NOISE_SUFFIXES):
+            continue
+        try:
+            out[rel] = os.path.getmtime(os.path.join(checkout, rel))
+        except OSError:
+            continue
+    return out
+
+
+def same_bytes(one, two):
+    try:
+        if os.path.getsize(one) != os.path.getsize(two):
+            return False
+        with open(one, "rb") as a, open(two, "rb") as b:
+            return a.read() == b.read()
+    except OSError:
+        return None
+
+
+def local(workdir):
+    """A room's directory as this host spells it. The panel reports the canvas's `/workspace/...`."""
+    workdir = str(workdir or "")
+    if workdir.startswith(CANVAS_ROOT + "/"):
+        return os.path.join(ROOT, workdir[len(CANVAS_ROOT) + 1:])
+    return workdir
+
+
+def read_state():
+    try:
+        got = json.load(io.open(STATE, encoding="utf-8"))
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(state):
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        with io.open(STATE + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(state))
+        os.replace(STATE + ".tmp", STATE)
+    except OSError as error:
+        say("  [!!] could not keep state (%s) - the next run may repeat itself" % str(error)[:120])
+
+
+def tell(text, urgent):
+    argv = [NOTIFY] + (["--urgent"] if urgent else []) + [text]
+    env = dict(os.environ)
+    if not NOTIFY_ENV and not os.path.exists("/etc/litellm/.env") and os.path.exists(BRIDGE_ENV):
+        env["LITELLM_ENV"] = BRIDGE_ENV
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=60, env=env)
+        if done.returncode:
+            # rig-notify explains itself on stdout, not stderr. Measured 2026-09-21: on this host
+            # `TG_ALLOWED_CHATS` is empty, so every guard here is talking to nobody - and without
+            # quoting what it said, this one would look like it had reported something.
+            why = ((done.stdout or "") + (done.stderr or "")).strip().replace("\n", " ")
+            say("  [!!] rig-notify exit %d: %s" % (done.returncode, why[:300] or "(said nothing)"))
+        return done.returncode == 0
+    except Exception as error:                        # noqa: BLE001
+        say("  [!!] could not tell anyone: %s" % str(error)[:160])
+        return False
+
+
+def index_differs(checkout):
+    """True when the canonical checkout's index differs from HEAD (`git diff --cached --quiet HEAD` exits 1), False when it equals it,
+    None when git could not say (not a repository, no commit): unknown holds nothing."""
+    if not os.path.exists(os.path.join(checkout, ".git")):
+        return None
+    try:
+        done = subprocess.run(["git", "-c", "safe.directory=*", "-C", checkout, "diff", "--cached", "--quiet", "HEAD"],
+                              capture_output=True, text=True, timeout=120)
+    except Exception as error:                        # noqa: BLE001
+        say("  [!!] git diff --cached failed in %s: %s" % (checkout, str(error)[:120]))
+        return None
+    return True if done.returncode == 1 else False if done.returncode == 0 else None
+
+
+def staged_paths(checkout):
+    done = subprocess.run(["git", "-c", "safe.directory=*", "-C", checkout, "diff", "--cached", "--name-only", "HEAD"],
+                          capture_output=True, text=True, timeout=120)
+    return [ln for ln in done.stdout.splitlines() if ln.strip()]
+
+
+def last_writer(rows, project, checkout):
+    """The room most likely to have written the staged files: one of `project`'s rooms with a worktree whose run window holds the
+    index's mtime, else the most recently updated one. None when the panel names none."""
+    mine = [r for r in rows if str(r.get("project") or "") == project and r.get("worktree")]
+    if not mine:
+        return None
+    try:
+        at = os.path.getmtime(os.path.join(checkout, ".git", "index"))
+    except OSError:
+        at = 0.0
+
+    def last(room):
+        return max(when(room.get("updated")), when(room.get("created")))
+    inside = [r for r in mine if at and when(r.get("created")) - SLACK_S <= at <= last(r) + SLACK_S]
+    return max(inside or mine, key=last)
+
+
+def watch_canonical_index(rows, state, dry):
+    """Every project a room worked in the lookback window, plus every project with an open episode: if its canonical index differs from
+    HEAD, say so urgently once per episode (naming the last room seen writing there); if it equals HEAD and an episode is open,
+    close it. The dispatcher holds the project by itself. Returns the number of projects told. Never resets anything."""
+    seen = state.setdefault("canon_dirty", {})
+    projects = set(str(r["project"]) for r in rows if r.get("project")) | set(seen)
+    told = 0
+    for project in sorted(projects):
+        checkout = os.path.join(ROOT, project)
+        if not os.path.isdir(checkout):
+            continue
+        differs = index_differs(checkout)
+        if differs is False:
+            if seen.pop(project, None) is not None and not dry:
+                say("  %-24s canonical index equals HEAD again" % project)
+            continue
+        if differs is not True:
+            continue
+        files = staged_paths(checkout)
+        room = last_writer(rows, project, checkout)
+        cid = str((room or {}).get("cid") or (room or {}).get("room_id") or "")
+        say("  [!!] %-24s canonical index differs from HEAD (%d staged file(s)); last room seen writing: %s"
+            % (project, len(files), cid[:8] or "none found"))
+        if dry:
+            say("       --dry-run: would notify (urgent) about %s" % project)
+            continue
+        if project in seen:
+            continue
+        text = ("The canonical tree of %s has STAGED changes that HEAD does not.\n\n"
+                "`git diff --cached HEAD` in %s is not empty, which is never legitimate: a checkout was cut short and left stale "
+                "files staged. The last room seen writing there is %s (%s). First staged paths:\n%s\n\n"
+                "New rooms in %s are held until the index equals HEAD again. Nothing was reset: look at the diff first, then "
+                "`git -C %s reset` (the working files stay) or restore the right branch yourself."
+                % (project, checkout, cid[:8] or "unknown", str((room or {}).get("status") or "?"),
+                   "\n".join("  " + f for f in files[:MAX_LISTED]) or "  (unreadable)", project, checkout))
+        if tell(text, urgent=True):
+            seen[project] = time.time()
+            told += 1
+    return told
+
+
+def main():
+    dry = "--dry-run" in sys.argv
+    found = rooms()
+    state = read_state()
+    watch_canonical_index(found or [], state, dry)         # before the room-window work, which returns early when no room is recent
+    if not dry:
+        write_state(state)
+    if found is None:
+        return 1
+
+    now = time.time()
+    watched = [r for r in found
+               if r.get("worktree") and r.get("project") and r.get("workdir")
+               and max(when(r.get("updated")), when(r.get("created"))) > now - LOOKBACK_H * 3600]
+    say("rooms with a worktree in the last %.0fh: %d" % (LOOKBACK_H, len(watched)))
+    if not watched:
+        return 0
+    state = read_state()
+
+    checkouts = {}
+    for room in watched:
+        project = str(room["project"])
+        if project not in checkouts:
+            path = os.path.join(ROOT, project)
+            checkouts[project] = dirty(path) if os.path.isdir(path) else {}
+            say("  %-24s %d changed files in the shared checkout" % (project, len(checkouts[project])))
+
+    seen = state.setdefault("reported", {})
+    told = 0
+
+    for room in watched:
+        cid = str(room.get("cid") or room.get("room_id") or "")
+        project = str(room["project"])
+        shared = os.path.join(ROOT, project)
+        tree = local(room.get("workdir"))
+        running = str(room.get("status") or "") == "running"
+        start = when(room.get("created")) - SLACK_S
+        stop = (now if running else when(room.get("updated"))) + SLACK_S
+        if not start or stop <= start:
+            continue
+
+        hits = sorted(rel for rel, mtime in checkouts[project].items() if start <= mtime <= stop)
+        fresh = [rel for rel in hits if seen.get("%s|%s" % (cid, rel)) is None]
+        if not hits:
+            continue
+
+        say("  [!!] %s (%s, %s) - %d file(s) in %s modified inside its run, %d new"
+            % (cid[:8], project, "running" if running else str(room.get("status")), len(hits), shared,
+               len(fresh)))
+
+        lines = []
+        echoed = 0
+        for rel in hits[:MAX_LISTED]:
+            mine = os.path.join(tree, rel)
+            mark = "not in its own tree"
+            if os.path.exists(mine):
+                identical = same_bytes(os.path.join(shared, rel), mine)
+                mark = ("identical to its own copy" if identical
+                        else "differs from its own copy" if identical is False else "unreadable")
+                echoed += bool(identical)
+            lines.append("  %s  (%s)" % (rel, mark))
+            say("       %s  (%s)" % (rel, mark))
+        if len(hits) > MAX_LISTED:
+            lines.append("  ... and %d more" % (len(hits) - MAX_LISTED))
+
+        if not fresh:
+            say("       already reported - saying nothing again")
+            continue
+
+        text = (
+            "A room wrote into a SHARED checkout.\n\n"
+            "Room %s (%s) has its own worktree at %s, and %d file(s) in %s - the tree the live "
+            "containers serve - were modified inside its run%s.\n\n%s\n\n"
+            "%d of them are byte-identical to the room's own copy, which is the signature of the same "
+            "work being saved twice. Nothing has been touched: check the branch first, then decide. "
+            "The room is %s."
+            % (cid[:8], project, tree, len(hits), shared,
+               " (still running)" if running else "",
+               "\n".join(lines), echoed, "still running" if running else str(room.get("status"))))
+
+        if dry:
+            say("       --dry-run: would notify%s" % (" (urgent)" if running else ""))
+        elif tell(text, urgent=running):
+            told += 1
+            for rel in fresh:
+                seen["%s|%s" % (cid, rel)] = now
+
+    for key, stamp in list(seen.items()):
+        if now - float(stamp or 0) > LOOKBACK_H * 3600 * 2:
+            seen.pop(key, None)
+    if not dry:
+        write_state(state)
+    say("reported: %d" % told)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

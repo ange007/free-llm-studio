@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly bound on the app host root disk (test slots, docker build cache)
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

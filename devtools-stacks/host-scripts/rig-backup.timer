@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly state backup, before the 03:30 vzdump jobs
+
+[Timer]
+OnCalendar=*-*-* 02:40
+# a stable per-machine offset inside 20 minutes: five hosts do not hit the repository host together
+RandomizedDelaySec=20min
+FixedRandomDelay=true
+Persistent=true
+
+[Install]
+WantedBy=timers.target

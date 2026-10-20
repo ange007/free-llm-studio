@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Fill this host's own address into the `self-infrastructure` skill, on the host, at apply time.
+
+Why this exists (`rig-host-29-a-fresh-rig-inherits-this-rigs-addresses.md`)
+---------------------------------------------------------------------------
+`self-infrastructure/SKILL.md` is prompt text: it is injected into the agent's context and the model
+has no way to notice that a value in it is stale. It carried a table of one rig's machines - `LXC 109
+devtools (192.168.1.232)` headed "your own host" - and `oh-provision`'s `copy_dir` puts it byte-identical
+onto every rig. Measured on LXC 122, whose own address was 192.168.1.248 and which had no container 109
+at all: the agent was told its own host was a machine it was not, with an id it could not use.
+
+Two passes have already made that table honest - it is labelled an example, an HTML comment says so, and
+a paragraph above it tells the agent to read `/etc/rig.conf` and cross-check ids with
+`get_containers`/`get_vms` first. What none of that does is answer the question. The file stopped
+asserting *another* rig's address and named no address at all, and "go and look it up" spends the
+agent's first tool calls on a fact the host already knows.
+
+So this fills it in, the same way `oh-suffix-patch.py` fills `{{DEFAULT_LANG_CLAUSE}}` from
+`/etc/rig.conf` on every push rather than baking a language into the file on disk (`rig-i18n-28`): the
+rig's own answers, read fresh, on the host they are true of.
+
+How it stays idempotent across `copy_dir`
+------------------------------------------
+Not a `.tmpl` beside the file, because `oh-provision` step 4 overwrites the skills tree from the mirror
+on *every* run and a template left behind would go stale without saying so. Instead the file carries a
+marker pair, and everything between the markers is regenerated:
+
+    <!-- rig-topology:begin -->   ... generated ...   <!-- rig-topology:end -->
+
+The mirror's copy ships with an unrendered note between them, so a host that has never run this still
+reads as "nobody has told me, go and look" rather than as somebody else's address. Re-running against
+an already-rendered file re-derives the same block and writes nothing: there is no timestamp in the
+output, on purpose, so a second run on an unchanged host is a byte-for-byte no-op.
+
+What goes in, and what deliberately does not
+---------------------------------------------
+In: this host's routable address and hostname, and the `/etc/rig.conf` values that name a service -
+`LITELLM_URL`, `SK_MCP_URL`, `WEBSEARCH_MCP_URL`, `PROJECTS_ROOT`, `APP_HOST_PROJECTS_ROOT`, `APPHOST`.
+A variable this rig has not recorded is reported as not recorded, never defaulted: the whole point of
+the finding is that a default here is another rig's machine.
+
+Not in: this container's own LXC/VM id. A Proxmox guest is not told its own id by anything inside it,
+and a guessed id in prompt text is exactly the failure being fixed. The rendered block says so and
+points at the address, which `get_containers` can be matched against.
+
+    oh-topology-skill                 write it (what `oh-apply-config` does)
+    oh-topology-skill --dry-run       show the block, change nothing
+    oh-topology-skill --dry-run PATH  ... for a SKILL.md somewhere else
+"""
+import io
+import os
+import socket
+import sys
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+
+BEGIN = "<!-- rig-topology:begin -->"
+END = "<!-- rig-topology:end -->"
+
+# The skills tree GUI conversations actually read. `/root/.openhands/skills` is the retired server's
+# tree - the skill's own text says nothing reads it any more, so nothing is written into it here.
+SKILLS = os.environ.get("CANVAS_SKILLS", "/root/.openhands-canvas/skills")
+TARGET = os.path.join(SKILLS, "self-infrastructure", "SKILL.md")
+SLUG = "topology"
+
+
+def host_address():
+    """This host's own routable address - the same six lines as `canvas-mcp-servers.host_address`.
+
+    The default route's source address, not `gethostbyname(gethostname())`, which answers `127.0.1.1`
+    on a Debian container. A connected UDP socket only picks a route; no packet is sent.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 9))          # TEST-NET-1, routed nowhere
+        return sock.getsockname()[0]
+    except OSError:
+        return ""
+    finally:
+        sock.close()
+
+
+NOT_RECORDED = "_not recorded on this host_"
+
+
+def rows():
+    """(what, this host's answer, where it came from), in the order a reader needs them."""
+    address = host_address()
+    name = socket.gethostname() or ""
+
+    def conf(variable):
+        value = rigconf.get(variable, "").strip()
+        return ("`%s`" % value) if value else NOT_RECORDED
+
+    return [
+        ("your own host's address", ("`%s`" % address) if address else NOT_RECORDED,
+         "this host's own default route"),
+        ("your own host's name", ("`%s`" % name) if name else NOT_RECORDED, "`hostname`"),
+        ("model gateway", conf("LITELLM_URL"), "`/etc/rig.conf` `LITELLM_URL`"),
+        ("serverkit MCP", conf("SK_MCP_URL"), "`/etc/rig.conf` `SK_MCP_URL`"),
+        ("websearch MCP", conf("WEBSEARCH_MCP_URL"), "`/etc/rig.conf` `WEBSEARCH_MCP_URL`"),
+        ("projects root (here)", conf("PROJECTS_ROOT"), "`/etc/rig.conf` `PROJECTS_ROOT`"),
+        ("projects root (application host)", conf("APP_HOST_PROJECTS_ROOT"),
+         "`/etc/rig.conf` `APP_HOST_PROJECTS_ROOT`"),
+        ("the application host", conf("APPHOST"), "`/etc/rig.conf` `APPHOST`"),
+    ]
+
+
+def block():
+    """The generated text, between the markers. No timestamp: a re-run must be a byte-for-byte no-op."""
+    out = [BEGIN,
+           "",
+           "**This rig, measured on the host you are actually running on.** Written here by",
+           "`oh-topology-skill` when `oh-apply-config` last ran, from `/etc/rig.conf` and this host's",
+           "own interfaces. These are facts about *you*; the table further down is an example from a",
+           "different installation.",
+           "",
+           "| what | this host's answer | where it came from |",
+           "|---|---|---|"]
+    for what, answer, origin in rows():
+        out.append("| %s | %s | %s |" % (what, answer, origin))
+    out += ["",
+            "A value shown as *not recorded* is missing from this host's `/etc/rig.conf` - find it and",
+            "put it there rather than borrowing one from the example table.",
+            "",
+            "Your own LXC/VM id is deliberately absent: nothing inside a Proxmox guest is told its own",
+            "id, and a guessed id in prompt text is the very mistake this block exists to end. Match the",
+            "address above against `get_containers`/`get_vms` to find it.",
+            "",
+            END]
+    return "\n".join(out)
+
+
+def render(text):
+    """Replace whatever is between the markers. Returns None when the markers are not both there."""
+    start = text.find(BEGIN)
+    stop = text.find(END, start + len(BEGIN)) if start >= 0 else -1
+    if start < 0 or stop < 0:
+        return None
+    return text[:start] + block() + text[stop + len(END):]
+
+
+# Not beside the file. The skills tree is mounted into the agent's container, and a `.bak` of an
+# *unrendered* SKILL.md is a second, unlabelled copy of the example table - one rig's addresses
+# sitting in the directory the agent reads, which is the whole of rig-host-29. Nothing walks this
+# directory by anything but `<name>/SKILL.md`, and that is not a reason to leave it there.
+BACKUPS = os.environ.get("TOPOLOGY_BACKUPS", "/var/backups/oh-topology-skill")
+
+
+def write(path, text):
+    old = io.open(path, encoding="utf-8").read()
+    try:
+        os.makedirs(BACKUPS, exist_ok=True)
+        io.open(os.path.join(BACKUPS, os.path.basename(path) + ".bak-" + SLUG),
+                "w", encoding="utf-8", newline="").write(old)
+    except OSError as error:
+        # A backup that cannot be written is not a reason to refuse the render: the text being
+        # replaced is the mirror's, and the mirror still has it.
+        print("  [note] no backup kept (%s)" % str(error)[:80])
+    tmp = path + ".tmp-" + SLUG
+    mode = os.stat(path).st_mode & 0o777
+    with io.open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def sweep_stale_backup(path):
+    """Remove the `.bak` an earlier version of this tool left in the skills tree.
+
+    Outside `write()` on purpose: a host whose SKILL.md is already rendered never reaches `write()`
+    again, so a sweep in there would leave that copy in the agent's skills directory for ever - which
+    is exactly the host this is for.
+    """
+    stale = path + ".bak-" + SLUG
+    if not os.path.exists(stale):
+        return
+    try:
+        os.remove(stale)
+        print("  [->] removed %s (a backup belongs outside the skills tree)" % stale)
+    except OSError as error:
+        print("  [note] %s is still here (%s)" % (stale, str(error)[:60]))
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != "--dry-run"]
+    dry = "--dry-run" in sys.argv[1:]
+    path = args[0] if args else TARGET
+    if not dry:
+        sweep_stale_backup(path)
+
+    if dry and not os.path.exists(path):
+        print(block())
+        return 0
+    if not os.path.exists(path):
+        print("  [!!] no self-infrastructure skill at %s - nothing to fill in" % path)
+        return 1
+
+    text = io.open(path, encoding="utf-8").read()
+    filled = render(text)
+    if filled is None:
+        print("  [!!] %s has no %s / %s pair - this copy predates the rendered block, so the agent is"
+              % (path, BEGIN, END))
+        print("       reading a topology nobody filled in. Refresh the skills tree from the mirror.")
+        return 1
+    if filled == text:
+        print("  [ok] %s: already says what this host is" % path)
+        return 0
+    if dry:
+        print(block())
+        return 0
+    write(path, filled)
+    address = rows()[0][1]
+    print("  [->] %s: names this host (%s)" % (path, address))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

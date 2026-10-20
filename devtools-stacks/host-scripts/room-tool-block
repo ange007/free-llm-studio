@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""room-tool-block - what the tool block of a room costs and what the room did with it. Read-only; runs on CT 109.
+
+rig-canvas-2026-10-06-tools-on-demand, item 4 (the measurement): the same numbers before and after a change of the tool lists, from the
+canvas's own record, so "the floor dropped and calls did not fail more" is a command and not a recollection.
+
+    room-tool-block [--since YYYY-MM-DD] [--kind worker-lib|settings|default|...] [--tools] [--json]
+        per room kind (the `agentprofile` tag; no tag = built from the settings): rooms, the tool block each room was offered
+        (characters of its serialised tool definitions, the form the model is sent: name, description, parameters; a built-in tool's
+        parameter schema is not in the record, so its size is understated), calls, failed calls and their rate, and the proxy pair's own
+        calls (find_tool/call_tool of serverkit-mcp). `--tools` adds one line per tool: calls, failures.
+    room-tool-block --listing 'http://127.0.0.1:8933/mcp?tools=run_tests,validate_code&proxy=1'
+        the size of what an MCP URL lists right now (tools/list over streamable HTTP), tool by tool.
+
+A failed call is an `AgentErrorEvent` (a tool that does not exist, arguments the schema refuses) or an observation whose `is_error` is
+true, counted for the tool that was called. `call_tool` is counted as itself: a failure there is the proxy's, whichever tool it reached.
+"""
+import argparse
+import collections
+import glob
+import json
+import os
+import statistics
+import sys
+import urllib.request
+
+ROOT = os.environ.get("CANVAS_CONVERSATIONS", "/root/.openhands-canvas/agent-canvas/conversations")
+PROXY = ("find_tool", "call_tool")
+
+
+def wire(tool):
+    """(name, characters) of one tool definition from a SystemPromptEvent, in the form the model is sent."""
+    name = tool.get("title") or tool.get("name") or "?"
+    mcp = tool.get("mcp_tool")
+    body = ({"name": name, "description": mcp.get("description", ""), "parameters": mcp.get("inputSchema", {})} if mcp
+            else {"name": name, "description": tool.get("description", "")})
+    return name, len(json.dumps({"type": "function", "function": body}))
+
+
+def read_room(path):
+    """{'kind', 'start', 'block': {tool: chars}, 'calls': Counter, 'fails': Counter} of one conversation, or None."""
+    try:
+        meta = json.load(open(os.path.join(path, "meta.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    kind = (meta.get("tags") or {}).get("agentprofile") or "settings"
+    out = {"kind": kind, "start": "", "block": {}, "calls": collections.Counter(), "fails": collections.Counter()}
+    for name in sorted(glob.glob(os.path.join(path, "events", "event-*.json"))):
+        try:
+            ev = json.load(open(name, encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        k = ev.get("kind")
+        out["start"] = out["start"] or str(ev.get("timestamp") or "")[:10]
+        if k == "SystemPromptEvent" and not out["block"]:
+            out["block"] = dict(wire(t) for t in ev.get("tools") or [])
+        elif k == "ActionEvent" and ev.get("tool_name"):
+            out["calls"][ev["tool_name"]] += 1
+        elif k == "AgentErrorEvent" and ev.get("tool_name"):
+            out["fails"][ev["tool_name"]] += 1
+        elif k == "ObservationEvent" and (ev.get("observation") or {}).get("is_error"):
+            out["fails"][ev.get("tool_name") or "?"] += 1
+    return out
+
+
+def report(rooms, show_tools):
+    by = collections.defaultdict(list)
+    for r in rooms:
+        if r["block"]:
+            by[r["kind"]].append(r)
+    table = {}
+    for kind, rs in sorted(by.items()):
+        blocks = [sum(r["block"].values()) for r in rs]
+        calls, fails = collections.Counter(), collections.Counter()
+        for r in rs:
+            calls.update(r["calls"])
+            fails.update(r["fails"])
+        # the pair is listed as `serverkit_find_tool`: any tool whose name ends in it
+        proxy = {n: (sum(c for t, c in calls.items() if t == n or t.endswith("_" + n)),
+                     sum(c for t, c in fails.items() if t == n or t.endswith("_" + n))) for n in PROXY}
+        table[kind] = {"rooms": len(rs), "block_chars_min": min(blocks), "block_chars_median": int(statistics.median(blocks)),
+                       "block_chars_max": max(blocks), "tools_offered_median": int(statistics.median(len(r["block"]) for r in rs)),
+                       "calls": sum(calls.values()), "failed": sum(fails.values()),
+                       "fail_rate": round(sum(fails.values()) / max(sum(calls.values()), 1), 4),
+                       "proxy": {n: {"calls": c, "failed": f} for n, (c, f) in proxy.items() if c or f},
+                       "per_tool": {t: {"calls": calls[t], "failed": fails[t]} for t in sorted(set(calls) | set(fails))} if show_tools else None}
+    return table
+
+
+def listing(url):
+    req = urllib.request.Request(url, data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
+                                 headers={"content-type": "application/json", "accept": "application/json, text/event-stream"})
+    text = urllib.request.urlopen(req, timeout=15).read().decode()
+    data = next(line[5:] for line in text.splitlines() if line.startswith("data:")) if "data:" in text else text
+    tools = json.loads(data)["result"]["tools"]
+    sizes = {t["name"]: len(json.dumps({"type": "function", "function": {"name": "serverkit_" + t["name"], "description": t.get("description", ""),
+                                                                        "parameters": t.get("inputSchema", {})}})) for t in tools}
+    return {"tools": len(sizes), "chars": sum(sizes.values()), "per_tool": dict(sorted(sizes.items(), key=lambda kv: -kv[1]))}
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--since", default="")
+    ap.add_argument("--kind", default="")
+    ap.add_argument("--tools", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--listing", default="")
+    args = ap.parse_args(argv)
+    if args.listing:
+        got = listing(args.listing)
+        print(json.dumps(got, indent=1) if args.json else "%d tools, %d chars\n%s" % (
+            got["tools"], got["chars"], "\n".join("  %5d  %s" % (n, t) for t, n in got["per_tool"].items())))
+        return 0
+    rooms = [read_room(p) for p in sorted(glob.glob(os.path.join(ROOT, "*"))) if os.path.isdir(os.path.join(p, "events"))]
+    rooms = [r for r in rooms if (not args.since or r["start"] >= args.since) and (not args.kind or r["kind"] == args.kind)]
+    table = report(rooms, args.tools)
+    if args.json:
+        print(json.dumps(table, indent=1, sort_keys=True))
+        return 0
+    for kind, row in table.items():
+        print("%-12s rooms %-3d block %6d chars (median; %d-%d)  tools %-3d  calls %-6d failed %-4d (%.1f%%)" % (
+            kind, row["rooms"], row["block_chars_median"], row["block_chars_min"], row["block_chars_max"], row["tools_offered_median"],
+            row["calls"], row["failed"], 100 * row["fail_rate"]))
+        for name, c in row["proxy"].items():
+            print("    proxy %-10s calls %-4d failed %d" % (name, c["calls"], c["failed"]))
+        for t, c in (row["per_tool"] or {}).items():
+            print("    %-34s %6d calls %4d failed" % (t, c["calls"], c["failed"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

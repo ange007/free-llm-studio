@@ -1,0 +1,17 @@
+#!/bin/sh
+# Give the thin pool back what the guests freed (runs on the hypervisor, daily).
+#
+# 2026-10-03: pve/data reached 100% and every guest on it took write errors - VM 105 io-error, LXC 109 and 110
+# remounted read-only. The space was not used, it was freed and never returned: /mnt/backup had no `discard`
+# (46 GiB came back on one fstrim) and no guest disk had been trimmed for days (pct fstrim then returned
+# 101 0.8, 104 3.2, 106 1.0, 109 20.4, 110 66 GiB; VM 105 10.9 GiB). /mnt/backup is now mounted with discard;
+# this keeps the guests in step.
+set -u
+for ct in $(pct list | awk '$2=="running"{print $1}'); do
+    pct fstrim "$ct" >/dev/null 2>&1 || echo "rig-guest-trim: pct fstrim $ct failed"
+done
+for vm in $(qm list | awk '$3=="running"{print $1}'); do
+    timeout 300 qm guest exec "$vm" --timeout 280 -- fstrim -a >/dev/null 2>&1 || echo "rig-guest-trim: fstrim in VM $vm failed (agent down?)"
+done
+fstrim /mnt/backup >/dev/null 2>&1 || true
+lvs --noheadings -o data_percent pve/data | awk '{print "rig-guest-trim: pve/data now " $1 "%"}'

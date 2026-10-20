@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""One line a day of how the rig is doing, to compare one day with the next.
+
+Runs on the hypervisor, the one place that reaches every number: the gateway (CT 104) has the stall log and the
+usage snapshot, the devtools host (CT 109) has the rooms, the autodispatch journal, the git trees and the slots,
+and the thin pool is serv1's own. Every number comes from a reader that already exists; this program only asks
+and adds up:
+
+    merges per project     git log --merges by the merge identity, over the trees under PROJECTS_ROOT
+    rooms                  /api/dash/rooms (opened, finished, errored, stuck) and the roomburn ledger (empty)
+    gateway                `llm-stats --stall 24`: caller-visible 429 share, lane_wait gave up
+    model calls, tokens    /etc/litellm/usage.json, the file model-usage-json writes (day totals), per merge
+    autodispatch           the rig-autodispatch journal: ticks, dispatched, refusals by reason
+    disk                   109's root, the thin pool, the test slots (`rig-test-env usage --json`)
+
+and appends ONE JSON line per day to /var/lib/rig/health-daily.jsonl in CT 109 (a second run the same day replaces
+that day's line). `summary` in the line is the short Ukrainian text the Now page's «За добу» fold shows. A source
+that cannot be read is named in `missing` and its numbers are null - an unknown is never written as zero.
+
+    rig-health-daily [--day YYYY-MM-DD] [--dry-run]
+    rig-health-daily --morning [--dry-run]
+
+`--morning` is the owner's one short message a day (2026-10-20, "only what needs me, plus a short summary of the day"): what waits for
+him (the panel's /api/inbox), what merged and what failed (the newest line of the file above - nothing is measured a second time),
+sent without a sound through rig-notify at a fixed morning hour (rig-health-morning.timer).
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import rigguests  # noqa: E402
+
+PANEL_CT = rigguests.guest("devtools")
+GATEWAY_CT = rigguests.guest("gateway")
+OUT = "/var/lib/rig/health-daily.jsonl"
+KEEP_DAYS = 400
+WINDOW = 86400
+PROJECTS_ROOT = "/mnt/mega"
+BURN = "/opt/stacks/oh-telegram/data/run-snapshots/room-burn.jsonl"
+USAGE = "/etc/litellm/usage.json"
+ROOMS_URL = "http://127.0.0.1:8099/api/dash/rooms"
+INBOX_URL = "http://127.0.0.1:8099/api/inbox"          # what waits for the owner: `count` decisions, `gaveup` tasks the rig gave up on
+NOTIFY_BIN = os.environ.get("RIG_NOTIFY_BIN", "/usr/local/bin/rig-notify")
+POOL = "pve/data"
+MERGE_IDENT = "agent@local"                  # what rigcore.merge.finish commits a merge as
+
+# `<project>\t<merges in the window>` per git tree, one level or two under the root (libs/@foundation).
+MERGES_SH = ('cd "%s" || exit 1; for g in */.git */*/.git; do [ -e "$g" ] || continue; p=${g%%/.git}; '
+             'printf "%%s\\t%%s\\n" "$p" "$(git -C "$p" log --merges --author=%s --since="24 hours ago" '
+             '--format=%%h 2>/dev/null | wc -l)"; done' % (PROJECTS_ROOT, MERGE_IDENT))
+
+
+# ───────────────────────────── readers: ask, never decide ─────────────────────────────
+
+def run(argv, timeout=120, stdin=None):
+    """(returncode, stdout); a command that cannot run is rc 1 with no output - unknown, not zero."""
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=stdin)
+        return done.returncode, done.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def ct(vmid, *argv, timeout=120, stdin=None):
+    return run(["pct", "exec", vmid, "--"] + list(argv), timeout=timeout, stdin=stdin)
+
+
+def gather():
+    """{name: text or None} - every source's raw output; None when it could not be read."""
+    asked = {
+        "merges": lambda: ct(PANEL_CT, "sh", "-c", MERGES_SH, timeout=300),
+        "rooms": lambda: ct(PANEL_CT, "curl", "-s", "-m", "90", ROOMS_URL, timeout=120),
+        "burn": lambda: ct(PANEL_CT, "cat", BURN),
+        "stall": lambda: ct(GATEWAY_CT, "/usr/local/bin/llm-stats", "--stall", "24", timeout=300),
+        "usage": lambda: ct(GATEWAY_CT, "cat", USAGE),
+        "journal": lambda: ct(PANEL_CT, "journalctl", "-u", "rig-autodispatch", "--since", "-24h", "--no-pager",
+                              "-o", "cat", timeout=300),
+        "root": lambda: ct(PANEL_CT, "df", "-P", "/"),
+        "slots": lambda: ct(PANEL_CT, "/usr/local/bin/rig-test-env", "usage", "--json"),
+        "pool": lambda: run(["lvs", "--noheadings", "-o", "lv_name,data_percent", POOL.split("/")[0]]),
+    }
+    out = {}
+    for name, ask in asked.items():
+        rc, text = ask()
+        out[name] = text if rc == 0 and text.strip() else None
+    return out
+
+
+# ───────────────────────────── parsers: text in, numbers out ─────────────────────────────
+
+def parse_merges(text):
+    found = {}
+    for line in (text or "").splitlines():
+        project, _tab, count = line.partition("\t")
+        if project and count.strip().isdigit() and int(count):
+            found[project] = int(count)
+    return found
+
+
+def _epoch(stamp):
+    try:
+        return datetime.datetime.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S").replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def parse_rooms(text, now):
+    """Rooms the panel lists (its newest 40): opened = created in the window; finished, errored and stuck = in that
+    state and last touched in it."""
+    try:
+        rows = json.loads(text).get("rows") or []
+    except (ValueError, AttributeError):
+        return None
+    out = {"listed": len(rows), "opened": 0, "finished": 0, "errored": 0, "stuck": 0}
+    for row in rows:
+        if _epoch(row.get("created")) >= now - WINDOW:
+            out["opened"] += 1
+        if _epoch(row.get("updated")) >= now - WINDOW:
+            key = {"finished": "finished", "error": "errored", "stuck": "stuck"}.get(str(row.get("status")))
+            if key:
+                out[key] += 1
+    return out
+
+
+def parse_burn(text, now):
+    """Empty rooms in the window, from the roomburn ledger (rigcore.common.roomburn)."""
+    empty = 0
+    for line in (text or "").splitlines():
+        try:
+            entry = json.loads(line)
+            empty += entry.get("event") == "empty" and float(entry["at"]) >= now - WINDOW
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return empty
+
+
+STALL_ROW = re.compile(r"^\d{4}-\d\d-\d\dT\d\d\s+(\d+)\s+(\d+)\s+(?:no lines|[\d.]+%)\s+(\d+)\s+(\d+)\s")
+
+
+def parse_stall(text):
+    """Posts, 429s, lane_wait waited and gave up, summed over the hourly rows of `llm-stats --stall`."""
+    sums, rows = [0, 0, 0, 0], 0
+    for line in (text or "").splitlines():
+        found = STALL_ROW.match(line)
+        if found:
+            rows += 1
+            sums = [a + int(b) for a, b in zip(sums, found.groups())]
+    if not rows:
+        return None
+    posts, bad, waited, gave = sums
+    return {"posts": posts, "answered_429": bad, "share_429": round(100.0 * bad / posts, 1) if posts else None,
+            "lane_waited": waited, "lane_gave_up": gave}
+
+
+def parse_usage(text):
+    try:
+        totals = json.loads(text)["day"]["totals"]
+        return {key: int(totals[key]) for key in ("calls", "failed", "tok_in", "tok_out")}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def fold_reason(sentence):
+    """A refusal sentence without its numbers, ids and detail, so the same reason counts as one."""
+    sentence = re.sub(r"\b[0-9a-f]{8}\b", "ID", sentence)
+    sentence = re.sub(r"\d+(\.\d+)?", "N", sentence)
+    return re.split(r" - | \(|: ", sentence)[0].strip()[:80]
+
+
+def parse_dispatch(text):
+    """Ticks (a `mode:` line each), dispatched, idle, and each tick's FIRST refusal by folded reason."""
+    out = {"ticks": 0, "dispatched": 0, "idle": 0, "refused": {}}
+    refused_this_tick = False
+    for line in (text or "").splitlines():
+        if line.startswith("mode: "):
+            out["ticks"] += 1
+            refused_this_tick = False
+        elif line.startswith("dispatched: room"):
+            out["dispatched"] += 1
+        elif line.startswith("nothing to dispatch"):
+            out["idle"] += 1
+        elif line.startswith("refusing: ") and not refused_this_tick:
+            refused_this_tick = True
+            reason = fold_reason(line[len("refusing: "):])
+            out["refused"][reason] = out["refused"].get(reason, 0) + 1
+    return out if out["ticks"] else None
+
+
+def parse_percent(text, name=None):
+    """A percentage from `df -P` (last line, `Capacity`) or from `lvs` (the row named `name`)."""
+    try:
+        if name:
+            row = next(line.split() for line in text.splitlines() if line.split()[:1] == [name])
+            return float(row[1])
+        return float(text.strip().splitlines()[-1].split()[4].rstrip("%"))
+    except (StopIteration, ValueError, IndexError, AttributeError):
+        return None
+
+
+def parse_slots(text):
+    try:
+        found = json.loads(text)
+        return {"slots_gb": round(found["used_bytes"] / 1e9, 1), "slots_cap_gb": round(found["cap_bytes"] / 1e9, 1),
+                "slots": int(found["slots"])}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+# ───────────────────────────── the record and its Ukrainian summary ─────────────────────────────
+
+def per(total, merges):
+    return round(total / merges) if merges and total is not None else None
+
+
+def compute(raw, now, day):
+    """The day's record from `gather()`'s output. Pure: no host, no clock but `now`."""
+    merges = parse_merges(raw.get("merges")) if raw.get("merges") is not None else None
+    merged = sum(merges.values()) if merges is not None else None
+    usage = parse_usage(raw["usage"]) if raw.get("usage") else None
+    slots = (parse_slots(raw["slots"]) if raw.get("slots") else None) or {}
+    rooms = parse_rooms(raw["rooms"], now) if raw.get("rooms") else None
+    if rooms is not None and raw.get("burn") is not None:
+        rooms["empty"] = parse_burn(raw["burn"], now)
+    parsed = {"stall": parse_stall(raw.get("stall")), "dispatch": parse_dispatch(raw.get("journal"))}
+    record = {
+        "v": 1, "day": day, "at": int(now),
+        "merges": merges, "merges_total": merged,
+        "rooms": rooms,
+        "gateway": parsed["stall"],
+        "model": None if usage is None else dict(
+            usage, calls_per_merge=per(usage["calls"], merged),
+            tokens_per_merge=per(usage["tok_in"] + usage["tok_out"], merged)),
+        "dispatch": parsed["dispatch"],
+        "disk": {"root_109_pct": parse_percent(raw.get("root")) if raw.get("root") else None,
+                 "pool_pct": parse_percent(raw["pool"], name=POOL.split("/")[1]) if raw.get("pool") else None,
+                 "slots_gb": slots.get("slots_gb"), "slots_cap_gb": slots.get("slots_cap_gb")},
+    }
+    record["missing"] = sorted(name for name, value in (
+        ("merges", merges), ("rooms", rooms), ("gateway", parsed["stall"]), ("model", usage),
+        ("dispatch", parsed["dispatch"]), ("root_109", record["disk"]["root_109_pct"]),
+        ("pool", record["disk"]["pool_pct"]), ("slots", slots.get("slots_gb"))) if value is None)
+    record["summary"] = summary(record)
+    return record
+
+
+def _n(value, unit=""):
+    return "немає даних" if value is None else "%s%s" % (value, unit)
+
+
+def _big(value):
+    if value is None:
+        return "?"
+    return "%.1f млн" % (value / 1e6) if value >= 1e6 else str(value)
+
+
+def summary(record):
+    """A few short Ukrainian lines: what the day was, in the same order as the record."""
+    lines = []
+    merges = record["merges"]
+    if merges is None:
+        lines.append("Злиття: немає даних")
+    else:
+        lines.append("Злито: %d%s" % (record["merges_total"], " (%s)" % ", ".join(
+            "%s %d" % (name, merges[name]) for name in sorted(merges)) if merges else ""))
+    rooms = record["rooms"]
+    if rooms is not None:
+        lines.append("Кімнати: відкрито %d, завершено %d, з помилкою %d, застрягло %d, порожніх %s" % (
+            rooms["opened"], rooms["finished"], rooms["errored"], rooms["stuck"], _n(rooms.get("empty"))))
+    gateway = record["gateway"]
+    if gateway is not None:
+        lines.append("Шлюз: відмов 429 для викликів %s (%d із %d), lane_wait здався %d разів" % (
+            _n(gateway["share_429"], "%"), gateway["answered_429"], gateway["posts"], gateway["lane_gave_up"]))
+    model = record["model"]
+    if model is not None:
+        lines.append("Моделі: викликів %d, токенів %s на вході і %s на виході; на одне злиття: %s викликів, %s токенів"
+                     % (model["calls"], _big(model["tok_in"]), _big(model["tok_out"]), _n(model["calls_per_merge"]),
+                        _n(model["tokens_per_merge"])))
+    dispatch = record["dispatch"]
+    if dispatch is not None:
+        top = sorted(dispatch["refused"].items(), key=lambda pair: -pair[1])[:3]
+        lines.append("Автозапуск: тиків %d, запущено %d, відмов %d%s" % (
+            dispatch["ticks"], dispatch["dispatched"], sum(dispatch["refused"].values()),
+            " (%s)" % "; ".join("%s: %d" % pair for pair in top) if top else ""))
+    disk = record["disk"]
+    lines.append("Диск: корінь 109 — %s, пул — %s, слоти — %s" % (
+        _n(disk["root_109_pct"], "%"), _n(disk["pool_pct"], "%"),
+        "немає даних" if disk["slots_gb"] is None else "%s ГБ із %s" % (disk["slots_gb"], disk["slots_cap_gb"])))
+    if record["missing"]:
+        lines.append("Не прочиталось: " + ", ".join(record["missing"]))
+    return lines
+
+
+# ───────────────────────────── the file ─────────────────────────────
+
+def merge_log(existing, record, keep=KEEP_DAYS):
+    """The file's text with this day's line put in the place of any line for the same day, oldest first."""
+    kept = {}
+    for line in (existing or "").splitlines():
+        try:
+            entry = json.loads(line)
+            kept[str(entry["day"])] = line
+        except (ValueError, KeyError, TypeError):
+            continue
+    kept[record["day"]] = json.dumps(record, ensure_ascii=False, sort_keys=True)
+    return "".join(kept[day] + "\n" for day in sorted(kept)[-keep:])
+
+
+WRITE_SH = 'mkdir -p "$(dirname "$1")" && cat > "$1.tmp" && mv "$1.tmp" "$1"'
+
+
+def write(record):
+    """Put the record in the file inside CT 109; (ok, what)."""
+    rc, existing = ct(PANEL_CT, "cat", OUT)
+    existing = existing if rc == 0 else ""
+    text = merge_log(existing, record)
+    rc, _out = ct(PANEL_CT, "sh", "-c", WRITE_SH, "sh", OUT, stdin=text)
+    return rc == 0
+
+
+# ───────────────────────────── the morning message ─────────────────────────────
+
+INBOX_GROUPS = (("merge", "злиття"), ("ask", "питання"), ("decide", "рішення"))   # the panel's groups that wait for the owner
+
+
+def parse_inbox(text):
+    """`{count, gaveup, groups}` from /api/inbox, or None when it could not be read."""
+    try:
+        found = json.loads(text)
+        return {"count": int(found["count"]), "gaveup": int(found.get("gaveup") or 0), "groups": dict(found.get("groups") or {})}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def last_record(text):
+    """The newest day's record in the file's text, or None."""
+    for line in reversed((text or "").splitlines()):
+        try:
+            found = json.loads(line)
+            if isinstance(found, dict) and found.get("day"):
+                return found
+        except ValueError:
+            continue
+    return None
+
+
+def morning_lines(record, inbox):
+    """The message: what waits for the owner, what merged, what failed. An unknown is said as unknown, never as zero."""
+    day = record["day"] if record else "?"
+    lines = ["Підсумок доби (%s)" % day]
+    if inbox is None:
+        lines.append("Чекає на тебе: немає даних")
+    elif not inbox["count"] and not inbox["gaveup"]:
+        lines.append("Чекає на тебе: нічого")
+    else:
+        parts = ["%s %d" % (label, inbox["groups"][group]) for group, label in INBOX_GROUPS if inbox["groups"].get(group)]
+        lines.append("Чекає на тебе: %d%s%s" % (inbox["count"], " (%s)" % ", ".join(parts) if parts else "",
+                                                 "; здалися: %d" % inbox["gaveup"] if inbox["gaveup"] else ""))
+    if record is None:
+        lines.append("Запису за добу немає: злиття й збої невідомі")
+        return lines
+    merges = record.get("merges")
+    if merges is None:
+        lines.append("Злито: немає даних")
+    else:
+        lines.append("Злито: %d%s" % (record.get("merges_total") or 0, " (%s)" % ", ".join(
+            "%s %d" % (name, merges[name]) for name in sorted(merges)) if merges else ""))
+    rooms, gateway = record.get("rooms"), record.get("gateway")
+    broke = []
+    if rooms is not None:
+        broke += ["%s %d" % (label, rooms[key]) for key, label in (("errored", "кімнат з помилкою"), ("stuck", "застрягло"),
+                                                                   ("empty", "порожніх")) if rooms.get(key)]
+    if gateway is not None and gateway.get("lane_gave_up"):
+        broke.append("lane_wait здався %d разів" % gateway["lane_gave_up"])
+    lines.append("Збої: %s" % (", ".join(broke) if broke else ("немає" if rooms is not None else "немає даних")))
+    if record.get("missing"):
+        lines.append("Не прочиталось: " + ", ".join(record["missing"]))
+    return lines
+
+
+def morning(dry_run=False):
+    """Compose the morning message from the newest record and the live inbox, and send it silently. 0 on success."""
+    rc, text = ct(PANEL_CT, "cat", OUT)
+    record = last_record(text if rc == 0 else "")
+    rc, raw = ct(PANEL_CT, "curl", "-s", "-m", "60", INBOX_URL)
+    lines = morning_lines(record, parse_inbox(raw) if rc == 0 else None)
+    message = "\n".join(lines)
+    print(message)
+    if dry_run:
+        return 0
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    argv = [NOTIFY_BIN, "--silent", "--source", "rig-health-daily", "--kind", "digest:morning:" + day,
+            "--event", "rooms", "--severity", "info", message]
+    rc, _out = run(argv, timeout=120)
+    return 0 if rc == 0 else 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--day", help="the date the line is filed under (default: today, UTC)")
+    ap.add_argument("--dry-run", action="store_true", help="print the line, write nothing")
+    ap.add_argument("--morning", action="store_true", help="send the owner's short morning summary (no measuring, no file write)")
+    opts = ap.parse_args(argv)
+    if opts.morning:
+        return morning(opts.dry_run)
+    now = time.time()
+    day = opts.day or datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%d")
+    record = compute(gather(), now, day)
+    print("\n".join(record["summary"]))
+    if opts.dry_run:
+        print(json.dumps(record, ensure_ascii=False, sort_keys=True))
+        return 0
+    if not write(record):
+        print("rig-health-daily: could not write %s in CT %s" % (OUT, PANEL_CT), file=sys.stderr)
+        return 1
+    print("recorded %s in CT %s: %s" % (day, PANEL_CT, OUT))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

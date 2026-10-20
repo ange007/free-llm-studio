@@ -1,0 +1,630 @@
+#!/bin/bash
+# sk-run — the only thing the serverkit-mcp key is allowed to execute on this host.
+#
+# Installed as a forced command in authorized_keys, so whatever the caller asks for
+# arrives in SSH_ORIGINAL_COMMAND and never reaches a shell. Everything is matched
+# against a fixed whitelist: unknown app, unknown verb or unexpected argument shape
+# is refused.
+#
+# Tests run in the app's own container (php:8.3-fpm, the same image and the same
+# mounted code as the running app) rather than in a duplicated toolchain elsewhere,
+# so a green run means green on the real runtime.
+#
+# Two overrides are applied at call time instead of editing the repositories:
+#   BACKUP_NOTIFICATION_EMAIL — config/backup.php defaults to ops@$APP_HOST, and
+#       .env.testing sets APP_HOST=localhost, which spatie/laravel-backup rejects
+#       as an invalid address before any test runs.
+#   DB_USERNAME/DB_PASSWORD  — .env.testing asks for db/db while the compose db
+#       service is created with the app name as user and password.
+# Both are real mismatches in the repositories; overriding here keeps the working
+# tree untouched, and they are worth fixing at the source.
+set -u
+umask 077
+
+STACKS=/opt/stacks
+PROJECTS=/opt/data/cloud/mega/Domains
+# Which stacks the key may touch is derived, not listed: a stack is a development project when it has source
+# under $PROJECTS. Infrastructure sharing this host — traefik, dnsmasq, rclone, serverkit — has no such
+# directory and therefore stays out of reach, on any rig, with nothing to configure.
+#
+# Set ALLOWED_APPS in /etc/sk-run.conf to override with an explicit whitespace-separated list.
+ALLOWED_APPS=""
+[ -r /etc/sk-run.conf ] && . /etc/sk-run.conf
+
+# The dev-domain suffix a created stack is reachable at with a hosts line, and the mDNS suffix its demo
+# host is published under (rig-split-69) - per-installation values, not this rig's own answer, the same
+# shape rig-host-29 already gave PROJECTS_ROOT. The fallbacks reproduce what this rig used before either
+# was configurable, so a host that has not added these two lines to /etc/rig.conf keeps its existing
+# routes exactly as they were.
+[ -r /etc/rig.conf ] && . /etc/rig.conf
+DEV_DOMAIN="${DEV_DOMAIN:-now}"
+# `local` and not a two-label zone under it: nss-mdns's mdns4_minimal and the Windows resolver only ask
+# mDNS for a single label under `.local`, so `<slug>.<zone>.local` was published by avahi and resolved
+# nowhere a person looks from (measured 2026-09-22 - on this host `getent hosts` found nothing for it
+# while `avahi-resolve` did). A single label is what the applications' own mDNS names already use.
+DEMO_DOMAIN="${DEMO_DOMAIN:-local}"
+
+# An application is a top-level directory *with a stack*. A top-level directory alone decides nothing:
+# a room that resolves a relative path against the projects root instead of its own tree leaves exactly
+# that behind, and on 2026-09-22 an empty `@foundation/theme-core` (uid 10001, 8 KB) locked the library
+# `libs/@foundation` out of every verb because this rule was "a top-level directory means an application".
+is_application() {
+  [ -d "$PROJECTS/$1" ] && [ -d "$STACKS/$1" ]
+}
+
+is_project_app() {
+  # $1 is already validated as a plain name by the caller before this runs.
+  if [ -n "$ALLOWED_APPS" ]; then
+    case " $ALLOWED_APPS " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+  fi
+  # Applications sit directly under $PROJECTS; the shared components sit in components/ and libs/. Both
+  # are source in this workspace, and both are things whose tests have to be runnable here. The library
+  # trees are tried before a top-level directory with no stack is refused - that refusal is still what
+  # lets `new-app` create the first stack for a top-level project, and it still applies to one.
+  is_application "$1" && return 0
+  # A component needs no stack: its container is created for the call from the toolchain it declares.
+  [ -d "$PROJECTS/components/$1" ] || [ -d "$PROJECTS/libs/$1" ]
+}
+
+app_source() {
+  if is_application "$1"; then
+    echo "$PROJECTS/$1"
+  elif [ -d "$PROJECTS/components/$1" ]; then
+    echo "$PROJECTS/components/$1"
+  elif [ -d "$PROJECTS/libs/$1" ]; then
+    echo "$PROJECTS/libs/$1"
+  else
+    echo "$PROJECTS/$1"
+  fi
+}
+
+# Where a package lives, as the container sees it.
+tool_workdir() {
+  if [ -d "$PROJECTS/components/$1" ]; then echo "/components/$1"; else echo "/libs/$1"; fi
+}
+
+is_component() {
+  is_application "$1" && return 1
+  [ -d "$PROJECTS/components/$1" ] || [ -d "$PROJECTS/libs/$1" ]
+}
+
+# The shape a name must have before anything else is asked about it. An application or a stack keeps the
+# strict one, because its name also becomes a compose project, a database, a lock path and a DNS label. A
+# library is named by its own directory - `@foundation`, `jQuery.myData`, `JQueryLogViewer` - the name a
+# room reads in the tree, rather than an alias to keep in step with it: until 2026-09-22 four of the
+# thirteen libraries were refused here although the gate itself answered ALLOW for every one of them. Such
+# a name is admitted only for a directory that exists under components/ or libs/, and a component takes
+# only `npm` and `install` - so it never reaches the verbs that build a database or a compose project from
+# `$app`, and its characters (no glob, no `/`, `@` only as a scope prefix) cannot widen `set -- $cmd`.
+name_ok() {
+  case "$1" in ""|*[!a-z0-9-]*) : ;; *) return 0 ;; esac
+  case "$1" in @[A-Za-z0-9]*|[A-Za-z0-9]*) : ;; *) return 1 ;; esac
+  case "${1#@}" in *[!A-Za-z0-9._-]*|*..*) return 1 ;; esac
+  [ ${#1} -le 64 ] || return 1
+  is_component "$1"
+}
+
+# The trees of rooms live here: .worktrees/<tree id>/<project leaf>.
+WT_ROOT="$PROJECTS/.worktrees"
+
+# What a library room is told when a call leaves its own project (server.py LIB_ANSWER says the same, and a test holds them equal).
+LIB_ANSWER="A library room does not run the suites of the projects that import it; this call is not available to a library room."
+
+# The projects a room's tree holds: every directory of it that is an application or a library. $1 is the tree's directory.
+room_leaves() {
+  local d n
+  for d in "$1"/*/; do
+    [ -d "$d" ] || continue
+    n="$(basename "$d")"
+    if is_application "$n" || is_component "$n"; then echo "$n"; fi
+  done
+}
+
+MAX_SECONDS=1800
+
+deny() { echo "DENIED: $1" >&2; exit 2; }
+log()  { logger -t sk-run "$*" 2>/dev/null || true; }
+
+# The rest of the script is in helper files beside sk-validate.py: each holds functions (and the constants they
+# use) and nothing that runs, so loading them changes nothing until a verb calls one. A missing file refuses the
+# call - sk-run is the ssh key's forced command, so it never runs half-installed.
+SK_LIB=/usr/local/lib
+for sk_part in tools deps stacks newapp e2e host verbs; do
+  [ -r "$SK_LIB/sk-run-$sk_part.sh" ] || deny "sk-run-$sk_part.sh is not installed beside sk-run (rig-ship app-host-scripts)"
+  . "$SK_LIB/sk-run-$sk_part.sh"
+done
+
+# How much memory must remain before starting anything heavy, and where the queue is.
+HEAVY_FLOOR_MB="${HEAVY_FLOOR_MB:-1200}"
+HEAVY_LOCK=/var/lock/sk-heavy.lock
+
+# rig-2026-09-30-test-slots: the node_modules cache a room's own `install --in=<key>` shares with
+# proj-test/rig-test-env slots on the identical lockfile - docs/research/2026-09-30-test-slots.md. Both
+# are set only around the one branch that uses them; every other verb sees them empty, unchanged.
+SLOTENV=/usr/local/lib/slotenv.py
+NM_CACHE_PUBLISH_SRC=""
+
+heavy_guard() {
+  # $1: -s for test suites (several at once is fine), -x for builds (the heaviest thing here).
+  mode="$1"
+  avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  if [ "${avail:-0}" -lt "$HEAVY_FLOOR_MB" ] && [ -x /usr/local/bin/sk-mem ]; then
+    # First give back what can be given back without consequences, and only then refuse.
+    /usr/local/bin/sk-mem free light >/dev/null 2>&1 || true
+    avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  fi
+  [ "${avail:-0}" -ge "$HEAVY_FLOOR_MB" ] ||
+    deny "host memory low: ${avail}MB available, need ${HEAVY_FLOOR_MB}MB. The collector already freed what it could - this run would take the host down, so it is refused, not queued."
+  exec 9>"$HEAVY_LOCK" || true
+  flock -w 900 "$mode" 9 ||
+    deny "another heavy run has been holding this host for 15 minutes; try again"
+  log "heavy mode=$mode avail=${avail}MB"
+}
+
+cmd="${SSH_ORIGINAL_COMMAND:-}"
+[ -n "$cmd" ] || deny "no command"
+
+case "$cmd" in
+  *\;*|*\|*|*\&*|*\$*|*\`*|*'>'*|*'<'*|*'('*|*')'*|*$'\n'*) deny "metacharacters not allowed" ;;
+esac
+
+set -- $cmd
+# `--in=<key>` may sit anywhere after the verb: pull it out and leave the rest as it was, so that every
+# existing call (`tests kontrl`, `npm vicus build`) keeps working unchanged.
+WT_KEY=""
+# `--for=<lifetime>` is new-app's alone: the stack it creates removes itself when the lifetime is over.
+SERVE_FOR=""
+rest=""
+for token in "$@"; do
+  case "$token" in
+    --in=*) WT_KEY="${token#--in=}" ;;
+    --for=*) SERVE_FOR="${token#--for=}" ;;
+    *) rest="$rest $token" ;;
+  esac
+done
+set -- $rest
+verb="${1:-}"; app="${2:-}"; arg="${3:-}"; arg2="${4:-}"
+# `validate <project> <path>...` is the one verb with a list: the files a room has just changed. They are
+# taken out here, before the argument count below, and checked by sk-validate.py against the tree - never
+# spliced into a command line. A path inside `.worktrees/<id>/` names the tree it is in, as `--in` would
+# (validate-code-in-the-project-runtime). `lint`/`fix` (rig-bridge-2026-09-29) take the exact same shape -
+# the project's own linter, read-only for `lint`, its own fixer for `fix` - so they share this parsing.
+VALIDATE_PATHS=""
+case "$verb" in validate|lint|fix)
+  shift 2 2>/dev/null || deny "$verb takes <project> <path>... [--in=<tree id>]"
+  [ $# -ge 1 ] || deny "$verb takes <project> <path>... [--in=<tree id>] - at least one path"
+  [ $# -le 40 ] || deny "$verb takes at most 40 paths in one call (a directory counts as one)"
+  VALIDATE_PATHS="$*"
+  if [ -z "$WT_KEY" ]; then
+    for vp in "$@"; do
+      case "$vp" in
+        */.worktrees/*/*|.worktrees/*/*)
+          vk="${vp#*.worktrees/}"; vk="${vk%%/*}"
+          [ -z "$WT_KEY" ] || [ "$WT_KEY" = "$vk" ] ||
+            deny "paths from two different trees ($WT_KEY, $vk) in one call - $verb one tree at a time"
+          WT_KEY="$vk" ;;
+      esac
+    done
+  fi
+  # `fix` writes into the tree it runs in - never the canonical directory, which no `--in` and no
+  # `.worktrees/` path in the file list both mean at once.
+  [ "$verb" != fix ] || [ -n "$WT_KEY" ] ||
+    deny "fix only runs in a room's own tree - pass --in=<tree id> or a path under .worktrees/<id>/"
+  set -- "$verb" "$app"
+  arg=""; arg2=""
+  ;;
+esac
+# Four is only for `new-app <name> <kind> <subdir>`; everything else still takes at most three.
+[ $# -le 4 ] || deny "too many arguments"
+[ $# -le 3 ] || [ "$verb" = "new-app" ] || [ "$verb" = "npm" ] || [ "$verb" = "refresh-deps" ] || deny "too many arguments"
+# `npm <component> <script> <package>`: the script in ONE package of a workspace library (a directory directly under it), so a red
+# package elsewhere in the workspace cannot hide the one a diff touched (rigcore.gate.tests.component_gate_run).
+if [ "$verb" = "npm" ] && [ -n "$arg2" ]; then
+  case "$arg2" in .|..|*..*|-*|*[!a-zA-Z0-9._@-]*) deny "bad package name" ;; esac
+  is_component "$app" || deny "npm <project> <script> <package> is for a workspace library; '$app' is not one"
+  NPM_PACKAGE="$arg2"       # tool_run() runs the command inside this directory of the tree
+fi
+if [ -n "$WT_KEY" ]; then
+  case "$WT_KEY" in
+    *[!a-zA-Z0-9._-]*) deny "bad worktree key" ;;
+    # `.` and `..` pass the character class above, and `--in=..` would then name the directory the trees
+    # root sits in. That was inert while the key only chose a compose variable and a database name; it is
+    # not inert now that it chooses a mount source.
+    .|..|*..*) deny "bad worktree key" ;;
+  esac
+fi
+# `preview <project> <worktree-id>`: a room's tree, served the way the project's own demo is, before the
+# room's branch is merged - so the owner sees the change, not a description of it. The tree is the
+# canvas's own layout, .worktrees/<id>/<project leaf>; the id may be a unique prefix. It becomes an
+# ordinary temporary `new-app` below (default 60 minutes), so `expire` is what takes it down.
+PREVIEW_SRC=""; PREVIEW_CANON=""; PREVIEW_PROJECT=""; PV_DISPOSABLE=""
+if [ "$verb" = "preview" ]; then
+  [ -n "$app" ] && [ -n "$arg" ] && [ -z "$arg2" ] ||
+    deny "preview takes <project> <worktree-id> [--for=<N>m]"
+  { name_ok "$app" && is_project_app "$app"; } || deny "unknown project '$app'"
+  case "$arg" in *[!a-zA-Z0-9._-]*|.|..|*..*) deny "bad worktree id" ;; esac
+  PREVIEW_CANON="$(app_source "$app")"
+  pv_root="$PROJECTS/.worktrees"
+  pv_key="$arg"
+  pv_dir=""
+  if [ ! -d "$pv_root/$pv_key" ]; then
+    pv_matches=$(ls -d "$pv_root/$pv_key"* 2>/dev/null | wc -l)
+    if [ "$pv_matches" = "0" ] && [ ${#pv_key} -eq 40 ]; then
+      # No tree of that id, and the id is a full commit sha: the room's tree is gone, so its branch head is checked out into a
+      # disposable tree for the build (removed with the stack). The guarantee stays "the demo builds at this head".
+      pv_dir="$(preview_branch_tree "$PREVIEW_CANON" "$pv_key")" || deny "no tree '$pv_key' and that commit cannot be checked out of $PREVIEW_CANON"
+      PV_DISPOSABLE="$pv_dir"; pv_key="pv-${pv_key:0:12}"
+    else
+      [ "$pv_matches" = "1" ] || deny "worktree id '$pv_key' matches $pv_matches trees - be exact"
+      pv_key="$(basename "$(ls -d "$pv_root/$pv_key"* 2>/dev/null)")"
+    fi
+  fi
+  [ -n "$pv_dir" ] || pv_dir="$pv_root/$pv_key/$(basename "$PREVIEW_CANON")"
+  [ -d "$pv_dir" ] || deny "no tree of '$app' under $pv_root/$pv_key"
+  pv_real="$(readlink -f "$pv_dir" 2>/dev/null)"; pv_root_real="$(readlink -f "$pv_root" 2>/dev/null)"
+  case "$pv_real/" in "$pv_root_real"/?*) : ;; *) deny "worktree '$pv_key' resolves outside the trees root" ;; esac
+  PREVIEW_SRC="$pv_real"; PREVIEW_PROJECT="$app"
+  pv_short="$(printf '%s' "$pv_key" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9' | cut -c1-8)"
+  pv_leaf="$(basename "$PREVIEW_CANON" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-' | sed 's/^[^a-z]*//' | cut -c1-9)"
+  pv_leaf="${pv_leaf%-}"
+  [ -n "$pv_leaf" ] && [ -n "$pv_short" ] || deny "cannot name a preview for '$app' / '$pv_key'"
+  [ -n "$SERVE_FOR" ] || SERVE_FOR=60m
+  verb=new-app; app="${pv_leaf}-pv-${pv_short}"; arg=""; arg2=""
+  log "preview project=$PREVIEW_PROJECT tree=$PREVIEW_SRC as $app"
+  echo "PREVIEW: $PREVIEW_PROJECT from $PREVIEW_SRC, as the temporary stack $app"
+fi
+
+# A lifetime, in minutes: `20m`, `2h`, or bare `20`. Four hours is the ceiling because past it the stack
+# is not temporary any more, and the permanent form is `new-app` without the flag.
+SERVE_MAX_MINUTES=240
+SERVE_MINUTES=""
+if [ -n "$SERVE_FOR" ]; then
+  [ "$verb" = "new-app" ] || deny "--for is only for new-app: it is the lifetime of the stack being created"
+  serve_n="${SERVE_FOR%m}"; serve_mult=1
+  case "$SERVE_FOR" in *h) serve_n="${SERVE_FOR%h}"; serve_mult=60 ;; esac
+  case "$serve_n" in ""|*[!0-9]*) deny "--for takes minutes: --for=20m, --for=2h or --for=20" ;; esac
+  [ ${#serve_n} -le 3 ] || deny "--for is at most ${SERVE_MAX_MINUTES} minutes"
+  SERVE_MINUTES=$(( 10#$serve_n * serve_mult ))
+  [ "$SERVE_MINUTES" -ge 1 ] && [ "$SERVE_MINUTES" -le "$SERVE_MAX_MINUTES" ] ||
+    deny "--for must be between 1 and ${SERVE_MAX_MINUTES} minutes"
+fi
+
+# Creating a stack is the one verb whose app is not supposed to exist yet.
+[ "$verb" != "new-app" ] || verb_new_app
+
+# Host memory — verbs with no application: it is shared, and there is no application to free it "in".
+case "$verb" in
+  expire) verb_expire ;;
+  rebuild-demo) verb_rebuild_demo ;;
+  room-projects) verb_room_projects ;;
+  follow-demos) verb_follow_demos ;;
+  apps) verb_apps ;;
+  mem) verb_mem ;;
+  mem-free) verb_mem_free ;;
+esac
+
+allowed=no
+name_ok "$app" ||
+  deny "bad app name '$app': an application or stack is named with a-z, 0-9 and '-'; a library under components/ or libs/ by its own directory name (sk-run apps lists them)"
+is_project_app "$app" && allowed=yes
+[ -f "$STACKS/$app/.sk-managed" ] && allowed=yes
+[ "$allowed" = yes ] || deny "unknown app '$app'"
+
+dir="$STACKS/$app"
+# A component has no stack of its own: `tool_run` builds its container from the declared toolchain.
+if ! is_component "$app"; then
+  [ -f "$dir/docker-compose.yml" ] || deny "no compose file for '$app'"
+else
+  # ...and therefore nothing else can run for it (`unit` is the one addition: it runs vitest through tool_run, in
+  # the package's own toolchain container - what a stage's `check: npx vitest run <spec>` means on a component).
+  # Every other verb ends in `docker compose` against a
+  # file that is not there, after `run` has tried to `cd /opt/stacks/<pkg>` — the caller saw
+  # "DENIED: cannot enter /opt/stacks/pie-js", which reads like a broken host instead of a wrong request.
+  case "$verb" in
+    npm|install|refresh-deps|unit|phpunit|e2e|init-demo|tree-rm|validate|lint|fix) : ;;
+    *) deny "'$app' is a component: it has no compose stack, so there is nothing for '$verb' to run against (components take: npm, install, refresh-deps, unit, phpunit (a PHP package's vendor/bin/phpunit), e2e (its own Playwright config, desktop projects, --in only), init-demo, validate, lint, fix; its demo is new-app <name>-demo)" ;;
+  esac
+fi
+managed=no
+[ -f "$dir/.sk-managed" ] && managed=yes
+
+if [ -n "$arg" ]; then
+  case "$arg" in
+    *[!A-Za-z0-9_./:-]*) deny "bad argument '$arg'" ;;
+  esac
+fi
+
+# compose creates the db service with the app name as user/password/database
+#
+# DB_DATABASE is the important one. `RefreshDatabase` in a test means `migrate:fresh`, which drops every table
+# in whatever database is configured — and the container's own environment (`DB_DATABASE: <app>`) overrides
+# `.env.testing`, so without this line the suite rebuilds the development database. kontrl lost its users,
+# roles, OAuth client and pages exactly that way.
+TEST_DB="${app}_test"
+COMPOSE_FILES="-f $dir/docker-compose.yml"
+if [ -n "$WT_KEY" ]; then
+  # The task's worktree: its own source, its own database, shared dependencies (the overlay mounts them
+  # read-only). The compose project is the same — no second Postgres, there is no disk for one.
+  WT_DIR="$WT_ROOT/$WT_KEY/$app"
+  # The key may be short: our worktrees were named with eight characters while the agent server names
+  # the directory with the conversation's full id. So we match by prefix — but accept only a single hit:
+  # two hits would mean a run in somebody else's worktree, which is exactly what this key prevents.
+  if [ ! -d "$WT_DIR" ]; then
+    matches=$(ls -d "$WT_ROOT/$WT_KEY"* 2>/dev/null | wc -l)
+    if [ "$matches" = "1" ]; then
+      WT_DIR="$(ls -d "$WT_ROOT/$WT_KEY"* 2>/dev/null)/$app"
+    elif [ "$matches" -gt 1 ]; then
+      deny "worktree key '$WT_KEY' matches $matches trees - be exact"
+    fi
+  fi
+  # A library room's tree holds its own library: a call on any other project (a consumer's suite) is the gate's to run, not the room's.
+  if [ ! -d "$WT_DIR" ] && [ "$verb" != tree-rm ] && [ -d "$(dirname "$WT_DIR")" ] &&
+     room_leaves "$(dirname "$WT_DIR")" | while read -r rl; do is_component "$rl" && echo y; done | grep -q y; then
+    deny "$LIB_ANSWER"
+  fi
+  # a-merged-room-tree-is-removed: for tree-rm a tree that is already gone is the answer wanted.
+  if [ "$verb" = tree-rm ] && [ ! -d "$WT_DIR" ]; then
+    echo "already gone: $WT_DIR"
+    echo "---EXIT:0---"
+    exit 0
+  fi
+  # rig-bridge-2026-10-03: a tree that is gone is the room's retirement, not a defect of the project. The
+  # watcher's callers read this sentence (the first words are matched), and must not record it as a failed
+  # or unmeasured run of the project.
+  [ -d "$WT_DIR" ] || deny "room retired: worktree $WT_DIR does not exist - the room's tree was removed with its room or its branch. This is not a project defect and nothing in it can be measured"
+  # This path is a mount source for a component, so it has to be the tree it claims to be and not a link
+  # out of the root. The trees are created by the agent server as another user; resolving the path and
+  # requiring it to stay inside the root is what keeps the key from naming somebody else's directory.
+  # On this host `readlink -f` returns the path unchanged, so kontrl and vicus get the same $SRC as before.
+  WT_ROOT_REAL="$(readlink -f "$WT_ROOT" 2>/dev/null)"
+  WT_REAL="$(readlink -f "$WT_DIR" 2>/dev/null)"
+  [ -n "$WT_ROOT_REAL" ] && [ -n "$WT_REAL" ] || deny "worktree '$WT_KEY' cannot be resolved"
+  case "$WT_REAL/" in
+    "$WT_ROOT_REAL"/*) : ;;
+    *) deny "worktree '$WT_KEY' resolves outside the trees root" ;;
+  esac
+  WT_DIR="$WT_REAL"
+  # rig-bridge-2026-10-03: the empty tree. A tree with no project files and a `.git` that is a directory is
+  # the skeleton the agent server makes (`git init`, branch master) when a conversation starts or is resumed
+  # in a path whose worktree was released. Every later call then said "declares no toolchain and has neither
+  # package.json nor composer.json" (~1500 times: pie-js, @foundation), which reads as the project's fault.
+  # It is the room's retirement. `tree-rm` still has to be able to remove it.
+  if [ "$verb" != tree-rm ] && [ ! -f "$WT_DIR/.git" ] &&
+     [ -z "$(find "$WT_DIR" -mindepth 1 -maxdepth 1 ! -name .git ! -name node_modules 2>/dev/null | head -n 1)" ]; then
+    deny "room retired: $WT_DIR holds no project files, only a git-init skeleton (the agent server makes one of a released room's path). The work is on the room's branch; a reviewer start re-adds the tree (git worktree add). This is not a project defect and nothing in it can be measured"
+  fi
+  # The database key comes from the short name: hyphens inside a database name are awkward, and eight
+  # characters of the id are unique across our tasks.
+  WT_KEY="$(echo "$WT_KEY" | cut -c1-8)"
+  # The worktree may not have been created by sk-worktree: the agent server makes its own, and such a
+  # tree has no runtime directories, no .env and no Passport keys — the very first test fails with
+  # "Please provide a valid cache path". The fix-up is idempotent: it copies only what is missing.
+  #
+  # Only for an application. `prep` is a Laravel scaffold, and the test for "already prepped" is the
+  # absence of `.env` — which a component never has, so it ran on every single component call and left
+  # `storage/framework/...` and `bootstrap/cache` inside a Vue package's tree (measured on pie-js).
+  [ "$verb" = tree-rm ] || [ "$verb" = validate ] || [ "$verb" = lint ] || [ "$verb" = fix ] || is_component "$app" ||
+    [ -f "$WT_DIR/.env" ] || /usr/local/bin/sk-worktree prep "$app" "$WT_DIR" >/dev/null 2>&1 || true
+  TEST_DB="${app}_test_${WT_KEY}"
+  export SRC="$WT_DIR"
+  export DB_DATABASE="$TEST_DB"
+  if [ -f "$STACKS/$app/docker-compose.worktree.yml" ]; then
+    COMPOSE_FILES="$COMPOSE_FILES -f $STACKS/$app/docker-compose.worktree.yml"
+    # The overlay mounts the vendor/ SK_VENDOR names: the canonical one when the tree's composer.lock is the
+    # canonical checkout's, else the keyed cache entry `install --in` made for the tree's own lock. When there is
+    # neither, the canonical one still stands in so that compose parses (status, logs, migrate-test), and the
+    # verbs that run the tree's code refuse through app_deps_guard instead of testing against the wrong packages.
+    SK_VENDOR="$(vendor_provider "$WT_DIR" "$PROJECTS/$app" "$app-app")"
+    VENDOR_STALE=""
+    if [ -z "$SK_VENDOR" ]; then
+      VENDOR_STALE=yes
+      SK_VENDOR="$PROJECTS/$app/vendor"
+    fi
+    export SK_VENDOR
+  fi
+fi
+
+TEST_ENV="-e APP_ENV=testing -e BACKUP_NOTIFICATION_EMAIL=tests@example.com \
+  -e DB_USERNAME=$app -e DB_PASSWORD=$app -e DB_DATABASE=$TEST_DB"
+
+run() {
+  log "app=$app verb=$verb arg=${arg:-} -> $*"
+  cd "$dir" || deny "cannot enter $dir"
+  timeout "$MAX_SECONDS" "$@" 2>&1
+  rc=$?
+  echo "---EXIT:$rc---"
+  # rig-2026-09-30-test-slots: publish node_modules to the shared cache after a successful install a
+  # verb opted into by setting NM_CACHE_PUBLISH_SRC - empty for every other call, so this is a no-op.
+  if [ "$rc" = 0 ] && [ -n "$NM_CACHE_PUBLISH_SRC" ] && [ -r "$SLOTENV" ]; then
+    python3 "$SLOTENV" cache nm-put "$NM_CACHE_PUBLISH_SRC/node_modules" "$NM_CACHE_PUBLISH_SRC/package-lock.json" >/dev/null 2>&1 || true
+  fi
+  exit 0   # the transport succeeded; the caller reads the exit marker
+}
+
+case "$verb" in
+  tree-rm) verb_tree_rm ;;
+  validate|lint|fix) verb_validate ;;
+  tests)
+    app_deps_guard composer
+    heavy_guard -s
+    ensure_test_db
+    if [ -n "$arg" ]; then
+      run docker compose $COMPOSE_FILES run --rm $TEST_ENV app php artisan test --filter "$arg"
+    else
+      run docker compose $COMPOSE_FILES run --rm $TEST_ENV app php artisan test
+    fi
+    ;;
+  phpunit)
+    if is_component "$app"; then
+      # a-php-package-has-no-way-to-run-phpunit: a package (composer.json + phpunit.xml, no artisan, no compose
+      # stack) runs its own `vendor/bin/phpunit` in the php toolchain container and the room's own tree - the
+      # app host has no php of its own. Only `--filter <name>` reaches phpunit; the memory is capped for the
+      # container and for php itself, the time by MAX_SECONDS like every verb here.
+      is_project_app "$app" || deny "phpunit runs a project's own suite; '$app' is a stack sk-run created"
+      [ -z "$arg2" ] || deny "phpunit takes one filter: phpunit <project> [filter] [--in=<tree id>]"
+      ph_src="$(call_source "$app")"
+      [ -f "$ph_src/composer.json" ] && { [ -f "$ph_src/phpunit.xml" ] || [ -f "$ph_src/phpunit.xml.dist" ]; } ||
+        deny "'$app' is not a PHP package with a phpunit config (needs composer.json and phpunit.xml in $ph_src): phpunit has nothing to run"
+      # In a room's tree the vendor/ is chosen (and refused, naming install_deps, when none is right) by tool_mounts.
+      [ -n "${WT_DIR:-}" ] || [ -e "$ph_src/vendor/bin/phpunit" ] ||
+        deny "'$app' has no vendor/bin/phpunit - its dependencies are not installed (the canonical checkout's vendor/ is a person's; a room's tree is installed with install_deps)"
+      heavy_guard -s
+      TOOL_DOCKER_ARGS="--memory 2g --memory-swap 2g"
+      if [ -n "$arg" ]; then
+        tool_run "$app" php -d memory_limit=1G vendor/bin/phpunit --filter "$arg"
+      else
+        tool_run "$app" php -d memory_limit=1G vendor/bin/phpunit
+      fi
+    fi
+    app_deps_guard composer
+    heavy_guard -s
+    ensure_test_db
+    if [ -n "$arg" ]; then
+      run docker compose $COMPOSE_FILES run --rm $TEST_ENV app vendor/bin/phpunit --filter "$arg"
+    else
+      run docker compose $COMPOSE_FILES run --rm $TEST_ENV app vendor/bin/phpunit
+    fi
+    ;;
+  migrate-status)
+    run docker compose $COMPOSE_FILES run --rm app php artisan migrate:status
+    ;;
+  npm) verb_npm ;;
+  install) verb_install ;;
+  unit) verb_unit ;;
+  e2e) verb_e2e ;;
+  up)
+    # No restart policy on these services by design, so after the docker daemon restarts this is what
+    # brings them back. Idempotent: already-running containers are left alone.
+    #
+    # Deliberately the canonical checkout, whatever --in=<key> said. These are the *persistent*
+    # services -- ssr, queue, scheduler, reverb, web -- shared by everyone using this host, and $SRC
+    # would move all of them onto one room's branch and leave them there. A room's tree is served by
+    # the one-off `run --rm` containers every other verb uses, with the overlay that gives the tree
+    # its dependencies. Measured 2026-09-21: a persistent container left pinned to a tree that the
+    # hourly gc later removed answered every `docker exec` with "current working directory is outside
+    # of container mount namespace root -- possible container breakout detected", and kontrl could not
+    # build, test or serve until it was recreated by hand.
+    unset SRC DB_DATABASE
+    if [ -f "$dir/.sk-demo" ]; then
+      # A compose demo is rendered again from the project's file and rebuilt: every bring-up shows the code
+      # in the tree. A file that no longer passes, or a build that fails, leaves the running demo as it was.
+      heavy_guard -x
+      demo_rebuild "$app"
+      rc=$?
+      if [ "$rc" -ne 0 ]; then
+        echo "---EXIT:$rc---"
+        exit 0
+      fi
+    fi
+    run sh -c 'docker compose up -d 2>&1
+      ec=$?
+      # a-demo-named-app-hijacks-the-live-apps-nginx: a stack whose own docker-compose.yml still names
+      # `proxy` under a service`s `networks:` (written before this fix) keeps handing out the bare,
+      # collidable alias on every recreate `up` causes - such a file has to be regenerated (new-app, or a
+      # one-off rewrite) for the fix to reach it; this reconnect alone only covers a file already clean.
+      web_svc=app; [ -f .sk-serve-service ] && web_svc="$(cat .sk-serve-service)"
+      web_cid="$(docker compose ps -q "$web_svc" 2>/dev/null)"
+      [ -n "$web_cid" ] && docker network connect proxy "$web_cid" 2>/dev/null
+      exit $ec'
+    ;;
+  restart)
+    unset SRC DB_DATABASE
+    run docker compose restart
+    ;;
+  seed)
+    # A seeder writes data; it does not drop anything. `migrate:fresh` and `db:wipe` are deliberately absent.
+    if [ -n "$arg" ]; then
+      case "$arg" in
+        [A-Z]*[Ss]eeder) : ;;
+        *) deny "seeder class looks wrong: '$arg'" ;;
+      esac
+      run docker compose exec -T app php artisan db:seed --class="$arg" --force
+    else
+      run docker compose exec -T app php artisan db:seed --force
+    fi
+    ;;
+  migrate)
+    # Forward only. Rolling back or rebuilding the database is a decision with data loss in it.
+    run docker compose exec -T app php artisan migrate --force
+    ;;
+  migrate-test)
+    # The same, but on the test database: that is where a new migration is proven, because losing data
+    # there costs nothing. The wrapper builds the command itself — otherwise arbitrary arguments would
+    # have to be allowed for every verb, and they are deliberately limited to three words.
+    ensure_test_db
+    if [ -n "$arg" ]; then
+      case "$arg" in
+        database/migrations/*.php) : ;;
+        *) deny "path must be a file under database/migrations" ;;
+      esac
+      run docker compose $COMPOSE_FILES run --rm $TEST_ENV app php artisan migrate --force --path="$arg"
+    else
+      run docker compose $COMPOSE_FILES run --rm $TEST_ENV app php artisan migrate --force
+    fi
+    ;;
+  rollback-test)
+    # Rollback is allowed on the test database only: on the development one it is data loss, so it does not exist there.
+    ensure_test_db
+    if [ -n "$arg" ]; then
+      case "$arg" in
+        database/migrations/*.php) : ;;
+        *) deny "path must be a file under database/migrations" ;;
+      esac
+      run docker compose $COMPOSE_FILES run --rm $TEST_ENV app php artisan migrate:rollback --force --path="$arg"
+    else
+      run docker compose $COMPOSE_FILES run --rm $TEST_ENV app php artisan migrate:rollback --force --step=1
+    fi
+    ;;
+  status)
+    if [ -f "$dir/.sk-demo" ]; then
+      run sh -c 'docker compose ps; echo "demo: $(sed -n 1p .sk-demo), project directory $(sed -n 2p .sk-demo)"'
+    fi
+    run docker compose ps
+    ;;
+  init-demo)
+    # A DRAFT compose.demo.yaml, derived once from the project's manifests, for a person or an agent to
+    # review and commit - into the room's own tree with --in=<key>. Never over an existing file.
+    dir="${WT_DIR:-$(app_source "$app")}"
+    run python3 /usr/local/lib/sk-demo.py init "$dir"
+    ;;
+  php-version)
+    run docker compose $COMPOSE_FILES run --rm app php -v
+    ;;
+  remove-app)
+    [ "$managed" = yes ] || deny "'$app' was not created by sk-run"
+    log "remove-app $app"
+    [ -d "$dir" ] || deny "cannot enter $dir"
+    cd /
+    remove_stack "$app"
+    echo "---EXIT:$rc---"
+    exit 0
+    ;;
+  php-cli)
+    # Arbitrary scripts only inside a sandbox this script created, never in kontrl/vicus.
+    [ "$managed" = yes ] || deny "php-cli is only for stacks created by sk-run"
+    [ -n "$arg" ] || deny "php-cli needs a script path relative to the project"
+    run docker compose $COMPOSE_FILES run --rm --no-deps app php "$arg"
+    ;;
+  refresh-deps)
+    [ -z "${WT_DIR:-}" ] || deny "refresh-deps is the canonical checkout's own; a room's tree is install $app --in=<tree id>"
+    for rd_flag in "$arg" "$arg2"; do
+      case "$rd_flag" in ""|--restart|--composer|--npm) : ;; *) deny "refresh-deps takes <project> [--restart] [--composer|--npm]" ;; esac
+    done
+    # An application: install from its committed locks in its own stack, and with --restart the services that mount the tree.
+    is_component "$app" || refresh_app_deps "$arg" "$arg2"
+    [ -z "$arg$arg2" ] || deny "--restart, --composer and --npm are for an application: a library has no service that mounts its tree"
+    src="$(app_source "$app")"
+    name="$(tool_of "$src" "$(app_source "$app")")"
+    [ -n "$name" ] || deny "'$app' declares no toolchain and has neither package.json nor composer.json"
+    image="$(tool_image "$name")"
+    [ -n "$image" ] || deny "toolchain '$name' is not on the allowlist"
+    tool_image_built
+    refresh_canonical_deps "$src" "$name" "$image" "$(tool_workdir "$app")"
+    ;;
+  logs)
+    run docker compose logs --tail 60
+    ;;
+  *)
+    deny "unknown verb '$verb' (allowed: tests phpunit unit e2e migrate migrate-status seed routes npm up restart status rebuild-demo follow-demos room-projects refresh-deps php-version new-app remove-app php-cli logs mem mem-free apps init-demo preview validate lint fix; new-app <project>-demo serves the project's compose.demo.yaml, or takes its kind and subdirectory from .freellm/deploy (.rig/deploy) when they are not given; preview <project> <worktree-id> serves a room's tree the same way for 60 minutes; new-app ... --for=20m makes a stack that removes itself; expire sweeps them; lint runs the project's own configured linter (warnings only), fix runs its own fixer in a room's own tree)"
+    ;;
+esac

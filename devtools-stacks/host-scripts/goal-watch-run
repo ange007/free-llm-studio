@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""goal-watch-run - goal-watch's host side: the ExecStart of goal-watch.service and of goal-watch-job@.service.
+
+    goal-watch-run                one tick: ask the oh-telegram container which rooms exist (goal-watch.py --list),
+                                  start the `pass` job (the work no room owns: queue, panel rooms, overlaps - always,
+                                  it is not counted against the limit), then a `goal-watch-job@<room>.service` for the
+                                  rooms, the rooms the bridge marked due (a wake-up) first, then the room served longest
+                                  ago first, at most GOAL_WATCH_JOBS (default 2, raised
+                                  to 4 after a day of watching) running at once; as a job ends its place is given to the
+                                  next room, until every room has been started once in this tick (or FILL_MAX seconds
+                                  have gone: then the next tick, 30 s later, goes on from the longest-waiting)
+    goal-watch-run --room <id>    one job: goal-watch.py for that room only (`pass` is the work no room owns), run
+                                  inside the container; its output is this unit's journal
+
+Why: the pass used to walk the rooms one after another and run every room's gate (tests, hygiene, validate, lint, the
+task's check) inline, so each room waited behind the slowest and a pass took 15-40 minutes (measured 2026-10-12/13 on
+109: median 20 min, p95 39 min). Now a room's whole ending is its own job. How many tests run at once is still the
+runners' business (sk-run's heavy semaphore, E2E_SEATS); GOAL_WATCH_JOBS bounds the container's goal-watch processes -
+and it is the only thing that starts them: the bridge's wake-ups (`wake_watcher`, `kick_watchdog`) start nothing, they mark
+the room due (`goal-watch.py --list` prints "<room> due") and the next tick serves it first. So every running room job is
+a unit goal-watch-quiesce can see.
+
+A job's command runs under `timeout -k 30 GOAL_WATCH_JOB_TIMEOUT` inside the container (default 10500 s, below the job
+unit's TimeoutStartSec=3h): stopping the unit kills only the `docker exec` client, the process in the container would run on.
+
+A job or a pass killed because the container was restarted under it (status 137, or `container is not running`) is
+not a failure: every step is idempotent per branch head (rows are written step by step), the next pass repeats it. So:
+
+  - container not running at the start: wait up to GOAL_WATCH_START_WAIT seconds (default 90) for it, then run;
+    still down after that is a failure for the pass (exit 1) and a skip for a job (the pass reports it);
+  - `docker exec` fails and the container's StartedAt changed (or it is not running) since the start: skipped, exit 0
+    and one line in the journal. A failure with the same container is a failure and keeps its own exit code.
+Measured 2026-10-03..10 on 109: 39 of 54 failed runs were exactly this kill.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+# The rig's one store helper (the persisted-writes ratchet): rigcore's copy on 109, or the single file installed by name.
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")
+try:
+    from rigcore.common import filestore as fs
+except ImportError:
+    import filestore as fs
+
+DOCKER = os.environ.get("DOCKER", "docker")
+SYSTEMCTL = os.environ.get("SYSTEMCTL", "systemctl")
+CONTAINER = os.environ.get("GOAL_WATCH_CONTAINER", "oh-telegram")
+SCRIPT = os.environ.get("GOAL_WATCH_SCRIPT", "/data/tools/goal-watch.py")
+START_WAIT = float(os.environ.get("GOAL_WATCH_START_WAIT", "90"))
+POLL = float(os.environ.get("GOAL_WATCH_START_POLL", "3"))
+JOBS = int(os.environ.get("GOAL_WATCH_JOBS", "2"))
+FILL_MAX = float(os.environ.get("GOAL_WATCH_FILL_MAX", "240"))      # how long one tick keeps handing out freed places
+FILL_POLL = float(os.environ.get("GOAL_WATCH_FILL_POLL", "3"))
+QUIESCE_STATE = os.environ.get("GOAL_WATCH_QUIESCE_STATE", "/run/goal-watch-quiesce.was-active")   # exists while goal-watch-quiesce holds
+PASS = "pass"
+JOB_UNIT = "goal-watch-job@%s.service"
+SERVED = os.environ.get("GOAL_WATCH_SERVED", "/run/goal-watch-served.json")
+# The longest a quiesce can hold on purpose (goal-watch-quiesce: the pass wait, the jobs wait) plus 15 minutes: a state file
+# older than that is a leftover of a quiesce that never resumed, not a hold.
+QUIESCE_WAIT = float(os.environ.get("GOAL_WATCH_QUIESCE_WAIT", "900"))
+QUIESCE_JOBS_WAIT = float(os.environ.get("GOAL_WATCH_QUIESCE_JOBS_WAIT", "90"))
+QUIESCE_STALE_S = QUIESCE_WAIT + QUIESCE_JOBS_WAIT + 900
+JOB_TIMEOUT = int(os.environ.get("GOAL_WATCH_JOB_TIMEOUT", "10500"))      # inside the container; the unit's is 3 h = 10800
+RIG_NOTIFY = os.environ.get("GOAL_WATCH_NOTIFY_BIN", "rig-notify")
+
+
+def inspect():
+    """(running, started_at) of the container; (False, "") when it does not exist."""
+    r = subprocess.run([DOCKER, "inspect", "-f", "{{.State.Running}} {{.State.StartedAt}}", CONTAINER],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        return False, ""
+    running, _, started = r.stdout.strip().partition(" ")
+    return running == "true", started
+
+
+def run_in_container(args, env=None, capture=False):
+    """`python3 -u goal-watch.py <args>` in the container: (exit code, stdout). None for the code means the container
+    is not running after START_WAIT. A run killed by a restart of the container comes back as (0, "") and a line."""
+    running, started = inspect()
+    deadline = time.time() + START_WAIT
+    while not running and time.time() < deadline:
+        time.sleep(POLL)
+        running, started = inspect()
+    if not running:
+        print("goal-watch-run: %s is not running after %ds" % (CONTAINER, START_WAIT), file=sys.stderr)
+        return None, ""
+    # `timeout` inside the container: stopping the unit (or its TimeoutStartSec) kills the `docker exec` client only
+    guard = ["timeout", "-k", "30", str(JOB_TIMEOUT)] if JOB_TIMEOUT > 0 else []
+    cmd = [DOCKER, "exec"] + ["-e", env] * bool(env) + [CONTAINER] + guard + ["python3", "-u", SCRIPT] + list(args)
+    r = subprocess.run(cmd, capture_output=capture, text=True)
+    out = r.stdout if capture else ""
+    if r.returncode == 0:
+        return 0, out
+    now_running, now_started = inspect()
+    if not now_running or now_started != started:
+        print("goal-watch-run: %s was restarted under the run (exit %d) - skipped, "
+              "the next trigger repeats it" % (CONTAINER, r.returncode))
+        return 0, ""
+    return r.returncode, out
+
+
+def active_jobs():
+    """The rooms that have a job running now."""
+    r = subprocess.run([SYSTEMCTL, "list-units", "--plain", "--no-legend", "--state=active,activating",
+                        "--type=service", JOB_UNIT % "*"], capture_output=True, text=True)
+    return {line.split()[0][len("goal-watch-job@"):-len(".service")] for line in r.stdout.splitlines() if line.split()}
+
+
+def served():
+    try:
+        with open(SERVED) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def quiescing():
+    """An install is holding goal-watch still (goal-watch-quiesce wrote its state file): no new jobs. A file older than
+    QUIESCE_STALE_S is a leftover (an install that died before `resume`): it is ignored, with one notice per file."""
+    try:
+        age = time.time() - os.path.getmtime(QUIESCE_STATE)
+    except OSError:
+        return False
+    if age <= QUIESCE_STALE_S:
+        return True
+    told = QUIESCE_STATE + ".told"
+    try:
+        already = os.path.getmtime(told) >= os.path.getmtime(QUIESCE_STATE)
+    except OSError:
+        already = False
+    if not already:
+        try:
+            fs.atomic_write(told, "1\n")
+        except OSError:
+            pass
+        text = ("goal-watch-run: %s is %d min old - a quiesce that never resumed; ignored, goal-watch runs again. "
+                "Remove it (or run goal-watch-quiesce resume) once the cause is known." % (QUIESCE_STATE, age // 60))
+        print(text, file=sys.stderr)
+        try:
+            subprocess.run([RIG_NOTIFY, "--quiet", "--category", "infra", "--no-hold", "--source", "goal-watch-run", text],
+                           capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False
+
+
+def start(room, seen):
+    if subprocess.run([SYSTEMCTL, "start", "--no-block", JOB_UNIT % room]).returncode == 0:
+        seen[room] = time.time()
+        return True
+    return False
+
+
+def dispatch(rooms, due=()):
+    """Start the `pass` job, then a job per room, the one served longest ago first, never more than JOBS room jobs
+    running; a place freed by a job that ends is given to the next room at once (polled every FILL_POLL seconds),
+    until every room has had its job in this tick or FILL_MAX seconds are spent. The tick returns after that; the
+    timer starts the next one 30 s after it ends. `pass` is its own place: the queue, the adoption of panel rooms and
+    the overlap report must not wait for a free room place (they ran every ~20 min inside the old pass; a pass entry
+    queued behind 75 rooms ran every ~95 min)."""
+    if quiescing():
+        print("goal-watch-run: an install holds goal-watch - no job started")
+        return
+    seen = served()
+    running = active_jobs()
+    started = 0
+    if PASS not in running and start(PASS, seen):
+        started += 1
+    due = set(due)
+    pending = sorted((r for r in rooms if r != PASS), key=lambda r: (r not in due, seen.get(r, 0)))   # woken rooms first
+    deadline = time.time() + FILL_MAX
+    while pending and not quiescing():
+        running = active_jobs()
+        pending = [r for r in pending if r not in running]          # a room whose job is still running is not started twice
+        free = JOBS - len(running - {PASS})
+        for room in pending[:max(free, 0)]:
+            if start(room, seen):
+                started += 1
+            pending.remove(room)
+        if not pending or time.time() >= deadline:
+            break
+        time.sleep(FILL_POLL)
+    keep = {r: t for r, t in seen.items() if r in rooms}          # a merged room's stamp goes with it
+    try:
+        fs.write_json(SERVED, keep)
+    except OSError:
+        pass
+    print("goal-watch-run: %d rooms, %d jobs started, %d rooms not reached%s"
+          % (len(rooms), started, len(pending), " (an install began)" if quiescing() else ""))
+
+
+def main(argv):
+    if argv[:1] == ["--room"] and len(argv) == 2:
+        rc, _ = run_in_container([], env="GOAL_WATCH_ONLY=" + argv[1])
+        return 0 if rc is None else rc               # a container that is down is the pass's to report, not a job's
+    running = active_jobs()
+    if PASS in running and len(running - {PASS}) >= JOBS:      # every place taken: nothing to hand out, nothing to list
+        print("goal-watch-run: %d jobs running, every place taken" % len(running))
+        return 0
+    rc, out = run_in_container(["--list"], capture=True)
+    if rc is None:
+        return 1
+    if rc == 0:
+        rows = [line.split() for line in out.splitlines() if line.split()]
+        dispatch([r[0] for r in rows], due={r[0] for r in rows if r[1:] == ["due"]})
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

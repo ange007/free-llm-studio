@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Publish what each project is made of, where the Telegram bridge can read it.
+
+The bridge picks the tool set for a new conversation, and the honest basis for that is the repository: a PHP
+service with no front end has no use for a browser tool set, and carrying one costs every request of that
+conversation — measured here at tens of thousands of tokens against a compaction ceiling it then keeps hitting.
+
+Its container mounts only its own data directory, so it cannot look at the projects itself. This writes the
+finding there instead: one entry per project, listing `php`, `js`, `e2e` — and `deploy` when the project
+carries a `.rig/deploy` declaration asking to be run as an application.
+
+Run after the workspace skill is generated — the same moment the project list itself is refreshed. That is
+`oh-apply-config` step 4b1a; `review-server`'s `dispatch_task` runs it again immediately before it asks the
+canvas for a room, so what a room is given is never more than one dispatch old. Between 2026-08-10 and
+2026-09-22 neither call existed and this ran exactly once, at install: eight projects on disk were absent
+from the published file and one published project no longer existed.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+OUT = os.environ.get("SHAPES_OUT", "/opt/stacks/oh-telegram/data/project-shapes.json")
+CONTAINERS = ("libs", "components")          # directories that hold projects rather than being one
+E2E_MARKERS = ("playwright.config.ts", "playwright.config.js", "tests/e2e", "__tests__/e2e")
+
+# The project's own declaration directory. `sk-run` has read `.rig/toolchain` from here since the
+# toolchain became a per-project choice; `.rig/deploy` is its second member. Both say what the
+# project needs rather than what a list elsewhere remembers about it, which is the whole point:
+# the file travels with the code, through git and through the sync, onto any rig that checks it out.
+RIG_DIR = ".rig"
+# Renamed 2026-09-23: `.freellm/` is read first, `.rig/` after it until every project has moved.
+RIG_DIRS = (".freellm", RIG_DIR)
+# A project that ships its own demo definition is deployable whatever else it carries (sk-run serves it).
+DEMO_FILE = "compose.demo.yaml"
+
+# `new-app`'s own vocabulary and not a wider one - `sk-run:239` refuses anything else with
+# "kind must be php or static". A node application is served as `static`, from its build output.
+DEPLOY_KINDS = ("php", "static")
+
+# The short names `sk-run:82-90` maps to container images, and what each implies about the project.
+# Adding a version there is one line; this table follows it by prefix rather than by enumeration.
+TOOLCHAIN_IMPLIES = (("php", "php"), ("node", "js"))
+
+# What ServerKit serves is not a fact about the source, and this host cannot see it: the rule is `sk-run`'s
+# gate on the app host, over `/opt/stacks`, which is not mounted here. So the host that knows is asked -
+# `sk-run apps`, over the serverkit MCP's own key and forced command - and its answer is published beside
+# the shapes under a key no project can take (every name starting with a dot is skipped above).
+SERVERKIT_KEY = ".serverkit"
+SK_ENV = os.environ.get("SK_ENV_FILE", "/opt/stacks/serverkit-mcp/.env")
+SK_KEY = os.environ.get("SK_KEY_FILE", "/opt/stacks/serverkit-mcp/id_sk")
+SK_TIMEOUT = int(os.environ.get("SK_APPS_TIMEOUT", "20"))
+
+
+def app_host():
+    """SK_SSH_HOST, from the environment or the serverkit stack's `.env`. Never printed."""
+    if os.environ.get("SK_SSH_HOST"):
+        return os.environ["SK_SSH_HOST"].strip()
+    try:
+        with open(SK_ENV, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("SK_SSH_HOST="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def ask_app_host():
+    """(apps, refused, error). `error` is None only for an answer that names at least one application."""
+    host = app_host()
+    if not host:
+        return {}, [], "SK_SSH_HOST is not set in %s" % SK_ENV
+    if not os.path.isfile(SK_KEY):
+        return {}, [], "no serverkit key at %s" % SK_KEY
+    try:
+        done = subprocess.run(
+            ["ssh", "-i", SK_KEY, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+             "-o", "ConnectTimeout=8", "root@" + host, "apps"],
+            capture_output=True, text=True, timeout=SK_TIMEOUT, encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        return {}, [], "the app host did not answer in %ds" % SK_TIMEOUT
+    except OSError as error:
+        return {}, [], str(error)[:160]
+    out = done.stdout or ""
+    if "---EXIT:0---" not in out:
+        return {}, [], ("no answer from sk-run apps (exit %s): %s"
+                        % (done.returncode, " ".join((done.stderr or out).split())[:160]))
+    apps, refused = {}, []
+    for line in out.splitlines():
+        fields = dict(part.split("=", 1) for part in line.split() if "=" in part)
+        if "app" in fields:
+            apps[fields["app"]] = {"kind": fields.get("kind", ""), "source": fields.get("source", "-"),
+                                   "managed": fields.get("managed") == "yes",
+                                   "demo": fields.get("demo", "-"),
+                                   "expires": (int(fields["expires"])
+                                               if fields.get("expires", "-").isdigit() else None)}
+        elif "refused" in fields:
+            refused.append({"name": fields["refused"], "where": fields.get("where", ""),
+                            "why": fields.get("why", "")})
+    if not any(row["kind"] == "application" for row in apps.values()):
+        return {}, [], "sk-run apps named no application at all - an answer that broken is not published"
+    return apps, refused, None
+
+
+def project_of(source):
+    """`components/pie-js/examples` -> `components/pie-js`, `kontrl` -> `kontrl`: the shapes' own keys."""
+    parts = [part for part in str(source or "").split("/") if part]
+    if not parts or parts[0] == "-":
+        return None
+    if parts[0] in CONTAINERS:
+        return "/".join(parts[:2]) if len(parts) > 1 else None
+    return parts[0]
+
+
+def serverkit_section(previous):
+    """The `.serverkit` entry: a fresh answer, or the previous one marked stale - never an empty one."""
+    now = int(time.time())
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    apps, refused, error = ask_app_host()
+    if error is None:
+        served = {}
+        for name, row in sorted(apps.items()):
+            project = project_of(row["source"]) if row["kind"] in ("application", "stack") else None
+            if project:
+                served.setdefault(project, []).append(name)
+        return {"fresh": True, "measured_at": stamp, "measured_epoch": now, "from": "sk-run apps",
+                "apps": apps, "served": served, "refused": refused}
+    if isinstance(previous, dict) and isinstance(previous.get("served"), dict):
+        kept = dict(previous)
+        kept.update({"fresh": False, "error": error, "checked_at": stamp,
+                     "age_s": now - int(previous.get("measured_epoch") or now)})
+        return kept
+    return {"fresh": False, "error": error, "checked_at": stamp, "apps": None, "served": None}
+
+
+def declaration(path):
+    """`.rig/deploy` as a dictionary, or None when the project does not declare.
+
+    `key: value` per line, `#` comments. Never sourced and never substituted: this file comes out of
+    a repository and is read by machinery that creates containers. A file that parses but names no
+    valid `kind` is not a declaration - a half-written file must not make a project deployable.
+    """
+    if os.path.isfile(os.path.join(path, DEMO_FILE)):
+        return {"kind": "compose", "file": DEMO_FILE}
+    text = None
+    for rig_dir in RIG_DIRS:
+        try:
+            with open(os.path.join(path, rig_dir, "deploy"), encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            break
+        except OSError:
+            continue
+    if text is None:
+        return None
+    got = {}
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        got[key.strip().lower()] = value.strip()
+    if got.get("kind") not in DEPLOY_KINDS:
+        return None
+    return got
+
+
+def toolchain_kinds(path):
+    """What `.rig/toolchain` implies about the project - `php`, `js`, or nothing.
+
+    The declaration beats the derivation, which is the rule `sk-run`'s own `tool_of()` states: a
+    project that says `node24` should stop being described by whatever its `package.json` happens
+    to imply.
+    """
+    name = None
+    for rig_dir in RIG_DIRS:
+        try:
+            with open(os.path.join(path, rig_dir, "toolchain"), encoding="utf-8", errors="replace") as fh:
+                name = (fh.readline() or "").strip().lower()
+            break
+        except OSError:
+            continue
+    if name is None:
+        return []
+    return [kind for prefix, kind in TOOLCHAIN_IMPLIES if name.startswith(prefix)]
+
+
+def shape_of(path):
+    """php / js / e2e, from the files that decide it."""
+    kinds = []
+    if os.path.exists(os.path.join(path, "composer.json")):
+        kinds.append("php")
+    if os.path.exists(os.path.join(path, "package.json")):
+        kinds.append("js")
+    if any(os.path.exists(os.path.join(path, marker)) for marker in E2E_MARKERS):
+        kinds.append("e2e")
+    # What the project says it needs, after what its files imply, and never twice.
+    for kind in toolchain_kinds(path):
+        if kind not in kinds:
+            kinds.append(kind)
+    # Last, and its own kind: the other three describe what the code is made of, this one describes
+    # what the project asks to become. A project may declare with no composer.json and no
+    # package.json at all - a static site is exactly that - and it still has to be published.
+    if declaration(path) is not None:
+        kinds.append("deploy")
+    return kinds
+
+
+def main():
+    if not os.path.isdir(ROOT):
+        sys.exit("немає теки проєктів %s" % ROOT)
+
+    shapes = {}
+    for name in sorted(os.listdir(ROOT)):
+        base = os.path.join(ROOT, name)
+        if name.startswith(".") or not os.path.isdir(base):
+            continue
+        if name in CONTAINERS:
+            for sub in sorted(os.listdir(base)):
+                inner = os.path.join(base, sub)
+                if sub.startswith(".") or not os.path.isdir(inner):
+                    continue
+                kinds = shape_of(inner)
+                if kinds:
+                    shapes["%s/%s" % (name, sub)] = kinds
+            continue
+        kinds = shape_of(base)
+        if kinds:
+            shapes[name] = kinds
+
+    # Read before it is overwritten: an unreachable app host keeps the last answer it gave.
+    try:
+        with open(OUT, encoding="utf-8") as fh:
+            previous = (json.load(fh) or {}).get(SERVERKIT_KEY)
+    except (OSError, ValueError, AttributeError):
+        previous = None
+    shapes[SERVERKIT_KEY] = serverkit_section(previous)
+
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w", encoding="utf-8") as fh:
+        json.dump(shapes, fh, ensure_ascii=False, indent=1, sort_keys=True)
+    print("склад проєктів записано: %d записів -> %s" % (len(shapes), OUT))
+    served = shapes[SERVERKIT_KEY]
+    for name, kinds in sorted(item for item in shapes.items() if item[0] != SERVERKIT_KEY)[:12]:
+        print("   %-34s %s" % (name, ", ".join(kinds)))
+    if served.get("fresh"):
+        print("   serverkit serves (the app host's own answer): %s"
+              % ", ".join("%s=%s" % (p, "+".join(n)) for p, n in sorted(served["served"].items())))
+    else:
+        print("   serverkit: the app host was not heard from (%s) - %s"
+              % (served.get("error"), "keeping its answer from %ss ago" % served.get("age_s")
+                 if served.get("served") is not None else "no answer has ever been published"))
+
+
+main()

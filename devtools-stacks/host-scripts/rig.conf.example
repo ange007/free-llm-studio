@@ -1,0 +1,121 @@
+# The install config of a rig. Copy it to /etc/rig.conf on EVERY machine of the rig that runs a rig script
+# (the hypervisor, the devtools host, the gateway host) and fill in the values. Values in angle brackets are
+# yours to replace; the others are defaults that suit most rigs.
+#
+# Read from bash (`. /etc/rig.conf`) and from python (`import rigconf`). An environment variable of the same
+# name overrides the value from here. `bootstrap.sh` creates and extends /etc/rig.conf on a devtools host;
+# this file is the one place that says what every key means.
+#
+# The setup runbook (SETUP-NEW-RIG.md) names machines by ROLE, and the ids at the bottom are how a role
+# becomes a guest. They mean nothing on a plain machine without a hypervisor: leave those keys out there.
+
+# --- the projects ------------------------------------------------------------------------------------------
+# The directory the projects themselves live inside, and the kit directory (documentation, keys, the
+# mirror) inside it.
+PROJECTS_ROOT=/path/to/projects
+KIT_DIR=free-llm
+# The directory agent-canvas mounts as /workspace. Normally the projects root itself.
+WORKSPACE_ROOT=/path/to/projects
+# The path the projects have on the app host, when that is not this machine.
+APP_HOST_PROJECTS_ROOT=/path/on/the/app/host
+# The language of an answer when the request gives no signal. Empty = only mirror the user's language.
+DEFAULT_LANG=
+
+# --- the projects-root watch (projects-root-watch, on the machine that holds the projects root) -------------
+# Everything here is optional. Without any of it the watch derives the root from the keys above and the
+# projects from the stacks on that machine (or, with no stacks, from the directories of the root).
+#PROJECTS_WATCH_ROOT=/path/to/projects        # the root on THIS machine, when it differs from the keys above
+#PROJECTS_WATCH="name1 name2"                 # projects to watch besides the derived ones
+#PROJECTS_WATCH_SKIP="scratch"                # names never watched
+#PROJECTS_WATCH_STACKS=/opt/stacks            # where the stacks live
+# A sync adapter, off unless SYNC_STATUS_CMD is set: a command that reports the state of whatever carries
+# the projects to or from this machine (any tool), plus how "broken" is read from it - the first of these set:
+#   SYNC_BROKEN_REGEX  every output line matching this regular expression is one broken thing
+#   SYNC_BROKEN_JSON   dotted path into JSON output; every truthy value found there is one broken thing
+#   (neither)          a non-zero exit status is "broken"
+# Generic example - any command that exits non-zero when the sync is broken:
+#SYNC_STATUS_CMD='rsync-health-check --quiet'
+# Example for MEGAcmd: a sync is broken when it is not Running, or reports an error other than the
+# per-file "Sync Issues (N)" note a running sync carries for weeks:
+#SYNC_STATUS_CMD='timeout 60 mega-sync --path-display-size=500 --col-separator=| --output-cols=LOCALPATH,RUN_STATE,STATUS,ERROR'
+#SYNC_BROKEN_REGEX='^(?!LOCALPATH)[^|]+\|(?!Running\|)|^(?!LOCALPATH)[^|]+\|[^|]*\|[^|]*\|(?!NO$|Sync Issues|$).+$'
+# Example for Syncthing's REST API (a folder whose state is "error"), reading JSON:
+#SYNC_STATUS_CMD='curl -fsS -H "X-API-Key: $(cat /etc/syncthing.key)" http://127.0.0.1:8384/rest/db/status?folder=default'
+#SYNC_BROKEN_JSON=error
+
+# --- the roles: where each one answers---------------------------------------------------------------------
+# Gateway host: the address LiteLLM answers on, routable from INSIDE a container (not 127.0.0.1).
+LITELLM_URL=http://GATEWAY_HOST_ADDRESS:4000
+# The gateway's narrow control endpoint; only the port is stated, the host is derived from LITELLM_URL.
+RIG_API_PORT=4010
+# Devtools host: the MCP endpoints, dialled from inside containers, so routable addresses, not service names.
+SK_MCP_URL=http://DEVTOOLS_HOST_ADDRESS:8933/mcp
+WEBSEARCH_MCP_URL=http://DEVTOOLS_HOST_ADDRESS:8937/mcp
+# App host: the machine the code actually runs on (the one the serverkit-mcp ssh key is authorised on).
+APPHOST=APP_HOST_ADDRESS
+# The lanes the canvas gets one LLM profile for.
+CANVAS_LANES="reasoning code review plan fast bulk strong"
+# Where the canvas and the panel answer for a script on THIS host (the defaults are loopback; a container is handed its own by compose).
+#CANVAS_URL=http://localhost:8000
+#PANEL_URL=http://127.0.0.1:8099
+# Where the bridge keeps its goal records, seen from this host (the container holds them at /data/run-snapshots).
+#RUN_SNAP_DIR=/opt/stacks/oh-telegram/data/run-snapshots
+
+# --- the roles: which guest is which (hypervisor only) -----------------------------------------------------
+# Read by every hypervisor script (`rigguests.py`). Unset, it finds a guest by hostname in `pct list` / `qm list` (gateway, devtools,
+# llm-local, docker). Set them when your guests are named otherwise. Every runbook command that says
+# `pct exec "$RIG_GATEWAY_CT"` takes the id from here, after `. /etc/rig.conf`.
+#RIG_GATEWAY_CT=CONTAINER_ID_OF_THE_GATEWAY_HOST
+#RIG_DEVTOOLS_CT=CONTAINER_ID_OF_THE_DEVTOOLS_HOST
+#RIG_LOCAL_MODEL_CT=CONTAINER_ID_OF_THE_LOCAL_MODEL_HOST
+#RIG_APPHOST_VM=VM_ID_OF_THE_APP_HOST
+
+# --- test runs (devtools host) -----------------------------------------------------------------------------
+# `rig-test-env run` lets at most this many suites run at once on the host (default 2; each takes ~2.5 GB),
+# holds each to the memory cap and wall-clock below, and makes a further run wait.
+#RIG_TEST_MAX_PARALLEL=2
+#RIG_TEST_MEMORY_MAX=3G
+#RIG_TEST_TIMEOUT=2700
+# On the hypervisor, rig-test-cap (rig-test-cap.timer, every minute) keeps this memory cap on the cgroup every `pct exec` process of the
+# devtools container lives in (`ns/.lxc`: where the test runs are), because a restart of the container drops it and the container's
+# own limit is far too high for a few suites at once. Throttled at HIGH, OOM-killed at MAX, swap SWAP; sizes are bytes or K/M/G/T.
+# The values below are the defaults. RIG_TEST_CAP=off stops the script touching anything.
+#RIG_TEST_CAP_HIGH=4608M
+#RIG_TEST_CAP_MAX=5G
+#RIG_TEST_CAP_SWAP=512M
+#RIG_TEST_CAP=on
+
+# --- keeping a disk from filling ---------------------------------------------------------------------------
+# On the hypervisor, rig-storage-guard: a guest's root filesystem (and the hypervisor's own, and the backup storage) over WARN is one
+# warning notice, at or over CRIT a critical one per resource. A value that is not a number from 1 to 100, or a CRIT
+# not above WARN, is ignored (the defaults stay).
+#GUEST_ROOT_WARN_PCT=85
+#GUEST_ROOT_CRIT_PCT=95
+# App host, rig-apphost-gc (hourly): a test slot idle longer than this many hours is deleted, then the least recently
+# used until all slots fit the cap; a slot a run holds is never touched. A host with the settings registry
+# (tests.slot_ttl_hours, tests.slots_max_gb) uses those instead.
+#SLOT_IDLE_HOURS=24
+#SLOTS_MAX_GB=8
+# App host, proj-test: how many e2e suites (e2e-*) may run at once; the next waits for a seat. Default 2.
+#E2E_SEATS=2
+# Docker build cache kept on the app host, GB. Images in use and volumes are never pruned; dangling images are.
+#DOCKER_BUILD_CACHE_GB=3
+
+# App host, app-vendor-guard (every 5 minutes): a container of an application stack whose restart count rises by this many
+# within the window is one critical notice (container name + its last fatal log line, secrets scrubbed), once per incident.
+#APP_VENDOR_LOOP_RESTARTS=5
+#APP_VENDOR_LOOP_MINUTES=10
+
+# --- the app host guard (hypervisor, rig-apphost-guard; docs/research/2026-10-13-vm105-recovery.md) -----------
+# `dry` (default) only logs what it would do; `on` lets it run qm start / qm reset / qm stop.
+#APPHOST_GUARD_MODE=dry
+# A person working on the VM: touch this file first, rm it after. While it exists the guard does nothing at all.
+#APPHOST_GUARD_MAINT_LOCK=/run/rig-vm105-maint
+# What proves an app answers (any HTTP status). Default: http://<ip of the VM ipconfig0>:8000/
+#APPHOST_GUARD_URL=http://192.0.2.10:8000/
+#APPHOST_GUARD_STOPPED_CONFIRM=2     # stopped on this many one-minute probes in a row before qm start
+#APPHOST_GUARD_DEAD_PROBES=5         # agent AND http silent this many probes in a row before qm reset
+#APPHOST_GUARD_BOOT_GRACE_S=300      # no further action this long after one
+#APPHOST_GUARD_BACKOFF_BASE_S=600    # attempt n of an incident waits base * 2^(n-1), capped below
+#APPHOST_GUARD_BACKOFF_MAX_S=14400
+#APPHOST_GUARD_MAX_PER_DAY=4         # hard cap on actions in a rolling 24 h

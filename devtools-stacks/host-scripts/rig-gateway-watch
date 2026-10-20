@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Keep the LLM gateway (LXC 104) up, and say so when it was not.
+
+Runs on the hypervisor because that is the only place that can see the container and start it - and
+because `rig-notify`, which lives inside the gateway, cannot report a gateway that is down. Measured cause
+for its existence: the host rebooted, 104 had `onboot: 0`, and the fleet had no models for 1 h 43 min
+before a human noticed.
+
+Silence means healthy. A gateway that stays down for DOWN_AFTER seconds is a critical notice (one per hour
+while it lasts, rig-notify's own limit); the recovery is told once.
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+GATEWAY = "104"
+BRIDGE = "109"                      # keeps running independently: its .env holds the chat and the token
+STATE = "/var/lib/rig-gateway-watch/state.json"
+READINESS = "http://127.0.0.1:4000/health/readiness"
+DOWN_AFTER = 300                    # seconds of failing readiness before it is worth a page
+
+
+def run(*command, **kwargs):
+    return subprocess.run(command, capture_output=True, text=True,
+                          timeout=kwargs.get("timeout", 120), check=False)
+
+
+NOTIFY_BIN = "/usr/local/bin/rig-notify"
+
+
+def telegram(text, critical=True):
+    """Tell the operator through rig-notify in the devtools container, which does not depend on the gateway.
+
+    rig-panel-2026-09-24: this used to read the bridge's token and post to EVERY paired chat itself - so
+    the owner got a gateway-down alert twice, and with no token it printed "nobody to tell" and the alert
+    was gone. rig-notify in CT 109 records it in the notices file the panel reads, then sends it to the one
+    destination the panel names. Critical, so neither a muted category nor quiet hours hold it back.
+    If CT 109 keeps nothing, this host's own rig-notify records it, and
+    litellm-usage-push carries that file to the panel.
+    """
+    argv = [NOTIFY_BIN, "--urgent", "--source", "rig-gateway-watch",
+            "--severity", "critical" if critical else "warning",
+            "--kind", "gateway-down" if critical else "gateway-up"]
+    why = ""
+    try:
+        rc = run("pct", "exec", BRIDGE, "--", *(argv + [text]), timeout=90).returncode
+        if rc in (0, 3):                      # 3: recorded in CT 109, its Telegram leg failed
+            return rc == 0
+        why = "rig-notify in CT %s exited %d" % (BRIDGE, rc)
+    except (OSError, subprocess.SubprocessError) as error:
+        why = "rig-notify in CT %s did not run: %s" % (BRIDGE, str(error)[:80])
+    print("  [!!] %s - recording it on this host" % why)
+    if not os.path.exists(NOTIFY_BIN):
+        return False
+    try:
+        return run(*(argv + ["%s [recorded on the hypervisor: %s]" % (text, why)]), timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def state():
+    try:
+        return json.load(io.open(STATE, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(data):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with io.open(STATE + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(STATE + ".tmp", STATE)
+
+
+def down_since(was, now):
+    """When this outage began: the first failing run's time, kept across runs."""
+    return now if was.get("healthy", True) else int(was.get("since") or was.get("when") or now)
+
+
+def main():
+    was = state()
+    healthy_before = bool(was.get("healthy", True))
+    notes = []
+    began = time.time()
+
+    status = (run("pct", "status", GATEWAY).stdout or "").strip()
+    if "running" not in status:
+        notes.append("the container was %s" % (status.replace("status: ", "") or "not running"))
+        started = run("pct", "start", GATEWAY, timeout=300)
+        if started.returncode:
+            healthy = False
+            notes.append("`pct start` failed: %s" % (started.stderr or "").strip()[:120])
+            since = down_since(was, began)
+            if time.time() - since >= DOWN_AFTER:
+                telegram("the LLM gateway (CT %s) has been down for %d min and could not be started: %s"
+                         % (GATEWAY, (time.time() - since) // 60, "; ".join(notes)))
+            remember({"healthy": False, "when": int(time.time()), "since": int(since), "why": "; ".join(notes)})
+            return 1
+        time.sleep(40)
+
+    ready = run("pct", "exec", GATEWAY, "--", "curl", "-s", "-o", "/dev/null",
+                "-w", "%{http_code}", READINESS, timeout=90)
+    code = (ready.stdout or "").strip()[-3:]
+    if code != "200":
+        notes.append("readiness answered %s" % (code or "nothing"))
+        run("pct", "exec", GATEWAY, "--", "systemctl", "restart", "litellm", timeout=300)
+        time.sleep(45)
+        again = run("pct", "exec", GATEWAY, "--", "curl", "-s", "-o", "/dev/null",
+                    "-w", "%{http_code}", READINESS, timeout=90)
+        code = (again.stdout or "").strip()[-3:]
+        notes.append("after a restart of litellm it answered %s" % (code or "nothing"))
+
+    healthy = code == "200"
+    if healthy and not healthy_before and began - down_since(was, began) >= DOWN_AFTER:
+        telegram("the LLM gateway is answering again (%s)" % ("; ".join(notes) or "no detail"), critical=False)
+    since = down_since(was, began)
+    if not healthy and time.time() - since >= DOWN_AFTER:
+        telegram("the LLM gateway has not answered for %d min: %s" % ((time.time() - since) // 60,
+                                                                      "; ".join(notes) or "no detail"))
+
+    remember({"healthy": healthy, "when": int(time.time()), "since": int(since), "why": "; ".join(notes)})
+    print("gateway %s%s" % ("healthy" if healthy else "DOWN",
+                            (" - " + "; ".join(notes)) if notes else ""))
+    return 0 if healthy else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

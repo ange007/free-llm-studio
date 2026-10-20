@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""Register the canvas's MCP servers, so an agent profile's `mcp_server_refs` point at something.
+
+Why this exists (measured 2026-09-10/11, `rig-repo-05-core-and-canvas.md`, the last gap of proof 2)
+---------------------------------------------------------------------------------------------------
+A freshly provisioned rig dispatches from its own panel and the canvas refuses the create:
+
+    POST /api/conversations -> 422
+    {"detail":{"message":"MCP server ref(s) not present in the user's MCP config: 'serverkit'",
+               "dangling_mcp_server_refs":["serverkit"]}}
+
+`canvas-agent-profiles` writes `mcp_server_refs: ["serverkit"]` into the `default` profile — which is
+the profile `review-server` dispatches with — and on a fresh host `agent_settings.mcp_config` is `{}`.
+The four servers the live rig runs on were configured by hand in August and exist in no repository, no
+mirror and no installer; `oh-apply-config` had no MCP step at all. This is that step. It is exactly the
+shape the LLM profiles were in until the pass before this one, found the same way.
+
+A room opens fine with the `lite` profile, which names no MCP server. It cannot open with `default`,
+and `default` is what the panel dispatches with — so this is the difference between a fresh rig that
+can run a task and one that cannot.
+
+The API, read rather than assumed
+---------------------------------
+`http://localhost:8000/openapi.json` on canvas 1.46.0, the same way `canvas-llm-profiles` found
+`/api/profiles` after the note it was written from had guessed `/api/llm-profiles`. Everything MCP:
+
+    POST   /api/settings/mcp/{name}   "Create one named MCP server without replacing an existing map
+                                       entry" -> 201; 409 `MCP server 'x' already exists`
+    PATCH  /api/settings/mcp/{name}   "Sparsely update one existing named MCP server" -> 200; 404 absent
+    DELETE /api/settings/mcp/{name}   -> 200
+    POST   /api/mcp/test              connect to a candidate server and list its tools, persisting
+                                       nothing; 200 with `ok:false` for a connection or timeout failure
+    GET    /api/settings              the map itself, under `agent_settings.mcp_config`
+
+There is no bulk write and no list route: the map is read from the settings and written one key at a
+time. That per-key shape is what makes this tool's idempotency honest rather than incidental —
+`_require_mcp_server_absent`/`_require_mcp_server_present` (`settings_router.py:348,356`) mean a create
+and an update are *different calls*, so the tool has to know which case it is in before it acts, and
+therefore has to read first. Siblings are never round-tripped, so a server this table does not name —
+someone's `playwright`, a future one — is not touched, not deleted and not counted against us.
+
+`POST /api/mcp/test` is the equivalent of `canvas-llm-profiles`' `validate`, and it is used the same
+way: a server that does not answer is a fact about that server (`oh-verify-infra`'s subject), not a
+provisioning failure, so it is reported verbatim and does not fail the run. What *is* checked hard is
+that the entry is in the map afterwards with the values intended, read back out of `/api/settings`.
+
+What the four are, and where their addresses come from
+------------------------------------------------------
+Measured off the live rig, and the whole of it — no auth, no headers, no env, no command, no secret of
+any kind in any of the four:
+
+    serverkit     http://192.168.1.232:8933/mcp   http   enabled
+    websearch     http://192.168.1.232:8937/mcp   http   enabled
+    context7      https://mcp.context7.com/mcp    http   enabled
+    conversation  http://conversation-mcp:8938/mcp http  enabled
+
+That absence is the useful finding: unlike the LLM profiles, this step needs no key, so `oh-provision`
+needs no companion step 5b for it and nothing here has to be adopted rather than generated. The
+credentials serverkit-mcp itself needs (`SERVERKIT_BASE_URL`, `SERVERKIT_EMAIL`, `SERVERKIT_PASSWORD`,
+`SK_SSH_HOST` and `id_sk`) live in that stack's own 0600 `.env` and its key file; the canvas only ever
+learns a URL.
+
+`192.168.1.232` is the canvas host itself, and the two shapes of address are not a style choice:
+
+    agent-canvas       proxy_default
+    conversation-mcp   conversation-mcp_default proxy_default      <- shares a network with the canvas
+    serverkit-mcp      serverkit-mcp_default                       <- does not
+    websearch-mcp      searxng_default                             <- does not
+
+    docker exec agent-canvas getent hosts conversation-mcp  ->  172.20.0.4  conversation-mcp
+    docker exec agent-canvas getent hosts serverkit-mcp     ->  (nothing)
+
+So `conversation` is reachable by service name and the other two are only reachable by the host's own
+routable address — the same trap `LITELLM_URL` has, for the same reason: these URLs are dialled from
+*inside* the canvas container, where loopback is the container. `SK_MCP_URL` and `WEBSEARCH_MCP_URL`
+are therefore per-rig facts and live in `/etc/rig.conf` next to `LITELLM_URL`. `SK_MCP_URL` is not a
+new name: `oh-telegram/compose.yaml`, `bridge.py:7479` and `oh-verify-infra:11` already read it, each
+falling back to a literal address of this one rig — `/etc/rig.conf` is where that answer belongs.
+
+`context7` is a public SaaS endpoint and `conversation` is a docker service name fixed by this
+repository's own compose file: neither differs between rigs, so neither is configuration. Both can
+still be overridden by an environment variable of the same name, for a rig that proves otherwise.
+
+Ordering: before `canvas-agent-profiles`. That tool writes the references; the canvas checks them when
+a conversation is created, and the panel creates one with `default`. `oh-apply-config` step 3b does
+exactly that, immediately after the LLM profiles and before 4e.
+"""
+import io
+import json
+import os
+import socket
+import sys
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+
+# The contract version this tool reads rig facts under, kept in step with `canvas-llm-profiles`.
+CONTRACT_VERSION = 1
+
+CANVAS = rigconf.get("CANVAS_URL", "http://localhost:8000")
+
+# Ports are this repository's own compose files, not per-rig facts: serverkit-mcp `8933:8933`,
+# websearch-mcp `8937:8937`, conversation-mcp `8938:8938`.
+SK_PORT, WEBSEARCH_PORT = 8933, 8937
+
+
+def _install_user_agent():
+    """One identity for every outbound request. `urllib` otherwise announces `Python-urllib/3.x`,
+    which a CDN in front of a public API answers with 403 — Cerebras did, with a key that works."""
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent",
+                          "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+
+def host_address():
+    """This host's own routable address — what a container reaches it on.
+
+    The default route's source address rather than `gethostbyname(gethostname())`, which answers
+    `127.0.1.1` on a Debian container and would put loopback into a URL dialled from inside another
+    container. No packet is sent: a connected UDP socket only picks a route.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 9))          # TEST-NET-1, routed nowhere
+        return sock.getsockname()[0]
+    except OSError:
+        return ""
+    finally:
+        sock.close()
+
+
+def _derived(port):
+    address = host_address()
+    return "http://%s:%d/mcp" % (address, port) if address else ""
+
+
+def servers():
+    """The four, with the address each one's URL comes from. Order matters only for the printout."""
+    return [
+        ("serverkit",
+         rigconf.get("SK_MCP_URL", "") or _derived(SK_PORT),
+         "rig.conf SK_MCP_URL"),
+        ("websearch",
+         rigconf.get("WEBSEARCH_MCP_URL", "") or _derived(WEBSEARCH_PORT),
+         "rig.conf WEBSEARCH_MCP_URL"),
+        ("context7",
+         os.environ.get("CONTEXT7_MCP_URL") or "https://mcp.context7.com/mcp",
+         "public endpoint, the same for every rig"),
+        ("conversation",
+         os.environ.get("CONVERSATION_MCP_URL") or "http://conversation-mcp:8938/mcp",
+         "docker service name; conversation-mcp shares proxy_default with the canvas"),
+    ]
+
+
+def session_key():
+    """The canvas session key: `rigconf.canvas_session_key` - `CANVAS_SESSION_KEY`, else where the canvas keeps its own on this
+    host. Sending a key a canvas has no use for is harmless (with `session_api_keys` empty the check is skipped)."""
+    return rigconf.canvas_session_key()
+
+
+def canvas(path, body=None, method=None, timeout=60):
+    """One canvas call -> (status, parsed-or-text). A 404 or a 409 is an answer, not an exception."""
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    key = session_key()
+    if key:
+        headers["X-Session-API-Key"] = key
+    request = urllib.request.Request(CANVAS + path, data=data,
+                                     method=method or ("POST" if data else "GET"), headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8", "replace")
+            status = response.status
+    except urllib.error.HTTPError as error:
+        try:
+            raw = error.read().decode("utf-8", "replace")
+        except Exception:                                          # noqa: BLE001
+            raw = ""
+        status = error.code
+    except urllib.error.URLError as error:
+        # The same two failures `canvas-llm-profiles` had to separate, for the same reason: nothing
+        # listening (-1) says the address is wrong and asking again proves nothing; a timeout (0) says
+        # the canvas is there and something behind it is slow.
+        if isinstance(getattr(error, "reason", None), TimeoutError):
+            return 0, "timed out after %ss waiting for the canvas" % timeout
+        return -1, str(getattr(error, "reason", error))[:200]
+    except TimeoutError as error:                                  # socket timeout, no URLError wrapper
+        return 0, "timed out after %ss waiting for the canvas (%s)" % (timeout, error)
+    except Exception as error:                                     # noqa: BLE001
+        return 0, str(error)[:200]
+    try:
+        return status, json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        return status, raw[:300]
+
+
+def current_map():
+    """`agent_settings.mcp_config` -> (status, map). The only read route there is."""
+    status, said = canvas("/api/settings")
+    if status != 200 or not isinstance(said, dict):
+        return status, said
+    return status, ((said.get("agent_settings") or {}).get("mcp_config") or {})
+
+
+def differs(have, want):
+    """Which of the fields we declare disagree. Everything else in the entry is somebody else's.
+
+    `enabled` is compared through its schema default (`True`), because `create_mcp_server` dumps with
+    `exclude_defaults=True` — an entry this tool wrote is stored without the key and is still enabled.
+    Comparing the raw dicts would call that a change and rewrite it on every run.
+    """
+    out = []
+    for field, value in want.items():
+        mine = have.get(field, True if field == "enabled" else None)
+        if mine != value:
+            out.append((field, mine, value))
+    return out
+
+
+def probe(name, url):
+    """`POST /api/mcp/test`: connect and list tools, persisting nothing. Its own words on failure."""
+    status, said = canvas("/api/mcp/test",
+                          {"name": name, "server": {"type": "http", "url": url}, "timeout": 20},
+                          timeout=45)
+    if status != 200 or not isinstance(said, dict):
+        return "not answered: %s" % (str(said)[:90] or "HTTP %s" % status)
+    if said.get("ok"):
+        return "answers, %d tools" % len(said.get("tools") or [])
+    return "not answered (%s): %s" % (said.get("error_kind") or "?",
+                                      str(said.get("error") or "")[:90])
+
+
+def main():
+    check_only = False
+    for arg in sys.argv[1:]:
+        if arg in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        if arg in ("-n", "--check"):
+            check_only = True
+            continue
+        print("unknown argument: %s" % arg)
+        return 2
+
+    status, have = current_map()
+    if status != 200:
+        print("  [!!] GET /api/settings -> %s %s" % (status, str(have)[:160]))
+        if status == -1:
+            print("       nothing is listening at %s — the canvas is not up yet" % CANVAS)
+        return 1
+
+    print("  canvas %s, %d server(s) already configured (contract %d)"
+          % (CANVAS, len(have), CONTRACT_VERSION))
+
+    rc, wanted = 0, []
+    for name, url, source in servers():
+        if not url:
+            print("  [!!] %-13s no address: set %s" % (name, source))
+            rc = 1
+            continue
+        wanted.append(name)
+        want = {"url": url, "transport": "http", "enabled": True}
+
+        if name in have:
+            changed = differs(have[name], want)
+            if not changed:
+                print("  [ok] %-13s %-34s already registered — left alone" % (name, url))
+            elif check_only:
+                for field, mine, value in changed:
+                    print("  [ ? ] %-13s %s: %r -> %r" % (name, field, mine, value))
+            else:
+                status, said = canvas("/api/settings/mcp/" + name,
+                                      {field: value for field, _, value in changed}, method="PATCH")
+                if status != 200:
+                    print("  [!!] %-13s PATCH -> %s %s" % (name, status, str(said)[:140]))
+                    rc = 1
+                    continue
+                for field, mine, value in changed:
+                    print("  [->] %-13s %s: %r -> %r" % (name, field, mine, value))
+        elif check_only:
+            print("  [ ? ] %-13s %-34s would be created (%s)" % (name, url, source))
+            continue
+        else:
+            status, said = canvas("/api/settings/mcp/" + name, want)
+            if status != 201:
+                print("  [!!] %-13s POST /api/settings/mcp/%s -> %s %s"
+                      % (name, name, status, str(said)[:140]))
+                rc = 1
+                continue
+            print("  [->] %-13s %-34s registered (%s)" % (name, url, source))
+
+    if check_only:
+        return rc
+
+    # Read the map back rather than trusting the writes. There is no per-server GET, so this is one
+    # call for all four, and it is the check that matters: an entry that is not in `mcp_config` is
+    # exactly what `dangling_mcp_server_refs` complains about at conversation-create time.
+    status, have = current_map()
+    if status != 200:
+        print("  [!!] reading the map back: GET /api/settings -> %s" % status)
+        return 1
+    for name, url, _ in servers():
+        if name not in wanted:
+            continue
+        entry = have.get(name)
+        if not entry:
+            print("  [!!] %-13s is not in mcp_config after the write" % name)
+            rc = 1
+            continue
+        if entry.get("url") != url:
+            print("  [!!] %-13s url is %r, not %r" % (name, entry.get("url"), url))
+            rc = 1
+            continue
+        print("  [ok] %-13s in mcp_config, %s" % (name, probe(name, url)))
+
+    # Named so the number is checkable against the profiles that reference them: `canvas-agent-profiles`
+    # asks for `serverkit` (default, backend), `websearch` (backend, frontend) and `context7`
+    # (frontend); `conversation` is referenced by no profile and is configured for the GUI's own use.
+    untouched = sorted(set(have) - set(wanted))
+    if untouched:
+        print("  [ok] left alone, configured by somebody else: %s" % ", ".join(untouched))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

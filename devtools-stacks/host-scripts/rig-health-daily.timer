@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily rig health snapshot, filed under the UTC date it ends on
+
+[Timer]
+OnCalendar=*-*-* 23:55:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

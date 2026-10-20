@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""goal-watch-quiesce - hold goal-watch still while something restarts the oh-telegram container.
+
+    goal-watch-quiesce run -- <command...>   pause, run the command, resume, exit with the command's code
+    goal-watch-quiesce pause                 stop goal-watch.timer, then wait for a pass already running
+    goal-watch-quiesce resume                start the timer again - only if `pause` found it active
+
+Measured 2026-10-03..10 on 109: 39 of 54 failed goal-watch runs were the `docker exec` killed (status 137)
+because oh-telegram was restarted under a running pass. `systemctl stop goal-watch.timer` alone does not
+help: it stops the next trigger, not the pass that is already running. Every planned restart path (the
+rigcore installer, bridge-apply, stack-update, rig-update) goes through here - one helper, not a copy per
+script. A restart nobody planned is still handled, by goal-watch-run (the unit's ExecStart).
+
+The bridge's wake-ups start no goal-watch process of their own (they mark a room due, goal-watch-run starts it as a job),
+so the jobs below are all the room work there is.
+
+A pass only starts the rooms' jobs (`goal-watch-job@<room>.service`), handing out places as jobs end; the jobs are
+where the work is, and a job can run for minutes (a room's test run). `pause` writes its state file first, and
+goal-watch-run stops handing out places when it sees that file, so the pass ends within a poll. Then `pause` waits for
+the pass, then for the jobs, but only GOAL_WATCH_QUIESCE_JOBS_WAIT seconds (default 90): a job still running after that
+is named by room on stderr, killed by the restart and its room is served again by the next pass - every step is
+idempotent per branch head. The install no longer waits out a test run (measured 2026-10-13: waits of 11 to 15 minutes,
+twice the 900 s bound).
+
+The wait for the pass is bounded too (GOAL_WATCH_QUIESCE_WAIT seconds, default 900): a pass that never ends must not
+make a deploy hang forever; after the bound the restart goes ahead and goal-watch-run turns the kill into a skip.
+`resume` is a no-op when the timer was not active at `pause` (an operator who stopped it keeps it stopped).
+"""
+import os
+import subprocess
+import sys
+import time
+
+# The rig's one store helper (the persisted-writes ratchet): rigcore's copy on 109, or the single file installed by name.
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")
+try:
+    from rigcore.common import filestore as fs
+except ImportError:
+    import filestore as fs
+
+TIMER = os.environ.get("GOAL_WATCH_TIMER", "goal-watch.timer")
+SERVICE = os.environ.get("GOAL_WATCH_SERVICE", "goal-watch.service")
+STATE = os.environ.get("GOAL_WATCH_QUIESCE_STATE", "/run/goal-watch-quiesce.was-active")
+WAIT = float(os.environ.get("GOAL_WATCH_QUIESCE_WAIT", "900"))
+JOBS_WAIT = float(os.environ.get("GOAL_WATCH_QUIESCE_JOBS_WAIT", "90"))
+JOBS_UNIT = os.environ.get("GOAL_WATCH_JOBS_UNIT", "goal-watch-job@*.service")
+POLL = float(os.environ.get("GOAL_WATCH_QUIESCE_POLL", "2"))
+BUSY = ("active", "activating", "deactivating", "reloading")
+
+
+def _systemctl(*args):
+    return subprocess.run(["systemctl", *args], capture_output=True, text=True)
+
+
+def _state(unit):
+    return _systemctl("is-active", unit).stdout.strip()
+
+
+def _jobs_running():
+    r = _systemctl("list-units", "--plain", "--no-legend", "--state=active,activating", "--type=service", JOBS_UNIT)
+    return [line.split()[0] for line in r.stdout.splitlines() if line.split()]
+
+
+def _room(unit):
+    """`goal-watch-job@<room>.service` -> `<room>`."""
+    return unit[len("goal-watch-job@"):-len(".service")] if unit.startswith("goal-watch-job@") else unit
+
+
+def pause():
+    was_active = _state(TIMER) == "active"
+    try:
+        fs.atomic_write(STATE, "1\n" if was_active else "0\n")
+    except OSError:
+        pass
+    if was_active:
+        _systemctl("stop", TIMER)
+    deadline = time.time() + WAIT
+    while _state(SERVICE) in BUSY:
+        if time.time() > deadline:
+            print("goal-watch-quiesce: a pass is still running after %ds - going ahead; "
+                  "goal-watch-run will skip it" % WAIT, file=sys.stderr)
+            break
+        time.sleep(POLL)
+    deadline = time.time() + JOBS_WAIT
+    while _jobs_running():
+        if time.time() > deadline:
+            left = _jobs_running()
+            print("goal-watch-quiesce: %d room jobs still running after %ds (rooms: %s) - going ahead; the next "
+                  "pass serves their rooms again" % (len(left), JOBS_WAIT, ", ".join(_room(u) for u in left)),
+                  file=sys.stderr)
+            break
+        time.sleep(POLL)
+    return was_active
+
+
+def resume():
+    try:
+        with open(STATE) as fh:
+            was_active = fh.read().strip() != "0"
+    except OSError:
+        was_active = True          # no record: the old behaviour, always start
+    if was_active:
+        r = _systemctl("start", TIMER)
+        if r.returncode != 0:
+            print("goal-watch-quiesce: start %s failed: %s" % (TIMER, r.stderr.strip()), file=sys.stderr)
+            return 1
+    try:
+        os.remove(STATE)
+    except OSError:
+        pass
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] not in ("run", "pause", "resume"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    if argv[0] == "pause":
+        pause()
+        return 0
+    if argv[0] == "resume":
+        return resume()
+    cmd = argv[2:] if len(argv) > 1 and argv[1] == "--" else argv[1:]
+    if not cmd:
+        print(__doc__, file=sys.stderr)
+        return 2
+    pause()
+    try:
+        return subprocess.run(cmd).returncode
+    finally:
+        resume()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

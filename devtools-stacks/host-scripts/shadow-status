@@ -1,0 +1,14 @@
+#!/bin/bash
+SHADOW=/root/shadow-git
+printf '%-24s %5s %7s  %-13s %s\n' PROJECT SNAPS SIZE LAST LABEL
+for gd in "$SHADOW"/*.git; do
+  n=$(basename "$gd" .git)
+  c=$(git --git-dir="$gd" rev-list --count HEAD 2>/dev/null || echo 0)
+  s=$(du -sh "$gd" 2>/dev/null | cut -f1)
+  d=$(git --git-dir="$gd" log -1 --format='%ad' --date=format:'%m-%d %H:%M' 2>/dev/null)
+  l=$(git --git-dir="$gd" log -1 --format='%s' 2>/dev/null | cut -c1-40)
+  printf '%-24s %5s %7s  %-13s %s\n' "$n" "$c" "$s" "$d" "$l"
+done
+echo
+echo "total: $(du -sh $SHADOW | cut -f1)   free on /: $(df -h / | awk 'NR==2{print $4}')"
+echo "timer: $(systemctl is-active shadow-snap.timer), next: $(systemctl show shadow-snap.timer -p NextElapseUSecRealtime --value)"

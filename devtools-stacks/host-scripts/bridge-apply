@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Apply a patch to bridge.py the safe way: check, import, restart once — instead of the way I broke it four times tonight.
+
+Tonight's damage, all self-inflicted and all the same shape: patch, restart, discover a NameError in the loop; patch again,
+restart, discover the nudge ledger wiped; and so on. Each restart cost the running conversation its watcher and filled the
+chat with repeated advice.
+
+So: run the patch against a copy, compile it, import it in a subprocess with the bridge's own environment (which catches
+missing names at module level, the failure that took the bridge down), and only then move it into place and restart — once.
+On any failure the live file is untouched and the reason is printed.
+
+    bridge-apply /tmp/my_patch.py        # патч отримує шлях до копії у $BRIDGE_TARGET
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+BRIDGE = "/opt/stacks/oh-telegram/bridge.py"
+CONTAINER = "oh-telegram"
+# the one helper that holds goal-watch still around a restart (waits for a running pass); absent -> plain restart
+QUIESCE = "/usr/local/bin/goal-watch-quiesce"
+
+
+def restart_cmd():
+    return ([QUIESCE, "run", "--"] if os.path.isfile(QUIESCE) else []) + ["docker", "restart", CONTAINER]
+
+
+def fail(message):
+    print("[!] " + message)
+    sys.exit(1)
+
+
+def main():
+    if len(sys.argv) < 2:
+        fail("вкажи файл патчу: bridge-apply /tmp/patch.py")
+    patch = sys.argv[1]
+    if not os.path.exists(patch):
+        fail("немає файлу патчу: %s" % patch)
+
+    work = tempfile.mkdtemp(prefix="bridge-apply-")
+    copy = os.path.join(work, "bridge.py")
+    shutil.copy2(BRIDGE, copy)
+
+    env = dict(os.environ, BRIDGE_TARGET=copy)
+    result = subprocess.run([sys.executable, patch], capture_output=True, text=True, env=env)
+    print((result.stdout or "").strip() or "(патч нічого не сказав)")
+    if result.returncode != 0:
+        fail("патч завершився помилкою: %s" % (result.stderr or "")[-300:])
+    if os.path.getsize(copy) == os.path.getsize(BRIDGE):
+        print("  [i] розмір не змінився — можливо, патч писав не в $BRIDGE_TARGET")
+
+    check = subprocess.run([sys.executable, "-c",
+                            "import ast,io;ast.parse(io.open(%r,encoding='utf-8').read());print('синтаксис ок')" % copy],
+                           capture_output=True, text=True)
+    if check.returncode != 0:
+        fail("синтаксис зламано: %s" % (check.stderr or "")[-300:])
+    print("  " + (check.stdout or "").strip())
+
+    # Імпорт у справжньому оточенні містка: саме тут виявляється зникла змінна модульного рівня,
+    # яку синтаксична перевірка пропускає, а цикл подій потім падає на кожній ітерації.
+    subprocess.run(["docker", "cp", copy, "%s:/tmp/bridge-candidate.py" % CONTAINER],
+                   capture_output=True, text=True)
+    imported = subprocess.run(
+        ["docker", "exec", CONTAINER, "python3", "-c",
+         "import importlib.machinery as m, importlib.util as u;"
+         "l = m.SourceFileLoader('cand', '/tmp/bridge-candidate.py');"
+         "s = u.spec_from_loader('cand', l); mod = u.module_from_spec(s); l.exec_module(mod);"
+         "print('імпорт ок:', len(dir(mod)), 'імен')"],
+        capture_output=True, text=True)
+    if imported.returncode != 0:
+        fail("модуль не імпортується: %s" % (imported.stderr or "")[-400:])
+    print("  " + (imported.stdout or "").strip())
+
+    backup = BRIDGE + ".bak-apply"
+    shutil.copy2(BRIDGE, backup)
+    shutil.copy2(copy, BRIDGE)
+    restart = subprocess.run(restart_cmd(), capture_output=True, text=True)
+    if restart.returncode != 0:
+        shutil.copy2(backup, BRIDGE)
+        fail("перезапуск не вдався, повернув попередню версію: %s" % (restart.stderr or "")[-200:])
+
+    subprocess.run(["sleep", "12"])
+    logs = subprocess.run(["docker", "logs", "--since", "20s", CONTAINER],
+                          capture_output=True, text=True)
+    text = (logs.stdout or "") + (logs.stderr or "")
+    if "Traceback" in text:
+        shutil.copy2(backup, BRIDGE)
+        subprocess.run(restart_cmd(), capture_output=True, text=True)
+        fail("після старту сипле помилки — повернув попередню версію:\n" +
+             "\n".join(line for line in text.splitlines() if "Error" in line or "Traceback" in line)[:400])
+    print("  застосовано, місток живий (копія: %s)" % backup)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

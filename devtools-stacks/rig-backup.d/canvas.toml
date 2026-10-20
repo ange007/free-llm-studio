@@ -1,0 +1,48 @@
+# The agent canvas on the devtools host (109): its settings, the owner's agent profiles and secrets, and the automations database.
+# The LIVE rooms are the component `canvas-rooms` (devtools-stacks/rig-backup.d/canvas-rooms.toml): they need the canvas API and their
+# size swings, and neither must stop secrets.json or its key from being saved.
+#
+# secrets.json is encrypted with a key held in /opt/stacks/agent-canvas/.env: both are in this one component, so one
+# snapshot always holds a matching pair.
+schema = 1
+component = "canvas"
+description = "agent canvas: settings, profiles, secrets with their key, automations (the live rooms are canvas-rooms)"
+after = ["panel"]
+
+[[path]]
+path = "/root/.openhands-canvas"
+exclude = ["*.bak*", "*.py", "agent-canvas", "cache", "skills", "hooks", "secrets.json", "profiles", "*.lock",
+           "automations.db", "automations.db-wal", "automations.db-shm"]
+
+[[path]]
+path = "/root/.openhands-canvas/secrets.json"
+class = "secret"
+
+[[path]]
+path = "/root/.openhands-canvas/profiles"      # LLM profiles carry room keys
+class = "secret"
+
+[[path]]
+path = "/opt/stacks/agent-canvas/.env"          # OH_SECRET_KEY
+class = "secret"
+
+[[path]]
+path = "/opt/stacks/agent-canvas/compose.yaml"
+
+[[dump]]
+name = "automations"                    # a live sqlite (WAL): the backup API, never a file copy
+kind = "sqlite"
+path = "/root/.openhands-canvas/automation/automations.db"
+
+[[ignore]]
+path = "/root/.openhands-canvas/cache"
+reason = "cache"
+[[ignore]]
+path = "/root/.openhands-canvas/skills"
+reason = "synced from the repo by oh-skills-sync"
+[[ignore]]
+path = "/root/.openhands-canvas/hooks"
+reason = "installed by oh-hooks-apply from the repo"
+
+[restore]
+check = [["curl", "-fsS", "http://127.0.0.1:8000/health"]]

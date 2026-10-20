@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily check of the thin pool, serv1's own disk, the backup storage and every guest's root fs
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

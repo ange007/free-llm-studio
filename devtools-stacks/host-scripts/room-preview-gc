@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Take down the preview stacks whose room is over - the one place on the devtools host that talks to the app host about them.
+
+    room-preview-gc                       what would be removed (read-only)
+    room-preview-gc --apply               remove it
+    room-preview-gc --room <id> --apply   remove every preview of one room (`room_keys.revoke` calls this when a room ends)
+
+A preview stack is `<leaf>-pv-<8 of the room id>` (`rigcore.previewgc` is the only module that knows that). It goes when the
+room is not in the canvas, or its record says merged / parked / superseded / branch gone, or its card was answered
+(`rigcore.previewgc.finished_reason`, the same rule the bridge's card tick uses). A canvas that cannot be listed, or lists
+no rooms at all, removes nothing. Stacks are listed with `sk-run apps` and removed with `sk-run remove-app`, over the serverkit
+key; leftovers with no stack directory are the app host's own `sk-run expire` sweep, every minute.
+"""
+import os
+import subprocess
+import sys
+import time
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.common.config as _config  # noqa: E402
+import rigcore.previewgc as _previewgc  # noqa: E402
+import rigcore.records as _records  # noqa: E402
+
+try:
+    import room_keys
+except Exception:                                                  # noqa: BLE001
+    room_keys = None
+
+SK_ENV = os.environ.get("SK_ENV_FILE", "/opt/stacks/serverkit-mcp/.env")
+SK_KEY = os.environ.get("SK_KEY_FILE", "/opt/stacks/serverkit-mcp/id_sk")
+
+
+def app_host():
+    """SK_SSH_HOST, from the environment or the serverkit stack's `.env`. Never printed."""
+    if os.environ.get("SK_SSH_HOST"):
+        return os.environ["SK_SSH_HOST"].strip()
+    try:
+        with open(SK_ENV, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.strip().startswith("SK_SSH_HOST="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def sk(verb, arg="", timeout=420):
+    """`(ok, output)` of one sk-run verb. Not ok: no host, no key, no answer or no `---EXIT:0---`."""
+    host = app_host()
+    if not host or not os.path.isfile(SK_KEY):
+        return False, "no SK_SSH_HOST or no serverkit key"
+    try:
+        done = subprocess.run(["ssh", "-i", SK_KEY, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                               "-o", "ConnectTimeout=8", "root@" + host, " ".join(x for x in (verb, arg) if x)],
+                              capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
+    except (subprocess.TimeoutExpired, OSError) as error:
+        return False, str(error)[:160]
+    return "---EXIT:0---" in (done.stdout or ""), (done.stdout or "") + (done.stderr or "")
+
+
+def preview_stacks():
+    """Names of the preview stacks the app host holds, or None when it would not say."""
+    ok, out = sk("apps", timeout=30)
+    if not ok:
+        return None
+    names = []
+    for line in out.splitlines():
+        fields = dict(part.split("=", 1) for part in line.split() if "=" in part)
+        if fields.get("app") and fields.get("managed") == "yes" and _previewgc.short_of(fields["app"]):
+            names.append(fields["app"])
+    return names
+
+
+def mark_removed(cid, stack):
+    """The card's own record says the preview is gone, so the bridge does not show a link that no longer answers."""
+    def change(store):
+        pv = store.get("preview") or {}
+        if pv.get("stack") == stack:
+            pv.update({"state": "removed", "removed_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())})
+            store["preview"] = pv
+    _records.card_update(cid, change)
+
+
+def main(argv):
+    apply = "--apply" in argv
+    room = argv[argv.index("--room") + 1] if "--room" in argv and argv.index("--room") + 1 < len(argv) else ""
+    stacks = preview_stacks()
+    if stacks is None:
+        print("the app host did not list its stacks - nothing removed")
+        return 1
+    goals = dict(_records.iter_goals())
+    by_short = {_previewgc.room_short(cid): cid for cid in goals}
+    hours = _config.PREVIEW_FINISHED_HOURS
+
+    def finished_of(short):
+        cid = by_short.get(short)
+        if not cid:
+            return ""                                              # a live room we hold no record of: not ours to judge
+        store = _records.card_load(cid)
+        return _previewgc.finished_reason(goals[cid], store.get("card"), store.get("preview"), hours=hours)
+
+    if room:
+        short = _previewgc.room_short(room)
+        plan = [(s, "the room ended") for s in stacks if _previewgc.short_of(s) == short]
+    else:
+        live = room_keys.live_rooms() if room_keys is not None else None
+        if not live:                                               # None: not listed; empty: not believed
+            print("the canvas did not list its rooms - nothing removed")
+            return 1
+        plan = _previewgc.sweep_plan(stacks, live, finished_of)
+    print("%s %d of %d preview stack(s)" % ("removing" if apply else "would remove", len(plan), len(stacks)))
+    for stack, why in plan:
+        print("  %s  (%s)" % (stack, why))
+        if not apply:
+            continue
+        ok, said = sk("remove-app", stack)
+        print("    %s" % ("removed" if ok else "NOT removed: " + " ".join(said.split())[:160]))
+        cid = by_short.get(_previewgc.short_of(stack))
+        if ok and cid:
+            mark_removed(cid, stack)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

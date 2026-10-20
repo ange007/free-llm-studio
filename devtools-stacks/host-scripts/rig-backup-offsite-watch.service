@@ -1,0 +1,11 @@
+[Unit]
+Description=Is the off-site backup copy reaching the cloud? (rig-backup offsite-watch: sync state, uploaded snapshots, free cloud space)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-backup offsite-watch
+# the record it writes holds no secret and is read by the store host through the shared folder: world-readable on purpose
+UMask=0022
+Nice=10
+TimeoutStartSec=15min

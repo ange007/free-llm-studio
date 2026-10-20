@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Write the worker agent profiles the panel dispatches onto: per-stack tools, a narrowed ServerKit entry
+each, and no keyword-triggered skills.
+
+rig-canvas-2026-10-03-the-fixed-prefix-fills-the-condenser-window. A room paid 41-46k tokens (o200k) before
+its first step: 56 tool schemas (13.5k), nine keyword-triggered skills pulled into the brief (9.2k), the
+skill list (2.5k), `00-defaults` (1.2k) and a 6.7k-token workspace skill. The condenser fires at 70k.
+
+What this writes, from /etc/openhands/worker-tool-profiles.json:
+  * one MCP entry per profile, `serverkit-<key>`, pointing at the same serverkit-mcp with
+    `?tools=<the profile's list>&profile=<key>` - the server lists only those (serverkit-mcp `_tools_wanted`) and answers a
+    call by profile (`lib_refusal`: a library room runs no e2e and no other project's suite);
+  * one agent profile per key (`worker-lib`, `worker-app`, `worker-site`): the tool sets the profile names,
+    that one MCP entry, the tuning `canvas-agent-profiles` copies from the settings (condenser, critic,
+    sub-agents), the worker suffix, and every skill the canvas would load disabled except `keep_skills`;
+  * the same for each of `roles` (`reviewer`, `resolver`: the rooms the bridge creates that are not workers),
+    with the role's own `keep_skills` and `suffix_file` - none, by default.
+
+The skill names come from the canvas itself (`POST /api/skills`, read-only) for every project directory,
+so a skill added later is disabled the next time this runs (oh-apply-config 4e1). Order is stable: the
+lists are sorted, so a second run with nothing new writes nothing.
+
+    canvas-worker-profiles           apply, idempotent
+    canvas-worker-profiles --check   print what would change, change nothing
+"""
+import io
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+BASE = rigconf.get("CANVAS_URL", "http://localhost:8000") + "/api"
+CONF = os.environ.get("WORKER_TOOL_PROFILES", "/etc/openhands/worker-tool-profiles.json")
+SUFFIX_PATCH = "/usr/local/lib/oh-suffix-patch.py"
+SUFFIX_MARK = "{{DEFAULT_LANG_CLAUSE}}"
+PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+PROJECT_TREES = ("libs", "components")
+
+
+def req(path, method="GET", body=None, tolerate=()):
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(BASE + path, data=data, method=method,
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            raw = response.read().decode()
+        return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as error:
+        if error.code in tolerate:
+            return {}
+        raise RuntimeError("%s %s -> HTTP %s %s" % (method, path, error.code, error.read().decode()[:200]))
+
+
+def render(text):
+    """Fill `{{DEFAULT_LANG_CLAUSE}}` the way oh-suffix-patch.py does, by calling that renderer."""
+    try:
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("_ohsuffix", SUFFIX_PATCH)
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("_ohsuffix", loader))
+        loader.exec_module(module)
+        return module.render(text)
+    except Exception:                                              # noqa: BLE001
+        return text.replace(SUFFIX_MARK, "")
+
+
+def project_dirs():
+    """Every project directory, as the canvas sees it (/workspace/...). Two levels, never a deep walk:
+    the projects root is NFS."""
+    out = []
+    try:
+        names = sorted(os.listdir(PROJECTS_ROOT))
+    except OSError:
+        return out
+    for name in names:
+        if name.startswith(".") or not os.path.isdir(os.path.join(PROJECTS_ROOT, name)):
+            continue
+        if name in PROJECT_TREES:
+            try:
+                out += ["/workspace/%s/%s" % (name, child)
+                        for child in sorted(os.listdir(os.path.join(PROJECTS_ROOT, name)))
+                        if not child.startswith(".")]
+            except OSError:
+                pass
+            continue
+        out.append("/workspace/" + name)
+    return out
+
+
+def skill_names(ctx):
+    """Every skill name the canvas would load for a room in any project, with the settings' own sources."""
+    names = set()
+    base = {"load_public": bool(ctx.get("load_public_skills")), "load_user": bool(ctx.get("load_user_skills", True)),
+            "load_project": bool(ctx.get("load_project_skills", True)), "load_org": False,
+            "marketplace_path": ctx.get("marketplace_path")}
+    for project in [None] + project_dirs():
+        try:
+            said = req("/skills", "POST", dict(base, project_dir=project))
+        except Exception as error:                                 # noqa: BLE001
+            print("  [!!] skills for %s not read: %s" % (project or "(no project)", str(error)[:100]))
+            continue
+        names |= {str(s.get("name")) for s in (said.get("skills") or []) if s.get("name")}
+    # The marketplace skills a room lists (canvas-extension-api, github-*) come from a source the call
+    # above does not load; the `default` profile's own dry run names them.
+    try:
+        names |= {str(s) for s in (req("/agent-profiles/default/materialize", "POST", {}).get("resolved_skills") or [])}
+    except Exception as error:                                     # noqa: BLE001
+        print("  [!!] default profile not materialized: %s" % str(error)[:100])
+    return names
+
+
+def ensure_mcp(name, url, have, check):
+    want = {"url": url, "transport": "http"}
+    entry = have.get(name)
+    if entry and all(entry.get(k) == v for k, v in want.items()) and entry.get("enabled", True):
+        print("  [ok] %-15s %s" % (name, url))
+        return True
+    if check:
+        print("  [ ? ] %-15s would be %s: %s" % (name, "updated" if entry else "created", url))
+        return True
+    if entry:
+        req("/settings/mcp/" + name, "PATCH", dict(want, enabled=True))
+    else:
+        req("/settings/mcp/" + name, "POST", dict(want, enabled=True))
+    print("  [->] %-15s %s" % (name, url))
+    return True
+
+
+def suffix_text(path):
+    """A profile's rendered system-message suffix; "" for a role that carries none."""
+    if not path:
+        return ""
+    return render(io.open(path, encoding="utf-8").read()).strip()
+
+
+def mcp_url(base_url, key, row):
+    """The serverkit-mcp URL of one profile: its tool list, and the guard the server answers calls by. `guard` names the guard when it is not
+    the key: `lib-site` is a library room with the browser added, so its calls are answered as `lib` (no consumer suites, no e2e on another
+    project) - a profile that leaves the guard out is how a library room could escape it. `proxy` lists find_tool/call_tool beside the list."""
+    query = {"tools": ",".join(row["serverkit"]), "profile": row.get("guard") or key}
+    if row.get("proxy"):
+        query["proxy"] = "1"
+    return base_url + "?" + urllib.parse.urlencode(query, safe=",")
+
+
+def main(argv):
+    check = "--check" in argv
+    conf = json.load(io.open(CONF, encoding="utf-8"))
+    # rig-prompts-2026-10-04-bridge-made-rooms-skip-the-worker-and-reviewer-profiles: the `roles` (reviewer,
+    # resolver) are written the same way, each with its own `keep_skills` and `suffix_file` (none by default).
+    table = dict(conf.get("profiles") or {})
+    for name, row in (conf.get("roles") or {}).items():
+        table["role:" + name] = dict(row, role=True)
+    settings = req("/settings").get("agent_settings") or {}
+    ctx = settings.get("agent_context") or {}
+    mcp = settings.get("mcp_config") or {}
+    base_url = str((mcp.get("serverkit") or {}).get("url") or "")
+    if not base_url:
+        print("  [!!] no `serverkit` entry in the canvas MCP config: run canvas-mcp-servers first")
+        return 1
+    base_url = base_url.split("?", 1)[0]
+
+    rc = 0
+    for key in sorted(table):
+        row = table[key]
+        url = mcp_url(base_url, key, row)
+        ensure_mcp(row["mcp_server"], url, mcp, check)
+
+    template = req("/agent-profiles/default", tolerate=(404,)).get("profile") or {}
+    if not template.get("llm_profile_ref"):
+        print("  [!!] no `default` agent profile to copy the LLM reference from: run canvas-agent-profiles first")
+        return 1
+    all_skills = set(template.get("disabled_skills") or []) | skill_names(ctx)
+    worker_keep = set(conf.get("keep_skills") or [])
+    worker_suffix = suffix_text(conf.get("suffix_file") or "/etc/openhands/worker-suffix.md")
+
+    kept_on = set()
+    for key in sorted(table):
+        row = table[key]
+        name = row["canvas_profile"]
+        keep = set(row["keep_skills"]) if "keep_skills" in row else worker_keep
+        disabled = sorted(all_skills - keep)
+        suffix = suffix_text(row["suffix_file"]) if "suffix_file" in row else worker_suffix
+        kept_on |= keep - set(disabled)
+        body = dict(template)
+        for drop in ("id", "revision"):
+            body.pop(drop, None)
+        body.update({
+            "name": name,
+            "tools": [{"name": tool, "params": {}} for tool in row["tools"]],
+            "mcp_server_refs": [row["mcp_server"]],
+            "condenser": settings.get("condenser") or template.get("condenser"),
+            "verification": settings.get("verification") or template.get("verification"),
+            "enable_sub_agents": "task_tool_set" in row["tools"],
+            "enable_switch_llm_tool": False,
+            "tool_concurrency_limit": settings.get("tool_concurrency_limit") or 1,
+            "disabled_skills": disabled,
+            "system_message_suffix": suffix,
+        })
+        have = req("/agent-profiles/" + name, tolerate=(404,)).get("profile") or {}
+        fields = ("tools", "mcp_server_refs", "disabled_skills", "system_message_suffix", "condenser",
+                  "enable_sub_agents", "enable_switch_llm_tool", "tool_concurrency_limit")
+        if have and all(have.get(f) == body.get(f) for f in fields):
+            print("  [ok] %-12s unchanged (%d tools, %d skills disabled)" % (name, len(row["tools"]), len(disabled)))
+        elif check:
+            changed = [f for f in fields if have.get(f) != body.get(f)] if have else ["(new)"]
+            print("  [ ? ] %-12s would change: %s" % (name, ", ".join(changed)))
+            continue
+        else:
+            if have.get("llm_profile_ref"):
+                body["llm_profile_ref"] = have["llm_profile_ref"]     # canvas-lane-follow owns the lane
+            req("/agent-profiles/" + name, "POST", body)
+            print("  [->] %-12s written (%d tools, mcp %s, %d skills disabled)"
+                  % (name, len(row["tools"]), row["mcp_server"], len(disabled)))
+        if check:
+            continue
+        said = req("/agent-profiles/%s/materialize" % name, "POST", {})
+        resolved = list(said.get("resolved_mcp_config_keys") or [])
+        skills = sorted(str(s.get("name") if isinstance(s, dict) else s) for s in (said.get("resolved_skills") or []))
+        if said.get("valid") is not True or resolved != [row["mcp_server"]] or not set(skills) <= keep:
+            print("  [!!] %-12s does not materialize as intended: valid=%s mcp=%s skills=%s errors=%s"
+                  % (name, said.get("valid"), resolved, skills, json.dumps(said.get("errors"))[:200]))
+            rc = 1
+        else:
+            print("  [ok] %-12s materializes: mcp %s, skills %s" % (name, resolved, skills or "none"))
+    print("  skills left on in any of these profiles: %s" % (", ".join(sorted(kept_on)) or "none"))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

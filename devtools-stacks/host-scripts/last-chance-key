@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Mint the one gateway key the worker ladder's last rung spends under, and keep it where the ladder can find it.
+
+rig-model-2026-09-30-paid-money-is-spent-only-by-an-explicit-last-rung, item 3. The gateway callback
+`last_chance_gate` lets the lane `last-chance` be called by a key with the alias `rung-last-chance` and by
+nothing else. This creates that key (with a money cap of its own: `max_budget` per 24 h) and puts its value
+in the canvas profile `rung-last-chance`, from which `rigcore.dispatch.rung_key_for` reads it back
+ENCRYPTED when the ladder moves a room onto the lane. The plaintext exists in this process only, is never
+printed and is never written to disk.
+
+Run it where `room_keys.py` works (the devtools host: it holds the management token and reaches the canvas):
+
+    last-chance-key --check                 what is there now (key present? profile present? cap?)
+    last-chance-key                         make it if it is missing; "already provisioned" otherwise
+    last-chance-key --usd-day 2.5           make it with a 2.50 USD/day cap; re-issues an existing key
+                                            whose cap differs (a key's value cannot be re-read, so the
+                                            old key is deleted and the profile replaced)
+    last-chance-key --revoke                delete the key and the profile: the ladder can no longer
+                                            reach the lane (a switch to it fails, nothing is spent)
+
+The default cap is 1.00 USD per day - the same order as the `paid_daily_usd` the owner gives a provider on
+the panel; the provider's own credit is the outer limit.
+"""
+import argparse
+import json
+import sys
+
+sys.path.insert(0, "/usr/local/lib")
+sys.path.insert(0, "/usr/local/lib/free-llm")
+try:
+    import room_keys                                          # noqa: E402
+except Exception:                                             # noqa: BLE001 - a test passes its own
+    room_keys = None
+
+ALIAS = "rung-last-chance"
+PROFILE = "rung-last-chance"
+DEFAULT_USD_DAY = 1.0
+RPM = 30
+
+
+def find_key(rk):
+    """The row of the existing rung key, or None. Listed the way `room_keys.listing` lists room keys."""
+    page = 1
+    while page <= 10:
+        got = rk.call("/key/list?return_full_object=true&size=100&page=%d" % page)
+        rows = got.get("keys") or []
+        for row in rows:
+            if isinstance(row, dict) and str(row.get("key_alias") or "") == ALIAS:
+                return row
+        if len(rows) < 100:
+            break
+        page += 1
+    return None
+
+
+def profile_exists(rk):
+    status, _said = rk._canvas("/api/profiles/" + PROFILE)
+    return status < 300
+
+
+def state(rk):
+    row = find_key(rk)
+    return {"key": bool(row), "profile": profile_exists(rk),
+            "usd_day": (row or {}).get("max_budget"), "spend": (row or {}).get("spend")}
+
+
+def make(rk, usd_day, out=print):
+    """Create the key and the profile. Returns 0 on success; never prints the key."""
+    row = find_key(rk)
+    have_profile = profile_exists(rk)
+    if row and have_profile and float(row.get("max_budget") or 0) == float(usd_day):
+        out("already provisioned: key %s (cap %.2f USD/day) and profile %s" % (ALIAS, float(usd_day), PROFILE))
+        return 0
+    if row:
+        rk.call("/key/delete", {"key_aliases": [ALIAS]})
+        out("removed the existing key %s (%s)" % (ALIAS, "cap differs" if have_profile else "its profile was missing"))
+    got = rk.call("/key/generate", {
+        "key_alias": ALIAS,
+        "metadata": {"purpose": "worker ladder, last rung: pay-as-you-go lane last-chance",
+                     "spend_logs_metadata": {"caller": "ladder-last-chance"}},
+        # every model group: the gate refuses anything but `last-chance`, and a list here would refuse the
+        # lane's own fallback links (see room_keys.mint for the same choice)
+        "models": [],
+        "max_budget": float(usd_day),
+        "budget_duration": "24h",
+        "rpm_limit": RPM,
+    })
+    value = str(got.get("key") or "")
+    if not value:
+        out("the gateway minted nothing for %s" % ALIAS)
+        return 1
+    status, said = rk._canvas("/api/profiles/" + PROFILE, {
+        "llm": {"model": "litellm_proxy/last-chance", "base_url": rk.GATEWAY, "api_key": value,
+                "usage_id": "rung"},
+        "include_secrets": True})
+    if status >= 300:
+        # The key exists but nothing can read it: delete it rather than leave a live key nobody holds.
+        rk.call("/key/delete", {"key_aliases": [ALIAS]})
+        out("the canvas refused the profile (%s %s); the key was deleted again" % (status, str(said)[:120]))
+        return 1
+    out("provisioned: key %s (cap %.2f USD/day, %d requests/min) and canvas profile %s"
+        % (ALIAS, float(usd_day), RPM, PROFILE))
+    return 0
+
+
+def revoke(rk, out=print):
+    rk.call("/key/delete", {"key_aliases": [ALIAS]}) if find_key(rk) else None
+    rk._canvas("/api/profiles/" + PROFILE, method="DELETE")
+    out("revoked: key %s and profile %s are gone; the ladder cannot reach last-chance" % (ALIAS, PROFILE))
+    return 0
+
+
+def main(argv=None, rk=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--revoke", action="store_true")
+    ap.add_argument("--usd-day", type=float, default=DEFAULT_USD_DAY)
+    args = ap.parse_args(argv)
+    rk = rk or room_keys
+    if not 0 < args.usd_day <= 100:
+        print("--usd-day must be above 0 and at most 100")
+        return 2
+    try:
+        if args.check:
+            print(json.dumps(state(rk), sort_keys=True))
+            return 0
+        if args.revoke:
+            return revoke(rk)
+        return make(rk, args.usd_day)
+    except rk.RoomKeyError as error:
+        print("the gateway said: %s" % str(error)[:300])
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,104 @@
+# The Proxmox host (serv1): guest configs and storage definitions, the CA behind every TLS certificate, the host's own
+# keys, and the few scripts and units that exist in no repo. Installed by rig/state-backup-hypervisor.py.
+# /etc/pve is the pmxcfs view of /var/lib/pve-cluster/config.db: it is backed up as FILES (priv/ included), never as
+# the live sqlite file (docs/research/2026-10-05-backup-design-review.md, section 1).
+schema = 1
+component = "hypervisor"
+description = "Proxmox: /etc/pve (guest configs, jobs, storage, users), the homelab CA, host keys, host-only units and scripts"
+
+[[path]]
+path = "/etc/pve"
+exclude = ["priv", ".version", ".members", ".vmlist", ".clusterlog", ".rrd", ".debug", "lock"]
+
+[[path]]
+path = "/etc/pve/priv"                  # authkey.key, pve-root-ca.key, tfa.cfg, token.cfg, acme/
+exclude = ["lock"]
+class = "secret"
+
+[[path]]
+path = "/root/homelab-ca"               # ca.key signs every certificate on 109 and 105; losing it means re-trusting the CA everywhere
+class = "secret"
+
+[[path]]
+path = "/root/.ssh"                     # the host key, the deploy key rig-hv-pull uses, the ssh config
+exclude = ["known_hosts*"]
+class = "secret"
+
+[[path]]
+path = "/etc/systemd/system"            # filebrowser, openhands-web, proxmox-service-discovery and the rig timers have no other source
+exclude = ["*.bak*", "*.new"]
+
+[[path]]
+path = "/var/spool/cron/crontabs/root"
+[[path]]
+path = "/usr/local/sbin"
+exclude = ["*.bak*"]
+[[path]]
+path = "/usr/local/community-scripts/fq-config.yaml"
+[[path]]
+path = "/etc/fstab"
+[[path]]
+path = "/etc/network/interfaces"
+[[path]]
+path = "/etc/rig.conf"
+[[path]]
+path = "/etc/rig-notify.conf"
+[[path]]
+path = "/etc/vzdump.conf"
+[[path]]
+path = "/etc/update-lxcs.conf"
+[[path]]
+path = "/etc/sysctl.d"
+[[path]]
+path = "/etc/modules-load.d"
+[[path]]
+path = "/etc/lvm"
+exclude = ["cache", "*.bak*"]            # backup/ and archive/ hold the volume group metadata
+[[path]]
+path = "/var/lib/rig"
+[[path]]
+path = "/var/lib/rig-gateway-watch"
+[[path]]
+path = "/var/lib/rig-host-memory"
+[[path]]
+path = "/var/lib/rig-mega-mount-guard"
+[[path]]
+path = "/var/lib/rig-notify"
+exclude = ["*.bak*", "*.lock"]
+[[path]]
+path = "/var/lib/rig-pvestatd-probe"
+[[path]]
+path = "/var/lib/rig-update"
+[[path]]
+path = "/var/lib/rig-vhost-nfs-guard"
+
+[[ignore]]
+path = "/var/lib/vz"
+reason = "vzdump archives and templates: kept by the weekly vzdump, never copied into restic"
+[[ignore]]
+path = "/var/lib/pve-cluster"
+reason = "config.db is the live sqlite behind /etc/pve; /etc/pve is backed up as files"
+[[ignore]]
+path = "/etc/issue"
+reason = "operating-system banner"
+[[ignore]]
+path = "/var/lib/pve-manager"
+reason = "package-managed caches"
+[[ignore]]
+path = "/var/lib/smartmontools"
+reason = "SMART attribute history, regenerates"
+[[ignore]]
+path = "/var/lib/xfsprogs"
+reason = "package-managed"
+[[ignore]]
+path = "/var/lib/rrdcached"
+reason = "graphs"
+[[ignore]]
+path = "/var/lib/rig-backup"
+reason = "this tool's own staging, cache and records"
+
+[restore]
+note = [
+  "Reinstall Proxmox first. Restore this component with --target /root/restore-hv and copy storage.cfg, jobs.cfg, lxc/ and qemu-server/ from there into /etc/pve by hand: a running pmxcfs does not take files written under it by a restore.",
+]
+check = [["pct", "list"]]

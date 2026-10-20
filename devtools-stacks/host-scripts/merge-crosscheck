@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Compare what git says was merged with what the rig says it merged. Nightly.
+
+    merge-crosscheck                 report (read-only): merge commits on each base branch with no merge record, records whose
+                                     own gate was closed, and rooms git shows merged that their record does not
+    merge-crosscheck --apply         the same, then: write `merged_git` and `merged_via` on those rooms, and send one notice
+    merge-crosscheck --all           look at every merge in the window, not only those after the ledger began (a first run)
+    merge-crosscheck --days N        the window (default 3 days; the timer runs nightly, so each merge is seen three times). It
+                                     bounds the closed-gate records too, so one such record warns for the window, not for ever
+    merge-crosscheck --leftovers     the merged rooms whose task file is still open on the base (read-only; a merge that named no task
+                                     leaves one): candidates for the operator to sweep, with the room, the commit and the time
+    merge-crosscheck --acknowledge SHA --project P --reason "..."
+                                     record a merge somebody made by hand after the fact, so the next run stops flagging it. It
+                                     also closes a closed-gate record that names SHA (any commit that record lists)
+
+Every merge the rig makes (`git_finish_branch`, `apply_conflict_patch`) writes a line to `merges.jsonl` beside the bridge's state:
+the door it came through, its head and commits, and the gate state it passed (`rigcore.common.mergetruth`). A merge commit on a
+base branch that no line names was made outside the rig's merge function - by a person, a script or a hole in the gate. That is
+what this finds (docs/TASKS rig-merge-2026-10-12). A ledger only knows merges made after it began, so the window starts there.
+
+WHAT IT SEES. Only a merge commit with two parents on the base's first-parent history (what `git merge --no-ff` makes, what
+`git_finish_branch` makes). A conflict-patch merge (`apply_conflict_patch` lands a commit, not a merge) and a fast-forward, squash or
+rebase hand merge are INVISIBLE to the unrecorded-merge check: a clean line here does not say no such merge happened.
+
+`--apply` never writes `merged`: about thirty readers trust that flag (previewgc, superseded, finish.py, review-server ...). It writes
+`merged_git: true` and `merged_via: "git:<route>"`. goal-watch writes the same two fields every pass (`rigcore.merge.seen`), and the
+readers that moved to `mergetruth.is_merged` read them: panel rows, the dispatcher's room rows, `parked.ready_unmerged`, admission,
+goal-watch, model-outcomes. The rest move one at a time (docs/TASKS rig-records-2026-10-13-readers-of-merged-move-to-the-git-truth).
+"""
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.common.config as _config  # noqa: E402
+import rigcore.common.filestore as _fs  # noqa: E402
+import rigcore.common.mergetruth as _truth  # noqa: E402
+import rigcore.git as _git  # noqa: E402
+import rigcore.records as _records  # noqa: E402
+
+PROJECTS_ROOT = _config.rig_setting("PROJECTS_ROOT", "/mnt/mega")
+LEDGER = os.environ.get("MERGE_LEDGER") or os.path.join(os.path.dirname(_config.SNAP_DIR.rstrip("/")), "merges.jsonl")
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+
+
+def bash(script):
+    """The stdout of `script` in a local bash, or None when it could not run."""
+    try:
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=120).stdout
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
+def base_of(root):
+    out = bash(_git.base_branch_cmd(root) + 'echo "BASE:$BASE"') or ""
+    return next((ln.split(":", 1)[1].strip() for ln in out.splitlines() if ln.startswith("BASE:")), "")
+
+
+def first_parent_commits(root, base, since):
+    """`(sha, parents, at, author, subject)` of the base branch's first-parent history since the epoch `since`."""
+    done = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "log", base, "--first-parent"]
+                          + (["--since=@%d" % since] if since > 0 else []) + ["--format=%H%x09%P%x09%ct%x09%an%x09%s"],
+                          capture_output=True, text=True, timeout=120)
+    out = []
+    for line in done.stdout.splitlines():
+        sha, parents, at, author, subject = (line.split("\t", 4) + [""] * 5)[:5]
+        out.append((sha, parents, int(at or 0), author, subject))
+    return out
+
+
+def projects_of(goals, ledger):
+    names = {p for row in goals.values() for p in _records.row_projects(row)} | {str(l.get("project") or "") for l in ledger}
+    return sorted(p for p in names if p and os.path.isdir(os.path.join(PROJECTS_ROOT, p, ".git")))
+
+
+def reconcile(goals, apply):
+    """Rooms git shows merged and whose cached flag says otherwise: `[(cid8, project, how)]`; with `apply` `merged_git` and
+    `merged_via` are written (report-only: never `merged`)."""
+    found = []
+    for cid, row in goals.items():
+        if row.get("merged") or row.get("merged_git") or row.get("review_of") or row.get("parked") or not (row.get("branch") or _truth.row_heads(row)):
+            continue
+        project = (_records.row_projects(row) or [""])[0]
+        root = os.path.join(PROJECTS_ROOT, project)
+        if not project or not os.path.isdir(os.path.join(root, ".git")):
+            continue
+        merged, how = _truth.merged_in_git(row, root, bash, _git.base_branch_cmd(root), str(row.get("task") or ""), cid)
+        if merged:
+            found.append((cid[:8], project, how))
+            if apply:
+                _records.update_goal(cid, lambda r, how=how: r.update({"merged_git": True, "merged_via": "git:" + how}))
+    return found
+
+
+def notify(text):
+    try:
+        subprocess.run([RIG_NOTIFY, "--source", "merge-crosscheck", "--event", "merge", "--severity", "warning",
+                        "--title", "free-llm: a merge without a record", "--kind", "merge-unrecorded", text],
+                       capture_output=True, text=True, timeout=120)
+    except Exception as error:                                    # noqa: BLE001 - a notice is not worth a crash
+        print("  [!!] rig-notify: %s" % str(error)[:120])
+
+
+def acknowledge(args):
+    root = os.path.join(PROJECTS_ROOT, args.project)
+    full = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "rev-parse", "--verify", args.acknowledge + "^{commit}"],
+                          capture_output=True, text=True).stdout.strip()
+    if not full or not args.reason:
+        print("need an existing commit and a --reason")
+        return 2
+    _fs.append_jsonl(LEDGER, {"v": 1, "at": round(time.time(), 3), "cid": "", "project": args.project, "path": _truth.ACK_PATH,
+                              "task": "", "branch": "", "head": "", "shas": [full], "gate": {"why": "recorded after the fact"},
+                              "overruled": False, "reason": args.reason[:200]})
+    print("recorded %s in %s" % (full[:12], args.project))
+    return 0
+
+
+def show_leftovers(goals, ledger):
+    """`--leftovers`: print the merged rooms whose task file is still open on the base, and the merged task rooms that name no task."""
+    def root_of(project):
+        root = os.path.join(PROJECTS_ROOT, project)
+        return root if project and os.path.isdir(os.path.join(root, ".git")) else ""
+    import rigcore.merge.leftovers as _leftovers        # here, not at the top: the nightly check must start on a rigcore that predates it
+    found, unnamed = _leftovers.leftovers(goals, ledger, root_of, bash, _git.base_branch_cmd)
+    print("%d merged task(s) whose file is still open on the base, %d merged task room(s) naming no task" % (len(found), len(unnamed)))
+    for item in found:
+        when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(item["at"])) if item["at"] else "no ledger line"
+        print("  %s/%s  merged by %s  %s  %s" % (item["project"], item["task"], ",".join(item["rooms"]), item["commit"] or "?", when))
+    for item in unnamed:
+        print("  no task: room %s  %s  %s" % (item["cid"], item["project"], item["branch"]))
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="merge-crosscheck")
+    parser.add_argument("--leftovers", action="store_true")
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--all", action="store_true")
+    parser.add_argument("--days", type=float, default=3.0)
+    parser.add_argument("--acknowledge")
+    parser.add_argument("--project", default="")
+    parser.add_argument("--reason", default="")
+    args = parser.parse_args(argv)
+    if args.acknowledge:
+        return acknowledge(args)
+    ledger = _fs.read_jsonl(LEDGER) or []
+    goals = dict(_records.iter_goals())
+    if args.leftovers:
+        return show_leftovers(goals, ledger)
+    now = time.time()
+    floor = 0 if args.all else (min([l.get("at") or now for l in ledger]) if ledger else now)
+    window = 0 if args.all else now - args.days * 86400
+    if not ledger and not args.all:
+        print("no merge ledger yet (%s): nothing to compare until the first recorded merge" % LEDGER)
+    flagged = []
+    for project in projects_of(goals, ledger):
+        root = os.path.join(PROJECTS_ROOT, project)
+        base = base_of(root)
+        if not base:
+            print("  %s: no base branch found" % project)
+            continue
+        mine = [l for l in ledger if l.get("project") == project]
+        for sha, at, author, subject in _truth.unrecorded(first_parent_commits(root, base, window), mine, since=floor):
+            flagged.append((project, base, sha, at, author, subject))
+    closed = _truth.closed_gates(ledger, since=window)
+    print("%d merge commit(s) with no merge record, %d record(s) whose gate was closed" % (len(flagged), len(closed)))
+    for project, base, sha, at, author, subject in flagged:
+        print("  %s %s  %s  %s <%s>  %s" % (project, base, sha[:12], time.strftime("%Y-%m-%d %H:%M", time.gmtime(at)), author, subject[:80]))
+    for line in closed:
+        print("  closed gate: %s %s %s  %s" % (line.get("project"), line.get("cid"), line.get("path"), (line.get("gate") or {}).get("why", "")))
+    stale = reconcile(goals, args.apply)
+    print("%s %d room(s) git shows merged and the flag does not" % ("marked merged_git:" if args.apply else "would mark merged_git:", len(stale)))
+    for cid8, project, how in stale:
+        print("  %s %s (%s)" % (cid8, project, how))
+    if args.apply and (flagged or closed):
+        notify("Merge commits with no merge record: %s. Records with a closed gate: %s. Record a hand merge with "
+               "`merge-crosscheck --acknowledge SHA --project P --reason ...`." % (
+                   ", ".join("%s %s" % (p, s[:10]) for p, _b, s, _a, _u, _s in flagged[:10]) or "none",
+                   ", ".join("%s %s" % (l.get("project"), l.get("cid")) for l in closed[:10]) or "none"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

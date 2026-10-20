@@ -1,0 +1,133 @@
+#!/bin/bash
+# oh-verify-infra — checks the parts of the development loop that live outside
+# OpenHands itself: the test channel to the app host, the serverkit MCP tools, and
+# push notifications. Read-only; run it whenever something feels off.
+set -u
+KEY=/opt/stacks/serverkit-mcp/id_sk
+# Addresses belong to the rig, not to this script: read from /etc/rig.conf. SK_MCP_URL and NTFY_URL
+# are already among the variables bootstrap.sh derives, so their fallbacks below are effectively dead
+# code, not a live guess at another rig's box. APPHOST is not one of those variables yet (rig-host-29),
+# so it gets no address fallback at all — silently defaulting it to this rig's own app host is exactly
+# what sent a fresh rig's verification step at somebody else's VM.
+[ -r /etc/rig.conf ] && . /etc/rig.conf
+APPHOST=${APPHOST:-}
+# This script runs on the host that publishes 8933, so loopback is the derivation - the same
+# answer the NTFY line below already gives, and not an address any other rig can inherit.
+MCP=${SK_MCP_URL:-http://localhost:8933/mcp}
+NTFY=${NTFY_URL:-http://localhost:8934}
+ok(){ printf '  [ok] %s\n' "$1"; }
+bad(){ printf '  [!!] %s\n' "$1"; }
+
+echo "-- the test-run channel (forced command, allow list) --"
+if [ -z "$APPHOST" ]; then
+  bad "APPHOST is not set (and not in /etc/rig.conf yet) — skipping rather than guessing another rig's app host; add APPHOST=<this rig's app host IP> to rig.conf"
+elif [ -f "$KEY" ]; then
+  ok "key in place: $KEY"
+  out=$(timeout 180 ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+        -o ConnectTimeout=8 "root@$APPHOST" "php-version kontrl" 2>&1)
+  ver=$(printf '%s' "$out" | grep -oE 'PHP [0-9]+\.[0-9]+\.[0-9]+' | head -1)
+  [ -n "$ver" ] && ok "kontrl answers: $ver (the application's runtime)" || bad "php-version did not answer: $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"
+  d=$(timeout 30 ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=8 "root@$APPHOST" "tests evil" 2>&1 | head -1)
+  case "$d" in
+    DENIED*) ok "the allow list refuses: $d" ;;
+    *) bad "an unknown application was NOT refused: $d" ;;
+  esac
+else
+  bad "no key: $KEY"
+fi
+
+echo
+echo "-- serverkit MCP --"
+hdr=$(mktemp)
+curl -s -m 12 -D "$hdr" -X POST "$MCP" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"verify","version":"1"}}}' >/dev/null 2>&1
+sid=$(grep -i '^mcp-session-id:' "$hdr" 2>/dev/null | tr -d '\r' | cut -d' ' -f2)
+rm -f "$hdr"
+# A missing session id is not a failure: a stateless server answers `tools/list` without one, and ours
+# stopped issuing the header at some point. The check that matters is whether the tools are listed —
+# measured 2026-09-05, when the header disappeared and this reported a healthy MCP as broken.
+if true; then
+  if [ -n "${sid:-}" ]; then
+    curl -s -m 8 -X POST "$MCP" -H 'Content-Type: application/json' \
+      -H 'Accept: application/json, text/event-stream' -H "mcp-session-id: $sid" \
+      -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null 2>&1
+  fi
+  tools=$(curl -s -m 12 -X POST "$MCP" -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' ${sid:+-H "mcp-session-id: $sid"} \
+    -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | sed 's/^data: //' \
+    | python3 -c "
+import sys, json
+raw=[l for l in sys.stdin if l.strip().startswith('{')]
+if not raw: print(''); raise SystemExit
+t=(json.loads(raw[-1]).get('result') or {}).get('tools') or []
+print(' '.join(x.get('name','') for x in t))
+" 2>/dev/null)
+  n=$(printf '%s' "$tools" | wc -w)
+  if [ "${n:-0}" -gt 0 ]; then
+    ok "MCP answers, tools: $n"
+    for need in run_tests run_phpunit migration_status run_npm_script; do
+      case " $tools " in
+        *" $need "*) ok "  has $need" ;;
+        *) bad "  MISSING $need" ;;
+      esac
+    done
+  else
+    bad "MCP listed no tools (session id: ${sid:-none})"
+  fi
+fi
+
+echo
+echo "-- notifications --"
+code=$(curl -s -o /dev/null -m 8 -w '%{http_code}' -d "oh-verify-infra: channel check" "$NTFY/openhands")
+[ "$code" = "200" ] && ok "ntfy accepts publications (HTTP 200)" || bad "ntfy answered $code"
+# The conversation monitor is retired: silence, errors and stuck reviewers are watched by the bridge.
+for t in shadow-snap shadow-mirror env-backup goal-watch; do
+  s=$(systemctl is-active "$t.timer" 2>/dev/null)
+  [ "$s" = "active" ] && ok "timer $t" || bad "timer $t: $s"
+done
+
+echo
+echo "-- the phone subscription --"
+echo "  ntfy: $NTFY/openhands  (topic openhands)"
+
+echo
+echo "-- web search (SearxNG + the websearch MCP, no keys) --"
+sx=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://localhost:8936/")
+[ "$sx" = "200" ] && ok "searxng answers" || bad "searxng: HTTP $sx"
+n=$(curl -s -m 25 "http://localhost:8936/search?q=laravel&format=json" | python3 -c "import sys,json;print(len((json.load(sys.stdin).get('results') or [])))" 2>/dev/null)
+[ "${n:-0}" -gt 0 ] 2>/dev/null && ok "the JSON API returns results ($n)" || bad "the JSON API is empty"
+hdr2=$(mktemp)
+curl -s -m 12 -D "$hdr2" -X POST http://localhost:8937/mcp \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"v","version":"1"}}}' >/dev/null 2>&1
+grep -qi '^mcp-session-id:' "$hdr2" 2>/dev/null && ok "the websearch MCP answers" || bad "the websearch MCP returned no session"
+rm -f "$hdr2"
+
+echo
+echo "-- the Telegram bridge --"
+st=$(docker inspect oh-telegram --format '{{.State.Status}}' 2>/dev/null)
+[ "$st" = "running" ] && ok "the oh-telegram container is running" || bad "oh-telegram: ${st:-none}"
+if grep -qE '^TG_BOT_TOKEN=.+' /opt/stacks/oh-telegram/.env 2>/dev/null; then
+  ok "token is set"
+  # The bridge admits ALLOWED | paired, and pairing via /pair is how chats get in here,
+  # so an empty allowlist is only a problem when nothing is paired either.
+  paired=$(docker exec oh-telegram python3 -c 'import json,os;p=os.environ.get("STATE_PATH","/data/state.json");print(len(json.load(open(p)).get("paired") or []) if os.path.exists(p) else 0)' 2>/dev/null || echo 0)
+  if grep -qE '^TG_ALLOWED_CHATS=.+' /opt/stacks/oh-telegram/.env; then
+    ok "the chat allow list is set (plus paired: ${paired})"
+  elif [ "${paired:-0}" -gt 0 ] 2>/dev/null; then
+    ok "chats added through /pair: ${paired}"
+  else
+    bad "neither TG_ALLOWED_CHATS nor paired chats — the bridge refuses everyone"
+  fi
+else
+  bad "TG_BOT_TOKEN is not set — the bridge is waiting (not an error, a state of the setup)"
+fi
+
+echo
+  ok "working directory: canvas compose and the sandbox spec (the legacy unit check is retired)"
+
+echo
+echo "-- Canvas --"
+docker ps --format "{{.Names}}" | grep -q "^agent-canvas$" \
+  && ok "agent-canvas is running" || bad "agent-canvas is not running"

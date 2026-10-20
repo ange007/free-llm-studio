@@ -1,0 +1,13 @@
+[Unit]
+Description=Carry the live room list to the application host's worktree gc, and its findings back
+# The roster is written into the NFS-mounted trees root; without it this run writes nothing and the
+# gc, correctly, collects nothing.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sk-worktree-rooms
+# A room list that is a few minutes late is harmless; one that blocks forever on a dead NFS mount is
+# not - the application host has gone down under this rig before and taken the mount with it.
+TimeoutStartSec=120

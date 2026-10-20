@@ -1,0 +1,836 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Is a vhost worker of a guest we host blocked inside NFS on that same guest? Say so while it matters.
+
+THE FAULT THIS WATCHES FOR
+---------------------------
+serv1 mounts an NFS export served by VM 105, and moves VM 105's packets in a vhost worker that is a
+thread of VM 105's own QEMU. On 2026-09-22 01:50 that worker allocated an skb, fell into direct reclaim,
+the shrinker evicted an NFS inode, the eviction needed a DELEGRETURN answered by 192.168.1.247 - and
+192.168.1.247's packets are moved by the thread that is now waiting. Nothing inside the cycle can break
+it: all three non-destructive recoveries failed, and the machine was only recovered by an unclean kill.
+
+WHAT IT READS, AND WHY NONE OF IT CAN BLOCK
+--------------------------------------------
+Everything comes from procfs, tmpfs or debugfs. This guard never calls stat(), open() or readdir() on
+the NFS mountpoint - touching it is how a tool joins the deadlock instead of reporting it.
+
+  /proc/self/mountinfo     which NFS servers this host mounts from       (procfs, cannot block)
+  /proc/net/arp            the MAC behind each of those server addresses (procfs, cannot block)
+  /run/qemu-server/*.pid   the running guests                            (tmpfs)
+  /proc/<pid>/cmdline      that guest's virtio MACs                      (procfs)
+  /proc/<pid>/task/*/comm  its vhost-<pid> worker threads                (procfs)
+  /proc/<pid>/task/*/stat  the thread state; D is the whole signal       (procfs)
+  /proc/<pid>/task/*/wchan the kernel call it is parked in               (procfs, reads a saved stack)
+  /sys/kernel/debug/sunrpc/rpc_clnt/*/tasks   RPCs parked on the transport   (debugfs, read in a
+                           forked child with a deadline anyway - it takes the client lock briefly)
+  /proc/vmstat             allocstall_* : direct reclaim, the cycle's first arrow
+  /proc/pressure/memory    full avg10   : the same thing, normalised
+  /proc/slabinfo           nfs_inode_cache: how much the shrinker has to choose from
+
+If a MAC behind an NFS server address is also a MAC of a guest running here, the topology that makes the
+deadlock possible exists. That is reported as a standing fact, not as an alert - it has been true since
+the mount was created and paging about it every 30 s would teach nobody anything.
+
+THE TRIGGERS, AND THE NUMBERS BEHIND THEM
+------------------------------------------
+1 vhost thread wedged (CRITICAL). Healthy = state S, wchan `vhost_task_fn`. Measured across both
+  running guests every 10 s for 633 s: 128 readings, `vhost_task_fn`/S every time, one distinct value
+  and no exceptions. The incident value was `rpc_wait_bit_killable`/D. So the rule is simply: state D,
+  or a wchan in the NFS/RPC/reclaim family. Held for CONFIRM samples purely to refuse a single odd
+  reading; at 30 s that is detection inside 90 s against an incident that ran 45 minutes.
+
+2 QEMU main thread wedged (CRITICAL). The second stage of the same fault: on 22.09 `qm shutdown 105
+  --timeout 240` answered `VM quit/powerdown failed` because the main thread was itself in
+  `__vhost_worker_flush <- vhost_dev_flush <- vhost_net_ioctl`, waiting for the wedged worker. QMP and
+  the guest agent both run through that thread, which is why the guest agent answered at 22:55 and was
+  gone by 02:05. Once this fires, nothing but an unclean stop is left.
+
+3 RPCs parked on the transport (CRITICAL). `/sys/kernel/debug/sunrpc/rpc_clnt/*/tasks` was empty in all
+  64 samples of the healthy baseline. During the incident it held DELEGRETURN, ACCESS, SEQUENCE and
+  SECINFO_NO_NAME at `a:call_connect_status q:xprt_sending`. The test is not "non-empty" - an RPC in
+  flight is normal on a busy mount - it is "the same task id is still parked at the same place CONFIRM
+  samples later", i.e. the queue is not draining.
+
+4 Reclaim pressure (WARN, the early one). allocstall delta per interval, and /proc/pressure/memory
+  full avg10. Measured over 633 s of a working host: 138 stalls in total, mean 2.19 per 10 s sample,
+  worst single sample 33; full avg10 was 0.00 in 61 of 64 samples and peaked at 0.14; lifetime
+  full-stall duty 34.6 s in 69796 s = 0.05 %. So the defaults - 500 stalls in one 30 s interval (15x
+  the worst observed burst, ~76x the mean rate), or full avg10 >= 10 (71x the observed peak) - are far
+  above anything this host does when it is well, and they mean "the cycle's first arrow is firing now".
+  This is the tier that speaks while somebody can still act; it is a warning about conditions, not a
+  report of the fault, and it says so in its text.
+
+It recovers out loud too: when a condition clears after an alert, one line says so. A guard that only
+reports the start of an incident teaches people to ignore it.
+
+  rig-vhost-nfs-guard [--check] [--json] [--quiet] [--self-test]
+
+Exit codes: 0 healthy, 1 vhost thread wedged, 2 QEMU main thread wedged, 3 RPCs parked,
+4 reclaim pressure, 5 nothing measurable, 70 the guard itself failed (this one is NOT in the unit's
+SuccessExitStatus, so OnFailure=rig-notify@ fires for it and only for it).
+"""
+import argparse
+import glob
+import io
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import traceback
+
+CONFIRM = 2
+ALLOCSTALL_BURST = 500
+PSI_FULL_AVG10 = 10.0
+
+PROC = os.environ.get("RIG_PROC", "/proc")
+MOUNTINFO = os.environ.get("RIG_MOUNTINFO", "/proc/self/mountinfo")
+ARP = os.environ.get("RIG_ARP", "/proc/net/arp")
+QEMU_PIDDIR = os.environ.get("RIG_QEMU_PIDDIR", "/run/qemu-server")
+SUNRPC = os.environ.get("RIG_SUNRPC", "/sys/kernel/debug/sunrpc/rpc_clnt")
+VMSTAT = os.environ.get("RIG_VMSTAT", "/proc/vmstat")
+PSI = os.environ.get("RIG_PSI", "/proc/pressure/memory")
+SLABINFO = os.environ.get("RIG_SLABINFO", "/proc/slabinfo")
+
+STATE_DIR = os.environ.get("RIG_VHOST_STATE", "/var/lib/rig-vhost-nfs-guard")
+STATE = os.path.join(STATE_DIR, "state.json")
+BREADCRUMB = os.path.join(STATE_DIR, "last-incident.json")
+
+READ_TIMEOUT = 10            # a debugfs read that takes longer than this is itself a finding
+RENOTIFY_SECONDS = 1800      # the same incident does not page twice inside half an hour
+NOTIFY_CT = "104"            # the only container that carries rig-notify (measured 2026-09-13)
+NOTIFY_BIN = "/usr/local/bin/rig-notify"
+NOTIFY_TIMEOUT = 45
+
+OK = 0
+VHOST_WEDGED = 1
+QEMU_WEDGED = 2
+RPC_PARKED = 3
+RECLAIM_PRESSURE = 4
+UNMEASURABLE = 5
+GUARD_BROKE = 70
+
+
+# ------------------------------------------------------------------------------- pure classifiers
+# Kept free of I/O on purpose: --self-test drives them with the captured text of the 22.09 incident
+# and with the captured healthy baseline, which is the only way this can be proved without causing
+# the fault.
+
+HEALTHY_WCHAN = ("vhost_task_fn", "0", "")
+
+# The families the incident stack walked through, bottom of the trace upward. `rpc_wait_bit_killable`
+# is the exact value that was read off tid 2092.
+WEDGE_WCHAN = re.compile(
+    r"^(rpc_|xprt_|nfs|__?nfs|_?_?wait_on_bit|folio_wait|wait_on_page|congestion_wait|"
+    r"shrink_|do_shrink|prune_icache|super_cache|evict|reclaim_|vhost_dev_flush|__vhost_worker_flush)"
+)
+
+PARKED_ACTIONS = ("call_connect", "call_connect_status", "call_transmit_status", "call_status",
+                  "call_bind_status")
+PARKED_QUEUES = ("xprt_sending", "xprt_pending", "xprt_binding", "xprt_backlog")
+
+
+def classify_thread(state, wchan, expected=HEALTHY_WCHAN):
+    """Pure. -> (verdict, why) with verdict in {ok, wedged, suspect}.
+
+    State D is the signal by itself: in 180 healthy readings a vhost thread was never anything but S.
+    TASK_KILLABLE - which is what `rpc_wait_bit_killable` parks in - shows as D in /proc, so the
+    incident's own state is caught by this first branch even if the wchan symbol ever changes name.
+
+    `expected` is the set of wchan values that are normal for this kind of thread. A vhost worker has
+    exactly one (`vhost_task_fn`, measured 180 times), so anything else is at least worth printing.
+    QEMU's main thread does not: measured live it sits in `poll_schedule_timeout.constprop.0`, its
+    ordinary event loop, and it also legitimately moves around - so it is called with expected=None and
+    only the two real signals apply to it. Getting this wrong in the other direction is how a guard
+    prints "suspect" every 30 s and stops being read.
+    """
+    state = (state or "").strip()
+    wchan = (wchan or "").strip()
+    if state.startswith("D"):
+        return ("wedged", "uninterruptible (D) in %s" % (wchan or "an unnamed kernel call"))
+    if wchan and WEDGE_WCHAN.match(wchan):
+        return ("wedged", "parked in %s, which is the NFS/RPC/reclaim family" % wchan)
+    if expected and wchan not in expected:
+        return ("suspect", "wchan %s, expected %s" % (wchan, "/".join(x for x in expected if x)))
+    return ("ok", wchan or "-")
+
+
+def parse_rpc_tasks(text):
+    """Pure. net/sunrpc/debugfs.c tasks_show():
+       <pid> <flgs> <status> <client> <rqstp> <timeout> <ops> <prog>v<ver> <proc> a:<action> q:<queue>
+    """
+    found = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("-pid-"):
+            continue
+        fields = line.split()
+        if not fields or not fields[0].isdigit():
+            continue
+        action = ""
+        queue = ""
+        procedure = ""
+        for index, field in enumerate(fields):
+            if field.startswith("a:"):
+                action = field[2:]
+                if index >= 1:
+                    procedure = fields[index - 1]
+            elif field.startswith("q:"):
+                queue = field[2:]
+        found.append({"id": fields[0], "proc": procedure, "action": action, "queue": queue})
+    return found
+
+
+def parked_rpcs(tasks):
+    """Pure. The ones sitting on the transport rather than progressing."""
+    return [t for t in tasks
+            if t["action"] in PARKED_ACTIONS or t["queue"] in PARKED_QUEUES]
+
+
+def parse_mountinfo_nfs(text):
+    """Pure. -> [{"mountpoint":..., "fstype":..., "server":..., "export":..., "options":...}]"""
+    found = []
+    for line in (text or "").splitlines():
+        if " - " not in line:
+            continue
+        left, right = line.split(" - ", 1)
+        fields = right.split()
+        if len(fields) < 3:
+            continue
+        fstype, source, options = fields[0], fields[1], fields[2]
+        if fstype not in ("nfs", "nfs4"):
+            continue
+        left_fields = left.split()
+        mountpoint = left_fields[4] if len(left_fields) > 4 else "?"
+        server = ""
+        for option in options.split(","):
+            if option.startswith("addr="):
+                server = option[5:]
+        if not server and ":" in source:
+            server = source.split(":", 1)[0]
+        found.append({"mountpoint": mountpoint, "fstype": fstype, "server": server,
+                      "export": source, "options": options})
+    return found
+
+
+def parse_arp(text):
+    """Pure. /proc/net/arp -> {ip: mac_lowercase}"""
+    table = {}
+    for line in (text or "").splitlines()[1:]:
+        fields = line.split()
+        if len(fields) >= 4 and ":" in fields[3]:
+            table[fields[0]] = fields[3].lower()
+    return table
+
+
+MAC_IN_CMDLINE = re.compile(r"mac=([0-9A-Fa-f:]{17})")
+
+
+def parse_macs(cmdline):
+    """Pure. QEMU's -device virtio-net-pci,mac=.. -> the guest's NIC MACs, lowercased."""
+    return set(m.lower() for m in MAC_IN_CMDLINE.findall(cmdline or ""))
+
+
+def parse_vmstat(text):
+    """Pure. -> the two direct-reclaim counters, summed."""
+    total = 0
+    seen = False
+    for line in (text or "").splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0].startswith("allocstall_"):
+            try:
+                total += int(fields[1])
+                seen = True
+            except ValueError:
+                pass
+    return total if seen else None
+
+
+def parse_psi(text):
+    """Pure. -> {"some_avg10": float, "full_avg10": float}"""
+    out = {}
+    for line in (text or "").splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        key = fields[0]
+        for field in fields[1:]:
+            if field.startswith("avg10="):
+                try:
+                    out["%s_avg10" % key] = float(field.split("=", 1)[1])
+                except ValueError:
+                    pass
+    return out
+
+
+def parse_nfs_inodes(text):
+    for line in (text or "").splitlines():
+        fields = line.split()
+        if fields and fields[0] == "nfs_inode_cache":
+            try:
+                return int(fields[1])
+            except (IndexError, ValueError):
+                return None
+    return None
+
+
+# ------------------------------------------------------------------------------------------- I/O
+
+def read_text(path, default=""):
+    try:
+        with io.open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return default
+
+
+def read_with_deadline(path, seconds):
+    """Read in a forked child; None means it never came back.
+
+    debugfs takes the RPC client lock for the duration of the dump. That is brief in every normal
+    case, but the whole point of this guard is the abnormal case, and a guard that hangs is the
+    failure it exists to report. The child is abandoned rather than waited for: "it did not answer"
+    is itself a verdict.
+    """
+    try:
+        read_fd, write_fd = os.pipe()
+    except OSError:
+        return None
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(read_fd)
+            os.write(write_fd, read_text(path).encode("utf-8", "replace")[:65536])
+            os.close(write_fd)
+        except BaseException:
+            pass
+        os._exit(0)
+    os.close(write_fd)
+    chunks = []
+    deadline = time.time() + seconds
+    try:
+        import select
+        while True:
+            left = deadline - time.time()
+            if left <= 0:
+                break
+            ready, _, _ = select.select([read_fd], [], [], left)
+            if not ready:
+                break
+            piece = os.read(read_fd, 65536)
+            if not piece:
+                break
+            chunks.append(piece)
+    except OSError:
+        pass
+    finally:
+        try:
+            os.close(read_fd)
+        except OSError:
+            pass
+    try:
+        waited, _ = os.waitpid(pid, os.WNOHANG)
+    except OSError:
+        waited = pid
+    if not waited and time.time() >= deadline:
+        return None
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except OSError:
+        pass
+    return b"".join(chunks).decode("utf-8", "replace")
+
+
+def running_guests():
+    """-> [{"vmid":..., "pid":..., "macs": set()}] from tmpfs and procfs only."""
+    guests = []
+    for path in sorted(glob.glob(os.path.join(QEMU_PIDDIR, "*.pid"))):
+        vmid = os.path.basename(path)[:-4]
+        try:
+            pid = int(read_text(path).strip())
+        except ValueError:
+            continue
+        cmdline = read_text(os.path.join(PROC, str(pid), "cmdline")).replace("\x00", " ")
+        if not cmdline:
+            continue
+        guests.append({"vmid": vmid, "pid": pid, "macs": parse_macs(cmdline)})
+    return guests
+
+
+def thread_state(pid, tid):
+    """/proc/<pid>/task/<tid>/stat field 3. Read from the end of the comm field, which may hold
+    spaces and parentheses."""
+    raw = read_text(os.path.join(PROC, str(pid), "task", str(tid), "stat"))
+    if ")" not in raw:
+        return ""
+    tail = raw.rsplit(")", 1)[1].split()
+    return tail[0] if tail else ""
+
+
+def vhost_threads(pid):
+    """-> [{"tid":..., "comm":..., "state":..., "wchan":...}] for the vhost workers of one QEMU."""
+    found = []
+    base = os.path.join(PROC, str(pid), "task")
+    try:
+        tids = os.listdir(base)
+    except OSError:
+        return found
+    for tid in sorted(tids):
+        comm = read_text(os.path.join(base, tid, "comm")).strip()
+        if not comm.startswith("vhost-"):
+            continue
+        found.append({"tid": tid, "comm": comm,
+                      "state": thread_state(pid, tid),
+                      "wchan": read_text(os.path.join(base, tid, "wchan")).strip()})
+    return found
+
+
+def load_state():
+    try:
+        with io.open(STATE, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        tmp = STATE + ".tmp"
+        with io.open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=1, sort_keys=True)
+        os.replace(tmp, STATE)
+    except OSError:
+        pass
+
+
+def tell(text, quiet=False):
+    """Best-effort, the one channel every host-resident guard on serv1 already uses. Never fatal:
+    a fault that was detected and could not be announced is still detected, and still in the journal.
+
+    True only when a rig-notify kept it (exit 0). rig-panel-2026-09-24-an-alert-with-no-telegram-reaches-
+    nobody-and-leaves-no-trace, measured at 6467fc9: this returned True whatever rig-notify's exit code was,
+    and a notice CT 104 could not take was gone. Now CT 104's rig-notify is asked first (it records the
+    notice as host `hypervisor`, then tries Telegram); if it cannot be run or kept nothing, this host's own
+    rig-notify records it in /var/lib/rig-notify/notices.jsonl, which litellm-usage-push carries to the panel.
+    """
+    if not quiet:
+        print(text)
+    argv = [NOTIFY_BIN, "--source", "rig-vhost-nfs-guard", "--urgent"]
+    why = ""
+    try:
+        rc = subprocess.run(["pct", "exec", NOTIFY_CT, "--"] + argv + [text],
+                            capture_output=True, timeout=NOTIFY_TIMEOUT).returncode
+        if rc in (0, 3):                  # 3: recorded in CT 104, its Telegram leg failed
+            return rc == 0
+        why = "rig-notify in CT %s exited %d" % (NOTIFY_CT, rc)
+    except (OSError, subprocess.SubprocessError) as error:
+        why = "rig-notify in CT %s did not run: %s" % (NOTIFY_CT, str(error)[:80])
+    if not os.path.exists(NOTIFY_BIN):
+        return False
+    try:
+        return subprocess.run(argv + ["%s [recorded on the hypervisor: %s]" % (text, why)],
+                              capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+# ------------------------------------------------------------------------------------- the sweep
+
+def collect():
+    """Everything the verdict is built from. No call here touches the NFS mountpoint."""
+    report = {"at": int(time.time()), "host": socket.gethostname().split(".")[0]}
+
+    mounts = parse_mountinfo_nfs(read_text(MOUNTINFO))
+    arp = parse_arp(read_text(ARP))
+    guests = running_guests()
+
+    self_served = []
+    for mount in mounts:
+        mac = arp.get(mount["server"], "")
+        for guest in guests:
+            if mac and mac in guest["macs"]:
+                self_served.append({"vmid": guest["vmid"], "pid": guest["pid"],
+                                    "server": mount["server"], "mac": mac,
+                                    "mountpoint": mount["mountpoint"],
+                                    "fstype": mount["fstype"],
+                                    "fatal_neterrors_none":
+                                        "fatal_neterrors=none" in mount["options"]})
+    report["nfs_mounts"] = [{"mountpoint": m["mountpoint"], "server": m["server"],
+                             "fstype": m["fstype"]} for m in mounts]
+    report["self_served"] = self_served
+
+    threads = []
+    for entry in self_served:
+        pid = entry["pid"]
+        for thread in vhost_threads(pid):
+            verdict, why = classify_thread(thread["state"], thread["wchan"])
+            threads.append(dict(thread, vmid=entry["vmid"], pid=pid, verdict=verdict, why=why))
+        main_state = thread_state(pid, pid)
+        main_wchan = read_text(os.path.join(PROC, str(pid), "wchan")).strip()
+        main_verdict, main_why = classify_thread(main_state, main_wchan, expected=None)
+        threads.append({"tid": str(pid), "comm": "qemu(main)", "state": main_state,
+                        "wchan": main_wchan, "vmid": entry["vmid"], "pid": pid,
+                        "verdict": main_verdict, "why": main_why, "main": True})
+    report["threads"] = threads
+
+    rpc = []
+    rpc_unreadable = False
+    for path in sorted(glob.glob(os.path.join(SUNRPC, "*", "tasks"))):
+        text = read_with_deadline(path, READ_TIMEOUT)
+        if text is None:
+            rpc_unreadable = True
+            continue
+        rpc.extend(parse_rpc_tasks(text))
+    report["rpc_tasks"] = len(rpc)
+    report["rpc_parked"] = parked_rpcs(rpc)
+    report["rpc_unreadable"] = rpc_unreadable
+
+    report["allocstall"] = parse_vmstat(read_text(VMSTAT))
+    report["psi"] = parse_psi(read_text(PSI))
+    report["nfs_inode_cache"] = parse_nfs_inodes(read_text(SLABINFO))
+    report["host_memory"] = host_memory_line()
+    return report
+
+
+HOST_MEMORY = os.environ.get("RIG_HOST_MEMORY", "/usr/local/bin/rig-host-memory")
+
+
+def host_memory_line():
+    """Host, per-guest and iGPU GTT memory in one line, from rig-host-memory (procfs/sysfs/cgroupfs only).
+
+    rig-host-2026-09-22-a-local-model-spends-host-memory-no-container-limit-can-see: GTT is host RAM no
+    guest is charged for (6658 MB on 2026-09-23 00:25, with swap 7834/8191 MB used). A reclaim alert
+    without it names every consumer but the one no limit can see. Empty if the tool is absent or slow.
+    """
+    if not os.access(HOST_MEMORY, os.X_OK):
+        return ""
+    try:
+        done = subprocess.run([HOST_MEMORY, "--line"], capture_output=True, text=True, timeout=10)
+        return (done.stdout or "").strip()[:700]
+    except Exception:                                            # noqa: BLE001
+        return ""
+
+
+def decide(report, previous):
+    """-> (code, [lines]). `previous` is the last saved report; CONFIRM is applied against it."""
+    lines = []
+    code = OK
+
+    if not report["self_served"]:
+        # Not an alert. If the mount is ever moved off this host - the real fix - this is how the
+        # guard notices it has nothing left to watch.
+        lines.append("no NFS mount here is served by a guest of this host; the cycle cannot form")
+        return (OK, lines)
+
+    for entry in report["self_served"]:
+        lines.append("topology: %s is mounted from %s = VM %s (%s), whose packets this host moves in "
+                     "vhost-%s%s"
+                     % (entry["mountpoint"], entry["server"], entry["vmid"], entry["mac"],
+                        entry["pid"], "; fatal_neterrors=none" if entry["fatal_neterrors_none"] else ""))
+
+    wedged = [t for t in report["threads"] if t["verdict"] == "wedged"]
+    previous_wedged = set((t["pid"], t["tid"]) for t in (previous.get("threads") or [])
+                          if t.get("verdict") == "wedged")
+    confirmed = [t for t in wedged
+                 if CONFIRM <= 1 or (t["pid"], t["tid"]) in previous_wedged]
+
+    for thread in wedged:
+        held = "CONFIRMED" if thread in confirmed else "first sample"
+        lines.append("%s VM %s %s (tid %s): %s" % (held, thread["vmid"], thread["comm"],
+                                                   thread["tid"], thread["why"]))
+
+    main_wedged = [t for t in confirmed if t.get("main")]
+    worker_wedged = [t for t in confirmed if not t.get("main")]
+
+    if worker_wedged:
+        code = VHOST_WEDGED
+    if main_wedged and code == OK:
+        code = QEMU_WEDGED
+    if main_wedged and code == VHOST_WEDGED:
+        code = VHOST_WEDGED     # the worker is the root; the main thread is its consequence
+
+    if code == OK:
+        parked_now = set(t["id"] for t in report["rpc_parked"])
+        parked_before = set(t["id"] for t in (previous.get("rpc_parked") or []))
+        still = parked_now & parked_before if CONFIRM > 1 else parked_now
+        if still:
+            code = RPC_PARKED
+            sample = [t for t in report["rpc_parked"] if t["id"] in still][:4]
+            lines.append("%d RPC(s) still parked since the last sample: %s"
+                         % (len(still), ", ".join("%s %s a:%s q:%s"
+                                                  % (t["id"], t["proc"], t["action"], t["queue"])
+                                                  for t in sample)))
+        elif parked_now:
+            lines.append("%d RPC(s) parked on the transport, first sample - not an alert yet"
+                         % len(parked_now))
+
+    if report.get("rpc_unreadable"):
+        lines.append("WARNING: a sunrpc tasks file did not answer within %ss; that is itself a "
+                     "symptom, not a tooling error" % READ_TIMEOUT)
+        if code == OK:
+            code = RPC_PARKED
+
+    if code == OK:
+        burst = None
+        if report.get("allocstall") is not None and previous.get("allocstall") is not None:
+            burst = report["allocstall"] - previous["allocstall"]
+        full10 = (report.get("psi") or {}).get("full_avg10")
+        reasons = []
+        if burst is not None and burst >= ALLOCSTALL_BURST:
+            reasons.append("%d direct-reclaim stalls since the last sample (threshold %d; the worst "
+                           "burst measured on a well host was 33)" % (burst, ALLOCSTALL_BURST))
+        if full10 is not None and full10 >= PSI_FULL_AVG10:
+            reasons.append("memory pressure full avg10=%.2f (threshold %.1f; the peak measured on a "
+                           "well host was 0.14)" % (full10, PSI_FULL_AVG10))
+        if reasons:
+            code = RECLAIM_PRESSURE
+            lines.append("the cycle's first arrow is firing: " + "; ".join(reasons)
+                         + ". nfs_inode_cache=%s objects are what the shrinker would choose from."
+                         % report.get("nfs_inode_cache"))
+        elif burst is not None:
+            lines.append("reclaim quiet: %d stalls since the last sample, full avg10=%s, "
+                         "nfs_inode_cache=%s" % (burst, full10, report.get("nfs_inode_cache")))
+
+    if not report["threads"]:
+        lines.append("no vhost thread found for a self-serving guest - nothing could be measured")
+        return (UNMEASURABLE, lines)
+
+    suspect = [t for t in report["threads"] if t["verdict"] == "suspect"]
+    if suspect:
+        # Printed, never paged: a vhost worker somewhere other than vhost_task_fn is worth a human
+        # eye, but it is not the fault and must not wake anybody.
+        lines.append("note, not an alert: %s"
+                     % "; ".join("VM %s %s %s" % (t["vmid"], t["comm"], t["why"]) for t in suspect))
+
+    if code == OK:
+        lines.append("%d vhost/QEMU threads, none wedged (%s)"
+                     % (len(report["threads"]),
+                        ", ".join("%s=%s/%s" % (t["comm"], t["state"], t["wchan"] or "-")
+                                  for t in report["threads"])))
+    if report.get("host_memory"):
+        lines.append(report["host_memory"])
+    return (code, lines)
+
+
+HEADLINE = {
+    VHOST_WEDGED: "DEADLOCK: a vhost worker is blocked in NFS on the guest it serves",
+    QEMU_WEDGED: "DEADLOCK: QEMU's main thread is waiting on its own vhost worker",
+    RPC_PARKED: "NFS RPCs are not draining against a guest-served export",
+    RECLAIM_PRESSURE: "reclaim pressure on the hypervisor: the vhost/NFS cycle is one allocation away",
+    UNMEASURABLE: "could not measure the vhost/NFS cycle at all",
+}
+
+
+def act(code, lines, report, quiet):
+    """Alert, de-duplicate, and say so when it clears."""
+    state = load_state()
+    now = time.time()
+    previous_code = state.get("code", OK)
+    alerted_at = float(state.get("alerted_at") or 0)
+
+    if code != OK:
+        due = (code != previous_code) or (now - alerted_at >= RENOTIFY_SECONDS)
+        text = "%s on %s. %s" % (HEADLINE.get(code, "vhost/NFS guard: code %d" % code),
+                                 report["host"], " | ".join(lines))
+        if code in (VHOST_WEDGED, QEMU_WEDGED):
+            text += (" | recovery: rig-vhost-nfs-unwedge --check, then --run "
+                     "--i-accept-the-unclean-stop (it is an unclean QEMU stop; files can truncate)")
+        if due:
+            tell(text[:1400], quiet=quiet)
+            state["alerted_at"] = now
+        elif not quiet:
+            print(text)
+        try:
+            os.makedirs(STATE_DIR, exist_ok=True)
+            with io.open(BREADCRUMB, "w", encoding="utf-8") as handle:
+                json.dump({"at": report["at"], "code": code, "lines": lines,
+                           "threads": report["threads"]}, handle, indent=1)
+        except OSError:
+            pass
+    else:
+        if previous_code != OK:
+            tell("cleared on %s: %s is no longer true. %s"
+                 % (report["host"], HEADLINE.get(previous_code, "code %d" % previous_code),
+                    " | ".join(lines))[:1000], quiet=quiet)
+        state["alerted_at"] = 0
+        if not quiet:
+            for line in lines:
+                print(line)
+
+    state["code"] = code
+    state["last_check"] = int(now)
+    state["last_report"] = {"threads": report["threads"], "rpc_parked": report["rpc_parked"],
+                            "allocstall": report["allocstall"]}
+    save_state(state)
+
+
+# ------------------------------------------------------------------------------------- self-test
+
+HEALTHY_RPC_TASKS = ""
+
+# Captured verbatim from the task file's evidence: the shape
+# /sys/kernel/debug/sunrpc/rpc_clnt/*/tasks carried during the 22.09 incident.
+INCIDENT_RPC_TASKS = """-pid- flgs status -client- --rqstp- -timeout ---ops--
+53342 0281      0 ffff8881 ffff8882        0 ffff8883  nfsv4 DELEGRETURN a:call_connect_status q:xprt_sending
+53343 0281      0 ffff8881 ffff8884        0 ffff8883  nfsv4 ACCESS a:call_connect_status q:xprt_sending
+53344 0281      0 ffff8881 ffff8885        0 ffff8883  nfsv4 SEQUENCE a:call_connect_status q:xprt_sending
+53345 0281      0 ffff8881 ffff8886        0 ffff8883  nfsv4 SECINFO_NO_NAME a:call_connect_status q:xprt_sending
+"""
+
+BASELINE_MOUNTINFO = ("1753 32 0:228 / /mnt/pve/mega-domains rw,noatime shared:1329 - nfs4 "
+                      "192.168.1.247:/opt/data/cloud/mega/Domains rw,vers=4.2,soft,"
+                      "fatal_neterrors=none,proto=tcp,timeo=150,retrans=3,addr=192.168.1.247\n")
+BASELINE_ARP = ("IP address       HW type     Flags       HW address            Mask     Device\n"
+                "192.168.1.247    0x1         0x2         02:a8:8a:eb:7d:cf     *        vmbr0\n")
+BASELINE_CMDLINE = ("/usr/bin/kvm -id 105 -device virtio-net-pci,mac=02:A8:8A:EB:7D:CF,"
+                    "netdev=net0,bus=pci.0,addr=0x12,id=net0\n")
+
+
+def self_test():
+    """Drive the pure classifiers with captured state. No host is touched; nothing is reproduced."""
+    checks = []
+
+    def check(name, got, want):
+        checks.append((name, got == want, got, want))
+
+    # 1. the healthy baseline, measured on serv1 2026-09-22, 180 readings
+    check("healthy vhost thread", classify_thread("S", "vhost_task_fn")[0], "ok")
+    # 2. the incident: tid 2092 / vhost-2042, state D, wchan rpc_wait_bit_killable
+    check("incident vhost thread", classify_thread("D", "rpc_wait_bit_killable")[0], "wedged")
+    # 3. the same wchan even if the state were misread - the symbol alone is enough
+    check("incident wchan alone", classify_thread("S", "rpc_wait_bit_killable")[0], "wedged")
+    # 4. the second stage: QEMU's main thread in __vhost_worker_flush
+    check("qemu main in vhost flush", classify_thread("D", "__vhost_worker_flush")[0], "wedged")
+    # 5. the 26.08 variant of the same cascade, folio_wait_writeback under NFS
+    check("26.08 writeback variant", classify_thread("D", "folio_wait_writeback")[0], "wedged")
+    # 6. an ordinary running thread is not an alert
+    check("running thread", classify_thread("R", "0")[0], "ok")
+    # 6b. QEMU's main thread event loop, read live off serv1 2026-09-22: normal, must not be a finding
+    check("qemu main event loop",
+          classify_thread("S", "poll_schedule_timeout.constprop.0", expected=None)[0], "ok")
+    # 6c. a vhost worker anywhere but vhost_task_fn is worth printing and not worth paging
+    check("vhost worker somewhere else", classify_thread("S", "poll_schedule_timeout")[0], "suspect")
+
+    # 7/8. RPC tasks: empty in all 90 healthy samples, four parked during the incident
+    check("healthy rpc tasks", len(parked_rpcs(parse_rpc_tasks(HEALTHY_RPC_TASKS))), 0)
+    incident_tasks = parse_rpc_tasks(INCIDENT_RPC_TASKS)
+    check("incident rpc parsed", len(incident_tasks), 4)
+    check("incident rpc parked", len(parked_rpcs(incident_tasks)), 4)
+    check("incident rpc names DELEGRETURN",
+          parked_rpcs(incident_tasks)[0]["proc"], "DELEGRETURN")
+
+    # 9-11. the topology proof: mountinfo + arp + cmdline, all as captured on the live host
+    mounts = parse_mountinfo_nfs(BASELINE_MOUNTINFO)
+    check("mountinfo finds the export", [m["server"] for m in mounts], ["192.168.1.247"])
+    check("mountinfo sees fatal_neterrors=none",
+          "fatal_neterrors=none" in mounts[0]["options"], True)
+    arp = parse_arp(BASELINE_ARP)
+    check("arp resolves the server", arp.get("192.168.1.247"), "02:a8:8a:eb:7d:cf")
+    check("cmdline gives the guest MAC",
+          arp.get("192.168.1.247") in parse_macs(BASELINE_CMDLINE), True)
+
+    # 12. the precursor parsers against real captured text
+    check("vmstat sums both allocstall counters",
+          parse_vmstat("allocstall_dma 0\nallocstall_normal 13973\nallocstall_movable 12012\n"),
+          25985)
+    check("psi full avg10",
+          parse_psi("some avg10=0.00 avg60=0.00 avg300=0.00 total=35590854\n"
+                    "full avg10=0.00 avg60=0.00 avg300=0.00 total=34622561\n")["full_avg10"], 0.0)
+    check("nfs_inode_cache",
+          parse_nfs_inodes("nfs_inode_cache     333308 333312    832   39    8 : tunables\n"), 333308)
+
+    # 13. end to end through decide(): a synthesised report carrying the incident's thread state must
+    #     come out as VHOST_WEDGED, and the healthy one as OK. CONFIRM is exercised by passing the
+    #     same wedged thread as the previous sample.
+    topology = [{"vmid": "105", "pid": 2042, "server": "192.168.1.247",
+                 "mac": "02:a8:8a:eb:7d:cf", "mountpoint": "/mnt/pve/mega-domains",
+                 "fstype": "nfs4", "fatal_neterrors_none": True}]
+    wedged_thread = {"tid": "2092", "comm": "vhost-2042", "state": "D",
+                     "wchan": "rpc_wait_bit_killable", "vmid": "105", "pid": 2042,
+                     "verdict": "wedged", "why": "uninterruptible (D) in rpc_wait_bit_killable"}
+    healthy_thread = {"tid": "1996", "comm": "vhost-1935", "state": "S",
+                      "wchan": "vhost_task_fn", "vmid": "105", "pid": 1935,
+                      "verdict": "ok", "why": "vhost_task_fn"}
+    base = {"at": 0, "host": "serv1", "nfs_mounts": [], "self_served": topology,
+            "rpc_tasks": 0, "rpc_parked": [], "rpc_unreadable": False,
+            "allocstall": 25985, "psi": {"full_avg10": 0.0}, "nfs_inode_cache": 333308}
+    incident = dict(base, threads=[wedged_thread])
+    previous = dict(base, threads=[wedged_thread])
+    code, lines = decide(incident, previous)
+    check("decide(): incident -> VHOST_WEDGED", code, VHOST_WEDGED)
+    code, lines = decide(incident, dict(base, threads=[]))
+    check("decide(): first sample is not yet an alert", code, OK)
+    code, lines = decide(dict(base, threads=[healthy_thread]), dict(base, threads=[healthy_thread]))
+    check("decide(): healthy -> OK", code, OK)
+    code, lines = decide(dict(base, threads=[healthy_thread], allocstall=25985 + ALLOCSTALL_BURST),
+                         dict(base, threads=[healthy_thread]))
+    check("decide(): a reclaim burst -> RECLAIM_PRESSURE", code, RECLAIM_PRESSURE)
+    code, lines = decide(dict(base, threads=[healthy_thread],
+                              psi={"full_avg10": PSI_FULL_AVG10}),
+                         dict(base, threads=[healthy_thread]))
+    check("decide(): memory pressure -> RECLAIM_PRESSURE", code, RECLAIM_PRESSURE)
+    code, lines = decide(dict(base, threads=[healthy_thread],
+                              rpc_parked=parked_rpcs(incident_tasks)),
+                         dict(base, threads=[healthy_thread],
+                              rpc_parked=parked_rpcs(incident_tasks)))
+    check("decide(): parked RPCs held over two samples -> RPC_PARKED", code, RPC_PARKED)
+    code, lines = decide(dict(base, threads=[healthy_thread], self_served=[]), base)
+    check("decide(): no self-served mount -> OK", code, OK)
+
+    width = max(len(n) for n, _, _, _ in checks)
+    bad = 0
+    for name, passed, got, want in checks:
+        if not passed:
+            bad += 1
+        print("  %-*s  %s%s" % (width, name, "ok" if passed else "FAILED",
+                                "" if passed else "  (got %r, wanted %r)" % (got, want)))
+    print("\n%d checks, %d failed" % (len(checks), bad))
+    return 0 if bad == 0 else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", default=True,
+                        help="read the state and report it (default)")
+    parser.add_argument("--json", action="store_true", help="print the whole collected report")
+    parser.add_argument("--quiet", action="store_true", help="print only when something is wrong")
+    parser.add_argument("--self-test", action="store_true",
+                        help="drive the classifiers with the captured 22.09 state and the captured "
+                             "healthy baseline; touches no host and reproduces nothing")
+    parser.add_argument("--no-act", action="store_true",
+                        help="decide but never notify and never write state")
+    args = parser.parse_args()
+
+    if args.self_test:
+        return self_test()
+
+    report = collect()
+    previous = (load_state().get("last_report") or {})
+    code, lines = decide(report, previous)
+
+    if args.json:
+        print(json.dumps(report, indent=1, sort_keys=True, default=str))
+
+    if args.no_act:
+        for line in lines:
+            print(line)
+        return code
+
+    act(code, lines, report, args.quiet)
+    return code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except BaseException:
+        # 70 is deliberately outside the unit's SuccessExitStatus, so a broken guard is the one thing
+        # that reaches OnFailure=rig-notify@. Every other exit code here is a finding, not a failure.
+        traceback.print_exc()
+        sys.exit(GUARD_BROKE)

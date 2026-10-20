@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly: is the off-site backup copy in the cloud?
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

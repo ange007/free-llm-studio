@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""The 7-day proof that the NFS share rooms work on has stopped stalling. Runs on the hypervisor; reads, never changes a mount.
+
+    rig-nfs-stall-proof status [--days 7] [--rooms]   read-only verdict; exit 0 proven, 1 a stall inside the window, 2 not enough history yet
+    rig-nfs-stall-proof record                        what rig-nfs-stall-proof.timer runs daily: keep per-day counts and a memory/swap sample
+
+WHY (rig-host-2026-09-27-rooms-run-their-tests-on-a-soft-nfs-mount-that-stalls)
+  The acceptance is "for 7 days serv1's dmesg shows no 'not responding' from the NFS server, no room event shows 'Bus error', with the
+  lever that got there named and measured before and after". Nothing computed that: the count was a hand-run journalctl, the kernel
+  journal rolls over (the oldest line is a few weeks back), and nothing kept the swap and memory-pressure figures the 10-12 analysis
+  (docs/research/2026-10-12-nfs-and-room-tests.md) named as the likely cause. On a SOFT mount the kernel prints "not responding, timed
+  out" when it gives up and returns EIO; it prints "OK" only for a hard mount's wait, so every line is probably one failed request.
+
+WHAT IT READS (procfs, the kernel journal, /var/lib/rig-nfs-stall; with --rooms also one `pct exec` into the devtools container)
+  /proc/mounts                    which NFS servers this host mounts, and with which options (the levers: vers=, soft/hard, timeo=)
+  journalctl -k                   "nfs: server <host> not responding" lines, counted per local day and per server
+  /proc/meminfo, /proc/vmstat, /proc/pressure/memory    swap used, allocstall, pswpout, memory pressure (the P2 evidence)
+  --rooms: the devtools container's conversations/*/events/event-*.json changed in the window, for a terminal result that says
+           `Bus error (core dumped)` or SIGBUS (a stall killed a process: counts against the proof) and `Stale file handle` (the
+           directory was deleted or replaced on the server: reported, NOT a stall, it is the "room outlived its tree" case).
+           The hook's own refusal text and the prompts' mention of the words are excluded.
+
+`record` merges the journal's per-day counts with /var/lib/rig-nfs-stall/days.tsv (the larger count wins, so a day survives the journal
+rolling over) and appends one line to samples.tsv (time, swap used/total MB, MemAvailable MB, allocstall_normal, pswpout, memory
+pressure avg300). Nothing here restarts, remounts or notifies; a failure of the unit is told by the shared OnFailure hook.
+"""
+import argparse
+import collections
+import io
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib"]
+import rigguests  # noqa: E402  the guest ids
+
+STATE_DIR = os.environ.get("RIG_NFS_STALL_DIR", "/var/lib/rig-nfs-stall")
+DAYS_FILE = "days.tsv"
+SAMPLES_FILE = "samples.tsv"
+SAMPLES_KEEP = 20000                      # one per day is typical; a manual `record` loop cannot grow it without bound
+LINE = re.compile(r"^(\d+(?:\.\d+)?) \S+ kernel: nfs: server (\S+) (not responding|OK)")
+CONV_DIR = "/root/.openhands-canvas/agent-canvas/conversations"
+# What a room's terminal said when a stall killed it / when its directory vanished on the server.
+BUS = r"Bus error \(core dumped\)|SIGBUS"
+STALE = r"Stale file handle"
+HOOK_TEXT = "soft NFS mount and stalls"    # deny-test-runner's refusal message names the bus error; it is not one
+
+
+def run(cmd, timeout=60):
+    try:
+        done = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 1, "", str(error)
+    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+
+def day_of(epoch):
+    return time.strftime("%Y-%m-%d", time.localtime(epoch))
+
+
+def parse_kernel(text):
+    """-> (first line's epoch or None, [(epoch, server)] of 'not responding', count of 'OK' lines). Pure."""
+    first, stalls, ok = None, [], 0
+    for raw in text.splitlines():
+        found = LINE.match(raw)
+        if not found:
+            continue
+        epoch = float(found.group(1))
+        first = epoch if first is None else min(first, epoch)
+        if found.group(3) == "OK":
+            ok += 1
+        else:
+            stalls.append((epoch, found.group(2)))
+    return first, stalls, ok
+
+
+def read_journal():
+    """-> (first epoch of ANY kernel line, stalls, ok). The oldest kernel line is the history this host really has."""
+    rc, out, _e = run(["journalctl", "-k", "--no-pager", "-o", "short-unix"], 180)
+    first_any = None
+    for raw in out.splitlines():
+        head = raw.split(" ", 1)[0]
+        try:
+            first_any = float(head)
+            break
+        except ValueError:
+            continue
+    _f, stalls, ok = parse_kernel(out)
+    return first_any, stalls, ok
+
+
+def nfs_mounts(proc_mounts="/proc/mounts"):
+    """-> [(server, mountpoint, options)] for every NFS mount of this host."""
+    found = []
+    try:
+        with io.open(proc_mounts, encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                parts = raw.split()
+                if len(parts) >= 4 and parts[2].startswith("nfs"):
+                    found.append((parts[0].split(":", 1)[0], parts[1], parts[3]))
+    except OSError:
+        pass
+    return found
+
+
+def lever_summary(options):
+    """The options that name a lever, in a fixed order: vers, soft/hard, timeo, retrans. Pure."""
+    keep = []
+    for want in ("vers", "soft", "hard", "timeo", "retrans"):
+        for opt in options.split(","):
+            if opt == want or opt.startswith(want + "="):
+                keep.append(opt)
+    return ",".join(keep)
+
+
+def per_day(stalls):
+    days = collections.defaultdict(int)
+    for epoch, server in stalls:
+        days[(day_of(epoch), server)] += 1
+    return days
+
+
+def read_days(path):
+    days = {}
+    try:
+        with io.open(path, encoding="utf-8") as fh:
+            for raw in fh:
+                parts = raw.rstrip("\n").split("\t")
+                if len(parts) == 3 and parts[2].isdigit():
+                    days[(parts[0], parts[1])] = int(parts[2])
+    except OSError:
+        pass
+    return days
+
+
+def write_atomic(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with io.open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def meminfo():
+    out = {}
+    for name, path in (("mem", "/proc/meminfo"), ("vm", "/proc/vmstat")):
+        try:
+            with io.open(path, encoding="utf-8") as fh:
+                for raw in fh:
+                    key, _s, rest = raw.partition(":" if name == "mem" else " ")
+                    if rest.split():
+                        out[key] = int(rest.split()[0])
+        except (OSError, ValueError):
+            pass
+    try:
+        with io.open("/proc/pressure/memory", encoding="utf-8") as fh:
+            some = fh.readline()
+            out["psi_some_avg300"] = float(re.search(r"avg300=([\d.]+)", some).group(1))
+    except (OSError, AttributeError, ValueError):
+        pass
+    return out
+
+
+def sample_line(now, info):
+    swap_total = info.get("SwapTotal", 0) // 1024
+    swap_used = swap_total - info.get("SwapFree", 0) // 1024
+    return "\t".join(str(v) for v in (int(now), swap_used, swap_total, info.get("MemAvailable", 0) // 1024,
+                                      info.get("allocstall_normal", ""), info.get("pswpout", ""), info.get("psi_some_avg300", "")))
+
+
+def record(now=None):
+    now = time.time() if now is None else now
+    _first, stalls, _ok = read_journal()
+    path = os.path.join(STATE_DIR, DAYS_FILE)
+    days = read_days(path)
+    for key, count in per_day(stalls).items():
+        days[key] = max(days.get(key, 0), count)
+    write_atomic(path, "".join("%s\t%s\t%d\n" % (d, s, n) for (d, s), n in sorted(days.items())))
+    samples = os.path.join(STATE_DIR, SAMPLES_FILE)
+    try:
+        with io.open(samples, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        lines = []
+    lines.append(sample_line(now, meminfo()))
+    write_atomic(samples, "\n".join(lines[-SAMPLES_KEEP:]) + "\n")
+    print("recorded %d day rows, %d samples" % (len(days), len(lines)))
+    return 0
+
+
+def room_events(window_days):
+    """-> (ok, {'bus': [(cid8, event, day)], 'stale': [...]}) from the devtools container; (False, why) when it cannot be read."""
+    ct = rigguests.guest("devtools")
+    script = (
+        "cd %(d)s 2>/dev/null || exit 3; "
+        "for kind in bus stale; do "
+        "if [ $kind = bus ]; then re='%(bus)s'; else re='%(stale)s'; fi; "
+        "find . -name 'event-*.json' -mtime -%(w)d -print0 | xargs -0 -r grep -lE \"$re\" 2>/dev/null "
+        "| xargs -r grep -L '%(hook)s' | while read f; do echo \"$kind $f $(stat -c %%Y \"$f\")\"; done; done"
+        % {"d": CONV_DIR, "bus": BUS, "stale": STALE, "w": window_days, "hook": HOOK_TEXT})
+    rc, out, err = run(["pct", "exec", ct, "--", "sh", "-c", script], 280)
+    if rc != 0:
+        return False, "pct exec %s failed (exit %d): %s" % (ct, rc, err.strip()[:200])
+    found = {"bus": [], "stale": []}
+    for raw in out.splitlines():
+        parts = raw.split()
+        if len(parts) == 3 and parts[0] in found:
+            path = parts[1].split("/")
+            found[parts[0]].append((path[1][:8] if len(path) > 1 else "?", os.path.basename(parts[1]).split("-")[1] if "-" in parts[1] else "?",
+                                    day_of(int(parts[2]))))
+    return True, found
+
+
+def stall_epochs(stalls, saved_days, first_any):
+    """Every stall time we know: the journal's exact ones, plus the end of each saved day the journal no longer reaches. Pure."""
+    epochs = [e for e, _s in stalls]
+    for (day, _server), count in saved_days.items():
+        if count and (first_any is None or day_end(day) < first_any):
+            epochs.append(day_end(day))
+    return epochs
+
+
+def day_end(day):
+    return time.mktime(time.strptime(day, "%Y-%m-%d")) + 86399
+
+
+def verdict(now, first_any, stalls, saved_days, window_days):
+    """-> (exit code, message). Pure. Proven = no stall in the last `window_days` AND the record reaches back that far."""
+    cutoff = now - window_days * 86400
+    epochs = stall_epochs(stalls, saved_days, first_any)
+    recent = [e for e in epochs if e >= cutoff]
+    stamp = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t))      # noqa: E731
+    if recent:
+        return 1, "NOT PROVEN: %d 'not responding' lines inside the last %d days (the last: %s)" % (len(recent), window_days, stamp(max(recent)))
+    starts = [t for t in [first_any] + [time.mktime(time.strptime(d, "%Y-%m-%d")) for (d, _s) in saved_days] if t]
+    if not starts or min(starts) > cutoff:
+        return 2, "NOT ENOUGH HISTORY: no stall line, but the record starts %s, less than %d days back" % (
+            stamp(min(starts)) if starts else "never", window_days)
+    if epochs:
+        return 0, "PROVEN: no stall line for %d days (the last was %s, %.1f days ago)" % (window_days, stamp(max(epochs)), (now - max(epochs)) / 86400.0)
+    return 0, "PROVEN: no stall line in the whole record (since %s)" % stamp(min(starts))
+
+
+def status(window_days, rooms=False, now=None):
+    now = time.time() if now is None else now
+    first_any, stalls, ok = read_journal()
+    saved = read_days(os.path.join(STATE_DIR, DAYS_FILE))
+    merged = dict(saved)
+    for key, count in per_day(stalls).items():
+        merged[key] = max(merged.get(key, 0), count)
+    print("NFS mounts (the levers in force):")
+    for server, where, options in nfs_mounts() or [("-", "none", "")]:
+        print("  %-16s %-26s %s" % (server, where, lever_summary(options)))
+    print("kernel journal starts %s; 'OK' lines %d (a soft mount prints none: each 'not responding' is probably one EIO)" % (
+        time.strftime("%Y-%m-%d", time.localtime(first_any)) if first_any else "-", ok))
+    print("lines per day, newest first:")
+    shown = sorted(merged.items(), key=lambda kv: kv[0], reverse=True)[:14]
+    for (day, server), count in shown:
+        print("  %s  %-16s %4d" % (day, server, count))
+    if not shown:
+        print("  none recorded")
+    info = meminfo()
+    swap_total = info.get("SwapTotal", 0) // 1024
+    swap_used = swap_total - info.get("SwapFree", 0) // 1024
+    print("host memory now: swap %d of %d MB (%d%%), MemAvailable %d MB, memory pressure some avg300 %s" % (
+        swap_used, swap_total, 100 * swap_used // swap_total if swap_total else 0, info.get("MemAvailable", 0) // 1024,
+        info.get("psi_some_avg300", "?")))
+    code, message = verdict(now, first_any, stalls, saved, window_days)
+    extra = []
+    if rooms:
+        good, found = room_events(window_days)
+        if not good:
+            extra.append("rooms: not read (%s)" % found)
+            code = max(code, 2)
+        else:
+            extra.append("rooms: %d tool results with 'Bus error' in the last %d days%s" % (
+                len(found["bus"]), window_days, "".join("; %s event %s %s" % t for t in found["bus"][:6])))
+            extra.append("rooms: %d 'Stale file handle' results (a tree deleted under a room, not a stall)%s" % (
+                len(found["stale"]), "".join("; %s event %s %s" % t for t in found["stale"][:6])))
+            if found["bus"]:
+                if code == 0:
+                    message = "NOT PROVEN: a room saw a Bus error inside the last %d days (the kernel journal alone is clean)" % window_days
+                code = 1
+    print(message)
+    for line in extra:
+        print(line)
+    return code
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    one = sub.add_parser("status")
+    one.add_argument("--days", type=int, default=7)
+    one.add_argument("--rooms", action="store_true")
+    sub.add_parser("record")
+    args = parser.parse_args(argv)
+    return record() if args.cmd == "record" else status(args.days, args.rooms)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

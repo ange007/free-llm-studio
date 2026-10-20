@@ -1,0 +1,9 @@
+[Unit]
+Description=Bound the app host root disk: idle test slots and docker build cache (docs/TASKS/proposed/rig-host-2026-10-11-the-app-host-root-disk-is-full.md)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-apphost-gc
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1800

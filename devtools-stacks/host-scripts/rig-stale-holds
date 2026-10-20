@@ -1,0 +1,718 @@
+#!/usr/bin/env python3
+"""Catch the *next* hold that outlives its own stated expiry, the way `openrouter` did for two days.
+
+docs/research/2026-09-27-pauses-and-cooldowns.md measured three holds still live days past the bound their
+own record named: a `paused:` pause with no `probe` field (2 days past `retry_after`), two `model-repair`
+pins (5 days past their own `until`), and a bridge `lane_wait` row (126 h past its own 1 h bound). Each was
+fixed individually, in the tool that owns it. Nothing before this watched for the *next* one. This does:
+one script, run hourly on every host that carries a hold with its own expiry, read-only by default.
+
+For every hold this rig writes an expiry or a bound for, this checks "is `now` past that bound plus a grace
+period" - never a guess at what the bound *should* be, only the field the owning tool itself already wrote.
+Field names and file paths below are read from the audit and from the owning tool's own source, not
+invented:
+
+  gateway (104), `/etc/litellm/providers.yaml`:
+    - `paused:` entries - `retry_after` (a date). Lifted by `model-daily-cap`'s own `check_pauses()`,
+      whether or not the entry names a `probe` - both branches are that function's normal, designed path
+      (rig-model-2026-09-27-a-provider-basket-pause-with-no-probe-never-lifts). Auto-liftable.
+    - `deny:` entries with `kind: structural` - `recheck_after` (a date), lifted only by `model-daily-cap
+      --recheck`'s own evidence bar (20 successes, 2+ days, 95%+). This watchdog does not force that
+      evidence into existing early; a `recheck_after` long past due with no `recheck_ok_days` ever
+      recorded says the nightly `model-deny-recheck.timer` is not reaching this entry - report only.
+    - `deny:` entries with `kind: temporal` - `until` (a park model-daily-cap's own day-rollover check
+      lifts unconditionally in `main()`). Auto-liftable.
+    - `pin_head:` entries - `until`, cross-checked against `model-repair`'s own state
+      (`/var/lib/model-repair/state.json`, `pins[tier]["at"]`), the same ceiling `recover_pins()` computes
+      (`at + PIN_DAYS days`). Lifted by `model-repair`'s own `recover_pins()`. Auto-liftable.
+    - the LiteLLM router's own cooldowns (`/run/litellm/cooldowns.json`, written by `cooldown_bound.py`) -
+      **read-only**, per the brief: there is no lift path here, only the router's own TTL.
+
+  devtools (109):
+    - bridge `lane_wait` / `refusal_guard` / recovery rows in `oh-telegram`'s `state.json` - read-only.
+      `lane_wait` already self-heals every event-loop tick (`reap_stale_lane_waits()`); a row still stale
+      here means that loop is not ticking, which is worth a notice, not a file edit from outside the
+      process. `bridge.py` is explicitly off limits to this task.
+    - `rig-autodispatch`'s `project_backoff`, `breaker` and `state["dispatched"]` - read-only.
+      `project_backoff` lifts itself on the project's next successful dispatch; `breaker` **never** lifts
+      automatically, by the tool's own design (a person, or a mode flip). `rig-autodispatch` is off limits
+      to this task, and inventing a lift for either would contradict what the tool's own author decided.
+    - panel-side paused rooms past `PAUSED_HOLD_H` - read-only, via the panel's own read API
+      (`/api/dash/rooms`), asking `rigcore.common.places.stale`. The
+      release itself already happens inside `rig-autodispatch`'s own pass; this only notices if it stops
+      happening.
+
+  devtools (109), parks: `task-parks.json` (the goal-records folder) - a park whose task is in `docs/TASKS/done/` or has no file left is
+    closed by `rigcore.common.parkclose` (`closed_at`, why "task done" / "task gone"; a missing file is confirmed on a second pass half an hour
+    later). Under `--lift` this is the one file the script writes itself, through the store's own locked writer; without it, rows only say
+    what would be closed. Never notified. The parks list and the MCP `parks` leave closed parks out unless asked.
+
+Auto-lift (`--lift`) therefore only ever runs two existing binaries, never edits a file itself:
+`model-daily-cap` (paused pauses, temporal parks) and `model-repair` (pins) - each is invoked for real
+(no `--dry-run`), which is exactly what their own hourly/two-hourly timers already do; this only invokes
+it early, once, when this watchdog's own check has found something still stale after the normal cadence
+should have cleared it. After the tool runs, every hold of that kind is re-read, and only a hold that
+*actually* cleared is reported `stale-lifted`; a lift attempt that made no difference is reported
+`stale-reported` instead - never invented as fixed.
+
+Output: one line per hold, `fresh` / `stale-lifted` / `stale-reported`. A stale hold is told to
+`rig-notify --category infra` at most once per 24 h (this script's own dedup file, independent of
+`rig-notify`'s own text-based hold/collapse - a hold has a stable id, and 24 h is a stronger guarantee than
+the "hasn't repeated 3 times" rule `rig-notify` applies to a bare error line).
+
+    rig-stale-holds                 # read-only: fresh / stale-lifted / stale-reported, never touches a file
+    rig-stale-holds --lift          # also runs model-daily-cap / model-repair where the audit says it is
+                                     # safe to; the systemd timer runs this form
+    rig-stale-holds --grace-hours N # override the default 1 h grace before a bound counts as stale
+    rig-stale-holds --json          # one JSON object per hold on stdout, for a caller that wants to parse it
+    rig-stale-holds --quiet         # only the summary line and anything stale - no per-fresh-hold lines
+
+Every path below is overridable by an environment variable (see the `_env` calls just under the imports),
+so the test suite can point every check at a fixture tree without touching `/etc` or `/var/lib` anywhere.
+A host that does not carry a given file (e.g. devtools has no `/etc/litellm/providers.yaml`) is simply
+skipped for that check - one script, installed on both hosts, each instance finding only its own files.
+"""
+import argparse
+import datetime
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+try:
+    import rigcore.common.filestore as _fs  # noqa: E402
+except ImportError:                                               # the gateway (104) carries no rigcore: filestore's shared copy sits beside this
+    import filestore as _fs  # noqa: E402
+try:
+    import rigcore.common.config as _config  # noqa: E402
+    import rigcore.common.parkclose as _parkclose  # noqa: E402  - a park ends with its task
+    import rigcore.common.places as _places  # noqa: E402  - the dispatcher's own hold rule
+    import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
+except ImportError:                                               # no rigcore here: the checks that need it (parks, paused rooms) are skipped, the rest runs
+    _config = _parkclose = _places = _records = None
+
+SELF = "rig-stale-holds"
+
+
+def _env(name, default):
+    return os.environ.get(name, default)
+
+
+# ------------------------------------------------------------------------------------------------ paths
+# gateway (104)
+PROVIDERS_YAML = _env("RIG_STALE_HOLDS_PROVIDERS_YAML", "/etc/litellm/providers.yaml")
+LITELLM_ENV = _env("RIG_STALE_HOLDS_LITELLM_ENV", "/etc/litellm/.env")
+COOLDOWNS_JSON = _env("RIG_COOLDOWN_SNAPSHOT", "/run/litellm/cooldowns.json")
+MODEL_REPAIR_STATE = _env("RIG_STALE_HOLDS_MODEL_REPAIR_STATE", "/var/lib/model-repair/state.json")
+MODEL_DAILY_CAP_BIN = _env("RIG_STALE_HOLDS_MODEL_DAILY_CAP_BIN", "/usr/local/bin/model-daily-cap")
+MODEL_REPAIR_BIN = _env("RIG_STALE_HOLDS_MODEL_REPAIR_BIN", "/usr/local/bin/model-repair")
+
+# devtools (109)
+BRIDGE_STATE = _env("RIG_STALE_HOLDS_BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json")
+GOAL_SNAP_DIR = _env("RIG_STALE_HOLDS_GOAL_DIR", "/opt/stacks/oh-telegram/data/run-snapshots")
+PROJECTS_ROOT = _env("RIG_STALE_HOLDS_PROJECTS_ROOT", _config.rig_setting("PROJECTS_ROOT", "/mnt/mega") if _config else "/mnt/mega")
+AUTODISPATCH_STATE = _env("RIG_STALE_HOLDS_AUTODISPATCH_STATE", "/var/lib/rig-autodispatch/state.json")
+PANEL_URL = _env("RIG_STALE_HOLDS_PANEL_URL", "http://127.0.0.1:8099")
+PANEL_TOKEN_FILE = _env("RIG_STALE_HOLDS_PANEL_TOKEN_FILE", "/var/lib/review-server/panel-token")
+
+# this script's own bookkeeping - never anything another tool reads
+STATE_DIR = _env("RIG_STALE_HOLDS_STATE_DIR", "/var/lib/rig-stale-holds")
+NOTIFIED_FILE = _env("RIG_STALE_HOLDS_NOTIFIED_FILE", os.path.join(STATE_DIR, "notified.json"))
+RIG_NOTIFY_BIN = _env("RIG_STALE_HOLDS_NOTIFY_BIN", "/usr/local/bin/rig-notify")
+
+# ------------------------------------------------------------------------------------------------ tuning
+# Every one of these mirrors a constant the owning tool already wrote down; see the docstring's file
+# citations. Overridable for a test or for a grace period the operator wants widened without a code change.
+DEFAULT_GRACE_H = float(_env("RIG_STALE_HOLDS_GRACE_H", "1"))
+DENY_RECHECK_GRACE_H = float(_env("RIG_STALE_HOLDS_DENY_RECHECK_GRACE_H", "30"))   # nightly, 03:50 + slack
+PIN_DAYS = float(_env("RIG_STALE_HOLDS_PIN_DAYS", "1"))                            # model-repair's own PIN_DAYS
+PAUSED_HOLD_H = float(_env("AUTODISPATCH_PAUSED_HOLD_H", "6"))                     # shared with rig-autodispatch
+LANE_WAIT_MAX_S = float(_env("LANE_WAIT_MAX_SECONDS", "3600"))                     # shared with bridge.py
+NOTIFY_REPEAT_S = float(_env("RIG_STALE_HOLDS_NOTIFY_REPEAT_H", "24")) * 3600
+
+HOSTNAME = os.uname().nodename if hasattr(os, "uname") else os.environ.get("COMPUTERNAME", "?")
+
+
+def say(quiet, text):
+    if not quiet:
+        print(text)
+
+
+# ------------------------------------------------------------------------------------------------ small helpers
+
+def _read_text(path):
+    try:
+        return io.open(path, encoding="utf-8").read()
+    except OSError:
+        return None
+
+
+def _read_json(path):
+    try:
+        return json.load(io.open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _read_yaml(path):
+    text = _read_text(path)
+    if text is None:
+        return None
+    import yaml
+    try:
+        return yaml.safe_load(text) or {}
+    except Exception:                                             # noqa: BLE001 - unparsable, treat as absent
+        return None
+
+
+def as_date(value):
+    """A `datetime.date`, from whatever shape a policy field carries it in - PyYAML's own implicit
+    resolver already turns an unquoted `2026-09-25` into a `datetime.date`, but a quoted one (`pin()`
+    writes `until: '2026-09-23'`) stays a plain string, and `'never'` must read as "no date at all", not
+    as a parse failure to log."""
+    if isinstance(value, datetime.datetime):
+        return value.date()
+    if isinstance(value, datetime.date):
+        return value
+    match = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(value or "").strip().strip("'\""))
+    if not match:
+        return None
+    return datetime.date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def date_overdue(value, now, grace_hours):
+    """(is `value` (a date field) more than `grace_hours` past `now`?, the date itself or None).
+
+    The bound is midnight UTC of that date - the same "today" every writer here (`model-daily-cap`,
+    `model-repair`) already compares against with a plain date `>`/`!=`, so a fixture never has to guess a
+    time-of-day that does not exist in the file.
+    """
+    day = as_date(value)
+    if day is None:
+        return False, None
+    deadline = datetime.datetime.combine(day, datetime.time.min, tzinfo=datetime.timezone.utc)
+    deadline = deadline + datetime.timedelta(hours=grace_hours)
+    return now > deadline.timestamp(), day
+
+
+def stamp_iso(text):
+    """An ISO-ish timestamp (`2026-09-27T12:00:00Z` or without the `Z`) as epoch seconds, local time -
+    the same reading `review-server`'s own `stamp()` gives a room's `updated` field, so a fixture and the
+    live panel agree on what "6 hours ago" means. Unreadable is `None`, never "now" - a hold this cannot
+    date must be reported, not waved through as fresh."""
+    try:
+        cleaned = str(text or "").replace("Z", "").split(".")[0]
+        return time.mktime(time.strptime(cleaned, "%Y-%m-%dT%H:%M:%S"))
+    except Exception:                                             # noqa: BLE001
+        return None
+
+
+class Hold(dict):
+    """One row of the report. `stale` is this watchdog's own verdict; `status` is filled in later, once a
+    lift has or has not been attempted."""
+
+    def __init__(self, host, kind, hold_id, stale, detail, liftable=False, lift_tool=None,
+                 since=None, bound=None):
+        super().__init__(host=host, kind=kind, id=hold_id, stale=stale, detail=detail,
+                         liftable=liftable, lift_tool=lift_tool, since=since, bound=bound, status=None)
+
+
+# ------------------------------------------------------------------------------------------------ gateway (104)
+
+def check_paused(now, grace_hours=DEFAULT_GRACE_H, policy_path=PROVIDERS_YAML):
+    """`providers.yaml`'s `paused:` section - `retry_after`, lifted by `model-daily-cap`'s own
+    `check_pauses()` whether or not the entry names a `probe` (both are that function's ordinary path)."""
+    policy = _read_yaml(policy_path)
+    if policy is None:
+        return []
+    holds = []
+    for name, rule in sorted((policy.get("paused") or {}).items()):
+        if not isinstance(rule, dict):
+            continue
+        overdue, day = date_overdue(rule.get("retry_after"), now, grace_hours)
+        probe = rule.get("probe") or ""
+        detail = "retry_after=%s%s" % (day, " probe=%s" % probe if probe else " (no probe - date alone lifts it)")
+        holds.append(Hold("104", "paused", name, overdue, detail, liftable=True,
+                          lift_tool="model-daily-cap", since=str(day), bound=str(day)))
+    return holds
+
+
+def check_deny(now, grace_hours=DEFAULT_GRACE_H, recheck_grace_hours=DENY_RECHECK_GRACE_H,
+               policy_path=PROVIDERS_YAML):
+    """`providers.yaml`'s `deny:` section - two different kinds of bound, two different postures:
+
+    `kind: temporal` carries `until`, a date-rollover `model-daily-cap`'s own `main()` drops unconditionally
+    every pass - auto-liftable, same tool as the pauses above.
+
+    `kind: structural` carries `recheck_after` and, once anything has answered, `recheck_ok_days`. Nothing
+    here may force the evidence bar (`LIFT_MIN_OK` successes over `LIFT_MIN_OK_DAYS` days) early - only the
+    nightly `model-deny-recheck.timer` earns that. A `recheck_after` long overdue with **no**
+    `recheck_ok_days` at all says that nightly job has stopped reaching this entry: report only.
+    """
+    policy = _read_yaml(policy_path)
+    if policy is None:
+        return []
+    holds = []
+    for name, rule in sorted((policy.get("deny") or {}).items()):
+        if not isinstance(rule, dict):
+            continue
+        kind = str(rule.get("kind") or "")
+        if kind == "temporal":
+            overdue, day = date_overdue(rule.get("until"), now, grace_hours)
+            if day is None:
+                continue
+            holds.append(Hold("104", "deny-temporal", name, overdue,
+                              "until=%s (a spent daily/monthly allowance)" % day,
+                              liftable=True, lift_tool="model-daily-cap", since=str(day), bound=str(day)))
+        elif kind == "structural":
+            overdue, day = date_overdue(rule.get("recheck_after"), now, recheck_grace_hours)
+            if day is None:
+                continue
+            ok_days = str(rule.get("recheck_ok_days") or "").strip()
+            if overdue and not ok_days:
+                holds.append(Hold(
+                    "104", "deny-structural", name, True,
+                    "recheck_after=%s, %d+ h overdue with no recheck_ok_days logged - "
+                    "model-deny-recheck.timer looks stuck, not this entry's own evidence" % (
+                        day, recheck_grace_hours),
+                    liftable=False, since=str(day), bound=str(day)))
+            # else: not due, or due and already being probed (recheck_ok_days non-empty) - the evidence
+            # bar is the nightly job's own question to answer, not flagged here either way.
+        # capability / policy / no kind: never lifted by design, and the audit's own "flag if no probe
+        # logged" language names only the probe-lifted (structural) shape - out of scope on purpose.
+    return holds
+
+
+def check_pins(now, grace_hours=DEFAULT_GRACE_H, policy_path=PROVIDERS_YAML,
+              repair_state_path=MODEL_REPAIR_STATE, pin_days=PIN_DAYS):
+    """`providers.yaml`'s `pin_head:` section, cross-checked against `model-repair`'s own state
+    (`pins[tier]["at"]`) for the exact ceiling `recover_pins()` computes (`at + PIN_DAYS days`) - the date
+    in the policy alone is only a day's resolution and a fallback for a fixture that has no state file."""
+    policy = _read_yaml(policy_path)
+    if policy is None:
+        return []
+    repair_state = _read_json(repair_state_path) or {}
+    pins_by_tier = (repair_state.get("pins") or {}) if isinstance(repair_state, dict) else {}
+    holds = []
+    for tier, rule in sorted((policy.get("pin_head") or {}).items()):
+        if not isinstance(rule, dict):
+            continue
+        info = pins_by_tier.get(tier) or {}
+        at = float(info.get("at") or 0)
+        if at:
+            overdue = (now - at) > (pin_days * 86400 + grace_hours * 3600)
+            bound_desc = "pinned %s, %.1f d past its %g-day until (state.json)" % (
+                time.strftime("%Y-%m-%d", time.localtime(at)), (now - at) / 86400.0 - pin_days, pin_days)
+        else:
+            overdue, day = date_overdue(rule.get("until"), now, grace_hours)
+            bound_desc = "until=%s (no matching state.json entry - date only)" % day
+        holds.append(Hold("104", "pin", tier, overdue,
+                          "%s -> %s: %s" % (tier, rule.get("model"), bound_desc),
+                          liftable=True, lift_tool="model-repair", since=str(rule.get("model")),
+                          bound=str(rule.get("until"))))
+    return holds
+
+
+def check_cooldowns(now, grace_hours=DEFAULT_GRACE_H, snapshot_path=COOLDOWNS_JSON):
+    """The LiteLLM router's own cooldowns, read-only per the brief: there is no lift path outside the
+    router's in-process `CooldownCache`, so this only reports a snapshot entry whose own `until` has
+    passed and is still listed - which says the snapshot is stale (nobody has called `publish()` since),
+    not that anything needs fixing here."""
+    snapshot = _read_json(snapshot_path)
+    if snapshot is None:
+        return []
+    holds = []
+    written = float(snapshot.get("written") or 0)
+    for row in snapshot.get("cooldowns") or []:
+        until = float(row.get("until") or 0)
+        overdue = until and (now - until) > grace_hours * 3600
+        holds.append(Hold(
+            "104", "cooldown", str(row.get("id") or row.get("model_name") or "?"), bool(overdue),
+            "until=%s, snapshot written %.0f min ago (bound %ss ceiling, read-only per the brief)" % (
+                time.strftime("%Y-%m-%d %H:%M", time.localtime(until)) if until else "?",
+                (now - written) / 60.0 if written else -1, snapshot.get("ceiling")),
+            liftable=False, since=str(row.get("since")), bound=str(until)))
+    return holds
+
+
+# ------------------------------------------------------------------------------------------------ devtools (109)
+
+def check_lane_wait(now, grace_seconds=0.0, state_path=BRIDGE_STATE, lane_wait_max=LANE_WAIT_MAX_S):
+    """bridge.py's `lane_wait` rows - read-only. `reap_stale_lane_waits()` already clears one of these
+    every event-loop tick; a row still here past its own bound says that loop is not running, which is
+    worth a notice, not a write this task is barred from making."""
+    state = _read_json(state_path)
+    if state is None:
+        return []
+    holds = []
+    for cid, row in sorted((state.get("lane_wait") or {}).items()):
+        if not isinstance(row, dict):
+            continue
+        since = row.get("since")
+        try:
+            since = float(since)
+        except (TypeError, ValueError):
+            continue
+        overdue = (now - since) > (lane_wait_max + grace_seconds)
+        holds.append(Hold("109", "lane_wait", cid, overdue,
+                          "since %.0f min ago, bound %.0f min" % ((now - since) / 60.0, lane_wait_max / 60.0),
+                          liftable=False, since=str(since), bound=str(lane_wait_max)))
+    return holds
+
+
+def check_refusal_guard(state_path=BRIDGE_STATE):
+    """bridge.py's `refusal_guard` rows - read-only, and no time bound of its own (by design: `told` sits
+    until a genuine new answer clears the streak, never on a clock). Reported for visibility whenever a
+    room has been told and is waiting on a person - it is never "fresh" in the sense the timed holds are,
+    so it is always surfaced when present, and never auto-lifted."""
+    state = _read_json(state_path)
+    if state is None:
+        return []
+    holds = []
+    for cid, row in sorted((state.get("refusal_guard") or {}).items()):
+        if not isinstance(row, dict) or not row.get("told"):
+            continue
+        holds.append(Hold("109", "refusal_guard", cid, True,
+                          "switches=%s, told=true - waiting on a person by design, no clock to check" % (
+                              row.get("switches")),
+                          liftable=False))
+    return holds
+
+
+def check_recovery_stage(recovery_limit=4, state_path=BRIDGE_STATE):
+    """bridge.py's per-conversation recovery stage (`_stage_by_conv`, `RECOVERY_LIMIT`) - read-only, and
+    bound by "the next user message", not a clock, so this only reports a stage sitting at its own limit;
+    it never claims staleness a timestamp cannot support."""
+    state = _read_json(state_path)
+    if state is None:
+        return []
+    holds = []
+    for cid, stage in sorted((state.get("stage_by_conv") or {}).items()):
+        if not isinstance(stage, dict):
+            continue
+        row = str(stage.get("recovery") or "")
+        if not row:
+            continue
+        parts = (row.split("|") + ["0"])[:2]
+        try:
+            used = int(parts[1] or 0)
+        except ValueError:
+            used = 0
+        if used >= recovery_limit:
+            holds.append(Hold("109", "recovery", cid, True,
+                              "recovery %d/%d spent for this commission - resets only on the next user "
+                              "message, no clock to check" % (used, recovery_limit),
+                              liftable=False))
+    return holds
+
+
+def check_project_backoff(now, grace_hours=DEFAULT_GRACE_H, state_path=AUTODISPATCH_STATE):
+    """`rig-autodispatch`'s `project_backoff` ladder - read-only. It lifts itself on the project's next
+    successful dispatch; there is no narrower interface to clear one project's entry from outside the
+    tool, and `rig-autodispatch` is off limits to this task."""
+    state = _read_json(state_path)
+    if state is None:
+        return []
+    holds = []
+    for project, row in sorted((state.get("project_backoff") or {}).items()):
+        if not isinstance(row, dict):
+            continue
+        try:
+            at = float(row.get("at") or 0)
+            minutes = float(row.get("minutes") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not at:
+            continue
+        bound = at + minutes * 60
+        overdue = (now - bound) > grace_hours * 3600
+        holds.append(Hold("109", "project_backoff", project, overdue,
+                          "level=%s, backed off %.0f min, %.1f h past its own bound" % (
+                              row.get("level"), minutes, (now - bound) / 3600.0),
+                          liftable=False, since=str(at), bound=str(bound)))
+    return holds
+
+
+def check_breaker(state_path=AUTODISPATCH_STATE):
+    """`rig-autodispatch`'s failure breaker - by the tool's own design this never lifts automatically
+    (a person, or a mode flip). Reported whenever tripped; never a lift candidate."""
+    state = _read_json(state_path)
+    if state is None:
+        return []
+    breaker = state.get("breaker") or {}
+    if not breaker.get("tripped"):
+        return []
+    at = float(breaker.get("at") or 0)
+    age = "%.1f h" % ((time.time() - at) / 3600.0) if at else "unknown age"
+    return [Hold("109", "breaker", "global", True,
+                "tripped %s ago, rooms=%s - never lifts automatically by design (a person, or a mode flip)"
+                % (age, breaker.get("rooms")), liftable=False, since=str(at))]
+
+
+def check_dispatched(state_path=AUTODISPATCH_STATE):
+    """`rig-autodispatch`'s `state["dispatched"]` log - a rolling record (capped at 60), not itself a hold
+    with an expiry: reported only as a presence/size check, never flagged stale, so a caller can see this
+    watchdog actually looked at it."""
+    state = _read_json(state_path)
+    if state is None:
+        return []
+    dispatched = state.get("dispatched")
+    if dispatched is None:
+        return []
+    return [Hold("109", "dispatched", "global", False,
+                "%d row(s) on record (capped at 60, no expiry of its own)" % len(dispatched or []),
+                liftable=False)]
+
+
+def _panel_token(path=PANEL_TOKEN_FILE):
+    text = _read_text(path)
+    return text.strip() if text else ""
+
+
+def _panel_get(path, token, base_url=PANEL_URL, timeout=15):
+    request = urllib.request.Request(base_url.rstrip("/") + path, headers={"X-Panel-Token": token})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def check_paused_rooms(now, grace_hours=DEFAULT_GRACE_H, base_url=PANEL_URL,
+                       token_path=PANEL_TOKEN_FILE, goal_dir=GOAL_SNAP_DIR,
+                       paused_hold_h=PAUSED_HOLD_H, rooms=None):
+    """Panel-side paused rooms that `rigcore.common.places.stale` (the dispatcher's own rule: no activity for HOLD_SILENT_MIN,
+    an heir's one hour, a rig step in flight) still holds `grace_hours` after it would release them, read
+    through the panel's own read API rather than a second copy of its file layout. The release itself
+    already happens inside `rig-autodispatch`'s own pass on every tick; this only notices if that stops.
+
+    `rooms` lets a test hand in the room list directly, skipping the HTTP round trip and the token file.
+    """
+    if _places is None or _records is None:
+        return []                                                 # no rigcore on this host: no panel, no paused rooms
+    if rooms is None:
+        token = _panel_token(token_path)
+        if not token:
+            return []
+        try:
+            rooms = (_panel_get("/api/dash/rooms", token, base_url) or {}).get("rows") or []
+        except (OSError, ValueError, urllib.error.URLError):
+            return []
+    holds = []
+    for room in rooms:
+        cid = str(room.get("cid") or "")
+        if not cid or room.get("status") != "paused":
+            continue
+        goal = _records.peek_goal(cid, goal_dir) or {}
+        handed_over = _places.abandoned(goal)           # handed over, parked or given up on: the release is immediate, nothing to flag
+        updated = room.get("last_step") or stamp_iso(room.get("updated"))   # the last activity: `updated` is bumped by tag writes
+        age_h = (now - updated) / 3600.0 if updated else None
+        # the dispatcher's own rule (heir limit, rig steps in flight), asked `grace_hours` later: a room it still holds then is overdue
+        overdue = (not handed_over) and updated is not None and _places.stale(goal, updated, now=now - grace_hours * 3600)
+        holds.append(Hold("109", "paused_room", cid, overdue,
+                          "handed_over=%s, updated %s ago, bound %g h" % (
+                              handed_over, ("%.1f h" % age_h) if age_h is not None else "unknown",
+                              _places.HOLD_SILENT_MIN / 60.0),
+                          liftable=False, since=str(room.get("updated")), bound=str(_places.HOLD_SILENT_MIN / 60.0)))
+    return holds
+
+
+def sweep_task_parks(now, lift, goal_dir=None, root=None):
+    """Parks (`task-parks.json`, the goal-records folder) whose task is done or gone: `rigcore.common.parkclose` closes them (`closed_at`, why
+    "task done" / "task gone") when `lift`, else only says what it would. One row per park it acts on: `stale-lifted` when closed, `stale-reported`
+    for a would-close and for a missing task file seen for the first time (closed when a later pass, `GONE_CONFIRM_S` on, still finds it missing).
+    Never notified: a park of a finished task is housekeeping, not an alarm. A host with no park store has none (104)."""
+    goal_dir, root = goal_dir or GOAL_SNAP_DIR, root or PROJECTS_ROOT
+    if _parkclose is None or not os.path.isfile(os.path.join(goal_dir, "task-parks.json")):
+        return []
+    try:
+        report = _parkclose.close_dead_parks(goal_dir, root, now=now, write=lift)
+    except Exception as error:                                    # noqa: BLE001 - housekeeping never fails the run
+        return [Hold("109", "task_park", "sweep", True, "could not sweep the parks: %s" % str(error)[:160])]
+    rows = []
+    for item in report:
+        if item["action"] not in ("closed", "confirming"):
+            continue
+        closed = item["action"] == "closed"
+        detail = "%s%s" % (item["why"], "" if closed else " (file missing, confirmed on a later pass)")
+        hold = Hold("109", "task_park", item["key"], True, detail)
+        hold["status"] = "stale-lifted" if closed and lift else "stale-reported"
+        rows.append(hold)
+    return rows
+
+
+# ------------------------------------------------------------------------------------------------ lifting
+
+def _run_env():
+    env = dict(os.environ)
+    for line in (_read_text(LITELLM_ENV) or "").splitlines():
+        if "=" in line and not line.strip().startswith("#"):
+            key, _, value = line.partition("=")
+            env.setdefault(key.strip(), value.strip())
+    return env
+
+
+def run_lift_tool(tool, timeout=1800, runner=None):
+    """Run `model-daily-cap` or `model-repair` for real - exactly what their own timer does, just early.
+    Never edits a file itself; the tool is the one editing its own policy. `runner` lets a test replace
+    the actual subprocess call."""
+    binary = {"model-daily-cap": MODEL_DAILY_CAP_BIN, "model-repair": MODEL_REPAIR_BIN}.get(tool)
+    if not binary:
+        return False, "no binary known for %r" % tool
+    call = runner or (lambda argv, env, timeout: subprocess.run(
+        argv, env=env, capture_output=True, text=True, timeout=timeout))
+    try:
+        result = call([binary], _run_env(), timeout)
+    except Exception as error:                                    # noqa: BLE001
+        return False, str(error)[:200]
+    ok = getattr(result, "returncode", 1) == 0
+    tail = "\n".join(((getattr(result, "stdout", "") or "") + (getattr(result, "stderr", "") or "")
+                     ).splitlines()[-6:])
+    return ok, tail
+
+
+# ------------------------------------------------------------------------------------------------ notifying
+
+def _load_notified(path=NOTIFIED_FILE):
+    return _read_json(path) or {}
+
+
+def _save_notified(data, path=NOTIFIED_FILE):
+    try:
+        _fs.write_json(path, data)
+    except OSError:
+        pass
+
+
+def notify_if_due(hold, status, notified, repeat_s=NOTIFY_REPEAT_S, notify_bin=RIG_NOTIFY_BIN,
+                  runner=None, dry_run=False):
+    """At most one `rig-notify --category infra` per hold id per `repeat_s` (default 24 h) - this
+    watchdog's own dedup, independent of `rig-notify`'s text-based hold/collapse, because a hold has a
+    stable id and 24 h is a stronger guarantee than "hasn't repeated 3 times in 6 h"."""
+    key = "%s/%s/%s" % (hold["host"], hold["kind"], hold["id"])
+    last = float(notified.get(key) or 0)
+    now = time.time()
+    if now - last < repeat_s:
+        return False
+    text = ("rig-stale-holds: %s hold %s on host %s is stale (%s) - %s" % (
+        hold["kind"], hold["id"], hold["host"], status, hold["detail"]))
+    if dry_run:
+        notified[key] = now
+        return True
+    call = runner or (lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=30))
+    try:
+        call([notify_bin, "--quiet", "--category", "infra", "--no-hold", "--source", SELF, text])
+    except Exception:                                              # noqa: BLE001 - never fail the run over a notice
+        pass
+    notified[key] = now
+    return True
+
+
+# ------------------------------------------------------------------------------------------------ orchestration
+
+def collect_holds(now, grace_hours, paused_room_source=None):
+    holds = []
+    holds += check_paused(now, grace_hours)
+    holds += check_deny(now, grace_hours)
+    holds += check_pins(now, grace_hours)
+    holds += check_cooldowns(now, grace_hours)
+    holds += check_lane_wait(now)
+    holds += check_refusal_guard()
+    holds += check_recovery_stage()
+    holds += check_project_backoff(now, grace_hours)
+    holds += check_breaker()
+    holds += check_dispatched()
+    holds += check_paused_rooms(now, grace_hours, rooms=paused_room_source)
+    return holds
+
+
+def run(now, grace_hours, lift, notified, notify_repeat_s=NOTIFY_REPEAT_S, lift_runner=None,
+       notify_runner=None, notify_dry_run=False, paused_room_source=None, park_dir=None, park_root=None):
+    """The whole pass: collect, lift what is safe and asked for, notify what is still stale, close the parks of finished tasks, return the
+    final list of `(hold, status)` pairs. Kept as one function, called by both `main()` and the tests, so
+    a test exercises the exact same "lift, then re-check, then classify" sequence the live timer does."""
+    before = collect_holds(now, grace_hours, paused_room_source)
+    stale_ids = {(h["host"], h["kind"], h["id"]) for h in before if h["stale"]}
+    tools_run = {}
+    if lift and stale_ids:
+        tools_needed = sorted({h["lift_tool"] for h in before
+                               if h["stale"] and h["liftable"] and h["lift_tool"]})
+        for tool in tools_needed:
+            tools_run[tool] = run_lift_tool(tool, runner=lift_runner)
+        if tools_needed:
+            after = collect_holds(now, grace_hours, paused_room_source)
+            after_by_id = {(h["host"], h["kind"], h["id"]): h for h in after}
+        else:
+            after_by_id = {}
+    else:
+        after_by_id = {}
+
+    results = []
+    for hold in before:
+        if not hold["stale"]:
+            hold["status"] = "fresh"
+            results.append(hold)
+            continue
+        status = "stale-reported"
+        if lift and hold["liftable"] and hold["lift_tool"] in tools_run:
+            still = after_by_id.get((hold["host"], hold["kind"], hold["id"]))
+            if still is None or not still["stale"]:
+                status = "stale-lifted"
+        hold["status"] = status
+        notify_if_due(hold, status, notified, repeat_s=notify_repeat_s, runner=notify_runner,
+                     dry_run=notify_dry_run)
+        results.append(hold)
+    results += sweep_task_parks(now, lift, goal_dir=park_dir, root=park_root)
+    return results
+
+
+def format_line(hold):
+    return "%-15s %-4s %-16s %-28s %s" % (hold["status"], hold["host"], hold["kind"], hold["id"],
+                                          hold["detail"])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--lift", action="store_true",
+                        help="also run model-daily-cap / model-repair for real where the audit says "
+                             "that is safe (the systemd timer runs this form); without it, read-only")
+    parser.add_argument("--grace-hours", type=float, default=DEFAULT_GRACE_H,
+                        help="how far past a hold's own bound before it counts as stale (default %g)"
+                             % DEFAULT_GRACE_H)
+    parser.add_argument("--json", action="store_true", help="one JSON object per hold, not a text line")
+    parser.add_argument("--quiet", action="store_true", help="only the summary and stale rows")
+    parser.add_argument("--strict", action="store_true",
+                        help="exit 1 when a hold is stale-reported (default: 0 after a successful report)")
+    args = parser.parse_args(argv)
+
+    now = time.time()
+    notified = _load_notified()
+    results = run(now, args.grace_hours, args.lift, notified)
+    _save_notified(notified)
+
+    for hold in results:
+        if args.quiet and hold["status"] == "fresh":
+            continue
+        if args.json:
+            print(json.dumps(hold, ensure_ascii=False, sort_keys=True))
+        else:
+            print(format_line(hold))
+
+    counts = {}
+    for hold in results:
+        counts[hold["status"]] = counts.get(hold["status"], 0) + 1
+    say(False, "%d hold(s) checked on %s: %s" % (
+        len(results), HOSTNAME,
+        ", ".join("%s %s" % (n, s) for s, n in sorted(counts.items())) or "none"))
+    # rig-host-2026-10-03: a report that was made is a success. Exiting 1 here kept rig-stale-holds.service
+    # permanently `failed` on every host whenever a hold was stale, so `systemctl --failed` stopped meaning
+    # anything. `--strict` keeps the old exit code for a caller that wants it.
+    return 1 if (args.strict and counts.get("stale-reported")) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

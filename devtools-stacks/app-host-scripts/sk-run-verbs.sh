@@ -1,0 +1,228 @@
+# shellcheck shell=bash
+# sk-run-verbs.sh - the larger verbs of sk-run: tree-rm, validate/lint/fix, npm, install, unit (sourced by it, never
+# run alone). Each is one function; sk-run's dispatch calls it after the gate has accepted the call.
+# Installed beside sk-validate.py as /usr/local/lib/sk-run-verbs.sh.
+
+verb_tree_rm() {
+    # a-merged-room-tree-is-removed: what is left on disk of a room's tree once git no longer knows it.
+    # The canvas removes a merged room's tree as uid 10001, and files a room's test runs created as root
+    # stop it half-way: the registration goes, the directory stays (ae2ee82f, 48 MB). This runs as root.
+    # Refused while the tree is still registered - that is `git worktree remove`'s business, and it is
+    # what keeps a live room's tree out of reach. A list git cannot read is a refusal, not "not listed".
+    [ -n "$WT_KEY" ] || deny "tree-rm takes --in=<the room's tree id>"
+    canon="$(app_source "$app")"
+    keydir="$(basename "$(dirname "$WT_DIR")")"
+    reg="$(git -c safe.directory='*' -C "$canon" worktree list --porcelain 2>&1)" ||
+      deny "cannot read the worktrees of $canon: $(printf '%s' "$reg" | head -1)"
+    if printf '%s\n' "$reg" | grep -q "^worktree .*/\.worktrees/$keydir/$app\$"; then
+      deny "$WT_DIR is still a registered worktree of $canon - git worktree remove it first"
+    fi
+    size="$(du -sh "$WT_DIR" 2>/dev/null | cut -f1)"
+    rm -rf "$WT_DIR"
+    parent="$(dirname "$WT_DIR")"
+    rm -f "$parent"/.sk-worktree-* 2>/dev/null
+    rmdir "$parent" 2>/dev/null
+    log "tree-rm app=$app tree=$WT_DIR size=${size:-?}"
+    if [ -e "$WT_DIR" ]; then
+      echo "STILL THERE: $WT_DIR - $(find "$WT_DIR" -mindepth 1 -print -quit 2>/dev/null)"
+      echo "---EXIT:1---"
+      exit 0
+    fi
+    echo "removed: $WT_DIR (${size:-?}), as root on the app host"
+    echo "---EXIT:0---"
+    exit 0
+}
+
+verb_validate() {
+    # validate-code-in-the-project-runtime: the syntax and type check a room could not run itself - its
+    # sandbox has no php. Every language in the project's own runtime, sources read-only, no network,
+    # bounded; sk-validate.py maps the paths, refuses what is outside the project, and answers per file.
+    # `lint` (rig-bridge-2026-09-29) is the same plumbing, running the project's OWN linter instead
+    # (warnings only, never blocking); `fix` runs that linter's own fixer, source read-write, and only
+    # ever in a room's own tree - the arg parser above already refused a bare `fix` with no --in.
+    case "$cmd" in *'*'*|*'?'*|*'['*) deny "$verb takes plain paths - no wildcards" ;; esac
+    is_project_app "$app" || deny "$verb checks a project's own code; '$app' is a stack sk-run created"
+    # Not heavy_guard: its queue waits up to 15 minutes behind a build, and a check that waits that long
+    # is not a check anybody runs. The memory floor is the part that matters, so it is kept.
+    avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+    [ "${avail:-0}" -ge 900 ] ||
+      deny "host memory low: ${avail}MB available, a type check needs ~1.5 GB - host_reclaim light, then retry"
+    canon="$(app_source "$app")"
+    vroot="${WT_DIR:-$canon}"
+    if is_component "$app"; then
+      vkind=component
+      if [ -n "$(tool_of "$vroot" "$canon")" ]; then
+        tool_mounts "$app"
+      else
+        image=""; workdir="$(tool_workdir "$app")"
+        mounts="-v $PROJECTS/components:/components -v $PROJECTS/libs:/libs"
+        [ -n "${WT_DIR:-}" ] && mounts="$mounts -v $WT_DIR:$workdir"
+      fi
+    else
+      vkind=application; image=""; mounts=""; workdir=""
+    fi
+    php_image=php:8.3-cli
+    docker image inspect rig-php-demo:8.3 >/dev/null 2>&1 && php_image=rig-php-demo:8.3
+    vtree=""
+    [ -n "${WT_DIR:-}" ] && vtree="$(basename "$(dirname "$WT_DIR")")"
+    dir="$vroot"
+    MAX_SECONDS=330
+    run env SKV_PROJECT="$app" SKV_KIND="$vkind" SKV_ROOT="$vroot" SKV_CANON="$canon" SKV_TREE="$vtree" \
+      SKV_WORKDIR="$workdir" SKV_MOUNTS="$mounts" SKV_TOOL_IMAGE="$image" SKV_PHP_IMAGE="$php_image" \
+      SKV_COMPOSE="$COMPOSE_FILES" SKV_MODE="$verb" python3 /usr/local/lib/sk-validate.py $VALIDATE_PATHS
+}
+
+verb_npm() {
+    app_deps_guard node
+    # `type-check` and `vue3:readiness` only read the tree: the first is `vue-tsc --noEmit`, the second
+    # a node script counting patterns removed in Vue 3. Both are named in tasks' acceptance criteria, so
+    # without them those tasks cannot be proven in the place where they are proven.
+    case "${arg:-test}" in
+      test|build|lint|type-check|type-check:checkjs|vue3:readiness) : ;;
+      # The components declare these; a suite that cannot be named cannot be run.
+      build:lib|build:types|test:vue2|test:coverage) : ;;
+      # a-stage-is-done-when-its-check-passes: pie-js names its type check `typecheck` (scripts/typecheck.mjs); a stage's `check:` runs it.
+      typecheck) : ;;
+      # `lint:fix` is `eslint --ext … src --fix`: it writes inside the package's own `src` and nowhere else.
+      # Two tasks (efi-04, vbb-05) are formatting sweeps whose acceptance is `lint -> ---EXIT:0---`, and the
+      # mechanical half of that is exactly this script; without it the work cannot happen where it is proven.
+      lint:fix) : ;;
+      *) deny "npm script '$arg' not allowed" ;;
+    esac
+    # A frontend build is the heaviest thing run here, and the host is the same one serving the live
+    # sites. One such run already took all the memory: load average 137, ServerKit stopped answering,
+    # the sites crawled. Hence: do not start without memory; yield the queue; cap node's heap.
+    if is_component "$app"; then
+      # A component's build is as heavy as an application's: same queue, same ceiling.
+      [ "${arg:-test}" = "build" ] && heavy_guard -x
+      # rig-bridge-2026-10-03: `npm` needs node. A component with no package.json (poster-gen: composer.json,
+      # `.freellm/toolchain` php) has no npm suite, and its php container has no npm - `npm run test` there
+      # was "npm: not found", exit 127, which the gate read as a suite that failed to start. Say what npm
+      # itself says of a package without the script; the gate takes that to its no-suite fallback.
+      if [ ! -f "$(call_source "$app")/package.json" ] && [ -n "$(tool_of "$(call_source "$app")" "$(app_source "$app")")" ]; then
+        echo "npm error Missing script: \"${arg:-test}\""
+        echo "(no package.json in $(call_source "$app"): a $(tool_of "$(call_source "$app")" "$(app_source "$app")") project has no npm suite - not run in its container)"
+        echo "---EXIT:1---"
+        exit 1
+      fi
+      tool_run "$app" npm run "${arg:-test}"
+    elif [ "${arg:-test}" = "build" ]; then
+      # The threshold and the queue are shared by everything heavy: a check of its own saw only the
+      # build, while another task's test suite could be running beside it — together they took the host
+      # down.
+      heavy_guard -x
+      # A built bundle is not a served bundle: Node keeps the old module graph, so an `ssr`
+      # service renders the previous build until it is restarted. Measured on kontrl: a fixed
+      # import, a fresh dist, and the renderer still throwing the old ReferenceError - 3411 bytes
+      # of empty shell where the page is 57816.
+      run nice -n 19 ionice -c3 sh -c "docker compose $COMPOSE_FILES run --rm \
+        -e NODE_OPTIONS=--max-old-space-size=1024 app npm run build && \
+        { docker compose $COMPOSE_FILES ps --services 2>/dev/null | grep -qx ssr && \
+          docker compose $COMPOSE_FILES restart ssr >/dev/null 2>&1 && \
+          echo 'ssr restarted, so it serves the bundle that was just built' || true; }"
+    else
+      run docker compose $COMPOSE_FILES run --rm app npm run "${arg:-test}"
+    fi
+}
+
+verb_install() {
+    # Dependencies for a node stack. `npm ci` when a lock file exists, because a run has to measure the
+    # versions the repository names rather than whatever resolved today; `npm install` only when there is
+    # no lock. It writes into the container's own volume, never into the synced tree.
+    src="$(call_source "$app")"
+    # Node libraries: left alone. `npm ci` needs a committed package-lock.json and no convention of ignoring it
+    # exists here (a room's tree without one already falls back to `npm install` below), so nothing is refused that a
+    # library would need resolved.
+    # A PHP package (composer.json, no package.json): composer install from the room tree's own composer.lock into
+    # the keyed cache (install_php), which tool_mounts then lays over the tree's vendor/.
+    if [ ! -f "$src/package.json" ] && is_component "$app" && [ -f "$src/composer.json" ]; then
+      [ -n "${WT_DIR:-}" ] ||
+        deny "install $app without --in=<tree id> would be the canonical checkout's own vendor/, which a person installs; a room's tree is install $app --in=<tree id>"
+      name="$(tool_of "$src" "$(app_source "$app")")"
+      case "$name" in php*) : ;; *) deny "'$app' declares toolchain '$name', which has no composer" ;; esac
+      image="$(tool_image "$name")"
+      [ -n "$image" ] || deny "toolchain '$name' is not on the allowlist"
+      tool_image_built
+      install_php "$src" "$name" "$image" "$(tool_workdir "$app")"
+    fi
+    # An application's room tree: its composer packages, in the stack's own app image. (Its node_modules is the
+    # canonical checkout's, mounted by the overlay; the npm/unit/e2e verbs refuse a tree whose lock differs.)
+    if ! is_component "$app" && [ -n "${WT_DIR:-}" ] && [ -f "$WT_DIR/composer.json" ]; then
+      docker image inspect "$app-app" >/dev/null 2>&1 ||
+        deny "the $app stack's app image $app-app does not exist (docker compose build app): composer has nothing to run in"
+      install_php "$WT_DIR" "$app-app" "$app-app" /app
+    fi
+    [ -f "$src/package.json" ] || deny "'$app' has no package.json — nothing to install"
+    [ -z "$arg" ] || [ "$arg" = tree ] || deny "install takes <project> [tree] [--in=<tree id>]"
+    heavy_guard -x
+    if is_component "$app"; then
+      if [ "$arg" = tree ]; then
+        # a-component-gate-can-go-green: the canonical checkout's own node_modules, which every room's
+        # link names and which no sk-run call wrote before - `install` fills the shared volume. `npm
+        # install` against the project's own lock, as the directory's owner: measured on a copy of
+        # pie-js's, it rewrites the twelve @pie-js/* links that pointed into a deleted room tree to
+        # `../../packages/<name>` and changes nothing else. A lock that comes out different is put back
+        # and the call fails: then the tree needs more than this, and a person decides what.
+        [ -z "${WT_DIR:-}" ] ||
+          deny "install <component> tree is the canonical checkout's own node_modules; a room's tree is install <component> --in=<key>"
+        [ -d "$src/node_modules" ] && [ ! -L "$src/node_modules" ] ||
+          deny "$src has no node_modules of its own - nothing for the rooms' links to name, so nothing to repair"
+        [ -f "$src/package-lock.json" ] ||
+          deny "$src has no package-lock.json: npm would resolve today's versions into the node_modules every room links to"
+        nm_owner="$(stat -c %u:%g "$src/node_modules")"
+        case "$nm_owner" in *[!0-9:]*|"") deny "cannot read the owner of $src/node_modules" ;; esac
+        TOOL_OWN_DEPS=yes
+        TOOL_DOCKER_ARGS="--user $nm_owner -e HOME=/tmp"
+        tool_run "$app" sh -c 'cp package-lock.json /tmp/lock.before && npm install --no-audit --fund=false; rc=$?; cmp -s package-lock.json /tmp/lock.before || { cp /tmp/lock.before package-lock.json; echo "package-lock.json was changed by npm and has been put back: this tree needs more than a relink"; exit 3; }; exit $rc'
+      elif [ -f "$src/package-lock.json" ]; then
+        if [ -n "${WT_DIR:-}" ] && [ -r "$SLOTENV" ]; then
+          nm_cached="$(python3 "$SLOTENV" cache nm-get "$src/package-lock.json" 2>/dev/null || true)"
+          if [ -n "$nm_cached" ] && [ -d "$nm_cached" ] &&
+             rm -rf "$src/node_modules" && cp -a --reflink=auto "$nm_cached" "$src/node_modules" 2>/dev/null; then
+            log "install: node_modules for $app seeded from the slotenv cache ($nm_cached)"
+            run sh -c 'echo "node_modules: shared cache hit - npm ci skipped"'
+          fi
+          NM_CACHE_PUBLISH_SRC="$src"
+        fi
+        if [ -z "${WT_DIR:-}" ]; then
+          # The shared volume, filled from the canonical checkout's lock: say which, so that a tree whose lock
+          # differs is told so (nm_fallback_guard) instead of being tested against these packages.
+          tool_run "$app" sh -c 'npm ci --no-audit --fund=false && sha256sum package-lock.json | cut -d" " -f1 > node_modules/.sk-lock-sha'
+        else
+          tool_run "$app" npm ci --no-audit --fund=false
+        fi
+      else
+        tool_run "$app" npm install --no-audit --fund=false
+      fi
+    else
+      # An application has no toolchain of its own the way tool_run() builds one: tool_workdir() only
+      # knows components/ and libs/, so an application used to fall through to /libs/<app> - a path
+      # nothing mounts in tool_run(), and Docker silently created it, empty, on the MEGA-synced tree
+      # (measured 2026-09-14: libs/vicus, libs/kontrl). `npm` already sends an application through its
+      # own compose stack for exactly this reason; `install` now does too, so this runs where
+      # package.json actually is, in the same node_modules `npm run build` already writes to.
+      if [ -f "$src/package-lock.json" ]; then
+        run docker compose $COMPOSE_FILES run --rm app npm ci --no-audit --fund=false
+      else
+        run docker compose $COMPOSE_FILES run --rm app npm install --no-audit --fund=false
+      fi
+    fi
+}
+
+verb_unit() {
+    # a-stage-is-done-when-its-check-passes: ONE vitest spec file, run in the project's own container and the room's
+    # own tree - what a stage's `check: npx vitest run <spec>` means. The argument is a plain relative path (the
+    # metacharacter filter above already refused everything a shell would act on); no flags reach vitest.
+    case "$arg" in
+      ""|/*|-*|*..*|*[!a-zA-Z0-9._/@-]*) deny "unit takes one relative spec path: unit <project> <path> [--in=<tree id>]" ;;
+    esac
+    [ -z "$arg2" ] || deny "unit takes one spec path"
+    is_project_app "$app" || deny "unit runs a project's own spec; '$app' is a stack sk-run created"
+    app_deps_guard node
+    heavy_guard -s
+    if is_component "$app"; then
+      tool_run "$app" npx --no-install vitest run "$arg"
+    else
+      run docker compose $COMPOSE_FILES run --rm app npx --no-install vitest run "$arg"
+    fi
+}

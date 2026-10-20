@@ -1,0 +1,18 @@
+#!/bin/bash
+# shadow-restore <project> <ref> <path>...  — bring file(s) back from a snapshot.
+# It saves the current version OUTSIDE the project, so as not to dirty git status or MEGA.
+set -e
+read gd wt < <(/usr/local/bin/shadow-resolve "$1") || exit 1
+ref="$2"; shift 2
+[ $# -eq 0 ] && { echo "usage: shadow-restore <project> <ref> <path>..."; exit 1; }
+proj=$(basename "$wt")
+bakdir="/root/shadow-git/.restore-backups/$proj/$(date +%Y%m%d-%H%M%S)"
+for f in "$@"; do
+  if [ -f "$wt/$f" ]; then
+    mkdir -p "$bakdir/$(dirname "$f")"
+    cp -a "$wt/$f" "$bakdir/$f"
+    echo "  the current version was saved: $bakdir/$f"
+  fi
+  git --git-dir="$gd" --work-tree="$wt" checkout "$ref" -- "$f"
+  echo "  restored from $ref: $f"
+done

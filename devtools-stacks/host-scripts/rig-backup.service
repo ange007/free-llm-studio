@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up this host's declared state (rig-backup run): restic, one repository per host
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-backup run
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h
+# No Environment= line: restic reads RESTIC_PASSWORD_FILE from /etc/rig-backup, so `systemctl show` and the journal never hold a secret.

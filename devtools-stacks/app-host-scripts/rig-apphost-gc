@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""rig-apphost-gc - keep the app host's root disk from filling, hourly (rig-apphost-gc.timer, VM 105).
+
+WHY: 2026-10-11 VM 105's root disk reached 100% (0 bytes free) and every build, install and e2e run on it failed
+as if it were that room's own fault. Two things grew without a bound: 21 finished agent test slots under
+/var/lib/rig-slots (~8 GB; nothing on 105 ever ran the sweep that rig-test-env runs on 109) and docker's build
+cache (7 GB). This is the bound, as one timer, for every project (nothing here names one).
+
+  1. test slots   slotenv.gc(): a slot idle longer than SLOT_IDLE_HOURS is deleted (with its git registration and
+                  port), then the least recently used until the rest fit in SLOTS_MAX_GB. A slot a run holds
+                  (its flock is taken) is never touched; a slot is only ever a directory under SLOTENV_ROOT, so
+                  the canonical project trees and room worktrees are out of reach by construction.
+  2. docker       `docker builder prune -f --keep-storage <DOCKER_BUILD_CACHE_GB>GB` (least recently used cache
+                  out first, the cap stays) and `docker image prune -f` (dangling images only; docker itself
+                  keeps any image a container, running or stopped, uses). Never a volume, never `-a`, never
+                  `system prune`: tagged images are what a stack restart or an sk-run build needs.
+
+Settings (/etc/rig.conf, environment wins; documented in rig.conf.example):
+  SLOT_IDLE_HOURS=24          idle hours before a test slot goes (the registry's tests.slot_ttl_hours when present)
+  SLOTS_MAX_GB=8              all slots together
+  DOCKER_BUILD_CACHE_GB=3     build cache kept
+
+    rig-apphost-gc [--dry-run]
+
+Exit: 0 everything ran; 1 a step failed (the rest still ran). Prints one line per thing it removed.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
+
+import rigconf  # noqa: E402 - /etc/rig.conf, the rig's one settings file (environment first)
+
+DEFAULT_CACHE_GB = 3
+
+
+def conf_int(name, default):
+    """An integer >= 1 from the environment or /etc/rig.conf, else `default`: a typo or a 0 must not turn a bound into
+    "remove everything"."""
+    try:
+        value = int(rigconf.get(name))
+    except ValueError:
+        return default
+    return value if value >= 1 else default
+
+
+def docker_commands(dry_run=False):
+    """The docker steps, as argv lists. Bounded and narrow on purpose (see the module docstring)."""
+    if dry_run:
+        return []
+    cap = conf_int("DOCKER_BUILD_CACHE_GB", DEFAULT_CACHE_GB)
+    return [["docker", "builder", "prune", "-f", "--keep-storage", "%dGB" % cap],
+            ["docker", "image", "prune", "-f"]]
+
+
+def run(cmd):
+    try:
+        return subprocess.run(cmd, timeout=900).returncode
+    except (OSError, subprocess.SubprocessError) as error:
+        print("rig-apphost-gc: %s: %s" % (" ".join(cmd[:3]), error), file=sys.stderr)
+        return 1
+
+
+def gc_slots(dry_run=False):
+    import slotenv
+    ttl = conf_int("SLOT_IDLE_HOURS", 0) or None      # None: slotenv's own limit (registry, rig.conf, constant)
+    cap = conf_int("SLOTS_MAX_GB", 0) or None
+    return slotenv.gc(ttl_hours=ttl, max_gb=cap, dry_run=dry_run)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--dry-run", action="store_true", help="say which slots would go; run no docker prune")
+    opts = ap.parse_args(argv)
+    failed = False
+    try:
+        for name, why in gc_slots(dry_run=opts.dry_run) if opts.dry_run else gc_slots():
+            print("rig-apphost-gc: %s slot %s (%s)" % ("would remove" if opts.dry_run else "removed", name, why))
+    except Exception as error:  # noqa: BLE001 - the docker steps must still run
+        print("rig-apphost-gc: slot gc failed: %s" % error, file=sys.stderr)
+        failed = True
+    if shutil.which("docker"):
+        for cmd in docker_commands(opts.dry_run):
+            failed = run(cmd) != 0 or failed
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

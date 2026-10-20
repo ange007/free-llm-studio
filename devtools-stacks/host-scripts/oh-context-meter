@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Measure what a request actually costs, per conversation, without anyone watching.
+
+Every number in today's work came from hand-measuring one conversation at a time, and the interesting comparison —
+did the trimming hold on real traffic? — needs the *next* conversation, because agent settings freeze at creation.
+Waiting to be asked is how measurements stop happening.
+
+Everything here is read from `base_state.json`, which the agent server keeps per conversation:
+
+- `stats.usage_to_metrics[*].accumulated_token_usage.prompt_tokens` — input tokens, all calls
+- `len(response_latencies)` — how many calls that was, so the average is real rather than assumed
+- `per_turn_token` — the size of the most recent request, which is the number that hits the compaction limit
+- `activated_knowledge_skills` — which skills actually fired, as opposed to which ones we think are narrow
+
+A row per conversation per run goes into a TSV. One line, appended, so a week of it is still readable with `tail`
+and the trend is visible without a database.
+
+Usage:
+  oh-context-meter            measure now, append a row per conversation
+  oh-context-meter --summary  print what has accumulated, newest last
+"""
+import glob
+import io
+import json
+import os
+import subprocess
+import sys
+
+STORE = "/root/.openhands-canvas/agent-canvas/conversations"
+OUT = "/mnt/mega/free-llm/measurements/context-meter.tsv"
+HEADER = "коли\tрозмова\tмодель\tвикликів\tсереднє_вх\tостанній_крок\tвартість\tскіли\n"
+
+
+def now():
+    """The host clock, via date — this script has no business importing time zones."""
+    done = subprocess.run(["date", "+%Y-%m-%d %H:%M"], capture_output=True, text=True, check=False)
+    return (done.stdout or "").strip()
+
+
+def measure():
+    rows = []
+    for state_path in sorted(glob.glob(os.path.join(STORE, "*", "base_state.json"))):
+        try:
+            state = json.load(io.open(state_path, encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+
+        metrics = ((state.get("stats") or {}).get("usage_to_metrics") or {})
+        # The condenser has its own entry; the agent's own calls are what a request costs.
+        agent = metrics.get("default") or (list(metrics.values())[0] if metrics else {})
+        usage = agent.get("accumulated_token_usage") or {}
+        calls = len(agent.get("response_latencies") or [])
+        prompt = usage.get("prompt_tokens") or 0
+        rows.append({
+            "cid": (state.get("id") or "")[:8],
+            "model": (agent.get("model_name") or "?").replace("litellm_proxy/", ""),
+            "calls": calls,
+            "avg_in": int(prompt / calls) if calls else 0,
+            "last_turn": usage.get("per_turn_token") or 0,
+            "cost": round(agent.get("accumulated_cost") or 0, 3),
+            "skills": len(state.get("activated_knowledge_skills") or []),
+        })
+    return rows
+
+
+def append(rows):
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    fresh = not os.path.exists(OUT)
+    with io.open(OUT, "a", encoding="utf-8") as fh:
+        if fresh:
+            fh.write(HEADER)
+        stamp = now()
+        for r in rows:
+            fh.write("%s\t%s\t%s\t%d\t%d\t%d\t%s\t%d\n"
+                     % (stamp, r["cid"], r["model"], r["calls"], r["avg_in"], r["last_turn"],
+                        r["cost"], r["skills"]))
+    return len(rows)
+
+
+def summary():
+    if not os.path.exists(OUT):
+        print("ще нічого не заміряно")
+        return
+    lines = [l.rstrip("\n") for l in io.open(OUT, encoding="utf-8")][1:]
+    if not lines:
+        print("файл є, рядків немає")
+        return
+    print("%-16s %-9s %-10s %5s %9s %9s %6s" % ("коли", "розмова", "модель", "викл", "серед.вх", "крок", "скілів"))
+    for line in lines[-25:]:
+        parts = line.split("\t")
+        if len(parts) < 8:
+            continue
+        print("%-16s %-9s %-10s %5s %9s %9s %6s"
+              % (parts[0], parts[1], parts[2][:10], parts[3], parts[4], parts[5], parts[7]))
+
+    # Only rows with real traffic say anything about size.
+    sized = [int(l.split("\t")[4]) for l in lines if len(l.split("\t")) > 4 and l.split("\t")[3].isdigit()
+             and int(l.split("\t")[3]) >= 3]
+    if sized:
+        print()
+        print("середній запит по замірах із 3+ викликами: %d токенів (мін %d, макс %d, замірів %d)"
+              % (sum(sized) // len(sized), min(sized), max(sized), len(sized)))
+        print("довідково: до скорочень середнє було 53 825, підлога першого запиту 31 482 -> 21 304")
+
+
+if __name__ == "__main__":
+    if "--summary" in sys.argv:
+        summary()
+    else:
+        found = measure()
+        written = append(found)
+        for r in found:
+            print("%s  %-10s викликів %-4d середнє %6d  останній крок %6d  скілів %d"
+                  % (r["cid"], r["model"], r["calls"], r["avg_in"], r["last_turn"], r["skills"]))
+        print("записано рядків: %d -> %s" % (written, OUT))

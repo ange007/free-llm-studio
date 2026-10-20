@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Keep the memory cap on the cgroup every `pct exec` process of the devtools container (CT 109) lands in. Runs on the hypervisor.
+
+    rig-test-cap check [--dry-run]    what rig-test-cap.timer runs: read the cap, re-apply it when it is missing or has drifted
+    rig-test-cap status               read-only: wanted, actual, and whether they agree (exit 1 when not)
+
+WHY (rig-host-2026-10-19-agent-test-runs-starve-devtools)
+  Every test run on CT 109 is started by `pct exec` (rig/slot-test -> pt.py), so its pytest workers live in the CT's
+  `ns/.lxc` cgroup, which has no limit of its own: the container's 12 GB is the only ceiling. On 2026-10-19 00:11 UTC two full
+  suites and several narrow runs took CT 109 to 11.9 GB plus swap, 63 processes in D state, memory pressure 66%, and the bridge,
+  the canvas and six agents crawled for an hour. The fix applied by hand (memory.high 4.5G, memory.max 5G, memory.swap.max 512M
+  on /sys/fs/cgroup/lxc/109/ns/.lxc) was lost once already when the CT restarted. A test run that grows past the cap is
+  throttled at memory.high and OOM-killed at memory.max INSIDE that cgroup; the services of the CT live in other cgroups
+  (ns/system.slice, ns/init.scope) and are not touched.
+
+WHAT IT DOES
+  1. Reads the wanted values: RIG_TEST_CAP_HIGH, RIG_TEST_CAP_MAX, RIG_TEST_CAP_SWAP from the environment, then /etc/rig.conf
+     (sizes: bytes, or K/M/G/T binary, or `max`); RIG_TEST_CAP=off turns the script off. The fallbacks below are the values that
+     were set by hand on 2026-10-19; a rig sets its own in rig.conf. The container is `RIG_DEVTOOLS_CT` (rigguests.py).
+  2. The cgroup dir does not exist until the first `pct exec` after the CT starts (and the whole /sys/fs/cgroup/lxc/<id> is gone
+     while the CT is stopped). When the CT is running and the dir is missing it makes it with `pct exec <ct> -- true`.
+     A stopped CT is not an error: nothing to cap, exit 0. Nothing here ever starts, stops or restarts a guest.
+  3. Compares the three files with the wanted values and writes the ones that differ (memory.high first, memory.max last, so a
+     cgroup over the new max is throttled before it is killed). Re-reads to prove it.
+  4. When it had to write, one notice through the host's notifier (the gateway's rig-notify first, this host's own as the
+     fallback; the same route rig-storage-guard uses): what was wrong (no cap at all = the CT was restarted, or a different
+     value = somebody changed it) and what is set now. A run that finds everything in place says nothing and sends nothing.
+
+A write that fails, or a value that does not read back, exits 1: the unit fails and `OnFailure=rig-notify@%n.service` (laid by
+rig-ship from its table) tells the owner once per incident. A bad configuration (a value that is not a size, high above max) exits 2
+for the same reason. The timer is 1 minute; the in-container half (pt.py) waits up to 90 s for the cap before it starts a run.
+"""
+import argparse
+import io
+import os
+import re
+import subprocess
+import sys
+
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib"]
+import rigguests  # noqa: E402  the guest ids and the one rig.conf reader of the hypervisor scripts
+
+RIG_NOTIFY = "/usr/local/bin/rig-notify"
+SOURCE = "rig-test-cap"
+# Where the pct-exec cgroup is, {ct} being the container id. Proxmox 8/9 with lxc's cgroup namespace: lxc/<id>/ns/.lxc.
+CGROUP_TEMPLATE = os.environ.get("RIG_TEST_CAP_CGROUP", "/sys/fs/cgroup/lxc/{ct}/ns/.lxc")
+# file -> (rig.conf key, fallback). The write order is the order here.
+LIMITS = (
+    ("memory.high", "RIG_TEST_CAP_HIGH", "4608M"),
+    ("memory.swap.max", "RIG_TEST_CAP_SWAP", "512M"),
+    ("memory.max", "RIG_TEST_CAP_MAX", "5G"),
+)
+UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def run(cmd, timeout=30):
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout, done.stderr
+    except Exception as error:                                    # noqa: BLE001 - unknown, not zero
+        return 1, "", str(error)
+
+
+# ---- pure parts (tests/test_rig_test_cap.py) ----
+
+def parse_size(text):
+    """'4608M' -> 4831838208; '5368709120' -> itself; 'max' -> 'max'. ConfigError for anything else (a typo must not become no cap)."""
+    raw = str(text).strip()
+    if raw.lower() == "max":
+        return "max"
+    found = re.fullmatch(r"(\d+)\s*([KMGT]?)(?:i?B)?", raw, re.I)
+    if not found:
+        raise ConfigError("%r is not a size (bytes, or a number with K/M/G/T, or max)" % raw)
+    return int(found.group(1)) * UNITS[found.group(2).upper()]
+
+
+def wanted(conf=None):
+    """{file: int|'max'} from rig.conf. ConfigError when a value is not a size or high is above max."""
+    conf = conf or rigguests.conf
+    want = {}
+    for name, key, fallback in LIMITS:
+        try:
+            want[name] = parse_size(conf(key, fallback) or fallback)
+        except ConfigError as error:
+            raise ConfigError("%s: %s" % (key, error))
+    high, top = want["memory.high"], want["memory.max"]
+    if isinstance(high, int) and isinstance(top, int) and high > top:
+        raise ConfigError("RIG_TEST_CAP_HIGH (%d) is above RIG_TEST_CAP_MAX (%d): the throttle would never come before the kill" % (high, top))
+    return want
+
+
+def show(value):
+    """int|'max'|None -> '4.5G' / 'max' / 'unreadable' for a message."""
+    if value is None:
+        return "unreadable"
+    if value == "max":
+        return "max"
+    for unit, size in (("G", 1 << 30), ("M", 1 << 20)):
+        if value >= size:
+            return ("%.2f" % (value / size)).rstrip("0").rstrip(".") + unit
+    return "%dB" % value
+
+
+def differences(want, have):
+    """[(file, have, want)] for the files whose actual value is not the wanted one, in write order."""
+    return [(name, have.get(name), want[name]) for name, _key, _fb in LIMITS if have.get(name) != want[name]]
+
+
+def read_limits(cgdir):
+    """{file: int|'max'|None} of the cgroup (None: missing or not a number)."""
+    out = {}
+    for name, _key, _fb in LIMITS:
+        try:
+            with io.open(os.path.join(cgdir, name), encoding="utf-8") as fh:
+                out[name] = parse_size(fh.read())
+        except (OSError, ConfigError):
+            out[name] = None
+    return out
+
+
+def message(ct, created, diff, current, errors=()):
+    """The notice text: what was wrong, what is set now."""
+    now = ", ".join("%s %s" % (name, show(want)) for name, _have, want in diff)
+    if created or all(have in ("max", None) for _n, have, _w in diff):
+        why = ("CT %s's pct-exec cgroup (ns/.lxc) had no memory cap - the CT was restarted, which drops it" % ct)
+    else:
+        why = "CT %s's pct-exec cgroup memory cap had changed (%s)" % (ct, ", ".join("%s was %s" % (n, show(h)) for n, h, _w in diff))
+    text = "rig-test-cap: %s. Applied %s. Test runs on CT %s were uncapped until now." % (why, now, ct)
+    top = [w for n, _h, w in diff if n == "memory.max"]
+    if current and top and isinstance(top[0], int) and current > top[0]:
+        text += " The cgroup already held %s, above the new max: its processes are being reclaimed or killed." % show(current)
+    if errors:
+        text += " Not applied: " + "; ".join(errors)
+    return text
+
+
+# ---- the host ----
+
+def notify(text, severity="warning", kind="test-cap-reapplied"):
+    """The gateway's rig-notify first (it has the Telegram token and records the notice as host `hypervisor`), this host's own
+    rig-notify when that fails: the route rig-storage-guard and rig-notify-unit-failed use. -> rig-notify's exit code."""
+    gateway = rigguests.guest("gateway")
+    rc, _o, _e = run(["timeout", "60", "pct", "exec", gateway, "--", RIG_NOTIFY, "--severity", severity, "--source", SOURCE,
+                      "--kind", kind, text], 90)
+    if rc in (0, 3):                    # 3: recorded, its Telegram leg failed
+        return rc
+    if not os.path.exists(RIG_NOTIFY):
+        return rc
+    return run([RIG_NOTIFY, "--severity", severity, "--source", SOURCE, "--kind", kind,
+                text + " [recorded on the hypervisor: CT %s rig-notify exited %d]" % (gateway, rc)])[0]
+
+
+def ct_running(ct):
+    rc, out, _e = run(["pct", "status", ct])
+    return rc == 0 and "running" in out
+
+
+def apply_limits(cgdir, diff):
+    """Write the differing files. -> [error text]."""
+    errors = []
+    for name, _have, want in diff:
+        try:
+            with io.open(os.path.join(cgdir, name), "w", encoding="utf-8") as fh:  # kernel-interface: cgroup control file, no tmp + rename
+                fh.write(("max" if want == "max" else str(want)) + "\n")
+        except OSError as error:
+            errors.append("%s: %s" % (name, error))
+    return errors
+
+
+def current_usage(cgdir):
+    try:
+        with io.open(os.path.join(cgdir, "memory.current"), encoding="utf-8") as fh:
+            return int(fh.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def check(dry=False):
+    """-> exit code: 0 in place / applied / nothing to cap, 1 could not apply, 2 bad configuration."""
+    if (rigguests.conf("RIG_TEST_CAP", "on") or "on").strip().lower() in ("off", "0", "no"):
+        print("rig-test-cap: RIG_TEST_CAP=off, nothing to do")
+        return 0
+    try:
+        want = wanted()
+    except ConfigError as error:
+        print("rig-test-cap: bad configuration: %s" % error)
+        return 2
+    ct = rigguests.guest("devtools")
+    cgdir = CGROUP_TEMPLATE.format(ct=ct)
+    created = False
+    if not os.path.isdir(cgdir):
+        if not ct_running(ct):
+            print("rig-test-cap: CT %s is not running, nothing to cap" % ct)
+            return 0
+        created = True
+        if dry:
+            print("rig-test-cap: would create %s with `pct exec %s -- true`" % (cgdir, ct))
+            return 0
+        run(["pct", "exec", ct, "--", "true"], 60)
+        if not os.path.isdir(cgdir):
+            print("rig-test-cap: %s still does not exist after `pct exec %s -- true`" % (cgdir, ct))
+            return 1
+    diff = differences(want, read_limits(cgdir))
+    if not diff:
+        print("rig-test-cap: CT %s cap in place (%s)" % (ct, ", ".join("%s %s" % (n, show(w)) for n, w in want.items())))
+        return 0
+    text = message(ct, created, diff, current_usage(cgdir))
+    if dry:
+        print("rig-test-cap: would apply: " + text)
+        return 0
+    errors = apply_limits(cgdir, diff)
+    left = differences(want, read_limits(cgdir))
+    if left:                            # the kernel refused a value or it did not read back: the unit fails, OnFailure tells
+        print("rig-test-cap: not in place after writing: " + "; ".join(
+            "%s is %s, wanted %s" % (n, show(h), show(w)) for n, h, w in left) + ("; " + "; ".join(errors) if errors else ""))
+        return 1
+    print(text)
+    notify(text)
+    return 0
+
+
+def status():
+    try:
+        want = wanted()
+    except ConfigError as error:
+        print("bad configuration: %s" % error)
+        return 2
+    ct = rigguests.guest("devtools")
+    cgdir = CGROUP_TEMPLATE.format(ct=ct)
+    if not os.path.isdir(cgdir):
+        print("CT %s: %s does not exist (CT stopped, or no `pct exec` since it started): no cap" % (ct, cgdir))
+        return 1
+    have = read_limits(cgdir)
+    for name, _key, _fb in LIMITS:
+        print("%-16s wanted %-8s actual %-8s %s" % (name, show(want[name]), show(have[name]), "ok" if have[name] == want[name] else "DIFFERS"))
+    return 1 if differences(want, have) else 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    one = sub.add_parser("check", help="re-apply the cap when it is missing or has drifted")
+    one.add_argument("--dry-run", action="store_true")
+    sub.add_parser("status", help="wanted against actual, read-only")
+    args = ap.parse_args(argv)
+    return check(dry=args.dry_run) if args.cmd == "check" else status()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

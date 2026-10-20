@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""sk-mem — what is eating this host's memory, and the safe ways to get some back.
+
+The host died twice for the same reason: 4 GB, no swap, a media app holding a gigabyte, and an npm build
+asking for the rest. Nobody was told until ssh stopped answering — the guest agent had been OOM-killed weeks
+earlier, so even Proxmox saw nothing. The box has 8 GB and swap now, but a rig that only notices trouble by
+going silent will go silent again.
+
+So: one script that measures, and reclaims in tiers, from harmless to intrusive.
+
+  light  leftover one-off test containers (a suite killed by the 900 s timeout leaves its container running,
+         and that container is holding a PHP process and a database connection), exited containers, dangling
+         images, build cache older than two days.
+  deep   light, plus idle sandbox stacks — the throwaway dev servers agents create with `new-app`, which
+         nobody watches and `up` brings back — plus unused images older than a week.
+  hard   deep, plus a restart of any unprotected container over its ceiling. That is the leak class: a
+         restart costs seconds and the container has a restart policy, while the alternative is the whole
+         host stopping.
+
+What is never touched: the applications themselves (kontrl, vicus and their databases), the router, DNS, the
+panel, the shared Postgres. Those are the reason the host exists; a collector that stops them has not saved
+anything.
+
+Verbs: `report` (default) prints JSON, `free [light|deep|hard]` reclaims, `watch` decides the tier from the
+measurement and is what the timer runs.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+CONF = "/etc/sk-mem.conf"
+STATE = "/var/lib/sk-mem/state.json"
+
+CFG = {
+    "TIGHT_MB": 1500,          # below this the host is one build away from trouble
+    "CRITICAL_MB": 700,        # below this something is going to be killed
+    "DISK_TIGHT_MB": 2048,
+    "SANDBOX_IDLE_H": 6,
+    "ORPHAN_RUN_MIN": 20,      # sk-run's own ceiling is 15 minutes, so older one-offs are leftovers
+    "RESTART_OVER_MB": 800,
+    "COOLDOWN_MIN": 20,        # deep/hard no oftener than this, so a bad hour is not spent restarting
+    "PROTECT": "traefik localdns dnsmasq postgresql serverkit proxmox-mcp-http",
+    "PROTECT_PREFIX": "kontrl vicus dockge",
+}
+
+if os.access(CONF, os.R_OK):
+    for line in open(CONF, encoding="utf-8"):
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        CFG[key.strip()] = val.strip().strip('"').strip("'")
+
+INT_KEYS = ("TIGHT_MB", "CRITICAL_MB", "DISK_TIGHT_MB", "SANDBOX_IDLE_H", "ORPHAN_RUN_MIN",
+            "RESTART_OVER_MB", "COOLDOWN_MIN")
+for key in INT_KEYS:
+    try:
+        CFG[key] = int(CFG[key])
+    except (TypeError, ValueError):
+        CFG[key] = 0
+
+PROTECTED = set(str(CFG["PROTECT"]).split())
+PROTECTED_PREFIX = tuple(str(CFG["PROTECT_PREFIX"]).split())
+
+
+def sh(args, timeout=120):
+    """Run a command without a shell; return (exit code, combined output)."""
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return None, str(e)[:200]
+    return done.returncode, ((done.stdout or "") + (done.stderr or "")).strip()
+
+
+def log(message):
+    sh(["logger", "-t", "sk-mem", message], timeout=10)
+
+
+def meminfo():
+    """Megabytes from /proc/meminfo — the same numbers `free -m` shows, without parsing its table."""
+    got = {}
+    for line in open("/proc/meminfo", encoding="utf-8"):
+        name, _, rest = line.partition(":")
+        digits = rest.strip().split(" ")[0]
+        if digits.isdigit():
+            got[name] = int(digits) // 1024
+    return {
+        "total_mb": got.get("MemTotal", 0),
+        "available_mb": got.get("MemAvailable", 0),
+        "free_mb": got.get("MemFree", 0),
+        "cache_mb": got.get("Cached", 0) + got.get("Buffers", 0),
+        "swap_total_mb": got.get("SwapTotal", 0),
+        "swap_used_mb": got.get("SwapTotal", 0) - got.get("SwapFree", 0),
+    }
+
+
+def disk_free_mb(path="/"):
+    st = os.statvfs(path)
+    return int(st.f_bavail * st.f_frsize / (1024 * 1024))
+
+
+def as_mb(text):
+    """«946.8MiB» / «1.2GiB» / «512KiB» -> megabytes."""
+    hit = re.match(r"([0-9.]+)\s*([KMG])i?B", str(text).strip(), re.I)
+    if not hit:
+        return 0
+    value = float(hit.group(1))
+    unit = hit.group(2).upper()
+    return int(value / 1024 if unit == "K" else value if unit == "M" else value * 1024)
+
+
+def containers():
+    """Running containers with their memory, newest measurement, biggest first."""
+    rc, out = sh(["docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}"], timeout=60)
+    rows = []
+    if rc == 0:
+        for line in out.splitlines():
+            name, _, usage = line.partition("\t")
+            if name.strip():
+                rows.append({"name": name.strip(), "mb": as_mb(usage.split("/")[0])})
+    rows.sort(key=lambda r: -r["mb"])
+    return rows
+
+
+def top_procs(limit=6):
+    """Processes outside containers matter too: the guest agent died next to a browser, not next to docker."""
+    rc, out = sh(["ps", "-eo", "rss=,comm="], timeout=30)
+    rows = []
+    if rc == 0:
+        for line in out.splitlines():
+            parts = line.split(None, 1)
+            if len(parts) == 2 and parts[0].isdigit():
+                rows.append({"name": parts[1].strip(), "mb": int(parts[0]) // 1024})
+    rows.sort(key=lambda r: -r["mb"])
+    return rows[:limit]
+
+
+def oom_since(hours=24):
+    """Kills the kernel already made. A silent OOM is how this host lost its guest agent for three weeks."""
+    rc, out = sh(["journalctl", "-k", "--since", "-%dh" % hours, "--no-pager"], timeout=60)
+    if rc is None:
+        return {"count": 0, "last": ""}
+    hits = [l for l in out.splitlines() if "Out of memory" in l or "oom-kill" in l]
+    return {"count": len(hits), "last": hits[-1][-200:] if hits else ""}
+
+
+def protected(name):
+    return name in PROTECTED or name.startswith(PROTECTED_PREFIX)
+
+
+def age_minutes(started_at):
+    """Minutes since `docker inspect .State.StartedAt`.
+
+    Zero when the stamp cannot be read: an unreadable age must mean «young», or a parse error would become a
+    licence to kill a container that is doing its job.
+    """
+    text = str(started_at).strip()
+    if "T" not in text:
+        return 0
+    try:
+        stamp = datetime.fromisoformat(text[:26])
+    except ValueError:
+        return 0
+    return max(0, int((datetime.now(timezone.utc) - stamp.replace(tzinfo=timezone.utc)).total_seconds() // 60))
+
+
+def container_age_minutes(name):
+    rc, out = sh(["docker", "inspect", "-f", "{{.State.StartedAt}}", name], timeout=30)
+    return age_minutes(out) if rc == 0 else 0
+
+
+def verdict_of(mem, disk_mb):
+    if mem["available_mb"] < CFG["CRITICAL_MB"]:
+        return "critical"
+    if mem["available_mb"] < CFG["TIGHT_MB"]:
+        return "tight"
+    if disk_mb < CFG["DISK_TIGHT_MB"]:
+        return "disk_tight"
+    return "ok"
+
+
+def report():
+    mem = meminfo()
+    disk = disk_free_mb()
+    conts = containers()
+    out = dict(mem)
+    out.update({
+        "disk_free_mb": disk,
+        "verdict": verdict_of(mem, disk),
+        "thresholds": {"tight_mb": CFG["TIGHT_MB"], "critical_mb": CFG["CRITICAL_MB"],
+                       "disk_tight_mb": CFG["DISK_TIGHT_MB"]},
+        "containers": conts[:12],
+        "processes": top_procs(),
+        "oom_24h": oom_since(24),
+        "hogs": [c["name"] for c in conts
+                 if c["mb"] >= CFG["RESTART_OVER_MB"] and not protected(c["name"])],
+    })
+    try:
+        out["last_reclaim"] = json.load(open(STATE, encoding="utf-8"))
+    except (OSError, ValueError):
+        out["last_reclaim"] = None
+    return out
+
+
+# --- reclaim -----------------------------------------------------------------------------------------
+
+def orphan_runs():
+    """One-off `compose run` containers still up long after sk-run's timeout killed the call.
+
+    These are the expensive leftovers: a whole PHP process with the suite still in it. Younger ones are
+    live test runs and must be left alone.
+    """
+    rc, out = sh(["docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}"], timeout=60)
+    if rc != 0:
+        return []
+    names = []
+    for line in out.splitlines():
+        name, _, state = line.partition("\t")
+        name, state = name.strip(), state.strip()
+        if "-run-" not in name:
+            continue
+        if state == "running" and container_age_minutes(name) < CFG["ORPHAN_RUN_MIN"]:
+            continue
+        names.append(name)
+    return names
+
+
+def sandbox_stacks():
+    """Throwaway stacks made by `new-app`, up for longer than anyone is likely to still be looking."""
+    root = "/opt/stacks"
+    found = []
+    try:
+        entries = sorted(os.listdir(root))
+    except OSError:
+        return found
+    for name in entries:
+        if not os.path.exists(os.path.join(root, name, ".sk-managed")):
+            continue
+        rc, out = sh(["docker", "ps", "--filter", "label=com.docker.compose.project=%s" % name,
+                      "--format", "{{.Names}}"], timeout=30)
+        running = [l.strip() for l in (out or "").splitlines() if l.strip()] if rc == 0 else []
+        if not running:
+            continue
+        if min(container_age_minutes(n) for n in running) < CFG["SANDBOX_IDLE_H"] * 60:
+            continue
+        found.append((name, running))
+    return found
+
+
+def reclaim(level="deep"):
+    """Free what can be freed at this tier; report each step with what it actually gave back."""
+    level = level if level in ("light", "deep", "hard") else "deep"
+    before = meminfo()
+    disk_before = disk_free_mb()
+    steps = []
+
+    def note(what, detail="", ram=True):
+        now = meminfo()
+        gained = now["available_mb"] - (steps[-1]["_mem"] if steps else before["available_mb"])
+        steps.append({"step": what, "detail": detail[:300],
+                      "freed_mb": gained if ram else 0,
+                      "disk_freed_mb": disk_free_mb() - (steps[-1]["_disk"] if steps else disk_before),
+                      "_mem": now["available_mb"], "_disk": disk_free_mb()})
+
+    stale = orphan_runs()
+    if stale:
+        rc, out = sh(["docker", "rm", "-f"] + stale, timeout=300)
+        note("abandoned test runs", "%d: %s" % (len(stale), ", ".join(stale)[:200]))
+    else:
+        note("abandoned test runs", "none")
+
+    sh(["docker", "container", "prune", "-f"], timeout=300)
+    note("exited containers removed")
+
+    rc, out = sh(["docker", "image", "prune", "-f"], timeout=600)
+    note("images without a name", out.splitlines()[-1] if out else "", ram=False)
+
+    rc, out = sh(["docker", "builder", "prune", "-f", "--filter", "until=48h"], timeout=600)
+    note("build cache older than 2 days", out.splitlines()[-1] if out else "", ram=False)
+
+    if level in ("deep", "hard"):
+        for name, running in sandbox_stacks():
+            sh(["docker", "compose", "-f", "/opt/stacks/%s/docker-compose.yml" % name, "stop"], timeout=300)
+            note("sandbox stack stopped", "%s (%s); bring it up: sk-run up %s" % (name, ", ".join(running), name))
+        rc, out = sh(["docker", "image", "prune", "-af", "--filter", "until=168h"], timeout=900)
+        note("unused images older than a week", out.splitlines()[-1] if out else "", ram=False)
+
+    if level == "hard":
+        for c in containers():
+            if c["mb"] < CFG["RESTART_OVER_MB"] or protected(c["name"]):
+                continue
+            sh(["docker", "restart", c["name"]], timeout=300)
+            note("a glutton was restarted", "%s held %d MB" % (c["name"], c["mb"]))
+
+    after = meminfo()
+    for s in steps:
+        s.pop("_mem", None)
+        s.pop("_disk", None)
+    out = {
+        "level": level,
+        "available_before_mb": before["available_mb"],
+        "available_after_mb": after["available_mb"],
+        "freed_mb": after["available_mb"] - before["available_mb"],
+        "disk_freed_mb": disk_free_mb() - disk_before,
+        # A step that gave nothing and has nothing to say only gets in the way of reading the ones that did.
+        "steps": [s for s in steps
+                  if s["freed_mb"] > 0 or s["disk_freed_mb"] > 0 or s["detail"] not in ("", "none")],
+        "verdict_after": verdict_of(after, disk_free_mb()),
+        "at": int(time.time()),
+    }
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        json.dump(out, open(STATE, "w", encoding="utf-8"))
+    except OSError:
+        pass
+    log("free level=%s gained=%dMB disk=%dMB" % (level, out["freed_mb"], out["disk_freed_mb"]))
+    return out
+
+
+def watch():
+    """The timer's pass: measure, pick the tier, and say what happened — including «nothing needed»."""
+    state = report()
+    verdict = state["verdict"]
+    level = {"critical": "hard", "tight": "deep", "disk_tight": "light"}.get(verdict)
+    if not level:
+        return {"verdict": verdict, "available_mb": state["available_mb"], "did": None}
+
+    last = state.get("last_reclaim") or {}
+    since = time.time() - float(last.get("at") or 0)
+    if level in ("deep", "hard") and since < CFG["COOLDOWN_MIN"] * 60 and verdict != "critical":
+        log("skip level=%s cooldown %.0fs" % (level, since))
+        return {"verdict": verdict, "available_mb": state["available_mb"], "did": "cooldown"}
+
+    log("verdict=%s available=%dMB -> %s" % (verdict, state["available_mb"], level))
+    done = reclaim(level)
+    return {"verdict": verdict, "available_mb": state["available_mb"], "did": done}
+
+
+if __name__ == "__main__":
+    verb = sys.argv[1] if len(sys.argv) > 1 else "report"
+    if verb in ("report", ""):
+        print(json.dumps(report(), indent=1))
+    elif verb == "free":
+        print(json.dumps(reclaim(sys.argv[2] if len(sys.argv) > 2 else "deep"),
+                         indent=1))
+    elif verb == "watch":
+        print(json.dumps(watch(), indent=1))
+    else:
+        print(json.dumps({"error": "unknown verb '%s' (report|free|watch)" % verb}, ensure_ascii=False))
+        raise SystemExit(2)

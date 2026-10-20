@@ -1,0 +1,448 @@
+#!/usr/bin/env python3
+"""rig-test-env — runs the rig's own suite (rig/run-tests, tiers 1-4) in a slot on the devtools host
+(LXC 109), through slotenv.py, with a shared uv/node/Playwright-chromium cache so a second slot's first
+run pays no download.
+
+Design: docs/research/2026-09-30-test-slots.md.
+
+  rig-test-env <tier|all> --slot <key> [--branch <ref>] [--load] [--json]
+  rig-test-env load --slot <key> [--branch <ref>]       (code only, no suite: then `run` the files that matter)
+
+Code reaches the slot by:
+  --branch <ref>     git worktree add from the owner-tree checkout this script itself was installed
+                      beside (109 cannot reach the git mirror directly).
+  --load              read a git bundle or tar on stdin instead (a caller does
+                      `git bundle create - <ref> | rig-test-env <tier> --slot <key> --load`).
+  (neither)           reuse the slot if it already exists (a second call against the same key resumes
+                      the same checkout - this is the "warm" path the timing proof measures).
+
+Every run first frees what earlier runs left (slots idle past `tests.slot_ttl_hours`, then the least recently
+used past `tests.slots_max_gb`; never one a run holds) and refuses to start with under 10 GB free on the disk. The same
+sweep is `rig-test-env gc`, which rig-worktree-gc.service runs each hour; `remove --slot K` deletes one slot.
+
+Tier 4 is never implied by `all` - same rule as `rig/run-tests` itself: it is a live, read-only smoke
+test against production and is run by name only.
+
+  rig-test-env run --slot <key> [--timeout SECONDS] [--memory-max SIZE] [--wait SECONDS] -- <pytest args>
+
+is THE way to run a suite by hand or from an agent in a slot already loaded (`--load` above): at most
+RIG_TEST_MAX_PARALLEL (rig.conf, default 2) runs host-wide - a further one waits, naming who holds the slots,
+and exits 4 if the wait (default 900 s) runs out - and only while the container has the run's memory cap free;
+the run is held to --memory-max (default 3G, no swap: an overrun is killed inside its own systemd scope, not
+the container) and --timeout (default 2700 s), which kills the whole process tree. No pytest args means
+`tests -q -rf -p no:cacheprovider --ignore=tests/tier3`.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
+import slotenv  # noqa: E402
+
+PROJECT = "free-llm-rig"
+# The rig's own checkout on 109 (NFS-mounted project tree; memory: domains-tree-is-a-wsl-symlink notes
+# the same tree is a WSL symlink on the owner's PC, but this is the real Linux mount `git worktree add`
+# needs). Override with RIG_TEST_ENV_CANONICAL on a host laid out differently.
+CANONICAL = os.environ.get("RIG_TEST_ENV_CANONICAL", "/mnt/mega/free-llm")
+
+
+def _cache_env(slot_dir):
+    env = dict(os.environ)
+    env["UV_CACHE_DIR"] = os.path.join(slotenv.cache_root(), "uv")
+    env["npm_config_cache"] = os.path.join(slotenv.cache_root(), "npm")
+    env["PLAYWRIGHT_BROWSERS_PATH"] = slotenv.playwright_browsers_path()
+    for d in (env["UV_CACHE_DIR"], env["npm_config_cache"]):
+        os.makedirs(d, exist_ok=True)
+    # rig/run-tests looks for uv at ~/.local/bin/uv or PATH; a slot has neither a home dir of its own
+    # nor a reason to: point it at the host's own uv rather than reinstalling one per slot.
+    for candidate in ("/root/.local/bin/uv", shutil.which("uv") or ""):
+        if candidate and os.path.exists(candidate):
+            env["UV_BIN"] = candidate
+            break
+    return env
+
+
+def prepare_slot(key, branch, do_load):
+    """Free what earlier runs left, refuse a too-full disk, and put code in the slot (stdin bundle, a branch, or the slot as it is).
+    The caller holds the slot lock."""
+    for name, why in slotenv.gc():
+        print("rig-test-env: removed idle slot %s (%s)" % (name, why), file=sys.stderr)
+    slotenv.ensure_free_space()
+    if do_load:
+        return slotenv.load_from_stdin_bundle(PROJECT, key, sys.stdin.buffer.read())
+    if not os.path.exists(slotenv.slot_dir(PROJECT, key)) and not os.path.islink(slotenv.slot_dir(PROJECT, key)):
+        return slotenv.create_from_branch(PROJECT, key, CANONICAL, branch or "main")
+    slotenv.write_meta(PROJECT, key)
+    return slotenv.slot_dir(PROJECT, key)
+
+
+def load_main(argv):
+    """rig-test-env load --slot X [--branch REF]: code into the slot (a bundle on stdin, or a branch), no suite run. For a
+    targeted check: load, then `rig-test-env run --slot X -- <the test files that matter>` (owner, 2026-10-07: run what the
+    change touches, not the whole project)."""
+    p = argparse.ArgumentParser(prog="rig-test-env load")
+    p.add_argument("--slot", required=True, dest="key")
+    p.add_argument("--branch")
+    a = p.parse_args(argv)
+    with slotenv.slot_lock(PROJECT, a.key, why="rig-test-env load"):
+        slot_dir = prepare_slot(a.key, a.branch, not a.branch)
+    print("rig-test-env: slot %s loaded at %s" % (a.key, slot_dir))
+    return 0
+
+
+def run(tier, key, branch, do_load, json_out):
+    t0 = time.time()
+    # The slot's lock is held for the whole run, loading included: it is what tells the collector this slot is in
+    # use, so no sweep (ours or the timer's) can delete it under the run.
+    with slotenv.slot_lock(PROJECT, key, why="rig-test-env %s" % tier):
+        # Cleanup never depends on the caller: every run first frees what the others left, then refuses to start
+        # on a disk too full to take it (a full root disk stops every room on this host).
+        slot_dir = prepare_slot(key, branch, do_load)
+
+        real_slot = os.path.realpath(slot_dir) if os.path.islink(slot_dir) else slot_dir
+        env = _cache_env(real_slot)
+        mode = "x" if tier == "all" else "s"
+        # The tier run behind `--load` is a suite run too, and it goes through the same gate as `run`: on 2026-10-07
+        # each agent's `--load` ran tier 1 and then its own full run, so "2 at a time" was really 4-6 suites.
+        memory_max = parse_size(_conf("RIG_TEST_MEMORY_MAX", DEFAULT_MEMORY_MAX))
+        gate = Gate()
+        gate.acquire("slot %s tier %s" % (key, tier), need_bytes=memory_max,
+                     wait=int(_conf("RIG_TEST_WAIT", str(DEFAULT_WAIT))),
+                     log=lambda msg: print(msg, file=sys.stderr, flush=True))
+        ticket = slotenv.heavy_acquire("rig-test-env:%s" % tier, mode=mode)
+        try:
+            args = [os.path.join(real_slot, "rig", "run-tests")]
+            if tier != "all":
+                args += ["--tier", tier]
+            timeout = int(_conf("RIG_TEST_TIMEOUT", str(DEFAULT_TIMEOUT)))
+            with tempfile.TemporaryFile() as out:
+                rc, state = run_confined(args, real_slot, env, out, memory_max, timeout,
+                                         unit="rig-test-%s-%d" % (re.sub(r"[^A-Za-z0-9]", "-", key), os.getpid()))
+                size = out.seek(0, os.SEEK_END)
+                out.seek(max(0, size - 6000))
+                tail = out.read().decode("utf-8", "replace")
+        finally:
+            slotenv.heavy_release(ticket)
+            gate.release()
+        slotenv.write_meta(PROJECT, key)       # the stamp the TTL and the cap read: a run just ended
+    dt = time.time() - t0
+    if state != "ok":
+        rc = RC_TIMEOUT if state == "timeout" else RC_MEMORY
+
+    result = {"tier": tier, "slot": slotenv.slot_name(PROJECT, key), "rc": rc, "seconds": round(dt, 1), "state": state}
+    if json_out:
+        import json
+        print(json.dumps(result))
+    else:
+        print(tail)
+        print("--- rig-test-env tier=%s: %s in %.1fs ---" % (tier, {"ok": "PASS" if rc == 0 else "FAIL", "timeout": "TIMEOUT",
+                                                                     "memory": "KILLED BY MEMORY CAP"}[state], dt))
+    return rc
+
+
+# --------------------------------------------------------------------------------------------------
+# `rig-test-env run`: the one way to run a suite in a slot. Three pytest runs of ~2.5 GB each plus a hung restic
+# filled LXC 109 (12 GB) on 2026-10-07: memory pressure for 3 hours, 58 processes in D state, the hypervisor at
+# load 127. "At most 2 at a time" had lived only in agent briefs; here the tool enforces it - a host-wide counting
+# semaphore (flock on N files, dropped by the kernel however the run ends), a memory admission check, a per-run
+# memory cap (an overrun is OOM-killed inside its own scope, not the container) and a wall-clock timeout that kills
+# the whole process tree.
+
+GATE_DIR = os.environ.get("RIG_TEST_GATE_DIR", "/run/rig-test-env")
+DEFAULT_MAX_PARALLEL = 2
+DEFAULT_MEMORY_MAX = "4G"          # a full tier 1 (pytest + git, node and restic children, no swap) died at 3G, 2026-10-07
+DEFAULT_TIMEOUT = 45 * 60
+DEFAULT_WAIT = 15 * 60
+DEFAULT_PYTEST_ARGS = ["tests", "-q", "-rf", "-p", "no:cacheprovider", "--ignore=tests/tier3"]
+RC_BUSY = 4         # the gate did not open in time: not a test failure
+RC_TIMEOUT = 124
+RC_MEMORY = 137
+
+
+def _conf(name, fallback):
+    try:
+        import rigconf
+        return rigconf.get(name, fallback)
+    except ImportError:             # a host without the shared reader: the environment only
+        return os.environ.get(name) or fallback
+
+
+def parse_size(text):
+    """`3G`, `512M`, `64k`, `1073741824` -> bytes. ValueError for anything else or for a size under 1 MiB."""
+    m = re.fullmatch(r"\s*(\d+)\s*([KMGT]?)(?:i?B)?\s*", str(text), re.I)
+    if not m:
+        raise ValueError("not a size: %r (use bytes, or a number with K, M or G)" % (text,))
+    n = int(m.group(1)) * {"": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}[m.group(2).upper()]
+    if n < 1024 ** 2:
+        raise ValueError("memory cap %r is under 1 MiB" % (text,))
+    return n
+
+
+def max_parallel():
+    try:
+        return max(1, int(_conf("RIG_TEST_MAX_PARALLEL", str(DEFAULT_MAX_PARALLEL))))
+    except ValueError:
+        return DEFAULT_MAX_PARALLEL
+
+
+def _fmt_bytes(n):
+    return "%.1fG" % (n / 1024 ** 3) if n >= 1024 ** 3 else "%dM" % (n // 1024 ** 2)
+
+
+def memory_available(cgroup_dir="/sys/fs/cgroup", meminfo="/proc/meminfo"):
+    """Bytes this container can still use: the smaller of MemAvailable and (cgroup memory.max - memory.current)."""
+    found = []
+    try:
+        for line in open(meminfo):
+            if line.startswith("MemAvailable:"):
+                found.append(int(line.split()[1]) * 1024)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        top = open(os.path.join(cgroup_dir, "memory.max")).read().strip()
+        if top.isdigit():
+            found.append(int(top) - int(open(os.path.join(cgroup_dir, "memory.current")).read().strip()))
+    except (OSError, ValueError):
+        pass
+    return min(found) if found else None            # None: unknown, so never a refusal
+
+
+class Gate:
+    """A counting semaphore over N flock'ed files. The kernel drops a flock when its holder dies, so no exit path
+    (a crash, a kill -9, a timeout) can leave a run slot taken. Each file also says who holds it, for the waiters."""
+
+    def __init__(self, directory=None, n=None):
+        self.dir = directory or GATE_DIR
+        self.n = n or max_parallel()
+        self.fd = None
+
+    def _path(self, i):
+        return os.path.join(self.dir, "run-%d.lock" % i)
+
+    def try_acquire(self, who):
+        os.makedirs(self.dir, mode=0o755, exist_ok=True)
+        for i in range(self.n):
+            fd = os.open(self._path(i), os.O_CREAT | os.O_RDWR, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                os.close(fd)
+                continue
+            os.ftruncate(fd, 0)
+            os.write(fd, json.dumps({"who": who, "pid": os.getpid(), "start": int(time.time())}).encode())
+            self.fd = fd
+            return True
+        return False
+
+    def holders(self):
+        out = []
+        for i in range(self.n):
+            try:
+                text = open(self._path(i)).read()
+                probe = os.open(self._path(i), os.O_RDONLY)
+            except OSError:
+                continue
+            try:
+                fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)      # got it: nobody holds this one (closing drops it)
+                continue
+            except OSError:
+                pass
+            finally:
+                os.close(probe)
+            try:
+                out.append(json.loads(text))
+            except ValueError:
+                out.append({"who": "?", "start": time.time()})
+        return out
+
+    def describe_holders(self):
+        now = time.time()
+        got = ["%s (started %ds ago)" % (h.get("who", "?"), now - h.get("start", now)) for h in self.holders()]
+        return ", ".join(got) or "nobody visible"
+
+    def release(self):
+        if self.fd is not None:
+            try:
+                os.ftruncate(self.fd, 0)
+            except OSError:
+                pass
+            os.close(self.fd)               # closing drops the flock
+            self.fd = None
+
+    def acquire(self, who, need_bytes=0, wait=DEFAULT_WAIT, poll=2.0, log=None, available=None, sleep=time.sleep):
+        """Take a run slot AND see `need_bytes` free. Waits up to `wait` seconds; TimeoutError names the holders."""
+        log = log or (lambda msg: None)
+        deadline = time.time() + wait
+        told = 0
+        while True:
+            if self.try_acquire(who):
+                free = (available or memory_available)() if need_bytes else None
+                if free is None or free >= need_bytes:
+                    return
+                self.release()                      # the memory is not there: do not sit on a run slot meanwhile
+                why = "only %s of memory free, a run is capped at %s" % (_fmt_bytes(free), _fmt_bytes(need_bytes))
+            else:
+                why = "all %d run slots busy: %s" % (self.n, self.describe_holders())
+            if time.time() >= deadline:
+                raise TimeoutError("not started after waiting %ds: %s" % (wait, why))
+            if time.time() - told >= 30:
+                log("rig-test-env: waiting - %s" % why)
+                told = time.time()
+            sleep(poll)
+
+
+def _systemd_ok():
+    return bool(shutil.which("systemd-run")) and os.path.isdir("/run/systemd/system") and not os.environ.get("RIG_TEST_ENV_NO_SYSTEMD")
+
+
+def _tree_rss(pgid):
+    """Resident bytes of every process in a process group (the no-systemd fallback's memory watch)."""
+    total = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            stat = open("/proc/%s/stat" % pid).read()
+            fields = stat[stat.rindex(")") + 2:].split()
+            if int(fields[2]) == pgid:
+                total += int(fields[21]) * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, ValueError, IndexError):
+            continue
+    return total
+
+
+def _kill_tree(proc, unit):
+    if _systemd_ok():
+        subprocess.run(["systemctl", "kill", "--kill-whom=all", "--signal=SIGKILL", unit + ".scope"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)         # the group too: whatever the scope did not hold
+    except OSError:
+        pass
+
+
+def run_confined(argv, cwd, env, out, memory_max, timeout, unit="rig-test-run"):
+    """Run argv, stdout+stderr to `out`, held to `memory_max` bytes and `timeout` seconds, the whole process tree
+    included. Returns (returncode, "ok" | "timeout" | "memory").
+
+    With systemd: a transient scope (MemoryMax, MemorySwapMax=0 - an overrun is OOM-killed inside the scope) and
+    `systemctl kill` of the scope on timeout. Without it: a process group of its own, whose resident memory is polled
+    and which is killed whole with killpg - the same two limits, without a kernel cgroup."""
+    if _systemd_ok():
+        cmd = ["systemd-run", "--scope", "--quiet", "--collect", "--unit", unit, "-p", "MemoryMax=%d" % memory_max,
+               "-p", "MemorySwapMax=0", "-p", "OOMPolicy=kill", "--"] + list(argv)
+    else:
+        cmd = list(argv)
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                            start_new_session=True)
+    deadline = time.time() + timeout
+    state = "ok"
+    while proc.poll() is None:
+        if time.time() >= deadline:
+            state = "timeout"
+        elif not _systemd_ok() and _tree_rss(proc.pid) > memory_max:
+            state = "memory"
+        if state != "ok":
+            _kill_tree(proc, unit)
+            break
+        time.sleep(0.2)
+    rc = proc.wait()
+    if state == "ok" and rc in (-9, 137):          # a SIGKILL nobody here sent: the kernel's OOM killer, in the scope
+        state = "memory"
+    return rc, state
+
+
+def run_suite(key, pytest_args, memory_max, timeout, wait, log=None):
+    log = log or (lambda msg: print(msg, file=sys.stderr, flush=True))
+    slot_dir = slotenv.slot_dir(PROJECT, key)
+    if not os.path.isdir(slot_dir):
+        raise RuntimeError("no slot %r: load code first (`rig-test-env 1 --slot %s --load`)" % (key, key))
+    gate = Gate()
+    gate.acquire("slot %s" % key, need_bytes=memory_max, wait=wait, log=log)
+    t0 = time.time()
+    try:
+        real_slot = os.path.realpath(slot_dir)
+        with slotenv.slot_lock(PROJECT, key, why="rig-test-env run"):
+            env = _cache_env(real_slot)
+            argv = [env.get("UV_BIN") or "uv", "run", "--with", "pytest", "--with", "pyyaml", "--with", "requests", "--",
+                    "python", "-m", "pytest"] + (pytest_args or DEFAULT_PYTEST_ARGS)
+            with tempfile.TemporaryFile() as out:
+                rc, state = run_confined(argv, real_slot, env, out, memory_max, timeout,
+                                         unit="rig-test-%s-%d" % (re.sub(r"[^A-Za-z0-9]", "-", key), os.getpid()))
+                size = out.seek(0, os.SEEK_END)
+                out.seek(max(0, size - 6000))
+                tail = out.read().decode("utf-8", "replace")
+            slotenv.write_meta(PROJECT, key)
+    finally:
+        gate.release()
+    verdict = {"ok": "PASSED" if rc == 0 else "FAILED", "timeout": "TIMEOUT after %ds, process tree killed" % timeout,
+               "memory": "KILLED BY MEMORY CAP (%s, no swap)" % _fmt_bytes(memory_max)}[state]
+    print(tail)
+    print("--- rig-test-env run slot=%s: %s (rc=%s) in %.1fs ---" % (key, verdict, rc, time.time() - t0))
+    return {"ok": max(rc, 0) or (1 if rc else 0), "timeout": RC_TIMEOUT, "memory": RC_MEMORY}[state]
+
+
+def run_main(argv):
+    """rig-test-env run --slot X [--timeout SECONDS] [--memory-max SIZE] [--wait SECONDS] -- <pytest args>"""
+    argv = list(argv)
+    rest = []
+    if "--" in argv:
+        i = argv.index("--")
+        argv, rest = argv[:i], argv[i + 1:]
+    p = argparse.ArgumentParser(prog="rig-test-env run")
+    p.add_argument("--slot", required=True, dest="key")
+    p.add_argument("--timeout", type=int, default=int(_conf("RIG_TEST_TIMEOUT", str(DEFAULT_TIMEOUT))))
+    p.add_argument("--memory-max", default=_conf("RIG_TEST_MEMORY_MAX", DEFAULT_MEMORY_MAX))
+    p.add_argument("--wait", type=int, default=DEFAULT_WAIT)
+    a = p.parse_args(argv)
+    try:
+        memory_max = parse_size(a.memory_max)
+        if a.timeout < 1:
+            raise ValueError("--timeout must be at least 1 second")
+    except ValueError as exc:
+        print("rig-test-env run: %s" % exc, file=sys.stderr)
+        return 2
+    try:
+        return run_suite(a.key, rest, memory_max, a.timeout, a.wait)
+    except TimeoutError as exc:                 # the gate (or the slot lock) stayed shut: nothing was started
+        print("rig-test-env run: %s" % exc, file=sys.stderr)
+        return RC_BUSY
+    except RuntimeError as exc:
+        print("rig-test-env run: %s" % exc, file=sys.stderr)
+        return 3
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "run":
+        sys.exit(run_main(args[1:]))
+    if args and args[0] == "load":
+        sys.exit(load_main(args[1:]))
+    if args and args[0] in slotenv.LIFECYCLE_VERBS:
+        # rig-test-env status | reset --slot K [--full] | remove --slot K | gc [--days N] | usage | reset --all --yes
+        sys.exit(slotenv.lifecycle_main(["rig-test-env"] + args, default_project=PROJECT))
+    p = argparse.ArgumentParser(prog="rig-test-env")
+    p.add_argument("tier", choices=["1", "1b", "2", "3", "4", "all"])
+    p.add_argument("--slot", required=True, dest="key")
+    p.add_argument("--branch")
+    p.add_argument("--load", action="store_true")
+    p.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+    try:
+        sys.exit(run(a.tier, a.key, a.branch, a.load, a.json))
+    except (RuntimeError, TimeoutError) as exc:      # a refused start (disk too full, slot busy), not a crash
+        print("rig-test-env: %s" % exc, file=sys.stderr)
+        sys.exit(3)
+
+
+if __name__ == "__main__":
+    main()

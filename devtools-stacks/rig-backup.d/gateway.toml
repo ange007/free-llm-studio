@@ -1,0 +1,126 @@
+# The model gateway (LXC 104): LiteLLM, its database and everything the rig learned about each provider.
+# Restore order (docs/research/2026-10-05-backup-design-review.md section 6, and the gateway drill):
+#   1. install the RECORDED LiteLLM release (versions.txt in this snapshot; install.sh --rebuild with LITELLM_VERSION set)
+#   2. apply its local patches (litellm-local-fixes)
+#   3. create the Postgres role (the roles dump)
+#   4. load the database dump into a fresh database, before the first start
+#   5. start and run the checks
+# `rig-backup restore gateway --in-place --yes` does 2 to 5 in that order; step 1 is the reinstall it follows.
+schema = 1
+component = "gateway"
+description = "LiteLLM gateway: learned limits, provider state, sign-ins, keys, virtual keys and spend aggregates"
+versions = [
+  ["/root/.local/share/uv/tools/litellm/bin/python", "-c", "import importlib.metadata as m; print('litellm', m.version('litellm'))"],
+  ["/usr/local/bin/uv", "tool", "list", "--show-with"],
+]
+
+[[path]]
+path = "/etc/litellm"
+exclude = ["*.bak*", "*.proposed", "*.corrupt*", "*-prev", "cache", "__pycache__", ".git", ".git.corrupt*", "*.py",
+           ".env", ".env.*", "provider-request.key", "room-keys.token", "rig-api-token", "opencode-session"]
+
+[[path]]
+path = "/etc/litellm"                   # the keys: .env holds the master key and the provider keys
+include = [".env", "provider-request.key", "room-keys.token", "rig-api-token", "opencode-session"]
+class = "secret"
+
+[[path]]
+path = "/root/.config/litellm"          # Copilot and ChatGPT sign-ins: restoring them saves the owner a device-flow login
+class = "secret"
+
+[[path]]
+path = "/var/lib/litellm-signin"
+class = "secret"
+
+[[path]]
+path = "/root/.local/share/uv/tools/litellm/uv-receipt.toml"
+
+[[path]]
+path = "/var/lib/litellm"
+[[path]]
+path = "/var/lib/litellm-reload"
+[[path]]
+path = "/var/lib/litellm-unpin"
+[[path]]
+path = "/var/lib/model-health"
+[[path]]
+path = "/var/lib/model-prune"
+[[path]]
+path = "/var/lib/model-refusals"
+[[path]]
+path = "/var/lib/model-repair"
+[[path]]
+path = "/var/lib/model-watch"
+[[path]]
+path = "/var/lib/provider-requests"
+[[path]]
+path = "/var/lib/rig"
+[[path]]
+path = "/var/lib/rig-check"
+[[path]]
+path = "/var/lib/rig-host-memory"
+[[path]]
+path = "/var/lib/rig-stale-holds"
+[[path]]
+path = "/var/lib/rig-unit-failed"
+
+[[path]]
+path = "/etc/default"
+include = ["litellm-engine-watch", "litellm-memory-watch", "ollama-remote"]
+depth = 1
+
+[[path]]
+path = "/etc/rig.conf"
+[[path]]
+path = "/etc/systemd/system"            # ollama-remote.socket, litellm-snapshot, model-bench-refresh and the failure drop-ins live nowhere else
+exclude = ["*.bak*", "*.new"]
+
+[[dump]]
+name = "litellm-db"
+kind = "postgres"
+database = "litellm"
+owner = "litellm"
+via = "local"
+format = "plain"
+# Rows of these are accounting history or regenerate (561 MB, 19 MB and 11 MB of 595 MB); the daily spend aggregates,
+# virtual keys, teams and budgets stay. The tool quotes the names (an unquoted mixed-case pattern matches nothing).
+exclude_table_data = ["LiteLLM_SpendLogs", "LiteLLM_SpendLogToolIndex", "LiteLLM_HealthCheckTable"]
+
+[[dump]]
+name = "litellm-roles"                  # the role litellm and its password hash: pg_dump carries neither
+kind = "postgres"
+globals = true
+via = "local"
+class = "secret"
+
+[[ignore]]
+path = "/root/.cache"
+reason = "uv, huggingface and prisma caches: re-downloaded"
+[[ignore]]
+path = "/root/.local/share/uv/tools/litellm/lib"
+reason = "the install itself (240 MB): reinstalled at the recorded version; only uv-receipt.toml is kept"
+[[ignore]]
+path = "/opt/free-llm-ratings"
+reason = "a Python venv, rebuilt by its installer"
+[[ignore]]
+path = "/var/backups/rig-update"
+reason = "pre-update dumps on the same disk, a copy of what this component keeps"
+[[ignore]]
+path = "/var/lib/rig-backup"
+reason = "this tool's own staging, cache and records"
+
+[restore]
+stop = [["systemctl", "stop", "litellm"]]
+before = [["/usr/local/bin/litellm-local-fixes"]]
+start = [["systemctl", "start", "litellm"]]
+# the drill's three proofs: alive, ready, and the model list the proxy serves is not empty (the key is read from the restored .env by the
+# program itself: it is never in an argument list)
+check = [
+  ["curl", "-fsS", "http://127.0.0.1:4000/health/liveliness"],
+  ["curl", "-fsS", "http://127.0.0.1:4000/health/readiness"],
+  ["python3", "-c", 'import json,re,sys,urllib.request as u;k=re.search(r"(?m)^LITELLM_MASTER_KEY=(\S+)",open("/etc/litellm/.env").read()).group(1).strip(chr(34)+chr(39));n=len(json.load(u.urlopen(u.Request("http://127.0.0.1:4000/v1/models",headers={"Authorization":"Bearer "+k}),timeout=30))["data"]);print(n,"model groups",file=sys.stderr);sys.exit(0 if n else 1)'],
+]
+note = [
+  "Install the LiteLLM release named in versions.txt BEFORE restoring (install.sh --rebuild with LITELLM_VERSION set), or the dump hits the migration-ledger trap in SETUP-NEW-RIG.md.",
+  "The restore applies litellm-local-fixes, loads the roles dump, then the database dump, then starts litellm.",
+]

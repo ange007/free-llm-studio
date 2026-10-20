@@ -1,0 +1,9 @@
+[Unit]
+Description=Close older attempts of a task that a newer attempt replaced and that sit idle; take down the previews of rooms that are over
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/room-superseded-close --apply
+# The preview stacks of rooms that are over (deleted, merged, parked, superseded, answered): same hourly pass.
+ExecStartPost=-/usr/local/bin/room-preview-gc --apply
+TimeoutStartSec=600

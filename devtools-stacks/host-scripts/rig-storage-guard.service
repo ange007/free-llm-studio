@@ -1,0 +1,8 @@
+[Unit]
+Description=Warn before the thin pool, serv1 or a guest's own disk fills (docs/TASKS/done/rig-host-2026-09-30-backups-failed-for-two-days-and-nobody-saw.md)
+OnFailure=rig-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-storage-guard --quiet
+TimeoutStartSec=120

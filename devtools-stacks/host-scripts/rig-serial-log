@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Keep the serial console of a guest in a file on the hypervisor, so the next unexplained reset leaves a trace.
+
+WHY THIS EXISTS
+---------------
+rig-host-2026-10-11-vm-105-reset-itself-and-left-no-trace: VM 105 has `serial0: socket` and its kernel already
+prints to ttyS0 (console=ttyS0,115200), but nothing read the socket, so a reset that cut the guest journal
+mid-sentence left nothing anywhere. QEMU serves /run/qemu-server/<id>.serial0 as a unix socket; this program is
+its reader. It needs no VM restart and no change inside the guest.
+
+WHAT IT DOES
+  connects to the socket, prefixes each line with a UTC time, appends to LOGDIR/vm<id>.log (default
+  /var/log/rig-serial), flushes every line (a reset is the moment the last line matters), rotates at
+  MAX_BYTES (default 5 MB) keeping KEEP (4) old files, and reconnects forever: the socket disappears when the
+  VM stops and returns when it starts. A reboot of the guest shows as the firmware/kernel banner in the log;
+  a VM start or stop is marked with a "--- serial closed/opened ---" line, so a reset with no banner and no
+  "closed" line is itself evidence (the guest went away without the VM stopping).
+
+ONE READER ONLY: QEMU's serial socket takes one client at a time. While this runs, `qm terminal <id>` is
+refused. Stop the unit (`systemctl stop rig-serial-log@<id>`) to use the console by hand, start it after.
+
+    rig-serial-log <vmid> [--logdir DIR] [--sock PATH]
+"""
+import argparse
+import os
+import socket
+import sys
+import time
+
+MAX_BYTES = 5 * 1024 * 1024
+KEEP = 4
+
+
+def stamp(now=None):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now if now is not None else time.time()))
+
+
+def rotate(path, keep=KEEP):
+    for i in range(keep, 0, -1):
+        src = path if i == 1 else "%s.%d" % (path, i - 1)
+        if os.path.exists(src):
+            os.replace(src, "%s.%d" % (path, i))
+
+
+def format_lines(buf, data, now=None):
+    """(timestamped complete lines, the unfinished tail). Serial output is CRLF; bare CR and NUL are dropped."""
+    buf += data.replace(b"\x00", b"").replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    *lines, tail = buf.split(b"\n")
+    ts = stamp(now).encode()
+    return [ts + b" " + line + b"\n" for line in lines if line.strip()], tail
+
+
+class Sink:
+    def __init__(self, path, max_bytes=MAX_BYTES, keep=KEEP):
+        self.path, self.max_bytes, self.keep = path, max_bytes, keep
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.fh = open(path, "ab", buffering=0)
+
+    def write(self, chunk):
+        if self.fh.tell() + len(chunk) > self.max_bytes:
+            self.fh.close()
+            rotate(self.path, self.keep)
+            self.fh = open(self.path, "ab", buffering=0)
+        self.fh.write(chunk)
+
+    def mark(self, text):
+        self.write(("%s --- %s ---\n" % (stamp(), text)).encode())
+
+
+def pump(sock_path, sink):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect(sock_path)
+        sink.mark("serial opened")
+        tail = b""
+        while True:
+            data = s.recv(4096)
+            if not data:
+                break
+            lines, tail = format_lines(tail, data)
+            for line in lines:
+                sink.write(line)
+        if tail.strip():
+            sink.write(stamp().encode() + b" " + tail + b"\n")
+        sink.mark("serial closed")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("vmid")
+    ap.add_argument("--logdir", default="/var/log/rig-serial")
+    ap.add_argument("--sock", default="")
+    args = ap.parse_args(argv)
+    sock_path = args.sock or "/run/qemu-server/%s.serial0" % args.vmid
+    sink = Sink(os.path.join(args.logdir, "vm%s.log" % args.vmid))
+    while True:
+        try:
+            pump(sock_path, sink)
+        except (FileNotFoundError, ConnectionRefusedError):
+            pass                      # the VM is not running (or another reader holds the socket): wait
+        except OSError as exc:
+            print("serial %s: %s" % (sock_path, exc), file=sys.stderr, flush=True)
+        time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()

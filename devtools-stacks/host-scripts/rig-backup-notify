@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Tell a human when the nightly rig backup job failed, or went quiet. Say nothing when it worked.
+
+WHY THIS EXISTS
+----------------
+rig-host-2026-09-23-nothing-on-the-hypervisor-is-backed-up: serv1 had no scheduled vzdump job at all, and
+the owner believed one existed. Once a job exists (the nightly `pvesh create /cluster/backup` job this
+ships beside), the same mistake can recur in a quieter way: the job silently stops firing (pvescheduler
+disabled, storage full, a guest hung) and nobody notices until the disk that was supposed to be protected
+is the one that fails. This script is the two ways that gets said out loud, both reusing the one channel
+every host-resident guard on serv1 already uses (see rig-notify-unit-failed): `pct exec 104 --
+/usr/local/bin/rig-notify`, falling back to serv1's own local rig-notify (recorded in the panel as host
+`hypervisor`, no Telegram leg configured there) if CT 104 cannot be reached.
+
+TWO CALLING CONVENTIONS
+-------------------------
+1. As the job's vzdump `--script` hook. vzdump calls it once per phase (see `man vzdump`,
+   vzdump-hook-script.pl): job-level phases (`job-init`, `job-start`, `job-end`, `job-abort`) get just the
+   phase name; per-guest phases (`backup-start`, `backup-end`, `backup-abort`, `log-end`, `pre-stop`,
+   `pre-restart`, `post-restart`) also get `mode` and `vmid`. Only `job-abort` and `backup-abort` notify -
+   every other phase, including the successful ones, is a silent no-op on purpose ("do not send a notice
+   on success").
+
+2. `--check-stale`: the belt-and-braces half, run from its own systemd timer
+   (rig-backup-stale-check.timer, every 12h) independently of whether the vzdump job itself ever runs at
+   all - a disabled pvescheduler, a job deleted by accident, or `/etc/pve/jobs.cfg` corruption would
+   never reach the hook above. Looks at the newest archive per vmid already on disk (`vzdump-*-<vmid>-*.
+   tar*` in --dump-dir) and notifies once, in a single message, naming every guest whose newest archive
+   is older than --max-age-hours (default 26 - rig-host-2026-09-30-backups-failed-for-two-days-and-
+   nobody-saw's own acceptance: one missed 03:30 run plus a morning's slack, not a whole second day) or
+   missing outright. Says nothing when every guest is fresh.
+
+    rig-backup-notify <phase> [mode] [vmid]              # vzdump hook, see above
+    rig-backup-notify --check-stale [--vmids 104,109,110,105] [--max-age-hours 26]
+                       [--dump-dir /var/lib/vz/dump] [--quiet]
+
+Exit codes (both forms): 0 nothing to say or said it; 1 (--check-stale only) something was stale/missing
+and a notification was attempted.
+"""
+import argparse
+import glob
+import os
+import socket
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import rigguests  # noqa: E402
+
+RIG_NOTIFY = "/usr/local/bin/rig-notify"
+GATEWAY_CT = rigguests.guest("gateway")
+SOURCE = "rig-backup-notify"
+VZDUMP_LOG_DIR = "/var/log/vzdump"
+# Where the nightly job's archives land: the `backup` storage (/mnt/backup/dump) since 2026-09-30, and the old
+# `local` one. The check used to look only at the second, which is empty, so it reported every guest as having
+# no backup while 06:36 archives sat in the first (2026-10-11): a failed unit that was a bug, not a stale backup.
+DUMP_DIRS = "/mnt/backup/dump,/var/lib/vz/dump"
+
+
+def notify(text, kind):
+    """CT 104 first (records the notice as host `hypervisor`, has the Telegram token); serv1's own
+    rig-notify (notices file only, no Telegram here) if that fails - same fallback as
+    rig-notify-unit-failed, the pattern every host-resident guard on serv1 already uses."""
+    try:
+        rc = subprocess.call(["timeout", "60", "pct", "exec", GATEWAY_CT, "--",
+                               RIG_NOTIFY, "--severity", "critical", "--kind", kind, "--source", SOURCE, text])
+    except OSError:
+        rc = 127
+    if rc in (0, 3):          # 3: recorded in CT 104, its Telegram leg itself failed - still recorded
+        return rc
+    if not os.path.exists(RIG_NOTIFY):
+        return rc
+    try:
+        return subprocess.call([RIG_NOTIFY, "--severity", "critical", "--kind", kind, "--source", SOURCE,
+                                 text + " [recorded on the hypervisor: CT 104 rig-notify exited %d]" % rc])
+    except OSError:
+        return rc
+
+
+def guest_log_tail(vmid, max_len=200):
+    """The vzdump per-guest log's own last word on why - an ERROR: line if there is one, else its last
+    non-empty line. vzdump overwrites lxc-<vmid>.log / qemu-<vmid>.log on every run (one file per guest,
+    confirmed live on serv1), so this always reads THIS run's log, never a stale one from days ago.
+    "" (never an exception) when neither file exists or has content - a notice missing its detail must
+    never look like this function failing."""
+    for kind in ("lxc", "qemu"):
+        path = os.path.join(VZDUMP_LOG_DIR, "%s-%s.log" % (kind, vmid))
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                lines = [line.strip() for line in handle.read().splitlines() if line.strip()]
+        except OSError:
+            continue
+        if not lines:
+            continue
+        for line in reversed(lines):
+            if "ERROR" in line.upper():
+                return line[:max_len]
+        return lines[-1][:max_len]
+    return ""
+
+
+def hook(argv):
+    phase = argv[0] if argv else ""
+    host = socket.gethostname()
+    if phase == "backup-abort":
+        mode = argv[1] if len(argv) > 1 else "?"
+        vmid = argv[2] if len(argv) > 2 else "?"
+        text = "nightly rig backup: guest %s FAILED (mode %s) on %s" % (vmid, mode, host)
+        detail = guest_log_tail(vmid)
+        if detail:
+            text += ": %s" % detail
+        notify(text, "backup:" + vmid)
+        return 0
+    if phase == "job-abort":
+        notify("nightly rig backup: the job on %s aborted before every guest finished" % host, "backup:job")
+        return 0
+    # job-init, job-start, job-end, backup-start, backup-end, log-end, pre-stop, pre-restart,
+    # post-restart: routine or successful - nothing to say.
+    return 0
+
+
+def newest_backup(dump_dir, vmid):
+    dirs = [d.strip() for d in str(dump_dir).split(",") if d.strip()]
+    matches = [p for d in dirs for p in glob.glob(os.path.join(d, "vzdump-*-%s-*" % vmid))
+               if p.endswith((".tar", ".tar.gz", ".tar.lzo", ".tar.zst", ".vma", ".vma.gz", ".vma.lzo",
+                              ".vma.zst"))]
+    return max(matches, key=os.path.getmtime) if matches else None
+
+
+def check_stale(argv):
+    ap = argparse.ArgumentParser(prog="rig-backup-notify --check-stale")
+    ap.add_argument("--vmids", default=rigguests.guests("gateway", "devtools", "local-model", "apphost"))
+    ap.add_argument("--max-age-hours", type=float, default=26.0)
+    ap.add_argument("--dump-dir", default=DUMP_DIRS,
+                    help="comma-separated directories the backup storages write to; the newest archive of a guest "
+                         "in any of them counts")
+    ap.add_argument("--quiet", action="store_true")
+    opts = ap.parse_args(argv)
+    now = time.time()
+    stale = []
+    for vmid in [v.strip() for v in opts.vmids.split(",") if v.strip()]:
+        archive = newest_backup(opts.dump_dir, vmid)
+        if archive is None:
+            stale.append("%s: no backup found" % vmid)
+            continue
+        age_h = (now - os.path.getmtime(archive)) / 3600.0
+        if age_h > opts.max_age_hours:
+            stale.append("%s: newest is %.1fh old (%s)" % (vmid, age_h, os.path.basename(archive)))
+    if not stale:
+        if not opts.quiet:
+            print("rig-backup-notify --check-stale: every guest has a backup under %gh old"
+                  % opts.max_age_hours)
+        return 0
+    text = ("nightly rig backup: no archive under %gh old for: %s"
+            % (opts.max_age_hours, "; ".join(stale)))
+    notify(text, "backup-stale")
+    if not opts.quiet:
+        print(text)
+    return 1
+
+
+def main():
+    argv = sys.argv[1:]
+    if argv and argv[0] == "--check-stale":
+        return check_stale(argv[1:])
+    return hook(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

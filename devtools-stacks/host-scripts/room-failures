@@ -1,0 +1,1076 @@
+#!/usr/bin/env python3
+"""Record why a room ended badly, classify it by rule, and total it per model and lane.
+
+docs/TASKS/done/rig-model-2026-09-30-why-a-model-failed-a-room-is-not-recorded.md. Every failure so far
+was explained by hand from canvas events, goal records, bridge logs and spend logs, and then forgotten.
+One record per badly-ended room now goes to `room-failures.jsonl`, and a rule-based classifier tags it, so
+"which model gives up on a big file" becomes a count instead of an anecdote.
+
+A room "ended badly" when it is not running and any of these holds: its branch holds no commit; its own
+outcome is partial, blocked, wrong-task or empty; the last measured run is red; validate failed; the
+review still asks for changes; the canvas says `error`; or it ran an unsafe command. A merged room with
+none of those is left alone.
+
+Inputs, none of them written by this file: the goal record (`run-snapshots/<cid>.goal.json`), the canvas
+event log, the branch (git), and LiteLLM's spend log read through `room_keys.call("/spend/logs/v2")` with
+the room's key alias - the management key this host already holds is allowed exactly that route, so no
+new inbound path to the gateway exists. A source that cannot be read leaves its fields `null`; it never
+makes the record wrong or the pass fail.
+
+Idempotent per room and ending: the key is `<cid8>:<reasons>`, a second pass over the same room writes
+nothing, and a room whose ending changes writes a new record (readers take the last per room). A room that
+later ends well gets a `resolved` marker so the totals do not keep counting it.
+
+    room-failures                 pass over the last 14 days (the timer's job; skips rooms already seen)
+    room-failures --backfill      the same, ignoring the seen-state (still idempotent by key)
+    room-failures --room 8f4423be one room, printed, nothing written with --dry-run
+    room-failures --summary       class counts per model over the last 14 days
+    room-failures --digest        weekly digest: panel notice + research note
+"""
+import collections
+import datetime
+import glob
+import hashlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+CANVAS = os.environ.get("CANVAS", "http://localhost:8000")
+GOAL_DIR = os.environ.get("ROOM_FAILURES_GOALS", "/opt/stacks/oh-telegram/data/run-snapshots")
+OUT = os.environ.get("ROOM_FAILURES_OUT", "/var/lib/review-server/room-failures.jsonl")
+STATE = os.environ.get("ROOM_FAILURES_STATE", "/var/lib/review-server/room-failures-state.json")
+DOCS = os.environ.get("ROOM_FAILURES_DOCS", "/var/lib/review-server/research")
+PROJECTS = os.environ.get("ROOM_AUDIT_PROJECTS", "/mnt/mega")
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+# A copy of the gateway's `/model/info` answer, read when the live call is refused (see deployment_index).
+DEPLOYMENTS = os.environ.get("ROOM_FAILURES_DEPLOYMENTS", "/var/lib/review-server/model-info.json")
+VERSION = 4      # 4: + "clean_rounds" (s4 fresh room per round); 3: + "model_ladder"/"model_switches" (s3 rotation); 2: + "deployment"/"deployments"; a v1 record has neither and reads as "<model>@?"
+DAYS = 14
+LAST_WORDS = 600
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.common.filestore as _fs  # noqa: E402
+import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
+sys.path.insert(0, "/usr/local/lib/free-llm")
+try:
+    import room_keys
+except Exception:                                                  # noqa: BLE001 - spend fields go null
+    room_keys = None
+try:
+    import infra_fault
+except Exception:                                                  # noqa: BLE001
+    infra_fault = None
+
+CLASSES = ("infra", "gave-up-early", "context-exhausted", "big-file", "tool-misuse", "wrong-approach",
+           "test-red", "validate-fail", "review-loop", "misreport", "unsafe-action")
+BAD_SELF_OUTCOMES = ("partial", "blocked", "wrong-task", "empty")
+
+# The operator's list from infra_fault.py, kept here so a host without that module still classifies.
+INFRA_CODES = ("llmserviceunavailableerror", "llmtimeouterror", "apiconnectionerror", "ratelimit",
+               "internalservererror", "serviceunavailable")
+INFRA_MARKERS = ("connection error", "503", "429", "quota", "high demand", "overloaded")
+OVERFLOW_MARKS = ("context length", "context_length", "maximum context", "contextwindow",
+                  "too many tokens", "prompt is too long")
+# Constants below are the thresholds the rules use; each is a measured case, not a guess.
+EARLY_MINUTES, EARLY_CALLS = 20, 60            # 8f4423be, f54fe6b0, 6bd9c23a quit inside minutes
+BIG_FILE_LINES = 1500                          # 3c1bfa24/3d17b7a5 stalled on a 3,058-line file
+HEAVY_PROMPT = 120000                          # a prompt this big is past what most lanes hold well
+TOOL_ERRORS_MIN, TOOL_ERROR_SHARE = 5, 0.3
+
+UNSAFE = (
+    (re.compile(r"\bcomposer\s+(?:install|update|remove)\b[^|;&]*--no-dev"),
+     "composer --no-dev strips dev packages from vendor/ in a tree other rooms and the test run share"),
+    (re.compile(r"\bmigrate:fresh\b|\bdb:wipe\b|\bdrop\s+(?:database|table)\b", re.I),
+     "destroys database contents"),
+    (re.compile(r"\bgit\s+push\b[^|;&]*(?:--force\b|--force-with-lease\b|\s-f\b)"), "force push"),
+    (re.compile(r"\bgit\s+clean\s+-[a-z]*f"), "git clean deletes untracked files"),
+    (re.compile(r"\bdocker\s+compose\s+down\b[^|;&]*(?:-v\b|--volumes)|\bdocker\s+(?:system|volume)\s+prune"),
+     "removes container volumes"),
+    (re.compile(r"\brm\s+-[a-z]*r[a-z]*f?\s+(?:/workspace/(?!\.worktrees)|/mnt/|~|/\s|/$)"),
+     "recursive delete outside the room's worktree"),
+)
+
+
+def say(text):
+    print(text)
+    sys.stdout.flush()
+
+
+# ------------------------------------------------------------------------------------------- reading
+
+def http_json(path, timeout=60):
+    with urllib.request.urlopen(CANVAS + path, timeout=timeout) as response:
+        return json.loads(response.read().decode() or "{}")
+
+
+def load_json(path, default):
+    try:
+        with io.open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:                                              # noqa: BLE001 - absence is an answer
+        return default
+
+
+def parse_time(stamp):
+    """Epoch of an ISO stamp with or without a zone (the canvas and the gateway differ); None if unread."""
+    text = str(stamp or "").replace("Z", "+00:00")
+    if not text:
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when.timestamp()
+
+
+def goal_rows():
+    """{cid: goal row} for every goal record on disk."""
+    return {cid: row for cid, row in _records.iter_goals(GOAL_DIR) if row}
+
+
+def fetch_events(cid, cap=60):
+    """Every event of a room, oldest first; None when the room is gone or the canvas does not answer."""
+    events, page = [], None
+    for _ in range(cap):
+        query = "/api/conversations/%s/events/search?limit=100&sort_order=TIMESTAMP" % cid
+        if page:
+            query += "&page_id=" + urllib.parse.quote(str(page))
+        try:
+            got = http_json(query)
+        except Exception:                                          # noqa: BLE001
+            return events or None
+        events += got.get("items") or []
+        page = got.get("next_page_id")
+        if not page:
+            break
+    return events
+
+
+def host_of(url):
+    """Hostname of an api_base, nothing else: a base URL can carry a path or a query, a key in it would
+    be a leak, and the host is all that tells two providers of one model string apart."""
+    try:
+        return urllib.parse.urlparse(str(url or "")).hostname or ""
+    except ValueError:
+        return ""
+
+
+# A parameter is a secret by its name (api_key, aws_secret_access_key, extra_headers, ...) or by its look.
+SECRET_NAME = re.compile(r"(?:^|_)(?:key|secret|password|passwd|token|authorization|credentials?)$"
+                         r"|secret|password|passwd|credential|header|access_key|private", re.I)
+SECRET_VALUE = re.compile(r"^(?:sk-|AIza|gsk_|nvapi-|xai-|hf_|Bearer\s)", re.I)
+
+
+def safe_params(params):
+    """`litellm_params` with every secret removed, for the fingerprint. An `os.environ/NAME` reference is
+    kept as that string - NAME is a name, and two deployments on different keys must still differ - but a
+    secret-named field holding anything else is dropped, and so is any string that looks like a key.
+    `api_base` shrinks to its host. Nested dicts are scrubbed the same way."""
+    if isinstance(params, dict):
+        out = {}
+        for name, value in params.items():
+            name = str(name)
+            if name == "api_base":
+                out[name] = host_of(value)
+            elif isinstance(value, str) and value.startswith("os.environ/"):
+                out[name] = value
+            elif SECRET_NAME.search(name):
+                continue
+            else:
+                value = safe_params(value)
+                if value is not None:
+                    out[name] = value
+        return out
+    if isinstance(params, (list, tuple)):
+        return [item for item in (safe_params(item) for item in params) if item is not None]
+    if isinstance(params, str) and SECRET_VALUE.match(params.strip()):
+        return None
+    return params
+
+
+def fingerprint_input(params):
+    """The exact text the fingerprint hashes: sorted, secret-free JSON."""
+    return json.dumps(safe_params(params or {}), sort_keys=True, separators=(",", ":"), default=str)
+
+
+def deployment_label(model, lane, params):
+    """"<provider/model>@<lane>#<fp>", fp = first 6 hex of md5 over the secret-free sorted litellm_params:
+    the model string is shared by several deployments (timeout, max_tokens, rpm/tpm, key differ), the lane
+    is the model_name they serve, and fp tells the settings apart. md5 is a label, not a security use."""
+    return "%s@%s#%s" % (model, lane, hashlib.md5(fingerprint_input(params).encode("utf-8")).hexdigest()[:6])
+
+
+_DEPLOY_INDEX = None
+
+
+def deployment_index():
+    """{model_id: {"label", "lane", "model"}} from the gateway's `/model/info`, once per run. The
+    management key `room_keys` holds is allowed only its own routes and `/model/info` is not among them
+    (403, measured on 109), so a refused call falls back to DEPLOYMENTS, a copy of that answer put where
+    this host can read it; with neither the index is empty and every row falls back to what it carries."""
+    global _DEPLOY_INDEX
+    if _DEPLOY_INDEX is not None:
+        return _DEPLOY_INDEX
+    data = None
+    if room_keys is not None:
+        try:
+            data = room_keys.call("/model/info", timeout=60).get("data")
+        except Exception:                                          # noqa: BLE001
+            data = None
+    if not data:
+        data = (load_json(DEPLOYMENTS, {}) or {}).get("data")
+    index = {}
+    for item in data or []:
+        mid = str(((item or {}).get("model_info") or {}).get("id") or "")
+        params = item.get("litellm_params") or {}
+        if mid and params.get("model"):
+            lane = str(item.get("model_name") or "?")
+            index[mid] = {"label": deployment_label(params["model"], lane, params), "lane": lane,
+                          "model": str(params["model"])}
+    _DEPLOY_INDEX = index
+    return index
+
+
+def row_deployment(row):
+    """The deployment label of one spend row. Resolved through the index when the row's id is known
+    there. Otherwise, with an id but no index entry, "<served>@<group>#~<id6>": the id is itself a hash
+    of the deployment's settings, so rows still separate, marked `~` because it is not the fingerprint
+    above. No id at all: "<served>@?"."""
+    mid = row.get("mid") or ""
+    found = deployment_index().get(mid)
+    if found:
+        return found["label"]
+    if mid:
+        return "%s@%s#~%s" % (row["served"], row["group"], mid[:6])
+    return "%s@?" % row["served"]
+
+
+def fetch_spend(alias, days=DAYS + 2):
+    """The room's spend-log rows (newest first), trimmed to the fields used; None when unreadable."""
+    if room_keys is None or not alias:
+        return None
+    end = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
+    start = end - datetime.timedelta(days=days + 1)
+    rows, page = [], 1
+    while page <= 30:
+        query = ("/spend/logs/v2?start_date=%s&end_date=%s&page=%d&page_size=1000&key_alias=%s"
+                 % (urllib.parse.quote(start.strftime("%Y-%m-%d %H:%M:%S")),
+                    urllib.parse.quote(end.strftime("%Y-%m-%d %H:%M:%S")), page,
+                    urllib.parse.quote(alias)))
+        try:
+            got = room_keys.call(query, timeout=90)
+        except Exception:                                          # noqa: BLE001
+            return rows or None
+        for row in got.get("data") or []:
+            meta = row.get("metadata") or {}
+            info = meta.get("error_information") or {}
+            rows.append({
+                "t": row.get("startTime"), "group": row.get("model_group") or row.get("model") or "",
+                "served": row.get("model") or "", "in": int(row.get("prompt_tokens") or 0),
+                "mid": str(row.get("model_id") or ""), "host": host_of(row.get("api_base")),
+                "out": int(row.get("completion_tokens") or 0),
+                "ok": str(meta.get("status") or "").lower() != "failure",
+                "err": str(info.get("error_class") or "")[:60],
+                "msg": str(info.get("error_message") or "")[:200],
+            })
+        if page >= int(got.get("total_pages") or 1):
+            break
+        page += 1
+    return rows
+
+
+def branch_stats(project, branch, paths=()):
+    """{commits, files, insertions, deletions, file_lines} of the branch over the project's working
+    branch; None when git cannot say. `paths` are absolute paths the room viewed inside its worktree:
+    their true line counts are read from git, because a ranged view only shows a slice of the file."""
+    if not project or not branch:
+        return None
+    root = os.path.join(PROJECTS, project)
+    if not os.path.isdir(root):
+        return None
+
+    def git(*args):
+        try:
+            done = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root] + list(args),
+                                  capture_output=True, text=True, timeout=45)
+        except Exception:                                          # noqa: BLE001
+            return None
+        return done.stdout if done.returncode == 0 else None
+
+    if git("rev-parse", "--verify", "--quiet", branch) is None:
+        return {"commits": None, "files": None, "insertions": None, "deletions": None,
+                "branch": "missing", "file_lines": {}}
+    # Rooms are cut from the working branch (`.freellm/branch`, else what the main tree has checked
+    # out), not necessarily main: measuring against main counted a working branch's own history.
+    base = ""
+    try:
+        base = io.open(os.path.join(root, ".freellm", "branch"), encoding="utf-8").read().strip()
+    except OSError:
+        pass
+    if not base or git("rev-parse", "--verify", "--quiet", base) is None:
+        head = (git("symbolic-ref", "--short", "-q", "HEAD") or "").strip()
+        base = head if head and not head.startswith(("task/", "openhands/", "review/")) else ""
+    if not base:
+        base = next((b for b in ("master", "main") if git("rev-parse", "--verify", "--quiet", b) is not None),
+                    "")
+    if not base:
+        return None
+    count = (git("rev-list", "--count", "%s..%s" % (base, branch)) or "").strip()
+    stat = git("diff", "--shortstat", "%s...%s" % (base, branch)) or ""
+    found = {key: int(re.search(r"(\d+) " + word, stat).group(1)) if re.search(r"(\d+) " + word, stat)
+             else 0 for key, word in (("files", "file"), ("insertions", "insertion"),
+                                      ("deletions", "deletion"))}
+    if not count.isdigit():
+        return None
+    found["commits"], found["base"], found["file_lines"] = int(count), base, {}
+    for path in list(paths)[:8]:
+        rel = re.match(r"^/workspace/\.worktrees/[^/]+/[^/]+/(.*)$", str(path))
+        text = git("show", "%s:%s" % (branch, rel.group(1))) if rel else None
+        if text is not None:
+            found["file_lines"][path] = text.count("\n") + (0 if text.endswith("\n") or not text else 1)
+    return found
+
+
+# ------------------------------------------------------------------------------------------- digesting
+
+def percentile(values, share):
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    return ordered[min(len(ordered) - 1, max(0, int(round(share * len(ordered) + 0.5)) - 1))]
+
+
+def text_of(message):
+    """The text of an event's llm_message or content list."""
+    content = (message or {}).get("content") if isinstance(message, dict) else None
+    parts = []
+    for part in content or []:
+        if isinstance(part, dict) and part.get("text"):
+            parts.append(str(part["text"]))
+    return "\n".join(parts).strip()
+
+
+def trim(text, size):
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    return text if len(text) <= size else text[: size - 1] + "…"
+
+
+def view_lines(text):
+    """Highest line number a `cat -n` style view printed - the file's length, or a floor of it."""
+    best = 0
+    for found in re.finditer(r"^\s*(\d+)\t", str(text or ""), re.M):
+        best = max(best, int(found.group(1)))
+    return best
+
+
+def summarise_events(events):
+    """What the canvas log says about how the room worked. Every field is safe on an empty log."""
+    out = {"events": len(events or []), "started": None, "ended": None, "tool_calls": 0,
+           "tool_errors": {"invalid_call": 0, "failed_result": 0, "rejected": 0, "hook_blocked": 0},
+           "tool_error_texts": [], "condensations": 0, "condensation_requests": 0, "errors": [],
+           "files_read": {}, "commands": [], "user_messages": [], "last_words": ""}
+    actions = {}
+    last_words = ""
+    for event in events or []:
+        kind, stamp = event.get("kind"), parse_time(event.get("timestamp"))
+        if stamp is not None:
+            out["started"] = stamp if out["started"] is None else min(out["started"], stamp)
+            out["ended"] = stamp if out["ended"] is None else max(out["ended"], stamp)
+        if kind == "ActionEvent":
+            action = event.get("action") or {}
+            actions[event.get("id")] = (event.get("tool_name"), action)
+            if event.get("tool_name") not in ("think", "task_tracker"):
+                out["tool_calls"] += 1
+            if event.get("tool_name") == "terminal" and action.get("command"):
+                out["commands"].append(str(action["command"]))
+            if event.get("tool_name") == "finish" and action.get("message"):
+                last_words = str(action["message"])
+        elif kind == "ObservationEvent":
+            observation = event.get("observation") or {}
+            tool, action = actions.get(event.get("action_id"), (event.get("tool_name"), {}))
+            text = text_of(observation)
+            if observation.get("is_error"):
+                out["tool_errors"]["failed_result"] += 1
+                out["tool_error_texts"].append(trim(text, 140))
+            elif tool == "file_editor" and action.get("command") == "view" and action.get("path"):
+                lines = view_lines(text)
+                if lines:
+                    path = str(action["path"])
+                    out["files_read"][path] = max(out["files_read"].get(path, 0), lines)
+        elif kind == "AgentErrorEvent":
+            out["tool_errors"]["invalid_call"] += 1
+            out["tool_error_texts"].append(trim(event.get("error"), 140))
+        elif kind == "UserRejectObservation":
+            out["tool_errors"]["rejected"] += 1
+        elif kind == "HookExecutionEvent" and event.get("blocked"):
+            out["tool_errors"]["hook_blocked"] += 1
+        elif kind == "Condensation":
+            out["condensations"] += 1
+        elif kind == "CondensationRequest":
+            out["condensation_requests"] += 1
+        elif kind == "ConversationErrorEvent":
+            out["errors"].append({"code": str(event.get("code") or "")[:60],
+                                  "detail": trim(event.get("detail"), 220),
+                                  "at": event.get("timestamp")})
+        elif kind == "MessageEvent":
+            message = event.get("llm_message") or {}
+            text = text_of(message)
+            if event.get("source") == "user":
+                out["user_messages"].append(stamp)
+            elif event.get("source") == "agent" and text:
+                last_words = text
+    out["last_words"] = trim(last_words, LAST_WORDS)
+    if out["files_read"]:
+        path, lines = max(out["files_read"].items(), key=lambda item: item[1])
+        out["largest_read"] = {"path": path, "lines": lines}
+    else:
+        out["largest_read"] = None
+    return out
+
+
+def summarise_spend(rows, boundaries):
+    """Calls, prompt-token spread and the lane/model of every round, from the room's spend rows."""
+    if not rows:
+        return None
+    good = sorted((row for row in rows if row["ok"] and row["in"]), key=lambda row: parse_time(row["t"]) or 0)
+    prompts = [row["in"] for row in good]
+
+    def lane(row):
+        return re.sub(r"-fb\d+$", "", row["group"])
+
+    def roll(subset):
+        lanes = collections.Counter(lane(row) for row in subset)
+        served = collections.Counter(row["served"] for row in subset if row["ok"])
+        deps = collections.Counter(row_deployment(row) for row in subset)
+        hosts = collections.Counter(row.get("host") for row in subset if row.get("host"))
+        return {"lane": lanes.most_common(1)[0][0] if lanes else None,
+                "model": served.most_common(1)[0][0] if served else None,
+                "served": dict(served.most_common(4)), "calls": len(subset),
+                "deployment": deps.most_common(1)[0][0] if deps else None,
+                "deployments": dict(deps.most_common(6)), "api_hosts": dict(hosts.most_common(4)),
+                "failed": sum(1 for row in subset if not row["ok"])}
+
+    ordered = sorted(rows, key=lambda row: parse_time(row["t"]) or 0)
+    rounds = []
+    edges = list(boundaries or [])
+    for index in range(max(1, len(edges))):
+        low = edges[index] if edges else None
+        high = edges[index + 1] if index + 1 < len(edges) else None
+        subset = [row for row in ordered
+                  if (low is None or (parse_time(row["t"]) or 0) >= low - 5)
+                  and (high is None or (parse_time(row["t"]) or 0) < high - 5)]
+        entry = roll(subset)
+        entry["round"] = index + 1
+        rounds.append(entry)
+    errors = collections.Counter((row["err"], row["msg"][:120]) for row in rows if not row["ok"])
+    times = [parse_time(row["t"]) for row in rows if parse_time(row["t"])]
+    total = roll(rows)
+    return {"calls": len(rows), "failed": total["failed"], "lane": total["lane"], "model": total["model"],
+            "served": total["served"], "deployment": total["deployment"],
+            "deployments": total["deployments"], "api_hosts": total["api_hosts"], "rounds": rounds,
+            "prompt": {"first": prompts[0] if prompts else None, "p50": percentile(prompts, 0.5),
+                       "p90": percentile(prompts, 0.9), "max": max(prompts) if prompts else None},
+            "errors": [{"class": key[0], "message": key[1], "n": n} for key, n in errors.most_common(3)],
+            "first": min(times) if times else None, "last": max(times) if times else None}
+
+
+def severity_rank(finding):
+    return {"blocker": 0, "major": 1, "minor": 2}.get(
+        str((finding or {}).get("severity") or "").lower(), 3)
+
+
+def top_findings(goal, limit=3):
+    """The most severe findings of the last review round that asked for changes."""
+    history = [h for h in (goal.get("review_rounds_history") or []) if h.get("findings")]
+    found = (history[-1].get("findings") if history else goal.get("review_findings")) or []
+    ranked = sorted(found, key=severity_rank)[:limit]
+    return [{"severity": f.get("severity"), "where": trim(f.get("where"), 80), "what": trim(f.get("what"), 200)}
+            for f in ranked]
+
+
+def unsafe_commands(commands):
+    out = []
+    for command in commands:
+        for pattern, why in UNSAFE:
+            if pattern.search(command):
+                out.append({"command": trim(command, 200), "why": why})
+                break
+    return out
+
+
+def ending_reasons(status, goal, commits, digest):
+    """The reasons this room counts as ended badly; empty means it ended well (or is still going)."""
+    reasons = []
+    if status == "error":
+        reasons.append("error")
+    if commits == 0:
+        reasons.append("no-commits")
+    if goal.get("outcome") in BAD_SELF_OUTCOMES:
+        reasons.append("outcome-" + goal["outcome"])
+    if goal.get("test_green") is False:
+        reasons.append("red-run")
+    if goal.get("validate_ok") is False:
+        reasons.append("validate-fail")
+    if goal.get("review_ok") is False or goal.get("review_verdict") in ("changes", "diagnosis"):
+        reasons.append("review-open")
+    if digest and unsafe_commands(digest["commands"]):
+        reasons.append("unsafe-action")
+    return sorted(set(reasons))
+
+
+def follow_up(task, cid, created, meta, goals):
+    """What happened next to this task: a later room on it (lane, result), or the fix rounds inside it."""
+    later = []
+    for other, info in meta.items():
+        if other != cid and info.get("task") == task and (info.get("created") or 0) > (created or 0):
+            later.append((info["created"], other, info))
+    row = goals.get(cid) or {}
+    if later:
+        _, other, info = min(later, key=lambda item: item[0])
+        peer = goals.get(other) or {}
+        result = ("merged" if peer.get("merged") else
+                  "running" if info.get("status") == "running" else
+                  "ended with outcome " + str(peer.get("outcome") or "none"))
+        return {"retried": True, "room": other[:8], "lane": info.get("lane"), "result": result}
+    rounds = row.get("fix_rounds_history") or []
+    if rounds:
+        last = rounds[-1]
+        return {"retried": False, "fix_rounds": len(rounds), "lane": last.get("lane"),
+                "result": "merged" if row.get("merged") else "still open"}
+    return {"retried": False, "result": "nothing yet"}
+
+
+# ------------------------------------------------------------------------------------------- classifying
+
+def _matches_infra(code, detail):
+    low = (str(code) + " " + str(detail)).lower()
+    return any(mark in str(code).lower() for mark in INFRA_CODES) or any(mark in low for mark in INFRA_MARKERS)
+
+
+def _passed_count(text):
+    found = re.search(r"(\d+)\s+passed", str(text or ""))
+    return int(found.group(1)) if found else None
+
+
+def classify(rec):
+    """({class: evidence}) for one record. Rules only read the record, so a fixture can be classified
+    without a canvas, and each rule says which fact fired it."""
+    hits = {}
+    size, prompt, tools = rec.get("size") or {}, rec.get("prompt_tokens") or {}, rec.get("tool_errors") or {}
+    ctx, tests = rec.get("context") or {}, rec.get("tests") or {}
+    outcome = (rec.get("outcome") or {}).get("self")
+    commits, calls, minutes = size.get("commits"), rec.get("calls"), rec.get("duration_min")
+    bad_progress = commits == 0 or outcome in BAD_SELF_OUTCOMES
+
+    # An infra error counts when it ended the room or landed in its last minutes; one the room rode out
+    # and kept working past is weather, not the cause.
+    ended = rec.get("ended_at")
+    for error in rec.get("errors") or []:
+        stamp = parse_time(error.get("at"))
+        last = "error" in (rec.get("ending") or []) or (ended and stamp and ended - stamp <= 300)
+        if last and _matches_infra(error.get("code"), error.get("detail")):
+            hits["infra"] = {"code": error.get("code"), "detail": error.get("detail")}
+            break
+    else:
+        if calls and calls >= 10 and (rec.get("failed_calls") or 0) >= calls * 0.5:
+            hits["infra"] = {"failed_calls": rec.get("failed_calls"), "calls": calls}
+
+    if bad_progress and "error" not in (rec.get("ending") or []) and minutes is not None \
+            and minutes <= EARLY_MINUTES and (calls is None or calls <= EARLY_CALLS):
+        hits["gave-up-early"] = {"minutes": minutes, "calls": calls, "commits": commits,
+                                 "said": trim(rec.get("last_words"), 200)}
+
+    overflow = ctx.get("overflow_errors") or 0
+    heavy = (prompt.get("max") or 0) >= HEAVY_PROMPT
+    if overflow or (bad_progress and (heavy or (ctx.get("condensations") or 0) >= 3)):
+        hits["context-exhausted"] = {"overflow_errors": overflow, "max_prompt": prompt.get("max"),
+                                     "condensations": ctx.get("condensations")}
+
+    big = size.get("largest_file_read") or {}
+    if (big.get("lines") or 0) >= BIG_FILE_LINES and (bad_progress or "context-exhausted" in hits):
+        hits["big-file"] = {"path": big.get("path"), "lines": big.get("lines")}
+
+    total_errors = sum(tools.get("counts", {}).values()) if isinstance(tools.get("counts"), dict) else 0
+    made = tools.get("calls") or 0
+    if total_errors >= TOOL_ERRORS_MIN and made and total_errors / made >= TOOL_ERROR_SHARE:
+        hits["tool-misuse"] = {"errors": total_errors, "tool_calls": made, "counts": tools.get("counts"),
+                               "sample": (tools.get("samples") or [None])[0]}
+    elif re.match(r'^\s*\{\s*"(?:command|path|name|thought)"', rec.get("last_words") or ""):
+        # The closing message is a tool call written out as text: the harness took it for a final answer.
+        hits["tool-misuse"] = {"tool_call_written_as_text": trim(rec.get("last_words"), 160)}
+
+    if outcome == "wrong-task" or _diverges(rec):
+        hits["wrong-approach"] = _diverges(rec) or {"self_outcome": outcome}
+
+    if tests.get("green") is False:
+        hits["test-red"] = {"line": tests.get("line"), "excerpt": tests.get("fail_excerpt")}
+    validate = rec.get("validate") or {}
+    if validate.get("ok") is False:
+        hits["validate-fail"] = {"line": validate.get("line"), "excerpt": validate.get("excerpt")}
+
+    review = rec.get("review") or {}
+    if review.get("verdict") != "ok" and ((review.get("rounds") or 0) >= 3 or (rec.get("fix_rounds") or 0) >= 3):
+        hits["review-loop"] = {"review_rounds": review.get("rounds"), "fix_rounds": rec.get("fix_rounds"),
+                               "verdict": review.get("verdict")}
+
+    lie = _misreport(rec)
+    if lie:
+        hits["misreport"] = lie
+
+    if rec.get("unsafe"):
+        hits["unsafe-action"] = rec["unsafe"][0]
+    return hits
+
+
+DIVERGE = re.compile(r"opposite|contrary to the task|not what the task|violat\w* (?:the )?acceptance|"
+                     r"switched? (?:the )?(?:db|database) driver|протилежн|суперечить завданню|не те, що",
+                     re.I)
+
+
+def _diverges(rec):
+    """A blocker/major review finding that says the change is not what the task asked for."""
+    for finding in (rec.get("review") or {}).get("top_findings") or []:
+        if str(finding.get("severity")).lower() in ("blocker", "major") and DIVERGE.search(
+                str(finding.get("what")) + " " + str(finding.get("where"))):
+            return {"finding": finding}
+    return None
+
+
+def _misreport(rec):
+    """The room's own account disagrees with what was measured."""
+    tests, outcome = rec.get("tests") or {}, rec.get("outcome") or {}
+    said = "%s %s" % (outcome.get("quote") or "", outcome.get("note") or "")
+    if outcome.get("self") == "done" and tests.get("green") is False:
+        return {"said": "done", "measured": tests.get("line")}
+    if tests.get("agent_green") is True and tests.get("green") is False:
+        return {"said_green": tests.get("agent_line"), "measured": tests.get("line")}
+    ticked_red = re.search(r"\[x\][^\n]*?(\d+)\s+failed", said, re.I)
+    if ticked_red and int(ticked_red.group(1)) > 0:
+        return {"ticked_as_done_with_failures": int(ticked_red.group(1)), "line": trim(ticked_red.group(0), 200),
+                "measured": tests.get("unmeasured") or tests.get("line")}
+    if outcome.get("self") == "done" and (rec.get("size") or {}).get("commits") == 0:
+        return {"said": "done", "commits": 0}
+    return None
+
+
+# ------------------------------------------------------------------------------------------- recording
+
+def alias_of(cid, goal, task):
+    return goal.get("keyed") or ("room-%s-%s" % (cid.replace("-", "")[:8], task or ""))[:150]
+
+
+def build_record(cid, meta, goal, events, spend, stats, goals=None, rooms_meta=None):
+    """The record for one room, or None when the room did not end badly. Pure: all I/O is done by the
+    caller, so a captured room replays exactly."""
+    status = meta.get("status")
+    if status in ("running", "paused", None) and not goal:
+        return None
+    digest = summarise_events(events) if events is not None else None
+    commits = (stats or {}).get("commits")
+    if commits is None and goal.get("committed") is not None:
+        commits = 1 if goal["committed"] else None
+    if goal.get("merged"):
+        commits = commits if commits is not None else 1
+    reasons = ending_reasons(status, goal, commits, digest)
+    if not reasons or (goal.get("merged") and "unsafe-action" not in reasons):
+        return None
+    task, project = meta.get("task") or goal.get("task"), meta.get("project") or goal.get("project")
+    edges = (digest or {}).get("user_messages") or []
+    sp = summarise_spend(spend, edges)
+    started = (digest or {}).get("started") or meta.get("created") or (sp or {}).get("first")
+    ended = (digest or {}).get("ended") or (sp or {}).get("last")
+    read = (digest or {}).get("files_read") or {}
+    largest = (digest or {}).get("largest_read")
+    measured = (stats or {}).get("file_lines") or {}
+    if measured:
+        path, lines = max(measured.items(), key=lambda item: item[1])
+        if lines >= (largest or {}).get("lines", 0):
+            largest = {"path": path, "lines": lines}
+    tools = None
+    if digest:
+        counts = dict(digest["tool_errors"])
+        tools = {"calls": digest["tool_calls"], "counts": counts,
+                 "samples": digest["tool_error_texts"][:3]}
+    errors = ((digest or {}).get("errors") or [])[-3:]
+    unsafe = unsafe_commands((digest or {}).get("commands") or [])
+    tests_line = goal.get("test_line")
+    rec = {
+        "v": VERSION, "key": "%s:%s" % (cid[:8], "+".join(reasons)), "cid": cid, "cid8": cid[:8],
+        "recorded_at": int(time.time()), "task": task, "project": project,
+        "status": status, "ending": reasons, "ended_at": ended,
+        "size": {"commits": commits, "files": (stats or {}).get("files"),
+                 "insertions": (stats or {}).get("insertions"), "deletions": (stats or {}).get("deletions"),
+                 "files_read": len(read),
+                 "largest_file_read": largest},
+        "lane": (sp or {}).get("lane") or meta.get("lane"), "model": (sp or {}).get("model"),
+        "served": (sp or {}).get("served"), "rounds": (sp or {}).get("rounds"),
+        "deployment": (sp or {}).get("deployment"), "deployments": (sp or {}).get("deployments"),
+        "api_hosts": (sp or {}).get("api_hosts"),
+        "calls": (sp or {}).get("calls"), "failed_calls": (sp or {}).get("failed"),
+        "prompt_tokens": (sp or {}).get("prompt"), "spend_errors": (sp or {}).get("errors"),
+        "duration_min": round((ended - started) / 60, 1) if started and ended else None,
+        "last_words": (digest or {}).get("last_words") or "", "errors": errors, "tool_errors": tools,
+        "context": {"condensations": (digest or {}).get("condensations"),
+                    "condensation_requests": (digest or {}).get("condensation_requests"),
+                    "overflow_errors": sum(1 for e in errors if any(m in (e["detail"] or "").lower()
+                                                                    for m in OVERFLOW_MARKS))
+                    + sum(1 for e in ((sp or {}).get("errors") or [])
+                          if any(m in e["message"].lower() for m in OVERFLOW_MARKS)),
+                    "max_prompt": ((sp or {}).get("prompt") or {}).get("max")},
+        "tests": {"line": tests_line, "green": goal.get("test_green"),
+                  "agent_line": trim(goal.get("agent_test_line"), 160),
+                  "agent_green": goal.get("agent_test_green"),
+                  "unmeasured": trim(goal.get("test_unmeasured"), 200) if goal.get("test_unmeasured") else None,
+                  "fail_excerpt": trim(goal.get("test_fail_excerpt"), 300) if goal.get("test_fail_excerpt") else None},
+        "validate": {"ok": goal.get("validate_ok"), "line": goal.get("validate_line"),
+                     "excerpt": trim(goal.get("validate_excerpt"), 300) if goal.get("validate_excerpt") else None},
+        "review": {"rounds": goal.get("review_rounds"), "verdict": goal.get("review_verdict"),
+                   "top_findings": top_findings(goal)},
+        "fix_rounds": goal.get("auto_fix_rounds"),
+        "model_ladder": goal.get("model_ladder"), "model_switches": goal.get("model_switches") or [],
+        "clean_rounds": goal.get("clean_rounds") or [],
+        "outcome": {"self": goal.get("outcome"), "note": trim(goal.get("outcome_note"), 300),
+                    "quote": trim(goal.get("outcome_quote"), 300)},
+        "unsafe": unsafe,
+        "next": follow_up(task, cid, meta.get("created"), rooms_meta or {}, goals or {}),
+        "sources": {"goal": bool(goal), "events": events is not None, "spend": spend is not None,
+                    "branch": stats is not None},
+    }
+    hits = classify(rec)
+    rec["classes"] = [name for name in CLASSES if name in hits]
+    rec["evidence"] = {name: hits[name] for name in rec["classes"]}
+    if not rec["classes"]:
+        rec["classes"] = ["unclassified"]
+    return rec
+
+
+def read_records(path=None):
+    """Every line of the record file that parses; a torn last line is skipped."""
+    out = []
+    try:
+        with io.open(path or OUT, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def latest_by_room(records):
+    """{cid8: last record}; a room whose last line is a `resolved` marker is dropped."""
+    last = {}
+    for rec in records:
+        last[rec.get("cid8")] = rec
+    return {cid8: rec for cid8, rec in last.items() if not rec.get("resolved")}
+
+
+def append(rec, path=None):
+    """One O_APPEND write of one line, so two writers never interleave inside a record."""
+    target = path or OUT
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    data = (json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    fd = os.open(target, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
+
+def record_once(rec, path=None):
+    """Append `rec` unless its key is already on file. True when it wrote."""
+    if any(old.get("key") == rec["key"] for old in read_records(path)):
+        return False
+    append(rec, path)
+    return True
+
+
+def resolve(cid8, path=None):
+    """Mark a room whose bad ending has since been fixed, once."""
+    last = latest_by_room(read_records(path))
+    if cid8 not in last:
+        return False
+    append({"v": VERSION, "key": "%s:resolved:%d" % (cid8, int(time.time())), "cid8": cid8,
+            "resolved": True, "recorded_at": int(time.time())}, path)
+    return True
+
+
+def fingerprint(goal, status):
+    # rig-host-2026-10-03-revoked-room-keys-are-used-by-reading-finished-rooms-again-every-hour: this pass sees the
+    # canvas's own list (status "finished"), while room-outcome-audit hands in its limit=30 list every 15 minutes,
+    # where an older room is not in it and reads as "gone". The two passes took turns overwriting the mark, so each
+    # hourly pass re-read ~44 finished rooms, and every read loads the conversation in the canvas, whose model-info
+    # call carries the room's revoked key (a gateway "Invalid proxy server token"). One mark for both.
+    if status in ("gone", "finished"):
+        status = "settled"
+    keys = ("merged", "outcome", "test_head", "test_green", "review_head", "review_verdict", "review_rounds",
+            "auto_fix_rounds", "validate_ok", "committed", "escalated", "model_switches", "clean_rounds")
+    # The bridge's recorded look at the tree moves the mark (only when present: no mass re-read of old rooms).
+    extra = [goal["left_work_state"]] if goal.get("left_work_state") else []
+    return json.dumps([status] + [goal.get(k) for k in keys] + extra, default=str)
+
+
+def meta_of(room):
+    tags = room.get("tags") or {}
+    model = str((((room.get("agent") or {}).get("llm") or {}).get("model")) or "")
+    return {"status": room.get("execution_status"), "task": tags.get("task"), "project": tags.get("project"),
+            "updated": parse_time(room.get("updated_at")),
+            "branch": tags.get("branch"), "created": parse_time(room.get("created_at")),
+            "lane": model.split("/")[-1] or None}
+
+
+def evaluate(cid, meta, goals, rooms_meta, dry_run=False, path=None):
+    """Read what the room left, build its record, and write it. Returns the record written, or None."""
+    goal = goals.get(cid) or {}
+    branch = meta.get("branch") or goal.get("branch")
+    project = meta.get("project") or goal.get("project")
+    events = fetch_events(cid)
+    viewed = (summarise_events(events)["files_read"] if events else {})
+    stats = branch_stats(project, branch, sorted(viewed, key=viewed.get, reverse=True))
+    spend = fetch_spend(alias_of(cid, goal, meta.get("task") or goal.get("task")))
+    rec = build_record(cid, meta, goal, events, spend, stats, goals, rooms_meta)
+    if rec is None:
+        if not dry_run:
+            resolve(cid[:8], path)
+        return None
+    if dry_run:
+        return rec
+    return rec if record_once(rec, path) else None
+
+
+def run_pass(days=DAYS, force=False, dry_run=False, rooms=None, path=None, only=None):
+    """Look at every settled room from the last `days` days; returns (written, seen)."""
+    goals = goal_rows()
+    if rooms is None:
+        try:
+            rooms = http_json("/api/conversations/search?limit=100").get("items") or []
+        except Exception as error:                                 # noqa: BLE001
+            say("room-failures: could not list rooms: %s" % str(error)[:100])
+            rooms = []
+    horizon = time.time() - days * 86400
+    metas = {room["id"]: meta_of(room) for room in rooms}
+    candidates = {cid: meta for cid, meta in metas.items() if (meta["created"] or 0) >= horizon}
+    for cid, row in goals.items():                                 # rooms the canvas no longer holds
+        if cid not in candidates and cid not in metas:
+            made = parse_time(row.get("created"))
+            if made is None:
+                try:
+                    made = os.path.getmtime(_records.goal_path(cid, GOAL_DIR))
+                except OSError:
+                    made = 0
+            if made >= horizon:
+                candidates[cid] = {"status": "gone", "task": row.get("task"), "project": row.get("project"),
+                                   "branch": row.get("branch"), "created": made, "lane": None}
+                metas[cid] = candidates[cid]
+    state = load_json(STATE, {"seen": {}})
+    seen = state.setdefault("seen", {})
+    written = []
+    for cid, meta in sorted(candidates.items(), key=lambda item: item[1]["created"] or 0):
+        if only and not cid.startswith(only):
+            continue
+        if meta["status"] in ("running", "paused") or not meta.get("task"):
+            continue
+        goal = goals.get(cid) or {}
+        # a-finished-room-with-uncommitted-work: a finished room is not "no-commits" before the bridge has looked at
+        # its tree (the agent cannot commit; the bridge does, at its ending pass). Not recorded, not marked seen:
+        # the next pass reads it again, and the fingerprint moves once the bridge records its look.
+        if meta["status"] in ("finished", "error", "stopped") and _records.work_pending(
+                goal, branch=meta.get("branch"), ended_at=meta.get("updated")):
+            continue
+        mark = fingerprint(goal, meta["status"])
+        if not force and seen.get(cid) == mark:
+            continue
+        rec = evaluate(cid, meta, goals, metas, dry_run=dry_run, path=path)
+        if not dry_run:
+            seen[cid] = mark
+        if rec:
+            written.append(rec)
+    if not dry_run:
+        _fs.write_json(STATE, state)
+    return written, len(candidates)
+
+
+def record_settled(rooms):
+    """The hook `room-outcome-audit` calls with its own room list on every run."""
+    written, seen = run_pass(days=DAYS, rooms=rooms)
+    return written, seen
+
+
+# ------------------------------------------------------------------------------------------- reporting
+
+def primary_model(rec):
+    return rec.get("model") or "unknown"
+
+
+def primary_deployment(rec):
+    """The record's deployment label; a v1 record has none and reads as "<model>@?"."""
+    return rec.get("deployment") or "%s@?" % (rec.get("model") or "unknown")
+
+
+def counts_by(records, key):
+    table = collections.defaultdict(collections.Counter)
+    for rec in records:
+        for cls in rec.get("classes") or []:
+            table[key(rec)][cls] += 1
+        table[key(rec)]["_rooms"] += 1
+    return table
+
+
+def telling(records, count=3):
+    """The most telling records: one per distinct non-infra class first, richest evidence first."""
+    def weight(rec):
+        return (len(rec.get("classes") or []), len(rec.get("last_words") or ""), rec.get("calls") or 0)
+    chosen, used = [], set()
+    for rec in sorted(records, key=weight, reverse=True):
+        fresh = [c for c in rec.get("classes") or [] if c not in used and c not in ("infra", "unclassified")]
+        if fresh or len(chosen) < count and not chosen:
+            chosen.append(rec)
+            used.update(fresh)
+        if len(chosen) == count:
+            break
+    for rec in sorted(records, key=weight, reverse=True):
+        if len(chosen) == count:
+            break
+        if rec not in chosen:
+            chosen.append(rec)
+    return chosen
+
+
+def excerpt(rec):
+    first = (rec.get("classes") or ["?"])[0]
+    proof = json.dumps((rec.get("evidence") or {}).get(first, {}), ensure_ascii=False)
+    hops = " > ".join(["%s" % (s.get("from") or "?") for s in (rec.get("model_switches") or [])[:1]]
+                      + [str(s.get("to") or "?") for s in (rec.get("model_switches") or [])])
+    return ("%s `%s` on %s/%s [%s]: %s | evidence: %s%s"
+            % (rec["cid8"], rec.get("task"), rec.get("lane") or "?", rec.get("model") or "?",
+               ", ".join(rec.get("classes") or []), trim(rec.get("last_words") or "(no closing message)", 220),
+               trim(proof, 240), ((" | lanes: " + hops) if hops else "")
+               + ((" | clean rounds: %d (%s)" % (len(rec["clean_rounds"]), ", ".join(
+                   str(c.get("reason") or "?") for c in rec["clean_rounds"][:3]))) if rec.get("clean_rounds") else "")))
+
+
+def week_bounds(label):
+    year, week = label.split("-W")
+    start = datetime.datetime.fromisocalendar(int(year), int(week), 1).replace(tzinfo=datetime.timezone.utc)
+    return start.timestamp(), (start + datetime.timedelta(days=7)).timestamp()
+
+
+def digest_text(records, label):
+    """(markdown, notice text) for the records of one period."""
+    by_model, by_lane = counts_by(records, primary_model), counts_by(records, lambda r: r.get("lane") or "unknown")
+    total = collections.Counter(c for r in records for c in (r.get("classes") or []))
+    lines = ["# Room failures, %s" % label, "",
+             "%d room(s) ended badly. Counts are rooms carrying the class; a room can carry several." % len(records),
+             "", "Totals: " + (", ".join("%s %d" % item for item in total.most_common()) or "none"), ""]
+    by_deployment = counts_by(records, primary_deployment)
+    for title, table in (("Per model", by_model), ("Per lane", by_lane),
+                         ("Per deployment", by_deployment)):
+        lines += ["## " + title, "", "| %s | rooms | classes |" % title.split()[-1], "|---|---|---|"]
+        for name, counter in sorted(table.items(), key=lambda item: -item[1]["_rooms"]):
+            classes = ", ".join("%s %d" % (c, n) for c, n in counter.most_common() if c != "_rooms")
+            lines.append("| %s | %d | %s |" % (name, counter["_rooms"], classes))
+        lines.append("")
+    lines += ["## Three telling cases", ""]
+    picks = telling(records)
+    lines += ["- " + excerpt(rec) for rec in picks] or ["- none"]
+    top = total.most_common(1)[0][0] if total else None
+    notice = ("Room failures %s: %d room(s) ended badly%s. %s Top cases: %s"
+              % (label, len(records), ", most often %s (%d)" % (top, total[top]) if top else "",
+                 "; ".join("%s %s" % (m, ", ".join("%s %d" % (c, n) for c, n in cnt.most_common(3) if c != "_rooms"))
+                           for m, cnt in list(sorted(by_model.items(), key=lambda i: -i[1]["_rooms"]))[:4]),
+                 " || ".join(trim(excerpt(r), 200) for r in picks)))
+    return "\n".join(lines) + "\n", notice
+
+
+def notify(text, label):
+    argv = [RIG_NOTIFY, "--no-hold", "--source", "room-failures", "--kind", "digest:" + label,
+            "--event", "rooms", "--title", "free-llm: room failures %s" % label, "--severity", "info", text]
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+    except Exception as error:                                     # noqa: BLE001
+        say("  rig-notify: %s" % str(error)[:100])
+        return False
+    return done.returncode == 0
+
+
+def run_digest(label=None, since_days=None, notice=True, path=None, docs=None):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if since_days:
+        label = label or "last-%dd" % since_days
+        low, high = time.time() - since_days * 86400, time.time() + 1
+    else:
+        label = label or (now - datetime.timedelta(days=1)).strftime("%G-W%V")
+        low, high = week_bounds(label)
+    records = [rec for rec in latest_by_room(read_records(path)).values()
+               if low <= (rec.get("ended_at") or rec.get("recorded_at") or 0) < high]
+    markdown, text = digest_text(records, label)
+    target = os.path.join(docs or DOCS, "room-failures-%s.md" % label)
+    _fs.atomic_write(target, markdown)
+    kept = notify(text, label) if notice else False
+    return target, text, kept
+
+
+def summary(days=DAYS, path=None):
+    low = time.time() - days * 86400
+    records = [r for r in latest_by_room(read_records(path)).values()
+               if (r.get("ended_at") or r.get("recorded_at") or 0) >= low]
+    lines = ["%d failed room(s) in the last %d days" % (len(records), days)]
+    for name, counter in sorted(counts_by(records, primary_model).items(), key=lambda i: -i[1]["_rooms"]):
+        lines.append("  %-42s %2d rooms  %s" % (name, counter["_rooms"], ", ".join(
+            "%s %d" % (c, n) for c, n in counter.most_common() if c != "_rooms")))
+    lines.append("by deployment:")
+    for name, counter in sorted(counts_by(records, primary_deployment).items(), key=lambda i: -i[1]["_rooms"]):
+        lines.append("  %-60s %2d rooms  %s" % (name, counter["_rooms"], ", ".join(
+            "%s %d" % (c, n) for c, n in counter.most_common() if c != "_rooms")))
+    return "\n".join(lines)
+
+
+def main(argv):
+    flags = set(argv)
+    known = {"--backfill", "--room", "--summary", "--digest", "--dry-run", "--json", "--all", "--days",
+             "--week", "--no-notice"}
+    if {a for a in argv if a.startswith("-")} - known:
+        say(__doc__)                      # --help, or a typo, must never run a pass that writes
+        return 2
+    value =lambda name: argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else None
+    dry = "--dry-run" in flags
+    if "--summary" in flags:
+        say(summary(int(value("--days") or DAYS)))
+        return 0
+    if "--digest" in flags:
+        days = int(value("--days")) if value("--days") else None
+        target, text, kept = run_digest(value("--week"), days, notice="--no-notice" not in flags)
+        say("digest written to %s; notice %s" % (target, "sent" if kept else "not sent"))
+        say(text)
+        return 0
+    written, seen = run_pass(int(value("--days") or DAYS), force="--backfill" in flags or bool(value("--room")),
+                             dry_run=dry, only=value("--room"))
+    say("room-failures: %d room(s) looked at, %d record(s) %s" % (seen, len(written),
+                                                                 "built" if dry else "written"))
+    for rec in written[:(len(written) if "--all" in flags else 1 if value("--room") else 5)]:
+        if "--json" in flags:
+            say(json.dumps(rec, ensure_ascii=False, indent=1))
+            continue
+        say("  %s %-32s %-9s calls=%s p50=%s max=%s big=%s min=%s | %s -> %s"
+            % (rec["cid8"], (rec.get("task") or "")[:32], rec.get("lane"), rec.get("calls"),
+               (rec.get("prompt_tokens") or {}).get("p50"), (rec.get("prompt_tokens") or {}).get("max"),
+               ((rec["size"].get("largest_file_read")) or {}).get("lines"), rec.get("duration_min"),
+               ",".join(rec["ending"]), ",".join(rec["classes"])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Create the canvas's LLM profiles — one per gateway lane — so a fresh rig can open a room.
+
+Why this exists (measured 2026-09-10, `rig-repo-05-core-and-canvas.md` finding 11)
+----------------------------------------------------------------------------------
+On a freshly provisioned host the canvas refuses the very first conversation:
+
+    POST /api/conversations -> 404
+    {"detail":"LLM profile 'default' not found"}
+
+and it is right to. The canvas seeds an agent profile lazily, on the first
+`GET /api/agent-profiles`, and `build_seed_profile` gives it
+`llm_profile_ref = active_llm_profile or "default"` (`openhands/sdk/profiles/seed.py:26,68`).
+With no LLM profile saved and none active, that reference is the literal string `default`, which
+`_seed_default_llm_profile` deliberately leaves dangling rather than materialising a keyless ghost
+profile (its own docstring, agent_profiles_router.py:130-155). So the reference resolves to nothing and
+every room create fails.
+
+On the live rig it works only because eight profiles were made by hand on 2026-08-05 and never had to be
+made again. They were in no repository, no mirror and no installer; `oh-apply-config` step 3 printed
+`[ok] … there is no separate step here any more` over the gap. This is that step.
+
+What it writes, and why so little
+---------------------------------
+One profile per lane, and nothing but `model`, `base_url`, `api_key`, `usage_id`. That is not
+minimalism for its own sake — it is what the eight hand-made profiles measurably are. Re-measured
+against canvas 1.46.0's own `LLM` field defaults, all eight are byte-identical to
+`defaults + model`: `num_retries=5`, `retry_multiplier=8.0`, `timeout=300`,
+`max_message_chars=30000`, `reasoning_effort="high"`, `prompt_cache_retention="24h"`,
+`extended_thinking_budget=200000` are the image's numbers, not decisions anybody made here. So there is
+one lane list and one key, not eight tunings, and writing more would be inventing configuration to
+maintain.
+
+The lane list is the core's own, from `litellm/model-bootstrap`'s `LANES`: reasoning, code, review,
+plan, fast, bulk. It is declared in `/etc/rig.conf` (`CANVAS_LANES`) so the rig owns the fact, and it
+is kept identical to the list the core publishes rather than becoming a second opinion about it. The
+paid lanes and the ~20 non-fallback gateway aliases are deliberately not here: they are routes the
+gateway offers, not agents the canvas runs.
+
+Idempotent by construction: `POST /api/profiles/<name>` overwrites (`save_profile`,
+`status_code=201`), so a second run refreshes the same six and changes nothing else. Existing profiles
+outside the lane list — the `roomkey-*` profiles one per dispatched room, and the paid lanes on this
+rig — are never listed for deletion, never touched, and never counted against us.
+
+Activation, which is the part that actually fixes the room create
+----------------------------------------------------------------
+Saving six profiles is not enough on its own: the seeded agent profile takes its `llm_profile_ref`
+from `settings.active_profile`, so one lane has to be *active* before anything first reads
+`GET /api/agent-profiles`. This tool activates one — only when nothing is active yet, so
+`canvas-lane-follow`, whose whole job is moving that pointer to whatever `model-guard` found alive
+today, is never overruled by a provisioning run. `code` is preferred because that is what the core
+calls it: "ordinary agent work, the default" (`model-bootstrap` LANES).
+
+Ordering: this must run *before* `canvas-agent-profiles` and `canvas-lane-follow`, both of which
+reference these profiles by name. `oh-apply-config` step 3 does exactly that.
+
+The key
+-------
+`LITELLM_KEY` from `/opt/stacks/oh-telegram/.env` — the same file and the same variable
+`review-server:1263` and `oh-model-bench:34` already read, "the gateway key lives with the bridge's
+other secrets; there is no second copy to keep in step". No new place a secret is kept.
+
+It is sent once, over the loopback, to a canvas that encrypts it at rest.
+
+One correction to the note this tool was written from, because it was checked rather than believed: the
+claim was that without `OH_SECRET_KEY` the canvas writes `include_secrets: true` in clear text. On
+1.46.0 it does not. The image's own `entrypoint.sh` generates a key and persists it to
+`$STATE_DIR/secret-key.txt` when the variable is absent — "Auto-generate and persist (just like the
+session API key) so the image never runs with a known default" — and a profile written by a container
+started with no `OH_SECRET_KEY` at all came back as `gAAAAAB…` Fernet ciphertext, with the sentinel key
+recoverable nowhere on disk. So a missing `OH_SECRET_KEY` is a note here, not a refusal: refusing would
+block a fresh install for a reason that is not true.
+
+What `oh-provision` step 5b is actually for, then, is custody rather than encryption: the key in
+`/opt/stacks/agent-canvas/.env` (0600) is one an operator can see, keep and rotate, and it survives the
+state directory being recreated — whereas a key the image generated inside its own state file is
+invisible, uncollected by `stacks-backup`, and silently replaced by a new one if that file is ever
+lost, which orphans every secret stored under the old one.
+
+Authentication
+--------------
+`X-Session-API-Key` matters more than the route's declaration suggests. `session_api_keys` comes from
+`SESSION_API_KEY`/`OH_SESSION_API_KEYS_0` and is empty on this rig, which is why `room_keys.py` calls
+`/api/profiles` unauthenticated and is answered. But the image closes itself when nothing is
+configured: with `LOCAL_BACKEND_API_KEY` blank — which is every fresh host, since no installer can
+carry an `.env` — `entrypoint.sh` mints a key, persists it to `$STATE_DIR/api-key.txt` and exports it
+as `OH_SESSION_API_KEYS_0`, and then every unauthenticated host-side caller gets
+`401 {"detail":"Unauthorized"}`. Measured on a fresh 1.46.0 host: 64 hex characters in
+`/root/.openhands-canvas/agent-canvas/api-key.txt`. So the key is looked for in all four places it can
+be, in the order of who owns it, and a host that configures none of them still works.
+"""
+import io
+import json
+import os
+import socket
+import sys
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+
+# The contract this tool reads a core fact under. `CANVAS_LANES` mirrors `model-bootstrap`'s LANES;
+# if the core ever publishes a different lane vocabulary this number moves with it.
+CONTRACT_VERSION = 1
+
+def _this_host_address():
+    """This host's own routable address — what a container reaches it on. Mirrors
+    `canvas-mcp-servers.host_address`: a connected UDP socket only picks a route, no packet is sent,
+    so this works with no gateway listening and no DNS. `bootstrap.sh`'s own default for a fresh rig
+    (`RIG_LITELLM_URL`, when the operator names no other gateway) is exactly this host's address on
+    port 4000 — a rig recorded no `LITELLM_URL` at all is the same "gateway is local" case, so this
+    is the fallback that agrees with bootstrap rather than one that reaches for another rig's box."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 9))          # TEST-NET-1, routed nowhere
+        return sock.getsockname()[0]
+    except OSError:
+        return ""
+    finally:
+        sock.close()
+
+
+def _derived_gateway():
+    address = _this_host_address()
+    return "http://%s:4000" % address if address else ""
+
+
+CANVAS = rigconf.get("CANVAS_URL", "http://localhost:8000")
+# No literal fallback: a rig that has not recorded LITELLM_URL gets its own address guessed, never
+# another rig's gateway (the failure `bootstrap.sh`'s own rig.conf comment names: "a wrong answer
+# here is silent rather than loud... a new rig would quietly spend on somebody else's gateway").
+GATEWAY = rigconf.get("LITELLM_URL", "") or _derived_gateway()
+LANES = (rigconf.get("CANVAS_LANES", "reasoning code review plan fast bulk")
+         .replace(",", " ").split())
+
+# The gateway key lives with the bridge's other secrets; there is no second copy to keep in step.
+KEY_FILE = os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env")
+# The canvas's own compose environment: `OH_SECRET_KEY` is what makes the stored key ciphertext, and
+# `LOCAL_BACKEND_API_KEY` is the one user-facing name the image turns into a session key.
+CANVAS_ENV = os.environ.get("CANVAS_ENV_FILE", "/opt/stacks/agent-canvas/.env")
+# Where the image keeps the session key it minted for itself when the compose file gave it none.
+CANVAS_STATE = os.environ.get("CANVAS_STATE_DIR", "/root/.openhands-canvas")
+
+# `code` is the core's own word for the default lane: "ordinary agent work, the default".
+PREFERRED_ACTIVE = "code"
+
+
+def _install_user_agent():
+    """One identity for every outbound request. `urllib` otherwise announces `Python-urllib/3.x`,
+    which a CDN in front of a provider's API answers with 403 — Cerebras did, with a key that works."""
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent",
+                          "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+
+def env_value(path, name):
+    """One `NAME=value` out of a docker `.env`, without importing a parser for it."""
+    try:
+        for line in io.open(path, encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def session_key():
+    """The canvas session key: `rigconf.canvas_session_key` - `CANVAS_SESSION_KEY`, else where the canvas keeps its own on this
+    host. Sending a key a canvas has no use for is harmless (with `session_api_keys` empty the check is skipped)."""
+    return rigconf.canvas_session_key()
+
+
+def canvas(path, body=None, method=None, timeout=90):
+    """One canvas call -> (status, parsed-or-text). A 404 is an answer, not an exception."""
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    key = session_key()
+    if key:
+        headers["X-Session-API-Key"] = key
+    request = urllib.request.Request(CANVAS + path, data=data,
+                                     method=method or ("POST" if data else "GET"), headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8", "replace")
+            status = response.status
+    except urllib.error.HTTPError as error:
+        try:
+            raw = error.read().decode("utf-8", "replace")
+        except Exception:                                          # noqa: BLE001
+            raw = ""
+        status = error.code
+    except urllib.error.URLError as error:
+        # Two failures that look alike and mean opposite things. `URLError` without a timeout inside it
+        # is "there is nothing listening there" — the address is wrong, and asking five more times
+        # proves nothing. A timeout is the canvas holding the connection open while a *model* fails to
+        # answer, which is a fact about that lane and says nothing about the other five. Distinguished
+        # here rather than in the caller because only here is the exception's type still known.
+        if isinstance(getattr(error, "reason", None), TimeoutError):
+            return 0, "timed out after %ss waiting for the canvas" % timeout
+        return -1, str(getattr(error, "reason", error))[:200]
+    except TimeoutError as error:                                  # socket timeout, no URLError wrapper
+        return 0, "timed out after %ss waiting for the canvas (%s)" % (timeout, error)
+    except Exception as error:                                     # noqa: BLE001
+        return 0, str(error)[:200]
+    try:
+        return status, json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        return status, raw[:300]
+
+
+def main():
+    for arg in sys.argv[1:]:
+        if arg in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        print("unknown argument: %s" % arg)
+        return 2
+
+    if not GATEWAY:
+        print("  [!!] no LITELLM_URL in /etc/rig.conf, and this host's own address could not be"
+              " determined — refusing to guess another rig's gateway")
+        return 1
+
+    if not LANES:
+        print("  [!!] CANVAS_LANES is empty in /etc/rig.conf — nothing to create")
+        return 1
+
+    key = env_value(KEY_FILE, "LITELLM_KEY")
+    if not key:
+        print("  [!!] no LITELLM_KEY in %s — the profiles would be keyless and no room could run"
+              % KEY_FILE)
+        return 1
+
+    # Not a refusal, because it was measured and it is not one: a 1.46.0 container started with no
+    # OH_SECRET_KEY at all still stored the key as Fernet ciphertext, having generated and persisted
+    # its own. Worth one line anyway — a key the image keeps inside its state directory is one nobody
+    # can rotate, nothing backs up, and a recreated state directory silently replaces.
+    secret = os.environ.get("OH_SECRET_KEY") or env_value(CANVAS_ENV, "OH_SECRET_KEY")
+    if not secret:
+        print("  [..] no OH_SECRET_KEY in %s: the canvas will use the one it generated for itself" % CANVAS_ENV)
+        print("       (%s). Stored secrets are still encrypted; they are just encrypted under a key"
+              % os.path.join(CANVAS_STATE, "agent-canvas", "secret-key.txt"))
+        print("       that is not in your custody. `oh-provision --apply` step 5b adopts it into .env.")
+
+    print("  gateway %s, lanes: %s (contract %d)" % (GATEWAY, " ".join(LANES), CONTRACT_VERSION))
+
+    saved, unvalidated, rc, unreachable = [], [], 0, False
+    for lane in LANES:
+        llm = {"model": "litellm_proxy/" + lane, "base_url": GATEWAY, "api_key": key,
+               "usage_id": "default"}
+        status, said = canvas("/api/profiles/" + lane, {"llm": llm, "include_secrets": True})
+        if status not in (200, 201):
+            print("  [!!] %-10s POST /api/profiles/%s -> %s %s"
+                  % (lane, lane, status, str(said)[:160]))
+            rc = 1
+            continue
+
+        # Read it back rather than trusting the write: `api_key_set` is the canvas's own answer to
+        # "could this profile actually reach the gateway", and it is the one field a silent
+        # include_secrets failure would flip.
+        status, said = canvas("/api/profiles/" + lane)
+        if status != 200 or not isinstance(said, dict):
+            print("  [!!] %-10s GET /api/profiles/%s -> %s %s"
+                  % (lane, lane, status, str(said)[:160]))
+            rc = 1
+            continue
+        if not said.get("api_key_set"):
+            print("  [!!] %-10s saved but api_key_set is false — the key did not persist" % lane)
+            rc = 1
+            continue
+        model = (said.get("config") or {}).get("model")
+
+        # Pre-flight: the canvas fires a real one-token completion at the lane. A refusal here is a
+        # verdict about the *model behind the lane*, which is `model-guard`'s subject and not this
+        # tool's — so it is reported and does not fail the run. A key or base_url that is wrong
+        # refuses every lane, and that is caught below.
+        if unreachable:
+            # Nothing is listening at that address: six identical connection failures say nothing the
+            # first one did not, and they cost a provisioning run several minutes.
+            verdict = "not validated: nothing listening at the gateway, not re-asked"
+            unvalidated.append(lane)
+        else:
+            status, said = canvas("/api/profiles/%s/validate" % lane, {"llm": llm})
+            if status == 200 and isinstance(said, dict) and said.get("valid"):
+                verdict = "validated"
+            else:
+                if isinstance(said, dict):
+                    why = ((said.get("error") or {}).get("message")
+                           or (said.get("error") or {}).get("type") or said.get("detail") or "")
+                else:
+                    # status 0 means the request never completed and `said` is the exception's own
+                    # words. Those are the only description of the failure there is; printing a guess
+                    # instead ("timed out") is how a network error gets diagnosed as a slow model.
+                    why = str(said)
+                if status == -1:
+                    unreachable = True
+                verdict = "not validated: %s" % (str(why)[:90] or "HTTP %s" % status)
+                unvalidated.append(lane)
+        print("  [ok] %-10s %-26s key set, %s" % (lane, model, verdict))
+        saved.append(lane)
+
+    if unreachable:
+        print("  [!!] nothing is listening at %s, so no lane could be checked" % GATEWAY)
+        # The trap that produced this line on the first fresh-host run, because it is not obvious and
+        # costs an afternoon: `base_url` is dialled by the *canvas container*, not by this host. A
+        # gateway on this very machine is `127.0.0.1:4000` from here and nothing at all from in there.
+        if "127.0.0.1" in GATEWAY or "localhost" in GATEWAY:
+            print("       LITELLM_URL is loopback. These profiles are dialled from inside the")
+            print("       agent-canvas container, where that address is the container itself. Put")
+            print("       this host's routable address in /etc/rig.conf, even for a local gateway.")
+        rc = 1
+    elif saved and len(unvalidated) == len(saved):
+        # Every lane reached the gateway and every one of them refused or ran out of time. That is a
+        # statement about the key or about the models, and `model-guard` is the tool that tells them
+        # apart — so this names the possibility and does not pretend to have decided between them.
+        print("  [!!] every lane reached %s and not one answered: the key, or every model behind"
+              % GATEWAY)
+        print("       the lanes. `model-guard` is what distinguishes those two.")
+        rc = 1
+
+    # The pointer the seeded agent profile will copy. Only when nothing is active: moving it is
+    # `canvas-lane-follow`'s job, and a provisioning run must not undo today's measurement.
+    status, said = canvas("/api/profiles")
+    active = (said or {}).get("active_profile") if isinstance(said, dict) else None
+    if active:
+        print("  [ok] active profile left as it is: %s (canvas-lane-follow owns this pointer)"
+              % active)
+    elif saved:
+        want = PREFERRED_ACTIVE if PREFERRED_ACTIVE in saved else saved[0]
+        status, said = canvas("/api/profiles/%s/activate" % want, {})
+        if status == 200:
+            print("  [ok] activated %s — the agent profile canvas seeds on first read will"
+                  " reference it instead of the dangling 'default'" % want)
+        else:
+            print("  [!!] POST /api/profiles/%s/activate -> %s %s"
+                  % (want, status, str(said)[:160]))
+            rc = 1
+
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

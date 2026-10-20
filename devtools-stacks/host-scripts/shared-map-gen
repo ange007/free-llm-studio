@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Generate the shared-dependency map, including chains, from what the projects declare.
+
+Version 1 only scanned top-level directories that had a manifest, so a container like @foundation —
+which has no manifest of its own — was never treated as a consumer. That mattered: its `app-widgets`
+package imports `vue-image-crop` and wraps it, so "who breaks if I change vue-image-crop" has an
+answer one hop away that the map could not see. An agent asked exactly that spent 25 calls and 1.08M
+tokens rediscovering it by hand.
+
+So this version:
+
+  * treats every directory with a manifest as a node, one and two levels deep, which picks up
+    container sub-packages (@foundation/app-widgets, components/vue-edit-form-inputs);
+  * resolves references by declared package name as well as by relative path, because a shared
+    package imported by its bare name is the common case inside a container;
+  * follows the graph transitively, so a change in a leaf package reports the applications that
+    consume it through a wrapper, marked as indirect with the path shown.
+
+Signals, none of which is complete on its own:
+
+  composer.json    repositories of type "path", and require entries naming a local package
+  package.json     deps pinned with file: / link: / workspace:, and deps naming a local package
+  build configs    vite/webpack aliases resolving to a sibling directory
+  imports          bare specifiers of a local package's declared name
+
+Writes <PROJECTS_ROOT>/<KIT_DIR>/shared-map.md, both from /etc/rig.conf — which the agent sees as
+/workspace/<KIT_DIR>/shared-map.md.
+"""
+import rigconf                      # /etc/rig.conf: where this rig keeps its project root
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+OUT = os.environ.get("SHARED_MAP_OUT",
+                     os.path.join(ROOT, rigconf.get("KIT_DIR", "free-llm"), "shared-map.md"))
+SANDBOX_ROOT = "/workspace"
+
+SKIP_TOP = {"free-llm", "shadow-git", "lost+found"}
+SKIP_ANY = {"node_modules", "vendor", "dist", "build", ".git", "storage"}
+CONFIGS = ("vite.config.js", "vite.config.ts", "vite.config.mjs", "webpack.mix.js",
+           "nuxt.config.js", "nuxt.config.ts")
+# both groups allow "@": the scoped directory can now be the second segment (libs/@foundation)
+REL = re.compile(r"(?:\.\./)+([@A-Za-z0-9][@A-Za-z0-9._-]*)(?:/([@A-Za-z0-9][@A-Za-z0-9._/-]*))?")
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def has_manifest(path):
+    return (os.path.exists(os.path.join(path, "package.json"))
+            or os.path.exists(os.path.join(path, "composer.json")))
+
+
+def remote_of(path):
+    """A git remote is what makes a package publishable in this setup."""
+    try:
+        r = subprocess.run(["git", "-C", path, "config", "--get", "remote.origin.url"],
+                           capture_output=True, text=True, timeout=30)
+        return (r.stdout or "").strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def kind_of(path):
+    """What a node is, from evidence on disk rather than from a list."""
+    if os.path.exists(os.path.join(path, "artisan")):
+        return "application"
+    comp = read_json(os.path.join(path, "composer.json"))
+    if "laravel/framework" in (comp.get("require") or {}):
+        return "application"
+    if remote_of(path):
+        return "published package"
+    return "internal library"
+
+
+MAX_DEPTH = int(os.environ.get("SHARED_MAP_DEPTH", "3"))
+
+
+def discover():
+    """Every directory with a manifest, down to MAX_DEPTH under the root.
+
+    Depth matters because the layout is not fixed: grouping libraries under a libs/ directory
+    pushes their packages a level deeper, and a scanner pinned to two levels would quietly stop
+    listing them while still looking complete.
+    """
+    nodes = {}
+
+    def walk(rel, path, depth):
+        if depth > MAX_DEPTH:
+            return
+        try:
+            entries = sorted(os.listdir(path))
+        except OSError:
+            return
+        for name in entries:
+            if name.startswith(".") or name in SKIP_ANY:
+                continue
+            if depth == 1 and name in SKIP_TOP:
+                continue
+            sub = os.path.join(path, name)
+            if not os.path.isdir(sub):
+                continue
+            key = "%s/%s" % (rel, name) if rel else name
+            if has_manifest(sub):
+                nodes[key] = sub
+            walk(key, sub, depth + 1)
+
+    walk("", ROOT, 1)
+    return nodes
+
+
+def declared_names(nodes):
+    """Map a package's declared name back to its node key, for bare-import detection."""
+    names = {}
+    for key, path in nodes.items():
+        pkg = read_json(os.path.join(path, "package.json"))
+        name = pkg.get("name")
+        if isinstance(name, str) and name:
+            names.setdefault(name, key)
+        comp = read_json(os.path.join(path, "composer.json"))
+        cname = comp.get("name")
+        if isinstance(cname, str) and cname:
+            names.setdefault(cname, key)
+    return names
+
+
+def resolve(nodes, target, sub):
+    """The longest path prefix that is actually a node.
+
+    One segment past the container was enough until the libraries moved into libs/: a reference to
+    ../libs/@foundation/app-widgets was tested only as `libs/@foundation`, which has no manifest and so
+    is not a node, and the edge vanished without a word. Walking the segments makes depth irrelevant.
+    """
+    parts = [target] + [p for p in (sub or "").split("/") if p]
+    for end in range(len(parts), 0, -1):
+        candidate = "/".join(parts[:end])
+        if candidate in nodes:
+            return candidate
+    return None
+
+
+def edges_of(key, path, nodes, names):
+    """Direct dependencies of one node, with the evidence for each."""
+    out = {}
+
+    def add(dep, evidence):
+        if dep and dep != key:
+            out.setdefault(dep, set()).add(evidence)
+
+    comp = read_json(os.path.join(path, "composer.json"))
+    for repo in (comp.get("repositories") or []):
+        if isinstance(repo, dict) and repo.get("type") == "path":
+            m = REL.search(str(repo.get("url") or ""))
+            if m:
+                add(resolve(nodes, m.group(1), m.group(2)), "composer.json (path repository)")
+    for dep in (comp.get("require") or {}):
+        if dep in names:
+            add(names[dep], "composer.json (require %s)" % dep)
+
+    pkg = read_json(os.path.join(path, "package.json"))
+    for section in ("dependencies", "devDependencies", "peerDependencies"):
+        for dep, ver in (pkg.get(section) or {}).items():
+            if dep in names:
+                add(names[dep], "package.json (%s %s)" % (section, dep))
+            if isinstance(ver, str) and ver.startswith(("file:", "link:", "workspace:", "portal:")):
+                m = REL.search(ver)
+                if m:
+                    add(resolve(nodes, m.group(1), m.group(2)),
+                        "package.json (%s %s)" % (section, dep))
+
+    for cfg in CONFIGS:
+        cfg_path = os.path.join(path, cfg)
+        if not os.path.exists(cfg_path):
+            continue
+        try:
+            text = open(cfg_path, encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        for m in REL.finditer(text):
+            add(resolve(nodes, m.group(1), m.group(2)), "%s (alias)" % cfg)
+
+    # bare specifiers: the way a container's package pulls in a sibling package
+    wanted = [n for n in names if names[n] != key and "/" not in n or n.startswith("@")]
+    if wanted:
+        try:
+            r = subprocess.run(
+                ["grep", "-rEol", "--include=*.js", "--include=*.ts", "--include=*.vue",
+                 "--include=*.scss", "--exclude-dir=node_modules", "--exclude-dir=vendor",
+                 "--exclude-dir=dist", "|".join(re.escape(n) for n in wanted), path],
+                capture_output=True, text=True, timeout=180)
+            hit_files = [ln for ln in (r.stdout or "").splitlines() if ln.strip()]
+        except (OSError, subprocess.SubprocessError):
+            hit_files = []
+        if hit_files:
+            # one more pass to know which name matched, cheaply, on the matched files only
+            for name in wanted:
+                try:
+                    r2 = subprocess.run(
+                        ["grep", "-l", "-F", name] + hit_files[:400],
+                        capture_output=True, text=True, timeout=180)
+                    n = len([ln for ln in (r2.stdout or "").splitlines() if ln.strip()])
+                except (OSError, subprocess.SubprocessError):
+                    n = 0
+                if n:
+                    add(names[name], "imports `%s` in %d files" % (name, n))
+    return out
+
+
+def main():
+    nodes = discover()
+    names = declared_names(nodes)
+    direct = {key: edges_of(key, path, nodes, names) for key, path in nodes.items()}
+
+    # transitive: who is affected by a change in X, and through what
+    def affected_by(target):
+        found = {}
+        frontier = [(consumer, [consumer]) for consumer, deps in direct.items()
+                    if target in deps]
+        while frontier:
+            node, chain = frontier.pop()
+            if node == target:
+                continue  # a mutual dependency must not report the target as its own consumer
+            if node in found and len(found[node]) <= len(chain):
+                continue
+            found[node] = chain
+            for consumer, deps in direct.items():
+                if node in deps and consumer not in found:
+                    frontier.append((consumer, [consumer] + chain))
+        return found
+
+    apps = [k for k in nodes if "/" not in k]
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    L = []
+    L.append("# The shared-code map")
+    L.append("")
+    L.append("Generated by `shared-map-gen` %s. Do not edit by hand — it will be overwritten." % stamp)
+    L.append("")
+    L.append("The facts come from the projects themselves: `composer.json` (path repositories and")
+    L.append("requires), `package.json` (`file:`/`link:`/`workspace:` and the names of local packages),")
+    L.append("aliases in the vite/webpack configs, and imports by a package's declared name. Chains are")
+    L.append("included: if package A consumes B and application C consumes A, a change in B touches C too.")
+    L.append("A new project appears here on its own.")
+    L.append("")
+    L.append("## What is what")
+    L.append("")
+    L.append("The classification is derived from what is on disk: `artisan`/`laravel/framework` ->")
+    L.append("application, a git remote -> a published package, otherwise an internal library.")
+    L.append("`components/` exists precisely for published code without licensing constraints, so the")
+    L.append("internal libraries are deliberately kept outside it.")
+    L.append("")
+    kinds = {}
+    for key, path in nodes.items():
+        kinds.setdefault(kind_of(path), []).append(key)
+    for kind in ("application", "internal library", "published package"):
+        items = sorted(kinds.get(kind, []))
+        if not items:
+            continue
+        L.append("- **%s**: %s" % (kind, ", ".join("`%s`" % i for i in items)))
+    L.append("")
+    L.append("## Who a change touches (the main question)")
+    L.append("")
+    any_shared = False
+    for key in sorted(nodes):
+        aff = affected_by(key)
+        if not aff:
+            continue
+        any_shared = True
+        app_hits = {k: v for k, v in aff.items() if "/" not in k}
+        L.append("### `%s/%s`" % (SANDBOX_ROOT, key))
+        L.append("")
+        if app_hits:
+            L.append("Applications to check: **%s**" % ", ".join(sorted(app_hits)))
+        else:
+            L.append("No application consumes this directly — only the packages below.")
+        L.append("")
+        for consumer in sorted(aff):
+            chain = aff[consumer]
+            how = "directly" if len(chain) == 1 else "through " + " → ".join(chain[1:])
+            evidence = "; ".join(sorted(direct.get(chain[0], {}).get(
+                chain[1] if len(chain) > 1 else key, set()))) or "—"
+            L.append("- `%s` — %s (%s)" % (consumer, how, evidence))
+        L.append("")
+    if not any_shared:
+        L.append("No shared dependencies found.")
+        L.append("")
+
+    L.append("## What each node pulls in directly")
+    L.append("")
+    for key in sorted(nodes):
+        deps = sorted(direct.get(key, {}))
+        L.append("- `%s/%s` → %s" % (SANDBOX_ROOT, key, ", ".join(deps) if deps else "nothing"))
+    L.append("")
+
+    orphans = [k for k in nodes if "/" in k and not affected_by(k)]
+    if orphans:
+        L.append("## Packages nobody consumes")
+        L.append("")
+        L.append("Possibly wired in some other way, or no longer needed: %s"
+                 % ", ".join(sorted(orphans)))
+        L.append("")
+
+    body = "\n".join(L) + "\n"
+
+    def strip_stamp(t):
+        return "\n".join(ln for ln in t.splitlines() if not ln.startswith("Generated by"))
+
+    old = open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    if strip_stamp(old) == strip_stamp(body):
+        print("  [ok] map unchanged: %s" % OUT)
+        return 0
+    open(OUT, "w", encoding="utf-8").write(body)
+    print("  [->] map updated: %s (%d characters)" % (OUT, len(body)))
+    print("       nodes %d (applications %d), packages with no consumers %d"
+          % (len(nodes), len(apps), len(orphans)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

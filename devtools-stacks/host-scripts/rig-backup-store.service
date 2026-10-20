@@ -1,0 +1,13 @@
+[Unit]
+Description=Repository host: guarded prune, off-site copy (rig-backup forget, offsite)
+After=network-online.target rig-rest-server.service
+
+[Service]
+Type=oneshot
+# the "-" lets the off-site copy run even when a prune was refused; each failure is its own critical notice
+ExecStart=-/usr/local/bin/rig-backup forget
+ExecStart=-/usr/local/bin/rig-backup offsite
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

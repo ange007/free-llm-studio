@@ -1,0 +1,25 @@
+[Unit]
+Description=restic rest-server: one private, append-only repository per host (rig-backup)
+After=network-online.target mnt-backup.mount
+# never serve (or let a login create) a store on the root filesystem because the volume is not mounted: no volume, no server
+RequiresMountsFor=/mnt/backup
+ConditionPathExists=/etc/rig-backup/htpasswd
+
+[Service]
+# --private-repos: a login reaches only /<its own name>/. --append-only: a guest can add snapshots, never delete or
+# rewrite one; the repository host prunes locally, behind the guard in `rig-backup forget`. --htpasswd-file: no
+# anonymous access. --max-size: the WHOLE store (rest-server 0.14.0 keeps one quota for the server path, not one per repository) stops accepting data at 10 GiB (today it is about 0.5 GB), so a
+# compromised guest or a manifest edit that drops an exclusion cannot fill the thin pool every guest shares.
+# `systemctl reload` (SIGHUP) re-reads the file after `rig-backup enroll` adds a login.
+ExecStart=/usr/local/bin/rest-server --path /mnt/backup/restic --listen :8765 --private-repos --append-only --htpasswd-file /etc/rig-backup/htpasswd --max-size 10737418240
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/mnt/backup/restic
+
+[Install]
+WantedBy=multi-user.target

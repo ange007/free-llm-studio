@@ -1,0 +1,2812 @@
+#!/usr/bin/env python3
+"""Review an agent's branch while it works: what is live, what changed, a diff either way, comments, one send.
+
+Runs on the devtools host, where `/mnt/mega` is an NFS mount of the project tree - so git is called directly
+instead of through the canvas API, which stalls under load. Comments are written to the bridge's own data
+directory as a file, the same way the task queue and goal memory already travel, so nothing new has to listen
+on a socket and each file keeps a single writer.
+
+Three things the design turns on:
+
+  * a comment anchors to a **side** of the diff, not to a line of a file. `new:<n>` is "this is wrong",
+    `old:<n>` is "why was this removed" - without the distinction there is nowhere to attach the second kind,
+    which is exactly the kind that catches deletions.
+  * the diff shown includes uncommitted work, because the point is to correct the agent while it is still
+    working rather than to inspect a finished branch. Comments therefore go in as instructions.
+  * an item carries its **state**, measured from git, not from what the bridge remembered: whether the branch
+    still exists, whether it is ahead of its base at all, how old it is. Measured on 2026-09-07, the list
+    showed fourteen items of which **thirteen had no branch left** and the fourteenth was zero commits ahead
+    of master - i.e. everything on the page was already finished, and nothing on the page said so. A review
+    panel that cannot tell live work from merged work is a list of noise.
+
+No dependencies: stdlib http.server, one page, no build step. LAN only.
+"""
+import ast
+import base64
+import calendar
+import html
+import io
+import json
+import os
+import re
+import hashlib
+import shutil
+import subprocess
+import ssl
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import yaml
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+# One reader of /etc/rig.conf for everything below: the environment, then the file, then a default - the same precedence on
+# every host (the `PROJECTS_ROOT` read at the top of this file used to be environment-only, the one near LITELLM went through
+# the file).
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+import envfile                     # every KEY=value file: one reader, one writer
+
+PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+SNAP_DIR = os.environ.get("SNAP_DIR") or rigconf.get("RUN_SNAP_DIR", "/opt/stacks/oh-telegram/data/run-snapshots")
+REVIEW_DIR = os.environ.get("REVIEW_DIR", "/opt/stacks/oh-telegram/data/reviews")
+# Where `salvage_broken_worktree()` tars a broken attempt's worktree before it is released - "/root"
+# in production (this process runs as root), overridable so a test never has to touch the real one.
+SALVAGE_DIR = os.environ.get("SALVAGE_DIR", "/root")
+DRAFT_DIR = os.path.join(REVIEW_DIR, "drafts")
+PORT = int(os.environ.get("REVIEW_PORT", "8099"))
+# Where a file can be opened for real editing. The panel is for reading and commenting; when a change is
+# wanted by hand, this is the shortest way there.
+CODE_URL = os.environ.get("CODE_URL", "http://code.local")
+
+
+def git_in(root, *args, timeout=60):
+    """git, run in one directory - a project checkout, or a room's own worktree.
+
+    rig-canvas-19: every git answer behind this page used to be asked of `PROJECTS_ROOT/<project>`
+    and nothing else, which is the whole reason two rooms on one project reported the same `dirty`.
+    Which directory is now the caller's to decide; `git()` below is the project-root case of this.
+    """
+    try:
+        out = subprocess.run(("git", "-c", "safe.directory=" + root, "-C", root) + args,
+                             capture_output=True, text=True, timeout=timeout)
+        return out.stdout or ""
+    except Exception:                                                  # noqa: BLE001
+        return ""
+
+
+def git_ok_in(root, *args, timeout=60):
+    """True when git exits 0 in that directory.
+
+    `merge-base --is-ancestor` answers in its exit code and prints nothing at all, so `git_in()` -
+    which returns stdout and swallows the status - cannot be used to ask it anything.
+    """
+    try:
+        done = subprocess.run(("git", "-c", "safe.directory=" + root, "-C", root) + args,
+                              capture_output=True, text=True, timeout=timeout)
+        return done.returncode == 0
+    except Exception:                                                  # noqa: BLE001
+        return False
+
+
+def git(project, *args, timeout=60):
+    return git_in(os.path.join(PROJECTS_ROOT, project), *args, timeout=timeout)
+
+
+def git_ok(project, *args, timeout=60):
+    return git_ok_in(os.path.join(PROJECTS_ROOT, project), *args, timeout=timeout)
+
+
+# The trees live on an NFS mount of the MEGA-backed working copies, and there `git status --porcelain` costs
+# **10.6 s** on kontrl because of the untracked-file scan (measured 2026-09-07; the same command with
+# `--untracked-files=no` costs 0.36 s). Fourteen records asking for it one after another is how the file list
+# took two minutes to appear. So: every git answer that can be reused is cached for a few seconds, the
+# expensive scan is asked for once per project rather than once per record, and it is asked **after** the
+# page has drawn.
+CACHE_TTL = 45
+CACHE_TTL_SLOW = 90
+_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def cached(key, ttl, produce):
+    now = time.time()
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+    value = produce()
+    with _CACHE_LOCK:
+        _CACHE[key] = (now, value)
+    return value
+
+
+# An expired entry is not the same as a missing one. `cached` treats them alike, so every load that
+# happened to fall after the TTL paid the whole cost while the page waited - and `drawDemos()` is awaited
+# by the dashboard's boot(), so that cost is the page's load time. This serves the stale answer at once
+# and refreshes behind it; only a genuinely empty cache waits.
+_WARMING = set()
+
+
+def cached_warm(key, ttl, produce):
+    """The cached value, refreshed behind the caller once it is older than `ttl`."""
+    now = time.time()
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        if hit and key in _WARMING:
+            return hit[1]                                              # a refresh is already running
+        if hit:
+            _WARMING.add(key)
+
+    if not hit:
+        return cached(key, ttl, produce)                               # nothing to serve: wait for it
+
+    def refresh():
+        try:
+            value = produce()
+            with _CACHE_LOCK:
+                _CACHE[key] = (time.time(), value)
+        except Exception:                                              # noqa: BLE001 - keep the stale one
+            pass
+        finally:
+            # After the value is stored, not before: clearing this first would let a second refresh
+            # start while the first was still writing.
+            with _CACHE_LOCK:
+                _WARMING.discard(key)
+
+    threading.Thread(target=refresh, daemon=True, name="warm-%s" % key).start()
+    return hit[1]
+
+def cache_last_ok(key):
+    """Epoch seconds `key` was last produced without raising, in the warm cache - or None if never.
+
+    Free: `cached_warm`'s own `refresh()` only advances `_CACHE[key]`'s timestamp when `produce()`
+    returns rather than raises (a failure keeps the stale entry, deliberately - see the comment above
+    `cached_warm`), so the stored timestamp already *is* the last successful refresh, not merely the
+    last attempted one. Read by dash_demos() to say when its cached answer might be too old to trust.
+    """
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+    return hit[0] if hit else None
+
+def tracked_dirty_in(root):
+    """Uncommitted changes to **tracked** files in one directory. Cheap: no untracked scan.
+
+    Cached by the directory rather than by the project: a room's own worktree and the shared
+    checkout are two different answers to the same question, and keying this by project is
+    precisely how they became one answer (rig-canvas-19).
+    """
+    return cached(("tracked", root), CACHE_TTL, lambda: [
+        line for line in git_in(root, "status", "--porcelain", "--untracked-files=no").splitlines()
+        if line.strip()])
+
+
+def tracked_dirty(project):
+    return tracked_dirty_in(os.path.join(PROJECTS_ROOT, project))
+
+
+def full_status_in(root):
+    """Everything git calls dirty in one directory, untracked files included. The 10-second one."""
+    return cached(("status", root), CACHE_TTL_SLOW, lambda: [
+        line for line in git_in(root, "status", "--porcelain", timeout=180).splitlines() if line.strip()])
+
+
+def mode_only(project):
+    """Paths whose only change is the file mode.
+
+    Measured on kontrl: `git status` reports 125 changed files, `git diff --numstat HEAD` accounts for 114.
+    The other eleven have no content difference at all - the mount resets permissions (a MEGA-synced file
+    lands as 0600), so git sees a mode change. Showing those as "M, +0 -0" reads as "something changed and
+    we cannot say what", which is worse than saying "permissions".
+    """
+    return mode_only_in(os.path.join(PROJECTS_ROOT, project))
+
+
+def mode_only_in(root):
+    """`mode_only`, asked of one directory - a room's own worktree, or a project checkout."""
+    def produce():
+        found = set()
+        for line in git_in(root, "diff", "--summary", "HEAD", timeout=180).splitlines():
+            match = re.match(r"\s*mode change \d+ => \d+ (.+)$", line)
+            if match:
+                found.add(match.group(1).strip())
+        return found
+    return cached(("modes", root), CACHE_TTL_SLOW, produce)
+
+
+def base_branch(project):
+    """The branch a task branches from, asked of the repository rather than assumed.
+
+    It used to be the literal string `master` in three places. `pie-js` has `main`, so a diff against
+    `master` there returned nothing at all and the panel showed a branch with no changes.
+    """
+    # a-room-is-cut-from-the-working-branch: the same rule as bridge.py's base_branch_cmd - the
+    # first line of `.freellm/branch` in the project's tree when it names a local branch, else the
+    # branch that tree has checked out unless it is a room's own, else master, else main. It used to
+    # prefer origin/HEAD (a 2019 `release` for two components) and `main` over the `future` pie-js is
+    # worked on. Cached for CACHE_TTL_SLOW rather than for the life of the process: the checked-out
+    # branch is an answer that can change.
+    root = os.path.join(PROJECTS_ROOT, project)
+    if not os.path.isdir(os.path.join(root, ".git")):
+        return ""
+
+    def produce():
+        declared = "".join((_fs.read_text(os.path.join(root, ".freellm", "branch"), 200)).split("\n")[0].split())
+        if declared and git_ok(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + declared):
+            return declared
+        head = git(project, "symbolic-ref", "--quiet", "--short", "HEAD").strip()
+        if head and not head.startswith(ROOM_BRANCH_PREFIXES):
+            return head
+        for name in ("master", "main"):
+            if git_ok(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + name):
+                return name
+        return git(project, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    return cached(("base", project), CACHE_TTL_SLOW, produce)
+
+
+# A room's own branch is never a project's working branch, even when a checkout happens to stand on it.
+ROOM_BRANCH_PREFIXES = ("task/", "openhands/", "review/")
+
+
+def repoint_to_working_branch(project, workdir, cid, ref=None):
+    """Put a freshly cut, still idle room tree onto the project's working branch. Returns a note.
+
+    a-room-is-cut-from-the-working-branch: the canvas cuts the tree itself, from origin/HEAD, else
+    `main`, else `master` (its vendored `_get_worktree_start_point`) - measured 2026-09-23, every pie-js
+    panel room started on `main` 7b84692 while the owner works on `future`. Run through the canvas's own
+    shell rather than from this host: a `reset --hard` from here would leave the changed files owned by
+    this host's root, and the room (uid 10001) could not write them. Only on a tree with nothing
+    tracked changed, which a tree nobody has worked in yet is.
+    """
+    # `ref`: a full ref the tree goes onto instead of the working branch - an old room's
+    # `refs/rig/best/<cid>` checkpoint (`redispatch_base()`).
+    base = ref or base_branch(project)
+    if not base or not re.match(r"^[A-Za-z0-9._/-]+$", base):
+        return "no working branch found (%r) - left where the canvas cut it" % base
+    if not re.match(r"^/workspace/[A-Za-z0-9._/@-]+$", workdir or ""):
+        return "unexpected working directory %r - left where the canvas cut it" % workdir
+    target_ref = ref or "refs/heads/" + base
+    script = ("cd %s || exit 1; "
+              'if [ -n "$(git status --porcelain --untracked-files=no | head -1)" ]; then echo "DIRTY:yes"; '
+              "else git reset -q --hard %s 2>&1 | tail -1; fi; "
+              'echo "HEAD:$(git rev-parse HEAD)"' % (workdir, target_ref))
+    try:
+        out = post_json(CANVAS + "/api/bash/execute_bash_command",
+                        {"command": script, "timeout": 180}, timeout=200) or {}
+    except Exception as error:                                     # noqa: BLE001
+        return "canvas shell refused: %s" % str(error)[:120]
+    text = str(out.get("stdout") or "") + str(out.get("stderr") or "")
+    if "DIRTY:yes" in text:
+        return "tree already has changes - left where the canvas cut it"
+    head = ""
+    for line in text.splitlines():
+        if line.startswith("HEAD:"):
+            head = line.split(":", 1)[1].strip()
+    want = git(project, "rev-parse", target_ref).strip()
+    if head and want and head == want:
+        return "on %s (%s)" % (base, head[:8])
+    return "NOT on %s: tree at %s, %s at %s: %s" % (base, head[:8] or "?", base, want[:8] or "?",
+                                                     " ".join(text.split())[:120])
+
+
+def room_tree(project, workdir):
+    """Where this room's own checkout is on this host, and - when it has not got one - why not.
+
+    Returns `(host_dir, why)`. `why` is "" exactly when `host_dir` is a real linked worktree of the
+    room's own that git can actually be run in from this host. Otherwise:
+
+      "shared"     - the room's working_dir *is* the project's shared checkout (`own_checkout`
+                     false), so `host_dir` is that checkout. The count is honest for that directory
+                     and the page says whose directory it is rather than passing it off as this
+                     room's.
+      "unknown"    - no project, or no working_dir known for this room at all.
+      "missing"    - the canvas reports a directory that does not exist under PROJECTS_ROOT.
+      "notree"     - the directory exists but has no `.git` **file**: rig-canvas-19's own failure
+                     mode, an empty directory or a disconnected `git init` (whose `.git` is a
+                     directory). `os.path.isfile` tells the two apart without guessing, the same
+                     way `dispatch_task` already does.
+      "unreadable" - a real worktree whose `.git` still points at the canvas container's own
+                     absolute path. Measured live 2026-09-13 on all three `components/pie-js`
+                     rooms (`c55b54bc`, `3931ac24`, `767b2f21` - dispatched 2026-09-10, before
+                     rig-canvas-25's `worktree_fix_pointer` existed): the pointer reads
+                     `gitdir: /workspace/components/pie-js/.git/worktrees/pie-js` and every git
+                     command in that tree answers `fatal: not a git repository` from this host.
+
+    A room in any of the last three states has no isolated tree this panel can read, and the page
+    shows "not isolated" for it rather than the shared checkout's number - which is what all three
+    of those pie-js cards showed (`dirty: 216`, identical, measured the same day) until this
+    existed. Read-only on purpose: repairing those rooms' pointers after the fact is explicitly not
+    this task's business (rig-canvas-19, "What not to do").
+    """
+    if not project or not workdir:
+        return "", "unknown"
+    root = os.path.join(PROJECTS_ROOT, project)
+    if not own_checkout(workdir, project):
+        return root, "shared"
+
+    def produce():
+        # The canvas sees `/workspace/...`; this host mounts the same tree under PROJECTS_ROOT.
+        here = workdir.replace("/workspace", PROJECTS_ROOT.rstrip("/"), 1)
+        if not os.path.isdir(here):
+            return "", "missing"
+        if not os.path.isfile(os.path.join(here, ".git")):
+            return "", "notree"
+        if not git_ok_in(here, "rev-parse", "--git-dir", timeout=20):
+            return "", "unreadable"
+        return here, ""
+
+    return cached(("roomtree", project, workdir), CACHE_TTL, produce)
+
+
+def branch_state(project, branch, workdir=""):
+    """What git says about this branch right now: does it exist, is it ahead of its base, how big is it.
+
+    Every figure here is asked of the room's **own** worktree when it has a readable one, and of the
+    project checkout otherwise. That is rig-canvas-19's last open clause: `dirty` used to be
+    `len(tracked_dirty(project))` unconditionally, so two cards on one project were the same number
+    by construction - measured live 2026-09-13, `dirty: 216` on all three `components/pie-js` rooms,
+    which is exactly what `git -C /mnt/mega/components/pie-js status --porcelain -uno | wc -l`
+    reports for the shared checkout. `ahead`/`behind`/`files` are asked of the room's tree for the
+    same reason; they read off refs both trees share, so they answer the same either way, and that
+    is worth knowing rather than assuming.
+
+    `dirty` is **None** for a room with no readable tree of its own (see `room_tree`). A clear "not
+    isolated" is the honest answer there; a number borrowed from the shared checkout is the wrong
+    one. `shared_dirty` carries that borrowed number anyway, unshown, because `item_of`'s chip logic
+    still has to be conservative about ever claiming `merged`.
+
+    `dirty` counts **tracked** changes only, because the untracked scan is the ten-second call and this
+    function runs once per card. The full count arrives separately through `/api/dirty`, per room or per
+    project, and the page fills it in when it does - which is why `dirty_partial` is reported alongside it.
+    """
+    base = base_branch(project)
+    tree, why = room_tree(project, workdir)
+    state = {"base": base, "exists": False, "ahead": 0, "behind": 0,
+             "files": 0, "added": 0, "removed": 0, "dirty": None, "dirty_partial": True, "top": [],
+             "merged_into_base": False, "isolated": not why, "tree_why": why,
+             "shared_dirty": 0}
+    if not project:
+        return state
+    state["shared_dirty"] = len(tracked_dirty(project))
+    if tree:
+        state["dirty"] = len(tracked_dirty_in(tree))
+    else:
+        state["dirty_partial"] = False        # nothing arrives later: the field says "unknown", not "few"
+    root = tree or os.path.join(PROJECTS_ROOT, project)
+    if not branch or not cached(("has", root, branch), CACHE_TTL,
+                                lambda: git_in(root, "rev-parse", "--verify", "--quiet", branch).strip()):
+        return state
+    state["exists"] = True
+    if base:
+        # Asked of the base rather than inferred from a counter: `ahead == 0` is also what a branch
+        # that never committed anything reports, and that is the far end of a task's life from merged.
+        state["merged_into_base"] = cached(
+            ("ancestor", root, branch, base), CACHE_TTL,
+            lambda: git_ok_in(root, "merge-base", "--is-ancestor", branch, base))
+        counts = cached(("counts", root, branch), CACHE_TTL, lambda: git_in(
+            root, "rev-list", "--left-right", "--count", "%s...%s" % (base, branch)).split())
+        if len(counts) == 2 and counts[0].isdigit() and counts[1].isdigit():
+            state["behind"], state["ahead"] = int(counts[0]), int(counts[1])
+        numstat = cached(("numstat", root, branch), CACHE_TTL, lambda: git_in(
+            root, "diff", "--numstat", "%s...%s" % (base, branch)).splitlines())
+        sizes = []
+        for line in numstat:
+            parts = line.split(None, 2)
+            if len(parts) == 3:
+                added = int(parts[0]) if parts[0].isdigit() else 0
+                removed = int(parts[1]) if parts[1].isdigit() else 0
+                state["files"] += 1
+                state["added"] += added
+                state["removed"] += removed
+                sizes.append((added + removed, parts[2].strip()))
+        # The three biggest files, for the card itself: deciding whether to open a review is most of the
+        # work, and a file list answers that faster than a title does. They cost nothing extra - the numstat
+        # this is derived from was already fetched.
+        state["top"] = [{"path": path, "lines": size}
+                        for size, path in sorted(sizes, reverse=True)[:3]]
+    return state
+
+
+def kind_of(row):
+    return "review" if row.get("review_of") else "task"
+
+
+def summary_of(row):
+    """One line that says what this is about, from the best source the record has.
+
+    The objective is the brief the room was given; a reviewer's brief begins with the same boilerplate for
+    every review ("You are reading somebody else's work..."), which says nothing - so a review prefers the
+    note its own reviewer left.
+    """
+    for key in ("review_note", "objective"):
+        text = " ".join(str(row.get(key) or "").split())
+        if not text:
+            continue
+        if key == "objective" and kind_of(row) == "review":
+            # Skip the shared preamble and keep whatever is specific after it, if anything.
+            parts = re.split(r"(?<=[.!?])\s+", text)
+            text = " ".join(parts[1:]) or text
+        return text[:220]
+    return ""
+
+
+# Every reviewer's brief opens with the same sentence, so a card titled from it is indistinguishable from
+# every other review card. When that is all there is, the branch under review is the honest title.
+BOILERPLATE = ("You are reading somebody else", "Ти читаєш "
+               "чужу роботу")
+
+
+def title_of(row, cid, project=""):
+    text = " ".join(str(row.get("title") or "").split())
+    if text:
+        return text[:90]
+    # rig-panel-2026-09-27 follow-up: a continuation room's own goal record can carry no `title` at
+    # all (measured: pie-js-18's fix-round room 61d5eee1) - only what dispatched it: a `task` tag when
+    # the room has one, else the task id this rig's own branch shape already names
+    # (`task_id_from_branch()`, below `rig_branch_name()`). Resolved and checked against a real
+    # docs/TASKS file the same way `attach_task_relations()`/`resolve_task_file()` do, so a card falls
+    # to its own objective text - a review round's own comment, in this case, never a task's title -
+    # only when neither names a task at all.
+    tagged = str(row.get("task") or "")
+    if tagged and resolve_task_file(project, tagged)[0]:
+        return tagged
+    from_branch = task_id_from_branch(project, row.get("branch") or "")
+    if from_branch:
+        return from_branch
+    if kind_of(row) and row.get("review_of") and (row.get("branch") or ""):
+        objective = " ".join(str(row.get("objective") or "").split())
+        if any(objective.startswith(start) for start in BOILERPLATE):
+            return "review: %s" % str(row.get("branch"))[:80]
+    objective = " ".join(str(row.get("objective") or "").split())
+    if objective:
+        first = re.split(r"(?<=[.!?])\s+", objective)[0]
+        return (first or objective)[:90]
+    return cid[:8]
+
+
+def as_list(value):
+    if isinstance(value, list):
+        return value
+    if isinstance(value, str) and value.startswith("["):
+        try:
+            return list(json.loads(value.replace("'", '"')))
+        except Exception:                                              # noqa: BLE001
+            return [part.strip(" '\"[]") for part in value.split(",") if part.strip(" '\"[]")]
+    return [value] if value else []
+
+
+# A room the canvas holds says which task file it was sent to work on and in which project. Both have to
+# be there for it to be a piece of work rather than somebody poking at the canvas by hand.
+CANVAS_TAGGED = ("task", "project")
+
+
+def stamp(text):
+    """An ISO timestamp as seconds. Unreadable means now - a card with no date sorts worse than a wrong one."""
+    try:
+        return time.mktime(time.strptime(
+            str(text or "").replace("Z", "").split(".")[0], "%Y-%m-%dT%H:%M:%S"))
+    except Exception:                                                  # noqa: BLE001
+        return time.time()
+
+
+def canvas_rows():
+    """The rooms the canvas holds, in the shape a goal record has.
+
+    Why this exists. The review page read one source: `*.goal.json` in the Telegram bridge's
+    run-snapshots. Nothing writes into it any more. Measured 2026-09-09 - all eight records there had
+    been closed (renamed `.goal.json.closed`) between 21 and 27 August, while the canvas held six rooms,
+    every one dispatched by this panel's own `dispatch_task`, which tags the conversation and writes no
+    goal record. `/api/tasks` therefore answered `[]` on a rig with six rooms and twenty-three open task
+    files, and the diff view - the point of this page - could not be opened at all.
+
+    A tagged room describes the same thing a goal record describes, so it is turned into one rather than
+    given a second code path through `item_of`, `changed_files` and `diff_rows`. What a room tag cannot
+    carry is the review chain (`review_of`, `review_note`), which is why the bridge's records still win
+    where a conversation appears in both.
+    """
+    def produce():
+        try:
+            items = canvas("/api/conversations/search?limit=40", timeout=45).get("items") or []
+        except Exception:                                              # noqa: BLE001
+            return []                                                  # the bridge's records still show
+        rows = []
+        for room in items:
+            tags = room.get("tags") or {}
+            cid = str(room.get("id") or "")
+            if not cid or not all(tags.get(name) for name in CANVAS_TAGGED):
+                continue
+            rows.append((cid, {
+                "branch": str(tags.get("branch") or ""),
+                "projects": [str(tags.get("project"))],
+                # rig-canvas-19: which directory this room actually edits. Without it every card on
+                # one project was measured against that project's shared checkout, and two cards on
+                # one project could not differ.
+                "workdir": str(((room.get("workspace") or {}).get("working_dir")) or ""),
+                # The task file's name is the title, because that is what the work is; the room's own
+                # autotitle is the summary line under it.
+                "title": str(tags.get("task")),
+                "objective": str(room.get("title") or ""),
+                # What the canvas says the agent is doing. A goal record has no such field, so a
+                # row from the bridge leaves it empty and git alone decides that card.
+                "execution_status": str(room.get("execution_status") or ""),
+                # rig-panel-2026-09-27-a-handover-heir-shows-as-two-items: the same fact a goal
+                # record's own `inherit_of` carries, for a room the canvas holds and the bridge's
+                # `*.goal.json` does not (or no longer does) - `item_of()` reads this key by the same
+                # name off either source.
+                "inherit_of": str(tags.get("inheritof") or ""),
+            }, stamp(room.get("created_at")),
+                stamp(room.get("updated_at") or room.get("created_at"))))
+        return rows
+    # Short, and shared with nothing: the page asks for this once per load and once per refresh.
+    return cached("canvas_rows", 30, produce)
+
+
+def room_workdirs():
+    """{conversation id: working_dir}, for records that do not carry one themselves.
+
+    The bridge's `*.goal.json` records predate worktrees and have no such field, so a card built
+    from one has nothing to point `branch_state` at and would fall back to the shared checkout - the
+    exact bug this is part of fixing. The canvas knows; this is the same
+    `/api/conversations/search` call `canvas_rows` makes, cached separately because `canvas_rows`
+    drops every room missing a `task`/`project` tag and those rooms need an answer too.
+    """
+    def produce():
+        try:
+            items = canvas("/api/conversations/search?limit=40", timeout=45).get("items") or []
+        except Exception:                                              # noqa: BLE001
+            return {}
+        return {str(room.get("id") or ""):
+                str(((room.get("workspace") or {}).get("working_dir")) or "")
+                for room in items if room.get("id")}
+    return cached("room_workdirs", 30, produce)
+
+
+def raw_rows():
+    """Every piece of work there is: the goal memory's records, then the canvas's own rooms.
+
+    The goal memory is the older source and still the richer one, so it is read first and a
+    conversation it knows about is not read again from the canvas.
+    """
+    rows = []
+    for cid, row in _stores.goals():
+        try:
+            stat = os.stat(os.path.join(SNAP_DIR, cid + ".goal.json"))
+            created, updated = stat.st_ctime, stat.st_mtime
+        except OSError:
+            created = updated = time.time()
+        rows.append((cid, row, created, updated))
+    # Then the rooms. Anything the goal memory already describes is left as it described it.
+    known = {seen for seen, _, _, _ in rows}
+    rows.extend([item for item in canvas_rows() if item[0] not in known])
+    return rows
+
+
+# rig-dispatch-2026-09-27-the-guard-blocks-on-a-finished-room: a second, narrower reading of "still
+# working", for dispatch_task()'s own guards only - never for the display uses of ACTIVE_ROOM above.
+# The rule itself (which states hold, how places are counted against the limit) is rigcore.common.places.
+# `error` was never in ACTIVE_ROOM to begin with, so it already did not block a dispatch; what this
+# fixes is `paused`, which ACTIVE_ROOM always counts, whatever the reason a room is paused. A finished,
+# parked, merged, abandoned or errored room holds nothing here - measured live 2026-09-27: room
+# 964ba9db, `finished`, refused a re-dispatch meant to continue its own branch ("already on it
+# (finished)"), and room ea78bf37 held `components/pie-js` paused for hours after handing its work over
+# to its heir 61d5eee1, both requiring the operator to delete the room by hand.
+
+_STEP_DOWN = [0.0]
+
+
+def room_holds_nothing_why(cid, room):
+    """"" while the canvas conversation `room` may still do something for its task (it holds its project), else why it holds nothing:
+    `rigcore.admission.room_holds_nothing_why`, the one reading the dispatcher's project lock asks too. Unreadable holds as before."""
+    try:
+        tags = room.get("tags") or {}
+        project = str(tags.get("project") or next(iter([p for p in str(tags.get("projects") or "").split(",") if p]), ""))
+        held = (_rigcore_records.peek_goal(cid, SNAP_DIR) if _rigcore_records is not None else None) or {}
+        return _admission.room_holds_nothing_why(held, tags, project, str(tags.get("task") or ""),
+                                                         str(((room.get("workspace") or {}).get("working_dir")) or tags.get("workdir") or ""),
+                                                         PROJECTS_ROOT)
+    except Exception:                                              # noqa: BLE001 - what cannot be read holds as before
+        return ""
+
+
+# rig-panel-2026-09-27 follow-up: the reverse of `rig_branch_name()` (below, `task/<project-slug>-
+# <task-id>-<cid8>`), for a room whose own goal record carries no `title` at all - measured on
+# pie-js-18's fix-round room 61d5eee1, whose card title fell all the way to the first sentence of its
+# *objective*, which a review round had just prefixed with its own boilerplate ("--- Рев'ю подивилось
+# цю гілку й просить правок."). Both slugs were truncated when the branch was made, so the match is a
+# prefix against this project's real files, never an equality - `rig_branch_name` alone is not
+# reversible, only checkable.
+BRANCH_TASK_RE = re.compile(r"^task/(.+)-[0-9a-f]{8}$")
+
+
+# rig-panel-2026-09-27-english-reason-strings-in-the-uk-panel: `room_verdict()` (above, /dash's own)
+# writes its `why` half in English throughout - fine there, where it is only a hover tooltip on an
+# ops page; wrong here, where `reason_of()` below used to forward the same text as a card's own
+# primary, always-visible line on a Ukrainian-only page. Measured live 2026-09-27: pie-js-18's card
+# read "the canvas says it is paused" under a page titled "рев'ю змін". Scoped to the branches
+# `state == "working"` can actually reach - `status` is always one of `ACTIVE_ROOM`'s five values
+# there (running/idle/paused/stuck/waiting_for_confirmation) - and returns the Ukrainian original
+# together with a panel.js `t()` key/params pair, so the page's own "EN" toggle renders the same
+# sentence in English instead of one language being baked into the JSON. A `fail_detail`/`fail_code`
+# diagnostic (the "stuck"/"error" branch below) is the underlying agent's or build tool's own message,
+# not UI copy this panel authors - left as-is, in whatever language it arrived in, same as a test
+# failure excerpt anywhere else on this page.
+def working_reason(dash_row):
+    """(text, key, params) for a card whose `state` is "working" - `text` is the Ukrainian sentence
+    `reason_of()` shows by default; `key`/`params` are what panel.js's `t()` needs to say the same
+    thing in English. `key` is "" for a branch with no authored counterpart (the diagnostic one
+    above), in which case `text` alone is shown in either language."""
+    row = dash_row or {}
+    status = str(row.get("status") or "")
+    dead_end = row.get("fail_retryable") is False
+    if status in ("running", "idle"):
+        if row.get("held_gave_up"):
+            params = {"status": status, "attempts": row.get("held_limit"), "hours": row.get("held_max_age_h")}
+            return ("канва каже: %(status)s - room-outcome-audit вже здався на цій задачі (%(attempts)s "
+                    "спроб або %(hours)s год), тож щось перезапустило її навмисно" % params,
+                    "reasonAliveGaveUp", params)
+        params = {"status": status}
+        return "канва каже: %s" % status, "reasonAlive", params
+    if status == "paused":
+        return "канва каже: на паузі", "reasonPaused", {}
+    if row.get("held_gave_up"):
+        params = {"attempts": row.get("held_limit"), "hours": row.get("held_max_age_h")}
+        return ("room-outcome-audit більше не тримає її - минуло %(attempts)s спроб або %(hours)s год, "
+                "потрібна людина" % params, "reasonStranded", params)
+    if row.get("held") and not dead_end:
+        params = {"attempt": row.get("held_attempts") or 0}
+        return "room-outcome-audit тримає її: спроба %(attempt)s" % params, "reasonRetrying", params
+    if status == "waiting_for_confirmation":
+        what = str(row.get("pending_action") or "").strip()
+        risk = str(row.get("pending_risk") or "").strip()
+        suffix = ((" – " + what) if what else "") + ((" [%s]" % risk) if risk else "")
+        return "кімната чекає рішення%s" % suffix, "reasonConfirm", {"suffix": suffix}
+    if status in ("error", "stuck"):
+        said = str(row.get("fail_detail") or "").strip()
+        code = str(row.get("fail_code") or "").strip()
+        if said or code:
+            return ("%s%s" % (code, (": " + said) if said else "")).strip(), "", {}
+        return "канва каже «%s», подія без причини" % status, "reasonFailedNoReason", {"status": status}
+    return "", "", {}
+
+
+def reason_of(item, dash_row):
+    """One line: why this card waits, and what the owner's next move is - clause 01. Read off the
+    same fields rig-room-analysis's merge_why/verdict_why taxonomy already computes for /dash, so the
+    review list says the same thing the fleet view would about the same room, never a second guess.
+
+    Also sets `item["reason_key"]`/`item["reason_params"]` - "" and {} unless `working_reason()`
+    names a real one - so a caller that wants the same sentence in English (panel.js's "EN" toggle)
+    never has to re-derive it from the raw fields itself.
+    """
+    dash_row = dash_row or {}
+    item["reason_key"] = ""
+    item["reason_params"] = {}
+    state = item.get("state")
+    if state == "working":
+        text, key, params = working_reason(dash_row)
+        if not text and not key:
+            # rig-canvas-2026-09-29 (operator addendum, item 3d): a finished room whose branch never
+            # got a commit used to fall straight through to the generic "агент ще працює" default -
+            # true of a room mid-turn, false of one that already stopped with nothing to show for it.
+            # Measured live: 0b043ca4 (pie-js-19, task already in done/, branch gone) and 4e2992e4
+            # (pie-js-13) both read this way. Distinguished here, not by inventing a new chip
+            # (`state` stays "working" - unchanged grouping/filtering) - only the sentence changes,
+            # and only when the room is not itself still active (`ACTIVE_ROOM`) and its branch carries
+            # neither commits nor uncommitted work.
+            execstat = str(item.get("execution_status") or "").lower()
+            if (execstat not in ACTIVE_ROOM and not item.get("ahead")
+                    and not (item.get("dirty") or item.get("shared_dirty"))):
+                text, key = "порожньо - кімната нічого не зробила", "reasonEmpty"
+        item["reason_key"] = key
+        item["reason_params"] = params
+        return text or "агент ще працює"
+    if state == "live":
+        return (dash_row.get("merge_why") or ""
+                or ("рев'ю ще не дало вердикт" if item.get("reviews") else "чекає на рев'ю"))
+    if state == "merged":
+        return "злито"
+    if state == "gone":
+        return "гілки немає"
+    return ""
+
+
+# ────────────────────────── the dashboard ──────────────────────────
+#
+# Rooms, tasks, model queues, policy and usage. It lives here rather than in a service of its own: the
+# readings are cached and answer in milliseconds, and one port with two tabs is one thing to keep alive
+# instead of two. Each block on the page fetches separately and shows its own error, so a dead upstream
+# costs one block rather than the page.
+CANVAS = rigconf.get("CANVAS_URL", "http://localhost:8000")
+# Through /etc/rig.conf, not as a literal, and not only through the environment. `review-server.service`
+# used to carry `Environment=LITELLM_URL=http://192.168.1.162:4000`, which `oh-provision` restores onto
+# every host it provisions - so 112 and 113 were both given this rig's gateway *after* their own
+# /etc/rig.conf already held the right answer, and neither said a word about it. That is finding 8 of
+# rig-repo-05-core-and-canvas.md, watched happening twice. The unit no longer states it; this reads it
+# from the one file that is allowed to know.
+LITELLM = rigconf.get("LITELLM_URL", "http://127.0.0.1:4000")
+# The gateway key lives with the bridge's other secrets; there is no second copy to keep in step.
+KEY_FILE = os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env")
+# Derived rather than stated: it is the gateway's own directory inside this rig's kit, and both halves
+# of that path are already in /etc/rig.conf. The unit used to carry the whole thing as a literal too.
+MIRROR = os.environ.get("LITELLM_MIRROR", "") or os.path.join(
+    rigconf.get("PROJECTS_ROOT", "/mnt/mega"), rigconf.get("KIT_DIR", "free-llm"),
+    "devtools-stacks", "litellm")
+DASH_TTL = 60
+
+
+def litellm_key():
+    return envfile.get(KEY_FILE, "LITELLM_KEY")
+
+
+# ────────────────── the gateway's narrow control API (owner decision, 2026-09-14) ──────────────────
+#
+# Until now every provider action this panel performs travelled as a file: written into
+# `requests/`, carried to the gateway by `provider-request-carry` on a ~2 minute timer, applied by
+# `provider-apply`, answered by a result file carried back. That relay exists to protect one thing - a
+# provider key must never sit in clear text in the MEGA-synced tree, which is what happened for five
+# weeks (`[[keys-on-the-mega-mirror]]`). It still does that job and nothing here changes it.
+#
+# The device-code sign-in (rig-panel-75) has no secret in either direction: the panel asks the gateway
+# to begin an OAuth device flow and gets back a *user code*, which is public by construction - the flow
+# exists so a person can read it off one screen and type it into another. It inherited the relay purely
+# by reusing the nearest existing pipe, and the result was a page that said "the gateway picks this up
+# within ~2 min" underneath an interactive "type this code into GitHub before it expires" prompt.
+#
+# So those three actions go to `rig-api` on the gateway (one route, its own token, no shell behind it -
+# see its header), and the relay stays exactly where it is for the one action that carries a key.
+RIG_API = (rigconf.get("RIG_API_URL", "")
+           or "http://%s:%s" % (urllib.parse.urlsplit(LITELLM).hostname or "127.0.0.1",
+                                rigconf.get("RIG_API_PORT", "4010")))
+# This panel's own copy of the token, placed here by the orchestrator at 0600. Deliberately not the
+# LiteLLM key next to it in the bridge's `.env`: this endpoint does not accept the master key, and a
+# panel that held only the master key would have nothing to offer it.
+RIG_API_TOKEN_FILE = os.environ.get("RIG_API_TOKEN_FILE", "/var/lib/review-server/rig-api-token")
+
+# The registry id on the left, the name `copilot-signin` and `rig-api` know it by on the right. The same
+# pair `provider-audit`, `provider-apply` and `provider-state` each carry; repeated rather than imported
+# for the same reason they repeat it, and `vertex` is deliberately absent - it carries
+# `auth: connected_account` in the registry too but is a service-account file to place, not a flow.
+SIGNIN_AUTH_PROVIDER = {"github_copilot": "github_copilot", "openai_codex": "chatgpt"}
+
+
+def rig_api_token():
+    return _fs.read_text(RIG_API_TOKEN_FILE).strip()
+
+
+def rig_api(action, provider, timeout=50):
+    """One call to the gateway's control API. Returns (http_status, body, why_not).
+
+    `http_status` is 0 when nothing answered at all - that is the case the relay fallback exists for.
+    `why_not` is a sentence for the operator; it is put in the panel's own answer rather than swallowed,
+    because the whole point of keeping the relay as a fallback is that a failure stays visible instead of
+    turning into a silent two-minute wait.
+    """
+    auth_provider = SIGNIN_AUTH_PROVIDER.get(str(provider))
+    if not auth_provider:
+        return 0, {}, "`%s` has no device-code sign-in" % str(provider)[:40]
+    token = rig_api_token()
+    if not token:
+        return 0, {}, "no rig-api token on this host (%s)" % RIG_API_TOKEN_FILE
+    request = urllib.request.Request(
+        RIG_API + "/signin",
+        data=json.dumps({"action": action, "provider": auth_provider}).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json", "X-Rig-Api-Token": token})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+            return response.status, (json.loads(raw) if raw.strip() else {}), ""
+    except urllib.error.HTTPError as error:
+        try:
+            body = json.loads(error.read() or b"{}")
+        except Exception:                                              # noqa: BLE001
+            body = {}
+        return error.code, body, "the gateway's API answered HTTP %d%s" % (
+            error.code, (": " + str(body.get("error"))[:80]) if body.get("error") else "")
+    except Exception as error:                                         # noqa: BLE001
+        return 0, {}, "the gateway's API did not answer: %s" % str(error)[:100]
+
+
+# The canvas refuses to "run wide-open by default": with `LOCAL_BACKEND_API_KEY` blank it mints a
+# session key, persists it to $STATE_DIR/api-key.txt and requires it on every route, which is a fresh
+# host and answers `401 {"detail":"Unauthorized"}` to everything here. `oh-provision` step 5b pins the
+# variable so that never happens, and this is sent anyway: it costs one header, and it keeps this tool
+# working on a host that does enforce.
+def canvas_session_key():
+    """The canvas's session key: `rigconf.canvas_session_key`, the one place that knows the name and where the canvas keeps it."""
+    return rigconf.canvas_session_key()
+
+
+# One gateway key per dispatched room. The module is the only place that knows the alias shape, the
+# budget, the rpm and the six routes this host is allowed to call; it lives outside this file because
+# `room-outcome-audit` needs exactly the same answers when it deletes a room.
+#
+# rig-core-2026-09-29-the-move-tool-refuses-any-source-file-but-bridge-py: *appended*, never
+# inserted first - the same precedence bridge.py's own step-00 shim already gives a real host's
+# install (see that file's own comment beside its `sys.path.append`). Found live on 109 proving this
+# task's own rehearsal: `insert(0, ...)` here put the installed `/usr/local/lib/free-llm` ahead of
+# `tests/conftest.py`'s own repo-checkout path for the rest of *this module's own* top-level
+# execution (not just for a later, different test - `_reassert_rigcore_path_priority()`,
+# rig-panel-2026-09-29's own fix, only restores the repo's priority *after* a whole `exec_module`
+# call finishes, which is too late for a second `rigcore` import further down this same file's own
+# body) - a real rigcore release lives there on any host that has ever run `devtools-stacks/rig-
+# core/install`, so every rigcore import below this line silently resolved against the *installed*
+# package instead of the checkout's own, which stayed invisible until this task's own move added
+# review-server's first *unguarded* `from rigcore.<x> import *` (`rigcore.records`/`_legacy_panel`
+# just above are both try/except-wrapped, so the same misresolution failed silently there).
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")
+try:
+    import room_keys
+except Exception as _room_keys_error:                              # noqa: BLE001
+    room_keys = None
+    ROOM_KEYS_WHY = str(_room_keys_error)[:200]
+else:
+    ROOM_KEYS_WHY = ""
+
+# rig-canvas-71: whether a fresh native worktree starts from the right side of `origin` vs local
+# `main`/`master` - see the module docstring for the mechanism this closes. Same import shape as
+# `room_keys` just above: optional, never fatal to this file loading.
+try:
+    import rig_origin
+except Exception as _rig_origin_error:                              # noqa: BLE001
+    rig_origin = None
+    RIG_ORIGIN_WHY = str(_rig_origin_error)[:200]
+else:
+    RIG_ORIGIN_WHY = ""
+
+# rig-panel-2026-09-29-the-tasks-page-names-an-older-attempt-as-the-latest: `latest_attempt()` is
+# the one rule this host and the container now share for "which attempt of a task is current" -
+# `rigcore.records` is not HOST_SAFE as a whole (it reaches `_legacy`/`_canvas` elsewhere), but this
+# one function only ever reads goal-record files off disk, so importing the module and calling only
+# this name is safe from here. Optional, same shape as `room_keys`/`rig_origin` above: this file must
+# still load, and still answer, if the package is ever missing.
+try:
+    import rigcore.records as _rigcore_records
+except Exception as _rigcore_records_error:                        # noqa: BLE001
+    _rigcore_records = None
+    RIGCORE_RECORDS_WHY = str(_rigcore_records_error)[:200]
+else:
+    RIGCORE_RECORDS_WHY = ""
+
+# rig-core-2026-09-29-step-31: the outcome tool's schema and the "## Outcome" section renderer, and
+# the plain text helpers they and `latinize()` below share with `bridge.py` - imported straight from
+# rigcore instead of review-server keeping its own verbatim copies (rig-panel-34's own comment named
+# the reason: the container could not import `/usr/local/lib/free-llm` when this was written, which
+# stopped being true at step 00). Both modules are HOST_SAFE (`rigcore.outcome`, `rigcore.common.text`
+# - see `rigcore/__init__.py`'s own set): neither reaches `_legacy` or does container-only I/O, so this
+# import is unguarded here, the same way bridge.py's own `from rigcore.outcome import *` /
+# `from rigcore.common.text import *` are. `crlf_only_dirt()` stays review-server's own copy for now,
+# deliberately NOT imported from `rigcore.merge.policy` - measured: that module is not in HOST_SAFE,
+# and its own `crlf_only_dirt()` still reads `_legacy._CRLF_ALLOWLISTED_UNTRACKED` (bridge.py's own
+# constant has not moved yet), which raises outside a process that has run bridge.py's
+# `_legacy.bind()` - review-server never does. Importing it as written would turn a working merge-
+# safety gate into one that throws on the first untracked file. Left as a note for whichever step
+# moves `_CRLF_ALLOWLISTED_UNTRACKED` itself, or adds `merge.policy` to `HOST_SAFE`.
+import rigcore.common.config as _dispatch_config    # the one resolver of a rig setting (the guard file, the create attempts)
+import rigcore.dispatch as _dispatch                  # the one room builder and the one choice of an agent profile
+import rigcore.git as _rigcore_git                    # the one task-done probe (task_done_check) for the dispatch and resume gate
+import rigcore.common.taskdone as _taskdone
+import rigcore.gateway as _gateway                 # the one builder of the spend header, the one reader of the gateway's lanes
+import rigcore.lanes as _lanes                        # the one lane switch (read back, recorded)
+import rigcore.room as _rigcore_room
+import rigcore.gate.tree as _rigcore_tree              # the one "may this room run?" (a merged room or a gone tree: no)
+import rigcore.admission as _admission                # task_hold_why: the one reading of "no further room on this task"
+import rigcore.common.filestore as _fs
+import rigcore.common.mailbox as _mailbox
+import rigcore.common.lanepause as _lanepause
+import rigcore.common.parked as _parked
+import rigcore.common.holds as _holds                  # a task taken by hand: the panel's `hold` / `release`
+import rigcore.common.dispatchnudge as _nudge          # a room ended, a merge landed: one dispatcher pass now, not at the timer's next tick
+import rigcore.common.i18n as _i18n
+import rigcore.common.handover_note as _handover_note
+import rigcore.common.places as _places
+import rigcore.panel.models as _rigcore_models
+import rigcore.panel.stores as _stores
+import rigcore.common.scrub as _scrub
+import rigcore.common.lastevent as _lastevent
+import rigcore.common.roomburn as _roomburn
+import rigcore.common.cause as _cause
+import rigcore.common.endfacts as _endfacts
+import rigcore.common.editsig as _editsig
+import rigcore.common.taskfile as _taskfile
+import rigcore.common.stageclose as _stageclose
+# rig-gate-2026-10-04-a-check-is-measurable-before-dispatch-and-fail-to-pass-after: optional - an older rigcore release has none
+try:
+    import rigcore.onbase as _onbase
+except ImportError:
+    _onbase = None
+from rigcore.outcome import (
+    OUTCOME_MARKER, OUTCOME_STATES, OUTCOME_TOOL, OUTCOME_TOOL_NAMES, OUTCOME_TOOL_SPEC,
+    outcome_tool_call, render_outcome_section,
+)
+# a-re-dispatched-task-inherits-the-broken-branch: optional like the ladder below - a host running an
+# older rigcore release continues the earlier branch exactly as before.
+try:
+    from rigcore.outcome import (attempt_ended_badly as _attempt_ended_badly, choose_base as _choose_base,
+                                 run_failed_count as _run_failed_count)
+except ImportError:
+    _attempt_ended_badly = _choose_base = _run_failed_count = None
+from rigcore.common.text import _trim_note, latinize
+# rig-prompts-2026-10-04: the task block and DONE WHEN as ServerKit calls, one renderer shared with the bridge's
+# fix rounds and hand-overs. Optional: an older rigcore release keeps the shell-line DONE WHEN.
+try:
+    import rigcore.common.prompts as _prompts
+except ImportError:
+    _prompts = None
+
+# rig-bridge-2026-09-30 s3: the worker ladder's first-rung rule (pure, HOST_SAFE). Optional like the
+# imports above it - without it every room starts on the profile's own lane, as before.
+try:
+    import rigcore.common.ladder as _ladder
+except Exception as _ladder_error:                                  # noqa: BLE001
+    _ladder = None
+
+
+
+
+
+
+
+
+def latest_attempt(task):
+    """`rigcore.records.latest_attempt()`, given this host's own goal-records directory (`SNAP_DIR`
+    here is not necessarily the same env var `rigcore.common.config.SNAP_DIR` reads - see that
+    function's own docstring). "" when the package did not import, exactly like any other candidate
+    this file could not find."""
+    if _rigcore_records is None:
+        return ""
+    return _rigcore_records.latest_attempt(task, snap_dir=SNAP_DIR)
+
+
+# rig-core-2026-09-29-the-move-tool-refuses-any-source-file-but-bridge-py: review-server's own
+# version of step 00's scaffolding (docs/TASKS/done/rig-core-2026-09-29-step-00-a-package-the-
+# bridge-and-the-host-can-both-import.md), so `rig/rigcore-move --source devtools-stacks/host-
+# scripts/review-server` can cut a function out of this file the same proven way it already does for
+# bridge.py (step 01). `_legacy_panel` - not `_legacy` - is review-server's own, separate binding
+# (see `rigcore/_legacy_panel.py`'s own docstring for why one caller binding `_legacy` a second time
+# would clobber bridge.py's).
+def _rigcore_panel_load_moves():
+    """The exact same `moves.json` bridge.py's own `_rigcore_load_moves()` reads, resolved the same
+    way (`os.path.realpath` on this shim's own module file, not `abspath`, so an installed release
+    behind a symlink still resolves - see that function's own docstring for the live bug this
+    avoided). A second reader of the one file, not a second source of truth: whichever module a name
+    moved to is recorded once, regardless of which of the two files it moved out of."""
+    here = os.path.dirname(os.path.realpath(_rigcore_legacy_panel.__file__))
+    for candidate in (os.path.join(here, "..", "moves.json"),
+                       os.path.join(os.path.dirname(os.path.abspath(_rigcore_legacy_panel.__file__)),
+                                     "..", "moves.json")):
+        candidate = os.path.abspath(candidate)
+        if os.path.isfile(candidate):
+            return _fs.read_json(candidate, {})
+    return {}
+
+
+try:
+    from rigcore import _legacy_panel as _rigcore_legacy_panel
+except Exception as _rigcore_legacy_panel_error:                   # noqa: BLE001
+    _rigcore_legacy_panel = None
+    RIGCORE_LEGACY_PANEL_WHY = str(_rigcore_legacy_panel_error)[:200]
+else:
+    RIGCORE_LEGACY_PANEL_WHY = ""
+    _rigcore_legacy_panel.bind(globals())
+    _RIGCORE_PANEL_MOVES = _rigcore_panel_load_moves()
+
+    if sys.modules.get(__name__) is not None:
+        # A patch set directly on this module (`monkeypatch.setattr(rs, "sk_call", stub)`, or a bare
+        # `rs.tag_fit = stub`, both common in tests/conftest.py's `load_review_server()` callers)
+        # reaches the rigcore module a name has actually moved to, via moves.json - the identical
+        # mechanism bridge.py's own `_RigcoreForwardingModule` gives it, mirrored here rather than
+        # shared, because the two modules track two different `moves.json` name sets by construction
+        # (a name lives in exactly one of bridge.py or review-server before it moves).
+        _RigcorePanelModuleBase = type(sys.modules[__name__])
+
+        class _RigcorePanelForwardingModule(_RigcorePanelModuleBase):
+            def __setattr__(self, name, value):
+                # The module the name came from is the one its function carries (`__globals__`), which is the module the other moved
+                # functions call it through - not necessarily the one `sys.modules` holds now (a test may purge and re-import rigcore).
+                home = getattr(self.__dict__.get(name), "__globals__", None)
+                _RigcorePanelModuleBase.__setattr__(self, name, value)
+                target = _RIGCORE_PANEL_MOVES.get(name)
+                if home is not None and str(home.get("__name__", "")).startswith("rigcore."):
+                    home[name] = value
+                if target:
+                    import importlib as _rigcore_panel_importlib
+                    _rigcore_panel_importlib.import_module("rigcore." + target).__dict__[name] = value
+
+        sys.modules[__name__].__class__ = _RigcorePanelForwardingModule
+
+# >>> rigcore re-exports (rig/rigcore-move; design section 4.1) >>>
+from rigcore.panel.attemptlane import *  # noqa: F401,F403
+from rigcore.panel.pageactions import *  # noqa: F401,F403
+from rigcore.panel.taskdetail import *  # noqa: F401,F403
+from rigcore.panel.taskrows import *  # noqa: F401,F403
+from rigcore.panel.taskrelations import *  # noqa: F401,F403
+from rigcore.panel.roomadmission import *  # noqa: F401,F403
+from rigcore.panel.rooms import *  # noqa: F401,F403
+from rigcore.panel.roomstops import *  # noqa: F401,F403
+from rigcore.panel.taskwrite import *  # noqa: F401,F403
+from rigcore.panel.brief import *  # noqa: F401,F403
+from rigcore.panel.dispatching import *  # noqa: F401,F403
+from rigcore.panel.roomguard import *  # noqa: F401,F403
+from rigcore.panel.roomsweeps import *  # noqa: F401,F403
+from rigcore.panel.dash_tables import *  # noqa: F401,F403
+from rigcore.panel.dash_rooms import *  # noqa: F401,F403
+from rigcore.panel.worktrees import *  # noqa: F401,F403
+from rigcore.panel.taskclose import *  # noqa: F401,F403
+from rigcore.panel.throughput import *  # noqa: F401,F403
+from rigcore.panel.settings import *  # noqa: F401,F403
+from rigcore.panel.providers import *  # noqa: F401,F403
+from rigcore.panel.mcp_demos import *  # noqa: F401,F403
+from rigcore.panel.notices import *  # noqa: F401,F403
+# <<< rigcore re-exports <<<
+import rigcore.common.settings as rig_settings
+
+# The Now page's answer (`GET /api/now`) is assembled by rigcore.panel.now. Not star-imported, and guarded: a
+# release installed before this file must leave the rest of the panel working, and `/api/now` saying why not.
+try:
+    import rigcore.panel.now as _rigcore_now
+    import rigcore.panel.inbox as _rigcore_inbox
+except Exception as _rigcore_now_error:                            # noqa: BLE001
+    _rigcore_now = _rigcore_inbox = None
+    RIGCORE_NOW_WHY = str(_rigcore_now_error)[:200]
+# The Projects page's answer (`GET /api/projects`), rigcore.panel.projects. Its own guard: a host still on an older rigcore keeps every other page.
+try:
+    import rigcore.panel.projects as _rigcore_projects
+except Exception as _rigcore_projects_error:                       # noqa: BLE001
+    _rigcore_projects = None
+    RIGCORE_PROJECTS_WHY = str(_rigcore_projects_error)[:200]
+# A room that is working now: the panel's "busy" (rigcore.panel.states) is the only place that says which statuses those are.
+try:
+    from rigcore.panel.states import BUSY_STATUSES as ROOM_BUSY
+except Exception:                                                  # noqa: BLE001 - a release without it keeps the old words
+    ROOM_BUSY = ("running", "waiting_for_confirmation")
+# The task page (`/task`) and the owner's edits to a task file; a release without them leaves the rest as it was.
+try:
+    import rigcore.panel.taskpage as _rigcore_taskpage
+    import rigcore.panel.taskfile as _rigcore_taskfile
+    import rigcore.panel.decisions as _rigcore_decisions
+    import rigcore.panel.roomref as _rigcore_roomref
+    import rigcore.panel.working as _rigcore_working
+    from rigcore import split as _rigcore_split
+except Exception as _rigcore_task_error:                           # noqa: BLE001
+    _rigcore_taskpage = _rigcore_taskfile = _rigcore_split = _rigcore_decisions = _rigcore_roomref = _rigcore_working = None
+    RIGCORE_TASK_WHY = str(_rigcore_task_error)[:200]
+# The owner's three controls on the task list and the projects page (a new project, "run now" with a lane, edit and move a task file); a release
+# without them answers 501 on their routes and leaves everything else as it was.
+try:
+    import rigcore.panel.projectnew as _rigcore_projectnew
+    import rigcore.panel.rungates as _rigcore_rungates
+    import rigcore.panel.taskedit as _rigcore_taskedit
+except Exception as _rigcore_controls_error:                       # noqa: BLE001
+    _rigcore_projectnew = _rigcore_rungates = _rigcore_taskedit = None
+    RIGCORE_CONTROLS_WHY = str(_rigcore_controls_error)[:200]
+
+
+def post_json(url, body, method="POST", timeout=60):  # a-room-speaks-with-its-own-voice
+    """A write to the canvas that returns what it answered.
+
+    The file had `canvas()` for reads and hand-rolled a `urllib.request.Request` at each of the six
+    places it writes. Dispatch now writes four times in a row, and four more copies of the same eight
+    lines is how the fifth one gets a detail wrong.
+    """
+    headers = {"Content-Type": "application/json"}
+    if url.startswith(CANVAS):
+        session = canvas_session_key()
+        if session:
+            headers["X-Session-API-Key"] = session
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), method=method,
+                                     headers=headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read()
+        return json.loads(raw) if raw.strip() else {}
+
+
+def fetch(url, key=None, timeout=30):
+    request = urllib.request.Request(url)
+    if key:
+        request.add_header("Authorization", "Bearer " + key)
+    # The panel cannot have a key per call - it makes a handful of reads with the same key the bridge
+    # and the conversation MCP use - so it says who it is instead. `x-litellm-spend-logs-metadata` is
+    # read into the request's `spend_logs_metadata` by the proxy
+    # (`litellm/proxy/litellm_pre_call_utils.py:998`), which is what stops the three of them sharing
+    # one indistinguishable row shape. It is a name, not a credential.
+    if url.startswith(LITELLM):
+        for name, value in _gateway.spend_metadata("panel").items():
+            request.add_header(name, value)
+    if url.startswith(CANVAS):
+        session = canvas_session_key()
+        if session:
+            request.add_header("X-Session-API-Key", session)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.load(response)
+
+
+def canvas(path, timeout=60):
+    # rig-panel-70: one gate, and it is read here so that no reader in this file has to remember to.
+    # `rooms_present()` is decided from configuration and cached, so this costs a dict lookup; what it
+    # saves is a 45-second timeout per call on a panel that was never given a canvas to call.
+    if not rooms_present():
+        raise RoomsAbsent(ROOMS_REFUSAL["en"])
+    return fetch(CANVAS + path, timeout=timeout)
+
+
+# The bridge's state: which chat and topic a conversation is bound to, so a room can be opened where the
+# conversation about it happens.
+BRIDGE_STATE = os.environ.get("BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json")
+
+
+
+
+def child_room_ids(cid):
+    """The ids of `cid`'s child rooms (`places.child_rooms`: its reviewers and resolvers, anything working inside its tree), read from
+    the canvas now. Unreadable gives none: the room's own stop is never blocked on it."""
+    try:
+        info = canvas("/api/conversations/%s" % cid, timeout=20) or {}
+        where = "" if (info.get("tags") or {}).get("reviewof") else str((info.get("workspace") or {}).get("working_dir") or "")
+        items = canvas("/api/conversations/search?limit=%d" % _places.ROOM_LIST_LIMIT, timeout=45).get("items") or []
+    except Exception:                                              # noqa: BLE001
+        return []
+    return _places.child_rooms(cid, items, where)
+
+
+# ────────────────────────── actions ──────────────────────────
+#
+# The panel reads four systems and now changes two things: it raises a demo through the serverkit MCP (the
+# same forced-command path the agents use, so no second key to the application host lives here), and it
+# moves a room along through the canvas API. Both are logged.
+SERVERKIT_MCP = os.environ.get("SERVERKIT_MCP", "http://localhost:8933/mcp")
+STATE_DIR = os.environ.get("PANEL_STATE", "/var/lib/review-server")
+# a-room-that-runs-out-of-steps-can-be-given-more
+OUTOFSTEPS_TOLD = os.path.join(STATE_DIR, "outofsteps-told.json")
+ACTION_LOG = os.path.join(STATE_DIR, "actions.log")
+INBOX_CLOSED_TOLD = os.path.join(STATE_DIR, "inbox-closed.json")
+DEMO_STATE = os.path.join(STATE_DIR, "demos.json")
+# Where a demo usually hides: a build output, a static site, a playground.
+DEMO_DIRS = ("build", "dist", "public", "demo", "playground", "docs/demo", "examples")
+# rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: this used to default to
+# `192.168.1.247` under the *wrong* env var name (`APP_HOST`, not the `APPHOST` bootstrap.sh
+# actually writes to rig.conf) - so on this rig it silently ignored the real config and happened
+# to guess right anyway, and on any other rig it would have dialled ours. `rigconf.get` reads
+# `APPHOST` (env, then /etc/rig.conf) the way every other reader of this key already does
+# (bootstrap.sh, oh-verify-infra) - no literal fallback. Left "" rather than a process-killing exit:
+# this is a long-running server with many features, and only the demo links below need it - a
+# missing key degrades just that one feature (see the `.now` fallback there) instead of taking the
+# whole panel down for everything else that never touches an application host at all.
+APP_HOST = rigconf.get("APPHOST", "")
+# uPlot lives here rather than on a CDN: the panel has to work when this network has no
+# way out, and a dashboard that draws nothing because jsdelivr is unreachable is worse
+# than one with no chart at all.
+STATIC_DIR = os.environ.get("PANEL_STATIC", "/usr/local/share/review-panel")
+
+
+# rig-core-2026-09-29 step 30: the seven panel pages used to be Python string constants
+# (PAGE, PAGE_DASH, PAGE_TASKS, PAGE_PROVIDERS, PAGE_SETTINGS, HANDOVER_PAGE, ROOMS_PAGE) that
+# rig/install.py spliced in at release time - 27 of the last 48 review-server commits edited a page
+# string, 6 of those edited only a page string, and every one of the 6 still needed a Python edit
+# and a service restart. page(name) reads the file straight off disk, cached until its own mtime
+# moves, so a page-only change is a file install with no restart.
+PANEL_PAGES = os.environ.get("PANEL_PAGES", "/usr/local/share/review-panel/pages")
+_PAGES_CACHE = {}
+_PAGES_CACHE_LOCK = threading.Lock()
+
+
+def page(name):
+    """The page named name (<PANEL_PAGES>/<name>.html), refreshed once its mtime moves."""
+    path = os.path.join(PANEL_PAGES, name + ".html")
+    mtime = os.path.getmtime(path)
+    with _PAGES_CACHE_LOCK:
+        cached = _PAGES_CACHE.get(name)
+        if cached and cached[0] == mtime:
+            return cached[1]
+    body = _fs.read_text(path)
+    with _PAGES_CACHE_LOCK:
+        _PAGES_CACHE[name] = (mtime, body)
+    return body
+
+
+def lane_pause():
+    """{"until": epoch, "reason": str} while the gateway has no lane that answers, else {}."""
+    return _lanepause.current(os.path.join(STATE_DIR, "lane-pause.json"))
+
+
+# rig-panel-85: room-outcome-audit holds a room whose own lane went unusable rather than leaving it
+# in bare `error`, tracked in its own state file - dash_rooms() had no idea this existed (zero
+# references to "room-audit" or "held" anywhere in this file, before this change) and rendered a
+# held, actively-retried room identically to one that is simply abandoned. Read straight from
+# room-outcome-audit's own state rather than recomputed here: this file has no opinion of its own
+# about which lane is usable, only about showing what the audit already decided.
+HOLD_LIMIT_DISPLAY = 20        # room-outcome-audit's own HOLD_LIMIT - verified live 2026-09-16
+HOLD_MAX_AGE_H_DISPLAY = 6     # room-outcome-audit's own HOLD_MAX_AGE // 3600 - verified live 2026-09-16
+
+
+def _epoch_iso(ts):
+    """An epoch float as the same `...Z` stamp `conv["created_at"]` etc. already carry, or "" for none.
+
+    room-outcome-audit's `held[cid]["since"]` is a raw `time.time()` float; every other timestamp this
+    row carries is an ISO string the JS `ago()`/`at()` helpers already know how to read, and a held
+    room's age needs to render the same way as everything else on its row.
+    """
+    try:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(ts)))
+    except (TypeError, ValueError):
+        return ""
+
+
+def room_holds():
+    """`room-outcome-audit`'s live view of which rooms it is holding, and which it gave up on.
+
+    Returns `(held, gave_up)`: `held` maps cid -> {"task", "project", "lane", "since" (epoch),
+    "attempts"}, exactly as `room-outcome-audit`'s own `hold_stranded_lane()` writes it; `gave_up`
+    maps cid -> True, a permanent tombstone left once a hold outlives HOLD_LIMIT/HOLD_MAX_AGE (the
+    room's own task/lane detail is not kept past that point - room-outcome-audit does not keep it
+    either, so this page cannot show more than "gave up" for one). A missing or unreadable file means
+    "nothing held", not an error the whole rooms page should carry.
+    """
+    data = _stores.room_audit()                                    # no file, no holds
+    return (data.get("held") or {}), (data.get("held_gave_up") or {})
+
+
+# rig-skills-2026-10-03-the-workspace-skill-and-brief-are-essays: the worker brief is rules, not an essay.
+# TASK / FILES / DONE WHEN / STEPS / RULES / FINISH in about 250 words; the always-on workspace skill holds
+# the standing rules, so nothing here repeats it. Byte-stable for one task and one tree: no clock and no
+# counter, so two renders of the same inputs are the same bytes (the prompt cache keys on them).
+WORKER_TOOL_PROFILES = os.environ.get("WORKER_TOOL_PROFILES", "/etc/openhands/worker-tool-profiles.json")
+
+
+# ---------------------------------------------------------------------------------------------------
+# rig-panel-2026-09-27-tasks-page-owns-automation-and-adding-tasks clause 2: "Додати задачу" on /tasks.
+# The owner writes a task file the panel would otherwise wait for the overseer or an agent to propose -
+# committed the same way a room's own task file is: one commit, in that project's own tree, never pushed.
+
+
+# Mirrored verbatim from bridge.py's own crlf_only_dirt() (rig-apphost-2026-09-27): a main checkout
+# drifts to CRLF outside git, on both sides of the split, so the same "not a real edit" rule applies
+# here before this panel ever commits into that same tree.
+_CRLF_ALLOWLISTED_UNTRACKED = ("PROJECT-MAP.md",)
+
+
+def crlf_only_dirt(dirty_lines, unstaged_ignoring_cr_clean, staged_ignoring_cr_clean):
+    """True, and the tracked paths worth a `git checkout --`, when every line of `dirty_lines` (full
+    `git status --porcelain`) is either a tracked file's plain modify with no real diff once CR-at-EOL
+    is ignored, or an untracked file this rig regenerates on its own (PROJECT-MAP.md). Anything else -
+    a rename, a delete, an untracked file nobody named - is not safe."""
+    if not dirty_lines:
+        return True, []
+    if not (unstaged_ignoring_cr_clean and staged_ignoring_cr_clean):
+        return False, []
+    restore = []
+    for raw in dirty_lines:
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
+        code, path = line[:2], line[3:].strip()
+        if code == "??":
+            if path not in _CRLF_ALLOWLISTED_UNTRACKED:
+                return False, []
+            continue
+        if (set(code) - set(" M")) or "M" not in code:
+            return False, []
+        restore.append(path)
+    return True, restore
+
+
+# ---------------------------------------------------------------------------------------------------
+# rig-panel-34: the room's own word about its own task.
+#
+# OUTCOME_TOOL, OUTCOME_TOOL_NAMES, OUTCOME_TOOL_SPEC, OUTCOME_STATES and outcome_tool_call() are
+# imported from `rigcore.outcome` (see the import block near the top of this file) - step 31 of the
+# rig-core split. Before that, this file carried a verbatim copy of bridge.py's own declarations,
+# because the container could not import `/usr/local/lib/free-llm` when rig-panel-34 was written; both
+# now import the one copy `rigcore.outcome` holds, so `outcome_tool_drift()` and its own AST-diffing
+# (`_outcome_decls`, `OUTCOME_COPY_END`, `BRIDGE_SRC`) have nothing left to compare and are deleted -
+# a name declared twice is exactly the shape this step removes. The dispatch JSON below keeps its
+# `outcome_tool_drift` key, now a constant `""`, so `/api/dash/...` callers see no shape change.
+# What a worker room concluded, as data rather than as prose. `submit_review_v1` below is the same idea
+# for reviewers and has worked since it was written; a worker room had no equivalent, so "done" was
+# reconstructed afterwards from a status string, a `- [ ]` grep and a file's mtime - three mechanisms the
+# bridge's own comments already distrust.
+
+
+def tag_fit(text):
+    """A tag value the canvas will accept, marked when it had to be cut.
+
+    Cut rather than dropped: the room's full sentence is still in its events, and half a note beside the
+    enum is worth more on a card than no note at all.
+    """
+    raw = str(text or "")
+    return raw if len(raw) <= OUTCOME_TAG_MAX else raw[:OUTCOME_TAG_MAX - 1] + "…"
+
+
+# --------------------------------------------------------------------------------------------------- 
+
+
+TRUE_TAGS = ("true", "1", "yes")
+
+
+def room_gate(seen, room_id):
+    """`merge_allowed()`'s answer as the page reads it: the branch, the gate, and whether it was reviewed.
+
+    `seen` is the room's tags after `record_outcome()` - `mergeok`/`mergewhy`/`reviewok` are written
+    into them by `bridge.py`'s `publish_merge_gate()`, which is the only place in this rig that encodes
+    what "passing" means.
+    """
+    seen = seen or {}
+    return {"room_id": str(room_id or ""),
+            "branch": seen.get("branch") or "",
+            "merge_ok": str(seen.get("mergeok") or "").strip().lower() in TRUE_TAGS,
+            "merge_why": seen.get("mergewhy") or "",
+            "reviewed": str(seen.get("reviewok") or "").strip().lower() in TRUE_TAGS,
+            # a stage-0 room approved to be carried to the last stage: never merge_ok (`merge.policy.merge_verdict`)
+            "carried_ok": str(seen.get("carriedok") or "").strip().lower() in TRUE_TAGS,
+            # rig-bridge-2026-10-03-a-stage-is-done-when-its-check-passes: the task's own `check:` result.
+            "check_state": seen.get("checkstate") or "",
+            "check_line": seen.get("checkline") or ""}
+
+
+def starting_instruction():
+    """The operator's standing instruction (Settings tab, "dispatch"), or "" when none is set: the registry's own value,
+    the same one `rigcore.dispatch.starting_instruction()` reads for a Telegram-dispatched room."""
+    return _dispatch.starting_instruction()
+
+
+# ────────────────────── which agent profile a task gets ──────────────────────
+#
+# The choice itself is `rigcore.dispatch.profile_for`, the one owner every room asks (the reasoning and the measurements behind its
+# rules are in `rig/a-task-chooses-its-own-agent-profile.py`); this file reads the data it needs: what `project-shapes` published for the
+# project, and what ServerKit serves.
+
+# What `project-shapes` publishes, and where. The bridge opens the same file through its own
+# container mount (`SHAPES_FILE`, `bridge.py:1906`); this host sees it directly. A project's entry is
+# a list of kinds - `php`, `js`, `e2e` from its files, and `deploy` when it carries a `.rig/deploy`
+# declaration asking to be run as an application.
+SHAPES_FILE = os.environ.get("PANEL_SHAPES_FILE",
+                             "/opt/stacks/oh-telegram/data/project-shapes.json")
+
+
+# The page's fields come from the registry (`rigcore.common.settings`), which is the one owner of every value in
+# /var/lib/rig/settings.json. These four are not in it: each lives in a file the registry does not own - the bridge's
+# .env (the bot token, the pinned chat), the allowed-users list the bridge reads live, and /etc/rig.conf.
+#   kind:   text | textarea | secret | number | choice | switch
+#   where:  bridge (the bridge's own files) | rig (/etc/rig.conf)
+# Labels are carried in both languages because the panel is bilingual everywhere else.
+SETTINGS_ELSEWHERE = [
+    # ---------------------------------------------------------------------- messenger
+    #
+    # `where` decides the write path and nothing else does: `bridge` lands in the bridge's own .env through
+    # `messenger_apply`, `rig` in /etc/rig.conf. The token is the only `secret` here, and a secret never
+    # travels outbound - `settings_read` drops it and the page is told `present` and a length instead.
+    {"section": "messenger_where", "key": "token", "kind": "secret", "where": "bridge", "secret": True,
+     "uk": "Токен бота", "en": "Bot token", "placeholder": "123456789:AA…",
+     "hint_uk": "пишеться в .env містка з правами 0600, у дзеркало не потрапляє "
+                "і назад у браузер не повертається; порожнє поле лишає наявний токен",
+     "hint_en": "written to the bridge's .env 0600; it does not reach the mirror and it never comes "
+                "back to the browser. An empty box leaves the stored one alone"},
+    {"section": "messenger_where", "key": "chat", "kind": "choice", "where": "bridge",
+     "uk": "Чат", "en": "Chat", "default": "", "choices_from": "bridge_chats",
+     "hint_uk": "список — це те, що місток уже вивчив, тому чат вибирають, а не набирають",
+     "hint_en": "the list is what the bridge has already learned, so a chat is picked and not typed"},
+    {"section": "messenger_who", "key": "allowed_users", "kind": "text", "where": "bridge",
+     "default": "", "placeholder": "100000001, 100000002",
+     "uk": "Кому дозволено діяти", "en": "Who may act",
+     "hint_uk": "Telegram id через кому. Порожнє — діє будь-хто з дозволеного чату, як і досі. "
+                "Читати стан і говорити з агентом може весь чат; витрачати квоту, змінювати стан "
+                "і чіпати main — лише ці. Діє з наступного повідомлення, перезапуск не потрібен.",
+     "hint_en": "comma-separated Telegram user ids. Empty means whoever is in an allowed chat may act, "
+                "exactly as before. Reading state and talking to the agent stay open to the whole chat; "
+                "spending quota, changing state and touching main do not. It takes effect on the next "
+                "message - no restart.",
+     "head_uk": "Хто може діяти", "head_en": "Who may act"},
+    # ------------------------------------------------------------------------- rig
+    #
+    # `where: "rig"` is /etc/rig.conf - the file that holds what differs between one rig and the next.
+    # Its own section because it is the only thing on this page that is about neither this panel nor
+    # this messenger: it is about the rig, and other programs read it.
+    {"section": "rig", "key": "default_lang", "kind": "text", "where": "rig",
+     "default": "", "placeholder": "uk, en, deutsch…",
+     "uk": "Мова кімнат (бриф)", "en": "Room language (brief)",
+     "hint_uk": "Лише там, де нікого відображати: кімната, запущена з панелі, ні від кого не отримала "
+                "жодного слова. Якщо людина пише — її мова головніша. Порожнє нічого не нав'язує.",
+     "hint_en": "used only where there is nobody to mirror - a room dispatched from this panel is "
+                "addressed by nothing but its brief. Where a person writes, their language wins. "
+                "Empty imposes nothing, which is what a fresh rig gets."},
+]
+
+
+def known_projects():
+    """Every project this rig knows of - the same two-deep walk `dash_tasks()` already uses, with one
+    addition: a directory only. `dash_tasks()` can afford to list a stray file too, because it is
+    filtered a moment later by whether `docs/TASKS` exists under it; a policy dropdown has no such
+    second filter, and AGENTS.md itself names the leftovers at this level that are not projects
+    (`git/`, `*_files.txt`, `composer.json`/`composer.lock`, `README-mega-sync.md`) - every one of
+    them a file, not a directory, so `isdir` alone is enough to keep them off this page.
+
+    Walking `/mnt/mega` cost 14.4s in full (measured in `dash_tasks`); the projects sit at two known
+    depths, directly under the root and under `libs/`/`components/`, so this never walks deeper.
+    """
+    return _stores.project_dirs(dirs_only=True)
+
+
+# The settings on this page that live in /etc/rig.conf rather than in this panel's own state. Named
+# rather than inferred: this writer must never become reachable for a key somebody adds to the schema
+# without having decided that /etc/rig.conf is where it belongs.
+RIG_CONF_KEYS = {"default_lang": "DEFAULT_LANG"}
+
+
+# Spliced into review-server by install.py, verbatim.
+#
+# It lives in its own file rather than inside a string literal in the installer. An escape sequence in
+# there is unescaped once when the installer runs: `"%s=%s\n"` reached the server as a real newline in
+# the middle of a string and would not parse, and an escaped quote did the same thing before it. A file
+# has no layers.
+#
+# The measured problem: it takes three files to know where a notice goes - `TG_BOT_TOKEN` in the
+# bridge's `.env`, `TG_ALLOWED_CHATS` in the same file (empty on this rig), and the chat the bridge
+# learned into `data/state.json` under `bindings`. `model-watch-notify` reads the first entry of
+# `TG_ALLOWED_CHATS` and, failing that, whichever binding comes first out of a dict - which is how the
+# first notices went to nobody in particular.
+#
+# The bridge sits on this host, next to the panel, and the panel already owns files here (demos.json,
+# lane-pause.json, actions.log), so this is a direct write and not an encrypted request. `/opt/stacks`
+# is not the mirror, so a token here does not reach anybody's cloud - and it never goes back to the
+# browser either: the page is told `present` or `absent`.
+# Spliced into review-server by install.py, verbatim. In its own file for the same reason messenger.py
+# is: an escape inside the installer's literal does not survive being unescaped twice.
+#
+# Measured by an audit from a third host with no credentials: `curl -D - http://192.168.1.232:8099/`
+# answered `HTTP/1.0 200 OK` with no `WWW-Authenticate`, no cookie and no check of any kind in do_GET or
+# do_POST, and `post()` in panel.js sent no Content-Type - which made every write a CORS *simple*
+# request. Any page the operator happened to visit could drive `remove` for all 49 providers, or `apply`
+# with somebody else's key, and the gateway would carry it out within two minutes.
+#
+# What this does, and deliberately not more: the reads stay open, the writes need a token. The token is
+# served inside the page, so the operator still browses from another machine with no login. It is not a
+# password and does not pretend to be one: it stops a cross-origin page and a passer-by, which is what
+# was actually wrong.
+PANEL_TOKEN_FILE = os.path.join(STATE_DIR, "panel-token")
+TOKEN_MARK = "__PANEL_TOKEN__"
+PIN_MARK = "__PROVIDER_KEY_PIN__"
+# The host's appearance defaults, written into the document so a fresh browser has them
+# before its first paint rather than one fetch later.
+DEFAULTS_MARK = "__PANEL_DEFAULTS__"
+# Kept in memory after the first read: a POST should not wait on a file every time, and the file only
+# changes when somebody deletes it to rotate the token.
+_TOKEN = []
+
+
+def panel_token():
+    """The token this panel carries, made once and kept 0600."""
+    if _TOKEN:
+        return _TOKEN[0]
+    said = _fs.read_text(PANEL_TOKEN_FILE).strip()
+    if not said:
+        said = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+        try:
+            envfile.write_text(PANEL_TOKEN_FILE, said + chr(10), 0o600)    # 0600 before the token is in it
+        except OSError:
+            pass                                                   # in memory is still better than open
+    _TOKEN.append(said)
+    return said
+
+
+def page_body(text):
+    """A page with its token, its key pin and the host's appearance defaults in it.
+
+    All three markers are replaced at serve time. The pin has to reach the page from the document,
+    not from the same answer that carries the key: that is what makes it a pin rather than a
+    restatement. The defaults are in the document for a different reason - a browser that has to
+    fetch them paints the factory theme first and corrects itself afterwards.
+    """
+    return (text
+            .replace(TOKEN_MARK, panel_token())
+            .replace(PIN_MARK, PROVIDER_KEY_PIN)
+            .replace(DEFAULTS_MARK, html.escape(json.dumps(panel_defaults(), ensure_ascii=False),
+                                                quote=True))).encode()
+
+
+def write_refused(handler):
+    """"" when this POST may write, else the sentence to answer with.
+
+    Two things have to hold. The token has to be right, which a page from another origin cannot read out
+    of this document; and it arrives in a header, which a cross-origin page cannot set without a
+    preflight this server never answers. Either one alone would do most of the work; both cost nothing.
+
+    They hold for every caller, this host included. There used to be an exemption for `127.0.0.1` and
+    `::1`, on the argument that anything able to open a local socket could read the token file anyway.
+    That argument is about *ability*, not about *proof*: it made "the request came from this machine"
+    stand in for a credential, and the only two callers it existed for - `canvas-lane-follow` and
+    `room-outcome-audit` - now read the token file and send the header like the page does. So the
+    exemption is gone, and with it the condition its own comment attached to it: the panel no longer
+    stops being safe the moment something proxies for it, because a proxied request would arrive with no
+    token rather than with a local address.
+    """
+    if (handler.headers.get("X-Panel-Token") or "") != panel_token():
+        return ("this write needs the panel's own token. Open the panel and act from the page, or send "
+                "the X-Panel-Token header with the contents of " + PANEL_TOKEN_FILE)
+    # Same origin, when the browser says where it came from. A request with no Origin is not a browser
+    # doing it on somebody's behalf.
+    origin = handler.headers.get("Origin") or ""
+    if origin:
+        came = origin.split("//", 1)[-1]
+        host = handler.headers.get("Host") or ""
+        if host and came != host:
+            return "this write says it came from " + came[:60] + ", which is not " + host[:60]
+    return ""
+
+
+# Spliced into review-server by install.py, verbatim. Its own file for the reason messenger.py is.
+#
+# The question this answers is "why is this model where it is in the queue", and the contract says which
+# number decides that: `yield` (answers/attempts) is what orders it, `blame` (only failures the model or
+# its endpoint caused) is what may rest it, and `factor` = 0.5 + 0.5 * yield is what `model-plan`
+# multiplies a score by. Measured on the file as carried: 59 routes over 8 baskets, one resting, one
+# with a ceiling, and `client_faults` at 417 for the day - failures that never left the proxy, which are
+# ours and must not be laid at any provider's door.
+HEALTH_FILE = os.path.join(MIRROR, "health.json")
+# The contract is explicit: a consumer checks the version and refuses rather than guessing. Version 1
+# existed and was wrong in two ways, so reading it as if it were this one would print confident nonsense.
+HEALTH_VERSION = 2
+
+
+def dash_routes():
+    """Per-route health, ordered the way a reader wants it: what is resting, then what answers least."""
+    raw, status = _fs.read_status(HEALTH_FILE, None, dict)
+    if status == "missing":
+        return {"error": "no health.json on this host yet - `model-health` writes it on the gateway "
+                         "and the carrier brings it over", "rows": [], "missing": True}
+    if status != "ok":                                             # a half-synced file
+        return {"error": "health.json could not be read: %s" % status, "rows": []}
+
+    version = raw.get("version")
+    if version != HEALTH_VERSION:
+        return {"error": "health.json is version %s and this panel reads version %d - it refuses to "
+                         "guess" % (version, HEALTH_VERSION), "rows": [], "version": version}
+
+    written = int(raw.get("written") or 0)
+    rows = []
+    for key, row in (raw.get("routes") or {}).items():
+        kinds = {name: int(count) for name, count in (row.get("kinds_24h") or {}).items() if count}
+        rows.append({
+            "key": key,
+            "basket": row.get("basket") or key.split("|")[0],
+            "model": row.get("model") or key.split("|")[-1],
+            "ok_24h": int(row.get("ok_24h") or 0),
+            "attempts_24h": int(row.get("attempts_24h") or 0),
+            "yield": row.get("yield"),
+            "blame": row.get("blame"),
+            "blame_lower": row.get("blame_lower"),
+            "factor": row.get("factor"),
+            "ceiling": row.get("ceiling"),
+            "kinds": kinds,
+            "failures": sum(kinds.values()),
+            # Present only while a route is out, which is why every one of these is a `.get`.
+            "rest_until": row.get("rest_until"),
+            "rest_reason": row.get("rest_reason") or "",
+            "rests_today": row.get("rests_today"),
+            "answer_note": row.get("answer_note") or "",
+            "mean_completion": row.get("mean_completion"),
+            "tiny_answers": row.get("tiny_answers"),
+        })
+    now = time.time()
+    # Resting first - a route that is out is the thing to read - then the ones that answer least, which
+    # is the order the queue itself cares about.
+    rows.sort(key=lambda row: (0 if (row["rest_until"] or 0) > now else 1,
+                               float(row["yield"] or 0), row["key"]))
+    faults = raw.get("client_faults") or {}
+    return {
+        "version": version,
+        "written": written,
+        "age_minutes": round((now - written) / 60.0, 1) if written else None,
+        "windows": raw.get("windows") or {},
+        # health.json's own purposes split (rig-model-12): requests by work / liveness / bench, so the
+        # drift that file measured - liveness outnumbering real work - cannot come back unseen. Passed
+        # through as-is; drawRoutes() reads .by_purpose.
+        "purposes": raw.get("purposes") or {},
+        # Ours. The contract names them "failures that never left the proxy - a malformed header, a
+        # missing key", and the page says so rather than adding them to somebody's provider.
+        "client_faults": {"day": int(faults.get("day") or 0),
+                          "window": int(faults.get("window") or 0),
+                          "reasons": faults.get("reasons") or {},
+                          "note": faults.get("note") or ""},
+        "resting": len([1 for row in rows if (row["rest_until"] or 0) > now]),
+        "answering_all": len([1 for row in rows if float(row["yield"] or 0) >= 1.0]),
+        "rows": rows,
+    }
+
+
+BRIDGE_ENV = os.environ.get("BRIDGE_ENV", "/opt/stacks/oh-telegram/.env")
+NEWLINE = chr(10)
+# What the tools actually read today, so the page can say so rather than implying more.
+MESSENGER_READERS = {
+    "token": "the bridge reads TG_BOT_TOKEN from its env; rig-notify from /etc/litellm/.env on each host",
+    "chat": "the bridge: who may talk to it. Notices go to notify_chat, else the group, never to every chat",
+    # These two had no reader and the page said so. They have three now, each reading this file before it
+    # sends: `none` silences all of them, `ntfy` sends to the notifier on this host instead of Telegram.
+    "allowed_users": "the bridge reads it live, on every privileged button and command",
+    "platform": "rig-notify on every host (a carried copy off this one); it steers only the push - the "
+                "notices file the panel reads has every message whatever it says",
+    "events": "rig-notify's categories, every host: models, holds, rooms, reviews, worktrees, overseer, "
+              "sites, updates, routing, infra, security",
+}
+
+
+def env_get(path, name):
+    """One value out of an env file - `envfile` is the one reader, so this agrees with every other tool."""
+    return envfile.get(path, name)
+
+
+def env_set(path, changes):
+    """Replace or append keys in an env file, leaving every other line exactly as it was. "" or the reason.
+
+    `envfile` writes it: created with its final mode before any content, atomically, every key that was there
+    still there, the first version kept once as `.bak-panel`. The bridge is running and reads thirteen other keys
+    out of this file."""
+    return envfile.set_values(path, changes, backup=".bak-panel")
+
+
+# The bridge's per-user allowlist, beside state.json in the directory `compose.yaml` mounts as
+# `/data` - the only path the panel and a running bridge both hold open. `.env` reaches that container
+# through `env_file:`, which is resolved at create time, so a value written there changes nothing until
+# the container is recreated, and recreating the bridge ends every conversation it is carrying.
+BRIDGE_USERS_FILE = os.environ.get(
+    "BRIDGE_USERS_FILE", os.path.join(os.path.dirname(BRIDGE_STATE), "allowed-users.json"))
+
+
+# The registry the gateway runs on, carried here by litellm-usage-push next to providers-state.json: the panel and the gateway
+# read the SAME installed copy (rig-host-2026-10-05-the-registry-carry-reverts-every-edit-made-on-the-gateway). The checkout's
+# docs/ copy is the fallback for a host the carrier has not reached yet.
+_CARRIED_REGISTRY = os.path.join(MIRROR, "providers-registry.json")
+REGISTRY_FILE = _CARRIED_REGISTRY if os.path.isfile(_CARRIED_REGISTRY) else os.path.join(MIRROR, "..", "..", "docs", "providers-registry.json")
+
+
+REQUEST_DIR = os.path.join(MIRROR, "requests")
+PUBLIC_KEY = os.path.join(MIRROR, "provider-request.pub")
+
+# The SHA-256 of the DER (SubjectPublicKeyInfo) of the gateway's public key, as this panel expects it.
+#
+# The key travels gateway -> hypervisor -> MEGA mirror -> here, and the mirror is a directory in
+# somebody's cloud. A substituted `provider-request.pub` would have had every provider key encrypted to
+# whoever substituted it, and nothing on either side would have noticed. The pin lives here - in the
+# panel's own code, which ships through `stacks-backup` - and not beside the key, because a hash that
+# travels with the thing it describes confirms nothing.
+#
+# Rotating the keypair means re-pinning: set PROVIDER_KEY_PIN in the unit file, or change this line. The
+# environment is no weaker than the line: both need root on this host.
+PROVIDER_KEY_PIN = os.environ.get(
+    "PROVIDER_KEY_PIN", "655e1dc7ba994e3db7a8a39ec578714409635a9e0871c7a650a9d75b119a40bb")
+# Block size per published key, so the same openssl call is not made per request.
+_KEY_BLOCK = {}
+
+
+def caller_of(handler):
+    """The address and shape of whoever is asking, for the one line `note_action` already writes.
+
+    rig-panel-2026-09-15: room `7e80f8e9` was found stopped by an accepted `action=stop` call, and
+    neither `actions.log` (caller address recorded only on the *refused* path) nor canvas's own
+    event JSON (a bare `source: user/agent/environment` enum) could say who or what asked. This is
+    address-level attribution, not identity: a valid `X-Panel-Token` is the only credential this
+    panel has, so every caller carrying one looks the same "user" to it, same as it does to
+    canvas's event model. What this *can* tell apart is where the request came from (IP) and
+    whether it dressed like the panel's own page (an `Origin`/`Referer` a cross-origin script
+    cannot set, per `write_refused`'s own reasoning) or like a bare script holding the token.
+    """
+    origin = handler.headers.get("Origin") or ""
+    referer = handler.headers.get("Referer") or ""
+    ua = (handler.headers.get("User-Agent") or "")[:80]
+    return {"from": handler.client_address[0],
+            "shape": "page" if (origin or referer) else "script",
+            "ua": ua}
+
+
+def note_action(what, target, result, caller=None):
+    """One line per action, so a change made here can be found later.
+
+    `caller`, when given, is the dict `caller_of` builds from the request that made this write -
+    added because an accepted write used to log only `what target -> result`, nothing about where
+    it came from, while a *refused* write already carried `self.client_address[0]`. Never a token
+    value, only its address and whether the request looked like the panel's own page.
+    """
+    os.makedirs(STATE_DIR, exist_ok=True)
+    line = _scrub.mask_known("%s %s %s -> %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), what, target,
+                                                 str(result)[:200].replace("\n", " ")), known_secret_values())
+    if caller:
+        line += " caller=%s shape=%s" % (caller.get("from") or "?", caller.get("shape") or "?")
+        ua = caller.get("ua") or ""
+        if ua:
+            line += ' ua="%s"' % ua.replace("\n", " ").replace('"', "'")
+    with io.open(ACTION_LOG, "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
+# ---------------------------------------------------------------- notices
+#
+# rig-panel-2026-09-24: the notices inbox. rig-notify appends every message it is given to a notices file
+# before it decides anything about Telegram - on this host (/var/lib/rig-notify/notices.jsonl), and on the
+# gateway, the hypervisor and the app host, whose files litellm-usage-push carries here every 15 minutes.
+# Telegram is a delivery column of a row, not the store. Two lines per notice: the notice itself
+# (`telegram: pending`) and, once decided, `{id, telegram: sent|held|queued|off|not-configured|...}`.
+NOTICE_FILES = [os.environ.get("RIG_NOTIFY_NOTICES", "/var/lib/rig-notify/notices.jsonl"),
+                # rig-panel-2026-09-24: the panel hands its settings to the bridge - and reads back what
+                # the bridge's gate held, muted or sent (its container writes only under its /data).
+                os.path.join(os.path.dirname(BRIDGE_STATE), "notices-bridge.jsonl")]
+
+
+NOTICE_DIR = os.environ.get("PANEL_NOTICES", os.path.join(STATE_DIR, "notices"))
+NOTICE_READ = os.path.join(STATE_DIR, "notices-read.json")
+
+
+AUTODISPATCH_STATE = os.environ.get("AUTODISPATCH_STATE", "/var/lib/rig-autodispatch")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# ---------------------------------------------------------------- the task page (/task) and the owner's edits to a task file
+# Route wiring only: the page's answer is `rigcore.panel.taskpage`, the edits are `rigcore.panel.taskfile`.
+
+
+
+
+
+
+
+def working_refusal(path, action, project="", task="", cid=""):
+    """`(body, 409)` when this changing action is refused because a room is working on the task (`rigcore.panel.working`), else `None`.
+    Stop and abandon (the brake), answers to the room's own question and the reads pass. Asked before the endpoint does anything."""
+    if _rigcore_working is None or _rigcore_working.working_action_kind(path, action) != _rigcore_working.KIND_MUTATE:
+        return None
+    try:
+        rows = working_rows()
+    except Exception:                                          # noqa: BLE001 - a canvas that cannot answer has no room working
+        return None
+    if cid and not (project and task):
+        project, task = _rigcore_working.working_room_task(rows, cid) or (project, task)
+    if not _rigcore_working.task_working(rows, project, task):
+        return None
+    note_action("%s %s REFUSED: working" % (path, action or "-"), "%s/%s" % (project, task), _rigcore_working.WORKING_WHY)
+    return {"ok": False, "error": _rigcore_working.WORKING_WHY, "code": _rigcore_working.WORKING_OFF}, 409
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# rig-panel-2026-09-27 clause 04: the same project/task tree lives on its own page, the way the
+# providers moved off /dash onto their own - instead of section 8 of 17, starting at pixel 3470.
+
+
+# ---------------------------------------------------------------- what each port is for
+#
+# 8099 is the machine port and 8100 is the operator port. Both answer every read and both demand the token
+# for every write, so this is not a privilege boundary - it is about which origin a person should be on.
+# Only 8100 is a secure context, and `crypto.subtle` exists nowhere else, so the provider key box works
+# only there. A person who arrives at 8099 is therefore handed over rather than left on a page whose key
+# box is disabled for a reason they cannot see.
+#
+# Pages only. `/api/*` and `/static/*` answer on 8099 exactly as before, which is what keeps
+# `canvas-lane-follow` and `room-outcome-audit` working: they post to `http://localhost:8099` and would
+# need this host's internal CA in their trust store to follow a redirect that buys them nothing.
+PAGE_PATHS = ("/", "/inbox", "/projects", "/task", "/review", "/dash", "/providers", "/settings")
+
+# The settings a browser keeps per origin. A hand-over changes the origin, so without this the operator's
+# theme, language, filter and diff mode would silently reset to the defaults on their first visit to the
+# TLS port. Carried in the fragment, which is never sent to the server.
+CARRIED_KEYS = ("reviewLang", "reviewFilter", "reviewDiffMode", "reviewTree", "dashQueuesAll",
+                "dashFailWindow", "dashWindow", "dash.theme", "dash.density", "dash.refresh")
+
+
+def handover_body():
+    """The hand-over page, with the TLS port and the carried keys written into it."""
+    return (page("handover")
+            .replace("__TLS_PORT__", str(TLS_PORT))
+            .replace("__CARRIED_KEYS__", json.dumps(list(CARRIED_KEYS)))).encode()
+
+
+def room_served_answer(cid, days):
+    """`(payload, status)` of `GET /api/room-served`: the room's spend rows (served model, time, ok). Route wiring only."""
+    try:
+        import rigcore.review.independence as _independence       # noqa: PLC0415 - lazy: the panel must load without it
+    except Exception as error:                                      # noqa: BLE001
+        return {"rows": None, "error": "not available: %s" % str(error)[:80]}, 501
+    return _independence.room_served_answer(cid, days, SNAP_DIR)
+
+
+class Handler(BaseHTTPRequestHandler):
+    # Which listener this request arrived on. The https server below uses a subclass that
+    # sets it true, rather than this handler guessing from the socket: an explicit flag
+    # cannot be wrong about the one case that matters.
+    secure = False
+
+    def log_message(self, *args):                                     # noqa: A003
+        return
+
+    def _json(self, payload, code=200):
+        # The last guard on every answer: a secret this host holds (an upstream error that quotes its URL, a notice that carries one)
+        # never leaves in clear, whatever built the payload.
+        body = _scrub.mask_known(json.dumps(payload, ensure_ascii=False), known_secret_values()).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            return json.loads(self.rfile.read(length) or b"{}")
+        except Exception:                                              # noqa: BLE001
+            return {}
+
+    def rooms_absent(self, as_page=False):
+        """rig-panel-70: how a room-facing route refuses on a panel with no integration.
+
+        501 and not 503: 503 means "ask again shortly", which is exactly the reading this gate
+        exists to prevent - a panel configured without an integration is not a panel having a bad
+        minute. 501 says the server does not do this here, which is true and is not going to
+        change without an edit to the configuration. Not a 500, not an empty list: a named status
+        and a sentence, in both languages the panel speaks.
+        """
+        if as_page:
+            body = rooms_page()
+            self.send_response(501)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        return self._json(rooms_refusal(), 501)
+
+    def do_GET(self):                                                  # noqa: N802
+        parts = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parts.query)
+        # rig-panel-70: the room half, answered before anything else looks at this path. Ahead of the
+        # TLS hand-over below on purpose - sending a person to :8100 so they can be refused there is
+        # two pages for one answer. `/static/` is not in the set, so the shell both halves share is
+        # served in either configuration.
+        if parts.path in ROOM_PATHS and not rooms_present():
+            return self.rooms_absent(as_page=parts.path in PAGE_PATHS)
+        # A person on the plain port, asking for a page, when there is a TLS port to send them to.
+        # Pages only - /api/ and /static/ are what the two host-side tools use, and they stay put.
+        if (not self.secure and TLS_UP and parts.path in PAGE_PATHS
+                and not query.get("plain")):
+            body = handover_body()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path.startswith("/static/"):
+            name = os.path.basename(parts.path[len("/static/"):])
+            if not name or not name.endswith((".js", ".css")):
+                return self._json({"error": "no such file"}, 404)
+            path = os.path.join(STATIC_DIR, name)
+            body = _fs.read_bytes(path)
+            if body is None:
+                return self._json({"error": "no such file"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             "text/css; charset=utf-8" if name.endswith(".css")
+                             else "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control",
+                             "max-age=86400" if name.startswith("uplot") else "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path == "/providers":
+            # Its own page: twenty providers with four limits each do not belong in a settings dialog.
+            body = page_body(page("providers"))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path == "/settings":
+            # A separate page on purpose: reading and changing are different jobs.
+            body = page_body(page("settings"))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path == "/task":
+            body = page_body(page("task"))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path == "/inbox":
+            body = page_body(page("inbox"))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path == "/tasks":
+            # The project/task tree is /projects now (rigcore.panel.projects): a bookmark or a link keeps working.
+            self.send_response(302)
+            self.send_header("Location", "/projects" + ("?" + parts.query if parts.query else ""))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if parts.path == "/projects":
+            body = page_body(page("projects"))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path == "/dash":
+            body = page_body(page("dash"))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path == "/api/dash/task-page":
+            body, status = task_page_answer(query)
+            return self._json(body, status)
+        if parts.path == "/api/dash/task-holds":
+            return self._json({"holds": task_holds_listed()})
+        if parts.path == "/api/dash/task-parks":
+            return self._json({"parks": task_parks_listed(((query.get("include_closed") or [""])[0]).lower() in ("1", "true", "yes"))})
+        if parts.path == "/api/dash/task-job":
+            return self._json(_SPLIT_JOBS.get("%s/%s" % ((query.get("project") or [""])[0], (query.get("task") or [""])[0]))
+                              or {"state": "none"})
+        if parts.path == "/api/now":
+            return self._json(panel_now())
+        if parts.path == "/api/inbox":
+            return self._json(panel_inbox())
+        if parts.path == "/api/projects":
+            return self._json(panel_projects())
+        if parts.path == "/api/answer/result":
+            # What the bridge did with the last answer the panel left for a room (a question, a permission): the
+            # `*.decision.result` file `decision_result()` writes. Any room, not only one with a branch.
+            asked = (query.get("cid") or [""])[0]
+            if not re.fullmatch(r"[0-9a-fA-F-]{8,40}", asked):
+                return self._json({"ok": False, "error": "which room?"}, 400)
+            result, status = _fs.read_status(os.path.join(REVIEW_DIR, "%s.decision.result" % asked), None, dict)
+            if status in ("ok", "missing"):
+                return self._json({"ok": True, "result": result})
+            return self._json({"ok": False, "error": "the result is %s" % status})
+        if parts.path == "/api/dash/settings":
+            return self._json(settings_answer())
+        if parts.path == "/api/dash/messenger":
+            return self._json(dash_messenger())
+        if parts.path == "/api/dash/provider-key":
+            # The public key the page encrypts to, as base64 DER. Served from here and not from
+            # /static/ because it is checked against the pin on the way out: a substituted key in
+            # the mirror never reaches a browser at all.
+            published, why_not = provider_key()
+            if why_not:
+                return self._json({"error": why_not}, 409)
+            return self._json({"der": published, "bits": provider_key_block(published) * 8})
+        if parts.path == "/api/dash/routes":
+            return self._json(dash_routes())
+        if parts.path == "/api/dash/lanes":
+            # What an agent may switch itself to (`conversation-mcp`), read from the gateway and this rig's own lane list.
+            return self._json(lanes_answer())
+        if parts.path == "/api/dash/lane":
+            # The lane a room dispatched on this task would run on: rig-autodispatch prices the budget gate against it.
+            lane, why = dispatch_lane_for(str((query.get("project") or [""])[0]), str((query.get("task") or [""])[0]))
+            return self._json({"lane": lane, "why": why})
+        if parts.path in ("/api/dash/run-options", "/api/dash/task-edit"):
+            # The task list's controls (rigcore.panel.rungates, rigcore.panel.taskedit): what a click on "run" would be asked and which lanes it may pick,
+            # and the fields of the edit form. Reads only; the writes are the POSTs below, with the panel token.
+            module = _rigcore_rungates if parts.path.endswith("run-options") else _rigcore_taskedit
+            if module is None:
+                return self._json({"ok": False, "error": "this rigcore release has no such control: " + RIGCORE_CONTROLS_WHY}, 501)
+            ask = (str((query.get("project") or [""])[0]), str((query.get("task") or [""])[0]))
+            return self._json(*(module.options(*ask) if module is _rigcore_rungates else module.read_form(*ask)))
+        if parts.path == "/api/dash/task":
+            # One task file, opened by a click: it needs a query, and the table below takes no arguments.
+            body, status = task_detail(str((query.get("project") or [""])[0]),
+                                       str((query.get("task") or [""])[0]))
+            return self._json(body, status)
+        if parts.path == "/api/dash/provider-status":
+            # One saved provider request: saved -> picked up -> answered. Not cached, and it reads the
+            # request directory only - the page polls it every few seconds after a Save.
+            body, status = provider_request_status(str((query.get("request") or [""])[0]))
+            return self._json(body, status)
+        if parts.path == "/api/dash/provider-models":
+            # One provider's models, joined (rigcore.panel.models): asked when its card's fold is opened. Route wiring only.
+            body, status = dash_provider_models(str((query.get("provider") or [""])[0]))
+            return self._json(body, status)
+        if parts.path == "/api/dash/notices":
+            return self._json(dash_notices(query))
+        if parts.path.startswith("/api/dash/"):
+            what = parts.path[len("/api/dash/"):]
+            producers = {"rooms": dash_rooms, "tasks": dash_tasks, "queues": dash_queues,
+                         "providers": dash_providers, "catalogue": dash_catalogue,
+                         "policy": dash_policy, "usage": dash_usage, "groups": dash_groups,
+                         "health": dash_health, "demos": dash_demos,
+                         # Who pays for a route: the map the tables look a provider up in
+                         # instead of reading the first path element and hoping it is an
+                         # account.
+                         "accounts": dash_accounts,
+                         # rig-panel-2026-09-28-the-dashboard-shows-throughput
+                         "throughput": dash_throughput}
+            if what in producers:
+                return self._json(producers[what]())
+            return self._json({"error": "no such path"}, 404)
+        if parts.path == "/" and not query.get("cid"):
+            body = page_body(page("now"))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parts.path in ("/", "/review"):
+            # The review is a section of the task page now. A link that names a room (`/?cid=`, `/review?cid=`: what
+            # a Telegram card carries) lands on that room's task; the old list is the inbox.
+            asked = (query.get("cid") or [""])[0]
+            self.send_response(302)
+            self.send_header("Location", "/task?" + urllib.parse.urlencode({"cid": asked}) if asked else "/inbox")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if parts.path == "/api/tasks":
+            return self._json(tasks())
+        # rig-review-2026-10-13-author-model-label-is-wrong-in-20-of-27-rounds: who served a room's calls (model, time, ok), for the
+        # bridge container - it holds no management key, so every review pick made there fell back to the lane head.
+        if parts.path == "/api/room-served":
+            return self._json(*room_served_answer((query.get("cid") or [""])[0], (query.get("days") or ["3"])[0]))
+        cid = (query.get("cid") or [""])[0]
+        task = task_by_cid(cid) if cid else None
+        if parts.path == "/api/files":
+            return self._json(changed_files(task) if task else [])
+        if parts.path == "/api/diff":
+            project = (query.get("project") or [""])[0]
+            path = (query.get("file") or [""])[0]
+            branch = (task or {}).get("branch") or ""
+            return self._json(diff_rows(project, path, branch, (task or {}).get("workdir") or ""))
+        if parts.path == "/api/comments":
+            return self._json(load_draft(task["cid"]) if task else
+                              {"comments": [], "note": "", "viewed": []})
+        # the-panel-is-where-a-card-lives: the room's card record, as the bridge keeps it.
+        if parts.path == "/api/card":
+            if not task:
+                return self._json({"ok": False, "error": "no such task"}, 400)
+            card, status = _fs.read_status(os.path.join(SNAP_DIR, "cards", "%s.json" % task["cid"]), None, dict)
+            if status in ("ok", "missing"):
+                return self._json({"ok": True, "card": card})
+            return self._json({"ok": False, "error": "the card is %s" % status})
+        # a-panel-merge-says-what-happened: what the bridge did with the last decision, once it has.
+        if parts.path == "/api/decide/result":
+            if not task:
+                return self._json({"ok": False, "error": "no such task"}, 400)
+            return self._json(_rigcore_decisions.answer(REVIEW_DIR, task["cid"]))
+        return self._json({"error": "no such path"}, 404)
+
+    def do_POST(self):                                                 # noqa: N802
+        parts = urllib.parse.urlparse(self.path)
+        # Captured once, ahead of the decision it has nothing to do with: whether this write is
+        # refused or accepted, the log line either path writes gets to say where it came from.
+        caller = caller_of(self)
+        # Before the body is read or anything is decided: this is the only handler that changes
+        # anything, and an unauthenticated caller gets a sentence rather than a 200.
+        refused = write_refused(self)
+        if refused:
+            note_action("refused write", parts.path, refused, caller=caller)
+            return self._json({"ok": False, "error": refused}, 403)
+        # rig-panel-70: after the token check, so an unauthenticated caller still hears about the
+        # token first, and before the body is read - there is nothing here to do with it.
+        if parts.path in ROOM_PATHS and not rooms_present():
+            return self.rooms_absent()
+        data = self._body()
+        if parts.path == "/api/dash/notices":
+            if str(data.get("action") or "") != "read":
+                return self._json({"ok": False, "error": "action must be read"}, 400)
+            body, status = notices_mark_read(data, caller=caller)
+            return self._json(body, status)
+        if parts.path == "/api/dash/demo":
+            action = str(data.get("action") or "")
+            name = str(data.get("name") or "")
+            if not name.replace("-", "").isalnum() or len(name) > 21:
+                return self._json({"ok": False, "error": "bad demo name"}, 400)
+            if action == "up":
+                subdir = str(data.get("subdir") or "")
+                kind = str(data.get("kind") or "static")
+                if kind not in ("static", "php"):
+                    return self._json({"ok": False, "error": "kind must be static or php"}, 400)
+                answer = mcp_call("create_demo", {"name": name, "subdir": subdir, "kind": kind})
+                # The refusal an operator meets most often is "it is already there", and the honest
+                # answer to "raise it" is to start it. A demo is not protected from the host's memory
+                # collector (`sk-mem` guards the infrastructure, kontrl and vicus, nothing else), so a
+                # demo that served this morning is routinely found stopped in the afternoon - that is the
+                # collector working, and this is the button that brings it back.
+                if not answer.get("ok") and "already exists" in str(answer.get("error") or ""):
+                    started = mcp_call("compose_up", {"app": name}, timeout=600)
+                    if started.get("ok"):
+                        answer = dict(started)
+                        answer["ok"] = True
+                        answer["note"] = ("the stack was already on the host and had been stopped - it is "
+                                          "started again, not recreated")
+                    else:
+                        answer["error"] = ("`%s` is already on the application host and could not be "
+                                           "started: %s" % (name, started.get("error")
+                                                            or started.get("output") or "no reason given"))
+                note_action("demo up", "%s <- %s (%s)" % (name, subdir, kind), answer.get("output") or answer,
+                            caller=caller)
+                if answer.get("ok"):
+                    # `new-app` prints two addresses: the `<name>.now` one, which only resolves where
+                    # somebody added it by hand, and a published port, which works from any machine on the
+                    # network. The second is the one a person can actually click, so it is kept first.
+                    urls = [line.split("URL:", 1)[1].split("(")[0].strip()
+                            for line in (answer.get("output") or "").splitlines() if "URL:" in line]
+                    # Same order as `dash_demos`: a published port, then the `.now` wildcard. A
+                    # `.demo.local` address is recorded only as a last resort, because nothing resolves it.
+                    port = next((u for u in urls if u.rsplit(":", 1)[-1].isdigit()), "")
+                    local = next((u for u in urls if ".now" in u), "") or \
+                        next((u for u in urls if ".demo.local" in u), "")
+                    known = demos_known()
+                    known[name] = {"subdir": subdir, "kind": kind, "since": int(time.time()),
+                                   "url": port or local or ("http://%s.now" % name),
+                                   "url_alt": local if port else ""}
+                    demos_save(known)
+                    _CACHE.pop("dash_demos", None)
+                return self._json(answer)
+            if action == "down":
+                answer = mcp_call("remove_app", {"name": name})
+                note_action("demo down", name, answer.get("output") or answer, caller=caller)
+                known = demos_known()
+                known.pop(name, None)
+                demos_save(known)
+                _CACHE.pop("dash_demos", None)
+                return self._json(answer)
+            return self._json({"ok": False, "error": "action must be up or down"}, 400)
+
+        if parts.path == "/api/dash/provider":
+            body, status = provider_request(data)
+            note_action("provider", provider_label(data.get("provider")), body, caller=caller)
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/messenger":
+            # A bot token is taken only on the listener that is https (`secure`); the refusal names the https address.
+            body, status = messenger_apply(data, caller=caller, secure=self.secure,
+                                           secure_url=tls_address(self.headers.get("Host"), TLS_PORT) if TLS_UP else "")
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/rigconf":
+            changed, refused = rig_conf_write(data.get("values") or {})
+            if changed:
+                note_action("rig.conf", ",".join(sorted(changed)), changed, caller=caller)
+            return self._json({"ok": not refused, "changed": changed, "refused": refused},
+                              200 if not refused else 400)
+
+        if parts.path == "/api/dash/settings":
+            who = re.sub(r"[^a-z]", "", str(data.get("who") or "panel").lower())[:12] or "panel"
+            if data.get("undo"):
+                changed, refused = settings_undo(str(data["undo"]), who)
+            else:
+                changed, refused = settings_write(data.get("values") or {}, who)
+            if changed:
+                note_action("settings", ",".join(sorted(changed)), changed, caller=caller)
+                if any(str(key).startswith(("dispatch.", "rooms.")) for key in changed):
+                    _nudge.schedule_pass("settings changed")     # the switch or the room limit moved: look now, not at the timer's next tick
+            return self._json({"ok": not refused, "changed": changed, "refused": refused},
+                              200 if not refused else 400)
+
+        if parts.path == "/api/dash/room-key":
+            body, status = room_key_action(data)
+            note_action("room key " + ("minted" if body.get("ok") else "REFUSED"), str(data.get("cid") or "")[:8], body, caller=caller)
+            return self._json(body, status)
+        if parts.path == "/api/dash/dispatch-nudge":
+            # The bridge's and goal-watch's door to the dispatcher: a room ended or a merge landed, so a seat is free. Coalesced and spaced
+            # by `rigcore.common.dispatchnudge`; the pass it starts is the ordinary one with every gate. Not written to actions.log -
+            # rig-autodispatch reads that file for its own dispatches, and this is one line per event.
+            body, status = _nudge.nudge_action(data)
+            return self._json(body, status)
+        if parts.path == "/api/dash/room-switch":
+            body, status = room_switch_action(data)
+            note_action("room switch " + ("done" if body.get("ok") else "REFUSED"), str(data.get("cid") or "")[:8], body, caller=caller)
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/project":
+            body, status = project_hold_action(data)
+            note_action("project " + str(data.get("action")) + ("" if body.get("ok") else " REFUSED"), str(data.get("project") or ""), body, caller=caller)
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/task":
+            held = working_refusal(parts.path, str(data.get("action") or ""), str(data.get("project") or ""), str(data.get("task") or ""))
+            if held:
+                return self._json(*held)
+            if str(data.get("action") or "") != "dispatch":
+                body, status = task_owner_action(data)
+                note_action("task " + str(data.get("action")) + ("" if body.get("ok") else " REFUSED"),
+                            "%s/%s" % (data.get("project"), data.get("task")), body, caller=caller)
+                return self._json(body, status)
+            task = str(data.get("task") or "")
+            project = str(data.get("project") or "")
+            if not task or not project:
+                return self._json({"ok": False, "error": "which task, in which project?"}, 400)
+            # rig-panel-2026-09-27 clause 3: "з нуля" has no button yet - reachable today only by
+            # naming it explicitly in this same request, never inferred or defaulted on.
+            from_scratch = bool(data.get("from_scratch"))
+            lane, override = str(data.get("lane") or ""), str(data.get("override") or "")
+            if lane or override:
+                # The task list's "run" with a lane or "start anyway" (rigcore.panel.rungates): every gate of `dispatch_task` is still asked, the
+                # choice and the override go in as arguments. Never ignored: a release without the module refuses rather than run another lane.
+                if _rigcore_rungates is None:
+                    return self._json({"ok": False, "error": "this rigcore release has no lane choice: " + RIGCORE_CONTROLS_WHY}, 501)
+                note_action("run now choice", "%s/%s" % (project, task), "lane=%s override=%s" % (lane or "-", override or "-"), caller=caller)
+                body, status = _rigcore_rungates.run_now(data)
+            else:
+                body, status = dispatch_task(task, project, from_scratch=from_scratch)
+                if not body.get("ok") and _rigcore_rungates is not None:
+                    body["override"] = _rigcore_rungates.override_of(body)      # the owner's "start anyway", where the dispatcher has one
+            # rig-autodispatch-2026-09-27-a-refused-dispatch-should-not-hold-back-a-task-nothing-was-
+            # wrong-with: this line used to log a bare "dispatch" unconditionally, whether or not
+            # `dispatch_task()` actually opened a room - rig-autodispatch's own `recently_dispatched_
+            # tasks()` reads `actions.log` for exactly this word and, on a refusal, put a task into a
+            # same-task cool-off for a room that was never created (measured 2026-09-27 ~06:40 UTC,
+            # pie-js-13, a "no profile to start with" 502). A refusal is now logged distinctly - the
+            # same "REFUSED" suffix `add-task` already uses below - so only an actual dispatch ever
+            # matches rig-autodispatch's own pattern.
+            note_action(("dispatch" if body.get("ok") else "dispatch REFUSED")
+                       + (" (з нуля)" if from_scratch else ""),
+                       "%s/%s" % (project, task), body, caller=caller)
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/task-hold":
+            # rig-panel-2026-09-27-tasks-that-need-a-person: the actions a task room-outcome-audit
+            # excluded, or whose checklist is fully ticked, offers on /tasks and in the review list -
+            # "скинути позначку, спробувати ще раз" (the same thing a room's own "run"/"continue"
+            # action already does, offered here too because the room that earned the mark may already
+            # be gone) and "закрити як зроблене" (the owner's own decision, never a room's outcome).
+            # "відкрити файл задачі" needs no server action at all - `/api/dash/task`'s own `raw` field
+            # already carries the whole file, opened client-side.
+            project = str(data.get("project") or "")
+            task = str(data.get("task") or "")
+            action = str(data.get("action") or "")
+            if not project or not task:
+                return self._json({"ok": False, "error": "which task, in which project?"}, 400)
+            held = working_refusal(parts.path, action, project, task)
+            if held:
+                return self._json(*held)
+            if action == "clear":
+                # retry-by-cause: the owner's lever for a park and for the per-day cap is a `cleared_on:` line in the task file, used ONCE (the first
+                # tick that sees the value dates it: `editsig.cleared_used`); an unreadable-room mark is dropped as before
+                cleared = clear_audit_mark("", task)
+                sha, why = ("", "rigcore.panel.taskfile is not installed here") if _rigcore_taskfile is None else _rigcore_taskfile.edit(
+                    os.path.join(PROJECTS_ROOT, project), "clear", task, PROJECTS_ROOT, time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))   # a full timestamp: usable more than once a day
+                _CACHE.pop("dash_tasks", None)
+                note_action("task cleared" if (cleared or sha) else "task NOT cleared",
+                           "%s/%s" % (project, task), ", ".join(cleared + ([("cleared_on written " + sha[:8])] if sha else [])) or why or "nothing to clear",
+                           caller=caller)
+                if cleared or sha:
+                    _nudge.schedule_pass("task cleared")
+                return self._json({"ok": True, "cleared": cleared, "cleared_on": sha[:12], "note": why if not sha else ""})
+            if action == "close":
+                target, why = close_task_by_hand(project, task, str(data.get("note") or ""))
+                _CACHE.pop("dash_tasks", None)
+                note_action("task closed by hand" if target else "task NOT closed",
+                           "%s/%s" % (project, task), why, caller=caller)
+                return self._json({"ok": bool(target), "error": "" if target else why})
+            return self._json({"ok": False, "error": "action must be clear or close"}, 400)
+
+        if parts.path == "/api/dash/task-edit":
+            # The owner edits a task file or moves it between proposed, the queue, done and rejected (rigcore.panel.taskedit): one commit in the project's
+            # own tree, never a push. Not while a room works the task. What is logged is the outcome, never the text of the file.
+            held = working_refusal(parts.path, "", str(data.get("project") or ""), str(data.get("task") or ""))
+            if held:
+                return self._json(*held)
+            if _rigcore_taskedit is None:
+                return self._json({"ok": False, "error": "this rigcore release has no task editor: " + RIGCORE_CONTROLS_WHY}, 501)
+            body, status = _rigcore_taskedit.apply(data)
+            note_action("task-edit" + ("" if body.get("ok") else " REFUSED"), "%s/%s" % (data.get("project"), data.get("task")),
+                        {key: body.get(key) for key in ("ok", "code", "state", "moved", "changed", "commit") if key in body}, caller=caller)
+            if body.get("ok"):
+                _nudge.schedule_pass("task edited")
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/new-project":
+            # A new project from the panel (rigcore.panel.projectnew): `preview` writes nothing, `create` is made only for the plan the preview showed.
+            if _rigcore_projectnew is None:
+                return self._json({"ok": False, "error": "this rigcore release cannot create a project: " + RIGCORE_CONTROLS_WHY}, 501)
+            body, status = _rigcore_projectnew.new_project(data)
+            if str(data.get("action") or "") == "create" or not body.get("ok"):
+                note_action("new-project " + str(data.get("action") or "?") + ("" if body.get("ok") else " REFUSED"), str(data.get("name") or "")[:60],
+                            {key: body.get(key) for key in ("ok", "code", "path", "commit") if key in body}, caller=caller)
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/add-task":
+            # rig-panel-2026-09-27-tasks-page-owns-automation-and-adding-tasks clause 2: the owner's
+            # own task, written and committed exactly like an existing one.
+            body, status = add_task_write(data)
+            note_action("add-task" + ("" if body.get("ok") else " REFUSED"),
+                       "%s/%s" % (str(data.get("project") or ""), body.get("id") or str(data.get("title") or "")),
+                       body, caller=caller)
+            if body.get("ok"):
+                _nudge.schedule_pass("task added")
+            return self._json(body, status)
+
+        if parts.path == "/api/dash/room":
+            action = str(data.get("action") or "")
+            cid = str(data.get("cid") or "")
+            if len(cid) < 8:
+                return self._json({"ok": False, "error": "which room?"}, 400)
+            # The page hides an impossible action; a stale page must not be able to send it anyway.
+            gone = False
+            try:
+                # the whole record, not just the status: its `tags` carry the task name, which
+                # clear_audit_mark() needs and which would otherwise cost a second call
+                info = canvas("/api/conversations/%s" % cid, timeout=30)
+                status = info.get("execution_status") or ""
+            except urllib.error.HTTPError as error:
+                info, status = {}, ""
+                gone = error.code == 404
+            except Exception:                                      # noqa: BLE001
+                info, status = {}, ""
+            tags = info.get("tags") or {}
+            held = working_refusal(parts.path, action, str(tags.get("project") or ""), str(tags.get("task") or ""), cid)
+            if held:
+                return self._json(*held)
+            # rig-panel-2026-09-28-a-note-sent-to-a-superseded-attempt-says-ok-and-goes-nowhere:
+            # `requeue` on a gone conversation used to answer HTTP 400 from deep inside
+            # `_release_stuck_room()`'s own canvas call, and `run`/`stop`/`continue` would each try
+            # their own canvas call below and fail the same opaque way - never naming the task's own
+            # later attempt, which is what the owner actually needed to act on instead.
+            if gone and action in ("run", "stop", "continue", "requeue"):
+                latest = _latest_open_attempt_cid(cid)
+                if latest:
+                    return self._json({"ok": False, "error":
+                                       "this room's own conversation is gone - the task's own later "
+                                       "attempt is %s; act there instead" % latest[:8]}, 409)
+                return self._json({"ok": False, "error": "this room's own conversation is gone"}, 409)
+            if action in ("run", "continue"):
+                stopped = _stopped_refusal(cid, caller)
+                if stopped:
+                    return self._json({"ok": False, "error": stopped, "code": "operator_stopped"}, 409)
+            if action in ("run", "continue", "admit") and status not in ROOM_BUSY and not (
+                    action == "run" and status not in ("error", "stuck", "idle", "paused", "")):
+                # A resume is a start: lanes and places, the same gate as a dispatch. `admit` only asks.
+                refusal = admit_existing_room(cid, info, caller)
+                if refusal:
+                    return self._json({"ok": False, "error": refusal["error"], "code": refusal["code"]}, 409)
+            if action == "admit":
+                return self._json({"ok": True})
+            if action in ("run", "continue"):
+                rekey = rekey_before_resume(cid, info)
+                if rekey:
+                    note_action("room rekey", cid, rekey, caller=caller)
+                    return self._json({"ok": False, "error": rekey, "code": "key"}, 409)
+            held = lane_pause() if action == "run" else {}
+            if held:
+                left = int((int(held["until"]) - time.time()) // 60)
+                return self._json({"ok": False, "error":
+                                   "the gateway has no lane that answers - the allowance resets in "
+                                   "%d min, and it resumes by itself then" % left}, 409)
+            if action == "run" and status not in ("error", "stuck", "idle", "paused", ""):
+                return self._json({"ok": False, "error": "a room in state '%s' is not resumed" % status}, 409)
+            if action == "stop" and status not in ("running", "idle"):
+                return self._json({"ok": False, "error": "a room in state '%s' is not running" % status},
+                                  409)
+            if action == "delete" and status in ("running", "waiting_for_confirmation"):
+                # rig-panel-confirm: a room paused on a decision has the same in-flight step a
+                # running one does - deleting it under it is the same loss, just one click later.
+                return self._json({"ok": False, "error": "it is running - the step in flight would be lost"},
+                                  409)
+            if action == "run":
+                try:
+                    request = urllib.request.Request(CANVAS + "/api/conversations/%s/run" % cid,
+                                                     data=b"{}", method="POST",
+                                                     headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(request, timeout=180) as response:
+                        _ADMIT_GRANTS[cid] = time.time() + ADMIT_GRANT_S
+                        note_action("room run", cid, response.status, caller=caller)
+                        _operator_mark(cid, "resume", caller)
+                        # A person resuming the room answers the "needs a person" the audit was asking
+                        # for, so the mark stops standing. If this run also ends empty the audit marks
+                        # it again on its own pass - see clear_audit_mark().
+                        cleared = clear_audit_mark(
+                            cid, str((info.get("tags") or {}).get("task") or ""))
+                        if cleared:
+                            note_action("room run: audit mark cleared", cid,
+                                        ", ".join(cleared), caller=caller)
+                        _CACHE.pop("dash_rooms", None)
+                        return self._json({"ok": True, "status": response.status,
+                                           "cleared": cleared})
+                except Exception as error:                             # noqa: BLE001
+                    note_action("room run", cid, error, caller=caller)
+                    return self._json({"ok": False, "error": str(error)[:200]})
+            if action == "stop":
+                # Not `/pause`: that one waits for the current model call to return, so the room reads
+                # as still running long after the click. `/interrupt` cancels it and the room is paused.
+                try:
+                    status_code = interrupt_room(cid)
+                    note_action("room stop", cid, status_code, caller=caller)
+                    _operator_mark(cid, "stop")             # nothing automatic wakes it until the operator runs it
+                    for child in child_room_ids(cid):       # its reviewers and resolvers stop with it, and are marked the same way
+                        stop_room_before_removal(child, children=False)
+                        _operator_mark(child, "stop")
+                    _CACHE.pop("dash_rooms", None)
+                    _nudge.schedule_pass("room stopped")                 # a lane is free: the dispatcher need not wait for its timer
+                    return self._json({"ok": True, "status": status_code})
+                except Exception as error:                             # noqa: BLE001
+                    note_action("room stop", cid, error, caller=caller)
+                    return self._json({"ok": False, "error": str(error)[:200]})
+            if action == "delete":
+                stop_room_before_removal(cid, who="panel-delete")    # stop-before-remove: the delete takes the room's tree work with it
+                try:
+                    request = urllib.request.Request(CANVAS + "/api/conversations/%s" % cid,
+                                                     method="DELETE")
+                    with urllib.request.urlopen(request, timeout=120) as response:
+                        note_action("room delete", cid, response.status, caller=caller)
+                        # The room's key does not outlive the room. Revoked after the delete
+                        # succeeded, so a failed delete leaves a working room with a working key
+                        # rather than a working room that can no longer speak.
+                        gone, why = [], ""
+                        if room_keys is not None:
+                            try:
+                                gone = room_keys.revoke(cid)
+                            except Exception as error:             # noqa: BLE001
+                                why = str(error)[:160]
+                        note_action("room key revoked" if gone else "room key not revoked",
+                                    cid[:8], gone or why or "none found", caller=caller)
+                        # And the profile that held that key, if `revoke` did not already take it.
+                        # The sweep re-reads the live conversation list first, so this cannot
+                        # remove a profile belonging to a room that survived the delete.
+                        sweep_room_profiles("room delete %s" % cid[:8])
+                        _CACHE.pop("dash_rooms", None)
+                        _nudge.schedule_pass("room deleted")
+                        return self._json({"ok": True, "status": response.status,
+                                           "revoked": gone, "revoke_error": why})
+                except Exception as error:                             # noqa: BLE001
+                    note_action("room delete", cid, error, caller=caller)
+                    return self._json({"ok": False, "error": str(error)[:200]})
+            # a-room-that-runs-out-of-steps-can-be-given-more: MaxIterationsReached is its own ending -
+            # measured, raising max_iterations on an existing conversation is not possible through this
+            # API (POST with the same id always takes conversation_service's "existing record" branch,
+            # which never reaches the resume path where a fresh max_iterations would apply; PATCH takes
+            # only title/tags; fork carries no max_iterations field either). What room-outcome-audit
+            # already measured still holds: `/run` takes no body and resets the per-run count to a fresh
+            # `max_iterations` every time, so "continue" sends a message and relies on that, honestly.
+            if action == "continue":
+                if status in ROOM_BUSY:        # a finished room is continued too: it is the owner's "go on" for a task given up
+                    return self._json({"ok": False, "error":
+                                       "a room in state '%s' is not continued" % status}, 409)
+                try:
+                    steps = max(1, min(2000, int(data.get("steps") or 150)))
+                except (TypeError, ValueError):
+                    steps = 150
+                message = (
+                    "You stopped earlier after reaching this run's step limit. Continue exactly where "
+                    "you left off: re-orient with a quick look at your prior work and the task file, "
+                    "then keep going until the task is actually done. The owner asked for about %d more "
+                    "steps; this run gets its own fresh step budget regardless of that number, since "
+                    "there is no way to raise the ceiling on an existing conversation - use the budget "
+                    "efficiently." % steps)
+                try:
+                    body = json.dumps({"role": "user",
+                                       "content": [{"type": "text", "text": message}],
+                                       "run": True}).encode("utf-8")
+                    request = urllib.request.Request(CANVAS + "/api/conversations/%s/events" % cid,
+                                                     data=body, method="POST",
+                                                     headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(request, timeout=180) as response:
+                        _ADMIT_GRANTS[cid] = time.time() + ADMIT_GRANT_S
+                        note_action("room continue", cid, "%s steps=%d" % (response.status, steps),
+                                   caller=caller)
+                        _operator_mark(cid, "resume", caller)
+                        cleared = clear_audit_mark(cid, str((info.get("tags") or {}).get("task") or ""))
+                        _outofsteps_mark(cid, "continue requested (+%d steps)" % steps, steps=steps)
+                        _CACHE.pop("dash_rooms", None)
+                        return self._json({"ok": True, "status": response.status, "steps": steps,
+                                           "cleared": cleared})
+                except Exception as error:                             # noqa: BLE001
+                    note_action("room continue", cid, error, caller=caller)
+                    return self._json({"ok": False, "error": str(error)[:200]})
+            if action == "requeue":
+                try:
+                    gone, why = _release_stuck_room(cid, caller=caller)
+                    _outofsteps_mark(cid, "requeued - room removed, branch kept")
+                    _CACHE.pop("dash_rooms", None)
+                    _nudge.schedule_pass("room requeued")
+                    return self._json({"ok": True, "revoked": gone, "revoke_error": why})
+                except Exception as error:                             # noqa: BLE001
+                    note_action("room requeue", cid, error, caller=caller)
+                    return self._json({"ok": False, "error": str(error)[:200]})
+            if action == "abandon":
+                try:
+                    gone, why = _release_stuck_room(cid, caller=caller)
+                    if _rigcore_records is not None:               # nothing is queued or started for it any more (`records.mark_abandoned`)
+                        _rigcore_records.mark_abandoned(cid, snap_dir=SNAP_DIR, review_dir=REVIEW_DIR)
+                    _outofsteps_mark(cid, "abandoned - room removed, branch left as is")
+                    _CACHE.pop("dash_rooms", None)
+                    _nudge.schedule_pass("room abandoned")
+                    return self._json({"ok": True, "revoked": gone, "revoke_error": why})
+                except Exception as error:                             # noqa: BLE001
+                    note_action("room abandon", cid, error, caller=caller)
+                    return self._json({"ok": False, "error": str(error)[:200]})
+            if action == "review":
+                # rig-panel-34 (c): ask for the independent reviewer rig-canvas-25 built. It lives in
+                # `bridge.py` (`start_reviewer`) and its only trigger so far was the `revsub:` button
+                # on a Telegram keyboard, which a panel-dispatched room - with no topic behind it -
+                # can never reach. Asked for through the directory the review page already uses to
+                # reach the bridge's own loop (`take_reviews`), rather than by building a second
+                # review mechanism on this side of the wall.
+                try:
+                    info = canvas("/api/conversations/%s" % cid, timeout=45) or {}
+                except Exception as error:                         # noqa: BLE001
+                    return self._json({"ok": False, "error": str(error)[:200]}, 502)
+                tags = {str(k): str(v) for k, v in (info.get("tags") or {}).items()}
+                branch = tags.get("branch") or ""
+                if not branch:
+                    return self._json({"ok": False, "error":
+                                       "this room has no branch of its own - there is no diff for a "
+                                       "reviewer to read"}, 409)
+                over = _places.subject_over_why((_rigcore_records.peek_goal(cid, SNAP_DIR) if _rigcore_records is not None else None) or {})
+                if over:                                           # the same reading `start_reviewer` asks: nothing is queued for an over room
+                    return self._json({"ok": False, "error": over}, 409)
+                body = {"cid": cid, "branch": branch,
+                        "projects": [p for p in str(tags.get("projects")
+                                                    or tags.get("project") or "").split(",") if p],
+                        "title": tags.get("task") or ""}
+                # Whole or not at all: `take_reviews` reads this directory on its own clock.
+                _mailbox.post(REVIEW_DIR, "%s.reviewer.json" % cid, body)
+                note_action("reviewer asked", cid[:8], branch, caller=caller)
+                return self._json({"ok": True, "branch": branch})
+            return self._json({"ok": False,
+                               "error": "action must be run, stop, delete, review, continue, "
+                                        "requeue, abandon or admit"}, 400)  # a-room-that-runs-out-of-steps-can-be-given-more
+
+        if parts.path == "/api/ask":
+            # The panel answers a room's question: it leaves `<cid>.ask.json` for the bridge, which delivers it the
+            # way the Telegram button does and edits the Telegram message. Only an open question, only an option
+            # it offered (rigcore.panel.inbox.ask_request) - the page cannot invent either.
+            if _rigcore_inbox is None:
+                return self._json({"ok": False, "error": "rigcore.panel.inbox is not installed on this host"}, 501)
+            request, why = _rigcore_inbox.ask_request(bridge_asks(), str(data.get("cid") or ""),
+                                                      data.get("choice"), data.get("text"))
+            if not request:
+                return self._json({"ok": False, "error": why, "code": "no_question"}, 409)
+            # A room that is not working is resumed by the answer: the same predicate the resume endpoint asks says whether it can be.
+            # Without this the answer was taken, logged and went nowhere (2026-10-14, a finished room whose tree was gone).
+            refusal = ask_room_refusal(request["cid"], caller)
+            if refusal:
+                note_action("room question REFUSED", request["cid"][:8], refusal["error"], caller=caller)
+                return self._json(dict(refusal, ok=False), 409)
+            request["id"] = "%d-%s" % (int(time.time() * 1000), os.urandom(3).hex())
+            try:
+                os.remove(os.path.join(REVIEW_DIR, "%s.decision.result" % request["cid"]))
+            except OSError:
+                pass
+            _mailbox.post(REVIEW_DIR, "%s.ask.json" % request["cid"], request)
+            note_action("room question answered", request["cid"][:8],
+                        "text" if request.get("text") else "option %s" % request["choice"], caller=caller)
+            return self._json({"ok": True, "pending": request["id"], "cid": request["cid"]})
+        task = task_by_cid(str(data.get("cid") or ""))
+        if not task:
+            return self._json({"ok": False, "error": "no such task"}, 400)
+        cid = task["cid"]
+        draft = load_draft(cid)
+        if parts.path in ("/api/send", "/api/decide"):
+            held = working_refusal(parts.path, str(data.get("action") or ""), cid=cid)
+            if held:
+                return self._json(*held)
+        if parts.path == "/api/comment":
+            draft["comments"].append({
+                "project": data.get("project"), "file": data.get("file"),
+                "side": data.get("side"), "line": data.get("line"), "text": data.get("text"),
+            })
+            save_draft(cid, draft)
+            return self._json({"ok": True})
+        if parts.path == "/api/comment/drop":
+            index = int(data.get("index") or -1)
+            if 0 <= index < len(draft["comments"]):
+                draft["comments"].pop(index)
+                save_draft(cid, draft)
+            return self._json({"ok": True})
+        if parts.path == "/api/viewed":
+            path = str(data.get("file") or "")
+            marked = set(draft.get("viewed") or [])
+            if data.get("viewed"):
+                marked.add(path)
+            else:
+                marked.discard(path)
+            draft["viewed"] = sorted(marked)
+            save_draft(cid, draft)
+            return self._json({"ok": True, "viewed": draft["viewed"]})
+        if parts.path == "/api/send":
+            # rig-panel-2026-09-28-a-note-sent-to-a-superseded-attempt-says-ok-and-goes-nowhere:
+            # checked before anything is queued, and before the "nothing to send" guard below - a
+            # note aimed at a conversation already gone used to answer {ok: true} and then sit in
+            # data/reviews/ while the bridge retried a 404 every minute forever.
+            if conversation_confirmed_gone(cid):
+                latest = _latest_open_attempt_cid(cid)
+                if latest:
+                    return self._json({"ok": False, "error":
+                                       "this room's own conversation is gone - the task's own later "
+                                       "attempt is %s; send there instead" % latest[:8]}, 409)
+                return self._json({"ok": False, "error": "this room's own conversation is gone"}, 409)
+            draft["note"] = data.get("note") or ""
+            if not draft["comments"] and not draft["note"].strip():
+                return self._json({"ok": False, "error": "nothing to send"})
+            # merged with a note the bridge has not taken yet (e.g. the review's own defects), not over it
+            _mailbox.post_note(REVIEW_DIR, cid, {"cid": cid, "branch": task.get("branch"), "title": task.get("title"),
+                                                 "comments": draft["comments"], "note": draft["note"]})
+            save_draft(cid, {"comments": [], "note": "", "viewed": draft.get("viewed") or []})
+            return self._json({"ok": True})
+        if parts.path == "/api/decide":
+            action = str(data.get("action") or "")
+            # the-panel-is-where-a-card-lives: every action a room's card offers.
+            # `buildfix` is the card's own action for a build that fails on the branch head (bridge.py `card_actions`); the
+            # old review page offered it and this list refused it.
+            if action not in ("merge", "park", "overrule", "fix", "task", "minors", "reviewer", "preview", "automerge_stop", "revert", "buildfix"):
+                return self._json({"ok": False, "error": "unknown action"})
+            os.makedirs(REVIEW_DIR, exist_ok=True)
+            busy = _rigcore_decisions.pending(REVIEW_DIR, cid)
+            if busy and not busy["slow"]:         # a second click would be a second decision; a stuck one may be replaced
+                return self._json({"ok": False, "error": "a decision is already being carried out", "pending": busy["id"]})
+            # a-panel-merge-says-what-happened: the decision carries an id, the answer names it, and
+            # the page waits for the bridge's outcome with that id instead of stopping at "passed on".
+            pending = "%d-%s" % (int(time.time() * 1000), os.urandom(3).hex())
+            try:
+                os.remove(os.path.join(REVIEW_DIR, "%s.decision.result" % cid))
+            except OSError:
+                pass
+            _mailbox.post(REVIEW_DIR, "%s.decision.json" % cid, {
+                "cid": cid, "action": action, "branch": task.get("branch"), "base": task.get("base"), "id": pending})
+            return self._json({"ok": True, "pending": pending})
+        if parts.path == "/api/confirm":
+            # rig-panel-confirm: the panel's own path to `bridge.py`'s `respond_confirmation()` -
+            # parallel to `/api/decide` just above, because this side cannot answer the sandbox
+            # itself (only the bridge holds `sandbox_for()`), so it leaves a `.confirm.json` file for
+            # `take_reviews()` to pick up on its own tick, the same way `.decision.json` already works.
+            accept = bool(data.get("accept"))
+            reason = str(data.get("reason") or "")[:500]
+            os.makedirs(REVIEW_DIR, exist_ok=True)
+            pending = "%d-%s" % (int(time.time() * 1000), os.urandom(3).hex())
+            try:
+                os.remove(os.path.join(REVIEW_DIR, "%s.decision.result" % cid))
+            except OSError:
+                pass
+            _mailbox.post(REVIEW_DIR, "%s.confirm.json" % cid,
+                          {"cid": cid, "accept": accept, "reason": reason, "id": pending})
+            note_action("room confirm" if accept else "room confirm refuse", cid[:8],
+                        reason or "(no reason given)", caller=caller)
+            return self._json({"ok": True, "pending": pending})
+        return self._json({"error": "no such path"}, 404)
+
+
+# ---------------------------------------------------------------- the https listener
+#
+# A provider key is encrypted in the browser now, and `crypto.subtle` exists only in a secure context:
+# measured against this panel, http://192.168.1.232:8099 reports isSecureContext=false and
+# `crypto.subtle` undefined. The page that encrypts therefore has to arrive over https.
+#
+# This is a second listener and not TLS on 8099 on purpose, and the reason has changed. It used to be
+# that `canvas-lane-follow` and `room-outcome-audit` had no credential and so had to keep an
+# unauthenticated plain port; they have one now. What is left is simpler and still decisive: both post
+# to `http://localhost:8099` with `urllib`, and moving that to TLS would mean putting this host
+# internal CA into their trust store to gain nothing - they are on the same machine as the listener.
+# So 8099 stays plain and stays the machine port, and the pages on it hand a person over to 8100
+# (see PAGE_PATHS above), which is the only origin where the key box can work.
+#
+# The certificate is a leaf from the Homelab Internal CA that traefik already uses, with this host's
+# address in its SANs. The private half of the *provider* keypair has nothing to do with it and still
+# never leaves the gateway.
+TLS_PORT = int(os.environ.get("REVIEW_TLS_PORT", "8100"))
+# True once the https listener is actually up. Nothing is handed over to a port that is not
+# listening, so a missing certificate cannot make the panel unreachable.
+TLS_UP = False
+TLS_CERT = os.environ.get("REVIEW_TLS_CERT", "/etc/ssl/review-panel/panel.crt")
+TLS_KEY = os.environ.get("REVIEW_TLS_KEY", "/etc/ssl/review-panel/panel.key")
+
+
+def serve_tls():
+    """Start the https listener in a thread beside the plain one.
+
+    Without a certificate it says so and returns: reading the dashboard has never needed TLS, and a
+    missing certificate must not take the panel down. The page notices the insecure origin by itself and
+    refuses the key box there, so the failure is visible where it matters rather than silent.
+    """
+    if not (os.path.exists(TLS_CERT) and os.path.exists(TLS_KEY)):
+        print("no certificate at %s - https is off and the key box stays disabled" % TLS_CERT,
+              flush=True)
+        return
+    try:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(TLS_CERT, TLS_KEY)
+        # Its own handler class, so a request can say which listener it arrived on without
+        # inspecting the socket. Everything else about it is Handler.
+        secure_handler = type("SecureHandler", (Handler,), {"secure": True})
+        server = ThreadingHTTPServer(("0.0.0.0", TLS_PORT), secure_handler)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    except Exception as error:                                         # noqa: BLE001
+        print("https did not start: %s" % str(error)[:160], flush=True)
+        return
+
+    # Anything speaking plain HTTP at this port, and any browser that met the certificate warning and
+    # left, fails during the handshake. That is not a fault of this server and must not fill the journal
+    # with tracebacks - but only handshake errors are swallowed, so a real one still shows.
+    inherited = server.handle_error
+
+    def quiet(request, address):
+        if isinstance(sys.exc_info()[1], ssl.SSLError):
+            return
+        inherited(request, address)
+
+    server.handle_error = quiet
+    global TLS_UP
+    TLS_UP = True
+    threading.Thread(target=server.serve_forever, daemon=True, name="https").start()
+    print("review panel also on https port %d (%s)" % (TLS_PORT, TLS_CERT), flush=True)
+
+
+if __name__ == "__main__":
+    if "--close-finished-parents" in sys.argv:
+        sys.exit(close_finished_parents_main(sys.argv))
+    os.makedirs(DRAFT_DIR, exist_ok=True)
+    print("review panel on port %d, projects from %s" % (PORT, PROJECTS_ROOT), flush=True)
+    gate_gap = gate_fields_missing()
+    if gate_gap:
+        print("  [!!] the room gate payload does not carry what gateBits() reads: %s - the review "
+              "button will behave as if those were unset (see rig-panel-82)" % ", ".join(gate_gap),
+              flush=True)
+    serve_tls()
+    threading.Thread(target=profile_sweep_loop, daemon=True, name="profile-sweep").start()
+    # a-room-that-runs-out-of-steps-can-be-given-more
+    threading.Thread(target=outofsteps_watch_loop, daemon=True, name="outofsteps-watch").start()
+    threading.Thread(target=carried_close_loop, daemon=True, name="carried-close").start()
+    _nudge.serve_nudges_here()                  # this process owns the dispatcher unit: its own events schedule a pass directly
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

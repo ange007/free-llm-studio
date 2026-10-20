@@ -1,0 +1,6 @@
+[Unit]
+Description=Return freed guest blocks to the thin pool (rig-guest-trim)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-guest-trim

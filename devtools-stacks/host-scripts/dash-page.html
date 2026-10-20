@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>стенд</title>
+<style>
+:root{--bg:#0f1115;--panel:#161a21;--line:#242a33;--ink:#e6e8eb;--dim:#8b94a3;--accent:#4c8dff;
+  --good:#7ee2a8;--warn:#f0c000;--bad:#ff9aa2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.topbar{display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid var(--line);
+  background:#12151b;position:sticky;top:0;z-index:9}
+.topbar a{display:inline-block;padding:9px 13px;color:var(--dim);text-decoration:none;font-size:13px;
+  border-bottom:2px solid transparent}
+.topbar a:hover{color:var(--ink)}
+.topbar a.on{color:var(--ink);border-bottom-color:var(--accent)}
+.topbar .gap{flex:1}
+.topbar .out{color:var(--dim);font-size:12px}
+.topbar button{background:none;border:1px solid var(--line);border-radius:8px;color:var(--dim);
+  min-height:28px;padding:0 8px;cursor:pointer;font:inherit;font-size:12px;margin-left:6px}
+.stamp{color:var(--dim);font-size:12px;padding:8px 18px 0}
+main{padding:12px 18px 40px;max-width:1180px}
+section{margin-bottom:24px}
+h2{font-size:14px;margin:0 0 8px;font-weight:600;letter-spacing:.2px}
+h2 span{color:var(--dim);font-weight:400;font-size:12px;margin-left:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;background:var(--panel);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:500;font-size:12px;background:#12151b}
+tr:last-child td{border-bottom:0}
+td.num{text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#9aa6b6}
+.pill{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:11px;
+  color:var(--dim)}
+.pill.run{color:var(--good);border-color:#255c3c}
+.pill.err{color:var(--bad);border-color:#5c2529}
+.pill.wait{color:var(--warn);border-color:#4a3f12}
+.pill.btn{cursor:pointer;background:#1b2029}
+.chain{font-family:ui-monospace,monospace;font-size:12px}
+.chain b{color:var(--ink);font-weight:600}
+.chain i{color:var(--dim);font-style:normal}
+.err{color:var(--bad);font-size:12px;margin:6px 0}
+.sub{color:var(--dim);font-size:12px}
+.sk{height:12px;border-radius:6px;margin:6px 0;
+  background:linear-gradient(90deg,#1b2029,#232a35,#1b2029);background-size:200% 100%;
+  animation:sheen 1.1s linear infinite}
+@keyframes sheen{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.cards{display:flex;gap:10px;flex-wrap:wrap}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:118px}
+.card b{display:block;font-size:20px;font-weight:600}
+.card span{color:var(--dim);font-size:12px}
+.health{display:flex;gap:8px;flex-wrap:wrap}
+.health .item{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 11px;
+  font-size:12px;color:var(--dim)}
+.health .item b{font-weight:600}
+.health .ok b{color:var(--good)} .health .bad b{color:var(--bad)} .health .old b{color:var(--warn)}
+svg.spark{display:block;width:100%;height:64px;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px}
+</style>
+
+<nav class=topbar>
+  <a href="/" id=tab-review>рев'ю змін</a>
+  <a href="/dash" class=on id=tab-dash>стенд</a>
+  <span class=gap></span>
+  <button id=lang onclick=toggleLang()>EN</button>
+</nav>
+<div class=stamp id=stamp></div>
+
+<main>
+  <section>
+    <h2 id=h-health></h2>
+    <div class=health id=health><div class=sk style="width:60%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-cards></h2>
+    <div class=cards id=cards><div class=sk style="width:320px"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-history></h2>
+    <div id=history><div class=sk></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-rooms></h2>
+    <div id=rooms><div class=sk></div><div class=sk style="width:80%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-tasks></h2>
+    <div id=tasks><div class=sk></div><div class=sk style="width:70%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-demos></h2>
+    <div id=demos><div class=sk style="width:50%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-queues></h2>
+    <div id=queues><div class=sk></div><div class=sk style="width:60%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-limits></h2>
+    <div id=limits><div class=sk style="width:45%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-services></h2>
+    <div id=services><div class=sk style="width:55%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-failures></h2>
+    <div id=failures><div class=sk style="width:55%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-usage></h2>
+    <div id=usage><div class=sk style="width:40%"></div></div>
+  </section>
+
+  <section>
+    <h2 id=h-policy></h2>
+    <div id=policy><div class=sk style="width:50%"></div></div>
+  </section>
+</main>
+
+<script>
+// The same language key the review panel uses, so one switch decides for both pages.
+const DICT = {
+  uk: {
+    health: "Стан", healthSub: "усе, що ця сторінка читає",
+    cards: "Разом", history: "Доба", historySub: "виклики й відмови по годинах",
+    rooms: "Кімнати", roomsSub: "що канва тримає зараз",
+    tasks: "Задачі", tasksSub: "відкриті файли docs/TASKS, закриті — done/",
+    queues: "Черги моделей", limits: "Ліміти", limitsSub: "платні смуги й наші власні межі",
+    failures: "Відмови за причиною", failuresSub: "з поля error_class у спенд-лозі",
+    services: "Сервіси за добу", servicesSub: "наш власний рахунок проти межі в політиці",
+    demos: "Демо", demosSub: "піднімається на вимогу, джерела не чіпаються",
+    demoUp: "підняти", demoDown: "прибрати", demoOpen: "відкрити", demoRaised: "працює",
+    demoName: "назва", demoWhere: "звідки",
+    demoNone: "готових тек із index.html не знайшов", demoAsk: "Підняти демо {name} з {subdir}?",
+    demoAskDown: "Прибрати демо {name}?", demoDone: "готово: {url}", demoFail: "не вийшло: {e}",
+    roomRun: "продовжити", roomDelete: "видалити",
+    roomAskRun: "Продовжити кімнату {cid}?", roomAskDelete: "Видалити кімнату {cid} з сервера?",
+    colService: "сервіс", colCap: "межа на добу", colUsedShare: "використано", colServedAs: "як зветься",
+    countedByUs: "рахуємо самі — сервіс не публікує квоту", noCap: "без добової межі",
+    usage: "Витрати й активність", policy: "Політика",
+    review: "рев'ю змін", dash: "стенд", canvas: "канва", code: "код",
+    updated: "оновлено", none: "—", noRooms: "кімнат немає", noData: "даних немає",
+    colId: "id", colStatus: "статус", colTask: "задача", colModel: "модель", colSteps: "кроки",
+    colPrompt: "промпт", colAnswer: "відповідь", colUpdated: "оновлено", colOpen: "відкрити",
+    colProject: "проект", colOpenN: "відкрито", colDoneN: "закрито", colWhatOpen: "що відкрито",
+    colTier: "рівень", colFirst: "перша модель", colChain: "черга далі",
+    colLane: "смуга", colKind: "що саме", colUsed: "використано", colResets: "скидається",
+    colReason: "причина", colFailures: "відмов", colTokens: "токенів",
+    colServed: "модель, що відповіла", colCalls: "викликів", colAvg: "сер. час", colSpend: "витрати",
+    colDeny: "заборонено", colWhere: "де",
+    cardRunning: "кімнат у роботі", cardRooms: "кімнат на сервері", cardOpen: "відкритих задач",
+    cardDone: "закритих", cardTokens: "промпт-токенів у кімнатах", cardCalls: "викликів за добу",
+    cardFailed: "з них відмов",
+    perTask: "Ціна задачі", perTaskSub: "сума по кімнатах з тим самим тегом",
+    hour: "за годину", day: "за добу", showHour: "показати годину", showDay: "показати добу",
+    showRest: "показати решту", hideRest: "сховати решту",
+    restNote: "решта — image, vision, cheap, critic та інші: існують, але їх дивлять раз на місяць",
+    paidOn: "увімкнено", paidOff: "вимкнено", pins: "піни", noPins: "немає",
+    snapshot: "знімок", minutesAgo: "хв тому", mirror: "дзеркало", justNow: "щойно",
+    noReader: "немає джерела", ceiling: "стеля", floor: "запас", balance: "баланс",
+    spentToday: "витрачено сьогодні", freeBand: "безкоштовна смуга", requestsLeft: "запитів лишилось",
+    ourCaps: "наші межі", stepCost: "межа ціни кроку", canvasOk: "канва", gatewayOk: "шлюз",
+    mirrorAge: "дзеркало конфігу", snapAge: "знімок витрат", tasksSeen: "задач видно",
+    ago: "тому", open: "відкрити", topic: "тема",
+  },
+  en: {
+    health: "Health", healthSub: "everything this page reads",
+    cards: "Totals", history: "A day", historySub: "calls and failures by hour",
+    rooms: "Rooms", roomsSub: "what the canvas holds right now",
+    tasks: "Tasks", tasksSub: "open files in docs/TASKS, closed in done/",
+    queues: "Model queues", limits: "Limits", limitsSub: "paid lanes and our own ceilings",
+    failures: "Failures by reason", failuresSub: "from error_class in the spend log",
+    services: "Services today", servicesSub: "our own count against the policy's ceiling",
+    demos: "Demos", demosSub: "raised on demand, sources untouched",
+    demoUp: "raise", demoDown: "take down", demoOpen: "open", demoRaised: "up",
+    demoName: "name", demoWhere: "from",
+    demoNone: "no directory with an index.html found", demoAsk: "Raise demo {name} from {subdir}?",
+    demoAskDown: "Take demo {name} down?", demoDone: "done: {url}", demoFail: "failed: {e}",
+    roomRun: "continue", roomDelete: "delete",
+    roomAskRun: "Continue room {cid}?", roomAskDelete: "Delete room {cid} from the server?",
+    colService: "service", colCap: "a day", colUsedShare: "used", colServedAs: "named as",
+    countedByUs: "counted by us - the service publishes no quota", noCap: "no daily ceiling",
+    usage: "Spend and activity", policy: "Policy",
+    review: "review changes", dash: "dashboard", canvas: "canvas", code: "code",
+    updated: "updated", none: "—", noRooms: "no rooms", noData: "no data",
+    colId: "id", colStatus: "status", colTask: "task", colModel: "model", colSteps: "steps",
+    colPrompt: "prompt", colAnswer: "answer", colUpdated: "updated", colOpen: "open",
+    colProject: "project", colOpenN: "open", colDoneN: "closed", colWhatOpen: "what is open",
+    colTier: "tier", colFirst: "first model", colChain: "queue behind it",
+    colLane: "lane", colKind: "what", colUsed: "used", colResets: "resets",
+    colReason: "reason", colFailures: "failures", colTokens: "tokens",
+    colServed: "model that answered", colCalls: "calls", colAvg: "avg", colSpend: "spend",
+    colDeny: "denied", colWhere: "where",
+    cardRunning: "rooms working", cardRooms: "rooms on the server", cardOpen: "open tasks",
+    cardDone: "closed", cardTokens: "prompt tokens in rooms", cardCalls: "gateway calls a day",
+    cardFailed: "of those failed",
+    perTask: "Cost per task", perTaskSub: "summed over rooms with the same tag",
+    hour: "last hour", day: "last day", showHour: "show the hour", showDay: "show the day",
+    showRest: "show the rest", hideRest: "hide the rest",
+    restNote: "the rest - image, vision, cheap, critic and others: real, but read once a month",
+    paidOn: "on", paidOff: "off", pins: "pins", noPins: "none",
+    snapshot: "snapshot", minutesAgo: "min ago", mirror: "mirror", justNow: "just now",
+    noReader: "no source", ceiling: "ceiling", floor: "reserve", balance: "balance",
+    spentToday: "spent today", freeBand: "free band", requestsLeft: "requests left",
+    ourCaps: "our ceilings", stepCost: "step cost limit", canvasOk: "canvas", gatewayOk: "gateway",
+    mirrorAge: "config mirror", snapAge: "usage snapshot", tasksSeen: "tasks seen",
+    ago: "ago", open: "open", topic: "topic",
+  }
+};
+let lang = localStorage.getItem("reviewLang") || "uk";
+const t = (key, vars) => {
+  let out = (DICT[lang] && DICT[lang][key]) || DICT.uk[key] || key;
+  if(vars) for(const k in vars) out = out.split('{' + k + '}').join(vars[k]);
+  return out;
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const num = n => (n == null ? "—" : Number(n).toLocaleString(lang === "uk" ? "uk-UA" : "en-GB"));
+const mtok = n => (n ? (n / 1e6).toFixed(1) + "M" : "—");
+const locale = () => (lang === "uk" ? "uk-UA" : "en-GB");
+
+function ago(stamp){
+  if(!stamp) return t("none");
+  const secs = Math.max(0, (Date.now() - Date.parse(stamp)) / 1000);
+  if(secs < 90) return t("justNow");
+  if(secs < 5400) return Math.round(secs / 60) + (lang === "uk" ? " хв" : " min");
+  if(secs < 172800) return Math.round(secs / 3600) + (lang === "uk" ? " год" : " h");
+  return Math.round(secs / 86400) + (lang === "uk" ? " дн" : " d");
+}
+
+const post = (url, body) => fetch(url, {method: 'POST', body: JSON.stringify(body)})
+  .then(r => r.json());
+
+async function get(url){
+  const r = await fetch(url);
+  if(!r.ok) throw new Error(r.status + " " + url);
+  return r.json();
+}
+
+function table(head, rows){
+  return "<table><tr>" + head.map(h => "<th>" + h + "</th>").join("") + "</tr>" +
+         rows.map(cells => "<tr>" + cells.join("") + "</tr>").join("") + "</table>";
+}
+
+const statusPill = s => {
+  const cls = s === "running" ? "run" : (s === "error" || s === "stuck" ? "err"
+            : (s === "finished" ? "" : "wait"));
+  return "<span class='pill " + cls + "'>" + esc(s) + "</span>";
+};
+
+function toggleLang(){
+  lang = lang === "uk" ? "en" : "uk";
+  localStorage.setItem("reviewLang", lang);
+  applyLang();
+  boot();
+}
+
+function applyLang(){
+  document.documentElement.lang = lang;
+  $("lang").textContent = lang === "uk" ? "EN" : "UK";
+  $("tab-review").textContent = t("review");
+  $("tab-dash").textContent = t("dash");
+  const heads = {"h-health": ["health", "healthSub"], "h-cards": ["cards", ""],
+                 "h-history": ["history", "historySub"], "h-rooms": ["rooms", "roomsSub"],
+                 "h-tasks": ["tasks", "tasksSub"], "h-queues": ["queues", ""],
+                 "h-limits": ["limits", "limitsSub"], "h-failures": ["failures", "failuresSub"],
+                 "h-usage": ["usage", ""], "h-policy": ["policy", ""],
+                 "h-services": ["services", "servicesSub"],
+                 "h-demos": ["demos", "demosSub"]};
+  for(const id in heads){
+    const [title, sub] = heads[id];
+    $(id).innerHTML = t(title) + (sub ? " <span id='" + id + "-sub'>" + t(sub) + "</span>"
+                                      : " <span id='" + id + "-sub'></span>");
+  }
+}
+
+// ---------------------------------------------------------------- blocks
+
+async function drawHealth(){
+  const data = await get("/api/dash/health");
+  const item = (label, value, cls) =>
+    "<div class='item " + cls + "'>" + esc(label) + ": <b>" + esc(value) + "</b></div>";
+  const rows = [];
+  rows.push(item(t("canvasOk"), data.canvas.ok ? "ok" : (data.canvas.error || "—"),
+                 data.canvas.ok ? "ok" : "bad"));
+  rows.push(item(t("gatewayOk"), data.gateway.ok ? (data.gateway.db || "ok") : (data.gateway.error || "—"),
+                 data.gateway.ok ? "ok" : "bad"));
+  const snap = data.snapshot_minutes;
+  rows.push(item(t("snapAge"), snap == null ? "—" : Math.round(snap) + " " + t("minutesAgo"),
+                 snap == null ? "bad" : (snap > 45 ? "old" : "ok")));
+  const mirror = data.mirror_minutes;
+  rows.push(item(t("mirrorAge"), mirror == null ? "—" : Math.round(mirror) + " " + t("minutesAgo"),
+                 mirror == null ? "bad" : (mirror > 60 ? "old" : "ok")));
+  rows.push(item(t("tasksSeen"), num(data.projects), data.projects ? "ok" : "bad"));
+  $("health").innerHTML = rows.join("");
+}
+
+function spark(points, pick, colour){
+  if(!points.length) return "";
+  const max = Math.max(1, ...points.map(pick));
+  const step = 100 / Math.max(1, points.length - 1);
+  const line = points.map((p, i) => (i * step).toFixed(2) + "," + (100 - 100 * pick(p) / max).toFixed(2));
+  return "<polyline fill='none' stroke='" + colour + "' stroke-width='1.6' vector-effect='non-scaling-stroke'"
+       + " points='" + line.join(" ") + "'/>";
+}
+
+async function drawHistory(usageData){
+  const points = usageData.history || [];
+  if(!points.length){ $("history").innerHTML = "<div class=sub>" + t("noData") + "</div>"; return; }
+  const calls = Math.max(...points.map(p => p.calls));
+  const failed = points.reduce((s, p) => s + p.failed, 0);
+  $("history").innerHTML =
+    "<svg class=spark viewBox='0 0 100 100' preserveAspectRatio='none'>" +
+      spark(points, p => p.calls, "#4c8dff") +
+      spark(points, p => p.failed, "#ff9aa2") +
+    "</svg>" +
+    "<div class=sub style='margin-top:6px'>" +
+      "<span class=pill style='color:#4c8dff'>" + t("colCalls") + "</span> " +
+      "<span class=pill style='color:#ff9aa2'>" + t("colFailures") + "</span> · " +
+      points[0].hour + " → " + points[points.length - 1].hour +
+      " · " + (lang === "uk" ? "пік" : "peak") + " " + num(calls) +
+      " · " + t("colFailures") + " " + num(failed) + "</div>";
+}
+
+async function drawRooms(){
+  const data = await get("/api/dash/rooms");
+  if(data.error){ $("rooms").innerHTML = "<div class=err>" + esc(data.error) + "</div>"; return data; }
+  $("rooms").innerHTML = data.rows.length ? table(
+    [t("colId"), t("colStatus"), t("colTask"), t("colModel"), t("colSteps"), t("colPrompt"),
+     t("colAnswer"), t("colUpdated"), t("colOpen")],
+    data.rows.map(r => [
+      "<td><code>" + r.cid.slice(0, 8) + "</code></td>",
+      "<td>" + statusPill(r.status) + "</td>",
+      "<td>" + esc(r.task) + (r.project ? " <span class=pill>" + esc(r.project) + "</span>" : "") + "</td>",
+      "<td><code>" + esc(r.model || t("none")) + "</code></td>",
+      "<td class=num>" + num(r.events) + "</td>",
+      "<td class=num>" + mtok(r.prompt_tokens) + "</td>",
+      "<td class=num>" + num(r.completion_tokens) + "</td>",
+      "<td class=num>" + ago(r.updated) + "</td>",
+      "<td>" + (r.canvas_url ? "<a href='" + r.canvas_url + "' target=_blank>" + t("canvas") + "</a>" : "") +
+        (r.topic_url ? " · <a href='" + r.topic_url + "' target=_blank>" + t("topic") + "</a>" : "") +
+        (r.status === "running" ? "" :
+          " · <button class='pill btn' data-run='" + r.cid + "'>" + t("roomRun") + "</button>") +
+        " · <button class='pill btn' data-del='" + r.cid + "'>" + t("roomDelete") + "</button></td>",
+    ])) : "<div class=sub>" + t("noRooms") + "</div>";
+
+  document.querySelectorAll('#rooms [data-run]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.run;
+      if(!confirm(t('roomAskRun', {cid: cid.slice(0, 8)}))) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'run', cid: cid});
+      if(!answer.ok) alert(t('demoFail', {e: answer.error}));
+      boot();
+    };
+  });
+  document.querySelectorAll('#rooms [data-del]').forEach(el => {
+    el.onclick = async () => {
+      const cid = el.dataset.del;
+      if(!confirm(t('roomAskDelete', {cid: cid.slice(0, 8)}))) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/room', {action: 'delete', cid: cid});
+      if(!answer.ok) alert(t('demoFail', {e: answer.error}));
+      boot();
+    };
+  });
+
+  // Cost per task: the same tag can carry several rooms, and the sum is what the task actually cost.
+  const byTask = {};
+  data.rows.forEach(r => {
+    const key = r.task || "—";
+    const row = byTask[key] || (byTask[key] = {rooms: 0, prompt: 0, answer: 0, steps: 0});
+    row.rooms += 1; row.prompt += r.prompt_tokens || 0;
+    row.answer += r.completion_tokens || 0; row.steps += r.events || 0;
+  });
+  const perTask = Object.keys(byTask).sort((a, b) => byTask[b].prompt - byTask[a].prompt).map(key => [
+    "<td>" + esc(key) + "</td>",
+    "<td class=num>" + byTask[key].rooms + "</td>",
+    "<td class=num>" + num(byTask[key].steps) + "</td>",
+    "<td class=num>" + mtok(byTask[key].prompt) + "</td>",
+    "<td class=num>" + num(byTask[key].answer) + "</td>"]);
+  $("rooms").innerHTML += "<h2 style='margin:18px 0 8px'>" + t("perTask") +
+    " <span>" + t("perTaskSub") + "</span></h2>" +
+    table([t("colTask"), t("rooms") === "Rooms" ? "rooms" : "кімнат", t("colSteps"), t("colPrompt"),
+           t("colAnswer")], perTask);
+  return data;
+}
+
+async function drawTasks(rooms){
+  const data = await get("/api/dash/tasks");
+  const byTask = {};
+  (rooms.rows || []).forEach(r => { if(r.task) (byTask[r.task] = byTask[r.task] || []).push(r); });
+  const projects = Object.keys(data).sort();
+  let open = 0, done = 0;
+  const rows = projects.map(p => {
+    open += data[p].open.length; done += data[p].done;
+    const list = data[p].open.slice(0, 12).map(x => {
+      const room = (byTask[x.id] || [])[0];
+      const label = "<span class=pill title='" + esc(x.severity) + ", " + x.age + " d'>" + esc(x.id) +
+                    "</span>";
+      return room && room.canvas_url
+        ? "<a href='" + room.canvas_url + "' target=_blank style='text-decoration:none'>" + label + "</a>"
+        : label;
+    }).join(" ");
+    return ["<td><code>" + esc(p) + "</code></td>",
+            "<td class=num>" + data[p].open.length + "</td>",
+            "<td class=num>" + data[p].done + "</td>",
+            "<td>" + (list || "<span class=sub>" + t("none") + "</span>") + "</td>"];
+  });
+  $("tasks").innerHTML = table([t("colProject"), t("colOpenN"), t("colDoneN"), t("colWhatOpen")], rows);
+  return {open: open, done: done};
+}
+
+async function drawDemos(){
+  const data = await get('/api/dash/demos');
+  const raised = data.raised || {};
+  const up = Object.keys(raised).map(name => [
+    '<td><code>' + esc(name) + "</code> <span class='pill run'>" + t('demoRaised') + '</span></td>',
+    '<td><code>' + esc(raised[name].subdir) + '</code></td>',
+    "<td><a href='" + esc(raised[name].url) + "' target=_blank>" + t('demoOpen') + '</a></td>',
+    "<td><button class='pill btn' data-down='" + esc(name) + "'>" + t('demoDown') + '</button></td>']);
+  const free = (data.candidates || []).filter(c =>
+    !Object.keys(raised).some(name => raised[name].subdir === c.subdir));
+  const rows = free.map(c => [
+    '<td><code>' + esc(c.suggested) + '</code></td>',
+    '<td><code>' + esc(c.subdir) + '</code></td>',
+    '<td class=sub>&mdash;</td>',
+    "<td><button class='pill btn' data-up='" + esc(c.subdir) + "' data-name='" + esc(c.suggested) +
+      "'>" + t('demoUp') + '</button></td>']);
+  $('demos').innerHTML = (up.length + rows.length)
+    ? table([t('demoName'), t('demoWhere'), '', ''], up.concat(rows))
+    : '<div class=sub>' + t('demoNone') + '</div>';
+
+  document.querySelectorAll('#demos [data-up]').forEach(el => {
+    el.onclick = async () => {
+      const name = el.dataset.name, subdir = el.dataset.up;
+      if(!confirm(t('demoAsk', {name: name, subdir: subdir}))) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/demo',
+                                {action: 'up', name: name, subdir: subdir, kind: 'static'});
+      alert(answer.ok ? t('demoDone', {url: 'http://' + name + '.now'})
+                      : t('demoFail', {e: answer.error || (answer.output || '').slice(0, 200)}));
+      drawDemos();
+    };
+  });
+  document.querySelectorAll('#demos [data-down]').forEach(el => {
+    el.onclick = async () => {
+      const name = el.dataset.down;
+      if(!confirm(t('demoAskDown', {name: name}))) return;
+      el.textContent = '…';
+      const answer = await post('/api/dash/demo', {action: 'down', name: name});
+      if(!answer.ok) alert(t('demoFail', {e: answer.error || (answer.output || '').slice(0, 200)}));
+      drawDemos();
+    };
+  });
+}
+
+let queuesAll = localStorage.getItem("dashQueuesAll") === "1";
+
+async function drawQueues(){
+  const data = await get("/api/dash/queues");
+  const sub = $("h-queues-sub");
+  if(sub) sub.textContent = data.age_hours == null ? "" :
+    t("mirror") + " config.yaml, " + (data.age_hours < 0.1 ? t("justNow") : data.age_hours + " h " + t("ago"));
+  if(data.error){ $("queues").innerHTML = "<div class=err>" + esc(data.error) + "</div>"; return; }
+  const main = data.main || [];
+  const primary = main.map(name => data.chains.filter(c => c.alias === name)[0]).filter(Boolean);
+  const rest = data.chains.filter(c => main.indexOf(c.alias) < 0);
+  const rowsFor = chains => chains.map(c => [
+    "<td><code>" + esc(c.alias) + "</code></td>",
+    "<td class=chain><b>" + esc(data.deployments[c.alias] || t("none")) + "</b></td>",
+    "<td class=chain>" + (c.chain.length
+      ? c.chain.map(n => esc(n) + " <i>(" + esc(data.deployments[n] || "?") + ")</i>").join(" → ")
+      : "<span class=sub>" + t("none") + "</span>") + "</td>"]);
+  $("queues").innerHTML =
+    table([t("colTier"), t("colFirst"), t("colChain")],
+          rowsFor(queuesAll ? primary.concat(rest) : primary)) +
+    "<div class=sub style='margin-top:8px'><button class='pill btn' id=queues-toggle>" +
+      (queuesAll ? t("hideRest") : t("showRest")) + " (" + rest.length + ")</button> " +
+      "<span style='margin-left:8px'>" + t("restNote") + "</span></div>";
+  const toggle = $("queues-toggle");
+  if(toggle) toggle.onclick = () => {
+    queuesAll = !queuesAll;
+    localStorage.setItem("dashQueuesAll", queuesAll ? "1" : "0");
+    drawQueues();
+  };
+}
+
+function drawLimits(limits){
+  const rows = (limits.rows || []).map(r => {
+    let used = t("none"), cls = "";
+    if(r.percent != null){
+      used = r.percent + "%";
+      cls = r.percent >= (r.ceiling_percent || 85) ? "err" : (r.percent >= 60 ? "wait" : "run");
+    } else if(r.kind === "balance"){
+      used = "$" + Number(r.value || 0).toFixed(2);
+      cls = (r.value || 0) <= (r.floor || 0) ? "err" : "run";
+    } else if(r.limit != null){
+      used = num(r.left) + " / " + num(r.limit);
+      cls = r.left === 0 ? "err" : (r.left < r.limit * 0.1 ? "wait" : "run");
+    } else if(!r.known){
+      used = t("noReader");
+      cls = "wait";
+    }
+    const resets = r.resets_at
+      ? (typeof r.resets_at === "number"
+          ? new Date(r.resets_at * 1000).toLocaleString(locale())
+          : new Date(r.resets_at).toLocaleString(locale()))
+      : t("none");
+    const extra = [];
+    if(r.spent_today != null) extra.push(t("spentToday") + " $" + Number(r.spent_today).toFixed(2));
+    if(r.floor != null) extra.push(t("floor") + " $" + Number(r.floor).toFixed(2));
+    if(r.note) extra.push(r.note);
+    return ["<td><code>" + esc(r.lane) + "</code> " +
+              "<span class='pill " + (r.enabled ? "run" : "") + "'>" +
+              (r.enabled ? t("paidOn") : t("paidOff")) + "</span></td>",
+            "<td>" + esc(r.kind) + (extra.length ? "<div class=sub>" + esc(extra.join(" · ")) +
+              "</div>" : "") + "</td>",
+            "<td class=num><span class='pill " + cls + "'>" + used + "</span></td>",
+            "<td class=num>" + resets + "</td>"];
+  });
+  const caps = limits.caps || {};
+  const capLine = [];
+  if(caps.max_step_cost != null) capLine.push(t("stepCost") + " $" + caps.max_step_cost);
+  for(const key of ["provider_request_cap", "model_request_cap", "provider_rpm", "model_rpm"]){
+    const obj = caps[key] || {};
+    const parts = Object.keys(obj).map(k => k + " " + obj[k]);
+    if(parts.length) capLine.push(key + ": " + parts.join(", "));
+  }
+  $("limits").innerHTML =
+    (rows.length ? table([t("colLane"), t("colKind"), t("colUsed"), t("colResets")], rows)
+                 : "<div class=sub>" + t("noData") + "</div>") +
+    (capLine.length ? "<div class=sub style='margin-top:8px'>" + t("ourCaps") + ": " +
+       esc(capLine.join(" · ")) + "</div>" : "");
+}
+
+function drawServices(usageData){
+  const rows = (usageData.allowances || []).map(r => {
+    const share = r.percent == null ? null : r.percent;
+    const cls = share == null ? "" : (share >= 100 ? "err" : (share >= 70 ? "wait" : "run"));
+    const used = share == null ? "<span class=sub>" + t("noCap") + "</span>"
+                               : "<span class='pill " + cls + "'>" + share + "%</span>";
+    const extra = [];
+    if(r.rpm) extra.push("rpm " + r.rpm);
+    if(r.request_cap) extra.push("cap " + num(r.request_cap));
+    if(r.free === false) extra.push(lang === "uk" ? "платний" : "paid");
+    return ["<td><code>" + esc(r.provider) + "</code>" +
+              (extra.length ? " <span class=sub>" + esc(extra.join(" · ")) + "</span>" : "") + "</td>",
+            "<td class=num>" + num(r.calls) + "</td>",
+            "<td class=num>" + (r.failed ? "<span class='pill " +
+              (r.failed > r.calls / 2 ? "err" : "wait") + "'>" + num(r.failed) + "</span>" : t("none")) +
+              "</td>",
+            "<td class=num>" + (r.day_capacity == null ? t("none") : num(r.day_capacity)) + "</td>",
+            "<td class=num>" + used + "</td>",
+            "<td class=sub>" + esc((r.served_as || []).join(", ")) + "</td>"];
+  });
+  $("services").innerHTML = (rows.length
+    ? table([t("colService"), t("colCalls"), t("colFailures"), t("colCap"), t("colUsedShare"),
+             t("colServedAs")], rows)
+    : "<div class=sub>" + t("noData") + "</div>") +
+    "<div class=sub style='margin-top:8px'>" + t("countedByUs") + "</div>";
+}
+
+let failWindow = localStorage.getItem("dashFailWindow") || "hour";
+
+function drawFailures(usageData){
+  const all = usageData.failures || {};
+  const win = all[failWindow] || [];
+  const other = failWindow === "hour" ? "day" : "hour";
+  const button = "<button class='pill btn' id=fail-switch>" +
+                 (other === "hour" ? t("showHour") : t("showDay")) + "</button>";
+  const rows = win.slice(0, 14).map(r => [
+    "<td><code>" + esc(r.alias) + "</code></td>",
+    "<td><span class='pill " + (r.reason === "RateLimitError" ? "wait" : "err") + "'>" +
+      esc(r.reason) + "</span></td>",
+    "<td class=num>" + num(r.failures) + "</td>",
+    "<td class=num>" + mtok(r.tok_in) + "</td>"]);
+  const wasted = win.reduce((s, r) => s + (r.tok_in || 0), 0);
+  $("failures").innerHTML =
+    "<div class=sub style='margin-bottom:8px'>" + (failWindow === "hour" ? t("hour") : t("day")) +
+      " · " + mtok(wasted) + " " + (lang === "uk" ? "токенів у нікуди" : "tokens thrown away") +
+      " &nbsp; " + button + "</div>" +
+    (rows.length ? table([t("colTier"), t("colReason"), t("colFailures"), t("colTokens")], rows)
+                 : "<div class=sub>" + t("noData") + "</div>");
+  const switcher = $("fail-switch");
+  if(switcher) switcher.onclick = () => {
+    failWindow = other;
+    localStorage.setItem("dashFailWindow", failWindow);
+    drawFailures(usageData);
+  };
+}
+
+let usageWindow = localStorage.getItem("dashWindow") || "hour";
+
+async function drawUsage(){
+  const data = await get("/api/dash/usage");
+  if(data.error && !(data.hour || data.day)){
+    $("usage").innerHTML = "<div class=err>" + esc(data.error) + "</div>";
+    return data;
+  }
+  const win = data[usageWindow] || {rows: [], totals: {}};
+  const totals = win.totals || {};
+  const other = usageWindow === "hour" ? "day" : "hour";
+  const button = "<button class='pill btn' id=win-switch>" +
+                 (other === "hour" ? t("showHour") : t("showDay")) + "</button>";
+  const failShare = totals.calls ? Math.round(100 * (totals.failed || 0) / totals.calls) : 0;
+  const rows = win.rows.slice(0, 24).map(r => {
+    const bad = r.failed && r.calls ? Math.round(100 * r.failed / r.calls) : 0;
+    return ["<td><code>" + esc(r.alias) + "</code></td>",
+            "<td><code>" + esc(r.served) + "</code></td>",
+            "<td class=num>" + num(r.calls) + "</td>",
+            "<td class=num>" + (r.failed
+              ? "<span class='pill " + (bad >= 50 ? "err" : "wait") + "'>" + r.failed + " (" + bad + "%)</span>"
+              : t("none")) + "</td>",
+            "<td class=num>" + (r.avg_s ? r.avg_s.toFixed(1) + "s" : t("none")) + "</td>",
+            "<td class=num>" + mtok(r.tok_in) + "</td>",
+            "<td class=num>" + num(r.tok_out) + "</td>",
+            "<td class=num>" + (r.spend ? "$" + r.spend.toFixed(4) : t("none")) + "</td>"];
+  });
+  $("usage").innerHTML =
+    "<div class=sub style='margin-bottom:8px'>" + (usageWindow === "hour" ? t("hour") : t("day")) + ": " +
+      num(totals.calls) + " " + t("colCalls") + " · " + t("colFailures") + " " + num(totals.failed) +
+      " (" + failShare + "%) · " + mtok(totals.tok_in) + " " + t("colPrompt") + " · " +
+      num(totals.tok_out) + " " + t("colAnswer") + " · $" + (totals.spend || 0).toFixed(4) + " · " +
+      t("snapshot") + " " + (data.age_minutes == null ? "?" : Math.round(data.age_minutes) + " " +
+      t("minutesAgo")) + " &nbsp; " + button + "</div>" +
+    (rows.length ? table([t("colTier"), t("colServed"), t("colCalls"), t("colFailures"), t("colAvg"),
+                          t("colPrompt"), t("colAnswer"), t("colSpend")], rows)
+                 : "<div class=sub>" + t("noData") + "</div>");
+  const switcher = $("win-switch");
+  if(switcher) switcher.onclick = () => {
+    usageWindow = other;
+    localStorage.setItem("dashWindow", usageWindow);
+    drawUsage();
+  };
+  drawLimits(data.limits || {});
+  drawServices(data);
+  drawFailures(data);
+  drawHistory(data);
+  return data;
+}
+
+async function drawPolicy(){
+  const data = await get("/api/dash/policy");
+  const sub = $("h-policy-sub");
+  if(sub) sub.textContent = data.age_hours == null ? "" :
+    t("mirror") + " providers.yaml, " + (data.age_hours < 0.1 ? t("justNow")
+                                                              : data.age_hours + " h " + t("ago"));
+  const pins = (data.pins || []).map(p =>
+    "<span class=pill>" + esc(p.tier) + " → " + esc(p.model) +
+    (p.until ? " · " + esc(p.until) : "") + "</span>").join(" ");
+  const deny = (data.deny || []).slice(0, 14).map(d =>
+    "<tr><td><code>" + esc(d.model) + "</code></td><td>" + esc(d.reason || t("none")) +
+    "</td><td>" + (d.tiers || []).map(x => "<span class=pill>" + esc(x) + "</span>").join(" ") +
+    "</td></tr>").join("");
+  $("policy").innerHTML =
+    "<div class=sub style='margin-bottom:8px'>" + t("pins") + ": " + (pins || t("noPins")) + "</div>" +
+    "<table><tr><th>" + t("colDeny") + "</th><th>" + t("colReason") + "</th><th>" + t("colWhere") +
+    "</th></tr>" + deny + "</table>";
+  return data;
+}
+
+async function boot(){
+  applyLang();
+  $("stamp").textContent = t("updated") + " " + new Date().toLocaleTimeString(locale());
+  const health = drawHealth().catch(e => { $("health").innerHTML = "<div class=err>" + esc(e) + "</div>"; });
+  const rooms = await drawRooms().catch(e => {
+    $("rooms").innerHTML = "<div class=err>" + esc(e) + "</div>";
+    return {rows: []};
+  });
+  const tasks = await drawTasks(rooms).catch(e => {
+    $("tasks").innerHTML = "<div class=err>" + esc(e) + "</div>";
+    return {open: 0, done: 0};
+  });
+  drawQueues().catch(e => { $("queues").innerHTML = "<div class=err>" + esc(e) + "</div>"; });
+  drawDemos().catch(e => { $("demos").innerHTML = "<div class=err>" + esc(e) + "</div>"; });
+  drawPolicy().catch(e => { $("policy").innerHTML = "<div class=err>" + esc(e) + "</div>"; });
+  const usage = await drawUsage().catch(e => {
+    $("usage").innerHTML = "<div class=err>" + esc(e) + "</div>";
+    return {};
+  });
+  await health;
+
+  const live = (rooms.rows || []).filter(r => r.status === "running" || r.status === "idle").length;
+  const tokens = (rooms.rows || []).reduce((s, r) => s + (r.prompt_tokens || 0), 0);
+  const day = (usage.day || {}).totals || {};
+  $("cards").innerHTML =
+    "<div class=card><b>" + live + "</b><span>" + t("cardRunning") + "</span></div>" +
+    "<div class=card><b>" + (rooms.rows || []).length + "</b><span>" + t("cardRooms") + "</span></div>" +
+    "<div class=card><b>" + tasks.open + "</b><span>" + t("cardOpen") + "</span></div>" +
+    "<div class=card><b>" + tasks.done + "</b><span>" + t("cardDone") + "</span></div>" +
+    "<div class=card><b>" + mtok(tokens) + "</b><span>" + t("cardTokens") + "</span></div>" +
+    "<div class=card><b>" + num(day.calls) + "</b><span>" + t("cardCalls") + "</span></div>" +
+    "<div class=card><b>" + num(day.failed) + "</b><span>" + t("cardFailed") + "</span></div>";
+}
+
+boot();
+setInterval(boot, 60000);
+</script>

@@ -1,0 +1,950 @@
+#!/bin/bash
+# oh-provision — bring a fresh devtools host to the intended state from the MEGA mirror.
+#
+# The mirror at ${PROJECTS_ROOT:-/mnt/mega}/free-llm/devtools-stacks is written by `stacks-backup` and holds everything this rig is:
+# the docker stacks (compose files, Dockerfiles, the servers we wrote, the bridge and its state), the host
+# scripts, /etc/openhands, both skill trees, the sub-agents, the canvas workspace policy and the systemd
+# units. This script puts them back in the right places, starts the stacks in the right order, and then
+# hands over to `oh-apply-config`, which is what turns files on disk into settings the servers actually use.
+#
+# Default is a dry run: it prints what it would do and changes nothing. Pass --apply to act, and --force to
+# overwrite a stack that already exists (without it, existing stacks are left alone — a live rig is not
+# something to restore over by accident) — and, since rig-canvas-2026-09-29, also to recreate agent-canvas
+# while a room is running there (step 6 refuses that and prints the running rooms without it; either way,
+# once the canvas answers healthy again this runs canvas-lane-follow once to resume anything this exact run
+# left paused, rather than waiting for the next timer tick).
+#
+# What it cannot do, and says so at the end: mount MEGA, obtain a Telegram bot token or an LLM key that the
+# mirror does not carry, create DNS or traefik routes, or clone the projects that live under /workspace.
+set -u
+
+_rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
+[ -r /etc/rig.conf ] && . /etc/rig.conf
+PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+MIRROR=${MIRROR:-${PROJECTS_ROOT:-/mnt/mega}/${KIT_DIR:-free-llm}/devtools-stacks}  # rig-host-56: same path stacks-backup writes to (KIT_DIR, not a second literal)
+# The gateway half of the rig is the pinned copy of free-llm-core at core/, beside devtools-stacks/ in the same checkout (design
+# 2026-10-18, step 2): its tools and modules are in $CORE_DIR/litellm, its shared libraries in $CORE_DIR/lib, its units in $CORE_DIR/systemd.
+CORE_DIR=${CORE_DIR:-$(dirname "$MIRROR")/core}
+STACKS_DIR=/opt/stacks
+# The set of stacks is whatever `stacks-backup` mirrors — read it from there so the two cannot drift.
+# Only the order is ours: agent-canvas serves the API the bridge talks to, so it comes up first.
+BACKUP=/usr/local/bin/stacks-backup
+# STACKS= may span lines - it was wrapped when playwright-mcp was added - so this reads from the
+# opening quote to the next one rather than requiring both on one line. The old single-line regex
+# matched nothing against the wrapped form, which silently dropped conversation-mcp and
+# playwright-mcp from every fresh install: measured on LXC 125, seven stacks up out of nine, with no
+# error anywhere in the run.
+KNOWN=$(awk '
+  /^STACKS="/ { inside=1; sub(/^STACKS="/, "") }
+  inside {
+    if (match($0, /"/)) { print substr($0, 1, RSTART-1); exit }
+    print
+  }' "$BACKUP" 2>/dev/null | tr '\n\t' '  ' | tr -s ' ' | sed -e 's/^ //' -e 's/ $//')
+if [ -z "$KNOWN" ]; then
+  # Still a fallback rather than a failure: a host whose stacks-backup cannot be read should provision
+  # something. But it says so now, because an unreadable list and a short one look identical in the
+  # log otherwise, and it names conversation-mcp, which the old copy of this list predated.
+  KNOWN="oh-telegram serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy"
+  echo "  [!!] no STACKS= could be read from $BACKUP - using the built-in list instead."
+  echo "       a stack named in neither list is never provisioned, and nothing else reports it."
+fi
+# The order is ours, and it is a dependency order rather than a preference. `proxy` and `searxng` own
+# the two networks four other stacks declare `external:` - agent-canvas, oh-telegram and
+# conversation-mcp sit on `proxy_default`, websearch-mcp on `searxng_default` - and compose refuses a
+# stack whose external network is not there yet:
+#     network proxy_default declared as external, but could not be found
+# On a live rig those networks already exist, which is exactly why this has never been visible there.
+# On a fresh host it took four of the eight stacks down on the *first* run and they came up only on
+# the second - measured on a host provisioned tonight, and recorded as finding 6 of
+# rig-repo-05-core-and-canvas.md a fortnight before that. agent-canvas still leads everything else,
+# because it serves the API the bridge talks to.
+ORDER=""
+for s in proxy searxng agent-canvas; do
+  case " $KNOWN " in *" $s "*) ORDER="$ORDER $s" ;; esac
+done
+for s in $KNOWN; do
+  case " $ORDER " in *" $s "*) continue ;; esac
+  ORDER="$ORDER $s"
+done
+
+APPLY=0
+FORCE=0
+TIMERS=0     # --timers: also start the timers the live host runs and this installer never has (see 5a)
+for a in "$@"; do
+  case "$a" in
+    --apply) APPLY=1 ;;
+    --force) FORCE=1 ;;
+    --timers) TIMERS=1 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown argument: $a"; exit 2 ;;
+  esac
+done
+[ "$APPLY" = 1 ] || echo "== DRY RUN (changing nothing; --apply to do it)"
+
+step() { echo; echo "-- $*"; }
+act() {                     # act <description> <command...>
+  local what=$1; shift
+  if [ "$APPLY" = 1 ]; then
+    if "$@"; then echo "  [ok] $what"; else echo "  [!!] $what"; return 1; fi
+  else
+    echo "  [would do] $what"
+  fi
+}
+missing=""
+
+# `cp -a` of the contents, creating the target: what stacks-backup uses, and always present
+# A `data/state.json` already on the host is never overwritten: the mirror (and the repo) carry an old
+# copy of the bridge's pairing and topic bindings, and `--force` over a restored host replaced the real
+# one with it (2026-10-05 rebuild drill of 109: 916 KB restored, 165 KB after the copy).
+copy_dir() {
+  mkdir -p "$2" || return 1
+  local keep=""
+  [ -e "$2/data/state.json" ] && keep="--exclude=./data/state.json"
+  ( cd "$1" && tar cf - $keep . ) | ( cd "$2" && tar xf - ) || return 1
+}
+
+# The mirror arrives 0600 and owned by uid 1000 - that is what MEGA does to every file it syncs - and
+# `copy_dir` preserves it, so a container that reads its own configuration as a non-root uid dies on a
+# freshly provisioned host:
+#     searx.exceptions.SearxSettingsException: [Errno 13] Permission denied: '/etc/searxng/settings.yml'
+# Finding 4 of rig-repo-05-core-and-canvas.md, and it was still true on a host provisioned tonight.
+#
+# Only *read* is added, and only to what came out of the mirror: no write bit is granted, no execute
+# bit is taken away, and key material is passed over by name - the `.env` files this rig generates are
+# written later, at 0600, and must stay there. A directory has to be traversable or its contents are
+# unreachable however readable they are, hence the two passes.
+stack_modes() {
+  find "$1" -type d -exec chmod a+rx {} + 2>/dev/null
+  find "$1" -type f ! -name '.env' ! -name '.env.*' ! -name 'id_*' ! -name '*.key' ! -name '*.pem' \
+    -exec chmod a+r {} + 2>/dev/null
+  return 0
+}
+
+step "0. prerequisites"
+for need in docker python3 tar; do
+  command -v "$need" >/dev/null || { echo "  [!!] $need is missing"; missing="$missing $need"; }
+done
+[ -d "$MIRROR" ] || { echo "  [!!] no mirror at $MIRROR — mount MEGA first"; exit 1; }
+echo "  mirror: $(du -sh "$MIRROR" | cut -f1), files $(find "$MIRROR" -type f | wc -l)"
+
+step "1. stacks from the mirror into $STACKS_DIR"
+for name in $ORDER; do
+  [ -d "$MIRROR/$name" ] || { echo "  skipped: $name (not in the mirror)"; continue; }
+  if [ -d "$STACKS_DIR/$name" ] && [ "$FORCE" != 1 ]; then
+    echo "  [already here] $name — left alone (--force to overwrite)"
+  else
+    act "$name" copy_dir "$MIRROR/$name" "$STACKS_DIR/$name"
+  fi
+  # Read bits are repaired whether the stack was copied now or was already here: every host
+  # provisioned before this existed still carries the mirror's 0600, and `stack_modes` only ever
+  # *adds* a read bit, so there is nothing for it to take away from a rig that is already right.
+  [ "$APPLY" = 1 ] && [ -d "$STACKS_DIR/$name" ] && stack_modes "$STACKS_DIR/$name"
+done
+
+step "1b. tools the bridge's timers run inside its container"
+# conv-retire.service and mcp-health.service run `docker exec oh-telegram python3 /data/tools/<name>`, and the container sees
+# ./data as /data. goal-watch.py gets there through the rigcore installer (step 5e); these two had no installer at all.
+for t in conv-retire.py mcp-health.py; do
+  [ -f "$MIRROR/oh-telegram/$t" ] || continue
+  act "$t -> $STACKS_DIR/oh-telegram/data/tools/" install -D -m 0644 "$MIRROR/oh-telegram/$t" \
+    "$STACKS_DIR/oh-telegram/data/tools/$t"
+done
+
+step "2. host scripts"
+for f in "$MIRROR"/host-scripts/*; do
+  [ -f "$f" ] || continue
+  base=$(basename "$f")
+  case "$base" in
+    *.py) dest=/usr/local/lib/$base ;;
+    *)    dest=/usr/local/bin/$base ;;
+  esac
+  act "$base -> $dest" install -m 0755 "$f" "$dest"
+done
+# envfile.py (the one reader and writer of KEY=value files, which the steps below call as /usr/local/lib/envfile.py) is a core file.
+if [ -f "$CORE_DIR/lib/envfile.py" ]; then
+  act "envfile.py -> /usr/local/lib/envfile.py" install -m 0755 "$CORE_DIR/lib/envfile.py" /usr/local/lib/envfile.py
+else
+  echo "  [!!] no envfile.py at $CORE_DIR/lib - the key-writing steps below will fail (is core/ in the checkout?)"
+fi
+
+step "2b. rig-notify - a real alerting channel instead of stack-update's ntfy/telegram fallback"
+# rig-canvas-27: stack-update.sh already prefers rig-notify when it is executable, pointing
+# LITELLM_ENV at the bridge's own .env (TG_ALLOWED_CHATS is empty on this host, so every caller here
+# has to pass --to). The tool itself lives on LXC 104 today; this installs the same file from the
+# litellm mirror rather than the devtools one, since stacks-backup on 109 never collected it.
+RIG_NOTIFY_SRC="$MIRROR/litellm/rig-notify"     # was ${PROJECTS_ROOT}/${KIT_DIR}/devtools-stacks/litellm: the same path by default, but ignored a MIRROR override
+if [ ! -f "$RIG_NOTIFY_SRC" ]; then
+  echo "  [note] no rig-notify at $RIG_NOTIFY_SRC - stack-update keeps using its ntfy/telegram fallback"
+elif [ -x /usr/local/bin/rig-notify ] && cmp -s "$RIG_NOTIFY_SRC" /usr/local/bin/rig-notify; then
+  echo "  [ok] rig-notify is already here and unchanged"
+else
+  act "rig-notify (from LXC 104's tool; pass LITELLM_ENV=... --to ... on this host)" \
+    install -m 0755 "$RIG_NOTIFY_SRC" /usr/local/bin/rig-notify
+fi
+# provider_map.py: `rig-autodispatch` imports it from /usr/local/lib/free-llm at line 208 and dies with
+# `ModuleNotFoundError: No module named 'provider_map'` without it (2026-10-05 rebuild drill of 109). On the
+# live host it was put there by a rig patch script; nothing in an install did.
+PM_SRC="$CORE_DIR/litellm/provider_map.py"
+if [ -f "$PM_SRC" ]; then
+  act "provider_map.py -> /usr/local/lib/free-llm (rig-autodispatch imports it)" \
+    install -D -m 0644 "$PM_SRC" /usr/local/lib/free-llm/provider_map.py
+else
+  echo "  [!!] no provider_map.py at $PM_SRC - rig-autodispatch will not start"
+fi
+
+step "3. /etc/openhands"
+act "directory" mkdir -p /etc/openhands
+# Every file of the mirror's etc-openhands, not a list of two: worker-suffix.md and
+# worker-tool-profiles.json were missing from the old list, and step 4e1 (canvas-worker-profiles) died on
+# `No such file: /etc/openhands/worker-tool-profiles.json` in the 2026-10-05 rebuild drill of 109.
+for f in "$MIRROR"/etc-openhands/*; do
+  [ -f "$f" ] || continue
+  act "$(basename "$f")" install -m 0644 "$f" "/etc/openhands/$(basename "$f")"
+done
+
+step "3b. the two /usr/local/share trees the mirror carries and nothing has ever restored"
+# `stacks-backup` collects both of these on purpose and says why in its own comments, and no
+# installer has ever put either back - findings 9 and 10 of rig-repo-05-core-and-canvas.md, open
+# since 2026-09-10 and re-measured on every fresh host since:
+#     [!!] the template /usr/local/share/oh-skills/01-workspace.md.tmpl is missing
+#     /static/panel.css -> 404 25b
+# Without the first, `oh-workspace-skill` (called by oh-apply-config step 4b1) cannot render
+# /root/.openhands-canvas/skills/01-workspace.md, which is where a room learns what this rig's
+# projects are. Without the second, /dash answers 200 and renders an unstyled page that does not
+# work - the document arrives, the application does not.
+#
+# Before step 4 on purpose: that step fills the skills tree, and step 5 restarts review-server.
+# `.bak-*` is skipped for the reason stacks-backup skips it - there are a dozen of those beside the
+# one file that matters, and they are somebody's undo rather than the artefact.
+for tree in oh-skills review-panel; do
+  if [ ! -d "$MIRROR/$tree" ]; then
+    echo "  skipped: $tree (not in the mirror)"
+    continue
+  fi
+  act "directory /usr/local/share/$tree" mkdir -p "/usr/local/share/$tree"
+  # One level of subdirectory too: review-panel/pages/*.html is where review-server reads every page from,
+  # and it exits at import (`FileNotFoundError: .../pages/dash.html`) when they are missing - the
+  # 2026-10-05 rebuild drill of 109 hit exactly that.
+  for f in "$MIRROR/$tree"/* "$MIRROR/$tree"/*/*; do
+    [ -f "$f" ] || continue
+    base=${f#"$MIRROR/$tree"/}
+    case "$base" in *.bak*|*~) continue ;; esac
+    act "$tree/$base" install -D -m 0644 "$f" "/usr/local/share/$tree/$base"
+  done
+done
+
+step "4. skills, subagents, the canvas policy"
+act "directories" mkdir -p /root/.openhands /root/.openhands-canvas /root/canvas-workspace
+[ -d "$MIRROR/openhands/skills" ] && act "legacy skills" copy_dir \
+  "$MIRROR/openhands/skills" /root/.openhands-canvas/skills
+# the canvas tree is the one GUI conversations read; if the mirror predates it, fall back to the legacy copy
+if [ -d "$MIRROR/openhands-canvas/skills" ]; then
+  act "canvas skills" copy_dir "$MIRROR/openhands-canvas/skills" /root/.openhands-canvas/skills
+else
+  echo "  [note] no canvas skills in the mirror — copying the legacy set"
+  act "canvas skills (from legacy)" copy_dir "$MIRROR/openhands/skills" /root/.openhands-canvas/skills
+fi
+[ -d "$MIRROR/openhands/oh-subagents" ] && act "subagents" copy_dir \
+  "$MIRROR/openhands/oh-subagents" /root/oh-subagents
+for f in "$MIRROR"/canvas-workspace/*; do
+  [ -f "$f" ] || continue
+  base=$(basename "$f")
+  case "$base" in
+    # The pre_tool_use guards live where hooks.json's dispatcher loads them from. git-guard.py is the
+    # layer under them that git itself runs (see the hooksPath step after this loop). Every name in
+    # hooks-dispatch.py's ORDER must be here: the dispatcher skips a guard it cannot load and says so
+    # only on stderr, so deny-db-reset and skill-on-tool - live on LXC 109 since August, in no
+    # repository until 2026-09-23 - were simply absent from every rig provisioned from it.
+    # rig-canvas-2026-09-29-a-room-can-write-into-the-live-project-tree: deny-npm-install.py and
+    # obs-cap-guard.py were the same gap again - both in hooks-dispatch.py's own ORDER, neither one
+    # here, so both would have gone missing the same way on a rig provisioned since. Added along with
+    # the new deny-canonical-tree-writes.py this task ships. outline.py is not a guard: big-read-guard.py
+    # imports it, and rooms run it by path (python3 /home/openhands/.openhands/hooks/outline.py FILE).
+    deny-git-writes.py|deny-project-root-ops.py|deny-shared-checkout-writes.py|deny-canonical-tree-writes.py|deny-main-tree-writes.py|deny-db-reset.py|deny-npm-install.py|deny-test-runner.py|deny-generated-reads.py|hooks-dispatch.py|dedupe-reads.py|big-read-guard.py|outline.py|obs-cap-guard.py|obs-cap.py|obs_trim.py|skill-on-tool.py|record-dirt.py|git-guard.py)
+                        act "$base" install -D -m 0755 "$f" /root/.openhands-canvas/hooks/"$base" ;;
+    oh-model-bench)     act "$base" install -m 0755 "$f" /usr/local/bin/"$base" ;;
+    # agent-canvas bind-mounts this one straight onto /usr/local/bin/gen-image inside the container,
+    # where 0644 is a file the agent cannot run. It is in the mirror 0755 and arrived here 0644 purely
+    # because it fell through to the catch-all below.
+    gen-image)          act "$base" install -m 0755 "$f" /root/canvas-workspace/"$base" ;;
+    # rig-canvas-2026-09-23-the-agent-has-passwordless-sudo-in-the-canvas: bind-mounted straight onto
+    # /etc/sudoers (agent-canvas/compose.yaml), which sudo refuses to read unless it is exactly 0440
+    # root:root - the same mode the image's own copy carries. install -o/-g does that as this script
+    # already runs as root; 0644 from the catch-all below would make sudo ignore the whole file.
+    sudoers-openhands)  act "$base" install -D -m 0440 -o root -g root "$f" /root/canvas-workspace/"$base" ;;
+    *)                  act "$base" install -m 0644 "$f" /root/canvas-workspace/"$base" ;;
+  esac
+done
+# The hooks keep their state through the rig's one store helper. It is the same single source file rigcore uses
+# (core/lib/filestore.py of the pinned core; rigcore carries a checked copy), copied here unchanged; a hook loads it by path from its
+# own directory.
+[ -f "$CORE_DIR/lib/filestore.py" ] && act "filestore.py (hook state helper)" \
+  install -D -m 0644 "$CORE_DIR/lib/filestore.py" /root/.openhands-canvas/hooks/filestore.py
+
+step "4b. the mount sources agent-canvas declares and nothing has ever created"
+# `agent-canvas/compose.yaml` binds three host paths that no installer makes. Docker's answer to a
+# missing bind source is to invent it as an empty *directory*, so on a fresh host the container gets a
+# directory wherever it expected a file: `/usr/local/bin/rg` and `/usr/local/bin/gen-image` become
+# unrunnable, and `/workspace/.git` - whose entire job is to stop `git` walking up out of a
+# conversation's working directory and answering about the projects root instead of the project - stops
+# doing it. Finding 5 of rig-repo-05-core-and-canvas.md, fixed by hand on 110, 111, 112 and 113.
+act "/root/oh-workspace/no-git (the empty .git over the workspace root)" \
+  mkdir -p /root/oh-workspace/no-git
+
+# `rg` is 6.6 MB of compiled binary. It is deliberately not in the mirror - `stacks-backup` collects
+# text, and a vendored executable is a thing to keep patched for ever - so it comes from the
+# distribution instead. Copied rather than linked: the bind mount is resolved on the host, and a symlink
+# into /usr/bin would dangle inside the container.
+if [ -s /root/canvas-workspace/rg ]; then
+  echo "  [ok] rg is already in /root/canvas-workspace"
+elif command -v rg >/dev/null 2>&1; then
+  act "rg from $(command -v rg)" install -m 0755 "$(command -v rg)" /root/canvas-workspace/rg
+elif [ "$APPLY" = 1 ]; then
+  echo "  installing ripgrep (the canvas mounts it into every room as /usr/local/bin/rg)"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ripgrep >/dev/null 2>&1
+  if command -v rg >/dev/null 2>&1; then
+    act "rg from $(command -v rg)" install -m 0755 "$(command -v rg)" /root/canvas-workspace/rg
+  else
+    # Better a shim that says what is wrong than a directory the container cannot execute: the mount
+    # still resolves, the stack still starts, and the one tool that is missing reports its own absence.
+    echo "  [!!] ripgrep could not be installed - writing a shim that says so rather than leaving"
+    echo "       docker to invent a directory at the mount point"
+    printf '#!/bin/sh\necho "rg is not installed on the canvas host" >&2\nexit 127\n' \
+      > /root/canvas-workspace/rg && chmod 0755 /root/canvas-workspace/rg
+  fi
+else
+  echo "  [would do] install ripgrep and copy it to /root/canvas-workspace/rg"
+fi
+
+# `OH_CONVERSATION_WORKTREE_ROOT=/workspace/.worktrees` comes out of the same compose file, and the
+# canvas creates one tree per conversation under it - as uid 10001, into a projects root that root
+# owns. On a fresh host the directory is not there and cannot be made, so the create dies with
+#     PermissionError: [Errno 13] Permission denied: '/workspace/.worktrees'
+# and the panel reports a bare `HTTP Error 500` with nothing to go on. Measured on a host provisioned
+# tonight, after the gitconfig above had already fixed the *previous* reason the same call failed.
+#
+# The live rig only gets away with this because its projects root is an NFS export at mode 757 - the
+# application host's choice, not this rig's. One directory owned by the canvas is the same permission
+# without opening the whole tree, so that is what is made here. If the chown cannot be done (an NFS
+# root_squash will refuse it), the fallback is to make that one directory writable and say so, rather
+# than to leave a host where no room can be created.
+WT_BASE="${WORKSPACE_ROOT:-$PROJECTS_ROOT}"
+WT_ROOT="$WT_BASE/.worktrees"
+wt_ok=0
+if [ -d "$WT_ROOT" ]; then
+  wt_mode=$(stat -c %a "$WT_ROOT" 2>/dev/null)
+  [ "$(stat -c %u "$WT_ROOT" 2>/dev/null)" = "10001" ] && wt_ok=1
+  case "${wt_mode#"${wt_mode%?}"}" in 2|3|6|7) wt_ok=1 ;; esac
+fi
+if [ ! -d "$WT_BASE" ]; then
+  echo "  skipped: no workspace at $WT_BASE (WORKSPACE_ROOT in /etc/rig.conf)"
+elif [ "$wt_ok" = 1 ]; then
+  echo "  [ok] $WT_ROOT is already the canvas's to write in"
+else
+  act "$WT_ROOT, where the canvas puts one git tree per room" bash -c '
+    set -eu
+    wt=$1
+    mkdir -p "$wt"
+    if chown 10001:10001 "$wt" 2>/dev/null; then
+      chmod 0755 "$wt"
+    else
+      echo "      chown refused (an NFS export, most likely) - making it writable instead"
+      chmod 0777 "$wt"
+    fi
+  ' _ "$WT_ROOT"
+fi
+
+# rig-canvas-2026-09-23-two-room-trees-shared-one-git-admin-entry: the canvas registers each room's
+# tree in its own spelling of the projects root (`/workspace`, and `/projects` - both fixed in
+# agent-canvas/compose.yaml), which did not exist on this host. review-server's worktree sweep runs
+# `git worktree prune` here, and so does anybody's by hand; every such prune removed the registration
+# of each live room still in that spelling, and git handed the freed name to the next room, so two
+# trees shared one HEAD (measured 2026-09-23, components/pie-js, rooms ab5fe151 and b0999862). The
+# same two names as links to the workspace make the recorded path open here too. The application
+# host gets the same links from `sk-worktree gc`. An existing path is reported, never replaced.
+for spelling in /workspace /projects; do
+  if [ ! -d "$WT_BASE" ]; then
+    echo "  skipped: $spelling - no workspace at $WT_BASE"
+  elif [ -e "$spelling" ] || [ -L "$spelling" ]; then
+    if [ "$(readlink -f "$spelling")" = "$(readlink -f "$WT_BASE")" ]; then
+      echo "  [ok] $spelling already resolves to $WT_BASE"
+    else
+      echo "  [!!] $spelling exists and is not $WT_BASE - left alone; a room tree registered under it"
+      echo "       is prunable from this host"
+    fi
+  else
+    act "$spelling -> $WT_BASE (the canvas's spelling of the projects root, so a prune here keeps live rooms)" \
+      ln -s "$WT_BASE" "$spelling"
+  fi
+done
+
+# The identity and the safe.directory list every git call inside a room depends on. This file is read
+# through GIT_CONFIG_GLOBAL (agent-canvas/compose.yaml:32) and it is the same shape of gap the LLM
+# profiles and the MCP servers were: the live rig's copy was made by hand on 2026-08-22 and exists in
+# no repository, no mirror and no installer. Without it, a room dispatched by the panel gets
+#     fatal: detected dubious ownership in repository at '/workspace/<project>'
+#     error: could not lock config file /workspace/<project>/.git/config: Permission denied
+# and the canvas silently falls back to no worktree and no branch - measured on a host provisioned
+# tonight, where the create returned 200 and the room then could not read its own project's git.
+#
+# The paths are derived rather than stated: /workspace and /projects are fixed by agent-canvas's own
+# compose file, and the third is APP_HOST_PROJECTS_ROOT, which a worktree needs under an identical
+# absolute path on both sides. Written only when absent, like every other answer here: the live rig's
+# file carries comments worth keeping and is not something to rewrite from a template.
+CANVAS_GITCONFIG=/root/.openhands-canvas/gitconfig
+if [ -s "$CANVAS_GITCONFIG" ]; then
+  echo "  [ok] the canvas already has a gitconfig - left alone"
+else
+  act "gitconfig for the canvas (identity + safe.directory)" bash -c '
+    set -eu
+    out=$1
+    app_root=${2:-}
+    {
+      echo "# An identity for every git write inside a room - not only for a commit: a write to the"
+      echo "# reflog needs one too, and a merge without it dies with \"unable to auto-detect email"
+      echo "# address\". Written by oh-provision because nothing else ever did, and the live rig only"
+      echo "# had one because somebody made it by hand."
+      echo "[user]"
+      echo "	name = agent"
+      echo "	email = agent@local"
+      echo "# Read through GIT_CONFIG_GLOBAL (agent-canvas/compose.yaml). The projects are mounted from"
+      echo "# the host and belong to another uid, so without this git refuses them outright:"
+      echo "#   fatal: detected dubious ownership in repository at /workspace/NAME"
+      echo "[safe]"
+      echo "	directory = /workspace"
+      echo "	directory = /workspace/*"
+      echo "	directory = /projects"
+      echo "	directory = /projects/*"
+    } > "$out"
+    if [ -n "$app_root" ] && [ "$app_root" != "/workspace" ]; then
+      {
+        echo "	# Task trees: the same absolute path the application host has, because a git worktree"
+        echo "	# stores absolute paths and would otherwise be unreadable from one of the two sides."
+        echo "	directory = $app_root"
+        echo "	directory = $app_root/*"
+        echo "	directory = $app_root/.worktrees/*"
+        echo "	directory = $app_root/.worktrees/*/*"
+      } >> "$out"
+    fi
+    printf "[core]\n\tpager = cat\n" >> "$out"
+    chmod 0644 "$out"
+  ' _ "$CANVAS_GITCONFIG" "${APP_HOST_PROJECTS_ROOT:-}"
+fi
+
+# The layer under deny-git-writes: git itself refuses a history write from an agent's terminal
+# (canvas-workspace/git-guard.py; rig-canvas-2026-09-23-an-agent-committed-past-deny-git-writes, where
+# every panel room ran with no pre_tool_use hook and one committed and another pushed). The stubs are
+# written first and the hooks path second, so there is no run with a hooks path that holds nothing -
+# which would also silence the projects' own .git/hooks. Added to a gitconfig that exists, not only to
+# a fresh one, because the live rig's file predates this.
+GIT_GUARD=/root/.openhands-canvas/hooks/git-guard.py
+if [ -f "$GIT_GUARD" ]; then
+  act "git-guard stubs (every hook name; two refuse, the rest hand over to .git/hooks)" \
+    python3 "$GIT_GUARD" --install /root/.openhands-canvas/hooks/git-guard.d \
+      --self /home/openhands/.openhands/hooks/git-guard.py
+  if git config --file "$CANVAS_GITCONFIG" --get core.hooksPath >/dev/null 2>&1; then
+    echo "  [ok] the canvas gitconfig already names a hooksPath: $(git config --file "$CANVAS_GITCONFIG" --get core.hooksPath)"
+  else
+    act "core.hooksPath -> git-guard.d in the canvas gitconfig" \
+      git config --file "$CANVAS_GITCONFIG" core.hooksPath /home/openhands/.openhands/hooks/git-guard.d
+  fi
+else
+  echo "  [!!] no $GIT_GUARD - a room's history writes are refused by deny-git-writes alone"
+fi
+
+# The canvas image runs as uid 10001 (`openhands`); this directory is created by root, three steps up,
+# and step 4 refills `skills` and `hooks` from the mirror on *every* run - with the mirror's own 0600
+# uid-1000 modes. On a fresh host the first thing the container does with the state directory is fail
+# to open its own database:
+#     sqlite3.OperationalError: unable to open database file
+#     RuntimeError: SQLite migration failed. Database may be inconsistent
+#     Application startup failed. Exiting.
+# and on a re-provision it is the skills instead:
+#     Failed to load user skills from /home/openhands/.openhands/skills: [Errno 13] Permission denied
+# Finding 7, hand-fixed on every fresh host so far. The live rig's directory is `700 10001:10001`.
+#
+# The one subtree step 4 rewrites as root every time; the whole tree is walked only when the top
+# directory itself is wrong, so a rig with thousands of stored conversations does not walk all of them
+# on every provision.
+#
+# hooks is deliberately NOT chowned to 10001 here (rig-canvas-2026-09-23-the-agent-has-passwordless-
+# sudo-in-the-canvas): step 4 installs every hook 0755 root:root already, which uid 10001 can read and
+# execute without owning, and owning them is exactly what let a room's own uid edit or replace its own
+# guards - the thing that task closes. Leaving this loop at "skills hooks" would undo that on every
+# re-provision.
+for owned in skills; do
+  [ -d "/root/.openhands-canvas/$owned" ] || continue
+  act "chown -R 10001:10001 .openhands-canvas/$owned (step 4 rewrites it as root each run)" \
+    chown -R 10001:10001 "/root/.openhands-canvas/$owned"
+done
+# Same reasoning for the gitconfig: it is read through GIT_CONFIG_GLOBAL while git runs as uid 10001,
+# which only needs it readable, not owned. root:root 0644 keeps it out of that uid's write access
+# (rig-canvas-2026-09-23-the-agent-has-passwordless-sudo-in-the-canvas's second clause) without taking
+# anything git needs away.
+act "chown gitconfig (root:root - readable by 10001, not writable)" \
+  bash -c '[ -f "$1" ] && { chown root:root "$1"; chmod 0644 "$1"; }; true' _ "$CANVAS_GITCONFIG"
+if [ "$(stat -c %u /root/.openhands-canvas 2>/dev/null)" = "10001" ]; then
+  echo "  [ok] /root/.openhands-canvas itself is already uid 10001"
+else
+  act "chown -R 10001:10001 /root/.openhands-canvas (the image runs as uid 10001)" \
+    chown -R 10001:10001 /root/.openhands-canvas
+  act "chmod 700 /root/.openhands-canvas" chmod 700 /root/.openhands-canvas
+fi
+
+step "5. systemd"
+# The core's units, then the rig's own. Two rules about a name both directories have: ollama-watchdog is the rig's (it runs on the local-model
+# CT, and the rig keeps its own copy: the core's is never installed here), and any other is the core's - a copy of it left in
+# devtools-stacks/systemd (the commit that deleted them can leave untracked ones) is stale and must not be installed after core/.
+for f in "$CORE_DIR"/systemd/* "$MIRROR"/systemd/*; do
+  [ -f "$f" ] || continue
+  base=$(basename "$f")
+  case "$f" in
+    "$CORE_DIR"/*) case "$base" in ollama-watchdog.*) continue ;; esac ;;
+    *) [ -e "$CORE_DIR/systemd/$base" ] && case "$base" in ollama-watchdog.*) ;; *) continue ;; esac ;;
+  esac
+  act "$base" install -m 0644 "$f" /etc/systemd/system/"$base"
+done
+# The loop above takes files only, and `systemd/rig-dropins/` is a directory - so nothing has ever
+# installed it, and what lives in it is the **rig half of the `model-watch` split**:
+#
+#     # The rig's half, as a drop-in: the core unit measures and writes a report; this is where
+#     # **this** rig decides who to tell. Another deployment drops a different file here, or none.
+#     [Service]
+#     ExecStartPost=/usr/local/bin/model-watch-notify
+#
+# That is `rig-repo-05`'s second seam working exactly as designed - and on a fresh host the drop-in
+# never lands, so the rig measures its models every day and tells nobody, silently. Both halves
+# were already installed by step 2; only the one line that joins them was missing.
+#
+# The unit a drop-in belongs to is derived rather than stated, and checked at every step: for
+# `model-watch-tell.conf`, `model-watch-tell.service` is looked for first and `model-watch.service`
+# second, and the leftover (`tell`) becomes the drop-in's own filename, giving
+# `model-watch.service.d/tell.conf`. A name that matches no unit is skipped and said aloud, never
+# guessed at.
+#
+# The file was called `model-watch-notify.conf` until 2026-09-13, and the whole-stem branch above was
+# unreachable then because no unit had that name. One now does - the notifier needs its own unit on a
+# rig whose gateway is a different container - and the branch started resolving to it, which would
+# have installed `model-watch-notify.service.d/override.conf` carrying
+# `ExecStartPost=/usr/local/bin/model-watch-notify`: the notifier hung on itself. The resolution is
+# right and the name was wrong. Anyone adding a `<tool>-<leaf>.conf` beside a `<tool>-<leaf>.service`
+# will meet the same thing.
+if [ -d "$MIRROR/systemd/rig-dropins" ]; then
+  for f in "$MIRROR"/systemd/rig-dropins/*.conf; do
+    [ -f "$f" ] || continue
+    stem=$(basename "$f" .conf)
+    [ "$stem" = rig-onfailure ] && continue     # for many units, not one: the block below installs it
+    unit=""; leaf="override"
+    try="$stem"; rest=""
+    while [ -n "$try" ]; do
+      if [ -f "/etc/systemd/system/$try.service" ]; then
+        unit="$try.service"; [ -n "$rest" ] && leaf="$rest"
+        break
+      fi
+      case "$try" in
+        *-*) rest="${try##*-}"; try="${try%-*}" ;;
+        *)   try="" ;;
+      esac
+    done
+    if [ -z "$unit" ]; then
+      echo "  skipped: $stem.conf - no unit of that name is installed here"
+      continue
+    fi
+    act "$stem.conf -> $unit.d/$leaf.conf" install -D -m 0644 "$f" \
+      "/etc/systemd/system/$unit.d/$leaf.conf"
+  done
+fi
+
+# Every rig service tells somebody when it fails (rebuild drill of 109, 2026-10-05: a rebuilt host told nobody, because the
+# drop-ins came from a one-time patch script no install runs). `rig-dropins/rig-onfailure.conf` is not for one unit, so the
+# loop above skips it; it goes to each service this repo ships (a unit file in the mirror's systemd/ or host-scripts/) that
+# names no OnFailure= of its own, and a second run adds nothing. The template it points at, rig-notify@.service, was
+# installed by the systemd/ loop and runs rig-failed-units (once per incident); rig-failed-units.timer is the net for the
+# units this repo does not ship.
+ONFAILURE="$MIRROR/systemd/rig-dropins/rig-onfailure.conf"
+if [ -f "$ONFAILURE" ] && [ -f /etc/systemd/system/rig-notify@.service ]; then
+  for u in /etc/systemd/system/*.service; do
+    n=$(basename "$u")
+    case "$n" in
+      rig-notify*) continue ;;
+    esac
+    # A rig unit is a unit this repo ships (its file is in the mirror), whatever it is called: no list of name prefixes
+    # (rig-host-2026-10-03-a-failed-unit-on-devtools-tells-nobody; rig-ship lays the same drop-in from its own tables).
+    [ -f "$MIRROR/systemd/$n" ] || [ -f "$CORE_DIR/systemd/$n" ] || [ -f "$MIRROR/host-scripts/$n" ] || continue
+    [ -L "$u" ] && continue
+    grep -qs '^[[:space:]]*OnFailure=' "$u" "$u".d/*.conf && continue
+    act "$n: OnFailure -> rig-notify" install -D -m 0644 "$ONFAILURE" "$u.d/10-rig-onfailure.conf"
+  done
+fi
+
+act "daemon-reload" systemctl daemon-reload
+# Three more, all of which have just arrived in the mirror for the first time (see stacks-backup
+# below) and none of which a fresh host has ever run:
+#
+#   canvas-watch        restarts agent-canvas, but only after 24 h of uptime *and* 30 min of silence
+#                       proven from the event store on disk rather than from the API that would be
+#                       timing out - so enabling it on a fresh host cannot interrupt a room.
+#   canvas-lane-follow  moves the canvas's agent profiles off a lane model-guard has measured as
+#                       dead. rig-repo-05's fourth pass measured a fresh rig whose agent lanes both
+#                       answered 402 and recorded that "nothing in provisioning does that, and
+#                       nothing says it is owed". This is what says it is owed.
+#   room-outcome-audit  the third tool this task's own acceptance names.
+#   model-watch-notify  the rig half of `model-watch`. Where the gateway and the messenger are the
+#                       same host this is an `ExecStartPost=` drop-in on the core's unit, installed by
+#                       step 5 above, and the timer has nothing to add. Where the gateway is its own
+#                       container - this rig - the core measures there, `litellm-usage-push` carries
+#                       the report, and without this timer nothing ever reads it. Enabling it is safe
+#                       either way: the notifier acts on a measurement once, by its `written` stamp.
+#
+# `model-guard`, the measurement the first two follow, is the core's and is already enabled by
+# install.sh - so only the rig half was missing.
+for t in shadow-snap shadow-mirror env-backup shared-map canvas-watch canvas-workspace-guard canvas-lane-follow \
+         room-outcome-audit model-watch-notify merge-crosscheck rig-failed-units; do
+  [ -f "/etc/systemd/system/$t.timer" ] && act "timer $t" systemctl enable --now "$t.timer"
+done
+
+# 5a. Timers the live devtools host runs (2026-10-05 rebuild drill of 109) that no installer starts. Listed, not
+# started, unless --timers is given: a rebuilt host that wakes `rig-autodispatch` or `goal-watch` before the owner
+# has looked at it would open rooms and talk to Telegram on its own. A name whose unit file is not on this host is
+# said aloud. Every unit named here now has its file under devtools-stacks/systemd/ (step 5 installs it), and the
+# scripts they run under host-scripts/ (step 2) and oh-telegram/ (step 1b). conv-retire.timer is deliberately not
+# here: it is installed and disabled on the live host too.
+OWED_TIMERS="rig-autodispatch goal-watch rig-overseer rig-stale-holds rig-idle-alarm rig-worktree-gc room-failures
+  room-failures-digest site-watch sk-worktree-rooms shared-checkout-write-watch stack-update stacks-backup model-outcomes
+  mcp-health container-limits oh-context-meter project-map project-notes rig-mirror-drift state-backup"
+for t in $OWED_TIMERS; do
+  if [ ! -f "/etc/systemd/system/$t.timer" ]; then
+    echo "  [note] timer $t: no unit file on this host (the live devtools host runs it)"
+  elif [ "$TIMERS" = 1 ]; then
+    act "timer $t" systemctl enable --now "$t.timer"
+  else
+    echo "  [note] timer $t is installed and not started (--timers starts it)"
+  fi
+done
+# The skill templates' watcher is a path unit, not a timer: a change under /usr/local/share/oh-skills re-renders the skills.
+if [ -f /etc/systemd/system/oh-skills-sync.path ] && [ "$TIMERS" = 1 ]; then
+  act "path oh-skills-sync" systemctl enable --now oh-skills-sync.path
+fi
+
+# The panel is a service rather than a timer, and until now nothing started it. On a freshly
+# provisioned host `systemctl is-enabled review-server` answered `disabled` and `/dash` answered
+# nothing at all - which is the plainest reason four fresh-install passes proved the canvas end of the
+# dispatch path (`POST /api/conversations` with review-server's own body) and never the panel's own
+# `POST /api/dash/task`. Measured on a host provisioned tonight, before this line existed.
+#
+# `restart` rather than `start`, because this step has just reinstalled the file the unit runs and
+# rewritten /etc/rig.conf above it: a panel left running on the previous copy is a provision that did
+# not take effect.
+if [ -f /etc/systemd/system/review-server.service ]; then
+  act "review-server enabled" systemctl enable review-server.service
+  act "review-server (re)started" systemctl restart review-server.service
+fi
+
+step "5b. the canvas's own cipher key, in the operator's custody"
+# agent-canvas encrypts every secret it stores — the LLM profiles' gateway key, every room key — with a
+# Fernet key derived from OH_SECRET_KEY (compose.yaml:27).
+#
+# What this step is *not* for, because it was measured rather than assumed: it is not the difference
+# between ciphertext and clear text. A 1.46.0 container started with no OH_SECRET_KEY at all stored the
+# key as `gAAAAAB…` all the same — the image's `entrypoint.sh` generates one and persists it to
+# $STATE_DIR/secret-key.txt, "so the image never runs with a known default".
+#
+# What it is for is custody. A key the image keeps inside its own state directory is one no operator
+# can see or rotate, `stacks-backup` does not collect, and — the part that bites — a recreated state
+# directory replaces with a new one, at which point every secret stored under the old key is
+# unreadable. Pinning it in .env (0600) makes that failure impossible, and it must be there before the
+# container first starts.
+#
+# So: adopt the key the canvas already uses if there is one, generate one only when there is neither.
+# Never replace a key in use. That ordering is the whole correctness of this step.
+CANVAS_ENV=$STACKS_DIR/agent-canvas/.env
+CANVAS_SECRET_FILE=/root/.openhands-canvas/agent-canvas/secret-key.txt
+if [ ! -d "$STACKS_DIR/agent-canvas" ]; then
+  echo "  skipped: no $STACKS_DIR/agent-canvas (not in the mirror)"
+elif [ -f "$CANVAS_ENV" ] && grep -qE '^OH_SECRET_KEY=..*' "$CANVAS_ENV"; then
+  echo "  [ok] OH_SECRET_KEY is already set — left alone (a new one would orphan every stored secret)"
+else
+  if [ -s "$CANVAS_SECRET_FILE" ]; then
+    echo "  the canvas has already generated one: adopting it, not replacing it"
+  fi
+  act "OH_SECRET_KEY into $CANVAS_ENV" bash -c '
+    set -eu
+    umask 077
+    env_file=$1
+    from_image=$2
+    # The canvas has run here before and minted its own: that key already encrypts what is on disk, so
+    # it is the only correct value to write. Generating a fresh one here would orphan all of it.
+    if [ -s "$from_image" ]; then
+      key=$(tr -d "\r\n" < "$from_image")
+    else
+      key=$(openssl rand -base64 32 2>/dev/null) || key=$(head -c 32 /dev/urandom | base64 | tr -d "\n")
+    fi
+    [ -n "$key" ] || { echo "no source of randomness on this host"; exit 1; }
+    # An OH_SECRET_KEY line that is present but empty is what the grep above rejects, and it has to be
+    # replaced rather than appended past: two lines for one secret is not a state to leave a host in.
+    # `envfile` does both, and creates the file 0600 before the key is in it.
+    printf '%s' "$key" | python3 /usr/local/lib/envfile.py set "$env_file" OH_SECRET_KEY -
+  ' _ "$CANVAS_ENV" "$CANVAS_SECRET_FILE"
+fi
+
+# The session key, in the same file and by the same rule. This is what stops a fresh host answering
+# `401 {"detail":"Unauthorized"}` to every host tool — and it stops it by *pinning* the value rather
+# than by distributing it: `entrypoint.sh:198` only mints a key and enforces it when this variable is
+# blank, which is why the live rig, where it is set, has always answered unauthenticated. The canvas is
+# published on 127.0.0.1:8000 only, so that is a loopback-local posture and not an open one.
+#
+# Adopted from the key the canvas already minted if there is one, so the pinned value and the value
+# already in play are never two different strings.
+CANVAS_API_KEY_FILE=/root/.openhands-canvas/agent-canvas/api-key.txt
+if [ ! -d "$STACKS_DIR/agent-canvas" ]; then
+  :
+elif [ -f "$CANVAS_ENV" ] && grep -qE '^LOCAL_BACKEND_API_KEY=..*' "$CANVAS_ENV"; then
+  echo "  [ok] LOCAL_BACKEND_API_KEY is already set — left alone"
+else
+  act "LOCAL_BACKEND_API_KEY into $CANVAS_ENV" bash -c '
+    set -eu
+    umask 077
+    env_file=$1
+    from_image=$2
+    if [ -s "$from_image" ]; then
+      key=$(tr -d "\r\n" < "$from_image")
+    else
+      key=$(openssl rand -hex 32 2>/dev/null) || key=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n")
+    fi
+    [ -n "$key" ] || { echo "no source of randomness on this host"; exit 1; }
+    printf '%s' "$key" | python3 /usr/local/lib/envfile.py set "$env_file" LOCAL_BACKEND_API_KEY -
+  ' _ "$CANVAS_ENV" "$CANVAS_API_KEY_FILE"
+fi
+
+# `conversation-mcp` calls the canvas from inside docker and cannot read the file above at call time,
+# so the same value is mirrored into its own stack `.env` — the route every other secret takes to a
+# stack here. Written from the canvas's `.env` rather than generated again, so there is one key and not
+# two, and only when the stack exists and does not already carry it.
+MCP_ENV=$STACKS_DIR/conversation-mcp/.env
+if [ -d "$STACKS_DIR/conversation-mcp" ] && [ -f "$CANVAS_ENV" ]; then
+  if [ -f "$MCP_ENV" ] && grep -qE '^CANVAS_SESSION_KEY=..*' "$MCP_ENV"; then
+    echo "  [ok] conversation-mcp already carries CANVAS_SESSION_KEY — left alone"
+  else
+    act "CANVAS_SESSION_KEY into $MCP_ENV" bash -c '
+      set -eu
+      umask 077
+      canvas_env=$1
+      mcp_env=$2
+      key=$(sed -n "s/^LOCAL_BACKEND_API_KEY=//p" "$canvas_env" | head -1)
+      [ -n "$key" ] || { echo "no LOCAL_BACKEND_API_KEY to mirror"; exit 1; }
+      printf '%s' "$key" | python3 /usr/local/lib/envfile.py set "$mcp_env" CANVAS_SESSION_KEY -
+    ' _ "$CANVAS_ENV" "$MCP_ENV"
+  fi
+fi
+
+step "5c. the stack .env files, which no mirror can carry"
+# `stacks-backup` refuses `.env` by name on purpose - "key material never leaves the host it belongs
+# to" - so the mirror holds zero of them, and five of eight stacks refused to start on every fresh host
+# so far: agent-canvas because `${WORKSPACE_ROOT}:/workspace` with nothing to substitute is
+# `invalid spec: :/workspace`, oh-telegram and conversation-mcp because `env_file:` names a file that
+# is not there, and serverkit-mcp because its four SERVERKIT_* are empty. The answer is not to carry
+# them: it is to write them here, from /etc/rig.conf and from this host. Finding 3.
+#
+# It runs after 5b and before 6: 5b is what puts LOCAL_BACKEND_API_KEY in the canvas's own .env, which
+# this step mirrors into the bridge's, and 6 is the first thing that reads any of it.
+if [ "$APPLY" = 1 ]; then
+  act "rig-stack-env" /usr/local/bin/rig-stack-env --apply
+elif [ -x /usr/local/bin/rig-stack-env ]; then
+  # A dry run of a step whose whole output is "what would be written" is worth actually running: it
+  # writes nothing without --apply, and it is the one place an operator can see which secrets this
+  # host still owes before any container tries to start on them.
+  /usr/local/bin/rig-stack-env
+else
+  echo "  [would do] rig-stack-env (it is not in /usr/local/bin yet - step 2 puts it there)"
+fi
+
+step "5d. one project under the workspace, so the panel's own dispatch route has a subject"
+# `POST /api/dash/task` - the button on /dash - needs three things at once, and a fresh host has none:
+# a directory under the projects root holding `docs/TASKS/<id>.md`, an unticked `- [ ]` box in that
+# file, and a git repository with at least one commit to cut a worktree from (`review-server`'s own
+# `dash_tasks` and `repo_can_branch`). That is why four fresh-install passes proved the canvas end of
+# the path - `POST /api/conversations` with review-server's own body - and never the panel's own route.
+#
+# So one project is made, and only where there is genuinely nothing else: if any directory under the
+# workspace already carries `docs/TASKS`, this rig has real projects and none of this is our business.
+# That makes the step self-limiting on a live rig and a no-op on the second run of a fresh one. It is
+# also the smallest thing `oh-verify-infra` could ever dispatch against, which is the point.
+SMOKE_ROOT="${WORKSPACE_ROOT:-$PROJECTS_ROOT}"
+smoke_found=$(ls -d "$SMOKE_ROOT"/*/docs/TASKS "$SMOKE_ROOT"/*/*/docs/TASKS 2>/dev/null | head -1)
+if [ ! -d "$SMOKE_ROOT" ]; then
+  echo "  skipped: no workspace at $SMOKE_ROOT (WORKSPACE_ROOT in /etc/rig.conf)"
+elif [ -n "$smoke_found" ]; then
+  smoke_have=${smoke_found%/docs/TASKS}
+  echo "  [ok] the workspace already holds a project with tasks (${smoke_have#$SMOKE_ROOT/}) - nothing added"
+elif [ -d "$SMOKE_ROOT/rig-smoke/.git" ]; then
+  echo "  [ok] rig-smoke is already here"
+else
+  act "rig-smoke: a one-commit project with one open task" bash -c '
+    set -eu
+    root=$1
+    dir=$root/rig-smoke
+    mkdir -p "$dir/docs/TASKS"
+    cat > "$dir/README.md" <<"EOM"
+# rig-smoke
+
+The smallest thing this rig can dispatch a room against: one git repository, one open task file.
+`oh-provision` made it because the workspace was empty, and a panel with no project can neither be
+demonstrated nor tested. Delete it once real projects live here - nothing depends on it.
+EOM
+    cat > "$dir/docs/TASKS/rig-smoke-01-say-hello.md" <<"EOM"
+---
+id: rig-smoke-01-say-hello
+project: rig-smoke
+source: oh-provision
+severity: minor
+evidence:
+  - "created by `oh-provision` step 5d on a host whose workspace held no project at all"
+acceptance: "the box below is ticked by a room dispatched from the panel, and the room says which
+  model answered it"
+---
+
+# Does a room dispatched from this panel reach this file?
+
+Everything between the button on `/dash` and a room writing to disk is exercised by this one task and
+nothing else is: the panel finds the file, refuses to dispatch it twice, cuts a worktree from this
+repository, mints the room its own gateway key, and the room writes its answer back here.
+
+- [ ] tick this box and write one line below saying which model answered.
+EOM
+    cd "$dir"
+    [ -d .git ] || git init -q -b main
+    git config user.email "oh-provision@rig.local"
+    git config user.name "oh-provision"
+    git add -A
+    # A repository with no commit has no HEAD, and `git worktree add -b ... HEAD` fails with a bare
+    # 500 at the canvas. The commit is the point of this step, not a tidiness.
+    git diff --cached --quiet || git commit -q -m "rig-smoke: one project, one open task"
+    # And it has to belong to the uid the canvas runs as, or the room gets the project read-only:
+    #   error: could not lock config file /workspace/rig-smoke/.git/config: Permission denied
+    # measured on a host where this was created by root. A real project keeps whatever owner the
+    # projects root gives it - this one is ours to make correct.
+    chown -R 10001:10001 "$dir"
+  ' _ "$SMOKE_ROOT"
+fi
+
+step "5e. rig-core: the package oh-telegram cannot start without"
+# rig-core-2026-09-29-step-00 (docs/research/2026-09-29-rig-core-module-design.md section 5.2):
+# bridge.py imports `rigcore` unconditionally near the top of the file, and the oh-telegram compose
+# file bind-mounts /usr/local/lib/free-llm read-only - so on a host that has never run the installer,
+# the container has nothing to import and crash-loops the moment step 6 starts it. Installing the
+# package here, before step 6, is what "oh-provision runs install before it starts the stack" means.
+# --no-restart: nothing is running yet for it to restart (goal-watch.timer is not even installed until
+# step 5); step 6 brings oh-telegram up fresh, already seeing the package through the bind mount.
+RIG_ROOT=$(dirname "$MIRROR")
+if [ -d "$RIG_ROOT/devtools-stacks/rig-core/rigcore" ]; then
+  act "rigcore package -> /usr/local/lib/free-llm" \
+    python3 "$RIG_ROOT/devtools-stacks/rig-core/install" \
+      --ref provision --source-dir "$RIG_ROOT" --root /usr/local/lib/free-llm \
+      --bridge-path "$STACKS_DIR/oh-telegram/bridge.py" \
+      --goal-watch-path "$STACKS_DIR/oh-telegram/data/tools/goal-watch.py" \
+      --no-restart
+else
+  echo "  skipped: no devtools-stacks/rig-core/rigcore under $RIG_ROOT (an older mirror?)"
+fi
+
+# Rooms `running` right now, one `<cid8> <task>` per line, straight from the canvas API rather than the
+# panel - so this still works on a host where review-server is down. Empty output, never a failure: a
+# canvas that will not answer is not "safe to recreate", it is "nothing this could see running", and the
+# guard below only ever acts on what it could see.
+canvas_running_rooms() {
+  curl -sf 'http://127.0.0.1:8000/api/conversations/search?limit=50' 2>/dev/null | python3 -c '
+import json, sys
+try:
+    items = (json.load(sys.stdin) or {}).get("items") or []
+except Exception:
+    items = []
+for room in items:
+    if room.get("execution_status") == "running":
+        print("%s %s" % (str(room.get("id") or "")[:8], (room.get("tags") or {}).get("task") or "?"))
+' 2>/dev/null
+}
+
+step "6. bring the stacks up"
+# rig-canvas-2026-09-29-a-canvas-restart-leaves-every-running-room-paused-for-hours: `docker compose up
+# -d --build` below recreates agent-canvas whenever its compose config has moved since the last run - a
+# rewritten .env (step 5c), a reinstalled hook, a mirror that moved - whether or not this run meant to
+# touch the canvas at all, and every open connection drops with it. Measured 2026-09-29: agent-canvas
+# recreated at 04:26:39 UTC mid-provision, leaving four running rooms `paused` for up to 6 hours with
+# nothing here ever having asked whether a room was running first. `--force` already means "overwrite a
+# stack that exists" (step 1); here it also means "recreate agent-canvas even though a room is running".
+CANVAS_WAS_UP=0
+command -v docker >/dev/null 2>&1 && docker inspect agent-canvas >/dev/null 2>&1 && CANVAS_WAS_UP=1
+CANVAS_RUNNING_ROOMS=""
+CANVAS_SKIPPED=0
+[ "$CANVAS_WAS_UP" = 1 ] && CANVAS_RUNNING_ROOMS=$(canvas_running_rooms)
+if [ -n "$CANVAS_RUNNING_ROOMS" ] && [ "$FORCE" != 1 ]; then
+  echo "  [!!] agent-canvas has rooms running - refusing to recreate it (--force to do it anyway):"
+  echo "$CANVAS_RUNNING_ROOMS" | sed 's/^/        /'
+  NEW_ORDER=""
+  for s in $ORDER; do
+    [ "$s" = agent-canvas ] && continue
+    NEW_ORDER="$NEW_ORDER $s"
+  done
+  ORDER=$NEW_ORDER
+  CANVAS_SKIPPED=1
+elif [ -n "$CANVAS_RUNNING_ROOMS" ]; then
+  echo "  [!!] --force given: recreating agent-canvas with rooms running:"
+  echo "$CANVAS_RUNNING_ROOMS" | sed 's/^/        /'
+fi
+for name in $ORDER; do
+  [ -d "$STACKS_DIR/$name" ] || continue
+  compose=$(ls "$STACKS_DIR/$name"/{docker-compose.yml,compose.yaml,compose.yml} 2>/dev/null | head -1)
+  [ -n "$compose" ] || { echo "  skipped: $name (no compose file)"; continue; }
+  # the bridge's stack: a recreate kills a running goal-watch pass, so it goes through the one quiesce helper
+  quiesce=""
+  [ "$name" = oh-telegram ] && [ -x /usr/local/bin/goal-watch-quiesce ] && quiesce="/usr/local/bin/goal-watch-quiesce run --"
+  act "$name up -d --build" $quiesce docker compose -f "$compose" up -d --build
+done
+
+step "7. wait for Canvas and apply the configuration"
+if [ "$APPLY" = 1 ]; then
+  for i in $(seq 30); do
+    docker exec agent-canvas curl -sf http://localhost:8000/api/settings >/dev/null 2>&1 && break
+    sleep 4
+  done
+fi
+act "oh-apply-config" bash -c "/usr/local/bin/oh-apply-config"
+
+step "7a. resume rooms this run left paused"
+# canvas-lane-follow's own resume_canvas_restart_paused_rooms() (rig-canvas-2026-09-29) compares
+# agent-canvas's own `State.StartedAt` against each room's `updated_at` and `actions.log`, so it already
+# knows not to touch a room a person stopped on purpose - nothing here decides that twice, this only
+# triggers the same pass a person would otherwise wait up to a timer tick for. Skipped when agent-canvas
+# was not brought up at all this run: a truly fresh host has nothing paused to find, and the guard above
+# having refused it means there is nothing this run did to a room in the first place.
+if [ "$CANVAS_WAS_UP" = 1 ] && [ "$CANVAS_SKIPPED" != 1 ]; then
+  act "canvas-lane-follow (resumes a room this restart left paused)" /usr/local/bin/canvas-lane-follow
+else
+  echo "  skipped: agent-canvas was not (re)started this run"
+fi
+
+step "7b. models: the service-selection wizard"
+cat <<'EOF'
+  The model policy is set by a separate wizard on the LiteLLM host (LXC 104 here):
+
+      model-setup        # checkboxes: which services, keys, local models
+      model-catalog      # what is available under that policy, with a rating
+      model-plan         # what the tiers would be; it does not change the live config
+
+  Without this step the agent stays on whatever is already in config.yaml.
+EOF
+
+step "8. verification"
+act "oh-verify-infra" bash -c "/usr/local/bin/oh-verify-infra || true"
+
+echo
+echo "== what this script cannot do"
+cat <<'EOF'
+  - mount MEGA: without /mnt/mega there is no mirror, and nothing to start from
+  - obtain the Telegram token or an LLM key if they are not in the mirror's .env
+  - create the DNS records and the traefik routes
+  - clone the projects into /workspace — those are separate repositories, not part of this rig
+EOF
+[ -n "$missing" ] && echo "  missing from the system:$missing"
+echo
+[ "$APPLY" = 1 ] && echo "Done." || echo "That was a dry run. Repeat with --apply."

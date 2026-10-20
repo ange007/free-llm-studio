@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Report OpenHands conversations that fall into an error state, or stall.
+
+Notify-only by deliberate choice: it never sends a message and never resumes a
+conversation. Auto-nudging an unattended agent risks looping on a non-transient
+error and re-running partially-completed work.
+
+Writes to /var/log/oh-conversation-monitor.log and remembers what it already
+reported in /var/lib/oh-monitor-seen.json so each event is logged once.
+"""
+import json
+import os
+import subprocess
+import urllib.request
+import sys
+from datetime import datetime, timedelta, timezone
+
+LOG = "/var/log/oh-conversation-monitor.log"
+STATE = "/var/lib/oh-monitor-seen.json"
+# Push so an error or a dropped message is noticed without opening the UI.
+# Best-effort: a monitor that dies because the notifier is down is worse than a
+# missed notification.
+NTFY_URL = os.environ.get("OH_NTFY_URL", "http://localhost:8934/openhands")
+STALL_MINUTES = 25          # working/idle this long with no update = suspicious
+
+
+# Both backends are polled: work happens in either while Canvas is being evaluated.
+#   app     legacy app-server, published on the host port
+#   canvas  Agent Canvas, deliberately bound to 127.0.0.1 — which is where this script runs
+BACKENDS = [
+    {
+        "name": "app",
+        "label": "legacy",
+        "api": os.environ.get("OH_APP_API", "http://localhost:3000/api/v1"),
+        "list": "/app-conversations/search?limit=100",
+        "sandboxes": True,
+    },
+    {
+        "name": "canvas",
+        "label": "canvas",
+        "api": os.environ.get("OH_CANVAS_API", "http://localhost:8000/api"),
+        "list": "/conversations/search?limit=100",
+        "sandboxes": False,
+    },
+]
+
+
+def api(backend, path):
+    """Best-effort GET. Returns None when the backend is unreachable, so a stack that is simply
+    not installed does not turn into a notification every five minutes."""
+    try:
+        with urllib.request.urlopen(backend["api"] + path, timeout=30) as r:
+            raw = r.read().decode()
+        return json.loads(raw) if raw.strip() else None
+    except Exception:
+        return None
+
+
+BRIDGE_ENV = "/opt/stacks/oh-telegram/.env"
+BRIDGE_STATE = "/opt/stacks/oh-telegram/data/state.json"
+
+
+def tell(line):
+    """Through rig-notify: the notices file the panel reads, then Telegram and ntfy. Never raises.
+
+    rig-panel-2026-09-24-nine-scripts-send-to-telegram-past-the-one-channel: this used to post to ntfy and
+    Telegram itself, and with no token the Telegram half was skipped without a word. The destination is
+    rig-notify's one (the panel's `notify_chat`, else the group); $OH_TG_CHAT still overrides it.
+    """
+    prefix = {"ERROR": ("\u274c", "rotating_light"), "SANDBOX DOWN": ("\U0001f50c", "electric_plug"),
+              "STALL": ("\U0001f300", "hourglass"), "WARN": ("\u26a0\ufe0f", "warning"),
+              "WORKING": ("\u23f3", "warning")}
+    tag, tags = next((v for k, v in prefix.items() if line.startswith(k)), ("\u2139\ufe0f", "warning"))
+    urgent = line.startswith("ERROR") or line.startswith("SANDBOX DOWN")
+    argv = ["/usr/local/bin/rig-notify", "--quiet", "--no-hold", "--source", "oh-conversation-monitor",
+            "--kind", "oh-conversation-monitor/" + line.split(":", 1)[0].split(" ", 1)[0].lower(),
+            "--category", "rooms", "--ntfy", "--title", "OpenHands", "--tags", tags]
+    argv += ["--urgent"] if urgent else []
+    argv += ["--to", os.environ["OH_TG_CHAT"]] if os.environ.get("OH_TG_CHAT", "").strip() else []
+    env = dict(os.environ, PANEL_NTFY=NTFY_URL)
+    try:
+        subprocess.run(argv + ["%s OpenHands: %s" % (tag, line[:900])], capture_output=True, timeout=120,
+                       env=env)
+    except Exception:
+        pass
+
+
+def note(line):
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(LOG, "a") as f:
+        f.write(f"{stamp} {line}\n")
+    print(line)
+    tell(line)
+
+
+BRIDGE_BOUND_CACHE = {"at": 0.0, "ids": set()}
+
+
+def bound_conversations():
+    """Conversation ids a Telegram topic points at — the ones a dropped message would hurt."""
+    import time
+    if time.time() - BRIDGE_BOUND_CACHE["at"] < 60:
+        return BRIDGE_BOUND_CACHE["ids"]
+    ids = set()
+    try:
+        state = json.load(open(BRIDGE_STATE))
+        for b in (state.get("bindings") or {}).values():
+            cid = (b or {}).get("conversation_id") or ""
+            if cid:
+                ids.add(cid.replace("-", ""))
+    except Exception:
+        pass
+    BRIDGE_BOUND_CACHE["at"] = time.time()
+    BRIDGE_BOUND_CACHE["ids"] = ids
+    return ids
+
+
+HEARTBEAT_MINUTES = 20      # how often a running conversation says it is still moving
+
+
+def progress_of(conversation, last_leaf):
+    """(moved, label) — whether new events appeared since the last report, and what to say about it.
+
+    `leaf_event_id` is the newest event in the conversation, so a change means the agent did something. The cost
+    and model come from the same record; no second request, and nothing that can 422.
+    """
+    leaf = str(conversation.get("leaf_event_id") or "")
+    moved = bool(leaf) and leaf != (last_leaf or "")
+
+    model, cost = "?", None
+    stats = conversation.get("stats") or {}
+    usage = (stats.get("usage_to_metrics") or {}) if isinstance(stats, dict) else {}
+    for entry in usage.values():
+        if isinstance(entry, dict):
+            model = str(entry.get("model_name") or model).split("/")[-1]
+            cost = entry.get("accumulated_cost")
+            break
+
+    money = ""
+    if isinstance(cost, (int, float)) and cost > 0:
+        money = ", spent $%.2f" % cost
+    return moved, "model %s%s" % (model, money), leaf
+
+
+def check_conversations(backend, tag, items, seen, now):
+    """The per-conversation checks, applied to whichever backend they make sense for."""
+    for c in items:
+
+        cid = c["id"]
+        status = c.get("execution_status") or "?"
+        title = (c.get("title") or "").strip()[:60]
+        updated = datetime.fromisoformat(c["updated_at"].replace("Z", "+00:00"))
+        idle_min = int((now - updated).total_seconds() // 60)
+
+        # A stopped sandbox is the silent message-eater: send-message returns 409
+        # and the typed text is lost, which looks exactly like a hang. The reaper is
+        # pressure-driven and resumes when RAM allows, but flag it if one is down.
+        # PAUSED is the reaper's normal resting state, so this only matters where a dropped
+        # message would actually be noticed: a conversation someone is working in.
+        in_use = cid.replace("-", "") in bound_conversations() or idle_min <= 30
+        if backend["sandboxes"] and in_use and (c.get("sandbox_status") or "").upper() \
+                not in ("RUNNING", ""):
+            key = f"{backend['name']}:{cid}:sandbox:{c.get('sandbox_status')}"
+            if key not in seen:
+                note(f"SANDBOX DOWN [{tag}] conversation {cid[:8]} '{title}' — "
+                     f"sandbox_status={c.get('sandbox_status')}; messages sent now are "
+                     f"DROPPED (409), not queued. It resumes automatically when memory "
+                     f"allows; re-send whatever was typed.")
+                seen[key] = c["updated_at"]
+
+        if status in ("error", "stuck"):
+            key = f"{backend['name']}:{cid}:error"
+            if seen.get(key) != c["updated_at"]:
+                note(f"ERROR [{tag}] conversation {cid[:8]} '{title}' — needs a manual nudge "
+                     f"(stopped {idle_min}m ago, model={c.get('llm_model')})")
+                seen[key] = c["updated_at"]
+        elif status in ("working", "running") and idle_min < STALL_MINUTES:
+            # Progress, not just failure: the reason to look was «is it doing anything at all».
+            key = f"{backend['name']}:{cid}:beat"
+            last = seen.get(key) or ""
+            try:
+                gap = (now - datetime.fromisoformat(last)).total_seconds() / 60 if last else 999
+            except ValueError:
+                gap = 999
+            if gap >= HEARTBEAT_MINUTES:
+                leaf_key = f"{backend['name']}:{cid}:leaf"
+                moved, label, leaf = progress_of(c, seen.get(leaf_key))
+                if moved:
+                    note(f"WORKING [{tag}] {cid[:8]} '{title}' — running, last action {idle_min}m ago, "
+                         f"{label}")
+                seen[leaf_key] = leaf
+                seen[key] = now.isoformat()
+        elif status in ("working", "running") and idle_min >= STALL_MINUTES:
+            key = f"{backend['name']}:{cid}:stall:{updated.isoformat()}"
+            if key not in seen:
+                note(f"STALL [{tag}] conversation {cid[:8]} '{title}' — status={status} but no "
+                     f"update for {idle_min}m; check `llm-verify` on LXC 104")
+                seen[key] = c["updated_at"]
+
+
+def main():
+    seen = {}
+    if os.path.exists(STATE):
+        try:
+            seen = json.load(open(STATE))
+        except Exception:
+            seen = {}
+
+    now = datetime.now(timezone.utc)
+    reachable = 0
+    for backend in BACKENDS:
+        resp = api(backend, backend["list"])
+        if not isinstance(resp, dict) or "items" not in resp:
+            # unreachable or not installed; the other backend still gets checked
+            continue
+        reachable += 1
+        tag = backend["label"]
+        check_conversations(backend, tag, resp["items"], seen, now)
+
+    if not reachable:
+        note("WARN could not reach either backend (neither legacy nor canvas)")
+        return 1
+    # keep the state file from growing without bound
+    if len(seen) > 400:
+        seen = dict(list(seen.items())[-200:])
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    json.dump(seen, open(STATE, "w"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

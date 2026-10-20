@@ -1,0 +1,36 @@
+# OPTIONAL, DISABLED, never shipped by the rig: a user's own application data. Copy to /etc/rig-backup.d/user-kontrl.toml
+# on the host that runs the app, delete the line `enabled = false`, and edit the names. The tool never names a project;
+# this file is where the owner does. The rig's own manifests do not include user data.
+schema = 1
+component = "user-kontrl"
+description = "kontrl: database, project .env, uploads"
+enabled = false
+after = ["app-host"]
+
+[[dump]]
+name = "kontrl-db"
+kind = "postgres"
+database = "kontrl"
+user = "postgres"
+via = "docker:kontrl-db-1"
+owner = "kontrl"
+
+[[dump]]
+name = "kontrl-db-roles"
+kind = "postgres"
+globals = true
+user = "postgres"
+via = "docker:kontrl-db-1"
+class = "secret"
+
+[[path]]
+path = "/opt/data/cloud/mega/Domains/kontrl/.env"       # megaignored, so MEGA holds no copy; today 0647
+class = "secret"
+[[path]]
+path = "/opt/data/cloud/mega/Domains/kontrl/.env.testing"
+class = "secret"
+# [[path]]
+# path = "/opt/data/cloud/mega/Domains/kontrl/storage/app"      # uploads, if the app keeps any
+
+[restore]
+note = ["Start the database container, then `rig-backup restore user-kontrl --in-place --yes`."]

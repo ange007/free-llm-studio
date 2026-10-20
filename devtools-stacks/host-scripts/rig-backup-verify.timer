@@ -1,0 +1,11 @@
+[Unit]
+Description=Monthly restore check
+
+[Timer]
+OnCalendar=*-*-01 06:30
+RandomizedDelaySec=40min
+FixedRandomDelay=true
+Persistent=true
+
+[Install]
+WantedBy=timers.target

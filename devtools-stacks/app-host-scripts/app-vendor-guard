@@ -1,0 +1,468 @@
+#!/usr/bin/env python3
+"""app-vendor-guard - an application's installed dependencies match its committed locks, and a restart loop is told.
+
+Incident 2026-10-18 (VM 105): a shared PHP library was renamed, the application's composer.json and composer.lock were
+committed straight into its canonical tree (an operator commit, no rig merge), and the tree's `vendor/` stayed as it was.
+Every container of the stack bind-mounts that tree at /app, so `routes/channels.php` required a file the old `vendor/`
+did not have and the queue worker restarted 659 times over hours. Nothing said so: the merge step refreshes dependencies
+only after a rig merge of a library, and a restart count is looked at by nobody.
+
+Two checks, one timer (app-vendor-guard.timer, every 5 minutes), nothing in it names a project:
+
+  1. DRIFT. For every application stack (a directory of the stacks root that has a compose file and a same-named
+     directory under the projects root - sk-run's own rule) compare the tree's committed lock with what is installed in it:
+       composer  composer.lock against vendor/composer/installed.json - every locked package installed at the locked
+                 version (and reference); a missing vendor/ is drift;
+       npm       package-lock.json against node_modules/.package-lock.json, only where the tree has a node_modules of
+                 its own (a stack that keeps its packages elsewhere has nothing here to compare).
+     A package that is installed but no longer locked is NOT drift: it breaks nothing, and a production install that
+     leaves out the dev packages must not read as a stale tree.
+     On composer drift (the kind that crashes a service at boot) the guard asks sk-run to repair it - `refresh-deps <app>
+     --restart --composer`: `composer install` from the committed lock, in the stack's own image (never `update`), then a
+     restart of the services that mount the tree - and tells the owner what it did. It does nothing while a test run or a
+     build holds the host or an e2e run holds the app's containers (next tick), and after a failed repair it waits for the
+     lock to change or an hour to pass and says nothing a second time. npm drift is told once per lock and left to a person
+     (`sk-run refresh-deps <app> --npm --restart`): `npm ci` replaces packages every room and build reads, and a node_modules
+     that is newer than its lock breaks no service.
+  2. RESTART LOOP. For every container of an application stack the restart count is sampled each tick; a rise of
+     APP_VENDOR_LOOP_RESTARTS (default 5) within APP_VENDOR_LOOP_MINUTES (default 10) is one critical notice with the
+     container's name and the last fatal line of its log (secrets scrubbed), once per incident: the incident ends
+     when the count stops rising for a whole window.
+
+Settings (/etc/rig.conf, environment wins):
+  APP_VENDOR_LOOP_RESTARTS   restarts that make a loop (default 5)
+  APP_VENDOR_LOOP_MINUTES    the window, minutes (default 10)
+  APP_HOST_PROJECTS_ROOT / PROJECTS_ROOT   the projects root; else `PROJECTS=` of /usr/local/bin/sk-run
+
+Usage:
+  app-vendor-guard                  one pass: repair drift, watch restarts, tell the owner (the timer's call)
+  app-vendor-guard check [APP]      read-only: print the drift of every application (or APP), exit 1 on drift
+  app-vendor-guard drift APP [--kind composer|npm]
+                                    the drift lines of one application (sk-run refresh-deps reads these), exit 1 on drift
+  app-vendor-guard services APP     the compose services whose volumes mount APP's tree, one per line (what a restart touches)
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.environ.get("APP_VENDOR_LIB", "/usr/local/lib"))
+import filestore as fs  # noqa: E402 - the one way a state file is written
+import rigconf  # noqa: E402 - /etc/rig.conf, the rig's one settings file (environment first)
+
+STACKS_DIR = os.environ.get("APP_VENDOR_STACKS", "/opt/stacks")
+STATE = os.environ.get("APP_VENDOR_STATE", "/var/lib/app-vendor-guard/state.json")
+SK_RUN = os.environ.get("APP_VENDOR_SKRUN", "/usr/local/bin/sk-run")
+SK_WORKTREE = os.environ.get("APP_VENDOR_WORKTREE", "/usr/local/bin/sk-worktree")
+HEAVY_LOCK = os.environ.get("APP_VENDOR_HEAVY_LOCK", "/var/lock/sk-heavy.lock")
+NOTIFY = os.environ.get("APP_VENDOR_NOTIFY", "/usr/local/bin/rig-notify")
+COMPOSE_NAMES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+RETRY_MINUTES = 60          # a failed repair is tried again after this long, or at once when the lock changed
+TOLERANCE_S = 90            # a sample this much older than the window still counts (a timer is never exact)
+DEFAULT_RESTARTS, DEFAULT_MINUTES = 5, 10
+
+
+# --- which applications ------------------------------------------------------------------------------------
+
+def projects_root():
+    """The projects root on this machine: the first configured path that is a directory (projects-root-watch's rule)."""
+    candidates = [rigconf.get("APP_HOST_PROJECTS_ROOT"), rigconf.get("PROJECTS_ROOT")]
+    try:    # an app host that has no rig.conf names its root in sk-run, the forced command it already runs
+        with open(SK_RUN, encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("PROJECTS="):
+                    candidates.append(line.split("=", 1)[1].strip().strip('"').strip("'"))
+                    break
+    except OSError:
+        pass
+    candidates = [c.rstrip("/") for c in candidates if c]
+    return next((c for c in candidates if os.path.isdir(c)), candidates[0] if candidates else "")
+
+
+def compose_file(stack_dir):
+    return next((p for p in (os.path.join(stack_dir, n) for n in COMPOSE_NAMES) if os.path.isfile(p)), "")
+
+
+def applications(root, stacks_dir=None):
+    """{name: tree} - a stack with a compose file whose project directory exists. Infrastructure has no such directory."""
+    found = {}
+    try:
+        names = sorted(os.listdir(stacks_dir or STACKS_DIR))
+    except OSError:
+        return found
+    for name in names:
+        if name.startswith("."):
+            continue
+        tree = os.path.join(root, name)
+        if os.path.isdir(tree) and compose_file(os.path.join(stacks_dir or STACKS_DIR, name)):
+            found[name] = tree
+    return found
+
+
+# --- drift: the committed lock against what is installed ---------------------------------------------------
+
+def _json(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, (dict, list)) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _reference(package):
+    """The reference a lock entry or an installed entry names: source first, else dist."""
+    for key in ("source", "dist"):
+        ref = (package.get(key) or {}).get("reference")
+        if ref:
+            return ref
+    return ""
+
+
+def composer_drift(tree):
+    """[reason] - why vendor/ was not installed from composer.lock; [] when it was, or when there is no lock to compare."""
+    lock = _json(os.path.join(tree, "composer.lock"))
+    if not isinstance(lock, dict):
+        return []
+    installed_doc = _json(os.path.join(tree, "vendor", "composer", "installed.json"))
+    if installed_doc is None:
+        return ["vendor/ has no composer/installed.json: composer install was never run in this tree"
+                if os.path.isdir(os.path.join(tree, "vendor")) else "vendor/ is missing"]
+    entries = installed_doc.get("packages", []) if isinstance(installed_doc, dict) else installed_doc   # composer 1 wrote a list
+    installed = {p.get("name", "").lower(): p for p in entries if isinstance(p, dict)}
+    reasons = []
+    for section, optional in (("packages", False), ("packages-dev", True)):
+        for package in lock.get(section, []):
+            name = package.get("name", "").lower()
+            have = installed.get(name)
+            if have is None:
+                if not optional:
+                    reasons.append("%s is locked at %s but not installed" % (package.get("name"), package.get("version", "?")))
+                continue
+            if have.get("version") != package.get("version"):
+                reasons.append("%s is installed at %s, locked at %s" % (package.get("name"), have.get("version"), package.get("version")))
+            elif _reference(package) and _reference(have) and _reference(package) != _reference(have):
+                reasons.append("%s is installed from another revision than the lock names" % package.get("name"))
+    return reasons
+
+
+def npm_drift(tree):
+    """[reason] - why node_modules was not installed from package-lock.json; [] when it was or there is nothing to compare."""
+    lock = _json(os.path.join(tree, "package-lock.json"))
+    hidden = _json(os.path.join(tree, "node_modules", ".package-lock.json"))
+    if not isinstance(lock, dict) or not isinstance(hidden, dict):
+        return []       # no lock, no node_modules of this tree's own, or an installer that writes no hidden lockfile
+    have = hidden.get("packages") or {}
+    reasons = []
+    for path, package in sorted((lock.get("packages") or {}).items()):
+        if not path or "node_modules/" not in path or package.get("link"):
+            continue
+        got = have.get(path)
+        if got is None:
+            if not (package.get("optional") or package.get("dev")):
+                reasons.append("%s is locked at %s but not installed" % (path[path.rindex("node_modules/") + 13:], package.get("version", "?")))
+        elif got.get("version") != package.get("version"):
+            reasons.append("%s is installed at %s, locked at %s" % (path[path.rindex("node_modules/") + 13:], got.get("version"), package.get("version")))
+    return reasons
+
+
+def drift(tree, kind=""):
+    """{kind: [reasons]} for every kind (or just `kind`) that does not match its lock."""
+    found = {"composer": composer_drift(tree), "npm": npm_drift(tree)}
+    return {k: reasons for k, reasons in found.items() if reasons and kind in ("", k)}
+
+
+def drift_lines(found, limit=3):
+    lines = []
+    for kind, reasons in sorted(found.items()):
+        lines.append("%s: %d package(s) differ from the lock: %s%s" % (
+            kind, len(reasons), "; ".join(reasons[:limit]), "; ..." if len(reasons) > limit else ""))
+    return lines
+
+
+def lock_signature(tree):
+    """What the locks say now: a repair that failed is not repeated until this changes."""
+    import hashlib
+    digest = hashlib.sha256()
+    for name in ("composer.lock", "package-lock.json"):
+        try:
+            with open(os.path.join(tree, name), "rb") as handle:
+                digest.update(handle.read())
+        except OSError:
+            digest.update(b"-")
+    return digest.hexdigest()[:16]
+
+
+# --- which services mount the tree -------------------------------------------------------------------------
+
+def mounting_services(config, tree):
+    """The services of a resolved compose config (`docker compose config --format json`) with a bind mount of exactly `tree`.
+
+    Resolved, so `${SRC:-...}` defaults and the short `src:dst` form are already long-form; the database, the mail catcher
+    and a cache do not mount the tree and are never named."""
+    want = os.path.realpath(tree)
+    names = []
+    for name, service in sorted(((config or {}).get("services") or {}).items()):
+        for volume in service.get("volumes") or []:
+            if isinstance(volume, dict) and volume.get("type") == "bind" and volume.get("source") \
+                    and os.path.realpath(volume["source"]) == want:
+                names.append(name)
+                break
+    return names
+
+
+def compose_config(stack_dir):
+    """The stack's compose file, resolved, with the room-tree override (SRC) out of the environment: the canonical tree."""
+    env = {k: v for k, v in os.environ.items() if k not in ("SRC", "DB_DATABASE", "SK_VENDOR")}
+    done = subprocess.run(["docker", "compose", "-f", compose_file(stack_dir), "config", "--format", "json"],
+                          capture_output=True, text=True, timeout=60, env=env, cwd=stack_dir)
+    if done.returncode != 0:
+        raise RuntimeError((done.stderr or "docker compose config failed").strip().splitlines()[-1][:200])
+    return json.loads(done.stdout)
+
+
+# --- a restart loop ----------------------------------------------------------------------------------------
+
+def conf_int(name, default):
+    try:
+        value = int(rigconf.get(name))
+    except ValueError:
+        return default
+    return value if value >= 1 else default
+
+
+def parse_inspect(text):
+    """`name|id|restart count|status` lines of docker inspect -> [(name, id, count, status)]."""
+    rows = []
+    for line in text.splitlines():
+        parts = line.strip().split("|")
+        if len(parts) == 4 and parts[2].isdigit():
+            rows.append((parts[0].lstrip("/"), parts[1], int(parts[2]), parts[3]))
+    return rows
+
+
+def loop_step(records, rows, now, restarts, window_s):
+    """One sample of every container. -> (alarms [(name, rise)], new records).
+
+    `records` is {name: {"id", "samples": [[ts, count]], "alarmed"}}. The rise is the count now minus the oldest count
+    inside the window. An alarm is raised once, when the rise first reaches `restarts`; the incident ends (and a later loop is a
+    new one) when the count has not moved for the whole window. A container that is recreated (new id, or a count that fell)
+    starts again; one that is gone is forgotten."""
+    new, alarms = {}, []
+    for name, cid, count, _status in rows:
+        rec = records.get(name) or {}
+        samples = rec.get("samples") or []
+        if rec.get("id") != cid or (samples and count < samples[-1][1]):
+            rec, samples = {}, []
+        samples = [s for s in samples if s[0] >= now - window_s - TOLERANCE_S] + [[now, count]]
+        rise = count - samples[0][1]
+        alarmed = bool(rec.get("alarmed"))
+        if rise >= restarts and not alarmed:
+            alarms.append((name, rise))
+            alarmed = True
+        elif rise == 0 and alarmed and now - samples[0][0] >= window_s - TOLERANCE_S:
+            alarmed = False
+        new[name] = {"id": cid, "samples": samples, "alarmed": alarmed}
+    return alarms, new
+
+
+_SECRETS = (
+    (re.compile(r"\x1b\[[0-9;]*[A-Za-z]"), ""),
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]+"), "Bearer <redacted>"),
+    (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://<redacted>@"),
+    (re.compile(r"(?i)((?:api[_-]?key|access[_-]?key|key|token|secret|passwd|password|pwd|authorization|dsn)[\"']?\s*[:=]\s*[\"']?)[^\s\"',&;]+"),
+     r"\1<redacted>"),
+    (re.compile(r"\b(?:sk|ghp|gho|ghs|xox[abprs]|nvapi|gsk)[-_][A-Za-z0-9_\-]{6,}"), "<redacted>"),
+    (re.compile(r"base64:[A-Za-z0-9+/=]{16,}"), "base64:<redacted>"),
+    (re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}(?![A-Za-z0-9])"), "<redacted>"),
+)
+_FATAL = re.compile(r"(?i)fatal|exception|error|failed|cannot|can't|not found|denied|refused|undefined|no such")
+
+
+def last_fatal_line(log, limit=300):
+    """The last line of a container's log that reads as a failure (else its last line), secrets scrubbed, cut at `limit`."""
+    lines = [l.strip() for l in log.splitlines() if l.strip()]
+    if not lines:
+        return ""
+    line = next((l for l in reversed(lines) if _FATAL.search(l)), lines[-1])
+    for pattern, replacement in _SECRETS:
+        line = pattern.sub(replacement, line)
+    return line if len(line) <= limit else line[:limit - 1] + "…"
+
+
+# --- one pass ----------------------------------------------------------------------------------------------
+
+def run(cmd, timeout=60, env=None):
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        return done.returncode, (done.stdout or "") + (done.stderr or "")
+    except (OSError, subprocess.SubprocessError) as error:
+        return 1, str(error)
+
+
+def host_busy(app, run_cmd=run):
+    """Why a repair must wait this tick, or "". A test run or a build holds the host (sk-run's shared/exclusive lock); an e2e
+    run holds the app's own containers (the lease sk-worktree keeps)."""
+    if os.path.exists(HEAVY_LOCK):
+        code, _ = run_cmd(["flock", "-n", "-x", HEAVY_LOCK, "true"], timeout=10)
+        if code != 0:
+            return "a test run or a build holds the host"
+    if os.path.exists(SK_WORKTREE):
+        code, out = run_cmd([SK_WORKTREE, "lease", app], timeout=15)
+        if code == 0:
+            return "an e2e run holds %s's containers%s" % (app, " (%s)" % out.strip() if out.strip() else "")
+    return ""
+
+
+def repair_command(app):
+    """The one thing the guard asks of sk-run, as its forced command's request: composer install from the lock (never `update`),
+    then a restart of only the services that mount the tree."""
+    return "refresh-deps %s --restart --composer" % app
+
+
+def run_repair(app, run_cmd=run):
+    """-> (ok, last lines). sk-run reads its request from SSH_ORIGINAL_COMMAND and ends with `---EXIT:n---`."""
+    env = dict(os.environ, SSH_ORIGINAL_COMMAND=repair_command(app))
+    code, out = run_cmd([SK_RUN], timeout=3600, env=env)
+    match = re.findall(r"---EXIT:(\d+)---", out)
+    ok = code == 0 and bool(match) and match[-1] == "0"
+    tail = [l.strip() for l in out.splitlines() if l.strip() and not l.startswith("---EXIT")][-3:]
+    return ok, " | ".join(last_fatal_line(l, 160) for l in tail)
+
+
+def drift_step(app, found, signature, record, now, busy_reason, repair):
+    """-> (notice or None, new record of this app). `found` is the drift ({} = none), `record` what this app's last repair left.
+
+    One repair per lock state: a repair that worked but left the drift standing, and a repair that failed, are each told once
+    and not run again until the lock changes (a failure is retried silently after RETRY_MINUTES: a network that was down)."""
+    if not found:
+        return None, {}
+    same = record.get("signature") == signature
+    if "composer" not in found:
+        # node_modules that differs from its lock is not what crashes a service (the build is already made), and `npm ci` replaces
+        # packages that every room and every build reads: told once per lock, for a person to run when it suits.
+        if same and record.get("manual"):
+            return None, record
+        return ("app-vendor-guard: %s's node_modules differ from package-lock.json (%s). Not refreshed automatically: "
+                "`sk-run refresh-deps %s --npm --restart` runs npm ci from the lock and restarts the services that mount the tree."
+                % (app, "; ".join(drift_lines(found, 2)), app)), {"signature": signature, "at": now, "manual": True}
+    what = "; ".join(drift_lines({"composer": found["composer"]}, 2))
+    if same and record.get("ok"):
+        if record.get("told"):
+            return None, record
+        return ("app-vendor-guard: %s: a refresh from the committed locks ran, and the installed packages still differ (%s). "
+                "It will not run again until a lock changes: look at it by hand (sk-run refresh-deps %s)." % (app, what, app)), \
+            dict(record, told=True)
+    if same and now - record.get("at", 0) < RETRY_MINUTES * 60:
+        return None, record
+    if busy_reason:
+        return None, record
+    ok, tail = repair(app)
+    told_before = same and record.get("told")
+    new = {"signature": signature, "at": now, "ok": ok, "told": bool(ok or told_before)}
+    if ok:
+        return ("app-vendor-guard: %s's installed dependencies did not match its committed locks (%s). Refreshed from the locks "
+                "(install, never update) and restarted the services that mount the tree. %s" % (app, what, tail)).strip(), \
+            dict(new, told=False)
+    if told_before:
+        return None, new
+    return ("app-vendor-guard: %s's installed dependencies do not match its committed locks (%s) and the refresh failed: %s. "
+            "Nothing was restarted. By hand: sk-run refresh-deps %s --restart" % (app, what, tail or "no output", app)), dict(new, told=True)
+
+
+def containers_of(stack, run_cmd=run):
+    code, ids = run_cmd(["docker", "ps", "-a", "-q", "--filter", "label=com.docker.compose.project=" + stack], timeout=30)
+    ids = ids.split()
+    if code != 0 or not ids:
+        return []
+    code, out = run_cmd(["docker", "inspect", "--format", "{{.Name}}|{{.Id}}|{{.RestartCount}}|{{.State.Status}}"] + ids, timeout=30)
+    return parse_inspect(out) if code == 0 else []
+
+
+def send(message, critical=False, kind="app-vendor-guard"):
+    if not os.path.exists(NOTIFY):
+        return False
+    cmd = [sys.executable, NOTIFY, "--urgent", "--quiet", "--no-hold", "--source", "app-vendor-guard", "--category", "infra",
+           "--kind", kind] + (["--severity", "critical"] if critical else []) + [message]
+    code, _ = run(cmd, timeout=90)
+    return code == 0
+
+
+def loop_notice(name, rise, minutes, rows, log):
+    count = next((c for n, _i, c, _s in rows if n == name), 0)
+    line = last_fatal_line(log)
+    return ("app-vendor-guard: container %s is restart-looping: restarted %d times in the last %d minutes (restart count %d). "
+            "Last fatal line: %s" % (name, rise, minutes, count, line or "(its log is empty)"))
+
+
+def tick(root, state, now, notify, run_cmd=run, stacks_dir=None):
+    """One pass over every application. -> (new state, number of things found wrong)."""
+    restarts = conf_int("APP_VENDOR_LOOP_RESTARTS", DEFAULT_RESTARTS)
+    minutes = conf_int("APP_VENDOR_LOOP_MINUTES", DEFAULT_MINUTES)
+    old_drift, old_loops = state.get("drift") or {}, state.get("loops") or {}
+    new_drift, new_loops, wrong = {}, {}, 0
+    for app, tree in applications(root, stacks_dir).items():
+        found = drift(tree)
+        message, record = drift_step(app, found, lock_signature(tree), old_drift.get(app) or {}, now,
+                                     host_busy(app, run_cmd) if found else "", lambda a: run_repair(a, run_cmd))
+        if record:
+            new_drift[app] = record
+        if found:
+            wrong += 1
+        if message:
+            notify(message, False, "app-vendor-guard:drift:" + app)
+        rows = containers_of(app, run_cmd)
+        alarms, new_loops[app] = loop_step(old_loops.get(app) or {}, rows, now, restarts, minutes * 60)
+        for name, rise in alarms:
+            _code, log = run_cmd(["docker", "logs", "--tail", "60", name], timeout=30)
+            notify(loop_notice(name, rise, minutes, rows, log), True, "app-vendor-guard:loop:" + name)
+            wrong += 1
+    return {"drift": new_drift, "loops": new_loops}, wrong
+
+
+def load_state(path):
+    state = fs.read_json(path, default={}, want=dict)
+    return state if isinstance(state, dict) else {}
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    command = args.pop(0) if args and args[0] in ("check", "drift", "services") else "tick"
+    kind = ""
+    if "--kind" in args:
+        at = args.index("--kind")
+        kind = args[at + 1] if at + 1 < len(args) else ""
+        del args[at:at + 2]
+    root = projects_root()
+    apps = applications(root)
+    if command in ("check", "drift", "services"):
+        wanted = args[0] if args else ""
+        if command != "check" and (not wanted or wanted not in apps):
+            print("app-vendor-guard: %s takes an application of this host: %s" % (command, " ".join(apps) or "(none)"), file=sys.stderr)
+            return 2
+        if command == "services":
+            for name in mounting_services(compose_config(os.path.join(STACKS_DIR, wanted)), apps[wanted]):
+                print(name)
+            return 0
+        bad = 0
+        for app, tree in apps.items():
+            if wanted and app != wanted:
+                continue
+            lines = drift_lines(drift(tree, kind), limit=3 if command == "check" else 10)
+            bad += bool(lines)
+            if command == "drift":
+                if lines:
+                    print("\n".join(lines))
+            else:
+                print("%-24s %s" % (app, "; ".join(lines) if lines else "in step with its locks"))
+        return 1 if bad else 0
+    state, wrong = tick(root, load_state(STATE), time.time(), send)
+    fs.write_json(STATE, state, indent=1, sort_keys=True)
+    return 0 if not wrong else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

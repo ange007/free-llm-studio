@@ -1,0 +1,99 @@
+# The application host (VM 105), RIG PARTS ONLY: the git mirrors the rig pushes to, the rig's stacks and their keys.
+# The user projects' data (kontrl, vicus) is not here: see user-kontrl.toml.example.
+#
+# /srv/git is the only copy of the branch history: MEGA excludes .git (-dnG:.git in each project's .megaignore), so the
+# mirrors and the owner's PC clones are all there is. Plain files, not bundles: the packs dedup.
+schema = 1
+component = "app-host"
+description = "git mirrors, rig stacks (compose, .env, traefik, dnsmasq), rclone and mcp keys"
+
+[[path]]
+path = "/srv/git"
+exclude = ["*.lock", "gc.log"]
+
+[[path]]
+path = "/opt/stacks/dnsmasq"
+exclude = ["*.bak*"]
+[[path]]
+path = "/opt/stacks/traefik"
+exclude = ["*.bak*"]
+class = "secret"                        # certs/ holds the private key
+[[path]]
+path = "/opt/stacks/proxmox-mcp-http"
+exclude = ["*.bak*"]
+class = "secret"
+[[path]]
+path = "/opt/stacks/server-mcp"
+exclude = ["*.bak*", "__pycache__", "*.py", "Dockerfile", ".env.example"]
+class = "secret"
+[[path]]
+path = "/opt/stacks/rclone"
+exclude = ["*.bak*", "data"]
+class = "secret"                        # .env holds the MEGA account password; sealed in the repository, never in clear on MEGA
+[[path]]
+path = "/opt/stacks/serverkit/.env"
+class = "secret"
+[[path]]
+path = "/opt/stacks/serverkit/compose.yaml"
+[[path]]
+path = "/root/.config/rclone"
+class = "secret"
+[[path]]
+path = "/root/.ssh/authorized_keys"
+class = "secret"
+[[path]]
+path = "/etc/systemd/system"
+exclude = ["*.bak*", "*.new"]
+[[path]]
+path = "/etc/rig-notify.conf"
+[[path]]
+path = "/etc/netplan"
+exclude = ["*.bak*"]
+
+[[ignore]]
+path = "/root/.megaCmd"
+reason = "a full MEGA-account credential: `mega-login` is a manual restore step (not backed up on purpose)"
+[[ignore]]
+path = "/opt/stacks/serverkit/data"
+reason = "serverkit.db, 1.1 GB sqlite: the owner has not classified it; add a dump entry if it is state"
+[[ignore]]
+path = "/opt/stacks/kontrl"
+reason = "user project stack: see user-kontrl.toml.example"
+[[ignore]]
+path = "/opt/stacks/vicus"
+reason = "user project stack: see user-kontrl.toml.example"
+[[ignore]]
+path = "/opt/stacks/lampac"
+reason = "20 MB, rebuilt"
+[[ignore]]
+path = "/opt/data"
+reason = "the MEGA sync root and project sources: git or MEGA hold them"
+[[ignore]]
+path = "/var/lib/docker"
+reason = "images and volumes of the user stacks"
+[[ignore]]
+path = "/var/lib/rig-cache"
+reason = "test cache"
+[[ignore]]
+path = "/var/lib/rig-slots"
+reason = "test slots"
+[[ignore]]
+path = "/var/lib/rig-backup"
+reason = "this tool's own staging, cache and records"
+[[ignore]]
+path = "/var/lib/sk-e2e"
+reason = "end-to-end test state"
+[[ignore]]
+path = "/var/lib/sk-mem"
+reason = "memory sampler output"
+[[ignore]]
+path = "/var/lib/mega-revert-watch"
+reason = "watcher state, regenerates"
+[[ignore]]
+path = "/var/lib/shared-perms-guard.stamp"
+reason = "a timestamp"
+
+[restore]
+note = [
+  "git mirrors come from this snapshot, NOT from MEGA. After restoring, run `mega-login` by hand (the MEGA session is not backed up).",
+]

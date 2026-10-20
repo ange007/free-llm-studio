@@ -1,0 +1,8 @@
+[Unit]
+Description=Take down temporary sk-run stacks (new-app --for=) whose lifetime has passed
+
+[Service]
+Type=oneshot
+# sk-run is a forced command and reads its request from here, exactly as over ssh.
+Environment=SSH_ORIGINAL_COMMAND=expire
+ExecStart=/usr/local/bin/sk-run

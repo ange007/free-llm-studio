@@ -1,0 +1,731 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Open a room when the rig could be working and nothing is - inside the guards that already exist.
+
+Why this exists. Every dispatch this rig has ever made was made by a person or by a script a person ran.
+That is how it came to sit idle for five days - 2026-09-16 19:53:44 UTC, the last event in
+`/var/lib/review-server/actions.log`, was the third failed dispatch in four minutes; the operator stopped,
+and nothing ever tried again. Every service stayed green through all five days, and the background
+watchdogs kept spending: ~450 gateway calls a day, 9.6M tokens over the week, zero commits.
+`rig-idle-alarm` was the first half of the answer (say so when the rig goes quiet); this is the second
+(start the work), and the owner chose it over a button and over leaving it alone.
+
+What it deliberately does NOT do. It does not open a conversation itself, does not touch a worktree, does
+not merge, does not delete a room, and does not decide anything the dispatch endpoint already decides. It
+POSTs `{"action": "dispatch", ...}` to the panel's `/api/dash/task` exactly as the panel's own button
+does, so `room_preflight`, the one-room-per-project rule, the lane pause and the origin check all still
+run on the far side and can still refuse. This file is the trigger, not a second copy of the safety.
+
+Which way it fails. Every unknown is a refusal. It cannot read the usage snapshot, the snapshot is stale,
+the rooms list will not answer, the task file will not parse, the audit file is broken - each of those
+ends the run without a dispatch and prints the reason in one line. The cost of a refusal is one missed
+cycle (the next is 20 minutes away); the cost of acting on an unknown is a room burning an allowance
+nothing could confirm was there. That is the same direction `budget_gate.py` chose on the gateway, for
+the same reason.
+
+The switch. The settings registry's `dispatch.mode` (`rigcore.common.settings`; the owner sets it on /settings, the
+rig-ops MCP writes it through the panel) is one word: `off`, `dry` or `on`. **A missing or invalid value means
+`dry`** - a fresh install, a typo and a half-written file all land in the state where this thing watches and says
+what it would do, and nothing else. It is read at the top of every run, so a change takes effect at the next tick
+with no reload; `systemctl disable --now rig-autodispatch.timer`
+is the harder off switch and is honoured by not running at all.
+
+Budget, from a host that cannot ask. `budget_gate.gate()` lives on the gateway (192.168.1.162) and reads
+`model-daily-cap --remaining-json`, which needs the gateway's Postgres and its master key - neither leaves
+that host, and this host has no ssh to it on purpose (`rig-api` is the gateway's only inbound surface, one
+route, owner decision 2026-09-14). So this reads the same numbers from the copy that is already carried
+here: `litellm-usage-push` writes the gateway's own `model-usage-json` snapshot into the mirror every 15
+minutes, and the panel's `/api/dash/usage` serves it. `version` is checked and a wrong one refuses
+(docs/contract.md), the age is checked and a stale snapshot refuses, and the rule is about the lane's own links: at least one
+that the gateway does not hold or call spent until later than a request waits (`cooldowns.holds`, from `quota_gate`: every 429
+held for as long as the provider said). A declared day capacity is not compared: it was a guess, and on 2026-10-04 it stopped
+the rig for twelve hours.
+
+One dispatch per run, at most. Not a loop that fills every free lane: if the endpoint refuses, the reason
+usually applies to the next candidate too, and three refusals in four minutes is precisely the shape of
+the incident that started all this.
+
+What happens after a room left the task file alone is decided by WHY it ended, not by a clock (docs/research/2026-10-15-retry-by-cause-not-by-timer.md).
+`room-outcome-audit` reads what the room left (`rigcore.common.cause`); `judge_task()` holds a task only while that cannot be read (`unknown`), and
+`parked.owner_hold` holds the owner's turns: a park, a cap (rooms that left nothing, rooms per file version, rooms per task per day), a ladder that ended.
+An `empty` room is retried once on the next rung (`cause_step`), never by a timer. The owner's levers are an edit of what the room is briefed with (a brief
+hash no rig writer registered, `rigcore.common.editsig`) and a `cleared_on:` line in the task file's front matter, used ONCE (the first tick that sees its
+value dates it). Every run also prints how big the eligible pool is and what is holding the rest of it back
+(held / audit-excluded / other), which is the count that filed task asked for and this never had before.
+
+What throttled it and what bounds it now, owner decision 2026-09-27. Tasks on this rig can be tiny and
+number in the tens or hundreds; a fixed `MAX_PER_DAY` of 4 and a fixed 45-minute `MIN_GAP_MIN` between
+dispatches were never a safety limit on a runaway, they were a brake on real work, now that `rooms.max_running`,
+the project lock and TASK_COOLOFF_H already bound one axis of it. `MAX_PER_DAY` is now 200 - an absurdity
+ceiling, not a throttle - and `MIN_GAP_MIN` is 0 - no gap between dispatches by anybody. What replaces the
+cap for the thing it was actually defending against - a scheduler that keeps opening rooms that produce
+nothing - is the failure breaker: if the last 3 rooms *this scheduler* dispatched all ended badly (`error`,
+or `finished` with 0 commits on the branch, or under `FAILURE_MIN_CALLS` calls with no commit), it refuses
+every further dispatch, tells a person once, and stays tripped until a person clears it - a state-file
+reset, or `dispatch.mode` going off then on. The one gap still enforced on this scheduler
+itself is `FAILURE_RETRY_COOLOFF_MIN` (10 minutes): after a refused or failed attempt, not after a good
+one, so a failure cannot loop every tick - which now runs every 3 minutes rather than every 20 (measured
+cost per run: local reads and one local canvas/panel call each, 0-35s wall time across a day of real
+ticks, no call to the gateway host at all). Same date: `BUSY_STATES` gained `waiting_for_confirmation` -
+measured the same day, room 61d5eee1 sat in that execution_status after its own security analyzer flagged
+a risky command, and neither BUSY_STATES nor TROUBLED_STATES held its project lock while it waited on a
+person. It is not in `LANE_STATES`, so it still never counts as a running lane.
+"""
+import io
+import json
+import os
+import signal
+import subprocess  # noqa: F401  - the tests patch `subprocess.run` through this module (`mod.subprocess`)
+import sys
+import time
+
+# The project limit is not decided here: how many places a project's rooms hold, and whether one more fits, is
+# rigcore.common.places - the one rule review-server's dispatch guard and the bridge's fix rounds obey too - and
+# rigcore.common.settings, the one owner of the switch, the room limit and each project's own settings. Not
+# optional: a scheduler with its own count is what let a fifth room into a project limited to one. *Appended*
+# (and imported before the insert below), so a checkout's own rigcore - the tests' - still wins over the install.
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")
+import rigcore.common.dispatchnudge as _dispatchnudge  # noqa: E402  - `take_nudge_note`: why this pass runs now (a room ended, a merge landed)
+import rigcore.common.parked as _parked  # noqa: E402
+import rigcore.common.places as _places  # noqa: E402
+import rigcore.common.settings as _settings  # noqa: E402
+import rigcore.common.stale as _stale  # noqa: E402
+import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
+import rigcore.admission as _admission  # noqa: E402  - `task_hold_why`: the one "no further room on this task" sentence
+import rigcore.git as _rigcore_git  # noqa: E402,F401  - registers the task-done probe `admission.fix_round_startable` asks
+
+sys.path.insert(0, "/usr/local/lib/free-llm")
+
+# What this script decides with lives in `rigcore.dispatcher.*` (design: docs/research/2026-10-18-autodispatch-slim-map.md). A name that has not moved
+# yet is reached from there as `_legacy_dispatcher.<name>`; a name that moved comes back below by `import *`, so `ad.<name>` still resolves and a
+# test's `monkeypatch.setattr(ad, name, stub)` reaches the module that owns it (`install`). The re-export block under `bind` is
+# `rig/rigcore-move`'s; the constants and functions below it read what the block imports.
+from rigcore import _legacy_dispatcher  # noqa: E402
+_legacy_dispatcher.bind(globals())
+
+# >>> rigcore re-exports (rig/rigcore-move; design section 4.1) >>>
+from rigcore.dispatcher.picking import *  # noqa: F401,F403
+from rigcore.dispatcher.scouting import *  # noqa: F401,F403
+from rigcore.dispatcher.eligibility import *  # noqa: F401,F403
+from rigcore.dispatcher.rooms import *  # noqa: F401,F403
+from rigcore.dispatcher.taskstate import *  # noqa: F401,F403
+from rigcore.dispatcher.branches import *  # noqa: F401,F403
+from rigcore.dispatcher.laneread import *  # noqa: F401,F403
+from rigcore.dispatcher.panelio import *  # noqa: F401,F403
+from rigcore.dispatcher.explain import *  # noqa: F401,F403
+from rigcore.dispatcher.knobs import *  # noqa: F401,F403
+from rigcore.dispatcher.optional import *  # noqa: F401,F403
+# <<< rigcore re-exports <<<
+_legacy_dispatcher.install(sys.modules[__name__])      # after the block: it holds the module objects the names above came from
+
+PANEL_TOKEN_FILE = os.path.join(PANEL_STATE, "panel-token")
+
+# Which provider an endpoint or a prefix is: `provider_map`, read from the registry the mirror carries (the repo's own, beside the router
+# config), installed in /usr/local/lib/free-llm next to this host's other shared modules. `rigcore.dispatcher.laneread` asks it which service
+# serves each deployment of a lane.
+_MIRROR_REGISTRY = os.path.join(os.path.dirname(ROUTER_CONFIG), "providers-registry.json")
+if os.path.isfile(_MIRROR_REGISTRY):
+    os.environ.setdefault("LITELLM_REGISTRY", _MIRROR_REGISTRY)
+for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm"):    # provider_map is a core file: not beside this script in a checkout
+    if os.path.isfile(os.path.join(_base, "provider_map.py")):
+        sys.path.insert(0, _base)
+        break
+import provider_map  # noqa: E402,F401  - read by rigcore.dispatcher.laneread as `_legacy_dispatcher.provider_map`
+
+STATE_DIR = os.environ.get("AUTODISPATCH_STATE", "/var/lib/rig-autodispatch")
+STATE = os.path.join(STATE_DIR, "state.json")
+# The last decision as JSON, for the panel's Now page (`/api/now`, rigcore.panel.now): what was decided, in the
+# rig's own words, and the pool behind it. Overwritten each tick; a manual --dry-run does not touch it.
+LAST = os.path.join(STATE_DIR, "last.json")
+
+# `BUSY_STATES` (rigcore.dispatcher.knobs) answers "does a room hold its project" - it does not answer "does a
+# room spend one of the `rooms.max_running` lanes", and until 2026-09-26 one tuple was made to answer both.
+# Measured 2026-09-24 through 2026-09-26: every tick refused with "every lane this may use is taken (4 of
+# 2)" while only one of the four rooms `BUSY_STATES` counted was actually calling a model - a pilot room
+# `running` 58 h straight (4,134 calls), a real room `paused` 22 h (a person's own decision, not a lane
+# in use), and two reviewer rooms the bridge had created `idle` and never started (0 calls, ~49 h). An
+# `idle` room has made its request and is waiting on a person or another room; a `paused` one was told to
+# stop. Neither is on a model right now, and `LANE_STATES` says so.
+LANE_STATES = ("running",)
+
+
+def write_last(rc):
+    """Write `_LAST` beside the journal; a failure here is never the tick's failure."""
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        if "pool" not in _LAST:                 # a tick that refused before reading the pool keeps the last one
+            try:
+                with io.open(LAST, encoding="utf-8") as fh:
+                    old = json.load(fh)
+                _LAST.update({k: old[k] for k in ("pool", "eligible", "held") if k in old}, pool_from=old.get("pool_from") or old.get("at"))
+            except (OSError, ValueError):
+                pass
+        tmp = LAST + ".tmp"
+        with io.open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(dict(_LAST, at=time.time(), rc=rc), fh, ensure_ascii=False, sort_keys=True)
+        os.replace(tmp, LAST)
+    except OSError:
+        pass
+
+
+def mode():
+    """`off`, `dry` or `on`: the registry's `dispatch.mode`. Anything unreadable, invalid or absent is `dry` - see the
+    module docstring."""
+    word = _settings.get("dispatch.mode")
+    return word, "settings: dispatch.mode = %s" % word
+
+
+def read_state():
+    try:
+        with io.open(STATE, encoding="utf-8") as fh:
+            got = json.load(fh)
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(state):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = STATE + ".tmp"
+    with io.open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(state, fh, ensure_ascii=False, indent=1, sort_keys=True)
+    os.replace(tmp, STATE)
+
+
+def panel_token():
+    """The token's *value* never leaves this function. Absence is reported by returning "" - the caller
+    prints the length only, never the token."""
+    try:
+        with io.open(PANEL_TOKEN_FILE, encoding="utf-8", errors="replace") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def run(force_dry):
+    _RUN_READ.clear()
+    # A pass the panel started on an event (a room ended, a merge landed, a room was deleted, requeued or abandoned) leaves its reason; saying it
+    # first, and consuming it even when the switch is off, keeps the journal honest about why this pass is not on the timer's clock.
+    # It changes nothing below: every gate this tick has applies to a nudged pass exactly as to a timed one.
+    why_now = "" if force_dry else _dispatchnudge.take_nudge_note(STATE_DIR)       # a manual --dry-run must not eat the reason of a pending pass
+    if why_now:
+        say_line(why_now)
+    if rig_onbase is not None:
+        rig_onbase.limit_suite_runs(1)       # one base SUITE run a tick: the unit's TimeoutStartSec is 420 s
+    state = read_state()
+    state.setdefault("told", {})
+    state.setdefault("project_backoff", {})
+    state.setdefault("dispatched", [])
+    state.setdefault("breaker", {})
+    state.pop("audit_expiry", None)                      # the 72 h audit timer is gone (retry by cause): its count goes with it
+    # a-reset-breaker-re-trips-on-the-same-rooms: the documented manual reset (dropping "breaker")
+    # is seen as "no breaker now, but breaker_seen names a trip that was never floored".
+    seen_trip = float(state.get("breaker_seen") or 0)
+    if seen_trip and not state["breaker"].get("tripped") and seen_trip > float(state.get("breaker_floor") or 0):
+        state["breaker_floor"] = time.time()
+        say_line("breaker: cleared by hand since the last run - judging only rooms dispatched from now on")
+    # rig-autodispatch-2026-09-27-a-refused-dispatch-should-not-hold-back-a-task-nothing-was-wrong-with:
+    # the old flat `state["refused"]`/`state["project_cooloff"]` dicts are gone, replaced by
+    # `state["project_backoff"]` above - drop any left over from before this change so a stale flat
+    # cool-off never outlives the code that wrote it.
+    state.pop("refused", None)
+    state.pop("project_cooloff", None)
+
+    file_mode, why_mode = mode()
+    # item 3's other clearing path: "autodispatch_mode off -> on". Tracked off the literal word in
+    # `dispatch.mode`, not off `chosen` below, so a --dry-run test never counts as the
+    # transition and a real off-tick still remembers "off" for the tick that follows it.
+    prev_file_mode = str(state.get("last_mode") or "")
+    state["last_mode"] = file_mode
+    if file_mode == "on" and prev_file_mode == "off" and state["breaker"].get("tripped"):
+        say_line("breaker: dispatch.mode went off -> on; clearing the tripped failure breaker")
+        state["breaker"] = {}
+        state["breaker_floor"] = time.time()
+        (state.get("told") or {}).pop("breaker", None)
+
+    chosen = file_mode
+    if force_dry and chosen == "on":
+        chosen, why_mode = "dry", why_mode + ", overridden by --dry-run"
+    _DRY["on"] = chosen != "on"                         # a dry run writes no state: no park, no brief-hash baseline, no first-seen date
+    say_line("mode: %s (%s)" % (chosen, why_mode))
+    if chosen == "off":
+        say_line("refusing: the switch is off. Nothing else was read.")
+        write_state(state)                          # remember last_mode="off" for the next off->on check
+        return 0
+
+    if state["breaker"].get("tripped"):
+        # rig-host-2026-09-28-a-gateway-restart-kills-the-rooms-it-was-serving: a tripped breaker never
+        # asked again whether the streak that tripped it still holds. Two of the three rooms that tripped
+        # it that day were infra-classified, not project failures, and one of them was resumed (by hand,
+        # or by canvas-lane-follow's own auto-resume) minutes later - but the breaker stayed tripped for
+        # a day and a half because nothing ever re-read it. Re-judge the same 3 rooms with the same rules
+        # every tick while tripped, and only keep refusing while they are still all bad; a manual reset
+        # (dropping "breaker" from the state file, or the conf file off-then-on above) still works exactly
+        # as before.
+        try:
+            rooms_recheck = panel_get("/api/dash/rooms")
+        except Exception as error:                                 # noqa: BLE001
+            say_line("refusing: the failure breaker is tripped (since %s) and the panel would not list rooms "
+                "to re-check it (%s)"
+                % (time.strftime("%Y-%m-%d %H:%M", time.gmtime(state["breaker"].get("at") or 0)),
+                   str(error)[:120]))
+            write_state(state)
+            return 0
+        rooms_by_cid_recheck = {str(r.get("cid") or ""): r for r in (rooms_recheck.get("rows") or [])
+                                if r.get("cid")}
+        still = scheduler_failure_streak(state["dispatched"], rooms_by_cid_recheck)
+        if streak_all_bad(still):
+            say_line("refusing: the failure breaker is tripped (since %s) - the last 3 rooms this scheduler "
+                "dispatched all still ended badly: %s. Clear it with a documented state-file reset (drop "
+                "the \"breaker\" key in %s) or by switching dispatch.mode off then on."
+                % (time.strftime("%Y-%m-%d %H:%M", time.gmtime(state["breaker"].get("at") or 0)),
+                   "; ".join(state["breaker"].get("rooms") or []), STATE))
+            write_state(state)
+            return 0
+        named_now = ["%s/%s (%s: %s)" % (project, task or cid[:8], cid[:8], why)
+                    for cid, project, task, _bad, why in still] or ["fewer than 3 rooms judged now"]
+        say_line("breaker: re-checked and the streak that tripped it no longer is all bad (%s) - clearing it"
+            % "; ".join(named_now))
+        state["breaker"] = {}
+        state["breaker_floor"] = time.time()
+        (state.get("told") or {}).pop("breaker", None)
+        tell("*rig-autodispatch: the failure breaker cleared itself.*\nThe streak that tripped it no "
+             "longer is all bad: %s. Dispatch can resume." % "; ".join(named_now),
+             kind="breaker-cleared", state=state, category="rooms", every_h=1)
+        write_state(state)
+
+    # No quiet hours here on purpose (owner decision, 2026-09-21): a room working at night disturbs
+    # nobody, so this scheduler is free to dispatch at any hour, subject to every guard below. What
+    # needed quiet hours was never the work, it was a person's phone lighting up at 03:00 - that gate
+    # now lives in `rig-notify` itself, which queues and digests instead of dropping.
+    now = time.gmtime()
+    today = time.strftime("%Y-%m-%d", now)
+    mine_today = [d for d in state["dispatched"] if str(d.get("day")) == today]
+    if len(mine_today) >= MAX_PER_DAY:
+        say_line("refusing: already opened %d room(s) today (cap %d): %s"
+            % (len(mine_today), MAX_PER_DAY, ", ".join(d.get("task", "?") for d in mine_today)))
+        return 0
+
+    gap = last_dispatch_age_min()
+    if gap is not None and gap < MIN_GAP_MIN:
+        say_line("refusing: something was dispatched %.0f min ago, the gap is %.0f min" % (gap, MIN_GAP_MIN))
+        return 0
+    # The rig's own log is the first answer, but it only records what reached the dispatch handler: a POST
+    # the panel rejects at the door (a wrong token, a panel that is up but not serving) never appears
+    # there at all, and without this the scheduler would re-try it every single tick. Its own attempts are
+    # therefore counted too - but only while the *last* one failed (see FAILURE_RETRY_COOLOFF_MIN above
+    # and the state.pop() at a successful dispatch, below): a success needs no cool-off of its own now
+    # that MIN_GAP_MIN is 0.
+    mine = (time.time() - float(state.get("last_attempt") or 0)) / 60.0
+    if state.get("last_attempt") and mine < FAILURE_RETRY_COOLOFF_MIN:
+        say_line("refusing: this scheduler's last attempt failed %.0f min ago, the failure cool-off is %.0f min"
+            % (mine, FAILURE_RETRY_COOLOFF_MIN))
+        return 0
+    say_line("last dispatch on this rig: %s" % ("never recorded" if gap is None else "%.0f min ago" % gap))
+
+    paused, why_paused = lane_paused()
+    if paused:
+        say_line("refusing: %s" % why_paused)
+        return 0
+
+    # Which lane the room would run on, before asking whether that lane can pay for it. See
+    # dispatch_lane(): this is a property of the host (the canvas's active agent profile), not of the
+    # task, so it is knowable here and the same for every candidate below.
+    lane, why_lane = dispatch_lane()
+    if not lane:
+        say_line("refusing: %s" % why_lane)
+        tell("rig-autodispatch is not opening rooms: %s" % why_lane,
+             kind="lane", state=state, every_h=12)
+        write_state(state)
+        return 0
+    links, why_chain = lane_chain(lane)
+    if not links:
+        say_line("refusing: %s" % why_chain)
+        tell("rig-autodispatch is not opening rooms: %s" % why_chain,
+             kind="lane", state=state, every_h=12)
+        write_state(state)
+        return 0
+    say_line("lane: %s - %s (%s)" % (lane, why_lane, why_chain))
+
+    fine, line = budget_ok(lane, links)
+    say_line(line if fine else "refusing: %s" % line)
+    if not fine:
+        tell("rig-autodispatch is not opening rooms: %s" % line, kind="budget", state=state, every_h=12)
+        write_state(state)
+        return 0
+
+    audit = audit_verdicts()
+    if audit is None:
+        say_line("refusing: %s cannot be read - the record of which tasks already failed is the one thing "
+            "this must not guess at" % ROOM_AUDIT)
+        tell("rig-autodispatch is not opening rooms: %s is unreadable, so it cannot tell which tasks "
+             "already failed." % ROOM_AUDIT, urgent=True, kind="audit", state=state, every_h=12)
+        write_state(state)
+        return 0
+
+    try:
+        rooms = panel_get("/api/dash/rooms")
+    except Exception as error:                                         # noqa: BLE001
+        say_line("refusing: the panel would not list the rooms (%s)" % str(error)[:140])
+        return 0
+    rooms_by_cid = {str(room.get("cid") or ""): room for room in (rooms.get("rows") or [])
+                    if room.get("cid")}
+    # Project lock (item 1): a room in any BUSY_STATES or TROUBLED_STATES still holds its project, for a
+    # machine, exactly as the dispatch endpoint enforces it. rig-autodispatch-2026-09-27-a-project-can-
+    # run-rooms-in-parallel: `busy_projects` is no longer one cid per project - it is every room holding
+    # it, each with its own branch, so project_usable()/judge_task() can count against a project's own
+    # limit and check each candidate task's evidence paths against what these branches already change.
+    busy_projects, troubled_projects, released_pauses, released_errors = project_locks(rooms.get("rows") or [])
+    # A fix round of an existing room outranks a new room of another task: a review that asked for changes keeps its place
+    # (rigcore.common.parked.FIX_HOLD_S) until the bridge's round goes out, so the place is not filled between verdict and round.
+    waiting_rows = run_read("rows")
+    for project in {p for r in waiting_rows for p in (r.get("projects") or [r.get("project")]) if p}:
+        placed = {h.get("task") for h in busy_projects.get(project, [])}
+        for r in _parked.awaiting_fix_round(waiting_rows, project):
+            if _admission.room_holds_nothing_why(r, None, project, str(r.get("task") or ""), os.path.join(_records.worktree_here(r.get("worktree")), project.split("/")[-1]) if r.get("worktree") else "",
+                                                 PROJECTS_ROOT):
+                continue            # a finished room on a task in done/ (or closed, or tree gone) awaits no round that can hold the project
+            if str(r.get("task") or "") not in placed:
+                placed.add(str(r.get("task") or ""))
+                busy_projects.setdefault(project, []).append({"cid": str(r["_cid"])[:8], "branch": str(r.get("branch") or ""),
+                    "workdir": "", "task": str(r.get("task") or "")})
+
+    if released_errors:
+        say_line("errored rooms not holding their project (nothing can resume them, or %.0f h passed; each is a card on the panel): %s"
+            % (_stale.ERROR_HOLD_H, ", ".join(released_errors)))
+    if released_pauses:
+        say_line("paused rooms not holding their project (handed over, or no agent step for %.0f min, an heir %.0f): %s"
+            % (_places.HOLD_SILENT_MIN, min(_places.HOLD_SILENT_MIN, _places.HEIR_HOLD_H * 60), ", ".join(released_pauses)))
+        # rig-host-2026-09-29-the-notice-feed-repeats-itself: `kind` names the *situation*
+        # ("released_pauses"), not the varying list of rooms it happens to name this run - the list
+        # itself already differs release to release and used to be folded into the key, so `every_h`
+        # below compared against a different key almost every time and never actually held for 24 h
+        # (measured: 22 of these in 24 h, i.e. on almost every 20-minute dispatch pass).
+        tell("rig-autodispatch: paused rooms no longer hold their project (handed over, or no agent step for "
+             "%.0f min): %s. A re-dispatch of their task continues their branch." % (_places.HOLD_SILENT_MIN,
+             ", ".join(released_pauses)), kind="released_pauses",
+             state=state, every_h=24, category="rooms")
+
+    # Fleet cap (item 2): only a room actually spending one of the `rooms.max_running` lanes counts here - see
+    # LANE_STATES and stuck_still_calling(). Stale/runaway rooms (item 3) are read off the same pass,
+    # since every row needed for it is already in hand.
+    stuck_watch = state.setdefault("stuck_watch", {})
+    seen_cids, stale, lane_rows = set(), [], []
+    for room in (rooms.get("rows") or []):
+        cid = str(room.get("cid") or "")
+        if not cid:
+            continue
+        seen_cids.add(cid)
+        status = str(room.get("status") or "")
+        project = str(room.get("project") or "") or "(no project - a reviewer room)"
+        using_lane, lane_why = False, ""
+        if status in LANE_STATES:
+            using_lane, lane_why = True, status
+        elif status == "stuck":
+            using_lane, lane_why = stuck_still_calling(
+                cid, int(room.get("calls") or 0), str(room.get("updated") or ""), stuck_watch)
+        lane_rows.append({"cid": cid, "lane": using_lane, "why": lane_why, "project": project,
+                          "reviewer": bool(room.get("review_of")) or str(room.get("kind") or "") == "review"})
+        flagged, why_stale = stale_room(room)
+        if flagged:
+            stale.append((cid, project, why_stale))
+    # A cid that has left the rooms list has nothing left to watch - without this, stuck_watch would grow
+    # forever and could never re-arm for a *different* room that later reuses... nothing, cids do not
+    # repeat, but a state file that only grows is still a leak worth not having.
+    for cid in list(stuck_watch):
+        if cid not in seen_cids:
+            stuck_watch.pop(cid, None)
+
+    max_active, count_reviewers = _settings.get("rooms.max_running"), _settings.get("rooms.count_reviewers")
+    counted = _places.lanes_of(lane_rows, count_reviewers)          # the one count `places.admit` compares with the limit
+    active = len(counted)
+    lane_named = ["%s on %s (%s)" % (r["cid"][:8], r["project"], r["why"]) for r in counted]
+    _LAST.update(active=active, max_active=max_active)
+    say_line("lanes in use: %d of %d%s" % (
+        active, max_active, (" (%s)" % ", ".join(lane_named)) if lane_named else ""))
+    locked_summary = ["%s on %s" % (",".join(entry["cid"] for entry in rlist), project)
+                      for project, rlist in sorted(busy_projects.items())]
+    locked_summary += ["%s on %s" % (hold["cid"], project) for project, hold in troubled_projects.items()
+                       if project not in busy_projects]
+    say_line("projects locked or limited: %s" % (", ".join(locked_summary) or "none"))
+    if troubled_projects:
+        say_line("rooms left in error: %s" % ", ".join("%s on %s" % (hold["cid"], project)
+                                                  for project, hold in troubled_projects.items()))
+    for cid, project, why in stale:
+        say_line("stale: %s on %s - %s" % (cid[:8], project, why))
+        tell("rig-autodispatch/1: room %s on %s looks stale - %s. Not stopped or deleted; this is a "
+             "report, not an action." % (cid[:8], project, why),
+             kind="stale-%s" % cid, state=state, category="rooms", every_h=24 * 365, room=cid)
+    # item 3: has the last 3 rooms this scheduler itself dispatched all ended badly. Evaluated here, not
+    # earlier, because this is the first point in the run that has `rooms_by_cid` - everything it reads
+    # (the rows, state["dispatched"]) was already being fetched or held for other reasons; the one new
+    # cost is commits_ahead()'s git call, and only for up to 3 rooms, only while the breaker is not
+    # already tripped (see the cheap early return near the top of run() once it is).
+    judged = scheduler_failure_streak(state["dispatched"], rooms_by_cid,
+                                      float(state.get("breaker_floor") or 0))
+    if streak_all_bad(judged):
+        named = ["%s/%s (%s: %s)" % (project, task or cid[:8], cid[:8], why)
+                for cid, project, task, _bad, why in judged]
+        say_line("")
+        say_line("refusing: the failure breaker trips here - the last 3 rooms this scheduler dispatched all "
+            "ended badly: %s" % "; ".join(named))
+        state["breaker"] = {"tripped": True, "at": time.time(), "rooms": named}
+        state["breaker_seen"] = state["breaker"]["at"]
+        write_state(state)
+        tell("*rig-autodispatch: the failure breaker has tripped.*\n"
+             "The last 3 rooms this scheduler dispatched all ended badly - %s.\n"
+             "It will not dispatch again until a person clears it: drop the \"breaker\" key from %s "
+             "(a documented reset), or switch dispatch.mode off then on." % ("; ".join(named), STATE),
+             urgent=True, kind="breaker", state=state, category="rooms", every_h=24 * 365 * 10)
+        write_state(state)
+        return 0
+
+    # Checked, not acted on, until after the pool is reported below (rig-autodispatch-2026-09-21): the old
+    # code refused right here, which meant the one thing docs/TASKS/proposed/rig-autodispatch-2026-09-21-
+    # the-eligible-pool-only-ever-shrinks.md asked for - a count of what the scheduler can actually still
+    # pick - never printed on the busy tick this rig spends most of its time on (two reviewer rooms is the
+    # normal state, not the exception). Every read below this point was already being paid for on every
+    # *other* tick, so doing it here too is the "cheap" the filed task asked for, not a new cost.
+    # Finishing reviewed work beats starting new work (2026-10-10: 30 fix rounds skipped for full lanes while this kept
+    # filling every lane that freed): the lanes still free are kept for the fix rounds waiting, named in the refusal.
+    # A room that stopped on a transient LLM error is waited for the same way (rigcore.common.stale.transient_waiting): 2026-10-13,
+    # 196 resumes refused in 48 h for full lanes, a timed-out room's next action a median 59 min later. When a lane is free the
+    # first of them is resumed here, before any new dispatch; otherwise it is named in `waiting` like a fix round.
+    resumed = state.setdefault("transient_resumes", {})
+    for cid in list(resumed):
+        resumed[cid] = [t for t in resumed[cid] if time.time() - t < _stale.TRANSIENT_FIRST_MIN * 60]
+        if not resumed[cid]:
+            del resumed[cid]
+    transient = _stale.transient_waiting(rooms.get("rows") or [], resumed)
+    # a room whose project has no place for it cannot be resumed (the endpoint refuses it) and keeps no lane: the same test as a fix round's
+    transient = rounds_that_may_start(transient, {}, busy_projects)
+    if transient and active < max_active and chosen == "on":
+        first = transient[0]
+        ok, answer, _status = panel_run(first["cid"], panel_token())
+        say_line("transient error: %s %s" % (first["cid"][:8], "resumed ahead of any new room" if ok else "not resumed: %s" % str(answer)[:120]))
+        resumed.setdefault(first["cid"], []).append(time.time())
+        if ok:
+            lane_rows.append({"cid": first["cid"], "lane": True, "why": "resumed", "project": (first["projects"] or [""])[0],
+                              "reviewer": False})
+            transient = transient[1:]
+    ahead = _parked.waiting_rounds(waiting_rows)
+    ahead += [w for w in transient if w["cid"] not in {r["cid"] for r in ahead}]
+    # a waiting room that is stuck, errored or paused with no agent step past the hold limit cannot use the lane (`places.stale`)
+    ahead = _places.still_waited_for(ahead, rooms_by_cid, lambda cid: _records.peek_goal(cid, GOAL_DIR))
+    # a round whose task may get no further room (done, blocked, parked: `admission.task_hold_why`, the predicate its start asks)
+    # is refused at start, so the lane held for it is held for nothing
+    ahead = rounds_that_may_start(ahead, busy=busy_projects)
+    fix_refusal = _places.admit(lane_rows, [], "", {}, max_active, count_reviewers, waiting=ahead)
+    fleet_full = bool(fix_refusal)
+
+    try:
+        tasks = panel_get("/api/dash/tasks")
+    except Exception as error:                                         # noqa: BLE001
+        say_line("refusing: the panel would not list the tasks (%s)" % str(error)[:140])
+        return 0
+
+    recent = recently_dispatched_tasks(max(TASK_COOLOFF_H, TASK_COOLOFF_PARTIAL_H))
+    policy = _settings.projects()
+    candidates, refused, held_by = [], [], {}
+    total_open = 0
+    tally = {"held": 0, "audit": 0, "other": 0}
+    for project in sorted(tasks):
+        rows = (tasks[project] or {}).get("open") or []
+        if not rows:
+            continue
+        total_open += len(rows)
+        usable, why, category = project_usable(project, busy_projects, troubled_projects, state, policy)
+        if not usable:
+            refused.append("  %-28s %d task(s) skipped: %s" % (project, len(rows), why))
+            held_by.setdefault((project, why), {"project": project, "why": why[:160], "category": category,
+                                                "code": hold_code(why), "count": 0, "tasks": []})["count"] += len(rows)
+            tally[category] += len(rows)
+            continue
+        holding = busy_projects.get(project) or []
+        for row in rows:
+            row = dict(row)
+            fields, _text = front_matter(os.path.join(PROJECTS_ROOT, project, "docs", "TASKS",
+                                                      row["id"] + ".md"))
+            if chosen == "on" and hasattr(rig_split, "is_parse_park") and rig_split.is_parse_park((fields or {}).get("blocked_on")):
+                # the old splitter parked a task for ONE unreadable answer; the repairing splitter asks again
+                sha, bad = rig_split.unpark(os.path.join(PROJECTS_ROOT, project), row["id"], PROJECTS_ROOT)
+                say_line("  %s/%s: the old `wants a split by a person` mark was an unreadable answer - %s"
+                    % (project, row["id"], ("lifted (%s), the splitter asks again" % sha[:8]) if sha else "kept (%s)" % bad))
+                if sha:
+                    fields, _text = front_matter(os.path.join(PROJECTS_ROOT, project, "docs", "TASKS", row["id"] + ".md"))
+            row["source"] = (fields or {}).get("source") or ""
+            row["cleared_on"] = (fields or {}).get("cleared_on") or ""
+            ok, why, category = judge_task(project, row, audit, recent, state, holding)
+            if ok:
+                candidates.append((rank(project, row), project, row))
+            else:
+                refused.append("  %-28s %-62s %s" % (project, row["id"][:62], why))
+                group = held_by.setdefault((project, why), {"project": project, "why": why[:160], "category": category,
+                                                            "code": hold_code(why), "count": 0, "tasks": []})
+                group["count"] += 1
+                if len(group["tasks"]) < 3:
+                    group["tasks"].append(row["id"])
+                tally[category] += 1
+
+    say_line("")
+    if skip_table_due(state, refused, force=bool(force_dry)):
+        say_line("not eligible (%d):" % len(refused))
+        for line in refused:
+            say_line(line)
+    else:
+        say_line("not eligible (%d): same as the last pass, the table is printed when it changes or once an hour"
+            % len(refused))
+    say_line("")
+    # docs/TASKS/proposed/rig-autodispatch-2026-09-21-the-eligible-pool-only-ever-shrinks.md: "a count it
+    # prints each pass ... would have made this visible long before it became 10 of 32." This is that
+    # count - eligible, held (clears by itself: a room or project busy, a cool-off), excluded by an
+    # uncleared room-outcome-audit mark, and everything else.
+    _LAST.update(pool=dict(tally, open=total_open, eligible=len(candidates),
+                           projects=len([p for p in tasks if (tasks[p] or {}).get("open")])),
+                 eligible=[dict({"project": p, "task": r["id"]}, **({"check_base": "regression"} if r.get("_check_mark") == "regression" else {}))
+                           for _k, p, r in sorted(candidates, key=lambda c: c[0])[:8]],
+                 held=sorted(held_by.values(), key=lambda g: -g["count"])[:20])
+    say_line("pool: %d open task(s) across %d project(s) - %d eligible, %d held, %d excluded by an "
+        "uncleared room-outcome-audit mark, %d excluded for other reasons"
+        % (total_open, len([p for p in tasks if (tasks[p] or {}).get("open")]),
+           len(candidates), tally["held"], tally["audit"], tally["other"]))
+    say_line("")
+    if fleet_full:
+        if fix_refusal["code"] == "fix_first":
+            say_line("refusing: the free lane is kept for the fix round(s) waiting for it (%s) - finishing reviewed work comes "
+                "before a new task (%d of %d lanes in use)" % (_places.named(fix_refusal), active, max_active))
+        else:
+            say_line("refusing: every lane this may use is taken (%d of %d)" % (active, max_active))
+        write_state(state)
+        return 0
+
+    if not candidates:
+        say_line("nothing to dispatch: every open task is held, already tried, waiting on something, or asks "
+            "for a person. This is a normal answer, not a failure.")
+        write_state(state)
+        return 0
+
+    candidates.sort(key=lambda item: item[0])
+    say_line("eligible (%d), best first:" % len(candidates))
+    for _key, project, row in candidates[:8]:
+        say_line("  %-28s %-62s [p%d] %s/%s, %.1f d old%s" % (
+            project, row["id"][:62], project_priority(project), row["severity"], row.get("source") or "?", row.get("age") or 0, ""))
+    picked, refused = pick_with_lane_gate(candidates, state, chosen == "on", lane)
+    for kind, why in refused:
+        tell("rig-autodispatch is not opening rooms: %s" % why, kind=kind, state=state, every_h=12)
+    if picked is None:
+        if not refused:
+            say_line("")
+            say_line("nothing to dispatch as it is: every eligible task was just split, is waiting for its split, or "
+                "needs a person to split it. Stage 1 of a split task is a candidate on the next tick.")
+        write_state(state)
+        return 0
+    _key, project, row = picked
+    task = row["id"]
+    say_line("")
+
+    if chosen != "on":
+        say_line("DRY RUN: would dispatch %s/%s (%s, %s). Nothing was sent."
+            % (project, task, row["severity"], row.get("source") or "no source"))
+        state.setdefault("dry_last", {})
+        state["dry_last"] = {"at": time.time(), "project": project, "task": task}
+        write_state(state)
+        return 0
+
+    token = panel_token()
+    if not token:
+        say_line("refusing: no panel token at %s (this reads its length only, never its value)"
+            % PANEL_TOKEN_FILE)
+        return 0
+    say_line("dispatching %s/%s (panel token present, %d chars)" % (project, task, len(token)))
+
+    # Written before the POST, not after: an attempt that hangs, crashes this process, or is rejected at
+    # the door still has to count against the gap, or a failure that repeats becomes a failure that loops.
+    state["last_attempt"] = time.time()
+    write_state(state)
+    ok, answer, http_status = dispatch(project, task, token)
+    if not ok:
+        say_line("the endpoint refused: %s" % str(answer)[:300])
+        kind, why_kind = apply_dispatch_refusal(state, project, http_status, answer)
+        if kind != "project":
+            say_line("  not held against %s or %s/%s (%s) - retried next tick" % (project, project, task, why_kind))
+        else:
+            backed = state["project_backoff"][project]
+            say_line("  %s backs off %.0f min (step %d): %s"
+                % (project, backed["minutes"], backed["level"], why_kind))
+        write_state(state)
+        tell("rig-autodispatch could not open a room on %s/%s: %s" % (project, task, str(answer)[:300]),
+             urgent=True, kind="refused", state=state, every_h=6, task=task)
+        write_state(state)
+        return 0
+
+    cid = str(answer.get("cid") or "")
+    say_line("dispatched: room %s on %s/%s" % (cid[:8], project, task))
+    pilot_note = maybe_enable_pilot_canary(project, cid)
+    if pilot_note:
+        say_line("  %s" % pilot_note)
+    # A success needs no failure cool-off (item 2): only a refusal or an exception leaves last_attempt
+    # standing, so FAILURE_RETRY_COOLOFF_MIN never fires after a dispatch that actually worked.
+    state.pop("last_attempt", None)
+    # A fixed project is not still guilty of its last refusal - the escalating back-off resets the
+    # moment a dispatch into it actually succeeds.
+    state["project_backoff"].pop(project, None)
+    state["dispatched"].append({"day": today, "at": time.time(), "project": project, "task": task,
+                                "cid": cid})
+    state["dispatched"] = state["dispatched"][-60:]
+    write_state(state)
+    tell("rig-autodispatch opened room %s on %s/%s (%s, %s). %d of %d for today."
+         % (cid[:8], project, task, row["severity"], row.get("source") or "no source",
+            len(mine_today) + 1, MAX_PER_DAY), task=task)
+    return 0
+
+
+def main():
+    # This prints a long explanation and a person reads it through `head`, `grep -m1` or `sed -n 2p`.
+    # Python's default SIGPIPE handling turns that into a BrokenPipeError and a traceback that looks like
+    # the scheduler crashed; it did not, the reader stopped listening.
+    try:
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    except (AttributeError, ValueError):                               # not POSIX, or not the main thread
+        pass
+    if "--help" in sys.argv or "-h" in sys.argv:
+        say_line(__doc__)
+        say_line("usage: rig-autodispatch [--dry-run]    (the switch is dispatch.mode on /settings)")
+        say_line("       rig-autodispatch --measure-job <key>   (a long measurement of the base, started by a tick as rig-measure-job@<key>.service)")
+        say_line("       rig-autodispatch --scout-dry <project> <task> [--with-split]   (ask the `lead` lane to plan a task "
+            "and print the plan and its route; writes nothing)")
+        say_line("       rig-autodispatch --split-dry <project> <task>   (ask the strong lane to split a task and print "
+            "the stage files; writes nothing)")
+        return 0
+    if "--measure-job" in sys.argv:                                    # the body of rig-measure-job@<key>.service, never a tick
+        rest = [a for a in sys.argv[sys.argv.index("--measure-job") + 1:] if not a.startswith("-")]
+        if len(rest) != 1 or rig_onbase is None:
+            say_line("usage: rig-autodispatch --measure-job <key>")
+            return 2
+        say_line(rig_onbase.run_job(rest[0], MEASURE_JOBS))
+        return 0
+    if "--scout-dry" in sys.argv:
+        rest = [a for a in sys.argv[sys.argv.index("--scout-dry") + 1:] if not a.startswith("-")]
+        if len(rest) != 2:
+            say_line("usage: rig-autodispatch --scout-dry <project> <task> [--with-split]")
+            return 2
+        return scout_dry_run(rest[0], rest[1], with_split="--with-split" in sys.argv)
+    if "--split-dry" in sys.argv:
+        rest = [a for a in sys.argv[sys.argv.index("--split-dry") + 1:] if not a.startswith("-")]
+        if len(rest) != 2:
+            say_line("usage: rig-autodispatch --split-dry <project> <task>")
+            return 2
+        return split_dry_run(rest[0], rest[1])
+    try:
+        rc = run("--dry-run" in sys.argv)
+    except Exception as error:                                         # noqa: BLE001 - a surprise here
+        say_line("rig-autodispatch fell over: %r" % error)                  # must be loud, and must not
+        rc = 1                                                         # leave a half-written state
+    if "--dry-run" not in sys.argv:
+        write_last(rc)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

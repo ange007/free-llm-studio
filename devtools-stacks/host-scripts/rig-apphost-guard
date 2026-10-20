@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Start the app host VM when it is stopped, reset it when it is dead - from the hypervisor, which does not depend on it.
+
+WHY THIS EXISTS
+---------------
+rig-host-2026-09-21-the-only-tool-that-can-start-vm-105-runs-on-vm-105: VM 105 serves the NFS export every
+other guest mounts and the only management tool the sessions held (the Proxmox MCP) lives on it. When it
+stopped, nothing this rig owns could start it; a person had to open the Proxmox UI. serv1 is the one machine
+that is up in every such incident and the one that can run `qm`, and it reaches out to nothing - so the guard
+runs here, from a timer, and needs no inbound key.
+
+WHAT IT OBSERVES (every probe has a deadline; none touches the NFS mount)
+  qm status <id>                  running / stopped
+  qm agent <id> ping              the guest agent answers (the guest's kernel and userland turn)
+  HTTP GET <url>                  an app answers; ANY http status counts (a 401 is a live server). The url
+                                  is APPHOST_GUARD_URL, else http://<ipconfig0 of the VM>:8000/
+
+WHAT IT DECIDES (decide() is pure; the tests drive it with plain dicts)
+  stopped, confirmed on STOPPED_CONFIRM probes in a row   -> `qm start`
+  running, agent AND http both silent on DEAD_PROBES in a row -> `qm reset` (attempt 1 of an incident),
+      `qm stop` (attempt 2+, the stopped branch then starts it: a reset a wedged QEMU ignores is not retried)
+  running, only one of agent/http silent                  -> degraded: counted nowhere, logged. A crashed
+      agent or a stopped app is not a dead VM; resetting a VM for it would be the worse fault.
+  anything else                                           -> healthy, counters cleared
+
+WHEN IT NEVER ACTS
+  * a person holds the maintenance lock: the file MAINT_LOCK (default /run/rig-vm105-maint) exists.
+    `touch` it before any manual work on the VM, `rm` it after. A lock older than MAINT_STALE_H (default 12)
+    still blocks - it is reported once, never overridden: forgetting to remove it is a notice, not a licence.
+  * a backup or install holds the guest: `lock:` in `qm config`, a held /run/vzdump.lock, a held
+    /run/rig-update.lock (held = a non-blocking flock fails; a leftover file nobody holds is not a lock).
+  * the boot grace after its own action (BOOT_GRACE_S, default 300): the VM is allowed to come up.
+  * backoff: attempt n of an incident waits BACKOFF_BASE_S * 2**(n-1) after the previous one (default 600s,
+    capped at 4 h) and the daily cap (MAX_ACTIONS_PER_DAY, default 4 in a rolling 24 h) is a hard stop.
+  * qm itself does not answer (status "unknown"): unknown is never read as dead.
+  * mode: APPHOST_GUARD_MODE in /etc/rig.conf is `dry` unless set to `on` - a dry guard logs what it would
+    do and sends the notice as "would", so the first days can be watched before it holds a trigger.
+
+NOTICES - one `rig-notify` per incident, kind `apphost-guard-<incident-id>`, severity urgent, at the first
+action (or first would-be action). One more, kind `apphost-guard-cap-<incident-id>`, only if the daily cap
+stops an incident that is still not healthy, because that is the moment a person must come. Recovery is
+logged (journal + state), not announced.
+
+    rig-apphost-guard [--once] [--dry-run] [--state PATH]
+
+The ids come from rigguests ("apphost"); the limits are settings in /etc/rig.conf (see rig.conf.example).
+Exit 0 always except an unreadable state file or an action whose qm command failed (1), so the unit shows
+failed - rig-notify-unit-failed then speaks once per failure.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+import urllib.error
+
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm"]
+import rigguests                      # noqa: E402 - the guest ids: the environment, /etc/rig.conf, then this rig's id
+
+RIG_NOTIFY = "/usr/local/bin/rig-notify"
+SOURCE = "rig-apphost-guard"
+STATE_DEFAULT = "/var/lib/rig-apphost-guard/state.json"
+LOG_DEFAULT = "/var/log/rig-apphost-guard.log"
+VZDUMP_LOCK = "/run/vzdump.lock"
+UPDATE_LOCK = "/run/rig-update.lock"
+DAY = 86400
+
+
+def _int(name, default):
+    try:
+        value = int(rigguests.conf(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default       # a typo or a zero must not turn a limit off
+
+
+def settings():
+    return {
+        "mode": rigguests.conf("APPHOST_GUARD_MODE", "dry").lower(),
+        "maint_lock": rigguests.conf("APPHOST_GUARD_MAINT_LOCK", "/run/rig-vm105-maint"),
+        "url": rigguests.conf("APPHOST_GUARD_URL", ""),
+        "stopped_confirm": _int("APPHOST_GUARD_STOPPED_CONFIRM", 2),
+        "dead_probes": _int("APPHOST_GUARD_DEAD_PROBES", 5),
+        "boot_grace_s": _int("APPHOST_GUARD_BOOT_GRACE_S", 300),
+        "backoff_base_s": _int("APPHOST_GUARD_BACKOFF_BASE_S", 600),
+        "backoff_max_s": _int("APPHOST_GUARD_BACKOFF_MAX_S", 4 * 3600),
+        "max_per_day": _int("APPHOST_GUARD_MAX_PER_DAY", 4),
+        "maint_stale_h": _int("APPHOST_GUARD_MAINT_STALE_H", 12),
+    }
+
+
+# --------------------------------------------------------------------------------------------- decision
+
+def new_state():
+    return {"v": 1, "stopped_seen": 0, "dead_seen": 0, "incident": None, "attempts": 0,
+            "last_action_at": 0, "actions": [], "notified": [], "maint_stale_notified": False}
+
+
+def backoff_s(cfg, attempts):
+    """Wait before attempt number `attempts + 1` of an incident (0 attempts so far: no wait)."""
+    if attempts <= 0:
+        return 0
+    return min(cfg["backoff_base_s"] * 2 ** (attempts - 1), cfg["backoff_max_s"])
+
+
+def decide(obs, state, now, cfg):
+    """(action, reason, notices). action in None|'start'|'reset'|'stop'. `state` is updated in place.
+
+    obs: status ('running'|'stopped'|'unknown'), agent (bool), http (bool), maint (bool), maint_age_h (float),
+         locked (str reason or '').
+    notices: list of (kind, text) the caller sends; empty most of the time.
+    """
+    notices = []
+    state["actions"] = [t for t in state["actions"] if now - t < DAY]
+    status = obs["status"]
+
+    if obs.get("maint"):                       # a person is working on it: observe nothing, change nothing
+        if obs.get("maint_age_h", 0) >= cfg["maint_stale_h"] and not state["maint_stale_notified"]:
+            state["maint_stale_notified"] = True
+            notices.append(("apphost-guard-maint-stale",
+                            "the VM maintenance lock %s is %.0f h old - the guard is still held off; remove it when the work is done"
+                            % (cfg["maint_lock"], obs["maint_age_h"])))
+        return None, "maintenance lock held", notices
+    state["maint_stale_notified"] = False
+
+    if status == "unknown":
+        return None, "qm did not answer", notices
+
+    healthy = status == "running" and obs["agent"] and obs["http"]
+    if healthy:
+        if state["incident"]:
+            state["recovered"] = {"incident": state["incident"], "at": now}
+        state.update(stopped_seen=0, dead_seen=0, incident=None, attempts=0)
+        return None, "healthy", notices
+
+    if status == "running":
+        if obs["agent"] or obs["http"]:        # one of the two answers: degraded, not dead
+            state["dead_seen"] = 0
+            return None, "degraded (agent=%s http=%s), not dead" % (obs["agent"], obs["http"]), notices
+        state["stopped_seen"] = 0
+        state["dead_seen"] += 1
+        if state["dead_seen"] < cfg["dead_probes"]:
+            return None, "silent %d of %d probes" % (state["dead_seen"], cfg["dead_probes"]), notices
+        want = "reset" if state["attempts"] == 0 else "stop"
+        reason = "agent and http silent on %d probes in a row" % state["dead_seen"]
+    else:                                      # stopped
+        state["dead_seen"] = 0
+        state["stopped_seen"] += 1
+        if state["stopped_seen"] < cfg["stopped_confirm"]:
+            return None, "stopped %d of %d probes" % (state["stopped_seen"], cfg["stopped_confirm"]), notices
+        want, reason = "start", "stopped on %d probes in a row" % state["stopped_seen"]
+
+    # from here the guard wants to act; these decide whether it may
+    if obs.get("locked"):
+        return None, "held off: %s" % obs["locked"], notices
+    follows_stop = want == "start" and state.get("last_action") == "stop"     # our own stop: start it now
+    if not follows_stop and now - state["last_action_at"] < cfg["boot_grace_s"]:
+        return None, "boot grace after the last action", notices
+    wait = backoff_s(cfg, state["attempts"])
+    if state["attempts"] and not follows_stop and now - state["last_action_at"] < wait:
+        return None, "backoff: %d s since the last attempt, %d s required" % (now - state["last_action_at"], wait), notices
+
+    if not state["incident"]:
+        state["incident"] = "%d" % now
+    if len(state["actions"]) >= cfg["max_per_day"]:
+        kind = "apphost-guard-cap-%s" % state["incident"]
+        if kind not in state["notified"]:
+            state["notified"].append(kind)
+            notices.append((kind, "the app host is still %s and the guard has used its %d actions of the last 24 h - a person must come"
+                            % (status, cfg["max_per_day"])))
+        return None, "daily cap of %d actions reached" % cfg["max_per_day"], notices
+
+    kind = "apphost-guard-%s" % state["incident"]
+    if kind not in state["notified"]:
+        state["notified"].append(kind)
+        notices.append((kind, "the app host is %s (%s): %s" % (status, reason, "qm " + want)))
+    state["attempts"] += 1
+    state["last_action_at"] = now
+    state["last_action"] = want
+    state["actions"].append(now)
+    state["stopped_seen"] = 0
+    state["dead_seen"] = 0
+    return want, reason, notices
+
+
+# ------------------------------------------------------------------------------------------ observation
+
+def run(cmd, timeout=30):
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout, done.stderr
+    except subprocess.TimeoutExpired:
+        return 124, "", "timeout"
+    except OSError as exc:
+        return 127, "", str(exc)
+
+
+def flock_held(path):
+    """True when somebody holds an flock on `path`. A missing file, or a leftover nobody holds, is not held."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def vm_status(vmid):
+    code, out, _ = run(["qm", "status", vmid], timeout=20)
+    match = re.search(r"status:\s*(\w+)", out) if code == 0 else None
+    return match.group(1) if match else "unknown"
+
+
+def vm_config(vmid):
+    code, out, _ = run(["qm", "config", vmid], timeout=20)
+    return out if code == 0 else ""
+
+
+def config_lock(config):
+    match = re.search(r"^lock:\s*(\S+)", config, re.M)
+    return match.group(1) if match else ""
+
+
+def vm_url(config, override):
+    if override:
+        return override
+    match = re.search(r"^ipconfig0:.*\bip=(\d+\.\d+\.\d+\.\d+)", config, re.M)
+    return "http://%s:8000/" % match.group(1) if match else ""
+
+
+def agent_ping(vmid):
+    return run(["qm", "agent", vmid, "ping"], timeout=15)[0] == 0
+
+
+def http_answers(url):
+    if not url:
+        return False
+    try:
+        urllib.request.urlopen(url, timeout=8).close()
+        return True
+    except urllib.error.HTTPError:
+        return True                         # any status is an answer
+    except Exception:                       # noqa: BLE001 - refused, timed out, unreachable: silent
+        return False
+
+
+def observe(vmid, cfg):
+    status = vm_status(vmid)
+    config = vm_config(vmid) if status != "unknown" else ""
+    locked = ""
+    if config_lock(config):
+        locked = "guest lock '%s' (backup, snapshot or migration)" % config_lock(config)
+    elif flock_held(VZDUMP_LOCK):
+        locked = "a vzdump is running"
+    elif flock_held(UPDATE_LOCK):
+        locked = "rig-update is running"
+    maint = os.path.exists(cfg["maint_lock"])
+    age = (time.time() - os.path.getmtime(cfg["maint_lock"])) / 3600 if maint else 0.0
+    running = status == "running"
+    return {"status": status, "locked": locked, "maint": maint, "maint_age_h": age,
+            "agent": agent_ping(vmid) if running else False,
+            "http": http_answers(vm_url(config, cfg["url"])) if running else False}
+
+
+# --------------------------------------------------------------------------------------------- effects
+
+def load_state(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return {**new_state(), **data}
+    except FileNotFoundError:
+        return new_state()
+
+
+def save_state(path, state):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(state, fh, indent=1)
+    os.replace(tmp, path)
+
+
+def log(line):
+    print(line, flush=True)
+
+
+def notify(kind, text, dry):
+    cmd = [RIG_NOTIFY, "--quiet", "--urgent", "--source", SOURCE, "--kind", kind,
+           ("[dry run, nothing done] " if dry else "") + text]
+    return run(cmd, timeout=60)[0] == 0
+
+
+def act(action, vmid):
+    cmd = {"start": ["qm", "start", vmid], "reset": ["qm", "reset", vmid],
+           "stop": ["qm", "stop", vmid, "--timeout", "30"]}[action]
+    return run(cmd, timeout=120)[0] == 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--once", action="store_true", help="accepted for the unit; the guard always runs one pass")
+    ap.add_argument("--dry-run", action="store_true", help="decide and log, change nothing (also the default mode)")
+    ap.add_argument("--state", default=STATE_DEFAULT)
+    args = ap.parse_args(argv)
+    cfg = settings()
+    dry = args.dry_run or cfg["mode"] != "on"
+    vmid = rigguests.guest("apphost")
+    state = load_state(args.state)
+    obs = observe(vmid, cfg)
+    now = int(time.time())
+    action, reason, notices = decide(obs, state, now, cfg)
+    failed = False
+    if action:
+        log("%s: vm %s %s -> %s (%s)" % ("DRY" if dry else "ACT", vmid, obs["status"], action, reason))
+        if not dry:
+            failed = not act(action, vmid)
+            if failed:
+                log("qm %s %s failed" % (action, vmid))
+    else:
+        log("vm %s %s agent=%s http=%s: %s" % (vmid, obs["status"], obs["agent"], obs["http"], reason))
+    for kind, text in notices:
+        notify(kind, text, dry)
+    save_state(args.state, state)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

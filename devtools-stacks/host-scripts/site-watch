@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""Notice when a project site stops answering, instead of finding out days later.
+
+kontrl and vicus were down for twenty-eight hours and nothing said so. A package upgrade restarted docker on
+the app host; the app containers carry no restart policy — deliberately, so a dev server never comes back
+behind your back — and therefore stayed down. ServerKit went on reporting «running», because that column
+records the last requested state rather than anything observed.
+
+Nothing about a particular rig is written here. The sites come from ServerKit through the MCP server, which
+already holds the credentials; where that server lives, where ntfy lives and which chat to write to are all
+read from `/etc/site-watch.conf`, with this rig's layout as the defaults. A setup without ServerKit lists
+its sites in the same file and everything else works unchanged.
+
+This only reports. Bringing the containers back is a decision with side effects on work in progress, and the
+standing rule is that dev servers never restart on their own. What was missing was not recovery but knowing.
+
+One message per transition: down once, up once when it returns. A monitor that repeats itself every five
+minutes gets muted, and a muted monitor is the same as no monitor. The one exception is having nothing to
+watch at all — that is reported too, because a silent monitor and a healthy rig look identical from outside.
+"""
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+STATE = "/var/lib/site-watch.json"
+LOG = "/var/log/site-watch.log"
+CONF = "/etc/site-watch.conf"
+MCP_HEAD = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+OK_CODES = {200, 301, 302, 303, 307, 308, 401, 403}
+
+DEFAULTS = {
+    "mcp": "http://localhost:8933/mcp",
+    "ntfy": "http://localhost:8934/openhands",
+    "bridge_env": "/opt/stacks/oh-telegram/.env",
+    "bridge_state": "/opt/stacks/oh-telegram/data/state.json",
+    "chat": "",                      # empty: take the group the bridge is already paired with
+}
+
+
+SHAPES = os.environ.get("SHAPES_FILE", "/data/project-shapes.json")
+BUILD_SLACK = 120                      # seconds: a build started just before the last save proves little
+
+
+def stale_builds():
+    """Projects whose front-end sources are newer than the bundle the site serves.
+
+    Read from the filesystem, not asked of anyone: the manifest carries the build time, the sources carry
+    theirs, and that comparison is the whole check. vicus served the previous version of two screens for six
+    hours while answering 200 — this is what would have caught it.
+    """
+    root = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+    try:
+        with open(SHAPES, encoding="utf-8") as fh:
+            shapes = json.load(fh) or {}
+    except (OSError, ValueError):
+        return []
+
+    stale = []
+    for name, kinds in shapes.items():
+        if "js" not in kinds:
+            continue
+        base = os.path.join(root, name)
+        manifest = os.path.join(base, "public", "build", "manifest.json")
+        sources = os.path.join(base, "resources")
+        if not os.path.exists(manifest) or not os.path.isdir(sources):
+            continue
+        try:
+            built = os.path.getmtime(manifest)
+        except OSError:
+            continue
+
+        newest, newest_path = 0.0, ""
+        for folder, dirs, files in os.walk(sources):
+            dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "dist", "build")]
+            for fname in files:
+                if not fname.endswith((".vue", ".ts", ".js", ".jsx", ".tsx", ".scss", ".css")):
+                    continue
+                try:
+                    when = os.path.getmtime(os.path.join(folder, fname))
+                except OSError:
+                    continue
+                if when > newest:
+                    newest, newest_path = when, os.path.join(folder, fname)
+
+        if newest > built + BUILD_SLACK:
+            stale.append((name, int((newest - built) / 60), os.path.basename(newest_path)))
+    return stale
+
+
+def read_conf():
+    """Settings, plus `extra=name target` and `skip=name` lines.
+
+    A target may be a bare domain or a full URL — a rig serving only https says so here instead of relying on
+    a guess.
+    """
+    conf, extra, skip = dict(DEFAULTS), [], set()
+    try:
+        for line in open(CONF, encoding="utf-8"):
+            line = line.split("#", 1)[0].strip()
+            if not line or "=" not in line:
+                continue
+            key, value = (part.strip() for part in line.split("=", 1))
+            if key == "extra" and len(value.split()) == 2:
+                extra.append(tuple(value.split()))
+            elif key == "skip":
+                skip.add(value)
+            elif key in conf:
+                conf[key] = value
+    except OSError:
+        pass
+    for key in conf:
+        conf[key] = os.environ.get("SITE_WATCH_" + key.upper(), conf[key])
+    return conf, extra, skip
+
+
+def mcp_call(url, method, params, session=None):
+    """One JSON-RPC call to the ServerKit MCP server; it answers in SSE frames."""
+    headers = dict(MCP_HEAD)
+    if session:
+        headers["Mcp-Session-Id"] = session
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    with urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=60) as resp:
+        raw = resp.read().decode()
+        sid = resp.headers.get("Mcp-Session-Id")
+    for line in raw.splitlines():
+        if line.startswith("data: "):
+            return json.loads(line[6:]), sid
+    return (json.loads(raw) if raw.strip() else {}), sid
+
+
+def discover(url):
+    """Every app ServerKit knows, paired with each domain it serves.
+
+    Asked through MCP rather than the REST API directly: the credentials live in that container already, and
+    duplicating them into a second config is how one copy goes stale.
+    """
+    try:
+        init, sid = mcp_call(url, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                                                 "clientInfo": {"name": "site-watch", "version": "1"}})
+        if not init:
+            return []
+        urllib.request.urlopen(urllib.request.Request(
+            url, json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode(),
+            dict(MCP_HEAD, **{"Mcp-Session-Id": sid})), timeout=30).read()
+        out, _ = mcp_call(url, "tools/call", {"name": "list_apps", "arguments": {}}, sid)
+    except Exception as exc:                                  # noqa: BLE001 - reported, not handled
+        print("could not ask ServerKit (%s): %s" % (url, type(exc).__name__))
+        # None, not []: "could not ask" and "asked, there are no domains" are different answers, and the
+        # second sounds like a fact about ServerKit. An MCP restart produced exactly that false accusation.
+        return None
+
+    # Each app arrives as its own content block, not one array in the first block — reading only content[0]
+    # silently yields a single app and looks exactly like «nothing registered».
+    apps = []
+    for block in (out.get("result") or {}).get("content") or []:
+        try:
+            parsed = json.loads(block.get("text") or "")
+        except ValueError:
+            continue
+        if isinstance(parsed, list):
+            apps.extend(parsed)
+        elif isinstance(parsed, dict):
+            apps.extend(parsed.get("items") or parsed.get("apps") or parsed.get("data") or [parsed])
+
+    found = []
+    for app in apps:
+        if not isinstance(app, dict):
+            continue
+        name = app.get("name") or app.get("slug")
+        for domain in app.get("domains") or []:
+            host = domain.get("name") if isinstance(domain, dict) else domain
+            if name and host:
+                found.append((name, host))
+    return found
+
+
+def fetch(url):
+    """The HTTP status for one URL, or 0 when nothing answered at all."""
+    try:
+        out = subprocess.run(
+            ["curl", "-s", "-k", "-o", "/dev/null", "-w", "%{http_code}", "-m", "25", url],
+            capture_output=True, text=True, timeout=35, check=False)
+        code = (out.stdout or "").strip()
+        return int(code) if code.isdigit() else 0
+    except Exception:                                         # noqa: BLE001
+        return 0
+
+
+def probe(target):
+    """Status for a site, over the same path a person uses — its own name, its own DNS.
+
+    A bare domain is tried over http and then https: a rig that redirects to TLS answers on the first, one
+    that refuses plain http answers only on the second, and calling that «down» would be a false alarm.
+    """
+    if "://" in target:
+        return fetch(target)
+    code = fetch("http://" + target + "/")
+    if code == 0:
+        code = fetch("https://" + target + "/")
+    return code
+
+
+def announce(conf, text, urgent):
+    """Through rig-notify, best-effort: a failed notification must not kill the check.
+
+    rig-panel-2026-09-24-nine-scripts-send-to-telegram-past-the-one-channel: this used to post to every
+    paired chat itself (and skip it silently with no token). rig-notify records it in the notices file the
+    panel reads first, then sends it to the ONE destination the panel names (`notify_chat`, else the group),
+    and posts ntfy as this always did. `chat=` in /etc/site-watch.conf still overrides the destination.
+    """
+    argv = ["/usr/local/bin/rig-notify", "--quiet", "--no-hold", "--source", "site-watch",
+            "--kind", "site-watch/" + ("down" if urgent else "up"), "--category", "sites",
+            "--title", "site-watch", "--tags", "rotating_light" if urgent else "white_check_mark"]
+    argv += ["--urgent"] if urgent else []
+    argv += ["--ntfy"] if conf["ntfy"] else []
+    argv += ["--to", conf["chat"]] if conf["chat"] else []
+    env = dict(os.environ)
+    if conf["ntfy"]:
+        env["PANEL_NTFY"] = conf["ntfy"]
+    try:
+        subprocess.run(argv + [text[:900]], capture_output=True, timeout=120, check=False, env=env)
+    except Exception:                                         # noqa: BLE001
+        pass
+
+
+def main():
+    try:
+        state = json.load(open(STATE, encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+
+    conf, extra, skip = read_conf()
+    found = discover(conf["mcp"])
+    asked_ok = found is not None
+    sites = [(name, target) for name, target in (found or []) + extra if name not in skip]
+
+    lines = []
+    if not sites and not asked_ok:
+        # Failing to ask is not an accusation against ServerKit. And we do not shout on the first one: an
+        # MCP restart produces exactly one such failure, and a watchdog that cries at every restart teaches
+        # people not to read it.
+        misses = int(state.get("__misses") or 0) + 1
+        if misses == 2:
+            lines.append(("⚠️ site-watch failed twice in a row to ask ServerKit about domains — site monitoring "
+                          "is not working right now. The sites may well be up: this is about the watchdog, not about them.",
+                          True))
+        state = {"__misses": misses}
+    elif not sites:
+        # Reported once: a watcher with an empty list is indistinguishable from a rig where nothing is wrong.
+        if state.get("__empty") != "yes":
+            lines.append(("⚠️ site-watch has nothing to check: ServerKit answered, but it holds no domains "
+                          "and %s has no `extra=` lines. There is no site monitoring right now." % CONF,
+                          True))
+        state = {"__empty": "yes"}
+    else:
+        state.pop("__empty", None)
+        state.pop("__misses", None)
+        for name, target in sites:
+            code = probe(target)
+            healthy = code in OK_CODES
+            key = "%s|%s" % (name, target)
+            was = state.get(key)
+            state[key] = "up" if healthy else "down"
+            if was == state[key]:
+                continue                               # nothing changed; silence is the correct output
+            if not healthy:
+                hint = ("the application's containers are down — they do not come back by themselves after a docker restart"
+                        if code in (502, 503, 0) else "the application answers with an error")
+                lines.append(("🔻 %s (%s) is not answering: code %s. %s" % (name, target, code, hint), True))
+            elif was is not None:
+                lines.append(("✅ %s (%s) answers again: code %s" % (name, target, code), False))
+
+        # A site can answer 200 and still serve last week's front end.
+        stale = stale_builds()
+        for name, minutes, newest in stale:
+            key = "build|%s" % name
+            was = state.get(key)
+            state[key] = "stale"
+            if was != "stale":
+                lines.append(("🧱 %s: the frontend is not built — the sources are %d min newer than the bundle "
+                              "(newest: %s). The domain serves the old version. To build: "
+                              "`serverkit_run_npm_script %s build`" % (name, minutes, newest, name), True))
+        still = {name for name, _, _ in stale}
+        for key in [k for k in list(state) if k.startswith("build|")]:
+            if key.split("|", 1)[1] not in still:
+                if state.get(key) == "stale":
+                    lines.append(("✅ %s: the frontend is built, the domain serves the current version"
+                                  % key.split("|", 1)[1], False))
+                state.pop(key, None)
+
+        live = {"%s|%s" % pair for pair in sites}
+        # build keys are not sites and must survive this pruning
+        state = {k: v for k, v in state.items() if k in live or k.startswith("build|")}
+
+    with open(STATE, "w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+
+    for text, urgent in lines:
+        announce(conf, text, urgent)
+        try:
+            with open(LOG, "a", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+        except OSError:
+            pass
+        print(text)
+
+    if not lines:
+        print("no changes: %s" % json.dumps(state, ensure_ascii=False))
+
+
+main()

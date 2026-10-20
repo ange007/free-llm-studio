@@ -1,0 +1,7 @@
+[Unit]
+Description=Record and classify rooms that ended badly (whatever room-outcome-audit missed)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/room-failures
+TimeoutStartSec=1200

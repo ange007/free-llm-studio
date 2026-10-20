@@ -1,0 +1,7 @@
+[Unit]
+Description=Weekly digest of room failures per model and lane
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/room-failures --digest
+TimeoutStartSec=300

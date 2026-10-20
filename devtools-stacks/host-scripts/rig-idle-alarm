@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Скажи людині, коли рига не робить нічого. Єдине джерело - `actions.log`, жодного виклику моделі.
+
+Чому окремим сторожем, а не всередині `canvas-watch`: той вирішує, чи *перезапускати* контейнер, і його
+відмова діяти на "невідомо" для тієї роботи правильна - перезапуск наосліп гірший за очікування. Тут
+робота інша: не лагодити, а сказати. І джерело інше - не канва, яку треба питати і яка може не
+відповісти, а mtime файла, який читається завжди.
+
+Привід: 2026-09-16 19:53:44 UTC у `actions.log` лягла остання подія - невдалий диспатч, третій підряд за
+чотири хвилини. Далі рига простояла **п'ять днів**, і жоден сторож не сказав ані слова: усі сервіси були
+"зелені", бо кожен з них питає своє джерело, і жодне з тих джерел не вміє відповісти "нічого не
+відбувалось". Ця тиша коштувала тижня роботи і ~450 викликів шлюзу на добу на самі перевірки.
+
+Нуль звернень до шлюзу і до канви навмисно: сторож, який сам витрачає квоту, першим і має бути вимкнений
+у поганий день - а цей має працювати саме в поганий день.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+ACTIONS = os.environ.get("ACTIONS_LOG", "/var/lib/review-server/actions.log")
+STATE_DIR = os.environ.get("IDLE_ALARM_STATE", "/var/lib/rig-idle-alarm")
+STATE = os.path.join(STATE_DIR, "state.json")
+NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+
+# Скільки годин тиші - це вже тиша. Рига керована попитом: кімнату відкриває людина або скрипт, тому
+# ніч і вихідний без диспатчів - норма. Доба - ні.
+QUIET_HOURS = float(os.environ.get("RIG_IDLE_HOURS", "24"))
+# Як часто нагадувати, поки тиша триває. Не щогодини: одна тиша - одна розмова, а не двадцять.
+REMIND_HOURS = float(os.environ.get("RIG_IDLE_REMIND_HOURS", "12"))
+
+
+def last_event_age_hours():
+    """Години з останнього запису. None - якщо файла немає взагалі (це окрема, гірша новина)."""
+    try:
+        return (time.time() - os.path.getmtime(ACTIONS)) / 3600.0
+    except OSError:
+        return None
+
+
+def last_dispatch_line():
+    """Останній рядок про диспатч - щоб сказати не лише «тиша», а й чим вона почалась."""
+    try:
+        with open(ACTIONS, "rb") as fh:
+            try:
+                fh.seek(-65536, os.SEEK_END)
+            except OSError:
+                fh.seek(0)
+            tail = fh.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(tail):
+        if " dispatch " in line:
+            return line.strip()
+    return ""
+
+
+def read_state():
+    try:
+        with open(STATE) as fh:
+            got = json.load(fh)
+            return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(state):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(state, fh)
+    os.replace(tmp, STATE)
+
+
+def tell(text):
+    try:
+        done = subprocess.run([NOTIFY, "--urgent", text], capture_output=True, text=True, timeout=60)
+        return done.returncode == 0
+    except Exception as error:                                         # noqa: BLE001
+        print("сказати не вийшло: %s" % str(error)[:120])
+        return False
+
+
+def main():
+    age = last_event_age_hours()
+    state = read_state()
+    now = time.time()
+
+    if age is None:
+        text = ("Риг: %s не існує. Панель або не встановлена, або не пише журнал дій - "
+                "і тоді про простій ніхто не дізнається взагалі." % ACTIONS)
+        print(text)
+        if now - float(state.get("told_at") or 0) > REMIND_HOURS * 3600:
+            if tell(text):
+                state["told_at"] = now
+                write_state(state)
+        return 0
+
+    print("остання подія %.1f г тому (поріг %.0f г)" % (age, QUIET_HOURS))
+
+    if age < QUIET_HOURS:
+        # Тиша скінчилась - наступна почнеться з чистого аркуша, без пам'яті про попередню.
+        if state.get("told_at"):
+            write_state({})
+        return 0
+
+    told_ago = now - float(state.get("told_at") or 0)
+    if told_ago < REMIND_HOURS * 3600:
+        print("вже казав %.1f г тому, нагадую раз на %.0f г" % (told_ago / 3600.0, REMIND_HOURS))
+        return 0
+
+    last = last_dispatch_line()
+    why = ""
+    if last:
+        # Найважливіше, що тут можна сказати: чи тиша почалась з поломки. Саме так і було 2026-09-16 -
+        # три невдалі диспатчі за чотири хвилини, і на цьому все.
+        why = ("\nОстанній диспатч: %s" % last[:220]) if "'ok': False" in last or '"ok": false' in last \
+              else ("\nОстанній диспатч пройшов: %s" % last[:160])
+
+    text = ("Риг не робить нічого вже %.0f годин: за цей час у %s не лягло жодної події.%s\n"
+            "Кімнати відкриває людина або скрипт - сам він не почнеться." % (age, ACTIONS, why))
+    print(text)
+    if tell(text):
+        state["told_at"] = now
+        write_state(state)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

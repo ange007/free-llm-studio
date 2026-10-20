@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""review-unsettle - one-shot, idempotent: let goal-watch review a head it settled without ever reviewing it.
+
+Before 2026-10-12 goal-watch settled a head (and asked the merge question) when its reviewer could not start because every lane was busy.
+Such a head is never reviewed afterwards. The known case is pf-04 (room 6fa7fc88, strong head f18db42f). The fix stops it happening; this
+repairs what already happened, once, at install time:
+
+    review-unsettle 6fa7fc88            # dry run: says what it would clear
+    review-unsettle 6fa7fc88 --apply    # clears settled_head/settled_at/settled_sig and the merge question; goal-watch starts the review
+
+Arguments are goal-record id prefixes (8 characters are enough). Running it twice, or on a record whose head a verdict already judged, an
+approved room, or a room with a reviewer reading it, changes nothing (`rigcore.review.lifecycle.reopen_review`). Records live in the
+bridge's snapshot directory (rigcore's own `SNAP_DIR`; on the devtools host `RUN_SNAP_DIR=/opt/stacks/oh-telegram/data/run-snapshots` selects it). Prints no keys.
+"""
+import sys
+
+try:
+    import rigcore                                           # noqa: F401 - already importable (a test, a venv): the live release is not forced
+except ImportError:
+    sys.path.insert(0, "/usr/local/lib/free-llm")
+
+from rigcore import records as _records                      # noqa: E402
+import rigcore.review.lifecycle as _lifecycle                # noqa: E402
+
+
+def run(prefixes, apply=False, snap=None, out=print):
+    """Walk the records; returns the list of cids it changed (apply) or would change (dry run)."""
+    touched = []
+    for cid, row in _records.iter_goals(snap):
+        if not any(str(cid).startswith(p) for p in prefixes) or row.get("review_of"):
+            continue
+        probe = dict(row)
+        if not _lifecycle.reopen_review(probe):
+            out("%s: nothing to do (%s)" % (str(cid)[:8], "head already judged, approved, being read, or not settled"))
+            continue
+        touched.append(cid)
+        if apply:
+            _records.update_goal(cid, lambda fresh: (_lifecycle.reopen_review(fresh), fresh)[1])
+            out("%s: reopened - head %s will be reviewed on the next goal-watch pass" % (str(cid)[:8], probe["review_reopened_head"][:8]))
+        else:
+            out("%s: would reopen head %s (dry run; add --apply)" % (str(cid)[:8], probe["review_reopened_head"][:8]))
+    return touched
+
+
+def main(argv):
+    args = [a for a in argv if not a.startswith("--")]
+    if not args:
+        print(__doc__)
+        return 2
+    run(args, apply="--apply" in argv)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

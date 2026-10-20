@@ -1,0 +1,10 @@
+[Unit]
+Description=Every morning, one short summary for the owner (rig-health-daily --morning)
+
+[Timer]
+# A fixed hour in the owner's own time, after the default quiet hours (23:00-08:00) end; the day's record it reads was filed at 23:55 UTC.
+OnCalendar=*-*-* 08:30:00 Europe/Kyiv
+Persistent=true
+
+[Install]
+WantedBy=timers.target

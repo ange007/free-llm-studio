@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+"""Write the stack `.env` files a fresh host has none of, from `/etc/rig.conf` and from this host.
+
+Why this exists (measured on LXC 110, 111, 112 and 113, `rig-repo-05-core-and-canvas.md` finding 3)
+---------------------------------------------------------------------------------------------------
+Four fresh-host installs in a row stopped at the same place, and each one was fixed by hand:
+
+    [!!] agent-canvas up -d --build      invalid spec: :/workspace: empty section between colons
+    [!!] oh-telegram up -d --build       env file /opt/stacks/oh-telegram/.env not found
+    [!!] conversation-mcp up -d --build  env file /opt/stacks/conversation-mcp/.env not found
+
+`stacks-backup` refuses `.env|.env.*` by name, deliberately - "key material never leaves the host it
+belongs to" - so the mirror carries 0 of them out of 327 files, and `oh-provision`'s own closing note
+("it cannot obtain the Telegram token or an LLM key **if they are not in the mirror's .env**") describes
+a case that cannot arise. There was no route at all. This is the route: the file is *generated here*,
+from facts this host already holds, rather than carried from another host that must not send it.
+
+The rule, which is the whole correctness of this tool
+-----------------------------------------------------
+A variable is written only when it is **missing**, and a value that is already there is never replaced -
+the same rule `oh-provision` step 5b follows for `OH_SECRET_KEY`, and for the same reason: on a live rig
+the answers already in these files are the ones that work, and a second run must be a no-op. Two shapes
+of variable, because they need opposite treatment on a re-run:
+
+  `fill`     a fact this host can derive (an address, a path, a mirrored key). Written when the name is
+             absent **or** its value is empty, because deriving it again gives the same answer.
+  `declare`  a secret only the owner can supply (a BotFather token, an account password). The name is
+             written with an empty value once, so `docker compose` has the variable and stops warning,
+             and after that an empty value is left alone - an operator who deliberately blanked one is
+             not argued with on every provision.
+
+No value is ever printed. A secret is reported by name and length; everything else by name and origin.
+
+The gateway key
+---------------
+`LITELLM_KEY` is the one secret here that is neither derivable from configuration nor purely the owner's:
+it is a key *this rig's own gateway* issues. `canvas-llm-profiles`, `review-server:1263` and
+`oh-model-bench:34` all read it from `/opt/stacks/oh-telegram/.env`, and without it no LLM profile can be
+created and therefore no room can run - so on a fresh single-host rig it is a blocker, not a nicety.
+
+When the gateway is on this host (`/etc/litellm/.env` present, which is what the core's `install.sh`
+leaves), the key is minted by calling the **core's own** `workstation-key`, so the model list, the rate
+and the budget stay the core's decision and are not restated here. Its secret is captured and written
+straight into a 0600 file; it is never echoed. When the gateway is elsewhere - the live rig, where it is
+LXC 104 and this is 109 - nothing can mint it from here, and the tool says exactly that instead of
+pretending: the operator runs `workstation-key --name <this host>` on the gateway and pastes the result.
+
+    rig-stack-env             what it would write, changing nothing
+    rig-stack-env --apply     write it
+"""
+import io
+import os
+import re
+import socket
+import subprocess
+import sys
+
+CONTRACT_VERSION = 1
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+import envfile                     # every KEY=value file: one reader, one writer
+
+
+STACKS = os.environ.get("STACKS_DIR", "/opt/stacks")
+APPLY = "--apply" in sys.argv[1:]
+
+# Ports our own compose files publish, so the derived addresses cannot drift from them by hand.
+LEGACY_OH_PORT = 3000          # openhands-serve.service, the legacy server the bridge can also drive
+BRIDGE_HOOK_PORT = 8099        # oh-telegram's webhook listener (docker-internal; nothing publishes it)
+PANEL_PORT = 8099              # review-server, on the devtools host: the panel the bridge and conversation-mcp ask for a key and a lane switch
+PLAYWRIGHT_PORT = 8931         # playwright-mcp's published port, and the one its allow list is keyed on
+
+
+def host_addr():
+    """This host's own routable address - the same derivation `bootstrap.sh` uses for LITELLM_URL.
+
+    Not loopback, and for the same reason: these values are read from inside containers.
+    """
+    try:
+        out = subprocess.run(["hostname", "-I"], stdout=subprocess.PIPE, timeout=10)
+        first = out.stdout.decode().split()
+        if first:
+            return first[0]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return socket.gethostbyname(socket.gethostname())
+
+
+def allowed_hosts(addr):
+    """`--allowed-hosts` for playwright-mcp: every name this host answers to, on its published port.
+
+    The container refuses a request whose Host header is not in this list, so the list has to be about
+    *this* machine. It used to be `192.168.1.232:8931,devtools.local:8931,localhost:8931` in the compose
+    file itself - one rig's address and one rig's mDNS name, allowing nothing anywhere else
+    (rig-host-29). Loopback is always in it; the address and the `.local` name are added when this host
+    can say what they are.
+    """
+    names = []
+    if addr:
+        names.append(addr)
+    short = (socket.gethostname() or "").split(".")[0]
+    if short:
+        names.append(short + ".local")
+    names.append("localhost")
+    return ",".join("%s:%d" % (name, PLAYWRIGHT_PORT) for name in names)
+
+
+def env_read(path):
+    """{name: value} for the file, unquoted - `envfile` is the one reader."""
+    return envfile.read(path)
+
+
+HEADER = ("# Written by `rig-stack-env`: this host's answers, generated rather than carried -\n"
+          "# `stacks-backup` refuses .env by name, so no mirror holds one. A value here is never\n"
+          "# replaced by a later run. Blank means: only you can fill it in (see SETUP-NEW-RIG.md).\n")
+
+
+def env_set(path, name, value):
+    """Put one assignment into a 0600 file, creating it, and leave exactly one line for that name.
+
+    A variable that is present but empty is replaced in place, never appended a second time (the trap `oh-provision`
+    step 5b spelled out for OH_SECRET_KEY). `envfile` does the write: the file is created 0600 before any content
+    goes in, atomically, and a repeated name is collapsed. These files hold keys.
+    """
+    if not os.path.exists(path):
+        envfile.write_text(path, HEADER, 0o600)
+    error = envfile.set_values(path, {name: value})
+    if error:
+        raise OSError(error)
+
+
+def bridge_token():
+    """The token `agent-canvas`'s own compose file sends on every webhook, so both halves agree.
+
+    `OH_WEBHOOKS` carries `{"headers":{"X-Bridge-Token":"..."}}` and `bridge.py:12564` compares the
+    header against `WEBHOOK_TOKEN`, accepting anything when that is empty. Generating a fresh random
+    token here would therefore not tighten anything - it would make the canvas's own webhooks the ones
+    rejected. The value is read from the compose file that sends it, or left empty if it is not there.
+    """
+    path = os.path.join(STACKS, "agent-canvas", "compose.yaml")
+    try:
+        found = re.search(r'X-Bridge-Token"\s*:\s*"([^"]+)"', io.open(path, encoding="utf-8").read())
+    except OSError:
+        return ""
+    return found.group(1) if found else ""
+
+
+def mint_gateway_key(report):
+    """A key from *this host's* gateway, through the core's own `workstation-key`. Never printed.
+
+    Returns the secret, or "" with the reason reported. The alias names this host so an operator
+    looking at `/key/list` on a shared gateway can tell which rig each key belongs to.
+    """
+    if not os.path.exists("/etc/litellm/.env"):
+        report("no /etc/litellm/.env: the gateway is not on this host, so nothing here can issue a key")
+        return ""
+    tool = "/usr/local/bin/workstation-key"
+    if not os.path.exists(tool):
+        report("the gateway is here but `workstation-key` is not installed - run the core's install.sh")
+        return ""
+    alias = "rig-" + (socket.gethostname() or "host")[:24]
+    for attempt in (1, 2):
+        try:
+            done = subprocess.run([tool, "--name", alias], stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, timeout=180)
+        except (OSError, subprocess.SubprocessError) as error:
+            report("workstation-key did not run: %s" % str(error)[:120])
+            return ""
+        said = done.stdout.decode("utf-8", "replace")
+        found = re.search(r"^\s*key:\s*(\S+)\s*$", said, re.M)
+        if found:
+            return found.group(1)
+        if "already exists" in said and attempt == 1:
+            # We are only here because this host holds no copy of it, and a key's secret cannot be read
+            # back from the gateway. So the orphan is revoked and re-issued rather than left to spend
+            # under a name nobody can use. Deliberate, and said out loud.
+            report("a key aliased `%s` existed with no copy on this host: revoked and re-issued" % alias)
+            subprocess.run([tool, "--name", alias, "--revoke"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=120)
+            continue
+        # Quote the tool's own words rather than guessing - but only the first line, which cannot be
+        # the secret (that is printed as `  key: ...` and was not matched above).
+        report("workstation-key issued nothing: %s" % (said.strip().splitlines() or ["(no output)"])[0][:140])
+        return ""
+    return ""
+
+
+def plan():
+    """Every stack, every variable: (stack, name, how, value_or_none, why). `how` is fill/declare."""
+    root = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+    workspace = rigconf.get("WORKSPACE_ROOT", "") or root
+    # The canvas mounts this path *at itself* (`${PROJECTS_ROOT}:${PROJECTS_ROOT}`) so that a git
+    # worktree, which stores absolute paths, resolves identically on both sides. On a rig whose projects
+    # are served from another machine that is that machine's path; on a single host it is simply the
+    # workspace, which is why it defaults to it rather than being asked for.
+    app_root = rigconf.get("APP_HOST_PROJECTS_ROOT", "") or workspace
+    gateway = rigconf.get("LITELLM_URL", "")
+    sk_mcp = rigconf.get("SK_MCP_URL", "")
+    # rig-bridge-2026-09-15: the bridge's own operator-facing text (nudges, warnings, hand-off
+    # prompts) now picks English or Ukrainian via bridge.py's tr()/lang(), falling back to this when
+    # nobody has run /lang. `rigconf.get`'s own fallback ("en") is what makes a fresh rig - no
+    # DEFAULT_LANG in its /etc/rig.conf at all - come up English without a branch anywhere for "which
+    # rig is this": this rig's rig.conf already carries `DEFAULT_LANG=uk`, so the exact same lookup
+    # gives it Ukrainian instead.
+    lang = rigconf.get("DEFAULT_LANG", "en")
+    addr = host_addr()
+    panel_url = rigconf.get("PANEL_URL", "") or "http://%s:%d" % (addr, PANEL_PORT)
+
+    canvas_env = env_read(os.path.join(STACKS, "agent-canvas", ".env"))
+    session_key = canvas_env.get("LOCAL_BACKEND_API_KEY", "")
+
+    rows = [
+        ("agent-canvas", "WORKSPACE_ROOT", "fill", workspace,
+         "rig.conf WORKSPACE_ROOT - without it the mount spec is `:/workspace` and compose refuses"),
+        ("agent-canvas", "PROJECTS_ROOT", "fill", app_root,
+         "rig.conf APP_HOST_PROJECTS_ROOT - the path a worktree must resolve under on both sides"),
+        ("agent-canvas", "OPENROUTER_API_KEY", "declare", "",
+         "yours: `gen-image` is the only user, and we have no free image model"),
+
+        ("oh-telegram", "LITELLM_URL", "fill", gateway, "rig.conf LITELLM_URL"),
+        ("oh-telegram", "DEFAULT_LANG", "fill", lang,
+         "rig.conf DEFAULT_LANG (or \"en\" when unset) - bridge.py's fallback language until /lang picks one"),
+        ("oh-telegram", "LITELLM_KEY", "mint", None,
+         "issued by this rig's own gateway; nothing else on this host can supply it"),
+        ("oh-telegram", "SK_MCP_URL", "fill", sk_mcp, "rig.conf SK_MCP_URL"),
+        ("oh-telegram", "OH_BASE_URL", "fill", "http://%s:%d" % (addr, LEGACY_OH_PORT),
+         "the legacy openhands server on this host (openhands-serve.service)"),
+        ("oh-telegram", "CANVAS_URL", "fill", "http://agent-canvas:8000",
+         "a docker service name: the bridge shares proxy_default with the canvas"),
+        ("oh-telegram", "PANEL_BASE_URL", "fill", panel_url,
+         "the panel: create_room asks it for a room's own gateway key (rig.conf PANEL_URL, else this host's address and the panel port)"),
+        ("oh-telegram", "CANVAS_PROJECT_ROOT", "fill", "/workspace",
+         "the canonical path inside a room, fixed by agent-canvas's own mount"),
+        ("oh-telegram", "CANVAS_SESSION_KEY", "fill", session_key,
+         "mirrored from agent-canvas/.env (oh-provision step 5b) - one key, not a second one"),
+        ("oh-telegram", "WEBHOOK_PORT", "fill", str(BRIDGE_HOOK_PORT), "bridge.py's own default"),
+        ("oh-telegram", "WEBHOOK_TOKEN", "fill", bridge_token(),
+         "the token agent-canvas's compose already sends as X-Bridge-Token"),
+        ("oh-telegram", "TG_BOT_TOKEN", "declare", "",
+         "yours: BotFather issues it, and two bridges must never poll one bot"),
+        ("oh-telegram", "TG_ALLOWED_CHATS", "declare", "",
+         "yours: empty is the safe default - the bridge answers no chat until you name one"),
+
+        ("playwright-mcp", "PLAYWRIGHT_ALLOWED_HOSTS", "fill", allowed_hosts(addr),
+         "this host's own address and name - a Host-header allow list naming another rig allows nothing"),
+
+        ("serverkit-mcp", "SERVERKIT_BASE_URL", "declare", "", "yours: the application host's API"),
+        ("serverkit-mcp", "SERVERKIT_EMAIL", "declare", "", "yours: an account on that API"),
+        ("serverkit-mcp", "SERVERKIT_PASSWORD", "declare", "", "yours: that account's password"),
+        ("serverkit-mcp", "SK_SSH_HOST", "declare", "",
+         "yours: the host `sk-run` is authorised on, beside the id_sk that never travels"),
+
+        ("conversation-mcp", "LITELLM_URL", "fill", gateway, "rig.conf LITELLM_URL"),
+        ("conversation-mcp", "LITELLM_KEY", "mirror-litellm-key", None,
+         "the same gateway key as the bridge's, mirrored rather than issued twice"),
+        # One name for the canvas session key everywhere (`CANVAS_SESSION_KEY`). These two stacks read it and were found with it
+        # empty - the compose line passes whatever their `.env` holds, and nothing filled it.
+        ("conversation-mcp", "PANEL_URL", "fill", panel_url,
+         "the panel: it decides which lanes an agent may pick and makes every lane change (rig.conf PANEL_URL, else this host's address)"),
+        ("conversation-mcp", "CANVAS_SESSION_KEY", "fill", session_key,
+         "mirrored from agent-canvas/.env, the same one key the bridge carries"),
+        ("snippet-mcp", "CANVAS_SESSION_KEY", "fill", session_key,
+         "mirrored from agent-canvas/.env, the same one key the bridge carries"),
+    ]
+    return rows
+
+
+SECRET = ("KEY", "TOKEN", "PASSWORD", "SECRET")
+
+
+def is_secret(name):
+    return any(name.endswith("_" + tail) or name == tail for tail in SECRET)
+
+
+def show(name, value):
+    """A secret by length, everything else by value. Nothing here ever prints a key."""
+    if not value:
+        return "(empty)"
+    return "(%d chars)" % len(value) if is_secret(name) else value
+
+
+def main():
+    print("  stacks in %s, from /etc/rig.conf (contract %d)%s"
+          % (STACKS, CONTRACT_VERSION, "" if APPLY else "  -- DRY RUN, writing nothing"))
+    rc = 0
+    minted = {"LITELLM_KEY": None}          # minted at most once per run, then mirrored
+    for stack, name, how, value, why in plan():
+        path = os.path.join(STACKS, stack, ".env")
+        if not os.path.isdir(os.path.join(STACKS, stack)):
+            print("  skipped: %s (not on this host)" % stack)
+            continue
+        present = env_read(path)
+        if how == "declare" and name in present:
+            print("  [ok] %-16s %-20s already declared" % (stack, name))
+            continue
+        if how != "declare" and present.get(name):
+            print("  [ok] %-16s %-20s already set %s" % (stack, name, show(name, present[name])))
+            continue
+
+        if how == "mint":
+            if minted["LITELLM_KEY"] is None:
+                notes = []
+                minted["LITELLM_KEY"] = (mint_gateway_key(notes.append) if APPLY else "")
+                for note in notes:
+                    print("  [->] %s" % note)
+                if not APPLY:
+                    print("  [ ? ] %-16s %-20s would be minted here (%s)" % (stack, name, why))
+                    continue
+            value = minted["LITELLM_KEY"]
+            if not value:
+                print("  [!!] %-16s %-20s NOT set: %s" % (stack, name, why))
+                print("       issue one on the gateway host and put it in %s:" % path)
+                print("         workstation-key --name rig-%s" % socket.gethostname())
+                print("       until then `canvas-llm-profiles` refuses and no room can run")
+                rc = 1
+                continue
+        elif how == "mirror-litellm-key":
+            value = (minted.get("LITELLM_KEY")
+                     or env_read(os.path.join(STACKS, "oh-telegram", ".env")).get("LITELLM_KEY", ""))
+            if not value and not APPLY:
+                # Nothing was minted, because a dry run mints nothing. Not a failure: say what would
+                # follow from the step above rather than reporting the absence of its own side effect.
+                print("  [ ? ] %-16s %-20s would mirror the gateway key written above" % (stack, name))
+                continue
+            if not value:
+                print("  [!!] %-16s %-20s NOT set: no gateway key to mirror yet" % (stack, name))
+                rc = 1
+                continue
+        elif value is None:
+            value = ""
+
+        if how == "fill" and not value:
+            # A derived value that came out empty is a fact missing from /etc/rig.conf, not a secret
+            # the owner owes us - say which one rather than writing a blank line over it.
+            print("  [!!] %-16s %-20s nothing to derive it from: %s" % (stack, name, why))
+            rc = 1
+            continue
+
+        if not APPLY:
+            print("  [ ? ] %-16s %-20s would write %s   (%s)" % (stack, name, show(name, value), why))
+            continue
+        try:
+            env_set(path, name, value)
+        except OSError as error:
+            print("  [!!] %-16s %-20s not written: %s" % (stack, name, str(error)[:120]))
+            rc = 1
+            continue
+        print("  [->] %-16s %-20s written %s   (%s)" % (stack, name, show(name, value), why))
+
+    for stack in sorted({row[0] for row in plan()}):
+        path = os.path.join(STACKS, stack, ".env")
+        if os.path.exists(path):
+            mode = oct(os.stat(path).st_mode & 0o777)
+            if mode != "0o600":
+                print("  [!!] %s is %s, not 0600" % (path, mode))
+                rc = 1
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

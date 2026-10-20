@@ -1,0 +1,47 @@
+#!/bin/bash
+# Version .env files locally. They are excluded from git (.gitignore) and from MEGA
+# (deliberately — each machine owns its own environment), so nothing else keeps a copy.
+# Stays on this host: /root/env-backups is not on the MEGA share.
+DEST=/root/env-backups
+# These copies hold every project's keys: owner-only, whatever mode the source had (the app host's tree gives its files 0647).
+umask 077
+mkdir -p "$DEST" && chmod 700 "$DEST"
+STAMP=$(date +%Y%m%d-%H%M)
+n=0
+# The infrastructure stacks: their .env files hold the bot token, the LiteLLM key and the Canvas keys,
+# and until recently they were copied nowhere — the glob in stacks-backup does not see hidden files.
+for d in /opt/stacks/*/; do
+  d="${d%/}"; proj="stacks-$(basename "$d")"
+  for f in "$d"/.env "$d"/.env.local; do
+    [ -f "$f" ] || continue
+    b="$DEST/$proj"; mkdir -p "$b"
+    name=$(basename "$f")
+    last=$(ls -1 "$b/$name."* 2>/dev/null | tail -1)
+    if [ -n "$last" ] && cmp -s "$f" "$last"; then continue; fi
+    cp --no-preserve=mode,ownership "$f" "$b/$name.$STAMP" && n=$((n+1)) && echo "  + $proj/$name -> $name.$STAMP"
+  done
+done
+
+_rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
+[ -r /etc/rig.conf ] && . /etc/rig.conf
+PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+for d in "${PROJECTS_ROOT:-/mnt/mega}"/*/; do
+  d="${d%/}"; proj=$(basename "$d")
+  for f in "$d"/.env "$d"/.env.local "$d"/.env.testing "$d"/.env.backup; do
+    [ -f "$f" ] || continue
+    b="$DEST/$proj"; mkdir -p "$b"
+    name=$(basename "$f")
+    # write only when the contents changed since last time
+    last=$(ls -1 "$b/$name."* 2>/dev/null | tail -1)
+    if [ -n "$last" ] && cmp -s "$f" "$last"; then continue; fi
+    cp --no-preserve=mode,ownership "$f" "$b/$name.$STAMP" && n=$((n+1)) && echo "  + $proj/$name -> $name.$STAMP"
+  done
+done
+# keep the last 20 versions of every file
+for b in "$DEST"/*/; do
+  for base in $(ls -1 "$b" 2>/dev/null | sed 's/\.[0-9]\{8\}-[0-9]\{4\}$//' | sort -u); do
+    ls -1t "$b$base."* 2>/dev/null | tail -n +21 | xargs -r rm -f
+  done
+done
+[ "$n" = 0 ] && echo "  no changes"
+exit 0

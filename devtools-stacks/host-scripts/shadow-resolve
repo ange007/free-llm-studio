@@ -1,0 +1,14 @@
+#!/bin/bash
+# shadow-resolve <project>  ->  "<git-dir> <work-tree>"
+SHADOW=/root/shadow-git
+p="$1"
+for gd in "$SHADOW"/*.git; do
+  n=$(basename "$gd" .git)
+  wt=$(git --git-dir="$gd" config shadow.worktree 2>/dev/null)
+  if [ "$n" = "$p" ] || [ "${n##*~}" = "$p" ] || [ "$(basename "$wt")" = "$p" ]; then
+    echo "$gd $wt"; exit 0
+  fi
+done
+echo "no shadow repository for '$p'. Available:" >&2
+for gd in "$SHADOW"/*.git; do basename "$gd" .git | sed 's/^/  /' >&2; done
+exit 1

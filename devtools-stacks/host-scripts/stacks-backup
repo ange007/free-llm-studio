@@ -1,0 +1,213 @@
+#!/bin/bash
+# stacks-backup — mirror the docker stacks that make this setup work into the MEGA share.
+#
+# What is worth keeping is small: compose files, Dockerfiles, the servers we wrote, the bridge
+# state and the .env files. What is not: image layers, searxng's cache, ntfy's message db,
+# node_modules — all rebuildable, and large.
+#
+# The .env files carry the Telegram bot token and LiteLLM keys. They are included on purpose:
+# without them a restore is not a restore. The destination is the private MEGA account, and it
+# is a hidden directory so the project syncs do not see it.
+set -u
+
+SRC=/opt/stacks
+_rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
+[ -r /etc/rig.conf ] && . /etc/rig.conf
+PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+# Inside the kit, not hidden beside it: what we share and what we restore from are one tree.
+DEST="${PROJECTS_ROOT:-/mnt/mega}/${KIT_DIR:-free-llm}/devtools-stacks"  # rig-host-56: KIT_DIR, so oh-provision's MIRROR default cannot drift from this again
+STACKS="oh-telegram serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy
+        playwright-mcp"
+
+mkdir -p "$DEST"
+copied=0
+for name in $STACKS; do
+  [ -d "$SRC/$name" ] || { echo "  skipped: $name (absent)"; continue; }
+  mkdir -p "$DEST/$name"
+  # config and source only; caches and databases are rebuildable and big
+  for f in "$SRC/$name"/*; do
+    case "$(basename "$f")" in *.bak*|*~) continue ;; esac
+    base=$(basename "$f")
+    case "$base" in
+      cache|data|etc|node_modules|__pycache__|*.db|*.sqlite|*.bak-*) continue ;;
+      # key material never leaves the host it belongs to. By name first - and note that the glob above
+      # never matched dotfiles anyway, which is the only reason no .env was ever copied.
+      id_*|*.pem|*.key|*.pub|.env|.env.*|*_rsa|*_ed25519)
+        echo "  refused: $name/$base (key material)"; continue ;;
+    esac
+    if [ -f "$f" ]; then
+      # A private key under an unexpected name is still a private key.
+      if head -c 40 "$f" 2>/dev/null | grep -q 'BEGIN .*PRIVATE KEY'; then
+        echo "  refused: $name/$base (a private key by its own first line)"
+        continue
+      fi
+      cp -a "$f" "$DEST/$name/$base"
+      copied=$((copied + 1))
+    fi
+  done
+  # the bridge's state is tiny and holds the bindings — worth having
+  if [ -f "$SRC/$name/data/state.json" ]; then
+    mkdir -p "$DEST/$name/data"
+    cp -a "$SRC/$name/data/state.json" "$DEST/$name/data/state.json"
+    copied=$((copied + 1))
+  fi
+done
+# conv-retire.py is run from data/tools by conv-retire.service, and nothing else keeps a copy of it (oh-provision step 1b
+# puts it back; goal-watch.py and mcp-health.py are in the stack directory itself or placed by the rigcore installer).
+[ -f "$SRC/oh-telegram/data/tools/conv-retire.py" ] && cp -a "$SRC/oh-telegram/data/tools/conv-retire.py" \
+  "$DEST/oh-telegram/conv-retire.py" && copied=$((copied + 1))
+
+# the pieces that live outside /opt/stacks
+#
+# `model-watch` is deliberately not here. It is the core's measurement and runs on the gateway host,
+# where `install.sh` installs it and its timer; this host ran a pre-split copy of it until
+# 2026-09-13 and now runs only `model-watch-notify`, the half that decides who to tell. Collecting it
+# here would put it back into `$MIRROR/host-scripts/`, and `oh-provision` step 2 installs everything
+# in that directory - so a fresh rig would be handed the retired tool by its own installer.
+mkdir -p "$DEST/host-scripts"
+for f in /usr/local/bin/oh-apply-config /usr/local/bin/oh-verify-infra \
+         /usr/local/bin/shadow-snap /usr/local/bin/shadow-mirror /usr/local/bin/shadow-log \
+         /usr/local/bin/shadow-diff /usr/local/bin/shadow-restore /usr/local/bin/shadow-status \
+         /usr/local/bin/shadow-resolve /usr/local/bin/env-backup \
+         /usr/local/bin/oh-conversation-monitor /usr/local/bin/oh-pending-flush \
+         /usr/local/bin/oh-sandbox-reap \
+         /usr/local/bin/shared-map-gen /usr/local/bin/canvas-verify \
+         /usr/local/lib/oh-suffix-patch.py \
+         /usr/local/bin/oh-hooks-apply /usr/local/bin/oh-skills-lint \
+         /usr/local/bin/canvas-agent-profiles \
+         /usr/local/lib/oh-skills-snapshot-patch.py /usr/local/bin/oh-provision \
+         /usr/local/bin/oh-workspace-skill /usr/local/lib/oh-workspace-scan.py \
+         /usr/local/bin/site-watch /usr/local/bin/stacks-backup \
+         /usr/local/bin/review-server \
+         /usr/local/bin/model-watch-notify /usr/local/bin/canvas-lane-follow \
+         /usr/local/bin/room-outcome-audit \
+         /usr/local/bin/canvas-watch /usr/local/bin/canvas-workspace-guard \
+         /usr/local/lib/free-llm/room_keys.py \
+         /etc/rig.conf /etc/site-watch.conf.example \
+         /usr/local/bin/stack-update.sh \
+         /usr/local/bin/rig-inventory-local \
+         /usr/local/bin/bridge-apply /usr/local/bin/container-limits /usr/local/bin/kit-export \
+         /usr/local/bin/oh-context-meter /usr/local/bin/pilot-room-flag /usr/local/bin/plan-coverage \
+         /usr/local/bin/project-map /usr/local/bin/project-notes-publish /usr/local/bin/rig-mirror-drift \
+         /usr/local/bin/rig-overseer /usr/local/bin/state-backup /usr/local/bin/task-forge; do
+  [ -f "$f" ] && cp -a "$f" "$DEST/host-scripts/$(basename "$f")" && copied=$((copied + 1))
+done
+
+# The panel's own stylesheet and script. They are served from /static/ and the pages are useless
+# without them, so a mirror holding review-server and not these is not a restore. `.bak-*` skipped:
+# there are seven of those on the host and they are somebody's undo, not the artefact.
+mkdir -p "$DEST/review-panel"
+for f in /usr/local/share/review-panel/*; do
+  [ -f "$f" ] || continue
+  case "$(basename "$f")" in *.bak*|*~) continue ;; esac
+  cp -a "$f" "$DEST/review-panel/$(basename "$f")" && copied=$((copied + 1))
+done
+
+# app-server.env carries working_dir and the sandbox spec: without it a restored rig reads no
+# project's AGENTS.md and pays ~25k extra tokens of tool schemas on every request.
+mkdir -p "$DEST/etc-openhands"
+[ -f /etc/openhands/app-server.env ] && cp -a /etc/openhands/app-server.env \
+  "$DEST/etc-openhands/app-server.env" && copied=$((copied + 1))
+# the always-on suffix: 2.3 KB that every single request carries, and the UI can overwrite it
+[ -f /etc/openhands/system-suffix.md ] && cp -a /etc/openhands/system-suffix.md \
+  "$DEST/etc-openhands/system-suffix.md" && copied=$((copied + 1))
+
+# Canvas-only policy: the pre_tool_use guard plus the orientation a /workspace conversation gets
+mkdir -p "$DEST/canvas-workspace"
+for f in /root/canvas-workspace/hooks.json /root/canvas-workspace/AGENTS.md \
+         /root/.openhands-canvas/hooks/deny-git-writes.py \
+         /root/.openhands-canvas/hooks/dedupe-reads.py \
+         /root/canvas-workspace/gen-image /usr/local/bin/oh-model-bench; do
+  [ -f "$f" ] && cp -a "$f" "$DEST/canvas-workspace/$(basename "$f")" && copied=$((copied + 1))
+done
+
+mkdir -p "$DEST/systemd"
+for f in \
+         /etc/systemd/system/shadow-snap.{service,timer} \
+         /etc/systemd/system/shadow-mirror.{service,timer} \
+         /etc/systemd/system/env-backup.{service,timer} \
+         /etc/systemd/system/shared-map.{service,timer} \
+         /etc/systemd/system/site-watch.{service,timer} \
+         /etc/systemd/system/oh-conversation-monitor.{service,timer} \
+         /etc/systemd/system/oh-pending-flush.{service,timer} \
+         /etc/systemd/system/oh-sandbox-reap.{service,timer} \
+         /etc/systemd/system/stacks-backup.{service,timer} \
+         /etc/systemd/system/stack-update.{service,timer} \
+         /etc/systemd/system/canvas-watch.{service,timer} /etc/systemd/system/canvas-workspace-guard.{service,timer} \
+         /etc/systemd/system/canvas-lane-follow.{service,timer} \
+         /etc/systemd/system/room-outcome-audit.{service,timer} \
+         /etc/systemd/system/model-watch-notify.{service,timer} \
+         /etc/systemd/system/container-limits.{service,timer} /etc/systemd/system/conv-retire.{service,timer} \
+         /etc/systemd/system/goal-watch.{service,timer} /etc/systemd/system/mcp-health.{service,timer} \
+         /etc/systemd/system/oh-context-meter.{service,timer} /etc/systemd/system/oh-skills-sync.{service,path} \
+         /etc/systemd/system/project-map.{service,timer} /etc/systemd/system/project-notes.{service,timer} \
+         /etc/systemd/system/rig-mirror-drift.{service,timer} /etc/systemd/system/rig-overseer.{service,timer} \
+         /etc/systemd/system/state-backup.{service,timer} '/etc/systemd/system/rig-notify@.service'; do
+  [ -f "$f" ] && cp -a "$f" "$DEST/systemd/$(basename "$f")" && copied=$((copied + 1))
+done
+
+# skills and sub-agents: the behaviour of the agents lives here
+mkdir -p "$DEST/openhands"
+[ -d /root/.openhands-canvas/skills ] && cp -a /root/.openhands-canvas/skills "$DEST/openhands/" 2>/dev/null
+# Canvas reads its own copy, and it is the one the GUI conversations use
+# 01-workspace.md is rendered from this template, so the template is what must survive
+mkdir -p "$DEST/oh-skills"
+[ -d /usr/local/share/oh-skills ] && cp -a /usr/local/share/oh-skills/. "$DEST/oh-skills/" 2>/dev/null
+mkdir -p "$DEST/openhands-canvas"
+[ -d /root/.openhands-canvas/skills ] && cp -a /root/.openhands-canvas/skills \
+  "$DEST/openhands-canvas/" 2>/dev/null
+[ -d /root/oh-subagents ] && cp -a /root/oh-subagents "$DEST/openhands/" 2>/dev/null
+
+# The app host writes straight into this directory now, so its scripts need no copying. Its unit files are
+# already tracked where they are (host-scripts/), so this keeps a COPY of them outside the repo tree, never in
+# `$DEST/systemd/`: moving them there created 34 untracked duplicates that rig-mirror-drift counted as drift
+# (2026-10-15), and a copy inside the tree is a duplicate by definition.
+UNIT_COPIES="${STACKS_BACKUP_UNITS:-${PROJECTS_ROOT:-/mnt/mega}/.stacks-backup/systemd}"
+for f in "$DEST/host-scripts"/*.service "$DEST/host-scripts"/*.timer; do
+  [ -f "$f" ] || continue
+  mkdir -p "$UNIT_COPIES"
+  cp -a "$f" "$UNIT_COPIES/$(basename "$f")" && copied=$((copied + 1))
+done
+# sk-run and sk-traefik-route.py are pushed here by sk-backup-copies on the app host: this
+# container has no key there (the serverkit key is a forced command).
+
+
+# Working copies are useful on the host that made them and confusing everywhere else: opening the mirror,
+# you cannot tell which of five `sk-run` files is the one that runs.
+find "$DEST" -name '*.bak*' -delete 2>/dev/null
+find "$DEST" -name '*~' -delete 2>/dev/null
+
+cat > "$DEST/README.md" <<'EOF'
+# devtools stacks
+
+Copies of what makes the OpenHands setup work, so it can be rebuilt rather than
+reconstructed from memory. Refreshed by `stacks-backup` on LXC 109 (devtools).
+
+| path | what |
+|---|---|
+| `oh-telegram/` | the Telegram bridge: bridge.py, compose, .env, and its state.json |
+| `serverkit-mcp/` | MCP wrapper over ServerKit, plus the test-running tools |
+| `websearch-mcp/` | search and page-fetch MCP over the local SearxNG |
+| `searxng/` | SearxNG settings (json format and limiter off are what matter) |
+| `ntfy/` | push notifications |
+| `host-scripts/` | shadow-git, env-backup, oh-apply-config, oh-verify-infra, sk-run |
+| `systemd/` | the units and timers that drive all of it |
+| `openhands/skills/` | always-on defaults and the topic skills |
+| `openhands/oh-subagents/` | planner, reviewer, test-runner and the rest |
+
+Excluded because it is rebuildable and large: image layers, searxng cache, ntfy's
+message database, node_modules.
+
+**The .env files contain live secrets** — the Telegram bot token and LiteLLM keys.
+They are here because a restore without them is not a restore. Rotate them if this
+directory ever leaves the account.
+
+Restore: copy a stack back to `/opt/stacks/<name>` and `docker compose up -d --build`.
+Host scripts go to `/usr/local/bin`, units to `/etc/systemd/system` followed by
+`systemctl daemon-reload`. `sk-run` belongs on the app host — the machine ServerKit manages — at
+`/usr/local/bin/sk-run`, mode 700, with the forced-command line in root's
+authorized_keys.
+EOF
+
+echo "  files copied: $copied"
+echo "  size: $(du -sh "$DEST" 2>/dev/null | cut -f1)"

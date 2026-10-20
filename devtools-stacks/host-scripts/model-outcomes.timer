@@ -1,0 +1,10 @@
+[Unit]
+Description=Every three hours, refresh the model outcome table from the goal records
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=3h
+AccuracySec=2min
+
+[Install]
+WantedBy=timers.target

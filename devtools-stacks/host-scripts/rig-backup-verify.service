@@ -1,0 +1,11 @@
+[Unit]
+Description=Monthly restore check: restore to scratch, load every dump, look for undeclared state (rig-backup verify)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-backup verify
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=3h

@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Recreate the canvas when its /workspace is bound to a different filesystem than the host's project tree.
+
+rig-host-2026-09-22-the-canvas-can-start-bound-to-an-empty-directory: a bind mount is resolved once, when the container
+starts. If the project tree was not mounted at that instant Docker bound whatever sat at the path (the hypervisor's local
+disk), and the container kept that view for its whole life - rooms created in it edit a lookalike directory. The healthcheck
+on /workspace/.keepme makes that visible; nothing acted on it. This does.
+
+What it compares is the MOUNT, not a file: the filesystem (device, type) the host's project root sits on, against the one
+the container reports for each destination bound from that root. A bad bind differs (`pve-root ext4` against the NFS); a slow
+or flapping NFS does not change either side, so a hiccup cannot trigger a recreate under healthy rooms. The root must be
+populated on the host (the marker file exists) - when it is not, a recreate would bind the same emptiness, so it only waits.
+A mismatch has to be seen twice running (the timer is 2 min) and a recreate is not repeated within an hour. Rooms the recreate
+pauses are put back by canvas-lane-follow (started afterwards, as canvas-watch does).
+
+    canvas-workspace-guard            one pass (the timer)
+    canvas-workspace-guard --check    one pass that reads and says what it would do, and changes nothing (no state, no recreate)
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/usr/local/lib")
+try:
+    import rigconf                 # /etc/rig.conf: what differs between rigs
+    ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+except ImportError:                # the literal this rig was written with (rigconf.get reads the environment first)
+    ROOT = "/mnt/mega"
+
+MARKER = os.environ.get("CANVAS_GUARD_MARKER", ".keepme")
+CONTAINER = os.environ.get("CANVAS_GUARD_CONTAINER", "agent-canvas")
+STATE = os.environ.get("CANVAS_GUARD_STATE", "/var/lib/canvas-workspace-guard/state.json")
+CONFIRM = int(os.environ.get("CANVAS_GUARD_CONFIRM", "2"))               # consecutive bad passes before acting
+COOLDOWN_S = float(os.environ.get("CANVAS_GUARD_COOLDOWN_S", "3600"))    # no second recreate inside this
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+RESUME_UNIT = os.environ.get("CANVAS_RESUME_UNIT", "canvas-lane-follow.service")
+
+
+def _unescape(field):
+    """/proc/mounts writes a space as \\040 (and tab, newline, backslash likewise)."""
+    for code, char in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
+        field = field.replace(code, char)
+    return field
+
+
+def mount_identity(mounts_text, path):
+    """(device, fstype) of the mount that holds `path` in a /proc/mounts text: the longest mount point that is `path` or a
+    parent of it, the LAST such line when mounts are stacked (the top one is what a process sees). None when nothing matches. Pure."""
+    best, best_len = None, -1
+    path = path.rstrip("/") or "/"
+    for line in mounts_text.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        point = _unescape(parts[1]).rstrip("/") or "/"
+        if path == point or point == "/" or path.startswith(point + "/"):
+            if len(point) >= best_len:
+                best, best_len = (_unescape(parts[0]), parts[2]), len(point)
+    return best
+
+
+def decide(host_id, populated, dest_ids, streak, last_fix, now, running=True):
+    """(action, reason). action: idle | wait | ok | confirm | held | recreate. `dest_ids`: {destination: identity or None}
+    from the container's own /proc/mounts. Unknown is never a mismatch. Pure."""
+    if not running:
+        return "idle", "the container is not running"
+    if host_id is None:
+        return "wait", "cannot tell what filesystem %s is on" % ROOT
+    if not populated:
+        return "wait", "%s/%s is absent on the host: the root itself is not mounted, a recreate would bind the same emptiness" % (ROOT, MARKER)
+    bad = sorted(dest for dest, ident in dest_ids.items() if ident is not None and ident != host_id)
+    if not bad:
+        return "ok", "every bind of %s is on %s" % (ROOT, " ".join(host_id))
+    why = "%s is on %s in the container but %s on the host" % (
+        ", ".join(bad), " ".join(dest_ids[bad[0]]), " ".join(host_id))
+    if streak + 1 < CONFIRM:
+        return "confirm", "%s (seen %d of %d)" % (why, streak + 1, CONFIRM)
+    if last_fix and now - last_fix < COOLDOWN_S:
+        return "held", "%s, but it was recreated %.0f min ago: not again within %.0f min" % (
+            why, (now - last_fix) / 60.0, COOLDOWN_S / 60.0)
+    return "recreate", why
+
+
+def _run(cmd, timeout, cwd=None):
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        return done.returncode, done.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def host_mounts():
+    try:
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def root_populated():
+    """The marker exists, asked through a child with a timeout: a stat on a wedged NFS must not hang the guard."""
+    return _run(["timeout", "10", "test", "-e", os.path.join(ROOT, MARKER)], 20)[0] == 0
+
+
+def inspect(name):
+    """The container's `docker inspect` object, or None (absent / daemon down)."""
+    rc, out = _run(["docker", "inspect", name], 60)
+    try:
+        return json.loads(out)[0] if rc == 0 else None
+    except (ValueError, IndexError):
+        return None
+
+
+def root_destinations(info):
+    """Where the container has the host's project root bound: every Mounts entry whose Source is ROOT. Pure."""
+    return sorted(m.get("Destination") for m in info.get("Mounts") or []
+                  if m.get("Type") == "bind" and (m.get("Source") or "").rstrip("/") == ROOT.rstrip("/") and m.get("Destination"))
+
+
+def container_ids(destinations):
+    """{destination: identity or None} read from the container's own /proc/mounts (a file read: it never touches the NFS)."""
+    rc, text = _run(["docker", "exec", CONTAINER, "cat", "/proc/mounts"], 60)
+    return {dest: (mount_identity(text, dest) if rc == 0 else None) for dest in destinations}
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as handle:
+            found = json.load(handle)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        with open(STATE + ".tmp", "w", encoding="utf-8") as handle:
+            json.dump(state, handle)
+        os.replace(STATE + ".tmp", STATE)
+    except OSError:
+        pass
+
+
+def notify(severity, text):
+    try:
+        subprocess.run([RIG_NOTIFY, "--quiet", "--source", "canvas-workspace-guard", "--kind", "canvas-workspace-guard/" + severity,
+                        "--severity", severity, "--title", "canvas-workspace-guard", text[:400]],
+                       capture_output=True, text=True, timeout=120)
+    except Exception:                                                  # noqa: BLE001 - a notice is not worth a crash
+        pass
+
+
+def recreate(info):
+    """`docker compose up -d --force-recreate <service>` from the stack the container itself names. (rc, output tail)."""
+    labels = (info.get("Config") or {}).get("Labels") or {}
+    workdir = labels.get("com.docker.compose.project.working_dir") or "/opt/stacks/" + CONTAINER
+    service = labels.get("com.docker.compose.service") or CONTAINER
+    config = labels.get("com.docker.compose.project.config_files") or os.path.join(workdir, "compose.yaml")
+    try:
+        done = subprocess.run(["docker", "compose", "-f", config, "up", "-d", "--force-recreate", service],
+                              capture_output=True, text=True, timeout=300, cwd=workdir)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, str(exc)
+    return done.returncode, (done.stdout + done.stderr)[-300:]
+
+
+def main(argv):
+    check = "--check" in argv
+    info = inspect(CONTAINER)
+    running = bool(info and (info.get("State") or {}).get("Running"))
+    host_id = mount_identity(host_mounts(), ROOT)
+    populated = root_populated() if running else False
+    dests = root_destinations(info) if running else []
+    ids = container_ids(dests) if running and dests else {}
+    state = {} if check else load_state()
+    now = time.time()
+    action, reason = decide(host_id, populated, ids, int(state.get("streak") or 0), float(state.get("last_fix") or 0), now, running)
+    print("%s: %s - %s" % (CONTAINER, action, reason))
+    if check:
+        return 0
+    state["streak"] = int(state.get("streak") or 0) + 1 if action in ("confirm", "held", "recreate") else 0
+    if action != "recreate":
+        save_state(state)
+        return 0
+    state["last_fix"] = now
+    state["streak"] = 0
+    save_state(state)
+    rc, tail = recreate(info)
+    print("recreate: exit %d %s" % (rc, tail.strip().replace("\n", " | ")[-200:]))
+    time.sleep(20)
+    after = container_ids(root_destinations(inspect(CONTAINER) or {}))
+    still = sorted(dest for dest, ident in after.items() if ident is not None and ident != host_id)
+    if rc != 0 or still or not after:
+        notify("critical", "%s was bound to the wrong filesystem (%s); recreating it %s - look at it by hand" % (
+            CONTAINER, reason, "failed (exit %d)" % rc if rc else "did not fix %s" % (", ".join(still) or "the bind")))
+        return 1
+    notify("warning", "%s was bound to the wrong filesystem (%s) and was recreated; rooms it paused are being resumed" % (CONTAINER, reason))
+    _run(["systemctl", "start", "--no-block", RESUME_UNIT], 60)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

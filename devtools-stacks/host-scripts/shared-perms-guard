@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Keep files under the shared project tree readable by the app containers.
+
+The tree already carries a default ACL granting `other` read, and that covers ordinary writes. It does not
+cover the way the agent's editor saves a file: content goes to a temporary file created with mode 0600, then
+`rename` moves it into place. A rename keeps the mode it was created with and never consults the directory's
+default ACL, so an edited file silently loses world read.
+
+php-fpm in the app containers runs as a different uid to the agent, so such a file is unreadable to it. That
+is what took kontrl and vicus down: `require(/libs/php-foundation/config/billing.php): Failed to open stream:
+Permission denied`, a 500 on every request, from a file the agent had edited the day before.
+
+Fixing it at the source would mean patching the editor inside an upstream image, so the tree is watched
+instead. A stamp file bounds the work: only paths newer than the last run are examined, which keeps a pass
+over a large tree cheap enough to repeat every few minutes.
+
+Read is added; write is not. Nothing here grants the app containers the ability to modify project files —
+they mount the tree read-only anyway.
+
+One file kind goes the other way: a project's `.env` (and `.env.testing`, `.env.bak-*`) holds its keys. The tree's
+default ACL gives every new file `other::rwx`, so they were 0647 or 0757. This guard takes the `other` bits away and
+gives the group `secret-group` (default www-data, the php-fpm worker) read instead; the owner keeps its own bits and
+root needs none. A `.env` that is not open to others is left as its owner made it. `--secrets` sweeps every `.env`
+now (no stamp, nothing else widened); `--dry-run` only says what it would change.
+"""
+import grp
+import os
+import stat
+import sys
+import time
+
+CONF = "/etc/shared-perms-guard.conf"
+DEFAULT_ROOTS = ["/opt/data/cloud/mega/Domains"]
+STAMP = "/var/lib/shared-perms-guard.stamp"
+# The group that reads a project's `.env` besides its owner: php-fpm's worker in the app containers (the master, queue,
+# scheduler and reverb run as root and need nothing). Set `secret-group = <name>` in the config to change it.
+DEFAULT_SECRET_GROUP = "www-data"
+
+
+def conf_lines():
+    try:
+        for line in open(CONF, encoding="utf-8"):
+            line = line.split("#", 1)[0].strip()
+            if line:
+                yield line
+    except OSError:
+        return
+
+
+def roots():
+    """Which trees to watch. One path per line in the config; the default is this rig's project mount."""
+    found = [line for line in conf_lines() if not line.startswith("secret-group")]
+    return found or DEFAULT_ROOTS
+
+
+def secret_gid():
+    """The gid of the group that may read a project `.env`, or None when the host has no such group."""
+    name = DEFAULT_SECRET_GROUP
+    for line in conf_lines():
+        if line.startswith("secret-group"):
+            name = line.split("=", 1)[-1].strip() or name
+    try:
+        return grp.getgrnam(name).gr_gid
+    except KeyError:
+        return None
+
+
+def is_env_file(name):
+    """`.env`, `.env.testing`, `.env.bak-x`: a project's environment, which holds its keys. Not `.env.example`."""
+    return (name == ".env" or name.startswith(".env.")) and "example" not in name
+
+
+def tighten_env(path, gid, dry):
+    """A project `.env` open to other users loses that and gives its group read instead: the container's php-fpm
+    worker (www-data) is the only non-root reader, and root needs no bit. The owner (the agent that edits the file)
+    keeps its own bits. A file that is not open to others is left as its owner made it (0600 may be deliberate).
+    Returns (was, now) or None."""
+    st = os.lstat(path)
+    mode = stat.S_IMODE(st.st_mode)
+    if not stat.S_ISREG(st.st_mode) or not mode & stat.S_IRWXO:
+        return None
+    want = (mode & ~stat.S_IRWXO) | stat.S_IRGRP
+    if not dry:
+        if st.st_gid != gid:
+            os.chown(path, -1, gid)
+        os.chmod(path, want)
+    return mode, want
+SKIP = {".git", "node_modules", "vendor", ".ddev", "storage/framework", ".debris"}
+
+# A guard that widens permissions must never widen them on a secret. The first version of this list was too
+# short and opened `free-llm/keys.md` from 0640 to 0644 — the provider keys. So the rule is inverted here:
+# anything whose name suggests a credential is skipped, and the match is on a substring rather than a
+# suffix, because `keys.md` and `api-keys.txt` are the same kind of file under different names.
+PRIVATE_WORDS = ("key", "secret", "token", "password", "credential", "passwd", ".env", ".pem", ".p12",
+                 "id_rsa", "id_ed25519", ".megaignore", "htpasswd")
+
+
+def is_private(name):
+    """Whether the file looks like it holds a credential — skipped, whatever its current mode."""
+    low = name.lower()
+    return any(word in low for word in PRIVATE_WORDS)
+
+
+def interesting(path, since):
+    """Files changed since the last pass — everything else was already handled."""
+    try:
+        return os.lstat(path).st_mtime > since
+    except OSError:
+        return False
+
+
+def main():
+    secrets_only = "--secrets" in sys.argv      # sweep the .env files only, widen nothing, leave the stamp alone
+    dry = "--dry-run" in sys.argv               # say what would change, change nothing
+    since = 0.0
+    if os.path.exists(STAMP):
+        since = os.stat(STAMP).st_mtime
+    started = time.time()
+    fixed, tightened = [], []
+    gid = secret_gid()
+    if gid is None:
+        print("немає групи для .env (secret-group) — .env не чіпаю", file=sys.stderr)
+
+    targets = roots()
+    for root in targets:
+        if not os.path.isdir(root):
+            print("немає теки %s — пропускаю" % root)
+    for base, dirs, files in (entry for root in targets for entry in os.walk(root)):
+        dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".cache")]
+        for name in files:
+            path = os.path.join(base, name)
+            if is_env_file(name):                  # not gated by the stamp: there are few, and the lstat is the cost anyway
+                if gid is not None:
+                    try:
+                        change = tighten_env(path, gid, dry)
+                    except OSError as exc:
+                        print("не вдалося %s: %s" % (path, exc), file=sys.stderr)
+                        continue
+                    if change:
+                        tightened.append((path, oct(change[0]), oct(change[1])))
+                continue
+            if secrets_only or is_private(name):
+                continue
+            if not interesting(path, since):
+                continue
+            try:
+                mode = stat.S_IMODE(os.lstat(path).st_mode)
+            except OSError:
+                continue
+            if mode & stat.S_IROTH:
+                continue
+            want = mode | stat.S_IROTH | stat.S_IRGRP
+            if mode & stat.S_IXUSR:                    # a script stays executable for everyone who reads it
+                want |= stat.S_IXOTH | stat.S_IXGRP
+            if dry:
+                fixed.append((path, oct(mode), oct(want)))
+                continue
+            try:
+                os.chmod(path, want)
+                fixed.append((path, oct(mode), oct(want)))
+            except OSError as exc:
+                print("не вдалося %s: %s" % (path, exc), file=sys.stderr)
+
+    if not secrets_only and not dry:
+        os.makedirs(os.path.dirname(STAMP), exist_ok=True)
+        with open(STAMP, "w", encoding="utf-8") as fh:
+            fh.write(str(started))
+        os.utime(STAMP, (started, started))
+
+    for path, was, now in fixed:      # every change is logged: a truncated list cannot be audited later
+        print("%s %s -> %s" % (path, was, now))
+    for path, was, now in tightened:
+        print("%s %s -> %s (.env: звужено, група читає)" % (path, was, now))
+    if fixed:
+        print("відкрито на читання: %d файлів" % len(fixed))
+    if tightened:
+        print("звужено .env: %d файлів" % len(tightened))
+
+
+main()

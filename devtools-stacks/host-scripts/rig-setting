@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""rig-setting <key> [<project>] - print the value in force of one owner setting, for a shell script that must not parse
+the store itself. The value is `rigcore.common.settings.get`: the store's if valid, else the registry's default.
+
+    rig-setting dispatch.mode            -> dry
+    rig-setting rooms.max_running        -> 2
+    rig-setting project.level kontrl     -> auto-merge
+    rig-setting --list                   -> every rig-wide key and its value
+Exit 2 for a key the registry does not know. A bool prints true or false.
+"""
+import json
+import sys
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")
+import rigcore.common.settings as settings  # noqa: E402
+
+
+def show(value):
+    return json.dumps(value) if isinstance(value, (bool, list)) else str(value)
+
+
+def main(argv):
+    if argv[:1] == ["--list"]:
+        for key, value in settings.values().items():
+            print("%s=%s" % (key, show(value)))
+        return 0
+    if not argv or argv[0] not in settings.BY_KEY:
+        print("rig-setting: no such setting %r (try --list)" % (argv[0] if argv else ""), file=sys.stderr)
+        return 2
+    print(show(settings.get(argv[0], argv[1] if len(argv) > 1 else None)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

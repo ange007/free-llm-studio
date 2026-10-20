@@ -1,0 +1,10 @@
+# rig-notify's own configuration and state, on every guest that runs it: the known kinds, what was sent, the held queue.
+schema = 1
+component = "notify"
+description = "rig-notify configuration and state"
+
+[[path]]
+path = "/etc/rig-notify.conf"
+[[path]]
+path = "/var/lib/rig-notify"
+exclude = ["*.bak*", "*.lock"]

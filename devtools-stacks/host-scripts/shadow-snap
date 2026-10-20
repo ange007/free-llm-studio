@@ -1,0 +1,120 @@
+#!/bin/bash
+# Snapshot every project synced under /mnt/mega into a shadow git repo that lives
+# OUTSIDE the project. The project's own repo is never touched: no index, no
+# branches, no effect on git status. The project list is discovered, not hardcoded —
+# add a directory to the MEGA sync and it is picked up on the next run.
+SHADOW=/root/shadow-git
+_rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
+[ -r /etc/rig.conf ] && . /etc/rig.conf
+PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+# An empty mount point looks like the project tree, and writing into it is worse than staying silent.
+PROJECTS_ROOT="$PROJECTS_ROOT" /usr/local/bin/rig-root-sane || exit 0
+ROOT="${PROJECTS_ROOT:-/mnt/mega}"
+LABEL="${1:-auto}"
+ONLY="${2:-}"
+
+SKIP_TOP='^([.]debris|conversations|bash_events|[.]agents_tmp|SyncDebris|[.]rubbish|[.]shadow-git)$'
+
+# A directory is a leaf if it looks like a project itself; otherwise its immediate
+# children are the leaves (that is how components/ with 12 packages is handled).
+is_project() {
+  [ -d "$1/.git" ] || [ -f "$1/package.json" ] || [ -f "$1/composer.json" ]     || [ -f "$1/pyproject.toml" ] || [ -f "$1/Cargo.toml" ] || [ -f "$1/go.mod" ]
+}
+
+# Descend one level ONLY for directories that are containers of several separate
+# projects (components/, vuexy/). Anything else is snapshotted whole, so that a
+# project root's own files are covered too — splitting wp/ into wp-admin,
+# wp-includes, wp-content would silently drop index.php and wp-config.php.
+count_project_kids() {
+  n=0
+  for kid in "$1"/*/; do
+    kid="${kid%/}"; [ -d "$kid" ] || continue
+    is_project "$kid" && n=$((n+1))
+  done
+  echo "$n"
+}
+
+leaves() {
+  for top in "$ROOT"/*/; do
+    top="${top%/}"; name=$(basename "$top")
+    echo "$name" | grep -qE "$SKIP_TOP" && continue
+    if ! is_project "$top" && [ "$(count_project_kids "$top")" -ge 2 ]; then
+      for kid in "$top"/*/; do
+        kid="${kid%/}"; [ -d "$kid" ] || continue
+        basename "$kid" | grep -qE "$SKIP_TOP" && continue
+        echo "$kid"
+      done
+    else
+      echo "$top"
+    fi
+  done
+}
+
+shadow_name() { echo "${1#$ROOT/}" | tr '/' '~' | sed 's/^@/at-/'; }
+
+init_repo() {
+  gd="$1"; wt="$2"
+  git init -q --bare "$gd"
+  git --git-dir="$gd" config core.bare false
+  git --git-dir="$gd" config user.name  "shadow"
+  git --git-dir="$gd" config user.email "shadow@local"
+  git --git-dir="$gd" config gc.auto 512
+  git --git-dir="$gd" config shadow.worktree "$wt"
+  cat > "$gd/info/exclude" <<'EX'
+node_modules/
+vendor/
+dist/
+.nuxt/
+.output/
+public/build/
+public/hot
+public/storage
+storage/framework/
+storage/logs/
+storage/app/
+storage/debugbar/
+bootstrap/cache/
+playwright-report/
+test-results/
+storybook-static/
+storybook-static-vue3/
+coverage/
+wp-content/uploads/
+wp-content/cache/
+wp-content/upgrade/
+wp-content/backup*/
+cache/
+tmp/
+temp/
+.sass-cache/
+.debris/
+.agents_tmp/
+bash_events/
+conversations/
+.megaignore
+*.log
+*.zip
+*.tar.gz
+*.tgz
+EX
+}
+
+new=0
+for wt in $(leaves); do
+  [ -n "$ONLY" ] && [ "$(basename "$wt")" != "$ONLY" ] && continue
+  name=$(shadow_name "$wt")
+  gd="$SHADOW/$name.git"
+  if [ ! -d "$gd" ]; then init_repo "$gd" "$wt"; new=$((new+1)); echo "  + new shadow repository: $name -> $wt"; fi
+  # the path may still be recorded in the old format — update it
+  git --git-dir="$gd" config shadow.worktree "$wt"
+  git --git-dir="$gd" --work-tree="$wt" add -A 2>/dev/null || true
+  if git --git-dir="$gd" --work-tree="$wt" diff --cached --quiet 2>/dev/null; then
+    [ "$LABEL" = auto ] || echo "  $name: no changes"
+  else
+    n=$(git --git-dir="$gd" --work-tree="$wt" diff --cached --name-only | wc -l)
+    git --git-dir="$gd" --work-tree="$wt" commit -q -m "$LABEL" 2>/dev/null || true
+    echo "  $name: $(git --git-dir="$gd" log -1 --format=%h) — $n files — $LABEL"
+  fi
+done
+[ "$LABEL" != auto ] && [ "$new" -gt 0 ] && echo "  (new repositories created: $new)"
+exit 0

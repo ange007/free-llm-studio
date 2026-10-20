@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Catch skill front-matter that makes the loader drop skills silently.
+
+One unquoted `409` in a trigger list cost vicus *all* of its project skills: the loader raises a
+validation error for the whole directory, logs a warning nobody reads, and the conversation simply has
+fewer skills than it should. Nothing else in the setup notices, which is exactly why this check exists.
+
+Two rules, both learned from real breakage:
+  - a bare number in `triggers:` is parsed as int and rejected (`Input should be a valid string`);
+  - `paths:` together with `triggers:` means the triggers are ignored — legal, but usually unintended.
+  - `paths:` at all: the rule reaches the model once, on file-touch, and the condenser's summariser
+    never sees its body, so it disappears at the first condensation and is never re-injected
+    (`rig-canvas-47`; upstream software-agent-sdk#4544).
+"""
+import rigconf
+
+_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")                      # /etc/rig.conf: where this rig keeps its project root
+import glob
+import io
+import os
+import re
+import sys
+
+ROOTS = [
+    "/root/.openhands-canvas/skills/*/SKILL.md",
+    _ROOT + "/*/.agents/skills/*/SKILL.md",
+    _ROOT + "/*/*/.agents/skills/*/SKILL.md",
+]
+NUMERIC = re.compile(r"(?:\[|,)\s*(\d+)\s*(?:,|\])")
+
+
+def check(path):
+    problems = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            head = f.read(4000)
+    except OSError as e:
+        return ["cannot be read: %s" % e]
+    lines = head.splitlines()
+    trig = next((l for l in lines if l.startswith("triggers:")), None)
+    has_paths = any(l.startswith("paths:") for l in lines)
+    if trig:
+        for num in NUMERIC.findall(trig):
+            problems.append('trigger %s is not quoted — the whole skill catalogue will be discarded' % num)
+    return problems
+
+
+# Deliberately always active. `ws-steps` is here for a measured reason: its triggers never occurred in real
+# tasks, while the cost it prevents — a step is 38-42k input tokens — applies to every conversation.
+ALWAYS_ON_OK = ("00-defaults", "01-workspace", "ws-steps")
+MAX_TRIGGERS = 30                                  # above this a skill fires on ordinary words
+
+
+def check_breadth(path, lines):
+    """Always-on by omission, too broad to be a trigger, or picked up out of vendor/."""
+    problems = []
+    name = os.path.basename(os.path.dirname(path))
+    trig = next((l for l in lines if l.startswith("triggers:")), "")
+    has_paths = any(l.startswith("paths:") for l in lines)
+
+    if "/vendor/" in path:
+        problems.append("a skill from vendor/ — another package's body in every request; add it to disabled_skills")
+    if not trig and not has_paths and name not in ALWAYS_ON_OK:
+        problems.append("no triggers: — in this SDK that means 'always, in every request'")
+    if trig and has_paths:
+        problems.append("paths: together with triggers: — the triggers are ignored")
+    if has_paths:
+        problems.append("paths: — delivered once, on file-touch, and the condenser cannot carry it: "
+                        "ObservationEvent.__str__ drops extended_content, so the rule body never reaches "
+                        "the summariser, and activated_path_rules blocks re-injection — the rule is "
+                        "silently gone from the first condensation on (upstream #4544, measured in "
+                        "rig-canvas-47). Use triggers: instead")
+    if trig:
+        count = len([w for w in trig.split(",") if w.strip()])
+        if count > MAX_TRIGGERS:
+            problems.append("%d triggers (>%d) — it will fire on almost any message" % (count, MAX_TRIGGERS))
+    return problems
+
+
+def main():
+    """Broken front matter is an error; breadth is a note.
+
+    `oh-apply-config` stops when this exits non-zero, and it is right to: a skill the loader rejects
+    disappears from every request silently. But a skill that is always on, or has many triggers, is a
+    judgement call — and returning 1 for it stopped the whole configuration run at its first step.
+    """
+    errors = notes = seen = 0
+    for pattern in ROOTS:
+        for path in sorted(glob.glob(pattern)):
+            seen += 1
+            lines = [l.strip() for l in io.open(path, encoding="utf-8").read().splitlines()]
+            name = os.path.basename(os.path.dirname(path))
+            for p in check(path):
+                errors += 1
+                print("  [!!] %-22s %s" % (name, p))
+            for p in check_breadth(path, lines):
+                notes += 1
+                print("  [--] %-22s %s" % (name, p))
+    print("  SKILL.md files checked: %d | errors: %d | notes: %d" % (seen, errors, notes))
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

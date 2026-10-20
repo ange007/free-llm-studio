@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Close the older attempts of a task that a newer attempt has replaced and that sit idle in error or paused.
+
+    room-superseded-close            what would be closed (read-only)
+    room-superseded-close --apply    close them: record marked superseded, branch kept, gateway key revoked
+
+The rule is `rigcore.superseded`; the idle time is the setting SUPERSEDED_CLOSE_HOURS (default 24). A room whose own
+worktree holds uncommitted work is listed as skipped and left alone. Nothing is deleted.
+
+A room the canvas says is running NOW, or is paused while its heir is still pending, is listed as `kept` and left alone by every pass
+(`live_keep`, `rigcore.common.treekeep`; the status is read again right before each room, not taken from the list the pass began with),
+and each room a pass ends that the canvas still knows is said in one `tree-removal:` line (rig-room-2026-10-19).
+
+The last pass ends (abandons, branch kept) stale rooms of every kind - task done, superseded, a reviewer of a room that is
+over - silent over STALE_SWEEP_HOURS (24). It only LISTS what it would end while STALE_SWEEP_DRY_RUN is 1 (the default).
+
+The very last pass is for a room paused with no recorded reason and no successor (`rigcore.unexplained`): resumed once through the
+panel after 15 minutes (one info notice), warned about when it is paused again within the hour (the room stays paused), ended after
+24 hours. It only LISTS while PAUSE_SWEEP_DRY_RUN is 1 (the default).
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.common.config as _config  # noqa: E402
+import rigcore.records as _records  # noqa: E402
+import rigcore.common.treekeep as _treekeep  # noqa: E402
+import rigcore.superseded as _superseded  # noqa: E402
+import rigcore.unexplained as _unexplained  # noqa: E402
+
+try:
+    import room_keys
+except Exception:                                                  # noqa: BLE001
+    room_keys = None
+
+CANVAS = os.environ.get("CANVAS", "http://localhost:8000")
+SEEN = os.environ.get("ROOM_SUPERSEDED_SEEN", "/workspace")        # the canvas's own root, as its tags spell paths
+PROJECTS_ROOT = _config.rig_setting("PROJECTS_ROOT", "/mnt/mega")
+
+
+def canvas_rooms():
+    """Every conversation the canvas lists, a hundred a page."""
+    items, page = [], ""
+    while True:
+        url = "%s/api/conversations/search?limit=100%s" % (CANVAS, "&page_id=" + page if page else "")
+        with urllib.request.urlopen(url, timeout=60) as answer:
+            body = json.loads(answer.read().decode())
+        items += body.get("items") or []
+        page = str(body.get("next_page_id") or "")
+        if not page:
+            return items
+
+
+def holds_work(room):
+    """Whether the room's own worktree has uncommitted work, or cannot be read (which counts as having some)."""
+    workdir = str((room.get("tags") or {}).get("workdir") or "")
+    if "/.worktrees/" not in workdir:
+        return False                                              # not a tree of its own: nothing here to lose
+    tree = PROJECTS_ROOT + workdir[len(SEEN):] if workdir.startswith(SEEN) else workdir
+    if not os.path.isdir(tree):
+        return False
+    done = subprocess.run(["git", "-C", tree, "status", "--porcelain"], capture_output=True, text=True, timeout=60)
+    return done.returncode != 0 or bool(done.stdout.strip())
+
+
+def revoke(cid):
+    if room_keys is None:
+        raise RuntimeError("room_keys is not importable on this host")
+    return room_keys.revoke(cid)
+
+
+PANEL = os.environ.get("PANEL", "http://localhost:8099")
+PANEL_TOKEN_FILE = os.environ.get("PANEL_TOKEN_FILE", "/var/lib/review-server/panel-token")
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+
+
+def project_root(room):
+    """The host path of the room's project repository (its main tree), from the canvas tags' project name."""
+    return os.path.join(PROJECTS_ROOT, str((room.get("tags") or {}).get("project") or ""))
+
+
+def task_done_probe(cache):
+    """`done(room)` for `rigcore.superseded.run_done`: "" or why the room's task is already done on its project's base
+    branch (`rigcore.common.taskdone` through `rigcore.git.task_done_check`, asked once per project and task). The room's
+    own branch is passed, so the room whose merge moved the task file answers "" (`taskdone.OWN`)."""
+    import rigcore.common.taskdone as _taskdone
+    import rigcore.git as _git
+
+    def done(room):
+        tags = room.get("tags") or {}
+        project, task, branch = str(tags.get("project") or ""), str(tags.get("task") or ""), str(tags.get("branch") or "")
+        key = (project, task, branch)
+        if key not in cache:
+            state, why = _git.task_done_check(project, task, branch, root=project_root(room))
+            cache[key] = why if state == _taskdone.DONE else ""
+        return cache[key]
+    return done
+
+
+def panel_room(action, cid):
+    """One panel room action (`abandon`, `run`) the way a person's click takes it, as the rig's own timer (`User-Agent: free-llm/...`, so the
+    panel never lifts an operator's stop on its word). Returns "" when it worked, else the panel's refusal."""
+    try:
+        token = io.open(PANEL_TOKEN_FILE, encoding="utf-8").read().strip()
+    except OSError:
+        token = ""
+    headers = {"Content-Type": "application/json", "User-Agent": "free-llm/room-superseded-close"}
+    if token:
+        headers["X-Panel-Token"] = token
+    request = urllib.request.Request(PANEL + "/api/dash/room", data=json.dumps({"action": action, "cid": cid}).encode(),
+                                     method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=180) as answer:
+            said = json.loads(answer.read().decode() or "{}")
+    except urllib.error.HTTPError as error:                       # a refusal is a 409 with the reason in its body
+        try:
+            said = json.loads(error.read().decode() or "{}")
+        except ValueError:
+            said = {}
+        return str(said.get("error") or "HTTP %s" % error.code)[:160]
+    return "" if said.get("ok") else str(said.get("error") or said)[:160]
+
+
+def live_status(cid):
+    """The canvas's `execution_status` of room `cid` NOW (`None`: a clean 404, the room is gone; "": the canvas gave nothing usable). The list a
+    sweep walks was read earlier in the pass, and a room can have been woken since (rig-room-2026-10-19)."""
+    try:
+        with urllib.request.urlopen("%s/api/conversations/%s" % (CANVAS, cid), timeout=30) as answer:
+            return str(json.loads(answer.read().decode()).get("execution_status") or "")
+    except urllib.error.HTTPError as error:
+        return None if error.code == 404 else ""
+    except Exception:                                             # noqa: BLE001 - the unknown does not count as gone
+        return ""
+
+
+# What the sweeps know when they ask: the room list and the goal records of this pass, for "paused with its heir pending".
+PASS = {"rooms": [], "goals": {}}
+
+
+def live_keep(room_or_row):
+    """"" when the room may be ended now, else why it stays: the canvas's status read NOW is running, or paused with its heir still pending,
+    or not readable. Takes a canvas room (`id`) or a panel row (`cid`)."""
+    cid = str(room_or_row.get("id") or room_or_row.get("cid") or "")
+    status = live_status(cid)
+    heir = _treekeep.pending_heir(cid, PASS["rooms"], PASS["goals"]) if status == "paused" else ""
+    return _treekeep.keep_why(status, heir, _superseded.WORKING)
+
+
+def panel_abandon(cid):
+    """The panel's own `abandon`: the room removed, its branch kept, its key revoked - the same door a person's click takes. A room the canvas
+    still knows is said in one `tree-removal:` line first (what it was, why that does not stop this)."""
+    status = live_status(cid)
+    if status is not None:
+        print(_treekeep.removal_line("room-superseded-close", cid, status, "its worktree",
+                                     "ended by the sweep; its branch is kept and the room is not working"), flush=True)
+    refused = panel_room("abandon", cid)
+    if refused:
+        raise RuntimeError(refused)
+
+
+def tell_done(project, task, rooms, why):
+    """ONE notice per task, however many rooms were closed (rig-notify folds a repeat of the same kind)."""
+    text = "Task %s (%s) is already done on its base branch (%s); closed %d room(s) still working it: %s. Branches kept." % (
+        task, project, why, len(rooms), ", ".join(rooms))
+    try:
+        subprocess.run([RIG_NOTIFY, "--source", "room-superseded-close", "--event", "rooms", "--severity", "info",
+                        "--title", "free-llm: rooms on a finished task", "--kind", "task-done:%s/%s" % (project, task), text],
+                       capture_output=True, text=True, timeout=120)
+    except Exception as error:                                    # noqa: BLE001 - a notice is not worth a crash
+        print("  [!!] rig-notify: %s" % str(error)[:120])
+
+
+def close_done_tasks(rooms, goals, apply):
+    """Close (abandon) the rooms whose task is already done on the base branch: one notice per task."""
+    hours = float(_config.rig_setting("TASK_DONE_CLOSE_HOURS", str(_superseded.DONE_HOURS)))
+    try:
+        done = task_done_probe({})
+    except Exception as error:                                    # noqa: BLE001 - an install without rigcore.git skips this half
+        print("task-done sweep skipped: %s" % str(error)[:120])
+        return
+    kept = []
+    closed, skipped = _superseded.run_done(rooms, goals, time.time(), hours, done, holds_work, panel_abandon, apply=apply,
+                                           live=live_keep, kept=kept)
+    print("%s %d room(s) on a task already done on its base branch%s" % (
+        "closed" if apply else "would close", len(closed), "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
+    by_task = {}
+    for cid8, project, task, why in closed:
+        print("  %s  %s/%s  (%s)" % (cid8, project, task, why))
+        by_task.setdefault((project, task, why), []).append(cid8)
+    for cid8, project, task, _why in skipped:
+        print("  skipped %s  %s/%s  (uncommitted work)" % (cid8, project, task))
+    for cid8, project, task, _why, why_kept in kept:
+        print("  kept %s  %s/%s  (%s)" % (cid8, project, task, why_kept))
+    if apply:
+        for (project, task, why), cids in by_task.items():
+            tell_done(project, task, cids, why)
+
+
+def panel_get(path, token=False):
+    """One panel answer as JSON (`/api/now` wants the panel token, `/api/tasks` does not)."""
+    headers = {}
+    if token:
+        headers["X-Panel-Token"] = io.open(PANEL_TOKEN_FILE, encoding="utf-8").read().strip()
+    with urllib.request.urlopen(urllib.request.Request(PANEL + path, headers=headers), timeout=60) as answer:
+        return json.loads(answer.read().decode())
+
+
+def close_stale(apply):
+    """End (abandon) the rooms nobody comes back to: task done, superseded, or a reviewer of a room that is over
+    (`rigcore.superseded.stale_candidates`). The panel decides what is the owner's (`/api/now` next_actor) and which attempt
+    is recommended (`/api/tasks`); either unreadable and nothing is ended - the never-touch rules cannot be checked.
+    STALE_SWEEP_DRY_RUN (default 1) only lists; set it to 0 once the list has been read. STALE_SWEEP_HOURS is the silence."""
+    hours = float(_config.rig_setting("STALE_SWEEP_HOURS", str(_superseded.STALE_HOURS)))
+    dry = str(_config.rig_setting("STALE_SWEEP_DRY_RUN", "1")).strip().lower() not in ("0", "false", "no", "off")
+    try:
+        owner = {str(r.get("cid") or "")[:8] for r in panel_get("/api/now", token=True).get("rooms") or [] if r.get("next_actor") == "owner"}
+        recommended = {c["task"]: c["cid"] for c in panel_get("/api/tasks") or [] if c.get("task") and c.get("cid")}
+        done = task_done_probe({})
+    except Exception as error:                                    # noqa: BLE001 - nothing proven, nothing ended
+        print("stale-room sweep skipped: %s" % str(error)[:120])
+        return
+    kept = []
+    rooms, goals = canvas_rooms(), dict(_records.iter_goals())
+    PASS.update(rooms=rooms, goals=goals)
+    ended, skipped = _superseded.run_stale(rooms, goals, time.time(), hours, done, recommended, owner, holds_work, panel_abandon,
+                                           apply=apply and not dry, live=live_keep, kept=kept)
+    print("%s %d stale room(s) silent over %g h%s" % ("ended" if apply and not dry else "would end (dry run)", len(ended), hours,
+                                                      "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
+    for cid8, project, task, rule, detail in ended:
+        print("  %s  %s/%s  %s  (%s)" % (cid8, project, task, rule, detail))
+    for cid8, project, task, rule, _detail in skipped:
+        print("  skipped %s  %s/%s  %s  (uncommitted work)" % (cid8, project, task, rule))
+    for cid8, project, task, rule, _detail, why_kept in kept:
+        print("  kept %s  %s/%s  %s  (%s)" % (cid8, project, task, rule, why_kept))
+
+
+def tell(severity, kind, text):
+    """One notice through rig-notify; a repeat of the same `kind` is folded there. Never fails the pass."""
+    try:
+        subprocess.run([RIG_NOTIFY, "--source", "room-superseded-close", "--event", "rooms", "--severity", severity,
+                        "--title", "free-llm: rooms paused by an unknown caller", "--kind", kind, text],
+                       capture_output=True, text=True, timeout=120)
+    except Exception as error:                                    # noqa: BLE001 - a notice is not worth a crash
+        print("  [!!] rig-notify: %s" % str(error)[:120])
+
+
+def handle_unexplained(apply):
+    """A paused room with no recorded reason and no successor (`rigcore.unexplained`): resumed once through the panel, warned about when it is
+    paused again within the hour, ended after 24 h. PAUSE_SWEEP_DRY_RUN (default 1) only lists; set it to 0 once the list has been read."""
+    dry = str(_config.rig_setting("PAUSE_SWEEP_DRY_RUN", "1")).strip().lower() not in ("0", "false", "no", "off")
+    try:
+        rows = panel_get("/api/dash/rooms", token=True).get("rows") or []
+    except Exception as error:                                    # noqa: BLE001 - no rows, nothing proven
+        print("unexplained-pause sweep skipped: %s" % str(error)[:120])
+        return
+    done, skipped = _unexplained.run_unexplained(rows, dict(_records.iter_goals()), time.time(), lambda cid: panel_room("run", cid), panel_abandon,
+                                     lambda row: holds_work({"tags": {"workdir": row.get("workdir")}}), tell, apply=apply and not dry,
+                                     live=live_keep)
+    print("%s %d room(s) paused by an unknown caller%s" % ("handled" if apply and not dry else "would handle (dry run)", len(done),
+                                                           "" if not skipped else ", %d not handled" % len(skipped)))
+    for cid8, project, task, action, detail in done:
+        print("  %s  %s/%s  %s  (silent %s)" % (cid8, project, task, action, detail))
+    for cid8, project, task, action, why in skipped:
+        print("  not handled %s  %s/%s  %s  (%s)" % (cid8, project, task, action, why))
+
+
+def main(argv):
+    apply = "--apply" in argv
+    hours = float(_config.rig_setting("SUPERSEDED_CLOSE_HOURS", str(_superseded.DEFAULT_HOURS)))
+    goals = dict(_records.iter_goals())
+    rooms = canvas_rooms()
+    PASS.update(rooms=rooms, goals=goals)
+    kept = []
+    closed, skipped = _superseded.run(rooms, goals, time.time(), hours, holds_work, revoke, apply=apply, live=live_keep, kept=kept)
+    print("%s %d room(s) superseded for over %g h%s" % ("closed" if apply else "would close", len(closed), hours,
+                                                         "" if not skipped else ", %d skipped (uncommitted work)" % len(skipped)))
+    for cid8, task, newer8 in closed:
+        print("  %s  %s  <- %s" % (cid8, task, newer8))
+    for cid8, task, newer8 in skipped:
+        print("  skipped %s  %s  (newer %s)" % (cid8, task, newer8))
+    for cid8, task, newer8, why_kept in kept:
+        print("  kept %s  %s  (newer %s: %s)" % (cid8, task, newer8, why_kept))
+    if apply:
+        rooms = [r for r in rooms if str(r.get("id") or "")[:8] not in {c[0] for c in closed}]     # not twice
+    close_done_tasks(rooms, goals, apply)
+    close_stale(apply)
+    handle_unexplained(apply)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

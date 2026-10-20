@@ -1,0 +1,12 @@
+[Unit]
+Description=Serial console of guest %i, kept in /var/log/rig-serial/vm%i.log (docs/TASKS/rig-host-2026-10-11-vm-105-reset-itself-and-left-no-trace.md)
+After=pve-guests.service
+
+[Service]
+ExecStart=/usr/local/bin/rig-serial-log %i
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

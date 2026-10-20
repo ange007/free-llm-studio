@@ -1,0 +1,81 @@
+#!/bin/bash
+# rig-carry-tools - keep the MEGA mirror's copy of the gateway's live RECORDS current.
+#
+# Runs on the hypervisor as an hourly timer (rig-carry-tools.timer). Installed as /usr/local/bin/rig-carry-tools.
+#
+# The agents read the mirror, not the container. `stacks-backup` on LXC 109 does not reach LXC 104, and 104 has no `/mnt/mega` of its
+# own; the hypervisor is the only place that can see both.
+#
+# It used to carry the gateway's TOOLS as well (the live copy of every `model-*` tool into the mirror's devtools-stacks/litellm/), so a
+# review read today's code. The tools are the pinned core now (core/, core-as-a-dependency design step 2): the code an agent reads is
+# core/ in the repo, and a change to it is made in free-llm-core and arrives by re-pinning, so nothing carries a tool back and the
+# list is empty (RIG_CARRY_TOOLS names one for a test). What stays is the RECORDS below, which only the gateway writes. The registry,
+# providers-registry.json, is not one of them: litellm-usage-push carries the gateway's installed copy.
+#
+# `.env` is never carried. It holds every provider key, and the mirror is a cloud sync.
+#
+# A carried file is a COPY OF THE LIVE FILE, and the live file is not always the repo's source file:
+# on 104 `/usr/local/bin/model-plan` is the 7-line launcher while `devtools-stacks/litellm/model-plan` is
+# the 230-line source (2026-10-13: the carrier wrote the launcher over the source, 7 lines against 230).
+# So a TOOLS entry may be `live-name:mirror-name`, which sends a live file to its own mirror path, and a
+# stub is never written over a much longer file (the guard below), whatever the lists say.
+#
+# Test overrides (all default to the real values): RIG_CARRY_GATEWAY, RIG_CARRY_DEVTOOLS, RIG_CARRY_DEST, RIG_CARRY_TOOLS (default: none).
+set -u
+
+GATEWAY="${RIG_CARRY_GATEWAY:-104}"     # gateway: the LiteLLM gateway (hostname was openwebui until 2026-09-23)
+DEVTOOLS="${RIG_CARRY_DEVTOOLS:-109}"   # devtools: the container that mounts the MEGA share
+DEST="${RIG_CARRY_DEST:-/mnt/mega/free-llm/devtools-stacks/litellm}"
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+# live-name or live-name:mirror-name (the launcher is a different file from the source of the same name). Empty: see the header.
+TOOLS="${RIG_CARRY_TOOLS-}"
+FILES="config.yaml providers.yaml health.json usage.json guard.json bench.json
+       bench-big.json quality-index.json reliability.json
+       model-catalog.json"
+
+# A stub (fewer lines than this) must not replace a file of more than STUB_OVER lines.
+STUB_UNDER=15
+STUB_OVER=60
+
+carried=0
+skipped=0
+
+# carry <live-path> <mirror-name> <label>
+carry() {
+    live="$1"; mirror="$2"
+    pct pull "$GATEWAY" "$live" "$TMP/$mirror" --perms 644 2>/dev/null || return 0
+    new=$(wc -l < "$TMP/$mirror")
+    old=$(pct exec "$DEVTOOLS" -- sh -c "wc -l < '$DEST/$mirror' 2>/dev/null || echo 0" 2>/dev/null | tr -dc '0-9')
+    if [ "${new:-0}" -lt "$STUB_UNDER" ] && [ "${old:-0}" -gt "$STUB_OVER" ]; then
+        echo "skipping $live: ${new} lines would replace ${old} lines of $mirror (a launcher or stub, not the source)" >&2
+        skipped=$((skipped + 1))
+        return 0
+    fi
+    pct push "$DEVTOOLS" "$TMP/$mirror" "$DEST/$mirror" --perms 644 2>/dev/null && carried=$((carried + 1))
+}
+
+for entry in $TOOLS; do
+    carry "/usr/local/bin/${entry%%:*}" "${entry##*:}"
+done
+for name in $FILES; do
+    case "$name" in
+        .env|*.env) echo "refusing to carry $name" >&2; exit 1;;
+    esac
+    carry "/etc/litellm/$name" "$name"
+done
+
+# A key must not reach the mirror even by accident: check what we just wrote, and say so loudly.
+if pct exec "$DEVTOOLS" -- grep -rlE 'sk-[a-zA-Z0-9]{20}|AIza[0-9A-Za-z_-]{33}|nvapi-[a-zA-Z0-9]{30}' \
+        "$DEST" >"$TMP/leak" 2>/dev/null; then
+    if [ -s "$TMP/leak" ]; then
+        pct exec "$GATEWAY" -- /usr/local/bin/rig-notify \
+            "a key-shaped string reached the mirror: $(tr '\n' ' ' < "$TMP/leak")" || true
+        echo "[!!] key-shaped strings in the mirror:" >&2
+        cat "$TMP/leak" >&2
+        exit 1
+    fi
+fi
+
+echo "carried $carried file(s) from $GATEWAY to $DEST ($skipped skipped as stubs)"

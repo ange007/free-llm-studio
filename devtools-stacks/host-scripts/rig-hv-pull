@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""rig-hv-pull — bring the hypervisor's own copy of a few named files up to date from the mirror.
+
+WHY THIS EXISTS
+----------------
+Two tools genuinely have to run ON the hypervisor rather than in a container: `litellm-usage-push` and
+`litellm-backup` both use `pct exec`/`pct pull`/`pct push` — Proxmox host-level commands that only work on
+the hypervisor itself — to bridge two containers that cannot reach each other directly (104's Postgres is
+127.0.0.1-bound; 109 needs the data anyway). Their *runtime* is fine: a local systemd timer already runs
+them with no external key needed. What breaks is *updating* their code — the hypervisor holds no standing
+SSH key for any automated session to reach it (deliberate: compromising the hypervisor means controlling
+everything under it), so a session that fixes a bug here cannot get the fix onto the machine that runs it.
+2026-09-15: `litellm-usage-push`'s CONTRACT_VERSION was bumped to 2 and merged to `main`, and stayed
+undeployed for exactly this reason.
+
+The owner's decision: no inbound key, no push. Instead the hypervisor reaches OUT, on its own schedule, to
+the git mirror this repo already pushes to (`/srv/git/free-rig.git`, served from the app host, VM 105) —
+using a key the hypervisor holds itself, restricted read-only to this one repository (see the forced
+`git-upload-archive` command this needs in 105's authorized_keys, documented in the task file this ships
+with — never a full clone, and never `git-upload-pack`, which would also allow a plain `git clone`/`fetch`
+of the whole history for no benefit over `archive`). A stolen key gets read access to a private mirror; it
+does not get a shell on the machine that controls every guest on this rig.
+
+WHAT IT PULLS
+--------------
+`git archive --remote`, not a clone: each file in MANIFEST below is requested by its exact path at `installed` (the live line),
+one `git archive` call per file, and nothing else in the repository ever crosses the wire in a normal run.
+One call per file rather than one batched call for the whole manifest is deliberate, not an oversight: a
+local fixture run while writing this showed `git-upload-archive` fails the *entire* request the moment any
+single pathspec does not match, with no partial result — batched, one stale manifest entry would silently
+stop every other file from ever updating again. (Read access is still read access to the whole tree if the
+key is used by hand outside this script — `git-upload-archive` does not enforce a path allowlist — so the
+privilege boundary that matters is read-only + this-one-repo, not per-file. `archive` over `clone` is about
+weight for an ordinary run, not about narrowing that.)
+
+MANIFEST
+--------
+A file travels because it is named here, the same rule `rig/core-manifest.py` and `rig/rig-manifest.py`
+already use for the rest of this repo — not because a directory walk found it. Adding a third file is one
+line in MANIFEST below; nothing else in this script changes.
+
+`litellm-backup` is deliberately NOT in the manifest yet: unlike `litellm-usage-push`, it was never
+committed to this repository at all (confirmed against `rig/.core-manifest-v2.py`, which found the same
+gap building the core export: "litellm-backup dropped: it is not in the tree"). This tool can only pull
+what the mirror carries. Getting `litellm-backup` in is a separate, one-time step — `pct pull` it off the
+hypervisor into `devtools-stacks/host-scripts/litellm-backup` and commit that — after which adding its line
+here is the one-line change described above.
+
+PATCH DISCIPLINE
+-----------------
+Same mechanics as `rig/install.py`: nothing is written before it passes a syntax check appropriate to the
+file (`ast.parse` for `.py`, `bash -n` for everything else — every file in the manifest today is one or the
+other), the mode is set with `os.chmod` before the atomic `os.replace`, and the previous live copy is kept
+beside the new one (`<path>.bak-rig-hv-pull`). One deliberate difference from `install.py`'s `keep()`: that
+helper backs up only once, on purpose, to protect a pristine pre-patch original from a second run
+overwriting it. This tool runs on a timer forever, and the useful backup is always "the version that was
+actually running before the most recent change" — so the `.bak-rig-hv-pull` file is replaced on every
+successful install, not just the first.
+
+TESTING WITHOUT A HYPERVISOR
+------------------------------
+`--root DIR` rehearses the whole run against a synthetic install tree, same convention as
+`rig/.nothing-reboots-the-hypervisor-watchdog.py --root`: every install path is prefixed with DIR and
+nothing real is touched, backed up or notified about. `--repo-url` overrides the remote — `git archive
+--remote` works identically against a local bare repo path, no ssh involved and no server-side config
+needed, which is how this script's fetch/diff/install logic was exercised before ever reaching a real host.
+
+    python3 rig-hv-pull [--root DIR] [--repo-url URL] [--identity FILE] [--dry-run] [--quiet]
+
+Run for real: on the hypervisor, as root, on a timer (rig-hv-pull.timer). See
+docs/TASKS/proposed/rig-host-33-a-pull-based-updater-for-the-two-hypervisor-only-tools.md for the one-time
+bootstrap this still needs before that timer can be turned on — not done in the session that wrote this
+script, deliberately: it is a persistent credential on the machine that controls every guest on this rig,
+and that is the owner's decision to make and execute, not this session's to assume.
+"""
+import argparse
+import ast
+import hashlib
+import io
+import os
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+# ---------------------------------------------------------------------------------------- the manifest
+MANIFEST = [
+    {
+        "repo_path": "devtools-stacks/host-scripts/litellm-usage-push",
+        "install_path": "/usr/local/bin/litellm-usage-push",
+        "mode": 0o755,
+        "kind": "shell",
+    },
+    # A third file is one line: {"repo_path": ..., "install_path": ..., "mode": ..., "kind": "python"|"shell"}
+]
+
+def _conf(name, fallback=""):
+    """One setting: the environment, then /etc/rig.conf, then the fallback - `rig-update`'s own
+    `conf()` (devtools-stacks/host-scripts/rig-update), which runs on this same bare hypervisor with
+    no `rigconf` module of its own to `import` (that is guest-only, installed by `oh-provision`)."""
+    if os.environ.get(name):
+        return os.environ[name]
+    try:
+        with io.open("/etc/rig.conf", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.split("#", 1)[0].strip()
+                if line.startswith(name + "=") or line.startswith("export " + name + "="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return fallback
+
+
+# rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: this used to be the literal
+# `ssh://root@192.168.1.247/srv/git/free-rig.git` - the address of the rig this file was written on.
+# On another rig `main()`'s own timer would have pulled hypervisor-file updates from *this* one's
+# private mirror. `APPHOST` is the same rig.conf key `bootstrap.sh`/`oh-verify-infra` already use for
+# the application host (the app host serves this repo's bare mirror, `git-mirrors-on-app-host`); with
+# nothing configured this is "" rather than a guess, and `--repo-url` (main(), below) still lets a
+# test or a `--root` rehearsal supply its own remote with no rig.conf involved at all - only a bare
+# run with neither set has anything to fail loudly about.
+_APPHOST = _conf("APPHOST", "")
+REMOTE_DEFAULT = ("ssh://root@%s/srv/git/free-rig.git" % _APPHOST) if _APPHOST else ""
+IDENTITY_DEFAULT = "/root/.ssh/free-rig-pull"
+REF = "installed"     # the live line (rig-ship moves it after each install); `main` stopped being the live line and pulling it reverted serv1 every 30 min
+BACKUP_SUFFIX = ".bak-rig-hv-pull"
+LOG = "/var/log/rig-hv-pull.log"
+# rig-portability-2026-09-22: was a bare literal with no override of any kind, unlike --repo-url three
+# lines up. $NOTIFY_CT overrides the default the same way an environment wins over a rig.conf value
+# everywhere else in this repo; --notify-ct below overrides it again, same shape as --repo-url.
+NOTIFY_CT = os.environ.get("NOTIFY_CT", "104")  # the only container that carries rig-notify (measured
+NOTIFY_BIN = "/usr/local/bin/rig-notify"  # 2026-09-13, rig/.nothing-reboots-the-hypervisor-pvestatd-probe.py:159)
+
+
+def under_root(root, path):
+    return os.path.join(root, path.lstrip("/")) if root else path
+
+
+def fetch_one(repo_url, identity, path, timeout=60):
+    """`git archive --remote` for exactly one path. Returns its bytes.
+
+    One request per file, not one batched request for the whole manifest - measured against a local
+    fixture while writing this: `git-upload-archive` fails the *entire* request the moment any one
+    pathspec does not match, with no partial result. Batched, a single stale manifest entry (a file
+    renamed or deleted upstream) would silently stop every other file from ever being updated again.
+    Three ssh round trips every 30 minutes for three files costs nothing next to that."""
+    cmd = ["git", "archive", "--remote=%s" % repo_url, REF, "--", path]
+    env = dict(os.environ)
+    if identity and repo_url.startswith("ssh://"):
+        env["GIT_SSH_COMMAND"] = (
+            "ssh -i %s -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 "
+            "-o StrictHostKeyChecking=yes" % identity
+        )
+    try:
+        done = subprocess.run(cmd, env=env, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("did not answer within %ss" % timeout)
+    if done.returncode != 0:
+        raise RuntimeError((done.stderr or b"").decode(errors="replace")[:400])
+    archive = tarfile.open(fileobj=io.BytesIO(done.stdout))
+    # `git archive` for a single path still emits one tar member per parent directory ahead of the file
+    # itself (type '5', measured against a local fixture) - the first member is not the file. Match by
+    # name and file-ness rather than assuming position.
+    member = next((m for m in archive.getmembers() if m.name == path and m.isfile()), None)
+    if member is None:
+        raise RuntimeError("archive for %r came back with no matching file member at %s" % (path, REF))
+    return archive.extractfile(member).read()
+
+
+def syntax_ok(kind, content):
+    if kind == "python":
+        try:
+            ast.parse(content.decode("utf-8"))
+        except (SyntaxError, UnicodeDecodeError) as error:
+            return False, "ast.parse: %s" % error
+        return True, ""
+    # shell (and anything else the manifest ever names that isn't .py): bash -n against a temp file, not
+    # stdin - `bash -n <<<text` misreports line numbers for a script that reads its own $0.
+    fd, tmp = tempfile.mkstemp(prefix="rig-hv-pull-")
+    try:
+        os.write(fd, content)
+        os.close(fd)
+        done = subprocess.run(["bash", "-n", tmp], capture_output=True, timeout=20)
+        if done.returncode != 0:
+            return False, "bash -n: %s" % (done.stderr or b"").decode(errors="replace")[:300]
+        return True, ""
+    finally:
+        os.unlink(tmp)
+
+
+def install_one(entry, content, root, dry_run):
+    """Returns a short status string: 'unchanged', 'refused: <why>', 'would change (...)' under
+    --dry-run, or 'installed (N bytes)'."""
+    install_path = under_root(root, entry["install_path"])
+    os.makedirs(os.path.dirname(install_path), exist_ok=True)
+
+    current = None
+    if os.path.isfile(install_path):
+        current = io.open(install_path, "rb").read()
+        if hashlib.sha256(current).digest() == hashlib.sha256(content).digest():
+            return "unchanged"
+
+    ok, why = syntax_ok(entry["kind"], content)
+    if not ok:
+        return "refused: %s" % why
+
+    if dry_run:
+        return "would change (%d -> %d bytes)" % (len(current or b""), len(content))
+
+    if current is not None:
+        io.open(install_path + BACKUP_SUFFIX, "wb").write(current)
+
+    tmp = install_path + ".rig-hv-pull-tmp"
+    io.open(tmp, "wb").write(content)
+    os.chmod(tmp, entry["mode"])
+    os.replace(tmp, install_path)
+    return "installed (%d bytes)" % len(content)
+
+
+def tell(text, dry_run, notify_ct=NOTIFY_CT):
+    """Best-effort, same channel every other host-resident guard on this rig already uses:
+    `pct exec 104 -- rig-notify --urgent` (see rig/.nothing-reboots-the-hypervisor-pvestatd-probe.py's
+    own `tell()`). Never fatal - a change that installed correctly and could not be announced is still
+    installed."""
+    if dry_run:
+        print("  (dry-run, would notify: %s)" % text[:160])
+        return True
+    # rig-panel-2026-09-24-an-alert-with-no-telegram-reaches-nobody-and-leaves-no-trace: the exit code used
+    # to be ignored, so a notice CT 104 could not take was gone. Now it is returned, and when CT 104 kept
+    # nothing this host's own rig-notify records it (litellm-usage-push carries that file to the panel).
+    argv = [NOTIFY_BIN, "--source", "rig-hv-pull", "--urgent"]
+    why = ""
+    try:
+        rc = subprocess.run(["pct", "exec", notify_ct, "--"] + argv + [text],
+                            capture_output=True, timeout=45).returncode
+        if rc in (0, 3):                  # 3: recorded in the container, its Telegram leg failed
+            return rc == 0
+        why = "rig-notify in CT %s exited %d" % (notify_ct, rc)
+    except (OSError, subprocess.SubprocessError) as error:
+        why = "rig-notify in CT %s did not run: %s" % (notify_ct, str(error)[:80])
+    if not os.path.exists(NOTIFY_BIN):
+        print("  [!!] not announced: %s" % why)
+        return False
+    try:
+        return subprocess.run(argv + ["%s [recorded on the hypervisor: %s]" % (text, why)],
+                              capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--root", help="rehearse under a synthetic tree; nothing real is touched or notified")
+    ap.add_argument("--repo-url", default=REMOTE_DEFAULT, help="override the git remote (a local bare "
+                     "repo path works for testing, no ssh involved)")
+    ap.add_argument("--identity", default=IDENTITY_DEFAULT, help="ssh identity file for the outbound key")
+    ap.add_argument("--notify-ct", default=NOTIFY_CT, help="Proxmox container id that carries rig-notify "
+                     "(default from $NOTIFY_CT, else %r)" % NOTIFY_CT)
+    ap.add_argument("--dry-run", action="store_true", help="report what would change; install nothing")
+    ap.add_argument("--quiet", action="store_true", help="print nothing for files that are unchanged")
+    args = ap.parse_args()
+
+    if not args.repo_url:
+        raise SystemExit("rig-hv-pull: set APPHOST in /etc/rig.conf (or pass --repo-url) - no git "
+                         "mirror to pull hypervisor-file updates from")
+
+    if not MANIFEST:
+        print("MANIFEST is empty - nothing to pull")
+        return 0
+
+    changes = []
+    failed = False
+    for entry in MANIFEST:
+        try:
+            content = fetch_one(args.repo_url, args.identity, entry["repo_path"])
+        except RuntimeError as error:
+            print("  [!!] %s: %s" % (entry["repo_path"], error))
+            changes.append("%s: fetch failed: %s" % (entry["repo_path"], str(error)[:120]))
+            failed = True
+            continue
+        result = install_one(entry, content, args.root, args.dry_run)
+        if result == "unchanged":
+            if not args.quiet:
+                print("  %s: unchanged" % entry["repo_path"])
+            continue
+        print("  %s: %s" % (entry["repo_path"], result))
+        changes.append("%s: %s" % (entry["repo_path"], result))
+        if result.startswith("refused"):
+            failed = True
+
+    if changes:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+        if not args.root:
+            os.makedirs(os.path.dirname(LOG), exist_ok=True)
+            with io.open(LOG, "a", encoding="utf-8") as log:
+                log.write("%s %s\n" % (stamp, "; ".join(changes)))
+        tell("rig-hv-pull on %s: %s" % (socket.gethostname().split(".")[0], "; ".join(changes)),
+             args.dry_run or bool(args.root), args.notify_ct)
+
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

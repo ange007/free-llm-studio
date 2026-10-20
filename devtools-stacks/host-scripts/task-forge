@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""task-forge — turn measurements into task specs a rig room can pick up.
+
+The rig can already measure a lot about a project: an independent review leaves findings with file and line,
+plans have unchecked items, the brief says whether it is even readable, the suite says green or red, the tree
+says what is uncommitted. None of that becomes work by itself, and a person retyping it into a task is the
+slowest link in the chain.
+
+So this collects what is *measured* and writes it as task files. The rule that keeps the output honest is
+simple: **every task carries evidence and an acceptance command**. Evidence is a file and a line, or the exact
+output of a command. Acceptance is something a machine can run afterwards to see whether the task is done. A
+candidate that cannot produce both is not written - «consider refactoring the service layer» is an opinion,
+and opinions do not belong in a queue.
+
+Sources, in the order of how much they already cost someone:
+
+  review     findings an independent reviewer recorded for a task (severity, file:line). Already judged.
+  tests      a suite that fails, or a project with no suite at all - the map detects both.
+  plan       unchecked items in PLAN*/OPEN_WORK documents: the author's own list of what is left.
+  brief      the project's memory missing, unfinished or stale - orientation debt.
+  todo       TODO/FIXME/HACK older than a threshold, dated by git blame. A note from today is a note; a note
+             from two months ago is a decision nobody made.
+  tree       files uncommitted or unstaged in a canonical tree - today's «dirty tree» that blocks merges.
+
+Output: `docs/TASKS/<id>.md` per task plus `docs/TASKS/index.json` for machines. Existing files are never
+overwritten - a task someone has started editing is theirs.
+
+  task-forge --path DIR [--write] [--source review,tests,plan,brief,todo,tree] [--todo-days 30]
+"""
+import argparse
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.common.taskfile as _taskfile  # noqa: E402
+import rigcore.common.filestore as _fs  # noqa: E402
+import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
+from datetime import datetime, timezone
+
+NL = chr(10)
+SKIP = {"vendor", "node_modules", ".git", "storage", "dist", "build", "coverage", "public",
+        ".shadow-git", "playwright-report", "__pycache__", ".venv", "bootstrap"}
+CODE_EXT = (".php", ".js", ".ts", ".vue", ".py", ".scss", ".css", ".blade.php", ".sql", ".sh")
+NOTE_MARKS = ("TODO", "FIXME", "HACK", "XXX")
+SNAP_DIR = os.environ.get("SNAP_DIR", "/opt/stacks/oh-telegram/data/goals")
+
+
+def sh(args, cwd=None, timeout=120):
+    try:
+        done = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout,
+                              encoding="utf-8", errors="replace")
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
+    return (done.stdout or "").strip()
+
+
+def walk_code(root):
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".")]
+        for name in files:
+            if name.endswith(CODE_EXT):
+                yield os.path.join(base, name)
+
+
+def slug(text, limit=48):
+    out = re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")
+    return (out[:limit] or "task").strip("-")
+
+
+# --- джерела ------------------------------------------------------------------------------------------
+
+def review_files(project, root=None):
+    """Де шукати знахідки. Тека виводиться з самого проекту, тож працює з будь-якого боку:
+
+    пісочниця бачить дерево як /workspace, риг - як /mnt/mega, хост застосунків - як
+    /opt/data/cloud/mega/Domains. Прибитий шлях працював би в одному з трьох, а в решті джерело
+    тихо давало б порожньо.
+    """
+    out, bases = [], []
+    if root:
+        # <проект>/../.tools/findings, і на рівень вище для libs/<пакет> та components/<пакет>.
+        bases.append(os.path.join(os.path.dirname(root.rstrip(os.sep)), ".tools", "findings"))
+        bases.append(os.path.join(os.path.dirname(os.path.dirname(root.rstrip(os.sep))),
+                                  ".tools", "findings"))
+    if os.environ.get("FINDINGS_DIR"):
+        bases.insert(0, os.environ["FINDINGS_DIR"])
+    for base in bases + ["/workspace/.tools/findings", "/mnt/mega/.tools/findings"]:
+        path = os.path.join(base, "%s.json" % project.split("/")[-1])
+        if os.path.exists(path) and path not in out:
+            out.append(path)
+    return out
+
+
+def from_review(project, root=None):
+    """Findings an independent reviewer already recorded - the most expensive evidence we have."""
+    out = []
+    for path in review_files(project, root):
+        try:
+            rows = json.load(io.open(path, encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for item in (rows.get("findings") if isinstance(rows, dict) else rows) or []:
+            what = str(item.get("what") or "").strip()
+            where = str(item.get("where") or "").strip()
+            if not what or not where:
+                continue
+            out.append({
+                "source": "review", "severity": str(item.get("severity") or "major"),
+                "title": what.split(".")[0][:90], "body": what, "evidence": [where],
+                "acceptance": "рев'ю на тій самій гілці більше не називає цього місця",
+            })
+        if out:
+            return out
+    for _cid, row in _records.iter_goals(SNAP_DIR):
+        if project not in (row.get("projects") or []):
+            continue
+        for item in (row.get("review_findings") or []):
+            what = str(item.get("what") or "").strip()
+            if not what:
+                continue
+            where = str(item.get("where") or "").strip()
+            if not where:
+                continue                       # без місця це не знахідка, а думка
+            out.append({
+                "source": "review",
+                "severity": str(item.get("severity") or "major"),
+                "title": what.split(".")[0][:90],
+                "body": what,
+                "evidence": [where],
+                "acceptance": "рев'ю на тій самій гілці більше не називає цього місця",
+                "branch": row.get("branch") or "",
+            })
+    return out
+
+
+def from_tests(root, project):
+    """A suite that is absent is a task; a suite that is red is a more urgent one."""
+    out = []
+    has_artisan = os.path.exists(os.path.join(root, "artisan"))
+    has_phpunit = os.path.exists(os.path.join(root, "phpunit.xml"))
+    tests_dir = os.path.join(root, "tests")
+    if not (has_artisan or has_phpunit) or not os.path.isdir(tests_dir):
+        out.append({
+            "source": "tests", "severity": "major",
+            "title": "у проекті немає набору тестів, який можна запустити",
+            "body": ("Ні `artisan`, ні `phpunit.xml`, ні теки `tests` - отже «зелено» для цього проекту "
+                     "сказати нічим. Поки набору немає, будь-яка зміна тут приймається на слово."),
+            "evidence": ["%s (немає artisan/phpunit.xml/tests)" % project],
+            "acceptance": "прогін набору віддає код 0 і рядок із кількістю тестів",
+        })
+    return out
+
+
+def from_plan(root, project):
+    """Unchecked boxes in the author's own plans."""
+    out = []
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".")]
+        depth = base[len(root):].count(os.sep)
+        if depth > 2:
+            dirs[:] = []
+            continue
+        for name in files:
+            upper = name.upper()
+            if not (upper.startswith(("PLAN", "OPEN_WORK")) and name.endswith(".md")):
+                continue
+            path = os.path.join(base, name)
+            rel = os.path.relpath(path, root)
+            try:
+                lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
+            except OSError:
+                continue
+            open_items = [(number, line.strip()) for number, line in enumerate(lines, 1)
+                          if re.match(r"^\s*[-*]\s*\[ \]", line)]
+            if not open_items:
+                continue
+            first = open_items[0][1]
+            out.append({
+                "source": "plan", "severity": "major",
+                "title": "закрити незакриті пункти %s (%d)" % (rel, len(open_items)),
+                "body": ("У документі лишились невідмічені пункти. Перший: «%s». Це список автора, а не "
+                         "здогад: кожен пункт або робиться, або знімається з причиною в тому ж файлі."
+                         % first[:160]),
+                "evidence": ["%s:%d" % (rel, open_items[0][0])]
+                + ["%s:%d" % (rel, n) for n, _ in open_items[1:4]],
+                "acceptance": "у %s немає рядків `- [ ]`, або кожен знятий пункт має причину" % rel,
+            })
+    return out
+
+
+def from_brief(root, project):
+    """Orientation debt: no brief, an unfinished one, or one describing a shape that has moved."""
+    tool = "/mnt/mega/.tools/project-brief"
+    if not os.path.exists(tool):
+        tool = "project-brief"
+    said = sh(["python3", tool, "--path", root, "--check"]) or ""
+    state = said.split()[-1] if said else ""
+    if state.startswith("fresh"):
+        return []
+    human = {"missing": "спогаду немає", "todo": "спогад незаповнений",
+             "stale": "спогад описує іншу будову", "unstamped": "спогад без контрольної суми"}
+    return [{
+        "source": "brief", "severity": "minor",
+        "title": "довести PROJECT-BRIEF.md до стану fresh (%s)" % (state or "невідомо"),
+        "body": ("%s. Кожна задача на цьому проекті починає з розвідки, поки цього файлу немає або він "
+                 "не відповідає дереву. Заповнювати з посиланнями на файли; чого не встановив - «невідомо»."
+                 % human.get(state.split()[0] if state else "", "спогад не в порядку")),
+        "evidence": ["PROJECT-BRIEF.md (%s)" % (state or "?")],
+        "acceptance": "python3 /workspace/.tools/project-brief --path . --check дає fresh",
+    }]
+
+
+def blame_ages(root, rel):
+    """Час останньої зміни кожного рядка файлу - один виклик git на файл, а не на рядок."""
+    said = sh(["git", "blame", "--porcelain", "--", rel], cwd=root, timeout=90)
+    ages, number, stamp = {}, None, None
+    for line in said.splitlines():
+        if re.match(r"^[0-9a-f]{20,} ", line):
+            parts = line.split()
+            number = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None
+            stamp = None
+        elif line.startswith("author-time "):
+            try:
+                stamp = datetime.fromtimestamp(int(line.split()[1]), tz=timezone.utc)
+            except (ValueError, IndexError):
+                stamp = None
+        if number and stamp:
+            ages[number] = stamp
+    return ages
+
+
+def from_todo(root, project, days):
+    """Notes that outlived their excuse: dated by git, not by feeling."""
+    out = []
+    pattern = re.compile(r"\b(%s)\b[:\s]" % "|".join(NOTE_MARKS))
+    now = datetime.now(timezone.utc)
+    counted = 0
+    for path in walk_code(root):
+        if counted >= 400:
+            break
+        try:
+            lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
+        except OSError:
+            continue
+        rel = os.path.relpath(path, root)
+        # Blame рахуємо лише коли в файлі справді є нотатка - і один раз на файл.
+        ages = None
+        for number, line in enumerate(lines, 1):
+            if len(line) > 400 or not pattern.search(line):
+                continue
+            counted += 1
+            if ages is None:
+                ages = blame_ages(root, rel)
+            when = ages.get(number)
+            if when is None:
+                continue
+            age = (now - when.astimezone(timezone.utc)).days
+            if age < days:
+                continue
+            out.append({
+                "source": "todo", "severity": "minor",
+                "title": "%s у %s:%d висить %d днів" % (pattern.search(line).group(1), rel, number, age),
+                "body": ("Рядок: `%s`. Нотатка старша за %d днів - це не нагадування, а рішення, яке "
+                         "ніхто не ухвалив. Або зроби, або прибери нотатку з причиною в коміті."
+                         % (line.strip()[:160], days)),
+                "evidence": ["%s:%d (%d днів)" % (rel, number, age)],
+                "acceptance": "рядка з цією нотаткою в %s немає, набір зелений" % rel,
+            })
+            if len(out) >= 12:
+                return out
+    return out
+
+
+def from_tree(root, project):
+    """Uncommitted work in a canonical tree - the thing that silently blocks merges."""
+    said = sh(["git", "status", "--porcelain"], cwd=root)
+    rows = [line for line in said.splitlines() if line.strip()]
+    if not rows:
+        return []
+    return [{
+        "source": "tree", "severity": "major",
+        "title": "у канонічній теці %d незакомічених змін" % len(rows),
+        "body": ("Брудне дерево забороняє злиття - і не тому, що хтось так вирішив: змішувати чужі зміни "
+                 "в злиття гірше, ніж зупинитись. Розбери ці файли: закоміть, поверни або занеси в "
+                 "`.gitignore` з причиною.%s%s" % (NL + NL, NL.join("    " + r for r in rows[:10]))),
+        "evidence": [r.strip()[:80] for r in rows[:6]],
+        "acceptance": "git status --porcelain у цій теці порожній",
+    }]
+
+
+SOURCES = {"review": from_review, "tests": from_tests, "plan": from_plan,
+           "brief": from_brief, "todo": from_todo, "tree": from_tree}
+
+
+# --- запис -------------------------------------------------------------------------------------------
+
+def render(task, project, index):
+    ident = "%s-%s-%02d" % (project.split("/")[-1], task["source"], index)
+    head = _taskfile.render_task([
+        ("id", ident), ("project", project), ("source", task["source"]),
+        ("severity", _taskfile.severity(task.get("severity")) or "major"),
+        ("evidence", task.get("evidence") or []), ("acceptance", task.get("acceptance") or ""),
+        ("generated_by", "task-forge")])
+    lines = [
+        head,
+        "# %s" % task["title"],
+        "",
+        task.get("body") or "",
+        "",
+        "## Як перевірити, що зроблено",
+        "",
+        task.get("acceptance") or "(не задано)",
+        "",
+        "## Межі",
+        "",
+        "Тільки те, що названо вище. Якщо по дорозі видно суміжну проблему - окреме завдання, а не",
+        "розширення цього: змішана робота не проходить рев'ю й не міряється.",
+        "",
+    ]
+    return ident, NL.join(lines) + NL
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--path", default=".")
+    parser.add_argument("--write", action="store_true", help="писати файли, а не лише показати")
+    parser.add_argument("--source", default="review,tests,plan,brief,todo,tree")
+    parser.add_argument("--todo-days", type=int, default=30)
+    args = parser.parse_args()
+
+    root = os.path.abspath(args.path)
+    if not os.path.isdir(root):
+        print("немає такої теки: %s" % root)
+        return 2
+    project = os.path.basename(root.rstrip(os.sep))
+    wanted = [s.strip() for s in args.source.split(",") if s.strip() in SOURCES]
+
+    found = []
+    for name in wanted:
+        fn = SOURCES[name]
+        try:
+            if name == "todo":
+                got = fn(root, project, args.todo_days)
+            elif name == "review":
+                got = fn(project, root)
+            else:
+                got = fn(root, project)
+        except Exception as e:                                    # noqa: BLE001
+            print("джерело %s не спрацювало: %s" % (name, str(e)[:120]))
+            continue
+        found.extend(got)
+
+    if not found:
+        print("%s: завдань не знайшлось (це теж відповідь)" % project)
+        return 0
+
+    order = {"blocker": 0, "major": 1, "minor": 2}
+    found.sort(key=lambda t: (order.get(t.get("severity"), 3), t["source"]))
+
+    target = os.path.join(root, "docs", "TASKS")
+    index = []
+    print("%s: завдань %d" % (project, len(found)))
+    for number, task in enumerate(found, 1):
+        ident, body = render(task, project, number)
+        index.append({"id": ident, "source": task["source"], "severity": task.get("severity"),
+                      "title": task["title"], "evidence": task.get("evidence"),
+                      "acceptance": task.get("acceptance")})
+        print("  [%-8s %-7s] %s" % (task["source"], task.get("severity"), task["title"][:88]))
+        if not args.write:
+            continue
+        os.makedirs(target, exist_ok=True)
+        path = os.path.join(target, ident + ".md")
+        if os.path.exists(path):
+            print("      (уже є, не перезаписую)")
+            continue
+        _taskfile.write_task(path, body)
+    if args.write:
+        _fs.write_json(os.path.join(target, "index.json"), {"project": project, "tasks": index}, ensure_ascii=False,
+                       indent=1)
+        print("  записано в %s" % target)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

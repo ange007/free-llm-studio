@@ -1,0 +1,1072 @@
+#!/usr/bin/env python3
+"""code-index - answer "where is X, who uses it, what does this file define" in one call.
+
+WHY THIS EXISTS, MEASURED
+
+Room 902c23b8 ran 609 events against a 300-iteration cap and changed no source file at all. Of its
+263 `terminal` calls: 98 `sed -n` (every one a read, not one in-place edit), 84 `grep`, 29 `ls`,
+23 `cat`. It searched competently; the cost was not the search. Every step is a separate LLM call
+carrying the whole room context - the day's average was 58,000 input tokens per call on `plan`,
+50,700 on `review` - so those ~234 search-and-read steps cost roughly 12M input tokens to answer
+"where is the code that does X". The rig spent 65.9M input tokens over 1730 calls that day for zero
+completed tasks.
+
+A grep here already returns in under a second. Speed is not the win. ROUND-TRIPS are. One answer that
+carries the definition, its signature, its enclosing class and where it is referenced replaces three
+to five greps-plus-ranged-reads, and each step saved is ~50k input tokens not re-sent.
+
+WHY A QUERY TOOL AND NEVER A DOCUMENT
+
+Measured on the real checkouts with this extractor: kontrl is 822 files / 9923 symbols, and the bare
+name+path+line listing is 490 KB, about 125k tokens - more than twice a single LLM call. Handing a
+room the map would cost more than reading the code. So: no document, no digest, only answers.
+
+TWO PARSERS, AND WHY NEITHER IS TRUSTED ALONE
+
+Universal Ctags 5.9.0 is installed on the devtools host and reaches the sandbox through the
+`/root/canvas-workspace/rig-tools -> /opt/rig-tools` bind mount that already carried `rg`, so no
+container image changed and nothing was restarted. It is the primary parser for PHP, JS, TS and
+Python: a real parser that resolves namespaces and carries `scope` for every method.
+
+It is not enough by itself, measured 2026-09-22 on these trees:
+
+  * 0 tags from a Vue SFC. kontrl has 102 of them, vicus 72, @foundation 86.
+  * its TypeScript parser does not emit class methods here. `packages/element/src/pie-editor.ts`
+    has 133 method declarations; ctags produced 226 tags of which 2 were `method`, and `applyTool`,
+    `activeTool`, `setTool`, `isPathTool` - the names room 902c23b8 spent its budget grepping for -
+    were all absent. This tool's regex extractor finds every one of them.
+  * 84% of its output on kontrl is not code: of 36,775 tags, 20,063 were JSON keys, 8,655 XML,
+    1,292 CSS/SCSS selectors, 834 Markdown headings; and 2,422 of the 5,902 code tags were PHP
+    `alias` - that is, `use Some\\Class;` import lines. Indexing those buries the answer.
+
+So both run, and their results are unioned and deduplicated by (name, line). Every symbol records
+which parser found it, every answer prints it, and `code-index stat` gives the split. If the ctags
+binary is not there, the tool still works on regex alone and says so in every single answer rather
+than quietly getting worse.
+
+WHY .vue AND .blade.php ARE HANDLED BY HAND
+
+The workspace is PHP (kontrl, vicus, php-foundation), TS/JS (pie-js, @foundation), Vue SFC (kontrl
+103 files, vicus 72, @foundation 86) and Blade. A `.vue` file keeps its component logic in the
+`<script>` block, which is exactly where the symbols a room hunts for live. An index covering the PHP
+half of kontrl and none of its components is what `project-map`'s own docstring calls "authoritative
+where it is blind". So the Vue `<script>` block is parsed with the JS/TS rules at its true line
+offset, and a Blade file contributes its view name - the thing PHP calls it by, `view('a.b.c')`.
+
+VERBS
+
+  code-index where    <name>     every definition: path:line, kind, enclosing class, the signature
+                                 line, and a summary of where it is referenced
+  code-index callers  <name>     path:line plus the matching line's text, grouped by file
+  code-index file     <path>     what that file defines, without reading it
+  code-index like     <pattern>  prefix / substring / glob / regex over symbol names, for when the
+                                 room knows `handleTariff...` but not the exact name
+  code-index build               force a cold rebuild and report what it cost
+  code-index stat                what is indexed, how old it is, what it parses well
+
+STALENESS - the decision and the reason
+
+The index is cheap to build and the trap is that it goes stale DURING the room's life, which is
+exactly when it matters, because the room is editing. A stale answer sends a room to a line that has
+moved and it spends steps trusting it. So: every query stat-walks the tree first and re-parses only
+the files whose mtime or size moved (and drops the ones that are gone). Correct always, and the walk
+is the cheap half - the build's cost is reading 15.9 MB, not stat-ing 822 names. `git status` was
+considered and rejected as the trigger: it misses changes in untracked-but-ignored paths and in trees
+that are not repositories, and it is one more thing that can be wrong. Every answer carries the
+index's age and how many files were refreshed to produce it, so a room can see for itself.
+
+The index never lands inside the project tree: it goes to $CODE_INDEX_CACHE (default /tmp/code-index),
+keyed by the real path of the root. The shared checkout is write-guarded, `git status` must stay clean
+for the room's diff to mean anything, and /tmp is local disk rather than the NFS mount.
+
+WHERE THE BUILD RUNS, AND WHY NOT ON THE HOST
+
+Building host-side into the shared tree was considered and rejected. A room does not work in
+`/workspace/kontrl`; it works in `/workspace/.worktrees/<conversation-id>/kontrl`, a tree that is
+created when the room starts and then changes continuously because the room is editing it. An index
+built beside the main checkout describes a different tree, and one built on a timer is stale exactly
+when it matters. Since ctags now runs inside the sandbox and a cold build of the largest project
+takes about a second, the room builds its own - always for the tree it is actually editing, always
+current, and with nothing to coordinate.
+"""
+
+import argparse
+import difflib
+import fnmatch
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+VERSION = 4
+CACHE_DIR = os.environ.get("CODE_INDEX_CACHE", "/tmp/code-index")
+MAX_BYTES = 1_500_000          # a file bigger than this is a bundle, not source
+NL = chr(10)
+
+SKIP_DIRS = {
+    "vendor", "node_modules", ".git", ".hg", ".svn", ".idea", ".vscode", "storage", "coverage",
+    "dist", "build", "out", ".shadow-git", "playwright-report", ".ddev", "__pycache__", ".venv",
+    "venv", "bootstrap", ".next", ".nuxt", ".cache", ".pytest_cache", "public", ".worktrees",
+    ".scratch", ".tools", "tmp", "logs",
+}
+
+# extension -> (language key, extractor)
+LANG_BY_EXT = {
+    ".php": "php", ".ts": "ts", ".tsx": "ts", ".js": "js", ".jsx": "js", ".mjs": "js",
+    ".cjs": "js", ".mts": "ts", ".cts": "ts", ".vue": "vue", ".py": "py",
+}
+
+# How well each language is parsed. Printed in every "not found" and in `stat`, because a regex
+# extractor that does not say where it is weak is the failure this tool exists to avoid.
+QUALITY = {
+    "php":   "ctags (real parser: namespaces, scope on every method) + regex; `use X;` lines dropped",
+    "ts":    "ctags for types/functions/constants + REGEX for class methods, which ctags 5.9.0 misses",
+    "js":    "ctags + regex; regex adds object-literal methods and wrapped-module functions",
+    "vue":   "REGEX ONLY - ctags returns 0 tags for a .vue file. The <script> block is read with the "
+             "JS/TS rules at its true line, plus the component's own name; <template> is not parsed "
+             "for symbols, only searched by `callers`",
+    "blade": "REGEX ONLY, best-effort - the view name PHP calls it by, @section/@push/@stack names, "
+             "and x-<component> tags; PHP inside @php blocks is not parsed",
+    "py":    "ctags + regex - class and def",
+}
+
+IDENT = r"[A-Za-z_$][A-Za-z0-9_$]*"
+COMMENT_START = ("//", "*", "#", "/*", "<!--")
+
+# ------------------------------------------------------------------ patterns
+
+RE_STRINGS = re.compile("'[^'\\\\]*(?:\\\\.[^'\\\\]*)*'" + "|" + '"[^"\\\\]*(?:\\\\.[^"\\\\]*)*"')
+
+PHP_TYPE = re.compile(r"\b(?:final\s+|abstract\s+|readonly\s+)*(class|interface|trait|enum)\s+(" + IDENT + r")")
+PHP_FUNC = re.compile(r"\bfunction\s+&?(" + IDENT + r")\s*\(")
+PHP_VIS = re.compile(r"^\s*(?:(?:public|private|protected|static|final|abstract)\s+)+function\b")
+PHP_CONST = re.compile(r"\bconst\s+(" + IDENT + r")\s*=")
+PHP_DEFINE = re.compile(r"""\bdefine\s*\(\s*['"]([A-Za-z_][A-Za-z0-9_\\]*)['"]""")
+PHP_NS = re.compile(r"^\s*namespace\s+([A-Za-z0-9_\\]+)")
+
+JS_CLASS = re.compile(r"\b(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+(" + IDENT + r")")
+JS_IFACE = re.compile(r"\b(?:export\s+)?(?:declare\s+)?(interface|enum|namespace)\s+(" + IDENT + r")")
+JS_TYPE = re.compile(r"\b(?:export\s+)?(?:declare\s+)?type\s+(" + IDENT + r")\s*[=<]")
+JS_FUNC = re.compile(r"\b(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(" + IDENT + r")\s*[(<]")
+JS_CONST = re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+(" + IDENT + r")\s*(?::[^=]+)?=\s*(.*)$")
+JS_METHOD = re.compile(
+    r"^\s*(?:(?:public|private|protected|static|readonly|abstract|override|async|get|set)\s+)*"
+    r"\*?\s*(" + IDENT + r")\s*(?:<[^>()]*>)?\s*\([^;]*$")
+JS_OBJ_FN = re.compile(r"^\s*(" + IDENT + r")\s*:\s*(?:async\s+)?(?:function\b|\(|" + IDENT + r"\s*=>)")
+JS_NOT_A_NAME = {
+    "if", "for", "while", "switch", "catch", "return", "function", "constructor", "do", "else",
+    "with", "typeof", "new", "await", "yield", "import", "export", "case", "of", "in", "try",
+}
+JS_ARROWISH = re.compile(r"^\s*(?:async\s*)?(?:\(|" + IDENT + r"\s*=>|function\b)")
+
+VUE_SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script>", re.S | re.I)
+VUE_NAME = re.compile(r"""^\s*name\s*:\s*['"]([A-Za-z0-9_-]+)['"]""")
+
+BLADE_SECTION = re.compile(r"""@(section|push|stack|hasSection)\s*\(\s*['"]([^'"]+)['"]""")
+BLADE_COMPONENT = re.compile(r"<x-([A-Za-z0-9_.:-]+)")
+
+PY_DEF = re.compile(r"^(\s*)(?:async\s+)?(def|class)\s+([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def say(text=""):
+    sys.stdout.write(text + NL)
+
+
+def clean_for_depth(line):
+    """The line with its string literals and trailing comment gone, for counting braces only."""
+    line = RE_STRINGS.sub("''", line)
+    cut = line.find("//")
+    if cut >= 0:
+        line = line[:cut]
+    return line
+
+
+def is_comment(line):
+    s = line.lstrip()
+    return s.startswith(COMMENT_START) or s.startswith("--")
+
+
+def trim(text, width=170):
+    text = text.strip()
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+# ------------------------------------------------------------------ extractors
+# Each returns a list of (name, line_no_1based, kind, container, signature).
+
+
+def looks_like_a_loose_method(line):
+    """`save() {` in a Vue `methods:` block is a definition; `describe('x', () => {` is not.
+
+    Outside a class body there is no brace depth to lean on, so the test is the shape of the line:
+    it must open a block, and it must carry neither a string nor an arrow - which is what every
+    callback-style false positive (`describe`, `it`, `watch`, `$.each`) has and no method has.
+    """
+    stripped = line.strip()
+    if not stripped.endswith("{"):
+        return False
+    return not any(ch in stripped for ch in ("'", '"', "`")) and "=>" not in stripped
+
+
+def extract_braced(lines, base=0, php=False, loose=False):
+    """The shared brace-depth walk: PHP and JS/TS differ in their patterns, not in their shape."""
+    out = []
+    depth = 0
+    stack = []            # (name, depth_at_which_it_closes)
+    namespace = ""
+    for i, raw in enumerate(lines):
+        no = base + i + 1
+        line = raw.rstrip(NL)
+        cleaned = clean_for_depth(line)
+        skip = is_comment(line)
+        container = stack[-1][0] if stack else ""
+
+        if not skip:
+            if php:
+                mns = PHP_NS.match(line)
+                if mns:
+                    namespace = mns.group(1)
+                m = PHP_TYPE.search(line)
+                if m:
+                    out.append((m.group(2), no, m.group(1), namespace, trim(line)))
+                    stack.append([m.group(2), depth, False])
+                    container = m.group(2)
+                elif PHP_FUNC.search(line):
+                    name = PHP_FUNC.search(line).group(1)
+                    kind = "method" if (container or PHP_VIS.search(line)) else "function"
+                    out.append((name, no, kind, container, trim(line)))
+                else:
+                    mc = PHP_CONST.search(line)
+                    if mc:
+                        out.append((mc.group(1), no, "const", container, trim(line)))
+                    md = PHP_DEFINE.search(line)
+                    if md:
+                        out.append((md.group(1), no, "const", container, trim(line)))
+            else:
+                m = JS_CLASS.search(line)
+                mi = JS_IFACE.search(line)
+                mt = JS_TYPE.search(line)
+                mf = JS_FUNC.search(line)
+                if m:
+                    out.append((m.group(1), no, "class", container, trim(line)))
+                    stack.append([m.group(1), depth, False])
+                    container = m.group(1)
+                elif mi:
+                    out.append((mi.group(2), no, mi.group(1), container, trim(line)))
+                    stack.append([mi.group(2), depth, False])
+                elif mt:
+                    out.append((mt.group(1), no, "type", container, trim(line)))
+                elif mf:
+                    out.append((mf.group(1), no, "function", container, trim(line)))
+                else:
+                    mc = JS_CONST.match(line)
+                    if mc:
+                        name, tail = mc.group(1), mc.group(2).strip()
+                        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+                        arrowish = JS_ARROWISH.match(tail) or (not tail and JS_ARROWISH.match(nxt))
+                        kind = "function" if arrowish else "const"
+                        # A `const` inside a function body is a local variable, not a symbol anyone
+                        # looks for. Indexing them turned pie-js from 1.3k symbols into 8.2k and
+                        # buried `pathPreview` under `const box`, `const point`, `const doc`.
+                        # A wrapped module (`(function ($) { ... })`) still has real names one or
+                        # two braces deep, so a function-valued const is allowed that far in.
+                        exported = line.lstrip().startswith("export")
+                        if exported or depth == 0 or (arrowish and depth <= 2):
+                            out.append((name, no, kind, container, trim(line)))
+                    else:
+                        mm = JS_METHOD.match(line) if (stack or (loose and looks_like_a_loose_method(line))) else None
+                        if mm and mm.group(1) not in JS_NOT_A_NAME:
+                            out.append((mm.group(1), no, "method" if stack else "function",
+                                        container, trim(line)))
+                        else:
+                            mo = JS_OBJ_FN.match(line)
+                            if mo and mo.group(1) not in JS_NOT_A_NAME:
+                                out.append((mo.group(1), no, "function", container, trim(line)))
+
+        depth += cleaned.count("{") - cleaned.count("}")
+        # A class whose `{` sits on the next line (PSR-12, and most of kontrl) is still at its
+        # declaration depth when that line ends. Popping on that would leave every method with no
+        # enclosing class - which is exactly what the first run of this did to 554 PHP files.
+        for entry in stack:
+            if not entry[2] and depth > entry[1]:
+                entry[2] = True
+        while stack and stack[-1][2] and depth <= stack[-1][1]:
+            stack.pop()
+    return out
+
+
+def extract_php(text):
+    return extract_braced(text.split(NL), php=True)
+
+
+def extract_js(text):
+    return extract_braced(text.split(NL), php=False, loose=True)
+
+
+def extract_py(text):
+    out = []
+    stack = []
+    for i, line in enumerate(text.split(NL)):
+        m = PY_DEF.match(line)
+        if not m:
+            continue
+        indent = len(m.group(1).expandtabs(4))
+        while stack and indent <= stack[-1][1]:
+            stack.pop()
+        container = stack[-1][0] if stack else ""
+        kind = "class" if m.group(2) == "class" else ("method" if container else "function")
+        out.append((m.group(3), i + 1, kind, container, trim(line)))
+        stack.append((m.group(3), indent))
+    return out
+
+
+def extract_vue(text, rel):
+    """The <script> block carries the component's logic; the component's own name carries its call site."""
+    out = []
+    base_name = os.path.basename(rel)[: -len(".vue")]
+    out.append((base_name, 1, "component", "", "<vue SFC> " + base_name))
+    for m in VUE_SCRIPT.finditer(text):
+        offset = text.count(NL, 0, m.start(2))
+        body = m.group(2)
+        out.extend(extract_braced(body.split(NL), base=offset, php=False, loose=True))
+        for j, line in enumerate(body.split(NL)):
+            mn = VUE_NAME.match(line)
+            if mn and mn.group(1) != base_name:
+                out.append((mn.group(1), offset + j + 1, "component", "", trim(line)))
+    return out
+
+
+def blade_view_name(rel):
+    """`resources/views/admin/tariffs/index.blade.php` -> `admin.tariffs.index`, the name PHP uses."""
+    path = rel[: -len(".blade.php")]
+    parts = path.replace(os.sep, "/").split("/")
+    if "views" in parts:
+        parts = parts[parts.index("views") + 1:]
+    return ".".join(p for p in parts if p)
+
+
+def extract_blade(text, rel):
+    out = [(blade_view_name(rel), 1, "view", "", "<blade template> " + rel)]
+    seen = set()
+    for i, line in enumerate(text.split(NL)):
+        for m in BLADE_SECTION.finditer(line):
+            if m.group(1) == "hasSection":
+                continue
+            key = (m.group(1), m.group(2))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((m.group(2), i + 1, m.group(1), "", trim(line)))
+        for m in BLADE_COMPONENT.finditer(line):
+            key = ("x", m.group(1))
+            if key not in seen:
+                seen.add(key)
+                out.append(("x-" + m.group(1), i + 1, "component-use", "", trim(line)))
+    return out
+
+
+def lang_of(rel):
+    if rel.endswith(".blade.php"):
+        return "blade"
+    return LANG_BY_EXT.get(os.path.splitext(rel)[1])
+
+
+def parse(rel, text):
+    lang = lang_of(rel)
+    if lang == "blade":
+        return extract_blade(text, rel)
+    if lang == "php":
+        return extract_php(text)
+    if lang == "vue":
+        return extract_vue(text, rel)
+    if lang == "py":
+        return extract_py(text)
+    if lang in ("ts", "js"):
+        return extract_js(text)
+    return []
+
+
+# ------------------------------------------------------------------ the index
+
+
+def read_text(path):
+    try:
+        with io.open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def walk_files(root):
+    """Every indexable file under root, as (relpath, mtime, size). Noise directories never opened."""
+    found = {}
+    for base, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (d.startswith(".") and d != ".")]
+        for name in names:
+            if not lang_of(name):
+                continue
+            full = os.path.join(base, name)
+            try:
+                info = os.stat(full)
+            except OSError:
+                continue
+            if info.st_size > MAX_BYTES:
+                continue
+            found[os.path.relpath(full, root)] = (int(info.st_mtime), info.st_size)
+    return found
+
+
+def cache_path(root):
+    key = hashlib.sha1(os.path.realpath(root).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(CACHE_DIR, key + ".json")
+
+
+def load(root):
+    try:
+        with io.open(cache_path(root), "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    if data.get("version") != VERSION or data.get("root") != os.path.realpath(root):
+        return None
+    return data
+
+
+def save(index):
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    path = cache_path(index["root"])
+    tmp = path + ".tmp%d" % os.getpid()
+    with io.open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(index, handle)
+    os.replace(tmp, path)
+    try:
+        os.chmod(path, 0o666)                       # another room's user may refresh the same tree
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------ universal-ctags
+#
+# MEASURED 2026-09-22 on these trees with Universal Ctags 5.9.0, which is why both parsers are here
+# and neither is trusted alone:
+#
+#   * ctags is BLIND to Vue SFC. `resources/js/src/views/panel/companies/Index.vue` -> 0 tags.
+#     kontrl has 102 such files, vicus 72, @foundation 86.
+#   * ctags 5.9.0's TypeScript parser does not emit class methods for this codebase.
+#     `packages/element/src/pie-editor.ts` has 133 method-shaped declarations; ctags produced 226
+#     tags of which exactly 2 were `method`, and `applyTool`, `activeTool`, `setTool` and
+#     `isPathTool` - the very names room 902c23b8 was grepping for - were all absent. The regex
+#     extractor finds them. So ctags alone would have answered that room "not found".
+#   * ctags' raw tag count flatters it. kontrl: 36,775 tags, of which JSON 20,063, XML 8,655,
+#     Markdown 834, CSS/SCSS 1,292 - 84% of them not code at all. Only 5,902 came from
+#     PHP/JS/TS/Python, and 2,422 of those were PHP `alias`, i.e. `use Foo\Bar;` import lines.
+#     Indexing that would bury the answer rather than find it.
+#   * where ctags is better, it is clearly better: its PHP parser resolves namespaces and carries
+#     `scope`/`scopeKind` for every method, which a line-anchored regex can only approximate.
+#
+# So: ctags for PHP/JS/TS/Python, the regex extractor for .vue and .blade.php AND alongside ctags on
+# the rest, the two unioned and deduplicated by (name, line). Every symbol records which parser
+# found it, and every answer can say so.
+
+CTAGS_LANGUAGES = "PHP,JavaScript,TypeScript,Python"
+CTAGS_DROP_KINDS = {"alias", "namespace"}          # `use X;` and `namespace X;` are not definitions
+# A tag whose scope is a function or a method is a LOCAL. Measured on
+# packages/plugin-draw/src/stroke-geometry.ts: keeping them turned a 21-symbol answer into an
+# 83-symbol one made of `const point`, `const box`, `const index` - the shape of the file vanished
+# under its own variables. The regex extractor still keeps function-valued consts one or two braces
+# deep, so the local helper arrows survive; the scratch variables do not.
+CTAGS_DROP_SCOPE_KINDS = {"function", "method"}
+# Members of a class or interface are real definitions and stay in the index, but they are not what
+# "what does this file define" is asking, so `file` folds them away until `--all`.
+MEMBER_KINDS = {"property", "field", "member", "enumerator"}
+CTAGS_CANDIDATES = ("/opt/rig-tools/ctags", "/usr/local/bin/ctags", "/usr/bin/ctags")
+SRC_CTAGS, SRC_REGEX, SRC_BOTH = "ctags", "regex", "both"
+
+
+def find_ctags():
+    explicit = os.environ.get("CODE_INDEX_CTAGS")
+    if explicit:
+        return explicit if os.access(explicit, os.X_OK) else None
+    for name in CTAGS_CANDIDATES:
+        if os.access(name, os.X_OK):
+            return name
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        cand = os.path.join(folder, "ctags")
+        if os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def ctags_version(binary):
+    try:
+        done = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    first = (done.stdout or "").split(NL)[0].strip()
+    if not first.startswith("Universal Ctags"):
+        return None
+    return first.split(",")[0].strip()                 # "Universal Ctags 5.9.0", not its copyright
+
+
+def normalise_ctags(entry):
+    """One ctags JSON tag -> this index's (name, line, kind, container, signature) shape."""
+    kind = entry.get("kind") or "symbol"
+    scope = entry.get("scope") or ""
+    scope_kind = entry.get("scopeKind") or ""
+    if kind == "function" and scope_kind in ("class", "interface", "trait", "enum"):
+        kind = "method"
+    elif kind == "define":
+        kind = "const"
+    elif kind == "constant":
+        kind = "const"
+    pattern = entry.get("pattern") or ""
+    if pattern.startswith("/^"):
+        pattern = pattern[2:]
+    if pattern.endswith("$/"):
+        pattern = pattern[:-2]
+    pattern = pattern.replace("\\/", "/").replace("\\\\", "\\")
+    return (entry.get("name"), int(entry.get("line") or 0), kind, scope, trim(pattern))
+
+
+def run_ctags(binary, root, paths=None):
+    """rel -> [symbol,...] from ctags. `paths` limits it to a few files for an incremental refresh."""
+    cmd = [binary, "--quiet=yes", "--output-format=json", "--fields=+nsSl",
+           "--extras=", "--languages=" + CTAGS_LANGUAGES]
+    for folder in sorted(SKIP_DIRS):
+        cmd.append("--exclude=" + folder)
+    cmd += ["--exclude=_ide_helper*.php", "--exclude=*.min.js", "--exclude=*.bundle.js", "-f", "-"]
+    cmd += [os.path.join(root, p) for p in paths] if paths else ["-R", root]
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return {}, "ctags could not be run"
+    out = {}
+    for line in (done.stdout or "").split(NL):
+        if not line.startswith("{"):
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("_type") != "tag" or entry.get("kind") in CTAGS_DROP_KINDS:
+            continue
+        if entry.get("scopeKind") in CTAGS_DROP_SCOPE_KINDS:
+            continue
+        try:
+            rel = os.path.relpath(entry.get("path") or "", root)
+        except ValueError:
+            continue
+        if rel.startswith(".."):
+            continue
+        sym = normalise_ctags(entry)
+        if sym[0] and sym[1]:
+            out.setdefault(rel, []).append(sym)
+    return out, None
+
+
+def merge_symbols(from_ctags, from_regex):
+    """Union, deduplicated by (name, line). ctags' kind and scope win a tie; the source is recorded."""
+    merged = {}
+    for sym in from_ctags:
+        merged[(sym[0], sym[1])] = list(sym) + [SRC_CTAGS]
+    for sym in from_regex:
+        key = (sym[0], sym[1])
+        if key in merged:
+            merged[key][5] = SRC_BOTH
+        elif from_ctags and sym[2] == "const":
+            # ctags parsed this file and knows the scope of every constant, so it already dropped
+            # the locals. A plain `const` the regex found and ctags did not is a local the regex's
+            # brace counting mistook for top level - `const colour`, `const doc`, `const scale`
+            # inside `pathPreview`. Only what ctags cannot produce at all (class methods, Vue and
+            # Blade symbols) is worth taking from the regex on a file ctags could read.
+            continue
+        else:
+            merged[key] = list(sym) + [SRC_REGEX]
+    return sorted(merged.values(), key=lambda s: (s[1], s[0]))
+
+
+def index_files(root, rels, index, ctags_bin):
+    """Parse these files into the index, in place, with both parsers where both apply."""
+    tagged = {}
+    if ctags_bin:
+        wanted = [r for r in rels if lang_of(r) != "blade" and not r.endswith(".vue")]
+        if wanted:
+            # A whole-tree -R run is far cheaper than one process per file, so a cold build passes
+            # no paths at all; an incremental refresh names the handful that moved.
+            tagged, _err = run_ctags(ctags_bin, root, None if len(wanted) > 200 else wanted)
+    for rel in rels:
+        text = read_text(os.path.join(root, rel))
+        if text is None:
+            index["files"].pop(rel, None)
+            index["syms"].pop(rel, None)
+            continue
+        index["syms"][rel] = merge_symbols(tagged.get(rel, []), parse(rel, text))
+    return len(rels)
+
+
+def build(root):
+    started = time.time()
+    ctags_bin = find_ctags()
+    index = {"version": VERSION, "root": os.path.realpath(root), "built": time.time(),
+             "files": {}, "syms": {}, "refreshed": 0, "build_seconds": 0.0,
+             "ctags": ctags_version(ctags_bin) if ctags_bin else None,
+             "ctags_path": ctags_bin}
+    present = walk_files(root)
+    index["files"] = present
+    index_files(root, list(present), index, ctags_bin)
+    index["build_seconds"] = round(time.time() - started, 3)
+    index["built"] = time.time()
+    return index
+
+
+def refresh(root, index):
+    """Re-parse only what moved. This is what keeps an answer from pointing at a line that has gone."""
+    started = time.time()
+    present = walk_files(root)
+    old = index["files"]
+    changed = [rel for rel, meta in present.items() if list(old.get(rel, [])) != list(meta)]
+    gone = [rel for rel in old if rel not in present]
+    for rel in gone:
+        index["syms"].pop(rel, None)
+    index["files"] = present
+    if changed:
+        index_files(root, changed, index, find_ctags())
+    index["refreshed"] = len(changed) + len(gone)
+    index["refresh_seconds"] = round(time.time() - started, 3)
+    return index
+
+
+def get_index(root, mode):
+    """mode: auto (stat-walk refresh), none (trust the cache), full (rebuild)."""
+    if mode == "full":
+        index = build(root)
+        save(index)
+        return index, "rebuilt"
+    index = load(root)
+    if index is None:
+        index = build(root)
+        save(index)
+        return index, "built"
+    if mode == "none":
+        index["refreshed"] = 0
+        return index, "cached"
+    before = json.dumps(index["files"], sort_keys=True)
+    refresh(root, index)
+    if json.dumps(index["files"], sort_keys=True) != before:
+        save(index)
+    return index, "refreshed"
+
+
+# ------------------------------------------------------------------ queries
+
+
+def all_symbols(index):
+    for rel, syms in index["syms"].items():
+        for sym in syms:
+            yield rel, sym
+
+
+def name_set(index):
+    return {sym[0] for _, sym in all_symbols(index)}
+
+
+def find_defs(index, name):
+    return [(rel, sym) for rel, sym in all_symbols(index) if sym[0] == name]
+
+
+def kebab(name):
+    out = re.sub(r"(?<!^)(?=[A-Z])", "-", name).lower()
+    return out if out != name.lower() else ""
+
+
+def reference_hits(root, index, name, want_lines=True, cap=400):
+    """Every line that mentions the name, as (rel, line_no, text). Read-once, one pass, no follow-up.
+
+    The substring pre-filter is what makes this cheap: Python's `in` on a whole file is a memchr-class
+    scan, so the regex only ever runs on the files that can possibly match.
+    """
+    forms = [name]
+    kb = kebab(name)
+    if kb:
+        forms.append(kb)
+    patt = re.compile("|".join(r"(?<![A-Za-z0-9_$])" + re.escape(f) + r"(?![A-Za-z0-9_$-])"
+                               for f in forms))
+    hits = []
+    truncated = False
+    for rel in sorted(index["files"]):
+        text = read_text(os.path.join(root, rel))
+        if text is None:
+            continue
+        if not any(f in text for f in forms):
+            continue
+        if not want_lines:
+            hits.append((rel, 0, ""))
+            continue
+        for i, line in enumerate(text.split(NL)):
+            if patt.search(line):
+                hits.append((rel, i + 1, trim(line)))
+                if len(hits) >= cap:
+                    truncated = True
+                    return hits, truncated
+    return hits, truncated
+
+
+def resolve_file(index, wanted):
+    """Exact relpath, else a path suffix, else a basename. Ambiguity is reported, never guessed."""
+    wanted = wanted.replace("\\", "/").lstrip("./")
+    rels = list(index["files"])
+    if wanted in rels:
+        return [wanted]
+    tail = [r for r in rels if r.replace("\\", "/").endswith("/" + wanted)]
+    if tail:
+        return tail
+    base = [r for r in rels if os.path.basename(r) == os.path.basename(wanted)]
+    return base
+
+
+# ------------------------------------------------------------------ output
+
+
+def freshness(index, how, root):
+    age = time.time() - index.get("built", 0)
+    unit = "%d s" % age if age < 120 else ("%.1f min" % (age / 60) if age < 7200 else "%.1f h" % (age / 3600))
+    bits = ["%d files" % len(index["files"]), "%d symbols" % sum(len(s) for s in index["syms"].values()),
+            "built %s ago" % unit]
+    if how in ("built", "rebuilt"):
+        bits.append("cold build %.2f s" % index.get("build_seconds", 0))
+    else:
+        bits.append("%d file(s) re-read just now" % index.get("refreshed", 0))
+    bits.append("ctags+regex" if index.get("ctags") else "REGEX ONLY, no ctags found")
+    return "index: %s [%s]" % (", ".join(bits), root)
+
+
+def parser_split(index):
+    counts = {SRC_CTAGS: 0, SRC_REGEX: 0, SRC_BOTH: 0}
+    for _rel, sym in all_symbols(index):
+        counts[sym[5]] = counts.get(sym[5], 0) + 1
+    return counts
+
+
+def language_note(index):
+    langs = {}
+    for rel in index["files"]:
+        langs[lang_of(rel)] = langs.get(lang_of(rel), 0) + 1
+    lines = ["The index covers %d files under %s:" % (len(index["files"]), index["root"])]
+    for key in sorted(langs, key=lambda k: -langs[k]):
+        lines.append("  %-6s %4d files - %s" % (key, langs[key], QUALITY.get(key, "best-effort")))
+    lines.append("")
+    split = parser_split(index)
+    if index.get("ctags"):
+        lines.append("Parsers: %s for PHP/JS/TS/Python, plus this tool's own regex extractor, which is"
+                     % index["ctags"])
+        lines.append("the only one that reads .vue and .blade.php and the only one that finds TypeScript")
+        lines.append("class methods here (ctags 5.9.0 emitted 2 of the 133 in pie-editor.ts).")
+        lines.append("Symbols by source: %d ctags only, %d regex only, %d found by both."
+                     % (split.get(SRC_CTAGS, 0), split.get(SRC_REGEX, 0), split.get(SRC_BOTH, 0)))
+    else:
+        lines.append("Parsers: REGEX ONLY - no universal-ctags binary was found (looked at "
+                     "$CODE_INDEX_CTAGS, /opt/rig-tools/ctags, and $PATH).")
+        lines.append("PHP namespaces and scopes are therefore approximate. All %d symbols are regex."
+                     % split.get(SRC_REGEX, 0))
+    lines.append("")
+    lines.append("Neither parser is a compiler: names built at runtime (variable method calls, __call,")
+    lines.append("define() from a variable, object keys assigned later) are invisible to both. So is")
+    lines.append("everything under vendor/, node_modules/, dist/, public/, and any file over 1.5 MB.")
+    lines.append("JSON, XML, Markdown, CSS and HTML are deliberately NOT indexed: on kontrl they were")
+    lines.append("84% of ctags' output and would bury the answer rather than be it.")
+    lines.append("The filesystem is the authority, not this index.")
+    return NL.join(lines)
+
+
+def not_found(index, name, kind_word="symbol"):
+    say("not found: %s `%s` is not in the index." % (kind_word, name))
+    say("")
+    say(language_note(index))
+    names = sorted(name_set(index))
+    near = difflib.get_close_matches(name, names, n=6, cutoff=0.68)
+    if not near:
+        low = name.lower()
+        near = [n for n in names if low in n.lower()][:6]
+    say("")
+    if near:
+        say("nearest names in the index: " + ", ".join(near))
+        say("  try: code-index like '%s*'" % name[: max(3, len(name) // 2)])
+    else:
+        say("no similar name either. If you still believe it exists, grep the tree directly:")
+        say("  rg -n '%s' %s" % (name, index["root"]))
+    return 1
+
+
+def cmd_where(args, root, index, how):
+    defs = find_defs(index, args.name)
+    if not defs:
+        return not_found(index, args.name)
+    defs.sort(key=lambda d: (d[0], d[1][1]))
+    say("where: %s - %d definition(s)" % (args.name, len(defs)))
+    say(freshness(index, how, root))
+    say("")
+    shown = defs[: args.limit]
+    for rel, sym in shown:
+        name, line, kind, container, sig, src = sym[0], sym[1], sym[2], sym[3], sym[4], sym[5]
+        tail = "  in %s" % container if container else ""
+        say("%s:%d  [%s]%s   (%s)" % (rel, line, kind, tail, src))
+        say("    %s" % sig)
+    if len(defs) > len(shown):
+        say("... %d more definition(s); raise --limit to see them." % (len(defs) - len(shown)))
+    if not args.no_refs:
+        hits, truncated = reference_hits(root, index, args.name)
+        per_file = {}
+        def_lines = {(rel, sym[1]) for rel, sym in defs}
+        used = [h for h in hits if (h[0], h[1]) not in def_lines]
+        for rel, _, _ in used:
+            per_file[rel] = per_file.get(rel, 0) + 1
+        say("")
+        if not used:
+            say("references: none outside the definition line(s). Either it is new, dead, or reached")
+            say("  through a name this extractor cannot see (a string, a dynamic call).")
+        else:
+            top = sorted(per_file.items(), key=lambda kv: -kv[1])[:5]
+            say("references: %d line(s) in %d file(s)%s - top: %s" % (
+                len(used), len(per_file), " (capped)" if truncated else "",
+                ", ".join("%s (%d)" % (r, c) for r, c in top)))
+            say("  full list with the matching lines: code-index callers %s" % args.name)
+    return 0
+
+
+def cmd_callers(args, root, index, how):
+    defs = find_defs(index, args.name)
+    hits, truncated = reference_hits(root, index, args.name, cap=args.limit * 4 + 40)
+    def_lines = {(rel, sym[1]) for rel, sym in defs}
+    used = [h for h in hits if (h[0], h[1]) not in def_lines]
+    if not used and not defs:
+        return not_found(index, args.name)
+    say("callers: %s - %d referencing line(s) in %d file(s)%s" % (
+        args.name, len(used), len({h[0] for h in used}), " (capped, raise --limit)" if truncated else ""))
+    say(freshness(index, how, root))
+    if defs:
+        say("defined at: " + ", ".join("%s:%d" % (rel, sym[1]) for rel, sym in defs[:6]))
+    kb = kebab(args.name)
+    if kb:
+        say("also matched the kebab-case form `%s`, for Vue/Blade templates." % kb)
+    say("")
+    current = None
+    printed = 0
+    for rel, line, text in used:
+        if printed >= args.limit:
+            say("... %d more; raise --limit." % (len(used) - printed))
+            break
+        if rel != current:
+            current = rel
+            say(rel)
+        say("  %5d| %s" % (line, text))
+        printed += 1
+    if not used:
+        say("(nothing references it outside its own definition)")
+    return 0
+
+
+MANY = 6            # a basename that hits more files than this is a question, not an answer
+
+
+def show_file(index, rel, limit, show_all=False):
+    syms = sorted(index["syms"].get(rel, []), key=lambda s: s[1])
+    meta = index["files"][rel]
+    hidden = 0
+    if not show_all:
+        keep = [s for s in syms if not (s[2] in MEMBER_KINDS and s[3])]
+        hidden = len(syms) - len(keep)
+        syms = keep
+    say("file: %s  [%s, %d bytes, %d symbols]" % (rel, lang_of(rel), meta[1], len(syms)))
+    if not syms:
+        say("  no symbols extracted. That is a real answer for a template, a config or a barrel")
+        say("  file - and it is also what a file neither parser can read looks like.")
+        return
+    for sym in syms[:limit]:
+        say("  %5d  %-13s %-38s %s" % (sym[1], sym[2], sym[0],
+                                       ("in " + sym[3]) if sym[3] else ""))
+    if len(syms) > limit:
+        say("  ... %d more; raise --limit." % (len(syms) - limit))
+    if hidden:
+        say("  (+%d properties/fields inside those types, folded away; --all lists them)" % hidden)
+
+
+def cmd_file(args, root, index, how):
+    """One call answers `ls packages/*/src/preview.ts` AND the `cat` that used to follow it.
+
+    A bare basename is deliberately allowed: the room that prompted this tool spent one step on
+    `ls packages/*/src/preview.ts` and the next on `cat a b | head -150`. Naming several files, and
+    spelling out every file a basename hits, folds both of those into this one.
+    """
+    say(freshness(index, how, root))
+    say("")
+    status = 0
+    for target in args.target:
+        matches = resolve_file(index, target)
+        if not matches:
+            say("not found: no indexed file matches `%s`." % target)
+            near = difflib.get_close_matches(target, list(index["files"]), n=6, cutoff=0.5)
+            if near:
+                say("  nearest paths: " + ", ".join(near))
+            say("")
+            say(language_note(index))
+            status = 1
+            continue
+        if len(matches) > 1:
+            say("`%s` matches %d indexed files:" % (target, len(matches)))
+            for rel in sorted(matches)[:20]:
+                say("  " + rel)
+            say("")
+            if len(matches) > MANY:
+                say("Too many to expand - name one, or a longer path tail.")
+                status = 1
+                continue
+        for rel in sorted(matches):
+            show_file(index, rel, args.limit, args.all)
+            say("")
+    return status
+
+
+def cmd_like(args, root, index, how):
+    pattern = args.pattern
+    names = {}
+    for rel, sym in all_symbols(index):
+        names.setdefault(sym[0], []).append((rel, sym))
+    if args.regex:
+        try:
+            rx = re.compile(pattern)
+        except re.error as err:
+            say("bad regex: %s" % err)
+            return 2
+        hit = [n for n in names if rx.search(n)]
+        how_matched = "regex /%s/" % pattern
+    elif any(ch in pattern for ch in "*?["):
+        hit = [n for n in names if fnmatch.fnmatchcase(n, pattern) or fnmatch.fnmatch(n.lower(), pattern.lower())]
+        how_matched = "glob `%s`" % pattern
+    else:
+        low = pattern.lower()
+        hit = [n for n in names if n.lower().startswith(low)]
+        how_matched = "prefix `%s`" % pattern
+        if not hit:
+            hit = [n for n in names if low in n.lower()]
+            how_matched = "substring `%s` (no name starts with it)" % pattern
+    if not hit:
+        say("not found: no symbol name matches %s." % how_matched)
+        say("")
+        say(language_note(index))
+        return 1
+    hit.sort()
+    say("like: %s - %d matching name(s)" % (how_matched, len(hit)))
+    say(freshness(index, how, root))
+    say("")
+    for name in hit[: args.limit]:
+        places = sorted(names[name], key=lambda p: (p[0], p[1][1]))
+        first = places[0]
+        extra = "  (+%d more definition(s))" % (len(places) - 1) if len(places) > 1 else ""
+        say("%-34s %-13s %s:%d%s" % (name, first[1][2], first[0], first[1][1], extra))
+    if len(hit) > args.limit:
+        say("... %d more; raise --limit or narrow the pattern." % (len(hit) - args.limit))
+    return 0
+
+
+def cmd_stat(args, root, index, how):
+    say("code-index - what is indexed here")
+    say(freshness(index, how, root))
+    say("cache file: %s" % cache_path(root))
+    say("")
+    say(language_note(index))
+    kinds = {}
+    for _, sym in all_symbols(index):
+        kinds[sym[2]] = kinds.get(sym[2], 0) + 1
+    say("")
+    say("symbols by kind: " + ", ".join("%s %d" % (k, kinds[k]) for k in sorted(kinds, key=lambda k: -kinds[k])))
+    return 0
+
+
+def cmd_build(args, root, index, how):
+    say("cold build of %s" % root)
+    say(freshness(index, how, root))
+    say("  walk + parse: %.3f s" % index.get("build_seconds", 0))
+    say("  cache file:   %s (%d bytes)" % (cache_path(root), os.path.getsize(cache_path(root))))
+    say("")
+    say(language_note(index))
+    return 0
+
+
+# ------------------------------------------------------------------ entry
+
+
+def project_root(start):
+    """Walk up for the thing a room would call the project: a repo, or a manifest."""
+    here = os.path.realpath(start)
+    marks = (".git", "composer.json", "package.json", "pyproject.toml", "go.mod")
+    while True:
+        if any(os.path.exists(os.path.join(here, m)) for m in marks):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            return os.path.realpath(start)
+        here = parent
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="code-index",
+        description="Where is X, who references it, what does this file define - in one call.")
+    parser.add_argument("--path", default=None,
+                        help="project root (default: walk up from the working directory)")
+    parser.add_argument("--stale", choices=("auto", "none", "full"), default="auto",
+                        help="auto: re-read only the files that moved (default); "
+                             "none: trust the cache; full: rebuild from scratch")
+    sub = parser.add_subparsers(dest="verb")
+
+    p = sub.add_parser("where", help="every definition of a symbol, with its signature and uses")
+    p.add_argument("name")
+    p.add_argument("--limit", type=int, default=12)
+    p.add_argument("--no-refs", action="store_true", help="skip the reference summary")
+    p.set_defaults(run=cmd_where)
+
+    p = sub.add_parser("callers", help="the lines that reference a symbol")
+    p.add_argument("name")
+    p.add_argument("--limit", type=int, default=60)
+    p.set_defaults(run=cmd_callers)
+
+    p = sub.add_parser("file", help="what a file defines, without reading it")
+    p.add_argument("target", metavar="path", nargs="+",
+                   help="an indexed path, a path tail, or a bare basename; several are allowed")
+    p.add_argument("--all", action="store_true",
+                   help="also list the properties and fields inside classes and interfaces")
+    p.add_argument("--limit", type=int, default=150)
+    p.set_defaults(run=cmd_file)
+
+    p = sub.add_parser("like", help="prefix, glob or regex over symbol names")
+    p.add_argument("pattern")
+    p.add_argument("--regex", action="store_true")
+    p.add_argument("--limit", type=int, default=60)
+    p.set_defaults(run=cmd_like)
+
+    p = sub.add_parser("stat", help="what is indexed and how well")
+    p.set_defaults(run=cmd_stat)
+
+    p = sub.add_parser("build", help="force a cold rebuild and report what it cost")
+    p.set_defaults(run=cmd_build)
+
+    args = parser.parse_args(argv)
+    if not args.verb:
+        parser.print_help()
+        return 2
+
+    root = os.path.realpath(args.path) if args.path else project_root(os.getcwd())
+    if not os.path.isdir(root):
+        say("no such directory: %s" % root)
+        return 2
+    mode = "full" if args.verb == "build" else args.stale
+    index, how = get_index(root, mode)
+    return args.run(args, root, index, how)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,122 @@
+#!/bin/bash
+# provider-request-carry — carry provider requests from the panel to the gateway, and the results back.
+#
+# The gateway has no mirror mounted and answers nothing from the network: that is what makes it safe to keep
+# every provider key and the master key on it. So the panel cannot write there, and this is the transport -
+# the same shape as `litellm-usage-push`, which already carries usage.json the other way, and for the same
+# reason: the hypervisor can reach into both containers, and neither container can reach the other.
+#
+#   panel (devtools)  requests/<id>.json   --pull-->  hypervisor  --push-->  gateway /var/lib/provider-requests
+#                     requests/<id>.result.json  <--push--        <--pull--  (written by /usr/local/bin/provider-apply)
+#
+# It also carries the file that makes the round trip possible:
+#   the public key (gateway -> panel)  what the panel encrypts a key to
+#
+# Nothing here reads a secret: the request carries the key already encrypted, and only the gateway can open
+# it. `--dry-run` lists what it would move.
+set -u
+
+SRC_CT="${PROVIDER_PANEL_CT:-109}"
+DST_CT="${PROVIDER_GATEWAY_CT:-104}"
+MIRROR="${PROVIDER_MIRROR:-/mnt/mega/free-llm}"
+REQ_DIR="$MIRROR/devtools-stacks/litellm/requests"
+INBOX="/var/lib/provider-requests"
+DRY=0
+[ "${1:-}" = "--dry-run" ] && DRY=1
+
+moved=0
+
+# ---- 1. (the registry is no longer carried here: the gateway runs on its own installed copy, /etc/litellm/providers-registry.json,
+#      which the install scripts update, and litellm-usage-push carries THAT copy to the panel. This step used to overwrite it every
+#      2 minutes from the owner's MEGA checkout and undid every edit made on the gateway.)
+
+# ---- 2. the public key, so the panel can encrypt to it
+T=$(mktemp)
+if pct pull "$DST_CT" /etc/litellm/provider-request.pub "$T" >/dev/null 2>&1; then
+    if [ "$DRY" -eq 0 ]; then
+        pct exec "$SRC_CT" -- mkdir -p "$REQ_DIR" >/dev/null 2>&1
+        pct push "$SRC_CT" "$T" "$MIRROR/devtools-stacks/litellm/provider-request.pub" >/dev/null 2>&1 \
+            && echo "  public key published to the panel"
+    else
+        echo "  would publish the public key"
+    fi
+else
+    echo "  [!!] no public key on the gateway — run: /usr/local/bin/provider-apply --keygen"
+fi
+rm -f "$T"
+
+# ---- 2b. the provider state: which keys exist and what each one did today. Names and counts only,
+#          never a key value - the panel had to guess "not added" from an absence of traffic, and a key
+#          entered a minute ago read as missing. (Dropped by mistake with step 1 in 6640a5f: from then on the
+#          /providers page read a frozen 2026-10-05 15:52 UTC snapshot - Mistral "failing" though spent until
+#          a known reset, Cloudflare "waiting" though routed.)
+T=$(mktemp)
+if pct exec "$DST_CT" -- bash -c 'set -a; . /etc/litellm/.env; set +a; /usr/local/bin/provider-state' >/dev/null 2>&1 \
+   && pct pull "$DST_CT" /etc/litellm/providers-state.json "$T" >/dev/null 2>&1; then
+    if [ "$DRY" -eq 0 ]; then
+        pct push "$SRC_CT" "$T" "$MIRROR/devtools-stacks/litellm/providers-state.json" >/dev/null 2>&1 \
+            && echo "  provider state carried ($(wc -c < "$T") bytes)"
+
+        # Its own file: `$T` holds the provider state, and reusing it carried that state under this name.
+        # `model-health` runs on its own timer, so this only moves what is already there.
+        H=$(mktemp)
+        if pct pull "$DST_CT" /etc/litellm/health.json "$H" >/dev/null 2>&1; then
+            pct push "$SRC_CT" "$H" "$MIRROR/devtools-stacks/litellm/health.json" >/dev/null 2>&1 \
+                && echo "  route health carried ($(wc -c < "$H") bytes)"
+        fi
+        rm -f "$H"
+    else
+        echo "  would carry the provider state"
+    fi
+else
+    echo "  [!!] the provider state could not be written or pulled"
+fi
+rm -f "$T"
+
+# ---- 3. requests in
+# `bash -c`, not `-lc`: a login shell prints the container MOTD, and the loop read that banner as
+# filenames. The `^/` filter is the belt to that brace.
+names=$(pct exec "$SRC_CT" -- bash -c "ls -1 $REQ_DIR/*.json 2>/dev/null" 2>/dev/null | grep '^/' | grep -v '\.result\.json' | head -20)
+for path in $names; do
+    name=$(basename "$path")
+    T=$(mktemp)
+    if pct pull "$SRC_CT" "$path" "$T" >/dev/null 2>&1; then
+        if [ "$DRY" -eq 0 ]; then
+            pct exec "$DST_CT" -- mkdir -p "$INBOX" >/dev/null 2>&1
+            pct push "$DST_CT" "$T" "$INBOX/$name" >/dev/null 2>&1 && {
+                echo "  request in: $name"
+                # It travelled; remove it from the panel side so it is applied once and only once.
+                pct exec "$SRC_CT" -- rm -f "$path" >/dev/null 2>&1
+                moved=$((moved + 1))
+            }
+        else
+            echo "  would carry request: $name"
+        fi
+    fi
+    rm -f "$T"
+done
+
+# ---- 4. apply, but only if something arrived
+if [ "$moved" -gt 0 ] && [ "$DRY" -eq 0 ]; then
+    pct exec "$DST_CT" -- bash -c 'set -a; . /etc/litellm/.env; set +a; /usr/local/bin/provider-apply' 2>&1 | sed 's/^/  /'
+fi
+
+# ---- 5. results back
+results=$(pct exec "$DST_CT" -- bash -c "ls -1 $INBOX/*.result.json 2>/dev/null" 2>/dev/null | grep '^/' | head -20)
+for path in $results; do
+    name=$(basename "$path")
+    T=$(mktemp)
+    if pct pull "$DST_CT" "$path" "$T" >/dev/null 2>&1; then
+        if [ "$DRY" -eq 0 ]; then
+            pct push "$SRC_CT" "$T" "$REQ_DIR/$name" >/dev/null 2>&1 && {
+                echo "  result out: $name"
+                pct exec "$DST_CT" -- rm -f "$path" >/dev/null 2>&1
+            }
+        else
+            echo "  would carry result: $name"
+        fi
+    fi
+    rm -f "$T"
+done
+
+echo "  done: $moved request(s) carried in"

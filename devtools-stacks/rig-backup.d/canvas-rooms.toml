@@ -1,0 +1,42 @@
+# The agent canvas's LIVE rooms, as a component of their own.
+#
+# Rooms rule (owner, 2026-10-05): only the LIVE conversations are kept, WITHOUT their bash event logs, so that a live room
+# can continue after a restore. A conversation is live when the canvas's own API (the one the panel reads) lists it as one
+# of the panel's ACTIVE_ROOM states: running, idle, paused, stuck, waiting_for_confirmation. Finished, errored and deleted
+# rooms are not kept: their work is in git branches. bash_events (14 GB of logs) lives beside conversations/ and is never
+# listed. If the canvas does not answer, THIS component FAILS (yesterday's snapshot stays) rather than save no rooms.
+#
+# Why not part of `canvas`: the number of live rooms swings by more than half from one day to the next, so the repository
+# host's prune guard (a snapshot under half the largest kept is refused) would raise a critical alarm each time the rooms
+# shrink. `volatile` tags these snapshots so the guard does not size-test them. And a canvas that is down must not stop
+# secrets.json and its key from being backed up: that is why they are in `canvas`, which does not need the API.
+schema = 1
+component = "canvas-rooms"
+description = "agent canvas: the live conversations (no bash_events)"
+after = ["canvas"]
+volatile = true
+
+[[path]]
+path = "/root/.openhands-canvas/agent-canvas/conversations"
+exclude = ["bash_events", "*.bak*"]
+[path.live]
+url = "http://127.0.0.1:8000/api/conversations/search?limit=100"
+items = "items"
+id = "id"
+status = "execution_status"
+statuses = ["running", "idle", "paused", "stuck", "waiting_for_confirmation"]
+id_format = "hex"
+next_page = "next_page_id"
+page_param = "page_id"
+
+[[ignore]]
+path = "/root/.openhands-canvas/agent-canvas/bash_events"
+reason = "14 GB of bash event logs; a live room continues without them (owner, 2026-10-05)"
+[[ignore]]
+path = "/root/.openhands-canvas/agent-canvas/retired"
+reason = "retired conversations: their work is in git branches"
+
+[restore]
+note = [
+  "A restored room list is the live rooms only: the bridge's state.json bindings for finished rooms are released on its first poll, which is intended.",
+]

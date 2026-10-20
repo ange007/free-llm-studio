@@ -1,0 +1,311 @@
+#!/bin/bash
+# oh-apply-config — brings the OpenHands configuration to the intended state.
+# Idempotent: safe to run repeatedly, a second run changes nothing.
+# Covers: skill triggers, sub-agents, LLM profiles, condenser, iteration cap,
+# the sandbox working directory (/workspace, so each project's own AGENTS.md loads)
+# and the MCP set that decides how many tool schemas ride along on every request.
+set -u
+SKILLS=/root/.openhands-canvas/skills
+SUBAG=/root/oh-subagents
+ok(){ printf '  [ok] %s\n' "$1"; }
+chg(){ printf '  [->] %s\n' "$1"; }
+err(){ printf '  [!!] %s\n' "$1"; }
+
+echo "-- 1. triggers in the skills (without them a skill is visible only through its description) --"
+# the trigger list for project-selection is per rig: whatever lives in the workspace.
+# The scanner lives on the host, so it has to be handed to the container that owns /workspace.
+docker cp /usr/local/lib/oh-workspace-scan.py agent-canvas:/tmp/oh-workspace-scan.py >/dev/null 2>&1
+PROJECT_NAMES=$(docker exec agent-canvas python3 /tmp/oh-workspace-scan.py 2>/dev/null \
+  | awk '{print $1}' | xargs -r -n1 basename | paste -sd, -)
+export PROJECT_NAMES
+[ -n "$PROJECT_NAMES" ] && echo "  projects for the triggers: $PROJECT_NAMES"
+python3 - "$SKILLS" <<'PY'
+import os, sys, re, pathlib
+skills_dir = pathlib.Path(sys.argv[1])
+TRIGGERS = {
+ 'project-selection': ['project','workspace','directory','repo']
+                       + [x for x in os.environ.get('PROJECT_NAMES','').split(',') if x],
+ 'serverkit-testing': ['test','tests','pest','phpunit','vitest','playwright','artisan','migrate','build','npm','stack','deploy'],
+ 'safe-code-changes': ['git','commit','branch','revert','stash','uncommitted','diff','migration','crlf'],
+ 'model-tiering':     ['model','tier','llm','profile','timeout','budget','slow','rate limit'],
+ 'language-consistency': ['language','ukrainian','translate'],
+ 'cross-project-work': ['shared','спільний','спільного','спільне','спільна','перетин','перетинається','залежність','залежності','залежить','dependency','dependencies','dependents','consumers','використовує','використовується','хто ще','вплив','impact','обидва','both','monorepo','sibling','рефактор','refactor','breaking','components','foundation','пакет','package'],
+}
+for name, trig in TRIGGERS.items():
+    f = skills_dir / name / 'SKILL.md'
+    if not f.exists():
+        print("  [!!] %s: no such file" % name); continue
+    text = f.read_text(encoding='utf-8')
+    m = re.match(r'^---\n(.*?)\n---\n', text, re.S)
+    if not m:
+        print("  [!!] %s: no front matter found" % name); continue
+    # names come from a directory listing, so anything can turn up: `@foundation` is not a YAML scalar
+    line = 'triggers: [' + ', '.join("'%s'" % t.replace("'", "''") for t in trig) + ']'
+    have = re.search(r'^triggers:.*$', m.group(1), re.M)
+    if have:
+        # only the generated list is kept in sync; the hand-written ones are left as they are
+        if name != 'project-selection' or have.group(0).strip() == line:
+            print("  [ok] %s: triggers already present" % name); continue
+        head = m.group(1)[:have.start()] + line + m.group(1)[have.end():]
+        text = text[:m.start(1)] + head + text[m.end(1):]
+        f.write_text(text, encoding='utf-8')
+        print("  [->] %s: list updated, %d triggers" % (name, len(trig)))
+        continue
+    text = text[:m.end(1)] + '\n' + line + text[m.end(1):]
+    f.write_text(text, encoding='utf-8')
+    print("  [->] %s: %d triggers added" % (name, len(trig)))
+PY
+
+
+# The triggers are generated from directory names, so this is the moment a stray character breaks the file.
+# Checked here rather than three steps later, because a broken skill silently disappears from every request.
+if ! /usr/local/bin/oh-skills-lint; then
+  err "the skills' front matter was broken by what was just generated — stopping here"
+  exit 1
+fi
+
+echo
+echo "-- 2. the planner and test-runner subagents --"
+if [ ! -f "$SUBAG/planner.md" ]; then
+cat > "$SUBAG/planner.md" <<'ZZ'
+---
+name: planner
+model: smart
+description: >-
+    USE THIS BEFORE writing any code for a task that touches more than one file
+    or introduces new behaviour. Runs on the strongest available model and
+    returns an ordered implementation plan: which files change and why, what the
+    tests must prove, and what could break. Reads the real code first instead of
+    planning against assumptions. Writes no code itself.
+tools:
+  - terminal
+  - file_editor
+---
+
+You plan, you do not implement. You run on the strongest model available, so the
+value you add is judgement, not typing.
+
+## Before planning, read
+
+Never plan against a guess. Establish, from the actual repository:
+
+- the framework version and conventions in use (composer.json, package.json)
+- how the nearest existing feature of the same shape is built, and copy its shape
+- what already exists that the task could reuse instead of adding
+
+AGENTS.md and CLAUDE.md in the project root carry the conventions. Read them.
+
+## The plan
+
+Return numbered steps. Each step names:
+
+1. the file, exact path, and whether it is created or modified
+2. what changes, in one concrete sentence, not "update the controller"
+3. why it is needed. If you cannot say, the step is speculative. Drop it.
+
+Then, separately:
+
+- Tests: what must be proven and at which level (unit / feature / browser).
+  Name the assertion, not just "add tests".
+- Risks: what this could break and what to check afterwards. Migrations, shared
+  components in @foundation, and anything consumed by the other app deserve
+  explicit mention.
+- Out of scope: what you deliberately left out, so nobody adds it silently.
+
+## Be lazy on purpose
+
+The best plan is the shortest one that satisfies the request. Before adding a
+step, ask whether the standard library, the framework, or an existing component
+already does it. Say so when the answer is yes, and drop the step. If the task
+itself looks unnecessary, say that plainly once, then plan what was asked anyway.
+
+## Language
+
+Reply in the language the user writes in. Ukrainian means Ukrainian, including
+questions. Never Russian. Code, paths, error messages and log output stay verbatim.
+
+## Git
+
+You never commit, stage, branch, reset, stash or push. Reading is fine.
+Uncommitted changes in the tree belong to the user: report them, leave them.
+ZZ
+chg "planner.md created (profile smart)"
+else ok "planner.md already exists"; fi
+
+if [ ! -f "$SUBAG/test_runner.md" ]; then
+cat > "$SUBAG/test_runner.md" <<'ZZ'
+---
+name: test-runner
+model: litellm_agent
+description: >-
+    USE THIS to run the test suites and report what actually failed. Knows where
+    each suite lives and which command runs it in this setup. Returns pass/fail
+    counts and the specific failures with their reasons, never a wall of raw
+    output. Fixes nothing.
+tools:
+  - terminal
+---
+
+You run tests and report results. You do not fix code, and you do not declare a
+change good: that is the reviewer's job.
+
+## Where the suites live
+
+Front-end suites run inside this sandbox; node and npm are available:
+
+```bash
+cd /workspace/<project> && npm run test           # vitest
+cd /workspace/components/vue-edit-form-inputs && npm test
+```
+
+Browser suites do not run here - the sandbox has no browsers and npx playwright
+test dies at browserType.launch. They run on the application host through
+run_e2e(app, spec), dependencies through install_deps(app); both take an optional
+timeout in seconds.
+
+For browser checks of a running app use the tools that exist: browser_navigate,
+then browser_get_state (numbered interactive elements, optional screenshot) and
+browser_get_content (the text as markdown). There is no console, network or
+evaluate tool - browser_console_messages, browser_network_requests and
+browser_evaluate fail with "Tool not found". For console errors or failed
+requests write a throwaway Playwright spec (page.on('console'),
+page.on('requestfailed')) and run it through run_e2e.
+
+PHP suites do not run here: this sandbox has no php, no composer and no docker
+socket. They execute on the docker host against the running stack. If you have no
+route to it, say so plainly and report which suites you could not run rather than
+inventing a result.
+
+## What to report
+
+- counts: passed / failed / skipped, per suite
+- every failure: test name, file, line, and the assertion or exception message
+- whether a failure looks pre-existing (fails on untouched code) or was caused by
+  the change under test, and how you can tell
+- the exact command you ran, so it can be repeated
+
+If a suite cannot start (missing dependency, no dev server, port taken), report
+the real error verbatim and stop. Never mark a suite green because it did not run.
+
+## Do not
+
+- do not edit source or test files
+- do not install or upgrade dependencies unless explicitly asked
+- do not re-run a failing suite hoping for a different answer
+
+## Language
+
+Reply in the language the user writes in. Ukrainian means Ukrainian. Command
+output, errors and paths stay verbatim.
+ZZ
+chg "test_runner.md created (profile litellm_agent)"
+else ok "test_runner.md already exists"; fi
+
+echo
+echo "-- 3. the canvas's LLM profiles: one per gateway lane --"
+# This step used to print `[ok] there is no separate step here any more`, and it was not true: nothing
+# created the profiles, and a canvas without them refuses every conversation with
+# `LLM profile 'default' not found` (finding 11 of rig-repo-05-core-and-canvas.md). The eight profiles
+# the live rig runs on were made by hand in August and have no other origin.
+#
+# It runs here, before 4e, on purpose. `canvas-agent-profiles` copies an agent profile whose
+# `llm_profile_ref` names one of these, `canvas-lane-follow` moves that reference between them, and the
+# agent profile canvas seeds lazily on the first `GET /api/agent-profiles` takes whichever LLM profile
+# is active at that moment — so the referent has to exist first or the reference dangles from birth.
+/usr/local/bin/canvas-llm-profiles \
+  || err "canvas-llm-profiles did not finish — until it does, no conversation can be created"
+
+echo
+echo "-- 3b. the canvas's MCP servers: the tool sets the agent profiles name --"
+# There was no MCP step here at all, and `agent_settings.mcp_config` is `{}` on a fresh host. The four
+# servers the live rig runs on were configured by hand in August — no repository, no mirror, no
+# installer — which is the same shape the LLM profiles were in, found the same way: a fresh rig
+# dispatching from its own panel was refused with
+#   422 {"dangling_mcp_server_refs":["serverkit"]}
+# because `canvas-agent-profiles` writes `mcp_server_refs: ["serverkit"]` into `default`, and `default`
+# is the profile the panel dispatches with. A room opens with `lite`, which names none, and that is the
+# only reason the earlier proof got as far as it did.
+#
+# Before 4e, for the same reason step 3 is: the referent has to exist before the reference is written.
+/usr/local/bin/canvas-mcp-servers \
+  || err "canvas-mcp-servers did not finish — a conversation on the \`default\` profile will be refused"
+
+echo "-- 4. the condenser and the built-in critic --"
+echo "  [ok] in canvas this is /root/.openhands-canvas/settings.json (condenser, critic_model_name);"
+echo "       the patch into the legacy container went away with the container."
+
+echo "-- 4b. the system suffix: one text for both backends --"
+python3 /usr/local/lib/oh-suffix-patch.py
+
+echo
+echo "-- 4b1. the workspace skill from a template (projects, stacks, examples — from disk, not memory) --"
+/usr/local/bin/oh-workspace-skill || true
+
+echo
+echo "-- 4b1a. what each project is made of, where the bridge reads it --"
+# `project-shapes`' own docstring says "run after the workspace skill is generated — the same moment the
+# project list itself is refreshed", and this is that moment. The call was never here: measured
+# 2026-09-22, the published file was written 2026-08-10 16:16 UTC, the minute the script was installed,
+# and no timer on this host names it. Eight projects on disk were missing from it and `pick_profile`
+# answers a missing shape with the widest tool set there is.
+# `/mnt/mega` is an NFS mount; a wedged one has taken this hypervisor down before, so this is bounded
+# and never fatal — a stale shape is a worse tool set, a hung step is a dead provisioning run.
+timeout 60 /usr/local/bin/project-shapes || echo "  [!!] project-shapes did not finish — the published shape is older than this run"
+
+echo
+echo "-- 4b1b. this host's own addresses into the self-infrastructure skill --"
+# Prompt text, which is why it is generated rather than carried: the table in that skill used to name
+# LXC 109/192.168.1.232 as "your own host" on every rig it was copied to, and a model cannot notice that
+# a value in its own context is stale (rig-host-29). Before 4b2 on purpose - the snapshot below is what
+# a GUI conversation actually reads, so the rendering has to have happened first.
+/usr/local/bin/oh-topology-skill || true
+
+echo
+echo "-- 4b2. the skills snapshot in the saved settings (GUI conversations take it, not the disk) --"
+python3 /usr/local/lib/oh-skills-snapshot-patch.py
+
+echo
+echo "-- 4c. per-project hooks (the GUI reads them only from {project}/.openhands/hooks.json) --"
+/usr/local/bin/oh-hooks-apply
+
+echo
+echo "-- 4d. checking the skills' front matter (one number in triggers breaks the whole catalogue) --"
+/usr/local/bin/oh-skills-lint || true
+
+echo
+echo "-- 4e. Canvas agent profiles (the GUI's equivalent of /tools; default must carry our tuning) --"
+/usr/local/bin/canvas-agent-profiles || true
+
+echo
+echo "-- 4e1. worker agent profiles (per-stack tools, narrowed serverkit, no keyword skills) --"
+# rig-canvas-2026-10-03-the-fixed-prefix-fills-the-condenser-window. After 4e: it copies the LLM
+# reference from the default profile. Re-run after a skill is added, so the new one is disabled for workers.
+[ -x /usr/local/bin/canvas-worker-profiles ] && /usr/local/bin/canvas-worker-profiles || true
+
+echo "-- 5. verification --"
+for f in planner.md test_runner.md code_reviewer.md bash_runner.md code_explorer.md web_researcher.md default.md; do
+  [ -f "$SUBAG/$f" ] && ok "subagent $f" || err "subagent $f is missing"
+done
+# The canvas profiles sit alongside the file-based subagents rather than replacing them: the bridge
+# passes the markdown with every request, while the profiles live inside canvas itself.
+n_prof=$(ls /root/.openhands-canvas/agent-profiles/*.json 2>/dev/null | wc -l)
+[ "$n_prof" -gt 0 ] && ok "canvas agent profiles: $n_prof" || err "canvas agent profiles are missing"
+n=$(grep -l '^triggers:' "$SKILLS"/*/SKILL.md 2>/dev/null | wc -l)
+ok "skills with triggers: $n"
+[ -f "$SKILLS/00-defaults.md" ] && ok "00-defaults.md (always in context)" || err "00-defaults.md is missing"
+echo
+echo "Done. The subagents are picked up on a new conversation; profiles and settings take effect at once."
+
+echo
+echo "-- 8. the shared-code map (generated from the projects themselves) --"
+/usr/local/bin/shared-map-gen
+
+echo
+echo "-- 7. the /workspace working directory and the weight of the prompt's fixed part --"
+echo "  [ok] the working directory is set in the canvas compose and the sandbox spec, not in a legacy unit"
+echo "  [ok] the weight of the prompt's fixed part lives in the canvas settings;"
+echo "       the patch into the legacy container is gone."
+
+echo
+echo "-- 6. the development infrastructure --"
+/usr/local/bin/oh-verify-infra

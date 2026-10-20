@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Keep project directories writable by whichever uid 109 writes over NFS as (rig-bridge-2026-09-28-
+a-failed-fast-forward-leaves-half-a-merge-in-the-owners-tree, acceptance 4).
+
+A fast-forward merge (`git_finish_branch()` in bridge.py, `move_task_file_committed()` in
+review-server - both devtools-stacks/) writes new files straight into the owner's own project tree on
+this host. 109 reaches that tree over NFS as one mapped uid; a directory root-owned 0755 refuses that
+uid a write, and the merge fails part-way through with `Permission denied`, having already written
+whatever it could before hitting one. Measured 2026-09-28, by hand, the day this was written: kontrl
+795 directories, vicus 314, components/pie-js 35, @foundation (libs) 15, php-foundation (libs) 2 -
+every one missing `o+w`, nothing had ever reset them, and a plain `find -type d ! -perm -o+w -exec
+chmod o+rwx` is what cleared them.
+
+This is that same sweep, unattended: every directory under each configured project root gets `o+rwx`
+if it does not already have it - directories only, never a file (a file's own permissions are
+`shared-perms-guard`'s job, a different bit for a different reason: that one adds *read*, for the app
+containers; this one adds *write*, for 109's own merges). `node_modules`, `vendor`, `.git` and
+`.debris` are skipped throughout - large, disposable or version-control-internal, and no merge ever
+writes into them directly.
+
+Whether a directory even needs to be writable by "other" at all is not this script's call - the
+project tree's own convention already is o+rwx (measured: every directory that was NOT missing it was
+already exactly that), so restoring it is not widening anything beyond the tree's own norm, only
+undoing a permission that drifted (a root-owned `mkdir` from outside 109, a restore from backup, ...).
+
+Usage: project-dir-perms-guard   (logs the count fixed; safe to run as often as wanted, does nothing
+on a tree that is already all `o+rwx`)
+"""
+import os
+import stat
+import sys
+
+CONF = "/etc/project-dir-perms-guard.conf"
+DEFAULT_PROJECTS_ROOT = "/opt/data/cloud/mega/Domains"
+DEFAULT_PROJECTS = ("kontrl", "vicus", "libs", "components", "auctia", "piaro-online")
+SKIP = {"node_modules", "vendor", ".git", ".debris"}
+
+
+def roots():
+    """Which project directories to sweep. One path per line in the config (each already a full
+    project directory, not a projects-root to expand); the default is this rig's own six, under this
+    rig's own projects root - so an installation that has not written the config yet still sweeps
+    exactly what 2026-09-28's incident measured."""
+    found = []
+    try:
+        for line in open(CONF, encoding="utf-8"):
+            line = line.split("#", 1)[0].strip()
+            if line:
+                found.append(line)
+    except OSError:
+        pass
+    if found:
+        return found
+    return [os.path.join(DEFAULT_PROJECTS_ROOT, p) for p in DEFAULT_PROJECTS]
+
+
+def _fix_dir(path, fixed):
+    """chmod `path` to add `o+rwx` if it does not already have it, recording the change - never
+    touches a file, and this is the only place that ever calls `os.chmod` in this script."""
+    try:
+        mode = stat.S_IMODE(os.lstat(path).st_mode)
+    except OSError as exc:
+        print("не вдалося прочитати %s: %s" % (path, exc), file=sys.stderr)
+        return
+    if mode & stat.S_IRWXO == stat.S_IRWXO:
+        return                                                   # already o+rwx - nothing to do
+    want = mode | stat.S_IRWXO
+    try:
+        os.chmod(path, want)
+        fixed.append((path, oct(mode), oct(want)))
+    except OSError as exc:
+        print("не вдалося chmod %s: %s" % (path, exc), file=sys.stderr)
+
+
+def main():
+    targets = roots()
+    fixed = []
+    for root in targets:
+        if not os.path.isdir(root):
+            print("немає теки %s - пропускаю" % root)
+            continue
+        for base, dirs, _files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in SKIP]
+            # `base` is itself a directory - `os.walk` hands it to exactly one iteration, whether it
+            # is `root` itself (the first) or one of its subdirectories, so fixing `base` here (never
+            # the entries of `dirs`, which get their own turn as a later `base`) visits every
+            # directory in the tree exactly once, root included, skipped ones excluded outright.
+            _fix_dir(base, fixed)
+
+    for path, was, now in fixed:            # every change is logged: a truncated list cannot be audited later
+        print("%s %s -> %s" % (path, was, now))
+    print("каталогів виправлено: %d" % len(fixed))
+
+
+main()

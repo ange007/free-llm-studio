@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep an application's installed dependencies in step with its committed locks, and tell a restart loop
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/app-vendor-guard
+# exit 1 means "something was wrong, and it has been told or repaired": the notice is the alert, not a failed unit
+SuccessExitStatus=1
+# a refresh may wait behind a test run and install a few hundred MB of packages
+TimeoutStartSec=3600
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,31 @@
+#!/bin/bash
+# Tell a human that a unit failed on the hypervisor.
+#
+# The channel every host-resident guard here already uses is `pct exec 104 -- /usr/local/bin/rig-notify` (see rig-hv-pull and rig-pvestatd-probe). This exists as
+# a script rather than inline in the unit because the gateway's one-line ExecStart needs four levels of
+# quoting to embed a journalctl pipeline, and a quoting mistake there fails silently - in the tool whose
+# whole job is to stop failures being silent.
+#
+# rig-panel-2026-09-24-an-alert-with-no-telegram-reaches-nobody-and-leaves-no-trace: serv1 now carries a
+# rig-notify of its own, and it is the fallback here. The units this hook serves (rig-vhost-nfs-guard,
+# rig-mega-mount-guard, rig-pvestatd-probe) fail precisely when the host is in trouble - pmxcfs degraded,
+# CT 104 unreachable - and until now a notice CT 104 could not take was gone. CT 104 is still asked first
+# (it records the notice as host `hypervisor` and tries Telegram); if it keeps nothing, this host's own
+# rig-notify records it in /var/lib/rig-notify/notices.jsonl, which litellm-usage-push carries to the panel.
+set -u
+# The gateway guest: the environment, then /etc/rig.conf, then the id this rig was written with (see rigguests.py).
+gateway="${RIG_GATEWAY_CT:-}"
+[ -n "$gateway" ] || gateway="$(python3 "$(dirname "$(readlink -f "$0")")/rigguests.py" gateway 2>/dev/null)"
+gateway="${gateway:-104}"
+unit="${1:-}"
+[ -n "$unit" ] || exit 0
+tail_lines="$(journalctl -u "$unit" -n 6 --no-pager -o cat 2>/dev/null | tr '\n' '|' | cut -c1-600)"
+text="$unit failed on $(hostname -s): $tail_lines"
+timeout 60 pct exec "$gateway" -- /usr/local/bin/rig-notify --urgent --source rig-notify-unit-failed "$text"
+rc=$?
+case "$rc" in
+  0|3) exit "$rc" ;;          # 3: recorded in CT 104, its Telegram leg failed
+esac
+[ -x /usr/local/bin/rig-notify ] || exit "$rc"
+exec /usr/local/bin/rig-notify --urgent --source rig-notify-unit-failed \
+  "$text [recorded on the hypervisor: rig-notify in CT $gateway exited $rc]"

@@ -1,0 +1,39 @@
+# The small stacks on the devtools host (109) that have no other home: ntfy users, the dashboard, the TLS proxy, and
+# the compose files of code-server and homarr (in no repo).
+schema = 1
+component = "stacks"
+description = "ntfy users, homarr, proxy certificates, repo-less compose files, docker daemon config, ssh authorized_keys"
+
+[[dump]]
+name = "ntfy-users"                     # users, ACLs, tokens
+kind = "sqlite"
+path = "/opt/stacks/ntfy/etc/user.db"
+class = "secret"
+
+[[dump]]
+name = "homarr"
+kind = "sqlite"
+path = "/opt/stacks/homarr/appdata/db/db.sqlite"
+
+[[path]]
+path = "/opt/stacks/proxy"
+exclude = ["*.bak*"]
+class = "secret"                        # certs/homelab.key sits in here
+[[path]]
+path = "/opt/stacks/ntfy/compose.yaml"
+[[path]]
+path = "/opt/stacks/homarr/compose.yaml"
+[[path]]
+path = "/opt/stacks/code-server/compose.yaml"
+[[path]]
+path = "/etc/docker/daemon.json"
+[[path]]
+path = "/root/.ssh/authorized_keys"
+class = "secret"
+
+[[ignore]]
+path = "/opt/stacks/code-server/data"
+reason = "323 MB of editor data, rebuilt"
+[[ignore]]
+path = "/opt/stacks/ntfy/cache"
+reason = "cache"

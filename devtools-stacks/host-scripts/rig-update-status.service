@@ -1,0 +1,12 @@
+[Unit]
+Description=rig-update status: what is out of date on the rig (read-only; tells a person, updates nothing)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Read-only by construction: `status` never changes a guest. `--notify` only speaks about pending security
+# updates and releases that have been out for RIG_UPDATE_STALE_DAYS (14), once a week per finding.
+ExecStart=/usr/local/bin/rig-update status --notify
+Nice=10
+TimeoutStartSec=900

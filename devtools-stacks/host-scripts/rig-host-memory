@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Where serv1's memory is: the host, each guest, and the iGPU's GTT that no guest is charged for.
+
+WHY
+---
+rig-host-2026-09-22-a-local-model-spends-host-memory-no-container-limit-can-see: loading
+qwen2.5-coder:7b in a container moved the iGPU's GTT from 12 MB to 5498 MB while that container's own
+memory.current did not move. GTT is host RAM mapped by the amdgpu driver for the GPU; it is charged to
+no cgroup, so every per-guest number on this rig was blind to it. On 2026-09-23 00:26 GTT was 6658 MB -
+more than any single guest's memory.current (VM 105: 6408 MB) - with host swap 7776 of 8191 MB used.
+
+WHAT IT READS (runs on the hypervisor; procfs, sysfs, cgroupfs and local files only - never /etc/pve,
+never an NFS path, so it cannot join the deadlock rig-vhost-nfs-guard watches for)
+  /proc/meminfo                              MemTotal, MemAvailable, SwapTotal, SwapFree
+  /sys/class/drm/card*/device/mem_info_*     GTT and VRAM used/total
+  /sys/fs/cgroup/qemu.slice/<id>.scope/      each VM: memory.current, memory.swap.current
+  /proc/<qemu pid>/cmdline                   the VM's name (-name) and its configured RAM (-m)
+  /sys/fs/cgroup/lxc/<id>/                   each container: memory.current, .swap.current, .max
+  /var/lib/lxc/<id>/config                   the container's hostname (lxc.uts.name)
+
+    rig-host-memory                 # a table
+    rig-host-memory --line          # one line, as rig-vhost-nfs-guard puts it beside its reclaim reading
+    rig-host-memory --json          # everything
+    rig-host-memory --push 104      # also write the JSON into CT 104 (/var/lib/rig-host-memory/latest.json)
+                                    # for rig-health there, which cannot see the hypervisor itself
+"""
+import argparse
+import glob
+import io
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+PROC = "/proc"
+CGROUP = "/sys/fs/cgroup"
+PUSH_PATH = "/var/lib/rig-host-memory/latest.json"
+LOCAL_COPY = "/var/lib/rig-host-memory/latest.json"
+
+
+def read(path, default=""):
+    try:
+        with io.open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return default
+
+
+def mb(value):
+    try:
+        return int(value) // (1024 * 1024)
+    except (TypeError, ValueError):
+        return None
+
+
+def meminfo():
+    rows = {}
+    for line in read(os.path.join(PROC, "meminfo")).splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1].isdigit():
+            rows[parts[0].rstrip(":")] = int(parts[1]) // 1024
+    return {"total_mb": rows.get("MemTotal"), "available_mb": rows.get("MemAvailable"),
+            "swap_total_mb": rows.get("SwapTotal"),
+            "swap_used_mb": (rows["SwapTotal"] - rows["SwapFree"]) if "SwapTotal" in rows and "SwapFree" in rows
+            else None}
+
+
+def gpu():
+    for device in sorted(glob.glob("/sys/class/drm/card[0-9]/device")):
+        used = read(os.path.join(device, "mem_info_gtt_used")).strip()
+        if not used:
+            continue
+        return {"card": device.split("/")[4],
+                "gtt_used_mb": mb(used), "gtt_total_mb": mb(read(os.path.join(device, "mem_info_gtt_total")).strip()),
+                "vram_used_mb": mb(read(os.path.join(device, "mem_info_vram_used")).strip()),
+                "vram_total_mb": mb(read(os.path.join(device, "mem_info_vram_total")).strip())}
+    return {}
+
+
+def vm_meta():
+    """vmid -> (name, configured MB) from each running QEMU's own command line."""
+    meta = {}
+    for pidfile in glob.glob("/run/qemu-server/*.pid"):
+        vmid = os.path.basename(pidfile)[:-4]
+        pid = read(pidfile).strip()
+        argv = read(os.path.join(PROC, pid, "cmdline")).split("\0") if pid.isdigit() else []
+        name, ram = "", None
+        for i, arg in enumerate(argv[:-1]):
+            if arg == "-name":
+                name = argv[i + 1].split(",")[0]
+            elif arg == "-m":
+                found = re.match(r"(?:size=)?(\d+)", argv[i + 1])
+                ram = int(found.group(1)) if found else None
+        meta[vmid] = (name, ram)
+    return meta
+
+
+def guests():
+    rows = []
+    meta = vm_meta()
+    for scope in sorted(glob.glob(os.path.join(CGROUP, "qemu.slice", "*.scope"))):
+        vmid = os.path.basename(scope)[:-6]
+        name, ram = meta.get(vmid, ("", None))
+        rows.append({"kind": "VM", "id": vmid, "name": name,
+                     "current_mb": mb(read(os.path.join(scope, "memory.current")).strip()),
+                     "swap_mb": mb(read(os.path.join(scope, "memory.swap.current")).strip()),
+                     "limit_mb": ram})
+    for ct in sorted(glob.glob(os.path.join(CGROUP, "lxc", "[0-9]*"))):
+        ctid = os.path.basename(ct)
+        found = re.search(r"^lxc\.uts\.name\s*=\s*(\S+)", read("/var/lib/lxc/%s/config" % ctid), re.M)
+        limit = read(os.path.join(ct, "memory.max")).strip()
+        rows.append({"kind": "CT", "id": ctid, "name": found.group(1) if found else "",
+                     "current_mb": mb(read(os.path.join(ct, "memory.current")).strip()),
+                     "swap_mb": mb(read(os.path.join(ct, "memory.swap.current")).strip()),
+                     "limit_mb": None if limit == "max" else mb(limit)})
+    rows.sort(key=lambda r: -(r["current_mb"] or 0))
+    return rows
+
+
+def collect():
+    return {"host": socket.gethostname(), "at": int(time.time()), "memory": meminfo(), "gpu": gpu(),
+            "guests": guests()}
+
+
+def _n(value):
+    return "?" if value is None else str(value)
+
+
+def line(report):
+    m, g = report["memory"], report["gpu"]
+    head = "host memory: %s of %s MB available, swap %s/%s MB used" % (
+        _n(m.get("available_mb")), _n(m.get("total_mb")), _n(m.get("swap_used_mb")), _n(m.get("swap_total_mb")))
+    if g:
+        head += ", iGPU GTT %s/%s MB (charged to no guest)" % (_n(g.get("gtt_used_mb")), _n(g.get("gtt_total_mb")))
+    parts = [head]
+    for r in report["guests"]:
+        parts.append("%s %s %s %s MB%s" % (r["kind"], r["id"], r["name"] or "-", _n(r["current_mb"]),
+                                           (" +%s swap" % r["swap_mb"]) if r["swap_mb"] else ""))
+    return "; ".join(parts)
+
+
+def table(report):
+    m, g = report["memory"], report["gpu"]
+    out = ["%s  %s" % (report["host"], time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(report["at"]))),
+           "  host        available %6s of %6s MB   swap used %5s of %5s MB"
+           % (_n(m.get("available_mb")), _n(m.get("total_mb")), _n(m.get("swap_used_mb")),
+              _n(m.get("swap_total_mb")))]
+    if g:
+        out.append("  iGPU %-6s GTT used  %6s of %6s MB   VRAM %s of %s MB  <- host RAM no guest is charged for"
+                   % (g.get("card"), _n(g.get("gtt_used_mb")), _n(g.get("gtt_total_mb")),
+                      _n(g.get("vram_used_mb")), _n(g.get("vram_total_mb"))))
+    out.append("  %-4s %-5s %-14s %9s %9s %9s" % ("", "id", "name", "memory MB", "swap MB", "limit MB"))
+    for r in report["guests"]:
+        out.append("  %-4s %-5s %-14s %9s %9s %9s" % (r["kind"], r["id"], (r["name"] or "-")[:14],
+                                                   _n(r["current_mb"]), _n(r["swap_mb"]), _n(r["limit_mb"])))
+    return "\n".join(out)
+
+
+def write_local(text):
+    os.makedirs(os.path.dirname(LOCAL_COPY), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(LOCAL_COPY), prefix=".latest.")
+    with os.fdopen(fd, "w") as fh:
+        fh.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, LOCAL_COPY)
+
+
+def push(ctid, quiet):
+    """pct push into the container. Bounded: a hypervisor that cannot do this in 30 s has bigger news."""
+    try:
+        subprocess.run(["pct", "exec", ctid, "--", "mkdir", "-p", os.path.dirname(PUSH_PATH)],
+                       capture_output=True, timeout=30, check=True)
+        done = subprocess.run(["pct", "push", ctid, LOCAL_COPY, PUSH_PATH, "--perms", "644"],
+                              capture_output=True, text=True, timeout=30)
+        if done.returncode:
+            raise RuntimeError((done.stderr or done.stdout).strip()[:200])
+        if not quiet:
+            print("pushed to CT %s:%s" % (ctid, PUSH_PATH))
+        return 0
+    except Exception as error:                                   # noqa: BLE001
+        print("push to CT %s failed: %s" % (ctid, error), file=sys.stderr)
+        return 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--line", action="store_true")
+    parser.add_argument("--push", metavar="CTID")
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args()
+    report = collect()
+    text = json.dumps(report, indent=1, sort_keys=True)
+    code = 0
+    if args.push:
+        write_local(text)
+        code = push(args.push, args.quiet)
+    if args.json:
+        print(text)
+    elif args.line:
+        print(line(report))
+    elif not args.quiet:
+        print(table(report))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

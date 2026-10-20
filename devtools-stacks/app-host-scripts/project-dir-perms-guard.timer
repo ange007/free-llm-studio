@@ -1,0 +1,10 @@
+[Unit]
+Description=Check project directory write permissions once a day
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+Persistent=true
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

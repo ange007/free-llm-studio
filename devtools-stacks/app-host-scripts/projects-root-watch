@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Tell a human when a project directory is gone, emptied, swapped for another one or moved away.
+
+Incident 2026-10-05 03:35 UTC: a room ran `mv <projects>/kontrl <projects>/kontrl_temp`. Docker then made an
+empty `kontrl` directory to serve as a bind-mount source, the app restart-looped for ~37 h and nothing
+said so. No process failed in a way anything was watching: the project's *directory* had been replaced.
+
+This is the watch for that, and it knows nothing about how the projects got to this machine. It runs where
+the projects root lives (the app host, or any machine whose projects are a plain directory) and looks at
+the directories, not at a sync client. For every project it knows:
+
+  - it exists, and is a directory;
+  - it is not empty;
+  - it is still the SAME directory (device + inode recorded when it was last healthy - an `mv` away and a
+    fresh directory in its place has a new inode);
+  - if it was a git repository, `.git` is still there;
+  - and when one of those fails, a sibling holding what used to be the project is named: the same inode
+    under another name (`kontrl_temp`), or a `<project>_x` / `<project>.bak` / `<project>-old` directory.
+
+WHICH projects: derived, never listed. (1) every stack under STACKS_DIR (`/opt/stacks`) names a project,
+and so does every top-level directory of the projects root that a stack's compose file mounts; (2) the
+names in `PROJECTS_WATCH`; (3) when neither gives anything - a plain projects directory with no stacks -
+every top-level directory of the root, plus every name already in the state file. A project that was never
+seen healthy is not watched (infrastructure stacks such as traefik have no project directory and stay
+silent), and a stack that is removed from the rig is no longer watched: its state is dropped.
+
+Told through rig-notify once per CHANGE of what is wrong, and once when everything is fine again. A
+directory replaced by a healthy one (restored from a backup, say) is told once and becomes the new
+baseline.
+
+OPTIONAL sync adapter (default off): `SYNC_STATUS_CMD` is any command that reports the state of whatever
+carries the projects to or from this machine - MEGAcmd, rsync, Syncthing, Nextcloud, a git pull loop, a
+network mount. How "broken" is read from it, first one set wins:
+  SYNC_BROKEN_REGEX  a regular expression; every output line matching it is one broken thing
+  SYNC_BROKEN_JSON   a dotted path into the command's JSON output (lists are walked); every truthy value
+                     found there is one broken thing
+  neither            the command's exit status: non-zero = broken, its output is the reason
+Its answer joins the same notice. A command that prints nothing in the regex/JSON modes, or times out, is
+"no opinion": the previous state is kept and nothing is said.
+
+Configuration is read from /etc/rig.conf (environment of the same name wins):
+  PROJECTS_WATCH_ROOT   the projects root on THIS machine; else APP_HOST_PROJECTS_ROOT, else PROJECTS_ROOT
+                        (the first that exists), else `PROJECTS=` of /usr/local/bin/sk-run
+  PROJECTS_WATCH        extra project names, space or comma separated
+  PROJECTS_WATCH_SKIP   names never watched
+  PROJECTS_WATCH_STACKS where the stacks are (default /opt/stacks)
+  SYNC_STATUS_CMD, SYNC_BROKEN_REGEX, SYNC_BROKEN_JSON, SYNC_TIMEOUT (seconds, default 60)
+
+Usage:
+  projects-root-watch                check, notify on a change, exit 1 while something is wrong
+  projects-root-watch --quiet        the same, print only a change
+  projects-root-watch --dry-run      print what it sees; write no state, notify nobody
+  projects-root-watch --list         the projects it would watch, and why
+  projects-root-watch --forget NAME  stop watching NAME and drop its state (a project removed on purpose
+                                     from a plain directory, where no stack list says so)
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+CONF = os.environ.get("PWATCH_CONF", "/etc/rig.conf")
+STATE = os.environ.get("PWATCH_STATE", "/var/lib/projects-root-watch/state.json")
+NOTIFY_CANDIDATES = ("/usr/local/bin/rig-notify",)
+SKIP_ALWAYS = {"lost+found"}
+KEYS = ("PROJECTS_WATCH_ROOT", "APP_HOST_PROJECTS_ROOT", "PROJECTS_ROOT", "PROJECTS_WATCH", "PROJECTS_WATCH_SKIP",
+        "PROJECTS_WATCH_STACKS", "SYNC_STATUS_CMD", "SYNC_BROKEN_REGEX", "SYNC_BROKEN_JSON", "SYNC_TIMEOUT")
+COMPOSE_NAMES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+SIBLING_SUFFIX = re.compile(r"^[._-]")
+
+
+# --- configuration ---------------------------------------------------------------------------------------
+
+def parse_conf_value(raw):
+    raw = raw.strip()
+    if raw[:1] in ("'", '"'):
+        end = raw.find(raw[0], 1)
+        return raw[1:end] if end > 0 else raw[1:]
+    return re.split(r"\s+#", raw, maxsplit=1)[0].strip()
+
+
+def load_conf(path=None):
+    """The KEYS this watch reads: rig.conf, then the environment over it."""
+    values = {}
+    try:
+        with open(path or CONF, encoding="utf-8") as handle:
+            for line in handle:
+                match = re.match(r"\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=(.*)$", line)
+                if match and match.group(1) in KEYS:
+                    values[match.group(1)] = parse_conf_value(match.group(2))
+    except OSError:
+        pass
+    for key in KEYS:
+        if os.environ.get(key):
+            values[key] = os.environ[key]
+    return values
+
+
+def projects_root(conf):
+    """The projects root on this machine: the first configured path that is a directory."""
+    candidates = [conf.get(k, "") for k in ("PROJECTS_WATCH_ROOT", "APP_HOST_PROJECTS_ROOT", "PROJECTS_ROOT")]
+    try:    # an app host that has no rig.conf names its root in sk-run, the forced command it already runs
+        with open("/usr/local/bin/sk-run", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("PROJECTS="):
+                    candidates.append(line.split("=", 1)[1].strip().strip('"').strip("'"))
+                    break
+    except OSError:
+        pass
+    candidates = [c.rstrip("/") for c in candidates if c]
+    for candidate in candidates:
+        if os.path.isdir(candidate):
+            return candidate
+    return candidates[0] if candidates else ""
+
+
+def words(text):
+    return [w for w in re.split(r"[\s,]+", text or "") if w]
+
+
+# --- which projects --------------------------------------------------------------------------------------
+
+def stack_projects(root, stacks_dir):
+    """{name: reason} from the stacks: each stack's own name, and the top-level directories of `root` its
+    compose files mount."""
+    found = {}
+    try:
+        stacks = sorted(os.listdir(stacks_dir))
+    except OSError:
+        return found
+    mount = re.compile(re.escape(root) + r"/([^/\s:'\"}$,]+)")
+    for stack in stacks:
+        if stack.startswith(".") or not os.path.isdir(os.path.join(stacks_dir, stack)):
+            continue
+        found.setdefault(stack, "stack " + stack)
+        for name in COMPOSE_NAMES:
+            try:
+                with open(os.path.join(stacks_dir, stack, name), encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()
+            except OSError:
+                continue
+            for top in mount.findall(text):
+                found.setdefault(top, "mounted by stack " + stack)
+    return found
+
+
+def tree_projects(root):
+    try:
+        return {e: "directory of the projects root" for e in sorted(os.listdir(root))
+                if os.path.isdir(os.path.join(root, e))}
+    except OSError:
+        return {}
+
+
+def known_projects(conf, root, state):
+    """{name: reason}. Hidden names, `skip` names and lost+found never."""
+    found = stack_projects(root, conf.get("PROJECTS_WATCH_STACKS") or "/opt/stacks")
+    for name in words(conf.get("PROJECTS_WATCH")):
+        found.setdefault(name, "PROJECTS_WATCH")
+    if not found:      # nothing declares the projects: a plain directory, so the directory is the list
+        found = tree_projects(root)
+        for name in state.get("projects", {}):
+            found.setdefault(name, "seen healthy before")
+    skip = set(words(conf.get("PROJECTS_WATCH_SKIP"))) | SKIP_ALWAYS | set(state.get("forgotten", []))
+    return {n: r for n, r in found.items() if n not in skip and not n.startswith(".") and "/" not in n}
+
+
+# --- the directory check ---------------------------------------------------------------------------------
+
+def _identity(path):
+    info = os.stat(path)
+    return [info.st_dev, info.st_ino]
+
+
+def find_moved(root, name, record, projects=()):
+    """Where did what used to be `name` go: the same directory under another name, else a sibling named
+    like it (that is not itself one of the projects)."""
+    try:
+        siblings = sorted(os.listdir(root))
+    except OSError:
+        return ""
+    if record:
+        for entry in siblings:
+            if entry == name:
+                continue
+            try:
+                if _identity(os.path.join(root, entry)) == record["id"] and os.path.isdir(os.path.join(root, entry)):
+                    return "moved to %s (the same directory under another name)" % entry
+            except OSError:
+                continue
+    for entry in siblings:
+        if (entry != name and entry not in projects and entry.startswith(name)
+                and SIBLING_SUFFIX.match(entry[len(name):])):
+            path = os.path.join(root, entry)
+            try:
+                if os.path.isdir(path) and os.listdir(path):
+                    return "a sibling %s holds files - probably what it was moved to" % entry
+            except OSError:
+                continue
+    return ""
+
+
+def check_project(root, name, record):
+    """-> (problems [str], swapped bool, identity or None, has_git bool). `record` is what was last healthy."""
+    path = os.path.join(root, name)
+    problems = []
+    if not os.path.lexists(path):
+        problems.append("is missing")
+        ident, has_git, swapped = None, False, False
+    elif not os.path.isdir(path):
+        problems.append("is not a directory any more")
+        ident, has_git, swapped = None, False, False
+    else:
+        try:
+            entries = os.listdir(path)
+        except OSError as error:
+            return ["cannot be read (%s)" % error.strerror], False, None, False
+        ident = _identity(path)
+        has_git = os.path.exists(os.path.join(path, ".git"))
+        swapped = bool(record) and record["id"] != ident
+        if not entries:
+            problems.append("is empty")
+        elif record and record.get("git") and not has_git:
+            problems.append("lost its .git")
+    return problems, swapped, ident, has_git
+
+
+def check_projects(root, names, state):
+    """Pure with respect to everything but the filesystem: -> (problems {name: text}, events [text],
+    new `projects` records). `state` is the previous state dict."""
+    old = state.get("projects", {})
+    new = {}
+    problems, events = {}, []
+    for name in sorted(names):
+        record = old.get(name)
+        found, swapped, ident, has_git = check_project(root, name, record)
+        if found:
+            if record:
+                new[name] = record                      # keep the last healthy identity: it finds the moved copy
+                if swapped:
+                    found.insert(0, "is a different directory from the one it was")
+                moved = find_moved(root, name, record, names)
+                if moved:
+                    found.append(moved)
+                problems[name] = "; ".join(found)
+            continue                                     # never seen healthy: infrastructure, or not started yet
+        if record and swapped:
+            moved = find_moved(root, name, record, names)
+            events.append("%s: is now a different directory from the one it was (restored or recreated)%s; it is "
+                          "the baseline from now on" % (name, ", the old one was " + moved if moved else ""))
+        new[name] = {"id": ident, "git": bool(has_git or (record and record.get("git")))}
+    return problems, events, new
+
+
+# --- the optional sync adapter ---------------------------------------------------------------------------
+
+def _json_values(node, parts):
+    """Every value found by walking `parts` through dicts and lists."""
+    if isinstance(node, list):
+        for item in node:
+            yield from _json_values(item, parts)
+        return
+    if not parts:
+        yield node
+        return
+    if isinstance(node, dict) and parts[0] in node:
+        yield from _json_values(node[parts[0]], parts[1:])
+
+
+def sync_problems(conf, run=None):
+    """-> list of broken things, or None for "no opinion". Empty list = the sync is fine."""
+    command = conf.get("SYNC_STATUS_CMD", "").strip()
+    if not command:
+        return []
+    try:
+        timeout = int(conf.get("SYNC_TIMEOUT") or 60)
+    except ValueError:
+        timeout = 60
+    try:
+        done = (run or subprocess.run)(["sh", "-c", command], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = done.stdout.decode("utf-8", "replace")
+    err = done.stderr.decode("utf-8", "replace")
+    regex, jpath = conf.get("SYNC_BROKEN_REGEX", ""), conf.get("SYNC_BROKEN_JSON", "")
+    if regex:
+        if not out.strip():
+            return None
+        try:
+            pattern = re.compile(regex)
+        except re.error:
+            return ["SYNC_BROKEN_REGEX is not a valid regular expression"]
+        return sorted({line.strip() for line in out.splitlines() if pattern.search(line)})
+    if jpath:
+        try:
+            data = json.loads(out)
+        except ValueError:
+            return None
+        broken = []
+        for value in _json_values(data, [p for p in jpath.split(".") if p]):
+            if value not in (None, False, 0, "", [], {}):
+                broken.append("%s = %s" % (jpath, json.dumps(value, ensure_ascii=False)[:200]))
+        return sorted(set(broken))
+    if done.returncode == 0:
+        return []
+    reason = (err.strip() or out.strip()).splitlines()
+    return ["the sync status command failed (exit %d)%s" % (done.returncode, ": " + reason[0][:200] if reason else "")]
+
+
+# --- the notice ------------------------------------------------------------------------------------------
+
+def build_message(problems, sync, events):
+    lines = ["%s: %s" % (n, t) for n, t in sorted(problems.items())]
+    lines += ["sync: " + s for s in (sync or [])]
+    if lines:
+        head = "projects-root-watch: %d thing(s) wrong with the projects" % len(lines)
+        return head + ":\n" + "\n".join("  " + l for l in lines + events)
+    return "projects-root-watch: the projects are in place again" + ("".join("\n  " + e for e in events))
+
+
+def decide(problems, sync, events, state):
+    """-> (message or None, fingerprint). Once per change of what is wrong, once on recovery, and a replaced
+    directory once (it re-baselines, so it cannot repeat)."""
+    fingerprint = json.dumps({"p": sorted(problems.items()), "s": sorted(sync or [])})
+    previous = state.get("fingerprint", "")
+    healthy = json.dumps({"p": [], "s": []})
+    changed = fingerprint != previous and not (previous == "" and fingerprint == healthy)
+    if changed or events:
+        return build_message(problems, sync, events), fingerprint
+    return None, fingerprint
+
+
+def send(message):
+    command = os.environ.get("PWATCH_NOTIFY") or next((c for c in NOTIFY_CANDIDATES if os.path.exists(c)), "")
+    if not command:
+        return False
+    try:
+        subprocess.run([sys.executable, command, "--urgent", "--quiet", "--no-hold", "--source", "projects-root-watch",
+                        "--category", "infra", "--kind", "projects-root-watch", message], check=False, timeout=90)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def load_state(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(path, data):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def run_once(conf, state_path, notify, sync_run=None, dry=False):
+    """One pass. -> (message sent or None, number of things wrong)."""
+    state = load_state(state_path)
+    root = projects_root(conf)
+    events = []
+    if root and os.path.isdir(root):
+        names = known_projects(conf, root, state)
+        problems, events, records = check_projects(root, names, state)
+        state["root_seen"] = True
+    else:       # the whole root gone (a dropped mount, a rename of the parent) matters once it has been seen
+        records = state.get("projects", {})
+        problems = ({"<projects root>": "%s does not exist or is not a directory" % (root or "(not set)")}
+                    if state.get("root_seen") else {})
+    sync = sync_problems(conf, sync_run)
+    if sync is None:                      # no opinion: keep what was last known
+        sync = state.get("sync", [])
+    message, fingerprint = decide(problems, sync, events, state)
+    state.update({"projects": records, "fingerprint": fingerprint, "sync": sync, "root": root})
+    if not dry:
+        if message:
+            notify(message)
+        save_state(state_path, state)
+    return message, len(problems) + len(sync)
+
+
+def main():
+    args = sys.argv[1:]
+    conf = load_conf()
+    if "--forget" in args:
+        name = args[args.index("--forget") + 1] if args.index("--forget") + 1 < len(args) else ""
+        state = load_state(STATE)
+        state.get("projects", {}).pop(name, None)
+        state["forgotten"] = sorted(set(state.get("forgotten", [])) | {name})
+        state["fingerprint"] = ""
+        save_state(STATE, state)
+        print("no longer watching %s" % name)
+        return 0
+    if "--list" in args:
+        root = projects_root(conf)
+        print("projects root: %s" % (root or "(not set)"))
+        for name, reason in sorted(known_projects(conf, root, load_state(STATE)).items()):
+            print("  %-30s %s" % (name, reason))
+        print("sync adapter: %s" % (conf.get("SYNC_STATUS_CMD") or "off"))
+        return 0
+    dry = "--dry-run" in args
+    message, wrong = run_once(conf, STATE, send, dry=dry)
+    if message and not ("--quiet" in args and dry):
+        print(message)
+    elif not message and "--quiet" not in args:
+        print("projects-root-watch: %s" % ("%d thing(s) wrong, already told" % wrong if wrong else "all in place"))
+    return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

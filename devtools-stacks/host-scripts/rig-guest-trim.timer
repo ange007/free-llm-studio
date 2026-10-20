@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily guest trim for the thin pool
+
+[Timer]
+# 02:30, an hour clear of the 03:30 rig-nightly and 04:30 home-nightly vzdump jobs: a trim holds the
+# container lock, and at 03:40 it made the 2026-10-04 backup of 109 fail ("CT is locked (fstrim)").
+OnCalendar=*-*-* 02:30
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

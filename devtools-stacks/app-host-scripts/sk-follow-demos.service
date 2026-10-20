@@ -1,0 +1,10 @@
+[Unit]
+Description=Rebuild project demo stacks whose base branch has moved (sk-run follow-demos)
+
+[Service]
+Type=oneshot
+# sk-run is a forced command and reads its request from here, exactly as over ssh.
+Environment=SSH_ORIGINAL_COMMAND=follow-demos
+ExecStart=/usr/local/bin/sk-run
+# a build can wait up to 15 minutes behind another heavy run and take up to 25
+TimeoutStartSec=3600

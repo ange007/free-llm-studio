@@ -1,0 +1,23 @@
+#!/bin/bash
+# Mirror the shadow repos onto the NFS share so MEGA can carry them offsite.
+# git push --mirror transfers only new objects, so a run costs little after the first.
+SHADOW=/root/shadow-git
+_rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
+[ -r /etc/rig.conf ] && . /etc/rig.conf
+PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+# An empty mount point looks like the project tree, and writing into it is worse than staying silent.
+PROJECTS_ROOT="$PROJECTS_ROOT" /usr/local/bin/rig-root-sane || exit 0
+DEST="${PROJECTS_ROOT:-/mnt/mega}/.shadow-git"
+mkdir -p "$DEST"
+n=0; failed=0
+for gd in "$SHADOW"/*.git; do
+  name=$(basename "$gd")
+  target="$DEST/$name"
+  [ -d "$target" ] || git init -q --bare "$target"
+  if git --git-dir="$gd" push -q --mirror "$target" 2>/dev/null; then
+    n=$((n+1))
+  else
+    echo "  ! failed: $name"; failed=$((failed+1))
+  fi
+done
+echo "mirrored: $n, errors: $failed, size: $(du -sh "$DEST" 2>/dev/null | cut -f1)"

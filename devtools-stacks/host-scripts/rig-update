@@ -1,0 +1,2515 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""rig-update - what is out of date on this rig, and one guarded command per component to update it.
+
+    rig-update status [--json] [--no-refresh] [--notify]    read-only: installed vs latest, age, idle
+    rig-update litellm [<version>]  [--dry-run]              the gateway (LiteLLM + its Postgres schema)
+    rig-update canvas  [<tag|sha256:...>] [--dry-run]        agent-canvas, by digest
+    rig-update image <stack> [<tag|sha256:...>] [--dry-run]  any other digest-pinned compose stack
+    rig-update ollama  [<version>]  [--dry-run]              the local model runtime
+    rig-update os <host> [--dry-run]                         apt dist-upgrade of one container / the VM
+
+Every update does the same five things in the same order: backup -> wait for idle (bounded, and it says
+what it is waiting for) -> update -> verify -> on failure roll back to the backup automatically and tell a
+person through rig-notify. `--dry-run` runs the read-only half of that and prints the plan. Nothing here
+runs on a timer except `status` (rig-update-status.timer), which only reads and only notifies.
+
+WHY THIS EXISTS
+---------------
+* 2026-09-05: a LiteLLM upgrade done as six separate commands took the gateway down for 12 minutes and
+  killed two working rooms (SETUP-NEW-RIG.md 4a-2). The steps were right; doing them piecemeal, while
+  rooms were mid-step, with `systemctl restart` instead of a drain, was not.
+* The gateway's Postgres (LXC 104) has no `_prisma_migrations` ledger: the schema was pushed through the
+  1.98 and 1.99 upgrades (docs/TASKS/proposed/rig-core-2026-09-23-a-fresh-gateway-is-missing-half-of-
+  what-the-live-one-runs.md). Measured 2026-09-23: 80 tables, `to_regclass('_prisma_migrations')` NULL.
+  The unit's PATH has no `prisma` CLI, so LiteLLM never migrates on boot there either - 61 boots in two
+  days printed "DATABASE_URL found in environment, but prisma package not found". An upgrade therefore
+  has to (1) prove which migrations the live schema already contains, with `prisma migrate diff` against
+  a shadow database built from exactly those migrations, (2) record them with `prisma migrate resolve
+  --applied`, and (3) `prisma migrate deploy` the rest itself. On a copy of 104's schema the answer was
+  not a prefix: 152 of the 157 migrations, with five from mid-August missing. If no set reproduces the
+  live schema exactly, it refuses and saves the diff instead of letting LiteLLM's P3005 recovery guess.
+* LiteLLM's site-packages on 104 carry two local fixes (litellm/proxy/db/prisma_client.py and
+  litellm/types/router.py). `uv tool install --force` silently throws them away. Every file is checked
+  against its wheel's RECORD hash and an upgrade refuses while any differs, unless told
+  `--post-install LOCAL_FIXES` (the one script that re-applies both, devtools-stacks/litellm/
+  litellm-local-fixes) or `--drop-local-patches`.
+* agent-canvas, playwright-mcp, searxng and traefik are pinned by digest on purpose (rig-canvas-27), so
+  `stack-update.timer` never moves them and nothing else said when they were behind.
+* The hypervisor's weekly updater excludes 104, 109 and 110 and unattended-upgrades is not installed, so
+  those containers got no OS updates at all unless someone remembered.
+* CT 109 has a bind mount (mp0: /mnt/pve/mega-domains,mp=/mnt/mega): measured 2026-09-24, `rig-update os
+  109` refused outright - pct/qm cannot take a NAMED snapshot of a guest with any bind mount, for the
+  whole guest, not just that mount point. `os` falls back to a vzdump of DUMP_STORAGE instead (snapshot
+  mode first, so most guests still pay no real downtime); a bind mount's contents are never in the
+  archive (proven on a throwaway of the same shape, 2026-09-26), only its config line, which `pct
+  restore` puts back untouched.
+
+WHERE IT RUNS
+-------------
+On the hypervisor, as root: the only place that reaches every guest (`pct exec` for containers, the qemu
+guest agent for the VM), the same reasoning as rig-inventory. Guests are named by /etc/rig.conf
+(RIG_GATEWAY_CT, RIG_DEVTOOLS_CT, RIG_LOCAL_MODEL_CT, RIG_APPHOST_VM), else found by hostname in `pct list`
+/ `qm list` (gateway, devtools, llm-local, docker), else the ids this rig was written with. No address is
+written here: everything on a guest is asked on its own loopback. `--gateway-ct N` (and the other three)
+points one run at a throwaway container instead, which is how every destructive path was proven.
+
+Secrets never leave the guest they live on: master keys, DATABASE_URL and the canvas session key are read
+inside the guest by the code that uses them, passed to child processes through the environment (never
+argv), and never printed.
+"""
+import argparse
+import concurrent.futures
+import datetime
+import fcntl
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from rigguests import ROLES, conf  # noqa: E402,F401  (the one role/id lookup the hypervisor scripts share)
+
+LOG = "/var/log/rig-update.log"
+STATE_DIR = "/var/lib/rig-update"
+HISTORY = STATE_DIR + "/history.tsv"
+NOTIFIED = STATE_DIR + "/notified.json"
+LOCK = "/run/rig-update.lock"
+# The gateway's local LiteLLM fixes as one idempotent post-install script (devtools-stacks/litellm/
+# litellm-local-fixes, installed here by rig/.rig-update.py): `--post-install` this on every upgrade.
+LOCAL_FIXES = "/usr/local/lib/rig-update/litellm-local-fixes"
+UA ="free-llm/rig-update (+https://github.com/free-llm)"
+STALE_DAYS = int(os.environ.get("RIG_UPDATE_STALE_DAYS", "14"))       # a release this old is settled
+RENOTIFY_DAYS = int(os.environ.get("RIG_UPDATE_RENOTIFY_DAYS", "7"))
+# `os` backs up to here with vzdump when a guest cannot be pct/qm-snapshotted (a bind mount) - see
+# bind_mounts() and vzdump_backup() below.
+DUMP_STORAGE = os.environ.get("RIG_UPDATE_DUMP_STORAGE", "local")
+
+
+class Refuse(Exception):
+    """Stop before anything was changed, with the reason a person needs."""
+
+
+class Failed(Exception):
+    """Something changed and then did not work: the caller rolls back."""
+
+
+# ------------------------------------------------------------------------------------------------ config
+def log(text):
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(text, flush=True)
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with io.open(LOG, "a", encoding="utf-8") as fh:
+            fh.write("%s %s\n" % (stamp, text))
+    except OSError:
+        pass
+
+
+def history(component, host, was, now, outcome):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        new = not os.path.exists(HISTORY)
+        with io.open(HISTORY, "a", encoding="utf-8") as fh:
+            if new:
+                fh.write("when\tcomponent\thost\tfrom\tto\toutcome\n")
+            fh.write("\t".join([datetime.datetime.now().isoformat(timespec="seconds"), component, host,
+                                str(was), str(now), outcome.replace("\t", " ").replace("\n", " ")[:300]])
+                     + "\n")
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------------------------------------ guests
+class Host:
+    """One guest, reached the only way the hypervisor can: pct exec, the qemu guest agent, or locally."""
+
+    def __init__(self, role, kind, ident, name=""):
+        self.role, self.kind, self.ident, self.name = role, kind, str(ident), name
+
+    @property
+    def label(self):
+        kind = {"pct": "CT", "qm": "VM"}.get(self.kind, "host")
+        return "%s %s%s" % (kind, self.ident, (" " + self.name) if self.name else "")
+
+    def run(self, argv, stdin=None, timeout=600, stream=False):
+        """(rc, stdout, stderr). `stream` lets the guest's stderr reach the terminal as it happens."""
+        if self.kind == "qm":
+            cmd = ["qm", "guest", "exec", self.ident, "--timeout", str(int(timeout))]
+            if stdin is not None:
+                cmd += ["--pass-stdin", "1"]
+            cmd += ["--"] + list(argv)
+            try:
+                done = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout + 30)
+            except subprocess.TimeoutExpired:
+                return 124, "", "guest agent did not answer in %ds" % timeout
+            try:
+                env = json.loads(done.stdout or "{}")
+            except ValueError:
+                return done.returncode or 1, "", (done.stderr or done.stdout or "")[:400]
+            err = env.get("err-data", "")
+            if stream and err:
+                sys.stderr.write(err)
+            return int(env.get("exitcode", 1)), env.get("out-data", ""), err
+        cmd = (["pct", "exec", self.ident, "--"] if self.kind == "pct" else []) + list(argv)
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=None if stream else subprocess.PIPE,
+                                    text=True)
+            out, err = proc.communicate(stdin, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            return 124, "", "no answer in %ds" % timeout
+        except OSError as exc:
+            return 127, "", str(exc)
+        return proc.returncode, out or "", err or ""
+
+    def agent(self, source, command, payload=None, timeout=600, stream=True):
+        """Run one command of an embedded agent inside the guest; its last `RESULT {json}` line is the answer.
+
+        The source goes in on stdin and the payload as one JSON argument - nothing is quoted through a
+        shell, which is the trap every hand-written `pct exec ... bash -c` on this rig has fallen into.
+        """
+        rc, out, err = self.run(["python3", "-", command, json.dumps(payload or {})],
+                                stdin=COMMON + source, timeout=timeout, stream=stream)
+        for line in reversed((out or "").splitlines()):
+            if line.startswith("RESULT "):
+                try:
+                    return json.loads(line[7:])
+                except ValueError:
+                    break
+        tail = (err or out or "").strip().splitlines()[-3:]
+        return {"ok": False, "error": "%s: %s gave no answer (rc %s) %s"
+                % (self.label, command, rc, " | ".join(tail)[:300])}
+
+
+def guests():
+    """{hostname: (kind, id)} for every container and VM on this hypervisor."""
+    found = {}
+    for kind, cmd in (("pct", ["pct", "list"]), ("qm", ["qm", "list"])):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in out.splitlines()[1:]:
+            parts = line.split()
+            if not parts or not parts[0].isdigit():
+                continue
+            name = parts[-1] if kind == "pct" else (parts[1] if len(parts) > 1 else "")
+            found.setdefault(name, (kind, parts[0]))
+            found["#" + parts[0]] = (kind, name)
+    return found
+
+
+def resolve_hosts(args):
+    found = guests()
+    hosts = {}
+    for role, (key, kind, hostname, literal) in ROLES.items():
+        override = getattr(args, role.replace("-", "_") + "_id", None)
+        ident = override or conf(key) or (found.get(hostname) or (None, None))[1] or literal
+        name = (found.get("#" + str(ident)) or (None, ""))[1]
+        hosts[role] = Host(role, kind, ident, name)
+    return hosts
+
+
+def host_for(hosts, word):
+    """`os gateway`, `os 104`, `os 190`: a role name, or any guest id (a throwaway has no role)."""
+    if word in hosts:
+        return hosts[word]
+    for host in hosts.values():
+        if host.ident == word:
+            return host
+    found = guests()
+    if ("#" + word) in found:
+        kind, name = found["#" + word]
+        return Host("generic", kind, word, name)
+    raise Refuse("no guest called %r - give a role (%s) or a container/VM id" % (word, ", ".join(hosts)))
+
+
+# ------------------------------------------------------------------------------------------------ upstream
+def fetch(url, headers=None, timeout=20, method="GET"):
+    request = urllib.request.Request(url, headers=dict({"User-Agent": UA}, **(headers or {})), method=method)
+    with urllib.request.urlopen(request, timeout=timeout) as answer:
+        return answer.status, dict(answer.headers), answer.read()
+
+
+def vkey(text):
+    return tuple(int(p) for p in re.findall(r"\d+", str(text)))
+
+
+def stable(text):
+    return bool(re.match(r"^v?\d+(\.\d+)*$", str(text)))
+
+
+def days_since(stamp):
+    if not stamp:
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return (datetime.datetime.now(datetime.timezone.utc) - when).days
+
+
+def pypi(package):
+    """{version: upload_time} for every final release, and the newest final release."""
+    _, _, body = fetch("https://pypi.org/pypi/%s/json" % package)
+    data = json.loads(body)
+    releases = {}
+    for version, files in (data.get("releases") or {}).items():
+        if stable(version) and files and not all(f.get("yanked") for f in files):
+            releases[version] = min(f.get("upload_time_iso_8601") or f.get("upload_time") or "" for f in files)
+    latest = max(releases, key=vkey) if releases else ""
+    return releases, latest
+
+
+def github_releases(repo, pages=3):
+    """[(tag, published_at, html_url)] for final releases, newest first."""
+    rows = []
+    for page in range(1, pages + 1):
+        _, _, body = fetch("https://api.github.com/repos/%s/releases?per_page=100&page=%d" % (repo, page),
+                           headers={"Accept": "application/vnd.github+json"})
+        batch = json.loads(body)
+        for rel in batch:
+            if not rel.get("draft") and not rel.get("prerelease"):
+                rows.append((rel.get("tag_name") or "", rel.get("published_at") or "", rel.get("html_url") or ""))
+        if len(batch) < 100:
+            break
+    return rows
+
+
+MANIFEST_TYPES = ", ".join([
+    "application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"])
+
+
+def split_image(image):
+    """`ghcr.io/openhands/agent-canvas` -> (registry, path); Docker Hub names get their implicit parts."""
+    first = image.split("/", 1)[0]
+    if "/" in image and ("." in first or ":" in first or first == "localhost"):
+        registry, path = first, image.split("/", 1)[1]
+    else:
+        registry, path = "registry-1.docker.io", image if "/" in image else "library/" + image
+    return registry, path
+
+
+class Registry:
+    """Just enough of the OCI distribution API to name a tag's digest and read an image's labels."""
+
+    def __init__(self, image):
+        self.image = image
+        self.registry, self.path = split_image(image)
+        self.token = None
+
+    def get(self, what, ref, accept=MANIFEST_TYPES):
+        url = "https://%s/v2/%s/%s/%s" % (self.registry, self.path, what, ref)
+        for _ in range(2):
+            headers = {"Accept": accept}
+            if self.token:
+                headers["Authorization"] = "Bearer " + self.token
+            try:
+                return fetch(url, headers=headers, timeout=30)
+            except urllib.error.HTTPError as exc:
+                challenge = exc.headers.get("WWW-Authenticate") or ""
+                if exc.code != 401 or not challenge.lower().startswith("bearer") or self.token:
+                    raise
+                fields = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+                query = "service=%s&scope=%s" % (fields.get("service", ""),
+                                                 fields.get("scope") or "repository:%s:pull" % self.path)
+                _, _, body = fetch(fields["realm"] + "?" + query, timeout=20)
+                token = json.loads(body)
+                self.token = token.get("token") or token.get("access_token")
+        raise RuntimeError("the registry kept refusing %s" % url)
+
+    def info(self, ref):
+        """{digest, created, version, revision, source} of `ref` (a tag or a sha256 digest), linux/amd64."""
+        _, headers, body = self.get("manifests", ref)
+        digest = headers.get("Docker-Content-Digest") or headers.get("docker-content-digest") or ""
+        manifest = json.loads(body)
+        if manifest.get("manifests"):                     # an index: pick the platform this rig runs
+            pick = next((m for m in manifest["manifests"]
+                         if (m.get("platform") or {}).get("os") == "linux"
+                         and (m.get("platform") or {}).get("architecture") == "amd64"),
+                        manifest["manifests"][0])
+            _, _, body = self.get("manifests", pick["digest"])
+            manifest = json.loads(body)
+        config = {}
+        if (manifest.get("config") or {}).get("digest"):
+            _, _, body = self.get("blobs", manifest["config"]["digest"], accept="*/*")
+            config = json.loads(body)
+        labels = ((config.get("config") or {}).get("Labels") or {})
+        return {"digest": digest or (ref if ref.startswith("sha256:") else ""),
+                "created": config.get("created") or labels.get("org.opencontainers.image.created") or "",
+                "version": labels.get("org.opencontainers.image.version") or "",
+                "revision": labels.get("org.opencontainers.image.revision") or "",
+                "source": labels.get("org.opencontainers.image.source") or ""}
+
+
+def notes_url(old, new):
+    """Where to read what changed: a compare view when both revisions are known, else the releases page."""
+    source = (new.get("source") or old.get("source") or "").rstrip("/")
+    if source.startswith("https://github.com/"):
+        if old.get("revision") and new.get("revision") and old["revision"] != new["revision"]:
+            return "%s/compare/%s...%s" % (source, old["revision"][:12], new["revision"][:12])
+        return source + "/releases"
+    return source
+
+
+# ------------------------------------------------------------------------------------------------ agents
+# Shared prelude for every agent: how it prints progress (stderr) and its answer (one RESULT line).
+COMMON = r'''
+import io, json, os, re, shutil, subprocess, sys, time, urllib.request, urllib.error
+def say(text):
+    sys.stderr.write("   | %s\n" % text); sys.stderr.flush()
+def result(**kw):
+    print("RESULT " + json.dumps(kw, default=str)); sys.stdout.flush()
+def run(cmd, env=None, timeout=900, input=None):
+    full = dict(os.environ); full.update(env or {})
+    try:
+        return subprocess.run(cmd, env=full, capture_output=True, text=True, timeout=timeout, input=input)
+    except subprocess.TimeoutExpired as exc:
+        return subprocess.CompletedProcess(cmd, 124, exc.stdout or "", "timed out after %ds" % timeout)
+    except OSError as exc:
+        return subprocess.CompletedProcess(cmd, 127, "", str(exc))
+def envfile(path, name):
+    try:
+        for line in io.open(path, encoding="utf-8", errors="replace"):
+            line = line.strip()
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+def http(url, method="GET", body=None, headers=None, timeout=15):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers=dict({"Content-Type": "application/json"}, **(headers or {})))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as a:
+            raw = a.read()
+            try:
+                return a.status, json.loads(raw or b"null")
+            except ValueError:
+                return a.status, raw.decode("utf-8", "replace")[:300]
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read() or b"null")
+        except ValueError:
+            return exc.code, None
+    except Exception as exc:
+        return 0, str(exc)[:200]
+def tail(text, n=6):
+    return " | ".join([l for l in (text or "").strip().splitlines() if l.strip()][-n:])[:900]
+'''
+
+# The gateway: LiteLLM in a uv tool environment, Postgres through Prisma, litellm-reload for restarts.
+GATEWAY = r'''
+import base64, csv, glob, hashlib, tempfile, fcntl
+from urllib.parse import urlsplit, unquote
+T = os.environ.get("RIG_LITELLM_TOOL", "/root/.local/share/uv/tools/litellm")
+ETC = "/etc/litellm"
+ENV = ETC + "/.env"
+BACKUPS = "/var/backups/rig-update"
+SHADOW = "litellm_rigupdate_shadow"
+BASE = "http://127.0.0.1:4000"
+HOLD = "rig-update-hold"
+def uv():
+    for c in (shutil.which("uv"), "/root/.local/bin/uv", "/usr/local/bin/uv"):
+        if c and os.path.exists(c):
+            return c
+    return "uv"
+def site(root=T):
+    got = sorted(glob.glob(root + "/lib/python3*/site-packages"))
+    return got[0] if got else ""
+def dist(name, root=T):
+    for d in glob.glob(os.path.join(site(root), name + "-*.dist-info")):
+        m = re.match(re.escape(name) + r"-([^-]+)\.dist-info$", os.path.basename(d))
+        if m:
+            return m.group(1), d
+    return "", ""
+def extras(root=T):
+    base = os.path.join(site(root), "litellm_proxy_extras")
+    mig = os.path.join(base, "migrations")
+    names = sorted(n for n in os.listdir(mig) if os.path.isdir(os.path.join(mig, n))) if os.path.isdir(mig) else []
+    return os.path.join(base, "schema.prisma"), mig, names
+def proxy_schema(root=T):
+    return os.path.join(site(root), "litellm", "proxy", "schema.prisma")
+def receipt():
+    """What `uv tool install` was asked for last time, so a reinstall asks for the same things."""
+    reqs, python = [], ""
+    try:
+        import tomllib
+        data = tomllib.load(open(T + "/uv-receipt.toml", "rb"))
+        for r in (data.get("tool") or {}).get("requirements") or []:
+            reqs.append({"name": r.get("name"), "extras": r.get("extras") or [], "specifier": r.get("specifier") or ""})
+    except Exception as exc:
+        say("uv-receipt.toml unreadable: %s" % exc)
+    try:
+        for line in io.open(T + "/pyvenv.cfg", encoding="utf-8"):
+            if line.startswith(("version_info", "version =")):
+                python = ".".join(line.split("=", 1)[1].strip().split(".")[:2])
+    except OSError:
+        pass
+    return reqs, python
+def dburl():
+    return envfile(ENV, "DATABASE_URL")
+def pgenv(url=None, db=None):
+    """libpq environment for psql/pg_dump: the password travels in the environment, never argv."""
+    parts = urlsplit(url or dburl())
+    env = {"PGHOST": parts.hostname or "127.0.0.1", "PGPORT": str(parts.port or 5432),
+           "PGUSER": unquote(parts.username or ""), "PGPASSWORD": unquote(parts.password or ""),
+           "PGDATABASE": db or unquote((parts.path or "/").lstrip("/")) or "litellm"}
+    return env
+def local_db():
+    return pgenv()["PGHOST"] in ("127.0.0.1", "localhost", "::1")
+def shadow_url():
+    parts = urlsplit(dburl())
+    return parts._replace(path="/" + SHADOW).geturl()
+def psql(sql, db=None):
+    done = run(["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql], env=pgenv(db=db), timeout=120)
+    if done.returncode:
+        raise RuntimeError("psql: " + tail(done.stderr, 3))
+    return done.stdout.strip()
+def ledger():
+    info = {"exists": False, "applied": [], "failed": []}
+    if not dburl():
+        info["error"] = "no DATABASE_URL"
+        return info
+    try:
+        info["exists"] = psql("select to_regclass('public._prisma_migrations') is not null") == "t"
+        info["tables"] = int(psql("select count(*) from information_schema.tables where table_schema='public'"))
+        if info["exists"]:
+            rows = psql("select migration_name, (finished_at is not null), (rolled_back_at is not null) from _prisma_migrations")
+            for row in rows.splitlines():
+                name, done, rolled = row.split("|")
+                if done == "t" and rolled == "f":
+                    info["applied"].append(name)
+                elif rolled == "f":
+                    info["failed"].append(name)
+    except Exception as exc:
+        info["error"] = str(exc)[:200]
+    return info
+def key():
+    return envfile(ENV, "LITELLM_MASTER_KEY")
+def api(path, method="GET", body=None, timeout=15):
+    k = key()
+    return http(BASE + path, method, body, {"Authorization": "Bearer " + k} if k else {}, timeout)
+def started_at():
+    """When the proxy's main process started (epoch), or 0."""
+    value = run(["systemctl", "show", "litellm", "-p", "ExecMainStartTimestamp", "--value"]).stdout.strip()
+    if not value or value == "n/a":
+        return 0
+    out = run(["date", "-d", value, "+%s"]).stdout.strip()
+    return int(out) if out.isdigit() else 0
+def running_version():
+    """The version the running proxy loaded. No endpoint says it (measured on 1.99.0: /health/readiness is
+    {"status","db"} and /version is 404), so: the installed one if the process started after it was
+    installed, otherwise "older"."""
+    version, info = dist("litellm")
+    begun = started_at()
+    if not version or not begun:
+        return ""
+    return version if begun >= int(os.stat(info).st_mtime) - 1 else "older than " + version
+def readiness():
+    code, body = http(BASE + "/health/readiness", timeout=10)
+    body = dict(body) if isinstance(body, dict) else {}
+    if code == 200:
+        body["litellm_version"] = running_version()
+    return code, body
+def in_flight():
+    code, body = api("/health/backlog", timeout=10)
+    if code == 200 and isinstance(body, dict):
+        return max(0, int(body.get("in_flight_requests") or 0) - 1)
+    return -1
+def patched():
+    """Files of LiteLLM's own dists that differ from the hash their wheel's RECORD gives - local fixes."""
+    bad = []
+    for name in ("litellm", "litellm_proxy_extras", "litellm_enterprise"):
+        version, info = dist(name)
+        if not info:
+            continue
+        base = os.path.dirname(info)
+        try:
+            rows = list(csv.reader(io.open(os.path.join(info, "RECORD"), encoding="utf-8")))
+        except OSError:
+            continue
+        for row in rows:
+            if len(row) < 2 or not row[1] or row[0].startswith("..") or "__pycache__" in row[0]:
+                continue
+            algo, _, want = row[1].partition("=")
+            path = os.path.join(base, row[0])
+            try:
+                data = open(path, "rb").read()
+            except OSError:
+                bad.append("missing " + row[0])
+                continue
+            got = base64.urlsafe_b64encode(hashlib.new(algo, data).digest()).rstrip(b"=").decode()
+            if got != want:
+                bad.append(row[0])
+    return bad
+def prisma(args, env=None, timeout=900, root=T):
+    full = {"PATH": root + "/bin:" + os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+            "DATABASE_URL": dburl(), "PRISMA_HIDE_UPDATE_MESSAGE": "1", "CHECKPOINT_DISABLE": "1"}
+    full.update(env or {})
+    return run([root + "/bin/prisma"] + list(args), env=full, timeout=timeout)
+def hold_state():
+    return run(["systemctl", "is-active", HOLD]).stdout.strip()
+
+def c_probe(p):
+    version, _ = dist("litellm")
+    ev, _ = dist("litellm_proxy_extras")
+    reqs, python = receipt()
+    schema, mig, names = extras()
+    code, body = readiness()
+    led = ledger()
+    out = {"ok": True, "version": version, "extras": ev, "python": python, "requirements": reqs,
+           "ready": code, "running_version": running_version(), "db": body.get("db") or "",
+           "in_flight": in_flight(), "ledger": {k: (len(v) if isinstance(v, list) else v) for k, v in led.items()},
+           "failed_migrations": led.get("failed") or [], "migrations": len(names),
+           "pending": [n for n in names if led.get("exists") and n not in set(led.get("applied") or [])],
+           "last_migration": names[-1] if names else "", "has_reload": os.path.exists("/usr/local/bin/litellm-reload"),
+           "has_llm_verify": os.path.exists("/usr/local/bin/llm-verify"), "uv": uv(),
+           "free_mb": shutil.disk_usage("/").free // 1048576, "db_local": local_db() if dburl() else None,
+           "backups": sorted(glob.glob(BACKUPS + "/litellm-*"))[-3:]}
+    if p.get("patches"):
+        out["patched"] = patched()
+    result(**out)
+
+def c_inflight(p):
+    result(ok=True, in_flight=in_flight())
+
+def c_ledger_check(p):
+    """Read-only: does the live schema equal the installed schema.prisma? (introspection, no shadow db)"""
+    schema, mig, names = extras()
+    led = ledger()
+    if led.get("exists"):
+        done = prisma(["migrate", "status", "--schema", schema], timeout=300)
+        result(ok=done.returncode == 0, exists=True, status=tail(done.stdout + done.stderr, 4), pending=len(names) - len(set(names) & set(led["applied"])))
+        return
+    done = prisma(["migrate", "diff", "--from-schema-datasource", schema, "--to-schema-datamodel", schema, "--exit-code"], timeout=300)
+    result(ok=done.returncode in (0, 2), exists=False, same=done.returncode == 0, summary=tail(done.stdout, 12) or tail(done.stderr, 4), rc=done.returncode, migrations=len(names))
+
+def _shadow_reset():
+    if not local_db():
+        raise RuntimeError("the database is not on this host, so a shadow database cannot be made with the postgres superuser")
+    owner = pgenv()["PGUSER"]
+    run(["runuser", "-u", "postgres", "--", "dropdb", "--if-exists", "--force", SHADOW], timeout=120)
+    done = run(["runuser", "-u", "postgres", "--", "createdb", "-O", owner, SHADOW], timeout=120)
+    if done.returncode:
+        raise RuntimeError("createdb %s: %s" % (SHADOW, tail(done.stderr, 2)))
+def _shadow_drop():
+    run(["runuser", "-u", "postgres", "--", "dropdb", "--if-exists", "--force", SHADOW], timeout=120)
+def _diff_set(schema, mig, chosen, work, script=True):
+    """(rc, text): `migrate diff` from what `chosen` migrations build in an empty shadow database to what is
+    live. rc 0 = identical, 2 = different, 1 = could not tell. With `script` the text is the full SQL."""
+    tree = os.path.join(work, "set%d" % len(chosen))
+    shutil.rmtree(tree, ignore_errors=True)
+    os.makedirs(os.path.join(tree, "migrations"))
+    text = io.open(schema, encoding="utf-8").read()
+    io.open(os.path.join(tree, "schema.prisma"), "w", encoding="utf-8").write(text.replace('env("DATABASE_URL")', 'env("RIG_SHADOW_URL")'))
+    if os.path.exists(os.path.join(mig, "migration_lock.toml")):
+        shutil.copy(os.path.join(mig, "migration_lock.toml"), os.path.join(tree, "migrations", "migration_lock.toml"))
+    # Copied, not symlinked: prisma skips a symlinked migration directory without a word and reports
+    # success - measured on the first proof run, when every "shadow" was an empty database and every
+    # candidate therefore "differed".
+    for n in chosen:
+        shutil.copytree(os.path.join(mig, n), os.path.join(tree, "migrations", n))
+    _shadow_reset()
+    env = {"RIG_SHADOW_URL": shadow_url()}
+    if chosen:
+        done = prisma(["migrate", "deploy", "--schema", os.path.join(tree, "schema.prisma")], env=env, timeout=1800)
+        if done.returncode:
+            return 1, "deploying %d migrations into the shadow database failed: %s" % (len(chosen), tail(done.stdout + done.stderr, 4))
+        got = psql("select count(*) from _prisma_migrations where finished_at is not null", db=SHADOW)
+        if got != str(len(chosen)):
+            return 1, "the shadow database holds %s applied migrations, not %d - not diffing an unproven shadow" % (got, len(chosen))
+    done = prisma(["migrate", "diff", "--from-schema-datasource", os.path.join(tree, "schema.prisma"),
+                   "--to-schema-datasource", schema, "--exit-code"] + (["--script"] if script else []),
+                  env=env, timeout=600)
+    if done.returncode in (0, 2):
+        return done.returncode, done.stdout
+    return 1, tail(done.stdout + done.stderr, 4)
+
+def _objects(sql, verbs):
+    """Tables, types, indexes and table.columns a piece of SQL creates (verbs=CREATE) or drops (DROP)."""
+    found = set()
+    for stmt in sql.split(";"):
+        for kind in ("TABLE", "TYPE", "INDEX"):
+            pattern = r'%s\s+(?:UNIQUE\s+)?%s\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?"([^"]+)"' % (verbs, kind)
+            if kind == "INDEX" and verbs == "CREATE":
+                pattern = r'CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?"([^"]+)"'
+            for name in re.findall(pattern, stmt, re.I):
+                found.add((kind.lower(), name))
+        table = re.search(r'ALTER\s+TABLE\s+(?:ONLY\s+)?"([^"]+)"', stmt, re.I)
+        if table:
+            col_verb = "ADD" if verbs == "CREATE" else "DROP"
+            for col in re.findall(r'%s\s+COLUMN\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?"([^"]+)"' % col_verb, stmt, re.I):
+                found.add(("column", "%s.%s" % (table.group(1), col)))
+    return found
+
+def _save_diff(text, what):
+    os.makedirs(BACKUPS, mode=0o700, exist_ok=True)
+    path = os.path.join(BACKUPS, "ledger-diff-%s-%s.sql" % (what, time.strftime("%Y%m%d-%H%M%S")))
+    io.open(path, "w", encoding="utf-8").write(text)
+    return path
+
+def c_ledger_diff(p):
+    """The full SQL from 'what the first k migrations build' to 'what is live', saved beside the backups."""
+    schema, mig, names = extras()
+    k = int(p.get("k") or len(names))
+    work = tempfile.mkdtemp(prefix="rig-update-diff-")
+    try:
+        rc, text = _diff_set(schema, mig, names[:k], work)
+        result(ok=rc in (0, 2), same=rc == 0, path=_save_diff(text, "first%d" % k), lines=len(text.splitlines()), k=k, total=len(names))
+    finally:
+        _shadow_drop()
+        shutil.rmtree(work, ignore_errors=True)
+
+def c_baseline(p):
+    """Give a ledger-less database the ledger its schema has earned - proven, never assumed.
+
+    1. All migrations are deployed into an empty shadow database and `prisma migrate diff` compares that
+       with the live schema. Identical: every migration is resolved as applied.
+    2. Otherwise the diff must point one way only - live LACKS things the migrations build (DROP
+       statements), never HAS things none of them build (CREATE/ADD). Each object live lacks is traced to
+       the migration that creates it; those migrations stay pending.
+    3. Everything else is deployed into a fresh shadow and diffed again. Only an empty diff lets it
+       `prisma migrate resolve --applied` exactly that set; `migrate deploy` later applies the rest.
+    Any other outcome refuses, with the full diff saved beside the backups.
+
+    Measured on a copy of 104's schema, 2026-09-23 (litellm 1.99.0, 157 migrations): live is NOT a
+    prefix of the history - it has 20260818000000_add_spend_log_timestamps but lacks five migrations
+    from 14-19 August (proxy worker heartbeat, daily guardrail usage units, three shadow-eval changes).
+    A prefix search could only refuse; the set is exact.
+    """
+    schema, mig, names = extras()
+    led = ledger()
+    if led.get("exists"):
+        result(ok=True, skipped="the ledger already exists (%d applied)" % len(led["applied"]))
+        return
+    if not names:
+        result(ok=False, error="this litellm has no litellm_proxy_extras migrations to baseline from")
+        return
+    work = tempfile.mkdtemp(prefix="rig-update-baseline-")
+    try:
+        t0 = time.time()
+        say("building a shadow database from all %d migrations and diffing it against the live schema" % len(names))
+        rc, text = _diff_set(schema, mig, names, work)
+        if rc == 1:
+            result(ok=False, error="could not compare: " + text)
+            return
+        chosen, pending = list(names), []
+        if rc == 2:
+            lacks, extra = _objects(text, "DROP"), _objects(text, "CREATE")
+            path = _save_diff(text, "all")
+            if extra or not lacks:
+                result(ok=False, error="the live schema has objects no migration builds (%s), so no set of migrations reproduces it - saved %s" % (", ".join("%s %s" % o for o in sorted(extra)[:8]) or "changed columns", path))
+                return
+            for n in names:
+                sql = io.open(os.path.join(mig, n, "migration.sql"), encoding="utf-8", errors="replace").read()
+                if _objects(sql, "CREATE") & lacks:
+                    pending.append(n)
+            chosen = [n for n in names if n not in pending]
+            say("live lacks %d object(s) the migrations build: %s" % (len(lacks), ", ".join("%s %s" % o for o in sorted(lacks))))
+            say("they come from %d migration(s), left pending: %s" % (len(pending), ", ".join(pending)))
+            rc, text = _diff_set(schema, mig, chosen, work)
+            if rc != 0:
+                result(ok=False, error="the other %d migrations still do not reproduce the live schema exactly (%s) - saved %s" % (len(chosen), "diff failed" if rc == 1 else "%d lines of diff" % len(text.splitlines()), _save_diff(text, "chosen")))
+                return
+        say("proven: %d migrations build exactly the live schema (%ds); resolving them as applied" % (len(chosen), time.time() - t0))
+        for i, n in enumerate(chosen, 1):
+            done = prisma(["migrate", "resolve", "--applied", n, "--schema", schema], timeout=300)
+            if done.returncode and "P3008" not in (done.stdout + done.stderr):
+                result(ok=False, error="migrate resolve %s failed after %d: %s" % (n, i - 1, tail(done.stdout + done.stderr, 3)), resolved=i - 1)
+                return
+            if i % 25 == 0 or i == len(chosen):
+                say("  resolved %d/%d" % (i, len(chosen)))
+        after = ledger()
+        result(ok=set(chosen) <= set(after["applied"]) and not after["failed"], baselined=len(chosen), total=len(names),
+               pending=pending, seconds=int(time.time() - t0))
+    except Exception as exc:
+        result(ok=False, error=str(exc)[:400])
+    finally:
+        _shadow_drop()
+        shutil.rmtree(work, ignore_errors=True)
+
+def _install_cmd(p, tool_dir=None, bin_dir=None):
+    cmd = [uv(), "tool", "install", "litellm[proxy]==%s" % p["version"], "--force"]
+    for r in p.get("with") or []:
+        cmd += ["--with", r]
+    if p.get("python"):
+        cmd += ["--python", p["python"]]
+    env = {}
+    if tool_dir:
+        env = {"UV_TOOL_DIR": tool_dir, "UV_TOOL_BIN_DIR": bin_dir}
+    return cmd, env
+
+def c_stage(p):
+    """Install the target into a scratch tool directory first: proves it resolves and warms uv's cache,
+    so the real in-place install later is seconds, and says which migrations the upgrade will apply."""
+    stage = "/var/tmp/rig-update-stage"
+    shutil.rmtree(stage, ignore_errors=True)
+    cmd, env = _install_cmd(p, stage + "/tools", stage + "/bin")
+    t0 = time.time()
+    done = run(cmd, env=env, timeout=1800)
+    if done.returncode:
+        shutil.rmtree(stage, ignore_errors=True)
+        result(ok=False, error="uv could not install litellm %s: %s" % (p["version"], tail(done.stderr, 5)))
+        return
+    root = stage + "/tools/litellm"
+    version, _ = dist("litellm", root)
+    schema, mig, names = extras(root)
+    led = ledger()
+    have = set(led.get("applied") or [])
+    old_schema, old_mig, old_names = extras()
+    shutil.rmtree(stage, ignore_errors=True)
+    result(ok=version == p["version"], version=version, seconds=int(time.time() - t0), migrations=len(names),
+           will_apply=[n for n in names if n not in have] if led.get("exists") else [n for n in names if n not in set(old_names)],
+           has_proxy_schema=True)
+
+def c_hold(p):
+    """Keep litellm-reload's own lock for the length of the update, so no guard restarts the proxy under it.
+    A guard that finds the door taken says so and returns - its change rides the restart this makes."""
+    run(["systemctl", "stop", HOLD], timeout=30)
+    run(["systemctl", "reset-failed", HOLD], timeout=30)
+    done = run(["systemd-run", "--quiet", "--unit", HOLD, "--collect", "flock", "-x", "/run/litellm-reload.lock",
+                "sleep", str(int(p.get("seconds") or 7200))], timeout=30)
+    if done.returncode:
+        result(ok=False, error="could not start %s: %s" % (HOLD, tail(done.stderr, 2)))
+        return
+    for _ in range(60):
+        try:
+            fh = io.open("/run/litellm-reload.lock", "a")
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fh, fcntl.LOCK_UN)
+            fh.close()
+        except OSError:
+            result(ok=True, held=True)
+            return
+        time.sleep(1)
+    result(ok=False, error="the reload lock never became ours (a reload stuck in the door?)")
+
+def c_release(p):
+    run(["systemctl", "stop", HOLD], timeout=30)
+    result(ok=True, state=hold_state())
+
+def c_backup(p):
+    """Everything a rollback needs, on this host: the database, the config, and the tool environment.
+
+    The environment is copied with hard links (`cp -al`): uv installs by hard-linking from its cache and
+    `--force` builds a fresh tree rather than writing into the old files, so the old inodes survive intact
+    at no disk cost. The rollback checks the version it restored rather than trusting that.
+    """
+    stamp = p["stamp"]
+    where = os.path.join(BACKUPS, "litellm-" + stamp)
+    os.makedirs(where, mode=0o700, exist_ok=True)
+    os.chmod(BACKUPS, 0o700)
+    t0 = time.time()
+    made = {"dir": where}
+    if dburl():
+        done = run(["pg_dump", "-Fc", "-f", where + "/db.dump"], env=pgenv(), timeout=1800)
+        if done.returncode:
+            result(ok=False, error="pg_dump failed: " + tail(done.stderr, 3))
+            return
+        made["db_mb"] = os.path.getsize(where + "/db.dump") // 1048576
+        made["ledger"] = ledger().get("exists")
+    for name in ("config.yaml", ".env", "providers.yaml"):
+        if os.path.exists(os.path.join(ETC, name)):
+            shutil.copy2(os.path.join(ETC, name), os.path.join(where, name.lstrip(".") or name))
+    if os.path.exists(os.path.join(where, "env")):
+        os.chmod(os.path.join(where, "env"), 0o600)
+    done = run(["cp", "-al", T, where + "/uv-tool"], timeout=600)
+    if done.returncode:
+        result(ok=False, error="could not copy the tool environment: " + tail(done.stderr, 2))
+        return
+    version, _ = dist("litellm", where + "/uv-tool")
+    made.update(version=version, seconds=int(time.time() - t0))
+    io.open(where + "/manifest.json", "w", encoding="utf-8").write(json.dumps(made, indent=1))
+    # Keep the three newest; older ones are a rollback nobody will do.
+    for old in sorted(glob.glob(BACKUPS + "/litellm-*"))[:-3]:
+        shutil.rmtree(old, ignore_errors=True)
+    result(ok=bool(version), **made)
+
+def c_install(p):
+    t0 = time.time()
+    cmd, env = _install_cmd(p)
+    done = run(cmd, env=env, timeout=1800)
+    if done.returncode:
+        result(ok=False, error="uv tool install failed: " + tail(done.stderr, 5))
+        return
+    version, _ = dist("litellm")
+    schema = proxy_schema()
+    if not os.path.exists(schema):
+        schema = extras()[0]
+    gen = prisma(["generate", "--schema", schema], timeout=900)
+    if gen.returncode:
+        result(ok=False, error="prisma generate failed: " + tail(gen.stdout + gen.stderr, 4), version=version)
+        return
+    result(ok=version == p["version"], version=version, seconds=int(time.time() - t0))
+
+def c_migrate(p):
+    schema, mig, names = extras()
+    before = set(ledger().get("applied") or [])
+    done = prisma(["migrate", "deploy", "--schema", schema], timeout=1800)
+    after = ledger()
+    applied = sorted(set(after.get("applied") or []) - before)
+    if done.returncode:
+        result(ok=False, error="migrate deploy failed: " + tail(done.stdout + done.stderr, 5), applied=applied)
+        return
+    drift = prisma(["migrate", "diff", "--from-schema-datasource", schema, "--to-schema-datamodel", proxy_schema() if os.path.exists(proxy_schema()) else schema, "--exit-code"], timeout=300)
+    result(ok=not after.get("failed"), applied=applied, total=len(names), same_as_schema=drift.returncode == 0,
+           drift=tail(drift.stdout, 10) if drift.returncode == 2 else "")
+
+def c_restart(p):
+    """Restart straight through systemd - the drain was already waited for, and litellm-reload's own door
+    is held by this update - then wait for readiness naming the expected version."""
+    t0 = time.time()
+    done = run(["systemctl", "restart", "litellm"], timeout=300)
+    if done.returncode:
+        result(ok=False, error="systemctl restart litellm: " + tail(done.stderr, 2))
+        return
+    want = p.get("expect") or ""
+    limit = int(p.get("timeout") or 600)
+    last = ""
+    while time.time() - t0 < limit:
+        time.sleep(3)
+        code, body = readiness()
+        if code == 200 and (not want or body.get("litellm_version") == want):
+            result(ok=True, seconds=int(time.time() - t0), version=body.get("litellm_version"), db=body.get("db"))
+            return
+        if run(["systemctl", "is-active", "litellm"]).stdout.strip() not in ("active", "activating"):
+            time.sleep(8)
+            if run(["systemctl", "is-active", "litellm"]).stdout.strip() not in ("active", "activating"):
+                break
+        line = run(["journalctl", "-u", "litellm", "-n", "1", "-o", "cat", "--no-pager"]).stdout.strip()[:120]
+        if int(time.time() - t0) % 60 < 3 and line != last:
+            say("still starting after %ds: %s" % (time.time() - t0, line))
+            last = line
+    j = run(["journalctl", "-u", "litellm", "-n", "12", "-o", "cat", "--no-pager"]).stdout
+    result(ok=False, error="the proxy did not become ready as %s within %ds: %s" % (want or "any version", limit, tail(j, 5)))
+
+def llm_verify_fails():
+    done = run(["/usr/local/bin/llm-verify"], timeout=2400)
+    fails = sorted(line.split()[0] for line in done.stdout.splitlines() if len(line.split()) > 1 and line.split()[1] == "FAIL")
+    rows = len([l for l in done.stdout.splitlines() if l.strip()])
+    return fails, rows
+
+def c_llm_verify(p):
+    if not os.path.exists("/usr/local/bin/llm-verify"):
+        result(ok=True, missing=True, fails=[], rows=0)
+        return
+    fails, rows = llm_verify_fails()
+    result(ok=True, fails=fails, rows=rows)
+
+def c_verify(p):
+    checks = []
+    def check(name, ok, detail=""):
+        checks.append({"check": name, "ok": bool(ok), "detail": str(detail)[:300]})
+        say("%s %s %s" % ("ok  " if ok else "FAIL", name, detail))
+    code, body = readiness()
+    check("readiness", code == 200 and (not p.get("expect") or body.get("litellm_version") == p["expect"]),
+          "%s version=%s db=%s" % (code, body.get("litellm_version"), body.get("db")))
+    if dburl():
+        check("database connected", str(body.get("db")).lower() == "connected", body.get("db"))
+        alias = "rig-update-probe-%d" % time.time()
+        code, made = api("/key/generate", "POST", {"key_alias": alias, "duration": "10m", "models": ["rig-update-no-such-model"], "max_budget": 0}, timeout=30)
+        token = made.get("key") if isinstance(made, dict) else None
+        check("a key written through Prisma", code == 200 and bool(token), "HTTP %s" % code)
+        if token:
+            code, _ = api("/key/delete", "POST", {"keys": [token]}, timeout=30)
+            check("and deleted again", code == 200, "HTTP %s" % code)
+    model = p.get("probe_model") or ""
+    if model:
+        t0 = time.time()
+        code, said = api("/v1/chat/completions", "POST", {"model": model, "max_tokens": 50, "messages": [{"role": "user", "content": "Reply with the single word: ready"}]}, timeout=180)
+        text = ""
+        if isinstance(said, dict):
+            text = " ".join(((c.get("message") or {}).get("content") or "") for c in (said.get("choices") or []))
+        check("a real completion on %s" % model, code == 200, "HTTP %s in %.1fs %r" % (code, time.time() - t0, text[:40]))
+    if p.get("llm_verify") and os.path.exists("/usr/local/bin/llm-verify"):
+        fails, rows = llm_verify_fails()
+        new = sorted(set(fails) - set(p.get("baseline_fails") or []))
+        check("llm-verify: no alias fails that answered before", not new, "%d rows, FAIL now %s, new %s" % (rows, fails, new))
+    if p.get("force_fail"):
+        check("forced failure (--force-fail verify)", False, "requested, to prove the rollback")
+    result(ok=all(c["ok"] for c in checks), checks=checks)
+
+def c_rollback(p):
+    """Put back the tool environment, and the database if the update changed it, then start the proxy."""
+    where = p["dir"]
+    t0 = time.time()
+    steps = []
+    run(["systemctl", "stop", "litellm"], timeout=300)
+    if p.get("db_changed") and os.path.exists(where + "/db.dump"):
+        env = pgenv()
+        db = env["PGDATABASE"]
+        if local_db():
+            su = ["runuser", "-u", "postgres", "--"]
+            a = run(su + ["dropdb", "--force", db], timeout=300)
+            b = run(su + ["createdb", "-O", env["PGUSER"], db], timeout=300)
+            # On stdin: the postgres user cannot read a 0700 root directory, and should not need to.
+            with open(where + "/db.dump", "rb") as fh:
+                c = subprocess.run(su + ["pg_restore", "-d", db], stdin=fh, capture_output=True, text=True, timeout=3600)
+            ok = a.returncode == 0 and b.returncode == 0 and c.returncode == 0
+            steps.append("database dropped, recreated and restored from db.dump (%s)" % ("ok" if ok else tail(a.stderr + b.stderr + c.stderr, 3)))
+        else:
+            c = run(["pg_restore", "--clean", "--if-exists", "-d", db, where + "/db.dump"], env=env, timeout=3600)
+            ok = c.returncode == 0
+            steps.append("database restored with pg_restore --clean (%s)" % ("ok" if ok else tail(c.stderr, 3)))
+        if not ok:
+            steps.append("[!!] the database restore reported errors - check before trusting the spend log")
+    shutil.rmtree(T + ".rig-update-failed", ignore_errors=True)
+    if os.path.exists(T):
+        os.rename(T, T + ".rig-update-failed")
+    done = run(["cp", "-al", where + "/uv-tool", T], timeout=600)
+    version, _ = dist("litellm")
+    steps.append("tool environment restored: litellm %s" % version)
+    if done.returncode or version != p.get("expect"):
+        say("the hard-linked copy did not give back %s - reinstalling it from PyPI" % p.get("expect"))
+        shutil.rmtree(T, ignore_errors=True)
+        cmd, env = _install_cmd({"version": p["expect"], "with": p.get("with"), "python": p.get("python")})
+        run(cmd, env=env, timeout=1800)
+        prisma(["generate", "--schema", proxy_schema() if os.path.exists(proxy_schema()) else extras()[0]])
+        version, _ = dist("litellm")
+        steps.append("reinstalled from PyPI: litellm %s" % version)
+    shutil.rmtree(T + ".rig-update-failed", ignore_errors=True)
+    for name, target in (("config.yaml", "config.yaml"), ("env", ".env"), ("providers.yaml", "providers.yaml")):
+        src, dst = os.path.join(where, name), os.path.join(ETC, target)
+        if os.path.exists(src) and (not os.path.exists(dst) or open(src, "rb").read() != open(dst, "rb").read()):
+            shutil.copy2(src, dst)
+            steps.append("%s put back" % target)
+    p2 = dict(p); p2["timeout"] = p.get("timeout") or 600
+    run(["systemctl", "start", "litellm"], timeout=120)
+    t1 = time.time()
+    code, body = 0, {}
+    while time.time() - t1 < p2["timeout"]:
+        time.sleep(3)
+        code, body = readiness()
+        if code == 200:
+            break
+    steps.append("readiness %s as %s after %ds" % (code, body.get("litellm_version"), time.time() - t1))
+    result(ok=code == 200 and version == p.get("expect"), version=version, steps=steps, seconds=int(time.time() - t0))
+
+COMMANDS = {n[2:]: f for n, f in list(globals().items()) if n.startswith("c_")}
+if __name__ == "__main__":
+    COMMANDS[sys.argv[1]](json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})
+'''
+
+# The devtools host: compose stacks under /opt/stacks, agent-canvas's API on 127.0.0.1:8000.
+DEVTOOLS = r'''
+import glob, hashlib, uuid
+STACKS = "/opt/stacks"
+BACKUPS = "/var/backups/rig-update"
+CANVAS_ENV = STACKS + "/agent-canvas/.env"
+PIN = re.compile(r"^(?P<lead>\s*image:\s*)(?P<repo>[^\s@#]+)@(?P<digest>sha256:[0-9a-f]{64})(?P<rest>.*)$")
+
+
+def compose_up(d):
+    """`docker compose up -d` in a stack dir; the bridge's own stack goes through goal-watch-quiesce so the recreate
+    does not kill a running goal-watch pass (docs/TASKS rig-bridge-2026-10-11-goal-watch-is-killed...)."""
+    q = "/usr/local/bin/goal-watch-quiesce"
+    cmd = ["docker", "compose", "up", "-d"]
+    if os.path.basename(os.path.abspath(d)) == "oh-telegram" and os.path.isfile(q):
+        cmd = [q, "run", "--"] + cmd
+    return subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=1800)
+
+
+def compose_file(d):
+    for n in ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"):
+        if os.path.exists(os.path.join(d, n)):
+            return os.path.join(d, n)
+    return ""
+def pins():
+    rows = []
+    for d in sorted(glob.glob(STACKS + "/*/")):
+        f = compose_file(d)
+        if not f:
+            continue
+        for no, line in enumerate(io.open(f, encoding="utf-8").read().splitlines(), 1):
+            m = PIN.match(line)
+            if m:
+                rows.append({"stack": os.path.basename(d.rstrip("/")), "file": f, "line": no, "repo": m.group("repo"), "digest": m.group("digest")})
+    return rows
+def canvas_key():
+    return envfile(CANVAS_ENV, "LOCAL_BACKEND_API_KEY") or envfile(CANVAS_ENV, "SESSION_API_KEY")
+def canvas(path, method="GET", body=None, timeout=20):
+    k = canvas_key()
+    return http("http://127.0.0.1:8000" + path, method, body, {"X-Session-API-Key": k} if k else {}, timeout)
+def rooms():
+    by, running, page = {}, [], ""
+    for _ in range(20):                       # every page: a running room on page two is still running
+        code, body = canvas("/api/conversations/search?limit=100" + ("&page_id=" + page if page else ""))
+        if code != 200 or not isinstance(body, dict):
+            return {"ok": False, "code": code}
+        for item in body.get("items") or []:
+            s = str(item.get("execution_status") or "?")
+            by[s] = by.get(s, 0) + 1
+            if s == "running":
+                running.append(str(item.get("id") or "")[:8])
+        page = str(body.get("next_page_id") or "")
+        if not page:
+            break
+    return {"ok": True, "by_status": by, "running": running}
+def containers():
+    done = run(["docker", "ps", "--format", "{{.Names}}\t{{.State}}\t{{.Status}}"], timeout=60)
+    return {l.split("\t")[0]: l.split("\t")[2] for l in done.stdout.splitlines() if "\t" in l}
+
+def c_status(p):
+    result(ok=True, pins=pins(), rooms=rooms())
+
+def c_rooms(p):
+    result(**rooms())
+
+def c_containers(p):
+    result(ok=True, containers=containers())
+
+def c_panel(p):
+    """The devtools-only proof of life an `os` upgrade checks beyond the canvas API: the panel at :8099
+    (measured 2026-09-26 on CT 109: answers 200) and the oh-telegram container (bridges rig-notify to
+    Telegram when the gateway itself cannot be reached - notify()'s own fallback route)."""
+    code, _ = http("http://127.0.0.1:8099/", timeout=10)
+    state = next((v for k, v in containers().items() if "oh-telegram" in k), "")
+    result(ok=True, panel_code=code, oh_telegram=state.lower().startswith("up"), oh_telegram_state=state)
+
+def _replace_pin(path, repo, old, new, note):
+    """The one line naming `repo@old`, rewritten to `repo@new` - exact anchor, atomic, mode kept."""
+    text = io.open(path, encoding="utf-8").read()
+    lines = text.split("\n")
+    hits = [i for i, l in enumerate(lines) if (PIN.match(l) and PIN.match(l).group("repo") == repo and PIN.match(l).group("digest") == old)]
+    if len(hits) != 1:
+        raise RuntimeError("expected exactly one line pinning %s@%s in %s, found %d" % (repo, old[:19], path, len(hits)))
+    m = PIN.match(lines[hits[0]])
+    lines[hits[0]] = "%s%s@%s  # %s" % (m.group("lead"), repo, new, note)
+    tmp = path + ".rig-update.tmp"
+    io.open(tmp, "w", encoding="utf-8").write("\n".join(lines))
+    os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+    os.replace(tmp, path)
+    return hits[0] + 1
+def _validate(d, env_file=None):
+    cmd = ["docker", "compose"] + (["--env-file", env_file] if env_file else []) + ["config", "-q"]
+    done = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=120)
+    return done.returncode, tail(done.stderr, 4)
+def md5(path):
+    return hashlib.md5(open(path, "rb").read()).hexdigest()
+
+def c_test_pin(p):
+    """Prove the pin edit and its rollback on a COPY of a stack's compose file: nothing live is touched.
+
+    The copy lives in /tmp with an empty .env (so no key is copied anywhere), is edited exactly as a real
+    update edits it, validated with `docker compose config`, then restored from the backup and compared
+    byte for byte with the original. A forced bad edit proves validation catches a broken file."""
+    live = [r for r in pins() if r["stack"] == p["stack"]]
+    if not live:
+        result(ok=False, error="no digest pin in stack %s" % p["stack"])
+        return
+    src = live[0]["file"]
+    work = "/tmp/rig-update-test-%s" % p["stack"]
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    copy = os.path.join(work, os.path.basename(src))
+    shutil.copy2(src, copy)
+    # Every variable the file interpolates, with a placeholder: agent-canvas's compose refuses to render
+    # with them unset, and copying the real .env would put its keys in /tmp.
+    names = sorted(set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)", io.open(src, encoding="utf-8").read())))
+    # An absolute path is a valid value both where a string and where a bind-mount source is expected.
+    io.open(os.path.join(work, ".env"), "w").write("".join("%s=/rig-update-test/placeholder\n" % n for n in names))
+    steps = []
+    try:
+        original = md5(copy)
+        backup = copy + ".backup"
+        shutil.copy2(copy, backup)
+        rc, err = _validate(work)
+        steps.append({"step": "the copy validates before the edit", "ok": rc == 0, "detail": err})
+        line = _replace_pin(copy, live[0]["repo"], live[0]["digest"], p["new"], p.get("note") or "rig-update test")
+        edited = io.open(copy, encoding="utf-8").read().splitlines()[line - 1].strip()
+        steps.append({"step": "pin edited on line %d" % line, "ok": p["new"] in edited, "detail": edited[:140]})
+        rc, err = _validate(work)
+        steps.append({"step": "docker compose config accepts the edited file", "ok": rc == 0, "detail": err})
+        imgs = subprocess.run(["docker", "compose", "config", "--images"], cwd=work, capture_output=True, text=True, timeout=60).stdout
+        steps.append({"step": "compose resolves the new image", "ok": (live[0]["repo"] + "@" + p["new"]) in imgs, "detail": imgs.strip()[:200]})
+        bad = copy + ".bad"
+        shutil.copy2(copy, bad)
+        io.open(copy, "a", encoding="utf-8").write("\n  this: is: not: yaml\n")
+        rc, err = _validate(work)
+        steps.append({"step": "a broken file is rejected by the same validation", "ok": rc != 0, "detail": err})
+        os.replace(bad, copy)
+        shutil.copy2(backup, copy)
+        steps.append({"step": "rollback: restored from the backup, md5 equals the original", "ok": md5(copy) == original == md5(src), "detail": "%s / live %s" % (md5(copy), md5(src))})
+        rc, err = _validate(work)
+        steps.append({"step": "the restored copy validates", "ok": rc == 0, "detail": err})
+    except Exception as exc:
+        steps.append({"step": "exception", "ok": False, "detail": str(exc)[:300]})
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    result(ok=all(s["ok"] for s in steps), steps=steps, live_md5_untouched=md5(src))
+
+def c_backup(p):
+    live = [r for r in pins() if r["stack"] == p["stack"]]
+    if not live:
+        result(ok=False, error="no digest pin in stack %s" % p["stack"])
+        return
+    where = os.path.join(BACKUPS, "%s-%s" % (p["stack"], p["stamp"]))
+    os.makedirs(where, mode=0o700, exist_ok=True)
+    shutil.copy2(live[0]["file"], where + "/" + os.path.basename(live[0]["file"]))
+    made = {"dir": where, "file": live[0]["file"], "old": live[0]["digest"], "repo": live[0]["repo"], "md5": md5(live[0]["file"])}
+    if p["stack"] == "agent-canvas" and os.path.isdir("/root/.openhands-canvas"):
+        done = run(["tar", "-czf", where + "/openhands-canvas-state.tar.gz", "-C", "/root",
+                    "--exclude=.openhands-canvas/agent-canvas/bash_events", "--exclude=.openhands-canvas/cache", ".openhands-canvas"], timeout=1800)
+        made["state_tar"] = done.returncode in (0, 1)
+        made["state_mb"] = os.path.getsize(where + "/openhands-canvas-state.tar.gz") // 1048576 if os.path.exists(where + "/openhands-canvas-state.tar.gz") else 0
+    old_local = run(["docker", "image", "inspect", "%s@%s" % (live[0]["repo"], live[0]["digest"])], timeout=60).returncode == 0
+    made["old_image_local"] = old_local
+    io.open(where + "/manifest.json", "w").write(json.dumps(made, indent=1))
+    for old in sorted(glob.glob(os.path.join(BACKUPS, p["stack"] + "-*")))[:-3]:
+        shutil.rmtree(old, ignore_errors=True)
+    result(ok=True, **made)
+
+def c_pull(p):
+    done = run(["docker", "pull", "-q", "%s@%s" % (p["repo"], p["new"])], timeout=3600)
+    result(ok=done.returncode == 0, error=tail(done.stderr, 3))
+
+def c_apply(p):
+    f = p["file"]
+    d = os.path.dirname(f)
+    try:
+        line = _replace_pin(f, p["repo"], p["old"], p["new"], p.get("note") or "rig-update")
+    except Exception as exc:
+        result(ok=False, error=str(exc)[:300], changed=False)
+        return
+    rc, err = _validate(d)
+    if rc:
+        result(ok=False, error="docker compose config rejected the edited file: " + err, changed=True)
+        return
+    done = compose_up(d)
+    result(ok=done.returncode == 0, line=line, error=tail(done.stderr, 4), changed=True)
+
+def c_restore(p):
+    f = p["file"]
+    d = os.path.dirname(f)
+    src = os.path.join(p["dir"], os.path.basename(f))
+    shutil.copy2(src, f + ".rig-update.tmp")
+    os.replace(f + ".rig-update.tmp", f)
+    rc, err = _validate(d)
+    done = compose_up(d)
+    result(ok=done.returncode == 0 and rc == 0 and md5(f) == p.get("md5", md5(f)), md5=md5(f), error=tail(done.stderr, 4) or err)
+
+def c_verify(p):
+    """The containers of the stack are up and stay up; for the canvas, its API answers and a real
+    conversation can be created, read back and deleted."""
+    checks = []
+    def check(name, ok, detail=""):
+        checks.append({"check": name, "ok": bool(ok), "detail": str(detail)[:300]})
+        say("%s %s %s" % ("ok  " if ok else "FAIL", name, detail))
+    d = os.path.dirname(p["file"])
+    deadline = time.time() + int(p.get("timeout") or 180)
+    names = []
+    while time.time() < deadline:
+        out = subprocess.run(["docker", "compose", "ps", "--format", "{{.Name}}\t{{.State}}\t{{.Health}}"], cwd=d, capture_output=True, text=True, timeout=60).stdout
+        rows = [l.split("\t") for l in out.splitlines() if l.strip()]
+        names = rows
+        if rows and all(r[1] == "running" and (len(r) < 3 or r[2] in ("", "healthy")) for r in rows):
+            break
+        time.sleep(5)
+    check("stack containers running", names and all(r[1] == "running" for r in names), names)
+    image = run(["docker", "inspect", "--format", "{{.Image}}", names[0][0]] if names else ["true"]).stdout.strip()
+    want = run(["docker", "image", "inspect", "--format", "{{.Id}}", "%s@%s" % (p["repo"], p["expect"])]).stdout.strip()
+    check("running the expected image", image and image == want, "%s vs %s" % (image[:19], want[:19]))
+    if p["stack"] == "agent-canvas":
+        code = 0
+        for _ in range(40):
+            code, body = canvas("/api/conversations/count")
+            if code == 200:
+                break
+            time.sleep(3)
+        check("canvas API answers /api/conversations/count", code == 200, "HTTP %s" % code)
+        code, _ = canvas("/api/settings")
+        check("canvas settings readable", code == 200, "HTTP %s" % code)
+        cid = str(uuid.uuid4())
+        code, made = canvas("/api/conversations", "POST", {"conversation_id": cid, "autotitle": False,
+                            "workspace": {"kind": "LocalWorkspace", "working_dir": "/tmp"}}, timeout=120)
+        check("a conversation created", code in (200, 201), "HTTP %s %s" % (code, "" if code in (200, 201) else str(made)[:120]))
+        if code in (200, 201):
+            code, got = canvas("/api/conversations/" + cid)
+            check("and read back", code == 200, "HTTP %s status=%s" % (code, (got or {}).get("execution_status") if isinstance(got, dict) else "?"))
+            code, _ = canvas("/api/conversations/" + cid, "DELETE", timeout=60)
+            gone, _ = canvas("/api/conversations/" + cid)
+            check("and deleted", code in (200, 204) and gone in (404, 410), "DELETE %s, then GET %s" % (code, gone))
+    else:
+        time.sleep(20)
+        out = subprocess.run(["docker", "compose", "ps", "--format", "{{.Name}}\t{{.State}}"], cwd=d, capture_output=True, text=True, timeout=60).stdout
+        check("still running 20 s later", out.strip() and all(l.split("\t")[1] == "running" for l in out.splitlines() if l.strip()), out.strip()[:200])
+    if p.get("force_fail"):
+        check("forced failure (--force-fail verify)", False, "requested, to prove the rollback")
+    result(ok=all(c["ok"] for c in checks), checks=checks)
+
+COMMANDS = {n[2:]: f for n, f in list(globals().items()) if n.startswith("c_")}
+if __name__ == "__main__":
+    COMMANDS[sys.argv[1]](json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})
+'''
+
+# The local model host: Ollama from its release tarball, ollama-floor in front of it.
+OLLAMA = r'''
+import glob
+def _bin():
+    """The binary the unit actually starts - /usr/local/bin/ollama on 110, /usr/bin/ollama on a host whose
+    installer ran with /usr/local/bin missing from PATH (as under `pct exec`, measured on the throwaway)."""
+    said = run(["systemctl", "show", "ollama", "-p", "ExecStart", "--value"], timeout=30).stdout
+    m = re.search(r"path=(\S+)", said)
+    return m.group(1) if m else (shutil.which("ollama") or "/usr/local/bin/ollama")
+BIN = _bin()
+LIB = os.path.join(os.path.dirname(os.path.dirname(BIN)), "lib", "ollama")
+CANDIDATES = ["/usr/local/bin/ollama", "/usr/local/lib/ollama", "/usr/bin/ollama", "/usr/lib/ollama", "/bin/ollama", "/lib/ollama"]
+UNIT = "/etc/systemd/system/ollama.service"
+BACKUPS = "/var/backups/rig-update"
+RAW, FLOOR = "http://127.0.0.1:11435", "http://127.0.0.1:11434"
+def version():
+    code, body = http(RAW + "/api/version", timeout=5)
+    if code == 200 and isinstance(body, dict):
+        return body.get("version") or ""
+    out = run([BIN, "--version"], timeout=20).stdout
+    m = re.search(r"(\d+\.\d+\.\d+)", out)
+    return m.group(1) if m else ""
+def probe_model():
+    return envfile("/etc/default/ollama-watchdog", "OLLAMA_WATCHDOG_MODEL")
+
+def c_status(p):
+    code, ps = http(RAW + "/api/ps", timeout=5)
+    loaded = [m.get("name") for m in (ps or {}).get("models", [])] if isinstance(ps, dict) else []
+    fcode, _ = http(FLOOR + "/api/version", timeout=5)
+    result(ok=True, version=version(), loaded=loaded, floor=fcode, probe_model=probe_model(), bin=BIN, lib=LIB,
+           free_mb=shutil.disk_usage("/").free // 1048576, backups=sorted(glob.glob(BACKUPS + "/ollama-*"))[-3:])
+
+def c_backup(p):
+    where = os.path.join(BACKUPS, "ollama-" + p["stamp"])
+    os.makedirs(where, mode=0o700, exist_ok=True)
+    steps = [run(["cp", "-al", BIN, where + "/ollama"]), run(["cp", "-al", LIB, where + "/lib-ollama"])] if os.path.isdir(LIB) else [run(["cp", "-al", BIN, where + "/ollama"])]
+    for f in [UNIT] + glob.glob(UNIT + ".d/*"):
+        rel = f.replace("/etc/systemd/system/", "")
+        os.makedirs(os.path.dirname(os.path.join(where, "units", rel)), exist_ok=True)
+        shutil.copy2(f, os.path.join(where, "units", rel))
+    # Which install locations exist now, so a rollback can remove a copy the installer put somewhere new.
+    made = {"dir": where, "version": version(), "bin": BIN, "lib": LIB,
+            "present": [c for c in CANDIDATES if os.path.exists(c)]}
+    io.open(where + "/manifest.json", "w").write(json.dumps(made))
+    for old in sorted(glob.glob(BACKUPS + "/ollama-*"))[:-2]:
+        shutil.rmtree(old, ignore_errors=True)
+    result(ok=all(s.returncode == 0 for s in steps), error=" ".join(tail(s.stderr, 1) for s in steps), **made)
+
+def _restart():
+    run(["systemctl", "daemon-reload"])
+    run(["systemctl", "restart", "ollama"], timeout=120)
+    run(["systemctl", "restart", "ollama-floor"], timeout=60)
+    for _ in range(40):
+        if http(RAW + "/api/version", timeout=3)[0] == 200:
+            return True
+        time.sleep(1)
+    return False
+
+def c_apply(p):
+    """The official installer, pinned by OLLAMA_VERSION - what install-local-model.sh runs - then the
+    unit put back as it was, because the installer writes its own and the rig's settings sit beside it."""
+    t0 = time.time()
+    done = run(["curl", "-fsSL", "-o", "/tmp/ollama-install.sh", "https://ollama.com/install.sh"], timeout=120)
+    if done.returncode:
+        result(ok=False, error="the installer could not be downloaded: " + tail(done.stderr, 2))
+        return
+    # The installer takes the first of /usr/local/bin, /usr/bin, /bin that occurs ANYWHERE in PATH, in that
+    # order - not PATH's own order. With /usr/local/bin present it wrote a second 3.5 GB copy there while
+    # the unit ran /usr/bin/ollama (measured on the throwaway). So every directory the installer would
+    # prefer over the binary's own is left out of PATH (Debian is usr-merged, so /bin still finds tools).
+    paths = {"/usr/local/bin": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+             "/usr/bin": "/usr/sbin:/usr/bin:/sbin:/bin",
+             "/bin": "/sbin:/bin"}
+    if os.path.dirname(BIN) not in paths:
+        result(ok=False, error="%s is not somewhere the official installer can write (it knows %s)" % (BIN, ", ".join(paths)))
+        return
+    path = paths[os.path.dirname(BIN)]
+    done = run(["sh", "/tmp/ollama-install.sh"], env={"OLLAMA_VERSION": p["version"], "PATH": path}, timeout=3600)
+    if done.returncode:
+        result(ok=False, error="the installer failed: " + tail(done.stdout + done.stderr, 4))
+        return
+    src = os.path.join(p["dir"], "units", "ollama.service")
+    if os.path.exists(src):
+        shutil.copy2(src, UNIT)
+    up = _restart()
+    now = _bin()
+    v = version()
+    result(ok=up and v == p["version"] and now == BIN, version=v, seconds=int(time.time() - t0),
+           error="" if (up and v == p["version"] and now == BIN) else
+           "after the installer: %s answers as %s, the unit starts %s%s" % (BIN, v or "nothing", now,
+           "; copies now at " + ", ".join(c for c in CANDIDATES if os.path.exists(c))))
+
+def c_verify(p):
+    checks = []
+    def check(name, ok, detail=""):
+        checks.append({"check": name, "ok": bool(ok), "detail": str(detail)[:300]})
+        say("%s %s %s" % ("ok  " if ok else "FAIL", name, detail))
+    v = version()
+    check("ollama answers as %s" % p["expect"], v == p["expect"], v)
+    fcode, _ = http(FLOOR + "/api/version", timeout=10)
+    check("ollama-floor answers in front of it", fcode == 200, "HTTP %s" % fcode)
+    model = p.get("model") or probe_model()
+    if p.get("answer", True) and model:
+        t0 = time.time()
+        code, body = http(FLOOR + "/api/chat", "POST", {"model": model, "stream": False, "think": False, "messages": [{"role": "user", "content": "Reply with the single word: ready"}]}, timeout=600)
+        text = ((body or {}).get("message") or {}).get("content", "") if isinstance(body, dict) else ""
+        check("a real answer from %s through ollama-floor" % model, code == 200 and bool(text.strip()), "HTTP %s in %.0fs %r" % (code, time.time() - t0, text[:40]))
+    if p.get("force_fail"):
+        check("forced failure (--force-fail verify)", False, "requested, to prove the rollback")
+    result(ok=all(c["ok"] for c in checks), checks=checks)
+
+def c_rollback(p):
+    where = p["dir"]
+    run(["systemctl", "stop", "ollama"], timeout=120)
+    if os.path.isdir(where + "/lib-ollama"):
+        shutil.rmtree(LIB, ignore_errors=True)
+        run(["cp", "-al", where + "/lib-ollama", LIB])
+    if os.path.exists(BIN):
+        os.remove(BIN)
+    run(["cp", "-al", where + "/ollama", BIN])
+    for f in glob.glob(where + "/units/**", recursive=True):
+        if os.path.isfile(f):
+            shutil.copy2(f, "/etc/systemd/system/" + os.path.relpath(f, where + "/units"))
+    stray = []
+    try:
+        present = set(json.load(io.open(where + "/manifest.json")).get("present") or CANDIDATES)
+    except (OSError, ValueError):
+        present = set(CANDIDATES)                  # unknown: remove nothing
+    for c in CANDIDATES:
+        # Never on a usr-merged alias of what is in use (/bin/ollama IS /usr/bin/ollama on Debian 13).
+        if c not in present and os.path.exists(c) and os.path.realpath(c) not in (os.path.realpath(BIN), os.path.realpath(LIB)):
+            shutil.rmtree(c) if os.path.isdir(c) and not os.path.islink(c) else os.remove(c)
+            stray.append(c)
+    up = _restart()
+    result(ok=up and version() == p["expect"], version=version(), removed=stray)
+
+COMMANDS = {n[2:]: f for n, f in list(globals().items()) if n.startswith("c_")}
+if __name__ == "__main__":
+    COMMANDS[sys.argv[1]](json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})
+'''
+
+# Any Debian guest: apt, read without touching the system's own package lists.
+APT = r'''
+import glob
+LISTS = "/var/cache/rig-update/apt-lists"
+def opts(private):
+    o = ["-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache="]
+    return o + (["-o", "Dir::State::Lists=" + LISTS] if private else [])
+def newest(d):
+    got = [os.path.getmtime(f) for f in glob.glob(d + "/*Release")]
+    return max(got) if got else 0
+
+def c_status(p):
+    """What `apt-get dist-upgrade` would do, from package lists this run refreshed into its own directory -
+    the system's lists, its locks and its caches are not touched, so this is safe while anything runs."""
+    private = False
+    broken = []
+    if p.get("refresh", True):
+        os.makedirs(LISTS + "/partial", exist_ok=True)
+        t0 = time.time()
+        done = run(["apt-get", "-qq"] + opts(True) + ["update"], env={"DEBIAN_FRONTEND": "noninteractive"}, timeout=240)
+        # One broken repository fails the whole `update` (rc 100) while every other list was fetched fine -
+        # measured on the gateway, 2026-09-23: two AMD repositories with SHA1-signed keys. Use what arrived,
+        # and name what did not.
+        broken = sorted(set(re.findall(r"E: The repository '([^']+)'", done.stderr or "")))
+        # Not by mtime: a list apt answers `Hit` for (unchanged upstream) keeps its old mtime - measured on
+        # the gateway's second run, which then called fresh lists "not refreshed".
+        private = bool(glob.glob(LISTS + "/*Release")) and (done.returncode == 0 or bool(broken))
+        if done.returncode and not broken:
+            say("apt-get update into %s failed: %s" % (LISTS, tail(done.stderr, 2)))
+    sim = run(["apt-get", "-s", "-o", "Debug::NoLocking=1"] + opts(private) + ["dist-upgrade"], timeout=240)
+    pkgs = []
+    for line in sim.stdout.splitlines():
+        m = re.match(r"^Inst (\S+) (?:\[(\S+)\] )?\((\S+) (.*?)\s\[", line)
+        if m:
+            pkgs.append({"name": m.group(1), "from": m.group(2) or "", "to": m.group(3), "security": "securi" in m.group(4).lower()})
+    age = newest(LISTS if private else "/var/lib/apt/lists")
+    result(ok=sim.returncode == 0, upgradable=len(pkgs), security=sum(p_["security"] for p_ in pkgs),
+           packages=pkgs, lists_age_h=int((time.time() - age) / 3600) if age else None, private=private, broken=broken,
+           system_lists_age_d=int((time.time() - newest("/var/lib/apt/lists")) / 86400) if newest("/var/lib/apt/lists") else None,
+           reboot_required=os.path.exists("/run/reboot-required") or os.path.exists("/var/run/reboot-required"),
+           error=tail(sim.stderr, 2) if sim.returncode else "")
+
+def c_upgrade(p):
+    env = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "a"}
+    before = run(["dpkg-query", "-W", "-f", "${Package} ${Version}\n"]).stdout
+    up = run(["apt-get", "-qq", "update"], env=env, timeout=600)
+    broken = sorted(set(re.findall(r"E: The repository '([^']+)'", up.stderr or "")))
+    if up.returncode:
+        say("apt-get update rc %s%s - upgrading from what did arrive" % (up.returncode, (": broken " + ", ".join(broken)) if broken else ""))
+    done = run(["apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "-o", "Dpkg::Options::=--force-confdef", "dist-upgrade"], env=env, timeout=3600)
+    after = run(["dpkg-query", "-W", "-f", "${Package} ${Version}\n"]).stdout
+    changed = sorted(set(after.splitlines()) - set(before.splitlines()))
+    result(ok=done.returncode == 0, changed=len(changed), sample=changed[:15], error=tail(done.stdout + done.stderr, 4) if done.returncode else "",
+           reboot_required=os.path.exists("/run/reboot-required"))
+
+def c_health(p):
+    """What 'still working' means on any guest: failed units, and running containers if it has docker."""
+    failed = sorted(l.split()[0] for l in run(["systemctl", "--failed", "--no-legend", "--plain"]).stdout.splitlines() if l.strip())
+    running, manual = [], []
+    if shutil.which("docker"):
+        names = run(["docker", "ps", "-q"], timeout=60).stdout.split()
+        if names:
+            out = run(["docker", "inspect", "-f", "{{.Name}} {{.HostConfig.RestartPolicy.Name}}"] + names, timeout=60).stdout
+            for line in out.splitlines():
+                name, _, policy = line.strip().lstrip("/").partition(" ")
+                # A container with no restart policy does not come back after docker restarts, on purpose
+                # (the app host's dev containers): it is named, not counted as a failure of the upgrade.
+                (manual if policy in ("", "no") else running).append(name)
+    result(ok=True, failed=failed, running=sorted(running), manual=sorted(manual))
+
+def c_recover(p):
+    """Units that failed during the upgrade get one reset + restart; only those that stay failed count.
+
+    A unit started by dpkg mid-upgrade can fail once and be fine on the next start - measured on the
+    throwaway, 2026-09-23: `wtmpdb-rotate.timer` was the only new failure after 73 packages."""
+    out = []
+    for unit in p.get("units") or []:
+        why = run(["systemctl", "status", "--no-pager", "-n", "3", unit], timeout=30).stdout
+        run(["systemctl", "reset-failed", unit], timeout=30)
+        run(["systemctl", "restart", unit], timeout=120)
+        time.sleep(3)
+        state = run(["systemctl", "is-failed", unit], timeout=30).stdout.strip()
+        out.append({"unit": unit, "still_failed": state == "failed", "why": tail(why, 3)})
+    result(ok=True, units=out)
+
+COMMANDS = {n[2:]: f for n, f in list(globals().items()) if n.startswith("c_")}
+if __name__ == "__main__":
+    COMMANDS[sys.argv[1]](json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})
+'''
+
+
+# ------------------------------------------------------------------------------------------------ helpers
+def need(answer, what):
+    if not answer.get("ok"):
+        failed = ["%s (%s)" % (c["check"], c.get("detail", "")[:80]) for c in answer.get("checks") or [] if not c.get("ok")]
+        raise Failed("%s: %s" % (what, answer.get("error") or "; ".join(failed) or json.dumps(answer)[:400]))
+    return answer
+
+
+def stamp():
+    return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+class Lock:
+    """One update at a time, rig-wide: two would each wait for the other's idle."""
+
+    def __enter__(self):
+        self.fh = io.open(LOCK, "w")
+        try:
+            fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Refuse("another rig-update is running (%s)" % LOCK)
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.fh, fcntl.LOCK_UN)
+        self.fh.close()
+
+
+def memory_pressure():
+    """`full avg10` from /proc/pressure/memory, or None where it cannot be read."""
+    try:
+        for line in io.open("/proc/pressure/memory", encoding="utf-8"):
+            if line.startswith("full"):
+                return float(re.search(r"avg10=([\d.]+)", line).group(1))
+    except (OSError, AttributeError):
+        pass
+    return None
+
+
+def idle_now(hosts, which):
+    """(busy, words): rooms mid-step on the canvas, and requests in flight on the gateway.
+
+    A canvas that cannot be asked counts as busy. The first version of this read "no answer" as "nothing
+    can be mid-step there", and a bug in its own probe then reported two running rooms as idle - an idle
+    that is not proven is not idle. `--idle gateway` leaves the canvas out knowingly.
+    """
+    busy, words = False, []
+    if "canvas" in which:
+        r = hosts["devtools"].agent(DEVTOOLS, "rooms", timeout=60, stream=False)
+        if r.get("ok"):
+            running = r.get("running") or []
+            busy = busy or bool(running)
+            words.append("canvas: %d running%s (%s)" % (len(running), (" " + ",".join(running)) if running else "",
+                         ", ".join("%s %d" % kv for kv in sorted((r.get("by_status") or {}).items()))))
+        else:
+            busy = True
+            words.append("canvas: rooms could not be read (%s) - counted as busy"
+                         % ("HTTP %s" % r["code"] if "code" in r else r.get("error", "?")[:120]))
+    if "gateway" in which:
+        r = hosts["gateway"].agent(GATEWAY, "inflight", timeout=60, stream=False)
+        n = r.get("in_flight", -1) if r.get("ok") else -1
+        words.append("gateway: %s in flight" % (n if n >= 0 else "unknown (not answering)"))
+    return busy, "; ".join(words)
+
+
+def wait_idle(hosts, args, which=("canvas", "gateway")):
+    """Wait, bounded, until no room is mid-step; then give the gateway's in-flight requests one drain.
+
+    Rooms are what an update disconnects, so they gate. The gateway's in-flight count is not a gate of
+    its own: measured 2026-09-22 it sat at 5-10 continuously, because a request whose client has gone
+    still runs until the provider answers - waiting for zero there could wait for ever. So once the rooms
+    are idle it waits at most one drain (the same bound litellm-reload uses) for in-flight to reach 0.
+    """
+    which = [w for w in which if w in (args.idle or "canvas,gateway").split(",")]
+    deadline = time.time() + args.wait
+    first = True
+    while True:
+        busy, words = idle_now(hosts, which)
+        if not busy:
+            log("   idle: " + words)
+            break
+        if time.time() > deadline:
+            raise Refuse("rooms stayed busy for %ds (%s). Nothing was changed. Re-run when they finish, or "
+                         "give --wait more seconds." % (args.wait, words))
+        if first:
+            log("   waiting up to %ds for idle: %s" % (args.wait, words))
+            first = False
+        time.sleep(15)
+    if "gateway" in which:
+        drain = time.time() + args.drain
+        while time.time() < drain:
+            r = hosts["gateway"].agent(GATEWAY, "inflight", timeout=60, stream=False)
+            if r.get("in_flight", -1) <= 0:
+                return
+            time.sleep(5)
+        log("   the gateway still has requests in flight after a %ds drain; going ahead (they would be the "
+            "same requests after any longer wait)" % args.drain)
+
+
+def notify(hosts, args, text, urgent=True):
+    """rig-notify on the gateway, else on devtools through the bridge's bot (stack-update's route)."""
+    log("   notify: " + text.splitlines()[0][:200])
+    if args.no_notify:
+        print("   [notification not sent: --no-notify]\n" + "\n".join("     " + l for l in text.splitlines()))
+        return True
+    flags = ["--quiet", "--source", "rig-update"] + (["--urgent"] if urgent else [])
+    rc, _, _ = hosts["gateway"].run(["/usr/local/bin/rig-notify"] + flags + [text], timeout=60)
+    if rc == 0:
+        return True
+    script = (r'''
+import json, subprocess, sys
+try:
+    paired = (json.load(open("/opt/stacks/oh-telegram/data/state.json")) or {}).get("paired") or []
+except Exception:
+    paired = []
+groups = [c for c in paired if str(c).startswith("-")]
+chat = str((groups or paired or [""])[0])
+if not chat:
+    sys.exit(1)
+sys.exit(subprocess.run(["/usr/local/bin/rig-notify", "--to", chat] + sys.argv[1:],
+                        env={"LITELLM_ENV": "/opt/stacks/oh-telegram/.env", "PATH": "/usr/bin:/bin"}).returncode)
+''')
+    rc, _, _ = hosts["devtools"].run(["python3", "-"] + flags + [text], stdin=script, timeout=60)
+    return rc == 0
+
+
+# ------------------------------------------------------------------------------------------------ status
+def st_litellm(hosts):
+    gw = hosts["gateway"]
+    info = gw.agent(GATEWAY, "probe", {"patches": True}, timeout=180, stream=False)
+    row = {"component": "litellm", "host": gw.label}
+    if not info.get("ok"):
+        row.update(installed="?", note=info.get("error", "")[:160])
+        return row
+    try:
+        releases, latest = pypi("litellm")
+    except Exception as exc:                                             # noqa: BLE001
+        releases, latest = {}, ""
+        row["note"] = "PyPI unreachable: %s" % exc
+    have = info["version"]
+    row.update(installed=have, installed_date=releases.get(have, ""), latest=latest,
+               latest_date=releases.get(latest, ""),
+               behind=len([v for v in releases if vkey(have) < vkey(v) <= vkey(latest)]) if latest else None,
+               url="https://github.com/BerriAI/litellm/releases/tag/v%s" % latest if latest else "")
+    notes = []
+    if info.get("running_version") and info["running_version"] != have:
+        notes.append("running %s, installed %s (restart pending)" % (info["running_version"], have))
+    led = info.get("ledger") or {}
+    if info.get("db_local") is not None:
+        if not led.get("exists"):
+            notes.append("no _prisma_migrations ledger (%s tables) - an upgrade proves and baselines it first"
+                         % led.get("tables", "?"))
+        elif info.get("failed_migrations"):
+            notes.append("failed migrations in the ledger: %s" % ", ".join(info["failed_migrations"][:3]))
+        elif info.get("pending"):
+            notes.append("%d migrations pending" % len(info["pending"]))
+    if info.get("patched"):
+        notes.append("%d locally patched file(s) an upgrade would drop: %s"
+                     % (len(info["patched"]), ", ".join(info["patched"][:3])))
+    row["note"] = "; ".join(notes + ([row["note"]] if row.get("note") else []))
+    row["detail"] = info
+    return row
+
+
+def st_images(hosts):
+    dv = hosts["devtools"]
+    answer = dv.agent(DEVTOOLS, "status", timeout=120, stream=False)
+    rows = []
+    if not answer.get("ok"):
+        return [{"component": "images", "host": dv.label, "installed": "?", "note": answer.get("error", "")}], {}
+
+    def one(pin):
+        row = {"component": pin["stack"], "host": dv.label, "image": pin["repo"]}
+        try:
+            reg = Registry(pin["repo"])
+            old, new = reg.info(pin["digest"]), reg.info("latest")
+        except Exception as exc:                                         # noqa: BLE001
+            row.update(installed=pin["digest"][7:19], note="registry: %s" % str(exc)[:120])
+            return row
+        row.update(installed="%s %s" % (old.get("version") or "?", pin["digest"][7:19]),
+                   installed_date=old.get("created", ""), latest="%s %s" % (new.get("version") or "?",
+                                                                            new["digest"][7:19]),
+                   latest_date=new.get("created", ""), behind=0 if new["digest"] == pin["digest"] else 1,
+                   url=notes_url(old, new) if new["digest"] != pin["digest"] else "",
+                   target=new["digest"])
+        return row
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        rows = list(pool.map(one, answer.get("pins") or []))
+    return rows, answer.get("rooms") or {}
+
+
+def st_ollama(hosts):
+    lm = hosts["local-model"]
+    info = lm.agent(OLLAMA, "status", timeout=60, stream=False)
+    row = {"component": "ollama", "host": lm.label}
+    if not info.get("ok"):
+        row.update(installed="?", note=info.get("error", "")[:160])
+        return row
+    try:
+        rels = github_releases("ollama/ollama")
+    except Exception as exc:                                             # noqa: BLE001
+        rels = []
+        row["note"] = "GitHub unreachable: %s" % exc
+    have = info.get("version") or ""
+    dates = {t.lstrip("v"): (d, u) for t, d, u in rels}
+    latest = max(dates, key=vkey) if dates else ""
+    row.update(installed=have, installed_date=dates.get(have, ("", ""))[0], latest=latest,
+               latest_date=dates.get(latest, ("", ""))[0],
+               behind=len([v for v in dates if vkey(have) < vkey(v) <= vkey(latest)]) if latest else None,
+               url=dates.get(latest, ("", ""))[1],
+               note=(row.get("note", "") + ("; loaded now: %s" % ", ".join(info["loaded"]) if info.get("loaded") else "")).strip("; "))
+    return row
+
+
+def st_os(host, refresh):
+    info = host.agent(APT, "status", {"refresh": refresh}, timeout=300, stream=False)
+    row = {"component": "os", "host": host.label}
+    if not info.get("ok"):
+        row.update(installed="?", note=(info.get("error") or "unreachable")[:160])
+        return row
+    sec = [p["name"] for p in info.get("packages") or [] if p.get("security")]
+    row.update(installed="%d upgradable" % info["upgradable"], latest="%d security" % info["security"],
+               security=info["security"], behind=info["upgradable"],
+               note="; ".join(filter(None, [
+                   ("security: " + ", ".join(sec[:6]) + (" ..." if len(sec) > 6 else "")) if sec else "",
+                   "lists fetched just now" if info.get("private") else
+                   "system package lists %s days old (not refreshed)" % info.get("system_lists_age_d"),
+                   ("%d repo(s) fail apt-get update: %s" % (len(info["broken"]), ", ".join(info["broken"])))
+                   if info.get("broken") else "",
+                   "reboot required" if info.get("reboot_required") else ""])))
+    return row
+
+
+def fmt_date(stamp_):
+    d = days_since(stamp_)
+    return "%s (%dd)" % (str(stamp_)[:10], d) if d is not None else ""
+
+
+def cmd_status(args, hosts):
+    t0 = time.time()
+    jobs = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        jobs["litellm"] = pool.submit(st_litellm, hosts)
+        jobs["images"] = pool.submit(st_images, hosts)
+        jobs["ollama"] = pool.submit(st_ollama, hosts)
+        for role in ("gateway", "devtools", "local-model", "apphost"):
+            jobs["os-" + role] = pool.submit(st_os, hosts[role], not args.no_refresh)
+        jobs["gw-flight"] = pool.submit(lambda: hosts["gateway"].agent(GATEWAY, "inflight", timeout=60, stream=False))
+        results = {k: v.result() for k, v in jobs.items()}
+    image_rows, rooms = results["images"]
+    rows = [results["litellm"]] + image_rows + [results["ollama"]] + \
+        [results["os-" + r] for r in ("gateway", "devtools", "local-model", "apphost")]
+    flight = results["gw-flight"].get("in_flight", -1)
+    running = rooms.get("running") or []
+    idle = {"canvas_running": running, "canvas_by_status": rooms.get("by_status"), "gateway_in_flight": flight,
+            "idle": not running}
+    findings = []
+    for row in rows:
+        if row.get("security"):
+            findings.append("%s: %d security update(s) pending" % (row["host"], row["security"]))
+        elif row.get("component") != "os" and row.get("behind") and \
+                (days_since(row.get("latest_date")) or 0) >= STALE_DAYS:
+            findings.append("%s on %s: %s installed, %s out for %d days"
+                            % (row["component"], row["host"], row.get("installed"), row.get("latest"),
+                               days_since(row["latest_date"])))
+    if args.json:
+        for row in rows:
+            row.pop("detail", None)
+        print(json.dumps({"rows": rows, "idle": idle, "findings": findings,
+                          "seconds": round(time.time() - t0, 1)}, indent=1, default=str))
+    else:
+        for row in rows:
+            mark = "* " if row.get("behind") else "  "
+            if row["component"] == "os":
+                print("%sos on %-20s %-16s %-12s %s" % (mark, row["host"], row.get("installed", ""),
+                                                        row.get("latest", ""), row.get("note", "")))
+                continue
+            print("%s%s on %s" % (mark, row["component"], row["host"]))
+            print("      installed  %-34s %s" % (row.get("installed", ""), fmt_date(row.get("installed_date"))))
+            print("      latest     %-34s %s" % (row.get("latest", ""), fmt_date(row.get("latest_date"))))
+            if row.get("url"):
+                print("      notes      %s" % row["url"])
+            if row.get("note"):
+                print("      note       %s" % row["note"])
+        print()
+        print("rooms: %s; gateway: %s in flight -> %s"
+              % ("%d running (%s)" % (len(running), ", ".join(running)) if running else "none running",
+                 flight if flight >= 0 else "unknown",
+                 "an update now would disconnect a room" if running else "idle, an update would disturb nobody"))
+        print("(%.1fs; * = behind)" % (time.time() - t0))
+    if args.notify and findings:
+        state = {}
+        try:
+            state = json.load(io.open(NOTIFIED, encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        fresh = [f for f in findings if time.time() - state.get(f, 0) > RENOTIFY_DAYS * 86400]
+        if fresh:
+            if notify(hosts, args, "rig-update status: things to update deliberately\n" + "\n".join(
+                    "- " + f for f in fresh) + "\n\nrig-update status on the hypervisor has the detail; "
+                    "each has its own rig-update <component> --dry-run.", urgent=False):
+                for f in fresh:
+                    state[f] = time.time()
+                os.makedirs(STATE_DIR, exist_ok=True)
+                io.open(NOTIFIED, "w", encoding="utf-8").write(json.dumps(state, indent=1))
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ litellm
+def cmd_litellm(args, hosts):
+    gw = hosts["gateway"]
+    log("== litellm on %s" % gw.label)
+    info = need(gw.agent(GATEWAY, "probe", {"patches": True}, timeout=300, stream=False), "probe")
+    have = info["version"]
+    releases, latest = pypi("litellm")
+    target = args.version or latest
+    if target not in releases:
+        raise Refuse("litellm %s is not a final release on PyPI (latest is %s)" % (target, latest))
+    log("   installed %s (%s), target %s (%s); extras %s, %d migrations; python %s"
+        % (have, fmt_date(releases.get(have)), target, fmt_date(releases.get(target)), info.get("extras"),
+           info.get("migrations", 0), info.get("python")))
+    if target == have and not args.reinstall:
+        log("   already at %s - nothing to do" % have)
+        return 0
+    blockers = []
+    if vkey(target) < vkey(have) and not args.allow_downgrade:
+        blockers.append("%s is older than the installed %s. Migrations do not run backwards; a downgrade is a "
+                        "restore of an old backup, not an update (--allow-downgrade if you really mean it)."
+                        % (target, have))
+    if info.get("patched") and not args.drop_local_patches and not args.post_install:
+        blockers.append("the installed litellm carries %d locally patched file(s), which uv tool install --force "
+                        "would silently drop: %s. Re-run with --post-install %s (re-applies the fixes that are "
+                        "still needed, no-op where %s fixed them, refuses on anything it does not recognise), "
+                        "or --drop-local-patches if you checked they are no longer needed."
+                        % (len(info["patched"]), ", ".join(info["patched"][:6]), LOCAL_FIXES, target))
+    if info.get("failed_migrations"):
+        blockers.append("the migration ledger has failed migrations (%s); resolve them first"
+                        % ", ".join(info["failed_migrations"]))
+    if blockers and not args.dry_run:
+        raise Refuse(" / ".join(blockers))
+    withs = [r["name"] + (r.get("specifier") or "") for r in info.get("requirements") or []
+             if r.get("name") and r["name"] != "litellm"]
+    payload = {"version": target, "with": withs, "python": info.get("python")}
+    led = info.get("ledger") or {}
+    has_db = info.get("db_local") is not None
+    busy, words = idle_now(hosts, [w for w in args.idle.split(",") if w])
+    ledger = None
+    if has_db:
+        ledger = gw.agent(GATEWAY, "ledger_check", timeout=600, stream=False)
+    plan = ["stage: uv tool install litellm[proxy]==%s --with %s --python %s into a scratch directory (warms the "
+            "cache, lists the migrations it brings) - no downtime" % (target, " --with ".join(withs), payload["python"])]
+    if has_db and not led.get("exists"):
+        plan.append("baseline: no ledger. Build a shadow database from the %d migrations of the installed "
+                    "extras and prisma migrate diff it against the live schema; leave pending the migrations "
+                    "that create what live lacks, prove the rest build live exactly, resolve --applied just "
+                    "those (refuse if no set does) - no downtime" % info.get("migrations", 0))
+    if info.get("has_llm_verify") and not args.no_llm_verify:
+        plan.append("llm-verify before, so only a newly failing alias counts against the upgrade")
+    plan += ["wait for idle, at most %ds (now: %s)" % (args.wait, words),
+             "hold litellm-reload's lock so no guard restarts the proxy mid-update",
+             "backup to /var/backups/rig-update/litellm-<stamp>: pg_dump -Fc, config.yaml, .env, providers.yaml, "
+             "the tool environment (cp -al)",
+             "install in place (uv tool install --force, same --with/--python) + prisma generate"
+             + ("; then %s inside the gateway" % ", ".join(os.path.basename(s) for s in args.post_install)
+                if args.post_install else ""),
+             "prisma migrate deploy with the new extras (the proxy never does it itself here)",
+             "systemctl restart litellm, wait for /health/readiness to name %s" % target,
+             "verify: readiness + db, a key written and deleted through Prisma, a real completion on %r%s"
+             % (args.probe_model, ", llm-verify" if info.get("has_llm_verify") and not args.no_llm_verify else ""),
+             "on any failure after the backup: stop, restore the database (if migrate ran) and the environment, "
+             "start, verify, rig-notify"]
+    if args.dry_run:
+        log("   ledger now: %s" % ("exists (%s applied, %d pending)" % (led.get("applied"), len(info.get("pending") or []))
+                                   if led.get("exists") else "missing, %s tables" % led.get("tables")))
+        if ledger:
+            if ledger.get("exists"):
+                log("   prisma migrate status: %s" % ledger.get("status"))
+            else:
+                log("   read-only check - live schema vs the installed schema.prisma: %s"
+                    % ("identical" if ledger.get("same") else "differs: %s" % ledger.get("summary")))
+        log("   plan:")
+        for i, step in enumerate(plan, 1):
+            log("    %2d. %s" % (i, step))
+        for b in blockers:
+            log("   a real run would REFUSE: %s" % b)
+        log("   --dry-run: nothing was changed")
+        return 3 if blockers else 0
+    with Lock():
+        t0 = time.time()
+        staged = need(gw.agent(GATEWAY, "stage", payload, timeout=2400), "stage")
+        log("   staged %s in %ds; it brings %d migration(s) this database lacks"
+            % (staged["version"], staged["seconds"], len(staged.get("will_apply") or [])))
+        if has_db and not led.get("exists"):
+            base = gw.agent(GATEWAY, "baseline", timeout=7200)
+            if not base.get("ok"):
+                raise Refuse("the migration ledger could not be baselined, so the upgrade stops here with "
+                             "nothing but the proof attempt done: %s" % base.get("error"))
+            log("   baselined %d of %d migrations (%ds); still pending: %d"
+                % (base["baselined"], base["total"], base.get("seconds", 0), len(base.get("pending") or [])))
+        fails = []
+        if info.get("has_llm_verify") and not args.no_llm_verify:
+            fails = gw.agent(GATEWAY, "llm_verify", timeout=2700, stream=False).get("fails") or []
+            log("   llm-verify before: %d alias(es) failing already: %s" % (len(fails), ", ".join(fails) or "-"))
+        wait_idle(hosts, args)
+        need(gw.agent(GATEWAY, "hold", {"seconds": 7200}, timeout=120, stream=False), "hold the reload lock")
+        backup = None
+        db_changed = False
+        try:
+            backup = need(gw.agent(GATEWAY, "backup", {"stamp": stamp()}, timeout=3600), "backup")
+            log("   backup %s (db %s MB, env %s)" % (backup["dir"], backup.get("db_mb"), backup["version"]))
+            try:
+                if args.force_fail == "install":
+                    raise Failed("forced failure at install (--force-fail install)")
+                inst = need(gw.agent(GATEWAY, "install", payload, timeout=2400), "install")
+                log("   installed %s in %ds" % (inst["version"], inst["seconds"]))
+                for i, script in enumerate(args.post_install or []):
+                    # The local fixes the RECORD check found, put back before the new version ever runs:
+                    # both were still needed in 1.102.1 (measured on the throwaway, 2026-09-23). LOCAL_FIXES
+                    # is the one script that carries them; it is a no-op where upstream has fixed one.
+                    inside = "/tmp/rig-update-post-%d.py" % i
+                    pushed = subprocess.run(["pct", "push", gw.ident, script, inside], capture_output=True, text=True)
+                    rc, out, err = gw.run(["python3", inside], timeout=600) if pushed.returncode == 0 else (1, "", pushed.stderr)
+                    gw.run(["rm", "-f", inside], timeout=30)
+                    log("   post-install %s -> rc %s %s" % (os.path.basename(script), rc, (out or err).strip()[-200:]))
+                    if rc:
+                        raise Failed("post-install %s failed (rc %s): %s" % (script, rc, (err or out).strip()[-300:]))
+                if has_db:
+                    db_changed = True
+                    mig = need(gw.agent(GATEWAY, "migrate", timeout=2400), "migrate deploy")
+                    log("   migrate deploy: %d applied%s" % (len(mig["applied"]), "" if mig.get("same_as_schema")
+                        else "; the schema still differs from schema.prisma: %s" % mig.get("drift")))
+                    # Nothing applied means the dump would only take back spend rows written meanwhile.
+                    db_changed = bool(mig["applied"])
+                rs = need(gw.agent(GATEWAY, "restart", {"expect": target, "timeout": args.boot_wait},
+                                   timeout=args.boot_wait + 120), "restart")
+                log("   ready as %s after %ds (db %s)" % (rs["version"], rs["seconds"], rs.get("db")))
+                need(gw.agent(GATEWAY, "verify", {"expect": target, "probe_model": args.probe_model,
+                                                  "llm_verify": info.get("has_llm_verify") and not args.no_llm_verify,
+                                                  "baseline_fails": fails,
+                                                  "force_fail": args.force_fail == "verify"}, timeout=3000), "verify")
+            except Failed as exc:
+                log("   [!!] %s - rolling back to %s" % (exc, backup["dir"]))
+                rb = gw.agent(GATEWAY, "rollback", {"dir": backup["dir"], "db_changed": db_changed, "expect": have,
+                                                    "with": withs, "python": payload["python"],
+                                                    "timeout": args.boot_wait}, timeout=args.boot_wait + 3600)
+                for s in rb.get("steps") or []:
+                    log("     " + s)
+                if args.post_install and any(s.startswith("reinstalled from PyPI") for s in rb.get("steps") or []):
+                    # The hard-linked backup carried the fixes; a fresh wheel does not.
+                    log("   [!!] the rollback reinstalled %s from PyPI, WITHOUT the local fixes: run %s inside the "
+                        "gateway, then litellm-reload --force" % (have, " and ".join(args.post_install)))
+                ver = gw.agent(GATEWAY, "verify", {"expect": have, "probe_model": args.probe_model}, timeout=900)
+                ok = rb.get("ok") and ver.get("ok")
+                history("litellm", gw.label, have, target, "rolled back: %s" % exc)
+                notify(hosts, args, "rig-update: litellm %s -> %s on %s FAILED and was rolled back%s.\n"
+                       "Why: %s\nBackup: %s\n%s" % (have, target, gw.label, "" if ok else " - THE ROLLBACK DID NOT VERIFY",
+                                                  str(exc)[:500], backup["dir"],
+                                                  "; ".join("%s %s" % ("ok" if c["ok"] else "FAIL", c["check"])
+                                                            for c in ver.get("checks") or [])))
+                log("   rollback %s" % ("verified: %s is back" % have if ok else "DID NOT VERIFY - look now"))
+                return 1
+        finally:
+            gw.agent(GATEWAY, "release", timeout=60, stream=False)
+        history("litellm", gw.label, have, target, "ok in %ds" % (time.time() - t0))
+        notify(hosts, args, "rig-update: litellm %s -> %s on %s, verified. Backup kept at %s"
+               % (have, target, gw.label, backup["dir"]), urgent=False)
+        log("   done: litellm %s -> %s in %ds" % (have, target, time.time() - t0))
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ images
+def cmd_image(args, hosts, stack):
+    dv = hosts["devtools"]
+    log("== %s on %s" % (stack, dv.label))
+    status = need(dv.agent(DEVTOOLS, "status", timeout=120, stream=False), "status")
+    pin = next((p for p in status.get("pins") or [] if p["stack"] == stack), None)
+    if not pin:
+        raise Refuse("stack %s has no digest-pinned image; unpinned stacks are stack-update's job" % stack)
+    reg = Registry(pin["repo"])
+    ref = args.tag or "latest"
+    old = reg.info(pin["digest"])
+    new = reg.info(ref)
+    log("   pinned  %s@%s  %s %s" % (pin["repo"], pin["digest"][:19], old.get("version") or "?", fmt_date(old.get("created"))))
+    log("   %-7s %s@%s  %s %s" % (ref[:7], pin["repo"], new["digest"][:19], new.get("version") or "?", fmt_date(new.get("created"))))
+    url = notes_url(old, new)
+    if url:
+        log("   what changed: %s" % url)
+    if new["digest"] == pin["digest"] and not args.test_copy:
+        log("   already pinned to %s - nothing to do" % ref)
+        return 0
+    note = "%s, rig-update %s (was %s)" % (new.get("version") or ref, datetime.date.today().isoformat(),
+                                          old.get("version") or pin["digest"][7:19])
+    if args.test_copy:
+        log("   --test-copy: pin edit + validation + rollback on a copy of %s (nothing live is touched)" % pin["file"])
+        test = dv.agent(DEVTOOLS, "test_pin", {"stack": stack, "new": new["digest"] if new["digest"] != pin["digest"]
+                                               else "sha256:" + "0" * 64, "note": note}, timeout=300, stream=False)
+        for s in test.get("steps") or []:
+            log("    %s %s  %s" % ("ok  " if s["ok"] else "FAIL", s["step"], s.get("detail", "")[:120]))
+        log("   live compose md5 after the test: %s" % test.get("live_md5_untouched"))
+        return 0 if test.get("ok") else 1
+    which = ("canvas", "gateway") if stack == "agent-canvas" else ("canvas",)
+    busy, words = idle_now(hosts, which)
+    plan = ["backup %s%s to /var/backups/rig-update/%s-<stamp>" % (pin["file"], " and /root/.openhands-canvas "
+            "(minus bash_events and cache)" if stack == "agent-canvas" else "", stack),
+            "docker pull %s@%s (before waiting: no downtime)" % (pin["repo"], new["digest"][:19]),
+            "wait for idle, at most %ds (now: %s)" % (args.wait, words),
+            "edit the one pinned line to the new digest (exact anchor, atomic), docker compose config -q, up -d",
+            "verify: containers running on the new image%s" % (", /api/conversations/count, /api/settings, a "
+            "conversation created, read back and deleted" if stack == "agent-canvas" else ", still up 20 s later"),
+            "on failure: the backed-up compose file back, up -d (the old image is still local), verify, rig-notify"]
+    if args.dry_run:
+        log("   plan:")
+        for i, step in enumerate(plan, 1):
+            log("    %2d. %s" % (i, step))
+        log("   --dry-run: nothing was changed")
+        return 0
+    with Lock():
+        backup = need(dv.agent(DEVTOOLS, "backup", {"stack": stack, "stamp": stamp()}, timeout=2400), "backup")
+        log("   backup %s (state %s MB, old image local: %s)" % (backup["dir"], backup.get("state_mb", "-"),
+                                                                 backup.get("old_image_local")))
+        need(dv.agent(DEVTOOLS, "pull", {"repo": pin["repo"], "new": new["digest"]}, timeout=3700), "pull")
+        wait_idle(hosts, args, which)
+        payload = {"file": pin["file"], "repo": pin["repo"], "old": pin["digest"], "new": new["digest"],
+                   "note": note, "stack": stack}
+        try:
+            applied = dv.agent(DEVTOOLS, "apply", payload, timeout=1000)
+            if not applied.get("ok"):
+                raise Failed("apply: %s" % applied.get("error"))
+            need(dv.agent(DEVTOOLS, "verify", dict(payload, expect=new["digest"], force_fail=args.force_fail == "verify"),
+                          timeout=900), "verify")
+        except Failed as exc:
+            log("   [!!] %s - rolling back" % exc)
+            rb = dv.agent(DEVTOOLS, "restore", {"file": pin["file"], "dir": backup["dir"], "md5": backup["md5"]}, timeout=1000)
+            ver = dv.agent(DEVTOOLS, "verify", dict(payload, expect=pin["digest"]), timeout=900)
+            ok = rb.get("ok") and ver.get("ok")
+            history(stack, dv.label, pin["digest"][:19], new["digest"][:19], "rolled back: %s" % exc)
+            notify(hosts, args, "rig-update: %s %s -> %s FAILED and was rolled back%s.\nWhy: %s\nBackup: %s"
+                   % (stack, old.get("version") or pin["digest"][7:19], new.get("version") or new["digest"][7:19],
+                      "" if ok else " - THE ROLLBACK DID NOT VERIFY", str(exc)[:500], backup["dir"]))
+            return 1
+        history(stack, dv.label, pin["digest"][:19], new["digest"][:19], "ok")
+        notify(hosts, args, "rig-update: %s %s -> %s, verified. %s" % (stack, old.get("version") or "?",
+                                                                       new.get("version") or "?", url), urgent=False)
+        log("   done; the compose file in the repo still names the old digest - copy the new line into "
+            "devtools-stacks/%s/ (stacks-backup collects it otherwise)" % stack)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ ollama
+def cmd_ollama(args, hosts):
+    lm = hosts["local-model"]
+    log("== ollama on %s" % lm.label)
+    info = need(lm.agent(OLLAMA, "status", timeout=60, stream=False), "status")
+    rels = github_releases("ollama/ollama")
+    dates = {t.lstrip("v"): (d, u) for t, d, u in rels}
+    latest = max(dates, key=vkey) if dates else ""
+    target = (args.version or latest).lstrip("v")
+    have = info.get("version") or ""
+    if target not in dates:
+        raise Refuse("ollama %s is not a final GitHub release (latest %s)" % (target, latest))
+    log("   installed %s %s, target %s %s  %s" % (have, fmt_date(dates.get(have, ("", ""))[0]), target,
+                                                 fmt_date(dates[target][0]), dates[target][1]))
+    if target == have and not args.reinstall:
+        log("   already at %s - nothing to do" % have)
+        return 0
+    model = args.model or info.get("probe_model") or ""
+    busy, words = idle_now(hosts, ("canvas", "gateway"))
+    plan = ["backup %s, %s (cp -al) and the unit + drop-ins" % (info.get("bin"), info.get("lib")),
+            "wait for idle, at most %ds (now: %s; loaded models: %s)" % (args.wait, words, ", ".join(info.get("loaded") or []) or "none"),
+            "the official installer with OLLAMA_VERSION=%s, the unit put back, restart ollama + ollama-floor" % target,
+            "verify: /api/version says %s, ollama-floor answers, %s" % (
+                target, "a real answer from %s through the floor" % model if model and not args.no_answer else "no answer asked"),
+            "on failure: binary, libraries and unit back from the backup, restart, verify, rig-notify"]
+    if args.dry_run:
+        log("   plan:")
+        for i, step in enumerate(plan, 1):
+            log("    %2d. %s" % (i, step))
+        log("   --dry-run: nothing was changed")
+        return 0
+    with Lock():
+        backup = need(lm.agent(OLLAMA, "backup", {"stamp": stamp()}, timeout=600), "backup")
+        wait_idle(hosts, args, ("canvas", "gateway"))
+        try:
+            need(lm.agent(OLLAMA, "apply", {"version": target, "dir": backup["dir"]}, timeout=3700), "install")
+            need(lm.agent(OLLAMA, "verify", {"expect": target, "model": model, "answer": not args.no_answer,
+                                             "force_fail": args.force_fail == "verify"}, timeout=900), "verify")
+        except Failed as exc:
+            log("   [!!] %s - rolling back" % exc)
+            rb = lm.agent(OLLAMA, "rollback", {"dir": backup["dir"], "expect": have}, timeout=600)
+            ver = lm.agent(OLLAMA, "verify", {"expect": have, "model": model, "answer": not args.no_answer}, timeout=900)
+            ok = rb.get("ok") and ver.get("ok")
+            history("ollama", lm.label, have, target, "rolled back: %s" % exc)
+            notify(hosts, args, "rig-update: ollama %s -> %s on %s FAILED and was rolled back%s.\nWhy: %s"
+                   % (have, target, lm.label, "" if ok else " - THE ROLLBACK DID NOT VERIFY", str(exc)[:500]))
+            log("   rollback %s" % ("verified" if ok else "DID NOT VERIFY"))
+            return 1
+        history("ollama", lm.label, have, target, "ok")
+        notify(hosts, args, "rig-update: ollama %s -> %s on %s, verified." % (have, target, lm.label), urgent=False)
+        log("   done: ollama %s -> %s. The numbers in LOCAL-MODEL.md were measured on the old one." % (have, target))
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ os
+def snapshot_cmds(host, name):
+    tool = "pct" if host.kind == "pct" else "qm"
+    return ([tool, "snapshot", host.ident, name, "--description", "rig-update os, before dist-upgrade"],
+            [tool, "rollback", host.ident, name], [tool, "delsnapshot", host.ident, name])
+
+
+def guest_config(host):
+    """Raw `pct config`/`qm config` for this guest, as {key: value}. Runs on the hypervisor itself -
+    unlike host.agent/host.run, which reach inside the guest."""
+    tool = "pct" if host.kind == "pct" else "qm"
+    done = subprocess.run([tool, "config", host.ident], capture_output=True, text=True, timeout=30)
+    cfg = {}
+    for line in done.stdout.splitlines():
+        if ":" in line and not line.startswith(("#", "[")):
+            key, _, value = line.partition(":")
+            cfg[key.strip()] = value.strip()
+    return cfg, done.returncode == 0
+
+
+def bind_mounts(cfg):
+    """rootfs/mp entries that are a host directory rather than `storage:volume` - what makes pct/qm
+    refuse a NAMED snapshot for the *whole* guest, not just that one mount point.
+
+    Measured 2026-09-24 on CT 109 (mp0: /mnt/pve/mega-domains,mp=/mnt/mega): `rig-update os 109` got
+    "the snapshot could not be taken, so nothing was changed: snapshot feature is not available".
+    Reproduced 2026-09-26 on a throwaway CT of the same shape (Debian 13, one bind mount): `pct snapshot`
+    refused with the identical message. `man pct`: a bind mount "is not managed by the storage
+    subsystem, so you cannot make snapshots ... from inside the container", and vzdump never reads its
+    contents - only the mp/rootfs config line survives, in the archive's own copy of the guest config.
+    Proven the same day: `vzdump --mode snapshot` on that throwaway logged "excluding bind mount point
+    mp0 (...) from backup (not a volume)", finished in 6s with the guest never stopped, and
+    `pct restore --force` afterwards put the mp0 line straight back, still pointing at the same host
+    directory, untouched.
+    """
+    found = []
+    for key, value in cfg.items():
+        if key == "rootfs" or re.match(r"^mp\d+$", key):
+            first = value.split(",", 1)[0]
+            if first.startswith("/"):
+                found.append((key, first))
+    return found
+
+
+def storage_free_bytes(storage):
+    done = subprocess.run(["pvesm", "status"], capture_output=True, text=True, timeout=30)
+    for line in done.stdout.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 6 and parts[0] == storage:
+            try:
+                return int(parts[5]) * 1024                                     # KiB -> bytes
+            except ValueError:
+                return None
+    return None
+
+
+def guest_used_bytes(host, cfg):
+    """`df` bytes used on rootfs and every managed (non-bind) mount point - the data a vzdump would
+    actually copy (a bind mount never is, per bind_mounts())."""
+    points = ["/"]
+    for key, value in cfg.items():
+        if re.match(r"^mp\d+$", key):
+            first = value.split(",", 1)[0]
+            found = re.search(r"(?:^|,)mp=([^,]+)", value)
+            if found and not first.startswith("/"):
+                points.append(found.group(1))
+    total = 0
+    for point in points:
+        rc, out, _ = host.run(["df", "--output=used", "-B1", point], timeout=30)
+        line = next((l.strip() for l in out.splitlines() if l.strip().isdigit()), "")
+        if rc == 0 and line:
+            total += int(line)
+    return total
+
+
+def human(n):
+    if n is None:
+        return "?"
+    n = float(n)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if abs(n) < 1024 or unit == "TiB":
+            return "%.0f %s" % (n, unit) if unit == "B" else "%.1f %s" % (n, unit)
+        n /= 1024.0
+
+
+def tail_words(text, n=3):
+    return " | ".join([l for l in (text or "").strip().splitlines() if l.strip()][-n:])[:300]
+
+
+# vzdump's own backup modes for a container (`man vzdump`), least to most invasive; tried in this
+# order so a guest only pays for as much downtime as its storage forces on it.
+DOWNTIME_WORDS = {"snapshot": "none - a transient storage snapshot, the guest keeps running",
+                  "suspend": "a short freeze while a second rsync catches up",
+                  "stop": "the guest is stopped for the length of the dump"}
+
+
+def vzdump_plan(host, cfg, binds):
+    """What a vzdump backup of this guest needs, and whether DUMP_STORAGE has room for it - read-only,
+    safe under --dry-run. Returns (needed_bytes, free_bytes, margin_bytes, short, words)."""
+    needed = guest_used_bytes(host, cfg)
+    free = storage_free_bytes(DUMP_STORAGE)
+    margin = int(needed * 1.25) + (256 << 20)
+    short = bool(needed) and free is not None and margin > free
+    words = ("vzdump %s to %s (mode: snapshot, else suspend, else stop if the storage truly cannot "
+             "snapshot at all; downtime %s / %s / %s) - bind mount(s) block a named snapshot for the "
+             "whole guest: %s. %s needs ~%s, has %s free%s"
+             % (host.ident, DUMP_STORAGE, DOWNTIME_WORDS["snapshot"], DOWNTIME_WORDS["suspend"],
+                DOWNTIME_WORDS["stop"], ", ".join("%s=%s" % b for b in binds), DUMP_STORAGE,
+                human(margin), human(free), " - SHORT ON SPACE" if short else ""))
+    return needed, free, margin, short, words
+
+
+def vzdump_backup(host, cfg, binds):
+    """A full vzdump of `host` to DUMP_STORAGE - the fallback when pct/qm cannot snapshot it. Tries the
+    least invasive mode first (DOWNTIME_WORDS); a bind mount is excluded from every mode's data (proven
+    2026-09-26 on a throwaway of this shape), only its config line survives, unchanged, in the archive
+    `pct restore` reads back. Returns (archive_path, mode, holds_words); raises Refuse if there is not
+    enough room on DUMP_STORAGE or every mode failed (nothing changed either way - vzdump itself never
+    leaves the guest half-stopped on failure).
+    """
+    needed, free, margin, short, _ = vzdump_plan(host, cfg, binds)
+    if short:
+        raise Refuse("vzdump of %s needs about %s on %s (only %s free) - refusing, nothing changed"
+                     % (host.label, human(margin), DUMP_STORAGE, human(free)))
+    holds = "rootfs (%s used)" % human(needed)
+    if binds:
+        holds += "; bind mount(s) excluded from the archive, kept as config only: %s" % (
+            ", ".join("%s -> %s" % b for b in binds))
+    tried = []
+    for mode in ("snapshot", "suspend", "stop"):
+        cmd = ["vzdump", host.ident, "--mode", mode, "--storage", DUMP_STORAGE, "--compress", "zstd",
+              "--notes-template", "rig-update os, before dist-upgrade"]
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+        text = (done.stdout or "") + (done.stderr or "")
+        found = re.search(r"creating vzdump archive '([^']+)'", text)
+        if done.returncode == 0 and "Backup job finished successfully" in text and found:
+            return found.group(1), mode, holds
+        tried.append("%s: %s" % (mode, tail_words(text)))
+    raise Refuse("vzdump could not back up %s in any mode - %s" % (host.label, "; ".join(tried)))
+
+
+def vzdump_remove(archive):
+    """The archive plus the .log/.notes vzdump writes beside it - `local` is a plain directory store,
+    so this is the whole of it (no separate index to update, unlike a managed volume)."""
+    base = re.sub(r"\.tar(\.\w+)?$", "", archive)
+    for path in (archive, archive + ".notes", base + ".log"):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def restore_cmd(host, archive, storage):
+    if host.kind == "pct":
+        return ["pct", "restore", host.ident, archive, "--storage", storage, "--force", "1"]
+    return ["qmrestore", archive, host.ident, "--storage", storage, "--force", "1"]
+
+
+def config_diff(before, after):
+    """What a restore should reproduce exactly - net MAC/IP, mp/dev entries, onboot, startup, memory,
+    cores - except rootfs's own volume id: a restore always allocates a fresh one (proven 2026-09-26:
+    same storage, same size, `vm-*-disk-0` became `vm-*-disk-1`), which is not a rollback problem."""
+    diffs = []
+    for key in sorted(set(before) | set(after)):
+        b, a = before.get(key), after.get(key)
+        if b == a:
+            continue
+        if key == "rootfs" and b and a:
+            bstor, _, brest = b.partition(":")
+            astor, _, arest = a.partition(":")
+            bsize = re.search(r"size=(\S+)", brest)
+            asize = re.search(r"size=(\S+)", arest)
+            if bstor == astor and bsize and asize and bsize.group(1) == asize.group(1):
+                continue
+        diffs.append("%s: %r -> %r" % (key, b, a))
+    return diffs
+
+
+def role_health(hosts, host):
+    """The role's own proof of life, beyond 'no unit failed'."""
+    if host.role == "gateway":
+        r = host.agent(GATEWAY, "verify", {"probe_model": ""}, timeout=300, stream=False)
+        return r.get("ok"), "; ".join("%s %s" % ("ok" if c["ok"] else "FAIL", c["check"]) for c in r.get("checks") or [])
+    if host.role == "devtools":
+        r = host.agent(DEVTOOLS, "rooms", timeout=60, stream=False)
+        p = host.agent(DEVTOOLS, "panel", timeout=30, stream=False)
+        checks = [("canvas API answers", bool(r.get("ok"))),
+                  ("panel :8099 answers 200", p.get("ok") and p.get("panel_code") == 200),
+                  ("oh-telegram running", p.get("ok") and bool(p.get("oh_telegram")))]
+        return all(c[1] for c in checks), "; ".join("%s %s" % ("ok" if ok else "FAIL", name) for name, ok in checks)
+    if host.role == "local-model":
+        r = host.agent(OLLAMA, "verify", {"expect": host.agent(OLLAMA, "status", stream=False).get("version"),
+                                          "answer": False}, timeout=120, stream=False)
+        return r.get("ok"), "; ".join("%s %s" % ("ok" if c["ok"] else "FAIL", c["check"]) for c in r.get("checks") or [])
+    return True, "no role check for this guest"
+
+
+def cmd_os(args, hosts, word):
+    host = host_for(hosts, word)
+    log("== os on %s (%s)" % (host.label, host.role))
+    st = need(host.agent(APT, "status", {"refresh": True}, timeout=400, stream=False), "apt status")
+    names = [p["name"] for p in st.get("packages") or []]
+    log("   %d upgradable, %d security%s" % (st["upgradable"], st["security"],
+                                            (": " + ", ".join(names[:20]) + (" ..." if len(names) > 20 else "")) if names else ""))
+    if not st["upgradable"]:
+        log("   nothing to upgrade")
+        return 0
+    risky = [n for n in names if re.match(r"^(docker|containerd|postgresql|libc6$|systemd$|openssh-server)", n)]
+    if host.role == "gateway":
+        # A rollback is a stop and a start: a proxy whose unit is not enabled stays down afterwards.
+        # Measured on the throwaway, where install.sh had stopped before `systemctl enable litellm`.
+        rc, out, _ = host.run(["systemctl", "is-enabled", "litellm"], timeout=30)
+        if out.strip() != "enabled":
+            log("   [!] litellm.service is %s here: after a snapshot rollback the gateway would stay down "
+                "(systemctl enable litellm)" % (out.strip() or "unknown"))
+    cfg, cfg_ok = guest_config(host)
+    binds = bind_mounts(cfg) if cfg_ok else []
+    use_vzdump = bool(binds)
+    snap = "rigupd" + datetime.datetime.now().strftime("%Y%m%d%H%M")
+    if use_vzdump:
+        _, _, _, short, vz_words = vzdump_plan(host, cfg, binds)
+        backup_line = "backup: %s" % vz_words
+    else:
+        take, back, drop = snapshot_cmds(host, snap)
+        backup_line = "backup: %s" % " ".join(take)
+        short = False
+    which = ("canvas", "gateway") if host.role in ("gateway", "devtools", "local-model") else ()
+    busy, words = idle_now(hosts, which) if which else (False, "no room depends on this guest directly")
+    success_words = (("remove the vzdump archive" if use_vzdump else " ".join(drop))
+                     + (" (kept: --keep-snapshot)" if args.keep_snapshot else ""))
+    plan = ["memory pressure check (full avg10 <= 5; now %s)" % memory_pressure(),
+            backup_line,
+            "wait for idle, at most %ds (now: %s)" % (args.wait, words),
+            "apt-get update && apt-get -y -o Dpkg::Options::=--force-confold dist-upgrade%s"
+            % (" - restarts: %s" % ", ".join(risky) if risky else ""),
+            "verify: no unit newly failed, every container that ran still runs, %s" % {
+                "gateway": "readiness + a key through Prisma",
+                "devtools": "the canvas API answers, the panel on :8099 answers 200, oh-telegram running",
+                "local-model": "ollama and ollama-floor answer"}.get(host.role, "nothing role-specific"),
+            "on failure: stop, restore the backup, start, verify, rig-notify; on success: %s" % success_words]
+    if args.dry_run:
+        log("   plan:")
+        for i, step in enumerate(plan, 1):
+            log("    %2d. %s" % (i, step))
+        if use_vzdump and short:
+            log("   [!] not enough free space on %s for a safe vzdump - a real run would refuse" % DUMP_STORAGE)
+        log("   --dry-run: nothing was changed")
+        return 0
+    with Lock():
+        pressure = memory_pressure()
+        if pressure is not None and pressure > 5:
+            raise Refuse("host memory pressure full avg10=%.2f > 5 - not now" % pressure)
+        before = host.agent(APT, "health", timeout=120, stream=False)
+        if use_vzdump:
+            archive, mode, holds = vzdump_backup(host, cfg, binds)
+            rootfs_storage = (cfg.get("rootfs") or "local:0").split(":", 1)[0]
+            log("   vzdump (%s mode - downtime: %s) taken: %s - holds %s"
+                % (mode, DOWNTIME_WORDS[mode], archive, holds))
+        else:
+            done = subprocess.run(take, capture_output=True, text=True, timeout=900)
+            if done.returncode:
+                raise Refuse("the snapshot could not be taken, so nothing was changed: %s" % (done.stderr or "").strip()[-300:])
+            log("   snapshot %s taken" % snap)
+        if which:
+            wait_idle(hosts, args, which)
+        try:
+            up = host.agent(APT, "upgrade", timeout=4000)
+            if not up.get("ok"):
+                raise Failed("dist-upgrade: %s" % up.get("error"))
+            log("   %d package(s) changed%s" % (up["changed"], "; reboot required" if up.get("reboot_required") else ""))
+            time.sleep(10)
+            after = host.agent(APT, "health", timeout=120, stream=False)
+            newly = sorted(set(after.get("failed") or []) - set(before.get("failed") or []))
+            if newly:
+                rec = host.agent(APT, "recover", {"units": newly}, timeout=600, stream=False)
+                for u in rec.get("units") or []:
+                    log("   %s failed during the upgrade; after one restart: %s (%s)"
+                        % (u["unit"], "STILL FAILED" if u["still_failed"] else "fine", u["why"][:200]))
+                newly = [u["unit"] for u in rec.get("units") or [] if u["still_failed"]] if rec.get("ok") else newly
+            gone = sorted(set(before.get("running") or []) - set(after.get("running") or []))
+            ok, said = role_health(hosts, host)
+            down = sorted(set(before.get("manual") or []) - set(after.get("running") or []) - set(after.get("manual") or []))
+            if down:
+                log("   stopped by the upgrade and not restarted by design (no restart policy): %s - bring them "
+                    "up yourself (cd /opt/stacks/<app> && docker compose up -d)" % ", ".join(down))
+            log("   health: failed units new %s, containers gone %s, %s" % (newly or "none", gone or "none", said))
+            if newly or gone or not ok:
+                raise Failed("after the upgrade: new failed units %s, containers no longer running %s, %s"
+                             % (newly, gone, said))
+            if args.force_fail == "verify":
+                raise Failed("forced failure (--force-fail verify)")
+        except Failed as exc:
+            backup_label = "the vzdump backup" if use_vzdump else "snapshot %s" % snap
+            log("   [!!] %s - rolling back to %s" % (exc, backup_label))
+            stop = ["pct", "stop", host.ident] if host.kind == "pct" else ["qm", "stop", host.ident]
+            start = ["pct", "start", host.ident] if host.kind == "pct" else ["qm", "start", host.ident]
+            back_cmd = restore_cmd(host, archive, rootfs_storage) if use_vzdump else back
+            for cmd in (stop, back_cmd, start):
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800 if use_vzdump else 900)
+                log("     %s -> %s %s" % (" ".join(cmd), r.returncode, (r.stderr or "").strip()[-160:]))
+            # A guest just started from a snapshot/restore is still booting its services: the first
+            # version of this asked the gateway 20 s after `pct start` and reported a good rollback as
+            # failed.
+            deadline = time.time() + args.boot_wait
+            ok, said = False, "not asked yet"
+            while time.time() < deadline:
+                time.sleep(10)
+                ok, said = role_health(hosts, host)
+                if ok:
+                    break
+            again = host.agent(APT, "status", {"refresh": False}, timeout=400, stream=False)
+            if use_vzdump:
+                restored_cfg, restored_ok = guest_config(host)
+                mismatch = config_diff(cfg, restored_cfg) if restored_ok else ["config unreadable after restore"]
+                if mismatch:
+                    log("   [!] the restored config differs from the original: %s" % "; ".join(mismatch))
+                    ok = False
+                else:
+                    log("   restored config matches the original (net MAC/IP, mp/dev entries, onboot, startup)")
+            history("os", host.label, "-", "%d pkgs" % st["upgradable"], "rolled back: %s" % exc)
+            notify(hosts, args, "rig-update: os upgrade on %s FAILED and was rolled back to %s%s.\n"
+                   "Why: %s\nAfter rollback: %s upgradable again; %s"
+                   % (host.label, backup_label, "" if ok else " - THE ROLLBACK DID NOT VERIFY", str(exc)[:400],
+                      again.get("upgradable"), said))
+            kept_words = ("the vzdump archive is kept for inspection: %s" % archive) if use_vzdump \
+                else ("the snapshot %s is kept for inspection" % snap)
+            log("   rollback %s; %s" % ("verified" if ok else "DID NOT VERIFY", kept_words))
+            return 1
+        if use_vzdump:
+            if not args.keep_snapshot:
+                vzdump_remove(archive)
+                log("   vzdump archive removed: %s" % archive)
+        elif not args.keep_snapshot:
+            subprocess.run(drop, capture_output=True, text=True, timeout=900)
+            # Deleted, not kept: a thin-pool snapshot grows with every block the guest writes afterwards.
+            log("   snapshot %s deleted" % snap)
+        history("os", host.label, "-", "%d pkgs" % st["upgradable"], "ok")
+        notify(hosts, args, "rig-update: os upgrade on %s, %d package(s), verified.%s"
+               % (host.label, st["upgradable"], " Reboot required." if st.get("reboot_required") else ""), urgent=False)
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ main
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="rig-update", description=__doc__.split("\n\n")[0],
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog="\n\n".join(__doc__.split("\n\n")[1:3]))
+    parser.add_argument("--gateway-ct", dest="gateway_id", help="the gateway container (default: rig.conf/hostname)")
+    parser.add_argument("--devtools-ct", dest="devtools_id")
+    parser.add_argument("--local-model-ct", dest="local_model_id")
+    parser.add_argument("--apphost-vm", dest="apphost_id")
+    parser.add_argument("--no-notify", action="store_true", help="print the notification instead of sending it")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def update_parser(name, what):
+        p = sub.add_parser(name, help=what)
+        p.add_argument("--dry-run", action="store_true", help="read-only: print the plan and the state now")
+        p.add_argument("--wait", type=int, default=1800, help="seconds to wait for idle rooms (default 1800)")
+        p.add_argument("--drain", type=int, default=150, help="seconds to let gateway requests drain after that")
+        p.add_argument("--idle", default="canvas,gateway", help="what idle means: canvas,gateway (default)")
+        p.add_argument("--force-fail", choices=["install", "verify"], help="TEST ONLY: fail on purpose to prove the rollback")
+        return p
+
+    p = sub.add_parser("status", help="installed vs latest for every component, and whether rooms are idle")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--no-refresh", action="store_true", help="use the guests' own apt lists, however old")
+    p.add_argument("--notify", action="store_true", help="tell a person about security updates and settled releases")
+    p = update_parser("litellm", "upgrade LiteLLM on the gateway")
+    p.add_argument("version", nargs="?")
+    p.add_argument("--probe-model", default="lane", help="the model a real completion is asked of (default lane)")
+    p.add_argument("--no-llm-verify", action="store_true", help="skip llm-verify (it asks every alias once)")
+    p.add_argument("--drop-local-patches", action="store_true", help="upgrade even though site-packages carry local fixes")
+    p.add_argument("--post-install", action="append", metavar="FILE",
+                   help="a python patch script (on this host) run inside the gateway after the install, before "
+                        "the restart - how a local fix is carried across; repeatable; failure rolls back")
+    p.add_argument("--allow-downgrade", action="store_true")
+    p.add_argument("--reinstall", action="store_true", help="reinstall even at the same version")
+    p.add_argument("--boot-wait", type=int, default=600, help="seconds a boot may take (default 600)")
+    for name in ("canvas", "image"):
+        p = update_parser(name, "move a digest-pinned compose image" if name == "image" else "move agent-canvas's pin")
+        if name == "image":
+            p.add_argument("stack")
+        p.add_argument("tag", nargs="?", help="a tag (default latest) or sha256:<digest>")
+        p.add_argument("--test-copy", action="store_true", help="prove the pin edit + rollback on a copy, touching nothing live")
+    p = update_parser("ollama", "upgrade Ollama on the local model host")
+    p.add_argument("version", nargs="?")
+    p.add_argument("--model", help="the model the verify answer is asked of (default: the watchdog's)")
+    p.add_argument("--no-answer", action="store_true", help="do not load a model to verify (saves host memory)")
+    p.add_argument("--reinstall", action="store_true")
+    p = update_parser("os", "apt dist-upgrade one guest, behind a snapshot (or a vzdump if it has a "
+                            "bind mount and cannot be snapshotted)")
+    p.add_argument("host", help="gateway, devtools, local-model, apphost, or a guest id")
+    p.add_argument("--keep-snapshot", action="store_true",
+                   help="keep the backup after a successful run - a pct/qm snapshot, or the vzdump "
+                        "archive when the guest has a bind mount and cannot be snapshotted")
+    p.add_argument("--boot-wait", type=int, default=300, help="seconds a guest may take to come back after a rollback")
+    args = parser.parse_args(argv)
+    if os.geteuid() != 0:
+        print("rig-update runs as root on the hypervisor (pct/qm)", file=sys.stderr)
+        return 2
+    hosts = resolve_hosts(args)
+    try:
+        if args.command == "status":
+            return cmd_status(args, hosts)
+        if args.command == "litellm":
+            return cmd_litellm(args, hosts)
+        if args.command == "canvas":
+            return cmd_image(args, hosts, "agent-canvas")
+        if args.command == "image":
+            return cmd_image(args, hosts, args.stack)
+        if args.command == "ollama":
+            return cmd_ollama(args, hosts)
+        if args.command == "os":
+            return cmd_os(args, hosts, args.host)
+    except Refuse as exc:
+        log("   refused: %s" % exc)
+        return 3
+    except Failed as exc:
+        log("   [!!] %s (before anything was changed)" % exc)
+        return 1
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

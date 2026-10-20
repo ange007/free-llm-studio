@@ -1,0 +1,117 @@
+#!/bin/bash
+# oh-workspace-skill — render the always-on workspace skill from the actual workspace.
+#
+# The rules live in a template at /usr/local/share/oh-skills/01-workspace.md.tmpl with three substitutions:
+#   {{PROJECTS}}  the table of projects, with each stack read from composer.json / package.json
+#   {{P1}} {{P2}} the two projects used in the examples, so they name code that exists here
+#   {{STACKS}}    one line saying what this workspace is built from, so «no Ruby, no Rails» is not a guess
+#
+# Without this, handing the setup to someone else means handing them a rules file about kontrl and vicus.
+# Idempotent; refreshes the stored skills snapshot, which is what GUI conversations actually read.
+set -u
+
+SCAN=/usr/local/lib/oh-workspace-scan.py
+TMPL=/usr/local/share/oh-skills/01-workspace.md.tmpl
+CONTAINER=${CONTAINER:-agent-canvas}
+FILES="/root/.openhands-canvas/skills/01-workspace.md"
+# The sections the template marks `<!-- on-demand: @rig/<file> | ... -->` are written here, one file each: the rooms' prompt carries a
+# pointer line in their place (on_demand_sections.py, in the canvas patch) and a room opens the file when the trigger happens.
+PROMPTS=/root/.openhands-canvas/prompts
+RIG_TOOLS=/root/canvas-workspace/rig-tools
+
+[ -f "$SCAN" ] || { echo "  [!!] $SCAN is missing"; exit 1; }
+[ -f "$TMPL" ] || { echo "  [!!] the template $TMPL is missing"; exit 1; }
+docker cp "$SCAN" "$CONTAINER:/tmp/oh-workspace-scan.py" >/dev/null 2>&1 || {
+  echo "  [!!] could not place the scanner into $CONTAINER"; exit 1; }
+BLOCK=$(docker exec "$CONTAINER" python3 /tmp/oh-workspace-scan.py 2>/dev/null)
+[ -n "$BLOCK" ] || { echo "  [!!] the scanner returned nothing"; exit 1; }
+
+BLOCK="$BLOCK" TMPL="$TMPL" FILES="$FILES" PROMPTS="$PROMPTS" RIG_TOOLS="$RIG_TOOLS" python3 - <<'PY'
+import io, os, re
+
+block = os.environ["BLOCK"]
+tmpl = io.open(os.environ["TMPL"], encoding="utf-8").read()
+
+rows = []
+for ln in block.splitlines():
+    if not ln.strip().startswith("/"):
+        continue
+    parts = ln.split(None, 1)
+    rows.append((parts[0], parts[1].strip() if len(parts) > 1 else ""))
+
+# What counts as an application: a framework was detected, and it sits at the top of the workspace.
+# A component or a package is real code, but naming one in «rg … <project>/app» teaches the wrong shape.
+FRAMEWORKS = ("Laravel", "Next", "Nuxt", "React", "Svelte")
+def is_app(path, stack):
+    return path.count("/") == 2 and any(f in stack for f in FRAMEWORKS)
+
+apps = [(p, s) for p, s in rows if is_app(p, s)]
+if not apps:                       # no framework anywhere: fall back to top-level dirs with any stack
+    apps = [(p, s) for p, s in rows if p.count("/") == 2 and s != "stack not identified"]
+if not apps:
+    apps = rows[:2]
+
+names = [p.rsplit("/", 1)[-1] for p, _ in apps]
+p1 = names[0] if names else "a project"
+p2 = names[1] if len(names) > 1 else p1
+e2e = ", ".join(n for n, (_, s) in zip(names, apps) if "Playwright" in s) or "no project yet"
+
+# The stack line describes the applications, not every package lying around, and only in terms
+# a rule can act on: frameworks, languages, build tools.
+KEEP = ("Laravel", "PHP", "Vue", "React", "Svelte", "Next", "Nuxt", "TypeScript", "Vite",
+        "Webpack", "Playwright", "Passport", "Pennant", "Livewire", "Filament",
+        "Python", "Go", "Rust", "Ruby", "Java")
+seen = []
+for _, s in apps:
+    for part in s.split(","):
+        part = part.strip()
+        if any(part.startswith(k) for k in KEEP) and part not in seen:
+            seen.append(part)
+named = ", ".join(seen) if seen else "stack not identified"
+absent = [l for l in ("Ruby", "Go", "Rust", "Java") if l.lower() not in " ".join(seen).lower()]
+stack_line = "Here: %s%s." % (named, (" — and nothing from %s" % ", ".join(absent[:3])) if absent else "")
+
+out = (tmpl.replace("{{PROJECTS}}", block.rstrip())
+           .replace("{{STACKS}}", stack_line)
+           .replace("{{E2E}}", e2e)
+           .replace("{{P1}}", p1)
+           .replace("{{P2}}", p2))
+
+for path in os.environ["FILES"].split():
+    old = io.open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    if old == out:
+        print("  [ok] no changes: %s" % path)
+        continue
+    if old:
+        io.open(path + ".bak-wsgen", "w", encoding="utf-8").write(old)
+    io.open(path, "w", encoding="utf-8").write(out)
+    print("  [->] %s (%d -> %d B)" % (path, len(old), len(out)))
+
+# The skill file keeps the whole text; the canvas patch sends the marked sections as pointers while their file exists. So write
+# the files first-class: same bytes every run, readable by the container's user (the skills directory's owner).
+import sys
+sys.path.insert(0, os.environ["RIG_TOOLS"])
+try:
+    import on_demand_sections
+except ImportError:
+    on_demand_sections = None
+    print("  [!!] on_demand_sections.py is not in %s - sections stay inline" % os.environ["RIG_TOOLS"])
+for name, text in (on_demand_sections.extract(out).items() if on_demand_sections else ()):
+    target = os.path.join(os.environ["PROMPTS"], name)
+    old = io.open(target, encoding="utf-8").read() if os.path.exists(target) else ""
+    if old == text:
+        print("  [ok] no changes: %s" % target)
+        continue
+    os.makedirs(os.environ["PROMPTS"], exist_ok=True)
+    owner = os.stat(os.path.dirname(os.environ["PROMPTS"]) or "/")
+    io.open(target + ".tmp", "w", encoding="utf-8").write(text)
+    os.chmod(target + ".tmp", 0o644)
+    for path in (os.environ["PROMPTS"], target + ".tmp"):
+        os.chown(path, owner.st_uid, owner.st_gid)
+    os.replace(target + ".tmp", target)
+    print("  [->] %s (%d -> %d B)" % (target, len(old), len(text)))
+print("  examples: %s, %s | e2e: %s" % (p1, p2, e2e))
+print("  stack: %s" % stack_line)
+PY
+
+[ -x /usr/local/lib/oh-skills-snapshot-patch.py ] && python3 /usr/local/lib/oh-skills-snapshot-patch.py

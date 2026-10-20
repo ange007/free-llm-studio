@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""One picture of the whole rig: containers, timers and orphaned scripts across every machine.
+
+Assembling this by hand is what made today expensive. The mirror handed out a five-day-old `sk-run` because
+nothing showed that the file two collectors disagreed about had two homes; a duplicate `model-watch` sat on
+the LiteLLM host with no timer behind it; seven timers existed that the backup had never heard of. Each was
+findable, none was visible.
+
+Runs from the hypervisor because that is the only place that reaches all three: containers over `pct exec`,
+the virtual machine over its guest agent. When the guest agent is not answering — it dies under heavy disk
+work — that host is reported as unreachable rather than silently omitted, since an inventory with a missing
+machine is worse than none.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import rigguests  # noqa: E402
+
+DEVTOOLS, GATEWAY, APPHOST = rigguests.guest("devtools"), rigguests.guest("gateway"), rigguests.guest("apphost")
+HOSTS = [
+    ("LXC %s devtools" % DEVTOOLS, ["pct", "exec", DEVTOOLS, "--", "python3", "/usr/local/bin/rig-inventory-local"]),
+    ("LXC %s gateway" % GATEWAY, ["pct", "exec", GATEWAY, "--", "python3", "/usr/local/bin/rig-inventory-local"]),
+    ("VM %s docker" % APPHOST, ["qm", "guest", "exec", APPHOST, "--timeout", "120", "--",
+                       "/usr/bin/python3", "/usr/local/bin/rig-inventory-local"]),
+]
+
+
+def collect(cmd):
+    """The host's JSON, unwrapped from whatever transport carried it."""
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+    except subprocess.SubprocessError as exc:
+        return None, str(exc)[:120]
+    raw = (done.stdout or "").strip()
+    if not raw:
+        return None, (done.stderr or "порожня відповідь").strip()[:120]
+    # `qm guest exec` wraps the payload in its own envelope
+    if raw.startswith("{") and '"out-data"' in raw:
+        try:
+            raw = json.loads(raw).get("out-data", "")
+        except ValueError:
+            return None, "не розібрав відповідь гість-агента"
+    try:
+        return json.loads(raw), ""
+    except ValueError:
+        return None, raw[:120]
+
+
+def report(name, data, args):
+    print("\n=== %s (%s)" % (name, data.get("host", "?")))
+
+    running = [c for c in data["containers"] if c["status"].startswith("Up")]
+    stopped = [c for c in data["containers"] if not c["status"].startswith("Up")]
+    print("  контейнери: %d працюють, %d зупинені" % (len(running), len(stopped)))
+    for c in stopped:
+        print("      ⏹ %-24s %s" % (c["name"], c["status"]))
+    if args.all:
+        for c in running:
+            print("      ▶ %-24s %s" % (c["name"], c["status"]))
+
+    ours = [t for t in data["timers"] if not t["timer"].startswith(
+        ("apt-", "dpkg-", "logrotate", "man-db", "e2scrub", "fstrim", "systemd-", "wtmpdb"))]
+    failed = [t for t in ours if t["result"] not in ("success", "")]
+    print("  таймери: %d наших, %d системних" % (len(ours), len(data["timers"]) - len(ours)))
+    for t in failed:
+        print("      ❌ %-28s result=%s exit=%s" % (t["timer"], t["result"], t["exit"]))
+    if args.all:
+        for t in ours:
+            print("      ⏱ %-28s %s" % (t["timer"], t["last"][:22]))
+
+    scripts = data["scripts"]
+    print("  скрипти: %d робочих, %d робочих копій (.bak)" % (scripts["count"], scripts["backups"]))
+    if scripts["unreferenced"]:
+        print("      на них ніщо не посилається — можливо, мертві:")
+        for name_ in scripts["unreferenced"]:
+            print("        · %s" % name_)
+
+
+def from_shared():
+    """The app host's own copy, read through the container that mounts the shared tree."""
+    path = "/mnt/mega/free-llm/devtools-stacks"
+    listing = subprocess.run(["pct", "exec", DEVTOOLS, "--", "sh", "-c",
+                              "ls -t %s/inventory-*.json 2>/dev/null | head -1" % path],
+                             capture_output=True, text=True, timeout=60, check=False)
+    target = (listing.stdout or "").strip()
+    if not target:
+        return None, "записаного інвентарю немає"
+    age = subprocess.run(["pct", "exec", DEVTOOLS, "--", "sh", "-c",
+                          "date -r %s '+%%Y-%%m-%%d %%H:%%M'" % target],
+                         capture_output=True, text=True, timeout=60, check=False)
+    body = subprocess.run(["pct", "exec", DEVTOOLS, "--", "cat", target],
+                          capture_output=True, text=True, timeout=60, check=False)
+    try:
+        return json.loads(body.stdout), "записано %s" % (age.stdout or "").strip()
+    except ValueError:
+        return None, "файл не розібрався"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Інвентар стенду: контейнери, таймери, скрипти")
+    parser.add_argument("--all", action="store_true", help="показувати і те, що працює нормально")
+    parser.add_argument("--json", action="store_true", help="сирі дані замість звіту")
+    args = parser.parse_args()
+
+    everything = {}
+    for name, cmd in HOSTS:
+        data, err = collect(cmd)
+        if data is None and name.startswith("VM "):
+            data, err2 = from_shared()
+            if data is not None:
+                print("\n(гість-агент %s мовчить — беру записаний інвентар, %s)" % (APPHOST, err2))
+        if data is None:
+            print("\n=== %s — НЕДОСЯЖНИЙ: %s" % (name, err))
+            continue
+        everything[name] = data
+        if not args.json:
+            report(name, data, args)
+
+    if args.json:
+        print(json.dumps(everything, ensure_ascii=False, indent=1))
+
+
+main()

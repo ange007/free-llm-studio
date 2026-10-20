@@ -1,0 +1,17 @@
+[Unit]
+Description=Hourly cleanup of what finished work leaves on this host: merged/deleted/abandoned .worktrees directories (docs/TASKS/done/rig-bridge-2026-09-28-...) and idle test slots
+# The trees live under the NFS-mounted project tree; without it this run finds nothing to scan and
+# a canvas read for a real room's state would be meaningless too.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Test slots first, and `-` so neither a failure here nor the tree sweep's exit code (1 when the NFS is not
+# mounted) stops the other: a full root disk takes the canvas down for every room, whatever happened to NFS.
+# Slots a run holds are never removed (rig-test-env gc, slotenv.gc).
+ExecStartPre=-/usr/local/bin/rig-test-env gc
+ExecStart=/usr/local/bin/rig-worktree-gc --apply
+# A removal over NFS can take minutes (a2553a3: measured up to ten); a whole run scanning dozens of
+# directories gets a generous ceiling rather than being cut off mid-sweep.
+TimeoutStartSec=1800

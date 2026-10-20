@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""baked-files - which files of a compose stack are COPIED into its image, and does the running container still hold the
+file the stack directory holds.
+
+A file bind-mounted into a container is the host file: edit it, restart, done. A file `COPY`'d into the image by the
+stack's Dockerfile (or `dockerfile_inline`) is a snapshot taken at build time. `/opt/stacks/serverkit-mcp/server.py` was updated
+on 2026-10-11 and matched the repo, but the container ran the 10-04 copy for a day: `docker compose restart` and `up -d` do not
+rebuild, and nothing compared the two. This tool is that comparison, and the one fix (`up -d --build <service>`).
+
+    baked-files list  [--stacks /opt/stacks] [--stack NAME]      what is baked / bind-covered / bound, per service (json)
+    baked-files check [--stacks /opt/stacks] [--stack NAME]      md5 of the context file vs the running container's; exit 1 on a difference
+    baked-files sync  [--stacks /opt/stacks] [--stack NAME]      rebuild only the services whose baked file differs, then verify; exit 2 if still wrong
+
+States per baked file: match, differ_in_container, missing_in_container, not_running.
+
+The classifier (`classify_service`) is pure: it takes a compose service (as `docker compose config --format json` prints it, or as
+the raw compose file has it) and the Dockerfile text, never a docker daemon, so it is tested without one.
+"""
+import argparse
+import glob
+import hashlib
+import json
+import os
+import posixpath
+import re
+import shlex
+import subprocess
+import sys
+
+QUIESCE = "/usr/local/bin/goal-watch-quiesce"
+
+
+# ---- Dockerfile ----------------------------------------------------------------------------
+
+def _logical_lines(text):
+    """Dockerfile instructions with `\\` continuations joined and comments dropped."""
+    out, cur = [], ""
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not cur and (not line.strip() or line.lstrip().startswith("#")):
+            continue
+        if cur and line.lstrip().startswith("#"):
+            continue
+        if line.endswith("\\"):
+            cur += line[:-1] + " "
+            continue
+        out.append((cur + line).strip())
+        cur = ""
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def parse_dockerfile(text):
+    """-> list of stages: {name, index, base, copies: [{srcs, dest, from_, workdir}]} in file order. A `COPY --from=<x>` has `from_` set
+    to `x`; a plain COPY/ADD (context files) has `from_` None. Heredoc COPYs and ADD <url> carry no context file and are skipped."""
+    stages = []
+    for line in _logical_lines(text):
+        word, _, rest = line.partition(" ")
+        word = word.upper()
+        rest = rest.strip()
+        if word == "FROM":
+            parts = rest.split()
+            parts = [p for p in parts if not p.startswith("--")]
+            name = parts[2] if len(parts) >= 3 and parts[1].lower() == "as" else None
+            stages.append({"name": name, "index": len(stages), "base": parts[0] if parts else "", "copies": [], "workdir": "/"})
+        elif not stages:
+            continue
+        elif word == "WORKDIR":
+            wd = rest.strip().strip('"')
+            st = stages[-1]
+            st["workdir"] = wd if wd.startswith("/") else posixpath.normpath(posixpath.join(st["workdir"], wd))
+        elif word in ("COPY", "ADD"):
+            if "<<" in rest:
+                continue
+            from_ = None
+            args = rest
+            flags = []
+            while args.startswith("--"):
+                flag, _, args = args.partition(" ")
+                args = args.strip()
+                flags.append(flag)
+            for flag in flags:
+                if flag.startswith("--from="):
+                    from_ = flag[len("--from="):]
+            if args.startswith("["):
+                try:
+                    items = json.loads(args)
+                except ValueError:
+                    continue
+            else:
+                items = shlex.split(args)
+            if len(items) < 2:
+                continue
+            srcs, dest = items[:-1], items[-1]
+            if from_ is None and any(re.match(r"^[a-z][a-z0-9+.-]*://", s) for s in srcs):
+                continue
+            st = stages[-1]
+            dest_abs = dest if dest.startswith("/") else posixpath.join(st["workdir"], dest)
+            st["copies"].append({"srcs": srcs, "dest": dest_abs, "dest_is_dir": _dest_is_dir(srcs, dest), "from_": from_})
+    return stages
+
+
+def _dest_is_dir(srcs, dest):
+    return dest in (".", "..") or dest.endswith("/") or len(srcs) > 1 or any(c in s for s in srcs for c in "*?[")
+
+
+def _stage_ref(stages, ref):
+    """The stage a `--from=` / `--target` names (by name, or by index); None for an image or an unknown name."""
+    for st in stages:
+        if st["name"] is not None and st["name"].lower() == ref.lower():
+            return st
+    if ref.isdigit() and int(ref) < len(stages):
+        return stages[int(ref)]
+    return None
+
+
+# ---- the context ---------------------------------------------------------------------------
+
+def _context_files(context, src):
+    """Context-relative files a COPY source names: a file, a directory (recursively) or a glob."""
+    src = src.lstrip("/") if src not in (".", "./") else "."
+    base = os.path.join(context, src)
+    hits = sorted(glob.glob(base)) if any(c in src for c in "*?[") else ([base] if os.path.exists(base) else [])
+    out = []
+    for hit in hits:
+        if os.path.isdir(hit):
+            for root, _dirs, files in os.walk(hit):
+                for f in sorted(files):
+                    out.append(os.path.relpath(os.path.join(root, f), context).replace(os.sep, "/"))
+        else:
+            out.append(os.path.relpath(hit, context).replace(os.sep, "/"))
+    return out
+
+
+def _place(context, copy):
+    """[(context-relative file, absolute path in the stage)] for one context COPY."""
+    placed = []
+    for src in copy["srcs"]:
+        s = src.lstrip("/") if src not in (".", "./") else "."
+        base = os.path.join(context, s)
+        is_dir = os.path.isdir(base)
+        for rel in _context_files(context, src):
+            if is_dir:
+                tail = posixpath.relpath(rel, posixpath.normpath(s)) if s != "." else rel
+                dest = posixpath.join(copy["dest"], tail)
+            elif copy["dest_is_dir"]:
+                dest = posixpath.join(copy["dest"], posixpath.basename(rel))
+            else:
+                dest = copy["dest"]
+            placed.append((rel, posixpath.normpath(dest)))
+    return placed
+
+
+def baked_files(stages, context, target=None):
+    """[(context-relative file, absolute path in the final image, via)] - every context file that ends up in the FINAL stage (or
+    `target`), straight (`via` None) or through a multi-stage `COPY --from=<stage>` (`via` the stage)."""
+    if not stages:
+        return []
+    final = _stage_ref(stages, target) if target else None
+    final = final or stages[-1]
+
+    def of_stage(stage, depth=0):
+        got = []
+        for copy in stage["copies"]:
+            if copy["from_"] is None:
+                got += [(rel, dest, None) for rel, dest in _place(context, copy)]
+                continue
+            origin = _stage_ref(stages, copy["from_"])
+            if origin is None or origin is stage or depth > 8:
+                continue                                    # from another image: no file of this repo
+            for rel, dest, _via in of_stage(origin, depth + 1):
+                for src in copy["srcs"]:
+                    p = posixpath.normpath(src if src.startswith("/") else posixpath.join(origin["workdir"], src))
+                    if dest == p or dest.startswith(p.rstrip("/") + "/"):
+                        tail = dest[len(p):].lstrip("/")
+                        if copy["dest_is_dir"]:
+                            final_path = posixpath.join(copy["dest"], posixpath.basename(p), tail) if tail else posixpath.join(copy["dest"], posixpath.basename(p))
+                        else:
+                            final_path = posixpath.join(copy["dest"], tail) if tail else copy["dest"]
+                        got.append((rel, posixpath.normpath(final_path), origin["name"] or str(origin["index"])))
+        return got
+    return of_stage(final)
+
+
+# ---- a compose service ---------------------------------------------------------------------
+
+def _mounts(service):
+    """[(type, source, target, read_only)] from a service's `volumes`, long or short form."""
+    out = []
+    for v in service.get("volumes") or []:
+        if isinstance(v, dict):
+            out.append((v.get("type", "volume"), v.get("source", ""), v.get("target", ""), bool(v.get("read_only"))))
+            continue
+        parts = str(v).split(":")
+        if len(parts) == 1:
+            out.append(("volume", "", parts[0], False))
+            continue
+        src, target = parts[0], parts[1]
+        mode = parts[2] if len(parts) > 2 else ""
+        kind = "bind" if src.startswith(("/", ".", "~")) else "volume"
+        out.append((kind, src, target, "ro" in mode.split(",")))
+    return out
+
+
+def _covered(dest, mounts):
+    """The mount that hides `dest` (the same path, or a parent directory) - what actually runs there is not the image's file."""
+    for kind, source, target, _ro in mounts:
+        t = target.rstrip("/")
+        if t and (dest == t or dest.startswith(t + "/")):
+            return {"type": kind, "source": source, "target": target}
+    return None
+
+
+def classify_service(name, service, compose_dir, read_dockerfile):
+    """One compose service -> {"service", "built", "baked": [...], "shadowed": [...], "binds": [...]}.
+
+    baked    context file COPY'd into the image and NOT hidden by a mount - the running file is the image's snapshot
+    shadowed context file COPY'd into the image but a mount covers the path - a restart is enough
+    binds    every bind mount (source -> target): these reach the container by path, nothing to rebuild
+    `read_dockerfile(path)` returns the text of a Dockerfile (the path is the one the compose build names)."""
+    build = service.get("build")
+    mounts = _mounts(service)
+    binds = [{"source": s, "target": t, "read_only": ro} for kind, s, t, ro in mounts if kind == "bind"]
+    result = {"service": name, "built": bool(build), "baked": [], "shadowed": [], "binds": binds}
+    if not build:
+        return result
+    if isinstance(build, str):
+        build = {"context": build}
+    context = build.get("context", ".")
+    context = context if os.path.isabs(context) else os.path.normpath(os.path.join(compose_dir, context))
+    if build.get("dockerfile_inline"):
+        text = build["dockerfile_inline"]
+    else:
+        df = build.get("dockerfile", "Dockerfile")
+        text = read_dockerfile(df if os.path.isabs(df) else os.path.normpath(os.path.join(context, df)))
+    if text is None:
+        result["error"] = "Dockerfile not readable"
+        return result
+    for rel, dest, via in baked_files(parse_dockerfile(text), context, build.get("target")):
+        row = {"file": rel, "container_path": dest, "context": context}
+        if via:
+            row["via_stage"] = via
+        mount = _covered(dest, mounts)
+        if mount:
+            row["covered_by"] = mount
+            result["shadowed"].append(row)
+        else:
+            result["baked"].append(row)
+    return result
+
+
+def classify_compose(compose, compose_dir, read_dockerfile):
+    """A whole compose document (`services:` mapping) -> list of classify_service results."""
+    return [classify_service(n, s or {}, compose_dir, read_dockerfile) for n, s in sorted((compose.get("services") or {}).items())]
+
+
+# ---- on a host -----------------------------------------------------------------------------
+
+def md5_file(path):
+    h = hashlib.md5()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def _run(cmd, cwd=None, timeout=60):
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+
+
+def stack_dirs(root, only=None):
+    dirs = []
+    for d in sorted(glob.glob(os.path.join(root, "*"))):
+        if only and os.path.basename(d) != only:
+            continue
+        if any(os.path.isfile(os.path.join(d, n)) for n in ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")):
+            dirs.append(d)
+    return dirs
+
+
+def stack_services(stack_dir):
+    """Classify every service of a stack from `docker compose config` (env and extends resolved by compose itself)."""
+    r = _run(["docker", "compose", "config", "--format", "json"], cwd=stack_dir)
+    if r.returncode != 0:
+        return None, (r.stderr or "").strip()[-300:]
+    return classify_compose(json.loads(r.stdout), stack_dir, _read), None
+
+
+def container_md5(stack_dir, service, path):
+    """('running'|'not_running', md5 or None) of `path` inside the stack's running container for `service`."""
+    r = _run(["docker", "compose", "ps", "-q", service], cwd=stack_dir)
+    cid = (r.stdout or "").strip().splitlines()[:1]
+    if r.returncode != 0 or not cid:
+        return "not_running", None
+    r = _run(["docker", "exec", cid[0], "md5sum", path])
+    if r.returncode != 0 or not r.stdout.strip():
+        return "running", None
+    return "running", r.stdout.split()[0]
+
+
+def check_stack(stack_dir):
+    """[{stack, service, file, container_path, repo_md5, container_md5, state}] for every baked file of a stack."""
+    services, error = stack_services(stack_dir)
+    stack = os.path.basename(stack_dir)
+    if services is None:
+        return [{"stack": stack, "state": "unreadable", "error": error}]
+    rows = []
+    for svc in services:
+        for b in svc["baked"]:
+            ctx_md5 = md5_file(os.path.join(b["context"], b["file"]))
+            running, live = container_md5(stack_dir, svc["service"], b["container_path"])
+            state = "not_running" if running == "not_running" else "missing_in_container" if live is None else "match" if live == ctx_md5 else "differ_in_container"
+            rows.append({"stack": stack, "service": svc["service"], "file": b["file"], "container_path": b["container_path"],
+                         "context_md5": ctx_md5, "container_md5": live, "state": state})
+    return rows
+
+
+def sync_stack(stack_dir, log=print):
+    """Rebuild each service whose baked file differs (`up -d --build <service>`, never restart), then verify. -> (rows, failures)"""
+    stack = os.path.basename(stack_dir)
+    rows = check_stack(stack_dir)
+    stale = sorted({r["service"] for r in rows if r["state"] in ("differ_in_container", "missing_in_container")})
+    for service in stale:
+        cmd = ["docker", "compose", "up", "-d", "--build", service]
+        if stack == "oh-telegram" and os.path.isfile(QUIESCE):
+            cmd = [QUIESCE, "run", "--"] + cmd
+        log("%s/%s: a baked file differs in the container - rebuilding" % (stack, service))
+        r = _run(cmd, cwd=stack_dir, timeout=1800)
+        if r.returncode != 0:
+            log("%s/%s: build FAILED: %s" % (stack, service, (r.stderr or "").strip()[-300:]))
+    after = check_stack(stack_dir) if stale else rows
+    failures = [r for r in after if r["state"] in ("differ_in_container", "missing_in_container", "unreadable")]
+    return after, failures
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("command", choices=("list", "check", "sync"))
+    p.add_argument("--stacks", default="/opt/stacks")
+    p.add_argument("--stack")
+    a = p.parse_args(argv)
+    dirs = stack_dirs(a.stacks, a.stack)
+    if a.command == "list":
+        out = []
+        for d in dirs:
+            services, error = stack_services(d)
+            out.append({"stack": os.path.basename(d), "services": services, "error": error})
+        print(json.dumps(out, indent=1))
+        return 0
+    rows, failures = [], []
+    for d in dirs:
+        if a.command == "check":
+            got = check_stack(d)
+            rows += got
+            failures += [r for r in got if r["state"] in ("differ_in_container", "missing_in_container", "unreadable")]
+        else:
+            got, bad = sync_stack(d, log=lambda m: print(m, file=sys.stderr))
+            rows += got
+            failures += bad
+    print(json.dumps(rows, indent=1))
+    if failures:
+        for r in failures:
+            print("BAKED FILE STILL WRONG: %s/%s %s (%s)" % (r.get("stack"), r.get("service", "-"), r.get("container_path", "-"), r["state"]), file=sys.stderr)
+        return 2 if a.command == "sync" else 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

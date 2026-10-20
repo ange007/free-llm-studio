@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""List (and, only with --apply, remove) the empty `git init` skeletons left under `.worktrees/`.
+
+rig-bridge-2026-09-30-a-released-worktree-comes-back-as-an-empty-git-init. When a conversation is
+started or resumed with a working directory that no longer exists, the agent server makes the directory
+and runs `git init` in it (`openhands/agent_server/event_service.py`,
+`_ensure_workspace_is_git_repo`). For a room whose tree was released that leaves
+`.worktrees/<cid>/<project>/.git/` as a bare repository on `master`: HEAD, config, hooks, empty
+`objects/` and `refs/`, no files. Measured 2026-09-30 on 8d7a5ef7/vicus (11:37) and 55e3c847/pie-js
+(08:01). A tree like that fails `sk-run` ("DENIED: worktree ...") and makes a reader see `master`.
+
+A directory is listed only when ALL of these hold, so nothing with work in it is ever a candidate:
+  - `<root>/.worktrees/<cid>/<leaf>` is a real directory and `<leaf>/.git` is a real directory (a
+    linked worktree has a `.git` FILE);
+  - no canonical repository's `git worktree list` names the path;
+  - `.git` holds no object, no ref, no packed-refs, no index, no reflog entry, and HEAD is a
+    `ref: refs/heads/...` line;
+  - the only other entry in `<leaf>` is a `node_modules` symlink (or nothing);
+  - `_merge-*` and `_cfapply-*` scratch trees are never looked at.
+
+Default is a dry run: it prints what it would remove. `--apply` removes exactly the listed things
+(the `.git` directory, the `node_modules` symlink, the then-empty leaf, the then-empty `<cid>`
+directory) after re-checking each one; a branch is never touched and `git worktree prune` is never run.
+"""
+import argparse
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+DEFAULT_ROOT = "/opt/data/cloud/mega/Domains" if os.path.isdir("/opt/data/cloud/mega/Domains") else "/mnt/mega"
+SCRATCH_PREFIXES = ("_merge-", "_cfapply-")
+SKIP_WALK = {"node_modules", "vendor", ".worktrees"}
+
+
+def repos(root, max_depth=3):
+    """Canonical repositories under `root` (`.git` a directory), found by a bounded walk."""
+    found = []
+
+    def walk(path, depth):
+        try:
+            names = os.listdir(path)
+        except OSError:
+            return
+        if ".git" in names and os.path.isdir(os.path.join(path, ".git")) and not os.path.islink(os.path.join(path, ".git")):
+            found.append(path)
+            return
+        if depth >= max_depth:
+            return
+        for name in sorted(names):
+            if name.startswith(".") or name in SKIP_WALK:
+                continue
+            sub = os.path.join(path, name)
+            if os.path.isdir(sub) and not os.path.islink(sub):
+                walk(sub, depth + 1)
+
+    walk(root, 0)
+    return found
+
+
+def key_of(path):
+    """The part of a worktree path that is the same in every view of the tree: `<cid>/<leaf>`."""
+    text = str(path).replace("\\", "/")
+    marker = "/.worktrees/"
+    return text.split(marker, 1)[1].rstrip("/") if marker in text else ""
+
+
+def registered_keys(canonical):
+    known = set()
+    for repo in canonical:
+        got = subprocess.run(["git", "-C", repo, "worktree", "list", "--porcelain"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        if got.returncode != 0:
+            continue
+        for line in got.stdout.splitlines():
+            if line.startswith("worktree "):
+                k = key_of(line[len("worktree "):])
+                if k:
+                    known.add(k)
+    return known
+
+
+def files_under(path):
+    for _dir, _dirs, names in os.walk(path):
+        for name in names:
+            return True
+    return False
+
+
+def skeleton_problem(leaf_path):
+    """None when `leaf_path` is a pure `git init` skeleton, else the reason it is not one."""
+    git = os.path.join(leaf_path, ".git")
+    if os.path.islink(leaf_path) or not os.path.isdir(leaf_path):
+        return "not a real directory"
+    if os.path.islink(git) or not os.path.isdir(git):
+        return ".git is not a directory (a linked worktree, or nothing)"
+    for name in os.listdir(leaf_path):
+        if name == ".git":
+            continue
+        if name == "node_modules" and os.path.islink(os.path.join(leaf_path, name)):
+            continue
+        return "holds %s" % name
+    for name in ("packed-refs", "index"):
+        if os.path.exists(os.path.join(git, name)):
+            return ".git/%s exists" % name
+    for sub in ("objects", "refs", "logs"):
+        if files_under(os.path.join(git, sub)):
+            return ".git/%s holds files" % sub
+    try:
+        with open(os.path.join(git, "HEAD"), encoding="utf-8") as fh:
+            head = fh.read().strip()
+    except OSError:
+        return ".git/HEAD unreadable"
+    if not head.startswith("ref: refs/heads/"):
+        return "HEAD is %r, not a branch ref" % head[:40]
+    return None
+
+
+def scan(root):
+    wt = os.path.join(root, ".worktrees")
+    known = registered_keys(repos(root))
+    found, skipped = [], []
+    if not os.path.isdir(wt):
+        return found, skipped
+    for cid in sorted(os.listdir(wt)):
+        if cid.startswith(SCRATCH_PREFIXES):
+            continue
+        cid_path = os.path.join(wt, cid)
+        if not os.path.isdir(cid_path) or os.path.islink(cid_path):
+            continue
+        for leaf in sorted(os.listdir(cid_path)):
+            path = os.path.join(cid_path, leaf)
+            if not os.path.isdir(path):
+                continue
+            if "%s/%s" % (cid, leaf) in known:
+                continue
+            why = skeleton_problem(path)
+            if why:
+                if os.path.isdir(os.path.join(path, ".git")) and not os.path.islink(os.path.join(path, ".git")):
+                    skipped.append({"path": path, "why": why})
+                continue
+            st = os.stat(os.path.join(path, ".git", "HEAD"))
+            found.append({
+                "path": path, "cid": cid, "leaf": leaf, "uid": st.st_uid,
+                "created": datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ"),
+                "node_modules_symlink": os.path.islink(os.path.join(path, "node_modules")),
+            })
+    return found, skipped
+
+
+def remove(item):
+    """Remove one listed skeleton, re-checked first. Returns (ok, note)."""
+    path = item["path"]
+    why = skeleton_problem(path)
+    if why:
+        return False, "no longer a skeleton: %s" % why
+    try:
+        shutil.rmtree(os.path.join(path, ".git"))
+        nm = os.path.join(path, "node_modules")
+        if os.path.islink(nm):
+            os.unlink(nm)
+        os.rmdir(path)
+        try:
+            os.rmdir(os.path.dirname(path))
+        except OSError:
+            pass                                                   # other projects of the room live there
+    except OSError as e:
+        return False, str(e)[:160]
+    return True, "removed"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--root", default=os.environ.get("PROJECTS_ROOT", DEFAULT_ROOT))
+    ap.add_argument("--apply", action="store_true", help="remove the listed skeletons (default: list only)")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    found, skipped = scan(args.root)
+    results = []
+    for item in found:
+        if args.apply:
+            ok, note = remove(item)
+            item = dict(item, removed=ok, note=note)
+        results.append(item)
+    if args.json:
+        print(json.dumps({"root": args.root, "apply": args.apply, "skeletons": results, "not_skeletons": skipped}, indent=2))
+    else:
+        print("%s under %s/.worktrees: %d skeleton(s)" % ("APPLY" if args.apply else "DRY RUN", args.root, len(results)))
+        for r in results:
+            extra = ("  -> %s" % r["note"]) if args.apply else ""
+            print("  SKELETON %s  uid=%s  created=%s  node_modules=%s%s"
+                  % (r["path"], r["uid"], r["created"], "symlink" if r["node_modules_symlink"] else "-", extra))
+        for s in skipped:
+            print("  left alone (a .git directory, not a skeleton) %s: %s" % (s["path"], s["why"]))
+        if results and not args.apply:
+            print("nothing was changed; re-run with --apply to remove the SKELETON lines above")
+    return 1 if args.apply and any(not r.get("removed") for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

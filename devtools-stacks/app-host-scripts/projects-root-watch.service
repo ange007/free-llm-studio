@@ -1,0 +1,10 @@
+[Unit]
+Description=Check that every project directory is still in place (and the optional sync status)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/projects-root-watch --quiet
+# exit 1 means "something is wrong, and it has been told": the notice is the alert, not a failed unit
+SuccessExitStatus=1
+Nice=10
+IOSchedulingClass=idle

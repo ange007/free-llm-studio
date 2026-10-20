@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Build a publishable copy of the kit, and refuse to finish if it still contains something private.
+
+Publishing has no undo. A key that reaches a public repository is burned even if the commit is deleted a
+minute later, and a home network's layout cannot be recalled at all. Copying the directory by hand once is
+therefore the wrong shape: it depends on remembering, every time, the same five exclusions.
+
+So the export is a command, and the scan is a gate rather than a warning — if anything looks like a
+credential the run fails and says what and where. The check is the same one used to decide what was safe in
+the first place, which is the point: the decision and the enforcement cannot drift apart.
+
+Addresses become placeholders because every script already reads them from `/etc/rig.conf`; publishing the
+real ones would leak the layout of a network without making anything easier to reproduce.
+
+    kit-export                    # у /tmp/kit-public
+    kit-export /шлях/куди         # або туди, куди скажеш
+"""
+import os
+import re
+import shutil
+import sys
+
+SRC = os.environ.get("KIT_SRC", "/mnt/mega/free-llm")
+OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/kit-public"
+
+# Never copied. `.debris` is MEGA's own version history — dozens of stale copies of the same documents,
+# which is both noise and the largest single source of leaked addresses.
+DROP_DIRS = {".debris", "plans", "__pycache__", ".git"}
+DROP_PATHS = {"keys.md", "devtools-stacks/oh-telegram/data"}
+DROP_SUFFIX = ("~",)
+
+# What a reader should see instead. Patterns and not a list of this rig's own addresses and chat ids: the list would
+# itself be a file holding them, and a rig whose layout differs would publish the ones missing from it. A LAN address
+# keeps its last octet (so two hosts stay two hosts in the text) under the placeholder network; a chat id becomes the
+# placeholder FORBIDDEN lets through.
+REWRITES = [
+    (re.compile(r"\b192\.168\.\d{1,3}\.(\d{1,3})\b"), r"10.0.0.\1"),
+    (re.compile(r"-100(?!1234567890)\d{9,}"), "-1001234567890"),
+]
+
+FORBIDDEN = [
+    ("ключ API", re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}"
+                            r"|nvapi-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{20,})")),
+    ("адреса мережі", re.compile(r"\b192\.168\.\d{1,3}\.\d{1,3}\b")),
+    ("chat id", re.compile(r"-100(?!1234567890)\d{9,}")),
+    ("особисте", re.compile(r"\b(ange007|ange305|sluggard)\b")),
+]
+
+TEXT_SUFFIX = (".md", ".py", ".yaml", ".yml", ".json", ".sh", ".conf", ".txt", ".service", ".timer",
+               ".example", ".tmpl", "")
+
+
+def skip(rel, name):
+    if name in DROP_PATHS or rel in DROP_PATHS:
+        return True
+    if any(rel.startswith(p + "/") for p in DROP_PATHS):
+        return True
+    return ".bak" in name or name.endswith(DROP_SUFFIX)
+
+
+def is_text(name):
+    return name.endswith(TEXT_SUFFIX)
+
+
+def main():
+    if os.path.exists(OUT):
+        shutil.rmtree(OUT)
+    os.makedirs(OUT)
+
+    copied = 0
+    rewritten = 0
+    for base, dirs, files in os.walk(SRC):
+        dirs[:] = [d for d in dirs if d not in DROP_DIRS]
+        for name in files:
+            src_path = os.path.join(base, name)
+            rel = os.path.relpath(src_path, SRC)
+            if skip(rel, name):
+                continue
+            dst_path = os.path.join(OUT, rel)
+            os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+
+            if not is_text(name):
+                shutil.copy2(src_path, dst_path)
+                copied += 1
+                continue
+            try:
+                with open(src_path, encoding="utf-8", errors="ignore") as fh:
+                    text = fh.read()
+            except OSError:
+                continue
+            before = text
+            for pattern, placeholder in REWRITES:
+                text = pattern.sub(placeholder, text)
+            with open(dst_path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            copied += 1
+            if text != before:
+                rewritten += 1
+
+    print("скопійовано %d файлів, у %d замінено адреси" % (copied, rewritten))
+
+    problems = []
+    for base, _, files in os.walk(OUT):
+        for name in files:
+            path = os.path.join(base, name)
+            try:
+                if os.path.getsize(path) > 2 * 1024 * 1024:
+                    continue
+                with open(path, encoding="utf-8", errors="ignore") as fh:
+                    text = fh.read()
+            except OSError:
+                continue
+            for label, pattern in FORBIDDEN:
+                for hit in set(pattern.findall(text)):
+                    value = hit if isinstance(hit, str) else hit[0]
+                    problems.append((label, value, os.path.relpath(path, OUT)))
+
+    if problems:
+        print("\nЕКСПОРТ НЕ ПРОЙШОВ — знайдено %d місць, які не можна публікувати:" % len(problems))
+        for label, value, rel in problems[:20]:
+            print("  %-14s %-30s %s" % (label, str(value)[:30], rel))
+        print("\nТеку %s лишаю на місці, щоб можна було подивитись." % OUT)
+        sys.exit(1)
+
+    size = sum(os.path.getsize(os.path.join(b, f))
+               for b, _, fs in os.walk(OUT) for f in fs)
+    print("перевірка пройдена: ні ключів, ні адрес, ні chat id")
+    print("готово: %s (%.1f МБ)" % (OUT, size / 1024.0 / 1024.0))
+
+
+main()

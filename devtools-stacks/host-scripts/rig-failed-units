@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""A failed unit tells the owner once per incident, and a unit that failed without telling is found.
+
+    rig-failed-units tell UNIT     what `rig-notify@UNIT.service` runs (the OnFailure= hook of every rig unit)
+    rig-failed-units sweep         what rig-failed-units.timer runs: units failed NOW that sent nothing
+    rig-failed-units coverage      read-only: which rig service files on this host carry no OnFailure= hook
+    rig-failed-units wire          lay the hook on those (units no repo file describes); --dry-run first
+
+rig-host-2026-10-03-a-failed-unit-on-devtools-tells-nobody. Measured 2026-10-18: `rig-stale-holds.service` on the
+gateway failed seven times in four days with a ModuleNotFoundError and nobody was told, because the unit had no
+OnFailure= (VM 105 had none on any of its rig units). Two halves close that:
+
+  * the hook. Every service the rig ships carries `OnFailure=rig-notify@%n.service` through a drop-in that rig-ship lays
+    from its own tables (rig/rig-ship, ONFAILURE_SHARED), so a new unit has it the day it is shipped. The template
+    `rig-notify@.service` runs `tell`.
+  * the net. `sweep` lists `systemctl --failed`; a unit that has been failed for longer than GRACE and that `tell` never
+    saw fail since then is reported, in ONE notice naming all of them. That is the unit somebody installed by hand, or
+    whose drop-in was lost.
+
+Once per incident. `tell` keeps `state.json`: unit -> when it told. A unit that fails again with no success logged in
+between, inside REMIND, is the same incident: counted, not told again (a report job that fails every hour would otherwise
+send a notice every hour). A success ends the incident; so does REMIND (a reminder once a day while it stays broken).
+A daemon (`Restart=` other than no) is never held back: each of its failures is its own event (an OOM kill of the
+gateway must always be said), and rig-notify folds identical text by itself.
+
+Who says it. The host's own notifier when it has one - `rig-unit-failed` on the gateway (the Result, an OOM kill named as
+one, a count), `rig-notify-unit-failed` on the hypervisor (asks the gateway's rig-notify first, then its own) - else this
+tool composes the text and calls `rig-notify`. State is only kept when the notice was recorded (rig-notify exit 0 or 3),
+so a notice that could not be sent is tried again by the next failure and by the next sweep.
+
+Never raises out of `tell`: a broken state file means the notice goes out, once more than needed, never fewer.
+"""
+import argparse
+import contextlib
+import io
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+# filestore.py (one repo file, rigcore/common/filestore.py) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import filestore  # noqa: E402
+
+STATE = os.environ.get("RIG_FAILED_UNITS_STATE", "/var/lib/rig-failed-units/state.json")
+NOTIFY_BIN = os.environ.get("RIG_NOTIFY_BIN", "/usr/local/bin/rig-notify")
+NOTIFIERS = tuple(os.environ["RIG_UNIT_NOTIFIER"].split()) if os.environ.get("RIG_UNIT_NOTIFIER") else (
+    "/usr/local/bin/rig-unit-failed", "/usr/local/bin/rig-notify-unit-failed")
+UNIT_DIR = os.environ.get("RIG_FAILED_UNITS_UNIT_DIR", "/etc/systemd/system")
+HOOK = "rig-notify@"
+DROPIN = "[Unit]\nOnFailure=rig-notify@%n.service\n"      # byte for byte devtools-stacks/systemd/rig-dropins/rig-onfailure.conf
+REMIND = 24 * 3600          # one incident lasts at most this long without a success; then it is told again
+GRACE = 180                 # a failed unit younger than this still has its OnFailure= notice on the way
+RECORDED = (0, 3)           # rig-notify: 0 sent, 3 recorded with its Telegram leg failed - both are "somebody can read it"
+SUCCESS = re.compile(r"Deactivated successfully|: Succeeded\.|^Finished ", re.M)
+SECRETS = [
+    (re.compile(r"(api_key=)[^&\s\"']+"), r"\1<redacted>"),
+    (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"), r"\1<redacted>"),
+    (re.compile(r"\bsk-[A-Za-z0-9_\-]{6,}"), "sk-<redacted>"),
+    (re.compile(r"(?i)((?:key|token|secret|password)[\"']?\s*[:=]\s*[\"']?)[^\s\"',&]{8,}"), r"\1<redacted>"),
+]
+
+
+def redact(text):
+    for pattern, replacement in SECRETS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def run(argv, timeout=20):
+    """(returncode, stdout); (127, '') when the program is missing or hangs. Never raises."""
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
+
+
+def show(unit, *props):
+    args = ["systemctl", "show", unit]
+    for prop in props:
+        args += ["-p", prop]
+    found = {}
+    for line in run(args)[1].splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            found[key] = value
+    return found
+
+
+# ---- state: unit -> {"told": epoch of the last notice, "last": epoch of the last failure seen, "n": notices, "held": repeats} ----
+
+@contextlib.contextmanager
+def locked():
+    """An exclusive lock around one read-modify-write of the state file (two units failing together must not lose a row)."""
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    except OSError:
+        yield
+        return
+    with filestore.path_lock(STATE):
+        yield
+
+
+def load():
+    try:
+        book = json.load(io.open(STATE, encoding="utf-8"))
+        return book if isinstance(book, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(book):
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        filestore.write_json(STATE, book, indent=1, sort_keys=True)
+    except OSError:
+        pass
+
+
+def update(change):
+    with locked():
+        book = load()
+        change(book)
+        save(book)
+
+
+def succeeded_since(unit, since):
+    """True when systemd logged a clean end of `unit` after `since`: the failure was not the last word of the incident."""
+    rc, text = run(["journalctl", "-u", unit, "_PID=1", "--since", "@%d" % int(since), "--no-pager", "-o", "cat"], 30)
+    return rc == 0 and bool(SUCCESS.search(text))
+
+
+# ---- saying it ----
+
+def compose(unit):
+    """The text when the host has no notifier of its own: unit, Result, exit status, the last journal lines (redacted)."""
+    props = show(unit, "Result", "ExecMainStatus", "NRestarts")
+    lines = [redact(line.strip()) for line in run(["journalctl", "-u", unit, "-n", "8", "--no-pager", "-o", "cat"])[1].splitlines()
+             if line.strip()]
+    text = "unit %s failed on %s: Result=%s status=%s" % (unit, socket.gethostname(), props.get("Result") or "?",
+                                                         props.get("ExecMainStatus") or "?")
+    return redact(text + " - " + " | ".join(lines[-6:]))[:1200]
+
+
+def say(argv):
+    try:
+        return subprocess.run(argv, timeout=150).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 127
+
+
+def notifier():
+    for path in NOTIFIERS:
+        if os.access(path, os.X_OK):
+            return path
+    return ""
+
+
+def notify_unit(unit):
+    """Tell about one failed unit: the host's notifier, else rig-notify with a composed text. -> its exit code."""
+    path = notifier()
+    if path:
+        return say([path, unit])
+    return say([NOTIFY_BIN, "--source", unit, "--kind", "unit-failed:" + unit, compose(unit)])
+
+
+def tell(unit, now=None):
+    """The OnFailure= path. -> exit code: 0 told or held back as the same incident, else the notifier's code."""
+    now = now or time.time()
+    held = {}
+    daemon = show(unit, "Restart").get("Restart", "no") not in ("", "no")
+    book = load()
+    row = book.get(unit) or {}
+    if (row and not daemon and now - float(row.get("told") or 0) < REMIND
+            and not succeeded_since(unit, float(row.get("told") or 0))):
+        def hold(book):
+            kept = book.setdefault(unit, row)
+            kept["last"] = now
+            kept["held"] = int(kept.get("held") or 0) + 1
+        update(hold)
+        print("%s: the same incident as the notice of %s (held back %d time(s) since); not told again"
+              % (unit, time.strftime("%Y-%m-%d %H:%M", time.localtime(float(row.get("told") or 0))), int(row.get("held") or 0) + 1))
+        return 0
+    rc = notify_unit(unit)
+    if rc in RECORDED:
+        def told(book):
+            before = book.get(unit) or {}
+            book[unit] = {"told": now, "last": now, "n": int(before.get("n") or 0) + 1, "held": 0}
+        update(told)
+    return rc
+
+
+# ---- the net ----
+
+def failed_units():
+    """Names of the service units systemd lists as failed right now."""
+    names = []
+    for line in run(["systemctl", "--failed", "--type=service", "--plain", "--no-legend", "--no-pager"])[1].splitlines():
+        parts = line.replace("●", " ").split()
+        if parts and "." in parts[0]:
+            names.append(parts[0])
+    return names
+
+
+def failed_since(unit, now, mono):
+    """Epoch at which `unit` entered the failed state (StateChangeTimestampMonotonic is CLOCK_MONOTONIC microseconds)."""
+    try:
+        micros = int(show(unit, "StateChangeTimestampMonotonic").get("StateChangeTimestampMonotonic") or 0)
+    except ValueError:
+        micros = 0
+    return now - (mono - micros / 1e6) if micros > 0 else 0.0
+
+
+def unreported(failed, book, now, mono):
+    """[(unit, since)] failed for longer than GRACE whose failure `tell` has not seen (no row, or a row older than the failure)."""
+    rows = []
+    for unit in failed:
+        since = failed_since(unit, now, mono)
+        if since and now - since < GRACE:
+            continue
+        if float((book.get(unit) or {}).get("last") or 0) >= since - 5 and unit in book:
+            continue
+        rows.append((unit, since))
+    return rows
+
+
+def ago(seconds):
+    if seconds < 3600:
+        return "%d min" % (seconds // 60)
+    return "%.1f h" % (seconds / 3600) if seconds < 172800 else "%d d" % (seconds // 86400)
+
+
+def sweep(dry=False, now=None, mono=None):
+    now = now or time.time()
+    mono = time.monotonic() if mono is None else mono
+    failed = failed_units()
+    book = load()
+    rows = unreported(failed, book, now, mono)
+    print("failed now: %d; failed with no notice: %d" % (len(failed), len(rows)))
+    rc = 0
+    if rows:
+        parts = []
+        for unit, since in rows:
+            props = show(unit, "Result")
+            parts.append("%s (%s, %s)" % (unit, props.get("Result") or "failed",
+                                          "for " + ago(now - since) if since else "since before this boot"))
+        text = ("%d unit(s) on %s are failed and sent no notice: %s. Nothing told the owner when they failed - no OnFailure= "
+                "hook on them, or it did not run. See `systemctl status <unit>`; `rig-failed-units coverage` lists the units "
+                "with no hook." % (len(rows), socket.gethostname(), "; ".join(parts)))
+        print(text)
+        if not dry:
+            rc = say([NOTIFY_BIN, "--source", "rig-failed-units", "--kind", "failed-unreported", redact(text)[:1500]])
+            if rc in RECORDED:
+                def mark(book):
+                    for unit, _since in rows:
+                        before = book.get(unit) or {}
+                        book[unit] = {"told": now, "last": now, "n": int(before.get("n") or 0) + 1, "held": 0, "by": "sweep"}
+                update(mark)
+                rc = 0
+    gone = []
+    for unit, row in book.items():
+        if unit in failed:
+            continue
+        if now - float(row.get("last") or 0) >= REMIND or succeeded_since(unit, float(row.get("told") or 0)):
+            gone.append(unit)
+    if gone and not dry:
+        def prune(book):
+            for unit in gone:
+                book.pop(unit, None)
+        update(prune)
+    if gone:
+        print("incident over, forgotten: " + " ".join(sorted(gone)))
+    return rc
+
+
+# ---- coverage ----
+
+OURS = re.compile(r"^Exec\w*=.*(?:/usr/local/|/opt/)", re.M)
+
+
+def service_files(unit_dir=None):
+    """Rig service files: regular (not symlinked) files directly under the unit directory that run something the rig
+    installed (a program under /usr/local or /opt). A distribution's own unit lives in /lib/systemd or is a symlink here, and
+    runs /usr/bin or /usr/sbin, so it is not named. No list of unit names: the rule is where the program lives."""
+    unit_dir = unit_dir or UNIT_DIR
+    try:
+        names = sorted(os.listdir(unit_dir))
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        path = os.path.join(unit_dir, name)
+        if not name.endswith(".service") or name == HOOK + ".service" or os.path.islink(path) or not os.path.isfile(path):
+            continue
+        try:
+            if OURS.search(io.open(path, encoding="utf-8", errors="replace").read()):
+                found.append(name)
+        except OSError:
+            continue
+    return found
+
+
+def has_hook(unit):
+    return HOOK in show(unit, "OnFailure").get("OnFailure", "")
+
+
+def coverage(strict=False):
+    files = service_files()
+    bare = [n for n in files if not has_hook(n)]
+    print("%d rig service file(s) here, %d without OnFailure=%s%%n.service" % (len(files), len(bare), HOOK))
+    for name in bare:
+        print("  no hook: " + name)
+    return 1 if (bare and strict) else 0
+
+
+def wire(dry=False):
+    """Lay the OnFailure= drop-in on every rig service file that has none: the units no repo file describes (a unit an
+    installer script wrote, rig-backup-stale-check on the hypervisor) and any rig-ship has not reached yet. The drop-in is
+    the same bytes rig-ship ships, so a later ship reads it as already there. Idempotent."""
+    wrote = []
+    for name in service_files():
+        if has_hook(name):
+            continue
+        path = os.path.join(UNIT_DIR, name + ".d", "10-rig-onfailure.conf")
+        print("%s%s: %s" % ("would write " if dry else "wrote ", name, path))
+        if not dry:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            filestore.atomic_write(path, DROPIN)
+        wrote.append(name)
+    if wrote and not dry:
+        run(["systemctl", "daemon-reload"], 60)
+    print("%d unit(s) %s" % (len(wrote), "would get the hook" if dry else "wired"))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    one = sub.add_parser("tell", help="a unit failed: tell once per incident")
+    one.add_argument("unit")
+    sw = sub.add_parser("sweep", help="report units failed now that sent nothing")
+    sw.add_argument("--dry-run", action="store_true")
+    cov = sub.add_parser("coverage", help="service files with no OnFailure= hook")
+    cov.add_argument("--strict", action="store_true", help="exit 1 when any has none")
+    wi = sub.add_parser("wire", help="lay the OnFailure= drop-in on the rig service files that have none")
+    wi.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args(argv)
+    if args.cmd == "wire":
+        return wire(dry=args.dry_run)
+    if args.cmd == "tell":
+        try:
+            return tell(args.unit)
+        except Exception as error:                               # noqa: BLE001  the notice outranks the bookkeeping
+            print("rig-failed-units: %s; telling without the incident check" % str(error)[:160])
+            return notify_unit(args.unit)
+    if args.cmd == "sweep":
+        return sweep(dry=args.dry_run)
+    return coverage(strict=args.strict)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

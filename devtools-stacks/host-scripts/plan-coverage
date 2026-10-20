@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""How much of our actual traffic a fixed-price plan would cover, per model.
+
+The plan sells a dollar allowance, not requests, so «how many calls do we get» depends on which model answers and
+on how big our requests are. Both are measured here rather than assumed: the request size comes from
+`oh-context-meter` if it has data, and the volume from the same measurement that produced 1 121 calls a day.
+
+Caching is not a detail in this arithmetic — it is most of it. Our stable prefix is 15k of the 21.3k input, and a
+cache hit costs a tenth of a fresh read on Kimi K3. Enabling it doubles the number of frontier calls the same
+fifteen dollars buys, which is why both columns are printed.
+
+Prices are list prices per million tokens, dated 2026-08-11, and the ones we could not verify are marked as
+estimates instead of quietly averaged in.
+
+Usage:
+  plan-coverage                 our measured request size
+  plan-coverage --input 15000   what a smaller context would change
+"""
+import argparse
+import io
+import os
+
+METER = "/mnt/mega/free-llm/measurements/context-meter.tsv"
+
+# name: (in, out, cache_read, exact?, agentic)
+PRICES = {
+    "kimi-k3":            (3.00, 15.00, 0.30, True,  94.7),
+    "qwen3.8-max":        (2.00,  6.00, 0.25, True,  86.4),
+    "gpt-5.6-luna":       (0.20,  1.20, 0.02, True,  86.0),
+    "grok-4.5":           (2.00,  6.00, 0.50, True,  84.8),
+    "kimi-k2.7-code":     (0.95,  4.00, 0.24, True,  64.2),
+    "minimax-m3":         (0.26,  1.02, 0.05, False, 64.4),
+    "mimo-v2.5-pro":      (0.20,  0.40, 0.05, False, 58.8),
+    "glm-5.1":            (0.40,  1.75, 0.08, False, 52.7),
+    "deepseek-v4-pro":    (0.28,  0.42, 0.028, True, 50.3),
+    "deepseek-v4-flash":  (0.14,  0.28, 0.014, False, 33.9),
+}
+
+# OpenCode Go, $10/month: three windows at once, and a smaller purse for the four premium models.
+MONTHLY = 60.0
+PER_5H = 12.0
+PER_WEEK = 30.0
+
+# Published by OpenCode for the $10 Go plan: estimated requests per month, «based on typical Go usage patterns»
+# (no caching assumed, their own idea of a typical request). Kept for comparison against our measured numbers.
+# https://opencode.ai/docs/en/go/#usage-limits — retrieved 2026-08-11
+OFFICIAL_MONTHLY = {
+    "grok-4.5": 600,
+    "gpt-5.6-luna": 10250,
+    "glm-5.2": 4300,
+    "glm-5.1": 4300,
+    "kimi-k3": 490,
+    "kimi-k2.7-code": 6750,
+    "kimi-k2.6": 5750,
+    "mimo-v2.5": 150400,
+    "mimo-v2.5-pro": 16300,
+    "minimax-m3": 16000,
+    "minimax-m2.7": 17000,
+    "qwen3.8-max": 810,
+    "qwen3.7-max": 1690,
+    "qwen3.7-plus": 21600,
+    "deepseek-v4-pro": 17150,
+    "deepseek-v4-flash": 158150,
+}
+
+OUR_CALLS_PER_DAY = 1121
+CACHEABLE = 15000
+
+
+def measured_input(default=21300):
+    """Latest per-call input from the meter, falling back to the figure this was built on."""
+    if not os.path.exists(METER):
+        return default, "типове"
+    rows = [l.split("\t") for l in io.open(METER, encoding="utf-8").read().splitlines()[1:]]
+    sized = [int(r[4]) for r in rows if len(r) > 4 and r[3].isdigit() and int(r[3]) >= 3 and r[4].isdigit()]
+    if not sized:
+        return default, "типове"
+    return sized[-1], "лічильник"
+
+
+def cost(tokens_in, tokens_out, price, cached):
+    """Cost of one call; `cached` decides whether the stable prefix is billed as a cache read."""
+    p_in, p_out, p_cache, _, _ = price
+    if p_in is None:
+        return None
+    if cached and p_cache is not None:
+        fresh = max(0, tokens_in - CACHEABLE)
+        return (fresh * p_in + min(tokens_in, CACHEABLE) * p_cache + tokens_out * p_out) / 1_000_000
+    return (tokens_in * p_in + tokens_out * p_out) / 1_000_000
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", type=int, help="токенів входу на виклик")
+    parser.add_argument("--output", type=int, default=1000, help="токенів виходу на виклик")
+    parser.add_argument("--calls", type=int, default=OUR_CALLS_PER_DAY, help="наших викликів на добу")
+    args = parser.parse_args()
+
+    if args.input:
+        tokens_in, source = args.input, "задано"
+    else:
+        tokens_in, source = measured_input()
+
+    print("виклик: %d токенів входу (%s), %d виходу, з них кешується %d"
+          % (tokens_in, source, args.output, min(tokens_in, CACHEABLE)))
+    print("наш обсяг: %d викликів на добу (%d на місяць)" % (args.calls, args.calls * 30))
+    print("гаманець OpenCode Go: $%.0f на місяць, $%.0f на тиждень, $%.0f на 5 годин — один на всі моделі"
+          % (MONTHLY, PER_WEEK, PER_5H))
+    print()
+    print("%-19s %6s %11s %9s %9s %8s %7s"
+          % ("модель", "розум", "$/виклик", "наших/добу", "їх/добу", "покриття", "стеля"))
+
+    for name, price in sorted(PRICES.items(), key=lambda kv: -(kv[1][4] or 0)):
+        with_cache = cost(tokens_in, args.output, price, True)
+        without = cost(tokens_in, args.output, price, False)
+        if with_cache is None:
+            print("%-19s %6s %11s %11s %9s %9s %7s"
+                  % (name, price[4], "ціни немає", "—", "—", "—", "—"))
+            continue
+        purse = MONTHLY
+        per_day = (purse / with_cache) / 30.0
+        burst = PER_5H / with_cache                     # ceiling inside one five-hour window
+        binding = "5 год" if burst < per_day * (5 / 24.0) else "місяць"
+        share = 100.0 * per_day / args.calls
+        mark = "" if price[3] else "  ~ціна оцінена"
+        official = OFFICIAL_MONTHLY.get(name)
+        print("%-19s %6.1f %11.4f %9.0f %9s %7.0f%% %7s%s"
+              % (name, price[4], with_cache, per_day,
+                 ("%d" % (official / 30.0)) if official else "—",
+                 share, binding, mark))
+
+    print()
+    print("«наших/добу» — за нашим заміром виклику з кешуванням; «їх/добу» — з таблиці OpenCode,")
+    print("де кешування не враховано і виклик свій. Різниця — це ціна нашого префікса.")
+    print("«покриття» — скільки відсотків наших %d викликів на добу ця модель витримає в межах плану."
+          % args.calls)
+
+
+if __name__ == "__main__":
+    main()

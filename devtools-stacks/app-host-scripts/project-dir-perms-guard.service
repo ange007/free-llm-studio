@@ -1,0 +1,8 @@
+[Unit]
+Description=Restore o+rwx on project directories a merge needs to write into
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/project-dir-perms-guard
+Nice=10
+IOSchedulingClass=idle

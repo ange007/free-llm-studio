@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Carry the room list to the application host's worktree gc, and carry its findings back.
+
+WHY THIS EXISTS AT ALL
+
+`sk-worktree gc` runs on the application host (192.168.1.247), because that is where the trees, the
+test databases and the docker stacks are. It has to know which conversations still exist, and it
+cannot ask: measured 2026-09-21 from 105, `http://192.168.1.232:8000` and `:3000` give no route, and
+105 holds no ssh key for .232. The canvas answers only on the devtools host's own loopback (`200`
+from 127.0.0.1:8000 there).
+
+The one thing both hosts see is the trees root itself - `/mnt/mega/.worktrees` here,
+`/opt/data/cloud/mega/Domains/.worktrees` there, the same directory. So the roster travels through
+it, and so does the gc's report of what it kept.
+
+Moving the gc to this host instead was considered and rejected: its other half sweeps test databases
+and re-pins docker containers left mounted on removed trees, and docker lives on 105.
+
+WHAT IT WRITES
+
+  <trees>/.live-rooms   `asof=<epoch>` and then one conversation id a line. The gc treats a roster
+                        older than three hours as no roster at all and collects nothing, so a writer
+                        that has stopped can never be mistaken for "every room is gone" - which, with
+                        `rig-autodispatch` making a room every 20 minutes, is the failure that would
+                        delete live work.
+
+WHAT IT READS
+
+  <trees>/.kept-trees   what the gc kept because it holds uncommitted changes or unmerged commits.
+                        Sent to the owner through rig-notify, the rig's one channel: the notices
+                        file the panel reads, then Telegram or ntfy as the panel's settings say.
+                        No second channel is invented here. Only sent when the list has CHANGED since
+                        the last send, so an unresolved tree does not arrive every five minutes.
+"""
+
+import argparse
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+
+TREES = os.environ.get("SK_TREES", "/mnt/mega/.worktrees")
+ROSTER = os.path.join(TREES, ".live-rooms")
+KEPT = os.path.join(TREES, ".kept-trees")
+SEEN = os.environ.get("SK_ROOMS_SEEN", "/var/lib/sk-worktree-rooms/told")
+
+CANVAS = os.environ.get("CANVAS_API", "http://127.0.0.1:8000")
+MAX_PAGES = 50                       # fifty pages of a hundred: a runaway `next_page_id` loop is an error, not a roster
+# rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: `report()`'s own message used to
+# name this rig's application host as a literal, "on 192.168.1.247" - correct here, wrong on any
+# other rig a person reads this notice on. Not a hard failure: the roster/gc carrying is this
+# script's actual job and must not stop over one notification detail, so an unset APPHOST just
+# leaves the address out of the sentence rather than guessing it.
+APPHOST = rigconf.get("APPHOST", "")
+
+
+def say(text):
+    sys.stdout.write(text + "\n")
+    sys.stdout.flush()
+
+
+# ------------------------------------------------------------------ the roster
+
+
+def rooms():
+    """Every conversation the canvas still has, by id.
+
+    Raises on failure on purpose: a roster written from a failed read would say "no room exists",
+    and the gc would believe it. Better to write nothing and let the old roster go stale.
+    """
+    # rig-room-2026-10-19: ONE page of a hundred was the whole roster, so the hundred-and-first conversation read as "gone" to the gc and its
+    # tree was collected under it. Every page is read; a list that is cut short (a page said there is more and none came) is an error, never a
+    # shorter roster.
+    found, page = [], ""
+    for _ in range(MAX_PAGES):
+        url = "%s/api/conversations/search?limit=100%s" % (CANVAS.rstrip("/"), "&page_id=" + page if page else "")
+        with urllib.request.urlopen(url, timeout=30) as answer:
+            body = json.loads(answer.read().decode("utf-8"))
+        items = body.get("items")
+        if items is None:
+            raise ValueError("the canvas answered without an `items` list")
+        found += [str(item.get("id") or "").strip() for item in items]
+        page = str(body.get("next_page_id") or "")
+        if not page:
+            return [one for one in found if one]
+    raise ValueError("the canvas list has more than %d pages - the roster would be cut short" % MAX_PAGES)
+
+
+def write_roster(ids, dry_run):
+    text = "asof=%d\n" % int(time.time()) + "".join(one + "\n" for one in ids)
+    if dry_run:
+        say("would write %s:\n%s" % (ROSTER, text))
+        return
+    # Written whole through a neighbour and renamed: the gc may read this file at any moment, and a
+    # half-written roster is a roster that says a live room is gone.
+    tmp = ROSTER + ".new"
+    with io.open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(tmp, ROSTER)
+    say("roster: %d live room(s) -> %s" % (len(ids), ROSTER))
+
+
+SOURCE = "sk-worktree-rooms"
+# ---------------------------------------------------------------- the one channel
+#
+# rig-panel-2026-09-24-nine-scripts-send-to-telegram-past-the-one-channel. This script used to carry its
+# own Telegram client - token, chat choice, Markdown, ntfy and the panel's `platform`/`notify_<event>`
+# read - and with no Telegram it printed "not configured - printing only" into a journal nobody reads
+# (measured at 6467fc9). All of that is rig-notify's now, once: the notice lands in the notices file the
+# panel reads first, and Telegram or ntfy only mirror it, as the panel's settings say. `--no-hold`
+# because this script already decides for itself when something is worth saying again.
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+
+
+def rig_notify(text, event, title, dry_run=False, markdown=True, urgent=False, extra=(), env=None):
+    """True when rig-notify kept the notice (exit 0). Its own report goes into this run's output."""
+    argv = [RIG_NOTIFY, "--no-hold", "--source", SOURCE, "--kind", "%s/%s" % (SOURCE, event),
+            "--event", event, "--title", title] + list(extra)
+    argv += ["--markdown"] if markdown else []
+    argv += ["--urgent"] if urgent else []
+    argv += ["--dry-run"] if dry_run else []
+    try:
+        done = subprocess.run(argv + [text], capture_output=True, text=True, timeout=240, env=env)
+    except Exception as error:                                    # noqa: BLE001 - a notice is not worth a crash
+        print("  [!!] rig-notify: %s" % str(error)[:120], flush=True)
+        return False
+    for line in (done.stdout + done.stderr).splitlines():
+        print("  " + line, flush=True)
+    return done.returncode == 0
+
+
+def send(text, dry_run):
+    """True when the notice was kept. Plain text, no Markdown: this message is dense with paths and branch
+    names, and Telegram refuses a whole message over one unbalanced `_` in them."""
+    return rig_notify(text, "worktrees", "free-llm: task trees", dry_run=dry_run, markdown=False) \
+        and not dry_run
+
+
+def kept_rows():
+    """The gc's report, or [] if it has not written one. Lines are key/leaf/branch/changes/ahead/why."""
+    rows = []
+    try:
+        for line in io.open(KEPT, encoding="utf-8"):
+            line = line.rstrip("\n")
+            if not line or line.startswith("asof=") or line.startswith("host="):
+                continue
+            parts = line.split("\t")
+            if len(parts) >= 6:
+                rows.append(parts[:6])
+    except OSError:
+        return []
+    return rows
+
+
+def report(rows):
+    lines = ["free-llm: %d task tree(s) kept because they hold work" % len(rows),
+             "(their rooms are gone; the gc will not remove them and will not stop saying so)", ""]
+    for key, leaf, branch, changed, ahead, why in rows:
+        lines.append("%s  %s" % (key[:8], leaf))
+        lines.append("   branch %s" % branch)
+        lines.append("   %s uncommitted, %s commit(s) unmerged - %s" % (changed, ahead, why))
+        lines.append("   /opt/data/cloud/mega/Domains/.worktrees/%s/%s" % (key, leaf))
+        lines.append("")
+    where = (" on %s" % APPHOST) if APPHOST else ""
+    lines.append("Take the work or drop the tree: sk-worktree rm <project> <key>%s." % where)
+    return "\n".join(lines)
+
+
+def told_before(rows):
+    """The fingerprint of the last list that was sent - so an unresolved tree is not repeated hourly."""
+    now = "\n".join("\t".join(row) for row in sorted(rows))
+    try:
+        was = io.open(SEEN, encoding="utf-8").read()
+    except OSError:
+        was = ""
+    return was == now, now
+
+
+def remember(fingerprint):
+    try:
+        os.makedirs(os.path.dirname(SEEN), exist_ok=True)
+        with io.open(SEEN, "w", encoding="utf-8") as handle:
+            handle.write(fingerprint)
+    except OSError as error:
+        say("  [!!] could not record what was told: %s" % error)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dry-run", action="store_true", help="say what would happen, change nothing")
+    parser.add_argument("--force", action="store_true", help="send the report even if it is unchanged")
+    args = parser.parse_args(argv)
+
+    if not os.path.isdir(TREES):
+        say("[!!] %s is not mounted here - the roster cannot be written" % TREES)
+        return 1
+
+    try:
+        ids = rooms()
+    except Exception as error:                                    # noqa: BLE001
+        # No roster is written. The gc's staleness gate then stops it collecting, which is the
+        # correct behaviour: this script failing must never read as "every room is gone".
+        say("[!!] the canvas did not answer (%s) - the roster is left as it was" % str(error)[:160])
+        return 1
+    write_roster(ids, args.dry_run)
+
+    rows = kept_rows()
+    if not rows:
+        say("the gc is keeping no tree - nothing to tell")
+        if not args.dry_run:
+            remember("")
+        return 0
+    same, fingerprint = told_before(rows)
+    if same and not args.force:
+        say("%d kept tree(s), unchanged since the last notice - not sending again" % len(rows))
+        return 0
+    if send(report(rows), args.dry_run) and not args.dry_run:
+        remember(fingerprint)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

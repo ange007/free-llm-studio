@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""A room that says `finished` and left its task file untouched did not finish anything. Catch that.
+
+Since 2026-10-15 (docs/research/2026-10-15-retry-by-cause-not-by-timer.md) a mark is no longer a pause: what such a room LEFT is read by
+`rigcore.common.cause.classify_end` (`judge_room`, `note_verdict`) from its own commits since `start_head` and the bridge's look at its tree.
+Work that exists or that the owner threw away leaves no mark; `empty` and `unknown` do, and what happens next is `cause.decide`'s. The mark store
+is walked on every pass (`revisit_marks`). The paragraphs below are the history of the lane-fault path, which is unchanged.
+
+Three rooms in a row today ended in `finished` having written nothing: the title said "✅ Test: inverted
+coverage" and the file it was sent to work on was last modified two days earlier. The reason turned out to
+be the lane - one had moved itself onto `bulk`, measured at zero tool calls out of three - but the shape of
+the failure is what matters: **the canvas cannot tell "did the work" from "produced a closing sentence"**, so
+a room that never called a tool looks exactly like a success on every screen we have.
+
+The task file is the evidence, so this compares the two: if a finished room's file has not been modified
+since the room started, the room produced nothing.
+
+What happens then depends on why:
+
+* **the lane it ran on is one the guard now calls unusable** - the work never had a chance, the cause is
+  already fixed, so the room is deleted and the task dispatched again. Once per task, recorded, never
+  looping: a second empty run is a different problem and wants a person.
+* **the lane was fine** - then it is a judgement call (the room may have decided the task was wrong, which is
+  allowed and useful), so it is only reported.
+
+Deleting a room here is safe in the narrow case it is allowed in: nothing was written, so there is nothing to
+lose but an empty transcript. A running room is never touched.
+
+rig-autodispatch-2026-09-21-the-eligible-pool-only-ever-shrinks: `told`, `retried` and `replaced` are what
+keeps `rig-autodispatch` off a task forever once this file marks it - correctly, since a second empty run
+wants a person, not a second machine guess. But nothing ever cleared those marks, so the set of tasks a
+machine could pick only ever shrank (10 of 32 open tasks, measured the day this was filed). Each mark now
+carries the time it was written (`mark()`, below) so `rig-autodispatch` can tell a mark a person has since
+looked at (a `cleared_on:` line in the task file, dated on or after the mark) from one nobody has touched.
+This file does not read `cleared_on:` itself and does not delete a mark - clearing is `rig-autodispatch`'s
+read of the task file, not a write this file makes; a mark here is superseded the ordinary way, by this
+file writing a fresh one (a new `at`) the next time a room fails the task again.
+
+The logic is `rigcore.audit.*`, one module per concern (`judge` reads what a room left, `store` is the mark store, `hold`/`resume`/`stranded`/`finished` are the
+passes, `keys` the gateway-key sweep, `migrate` the one-time mapping of old marks); this file is the entry point: the process bootstrap, `main()` and the command
+line. `rigcore.common.forward` makes a name set on this module (a test's stub, a one-off run's override) reach the audit module that owns it.
+"""
+import sys
+import urllib.request
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+
+# rigcore is installed beside the host libraries on 109; the first import of it goes through the appended path, so a checkout that is already on
+# `sys.path` (a test run) is not shadowed by an installed release.
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")
+
+from rigcore.audit.config import *  # noqa: F401,F403
+from rigcore.audit.notices import *  # noqa: F401,F403
+from rigcore.audit.store import *  # noqa: F401,F403
+from rigcore.audit.canvasapi import *  # noqa: F401,F403
+from rigcore.audit.taskfacts import *  # noqa: F401,F403
+from rigcore.audit.judge import *  # noqa: F401,F403
+from rigcore.audit.question import *  # noqa: F401,F403
+from rigcore.audit.resume import *  # noqa: F401,F403
+from rigcore.audit.hold import *  # noqa: F401,F403
+
+# One gateway key per dispatched room, minted by the panel at dispatch: `room_keys` is installed beside rigcore, and the installed copy is the one asked for.
+# Placed after the first import of rigcore (above) and before `keys`, which imports `room_keys` by name.
+sys.path.insert(0, "/usr/local/lib/free-llm")
+from rigcore.audit.keys import *  # noqa: F401,F403
+from rigcore.audit.stranded import *  # noqa: F401,F403
+from rigcore.audit.finished import *  # noqa: F401,F403
+from rigcore.audit.migrate import *  # noqa: F401,F403
+from rigcore.common import forward as _forward
+
+_forward.install(__name__, [module for name, module in list(sys.modules.items()) if name.startswith("rigcore.audit.")])
+
+
+def main():
+    guard = load(GUARD, {})
+    # docs/contract.md: refuse rather than guess. `load` answers `{}` for a file that is not there,
+    # and that case is already handled below by `usable_lanes` being empty - a fresh rig with no
+    # guard snapshot yet must not fail every pass. Only a file that *is* there and carries a
+    # version this tool does not know refuses, because from here on the rooms it resumes and
+    # re-lanes are chosen from fields whose meaning would have changed.
+    if guard and int(guard.get("version") or 0) != CONTRACT_VERSION:
+        say("guard.json is version %s and this reads version %d - refusing rather than guessing "
+            "(docs/contract.md)" % (guard.get("version"), CONTRACT_VERSION))
+        return 1
+    known = load_known()
+    known.setdefault("retried", {})
+    known.setdefault("told", {})
+
+    try:
+        rooms = (call(CANVAS + "/api/conversations/search?limit=30").get("items") or [])
+    except Exception as error:                                    # noqa: BLE001
+        say("could not list rooms: %s" % str(error)[:70])
+        return 1
+
+    # First: a room whose own lane is currently unusable is held rather than resumed or replaced - see
+    # hold_stranded_lane()'s own docstring for why holding it unchanged beats both. Its return value is
+    # every cid it claims this pass, so replace_stranded() below leaves them alone.
+    held_cids = hold_stranded_lane(rooms, guard, known)
+    # Then the ones that fell rather than finished: a transient upstream error is not a verdict.
+    # `held_cids` *is* passed now. The comment that stood here said the lane gate made that
+    # unnecessary, and it was exactly backwards: the hold only resumes a room when its own lane has
+    # just become usable, so at that moment the lane gate cannot fire - and `rooms` still carries the
+    # pre-resume `execution_status: error` read at the top of this function. Measured 2026-09-15
+    # 18:00:18-19 UTC, that cost one duplicate `run` for `7e5d05e0` and a 409 in the log that read
+    # like a failed resume of a room which had in fact just been resumed by the line above it.
+    resume_transient(rooms, guard, known, held_cids)
+    # Then the ones whose lane stopped answering entirely and are not already being held: resuming them
+    # on that lane would only fail again, so they are moved to a working one instead.
+    replace_stranded(rooms, guard, known, held_cids)
+    # Then a reviewer room, which carries `tags.reviewof` instead of `tags.task`/`tags.project` and so
+    # never reaches either function above no matter what state it is in.
+    report_stranded_reviewers(rooms, known)
+    report_rooms_without_test_tools(rooms, known)
+
+    unreadable = audit_finished_rooms(rooms, guard, known)
+
+    # The mark store, not only the newest 30 rooms: a mark that reads `unknown` is read again every pass (its room may have been looked at since); the
+    # clock of an unreadable room stands still while goal-watch is down, with one notice (`keep_the_clock`).
+    if keep_the_clock(known):
+        revisit_marks(known)
+
+    record_failures(rooms)
+
+    sweep_room_keys(rooms, known)
+
+    if unreadable:
+        # rig-host-32/overseer-opus-2026-09-13: an unreadable task directory must not pass silently as
+        # "everything in it was closed". Non-zero so a unit watching this exit code notices, the same
+        # way it would notice `could not list rooms` above.
+        say("could not read one or more task directories this run - exiting non-zero rather than "
+            "trusting any 'closed' verdict from a tree that might not really be there")
+        return 1
+    return 0
+
+
+def print_room_errors(cids):
+    """`--room-errors CID...`: every error of each room, grouped (`canvasapi.room_errors`), printed as JSON. Reads the canvas, writes nothing."""
+    import json
+    summaries = {cid: room_errors(cid) for cid in cids}
+    print(json.dumps(summaries, indent=2, sort_keys=True))
+    return 0 if all(value is not None for value in summaries.values()) else 1
+
+
+if __name__ == "__main__":
+    if "--room-errors" in sys.argv[1:]:
+        sys.exit(print_room_errors([arg for arg in sys.argv[1:] if not arg.startswith("--")]))
+    if "--migrate-causes" in sys.argv[1:]:
+        sys.exit(migrate_causes(apply="--apply" in sys.argv[1:]))
+    sys.exit(main())

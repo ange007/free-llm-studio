@@ -1,0 +1,693 @@
+#!/usr/bin/env python3
+"""Point the canvas at whatever lane the gateway says is actually working, and stop work while nothing is.
+
+`model-guard` on the gateway measures the agent lanes at agent request size and writes its verdict into
+`guard.json`, which `litellm-usage-push` carries here every quarter of an hour. This is the other half: the
+canvas cannot read the gateway's policy, and the gateway cannot see the canvas, so the file is the seam.
+
+What it does with that file:
+
+* **the lane moved** - the four agent profiles carry `llm_profile_ref`, and today's failure mode was exactly
+  this: the profiles were pointed at `plan` in the morning when its head was minimax-m3 (1.1 s, a real tool
+  call), the planner later moved that lane onto `mistral/codestral-2508`, and the rooms started writing tool
+  calls as ```json blocks. Nobody was watching the seam. Now the profiles follow the measurement.
+* **nothing works** - the guard writes `paused_until` and waits for the allowance to reset. There is no point
+  starting a room that will burn its iterations on 429s, so the pause is written where the panel and the
+  room buttons can see it, and a note goes to Telegram once - not on every pass.
+* **the allowance came back** - the pause file goes away by itself and one message says so.
+* **the canvas itself restarted** - `agent-canvas` is one container serving every open room, and
+  recreating it (a redeployed image, a rewritten `.env`, a re-run `oh-provision`) drops every open
+  connection at once; OpenHands settles each room that was `running` at that instant into `paused`,
+  indistinguishable from a person's own stop click in `execution_status` alone. Measured
+  2026-09-29 (rig-canvas-2026-09-29-a-canvas-restart-leaves-every-running-room-paused-for-hours): four
+  rooms sat `paused` for up to 6 hours after exactly that happened, because nothing here had ever asked
+  "did the canvas do this, or did a person?". `resume_canvas_restart_paused_rooms()` now does.
+
+A room already running keeps the lane it was created with: a conversation's model cannot be changed from
+outside. So rooms on a lane the guard now calls unusable are only named here - deciding to discard nine hours
+of work is a person's call, not a timer's.
+
+Nothing here acts on a stale file: if the snapshot is older than ninety minutes the push is what is broken,
+and following a stale recommendation would be worse than following none.
+"""
+import calendar
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+# Whether a room's `error` end was the gateway's fault or the project's - shared with rig-autodispatch's
+# failure breaker so the same room gets the same answer in both places. See the module docstring
+# (rig-host-2026-09-28-a-gateway-restart-kills-the-rooms-it-was-serving) for the measurement. Same
+# import shape as `room_keys`/`rig_origin` in review-server: optional, never fatal to this file loading -
+# a host that has not yet had the module installed simply never auto-resumes on this path.
+# The rig's one store helper: rigcore's copy on 109 (appended, not inserted first, so a release already on the path is not
+# shadowed by an older installed one), or the same single file installed by name elsewhere.
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")
+try:
+    from rigcore.common import filestore as fs
+except ImportError:
+    import filestore as fs
+sys.path.insert(0, "/usr/local/lib/free-llm")
+try:
+    import infra_fault
+except Exception as _infra_fault_error:                           # noqa: BLE001
+    infra_fault = None
+    INFRA_FAULT_WHY = str(_infra_fault_error)[:200]
+else:
+    INFRA_FAULT_WHY = ""
+
+GUARD = "/mnt/mega/free-llm/devtools-stacks/litellm/guard.json"
+CONTRACT_VERSION = 1                         # docs/contract.md, guard.json
+BASE = "http://localhost:8000/api"
+PROFILES = ("default", "backend", "frontend", "lite")
+# rig-canvas-2026-10-03-the-fixed-prefix-fills-the-condenser-window: the worker profiles follow the
+# lane too; without the file (not installed) the four stay the whole list.
+try:
+    with open("/etc/openhands/worker-tool-profiles.json", encoding="utf-8") as _worker_file:
+        PROFILES += tuple(str(_row["canvas_profile"])
+                          for _row in json.load(_worker_file)["profiles"].values())
+except (OSError, ValueError, KeyError, TypeError):
+    pass
+PAUSE = "/var/lib/review-server/lane-pause.json"
+STATE = "/var/lib/review-server/lane-follow.json"
+STALE_MINUTES = 90
+
+# The panel refuses a write without its own token, from every origin including this host. The file is
+# 0600 and this unit runs as root on the same machine, so reading it is the whole of the credential -
+# nothing new is stored and nothing is passed on the command line.
+PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
+
+# `review-server`'s own `note_action()` writes every panel action here, one line each - the one place a
+# person's own "stop" click through the panel is already on record. Read, never written, from this file.
+ACTIONS_LOG = "/var/lib/review-server/actions.log"
+
+
+# The canvas refuses to "run wide-open by default": with `LOCAL_BACKEND_API_KEY` blank it mints a
+# session key, persists it to $STATE_DIR/api-key.txt and requires it on every route, which is a fresh
+# host and answers `401 {"detail":"Unauthorized"}` to everything here. `oh-provision` step 5b pins the
+# variable so that never happens, and this is sent anyway: it costs one header, and it keeps this tool
+# working on a host that does enforce.
+def canvas_session_key():
+    """The canvas session key: `rigconf.canvas_session_key`, the one place that knows the name and where the canvas keeps it."""
+    return rigconf.canvas_session_key()
+
+
+def panel_headers():
+    """Content type plus the panel's token. An empty token is left empty: the panel says what is wrong."""
+    headers = {"Content-Type": "application/json"}
+    try:
+        said = io.open(PANEL_TOKEN_FILE, encoding="utf-8").read().strip()
+    except OSError as error:
+        say("  [!!] cannot read %s (%s) - the panel will refuse this write"
+            % (PANEL_TOKEN_FILE, error.__class__.__name__))
+        said = ""
+    if said:
+        headers["X-Panel-Token"] = said
+    return headers
+
+
+def say(text):
+    print(text)
+    sys.stdout.flush()
+
+
+def req(path, method="GET", body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    session = canvas_session_key()
+    if session:
+        headers["X-Session-API-Key"] = session
+    request = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
+    with urllib.request.urlopen(request, timeout=90) as response:
+        raw = response.read().decode()
+    return json.loads(raw) if raw.strip() else {}
+
+
+SOURCE = "canvas-lane-follow"
+# ---------------------------------------------------------------- the one channel
+#
+# rig-panel-2026-09-24-nine-scripts-send-to-telegram-past-the-one-channel. This script used to carry its
+# own Telegram client - token, chat choice, Markdown, ntfy and the panel's `platform`/`notify_<event>`
+# read - and with no Telegram it printed "not configured - printing only" into a journal nobody reads
+# (measured at 6467fc9). All of that is rig-notify's now, once: the notice lands in the notices file the
+# panel reads first, and Telegram or ntfy only mirror it, as the panel's settings say. rig-notify folds a repeat
+# of the same notice for 24 h (counted on its row, not sent again).
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+
+
+def rig_notify(text, event, title, dry_run=False, markdown=True, urgent=False, extra=(), env=None, room=""):
+    """True when rig-notify kept the notice (exit 0). Its own report goes into this run's output. `room`: the notice is
+    about that room, so rig-notify says it in the room's task topic and folds a repeat per (room, wording) - a
+    notice about a room takes no shared kind: all of this script's texts about it would alternate under one."""
+    argv = [RIG_NOTIFY, "--source", SOURCE, "--event", event, "--title", title] + list(extra)
+    argv += ["--room", room] if room else ["--kind", "%s/%s" % (SOURCE, event)]
+    argv += ["--markdown"] if markdown else []
+    argv += ["--urgent"] if urgent else []
+    argv += ["--dry-run"] if dry_run else []
+    try:
+        done = subprocess.run(argv + [text], capture_output=True, text=True, timeout=240, env=env)
+    except Exception as error:                                    # noqa: BLE001 - a notice is not worth a crash
+        print("  [!!] rig-notify: %s" % str(error)[:120], flush=True)
+        return False
+    for line in (done.stdout + done.stderr).splitlines():
+        print("  " + line, flush=True)
+    return done.returncode == 0
+
+
+def tell(text, room=""):
+    """One notice through rig-notify. The outbox is for files: a JSON payload left there is either sent as
+    an attachment or, at the root where no conversation owns it, not sent at all - which is how two of
+    these notices sat unread."""
+    rig_notify(text, "holds", "free-llm: lane hold", room=room)
+
+
+def state():
+    return fs.read_status(STATE, {}, dict)[0]                     # a missing or damaged file is a start
+
+
+def save(data):
+    fs.write_json(STATE, data, ensure_ascii=False, indent=1)
+
+
+def rooms_on_dead_lanes(dead):
+    """Running rooms whose lane the guard measured and found not answering (`dead_lanes`; a lane it does not
+    measure is unknown, not dead)."""
+    try:
+        found = req("/conversations/search?limit=20").get("items") or []
+    except Exception as error:                                    # noqa: BLE001
+        say("  [!!] could not list rooms: %s" % str(error)[:60])
+        return []
+    out = []
+    for room in found:
+        lane = str((((room.get("agent") or {}).get("llm") or {}).get("model")) or "").split("/")[-1]
+        # `reasoning-fb1` is `reasoning` after a fallback, not a lane of its own - and `usable_lanes` holds
+        # base names, so without this every room that ever fell back looked stranded.
+        base = re.sub(r"-fb\d+$", "", lane)
+        if room.get("execution_status") == "running" and base and base in dead:
+            out.append((room["id"][:8], lane, (room.get("tags") or {}).get("task") or "?"))
+    return out
+
+
+# What the panel's own button allows to be resumed. A room that stopped on a rate limit is in `error`; one
+# stopped by hand is `paused`; `stuck` is the detector's word for the same standstill.
+RESUMABLE = ("error", "stuck", "paused", "idle")
+
+
+def resume_held_rooms():
+    """Start the rooms the hold stopped. Returns the ones that took it."""
+    try:
+        rooms = req("/conversations/search?limit=20").get("items") or []
+    except Exception as error:                                    # noqa: BLE001
+        say("  [!!] could not list rooms to resume: %s" % str(error)[:60])
+        return []
+    started = []
+    for room in rooms:
+        if room.get("execution_status") not in RESUMABLE:
+            continue
+        if not (room.get("tags") or {}).get("task"):
+            continue                                              # not ours to restart
+        cid = room["id"]
+        try:
+            # Through the panel, not the canvas directly: the state guards live there, and a resume from a
+            # timer should be exactly as safe as a resume from a click.
+            body = json.dumps({"action": "run", "cid": cid}).encode()
+            request = urllib.request.Request("http://localhost:8099/api/dash/room", data=body,
+                                             method="POST",
+                                             headers=panel_headers())
+            with urllib.request.urlopen(request, timeout=240) as response:
+                answer = json.loads(response.read().decode() or "{}")
+        except Exception as error:                                # noqa: BLE001
+            say("  [!!] %s not resumed: %s" % (cid[:8], str(error)[:70]))
+            continue
+        if answer.get("ok"):
+            started.append((cid[:8], (room.get("tags") or {}).get("task")))
+            say("  resumed %s (%s)" % (cid[:8], (room.get("tags") or {}).get("task")))
+        else:
+            say("  %s stayed: %s" % (cid[:8], str(answer.get("error"))[:80]))
+    return started
+
+
+# How many times `resume_infra_error_rooms()` may resume the same room in a rolling day - same shape as
+# `room-outcome-audit`'s own RESUME_WINDOW/RESUME_LIMIT for `resume_transient()`, a room that keeps
+# falling over is reported instead of retried forever.
+INFRA_RESUME_WINDOW = 24 * 3600
+INFRA_RESUME_LIMIT = 3
+
+
+def _run_room(cid):
+    """POST the panel's own `/api/dash/room {"action": "run"}` - the same route a person's own resume
+    click takes, so an automated resume is exactly as safe as one from the panel."""
+    body = json.dumps({"action": "run", "cid": cid}).encode()
+    request = urllib.request.Request("http://localhost:8099/api/dash/room", data=body, method="POST",
+                                     headers=panel_headers())
+    with urllib.request.urlopen(request, timeout=240) as response:
+        return json.loads(response.read().decode() or "{}")
+
+
+def _lane_still_faulted(cid, room, guard, known):
+    """True while `cid` ended on a fault of its lane's head - a spent provider allowance or a removed model, see
+    `infra_fault.lane_fault` - and that head has not changed since. A resume then goes to the same head and ends the same way
+    (measured 2026-10-11: room daa18ab8, a quota-exhausted 429, three resumes a day onto the same exhausted provider).
+
+    The gateway repairs the lane on its side (quota_gate marks the provider spent / asks model-repair for the dead route; the
+    planner re-places the head) and the guard's `lanes[lane].served` is what the lane answers with now: the first pass that
+    sees another head, or a room moved to another lane, lets the resume through. A lane the guard does not measure has no
+    head to compare, so the resume is not held (the bridge's own switch is what moves such a room)."""
+    if not hasattr(infra_fault, "lane_fault"):
+        return False                                              # an older installed infra_fault: no lane verdict, resume as before
+    event = (infra_fault.recent_events(cid) or [None])[0]
+    kind = infra_fault.lane_fault(event)
+    if not kind:
+        return False
+    lane = re.sub(r"-fb\d+$", "", str((((room.get("agent") or {}).get("llm") or {}).get("model")) or "").split("/")[-1])
+    lane = infra_fault.lane_of_fault(event) or lane
+    head = str(((guard.get("lanes") or {}).get(lane) or {}).get("served") or "")
+    if not lane or not head:
+        return False
+    held = known.setdefault("lane_faults", {})
+    seen = held.get(cid)
+    if not seen or seen.get("lane") != lane:
+        held[cid] = {"lane": lane, "head": head, "kind": kind, "at": time.time()}
+        save(known)
+        say("  %s ended on a %s fault of lane %s (head %s) - waiting for the head to change" % (cid[:8], kind, lane, head[:40]))
+        return True
+    if seen.get("head") == head:
+        return True
+    say("  %s: lane %s head changed %s -> %s - resuming" % (cid[:8], lane, str(seen.get("head"))[:30], head[:30]))
+    held.pop(cid, None)
+    save(known)
+    return False
+
+
+def resume_infra_error_rooms(guard, known):
+    """Auto-resume a room that ended `error` on an infra fault - the gateway's fault, not the project's -
+    the same way a person's panel click does.
+
+    rig-host-2026-09-28-a-gateway-restart-kills-the-rooms-it-was-serving: room 40b95573 (vicus-web-50)
+    and room 0f9df87c (poster-gen-01) both ended `error` on an `LLMServiceUnavailableError` (a "Connection
+    error" and a Gemini 503) and sat there - each holding its whole project in `rig-autodispatch` - until
+    resumed by hand. Gated on the guard saying a lane actually answers right now: no usable lane, an
+    unfit recommendation, or a still-active pause all mean "do not resume into this", the same conditions
+    the pause-lifted branch above already checks before touching a room. At most `INFRA_RESUME_LIMIT`
+    resumes per room per `INFRA_RESUME_WINDOW`, recorded in `known["infra_resumes"]`, and every resume -
+    or refusal to keep retrying - is said once, here and to Telegram.
+
+    A project-caused error (anything `infra_fault.infra_fault()` does not recognise) is left exactly as
+    today: reported by `room-outcome-audit`, not touched here.
+    """
+    if infra_fault is None:
+        return []
+    if not (guard.get("usable_lanes") or []):
+        return []
+    if guard.get("recommended_unfit") or int(guard.get("paused_until") or 0) > time.time():
+        return []
+    try:
+        rooms = req("/conversations/search?limit=100").get("items") or []
+    except Exception as error:                                    # noqa: BLE001
+        say("  [!!] could not list rooms for infra auto-resume: %s" % str(error)[:60])
+        return []
+    # Only the newest attempt of a task is worth resuming: an older one was already replaced by a later room
+    # (an heir, a re-dispatch), and resuming it would race the room that replaced it.
+    newest = {}
+    for room in rooms:
+        task = (room.get("tags") or {}).get("task")
+        stamp = str(room.get("created_at") or room.get("updated_at") or "")
+        if task and stamp > newest.get(task, ("", ""))[0]:
+            newest[task] = (stamp, room.get("id"))
+    tries = known.setdefault("infra_resumes", {})
+    now = time.time()
+    started = []
+    for room in rooms:
+        if room.get("execution_status") != "error":
+            continue
+        cid = room["id"]
+        task = (room.get("tags") or {}).get("task")
+        if not task:
+            continue                                              # not ours to restart
+        if newest.get(task, ("", cid))[1] != cid:
+            continue                                              # a newer room has this task now
+        try:
+            is_fault, code = infra_fault.infra_fault(cid)
+        except Exception as error:                                # noqa: BLE001
+            say("  [!!] %s: could not read its error classification: %s" % (cid[:8], str(error)[:80]))
+            continue
+        if not is_fault:
+            continue                                              # project-caused - room-outcome-audit's job
+        if code == "interrupted-by-restart" and _person_stopped_around(cid, _epoch(room.get("updated_at")) or now):
+            continue                                              # an InterruptEvent is also a person's stop
+        if _lane_still_faulted(cid, room, guard, known):
+            continue                                              # same lane, same head: a resume repeats the fault
+        recent = [when for when in (tries.get(cid) or []) if now - when < INFRA_RESUME_WINDOW]
+        if len(recent) >= INFRA_RESUME_LIMIT:
+            say("  [!!] %s keeps ending on an infra error (%s) - %d resumes in 24h already, not resuming "
+                "it again automatically" % (cid[:8], code, len(recent)))
+            continue
+        try:
+            answer = _run_room(cid)
+        except Exception as error:                                # noqa: BLE001
+            say("  [!!] %s not auto-resumed (%s): %s" % (cid[:8], code, str(error)[:70]))
+            continue
+        if answer.get("ok"):
+            tries[cid] = recent + [now]
+            save(known)
+            started.append((cid[:8], task, code))
+            say("  auto-resumed %s (%s) after an infra fault: %s" % (cid[:8], task, code))
+            tell("*A room was auto-resumed after an infra fault.* `%s` (%s) ended `error` on `%s`, which "
+                 "this rig's own list treats as the gateway's fault, not the project's - resumed the same "
+                 "way the panel's own button does (resume %d of %d in the last 24h)."
+                 % (cid[:8], task, code, len(recent) + 1, INFRA_RESUME_LIMIT), room=cid)
+        else:
+            say("  %s stayed: %s" % (cid[:8], str(answer.get("error"))[:80]))
+    return started
+
+
+# ------------------------------------------------------- a canvas (re)start pauses every running room
+#
+# rig-canvas-2026-09-29-a-canvas-restart-leaves-every-running-room-paused-for-hours. Measured 2026-09-29:
+# agent-canvas recreated at 04:26:39 UTC (docker `State.StartedAt`, `RestartCount` 0) and the four rooms
+# running at that instant - aa43442d (kontrl-tariff-34), 819c0fc8 (pie-js-04), 53e766fa
+# (foundation-test-13), 479478ed (vicus-prod-47) - were all left `paused` by OpenHands. Nothing here ever
+# resumed them: `resume_held_rooms()` above only fires from the "a systemic lane pause just lifted"
+# branch, which never happened that night, and `resume_infra_error_rooms()` only ever looks at `error`,
+# never `paused`. The operator resumed three by hand at ~13:45 UTC; the fourth, 479478ed, was by then
+# superseded - 8d7a5ef7 already continues vicus-prod-47's own branch.
+CANVAS_CONTAINER = os.environ.get("CANVAS_CONTAINER", "agent-canvas")
+
+# Either side of agent-canvas's own `State.StartedAt` a `paused` room's `updated_at` still counts as
+# "this restart did it" - wide enough to cover the bridge's own retry backoff around the drop
+# (rig-host-2026-09-28 measured its "Max retries exceeded" lines spanning fifteen seconds across four
+# rooms), narrow enough that a room paused an hour earlier for an unrelated reason is left alone.
+CANVAS_RESTART_WINDOW = 15 * 60
+
+
+def canvas_started_at(container=CANVAS_CONTAINER):
+    """Epoch seconds `container` last started (`docker inspect ... State.StartedAt`), or `None` when
+    docker cannot say - no docker on this host, the container gone, an unparseable stamp. Every caller
+    must treat `None` as "cannot tell", never as "just started" or "long up"."""
+    try:
+        out = subprocess.run(["docker", "inspect", container, "--format", "{{.State.StartedAt}}"],
+                             capture_output=True, text=True, timeout=30)
+    except Exception:                                              # noqa: BLE001
+        return None
+    return _epoch((out.stdout or "").strip())
+
+
+def _epoch(stamp):
+    """A canvas `...Z` timestamp (`created_at`, `updated_at`, `docker inspect`'s own `State.StartedAt`)
+    as epoch seconds, read as the UTC it says it is - `None` for anything unparseable or empty. Not
+    `review-server`'s own `time.mktime` shortcut for the same field (which treats the stamp as the
+    host's local clock and is only numerically right when the host happens to run UTC): this and
+    `canvas_started_at()` above are compared directly against each other, so both go through the same,
+    correctly-UTC, conversion."""
+    cleaned = str(stamp or "").replace("Z", "").split(".")[0]
+    if not cleaned:
+        return None
+    try:
+        return calendar.timegm(time.strptime(cleaned, "%Y-%m-%dT%H:%M:%S"))
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
+def _person_stopped_around(cid, when, window=CANVAS_RESTART_WINDOW):
+    """True when `ACTIONS_LOG` records a `room stop` for `cid` within `window` seconds of `when` - a
+    person's own panel click (`review-server`'s `note_action`, written on every accepted stop, not only
+    a refused one), which must stay paused whatever else lines up. Its lines carry the host's own local
+    clock (`note_action`'s bare `time.strftime`, no timezone) rather than `_epoch()`'s UTC, so this
+    inverts them with `time.mktime` instead - the correct inverse of an unqualified `strftime("now")`.
+    Reads the tail only: the file only grows, and a stop from months ago cannot be about a pause that
+    just happened. An unreadable log answers True, never False - when this cannot tell, the safe
+    direction is to leave the room exactly as found rather than to resume one a person may have stopped
+    on purpose."""
+    try:
+        with io.open(ACTIONS_LOG, encoding="utf-8", errors="replace") as fh:
+            lines = fh.readlines()[-4000:]
+    except OSError:
+        return True
+    marker = "room stop " + cid
+    for line in lines:
+        if marker not in line:
+            continue
+        try:
+            at = time.mktime(time.strptime(line[:19], "%Y-%m-%d %H:%M:%S"))
+        except Exception:                                          # noqa: BLE001
+            continue
+        if abs(at - when) <= window:
+            return True
+    return False
+
+
+def _rig_stopped(cid):
+    """True when the room's goal record says the rig itself stopped it (`places.rig_stopped`), or cannot be read - an unreadable
+    record must leave the room as found, like an unreadable actions log."""
+    try:
+        from rigcore.common import places
+        goal = fs.read_status(os.path.join(rigconf.get("RUN_SNAP_DIR", "/opt/stacks/oh-telegram/data/run-snapshots"),
+                                           "%s.goal.json" % cid), {}, dict)[0]
+        return places.rig_stopped(goal)
+    except Exception:                                              # noqa: BLE001
+        return True
+
+
+def resume_canvas_restart_paused_rooms(guard, known):
+    """Resume a room OpenHands paused because agent-canvas (re)started under it, not because a person
+    stopped it - through the same `/api/dash/room` `run` path a person's own panel click takes.
+
+    Gated exactly like `resume_infra_error_rooms()` above: a usable lane must actually answer, or a
+    resumed room burns its first step on one that cannot serve it. A `paused` room only counts when its
+    own `updated_at` falls within `CANVAS_RESTART_WINDOW` of agent-canvas's own `State.StartedAt`
+    (`canvas_started_at()`) - a room paused for some other reason, long before or after, is left alone -
+    and only when it is still the *latest* attempt of its own task: a room superseded by a newer one
+    tagged with the same task (an heir already continuing the branch) is left exactly where it is,
+    never resumed alongside its own successor. At most once per canvas start per room, tracked in
+    `known["canvas_restart_resumes"]` keyed by the `State.StartedAt` this pass acted on - a second pass
+    against the same start is a no-op, and a later, different canvas start may resume the same room
+    again if it happens to be paused by that one too.
+    """
+    if not (guard.get("usable_lanes") or []):
+        return []
+    if guard.get("recommended_unfit") or int(guard.get("paused_until") or 0) > time.time():
+        return []
+    started_at = canvas_started_at()
+    if started_at is None:
+        return []                                                  # cannot tell when the canvas last came up
+    started_key = "%d" % int(started_at)
+    try:
+        rooms = req("/conversations/search?limit=20").get("items") or []
+    except Exception as error:                                    # noqa: BLE001
+        say("  [!!] could not list rooms for the canvas-restart resume: %s" % str(error)[:60])
+        return []
+
+    # The task's own latest attempt, by `created_at` - a room with no `task` tag names no task and is
+    # never anybody's "latest" (nor ours to restart at all, below).
+    latest_by_task = {}
+    for room in rooms:
+        task = (room.get("tags") or {}).get("task")
+        if not task:
+            continue
+        created = _epoch(room.get("created_at")) or 0
+        if task not in latest_by_task or created >= latest_by_task[task][1]:
+            latest_by_task[task] = (room["id"], created)
+
+    resumes = known.setdefault("canvas_restart_resumes", {})
+    resumed = []
+    for room in rooms:
+        if room.get("execution_status") != "paused":
+            continue
+        cid = room["id"]
+        task = (room.get("tags") or {}).get("task")
+        if not task:
+            continue                                              # not ours to restart
+        latest_cid, _created = latest_by_task.get(task, (None, -1))
+        if latest_cid != cid:
+            say("  %s (%s) is superseded by %s - left paused" % (cid[:8], task, str(latest_cid)[:8]))
+            continue
+        updated = _epoch(room.get("updated_at") or room.get("created_at"))
+        if updated is None or abs(updated - started_at) > CANVAS_RESTART_WINDOW:
+            continue                                              # paused for some other reason
+        if resumes.get(cid) == started_key:
+            continue                                              # already handled this canvas start
+        if _person_stopped_around(cid, started_at):
+            say("  %s (%s) was stopped by a person around the same time - left paused" % (cid[:8], task))
+            continue
+        if _rig_stopped(cid):
+            say("  %s (%s) was stopped by the rig on purpose (handed over, parked, stall guard, calls ceiling) - left paused"
+                % (cid[:8], task))
+            continue
+        try:
+            answer = _run_room(cid)
+        except Exception as error:                                # noqa: BLE001
+            say("  [!!] %s not resumed after the canvas restart: %s" % (cid[:8], str(error)[:70]))
+            continue
+        if answer.get("ok"):
+            resumes[cid] = started_key
+            save(known)
+            resumed.append((cid[:8], task))
+            say("  resumed %s (%s) - paused when agent-canvas (re)started" % (cid[:8], task))
+        else:
+            say("  %s stayed: %s" % (cid[:8], str(answer.get("error"))[:80]))
+
+    if resumed:
+        tell("*Rooms resumed after the canvas restarted.* agent-canvas came back up and left these rooms "
+             "paused with nobody having stopped them - resumed the same way the panel's own button "
+             "does:\n" + "\n".join("- `%s` - %s" % row for row in resumed))
+    return resumed
+
+
+def main():
+    try:
+        guard = json.load(io.open(GUARD, encoding="utf-8"))
+    except Exception as error:                                    # noqa: BLE001
+        say("no guard snapshot to follow (%s)" % str(error)[:60])
+        return 0
+
+    # docs/contract.md: "A consumer must check it and refuse rather than guess: a missing field is
+    # a bug, a bumped version is a decision." This tool rewrites all four of the canvas's agent
+    # profiles from `lanes[].verdict`, so a shape it does not know is exactly the case where
+    # guessing points every room at whatever the new field happens to deserialise to.
+    if int(guard.get("version") or 0) != CONTRACT_VERSION:
+        say("guard.json is version %s and this reads version %d - refusing rather than guessing "
+            "(docs/contract.md)" % (guard.get("version"), CONTRACT_VERSION))
+        return 1
+
+    age = (time.time() - int(guard.get("written") or 0)) / 60.0
+    if age > STALE_MINUTES:
+        say("the guard snapshot is %d min old - the push is what needs looking at, not the lanes" % age)
+        return 0
+
+    now = int(time.time())
+    known = state()
+    paused_until = int(guard.get("paused_until") or 0)
+
+    if paused_until > now:
+        fs.write_json(PAUSE, {"until": paused_until, "reason": guard.get("paused_reason") or "",
+                              "written": now}, ensure_ascii=False)
+        left = (paused_until - now) // 60
+        say("the gateway is on limit for another %d min - work is held" % left)
+        if known.get("announced_pause") != paused_until:
+            tell("*The lanes are spent.* No model answers a full-size request, so work is held until the "
+                 "allowance resets (in %d min). Nothing to do - it continues by itself.\n\n`%s`"
+                 % (left, (guard.get("paused_reason") or "")[:300]))
+            known["announced_pause"] = paused_until
+            save(known)
+        return 0
+
+    # Both reasons to hold are decided before anything is lifted. The order matters: the pass that lifts a
+    # hold means "the reason is gone", and a lift followed by a re-hold in the same pass resumed rooms into a
+    # lane that cannot work - every ten minutes.
+    want = guard.get("recommended_lane") or ""
+    if not want:
+        say("the guard has no recommendation yet")
+        return 0
+
+    if guard.get("recommended_unfit"):
+        # The lane answers and cannot do the work. Hold: the same file the pause uses, so the panel's button
+        # refuses with a reason instead of starting a room that ends in four minutes.
+        row = (guard.get("lanes") or {}).get(want) or {}
+        until = int(time.time()) + 3600
+        fs.write_json(PAUSE, {
+            "until": until,
+            "reason": "the only lane that answers is %s on %s, measured to abandon a task within minutes"
+                      % (want, (row.get("served") or "?").split("/")[-1]),
+            "written": int(time.time())}, ensure_ascii=False)
+        say("the only lane that answers (%s on %s) cannot carry a room - work is held"
+            % (want, (row.get("served") or "?").split("/")[-1]))
+        if known.get("announced_unfit") != want:
+            tell("*Nothing left that can carry a room.* The only lane answering is `%s`, served by `%s`, "
+                 "which was measured to abandon a task within minutes - so work is held rather than fed to "
+                 "it. The guard keeps measuring; this lifts by itself when a usable head returns."
+                 % (want, (row.get("served") or "?").split("/")[-1]))
+            known["announced_unfit"] = want
+            save(known)
+        return 0
+    if known.get("announced_unfit"):
+        known["announced_unfit"] = ""
+        save(known)
+
+    if os.path.exists(PAUSE):
+        os.remove(PAUSE)
+        say("the pause is over")
+        started = resume_held_rooms()
+        tell("*The allowance is back.* The lanes answer again%s - work can go on.%s"
+             % (" (%s)" % guard.get("recommended_lane") if guard.get("recommended_lane") else "",
+                ("\n\nResumed by itself:\n" + "\n".join("- `%s` - %s" % row for row in started))
+                if started else "\n\nNo room was waiting on it."))
+        known["announced_pause"] = 0
+        save(known)
+
+    moved = []
+    for name in PROFILES:
+        try:
+            profile = req("/agent-profiles/" + name).get("profile") or {}
+        except Exception as error:                                # noqa: BLE001
+            say("  [!!] %s not read: %s" % (name, str(error)[:60]))
+            continue
+        if profile.get("llm_profile_ref") == want:
+            continue
+        body = dict(profile)
+        for drop in ("id", "revision"):
+            body.pop(drop, None)
+        body["llm_profile_ref"] = want
+        try:
+            req("/agent-profiles/" + name, "POST", body)
+        except Exception as error:                                # noqa: BLE001
+            say("  [!!] %s not moved to %s: %s" % (name, want, str(error)[:70]))
+            continue
+        got = (req("/agent-profiles/" + name).get("profile") or {}).get("llm_profile_ref")
+        say("  %-9s %s -> %s%s" % (name, profile.get("llm_profile_ref"), got,
+                                   "" if got == want else "  [!!] did not take"))
+        if got == want:
+            moved.append(name)
+
+    if moved:
+        row = (guard.get("lanes") or {}).get(want) or {}
+        tell("*The agent lane moved to `%s`.* Measured at %s s with a real tool call on `%s`; the profiles "
+             "%s now point there. Rooms already running keep the lane they started on."
+             % (want, row.get("seconds"), (row.get("served") or "?").split("/")[-1], ", ".join(moved)))
+        known["lane"] = want
+        save(known)
+    else:
+        say("the profiles already point at %s" % want)
+
+    # Past this point the guard has already said a lane answers (the pause/unfit branches above both
+    # returned before here), so it is safe to resume a room that only fell over because the gateway was
+    # briefly unreachable - rig-host-2026-09-28-a-gateway-restart-kills-the-rooms-it-was-serving.
+    # `resume_infra_error_rooms()` says its own outcome, per room, as it happens.
+    resume_infra_error_rooms(guard, known)
+    # Same reasoning, a different cause: a room the canvas itself paused mid-step by restarting under
+    # it - rig-canvas-2026-09-29-a-canvas-restart-leaves-every-running-room-paused-for-hours.
+    resume_canvas_restart_paused_rooms(guard, known)
+
+    stranded = rooms_on_dead_lanes(guard.get("dead_lanes") or [])
+    for short, lane, task in stranded:
+        say("  [!!] %s is running on %s, which does not answer: %s" % (short, lane, task))
+    if stranded and known.get("announced_stranded") != [s[0] for s in stranded]:
+        tell("*Rooms on a lane that does not answer.* A running conversation cannot be moved to another "
+             "model, so these will keep failing until they are discarded and re-dispatched:\n" +
+             "\n".join("- `%s` on `%s` - %s" % row for row in stranded))
+        known["announced_stranded"] = [s[0] for s in stranded]
+        save(known)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

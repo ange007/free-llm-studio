@@ -1,0 +1,956 @@
+#!/bin/bash
+# Task trees: a separate git working tree per conversation, outside the synced directory.
+#
+# Why not in /opt/data/cloud/mega/Domains: mega-cmd syncs it both ways, and every tree would travel
+# into the cloud — gigabytes of traffic and sync conflicts. Hence /opt/worktrees, which is exported over
+# NFS for devtools and has nothing to do with MEGA.
+#
+# A tree costs ~128 MB of source; `.git` is shared, so its 65 MB are not duplicated. The dependencies
+# (vendor 142 MB, node_modules 819 MB) are never copied — they are mounted read-only from the canonical
+# directory, because with 3 GB free a copy per tree is impossible.
+set -u
+
+# The root of the trees lies in the exported directory, because that is the only file system shared by the
+# application host and devtools: NFS does not mount inside an unprivileged container, and a second export
+# would require recreating the container. The MEGA sync does not interfere here — the syncs are set up per
+# project (kontrl, vicus, components, free-llm, shadow-git), and nobody syncs the root.
+#
+# The path is identical on both hosts and in the canvas container — otherwise a git worktree, which holds
+# absolute paths, would be unusable from the other side.
+ROOT="${SK_ROOT:-/opt/data/cloud/mega/Domains/.worktrees}"
+CANON="${SK_CANON:-/opt/data/cloud/mega/Domains}"
+STACKS="${SK_STACKS:-/opt/stacks}"
+# Where `sk-run`'s e2e verb records that it has pointed a project's persistent app/web at a room's tree.
+# Durable on purpose - /var/lib, not /run: a reboot keeps a container's bind mount, so the pin outlives
+# the boot and the record of it must too. sk-run's own trap is the fast path; this file is what covers
+# `kill -9`, an OOM kill and a reboot, and the hourly gc below is what reads it.
+LEASES=/var/lib/sk-e2e/leases
+
+die() { echo "ERROR: $1" >&2; exit 1; }
+
+usage() {
+  cat <<'TXT'
+sk-worktree add    <project> <key> [branch]  create a tree (the branch defaults to task/<key>)
+sk-worktree prep   <project> <dir>           outfit an already created tree (runtime, .env, keys)
+sk-worktree repair [project]                 fix a tree's admin link both ways, and link its dependencies
+sk-worktree list                             what exists right now
+sk-worktree rm     <project> <key>           remove a tree and its test database
+sk-worktree db     <project> <key>           the name of the test database for this task
+sk-worktree gc     [--dry-run]               remove databases and trees that hold nothing and have no room
+sk-worktree unpin  [project]                 give the persistent app/web back to the canonical checkout
+sk-worktree lease  <project>                 print the tree an e2e run is holding, or exit 1 if none is
+TXT
+}
+
+check_name() {
+  case "$1" in
+    *[!a-zA-Z0-9._-]*|"") die "bad name: $1" ;;
+  esac
+}
+
+db_name() {
+  echo "${1}_test_${2}"
+}
+
+# A project's canonical git directory, from a name that may or may not already say where it lives
+# (`vicus`, `components/pie-js`, or just `pie-js`/`php-foundation` on their own).
+project_dir() {
+  name="${1%/}"
+  [ -d "$CANON/$name/.git" ] && { echo "$CANON/$name"; return 0; }
+  for base in "$CANON/components/$name" "$CANON/libs/$name"; do
+    [ -d "$base/.git" ] && { echo "$base"; return 0; }
+  done
+  return 1
+}
+
+# rig-host-2026-09-14: a tree's admin link runs both ways, and only one of the two directions used
+# to get fixed. `<tree>/.git` points at the canonical repository's `.git/worktrees/<name>/`; that
+# directory's own `gitdir` file points back at `<tree>/.git`, and it is the one `git worktree prune`
+# reads to decide a tree is gone. The agent server writes both from inside the canvas container,
+# where the canonical repository is mounted at its own path (`/workspace/<project>`) rather than
+# this host's - so the *second* pointer came out holding a path that exists nowhere on this host,
+# and a single prune in components/pie-js deregistered three live rooms in one call because of it.
+# Measured 2026-09-14 on 192.168.1.247: `components/pie-js`'s admin entries `pie-js`, `pie-js2`,
+# `pie-js3`, `pie-js4` and `vicus`'s own `vicus` entry all still held
+# `/workspace/.worktrees/<key>/<leaf>/.git` at the time this was written; `libs/php-foundation`'s
+# held an *absolute* path that was merely wrong in a different way (one extra `libs/` segment,
+# `git worktree list` already showing it `prunable`) - both are the same defect, a pointer nobody
+# guarantees resolves on the host that actually runs `prune`.
+#
+# The two directions are not symmetric, and testing this against a disposable repo mattered: a
+# RELATIVE pointer, resolved against the file's own directory, is what makes the in-tree half work
+# from both sides - but git does not extend that to the admin `gitdir` file. Proven live before this
+# was written: writing a correct *relative* path there still left `git worktree list` reporting
+# `prunable`, and `prune` removed it anyway ("gitdir file points to non-existent location"); writing
+# the same tree's real, absolute, on-host path there was accepted immediately and survived `prune`.
+# So the admin half is corrected to an absolute path - this host's own real path to the tree, which
+# is exactly `$dir` already - while the in-tree half keeps the relative form scaffold_tree always used.
+#
+# `scaffold_tree` below already had the fix for the first direction. It only runs through `prep`,
+# and `prep` has been skipped entirely for a component since rig-host-68 - so that whole class never
+# got even the first half. This stands on its own, callable for a tree of any project, prepped or
+# not, which is what the `repair` subcommand and `gc` use it for.
+#
+# Safe against a second thing found live, and a worse one found while proving it: a stale,
+# already-orphaned tree can go on claiming the same admin name a live room now holds, after the two
+# were shuffled by an earlier deregister-and-rebuild (measured: a dead `pie-js` tree and the live
+# `pie-js1` room both had an in-tree pointer naming `pie-js1`; separately, on `vicus`, THREE tree
+# directories - two of them long-dead, one genuinely live - all carried the exact same, already-
+# relative, already-resolvable in-tree pointer, all naming the project's one and only `vicus` admin
+# entry, because that single name gets reused by the next room every time this bug deregisters it).
+#
+# Asking a candidate tree its own branch does not distinguish that last case: `git -C <dir> branch
+# --show-current` does not read anything of the tree's own - it follows the in-tree pointer straight
+# to the admin entry and reports whatever HEAD is recorded THERE, so every stale tree sharing that
+# same pointer reports the live room's own branch right back, and the check that was meant to verify
+# one candidate against the admin entry ends up comparing the admin entry against itself. Measured
+# causing exactly the harm this function exists to prevent, live, on 192.168.1.247: repairing vicus's
+# three candidates in glob order moved the one working registration through all three uneventfully
+# passing this check, ending on whichever came last - the live room's directory, `5ff61f5c`, was
+# still on disk and its branch still had every commit, but the admin entry no longer named it.
+# Restored by hand immediately (only the `gitdir` file had moved; `HEAD` was never touched, so no
+# information was actually lost) before this comment and the fix below were written.
+#
+# So the identity check has to be independent of the pointer it is there to validate. A tree's own
+# key - the directory `sk-worktree` and the agent server both use, `$ROOT/<key>/<leaf>` - is: it
+# comes from the path on disk, not from following any git-internal link, and every branch this rig
+# creates is already named with it (`task/<slug>-<key>` or `openhands/<key>`, confirmed against
+# every entry found live). A candidate may only claim an admin entry whose own `HEAD` ends in that
+# key - full or as the eight-character prefix sk-run itself truncates worktree keys to.
+repair_pointers() {
+  dir="$1"      # a tree, e.g. $ROOT/<key>/<leaf>
+  projdir="$2"  # the project's canonical directory, e.g. $CANON/vicus or $CANON/libs/php-foundation
+  [ -f "$dir/.git" ] || return 0
+  ptr=$(sed -n 's/^gitdir: //p' "$dir/.git")
+  name=$(basename "$ptr")
+  [ -n "$name" ] || return 0
+  admin="$projdir/.git/worktrees/$name"
+  [ -d "$admin" ] || return 0
+  key=$(basename "$(dirname "$dir")")
+  short="${key%%-*}"
+  admin_branch=$(sed -n 's#^ref: refs/heads/##p' "$admin/HEAD" 2>/dev/null)
+  [ -n "$admin_branch" ] || return 0
+  case "$admin_branch" in
+    *"$key"|*"$short") : ;;
+    *) return 0 ;;
+  esac
+  # In-tree half: relative, resolved against $dir itself - the form scaffold_tree already used.
+  want_tree="$(realpath --relative-to="$dir" "$admin" 2>/dev/null)"
+  if [ -n "$want_tree" ] && [ "$ptr" != "$want_tree" ]; then
+    printf 'gitdir: %s\n' "$want_tree" > "$dir/.git"
+    echo "  $dir/.git: pointer corrected ($ptr -> $want_tree)"
+  fi
+  # Admin half: absolute, on purpose - see the comment above this function for why relative here
+  # only looks correct and still loses the tree to the next prune.
+  want_admin="$(realpath -m "$dir/.git" 2>/dev/null)"
+  have_admin=$(cat "$admin/gitdir" 2>/dev/null)
+  if [ -n "$want_admin" ] && [ "$have_admin" != "$want_admin" ]; then
+    printf '%s\n' "$want_admin" > "$admin/gitdir"
+    echo "  $admin/gitdir: pointer corrected ($have_admin -> $want_admin)"
+  fi
+  # A third pointer the agent server writes with the same canvas-container view, and the reason
+  # `git worktree list`/`status` can still fail with "Invalid path '/workspace'" even after the two
+  # above are fixed (found live, 2026-09-15, repairing kontrl's room 27193055 back from a full
+  # deregistration): `$admin/commondir` names the main `.git` this worktree shares. Its correct value
+  # is always `../..` - two levels up from `$projdir/.git/worktrees/$name/`, which is exactly where
+  # this file lives by construction, so unlike the other two pointers it needs no realpath/relative
+  # calculation at all.
+  if [ "$(cat "$admin/commondir" 2>/dev/null)" != "../.." ]; then
+    have_common=$(cat "$admin/commondir" 2>/dev/null)
+    printf '../..\n' > "$admin/commondir"
+    echo "  $admin/commondir: pointer corrected ($have_common -> ../..)"
+  fi
+}
+
+# A tree's toolchain. `node_modules` is gitignored, so `git worktree add` cannot bring it, and it is
+# 846 MB, so nothing can copy it per room — the header of this script already says the dependencies are
+# never copied. It is also excluded from the MEGA sync outright (`-dnG:node_modules`), so it never
+# travels and lives exactly once per project, here, in the canonical checkout.
+#
+# Without this every npm script that names a tool by bare name dies in a tree with
+# `sh: 1: <tool>: not found` while the package sits complete three directories away. Measured
+# 2026-09-21: all eleven trees under $ROOT had no node_modules, and the live room ec726fc7 could not
+# resolve `vite` in its own vicus tree while /workspace/vicus/node_modules/.bin held 50 entries.
+#
+# RELATIVE, on purpose: this directory is read at three different prefixes — $CANON on both hosts,
+# /workspace and /projects inside the canvas container — and an absolute path is right at one of them
+# and wrong at the other two. From $ROOT/<key>/<leaf>, three levels up is the Domains root under all
+# three.
+#
+# The container path is unaffected: docker-compose.worktree.yml still mounts the canonical node_modules
+# read-only over /app/node_modules, and docker resolves a symlink at that destination rather than
+# failing on it. Verified live with the overlay: /app/node_modules is a symbolic link, .bin/vite
+# resolves through it, and `npx --no-install vite --version` answers vite/5.4.21.
+link_deps() {
+  dir="$1"      # a tree, e.g. $ROOT/<key>/<leaf>
+  projdir="$2"  # the project's canonical directory
+  [ -d "$dir" ] || return 0
+  [ -d "$projdir/node_modules" ] || return 0
+  # A room that ran its own install owns its tree's copy — that is the one case where a tree's
+  # dependencies may legitimately differ from the project's, and it is not ours to replace.
+  # (`-e` is false for a dangling link, so a link whose target moved is repaired below rather than kept.)
+  if [ -e "$dir/node_modules" ] && [ ! -L "$dir/node_modules" ]; then return 0; fi
+  rel="$(realpath --relative-to="$dir" "$projdir/node_modules" 2>/dev/null)"
+  [ -n "$rel" ] || return 0
+  [ "$(readlink "$dir/node_modules" 2>/dev/null)" = "$rel" ] && return 0
+  ln -sfn "$rel" "$dir/node_modules" && echo "  $dir/node_modules -> $rel"
+}
+
+# Is the lease for one project held by a run that is still going?
+#
+# One definition, two callers: `sk-run`'s e2e verb asks it before it refuses a second lane, and the
+# hourly sweep below asks it before it takes a stack back. If the two ever disagreed, either a live run
+# would have the site pulled out from under it, or a dead one would block every later run.
+#
+# A pid on its own would be a lie after a reboot, when the numbers start from the bottom again and
+# something unrelated holds it; so the boot id has to match too, and the command line has to still be
+# sk-run's - a pid can be recycled inside one boot as well. And a run past its deadline (MAX_SECONDS
+# plus five minutes) owns nothing either way: `timeout` has already killed the command it was waiting on.
+lease_live() {
+  lease="$LEASES/$1"
+  [ -f "$lease" ] || return 1
+  l_pid=$(sed -n 's/^pid=//p' "$lease")
+  l_boot=$(sed -n 's/^boot=//p' "$lease")
+  l_deadline=$(sed -n 's/^deadline=//p' "$lease")
+  case "$l_deadline" in ''|*[!0-9]*) l_deadline=0 ;; esac
+  [ -n "$l_pid" ] && [ -n "$l_boot" ] || return 1
+  [ "$l_boot" = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" ] || return 1
+  [ -r "/proc/$l_pid/cmdline" ] || return 1
+  tr '\0' ' ' < "/proc/$l_pid/cmdline" 2>/dev/null | grep -q sk-run || return 1
+  [ "$(date +%s)" -lt "$l_deadline" ] || return 1
+  return 0
+}
+
+# The /app source of a compose project's `app` container, by the project's own label rather than by a
+# guessed container name.
+app_mount() {
+  c=$(docker ps -a --filter "label=com.docker.compose.project=$1" \
+                  --filter "label=com.docker.compose.service=app" \
+                  --format '{{.Names}}' 2>/dev/null | head -1)
+  [ -n "$c" ] || return 0
+  docker inspect "$c" --format '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}' 2>/dev/null
+}
+
+# Put one project's persistent `app` and `web` back on the canonical checkout.
+#
+# Unsetting SRC is the whole of it: the base compose file names ${SRC:-<canonical>} as the source, so
+# without SRC compose sees a different configuration and recreates the service on the canonical
+# directory. Only the *base* file is ever named here - the worktree overlay exists to mount shared
+# dependencies into a tree, which is precisely what this call is leaving.
+restore_stack() {
+  proj="$1"; conf="$2"
+  command -v docker >/dev/null 2>&1 || return 1
+  if [ -z "$conf" ] || [ ! -f "$conf" ]; then
+    echo "no compose file for '$proj' (${conf:-none}) - cannot unpin it, left for a person"
+    return 1
+  fi
+  # Only services this stack actually declares: a demo stack created by `new-app` has an `app` and no
+  # `web`, and `up -d web` against it fails outright instead of restoring the half that exists.
+  have=$(docker compose -p "$proj" -f "$conf" config --services 2>/dev/null)
+  targets=""
+  for s in app web; do
+    echo "$have" | grep -qx "$s" && targets="$targets $s"
+  done
+  if [ -z "$targets" ]; then
+    echo "'$proj' has neither an app nor a web service in $conf - nothing to unpin"
+    return 1
+  fi
+  before="$(app_mount "$proj")"
+  ( unset SRC DB_DATABASE
+    docker compose -p "$proj" -f "$conf" up -d $targets >/dev/null 2>&1 )
+  after="$(app_mount "$proj")"
+  case "$after" in
+    "$ROOT"/*)
+      # A plain `up -d` recreates only what the configuration changed, which is the light touch a live
+      # site deserves. If the mount is still a tree, that was not enough, and only a forced recreate is.
+      ( unset SRC DB_DATABASE
+        docker compose -p "$proj" -f "$conf" up -d --force-recreate $targets >/dev/null 2>&1 )
+      after="$(app_mount "$proj")"
+      ;;
+  esac
+  case "$after" in
+    ""|"$ROOT"/*)
+      # Say what happened, not what was attempted.
+      echo "$proj is STILL on a task tree after a recreate (${after:-no /app mount at all}) - left for a person"
+      return 1
+      ;;
+  esac
+  [ "$before" = "$after" ] || echo "$proj: app was on $before, now on $after"
+  return 0
+}
+
+# A persistent container still bind-mounted onto a tree that is gone. `sk-run`'s e2e verb wakes the
+# persistent app/web services with $SRC naming the room's tree; when this gc later removes that tree,
+# the container is left mounted on nothing. Measured 2026-09-21: kontrl-app-1 held /app <-
+# .worktrees/86ba2a06-.../kontrl, a directory gc had already deleted, and `docker exec` into it answered
+# "current working directory is outside of container mount namespace root -- possible container breakout
+# detected" — kontrl could not build, test or serve until it was recreated by hand.
+#
+# Narrow on purpose: a container is only touched when its /app source is MISSING and sat inside the
+# trees root, and it is only ever put back on the canonical source its own compose file names (that is
+# what unsetting SRC does). A live e2e run, whose tree exists, is invisible here.
+unpin_orphans() {
+  command -v docker >/dev/null 2>&1 || return 0
+  for c in $(docker ps -a --format '{{.Names}}' 2>/dev/null); do
+    src=$(docker inspect "$c" --format '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}' 2>/dev/null)
+    [ -n "$src" ] || continue
+    [ -d "$src" ] && continue
+    case "$src" in "$ROOT"/*) : ;; *) continue ;; esac
+    conf=$(docker inspect "$c" --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' 2>/dev/null)
+    svc=$(docker inspect "$c" --format '{{index .Config.Labels "com.docker.compose.service"}}' 2>/dev/null)
+    # The project name comes from the container's own label, never from the compose file's directory.
+    # `-p` looks redundant for kontrl and vicus, whose project name and directory name happen to match,
+    # and it is not: without it compose derives the name from `dirname $conf` and, when the two differ,
+    # builds a SECOND container in a project of its own while the orphan sits there untouched. Measured
+    # while proving this function, in a throwaway project: it reported "recreated", the orphan still had
+    # the deleted tree at /app, and a stray `zz-unpin-test-app-1` had appeared beside it.
+    proj=$(docker inspect "$c" --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null)
+    # Several -f files are recorded comma-separated; the first is the base one, and the base one is
+    # exactly what "back to canonical" means — the overlay only ever belonged to the tree that is gone.
+    conf="${conf%%,*}"
+    if [ -z "$conf" ] || [ -z "$svc" ] || [ -z "$proj" ] || [ ! -f "$conf" ]; then
+      echo "a container pinned to a removed tree, left for a person: $c ($src)"
+      continue
+    fi
+    ( unset SRC DB_DATABASE
+      docker compose -p "$proj" -f "$conf" up -d --force-recreate "$svc" >/dev/null 2>&1 )
+    # Say what happened, not what was attempted: the first version of this function announced a
+    # recreate it had not performed, which is the one thing a repair run must never do.
+    now=$(docker inspect "$c" --format '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}' 2>/dev/null)
+    if [ -z "$now" ] || [ -d "$now" ]; then
+      echo "$c was pinned to a removed tree ($src); now on $now"
+    else
+      echo "$c is STILL pinned to a missing tree ($now) after a recreate attempt - left for a person"
+    fi
+  done
+
+  # The other half, and the one that acts while the damage is still visible: a lease left behind by an
+  # e2e run. The loop above only ever sees a pin whose tree has been *deleted*; between "the run ended"
+  # and "the gc removed the tree" - the window in which the site is actually serving a room's branch to
+  # whoever opens it - the lease is the only evidence there is. sk-run's trap normally removes it within
+  # seconds; what reaches here is a run that was `kill -9`ed, OOM-killed, or cut off by a reboot.
+  [ -d "$LEASES" ] || return 0
+  for lease in "$LEASES"/*; do
+    [ -f "$lease" ] || continue
+    proj=$(sed -n 's/^project=//p' "$lease")
+    conf=$(sed -n 's/^compose=//p' "$lease")
+    tree=$(sed -n 's/^tree=//p' "$lease")
+    if [ -z "$proj" ]; then
+      rm -f "$lease"
+      echo "an unreadable e2e lease, removed: $lease"
+      continue
+    fi
+    # A run still inside its own time budget owns the stack, and this sweep leaves it alone.
+    lease_live "$proj" && continue
+    case "$(app_mount "$proj")" in
+      "$ROOT"/*)
+        if restore_stack "$proj" "${conf:-$STACKS/$proj/docker-compose.yml}"; then
+          rm -f "$lease"
+          echo "an e2e run ended without giving the stack back: $proj was pinned to ${tree:-a task tree}, and is on the canonical checkout again"
+        fi
+        ;;
+      *)
+        rm -f "$lease"
+        echo "a stale e2e lease for $proj, whose stack is already canonical: removed"
+        ;;
+    esac
+  done
+}
+
+# Outfitting a tree: what a fresh worktree cannot have by definition — the runtime directories from
+# .gitignore, the untracked .env and the Passport keys from storage. Without them the first run fails with
+# "Please provide a valid cache path", and without the keys every authorised test does (measured: 123 failures).
+scaffold_tree() {
+  dir="$1"
+  app="$2"
+  [ -d "$dir" ] || die "no such directory: $dir"
+  repair_pointers "$dir" "$CANON/$app"
+  # `project_dir` rather than "$CANON/$app": a component's tree leaf is `pie-js` while the project lives
+  # at components/pie-js, and a link to a directory that is not there is worse than no link.
+  link_deps "$dir" "$(project_dir "$app" 2>/dev/null || echo "$CANON/$app")"
+    # What a fresh tree cannot have by definition: the runtime directories in .gitignore and the untracked
+    # .env. Without them the first run fails with "Please provide a valid cache path".
+    for d in storage/framework/cache/data storage/framework/sessions storage/framework/views \
+             storage/framework/testing storage/logs storage/app/public bootstrap/cache; do
+      mkdir -p "$dir/$d"
+    done
+    chmod -R 0777 "$dir/storage" "$dir/bootstrap/cache" 2>/dev/null
+    # .env is copied rather than linked: a task may change a value for its own run and must not edit the
+    # canonical file to do it.
+    for f in .env .env.testing; do
+      [ -f "$dir/$f" ] && continue
+      [ -f "$CANON/$app/$f" ] && cp -p "$CANON/$app/$f" "$dir/$f" && echo "  copied $f"
+    done
+    # The Passport keys live in storage and are untracked, so a tree does not have them — and every
+    # authorised test fails. That was exactly the case: 123 failures where master is green.
+    for keyfile in "$CANON/$app"/storage/*.key; do
+      [ -f "$keyfile" ] || continue
+      cp -p "$keyfile" "$dir/storage/" && echo "  copied $(basename "$keyfile")"
+    done
+    # A note about itself. A tree is deregistered from git from a place that cannot delete its files
+    # (the bridge in a container against root-owned outfitting), so the removal is left to here — and a
+    # deregistered directory can no longer tell git which branch it held. The note can.
+    # The key and the branch are taken from the tree itself: `prep` is called for a tree the server created,
+    # the variables from `add` do not exist here, and `set -u` makes reading them an error.
+    key="${key:-$(basename "$(dirname "$dir")")}"
+    branch="${branch:-$(git -C "$dir" branch --show-current 2>/dev/null)}"
+    # rig-host-gc-can-finish: never record `branch=` empty. This note is the gc's fallback for when
+    # the registration is gone, and a note that exists and says nothing is worse than no note - it
+    # passes the `-f` test and then answers nothing. Measured 2026-09-21: of fifteen trees exactly two
+    # had a note, and 93547f2e's held `branch=`, written by a `prep` that ran when the tree's pointer
+    # was already the canvas container's `/workspace/...` path and git therefore answered nothing.
+    [ -n "$branch" ] || branch="$(tree_branch "$dir" \
+        "$(project_dir "$app" 2>/dev/null || echo "$CANON/$app")" "$app" || true)"
+    printf 'app=%s\nkey=%s\nbranch=%s\n' "$app" "$key" "$branch" > "$ROOT/$key/.sk-worktree-$app"
+}
+
+# ------------------------------------------------------------------ rig-host-gc-can-finish: worth
+#
+# What follows answers three questions about one tree, each of them from a source a broken pointer
+# cannot corrupt. See rig/.worktree-gc-can-finish.py for the measurement that made them necessary.
+
+# The roster of rooms that still exist, written into the shared trees root by the devtools host,
+# which is the only side that can reach the canvas API (105 has no route to 192.168.1.232:8000 and no
+# ssh key for it - measured 2026-09-21). Format: `asof=<epoch>` and then one conversation id a line.
+ROSTER="${SK_ROSTER:-$ROOT/.live-rooms}"
+ROSTER_MAX_AGE="${SK_ROSTER_MAX_AGE:-10800}"
+# Where the trees kept BECAUSE THEY HOLD WORK are written for the owner to be told about.
+KEPT="${SK_KEPT:-$ROOT/.kept-trees}"
+SK_GC_DRY_RUN="${SK_GC_DRY_RUN:-}"
+
+# A roster nobody has refreshed is not evidence that a room is gone - it is evidence that the writer
+# stopped. It must never authorise a deletion, so this is a hard gate in front of every one of them.
+roster_fresh() {
+  [ -f "$ROSTER" ] || return 1
+  r_asof=$(sed -n 's/^asof=//p' "$ROSTER" 2>/dev/null | head -1)
+  case "$r_asof" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$(( $(date +%s) - r_asof ))" -lt "$ROSTER_MAX_AGE" ]
+}
+
+room_alive() { grep -Fxq "$1" "$ROSTER" 2>/dev/null; }
+
+# A roster can only speak about rooms that existed when it was written. A directory whose mtime is
+# newer than the roster's `asof` came into being, or was last written to, after that - so the
+# roster's silence about its room is not evidence of anything, and it must not authorise a deletion.
+#
+# This is the one way this gc could destroy live work: `rig-autodispatch` opens a room every twenty
+# minutes, the roster is refreshed every five, and a room's tree inside that window is new, clean and
+# not ahead of anything - exactly what is collected. Observed live 2026-09-21: a roster naming one
+# room at 23:54, naming two at 00:00, `4bb5600b` having appeared in between.
+#
+# Costs one hour of delay for a genuinely dead tree, which is nothing, and the tree is taken on the
+# next pass.
+tree_predates_roster() {
+  tpr_asof=$(sed -n 's/^asof=//p' "$ROSTER" 2>/dev/null | head -1)
+  case "$tpr_asof" in ''|*[!0-9]*) return 1 ;; esac
+  tpr_born=$(stat -c %Y "$1" 2>/dev/null || echo 0)
+  case "$tpr_born" in ''|*[!0-9]*) tpr_born=0 ;; esac
+  [ "$tpr_born" -le "$tpr_asof" ]
+}
+
+default_branch() {
+  git -C "$1" rev-parse --verify --quiet master >/dev/null 2>&1 && { echo master; return 0; }
+  echo main
+}
+
+# A tree's OWN branch. The project's refs are asked first and the tree's own git last, because the
+# tree's own git is the thing that lies: three vicus directories share one admin entry and all three
+# answer the live room's branch. The key comes from the path, so it cannot be shared or stale, and a
+# candidate from any source is accepted only if it carries that key - full, or the eight-character
+# prefix sk-run truncates keys to. Empty output means nothing in this repository refers to this tree.
+tree_branch() {
+  tb_wt="$1"; tb_pd="$2"; tb_app="$3"
+  tb_key=$(basename "$(dirname "$tb_wt")")
+  tb_short="${tb_key%%-*}"
+  for tb_cand in \
+    "$(git -C "$tb_pd" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null \
+       | grep -E -- "(${tb_key}|${tb_short})\$" | head -1)" \
+    "$(git -C "$tb_wt" branch --show-current 2>/dev/null)" \
+    "$(sed -n 's/^branch=//p' "$(dirname "$tb_wt")/.sk-worktree-$tb_app" 2>/dev/null)" \
+    "$(sed -n 's/^branch=//p' "$tb_wt/.sk-worktree" 2>/dev/null)"
+  do
+    [ -n "$tb_cand" ] || continue
+    case "$tb_cand" in *"$tb_key"|*"$tb_short") : ;; *) continue ;; esac
+    git -C "$tb_pd" rev-parse --verify --quiet "$tb_cand" >/dev/null 2>&1 || continue
+    echo "$tb_cand"
+    return 0
+  done
+  return 1
+}
+
+# How many commits this branch carries that the default branch does not.
+branch_ahead() {
+  [ -n "${2:-}" ] || { echo 0; return 0; }
+  ba_base="$(default_branch "$1")"
+  git -C "$1" rev-list --count "$ba_base..$2" 2>/dev/null || echo 0
+}
+
+# What this directory holds that <branch> does not - asked WITHOUT the tree's own git pointers, which
+# may be broken or borrowed, and without touching any live index.
+#
+# `status` rather than `diff-index`: read-tree fills an index with no stat information, and
+# diff-index then calls every file modified. Measured while writing this - 1103 "differences" for a
+# directory that is byte-identical to master. `status` refreshes first, and the second column of its
+# porcelain output is precisely "working tree against the index", i.e. against the branch we read in.
+# Entries whose worktree column is blank are index-against-HEAD noise and are dropped.
+#
+# Deletions are dropped too, because a deletion loses nothing: the file is in the branch's commit and
+# `git checkout` brings it back. What this gc must never destroy is content that exists ONLY in this
+# directory - a modification, an addition, an untracked file. Measured 2026-09-21, the first dry run
+# after this judgement went in: the empty `2151c8b0/kontrl` was kept and reported as holding 1695
+# "uncommitted changes", every one of them one of master's files being absent from a directory with
+# no files at all; and two partial pie-js checkouts were described as holding 538 and 375 changes
+# when what they hold is two files and six.
+# Prints a count, or `?` when git cannot read the tree at all.
+tree_changes() {
+  tc_wt="$1"; tc_pd="$2"; tc_br="$3"
+  tc_idx="$(mktemp -u "${TMPDIR:-/tmp}/sk-wt-idx.XXXXXX")"
+  if ! GIT_INDEX_FILE="$tc_idx" git --git-dir="$tc_pd/.git" --work-tree="$tc_wt" \
+       read-tree "$tc_br" 2>/dev/null; then
+    rm -f "$tc_idx"; echo "?"; return 0
+  fi
+  GIT_INDEX_FILE="$tc_idx" git --git-dir="$tc_pd/.git" --work-tree="$tc_wt" \
+    status --porcelain 2>/dev/null \
+    | grep -v '^?? node_modules' | grep -cE '^(.[MAUT]|\?\?)' || true
+  rm -f "$tc_idx"
+}
+
+# One line per tree that is being kept although its room is gone, for the owner to be told about.
+keep_note() {
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" >> "$KEPT.new"
+}
+
+# The judgement this gc exists to make. A tree that holds work is kept AND REPORTED - never silently
+# removed; a tree that holds nothing, whose branch is not ahead of anything, and whose room no longer
+# exists, is garbage and goes.
+sweep_tree() {
+  st_wt="$1"; st_pd="$2"; st_app="$3"
+  st_key=$(basename "$(dirname "$st_wt")")
+  if ! roster_fresh; then
+    echo "no fresh roster of live rooms ($ROSTER) - nothing is collected this pass: $st_wt"
+    return 0
+  fi
+  room_alive "$st_key" && return 0
+  if ! tree_predates_roster "$st_wt"; then
+    echo "a tree newer than the roster that would judge it, left for the next pass: $st_wt"
+    return 0
+  fi
+  st_br="$(tree_branch "$st_wt" "$st_pd" "$st_app" || true)"
+  st_base="$(default_branch "$st_pd")"
+  st_changed="$(tree_changes "$st_wt" "$st_pd" "${st_br:-$st_base}")"
+  if [ "$st_changed" = "?" ]; then
+    keep_note "$st_key" "$st_app" "${st_br:-(none)}" "?" "?" "git cannot read this tree"
+    echo "a tree git cannot read at all, kept and reported: $st_wt"
+    return 0
+  fi
+  if [ "${st_changed:-0}" -gt 0 ]; then
+    keep_note "$st_key" "$st_app" "${st_br:-unreferenced}" "$st_changed" \
+              "$(branch_ahead "$st_pd" "${st_br:-}")" "uncommitted changes"
+    echo "a tree with $st_changed uncommitted change(s), kept and reported: $st_wt"
+    return 0
+  fi
+  st_ahead="$(branch_ahead "$st_pd" "${st_br:-}")"
+  if [ "${st_ahead:-0}" -gt 0 ]; then
+    keep_note "$st_key" "$st_app" "$st_br" 0 "$st_ahead" "unmerged commits"
+    echo "a tree whose branch is $st_ahead commit(s) ahead of $st_base, kept and reported: $st_wt"
+    return 0
+  fi
+  if [ -n "$SK_GC_DRY_RUN" ]; then
+    echo "would remove (holds nothing, nothing unmerged, no room): $st_wt"
+    return 0
+  fi
+  git -C "$st_pd" worktree remove --force "$st_wt" >/dev/null 2>&1
+  rm -rf "$st_wt" "$(dirname "$st_wt")/.sk-worktree-$st_app"
+  rmdir "$(dirname "$st_wt")" 2>/dev/null
+  echo "removed a tree holding nothing, whose room is gone: $st_wt${st_br:+ (branch $st_br, not ahead of $st_base)}"
+}
+
+# rig-canvas-2026-09-23-two-room-trees-shared-one-git-admin-entry: the canvas registers a room's tree
+# in its container's spelling (`/workspace/.worktrees/<id>/<leaf>/.git`), a path that did not exist on
+# this host, so ANY `git worktree prune` run here - this script's own gc, or anybody's by hand - removed
+# the registration of a live room, and git handed the freed name (`pie-js11`) to the next room: two
+# trees, one HEAD, one index. Measured 2026-09-23, rooms ab5fe151 and b0999862. A symlink from each of
+# the container's spellings of the projects root to this host's makes the recorded path open here too,
+# so a prune removes an entry only when its tree is really gone. An existing path is never replaced.
+WORKTREE_PATH_ALIASES="${WORKTREE_PATH_ALIASES:-/workspace /projects}"
+ensure_path_aliases() {
+  for spelling in $WORKTREE_PATH_ALIASES; do
+    if [ -e "$spelling" ] || [ -L "$spelling" ]; then
+      [ "$(readlink -f "$spelling")" = "$(readlink -f "$CANON")" ] && continue
+      echo "path alias $spelling exists and is not $CANON - left alone; a tree registered under $spelling is prunable from this host"
+    elif [ -n "${SK_GC_DRY_RUN:-}" ]; then
+      echo "would create path alias $spelling -> $CANON"
+    elif ln -s "$CANON" "$spelling" 2>/dev/null; then
+      echo "path alias created: $spelling -> $CANON"
+    else
+      echo "path alias $spelling could not be created - a tree registered under it is prunable from this host"
+    fi
+  done
+}
+
+# rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: `ensure_path_aliases`
+# above makes $CANON answer to /workspace and /projects too, but a bare `git worktree prune` still
+# trusts whatever ONE spelling a registration happens to hold - and this host is not the only one
+# that runs `git worktree add` against this tree. Measured live 2026-09-29: room 5ef39913's tree,
+# still running, was deregistered by a prune minutes before the room itself finished - the directory
+# was never gone, only recorded under a spelling (the devtools host's own /mnt/mega mount) that no
+# alias here names. PRUNE_VIEW_ROOTS is every spelling this rig is known to write registrations
+# under; a registration resolving under none of them, and not resolving as its own literal recorded
+# path either, is the only kind `safe_worktree_prune` will clear - and it clears it the same way
+# `rm` of an orphaned tree already does elsewhere in this file: by its own recorded path, one entry
+# at a time, never a blind sweep of the whole project.
+PRUNE_VIEW_ROOTS="${SK_PRUNE_VIEW_ROOTS:-$CANON $WORKTREE_PATH_ALIASES /mnt/mega}"
+
+# Never a bare `git worktree prune`: see the comment above PRUNE_VIEW_ROOTS. `git worktree remove
+# --force <path>` on a directory that is already missing needs no special case - proven live
+# (rig-host-2026-09-29 fixture) that git simply clears the administrative entry for that one path,
+# which is the same outcome a whole-project `prune` would reach for it, without touching any other
+# registration alongside it.
+safe_worktree_prune() {
+  swp_pd="$1"
+  swp_path=""; swp_locked=0
+  swp_flush() {
+    [ -n "$swp_path" ] || return 0
+    case "$swp_path" in
+      */.worktrees/*) : ;;
+      *) return 0 ;;   # the project's own primary checkout - never a candidate
+    esac
+    [ "$swp_locked" = 1 ] && return 0
+    swp_suffix=$(printf '%s\n' "$swp_path" | sed -n 's#.*/\(\.worktrees/.*\)#\1#p')
+    [ -n "$swp_suffix" ] || return 0
+    for swp_root in $PRUNE_VIEW_ROOTS; do
+      [ -d "$swp_root/$swp_suffix" ] && return 0
+    done
+    [ -d "$swp_path" ] && return 0
+    git -C "$swp_pd" worktree remove --force "$swp_path" >/dev/null 2>&1
+  }
+  while IFS= read -r swp_line; do
+    case "$swp_line" in
+      "worktree "*) swp_flush; swp_path="${swp_line#worktree }"; swp_locked=0 ;;
+      "locked"*) swp_locked=1 ;;
+      "") swp_flush; swp_path="" ;;
+    esac
+  done <<EOF
+$(git -C "$swp_pd" worktree list --porcelain 2>/dev/null)
+EOF
+  swp_flush
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  prep)
+    # Somebody else created the tree — the agent server does it itself. Only the outfitting is left.
+    app="${2:-}"; dir="${3:-}"
+    check_name "$app"
+    [ -n "$dir" ] || die "name the tree's directory: sk-worktree prep <project> <dir>"
+    scaffold_tree "$dir" "$app"
+    echo "outfitting done: $dir"
+    ;;
+  repair)
+    # Fixes the admin link both ways for every tree of one project, or of every project with a tree,
+    # without touching anything a Laravel `prep` would (no storage/, no .env, no keys) - a component
+    # has none of that and none of it belongs there. This is what recovers a tree whose registration
+    # scaffold_tree never got to, either because it predates this fix or because it is a component,
+    # for which `prep` has been skipped since rig-host-68.
+    ensure_path_aliases
+    target="${2:-}"
+    if [ -n "$target" ]; then
+      pd="$(project_dir "$target")" || die "no such project: $target"
+      leaf="$(basename "$pd")"
+      for dir in "$ROOT"/*/"$leaf"; do
+        [ -d "$dir" ] || continue
+        repair_pointers "$dir" "$pd"
+        link_deps "$dir" "$pd"
+      done
+    else
+      for pd in "$CANON"/*/ "$CANON"/components/*/ "$CANON"/libs/*/; do
+        pd="${pd%/}"
+        [ -d "$pd/.git" ] || continue
+        leaf="$(basename "$pd")"
+        for dir in "$ROOT"/*/"$leaf"; do
+          [ -d "$dir" ] || continue
+          repair_pointers "$dir" "$pd"
+          link_deps "$dir" "$pd"
+        done
+      done
+    fi
+    echo "repair pass finished"
+    ;;
+  add)
+    app="${2:-}"; key="${3:-}"; branch="${4:-task/$key}"
+    check_name "$app"; check_name "$key"
+    [ -d "$CANON/$app/.git" ] || die "$app has no git"
+    dir="$ROOT/$key/$app"
+    if [ -d "$dir" ]; then echo "already there: $dir"; exit 0; fi
+    mkdir -p "$ROOT/$key"
+    # The branch is cut from master rather than from wherever the canonical tree stands: otherwise the task
+    # inherits somebody else's work, as has happened once.
+    # a-room-is-cut-from-the-working-branch: the project's working branch, by the rule bridge.py's
+    # base_branch_cmd and review-server's base_branch hold - `.freellm/branch` when it names a local
+    # branch, else what the canonical tree stands on unless it is a room's own, else master, else main.
+    base=""
+    if [ -r "$CANON/$app/.freellm/branch" ]; then
+      base=$(head -n1 "$CANON/$app/.freellm/branch" | tr -d ' \t\r')
+    fi
+    if [ -n "$base" ] && ! git -C "$CANON/$app" rev-parse --verify --quiet "refs/heads/$base" >/dev/null 2>&1; then
+      base=""
+    fi
+    if [ -z "$base" ]; then
+      base=$(git -C "$CANON/$app" symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+      case "$base" in task/*|openhands/*|review/*) base="" ;; esac
+    fi
+    if [ -z "$base" ]; then
+      base=master
+      git -C "$CANON/$app" rev-parse --verify --quiet master >/dev/null 2>&1 || base=main
+    fi
+    if git -C "$CANON/$app" rev-parse --verify --quiet "$branch" >/dev/null 2>&1; then
+      git -C "$CANON/$app" worktree add "$dir" "$branch" 2>&1 | tail -2
+    else
+      git -C "$CANON/$app" worktree add -b "$branch" "$dir" "$base" 2>&1 | tail -2
+    fi
+    [ -d "$dir" ] || die "the tree was not created"
+    scaffold_tree "$dir" "$app"
+    echo "tree:   $dir"
+    echo "branch: $(git -C "$dir" branch --show-current)"
+    echo "db:     $(db_name "$app" "$key")"
+    ;;
+  list)
+    for keydir in "$ROOT"/*; do
+      [ -d "$keydir" ] || continue
+      for wt in "$keydir"/*; do
+        [ -d "$wt" ] || continue
+        printf "%-46s branch %-34s %s\n" "$wt" \
+          "$(git -C "$wt" branch --show-current 2>/dev/null)" \
+          "$(du -sh "$wt" 2>/dev/null | cut -f1)"
+      done
+    done
+    ;;
+  rm)
+    app="${2:-}"; key="${3:-}"
+    check_name "$app"; check_name "$key"
+    dir="$ROOT/$key/$app"
+    [ -d "$dir" ] || die "no such tree: $dir"
+    git -C "$CANON/$app" worktree remove --force "$dir" 2>&1 | tail -1
+    rm -rf "$dir"
+    db="$(db_name "$app" "$key")"
+    if [ -f "$STACKS/$app/docker-compose.yml" ]; then
+      docker compose -f "$STACKS/$app/docker-compose.yml" exec -T db \
+        psql -U "$app" -d postgres -c "DROP DATABASE IF EXISTS \"$db\"" 2>&1 | tail -1
+    fi
+    echo "removed: $dir and the database $db"
+    ;;
+  lease)
+    # "Is an e2e run holding this project's persistent stack right now?" - the question `sk-run` asks
+    # before it refuses a second lane, answered by the same function the sweep below uses. The tree on
+    # stdout is for the refusal message; the exit status is the answer.
+    proj="${2:-}"
+    check_name "$proj"
+    lease_live "$proj" || exit 1
+    sed -n 's/^tree=//p' "$LEASES/$proj"
+    exit 0
+    ;;
+  unpin)
+    # With a project: what `sk-run`'s e2e trap calls the moment its run ends. Without one: the same sweep
+    # the hourly gc finishes with. One implementation of "give the stack back", two callers, so the fast
+    # path and the crash path cannot drift apart.
+    proj="${2:-}"
+    if [ -n "$proj" ]; then
+      check_name "$proj"
+      lease="$LEASES/$proj"
+      conf="$STACKS/$proj/docker-compose.yml"
+      if [ -f "$lease" ]; then
+        from_lease=$(sed -n 's/^compose=//p' "$lease")
+        [ -n "$from_lease" ] && conf="$from_lease"
+      fi
+      if restore_stack "$proj" "$conf"; then
+        rm -f "$lease"
+        echo "$proj: app and web are on the canonical checkout"
+      fi
+    else
+      unpin_orphans
+    fi
+    ;;
+  gc)
+    # We remove what was left behind by itself: a database without a tree and a tree without a branch. Both
+    # conditions are derived from the state rather than from bookkeeping: bookkeeping is what we forget to update.
+    #
+    # One project's worth of this, callable for kontrl/vicus (which have a database to sweep too) and,
+    # since rig-host-2026-09-14, for every components/libs project as well: this loop used to run
+    # `for app in kontrl vicus` only, so no component's trees had ever been garbage-collected at all —
+    # `.worktrees/3931ac24.../pie-js` sat there deregistered since Sep 10 holding 533 entries of
+    # node_modules. `projdir` is the project's canonical directory; `app` is the tree's own leaf name
+    # ($ROOT/<key>/<leaf>), which for a slashed project (components/pie-js) is not the same string.
+    # rig-host-gc-can-finish: `--dry-run` says what this pass would remove and removes nothing -
+    # the only safe way to read a destructive change before letting the timer run it.
+    case "${2:-}" in --dry-run|-n) SK_GC_DRY_RUN=1 ;; esac
+    # Before any prune below: a registration in the canvas's spelling must resolve here first.
+    ensure_path_aliases
+    # A dry run keeps its scratch list out of the shared trees root too: nothing there may change.
+    KEPT_REAL="$KEPT"
+    [ -n "$SK_GC_DRY_RUN" ] && KEPT="$(mktemp -u "${TMPDIR:-/tmp}/sk-gc-dry.XXXXXX")"
+    : > "$KEPT.new"
+    gc_project() {
+      app="$1"; projdir="$2"
+      compose="$STACKS/$app/docker-compose.yml"
+      # 1. Databases without a tree. Nothing to sweep for a component: it has no compose stack.
+      if [ -f "$compose" ]; then
+        dbs=$(docker compose -f "$compose" exec -T db psql -U "$app" -d postgres -tAc \
+          "select datname from pg_database where datname like '"$app"_test_%'" 2>/dev/null)
+        for db in $dbs; do
+          key=${db#${app}_test_}
+          [ -d "$ROOT/$key/$app" ] && continue
+          if [ -n "$SK_GC_DRY_RUN" ]; then
+            echo "would remove a database without a tree: $db"
+            continue
+          fi
+          docker compose -f "$compose" exec -T db psql -U "$app" -d postgres \
+            -c "DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 &&
+            echo "removed a database without a tree: $db"
+        done
+      fi
+      # 2. Trees whose branch is gone (merged and deleted).
+      for wt in "$ROOT"/*/"$app"; do
+        [ -d "$wt" ] || continue
+        # rig-host-2026-09-14: fix the admin link, both ways, before anything below asks git about
+        # this tree - a foreign or stale pointer must not make the `prune` at the end of this function
+        # mistake a live room for a gone one, which is exactly what one `gc` run did to three of them.
+        # rig-host-2026-09-30-sk-worktree-gc-dry-run-...: a dry run writes nothing, so it neither repairs
+        # pointers nor links dependencies; sweep_tree still judges the tree as it stands.
+        [ -n "$SK_GC_DRY_RUN" ] || repair_pointers "$wt" "$projdir"
+        # Backfill: this loop is what the hourly sk-worktree-gc.timer runs over every tree, so a tree
+        # the agent server created for itself gets its toolchain here without anyone running anything.
+        [ -n "$SK_GC_DRY_RUN" ] || link_deps "$wt" "$projdir"
+        # rig-host-gc-can-finish: the old rule asked the tree's own registration, then its note, and
+        # removed it only if the branch they named had been DELETED. Every source was empty for almost
+        # every tree (the note is written only by `add`/`prep`, which a room's tree never goes
+        # through; the registration is destroyed by the `prune` at the end of this very function), and
+        # the one removal condition never came true, because nothing on this rig deletes a task
+        # branch. Both halves are replaced by one judgement that reads the tree itself.
+        sweep_tree "$wt" "$projdir" "$app"
+      done
+      if [ -n "$SK_GC_DRY_RUN" ]; then
+        echo "would prune registrations dead in every view of $projdir (skipped in a dry run)"
+      else
+        safe_worktree_prune "$projdir"
+      fi
+    }
+    # rig-portability-2026-09-22: glob the stacks this host actually runs instead of naming
+    # `kontrl vicus` - the same technique the components/libs loop two lines down already uses. A
+    # directory under $STACKS with no matching $CANON/<app>/.git (an infra stack like traefik or
+    # dnsmasq, not a project checkout) is filtered out by the existing guard, unchanged.
+    for compose in "$STACKS"/*/docker-compose.yml; do
+      [ -f "$compose" ] || continue
+      app=$(basename "$(dirname "$compose")")
+      [ -d "$CANON/$app/.git" ] || continue
+      gc_project "$app" "$CANON/$app"
+    done
+    for pd in "$CANON"/components/*/ "$CANON"/libs/*/; do
+      pd="${pd%/}"
+      [ -d "$pd/.git" ] || continue
+      gc_project "$(basename "$pd")" "$pd"
+    done
+    # rig-host-gc-can-finish: trees of no project at all. `gc_project` only ever looks at
+    # $ROOT/<key>/<leaf> for a leaf that IS a project here, so a directory named after anything else
+    # is invisible to it and lives forever. Measured 2026-09-21: four `hookguard-probe` trees -
+    # throwaway `git init` checkouts left behind by the hook-guard proving runs, each holding a `.git`
+    # with zero commits and not one file - had sat under $ROOT since the tests, through nine passes.
+    #
+    # Nothing here is judged against a branch, because there is no repository to judge it against: a
+    # directory belonging to no project of this rig goes only when its room is gone AND there is no
+    # file in it. Anything with content is reported and left, exactly like a tree that holds work.
+    for keydir in "$ROOT"/*; do
+      [ -d "$keydir" ] || continue
+      key=$(basename "$keydir")
+      for wt in "$keydir"/*; do
+        [ -d "$wt" ] || continue
+        leaf=$(basename "$wt")
+        project_dir "$leaf" >/dev/null 2>&1 && continue
+        if ! roster_fresh; then
+          echo "no fresh roster - a tree of no project is left alone: $wt"
+          continue
+        fi
+        room_alive "$key" && continue
+        if ! tree_predates_roster "$wt"; then
+          echo "a tree newer than the roster that would judge it, left for the next pass: $wt"
+          continue
+        fi
+        if [ -n "$(find "$wt" -mindepth 1 -type f -not -path '*/.git/*' -print -quit 2>/dev/null)" ]; then
+          keep_note "$key" "$leaf" "(no such project)" "?" "?" "a tree of no project, holding files"
+          echo "a tree of no project of this rig, holding files - kept and reported: $wt"
+          continue
+        fi
+        if [ -n "$SK_GC_DRY_RUN" ]; then
+          echo "would remove (a tree of no project of this rig, holding nothing): $wt"
+          continue
+        fi
+        rm -rf "$wt"
+        echo "removed a tree of no project of this rig, holding nothing: $wt"
+      done
+    done
+    # Key directories that hold nothing that is a tree. `rmdir` alone cannot finish this: room
+    # 27193055's directory has outlived every pass because of a single `libs -> /workspace/libs`
+    # symlink, which is scaffolding this script itself puts there, not work, and which makes the
+    # directory non-empty for `rmdir` and for nobody else.
+    for keydir in "$ROOT"/*; do
+      [ -d "$keydir" ] || continue
+      key=$(basename "$keydir")
+      if [ -n "$SK_GC_DRY_RUN" ]; then
+        if [ -z "$(find "$keydir" -mindepth 1 -print -quit 2>/dev/null)" ]; then
+          echo "would remove an empty key directory: $keydir"
+          continue
+        fi
+      else
+        rmdir "$keydir" 2>/dev/null && { echo "removed an empty key directory: $keydir"; continue; }
+      fi
+      roster_fresh || continue
+      room_alive "$key" && continue
+      [ -n "$(find "$keydir" -mindepth 1 \( -type f -o -type d \) -print -quit 2>/dev/null)" ] && continue
+      if [ -n "$SK_GC_DRY_RUN" ]; then
+        echo "would remove (a key directory holding only scaffolding links): $keydir"
+        continue
+      fi
+      rm -rf "$keydir" && echo "removed a key directory holding only scaffolding links: $keydir"
+    done
+    # Last, because everything above is what removes trees: a container still mounted on one of them is
+    # unusable, and the error it gives names a container breakout rather than a missing directory.
+    if [ -n "$SK_GC_DRY_RUN" ]; then
+      echo "would recreate containers pinned to removed trees (skipped in a dry run)"
+    else
+      unpin_orphans
+    fi
+    # rig-host-gc-can-finish: a tree kept because it holds work is a decision the owner has to see.
+    # It is written here; the devtools host, which is the side that can talk to Telegram, reads this
+    # file and sends it down the notification path `rig-overseer` and `model-watch-notify` already
+    # use. Written whole every pass, so a tree that has since been dealt with disappears from it.
+    # A dry run leaves no state behind for anyone else to act on. `sk-worktree-rooms` on the devtools
+    # host reads $KEPT every five minutes and sends it to the owner, so writing it here would make a
+    # run that changes nothing message a person - measured 2026-09-22, a dry run's report went out at
+    # 23:59:54 naming a tree the real pass deleted at 00:01. Printing is what a dry run may do.
+    if [ -n "$SK_GC_DRY_RUN" ]; then
+      echo "--- would write $KEPT_REAL:"
+      sed 's/^/    /' "$KEPT.new" 2>/dev/null
+    else
+      {
+        echo "asof=$(date +%s)"
+        echo "host=$(hostname)"
+        cat "$KEPT.new" 2>/dev/null
+      } > "$KEPT"
+    fi
+    kept_n=$(grep -c . "$KEPT.new" 2>/dev/null || echo 0)
+    rm -f "$KEPT.new"
+    if [ "${kept_n:-0}" -gt 0 ]; then
+      echo "$kept_n tree(s) kept because they hold work - listed in $KEPT"
+    else
+      echo "no tree needed keeping"
+    fi
+    echo "cleanup finished"
+    ;;
+  db)
+    app="${2:-}"; key="${3:-}"
+    check_name "$app"; check_name "$key"
+    db_name "$app" "$key"
+    ;;
+  *)
+    usage
+    ;;
+esac

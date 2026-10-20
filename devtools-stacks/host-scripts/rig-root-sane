@@ -1,0 +1,29 @@
+#!/bin/bash
+# Is this really the shared project tree — or an empty mount point pretending to be it?
+#
+# On 2026-08-26 NFS came up later than the timers, and shadow-snap with shadow-mirror wrote 223 MB
+# into the empty directory under the mount point: the shadow was made "from scratch" and the mirror
+# followed. The check measures rather than asserts: how many entries the top of the tree had last time
+# it worked, and how many there are now. Half of them gone is not work, it is the wrong tree.
+_rig_env_root="${PROJECTS_ROOT:-}"
+[ -r /etc/rig.conf ] && . /etc/rig.conf
+ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+STATE=/var/lib/rig/root-entries
+mkdir -p "$(dirname "$STATE")"
+
+now=$(ls -A "$ROOT" 2>/dev/null | wc -l)
+was=$(cat "$STATE" 2>/dev/null)
+case "$was" in ''|*[!0-9]*) was=0 ;; esac
+
+if [ "$now" -eq 0 ]; then
+  logger -t rig-root-sane "refusing: $ROOT is empty"
+  echo "rig-root-sane: $ROOT is empty — this is not the shared tree, doing nothing" >&2
+  exit 1
+fi
+if [ "$was" -gt 0 ] && [ $((now * 2)) -lt "$was" ]; then
+  logger -t rig-root-sane "refusing: $ROOT has $now entries, had $was"
+  echo "rig-root-sane: $ROOT has $now entries instead of $was — wrong tree or it is gone, doing nothing" >&2
+  exit 1
+fi
+echo "$now" > "$STATE"
+exit 0

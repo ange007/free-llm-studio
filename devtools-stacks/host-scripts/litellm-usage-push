@@ -1,0 +1,286 @@
+#!/bin/bash
+# Copy the gateway's usage snapshot into the mirror the dashboard reads.
+#
+# The dashboard (devtools host) cannot read the gateway's spend log: Postgres is bound to 127.0.0.1 there and
+# /spend/logs needs the master key, which stays on the gateway. This host can reach both containers, so it
+# carries the file - the same arrangement `litellm-backup` already uses for the configuration.
+set -u
+
+SRC_CT=104
+DST_CT=109
+DEST=/mnt/mega/free-llm/devtools-stacks/litellm/usage.json
+TMP=$(mktemp)
+trap 'rm -f "$TMP"' EXIT
+
+# One reader for a `version` field, because two of the files carried below name a contract version
+# now. jq where it is installed, python where it is not, and a word rather than an empty string when
+# the file cannot be read at all: "absent" and "unreadable" are different problems and a transport
+# that prints neither is how a snapshot goes stale without anybody noticing.
+json_version() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -r '.version // "absent"' "$1" 2>/dev/null || echo unreadable
+  else
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","absent"))' \
+      "$1" 2>/dev/null || echo unreadable
+  fi
+}
+
+# rig-host-2026-09-29-a-crashing-usage-generator-stops-every-room-without-a-word: the generator's
+# failure used to be swallowed here (`>/dev/null 2>&1`) while this unit kept "succeeding" by carrying
+# the same stale usage.json forward - rig-autodispatch then refused every tick on a snapshot 139 min
+# old for 2h20m, with no notice anywhere but its own journal. notify_gen_problem() is the one new
+# warn notice (CT 104 first - it has the Telegram leg and records host `hypervisor`; this host's own
+# rig-notify as a fallback, same convention as rig-backup-notify's notify()); usage_age_min() reads
+# the snapshot's own `written` field the same way json_version() reads `version`, above.
+notify_gen_problem() {   # <text>
+  if pct exec "$SRC_CT" -- /usr/local/bin/rig-notify --severity warning --source litellm-usage-push \
+       --kind usage-generator-problem "$1" >/dev/null 2>&1; then
+    return 0
+  fi
+  [ -x /usr/local/bin/rig-notify ] && /usr/local/bin/rig-notify --severity warning \
+    --source litellm-usage-push --kind usage-generator-problem \
+    "$1 [recorded on the hypervisor: CT $SRC_CT rig-notify unreachable]" >/dev/null 2>&1
+  return 0
+}
+
+usage_age_min() {   # <local json file> -> minutes since "written" on stdout, or nothing (unknown)
+  if command -v jq >/dev/null 2>&1; then
+    written=$(jq -r '.written // empty' "$1" 2>/dev/null)
+  else
+    written=$(python3 -c 'import json,sys
+try:
+    w = json.load(open(sys.argv[1])).get("written")
+    print(w if w else "")
+except Exception:
+    print("")' "$1" 2>/dev/null)
+  fi
+  [ -n "$written" ] || return 1
+  python3 -c 'import sys,time
+try:
+    print(int((time.time() - float(sys.argv[1])) / 60))
+except Exception:
+    sys.exit(1)' "$written" 2>/dev/null
+}
+
+GEN_PROBLEM=0
+GEN_ERR=""
+GEN_LOG=$(mktemp)
+if ! pct exec "$SRC_CT" -- bash -lc 'set -a; . /etc/litellm/.env; set +a; /usr/local/bin/model-usage-json' >"$GEN_LOG" 2>&1; then
+  # Not fatal to the REST of this run - the previous file (older `written`) is still on disk, and the
+  # freshness check below is what actually protects the dispatcher - but it must be said, and this
+  # unit must end non-zero so its own OnFailure= alarm (rig-notify-unit-failed) fires too.
+  GEN_ERR="$(tail -n 1 "$GEN_LOG" | tr -d '\r')"
+  echo "  [!!] usage-snapshot generator failed on $SRC_CT - pushing whatever is already there ($GEN_ERR)"
+fi
+rm -f "$GEN_LOG"
+if ! pct pull "$SRC_CT" /etc/litellm/usage.json "$TMP" >/dev/null 2>&1; then
+  echo "  [!!] no snapshot on $SRC_CT"
+  exit 1
+fi
+STALE_MIN=""
+age=$(usage_age_min "$TMP")
+if [ -n "$age" ] && [ "$age" -ge 30 ] 2>/dev/null; then
+  STALE_MIN="$age"
+  echo "  [!!] usage.json is ${age} min old (limit 30)"
+fi
+if [ -n "$GEN_ERR" ] || [ -n "$STALE_MIN" ]; then
+  MSG="usage.json generator problem on $SRC_CT"
+  [ -n "$GEN_ERR" ] && MSG="$MSG: $GEN_ERR"
+  [ -n "$STALE_MIN" ] && MSG="$MSG${GEN_ERR:+;} snapshot is ${STALE_MIN} min old (limit 30)"
+  notify_gen_problem "$MSG"
+  GEN_PROBLEM=1
+fi
+if ! pct push "$DST_CT" "$TMP" "$DEST" >/dev/null 2>&1; then
+  echo "  [!!] could not place the snapshot on $DST_CT"
+  exit 1
+fi
+# docs/contract.md: a consumer must check `version` and refuse rather than guess. This tool is a
+# *transport* rather than a consumer - it parses nothing and moves bytes - so it does the first half
+# and deliberately not the second. Refusing to carry would leave the panel serving a snapshot that
+# had silently stopped updating, which is this rig's own characteristic failure; a file whose shape
+# the panel does not know is refused at the panel, where the shape is actually read.
+# 2 since 2026-09-15: the snapshot's two `enabled` fields were renamed to the questions they answer
+# (`limits.rows[].lane_on`, `allowances[].auto_routed`). This tool still only moves bytes.
+CONTRACT_VERSION=2
+ver=$(json_version "$TMP")
+if [ "$ver" != "$CONTRACT_VERSION" ]; then
+  echo "  [!!] usage.json says version $ver; this carries version $CONTRACT_VERSION (docs/contract.md)"
+  echo "       carried anyway - a transport that refuses only makes the snapshot stale in silence"
+fi
+echo "  usage snapshot copied: $(wc -c < "$TMP") bytes, version $ver -> $DST_CT:$DEST"
+
+# The chains and the policy travel with it: `litellm-backup` copies them once a day, and a dashboard showing
+# a seven-hour-old routing table as current is a dashboard that lies. These two files are a few tens of
+# kilobytes, so the cost of carrying them every quarter of an hour is nothing.
+# providers-registry.json is the gateway's own installed registry: the panel reads the SAME copy (the provider carrier no longer pushes one the other way).
+for f in config.yaml providers.yaml guard.json quality-index.json providers-registry.json; do
+  T=$(mktemp)
+  if pct pull "$SRC_CT" "/etc/litellm/$f" "$T" >/dev/null 2>&1 && [ -s "$T" ] && pct push "$DST_CT" "$T" "/mnt/mega/free-llm/devtools-stacks/litellm/$f" >/dev/null 2>&1; then
+    echo "  $f refreshed ($(wc -c < "$T") bytes)"
+  else
+    echo "  [!!] $f not refreshed"
+  fi
+  rm -f "$T"
+done
+
+# What the panel's Now page (`/api/now`, rigcore.panel.now) reads about quotas and failures, carried the same
+# way and to the same directory: every provider's allowance (quota-state.json, quota-watch's one file), the
+# providers waiting for a quota to return, the limits each model's own 429 named (model-limits.json, quota_gate's
+# one file: the `/providers` card shows them), the planner's lane membership (plan-membership.json, written by
+# model-plan), and the gateway's own `systemctl --failed` (one unit name a line; absent means "not read",
+# an empty file means "nothing failed"). A file the gateway has not written yet is not an error here.
+MIRROR_DIR=$(dirname "$DEST")
+for f in quota-state.json quota-replan.json model-limits.json plan-membership.json measured-rating.json; do
+  T=$(mktemp)
+  if pct pull "$SRC_CT" "/etc/litellm/$f" "$T" >/dev/null 2>&1 && [ -s "$T" ]; then
+    if pct push "$DST_CT" "$T" "$MIRROR_DIR/$f" >/dev/null 2>&1; then
+      echo "  $f refreshed ($(wc -c < "$T") bytes)"
+    else
+      echo "  [!!] $f not placed on $DST_CT"
+    fi
+  else
+    echo "  ($f not on $SRC_CT yet)"
+  fi
+  rm -f "$T"
+done
+if UNITS=$(pct exec "$SRC_CT" -- systemctl --failed --plain --no-legend --no-pager 2>/dev/null); then
+  T=$(mktemp)
+  printf '%s\n' "$UNITS" | awk 'NF {print $1}' > "$T"
+  if pct push "$DST_CT" "$T" "$MIRROR_DIR/units-gateway.txt" >/dev/null 2>&1; then
+    echo "  gateway failed units: $(wc -l < "$T")"
+  else
+    echo "  [!!] gateway failed units not placed on $DST_CT"
+  fi
+  rm -f "$T"
+fi
+
+# And `model-watch`'s daily measurement, from the host that measures to the host that decides who to
+# tell. docs/contract.md §5 names this tool as the rig's transport for core files, so this is that
+# transport rather than a third one. The report is about two kilobytes and is written once a day;
+# carrying it every quarter of an hour costs nothing and means the notifier never waits on a push.
+#
+# The destination is the path `model-watch-notify` reads, not the MEGA mirror the three files above
+# go to. Those are read by agents and by the panel; this one is an input to a single tool on a single
+# host, and the mirror is a cloud sync.
+REPORT_CONTRACT_VERSION=2
+T=$(mktemp)
+if pct pull "$SRC_CT" /var/lib/model-watch/report.json "$T" >/dev/null 2>&1; then
+  rver=$(json_version "$T")
+  if [ "$rver" != "$REPORT_CONTRACT_VERSION" ]; then
+    echo "  [!!] the model-watch report says version $rver; this carries version $REPORT_CONTRACT_VERSION (docs/contract.md 3c)"
+    echo "       carried anyway - the refusal belongs in model-watch-notify, which reads the shape"
+  fi
+  pct exec "$DST_CT" -- mkdir -p /var/lib/model-watch >/dev/null 2>&1
+  if pct push "$DST_CT" "$T" /var/lib/model-watch/report.json >/dev/null 2>&1; then
+    echo "  model-watch report carried: $(wc -c < "$T") bytes, version $rver -> $DST_CT"
+  else
+    echo "  [!!] the model-watch report was not placed on $DST_CT"
+  fi
+else
+  echo "  (no model-watch report on $SRC_CT yet - the gateway has not measured)"
+fi
+rm -f "$T"
+
+# The notices files, to the panel (rig-panel-2026-09-24-an-alert-with-no-telegram-reaches-nobody-and-leaves-
+# no-trace). rig-notify now appends every message to a local notices file before it decides anything about
+# Telegram, so a rig without Telegram still keeps every alert - but only the devtools host's own file is
+# where the panel can read it. This tool is already the one transport between the gateway, this host and
+# the panel, in the direction the gateway was built for (it never reaches out; it is pulled from), so the
+# notices ride here, every 15 minutes:
+#
+#   CT 104  /var/lib/rig-notify/notices.jsonl  -> 109 /var/lib/review-server/notices/gateway.jsonl
+#   serv1   /var/lib/rig-notify/notices.jsonl  -> 109 /var/lib/review-server/notices/hypervisor.jsonl
+#   VM 105  .worktrees/.rig-notices-app-host.jsonl (the trees root both 105 and 109 already share, the
+#           same way `sk-worktree-rooms` reads the gc's report)  -> .../notices/app-host.jsonl
+#
+# Each source is bounded by rig-notify itself (trimmed to its newest half past 512 KB), so each copy is too.
+# Whole files, replaced by a rename on 109, so the panel never reads half of one.
+NOTICES_DIR=/var/lib/review-server/notices
+pct exec "$DST_CT" -- mkdir -p "$NOTICES_DIR" >/dev/null 2>&1
+
+# And the other way, the settings registry's store to every rig-notify that can reach Telegram (owner, 2026-09-24:
+# the switches were ignored because only the devtools host could read them). One file, /var/lib/rig/settings.json,
+# holds the platform, the destination, the category switches and the quiet hours - no token, which stays in each host's
+# .env. The bridge reads the same directory bind-mounted, so there is no copy to place for it. Then `--flush` on each
+# host, so a quiet-hours digest goes out within 15 minutes of the window ending even when nothing else calls rig-notify.
+STORE_DIR=/var/lib/rig
+T=$(mktemp)
+if pct pull "$DST_CT" "$STORE_DIR/settings.json" "$T" >/dev/null 2>&1; then
+  pct exec "$SRC_CT" -- mkdir -p "$STORE_DIR" >/dev/null 2>&1
+  if pct push "$SRC_CT" "$T" "$STORE_DIR/.settings.json.new" --perms 644 >/dev/null 2>&1 \
+     && pct exec "$SRC_CT" -- mv -f "$STORE_DIR/.settings.json.new" "$STORE_DIR/settings.json" >/dev/null 2>&1; then
+    echo "  panel settings -> $SRC_CT"
+  else
+    echo "  [!!] panel settings not placed on $SRC_CT"
+  fi
+  mkdir -p "$STORE_DIR" && install -m 644 "$T" "$STORE_DIR/settings.json" \
+    && echo "  panel settings -> this host"
+else
+  echo "  (no panel settings on $DST_CT)"
+fi
+rm -f "$T"
+pct exec "$SRC_CT" -- /usr/local/bin/rig-notify --flush --quiet >/dev/null 2>&1
+pct exec "$DST_CT" -- /usr/local/bin/rig-notify --flush --quiet >/dev/null 2>&1
+[ -x /usr/local/bin/rig-notify ] && /usr/local/bin/rig-notify --flush --quiet >/dev/null 2>&1
+carry_notice() {   # <label> <local file>
+  if pct push "$DST_CT" "$2" "$NOTICES_DIR/.$1.jsonl.new" --perms 644 >/dev/null 2>&1 \
+     && pct exec "$DST_CT" -- mv -f "$NOTICES_DIR/.$1.jsonl.new" "$NOTICES_DIR/$1.jsonl" >/dev/null 2>&1; then
+    echo "  notices ($1): $(wc -l < "$2") line(s) carried"
+  else
+    echo "  [!!] notices ($1) not placed on $DST_CT"
+  fi
+}
+T=$(mktemp)
+if pct pull "$SRC_CT" /var/lib/rig-notify/notices.jsonl "$T" >/dev/null 2>&1; then
+  carry_notice gateway "$T"
+else
+  echo "  (no notices file on $SRC_CT yet)"
+fi
+rm -f "$T"
+if [ -s /var/lib/rig-notify/notices.jsonl ]; then
+  carry_notice hypervisor /var/lib/rig-notify/notices.jsonl
+fi
+# VM 105's file is read inside 109, over the NFS mount 109 already reads the trees root through, and under
+# a timeout: a slow mount costs this run one file, not the run.
+if pct exec "$DST_CT" -- sh -c "test -f /mnt/mega/.worktrees/.rig-notices-app-host.jsonl && timeout 30 cp /mnt/mega/.worktrees/.rig-notices-app-host.jsonl $NOTICES_DIR/.app-host.jsonl.new && chmod 644 $NOTICES_DIR/.app-host.jsonl.new && mv -f $NOTICES_DIR/.app-host.jsonl.new $NOTICES_DIR/app-host.jsonl" >/dev/null 2>&1; then
+  echo "  notices (app-host) carried"
+else
+  echo "  (no notices file from the app host, or it could not be read in 30 s)"
+fi
+
+# The reverse leg, 109 -> 104, for what the devtools host measures and the planner decides on (docs/plans/PLAN-code-lane-by-coding-evidence.md):
+# `model-outcomes.json` (what each route's rooms achieved - model-plan admits a route that merged rooms) and `room-window.json` (the condenser
+# ceiling canvas-agent-profiles published - model-plan's room window). The gateway never reaches out; it is pulled from, so the pull and the
+# push are here. Replaced by a rename so the planner never reads half a file; a file 109 has not written yet is not an error, and an old one
+# is judged by the planner by its own `written` (model-outcomes older than a day is no evidence).
+# rig-host-2026-10-07-the-usage-push-carries-a-file-that-is-not-there: a source that is missing or empty is not carried (one line
+# naming it; the target keeps its last good copy), and a carried file must parse as JSON before the rename - an empty
+# room-window.json on 104 reads as "corrupt" to the planner.
+json_parses() {   # <local file>
+  python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$1" >/dev/null 2>&1
+}
+# `route-verdicts.json` (rig-model-2026-10-13: first-round review verdicts per author route, shadow demotion marks) rides along; the planner
+# may read its `demote` lists (route keys per stratum) only once `mode` is `enforce`; today it is `shadow` and nothing reads it.
+for f in model-outcomes.json room-window.json route-verdicts.json; do
+  T=$(mktemp)
+  if ! pct pull "$DST_CT" "/var/lib/review-server/$f" "$T" >/dev/null 2>&1; then
+    echo "  ($f not on $DST_CT yet - $SRC_CT keeps its last copy)"
+  elif [ ! -s "$T" ]; then
+    echo "  [!!] $f on $DST_CT is empty - not carried, $SRC_CT keeps its last copy"
+  elif ! json_parses "$T"; then
+    echo "  [!!] $f on $DST_CT is not valid JSON - not carried, $SRC_CT keeps its last copy"
+  elif pct push "$SRC_CT" "$T" "/etc/litellm/.$f.new" --perms 644 >/dev/null 2>&1 \
+       && pct exec "$SRC_CT" -- mv -f "/etc/litellm/.$f.new" "/etc/litellm/$f" >/dev/null 2>&1; then
+    echo "  $f carried $DST_CT -> $SRC_CT ($(wc -c < "$T") bytes)"
+  else
+    echo "  [!!] $f not placed on $SRC_CT"
+  fi
+  rm -f "$T"
+done
+
+# rig-host-2026-09-29-a-crashing-usage-generator-stops-every-room-without-a-word: everything above
+# still ran (the transports are independent of the generator), but a generator crash or a stale
+# snapshot is this unit's own failure to report - fail last, non-zero, so OnFailure= actually fires.
+if [ "$GEN_PROBLEM" = "1" ]; then
+  exit 1
+fi

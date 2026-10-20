@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Catch a stale MEGA sync silently reverting tracked files, before it costs a session again.
+
+Why this exists (rig-host-41)
+------------------------------
+A stale cloud upload - made while the operator's own machine ran a second, offline MEGA client -
+sat in the cloud from 2026-09-05 onward. VM 105's own `mega-cmd-server` had no reason to treat it
+as a conflict (its local copy was equally old), so it kept re-syncing the stale content down over
+current work: a file committed and pushed minutes earlier reverted to its 2026-09-05 self, with
+ten-plus other files reverted alongside it in the same event. Nothing crashed; the sync looked
+healthy the whole time. The cloud copy has since been corrected, but the same shape can recur if
+the operator's machine goes offline for a stretch again while other hosts' copies keep moving.
+
+Why "differs from git HEAD" is not the *only* signal
+------------------------------------------------------
+On any given night a dozen agents leave a few dozen tracked files uncommitted - mid-task, on
+purpose. A blind `git diff HEAD` against the live tree lit up 62 files the night this was written,
+every one of them legitimate in-progress work. Alerting on that would teach everyone to ignore the
+alert, which is worse than not having one.
+
+The one thing an ordinary edit never does, and a stale sync restoring an old cloud copy always
+does, is move a file's modification time *backward* while its content also changes - an editor or
+`git commit` stamps "now"; a sync tool re-downloading a copy from 2026-09-05 carries that copy's
+original, older timestamp with it. So the first signal tracked here is not "differs from HEAD", it
+is "this tracked file's mtime went backward since we last looked, and its content is not what it
+was last time either" - checked against this script's own last observation, not against git, so it
+also catches a revert to content that was never committed at all.
+
+The blind spot that signal cannot close, and the second signal (rig-host-78)
+------------------------------------------------------------------------------
+A delta-based check can only compare against what it has already seen. If a file was *already*
+reverted the first time this script ever looked at it - on first run, after `state.json` was reset,
+or simply because the revert predates the first time this script happened to check that specific
+path - the corrupted content becomes the baseline, and every future run reports it as unchanged
+and therefore clean. Measured 2026-09-14: 12 tracked files had reverted to pre-fix content, live, on
+LXC 109 (`devtools-stacks/conversation-mcp/server.py` had lost its `CANVAS_SESSION_KEY` auth header
+wiring; five `compose.yaml`s and `serverkit-mcp/server.py` had reverted to hardcoded addresses;
+`oh-model-bench` and `room_keys.py` had lost their `rigconf`-derived gateway lookup; two skill files
+had lost a "verify before trusting this table" warning) - and this script's own most recent run,
+minutes earlier, reported `"regressed": []`. Exactly the blind spot above: the delta check had
+nothing to compare against and adopted the corruption as normal.
+
+The fix is a second, independent signal that does not depend on this script's own observation
+history at all: does the file's **current** content match some **earlier** commit in its own git
+history, rather than the tip? A revert-to-an-old-version is exactly this shape, and unlike the
+mtime check it catches a regression that was already "normal" before the first observation - at the
+cost of only running the (more expensive) git-history walk for files that already differ from HEAD,
+which is a small set on any given day. This does not replace the mtime check - that one is cheap,
+continuous, and also catches reverts to content that was *never* committed at all, which the
+history check cannot see - it runs alongside it. A finding from either one is reported and exits 1;
+they are told apart in the output because they mean different things ("this changed since I last
+looked" vs "this was already wrong when I started looking").
+
+Known limits of the history check, so they are not mistaken for false negatives: it walks the
+tracked path's name at each historical commit (`git ls-tree <commit> -- <path>`), so a rename
+before the revert can hide a match; it uses `--all`, so a match on some other branch's history
+still counts (deliberately - "not the tip" is the question, not "not on any branch"); and it only
+ever runs for a file already known to differ from HEAD, so it adds no cost on an ordinary clean
+night.
+
+Scope and alerting
+-------------------
+Only files git already tracks (`git ls-tree` against the live mirror `free-rig.git`) are watched -
+scratch files and generated state are exempt on purpose. On the first run there is nothing to
+compare against yet *for the mtime check*, so it only records a baseline for that one - the
+history check has no such warm-up period and runs from the first invocation.
+
+`WORK_TREE` is one tree - by default the app host's MEGA mount. A file can be correct there and
+still be running reverted content somewhere this rig deploys it to by a different path (ssh,
+docker compose, host-script install) - the 2026-09-14 incident's 12 files reached LXC 109 exactly
+that way. Confirming this script's tree actually contains a live copy of every path that matters,
+or running a second instance with `DRIFT_WORK_TREE` pointed at another host's mount, is separate,
+unfinished work - not something either check here can see past on its own.
+
+Told over `rig-notify` when this host has one reachable (it does not, today: `rig-notify` needs
+`/etc/litellm/.env`, which lives on the gateway host, not here - see the "still owed" note in
+rig-host-41 before assuming this pages anyone). Either way, a finding is always written to
+`REPORT_PATH` and the log, in the same "write the measurement, let something else carry it"
+contract `model-watch` uses - this file lives inside the MEGA-synced tree, so it reaches the
+operator's own machine on the next sync cycle regardless of whether a chat message went out.
+
+    mega-revert-watch            check once, print, exit 1 if something regressed
+    mega-revert-watch --quiet    same, silent unless something regressed
+
+Environment (all optional; defaults are this rig's production paths)
+----------------------------------------------------------------------
+DRIFT_GIT_DIR, DRIFT_WORK_TREE, DRIFT_REF - as before.
+DRIFT_STATE, DRIFT_REPORT - the mtime baseline and the report path, now overridable so a replay
+(proving either check against a chosen set of files) does not touch this host's real state or
+report - see rig-host-78's acceptance test, which does exactly this.
+"""
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+
+GIT_DIR = os.environ.get("DRIFT_GIT_DIR", "/srv/git/free-rig.git")
+WORK_TREE = os.environ.get("DRIFT_WORK_TREE", "/opt/data/cloud/mega/Domains/free-llm")
+REF = os.environ.get("DRIFT_REF", "main")
+STATE = os.environ.get("DRIFT_STATE", "/var/lib/mega-revert-watch/state.json")
+REPORT_PATH = os.environ.get("DRIFT_REPORT",
+                              os.path.join(WORK_TREE, "measurements", "mega-revert-watch.json"))
+RIG_NOTIFY = os.path.join(WORK_TREE, "devtools-stacks", "litellm", "rig-notify")
+TOLERANCE = 300     # seconds: MEGA/NFS timestamp jitter this small is not a "revert"
+
+
+def tracked_files():
+    cmd = ["git", "--git-dir", GIT_DIR, "ls-tree", "-r", "--name-only", REF]
+    out = subprocess.check_output(cmd)
+    return [line for line in out.decode("utf-8", "replace").splitlines() if line]
+
+
+def head_blob_map():
+    """rel path -> git's own blob hash for that path at REF, in one call. Comparing against this
+    directly (see `git_blob_sha1` below) means the history check never has to re-derive what HEAD
+    looked like - it reuses the same content-addressing git already does."""
+    cmd = ["git", "--git-dir", GIT_DIR, "ls-tree", "-r", REF]
+    out = subprocess.check_output(cmd)
+    blobs = {}
+    for line in out.decode("utf-8", "replace").splitlines():
+        meta, sep, path = line.partition("\t")
+        if not sep:
+            continue
+        parts = meta.split()
+        if len(parts) == 3 and parts[1] == "blob":
+            blobs[path] = parts[2]
+    return blobs
+
+
+def git_blob_sha1(data):
+    """The same hash `git hash-object` would produce for these bytes - computed locally, so
+    checking a live file against HEAD costs no subprocess at all; only a match search across a
+    file's *history* (below) needs one, and only for files that already differ from HEAD."""
+    header = ("blob %d\0" % len(data)).encode("ascii")
+    digest = hashlib.sha1()
+    digest.update(header)
+    digest.update(data)
+    return digest.hexdigest()
+
+
+def historical_match(rel, live_blob):
+    """Does `live_blob` match this path's content at some commit other than the tip? Only called
+    for a file already known to differ from HEAD. Returns (commit, commit_date) on the first hit,
+    or None. Cost is one `git log` plus up to one `git ls-tree` per historical commit touching this
+    path - bounded by how many files actually drifted, not by the tracked tree's total size."""
+    cmd = ["git", "--git-dir", GIT_DIR, "log", "--all", "--follow", "--format=%H", "--", rel]
+    try:
+        commits = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode(
+            "utf-8", "replace").split()
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    for commit in commits:
+        cmd = ["git", "--git-dir", GIT_DIR, "ls-tree", commit, "--", rel]
+        try:
+            line = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode(
+                "utf-8", "replace").strip()
+        except (subprocess.CalledProcessError, OSError):
+            continue
+        if not line:
+            continue
+        meta, sep, _ = line.partition("\t")
+        if not sep:
+            continue
+        parts = meta.split()
+        if len(parts) != 3 or parts[1] != "blob":
+            continue
+        if parts[2] == live_blob:
+            cmd = ["git", "--git-dir", GIT_DIR, "log", "-1", "--format=%ci", commit]
+            try:
+                when = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode(
+                    "utf-8", "replace").strip()
+            except (subprocess.CalledProcessError, OSError):
+                when = ""
+            return commit, when
+    return None
+
+
+def load_json(path):
+    try:
+        found = json.load(io.open(path, encoding="utf-8"))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with io.open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def main():
+    argv = sys.argv[1:]
+    quiet = "--quiet" in argv
+
+    state = load_json(STATE)
+    first_run = not state
+    new_state = {}
+    regressed = []          # signal 1: mtime went backward since our own last observation
+    stale_content = []      # signal 2: content matches an earlier commit, not the tip - rig-host-78
+
+    head_blobs = head_blob_map()
+
+    for rel in tracked_files():
+        path = os.path.join(WORK_TREE, rel)
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            continue                              # deleted/renamed locally - not this watcher's job
+        try:
+            with io.open(path, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            continue
+
+        digest = hashlib.sha256(data).hexdigest()
+        prev = state.get(rel)
+        new_state[rel] = {"mtime": mtime, "sha256": digest}
+        if prev and digest != prev.get("sha256"):
+            prev_mtime = float(prev.get("mtime") or 0)
+            if mtime < prev_mtime - TOLERANCE:
+                regressed.append((rel, prev_mtime, mtime))
+
+        head_blob = head_blobs.get(rel)
+        if head_blob is not None:
+            live_blob = git_blob_sha1(data)
+            if live_blob != head_blob:
+                match = historical_match(rel, live_blob)
+                if match:
+                    stale_content.append((rel, match[0], match[1]))
+
+    save_json(STATE, new_state)
+
+    report = {
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "files_checked": len(new_state),
+        "regressed": [
+            {"path": rel, "was": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(prev_mtime)),
+             "now": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime))}
+            for rel, prev_mtime, mtime in regressed
+        ],
+        "stale_content": [
+            {"path": rel, "matches_commit": commit, "commit_date": when}
+            for rel, commit, when in stale_content
+        ],
+    }
+    save_json(REPORT_PATH, report)
+
+    if first_run and not quiet:
+        print("mega-revert-watch: baseline recorded for %d tracked files for the mtime check "
+              "(nothing to compare yet there) - the content-history check ran regardless"
+              % len(new_state))
+
+    if not regressed and not stale_content:
+        if not quiet:
+            print("mega-revert-watch: clean - no tracked file went backward, and none matches an "
+                  "earlier commit instead of the tip (%d checked)" % len(new_state))
+        return 0
+
+    lines = []
+    if regressed:
+        lines.append("%d tracked file(s) went backward in time while their content also changed - "
+                      "looks like a stale sync overwrite, not an edit:" % len(regressed))
+        for rel, prev_mtime, mtime in regressed[:10]:
+            lines.append("  %s (was %s, now %s)" % (
+                rel, time.strftime("%m-%d %H:%M", time.localtime(prev_mtime)),
+                time.strftime("%m-%d %H:%M", time.localtime(mtime))))
+        if len(regressed) > 10:
+            lines.append("  ... and %d more (see %s)" % (len(regressed) - 10, REPORT_PATH))
+
+    if stale_content:
+        lines.append("%d tracked file(s) currently match an EARLIER commit instead of the tip - "
+                      "reverted before this watcher's baseline ever saw the good version:"
+                      % len(stale_content))
+        for rel, commit, when in stale_content[:10]:
+            lines.append("  %s (matches %s, %s)" % (rel, commit[:12], when or "date unknown"))
+        if len(stale_content) > 10:
+            lines.append("  ... and %d more (see %s)" % (len(stale_content) - 10, REPORT_PATH))
+
+    text = "mega-revert-watch: " + "\n".join(lines) if len(lines) == 1 else \
+        "mega-revert-watch:\n" + "\n".join(lines)
+    print(text)                                    # always - silence here would mean nothing was found
+
+    # Best-effort only: a detector that crashes because the *notification* step failed would turn a
+    # real, already-logged finding into what looks like a broken script. rig-notify may be missing,
+    # not executable (it is tracked 644, not 755, as of this writing) or unable to reach Telegram
+    # (no /etc/litellm/.env on this host - see the docstring) - none of that should touch the exit
+    # code or hide the finding already written above and to REPORT_PATH.
+    if os.path.exists(RIG_NOTIFY):
+        try:
+            subprocess.run([sys.executable, RIG_NOTIFY, "--urgent", text], check=False)
+        except OSError as error:
+            if not quiet:
+                print("(rig-notify present but could not be run: %s)" % error)
+    elif not quiet:
+        print("(rig-notify not reachable from this host - see the docstring; the finding above and "
+              "in %s is everything this run produced)" % REPORT_PATH)
+
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

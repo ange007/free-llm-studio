@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Restart the canvas only when idleness is proven, and prove it from disk.
+
+The first version restarted because the conversation list stopped answering, and read «is anything running?» from the same API that had
+just stopped answering. Every read failed, absence of answers became absence of work, and it restarted the container while three agents
+were mid-step: two of them died with «A restart occurred while this tool was in progress», marked non-retryable.
+
+The rule I had written an hour earlier for claims applies here too, and I broke it: **unknown must not be treated as idle.**
+
+So this version:
+  * measures activity from the event store on disk, not through the API. Files do not time out;
+  * treats any unreadable or recent conversation as busy;
+  * no longer restarts because the list is slow. Slowness is what load looks like here - the same request takes 0.04 s between steps and
+    60 s during one. Only long uptime plus proven idleness justifies a restart.
+"""
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+BASE = rigconf.get("CANVAS_URL", "http://127.0.0.1:8000")
+STORE = os.environ.get("CANVAS_STORE", "/root/.openhands-canvas/agent-canvas/conversations")
+IDLE_MINUTES = float(os.environ.get("CANVAS_IDLE_MINUTES", "30"))
+MAX_UPTIME_HOURS = float(os.environ.get("CANVAS_MAX_UPTIME_HOURS", "24"))
+# rig-canvas-72: the length of silence past which this is a hang rather than a quiet spell, and the uptime
+# clock stops being a reason to wait. A rate-limited room has been measured silent for ~34 minutes
+# (rig-model-67); two hours of nothing, across every conversation at once, is not what work looks like here.
+HANG_MINUTES = float(os.environ.get("CANVAS_HANG_MINUTES", "120"))
+CONTAINER = os.environ.get("CANVAS_CONTAINER", "agent-canvas")
+# rig-host-2026-09-30-canvas-watch-restarts-the-canvas-under-running-rooms: a restart pauses every running
+# room, so it needs proof the API is DOWN (this many failed checks over at least this many minutes, across
+# runs), not a quiet event store. The 2026-09-29 16:28 restart came from 123 minutes of silence with the
+# list answering in 0.00 s and rooms running.
+API_DOWN_CHECKS = int(os.environ.get("CANVAS_API_DOWN_CHECKS", "3"))
+API_DOWN_MINUTES = float(os.environ.get("CANVAS_API_DOWN_MINUTES", "10"))
+# rig-host-2026-10-03-canvas-watch-restarts-an-idle-canvas-every-15-minutes: after a restart the event store is still
+# as old as it was, so «two hours of silence» held again at the next check and the canvas was restarted every 15
+# minutes (56 restarts since 09-30; every bridge «Max retries» burst sits on a restart). Silence is now measured
+# from the later of the last event and the last start of the container, and an idle (not API-down) restart needs
+# at least this many hours since the previous start.
+MIN_RESTART_GAP_HOURS = float(os.environ.get("CANVAS_MIN_RESTART_GAP_HOURS", "6"))
+GAP_TAG = "restart held back"
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+STATE = os.environ.get("CANVAS_WATCH_STATE", "/var/lib/canvas-watch/state.json")
+RESUME_UNIT = os.environ.get("CANVAS_RESUME_UNIT", "canvas-lane-follow.service")
+
+
+def uptime_hours():
+    out = subprocess.run(["docker", "inspect", CONTAINER, "--format", "{{.State.StartedAt}}"],
+                         capture_output=True, text=True, timeout=30)
+    stamp = (out.stdout or "").strip()[:19]
+    if not stamp:
+        return 0.0
+    try:
+        import datetime
+        started = datetime.datetime.fromisoformat(stamp)
+        return (datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+                - started).total_seconds() / 3600.0
+    except Exception:                                                  # noqa: BLE001
+        return 0.0
+
+
+def newest_activity_minutes():
+    """Хвилини з останньої події будь-якої розмови, за файлами. None - якщо сховище недоступне."""
+    if not os.path.isdir(STORE):
+        return None
+    newest = 0.0
+    seen = False
+    for name in os.listdir(STORE):
+        events = os.path.join(STORE, name, "events")
+        if not os.path.isdir(events):
+            continue
+        try:
+            for entry in os.scandir(events):
+                seen = True
+                newest = max(newest, entry.stat().st_mtime)
+        except OSError:
+            return None                                               # не змогли прочитати - вважаємо зайнято
+    if not seen:
+        return None
+    return (time.time() - newest) / 60.0
+
+
+def list_latency():
+    """Довідково: скільки відповідає список розмов. На рішення більше не впливає."""
+    started = time.time()
+    try:
+        with urllib.request.urlopen(BASE + "/api/conversations/search?limit=2", timeout=25) as response:
+            response.read(1024)
+        return time.time() - started
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None
+
+
+def running_rooms():
+    """Ids of conversations the canvas says are running, or None when the list cannot be read."""
+    import json
+    try:
+        with urllib.request.urlopen(BASE + "/api/conversations/search?limit=100", timeout=25) as response:
+            items = json.loads(response.read().decode("utf-8", "replace")).get("items") or []
+    except Exception:                                                  # noqa: BLE001 - unknown, not none
+        return None
+    return [str(item.get("id"))[:8] for item in items if item.get("execution_status") == "running"]
+
+
+def load_state():
+    import json
+    try:
+        with open(STATE, encoding="utf-8") as handle:
+            found = json.load(handle)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    import json
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        with open(STATE + ".tmp", "w", encoding="utf-8") as handle:
+            json.dump(state, handle)
+        os.replace(STATE + ".tmp", STATE)
+    except OSError:
+        pass
+
+
+def record_health(state, api_ok, now=None):
+    """Consecutive failed checks and the minutes since the first of them; a success resets both."""
+    now = time.time() if now is None else now
+    if api_ok:
+        state["fails"], state["first_fail"] = 0, None
+    else:
+        state["fails"] = int(state.get("fails") or 0) + 1
+        state["first_fail"] = state.get("first_fail") or now
+    span = 0.0 if not state.get("first_fail") else (now - float(state["first_fail"])) / 60.0
+    return state["fails"], span
+
+
+def decide(hours, idle, api_ok, running, fails, span):
+    """("restart"|"wait", reason). Never restarts while a room runs unless the API is proven down."""
+    if not api_ok:
+        if fails >= API_DOWN_CHECKS and span >= API_DOWN_MINUTES:
+            return "restart", "the canvas API has failed %d checks over %.0f minutes" % (fails, span)
+        return "wait", "the API did not answer (%d check(s), %.0f min) - not yet proof it is down" % (fails, span)
+    if running is None:
+        return "wait", "cannot tell which rooms are running - unknown is not idle"
+    if running:
+        return "wait", "%d room(s) running (%s) - a restart would pause them" % (len(running), ", ".join(running))
+    if idle is None:
+        return "wait", "простій не підтверджений, а невідоме не означає простій"
+    # Silence counts from the later of the last event and the last start: a fresh container has had no time to be quiet.
+    idle = min(idle, hours * 60.0)
+    if idle >= HANG_MINUTES:
+        if hours < MIN_RESTART_GAP_HOURS:
+            return "wait", "%s: %.0f min of silence but the container started %.1f h ago, minimum gap %.0f h" % (
+                GAP_TAG, idle, hours, MIN_RESTART_GAP_HOURS)
+        return "restart", "%.0f хвилин тиші і жодної кімнати в роботі (працює %.1f г)" % (idle, hours)
+    if hours < MAX_UPTIME_HOURS:
+        return "wait", "працює менше %.0f годин" % MAX_UPTIME_HOURS
+    if idle < IDLE_MINUTES:
+        return "wait", "остання подія %.1f хв тому, треба %.0f" % (idle, IDLE_MINUTES)
+    if hours < MIN_RESTART_GAP_HOURS:
+        return "wait", "%s: container started %.1f h ago, minimum gap %.0f h" % (GAP_TAG, hours, MIN_RESTART_GAP_HOURS)
+    return "restart", "%.1f години роботи і %.0f хвилин тиші" % (hours, idle)
+
+
+def warn_gap_once(state, hours, reason):
+    """One warn notice per container start when the minimum gap blocked a restart. True when sent."""
+    started = time.time() - hours * 3600.0
+    if abs(float(state.get("gap_notice_start") or 0) - started) < 300:
+        return False
+    state["gap_notice_start"] = started
+    try:
+        subprocess.run([RIG_NOTIFY, "--quiet", "--no-hold", "--source", "canvas-watch", "--kind", "canvas-watch/gap",
+                        "--event", "canvas_restart_gap", "--severity", "warning", "--title", "canvas-watch", reason[:300]],
+                       capture_output=True, text=True, timeout=120)
+    except Exception:                                                  # noqa: BLE001 - a notice is not worth a crash
+        pass
+    return True
+
+
+def enospc_lines(since="20m"):
+    """How many lines of the canvas's own log, since `since`, say the disk is full. 0 when the log cannot be read
+    (unknown is not a full disk). 2026-10-04: 109's root hit 100% and every room call failed with ENOSPC."""
+    try:
+        done = subprocess.run(["docker", "logs", "--since", since, CONTAINER], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return sum(1 for line in (done.stdout + done.stderr).splitlines() if "ENOSPC" in line or "No space left" in line)
+
+
+def warn_enospc():
+    """A critical notice (rig-notify: once an hour per kind, whatever the mute or the quiet hours say)."""
+    count = enospc_lines()
+    if not count:
+        return
+    try:
+        subprocess.run([RIG_NOTIFY, "--quiet", "--source", "canvas-watch", "--kind", "canvas-enospc",
+                        "--severity", "critical", "--title", "canvas-watch",
+                        "the canvas is failing with ENOSPC (%d log lines in 20 min): a disk it writes to is full" % count],
+                       capture_output=True, text=True, timeout=120)
+    except Exception:                                                  # noqa: BLE001 - a notice is not worth a crash
+        pass
+
+
+def main():
+    warn_enospc()
+    hours = uptime_hours()
+    idle = newest_activity_minutes()
+    latency = list_latency()
+    api_ok = latency is not None
+    state = load_state()
+    fails, span = record_health(state, api_ok)
+    save_state(state)
+    running = running_rooms() if api_ok else None
+    print("час роботи: %.1f г | тиша: %s | список: %s | кімнат у роботі: %s" % (
+        hours, "невідома" if idle is None else "%.1f хв" % idle,
+        "не відповів" if latency is None else "%.2f с" % latency,
+        "невідомо" if running is None else len(running)))
+    action, reason = decide(hours, idle, api_ok, running, fails, span)
+    if action != "restart":
+        print("не роблю нічого: " + reason)
+        if reason.startswith(GAP_TAG) and warn_gap_once(state, hours, reason):
+            save_state(state)
+        return 0
+    if not api_ok:
+        running = running or []          # the list is down; whatever ran is paused by the restart itself
+    print("перезапускаю: %s; кімнати в роботі: %s" % (reason, ", ".join(running) or "невідомо/жодної"))
+    subprocess.run(["docker", "restart", CONTAINER], timeout=180)
+    time.sleep(30)
+    after = list_latency()
+    print("після перезапуску список: %s" % ("не відповів" if after is None else "%.2f с" % after))
+    state["fails"], state["first_fail"] = 0, None
+    save_state(state)
+    # f5f2e17: canvas-lane-follow's resume_canvas_restart_paused_rooms puts back the rooms this restart paused.
+    done = subprocess.run(["systemctl", "start", "--no-block", RESUME_UNIT], capture_output=True, text=True)
+    print("запуск %s для відновлення кімнат: %s" % (RESUME_UNIT, "ok" if done.returncode == 0 else done.stderr.strip()[:80]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

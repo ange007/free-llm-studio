@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Give the Canvas GUI the same per-topic tool sets the Telegram bridge has, and stop `default` from
+quietly undoing the tuning.
+
+The GUI starts conversations from an *agent profile*, which is a full agent spec: tools, MCP servers,
+condenser, critic, sub-agents, suffix, disabled skills. The stock `default` profile carried none of
+what we configured in settings — critic off, condensation by event count (240) instead of tokens,
+sub-agents off — so a conversation started in the GUI could run untuned no matter what
+`/api/settings` said.
+
+Each profile below mirrors the tuned settings exactly and differs only in what it may reach for. That
+way it does not matter which layer wins: the answer is the same.
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+BASE = "http://localhost:8000/api"
+SUFFIX_FILE = "/etc/openhands/system-suffix.md"
+SUFFIX_PATCH = "/usr/local/lib/oh-suffix-patch.py"
+
+# The disk file is a template, not the text a room reads: `{{DEFAULT_LANG_CLAUSE}}` is filled in from
+# `DEFAULT_LANG` per push by `oh-suffix-patch.py` (rig-i18n-28). Writing the file onto a profile
+# verbatim puts the literal placeholder into every GUI and panel conversation's system message.
+SUFFIX_MARK = "{{DEFAULT_LANG_CLAUSE}}"
+
+
+def render(text):
+    """Fill in `SUFFIX_MARK` the way `oh-suffix-patch.py` does, by calling that renderer.
+
+    Loaded rather than copied so the clause has one wording on this host. When the file is not there
+    (a host provisioned before it, or a source checkout), the marker is *removed* — an empty
+    `DEFAULT_LANG` erases the clause, which is that renderer's own documented default, and is in any
+    case better than a placeholder reaching the model.
+    """
+    try:
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("_ohsuffix", SUFFIX_PATCH)
+        spec = importlib.util.spec_from_loader("_ohsuffix", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module.render(text)
+    except Exception:                                              # noqa: BLE001
+        return text.replace(SUFFIX_MARK, "")
+
+# same sets as TOOL_PROFILES in the Telegram bridge; kept in step deliberately
+# What a profile with the whole tool set carries before its first step over a worker profile's (40-43k against
+# 15-18k provider tokens): the same constant as `rigcore.dispatch.FULL_PREFIX_EXTRA_TOKENS`.
+FULL_PREFIX_EXTRA_TOKENS = 25000
+PROFILES = {
+    # No context7 and no websearch here. Their schemas are resent on every step — 2029 and 856 tokens —
+    # and across the last 40 conversations neither was called once (measured 2026-09-06, together with
+    # a fixed cost of 18.9k tokens per step: 4.2k of system prompt and 14.7k of tool schemas). Looking a
+    # library up stays possible in `frontend`, where it is the point of the conversation.
+    "default": {
+        "tools": ["terminal", "file_editor", "task_tracker", "browser_tool_set", "task_tool_set"],
+        "mcp": ["serverkit"],
+    },
+    "backend": {
+        "tools": ["terminal", "file_editor", "task_tracker", "task_tool_set"],
+        "mcp": ["serverkit", "websearch"],
+    },
+    "frontend": {
+        "tools": ["terminal", "file_editor", "task_tracker", "browser_tool_set", "task_tool_set"],
+        "mcp": ["context7", "websearch"],
+    },
+    "lite": {
+        "tools": ["terminal", "file_editor"],
+        "mcp": [],
+    },
+}
+
+
+ROOM_WINDOW_OUT = os.environ.get("ROOM_WINDOW_OUT", "/var/lib/review-server/room-window.json")
+
+
+def publish_room_window(ceiling):
+    """The condenser ceiling a room grows to (the largest `max_tokens` the profiles carry: the canvas setting plus `FULL_PREFIX_EXTRA_TOKENS`
+    for the full profiles), for the gateway's planner: a model whose window is under it cannot serve a room. `litellm-usage-push` carries
+    the file to the gateway; nothing is written when no profile carries a condenser."""
+    if ceiling <= 0:
+        return
+    if "/usr/local/lib/free-llm" not in sys.path:
+        sys.path.append("/usr/local/lib/free-llm")
+    try:
+        import rigcore.common.filestore as _fs
+        _fs.write_json(ROOM_WINDOW_OUT, {"condenser_ceiling": int(ceiling), "written": int(time.time())})
+        print("  [ok] room window %d tokens -> %s" % (ceiling, ROOM_WINDOW_OUT))
+    except (ImportError, OSError) as e:
+        print("  [!!] room window not published: %s" % str(e)[:70])
+
+
+def req(url, method="GET", body=None, tolerate=()):
+    """`tolerate` names the status codes that are an answer rather than a failure — a fresh host has
+    no agent profiles at all, and reading one that is not there is not a reason to die."""
+    data = json.dumps(body).encode() if body is not None else None
+    r = urllib.request.Request(url, data=data, method=method,
+                               headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=60) as resp:
+            raw = resp.read().decode()
+        return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        if e.code in tolerate:
+            return {}
+        print("    HTTP %s %s" % (e.code, e.read().decode()[:250]))
+        raise
+
+
+def main():
+    settings = (req(BASE + "/settings").get("agent_settings") or {})
+    ctx = settings.get("agent_context") or {}
+    # Settings first, disk second, and that is the opposite of what this read used to do. Every other
+    # field below is copied from `/api/settings`; the suffix held there is the same text with
+    # `{{DEFAULT_LANG_CLAUSE}}` already filled in, so reading the raw file instead was the one place
+    # this tool wrote a template where a rendered value belonged.
+    suffix = (ctx.get("system_message_suffix") or "").strip() or None
+    if not suffix:
+        try:
+            suffix = render(open(SUFFIX_FILE, encoding="utf-8").read()).strip() or None
+        except OSError:
+            suffix = None
+
+    # On a fresh host there is no `default` agent profile to copy the untouched fields from and this
+    # read is a 404 — which is what actually killed this tool during the rig-repo-05 install, and it
+    # has nothing to do with LLM profiles. An empty template is a fine starting point, with one
+    # exception: `llm_profile_ref` is `min_length=1` with no default (sdk/profiles/agent_profile.py),
+    # so a body without it is refused, and a body with the wrong one is worse — it is the dangling
+    # reference that makes every conversation fail. Take it from the LLM profile the canvas says is
+    # active, which `canvas-llm-profiles` has just set and `canvas-lane-follow` will later move.
+    template = req(BASE + "/agent-profiles/default", tolerate=(404,)).get("profile") or {}
+    if not template.get("llm_profile_ref"):
+        active = req(BASE + "/profiles").get("active_profile") or ""
+        if not active:
+            print("  [!!] no agent-profile template and no active LLM profile to point at:"
+                  " run canvas-llm-profiles first (oh-apply-config step 3)")
+            return 1
+        template["llm_profile_ref"] = active
+        print("  [->] no `default` to copy: profiles will reference the active LLM profile %r" % active)
+    rc = 0
+    ceiling = 0
+    for name, want in PROFILES.items():
+        body = dict(template)
+        for drop in ("id", "revision"):
+            body.pop(drop, None)
+        body["name"] = name
+        body["tools"] = [{"name": n, "params": {}} for n in want["tools"]]
+        body["mcp_server_refs"] = want["mcp"] or []
+        body["condenser"] = dict(settings.get("condenser") or body.get("condenser") or {}) or None
+        # The settings' `max_tokens` is the trigger sized for a worker profile (15-18k before step one, 45k).
+        # These profiles carry the whole tool set and keyword skills - 40-43k before step one, measured
+        # 2026-10-06 - so 45k left 2-5k of working history and they condensed every 8-15 actions.
+        if body["condenser"] and body["condenser"].get("max_tokens") and name != "lite":
+            body["condenser"]["max_tokens"] = int(body["condenser"]["max_tokens"]) + FULL_PREFIX_EXTRA_TOKENS
+        body["verification"] = settings.get("verification") or body.get("verification")
+        body["enable_sub_agents"] = bool(settings.get("enable_sub_agents"))
+        body["enable_switch_llm_tool"] = bool(settings.get("enable_switch_llm_tool"))
+        body["tool_concurrency_limit"] = settings.get("tool_concurrency_limit") or 1
+        body["disabled_skills"] = list(ctx.get("disabled_skills") or [])
+        body["system_message_suffix"] = suffix
+        try:
+            req(BASE + "/agent-profiles/" + name, "POST", body)
+        except Exception as e:
+            print("  [!!] %-9s not saved: %s" % (name, str(e)[:70]))
+            rc = 1
+            continue
+        got = req(BASE + "/agent-profiles/" + name).get("profile") or {}
+        tools = [t.get("name") for t in (got.get("tools") or [])]
+        cond = got.get("condenser") or {}
+        ceiling = max(ceiling, int(cond.get("max_tokens") or 0))
+        ver = got.get("verification") or {}
+        print("  [ok] %-9s tools=%-58s mcp=%-26s critic=%s condensing=%s tokens, skills disabled=%d"
+              % (name, ",".join(tools), ",".join(got.get("mcp_server_refs") or []) or "—",
+                 ver.get("critic_enabled"), cond.get("max_tokens"),
+                 len(got.get("disabled_skills") or [])))
+    publish_room_window(ceiling)
+    # The pointer, and why it is set here. The canvas writes `active_agent_profile_id` only in its
+    # lazy seed, which runs only if `GET /api/agent-profiles` finds the store empty — and after the
+    # loop above it never is. So on a fresh host the field stays empty, and `review-server`'s dispatch
+    # reads it straight into a create that answers `422 uuid_parsing … found 0`.
+    #
+    # Only when nothing is active: in the GUI this is a person's choice, and a configuration run has no
+    # business overruling it. `default` is the profile whose tuning this tool exists to write.
+    listed = req(BASE + "/agent-profiles")
+    active = listed.get("active_agent_profile_id") or ""
+    if not active:
+        by_name = {p.get("name"): p.get("id") for p in (listed.get("profiles") or [])}
+        want = by_name.get("default") or next(iter(by_name.values()), "")
+        if want:
+            try:
+                req(BASE + "/agent-profiles/%s/activate" % want, "POST", {})
+                active = want
+                print("  [->] nothing was active: activated `default` (%s) — without this the panel"
+                      " dispatches an empty agent_profile_id and the create is refused" % str(want)[:8])
+            except Exception as error:                             # noqa: BLE001
+                print("  [!!] could not activate a profile: %s" % str(error)[:80])
+                rc = 1
+        else:
+            print("  [!!] no agent profile to activate")
+            rc = 1
+    print("  the profile is chosen in the GUI when a conversation is created; currently active: %s"
+          % (active or "?")[:8])
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

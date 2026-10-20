@@ -1,0 +1,9 @@
+[Unit]
+Description=Start the app host VM when it is stopped, reset it when it is dead (docs/research/2026-10-13-vm105-recovery.md)
+OnFailure=rig-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-apphost-guard
+TimeoutStartSec=300
+Nice=5

@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Warn before the storage under every guest and backup fills, not after.
+
+WHY THIS EXISTS
+----------------
+rig-host-2026-09-30-backups-failed-for-two-days-and-nobody-saw: serv1's root filesystem (storage
+`local`, where backups used to land) reached ~95% before vzdump itself started failing, and 109's own
+disk hit 100% (125 MB free of 40 GB) the same week - both discovered by hand, after the fact.
+`lvcreate` had already warned, when the new `backup` thin LV was created, that the sum of thin volume
+sizes (515 GiB) exceeds the pool `pve/data` itself (338 GiB): a thin pool that fills stops every guest
+at once, not just the one that wrote the byte that tipped it over, so its own data/metadata percentage
+is watched here too, not only individual filesystems.
+
+WHAT IT CHECKS (runs on the hypervisor; `lvs`, `df`, `pct`, `qm` - the same tools an operator would run
+by hand)
+  thin pool (--pool, default pve/data)       data% > 80, or metadata% > 60
+  serv1 itself                                root filesystem (`/`) > 85%
+  the backup storage (--backup-mount, default /mnt/backup)  > 85%
+  each guest in --guests (default 104,105,109,110 - the guests rig-nightly actually backs up; a
+    stopped guest, or one with no answering guest agent, is skipped rather than guessed at - "unknown"
+    and "over the limit" must never look the same in a notice)  root filesystem > 85%
+
+Says nothing when every number is under its limit. One warn notice (rig-notify --severity warning,
+not the action tier rig-backup-notify's own failure/staleness notices already carry - a threshold
+crossed is a warning to look soon, not a guest currently unprotected) naming every problem found. A thin
+pool at DATA_CRIT or a root filesystem at FS_CRIT is not a warning: it is one critical notice of its own per
+resource (rig-notify --severity critical, which no muted category or quiet hour holds back, once an hour
+per --kind), sent
+the same way every host-resident guard on serv1 already does: CT 104 first (Telegram, records host
+`hypervisor`), this host's own rig-notify as a fallback.
+
+    rig-storage-guard [--guests 104,105,109,110] [--pool pve/data] [--backup-mount /mnt/backup] [--quiet]
+
+Exit codes: 0 every threshold ok, or a threshold was over and the notice was delivered; 1 only when a notice
+could not be delivered anywhere. Saying "the disk is at 88%" is this unit doing its job, not failing: it used to
+exit 1 on every over-limit run, so for six days (2026-10-05 to 10-11, guest 105 at 86% -> 100%) the unit sat in
+`systemctl --failed`, rig-notify-unit-failed added an urgent "unit failed" notice per run on top of the real one,
+and the one line that mattered was buried in them.
+
+The limits are settings: GUEST_ROOT_WARN_PCT (default 85) and GUEST_ROOT_CRIT_PCT (default 95) in /etc/rig.conf,
+documented in rig.conf.example; they apply to serv1's root, the backup storage and every guest's root.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm"]
+try:
+    import rigconf                    # /etc/rig.conf, the rig's one settings file (not installed on every host)
+except Exception:                     # noqa: BLE001 - no reader: the environment, then the defaults
+    rigconf = None
+import rigguests                      # the guest ids: the environment, then /etc/rig.conf, then the id this rig was written with
+
+RIG_NOTIFY = "/usr/local/bin/rig-notify"
+GATEWAY_CT = rigguests.guest("gateway")
+SOURCE = "rig-storage-guard"
+
+DATA_LIMIT = 80.0
+META_LIMIT = 60.0
+DATA_CRIT = 90.0          # pool data at or above this, or a root filesystem at FS_CRIT, is critical
+
+
+def _conf_percent(name, default):
+    """A percentage from the environment or /etc/rig.conf (the rig's one settings file), else `default`.
+    A value that is not a number between 1 and 100 is ignored: a typo must not silence the guard."""
+    try:
+        value = float(rigconf.get(name) if rigconf else os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if 1 <= value <= 100 else default
+
+
+FS_LIMIT = _conf_percent("GUEST_ROOT_WARN_PCT", 85.0)
+FS_CRIT = _conf_percent("GUEST_ROOT_CRIT_PCT", 95.0)
+if FS_CRIT <= FS_LIMIT:                  # an inverted pair would make every warning a critical
+    FS_LIMIT, FS_CRIT = 85.0, 95.0
+SLOT_GUEST = rigguests.guest("devtools")        # the guest whose test slots (rig-test-env, slotenv) are capped
+SLOT_TOOL = "/usr/local/bin/rig-test-env"
+
+
+def run(cmd, timeout=30):
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout, done.stderr
+    except Exception as error:                                    # noqa: BLE001 - unknown, not zero
+        return 1, "", str(error)
+
+
+def notify(text, severity="warning", kind="storage-threshold"):
+    """CT 104 first (records the notice as host `hypervisor`, has the Telegram token); serv1's own
+    rig-notify (notices file only, no Telegram here) if that fails - same fallback rig-backup-notify's
+    own notify() and rig-notify-unit-failed already use."""
+    try:
+        rc = subprocess.call(["timeout", "60", "pct", "exec", GATEWAY_CT, "--", RIG_NOTIFY,
+                               "--severity", severity, "--source", SOURCE,
+                               "--kind", kind, text])
+    except OSError:
+        rc = 127
+    if rc in (0, 3):          # 3: recorded in CT 104, its Telegram leg itself failed - still recorded
+        return rc
+    if not os.path.exists(RIG_NOTIFY):
+        return rc
+    try:
+        return subprocess.call([RIG_NOTIFY, "--severity", severity, "--source", SOURCE,
+                                 "--kind", kind,
+                                 text + " [recorded on the hypervisor: CT %s rig-notify exited %d]"
+                                 % (GATEWAY_CT, rc)])
+    except OSError:
+        return rc
+
+
+def thin_pool_percent(pool):
+    """(data%, metadata%, error) for `vg/lv`, from `lvs` - both None with a reason on any miss."""
+    if "/" not in pool:
+        return None, None, "pool must be VG/LV, got %r" % pool
+    vg, lv = pool.split("/", 1)
+    rc, out, err = run(["lvs", "--noheadings", "--units", "g", "-o",
+                        "lv_name,data_percent,metadata_percent", vg])
+    if rc:
+        return None, None, (err or out).strip()[:200] or "lvs failed"
+    for line in out.splitlines():
+        parts = line.split()
+        if parts and parts[0] == lv:
+            try:
+                data = float(parts[1]) if len(parts) > 1 else None
+                meta = float(parts[2]) if len(parts) > 2 else None
+            except ValueError:
+                return None, None, "could not parse lvs output for %s: %r" % (pool, line)
+            return data, meta, ""
+    return None, None, "lv %s not found in vg %s" % (lv, vg)
+
+
+def _parse_df_percent(text, where):
+    lines = [l for l in text.splitlines() if l.strip()]
+    if len(lines) < 2:
+        return None, "no df output for %s" % where
+    fields = lines[-1].split()
+    if len(fields) < 5:
+        return None, "could not parse df output for %s: %r" % (where, lines[-1])
+    try:
+        return float(fields[4].rstrip("%")), ""
+    except ValueError:
+        return None, "could not parse df capacity for %s: %r" % (where, fields[4])
+
+
+def df_percent(path):
+    rc, out, err = run(["df", "-P", path])
+    if rc:
+        return None, (err or out).strip()[:200] or ("df failed for %s" % path)
+    return _parse_df_percent(out, path)
+
+
+def guest_running(vmid):
+    """("ct"|"vm"|None, running?) - a stopped or unknown guest is skipped, never guessed at."""
+    rc, out, _err = run(["pct", "status", vmid])
+    if rc == 0:
+        return "ct", "running" in out
+    rc, out, _err = run(["qm", "status", vmid])
+    if rc == 0:
+        return "vm", "running" in out
+    return None, False
+
+
+def guest_root_percent(vmid):
+    """(percent, error) for a guest's own `/` - (None, reason) when it cannot be read (stopped, no
+    guest agent, a df that never answered) rather than treated as either 0% or over the limit."""
+    kind, running = guest_running(vmid)
+    if kind is None:
+        return None, "guest %s not found" % vmid
+    if not running:
+        return None, "guest %s is not running" % vmid
+    if kind == "ct":
+        rc, out, err = run(["pct", "exec", vmid, "--", "df", "-P", "/"])
+        if rc:
+            return None, (err or out).strip()[:200] or ("pct exec df failed on %s" % vmid)
+        return _parse_df_percent(out, "guest %s" % vmid)
+    rc, out, err = run(["qm", "guest", "exec", vmid, "--", "df", "-P", "/"])
+    if rc:
+        return None, (err or out).strip()[:200] or ("qm guest exec df failed on %s" % vmid)
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return None, "qm guest exec gave no JSON for %s" % vmid
+    return _parse_df_percent(str(data.get("out-data") or ""), "guest %s" % vmid)
+
+
+def slot_usage():
+    """One sentence when the test slots on 109 take more than half their cap, else "": the cap is what keeps them
+    from filling the root disk (2026-10-04: 88 slots, 20 GB, every room call failed), so half of it is the early word."""
+    rc, out, _err = run(["pct", "exec", SLOT_GUEST, "--", SLOT_TOOL, "usage", "--json"])
+    try:
+        found = json.loads(out)
+        used, cap, count = found["used_bytes"], found["cap_bytes"], found["slots"]
+    except (ValueError, KeyError, TypeError):
+        return ""                      # no tool or a stopped guest: not a reading, not a problem
+    if rc or used * 2 <= cap:
+        return ""
+    return "test slots on %s take %.1f GB of their %.0f GB cap (%d slots)" % (SLOT_GUEST, used / 1e9, cap / 1e9, count)
+
+
+def over(problems, text, value, limit, crit, key):
+    """Add one problem as (sentence, incident key), the key set only when the value is critical."""
+    if value >= crit:
+        problems.append(("%s (critical from %.0f%%)" % (text % value, crit), key))
+    elif value > limit:
+        problems.append(("%s (limit %.0f%%)" % (text % value, limit), ""))
+
+
+def collect(guest_ids, pool, backup_mount):
+    """The problems as (sentence, incident key) - empty when every threshold is ok; the key is "" for a
+    warning and names the resource for a critical one."""
+    problems = []
+    data_pct, meta_pct, err = thin_pool_percent(pool)
+    if err:
+        problems.append(("could not read thin pool %s: %s" % (pool, err), ""))
+    else:
+        if data_pct is not None:
+            over(problems, "thin pool %s data %%.1f%%%%" % pool, data_pct, DATA_LIMIT, DATA_CRIT, "pool")
+        if meta_pct is not None and meta_pct > META_LIMIT:
+            problems.append(("thin pool %s metadata %.1f%% (limit %.0f%%)" % (pool, meta_pct, META_LIMIT), ""))
+    root_pct, err = df_percent("/")
+    if err:
+        problems.append(("could not read serv1 root filesystem: %s" % err, ""))
+    else:
+        over(problems, "serv1 root filesystem %.0f%%", root_pct, FS_LIMIT, FS_CRIT, "serv1-root")
+    backup_pct, err = df_percent(backup_mount)
+    if err:
+        problems.append(("could not read backup storage %s: %s" % (backup_mount, err), ""))
+    elif backup_pct > FS_LIMIT:
+        problems.append(("backup storage %s %.0f%% (limit %.0f%%)" % (backup_mount, backup_pct, FS_LIMIT), ""))
+    slots = slot_usage()
+    if slots:
+        problems.append((slots, ""))
+    for vmid in guest_ids:
+        pct_used, _err = guest_root_percent(vmid)
+        if pct_used is None:
+            continue                       # not running / unknown - nothing to warn about here
+        over(problems, "guest %s root filesystem %%.0f%%%%" % vmid, pct_used, FS_LIMIT, FS_CRIT,
+             "guest-" + vmid)
+    return problems
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--guests", default=rigguests.guests("gateway", "apphost", "devtools", "local-model"))
+    ap.add_argument("--pool", default="pve/data")
+    ap.add_argument("--backup-mount", default="/mnt/backup")
+    ap.add_argument("--quiet", action="store_true")
+    opts = ap.parse_args(argv)
+    guest_ids = [v.strip() for v in opts.guests.split(",") if v.strip()]
+    problems = collect(guest_ids, opts.pool, opts.backup_mount)
+    if not problems:
+        if not opts.quiet:
+            print("rig-storage-guard: every threshold ok (pool %s, backup %s, guests %s)"
+                  % (opts.pool, opts.backup_mount, ", ".join(guest_ids)))
+        return 0
+    # A full pool or root filesystem is minutes from write errors everywhere: each is its own critical
+    # notice, which a muted category and quiet hours do not hold back (rig-notify, once an hour per kind).
+    sent = []
+    for text, key in problems:
+        if key:
+            sent.append(notify(text, "critical", "storage-critical:" + key))
+    warnings = [text for text, key in problems if not key]
+    if warnings:
+        sent.append(notify("rig storage thresholds: " + "; ".join(warnings)))
+    if not opts.quiet:
+        print("rig storage thresholds: " + "; ".join(text for text, _key in problems))
+    # 3: recorded, only its Telegram leg failed. Anything else: nobody was told, and that is the failure.
+    return 0 if all(rc in (0, 3) for rc in sent) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

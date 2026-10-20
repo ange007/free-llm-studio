@@ -1,0 +1,13 @@
+# What a clean-up archives before it deletes, on the devtools host (109): /var/lib/rig-archive.
+#
+# 2026-10-05: nine duplicate rooms that had no branch (their only copy of the work was the conversation and the worktree) were tar.zst'ed
+# into /var/lib/rig-archive/rooms-2026-10-05/ before the rooms were deleted. A conversation holds the whole agent history, so the files are
+# root-only, 0600, and restored 0600 (class secret). The tool fails a component whose declared path is missing, so the directory must exist
+# on every host that installs this file (it is made by the first clean-up; create it empty otherwise).
+schema = 1
+component = "rig-archive"
+description = "archives made before a clean-up deleted rooms (/var/lib/rig-archive)"
+
+[[path]]
+path = "/var/lib/rig-archive"
+class = "secret"

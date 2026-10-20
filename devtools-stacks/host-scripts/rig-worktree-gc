@@ -1,0 +1,802 @@
+#!/usr/bin/env python3
+"""Sweep `.worktrees/<cid>/<project>` directories on 109 that outlived the room that made them.
+
+Measured 2026-09-28 under `/opt/data/cloud/mega/Domains/.worktrees`: at least six directories
+(0b043ca4, 0c6429f5, 27f165cf, 720bd730, 726380ef, daeb0119) belong to rooms that were merged,
+deleted or abandoned long ago - some with `.git` as a plain, unlinked directory (never `git worktree
+add`ed against the canonical project at all - the shape `git_finish_branch`'s own 6f09717 wrote up
+as "a tree created in the container carries a /workspace path in its admin gitdir"), some with a
+`.git` gitlink pointing at a project that no longer exists on disk at all (`720bd730/pilot-proof01`
+-> `components/pilot-proof01`, `daeb0119/pilot-supervise` -> `components/pilot-supervise`, both
+retired). None of the six are held by a live conversation (checked live: four read
+`execution_status: finished`, two read HTTP 404 - "gone" either way). Leftovers like these confuse
+`git_finish_branch`'s own branch release (611d245, a2553a3 - a broken worktree has to be repaired or
+salvaged before a branch it once held can move again) and clutter the MEGA tree bridge.py's own
+"a room's tree occupies `<tree>/.worktrees/<cid>/<project>`" invariant assumes is otherwise clean.
+
+For every `.worktrees/<cid>/<project>` directory this finds:
+
+  1. SKIP, always, and touch nothing:
+     - `<cid>` starts with `_merge-` or `_cfapply-` - the scratch integration worktree
+       `git_finish_branch()`/`apply_conflict_patch()` build a room's merge in (rig-bridge-writeup-
+       2026-09-28, rig-bridge-2026-09-28) and prune themselves on every exit, success or failure;
+       one still present could be a merge running *right now*, and there is no reliable way from
+       outside that process to tell "mid-flight" from "crashed before its own cleanup ran" - so
+       every one is left alone, unconditionally, the same way a locked worktree is;
+     - the canvas still answers for `<cid>` with a "working or holding" `execution_status`
+       (`running`, `idle`, `paused`, `stuck`, `waiting_for_confirmation`, or `error` - grouped with
+       the others here because an errored room still holds a project lock nobody has triaged yet,
+       the same reasoning `rig-autodispatch`'s own `BUSY_STATES` uses for the project lock, widened
+       by one state on purpose: losing an unlooked-at error's uncommitted work is worse than a tree
+       sitting one more day);
+     - `git worktree list --porcelain` shows this exact path `locked` - a lock is the rig's own
+       signal that an agent may still be standing in that tree (`review-server`'s own
+       `_release_worktree` refuses on the same signal, for the same reason).
+     A canvas read that fails outright (network, timeout, anything but a clean 404) is treated as
+     "busy" too, the same "the unknown does not count as safe" rule `owner_merge_overlap()`
+     (bridge.py, rig-bridge-writeup-2026-09-28) applies to an unread git status. So is an answer
+     with no `execution_status` at all: only a 404 means "gone" (rig-room-2026-10-19).
+     The status is read AGAIN right before the removal (`hold_now`): the salvage tar and the
+     `git status` take minutes on NFS, and a room woken in between keeps its tree. A removal of a
+     tree whose conversation still exists (a `finished` room) is said in one `tree-removal:` line.
+
+  2. Otherwise, if the directory is **not registered** against any project this run can find (an
+     orphan `.git`, `git worktree add` never ran, or its project is gone entirely) **or is
+     broken** (registered, but `git rev-parse --is-inside-work-tree` fails inside it - a dangling
+     gitlink, `components/pilot-proof01` no longer existing being the sharpest example): tar
+     everything except `node_modules`/`vendor` to `/root/salvage-gc-<cid8>-<project>.tgz` - only
+     when there is something besides those two directories to save - then remove the directory and
+     `git worktree prune` whichever project this run could still resolve for it.
+
+  3. Otherwise (registered and healthy, and - because of step 1 - its room is gone): keep it when
+     `git status --porcelain` shows uncommitted work (the room's own branch may still be worth
+     something nobody has looked at). Otherwise `git worktree remove --force` it - the registration
+     and the directory both go, the branch itself is never touched (`git branch -D` is not called;
+     "one branch per task" - rig-autodispatch, 2026-09-27 - means the branch is the durable record,
+     not the worktree).
+
+Besides the trees, an `--apply` pass prunes the canvas's `bash_events` directory once a day
+(`prune_bash_events`): one JSON file per terminal command and per output, 1.04 M files and 7.1 GB by
+2026-10-05, nothing ever read again once the command is old. Files older than the registry setting
+`canvas.bash_events_keep_days` (default 5) go, except those that belong to a live room (a command whose
+file names a live conversation's id, and the outputs of that command). A canvas that cannot be asked
+which rooms are live means no pruning that day.
+
+Default is read-only: every line below says what WOULD happen. Only `--apply` acts. The daily timer
+(`rig-worktree-gc.timer`) always passes `--apply`.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                     # /etc/rig.conf: what differs between rigs
+
+CANON_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+WORKTREES_ROOT = os.environ.get("RIG_WORKTREE_GC_ROOT", os.path.join(CANON_ROOT, ".worktrees"))
+CANVAS = os.environ.get("CANVAS_API", "http://127.0.0.1:8000")
+SALVAGE_DIR = os.environ.get("RIG_WORKTREE_GC_SALVAGE_DIR", "/root")
+
+# rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: the tree this rig
+# manages is read under (at least) three prefixes - this host's own PROJECTS_ROOT (/mnt/mega, per
+# /etc/rig.conf), the application host's (/opt/data/cloud/mega/Domains, what `git worktree add` run
+# there records), and the canvas container's (/workspace, /projects). `git worktree prune` trusts a
+# bare `os.path.isdir()`-equivalent check against whatever spelling a registration happens to hold -
+# which is exactly wrong when that spelling is a view this process does not run under. Measured
+# live 2026-09-29: room 5ef39913's still-running worktree, registered by the application host as
+# `/opt/data/cloud/mega/Domains/.worktrees/5ef39913.../pie-js`, was deregistered by a prune that ran
+# during another pie-js room's task-close, minutes before the room itself finished - the directory
+# was never gone in any view, only unreadable from whichever view wrote the recorded path. The same
+# three (plus /projects) are what sk-worktree's own `ensure_path_aliases()` already treats as one
+# identity, for the same reason (rig-host-2026-09-14, rig-canvas-2026-09-23).
+VIEW_ROOTS = [root for root in os.environ.get(
+    "RIG_WORKTREE_GC_VIEW_ROOTS",
+    "/workspace /projects /opt/data/cloud/mega/Domains /mnt/mega",
+).split() if root]
+
+# rig-autodispatch's own BUSY_STATES, plus "error": a project lock this rig already treats as "not
+# free to redispatch" is not free to garbage-collect either - see the module docstring above.
+SKIP_STATES = {"running", "idle", "paused", "stuck", "waiting_for_confirmation", "error"}
+
+EXCLUDE_DIRS = ("node_modules", "vendor")
+
+# The two integration-worktree families that must never be touched here (module docstring, clause 1).
+MERGE_PREFIXES = ("_merge-", "_cfapply-")
+
+# The canvas's terminal log: <YYYYMMDDHHMMSSffffff>_BashCommand_<id> and
+# <ts>_BashOutput_<command id>_<id>, one small JSON file each, in one flat directory.
+BASH_EVENTS_DIR = os.environ.get("RIG_BASH_EVENTS_DIR", "/root/.openhands-canvas/agent-canvas/bash_events")
+BASH_EVENTS_STAMP = os.environ.get("RIG_BASH_EVENTS_STAMP", "/var/lib/rig/bash-events-prune.stamp")
+BASH_EVENTS_KEEP_DAYS = 5            # the registry default of canvas.bash_events_keep_days
+BASH_EVENTS_EVERY_S = 23 * 3600      # "daily" on an hourly timer: the stamp is a little under a day
+RIGCORE = os.environ.get("RIG_WORKTREE_GC_RIGCORE", "/usr/local/lib/free-llm")
+LIVE_STATES = SKIP_STATES - {"error"}
+_BASH_EVENT_NAME = re.compile(r"^(\d{20})_(BashCommand|BashOutput)_([0-9a-f]{32})")
+
+
+def say(text):
+    sys.stdout.write(text + "\n")
+    sys.stdout.flush()
+
+
+def _git(*args, cwd=None, timeout=60):
+    """Every git call whose output this script parses runs under `LC_ALL=C`/`LANG=C` - the same
+    rule bridge.py's own git_finish_branch()/apply_conflict_patch() follow (rig-bridge-writeup-
+    2026-09-28), so a refusal like "does not point back" or "cannot remove a locked working tree"
+    is matched in git's own English text regardless of the host's locale."""
+    env = dict(os.environ, LC_ALL="C", LANG="C")
+    try:
+        return subprocess.run(("git",) + args, cwd=cwd, capture_output=True, text=True,
+                              timeout=timeout, env=env)
+    except Exception as error:                                      # noqa: BLE001
+        class _Failed:
+            returncode = 1
+            stdout = ""
+            stderr = str(error)[:200]
+        return _Failed()
+
+
+def worktree_key(path):
+    """A worktree path's mount-independent identity: everything from `.worktrees/` onward,
+    forward-slashed. Measured live on 109, 2026-09-28: the identical directory carries at least
+    THREE spellings depending on who wrote the registration - bridge.py's own CANON_ROOT
+    (`/opt/data/cloud/mega/Domains/.worktrees/...`, what `git worktree add` actually recorded, so
+    what `git worktree list --porcelain` reports regardless of which mount it is asked from), this
+    script's own scan root (`PROJECTS_ROOT`, `/mnt/mega/.worktrees/...` by this rig's own
+    `/etc/rig.conf`), and the canvas container's own view (`/workspace/.worktrees/...`, bridge.py's
+    `WORKTREE_ROOT`). A first version of this script normalized only the second pair (mirroring
+    bridge.py's own `worktree_here()`/`worktree_on_host()`, rig-bridge-45) and, live, that read
+    every properly-registered worktree as "not registered" - `git -C /mnt/mega/components/pie-js
+    worktree list --porcelain` names a linked worktree `/opt/data/cloud/mega/Domains/.worktrees/
+    4e2992e4.../pie-js`, a prefix that translation never touched. Matching on the shared suffix
+    instead needs no prefix enumerated anywhere, on this rig or the next one."""
+    text = str(path or "").replace("\\", "/").rstrip("/")
+    marker = "/.worktrees/"
+    idx = text.find(marker)
+    if idx == -1:
+        return text
+    return text[idx + 1:]
+
+
+def resolve_canonical_root(worktree_dir):
+    """The canonical project root a linked worktree's own `.git` gitlink points back to, or "" -
+    read straight off the gitdir pointer (resolved the way git itself resolves a relative one,
+    against the worktree's own directory), never assumed from the directory's own path - a
+    worktree's admin name does not have to match its directory's leaf (measured live: `4e2992e4/
+    pie-js` -> `.../components/pie-js/.git/worktrees/pie-js4`)."""
+    git_path = os.path.join(worktree_dir, ".git")
+    try:
+        if not os.path.isfile(git_path):
+            return ""
+        with open(git_path, encoding="utf-8", errors="replace") as fh:
+            first = fh.readline().strip()
+    except OSError:
+        return ""
+    if not first.startswith("gitdir:"):
+        return ""
+    gitdir = first[len("gitdir:"):].strip()
+    if not os.path.isabs(gitdir):
+        gitdir = os.path.normpath(os.path.join(worktree_dir, gitdir))
+    else:
+        gitdir = os.path.normpath(gitdir)
+    marker = "/.git/worktrees/"
+    posix = gitdir.replace(os.sep, "/")
+    idx = posix.rfind(marker)
+    if idx == -1:
+        return ""
+    return posix[:idx]
+
+
+def discover_projects_via_gitdirs():
+    """Every canonical project root this run can find a worktree admin link to - passively, by
+    reading each `.worktrees/<cid>/<leaf>` directory's own gitdir pointer. Finds a project
+    regardless of nesting (`libs/@foundation`, `components/pie-js`) without guessing a directory
+    layout, but only for a project that still has at least one *readable* linked worktree."""
+    found = set()
+    if not os.path.isdir(WORKTREES_ROOT):
+        return found
+    for cid_dir in sorted(os.listdir(WORKTREES_ROOT)):
+        cid_path = os.path.join(WORKTREES_ROOT, cid_dir)
+        if not os.path.isdir(cid_path):
+            continue
+        for leaf in sorted(os.listdir(cid_path)):
+            leaf_path = os.path.join(cid_path, leaf)
+            if not os.path.isdir(leaf_path):
+                continue
+            root = resolve_canonical_root(leaf_path)
+            if root and os.path.isdir(root):
+                found.add(os.path.normpath(root))
+    return found
+
+
+def discover_projects_by_walk(root, max_depth=4):
+    """A bounded walk of the project tree for every real repository (`.git` a directory, never a
+    gitlink file) under `root` - the fallback for a project whose every linked worktree happens to
+    be unreadable (so `discover_projects_via_gitdirs()` alone could never find it), so its
+    registrations still get `git worktree prune` at the end of a run."""
+    found = set()
+    if not os.path.isdir(root):
+        return found
+
+    def walk(path, depth):
+        if depth > max_depth:
+            return
+        try:
+            entries = os.listdir(path)
+        except OSError:
+            return
+        if ".git" in entries and os.path.isdir(os.path.join(path, ".git")):
+            found.add(os.path.normpath(path))
+            return
+        for name in entries:
+            if name.startswith(".") or name in ("node_modules", "vendor"):
+                continue
+            sub = os.path.join(path, name)
+            if os.path.isdir(sub):
+                walk(sub, depth + 1)
+
+    walk(root, 0)
+    return found
+
+
+def build_registry(projects):
+    """{worktree_key(path): (project_root, branch, locked, git_path)} for every worktree git knows
+    about, across every project this run discovered - one `git worktree list --porcelain` per
+    project, not one per directory being judged. Keyed by `worktree_key()` (see its own docstring
+    for why a raw path comparison is not enough to *find* an entry) - but `git_path`, git's own
+    literal spelling, is kept too and is what any later `git worktree remove` must be given: `git`
+    matches a removal target against its own recorded string, not a mount-independent identity, and
+    live on 2026-09-28 the /mnt/mega spelling this run scans under was rejected outright for 9 of 13
+    otherwise-correct removals - `fatal: '...' is not a working tree` - because git had recorded
+    those particular ones under the /opt/data/cloud/mega/Domains spelling instead."""
+    registry = {}
+    for root in sorted(projects):
+        out = _git("worktree", "list", "--porcelain", cwd=root, timeout=30)
+        if out.returncode != 0:
+            continue
+        path, branch, locked = "", "", False
+
+        def _flush():
+            if path:
+                registry[worktree_key(path)] = (root, branch, locked, path)
+
+        for line in (out.stdout or "").splitlines():
+            if line.startswith("worktree "):
+                _flush()
+                path, branch, locked = line[len("worktree "):].strip(), "", False
+            elif line.startswith("branch "):
+                ref = line[len("branch "):].strip()
+                branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
+            elif line.startswith("locked"):
+                locked = True
+            elif not line.strip():
+                _flush()
+                path = ""
+        _flush()
+    return registry
+
+
+def conversation_status(cid):
+    """`execution_status` of `cid`, or None once the canvas answers a clean 404 ("gone"). Raises on
+    anything else - a network hiccup, a timeout, a non-JSON body - so the caller's own "the unknown
+    does not count as safe" rule can treat it as busy, never as "removable"."""
+    url = "%s/api/conversations/%s" % (CANVAS.rstrip("/"), cid)
+    req = urllib.request.Request(url, headers={"User-Agent": "rig-worktree-gc"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as answer:
+            body = json.loads(answer.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+    return body.get("execution_status") or ""
+
+
+def keep_why(status):
+    """"" when a room in `status` (`conversation_status`'s answer; None = the canvas says it is gone) does not stop its tree from going,
+    else why it does. A status the canvas did not give is not "gone" (rig-room-2026-10-19: only a clean 404 is)."""
+    if status is None:
+        return ""
+    if not status:
+        return "the canvas gave no status for the room - treated as busy"
+    return "room is %s" % status if status in SKIP_STATES else ""
+
+
+def hold_now(cid, apply_, status, path):
+    """Read the room's status AGAIN just before its tree goes: `judge` read it before the salvage tar and the `git status`, which on NFS
+    take minutes, and a room woken in between must keep its tree (a resume, an heir, a person). Returns the reason to keep it, else ""
+    and - for a tree a conversation still references - says the removal in one `tree-removal:` line (the prefix of
+    `rigcore.common.treekeep.PREFIX`: one grep over every remover's journal). A dry run asks nothing again."""
+    if status is None or not apply_:
+        return ""
+    try:
+        now = conversation_status(cid)
+    except Exception as error:                                      # noqa: BLE001 - the unknown does not count as safe
+        return "canvas unreachable on the second look (%s) - treated as busy" % str(error)[:80]
+    kept = keep_why(now)
+    if kept:
+        return kept + " (second look)"
+    if now is not None:
+        say("tree-removal: rig-worktree-gc room %s (%s) - %s - its conversation still references this tree; the room is not working, so it goes" % (
+            cid[:8], now, path))
+    return ""
+
+
+def stop_before_remove(cid, apply_, status):
+    """Stop a conversation that still exists (a `finished` or `stopped` room can be woken again) BEFORE its tree is removed, so it can
+    never be resumed over a deleted working_dir (2026-10-14). `status` is what `judge` already read (None: the canvas does not know
+    the room and nothing needs stopping), so no second read of the canvas can fail here. Best effort."""
+    if not apply_ or status is None:
+        return
+    req = urllib.request.Request("%s/api/conversations/%s/interrupt" % (CANVAS.rstrip("/"), cid), data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "rig-worktree-gc"})
+    try:
+        urllib.request.urlopen(req, timeout=60).read()
+    except Exception as error:                                      # noqa: BLE001 - nothing runs in a room that cannot be reached
+        say("  %s: not stopped before its tree goes (%s)" % (cid[:8], str(error)[:80]))
+
+
+def salvage_worthwhile(path):
+    """True when `path` holds anything besides `node_modules`/`vendor` - an unreadable directory
+    reads as "salvage it" too, the same rule `review-server`'s own
+    `_worktree_has_more_than_node_modules()` uses: never silently drop something that might hold
+    real work because a listing happened to fail."""
+    try:
+        names = [name for name in os.listdir(path) if name not in EXCLUDE_DIRS]
+    except OSError:
+        return True
+    return bool(names)
+
+
+def salvage(path, cid, leaf, apply_):
+    """(archive_path_or_"", note). Only ever writes something when `salvage_worthwhile()` is true -
+    a tarball of nothing but `node_modules`/`vendor` protects nothing and just spends disk on
+    `/root`."""
+    if not salvage_worthwhile(path):
+        return "", "nothing beyond node_modules/vendor - not salvaged"
+    dest = os.path.join(SALVAGE_DIR, "salvage-gc-%s-%s.tgz" % (str(cid)[:8], leaf))
+    if not apply_:
+        return dest, "would salvage"
+    args = ["tar", "-czf", dest]
+    for name in EXCLUDE_DIRS:
+        args += ["--exclude", name]
+    args += ["-C", os.path.dirname(path.rstrip("/")) or ".", os.path.basename(path.rstrip("/"))]
+    try:
+        out = subprocess.run(args, capture_output=True, text=True, timeout=300)
+    except Exception as error:                                      # noqa: BLE001
+        return "", "salvage failed: %s" % str(error)[:160]
+    if out.returncode != 0 or not os.path.isfile(dest):
+        return "", "salvage failed: %s" % (out.stderr or "").strip()[:160]
+    return dest, "salvaged"
+
+
+def rm_rf(path, apply_):
+    if not apply_:
+        return True, ""
+    out = subprocess.run(["rm", "-rf", "--", path], capture_output=True, text=True, timeout=600)
+    if out.returncode != 0:
+        return False, (out.stderr or "").strip()[:200]
+    return True, ""
+
+
+def _dead_in_every_view(recorded_path):
+    """True only when `recorded_path` - a path exactly as `git worktree list --porcelain` wrote
+    it, in whatever view did the writing - resolves under NONE of VIEW_ROOTS. Never trusts a bare
+    `os.path.isdir(recorded_path)` alone: that is precisely the check `git worktree prune` itself
+    makes, and it is wrong whenever the recorded spelling is a view this process does not run
+    under (module docstring, VIEW_ROOTS). A path with no `.worktrees/` segment at all is not one
+    of this rig's linked trees (it is a project's own primary checkout, always the first entry
+    `git worktree list` prints) and is never treated as prunable here."""
+    posix = str(recorded_path or "").replace("\\", "/").rstrip("/")
+    marker = "/.worktrees/"
+    idx = posix.find(marker)
+    if idx == -1:
+        return False
+    suffix = posix[idx + 1:]                          # ".worktrees/<cid>/<leaf>", view-independent
+    for root in VIEW_ROOTS:
+        if os.path.isdir(os.path.join(root, suffix)):
+            return False
+    return not os.path.isdir(recorded_path)
+
+
+def worktree_prune(project_root, apply_):
+    """Deliberately never a bare `git worktree prune` - see `_dead_in_every_view()` and the module
+    docstring for the live incident that motivated this. Reads every registration this project's
+    git already knows about and removes - one at a time, by its own recorded spelling, the same way
+    `worktree_remove()` above already does for a room this run decided to retire - only the ones
+    confirmed dead in every known path view. `git worktree remove --force` on an already-missing
+    directory is not a special case to handle: proven live (rig-host-2026-09-29 fixture) that git
+    itself simply clears the administrative entry, the same outcome `prune` would reach for that one
+    entry - just without the blind scan of every other one alongside it. A registration alive in any
+    view, locked, not one of this rig's `.worktrees/` trees, or a `git worktree list` this run could
+    not read at all, is left exactly alone - the same "the unknown does not count as safe" rule
+    `judge()` already applies to an unread canvas status."""
+    if not apply_:
+        return
+    out = _git("worktree", "list", "--porcelain", cwd=project_root, timeout=30)
+    if out.returncode != 0:
+        return
+    path, locked = "", False
+    entries = []
+
+    def _flush():
+        if path:
+            entries.append((path, locked))
+
+    for line in (out.stdout or "").splitlines():
+        if line.startswith("worktree "):
+            _flush()
+            path, locked = line[len("worktree "):].strip(), False
+        elif line.startswith("locked"):
+            locked = True
+        elif not line.strip():
+            _flush()
+            path = ""
+    _flush()
+
+    for entry_path, entry_locked in entries:
+        if entry_locked:
+            continue
+        if not _dead_in_every_view(entry_path):
+            continue
+        _git("worktree", "remove", "--force", entry_path, cwd=project_root, timeout=60)
+
+
+def worktree_remove(project_root, path, apply_, real_dir=None):
+    """`git worktree remove --force`, ten minutes over NFS (a2553a3: a big room tree on NFS takes
+    longer than 60s to remove, so a slow removal must not be reported as a failure), repaired once
+    on "does not point back" (611d245) before a second attempt. The same two lessons
+    `review-server`'s own `_release_worktree()` already learned - reapplied here, not imported,
+    since this script does not share a module with that one.
+
+    Measured live 2026-09-28: `9a721b11/vicus` still failed after the two lessons above - `error:
+    failed to delete '...': Directory not empty` - a leftover, gitignored `node_modules` git itself
+    will not clear even with `--force` (the branch's own real content was already confirmed clean
+    before this function is ever called - `judge()` only reaches here once `git status --porcelain`
+    is empty - so anything still on disk afterward is exactly the dependency-cache kind of leftover
+    `EXCLUDE_DIRS` already treats as not worth keeping on the salvage path). Once git's own error
+    names that shape, the directory is force-removed directly (git had already dropped the admin
+    registration by the time it hit this failure - confirmed by `git worktree list --porcelain` no
+    longer naming it afterward) and `worktree prune` clears anything dangling either way."""
+    if not apply_:
+        return True, ""
+    out = _git("worktree", "remove", "--force", path, cwd=project_root, timeout=600)
+    if out.returncode == 0:
+        return True, ""
+    stderr = out.stderr or ""
+    if "does not point back" in stderr:
+        _git("worktree", "repair", path, cwd=project_root, timeout=600)
+        out = _git("worktree", "remove", "--force", path, cwd=project_root, timeout=600)
+        if out.returncode == 0:
+            return True, ""
+        stderr = out.stderr or stderr
+    if "Directory not empty" in stderr or "failed to delete" in stderr:
+        leftover = real_dir or path
+        if os.path.isdir(leftover):
+            wiped = subprocess.run(["rm", "-rf", "--", leftover], capture_output=True, text=True, timeout=600)
+            if wiped.returncode != 0:
+                return False, ((wiped.stderr or "").strip() or stderr.strip())[:200]
+        _git("worktree", "prune", cwd=project_root, timeout=120)
+        return True, ""
+    return False, stderr.strip()[:200]
+
+
+def judge(cid, leaf, dir_path, registry, apply_):
+    """One decision for one `.worktrees/<cid>/<leaf>` directory - a dict with at least `decision`
+    and `why`. Never touches anything when `apply_` is false; every helper below already honours
+    that on its own, so the same code path produces the dry-run report and the real one."""
+    row = {"cid": cid, "project": leaf, "path": dir_path}
+
+    if cid.startswith(MERGE_PREFIXES):
+        row["decision"] = "skip"
+        row["why"] = "integration worktree of a merge/apply - never touched"
+        return row
+
+    entry = registry.get(worktree_key(dir_path))
+    if entry and entry[2]:
+        row["decision"] = "skip"
+        row["why"] = "git worktree lock held"
+        return row
+
+    try:
+        status = conversation_status(cid)
+    except Exception as error:                                      # noqa: BLE001
+        row["decision"] = "skip"
+        row["why"] = "canvas unreachable (%s) - treated as busy" % str(error)[:120]
+        return row
+    kept = keep_why(status)
+    if kept:
+        row["decision"] = "skip"
+        row["why"] = kept
+        return row
+    row["status"] = status                       # None: the canvas does not know the room; else a conversation still references this tree
+
+    registered = entry is not None
+    healthy = False
+    if registered:
+        chk = _git("rev-parse", "--is-inside-work-tree", cwd=dir_path, timeout=30)
+        healthy = chk.returncode == 0 and chk.stdout.strip() == "true"
+
+    if not registered or not healthy:
+        row["decision"] = "salvage-remove"
+        row["why"] = "not registered" if not registered else "broken (git cannot read it)"
+        project_root = entry[0] if registered else resolve_canonical_root(dir_path)
+        if project_root:
+            row["project_root"] = project_root
+        dest, note = salvage(dir_path, cid, leaf, apply_)
+        row["salvage"] = dest
+        row["salvage_note"] = note
+        held = hold_now(cid, apply_, status, dir_path)     # the salvage took time: ask the canvas again right before the removal
+        if held:
+            row["decision"], row["why"] = "skip", held
+            return row
+        stop_before_remove(cid, apply_, status)            # this tree will be removed: the room is stopped first
+        ok, err = rm_rf(dir_path, apply_)
+        row["removed"] = ok
+        if not ok:
+            row["error"] = err
+        return row
+
+    project_root, branch, _locked, git_path = entry
+    row["project_root"] = project_root
+    row["branch"] = branch
+    dirty = _git("status", "--porcelain", cwd=dir_path, timeout=30)
+    is_dirty = dirty.returncode != 0 or bool((dirty.stdout or "").strip())
+    if is_dirty:
+        row["decision"] = "keep"
+        row["why"] = "room gone but branch %s has uncommitted changes" % (branch or "(detached)")
+        return row
+
+    row["decision"] = "remove-registration"
+    row["why"] = "room gone, branch %s fully committed - branch stays, tree does not" % (branch or "(detached)")
+    held = hold_now(cid, apply_, status, dir_path)         # the `git status` above took time: ask the canvas again right before the removal
+    if held:
+        row["decision"], row["why"] = "skip", held
+        return row
+    stop_before_remove(cid, apply_, status)               # a kept (dirty) tree is never a reason to stop a room; this one goes
+    # git_path, not dir_path: `git worktree remove` matches its own recorded spelling, which can
+    # differ from the path this run scanned under (worktree_key()'s own docstring, build_registry()'s).
+    ok, err = worktree_remove(project_root, git_path, apply_, real_dir=dir_path)
+    row["removed"] = ok
+    if not ok:
+        row["error"] = err
+    return row
+
+
+def scan():
+    """[(cid, leaf, abs_path), ...] for every `.worktrees/<cid>/<leaf>` directory on disk, in a
+    stable order."""
+    found = []
+    if not os.path.isdir(WORKTREES_ROOT):
+        return found
+    for cid in sorted(os.listdir(WORKTREES_ROOT)):
+        cid_path = os.path.join(WORKTREES_ROOT, cid)
+        if not os.path.isdir(cid_path):
+            continue
+        for leaf in sorted(os.listdir(cid_path)):
+            leaf_path = os.path.join(cid_path, leaf)
+            if os.path.isdir(leaf_path):
+                found.append((cid, leaf, leaf_path))
+    return found
+
+
+def run(apply_=False):
+    """The whole pass. Returns the list of per-directory decisions (`judge()`'s own rows) - the
+    caller (`main()`, or a test) turns that into a report or into assertions."""
+    projects = discover_projects_via_gitdirs() | discover_projects_by_walk(CANON_ROOT)
+    registry = build_registry(projects)
+    rows = []
+    pruned = set()
+    for cid, leaf, dir_path in scan():
+        row = judge(cid, leaf, dir_path, registry, apply_)
+        rows.append(row)
+        if row.get("decision") == "salvage-remove" and row.get("removed") and row.get("project_root"):
+            pruned.add(row["project_root"])
+    for project_root in sorted(pruned):
+        worktree_prune(project_root, apply_)
+    return rows
+
+
+def report(rows, apply_):
+    lines = []
+    by_decision = {}
+    for row in rows:
+        by_decision.setdefault(row["decision"], []).append(row)
+    verb = "did" if apply_ else "would"
+    for decision in ("salvage-remove", "remove-registration", "keep", "skip"):
+        group = by_decision.get(decision) or []
+        if not group:
+            continue
+        lines.append("-- %s (%d) --" % (decision, len(group)))
+        for row in group:
+            head = "%s/%s  %s" % (row["cid"][:8], row["project"], row["path"])
+            lines.append(head)
+            lines.append("    %s" % row["why"])
+            if decision == "salvage-remove":
+                if row.get("salvage"):
+                    lines.append("    %s salvage %s -> %s" % (verb, row["salvage_note"], row["salvage"]))
+                else:
+                    lines.append("    %s" % row["salvage_note"])
+                lines.append("    %s remove%s" % (verb, "" if row.get("removed") else " - FAILED: %s" % row.get("error", "")))
+            elif decision == "remove-registration":
+                lines.append("    %s remove worktree (branch %s stays)%s"
+                             % (verb, row.get("branch") or "(detached)",
+                                "" if row.get("removed") else " - FAILED: %s" % row.get("error", "")))
+        lines.append("")
+    total = len(rows)
+    counts = ", ".join("%s %d" % (k, len(v)) for k, v in sorted(by_decision.items()))
+    lines.append("%d director%s scanned (%s)" % (total, "y" if total == 1 else "ies", counts or "none"))
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------------------------------------ bash_events
+
+def bash_events_keep_days():
+    """`canvas.bash_events_keep_days` from the settings registry when this host has it, else the default
+    (5): this script runs on a host whose rigcore may be older than the key."""
+    if os.path.isdir(RIGCORE) and RIGCORE not in sys.path:
+        sys.path.append(RIGCORE)
+    try:
+        from rigcore.common import settings
+        return int(settings.get("canvas.bash_events_keep_days"))
+    except Exception:                                              # noqa: BLE001 - no package or no key yet
+        return BASH_EVENTS_KEEP_DAYS
+
+
+def live_room_ids():
+    """Ids (with dashes) of the conversations that are alive: every one the canvas lists whose status is not
+    finished/error. Raises on any failure - a pass that cannot tell which rooms are live prunes nothing."""
+    ids, page = set(), None
+    while True:
+        url = "%s/api/conversations/search?limit=100%s" % (CANVAS.rstrip("/"), "&page_id=" + page if page else "")
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rig-worktree-gc"}),
+                                    timeout=60) as answer:
+            body = json.loads(answer.read().decode("utf-8"))
+        for item in body.get("items") or []:
+            if (item.get("execution_status") or "") in LIVE_STATES:
+                ids.add(str(item.get("id") or ""))
+        page = body.get("next_page_id")
+        if not page:
+            return {i for i in ids if i}
+
+
+def bash_event_time(name):
+    """Epoch seconds from the leading UTC timestamp of a bash_events file name, or None if it is not one."""
+    found = _BASH_EVENT_NAME.match(name)
+    if not found:
+        return None
+    try:
+        stamp = datetime.datetime.strptime(found.group(1)[:14], "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+    return stamp.replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+def prune_bash_events(keep_days, live_ids, apply_, directory=None, now=None, manifest=None):
+    """Delete `bash_events` files older than `keep_days`, keeping what belongs to a live room.
+
+    A room's file is a BashCommand whose text names the room's id (its cwd is the room's worktree) and every
+    BashOutput of that command. A name that is not a bash event is never touched. Returns a dict of counts and
+    bytes; with `apply_` false nothing is deleted. `manifest`, when given, is a text file object that gets one
+    `<size> <name>` line per deleted file."""
+    directory = directory or BASH_EVENTS_DIR
+    now = time.time() if now is None else now
+    cutoff = now - keep_days * 86400
+    old, kept_live = [], set()
+    live_ids = [i for i in live_ids if i]
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            when = bash_event_time(entry.name)
+            if when is None or when >= cutoff or not entry.is_file(follow_symlinks=False):
+                continue
+            old.append(entry.name)
+    if live_ids:
+        for name in old:
+            if "_BashCommand_" not in name:
+                continue
+            try:
+                with open(os.path.join(directory, name), encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()
+            except OSError:
+                continue
+            if any(one in text for one in live_ids):
+                kept_live.add(_BASH_EVENT_NAME.match(name).group(3))
+    result = {"scanned_old": len(old), "kept_live": 0, "removed": 0, "bytes": 0, "failed": 0}
+    for name in old:
+        if _BASH_EVENT_NAME.match(name).group(3) in kept_live:
+            result["kept_live"] += 1
+            continue
+        path = os.path.join(directory, name)
+        try:
+            size = os.lstat(path).st_size
+            if apply_:
+                os.unlink(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            result["failed"] += 1
+            continue
+        result["removed"] += 1
+        result["bytes"] += size
+        if manifest is not None:
+            manifest.write("%d %s\n" % (size, name))
+    return result
+
+
+def bash_events_pass(apply_, force=False, manifest=None):
+    """The daily pass: skipped (returns None) when the last one is under a day old, unless `force`. The stamp is
+    written only after an applied pass that deleted without a failure."""
+    if apply_ and not force:
+        try:
+            if time.time() - os.path.getmtime(BASH_EVENTS_STAMP) < BASH_EVENTS_EVERY_S:
+                return None
+        except OSError:
+            pass
+    if not os.path.isdir(BASH_EVENTS_DIR):
+        return None
+    days = bash_events_keep_days()
+    try:
+        live = live_room_ids()
+    except Exception as error:                                     # noqa: BLE001
+        say("[!!] bash_events: the canvas did not say which rooms are live (%s) - nothing pruned" % str(error)[:100])
+        return None
+    result = prune_bash_events(days, live, apply_, manifest=manifest)
+    say("bash_events: older than %d days %d, kept for %d live room(s) %d, %s %d (%.1f MB)%s" % (
+        days, result["scanned_old"], len(live), result["kept_live"], "removed" if apply_ else "would remove",
+        result["removed"], result["bytes"] / 1e6, ", %d FAILED" % result["failed"] if result["failed"] else ""))
+    if apply_ and not result["failed"]:
+        try:
+            os.makedirs(os.path.dirname(BASH_EVENTS_STAMP), exist_ok=True)
+            with open(BASH_EVENTS_STAMP, "w") as handle:
+                handle.write("%d\n" % time.time())
+        except OSError as error:
+            say("[!!] bash_events: could not write %s (%s)" % (BASH_EVENTS_STAMP, error))
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--apply", action="store_true",
+                        help="act on the plan - default is read-only (list what would happen)")
+    parser.add_argument("--bash-events-only", action="store_true",
+                        help="run only the bash_events prune, now, whatever the daily stamp says")
+    parser.add_argument("--manifest", help="with --bash-events-only --apply: write one '<size> <name>' line per file removed")
+    args = parser.parse_args(argv)
+
+    if args.bash_events_only:
+        handle = open(args.manifest, "w", encoding="utf-8") if args.manifest and args.apply else None
+        try:
+            outcome = bash_events_pass(args.apply, force=True, manifest=handle)
+        finally:
+            if handle:
+                handle.close()
+        return 0 if outcome is not None else 1
+
+    # First, and whatever happens to the tree sweep below (an unmounted NFS returns early): the
+    # terminal log is on this host's own disk and a full disk takes the canvas down.
+    try:
+        bash_events_pass(args.apply)
+    except Exception as error:                                     # noqa: BLE001 - never stop the tree sweep
+        say("[!!] bash_events: %s" % str(error)[:160])
+
+    if not os.path.isdir(WORKTREES_ROOT):
+        say("[!!] %s is not mounted here - nothing to scan" % WORKTREES_ROOT)
+        return 1
+
+    rows = run(apply_=args.apply)
+    say(report(rows, args.apply))
+    failed = [r for r in rows if r.get("removed") is False]
+    if failed:
+        say("%d removal(s) failed - see FAILED lines above" % len(failed))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

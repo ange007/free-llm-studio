@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""rig-dirt - tell the rig who wrote an uncommitted file in a project's main tree.
+
+    rig-dirt mine <project> <path>...    these uncommitted files are mine (a person's): the merge leaves them for me
+    rig-dirt list [<project>]            the ledger rows the merge reads (room, tool, person), newest first
+
+`project` is the tree's path under the projects root (`vicus`, `libs/foundation`); `path` is relative to that tree.
+The merge saves a room's or a rig tool's leftover as a patch and clears it; a change marked `mine` (or one nobody can be
+named for) waits for the person. Nothing here touches a tree - it only appends to the ledger folder
+(`/root/.openhands-canvas/dirt-writes`, the same folder the canvas hook and the bridge use).
+"""
+import os
+import sys
+import time
+
+os.environ.setdefault("DIRT_LEDGER_DIR", "/root/.openhands-canvas/dirt-writes")
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")
+import rigcore.common.dirtledger as ledger  # noqa: E402
+import rigcore.common.filestore as fs  # noqa: E402
+
+
+def show(project):
+    rows = []
+    for name in sorted(os.listdir(ledger.ledger_dir())) if os.path.isdir(ledger.ledger_dir()) else []:
+        if name.endswith(".jsonl"):
+            rows += fs.read_jsonl(os.path.join(ledger.ledger_dir(), name))
+    for row in sorted(rows, key=lambda r: r.get("at", 0), reverse=True)[:200]:
+        if not project or row.get("project") == project:
+            print("%s  %-6s %s:%s  %s %s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(row.get("at", 0))),
+                  row.get("kind"), row.get("project"), row.get("path"), str(row.get("cid"))[:8], row.get("note", "")))
+    return 0
+
+
+def main(argv):
+    if argv[:1] == ["mine"] and len(argv) >= 3:
+        if not ledger.record_writes(argv[1], argv[2:], ledger.KIND_PERSON, note="rig-dirt mine"):
+            print("rig-dirt: the ledger could not be written", file=sys.stderr)
+            return 1
+        print("recorded %d file(s) of %s as yours" % (len(argv) - 2, argv[1]))
+        return 0
+    if argv[:1] == ["list"]:
+        return show(argv[1] if len(argv) > 1 else "")
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

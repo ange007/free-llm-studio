@@ -1,0 +1,9 @@
+[Unit]
+Description=Guarded prune and off-site copy of the backup repositories, after the guests have written
+
+[Timer]
+OnCalendar=*-*-* 05:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

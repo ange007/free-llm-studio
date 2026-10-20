@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Read what `model-watch` measured and decide who to tell. This half is the rig's, not the core's.
+
+The core measures models and writes `/var/lib/model-watch/report.json`; it sends nothing, because the choice
+of messenger is an opinion and every rig has a different one. This is this rig's opinion: rig-notify (the
+notices file the panel reads, then Telegram or ntfy as the panel's settings say), only when something is
+actually wrong, and not the same complaint two days running.
+
+The repetition rule lives here on purpose. "Do not tell me again" is a statement about an audience, not about
+a model - the core has no business knowing that somebody already read yesterday's message.
+
+    model-watch-notify [--always] [--dry-run]
+"""
+import argparse
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+
+# One identity for every outbound request in this process. `urllib` otherwise announces
+# `Python-urllib/3.x`, which a CDN in front of a provider's API answers with 403 - Cerebras did, with a key
+# that works. Installed as the default opener so helper functions get it too.
+def _install_user_agent():
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", "free-llm/1.0 (+https://github.com/free-llm; model routing gateway)")]
+    urllib.request.install_opener(opener)
+
+
+_install_user_agent()
+
+# Where the measurement leaves its report. The default is the local path the core writes, which is the
+# right one for a rig whose gateway and whose messenger are the same host. This rig's gateway is its
+# own container, so `litellm-usage-push` carries the file to this same path; the override exists so a
+# run can be pointed at a copy without moving anything.
+REPORT = os.environ.get("MODEL_WATCH_REPORT", "/var/lib/model-watch/report.json")
+SEEN = "/var/lib/model-watch/notified.json"
+STALE_MINUTES = 180
+CONTRACT_VERSION = 2                                  # docs/contract.md §3c, the model-watch report
+
+# The number alone was not a check, and that is why this file changed. Two different tools called
+# `model-watch` each wrote a report saying `"version": 1`, with different key sets, and a test of the
+# number accepted both. So the shape is tested too.
+#
+# `lanes` is in this list although nothing below reads it. It is the field that tells the measurement
+# report apart from the pre-split document that also called itself version 1, and a consumer that
+# validates only the fields it happens to use is exactly how one number came to mean two shapes.
+SHAPE = (("written", (int, float), "a number"),
+         ("day", str, "a string"),
+         ("problems", list, "a list"),
+         ("money", list, "a list"),
+         ("lanes", dict, "an object"),
+         ("always", bool, "true or false"))
+
+
+def say(text):
+    print(text)
+    sys.stdout.flush()
+
+
+SOURCE = "model-watch-notify"
+# ---------------------------------------------------------------- the one channel
+#
+# rig-panel-2026-09-24-nine-scripts-send-to-telegram-past-the-one-channel. This script used to carry its
+# own Telegram client - token, chat choice, Markdown, ntfy and the panel's `platform`/`notify_<event>`
+# read - and with no Telegram it printed "not configured - printing only" into a journal nobody reads
+# (measured at 6467fc9). All of that is rig-notify's now, once: the notice lands in the notices file the
+# panel reads first, and Telegram or ntfy only mirror it, as the panel's settings say. `--no-hold`
+# because this script already decides for itself when something is worth saying again.
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+
+
+def rig_notify(text, event, title, dry_run=False, markdown=True, urgent=False, extra=(), env=None):
+    """True when rig-notify kept the notice (exit 0). Its own report goes into this run's output."""
+    argv = [RIG_NOTIFY, "--no-hold", "--source", SOURCE, "--kind", "%s/%s" % (SOURCE, event),
+            "--event", event, "--title", title] + list(extra)
+    argv += ["--markdown"] if markdown else []
+    argv += ["--urgent"] if urgent else []
+    argv += ["--dry-run"] if dry_run else []
+    try:
+        done = subprocess.run(argv + [text], capture_output=True, text=True, timeout=240, env=env)
+    except Exception as error:                                    # noqa: BLE001 - a notice is not worth a crash
+        print("  [!!] rig-notify: %s" % str(error)[:120], flush=True)
+        return False
+    for line in (done.stdout + done.stderr).splitlines():
+        print("  " + line, flush=True)
+    return done.returncode == 0
+
+
+def send(text, dry_run):
+    """True when the notice was kept, so the day is recorded as told. The panel's `notify_models` switch
+    now silences only the Telegram/ntfy leg; the notices file always has it."""
+    return rig_notify(text, "models", "free-llm: model check", dry_run=dry_run) and not dry_run
+
+
+def shape_complaint(report):
+    """Empty when the report is the document `docs/contract.md` §3c describes, else what is wrong.
+
+    Presence and type only, and only for the fields in SHAPE: the contract says adding a field is not
+    a version bump, so a key this tool has never heard of is never an error here.
+    """
+    for name, kind, expected in SHAPE:
+        if name not in report:
+            return "it carries no `%s`" % name
+        if not isinstance(report[name], kind):
+            return "`%s` is %s where the contract says %s" % (
+                name, type(report[name]).__name__, expected)
+    return ""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--always", action="store_true", help="send even when nothing is wrong")
+    parser.add_argument("--dry-run", action="store_true", help="compose and print, send nothing")
+    args = parser.parse_args()
+
+    try:
+        report = json.load(io.open(REPORT, encoding="utf-8"))
+    except Exception as error:                                    # noqa: BLE001
+        say("no report to read (%s)" % str(error)[:70])
+        return 0
+
+    if int(report.get("version") or 0) != CONTRACT_VERSION:
+        # The contract says: refuse rather than guess. A field that moved silently is worse than no message.
+        say("the report is version %s and this reads version %d - see docs/contract.md"
+            % (report.get("version"), CONTRACT_VERSION))
+        return 1
+
+    wrong = shape_complaint(report)
+    if wrong:
+        # A number that matches and a shape that does not is the worse of the two cases: a document
+        # claiming to be something it is not, which is read confidently and describes another rig.
+        say("the report says version %d but %s - refusing rather than guessing (docs/contract.md)"
+            % (CONTRACT_VERSION, wrong))
+        return 1
+
+    age = (time.time() - int(report.get("written") or 0)) / 60.0
+    if age > STALE_MINUTES:
+        say("the report is %d min old - `model-watch` is what needs looking at, not the models" % age)
+        return 0
+
+    problems = report.get("problems") or []
+    money = report.get("money") or []
+    # There was a `fresh = report.get("fresh")` here that nothing read. `fresh` was the pre-split
+    # tool's own "not the same complaint twice" list - the repetition rule, computed inside the
+    # measurement, which is the half with no business knowing that somebody already read yesterday's
+    # message. That rule is this file's, and it is `seen`, below.
+
+    try:
+        seen = json.load(io.open(SEEN, encoding="utf-8"))
+    except Exception:                                             # noqa: BLE001
+        seen = {}
+
+    # One measurement is told once. Where the gateway and the messenger are the same host this runs as
+    # `ExecStartPost=` on the core's own unit; where they are not, the report is carried and this runs
+    # on its own timer. A host that ends up with both must not send the spend line twice: `problems`
+    # are deduplicated by day below and `money` never was. The key is the report's own `written`
+    # stamp, so a new measurement is always considered, and a person asking with `--always` is told.
+    if not args.always and str(report.get("written")) == str(seen.get("__written__")):
+        say("this measurement has already been acted on (written %s) - nothing to send"
+            % report.get("written"))
+        return 0
+
+    if not problems and not money and not (args.always or report.get("always")):
+        say("nothing wrong, nothing to send")
+        return 0
+
+    today = report.get("day") or time.strftime("%Y-%m-%d")
+    unseen = [problem for problem in problems if seen.get(problem) != today]
+    if problems and not unseen and not money and not (args.always or report.get("always")):
+        say("the same problems as yesterday - not repeating them")
+        return 0
+
+    head = "🔎 Daily model check" if not problems else "⚠️ Model check: something changed"
+    body = [head, ""]
+    if problems:
+        body.append("*What is wrong:*")
+        body += ["• " + problem + ("" if problem in unseen else "  _(also yesterday)_")
+                 for problem in problems]
+    if money:
+        body += ["", "*Spend:*"] + ["• " + line for line in money]
+    if not problems and not money:
+        body.append("Every tier answers with its own primary model.")
+    body += ["", "What to do: `model-refresh` on the gateway host will show what to replace it with."]
+
+    if send("\n".join(body), args.dry_run) and not args.dry_run:
+        for problem in problems:
+            seen[problem] = today
+        seen["__written__"] = report.get("written")
+        os.makedirs(os.path.dirname(SEEN), exist_ok=True)
+        io.open(SEEN, "w", encoding="utf-8").write(json.dumps(seen, ensure_ascii=False, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

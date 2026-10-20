@@ -1,0 +1,36 @@
+#!/bin/bash
+# Межа памʼяті для контейнерів, які створює не наш compose.
+#
+# Canvas підіймає `oh-agent-server-*` на розмову сам, і вони приходять без жодної межі. Один розгін у
+# такому контейнері (збірка фронтенду, браузер, індексатор) виштовхує решту LXC у своп - а своп у нас уже
+# один раз виявився причиною шістдесятисекундних читань API, при вільній памʼяті.
+#
+# Стеля щедра: 2.5 ГБ на пісочницю плюс півгігабайта свопу. Ідея не в економії, а в тому, щоб винний упав
+# сам, а не потягнув за собою місток і canvas. Свопу трохи лишаємо свідомо: жорсткий OOM убиває роботу
+# агента посеред кроку, а це дорожче за півхвилини гальмування.
+set -u
+
+MEM="${AGENT_MEM:-2500m}"
+SWAP="${AGENT_MEM_SWAP:-3g}"
+touched=0
+
+for name in $(docker ps --format '{{.Names}}' | grep -E '^oh-agent-server-' || true); do
+  limit=$(docker inspect "$name" --format '{{.HostConfig.Memory}}' 2>/dev/null || echo 0)
+  [ "$limit" != "0" ] && continue
+  if docker update --memory "$MEM" --memory-swap "$SWAP" "$name" >/dev/null 2>&1; then
+    echo "межа: $name -> $MEM (своп $SWAP)"
+    touched=$((touched + 1))
+  else
+    echo "не вийшло: $name"
+  fi
+done
+
+# Заодно перевіряємо своє: контейнер, доданий у compose без межі, лишався б без неї назавжди.
+for name in $(docker ps --format '{{.Names}}' | grep -vE '^oh-agent-server-' || true); do
+  limit=$(docker inspect "$name" --format '{{.HostConfig.Memory}}' 2>/dev/null || echo 0)
+  [ "$limit" != "0" ] && continue
+  echo "без межі (наш): $name — треба вписати в compose"
+done
+
+[ "$touched" = 0 ] && echo "нових пісочниць без межі немає"
+exit 0

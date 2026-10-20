@@ -1,0 +1,8 @@
+[Unit]
+Description=One line of rig health a day, to compare one day with the next (/var/lib/rig/health-daily.jsonl on 109)
+OnFailure=rig-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-health-daily
+TimeoutStartSec=900

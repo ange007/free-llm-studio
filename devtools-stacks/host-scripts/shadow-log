@@ -1,0 +1,13 @@
+#!/bin/bash
+# shadow-log [<project>] [n]
+SHADOW=/root/shadow-git
+p="${1:-}"; n="${2:-15}"
+for gd in "$SHADOW"/*.git; do
+  name=$(basename "$gd" .git)
+  wt=$(git --git-dir="$gd" config shadow.worktree 2>/dev/null)
+  if [ -n "$p" ]; then
+    [ "$name" = "$p" ] || [ "${name##*~}" = "$p" ] || [ "$(basename "$wt")" = "$p" ] || continue
+  fi
+  echo "=== $name  ($wt) ==="
+  git --git-dir="$gd" log -"$n" --format='  %h  %ad  %s' --date=format:'%m-%d %H:%M' 2>/dev/null || echo "  (порожньо)"
+done

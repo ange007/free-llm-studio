@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""ai <task> [input | -] - one call to a small model, with no room and no sub-agent.
+
+    echo "long log ..." | ai condense -
+    ai summarize "text" --room 1a2b3c4d
+    ai measure --model <gateway alias> - < stage.txt --json       # measure an unrated model on one of our own stages
+    ai image "a flat teal icon" icon.png --paid-ok
+    ai --list
+
+The work is canvas-workspace/ai_command.py (installed beside this host at /root/canvas-workspace); tasks are data in
+ai-tasks.json next to it. This wrapper only finds the gateway address and key the way the other host scripts do:
+LITELLM_URL from the environment or /etc/rig.conf, LITELLM_KEY from the environment or the bridge's .env.
+"""
+import os
+import sys
+
+for _dir in (os.environ.get("AI_COMMAND_DIR", ""), "/root/canvas-workspace", "/usr/local/lib/rig"):
+    if _dir and os.path.exists(os.path.join(_dir, "ai_command.py")):
+        sys.path.insert(0, _dir)
+        os.environ.setdefault("AI_TASKS_FILE", os.path.join(_dir, "ai-tasks.json"))
+        break
+
+
+sys.path.insert(0, "/usr/local/lib")
+import envfile  # noqa: E402  - every KEY=value file: one reader
+import rigconf  # noqa: E402  - /etc/rig.conf: one reader
+
+if not os.environ.get("LITELLM_URL"):
+    os.environ["LITELLM_URL"] = rigconf.get("LITELLM_URL", "")
+if not os.environ.get("LITELLM_KEY"):
+    os.environ["LITELLM_KEY"] = envfile.get(os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env"), "LITELLM_KEY")
+
+import ai_command  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(ai_command.cli(prog="ai"))

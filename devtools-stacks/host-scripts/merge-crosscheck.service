@@ -1,0 +1,7 @@
+[Unit]
+Description=Compare merge commits on every base branch with the merge ledger; refresh the cached merged flag from git
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/merge-crosscheck --apply
+TimeoutStartSec=900

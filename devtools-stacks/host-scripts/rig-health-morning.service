@@ -1,0 +1,9 @@
+[Unit]
+Description=The owner's short morning summary: what waits for him, what merged, what failed (one silent Telegram message)
+OnFailure=rig-notify@%n.service
+
+[Service]
+Type=oneshot
+# The same program as rig-health-daily, which holds the day's numbers; this only says them. No second digest.
+ExecStart=/usr/local/bin/rig-health-daily --morning
+TimeoutStartSec=300

@@ -1,0 +1,47 @@
+# The Telegram/panel bridge on the devtools host (109): pairing and topic bindings, the held-notice queue, project
+# records, and the owner's key notes. state.json is "rebuilt by hand when lost" (state-backup): this is what makes
+# losing it a restore.
+schema = 1
+component = "bridge"
+description = "oh-telegram bridge state, stack .env files, and the owner's key notes"
+after = ["canvas"]
+
+[[path]]
+path = "/opt/stacks/oh-telegram/data"
+exclude = ["*.bak*", "*.prev", "*.broken*", "*.lock", "*.py", "__pycache__", "trajectories", "run-snapshots", "backups"]
+
+[[path]]
+path = "/opt/stacks/oh-telegram/.env"          # TG_BOT_TOKEN, TG_ALLOWED_CHATS
+class = "secret"
+[[path]]
+path = "/opt/stacks/serverkit-mcp/.env"
+class = "secret"
+[[path]]
+path = "/opt/stacks/serverkit-mcp/id_sk"       # authorised as root on the app host under a forced command
+class = "secret"
+[[path]]
+path = "/opt/stacks/conversation-mcp/.env"
+class = "secret"
+[[path]]
+path = "/opt/stacks/snippet-mcp/.env"
+class = "secret"
+[[path]]
+path = "/root/keys.md"                          # the owner's key notes: no other copy exists
+class = "secret"
+[[path]]
+path = "/root/.bridge-hook-token"               # 0644 today; restored 0600
+class = "secret"
+
+[[ignore]]
+path = "/opt/stacks/oh-telegram/data/trajectories"
+reason = "104 MB of room trajectories: history"
+[[ignore]]
+path = "/opt/stacks/oh-telegram/data/run-snapshots"
+reason = "29 MB of run snapshots: history"
+[[ignore]]
+path = "/opt/stacks/oh-telegram/data/backups"
+reason = "the bridge's own dated copies of state.json"
+
+[restore]
+start = [["docker", "restart", "oh-telegram"]]
+check = [["docker", "exec", "oh-telegram", "python3", "-c", "import rigcore"]]
