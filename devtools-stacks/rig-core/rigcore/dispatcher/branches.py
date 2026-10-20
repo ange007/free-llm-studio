@@ -154,6 +154,12 @@ def holding_overlap(project, task, holding):
     holding = [entry for entry in (holding or []) if not entry.get("reviewer")]
     if not holding:
         return ""
+    # A room already working THIS task is no overlap to measure: the task is taken. The task row's own `room` may not name it yet (the panel's
+    # listing lags a just-opened room), and a second dispatch is then refused by the endpoint with a 409 (2026-10-20 22:17, pie-js-30-s3:
+    # room 433bdfc1 opened at 22:14, the next tick tried the same task again).
+    same = next((entry for entry in holding if task and str(entry.get("task") or "") == str(task)), None)
+    if same:
+        return "room %s is on it" % (str(same.get("cid") or "?")[:8])
     # project_usable() has already checked the limit and the parallel-safe flag; what is left is
     # whether *this* task's own files are disjoint from what the rooms already there are changing.
     task_paths = task_named_paths(project, task)

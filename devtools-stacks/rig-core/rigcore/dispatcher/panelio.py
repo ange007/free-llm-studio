@@ -107,8 +107,9 @@ def maybe_enable_pilot_canary(project, cid):
 OCCUPIED_REFUSAL = re.compile(r"already working in")
 
 # The machine codes the panel's start gate answers with (`places.admit`) when the places are taken: `fix_first` (the lane is kept for a
-# waiting fix round), `full`, `limit`, `unsafe`, `on_it`. Each clears by itself and says nothing about the project.
-OCCUPIED_CODES = ("fix_first", "full", "limit", "unsafe", "on_it")
+# waiting fix round), `full`, `limit`, `unsafe`, `on_it`, and `working` (`rigcore.panel.working`: a room is working on this very task). Each
+# clears by itself and says nothing about the project: `working` used to back the whole project off 30 min (2026-10-20 22:17, pie-js).
+OCCUPIED_CODES = ("fix_first", "full", "limit", "unsafe", "on_it", "working")
 
 
 class Refusal(str):
