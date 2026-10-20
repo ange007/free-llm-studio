@@ -313,7 +313,7 @@ An ambiguous or absent route gives None and is not recorded. Legacy rows are nev
 ### Rig
 
 - **R1:** pin the core after each core step the rig depends on.
-- **R2:** the shared-copies entry for identity.py, with a parity test.
+- **R2:** the shared-copies entry for identity.py, with a parity test. As built in C1 (core 861acf7), identity.py imports `rating_match` (for `canon` and `unsnap`), and rating_match imports `gateway_store` at load. So the panel copy needs both, or the pure name functions of rating_match move to a module without I/O first.
 - **R3:** carry the merged registry (usage-push :116, review-server :1677), plus a test that nothing reads another registry file.
 - **R4:** modelident becomes a thin call; delete the suffix-copy test.
 - **R5:** the panel readers: models.settled_free :164-190 (including :171 and :183), is_metered, GENERIC_PREFIX, lanes_by_model, _pick / _index; allmodels._names_of / use_of / :304 / :307 and chip_of (one chip per product); accounts_of; now.fallbacks.
