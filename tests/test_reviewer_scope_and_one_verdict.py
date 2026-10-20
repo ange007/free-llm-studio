@@ -11,6 +11,7 @@ without the arbiter.
 import conftest  # noqa: F401
 import pytest
 
+import importlib
 import sys
 
 import rigcore.review.anchors as anchors
@@ -19,9 +20,10 @@ import rigcore.review.lifecycle as lifecycle
 
 
 class _Arbiter:
-    """The arbiter module as the loaded bridge sees it (the `bridge` fixture reloads rigcore), looked up at call time."""
+    """The arbiter module as the loaded bridge sees it (the `bridge` fixture reloads rigcore), looked up at call time. A worker whose last test
+    purged rigcore (the old-package contexts of test_reviewer_independence do) holds none: it is imported then, not a KeyError."""
     def __getattr__(self, name):
-        return getattr(sys.modules["rigcore.review.arbiter"], name)
+        return getattr(sys.modules.get("rigcore.review.arbiter") or importlib.import_module("rigcore.review.arbiter"), name)
 
 
 arbiter = _Arbiter()
