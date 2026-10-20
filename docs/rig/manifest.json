@@ -1,0 +1,755 @@
+{
+ "version": 1,
+ "half": "integration",
+ "include": [
+  {
+   "path": "devtools-stacks/agent-canvas",
+   "why": "the canvas itself: the compose that runs the agent server"
+  },
+  {
+   "path": "devtools-stacks/oh-telegram",
+   "why": "the bridge: one Telegram topic is one conversation, the progress card, the buttons, the goal watcher"
+  },
+  {
+   "path": "devtools-stacks/serverkit-mcp",
+   "why": "the whitelisted-verb channel to the application host - the boundary that means the agent never gets a shell there"
+  },
+  {
+   "path": "devtools-stacks/conversation-mcp",
+   "why": "the agent's own conversation tools"
+  },
+  {
+   "path": "devtools-stacks/websearch-mcp",
+   "why": "search, as an MCP server rather than a scraped page"
+  },
+  {
+   "path": "devtools-stacks/playwright-mcp",
+   "why": "a browser the agent can drive"
+  },
+  {
+   "path": "devtools-stacks/searxng",
+   "why": "the search back end websearch-mcp queries"
+  },
+  {
+   "path": "devtools-stacks/ntfy",
+   "why": "push, so a watcher can tell somebody without a bot token"
+  },
+  {
+   "path": "devtools-stacks/proxy",
+   "why": "traefik: how a room's application gets a name and a route"
+  },
+  {
+   "path": "devtools-stacks/oh-subagents",
+   "why": "the sub-agent definitions: they inherit neither the suffix nor the parent's skills, so each carries its own rules"
+  },
+  {
+   "path": "devtools-stacks/etc-openhands",
+   "why": "the app-server settings with no environment variable of their own, and the canonical system-message suffix"
+  },
+  {
+   "path": "devtools-stacks/oh-skills",
+   "why": "the workspace skill's template - the renderer's input, not a rendered skill"
+  },
+  {
+   "path": "devtools-stacks/canvas-workspace",
+   "why": "the workspace hooks: the git-write guard, the read de-duplicator, the image tool, the model bench"
+  },
+  {
+   "path": "devtools-stacks/app-host-scripts",
+   "why": "what runs behind the forced command on the application host: sk-run's verbs, worktrees, memory limits, routes, the permissions guard"
+  },
+  {
+   "path": "SETUP-NEW-RIG.md",
+   "why": "the runbook: what to register, install and configure, in order"
+  },
+  {
+   "path": "SETUP-NEW-RIG.uk.md",
+   "why": "the same runbook, Ukrainian - a translation of a public document, not private content"
+  },
+  {
+   "path": "agent-rules.md",
+   "why": "the behaviour layer written down: where each rule lives and the verbatim prompt text"
+  },
+  {
+   "path": "bootstrap.sh",
+   "why": "from a mounted mirror to a working `oh-provision` - the gap between step 3 and step 4"
+  },
+  {
+   "path": "PRESENTATION.md",
+   "why": "what this is, for somebody who has not read the runbook"
+  },
+  {
+   "path": "devtools-stacks/README.md",
+   "why": "what each stack in that directory is"
+  },
+  {
+   "path": "LICENSE",
+   "why": "the licence"
+  },
+  {
+   "path": "CONTRIBUTING.md",
+   "why": "how to contribute"
+  },
+  {
+   "path": "CODE_OF_CONDUCT.md",
+   "why": "the code of conduct"
+  },
+  {
+   "path": "SECURITY.md",
+   "why": "how to report something"
+  },
+  {
+   "path": ".github",
+   "why": "the two checks worth running on a pull request: key shapes, and files that must never be committed"
+  },
+  {
+   "path": ".gitignore",
+   "why": "so a clone does not immediately look dirty"
+  }
+ ],
+ "exclude_paths": [
+  {
+   "path": "devtools-stacks/canvas-workspace/AGENTS.md",
+   "why": "an inventory of this rig's own projects and their shared packages; the renderer travels, the rendering does not"
+  }
+ ],
+ "skills": [
+  {
+   "name": "00-defaults.md",
+   "why": "the always-on defaults"
+  },
+  {
+   "name": "automations-here",
+   "why": "how an automation is added to this kind of rig"
+  },
+  {
+   "name": "caveman",
+   "why": "compressed answers"
+  },
+  {
+   "name": "caveman-commit",
+   "why": "compressed commit messages"
+  },
+  {
+   "name": "caveman-help",
+   "why": "the caveman reference card"
+  },
+  {
+   "name": "caveman-review",
+   "why": "compressed review comments"
+  },
+  {
+   "name": "compress",
+   "why": "compressing a memory file, with its scripts"
+  },
+  {
+   "name": "language-consistency",
+   "why": "answer in the language of the request - the neutral rule, after rig-i18n-28 removed the baked one"
+  },
+  {
+   "name": "model-tiering",
+   "why": "which lane a piece of work belongs in"
+  },
+  {
+   "name": "ponytail",
+   "why": "the debt/gain review method"
+  },
+  {
+   "name": "ponytail-audit",
+   "why": "its audit pass"
+  },
+  {
+   "name": "ponytail-debt",
+   "why": "its debt pass"
+  },
+  {
+   "name": "ponytail-gain",
+   "why": "its gain pass"
+  },
+  {
+   "name": "ponytail-help",
+   "why": "its reference card"
+  },
+  {
+   "name": "ponytail-review",
+   "why": "its review pass"
+  },
+  {
+   "name": "safe-code-changes",
+   "why": "how to change code without breaking what already runs"
+  },
+  {
+   "name": "self-infrastructure",
+   "why": "the agent may reconfigure its own host - with the topology table `oh-topology-skill` re-renders on each rig"
+  },
+  {
+   "name": "serverkit-testing",
+   "why": "how tests are run through the whitelisted channel, and why dev servers stay asleep"
+  },
+  {
+   "name": "side-calls",
+   "why": "when to spend a side call on a bigger model"
+  },
+  {
+   "name": "tool-habits",
+   "why": "the tool habits measured to be worth having"
+  },
+  {
+   "name": "ws-grounding",
+   "why": "ground a claim in a run, not a recollection"
+  },
+  {
+   "name": "ws-output",
+   "why": "what an answer has to contain"
+  },
+  {
+   "name": "ws-plans",
+   "why": "how a plan is written and kept honest"
+  },
+  {
+   "name": "ws-search",
+   "why": "how to search a large tree without burning a minute"
+  },
+  {
+   "name": "ws-sites",
+   "why": "read the page, not only the code"
+  },
+  {
+   "name": "ws-steps",
+   "why": "how a step is sized"
+  },
+  {
+   "name": "ws-tests",
+   "why": "before and after, with the command"
+  },
+  {
+   "name": "ws-worktree",
+   "why": "one room, one worktree"
+  }
+ ],
+ "skills_left_behind": [
+  {
+   "name": "01-workspace.md",
+   "why": "a *rendered* artefact of this workspace; `oh-workspace-skill` regenerates it from the template that does travel"
+  },
+  {
+   "name": "project-selection",
+   "why": "a list of this installation's seventeen projects"
+  },
+  {
+   "name": "cross-project-work",
+   "why": "about this installation's two applications and the five packages they share"
+  }
+ ],
+ "host_scripts": [
+  {
+   "name": "canvas-agent-profiles",
+   "why": "per-topic tool sets for the canvas GUI"
+  },
+  {
+   "name": "canvas-lane-follow",
+   "why": "point the canvas at whatever gateway lane is actually working"
+  },
+  {
+   "name": "canvas-llm-profiles",
+   "why": "one LLM profile per gateway lane, so a fresh rig can open a room"
+  },
+  {
+   "name": "canvas-mcp-servers",
+   "why": "register the MCP servers an agent profile refers to"
+  },
+  {
+   "name": "canvas-verify",
+   "why": "compare what was tuned with what the canvas actually has"
+  },
+  {
+   "name": "canvas-watch",
+   "why": "restart the canvas only when idleness is proven from disk"
+  },
+  {
+   "name": "oh-apply-config",
+   "why": "bring the whole OpenHands configuration to its intended state, idempotently"
+  },
+  {
+   "name": "oh-conversation-monitor",
+   "why": "report conversations that error or stall - notify only, never resume"
+  },
+  {
+   "name": "oh-hooks-apply",
+   "why": "put the pre-tool guard where the canvas looks for it"
+  },
+  {
+   "name": "oh-pending-flush",
+   "why": "deliver pending messages nobody else will"
+  },
+  {
+   "name": "oh-provision",
+   "why": "deploy every stack from the mirror onto a fresh devtools host - dry run by default"
+  },
+  {
+   "name": "oh-sandbox-reap",
+   "why": "keep sandbox memory in check without creating message-loss windows"
+  },
+  {
+   "name": "oh-skills-lint",
+   "why": "catch front-matter that makes the loader drop skills silently"
+  },
+  {
+   "name": "oh-skills-snapshot-patch.py",
+   "why": "refresh the account-level skills snapshot"
+  },
+  {
+   "name": "oh-suffix-patch.py",
+   "why": "push the canonical suffix to both backends, with the language clause filled from /etc/rig.conf"
+  },
+  {
+   "name": "oh-topology-skill",
+   "why": "fill *this* host's own address into the self-infrastructure skill, at apply time"
+  },
+  {
+   "name": "oh-verify-infra",
+   "why": "read-only check of the parts of the loop outside OpenHands itself"
+  },
+  {
+   "name": "oh-workspace-scan.py",
+   "why": "describe the projects in the workspace, from the files themselves"
+  },
+  {
+   "name": "oh-workspace-skill",
+   "why": "render the always-on workspace skill from the actual workspace"
+  },
+  {
+   "name": "rig_origin.py",
+   "why": "makes git's own state agree with the canvas's vendored worktree-start-point resolver before a dispatch begins, so a freshly dispatched room does not start from a stale origin/HEAD (rig-canvas-71). Imported by review-server's dispatch_task() inside a try/except that already degrades to a skipped check when the module is absent - the same runtime gate rig-panel-70 uses for the rest of the room-facing half, so core's own copy of review-server needs nothing added to ship without it"
+  },
+  {
+   "name": "room-outcome-audit",
+   "why": "a room that says finished and left its task file untouched did not finish anything"
+  },
+  {
+   "name": "room_keys.py",
+   "why": "a room's own gateway key: minted at dispatch, revoked when the room is gone"
+  },
+  {
+   "name": "project-brief",
+   "why": "the questions a project can only answer by being read, and whether the answers have aged"
+  },
+  {
+   "name": "project-map",
+   "why": "describe any project from its files, on detectors rather than one framework's shape"
+  },
+  {
+   "name": "shared-map-gen",
+   "why": "the shared-dependency map, from what the projects declare"
+  },
+  {
+   "name": "rig.conf",
+   "why": "the few facts that differ between rigs - shipped with neutral defaults, see `defaults` below"
+  },
+  {
+   "name": "rigconf.py",
+   "why": "how bash and python read them, environment first"
+  },
+  {
+   "name": "rig-stack-env",
+   "why": "write the stack .env files a fresh host has none of"
+  },
+  {
+   "name": "rig-root-sane",
+   "why": "is this really the shared tree, or an empty mount point pretending to be it"
+  },
+  {
+   "name": "rig-inventory",
+   "why": "one picture of the whole rig: containers, timers, orphaned scripts"
+  },
+  {
+   "name": "rig-inventory-local",
+   "why": "what one host runs, as JSON, identically on every host"
+  },
+  {
+   "name": "stack-update.sh",
+   "why": "pull and restart the stacks"
+  },
+  {
+   "name": "stacks-backup",
+   "why": "write the stacks back to the mirror"
+  },
+  {
+   "name": "env-backup",
+   "why": "version the .env files nothing else keeps a copy of"
+  },
+  {
+   "name": "mega-revert-watch",
+   "why": "catch a stale mirror sync silently reverting tracked files"
+  },
+  {
+   "name": "shared-perms-guard",
+   "why": "keep the shared tree readable by the application containers"
+  },
+  {
+   "name": "site-watch",
+   "why": "notice when a project site stops answering"
+  },
+  {
+   "name": "site-watch.conf.example",
+   "why": "and what to point it at"
+  },
+  {
+   "name": "litellm-usage-push",
+   "why": "carry the gateway's usage snapshot to the mirror the dashboard reads"
+  },
+  {
+   "name": "model-watch-notify",
+   "why": "the rig's half of model-watch: core measures and writes, this decides who to tell"
+  },
+  {
+   "name": "rig-host-memory",
+   "why": "the hypervisor's host / per-guest / iGPU GTT memory, pushed to the gateway for rig-health - GTT is RAM no guest's limit counts"
+  },
+  {
+   "name": "rig-vhost-nfs-guard",
+   "why": "the hypervisor's watch for the vhost/NFS reclaim deadlock (22.09), now with GTT beside per-guest memory in every alert"
+  },
+  {
+   "name": "shadow-snap",
+   "why": "snapshot every synced project into a git repo outside it - the project's own repo is never touched"
+  },
+  {
+   "name": "shadow-mirror",
+   "why": "push those snapshots to the share so the mirror can carry them offsite"
+  },
+  {
+   "name": "shadow-status",
+   "why": "what has been snapshotted, and when"
+  },
+  {
+   "name": "shadow-log",
+   "why": "the snapshots of one project"
+  },
+  {
+   "name": "shadow-diff",
+   "why": "the working tree against a snapshot"
+  },
+  {
+   "name": "shadow-resolve",
+   "why": "git-dir and work-tree for a project name"
+  },
+  {
+   "name": "shadow-restore",
+   "why": "bring files back from a snapshot, without dirtying git status"
+  }
+ ],
+ "units": [
+  {
+   "name": "canvas-lane-follow.service",
+   "why": "follow the working lane"
+  },
+  {
+   "name": "canvas-lane-follow.timer",
+   "why": "and keep following it"
+  },
+  {
+   "name": "canvas-watch.service",
+   "why": "the canvas watchdog"
+  },
+  {
+   "name": "canvas-watch.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "oh-conversation-monitor.service",
+   "why": "stalled and errored conversations"
+  },
+  {
+   "name": "oh-conversation-monitor.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "oh-pending-flush.service",
+   "why": "undelivered messages"
+  },
+  {
+   "name": "oh-pending-flush.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "oh-sandbox-reap.service",
+   "why": "sandbox memory, under pressure"
+  },
+  {
+   "name": "oh-sandbox-reap.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "openhands-serve.service",
+   "why": "the agent server itself"
+  },
+  {
+   "name": "room-outcome-audit.service",
+   "why": "rooms that finished nothing"
+  },
+  {
+   "name": "room-outcome-audit.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "shared-map.service",
+   "why": "the shared-dependency map"
+  },
+  {
+   "name": "shared-map.timer",
+   "why": "daily"
+  },
+  {
+   "name": "shared-perms-guard.service",
+   "why": "the shared tree's permissions"
+  },
+  {
+   "name": "shared-perms-guard.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "shadow-snap.service",
+   "why": "the snapshots"
+  },
+  {
+   "name": "shadow-snap.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "shadow-mirror.service",
+   "why": "and their offsite copy"
+  },
+  {
+   "name": "shadow-mirror.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "site-watch.service",
+   "why": "project sites"
+  },
+  {
+   "name": "site-watch.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "stack-update.service",
+   "why": "stack updates"
+  },
+  {
+   "name": "stack-update.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "stacks-backup.service",
+   "why": "the mirror of the stacks"
+  },
+  {
+   "name": "stacks-backup.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "env-backup.service",
+   "why": "the .env versions"
+  },
+  {
+   "name": "env-backup.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "mega-revert-watch.service",
+   "why": "the stale-sync watch"
+  },
+  {
+   "name": "mega-revert-watch.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "litellm-usage-push.service",
+   "why": "usage to the dashboard"
+  },
+  {
+   "name": "litellm-usage-push.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "model-watch-notify.service",
+   "why": "who to tell about what core measured"
+  },
+  {
+   "name": "model-watch-notify.timer",
+   "why": "on a schedule"
+  },
+  {
+   "name": "rig-host-memory.service",
+   "why": "the hypervisor's memory snapshot into the gateway"
+  },
+  {
+   "name": "rig-host-memory.timer",
+   "why": "every 10 minutes"
+  },
+  {
+   "name": "litellm-engine-watch.service",
+   "why": "photograph pg_stat_activity and the proxy's requests while the Prisma engine grows - it tells a human, so it is the rig's"
+  },
+  {
+   "name": "rig-dropins/model-watch-tell.conf",
+   "why": "the drop-in that makes core's model-watch call the rig's notifier - the seam between the two halves, in one file"
+  }
+ ],
+ "litellm_tools": [
+  {
+   "name": "rig-notify",
+   "why": "the notifier. §5: 'the core does not notify - sending that to Telegram, ntfy, Discord or a log is the consumer's job'. It reads a bot token; a gateway has no business holding one"
+  },
+  {
+   "name": "rig-run",
+   "why": "the forced command the rig-check key is allowed to run on the gateway host - this rig's own channel onto that machine, the twin of `sk-run` on the application host. §5: the core 'does not reach out of its host', and this is what reaches in"
+  },
+  {
+   "name": "rig-unit-failed",
+   "why": "what the OnFailure notice says - the unit's Result (oom-kill named), a count, keys redacted. Half of the notifier"
+  },
+  {
+   "name": "rig-notify@.service",
+   "why": "the gateway's OnFailure template that calls it"
+  },
+  {
+   "name": "litellm-engine-watch",
+   "why": "the Prisma-engine growth catcher; it calls rig-notify, which core does not carry"
+  },
+  {
+   "name": "oh-model-audit",
+   "why": "what each provider offers today against last time, and whether our config still holds - a decision about this rig's routing, not a gateway function"
+  }
+ ],
+ "litellm_left_behind": [
+  {
+   "what": "rig-health, chain-audit",
+   "why": "they audit the gateway's own policy - duplicate routes, unmeasured links, a paid model leading a free tier. That is core's subject even though the name says rig"
+  },
+  {
+   "what": "oh-model-bench",
+   "why": "two divergent copies of this file exist in the tree, here and under `canvas-workspace`. The canvas copy travels because the canvas is what runs it; this one is left for the divergence to be resolved first"
+  },
+  {
+   "what": "rig-inventory-local",
+   "why": "byte-identical to `host-scripts/rig-inventory-local`, which travels. One copy, not two"
+  },
+  {
+   "what": "llm-agent",
+   "why": "zero bytes in the mirror. Nothing to travel, and the same truncation class `make-core.sh`'s empty-file guard was written for"
+  }
+ ],
+ "defaults": [
+  {
+   "path": "devtools-stacks/host-scripts/rig.conf",
+   "match": "^PROJECTS_ROOT=.*$",
+   "replace": "PROJECTS_ROOT=/srv/projects",
+   "why": "this rig's projects live on an NFS mount; a reader's do not"
+  },
+  {
+   "path": "devtools-stacks/host-scripts/rig.conf",
+   "match": "^KIT_DIR=.*$",
+   "replace": "KIT_DIR=free-llm",
+   "why": "the directory name is the same for anybody who clones this, so it stays"
+  },
+  {
+   "path": "devtools-stacks/host-scripts/rig.conf",
+   "match": "^DEFAULT_LANG=.*$",
+   "replace": "DEFAULT_LANG=",
+   "why": "empty is what a fresh rig should get: mirror the user's language and add nothing (rig-i18n-28)"
+  }
+ ],
+ "readme": {
+  "from": "README-public.draft.md",
+  "to": "README.md"
+ },
+ "exclude_notes": [
+  {
+   "what": "keys.md, .env, devtools-stacks/oh-telegram/data/",
+   "why": "secrets, and the chat and room ids the bridge has learned"
+  },
+  {
+   "what": "log.md, setup.md, docs/SESSION-*.md, docs/README-internal-*.md",
+   "why": "this installation's operational history - the whole reason the private repository stays private"
+  },
+  {
+   "what": "docs/TASKS/",
+   "why": "the task pipeline: what broke here, who was told, which room did it"
+  },
+  {
+   "what": "measurements/, plans/, model-audit.md, model-bench-*.txt, shared-map.md, inventory-*.json",
+   "why": "our numbers, our intentions, and generated inventories of this network"
+  },
+  {
+   "what": "rig/",
+   "why": "this installation's own patch history: one-off scripts run against a live host. They talk fluently about the policy, which is exactly what makes them look publishable and why they are named here rather than left to a filter"
+  },
+  {
+   "what": "attic/, claude-commands/, .claude/",
+   "why": "how this rig is driven and the debris of driving it"
+  },
+  {
+   "what": "devtools-stacks/litellm, quickstart, install.sh, install.ps1, SETUP-CORE.md, SETUP-PC.md, models.md, models-paid.md, providers.md, docs/contract.md, docs/providers-registry.json, docs/core",
+   "why": "the core half: published separately, as `free-llm-core`, with its own real history. Three tools are taken out of `litellm` individually - see `litellm_tools`"
+  },
+  {
+   "what": "devtools-stacks/host-scripts/review-server, devtools-stacks/review-panel/, devtools-stacks/systemd/review-server.service, devtools-stacks/host-scripts/provider-request-carry, devtools-stacks/host-scripts/dash-page.html",
+   "why": "the panel, and what exists only to serve it. `rig-panel-70`: one panel, shipped with core, its room-facing half gated at runtime rather than copied into a second repository"
+  },
+  {
+   "what": "devtools-stacks/app-stacks/",
+   "why": "the compose files of this installation's two applications"
+  },
+  {
+   "what": "devtools-stacks/openhands/",
+   "why": "the legacy backend's copy of the skills and sub-agents. Byte-identical to the canvas copy except for `language-consistency`, where it is the *older* text - shipping both would publish a fixed file and its unfixed twin side by side"
+  },
+  {
+   "what": "*/ROLLBACK-*.md",
+   "why": "this installation's own incident records"
+  },
+  {
+   "what": "README.md, README.uk.md, README-core.md",
+   "why": "written about this repository as a private mirror; the export opens with README-public.draft.md"
+  },
+  {
+   "what": "TROUBLESHOOTING.md",
+   "why": "core's manifest already takes it. It is one document about both halves, so a copy here would be a second copy to drift - but roughly half of what it covers is integration failure, so core is publishing an answer to questions its own readers cannot ask. Left as core's, and reported"
+  }
+ ],
+ "unresolved": {
+  "claimed_by_both": [
+   "devtools-stacks/litellm/litellm-engine-watch",
+   "devtools-stacks/litellm/oh-model-audit",
+   "devtools-stacks/litellm/rig-notify",
+   "devtools-stacks/litellm/rig-notify@.service",
+   "devtools-stacks/litellm/rig-run",
+   "devtools-stacks/litellm/rig-unit-failed"
+  ],
+  "claimed_by_neither": [
+   "devtools-stacks/host-scripts/code-index",
+   "devtools-stacks/host-scripts/project-shapes",
+   "devtools-stacks/host-scripts/rig-autodispatch",
+   "devtools-stacks/host-scripts/rig-autodispatch.conf.example",
+   "devtools-stacks/host-scripts/rig-hv-pull",
+   "devtools-stacks/host-scripts/rig-idle-alarm",
+   "devtools-stacks/host-scripts/rig-overseer",
+   "devtools-stacks/host-scripts/shared-checkout-write-watch",
+   "devtools-stacks/host-scripts/sk-worktree-rooms",
+   "devtools-stacks/host-scripts/sk-worktree-rooms.service",
+   "devtools-stacks/host-scripts/sk-worktree-rooms.timer",
+   "devtools-stacks/systemd/model-deny-recheck.service",
+   "devtools-stacks/systemd/model-deny-recheck.timer",
+   "devtools-stacks/systemd/rig-autodispatch.service",
+   "devtools-stacks/systemd/rig-autodispatch.timer",
+   "devtools-stacks/systemd/rig-hv-pull.service",
+   "devtools-stacks/systemd/rig-hv-pull.timer",
+   "devtools-stacks/systemd/rig-idle-alarm.service",
+   "devtools-stacks/systemd/rig-idle-alarm.timer",
+   "devtools-stacks/systemd/shared-checkout-write-watch.service",
+   "devtools-stacks/systemd/shared-checkout-write-watch.timer"
+  ]
+ }
+}

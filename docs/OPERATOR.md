@@ -1,0 +1,1488 @@
+# Operator handbook
+
+Standing rules for whoever operates the free-llm rig (a person, Claude, or any other agent). They were
+collected on 2026-10-14 from the operator's private notes, so that they live in the repo and not on one
+machine. Each rule has: the rule, why, how to apply.
+
+Marking: a fact checked against this repo on 2026-10-14 is stated plainly. A fact about a live host that the
+repo cannot show is marked "unverified (from memory, <date>)". Hosts drift; check live state before acting on
+any of those.
+
+Where things are:
+
+- `docs/TASKS/` holds task files (`done/`, `proposed/`, `rejected/`, `BACKLOG.md`); `docs/research/` holds analyses.
+- `docs/SESSION-2026-09-10-rig.md` is the first committed session record; `log.md` is the narrative diary.
+- `docs/contract.md` is the core/rig seam. `.claude/skills/rig-*` are the working procedures (architecture,
+  change, triage, proposals, room analysis).
+- `shared-map.md` is the generated map of which project uses which shared package.
+
+---
+
+## 1. Owner's standing rules
+
+### Ask before the risky thing, never before filing
+- Rule: ask the owner before a destructive or costly action (restarting VM 105, deleting data, spending money).
+  Never ask whether to file a task: file it.
+- Why: the owner wants a rig that moves on its own; chat is not a backlog, and a restart of the app host can
+  wedge the hypervisor (section 6).
+- Apply: report what you found and what you already started; ask only about the destructive or costly step.
+
+### No local runner (2026-10-19)
+- Rule: No local runner: tasks are worked by the rig's rooms; the owner runs an exceptional task in another agent by hand (owner, 2026-10-19).
+- Why: a scheduled runner on the owner's machine duplicated what the server rooms do and needed its own trust model.
+- Apply: do not add a scheduler, a runner script or a `/rig-tasks` command; a task file is written for a room.
+
+### Secrets: never in clear text on MEGA, never printed
+- Rule: no key, token, password or chat id in a synced tree, a commit, a task file, a log or a chat reply.
+  Say names, lengths and presence only.
+- Why: MEGA keeps version history and syncs everything except what `.megaignore` fences, so a key written once
+  stays in the account. Keys already leaked once this way (2026-08/09).
+- Apply: secrets live in 0600 `.env` files or `/root/keys.md` on CT 109 (not synced). `rig/publish-audit.py`
+  scans staged files before a commit. `.megaignore` fences `id_sk`, and `stacks-backup` refuses key material.
+  Provider key shapes worth grepping for: `sk-`, `sk-or-v1-`, `AIza`, `nvapi-`, `gsk_`, `csk-`, `hf_`, `xai-`, `pplx-`.
+- The panel's own doors (2026-10-19, `rig-panel-2026-10-04-settings-s11`): a bot token is accepted only on the TLS listener
+  (:8100); on :8099 `/api/dash/messenger` answers 400 and writes nothing, and the settings page shows the https address instead of
+  the box. Provider keys travel RSA-encrypted from the browser; a plaintext `secret` is refused. A secret reaches disk only through
+  `envfile` (0600, `.bak-panel` 0600). No answer, log line or notice says one back: names, lengths, presence and `md5` start only
+  (`rigcore.panel.settings.secret_tag`, `provider_label`), and every JSON answer and `actions.log` line passes
+  `rigcore.common.scrub.mask_known` (held secrets, bot-token shape, long `sk-`). A new door that takes a secret adds a case to
+  `tests/tier2/test_settings_secret_clear.py` that posts a made-up value and searches answers, pages and the whole state tree.
+
+### No key rotation
+- Rule: do not raise key rotation as owed, including for secrets that ended up in transcripts.
+- Why: owner decision 2026-09-27: this is a local project on a local server.
+- Apply: the "never put a key on MEGA, never print one" rule still stands; only rotation is dropped.
+
+### ServerKit :8933 stays without auth
+- Rule: do not add authentication to the ServerKit endpoint on :8933 and do not over-engineer its access.
+- Why: owner decision 2026-09-27: local server; what matters is that the user and the MCP keep easy access.
+- Apply: treat a missing-auth finding on it as accepted.
+
+### Universal logic only: no provider or model names in code
+- Rule: rig and gateway behaviour is generic. Never write `if provider == ...`, a hand-ordered lane, or a
+  hand-kept name list (`agent_unfit`, `exclude_providers`, `admit`, `midchain_unsafe`, per-provider capacity).
+- Why: providers and models change weekly; each name branch is a place where a newcomer silently gets no
+  protection, and a fresh install with no agent beside it must configure itself from data (owner, 2026-10-04/06/07).
+- Apply: derive from what the provider answers (status, body, `Retry-After`, `retryDelay`, quota metrics,
+  measured latency, quality ratings, task outcomes). Where a provider truly differs, make it a documented setting
+  with a default, kept in one place (`providers.yaml` / the settings registry) and visible in the panel. Briefs say
+  "derive it, do not pin it". In review, treat every provider or model name in a conditional as a finding. Owner
+  overrides set through the panel are allowed; they are recorded with who, when and why and applied on top of the
+  automatic result. Agents and tools never write one. Never hand-edit the live `providers.yaml` to repair the planner.
+
+### Tests only on CT 109 / VM 105 slots, never locally
+- Rule: never run pytest, node, vitest, Playwright, builds or any script (even sandboxed) on the local machine,
+  WSL or Windows. Run them on the hosts.
+- Why: on 2026-09-30 agents running tests in local WSL grew a python process to about 14 GB and killed WSL and the
+  Claude session three times; every running agent was lost mid-step.
+- Apply: rig tests: `rig/slot-test <slot> <test files>` (below), which runs `/root/pt.py` on CT 109; nothing else on CT 109 runs
+  pytest (`rig-test-env run` has its own seats and cap). Project tests:
+  `/usr/local/bin/proj-test --slot <task> <project> <suite>` on VM 105. Use full paths (`pct exec sh -c` has no
+  `/usr/local/bin` in PATH). Agents themselves are not capped (4-5 run fine); test runs are: at most 2 narrow runs or one full run at once on CT 109, enforced by the seats of pt.py, the rest queue, and all of them inside the memory cap of "Test memory cap" below. A full suite is ~4 min alone and ~2.5 GB, and a full run holds the narrow seats too; the agent-brief rule is under "Test runs for agents" below. Every brief says "never run ANY python/node/script
+  locally" and ends with "remove your slot when done" (88 leftover slots once filled CT 109's disk). `rig-test-env
+  run` enforces a host-wide semaphore (default 2), a memory cap and a timeout. After a session crash, check live
+  md5 parity before resuming anyone. Check `du -sh /var/lib/rig-slots` after agent batches (unverified, from
+  memory, 2026-10-07: the slot GC inside `rig-worktree-gc` was being built then).
+
+### Test runs for agents: rig/slot-test (2026-10-19)
+- Rule (put it in every agent brief): **iterate with `rig/slot-test <slot> <test files>`, finish with
+  `rig/slot-test <slot> --affected`; the full suite only by the operator once per install batch**
+  (`rig/slot-test <slot> --full`). Never run pytest locally; `rig/slot-test` is the only way an agent runs rig tests.
+- Why: a narrow run of 89 tests took 561 s end to end (pytest 2.2 s): `git archive` over the UNC share, a 41 MB tar by scp and
+  `pct push`, a fresh tree per run, `uv run --with` building an environment per run. And every agent ran the whole suite
+  "once at the end" (~2.5-4 GB each, one seat), even when the change was covered by a handful of tests.
+- How it works: `rig/slot-test` runs from any shell (Git Bash, WSL), tests the working tree as it stands (a snapshot commit that
+  is never on your branch: uncommitted edits and new files are in), asks CT 109 what it holds and ships only the missing
+  commits as a git bundle (a few KB) into the one shared repository `/srv/rig-test.git`. A slot is a `git worktree` of it
+  (`/var/lib/rig-slots/<slot>`, reused by name, removed by an hourly GC after 24 h idle); the one virtualenv is
+  `/root/rig-test-venv` (pytest 9.1.1, pytest-xdist 3.8.0, pytest-testmon 2.2.0, playwright 1.63.0 pinned, distro site-packages visible). Temp files
+  go to `/var/lib/rig-test-tmp/<slot>` (disk, outside the worktree), not tmpfs `/tmp`, whose pages the test cap counts (1.3 GB of
+  old pytest dirs sat there). The host half is `rig/pt.py` as `/root/pt.py`; install or update it with `rig/pt-install.sh`
+  (idempotent). `RIG_TIMING=1` prints where the client's seconds go.
+  - narrow (`<slot> tests/test_a.py ...` or any pytest args): two seats, `-n 2`, 10 min, short tracebacks. Do not mix
+    `tests/tier2/` and top-level files in one call (both conftests are imported as `conftest`; the last one wins).
+  - `--tier3 [tests/tier3/test_x.py ...]` (2026-10-19, `rig-tests-2026-10-19-the-panel-browser-tests-run-nowhere`): the panel's browser
+    tests, headless Chromium through Playwright 1.63.0 in `/root/rig-test-venv` (pinned in `rig/pt-install.sh`; it matches the
+    Chromium build 1243 already cached in `/root/.cache/ms-playwright`, so nothing is downloaded; a new Playwright version wants its
+    own build: change the pin and `playwright install chromium` together). One narrow seat, ONE worker (`-n 1`: one Chromium, inside
+    the test cap), 25 min at most, short tracebacks; no file = all of `tests/tier3`. Whole tier 3, measured: 258 passed, 1 skipped in
+    624 s (~2.4 s a test), so it is NOT part of `--full`, `--affected` or `--baseline` (testmon never selects it): a change to
+    `devtools-stacks/review-panel/` or `rigcore/panel/` is proven with `--tier3` on the files for its pages, and `--full` ends its
+    summary with "tier 3 ... NOT RUN" so a green full suite is never read as "the pages are fine". Run the whole of it before a panel ship.
+  - `--panel-smoke [url]` (operator, **the post-ship step of every panel change**): this tree's `rig/panel-smoke` run on CT 109 by the
+    venv's Python against the LIVE panel, `https://127.0.0.1:8100` (the TLS listener; `RIG_PANEL_URL` or the argument changes it).
+    Read-only by construction: it opens the five pages at desk and phone width, toggles groups and filter chips, presses no action
+    button, and aborts and reports any request that is not GET/HEAD/OPTIONS. The panel's write token sits in the page and is
+    never read or printed (findings mask long token-like strings). It checks no console error, no raw i18n key, no overflow, no `NaN`,
+    no future date except a reset/pause/"until" date. ~25 s; prints "N finding(s)" and exits 1 when there are any. It uses a
+    narrow seat, so it may wait behind running tests. Never run `rig/panel-smoke` itself on the operator machine (no Playwright there).
+  - `--affected`: test impact selection against the installed commit. The baseline is a full testmon run of `installed`
+    (`/var/lib/rig-test-base/<sha>.testmondata`, newest three kept); the run diffs your tree against the nearest baseline, reads
+    from the database which test modules have a test that depends on a changed file, and runs those with testmon's own
+    block-level narrowing. A changed file the database never saw (JSON ratchets, i18n catalogues, scripts a test runs as a
+    subprocess, new files) is "invisible": every test module that names its path or file name runs whole. It prints which
+    files are invisible and how many modules each rule picked. Same seats as narrow. It is a selection, not a proof of the
+    whole suite: it does not see a failure that exists only through another test's leftover state (a `sys.modules` drop, a
+    module-level cache) unless that other test is selected too. Measured (2026-10-19, trees = installed with one fix's source
+    reverted, of 7202 tests): fix/heir-own-ladder 6 files -> 243 of 564 modules, 2079 tests, both pre-existing tests the real
+    branch had to repair were among the failures; fix/automerge-never-acts 5 files (3 invisible: moves.json and the i18n
+    catalogues) -> 209 modules, 1695 tests; fix/reviewer-submits 16 files -> 270 modules, 2364 tests. A change to one data file
+    (a ratchet JSON) selects 1 module and runs in 1 s. A fix to a widely imported module costs about a third of the suite, not a
+    handful of tests: the saving there is the two thirds that stay out, not a 30 s run.
+  - `--full` (operator): the whole suite, the single full seat (`/run/suite-seat-1.lock`), `-n 3`,
+    25 min at most; it also holds both narrow seats, so narrow runs wait while it runs. It is one pytest process per directory
+    (tier2 apart: its conftest would shadow the top one) with every module in the same run, so a failure that needs two modules far
+    apart in one worker is seen. Measured 2026-10-19 on 7204 tests: 278 s, workers peaked at 273-415 MB, the whole test cap at 2.4 GB.
+    Before the leaks below were closed it was workers of 1-2.2 GB, ~4.2 GB, a stall at the 4.8 GB cap until the timeout (three in a
+    row), hence chunks of 150 modules (6.5 min), which hide a failure that needs modules of two chunks in one worker. The whole run
+    passes `--worker-rss-limit-mb=1000` and the summary carries `worker peak RSS: gw0 .. MB`, marked OVER when a worker passed it; a
+    whole run that is killed or does not end in 60% of the time falls back to chunks of 150 modules (`RIG_TEST_CHUNKED=1` asks for the
+    chunks outright). Needs `rig/pt.py` of 2026-10-19 or later installed on CT 109 as `/root/pt.py` (`rig-ship`); the old one chunks.
+  - One door (2026-10-19): `/root/suite.sh`, `/root/pt-legacy.sh` (the tar protocol behind the old `pt.sh`) and every other
+    `/root/*.sh` that ran `uv run ... -m pytest` are retired by `rig/pt-install.sh` (originals moved to
+    `/root/retired-test-scripts-<date>/`, the two named ones left as stubs that print the way to `rig/slot-test` and exit 2). A
+    full run of the suite is `rig/slot-test <slot> --full`, the operator's; `/root/suite.sh <slot>` no longer exists.
+  - Before a run starts, pt.py waits up to 90 s for the memory cap of its own cgroup (next section) and prints a WARNING, then
+    goes on, when it is still off.
+  - `--baseline [commit]` (operator): rebuilds the testmon baseline of `installed` (or of a commit CT 109 holds), in chunks of
+    ~100 test modules (one process over all 7.2k tests grows to 1.5-1.8 GB per worker and does not fit the 4.8 GB cap), ~8 min on
+    a calm host. Run it once after each `rig-ship` batch has moved `installed`; until then `--affected` selects against the older
+    baseline (still correct, only larger).
+  - Every run prints the summary, the failures that are not in `/root/suite-rac.out` (stale, 2026-10-18) nor in the newest
+    baseline run's own failures, and (narrow, `--affected`) short tracebacks.
+  - The sentence for every agent brief (copy it): "Run tests only with `rig/slot-test <slot> <test files>` (finish with
+    `rig/slot-test <slot> --affected`); never `uv run pytest`, `pytest`, `python -m pytest` or any script that starts them,
+    locally or on a host; the full suite is the operator's."
+
+### Test memory cap (`rig-test-cap`, 2026-10-19)
+- Rule: the cgroup every `pct exec` process of CT 109 lands in (`/sys/fs/cgroup/lxc/109/ns/.lxc` on serv1; the CT sees it as
+  `/sys/fs/cgroup/.lxc`) carries `memory.high` 4.5G, `memory.max` 5G, `memory.swap.max` 512M. Every pytest worker of
+  `rig/slot-test` lives there, so a run that grows is throttled at 4.5G and OOM-killed at 5G INSIDE that cgroup; the bridge, the
+  canvas, review-server and the rooms live in `ns/system.slice` and are not charged.
+- Why: 2026-10-19 00:11 UTC two full suites and several narrow runs took CT 109 to 11.9 of 12 GB plus swap, memory pressure
+  66%, 63 processes in D state, load 138, and six agents looked stalled for over an hour (the 2026-10-07 shape). Killing eight
+  pytest processes cleared it in 20 s. The cap set by hand the same day was lost when CT 109 restarted: the cgroup is gone while
+  the CT is stopped and comes back, uncapped, only with the first `pct exec` (the CT's own limits, 12G and 2G swap, are a different
+  cgroup and unchanged).
+- Apply: `rig-test-cap` (python, serv1, `devtools-stacks/host-scripts/`) with `rig-test-cap.timer` (1 min; first run 2 min after
+  boot). `check` reads RIG_TEST_CAP_HIGH / RIG_TEST_CAP_MAX / RIG_TEST_CAP_SWAP from the environment, then `/etc/rig.conf` on serv1
+  (bytes or K/M/G/T, `max`; the fallbacks are the values above; `RIG_TEST_CAP=off` stops it; high above max is refused), finds
+  the cgroup (it makes it with `pct exec <ct> -- true` when the CT runs and the dir is missing; a stopped CT is "nothing to cap"),
+  writes what differs (high, swap, max, in that order), proves it by reading back, and sends ONE notice through the notifier
+  (the gateway's `rig-notify`, then serv1's own) saying whether the cap was missing (CT restart) or changed (what it was). A run
+  that finds it in place does nothing. A write that fails exits 1, so `OnFailure=rig-notify@` tells once per incident. It never
+  starts, stops or restarts a guest. `rig-test-cap status` prints wanted against actual; `rig-test-cap check --dry-run` shows
+  what it would do. Tests: `tests/test_rig_test_cap.py`.
+- Enable (operator, once; rig-ship delivers the files and never enables): `rig/rig-ship <sha> --yes`, then on serv1
+  `systemctl daemon-reload && systemctl enable --now rig-test-cap.timer`, then `rig-test-cap status` (all `ok`). Change the cap by
+  editing the keys in serv1's `/etc/rig.conf`; the next minute applies it (`rig/pt-install.sh` carries pt.py's wait and the retire
+  step to CT 109, run it when no test is running).
+  - The suite's own health (tests/suitehealth.py, tests/conftest.py), for a run that grows or a test that fails only after others:
+    `--mem-report=/tmp/m.tsv [--mem-gc] [--mem-trace] [--mem-orphans]` (with `-n 0` on a slice of modules) writes RSS after every
+    module and what it keeps; `--module-order=reverse` or `shuffle:<seed>` runs the modules in another order; both go after the slot
+    name like any pytest argument. Standing rules for a test or a fixture: (1) nothing a test loads may outlive it: a module that
+    registers an `atexit` callback keeps its whole namespace (the rigcore package, ~10 MB per bridge load) out of the garbage
+    collector's sight, so conftest unregisters the callbacks of every module it drops (`_forget_atexit`); (2) the suite is written
+    against a checkout with no `/usr/local/lib/free-llm`, `/usr/local/lib` or `/etc/litellm`: CT 109 has installed copies there, and a
+    script a test execs puts them at the front of `sys.path`, so a later bare `import provider_map` or `slotenv` answered the host's
+    copy and a planner test passed or failed by the module that ran before it (17 tests under `-n 3`, 2026-10-19). conftest imports
+    the checkout's `provider_map` and `gateway_store` once, takes those directories off `sys.path` after every load and puts
+    `sys.path` back after every test; (3) a test module imports nothing heavy and loads no script at collection: every worker pays
+    for it (`tests/test_the_suite_stays_small_to_collect.py` bounds what collecting costs, now ~150 MB).
+
+### Subagents on Haiku or Sonnet by default
+- Rule: Haiku for mechanical work, Sonnet for implementation with a precise brief, Opus only for hard judgement
+  (architecture, ambiguous root cause, final verification of risky changes); say why when choosing Opus.
+- Why: cost. A precise brief on a lighter model beats an expensive model working it out.
+- Apply: always verify a subagent's claims yourself (section 4 has a case where one reported the wrong branch).
+
+### Price and plan facts
+- Rule: an unpriced model is not a free model; a plan named "Free" is not proof of free use.
+- Why: a zero default once made eleven models look free and let them claim the shared purse; one "Free" plan was
+  pay-as-you-go.
+- Apply: `model-catalog` keeps `GO_PRICES` (OpenCode Go plan, source and check date next to it). Unknown prices get
+  the median plus a `purse_unknown` flag. Before calling an account free, read the plan page, make a real zero-cost
+  call, or find a stated price of 0. Meter credit-based providers in USD, not in an invented request quota.
+  Other price sources: OpenCode Zen docs (a different lane), OpenRouter `/api/v1/models` and `/api/v1/key`,
+  DeepSeek pricing page, `llm-stats <hours>` on LXC 104 for our own volume.
+
+### An account's name says what the account is
+- Rule: a registry `allowance` (the basket every store and the policy key an account by) names the account, never a band of it. No
+  `-free` suffix: one OpenRouter account has a free daily band and paid credit, and is `openrouter`. `allowance` differs from `id` only
+  where the two names tell two true things (`tests/test_allowance_rename.py` `DIFFERS` lists them with the reason). A renamed account keeps
+  its old name under the entry's `aliases` (data, never code); an alias is read as the account, never written.
+- Why: owner, 2026-10-18, "if we share free-llm with other people, everything must be correct": the basket `openrouter-free` outlived the
+  time only free models were used, and a code rule (`basket.endswith("-free")`) grew around it. The free band is a registry quota meter
+  (`free_only`), the price class is each model's own.
+- Apply: rename = change `allowance`, put the old one in `aliases`, deploy, then `allowance-rename` (dry run by default, `--apply` writes;
+  under the plan lock, a backup `<file>.bak-allowance-rename` of each file, idempotent) on the gateway, once per host that keeps stores (the
+  panel mirror: `--dir`). Deploy order: code and registry first (the alias keeps old data readable), `allowance-rename --apply`, then a
+  planner run (`model-plan --check` before and after shows the lanes). Drop the alias when no host holds the old name.
+
+### A monthly subscription purse serves few-call high-value work
+- Rule: a paid monthly purse (for example opencode-go) is for strong one-shot work (lead, plan, arbiter, splits,
+  scouting) and the last resort, paced over the month; not for room step lanes (`code`, bulk review/reasoning).
+- Why: the planner once put it in most links, spent the month's window in four days, and the lanes looked full
+  with 1-2 live links (owner, 2026-10-07).
+- Apply: encode it as a generic rule from data (purse kind, window, lane call volume). Daily share is what is left
+  of the window divided by the days left; overspend is taken from later days. Metered providers go to
+  `last-chance` only. A weaker live lane member stays at least 24 h; a challenger needs a margin of at least
+  5 points. The `code` lane takes the fastest (p95) model within 5 points of the best quality.
+
+### A money limit the panel shows is a limit the gateway enforces (`paid_daily_usd`, 2026-10-19)
+- Rule: the /providers `usd_day` box is the owner's daily money ceiling for ONE account, and the gateway holds it. `provider-apply`
+  writes `paid_daily_usd: {basket: usd}` (range 0.01 to 100; an emptied box sends `null` and removes it); `quota-watch` (every 5 min)
+  adds the window `daily money ceiling` to that basket's quota-state row (the list price of the account's calls today, UTC, from
+  `LiteLLM_SpendLogs`, against the ceiling); the quota gate holds a spent account out of every lane until 00:00 UTC, like any spent
+  allowance, and the owner gets one `money-ceiling` notice a day. The box is empty until the owner sets a ceiling: the figure a provider
+  publishes is only a hint under it, never enforced.
+- Why: the box was written for a `paid` switch the panel stopped sending, nothing read the block, and the live policy held no such
+  line (measured 2026-10-19). The only money limit that held was the key `rung-last-chance`'s `max_budget` of 1.00 USD a day.
+- Apply: that key stays as the outer fuse of the last-chance lane (`last-chance-key --usd-day N` changes it; it is not the owner's per-
+  account ceiling). Known limits: the hold is the whole account (free models too) and is checked every 5 minutes, so one interval of
+  spend can pass it; with the spend log unreadable the last reading of today is kept, with none nothing is held and `quota-watch` says so.
+  Check: `quota-watch --print` shows the window; the journal line `quota_gate: <account> is out of the candidate lists until ...` follows.
+
+### A free model with no public rating is measured on our own tests
+- Rule: free and stealth models with no public rating (they live about two days) are measured within hours by
+  `measured_rating.py` (hourly `measured-rating.timer`, own `/models` GET per free provider): tool gate, model-score's
+  7 checks, 12 review items made by mutating synthetic code (`rating-set/`). Pass (>= 80% review, >= 5/7 checks, tools
+  measured) = a late audition link on `lead` (second link, clears `min_quality`), `review` and `plan`; never the head.
+- Shadow first: policy `measured_rating_shadow` (default true) measures and logs, the planner ignores the store and
+  no plan is requested. Set it `false` in providers.yaml to go live. Caps: 3 models a run, 40 calls a model, 10% of
+  the provider's stated daily free allowance a day (a provider that states none is not measured).
+- A model a subscription account includes (catalogue `included`, registry class `subscription`; no public rating) is measured too,
+  from its own budget: policy `measured_rating_included_daily` (default 30 purse calls a day per account, counted apart from the
+  free calls in the store's `spend` as `<account>|included`), and only while the account's quota windows are not spent or paced
+  out (the quota gate's verdict; `--force` does not lift it). A pass auditions only on `lead` (second link), `review`, `plan`
+  (never a room's `code`/`strong` loop) and follows the account's pace in the planner: a paced-out account's models are out of the
+  pool, audition links included.
+- By hand: `python3 /etc/litellm/measured_rating.py --dry-run`, `--only PROVIDER:MODEL [--force]`, `--list`.
+- Never put a private project's diff in the set: the items go to endpoints that may train on prompts.
+
+### Telegram rings only for what needs the owner (owner, 2026-10-20)
+- Rule: a Telegram message makes a sound only for (1) a card that asks the owner for a decision (the panel's inbox kinds: the merge
+  question, the review's changes/verdict card, a conflict resolution, a room's permission or question) and (2) a real failure
+  nobody else can mend (a secret in a branch, a paid allowance nearly gone, a notice another host marks `critical`/`urgent`).
+  How a room is getting on - `card_note`, `say_conv`, a card that asks nothing (the auto-merge announcement), a finished or fallen
+  room, the nudges, the orphan announcements - goes to the room's topic WITHOUT a sound (`disable_notification`) and stays on the panel.
+  An empty message ("0 remarks", nothing in it) is not sent at all; the panel's notice row says `dropped`. A repeat of the same
+  words in the same topic is not sent again: the first message is edited to say `× N`, and the row says `merged`.
+  One short silent summary a day, 08:30 Kyiv: what waits for the owner, what merged, what failed.
+- Why: measured on the bridge log (2026-10-18 12:43 - 10-19 22:17, 1.4 days): 422 Telegram sends, every one with a sound -
+  card_note 199, send_card 101, say_conv 97, announce_orphans 12, nudge_budget 6, report_finished 3; 157 card_note, 79 send_card and
+  47 say_conv were repeats of a message already sent, 4 said "0 remarks". The owner reads the panel; the phone must ring for him.
+- Apply: ONE table, `rigcore.common.noticerules.RULES` (key -> `ring` sound|silent, `drop_empty`, `merge_s`, `merge_by`), read by
+  `notify.notice_gate`. The key is the function that speaks (`say_conv`, `announce_orphans`...) or the finer name its call site
+  gives it with `notify.notice_as(key)`: `send_card:<kind>` (cards.send_card) and `say_conflict_card`. **A key that is not in the
+  table is silent**: a new kind rings only when somebody adds it to the table with `ring: sound`, i.e. says it needs the owner -
+  no `if` at a call site, no provider or kind name in code. A message with buttons or one that rings is never dropped as empty. Quiet
+  hours still hold a message that would ring (the held-notices queue and its one digest are unchanged); a silent one goes to its
+  topic at once, because it wakes nobody. A host notice spooled to the bridge (`rig-notify --room/--task`) rings only at severity
+  `critical`/`urgent`. `rig-notify --silent` delivers without a sound (a critical notice ignores it); the morning summary is
+  `rig-health-daily --morning` (the day's record plus `/api/inbox`; `rig-health-morning.timer`, `08:30 Europe/Kyiv`), not a second digest.
+  The panel's notices file carries `ring: sound|silent` on every row the gate passed: count after a day with
+  `jq 'select(.ring) | .ring' notices-bridge.jsonl | sort | uniq -c`. Tests: `tests/test_telegram_rings_only_for_what_needs_the_owner.py`.
+- Limits: `notices-bridge.jsonl` is trimmed at 512 KB (about 1.4 days at the old volume): a 7-day count needs the rows kept elsewhere.
+  `rig-notify` sends from the other hosts (104, 105, serv1) still ring at every severity, except its `--silent` callers.
+
+---
+
+## 2. Hosts and access routes
+
+All addresses are the owner's LAN (checked in `.claude/skills/rig-change/SKILL.md` where noted).
+
+| Host | What it is |
+|---|---|
+| `serv1` (192.168.1.152) | Proxmox hypervisor. Trusts both the Windows key and the WSL key. |
+| CT 109 | Devtools container: canvas, Telegram bridge, review panel, rigcore, ServerKit MCP stacks, `rig-test-env`. |
+| LXC 104 | LiteLLM gateway and model tooling (`llm-stats`, model-plan scripts). |
+| LXC 110 | `llm-local`, a local model, rarely called. |
+| VM 105 "docker" (192.168.1.247) | App host: kontrl and vicus (compose in `/opt/stacks/<app>`), `proj-test`, `sk-run`, bare git mirrors in `/srv/git`. |
+
+Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
+
+- VM 105's address is static (`/etc/netplan/60-static.yaml`) since 2026-08-26; before that a DHCP race once moved it
+  to .248 and broke every NFS mount and both sites.
+- Project source on 105 is `/opt/data/cloud/mega/Domains`, which CT 109 mounts over NFS as `/mnt/mega`.
+
+### The app host does not answer: check `qm status 105` first
+- Rule: when VM 105 does not answer, `ssh root@192.168.1.152 "qm status 105"` comes before any network diagnosis.
+- Why: on 2026-08-31 a stopped VM read as a LAN outage and cost most of a session.
+- Apply: `qm start 105` brings it back on the same address (about 90 s). If it answers ping but not ssh, read its
+  address through the guest agent (`qm guest exec 105 -- /usr/bin/ip -4 -o addr show`). Ask the owner before any
+  restart (section 6, memory overcommit).
+
+### Routes that work
+- Rule: use the route that is known to work, and do not read a failure as "no access".
+- Apply:
+  - From WSL: the rig skills' routes (`.claude/skills/rig-change/SKILL.md`).
+  - From a worktree-isolated subagent (it cannot run `wsl`): Windows OpenSSH to the hypervisor, then
+    `ssh root@192.168.1.152 "pct exec 109 -- <cmd>"` (also 104, 110), `docker exec` inside 109, and VM 105 through
+    `qm guest exec 105 -- <cmd>`. Verified in the repo skill.
+  - `ssh root@192.168.1.247` from the user's Windows machine works. The hypervisor's root key is not authorised
+    there, and the ServerKit key is pinned to a forced command (`sk-run`) that rejects shell metacharacters
+    (unverified, from memory, 2026-08-31).
+  - `qm guest exec` works, but the guest agent dies under a heavy `find` over the project tree: revive with
+    `systemctl restart qemu-guest-agent` over ssh.
+  - A stale `known_hosts` entry blocks auth before it is tried: clear it with `ssh-keygen -R`.
+  - ServerKit cannot raise kontrl or vicus (they are `php`, not `docker` type): on 105 run
+    `cd /opt/stacks/<app> && docker compose up -d`.
+  - Env vars do not survive `sk-run`: pass parameters, not `VAR=...` prefixes.
+  - `sk-run` is a small gate plus helpers: `/usr/local/bin/sk-run` keeps the argument parsing, every refusal and the
+    dispatch; the code that does the work is `sk-run-<part>.sh` in `/usr/local/lib` (sourced, functions only; map in
+    `docs/research/2026-10-18-sk-run-slim-map.md`). A new helper file needs a row in rig-ship's `app-host-scripts` list;
+    with one file missing the call is refused (`DENIED: sk-run-<part>.sh is not installed`), never half-run.
+- Why: each of these failed silently at least once.
+
+### Node commands run inside WSL
+- Rule: run node/npm for `Domains/*` inside the WSL distribution on the native Linux path, never over the UNC share
+  or `/mnt/d`.
+- Why: `D:\Domains` is a symlink into WSL; `npm install` fails over it (EISDIR/EPERM) and `cd /mnt/d/Domains` gives
+  an I/O error. (This is about the owner's workstation only; section 1 still forbids local test runs.)
+- Apply: `wsl -d Ubuntu-24.04 -- bash -lc '...'` reports exit code 0 for a failing command: write the command to a
+  file and run it as a file when the exit code matters. Git Bash cannot hold a UNC cwd (every `cd` silently
+  resets): use `D:\Domains\...`.
+
+### Operator tools run committed code (`rig/guard-committed`, 2026-10-19)
+- Rule: `rig/rig-ship`, `rig/core-pin` and `rig/slot-test` hold the operator's root ssh routes. Each calls
+  `rig/guard-committed` first and stops with exit 2 and one message when (1) its own file, or the guard, differs from its
+  blob in HEAD of the checkout it lives in (edited, staged-only, untracked, or hidden with `assume-unchanged`: the check
+  hashes the file, it does not ask `git diff`; rig-ship also names its helper module `rig/rigship_journal.py`, which the guard
+  hashes the same way: `rig/guard-committed <tool> [--from-synced-tree] [<helper file>...]`; rig-ship then executes the helper's bytes from
+  `git cat-file HEAD:` - the bytes the guard compared - not from the disk again, and its shebang is `python3 -I` while `python3 rig/rig-ship`
+  re-executes itself isolated before importing anything, so a planted `rig/json.py` is never imported), or (2) the checkout is MEGA-synced: anything under `~/Domains` (or under
+  `$RIG_SYNCED_ROOT`, or with a `/Domains/` path component) except a linked worktree under `.claude/worktrees` (MEGA-ignored,
+  `.megaignore`), so the main checkout `~/Domains/free-llm` is refused.
+- Why: the main checkout is synced with CT 109's `/mnt/mega/free-llm`, where agents work, and the devtools container mounts
+  the projects root; whoever could write that tree could change what runs with the operator's keys at the next ship. Git
+  objects (`.git` is MEGA-ignored) are not reachable that way.
+- Apply: ship from a worktree: `git worktree add .claude/worktrees/ship-<n> <sha>` (or a detached worktree outside
+  `~/Domains`), commit there, run `rig/rig-ship <sha>` from it. `--from-synced-tree` (first argument of `slot-test`, anywhere
+  for the other two) waives only test (2), for the operator; test (1) has no flag. `core-pin --rehearse` passes it on to
+  `rig-ship`. The guard missing or unrunnable means the tool does not run. Tests: `tests/test_operator_tools_run_committed_code.py`.
+- Limit, stated plainly: a check inside a file cannot stop someone who rewrites that file and deletes the check. It stops the
+  accident, a half-synced edit and an unthinking tamper, and makes the safe route the easy one; the control that holds is
+  where the tool runs (a worktree is not synced) - and, for an operator who wants the hard version, a launcher outside
+  every synced tree that runs `git show <commit>:rig/rig-ship` (the object, not the file).
+
+---
+
+## 3. Lines and branches
+
+### `installed` is the live line
+- Rule: what runs on 109, 104 and 105 is the local branch `installed` of this repo, not `main`. Base every rig
+  agent on it, and move it after each install.
+- Why: an agent based on `main` that is then installed silently rolls back live fixes (nearly happened 2026-10-12
+  with the lane-head fix). `main` is stale and the main checkout carries about 200 MEGA-synced dirty files.
+- Apply: brief agents with `git checkout -B <name> installed`. Before an install, check live md5 equals the md5 at
+  `installed`. After an install, cherry-pick the installed commits onto the line and run
+  `git branch -f installed HEAD`. rig-ops `deploy_parity` compares against the stale `main` checkout, so its "differ"
+  results say nothing about what is installed: compare against `installed`. The branch exists (checked 2026-10-14).
+
+### Git mirrors
+- Rule: MEGA syncs project files but excludes `.git` (`-dnG:.git` in `.megaignore`), so git history travels only
+  through the bare mirrors on the app host, `/srv/git/<project>.git`.
+- Why: without them the server and local copies drift into unrelated histories (vicus once had a 20-day gap and
+  no common ancestor). GitHub is deliberately not in the path.
+- Apply: this repo (the rig) pushes to `free-rig.git` (`origin`, verified). The core is `free-llm-core`, mirrored at
+  `free-llm.git`. Other mirrors: vicus, kontrl, php-foundation, pie-js, vue-block-builder (unverified, from memory,
+  2026-09-09). A `post-commit` hook pushes to the mirror. If histories are unrelated, never use
+  `--allow-unrelated-histories`; branch the local state aside and `git checkout -B master rig/master`.
+  `components/pie-js` has its own git now (base branch `future`, mirror `/srv/git/pie-js.git`, checked 2026-10-14).
+
+### Canonical project trees vs mirrors; operator commits go to the canonical tree
+- Rule: rooms branch from and test in the canonical project trees on VM 105
+  (`/opt/data/cloud/mega/Domains/<project>`); the rig's merges land there. The `/srv/git` mirrors are secondary
+  (the canonical tree has them as remote `mirror`) and are not kept in sync automatically.
+- Why: on 2026-10-12/13 a kontrl base fix and a vicus task close were pushed only to the mirrors; a day later the
+  canonical kontrl base was still red and the task still open.
+- Apply: after any operator commit to a mirror, merge it into the canonical tree (check first that it touches none
+  of the tree's dirty files), or commit in the canonical tree and push to the mirror. Verify with
+  `git -C <canonical> merge-base --is-ancestor <sha> master`. pie-js is the exception: its base is `future`.
+
+### The core/rig split
+- Rule: `free-llm` (this repo) is the private rig; the publishable core (gateway, `providers.yaml`, catalogue,
+  `model-*` tools) is `free-llm-core`. The seam is `docs/contract.md` (version 1). The core measures and writes;
+  it never notifies.
+- Why: the rig carries one person's opinions, host addresses and inventories; a publication audit over one repo
+  would have to cover the private half forever.
+- Apply: the split is done (2026-09-15) and, since design step 2 (2026-10-19), the core is a dependency of this rig, not a second
+  copy: `core/` is a read-only copy of `free-llm-core` pinned to one commit (`core.pin`), and the old gateway copies under
+  `devtools-stacks/` are deleted. Compare against the core's `origin/main`, not working files. The old drift test
+  (`tests/test_core_parity.py` and its allow-list) is gone with the copies it compared. Do not touch `/mnt/mega/free-llm-core` on the
+  server (a partial mirror; deleting it would spread through MEGA to the owner's machine). Unverified: that server path (from memory,
+  2026-09-28).
+- Changing a gateway file (the rule, 2026-10-19): **fix it in `free-llm-core` first, then re-pin.** A file listed in `rig/core-bound.txt`
+  (every gateway tool, proxy callback module, the planner, their units and shared libraries: `core/litellm`, `core/lib`, `core/systemd`,
+  `core/policy`) is never edited in this repo: `tests/test_core_pin.py` and the merge gate refuse a hand edit of `core/`, and
+  `tests/test_core_copy_parity.py` refuses a second copy under `devtools-stacks/` (the only two that exist are the checked copies rigcore
+  keeps of `filestore.py` and `pkginstall.py`, which the rigcore package and its installer import by name; after a re-pin that changes
+  one, copy the bytes into `devtools-stacks/rig-core/` in the same commit). The steps: (1) a worktree of `~/Domains/free-llm-core`
+  branched from its `main`, the change and its test there; (2) a rig branch from `installed`, `rig/core-pin <core-branch>
+  --allow-unmerged`, plus any rig-side change, then a CT 109 slot with `pytest core/tests` where the core has them and the rig's gateway tests;
+  (3) merge the core branch to the core's `main`, push it to the mirror (`free-llm.git`), `rig/core-pin origin/main` again; (4)
+  `rig/rig-ship <sha>` (it maps `core/<p>` onto the live targets of the old path through `CORE_TO_OLD` and writes `/etc/litellm/CORE_PIN`).
+  Briefs for gateway work say so and carry `project: free-llm-core`. The rig's own gateway-side files stay in `devtools-stacks/litellm/`:
+  the live records (`config.yaml`, `providers.yaml`, `*.json`), the `rig-*` tools (`rig-notify`, `rig-api`, `rig-health`, `rig-run`,
+  `rig-unit-failed`, `rig-inventory-local`), `oh-model-bench`, `oh-model-audit`, `hooks.env` and the drop-ins; they are changed here as before.
+- Core-bound files: the gateway files listed in `rig/core-bound.txt` (now core/ paths) are the core's
+  (`docs/research/2026-10-18-core-as-a-dependency-design.md`). They take no new rig-only coupling: no
+  `rig-notify` call or `OnFailure=rig-notify` line, no `/mnt/mega` or private address, no task-id citation in a
+  comment (say the reason in words), no import of `rigcore` or `rigconf`. The patterns are data in `rig/core-greps`;
+  `tests/test_core_greps.py` is the ratchet, and fails when a count rises against `tests/core-greps-ratchet.json`; the core is read-only
+  here, so a count falls when a re-pin brings a cleaner file, and the baseline is lowered in that re-pin commit:
+  `python3 tests/test_core_greps.py --update` (on a CT 109 slot, like every test run). A gateway file the core gains is added to the list in
+  the re-pin commit (`tests/test_core_copy_parity.py` fails until it is). The pin tool is `rig/core-pin`; "Switching the gateway to the
+  pinned core" under section 4 is how the switch was made.
+- This rig's names for the core's settings live in `devtools-stacks/litellm/hooks.env` (shipped to
+  `/etc/litellm/hooks.env`), never in core code: `LANE_WAIT_CALLERS` (key aliases that may wait for a lane; core
+  default `*`), `LEAD_CALLERS` and `LAST_CHANCE_CALLERS` (key aliases that may call those lanes; core defaults are
+  the lane names), `ROOM_STICKY_CALLERS` (key aliases kept on the link that holds their prompt cache; core default `room-*`; this rig: the 8-hex room keys). Values are shell patterns, read at each decision by `callers.py`. A change to a core name
+  (`room-*`, `oh-telegram-*`, `rig-lead`, `rung-last-chance`) is a change to this file, shipped BEFORE the code that reads it.
+  A provider added on a host goes in `/etc/litellm/providers-registry.local.json`, which `provider_map` lays over the
+  shipped registry; never edit the shipped file on a host, an install replaces it. The proxy's executable is
+  `LITELLM_BIN` (unit default `/root/.local/bin/litellm`, override in `/etc/default/litellm`); the core ships a default
+  `MemoryMax` drop-in, and this rig's `litellm/92-memory-max.conf` sorts after it and wins.
+
+### Never put project or package lists in a skill
+- Rule: dependency facts come from the generated `shared-map.md` (`shared-map-gen`); skills carry rules only.
+- Why: a hand-written list reads as authoritative while stale. Measured: "who uses a package" cost 1.08M input
+  tokens without the map and 43k with it.
+- Apply: when something is missing from the map, fix the generator. Briefs say "read the map before your first
+  shell command".
+
+### Shared layer imports
+- Rule: `libs/@foundation` imports by bare name, so each consuming app must install and alias every package the
+  shared layer uses (its vite config alias list).
+- Why: a package used by the shared layer breaks an app's build even if the app never touched it.
+- Apply: add the dependency and the alias in each app. In those containers `npm install` can fail; use
+  `--no-save --no-package-lock --legacy-peer-deps`. `libs/@foundation/tools/barrel-default.cjs [--fix]` finds default
+  imports of barrels that re-export names only. Shared libraries live in `libs/` (moved 2026-08-05).
+
+---
+
+## 4. Install procedure
+
+### Verify by md5, and install from a trusted source
+- Rule: before and after any install, compare the md5 of the live file with the md5 at `installed` (or the commit
+  you are installing). Install from git (`git archive` piped over ssh), not from the MEGA mirror.
+- Why: the MEGA mirror is not trusted for code, and an unknown live state means a hand edit or unfinished install.
+- Apply: the `rig-change` skill is the procedure (idempotent patch scripts, md5 parity, restart, commit).
+
+### rig-ship: one command to install a commit
+- Rule: install a change to `devtools-stacks/` with `rig/rig-ship <sha> [--from installed] [--dry-run] [--yes]`, run
+  inside WSL, not with a hand-written per-change script.
+- Why: the hand scripts cost 5-10 minutes each and broke twice; this one checks live md5 against the base, stages and
+  syntax-checks on the target host, backs up (`.bak-<date>-<sha8>`), writes via temp + mv, restarts each service once,
+  verifies, then moves `installed` (branch, origin, main checkout, CT 109's checkout).
+- Run it from a worktree, not the main checkout: it refuses (exit 2) when `rig/rig-ship` differs from HEAD or the checkout is
+  MEGA-synced; `--from-synced-tree` is the operator's override ("Operator tools run committed code", section 2). Same for
+  `rig/core-pin` and `rig/slot-test` (a tool you edited must be committed before you run it).
+- Apply: `--dry-run` first. The path table is `TARGET_LISTS` in the script; a file it does not know is refused, never
+  guessed (live-owned gateway state, baked-image stacks and per-host configs are refused with the procedure that owns
+  them). Units get a daemon-reload and are never enabled; the enable command is printed. Tests: `tests/test_rig_ship.py`.
+  A row this change adds for an existing repo file is a `create` (judged against the table at the base commit), not
+  drift. The same holds for a row that gains a target for a file the diff does not list (a host added to an EXACT row,
+  a unit added to `TARGET_LISTS` so the shared `rig-onfailure.conf` drop-in gains a `<unit>.d` copy): rig-ship compares the
+  base commit's table with the new one over every file of `<sha>` (one `git ls-tree`, no per-row scan) and plans each new
+  write target as `create` (or `already`), marked "new target of an unchanged file" - no installer is run for it
+  (2026-10-19: serv1 never got `filestore.py`, ~60 drop-ins were laid by hand). A batch with nothing for any host (docs, tests, rig-only) still moves `installed` and the checkouts, after
+  the ancestry check. A data file (.json/.yaml/.env/.conf) mapped into /usr/local/bin is refused; `providers-registry.json`
+  is repo-owned and lives in /etc/litellm. A changed service is only reported unless `--restart-units` is given (then
+  every active Type=simple one is restarted and named; never litellm.service). rig-ship writes to stdout only and no
+  child reads its stdin: `| tee log` is fine, never put it in a pipeline that feeds ssh.
+  Moved source (core design step 1d): a path under `core/` (the pinned copy of free-llm-core) is the same file as
+  the old `devtools-stacks/` path, through the one table `CORE_TO_OLD` in rig-ship. Its targets come from the old
+  path, its base blob is read from whichever place held it at the base, so a byte-equal move reads `already`, a move
+  with a change is a `write`, and deleting the old copy is a skip ("moved to ..."), not a refusal (a file really
+  deleted is still refused). Once `core.pin` exists rig-ship refuses (exit 2) when `<sha>:core` is not the tree it
+  pins (lines `commit <sha>` and `tree <sha>`); until then that check does nothing. When core/ files ship, the pinned
+  core commit is written to `/etc/litellm/CORE_PIN` on 104 and read back in VERIFY.
+  Refused before any host is read or written (dry runs too): a commit that does not contain `installed` (nor its `--from`
+  base) - a branch cut before a newer ship would put the older files back, so `git merge installed` into it first; a commit
+  with `core/` and no `core.pin` (a rollback removes both and passes); a `core.pin` whose commit is not in the core
+  checkout (`$CORE_PIN_REPO`, else `~/Domains/free-llm-core`), whose tree there is not the tree it names, or which is not
+  on that checkout's `origin/main`. `--allow-unmerged-core` waives the last test, and the whole core check when there is no
+  core checkout on the machine. Tests: `tests/test_core_pin_guards.py`. The rig's own base branch is `installed`
+  (`.freellm/branch`), so the merge gate judges a rig branch against the live line, not against the stale `main`; the gate
+  also refuses a branch whose `core.pin` names a tree other than the branch's `core/`.
+- Lock, journal, exit codes, parity and rollback (2026-10-19; `rig/rigship_journal.py` is the helper module beside rig-ship, tests
+  `tests/test_rig_ship_hardening.py`):
+  - **Lock and journal.** A ship that writes (not a dry run, not `--parity`, not `--rollback`) holds an flock on the operator machine
+    (`$RIG_SHIP_STATE_DIR`, else `~/.local/state/rig-ship/ship.lock`): a second ship exits 5 and names the holder. Every step goes to
+    `journal.jsonl` there (fsynced): `begin`, each phase, `host_begin` / `host_end` per host with the files it was about to write (and which
+    of them it creates, and the installer it runs), the dispatch timer's stop and start, `end` with the exit code. A `begin` with no `end`
+    while the lock is free is a dead ship (a kill, a WSL crash): the next ship prints `PREVIOUS SHIP DID NOT END`, deals with the dispatch
+    timer (see "A dead ship's timer" below) and closes the entry (`exit: interrupted`). A torn last line of the journal does not cost the
+    next entry. `--json` also gives the lock refusal (exit 5) and the recovery refusal (exit 4) a result line. SIGHUP and SIGTERM run the `finally` blocks, so a closed terminal still restarts the timer and ends the journal.
+  - **Exit codes** say how far a ship got: 0 shipped, verified, recorded; 1 written but VERIFY failed (or the hosts could not be read back),
+    `installed` not moved; 2 refused, nothing touched; 3 live drift, nothing touched; 4 usage, an unreadable host before any write, a declined
+    prompt; 5 another ship holds the lock; 6 failed while staging (no live file written; the dead-man timer could not be armed counts here);
+    7 a write, installer, daemon-reload or restart failed, hosts may be partly changed (a failed write's per-host rollback prints its result); 8 shipped and verified but a record step (branch, push, main
+    checkout, CT 109 checkout) failed or was refused. `--json` (with `--yes`) prints one JSON line per phase change (`plan`, `check`, `stage`,
+    `write`, `verify`, `record`: running / ok / failed / refused / drift) and a last `{"event": "result", "exit", "reached", "phases", "log"}`;
+    the human text is in `log`. After exit 8 the files are on the hosts: when `installed` did not move (a refused main checkout), put the
+    checkout right and run the same `rig/rig-ship <sha> --yes` again (every file reads `already`, the record step runs); when it moved and a
+    later step failed (push, main checkout, CT 109), finish that step by hand.
+  - **Record step.** It is refused (exit 2 before any host is written; exit 8 if it happens at the end) unless the main checkout's HEAD is
+    the old `installed` and detached - `git reset --mixed installed` there moves whatever branch is checked out - and the checkout has no
+    `index.lock`. Put it right with `git -C ~/Domains/free-llm checkout --detach installed`. "The main checkout" is the first entry of
+    `git worktree list`: ship from a worktree of the main repo. From a standalone clone that entry is the clone itself - the tree rig-ship
+    runs from - and the refusal says so (its note names the fix: `git -C <main repo> worktree add --detach .claude/worktrees/ship-<n> <sha>`).
+  - **Dead-man timer.** Before `rig-autodispatch.timer` on CT 109 is stopped for a ship that changes CT 109, rig-ship arms a transient
+    systemd timer there (`systemd-run --on-active=30min --unit=rig-ship-deadman-<sha8> systemctl start rig-autodispatch.timer`); a clean
+    finish starts the timer and stops the dead-man. A WSL crash mid-ship therefore leaves dispatch stopped for 30 minutes at most. One
+    ship's timeouts add up to about 57 minutes (writes 300 s a host, modelplan 600, rigcore 900, litellm-reload 300), so the dead-man is
+    armed again - cancelled and armed with a full window - before every host after the first and before litellm-reload; a re-arm that
+    fails is said so (a crash from there could leave dispatch stopped) and the ship goes on. If the dead-man cannot be armed at the start
+    the timer is not stopped and the ship stops (exit 6). To cancel by hand: `systemctl stop rig-ship-deadman-<sha8>.timer` on CT 109.
+  - **A dead ship's timer.** The next ship starts `rig-autodispatch.timer` only while the dead ship's dead-man is still `waiting`
+    (nothing has started dispatch since; the dead-man is cancelled after); if it has fired (it started dispatch) or is gone, the timer is
+    left alone - someone may have stopped it on purpose - and the dead-man is removed. A stop script of the dead ship still running on
+    CT 109 is waited for (up to 30 s) before the dead-man is read. If the timer must be started and will not (masked, CT 109 down), the
+    ship exits 4 and stays out of the way until `rig/rig-ship --close-stale` closes the dead entry by hand (takes the lock, touches no
+    host, `exit: abandoned`; the dead ship's files stay pending). Look at `systemctl status rig-autodispatch.timer` first.
+  - **`rig/rig-ship --parity [<ref>]`** (read-only, no lock): the md5 of every table target (files, installer-checked files, `CORE_PIN`)
+    on every host against the file in `<ref>` (default `installed`). It lists each target that differs or is MISSING and exits 3 when
+    there is any, 4 when a host could not be read, else 0. It does not cover the rigcore/modelplan releases or baked-image files (the
+    last line it prints says so). `rig-ship installed --from installed --dry-run` reads no host (empty diff) and proves nothing about parity.
+  - **After a failed ship** (VERIFY, write, record, or dead) every file it began to write is *pending*: the next ship also drift-checks
+    each of them against its base, whatever its own diff changes - so a sibling candidate cannot ship green and move `installed` over
+    unrecorded files. A pending file that is not the file at the base is `UNRECORDED FILES OF A FAILED SHIP` (exit 3). It stays pending
+    until a ship ends 0. Re-ship the failed commit (`rig/rig-ship <failed sha> --yes`: its files read `already`) or roll it back.
+  - **Rollback** of a failed ship (also a multi-commit one, a file it created, a table row it added; `git revert <tip>` covers none of that):
+    1. `rig/rig-ship --rollback [<failed sha>]` (default: the newest failed ship of the journal). It builds a commit whose tree is
+       `installed^{tree}` and whose parent is the failed sha (`git commit-tree`; no branch and no host is touched), prints its sha, and lists the
+       files the failed ship CREATED from the journal, one `rm -f -- <path>` line per host.
+    2. Remove those files by hand on the hosts: rig-ship never removes a live file.
+    3. `rig/rig-ship <rollback sha> --from <failed sha> --dry-run`, then `--yes`. The diff failed..rollback is the whole of the failed ship,
+       so every file it changed goes back (`classify` reads a file the failed ship never got to write as `already`). A file it created is a
+       deletion in that diff; rig-ship accepts it - and only once it is gone from every host the table maps it to (still there: refused with
+       the list) - when the journal names it as created by that ship, or, with NO journal, when the commit is a rollback (its tree equals
+       installed's, which is what `--rollback` builds) and installed never had the path. A file the failed ship created as a new target of an
+       unchanged file (a table row it added) is expected absent too, because the table of the rollback commit does not map it. The record
+       step then moves `installed` to the rollback commit, whose tree is the old `installed`.
+    4. **Shipping the feature again.** `installed` is now the rollback commit, which contains the failed ship, so rig-ship will ask the
+       feature branch for `git merge installed` - and that merge brings in the rollback's reverts: the feature is silently gone from the
+       branch. Right after the merge run `git revert --no-edit <rollback sha>` (`--rollback` prints both lines); the revert puts the feature
+       back on top of the merge, and the branch ships as an ordinary change.
+    A failed ship from before the journal existed has no created-files list in `--rollback`'s output (the commit still accepts the deletions
+    as above): compare `rig/rig-ship --parity` after the rollback.
+  - **Rollback date.** The write script prints `STAMP <yyyymmdd>` (the host's date naming its `.bak-<date>-<sha8>` backups) and a
+    rollback within the ship uses that date, not today's, so a write before midnight and its rollback after it restore the backups instead
+    of deleting live files; an existing file with no backup is left alone, and a rollback with no stamp is not attempted.
+
+### Switching the gateway to the pinned core (design step 1c)
+- Rule: the gateway half of the rig becomes a pinned, read-only copy of `free-llm-core` at `core/`, written only by
+  `rig/core-pin <core-ref>` (it rewrites `core/` and `core.pin` together and commits `core: pin <sha8>`). The switch is that
+  one commit, shipped once. That commit kept the old copies under `devtools-stacks/`, byte-equal, so nothing on any host
+  changed: rig-ship read every file `already`, and its only write was `/etc/litellm/CORE_PIN` on 104. Step 2 deleted the copies
+  (next subsection).
+- Why: a hand-kept port drifted (49 shared names, 48 different). With one pinned tree and three mechanical guards the core
+  cannot fall behind unseen: `tests/test_core_pin.py` (tree hash of `core/` against `core.pin`, plain Python, works in a
+  tar-loaded slot, skips with no `core.pin`), `tests/test_core_copy_parity.py` (no copy of a core file stands outside `core/`,
+  but the two checked helpers rigcore imports by name, and every core gateway file is on `rig/core-bound.txt`),
+  and the merge gate `rigcore.merge.policy.core_pin_gate` (a branch that changes `core/` without `core.pin`, or deletes
+  it, never merges; it applies wherever the base has a `core.pin`, so it names no project). rig-ship refuses (exit 2) a
+  commit whose `core/` is not the pinned tree.
+- Tools built for it: `rig/core-pin` (`--dry-run`, `--rehearse`, `--allow-unmerged`; tests in `tests/test_core_pin_tool.py`),
+  rig-ship's rows for `core/lib/{filestore,envfile,pkginstall,env,notify,...}.py` (they keep the targets of the rig copies
+  they equal and never run the rigcore installer), `core/litellm/modelplan/**` and `model-plan` (the planner installer is
+  staged from `core/litellm` when the commit has `core/`, from `devtools-stacks/litellm` otherwise; an installer whose files
+  only moved byte-equal is not run), and a skip with a reason for core files this rig never installs (`ollama-watchdog`, the
+  core's `model-audit`, its docs, tests, `install/`). `tests/test_rig_ship_core_switch.py` proves the dry run reads `already`
+  for all ~150 files and writes nothing.
+- Before you start (stop if any is false):
+  1. The core `main` holds the port, pushed to the mirror, and the core has what the rig still lacks there: `allowance-rename`
+     (core-bound, not in the port), the genericised `measured-rating.service`/`.timer` of the port differ from the rig's copies
+     (the dry run shows two `write` rows, daemon-reload only; converge them first, in either direction, and ship that), and
+     `lib/notify.py` still names `rig-notify` in three comments.
+  2. The `rigcore` gate is live: `rig-ship <prep sha>` of the commit that carries `core_pin_gate` (installer: CT 109), so the
+     rule binds the switch branch itself and every branch after it.
+  3. `rig/core-bound.txt` lists every gateway file (it now includes `allowance-rename`, `measured-rating.*`, `lib/env.py`,
+     `lib/notify.py`) and `tests/core-greps-ratchet.json` is current.
+- Procedure (in WSL, in a worktree of a branch cut from `installed`):
+  1. `rig/core-pin --rehearse <core-sha>`. It builds a dangling commit (`installed` + `core/` + `core.pin`; no branch, index or
+     file changes) and runs `rig-ship <it> --dry-run`. Expected: no `REFUSED`, no `DRIFT`, no `installer:` line, every row
+     `already live`, one `CORE_PIN ... write core commit <sha12>` row, `skip` lines for core docs. Anything else stops the switch.
+  2. `rig/core-pin <core-sha>` (a commit on core `main`; `--allow-unmerged` is for an integration branch only). Read it:
+     `git show --stat HEAD` shows `core/**` and `core.pin` only, and `git diff installed HEAD --stat -- devtools-stacks` is empty.
+  3. In a CT 109 slot: `tests/test_core_pin.py tests/test_core_copy_parity.py tests/test_rig_ship_core_switch.py
+     tests/test_rig_ship.py tests/test_core_greps.py tests/test_merge_gate_core_pin.py`. Then the full `rig/slot-test c1c --full`
+     once (`/root/suite.sh` is retired), and its "failures not in the baseline" list must be empty.
+  4. From the repo root: `git merge-base --is-ancestor installed HEAD` and `rig/core-pin --rehearse <core-sha>` immediately
+     before, then `rig/rig-ship <sha> --dry-run`, then `rig/rig-ship <sha> --yes`. Back up the live timer before any push
+     (see the design doc, section 7). It writes `/etc/litellm/CORE_PIN` (one line, the core
+     commit) and nothing else, reads it back (`CORE_PIN on 104: <sha12> OK`), and moves `installed`.
+- Verify: (a) the dry run of step 1 and of `rig/rig-ship <sha> --from <sha>^ --dry-run` after the ship are all `already`, with the
+  CORE_PIN row `already live`; (b) `ssh root@192.168.1.152 "pct exec 104 -- cat /etc/litellm/CORE_PIN"` equals the `commit` line
+  of `core.pin`; (c) rig-ops `deploy_parity` has every row `match` (nothing was written, so this is a regression check; since step 2
+  the rows name the `core/` files, and a `core.pin` row compares `/etc/litellm/CORE_PIN` with the `commit` line of `core.pin`);
+  (d) gateway liveliness 200 and the panel `/api/now` 200, which rig-ship's VERIFY already prints.
+- Retire `rig-carry-tools` (done in step 2, below, as a shrink, not a plain disable). It is `rig-carry-tools.timer` (+ `rig-carry-tools.service`,
+  oneshot, `/usr/local/bin/rig-carry-tools`) on serv1, enabled and active, hourly. It carries two things. TOOLS (the live 104
+  tool into the mirror's `devtools-stacks/litellm/<tool>`) is what `core/` replaces. FILES (`config.yaml providers.yaml
+  providers-registry.json health.json usage.json guard.json bench.json bench-big.json quality-index.json reliability.json
+  model-catalog.json`) are live records, not core files. Measured 2026-10-18: `guard.json` is read from the mirror by
+  `room-outcome-audit` and `canvas-lane-follow`, `config.yaml` by `rig-autodispatch`, `quality-index.json` by
+  `rigcore/review/independence.py` and the oh-telegram mount; `health.json` and `providers-state.json` have their own carrier
+  (`provider-request-carry`), `usage.json` too (`litellm-usage-push`), and `config.yaml providers.yaml guard.json bench*.json
+  quality-index.json reliability.json model-catalog.json` have none. `systemctl disable --now rig-carry-tools.timer` would freeze
+  those for four readers. So it shrinks: in the commit that deletes the old copies (step 2) `TOOLS` is empty in
+  `devtools-stacks/host-scripts/rig-carry-tools` (`RIG_CARRY_TOOLS` names one for a test) and `providers-registry.json` is out of
+  `FILES`; ship it to serv1 with rig-ship, run `ssh root@192.168.1.152 "systemctl start rig-carry-tools.service"` once and read the
+  journal. Disable the timer (`ssh root@192.168.1.152 "systemctl disable --now rig-carry-tools.timer"`; undo `enable --now`) only after
+  every record has a carrier of its own. Until the shrunk script is shipped, the old carrier still runs on serv1 and would write every
+  live tool into the mirror's `devtools-stacks/litellm/` again as untracked files: ship it before, or with, the commit that deletes the copies.
+  Task: `docs/TASKS/proposed/rig-host-2026-10-18-retiring-rig-carry-tools-would-freeze-the-live-records-the-mirror-serves.md`.
+- Rollback: before the ship, drop the branch (`rig/core-pin` only commits). After the ship the hosts differ only by
+  `/etc/litellm/CORE_PIN`: `git revert <switch sha>`, `rig/rig-ship <revert sha>` (every deleted `core/` file has its twin at
+  the old path, so the deletions are skips, not refusals), then remove the stale record by hand
+  (`ssh root@192.168.1.152 "pct exec 104 -- rm /etc/litellm/CORE_PIN"`). Nothing else was changed on any host, and the timer was
+  never touched, so nothing needs re-enabling.
+- Day to day afterwards: change gateway code in a worktree of `free-llm-core`, merge to core `main`, push to the mirror, then
+  `rig/core-pin origin/main` on a rig branch. Never edit `core/` by hand: the tests and the merge gate stop it. The rule and the steps
+  are under "The core/rig split" (section 3), "Changing a gateway file".
+
+### The rig stops carrying its own copies of core files (design step 2)
+- Rule: after the pin, the gateway files exist in this repo once, at `core/`. The 155 copies that `rig/core-bound.txt` listed under
+  `devtools-stacks/` are deleted (blob and mode of each were checked equal to its `core/` file before), and every reader of them reads the
+  `core/` path. The list now names `core/` paths. A change to a gateway file is made in `free-llm-core` and arrives by re-pinning.
+- Why: two copies drifted once (49 shared names, 48 different) and a copy that is edited and never reaches the core is lost at the next
+  pin. With one copy a stale gateway cannot be tested, shipped or read by an agent by accident.
+- What moved: the test suite (`conftest.GATEWAY_DIR` = `core/litellm`, `GATEWAY_LIB` = `core/lib`, `CORE_SYSTEMD`, `RIG_GATEWAY_DIR` for what the
+  rig keeps; `conftest.gateway_tree()` for a guard that scans the whole gateway, `gateway_file(name)` for a list of mixed names; a
+  test of a finished one-shot install script (`*_install*.py`, `*_patch.py`) still reads the history of the old path by sha, which is
+  right); `rig/mcp/hosts.toml` (the gateway rows name `core/` paths; a `core.pin` row with `repo_line = "commit"` compares
+  `/etc/litellm/CORE_PIN`); `devtools-stacks/rig-core/shared-copies.json` (the sources are `core/lib/filestore.py` and `core/lib/envfile.py`);
+  `oh-provision` (reads `$CORE_DIR`, default `core/` beside `devtools-stacks/`: envfile and filestore from `core/lib`, `provider_map.py`
+  from `core/litellm`, the core's units from `core/systemd` before the rig's own); the root `install.sh` and `setup.sh` (they install from
+  `core/` and from the rig's `devtools-stacks/litellm`); `rig/model-plan-live-diff`, `rig/modelplan-state-map` and the move tool's default
+  (`_movelib.py`: read the planner at `core/litellm`; a move itself is made in a core checkout with `--package-root` and `--source`);
+  `rig-carry-tools` (see its section above); the ratchets (`rig/core-bound.txt`, `core-greps-ratchet.json`, `persisted-writes-ratchet.json`,
+  `flow-builders-ratchet.json`; the scans of `test_single_writer`, `test_one_door_for_json_stores`, `test_policy_writers_take_turns`,
+  `test_no_private_addresses_in_working_code` and the other guards read `core/` as well as `devtools-stacks/`). Removed with the copies:
+  `tests/test_core_parity.py` and its allow-list, `rig/make-core.sh`, `rig/core-manifest.py`, `rig/split-inventory.py`.
+- Kept in both places, on purpose: `filestore.py` (`devtools-stacks/rig-core/rigcore/common/filestore.py`, imported as
+  `rigcore.common.filestore` all over the rigcore package) and `pkginstall.py` (`devtools-stacks/rig-core/pkginstall.py`, imported by the
+  rigcore installer beside itself). The rigcore release is laid from a git archive of `devtools-stacks/rig-core`, which has no `core/`.
+  They are checked copies: `tests/test_core_copy_parity.py` holds them byte-equal to `core/lib/`. rig-ship gives their `core/` and
+  rig-core paths the same targets, and the rigcore installer still runs for a change of the rig-core one only.
+- The record step removes what a commit deleted: `git reset --mixed` only moves HEAD and `git checkout installed -- <path>` cannot
+  restore a path that is not in `installed`, so without this the 155 copies would have stayed on disk as untracked files in
+  `~/Domains/free-llm` and, through MEGA, in `/mnt/mega/free-llm` (rig-mirror-drift alarms, rooms reading stale code, an installer
+  laying a stale copy after `core/`). rig-ship now removes each path the shipped commit deleted, in the main checkout
+  (`refresh_checkout_files`) and in CT 109's checkout (`REMOVE_DELETED_SH` in the bundle script), when its bytes are still the old blob
+  (line endings aside), and prints `removed ... (deleted in the commit)`; a file someone edited is kept and listed. Tests:
+  `tests/test_rig_ship.py` (real repositories). A copy left behind by an older ship is removed by hand: `git status` lists it as untracked.
+- Installers: root `install.sh`, `setup.sh` and `oh-provision` lay the core's files first and the rig's own after, and never a rig file
+  that has the name of a core file (a stale copy cannot win). `install.sh` lays `core/lib/*.py`, `provider_map.py` and `gateway_store.py`
+  into `$PREFIX/lib/free-llm` (what model-probe, model-prune, model-watch, ... import by name) and the planner through
+  `core/litellm/modelplan-install` (release named after the pinned core commit). Tests: `tests/test_install_never_prefers_a_stale_copy_of_a_core_file.py`.
+- rig-ship on this commit: every deleted copy is a skip (`moved to core/...`: its twin is at the commit), never a delete on a host and
+  never a refusal; no installer runs for them. What it does write is only what was edited and is installed: `oh-provision` and `rig-autodispatch` (109) and
+  `rig-carry-tools` (serv1). `rig-core/_movelib.py` and `rig-core/shared-copies.json` are in no rigcore release, so rig-ship skips them
+  (a change to either used to run the rigcore installer, which swaps a release and restarts review-server and oh-telegram).
+- The carried registry: `litellm-usage-push` copies the gateway's installed `providers-registry.json` into the mirror's
+  `devtools-stacks/litellm/`, where the panel reads it (`review-server`, `rigcore/panel/now.py`); that file is a record now, ignored by git
+  (`.gitignore`), and the tracked registry is `core/litellm/providers-registry.json`. A fresh checkout without the carried copy falls
+  back to `docs/providers-registry.json` (still equal to the core's; `tests/test_registry_has_one_installed_copy.py`).
+- Rollback: `git revert` the step 2 commit puts the copies back (they equal `core/`), then `rig/rig-ship <revert sha>`: every restored file
+  has its twin, so it reads `already`. Restore the old `rig-carry-tools` on serv1 by shipping the revert.
+
+### rigcore installer
+- Rule: install the `rigcore` package with `devtools-stacks/rig-core/install --ref <sha> --source-dir|--source-tar`
+  (runs on 109 as root); `--rollback` undoes it.
+- Why: it is idempotent and refuses to overwrite a live file whose md5 differs from the installed release's record,
+  and it keeps release directories so rollback is one command.
+- Apply: use `--dry-run` first. Install several consecutive commits together once per batch, then run the live
+  checks once.
+
+### A working room is told its budget (`nudges.nudge_budget`)
+- Rule: the bridge sends a running work room one fixed-wording message at 50, 75 and 90 percent of the larger of its steps/`max_iterations`
+  and its chain's calls/call ceiling (`common.budget`, setting `BUDGET_RUNGS`, `off` disables): numbers, "wrap up", run the DONE WHEN calls, report.
+- Why: room 902c23b8 ran 300 steps and died at the cap with no source change; nothing in its context carried a number. A hook cannot do it
+  (a pre-tool hook's output is dropped, a post-tool hook cannot rewrite an observation), and a line on every observation would cost tokens
+  on every call. A user message through `room.inject` lands at the end of the history, so the cached prefix is untouched.
+- Apply: steps are the room's own action events counted by the bridge, the limit is read once from the canvas; a rung that could not
+  speak (inject cool-down) is retried next cycle. Rooms say "the rig saves your files": the room cannot commit.
+
+### A reviewer is paced like a room; a step-limit end is a void round
+- Rule: a running reviewer gets the same budget rungs as a work room (`supervise.reviewpace` -> `nudges.nudge_budget(role=reviewer)`, the same
+  `BUDGET_RUNGS`) with reviewer wording: "N of M steps used, K left. Submit your verdict now with what you have ... Run no more tests." The same
+  test call made `REPEAT_TEST_AT` (3) times since the last change to the tree gets the existing loop advice (`supervise.testloop`,
+  `common.testruns`), for rooms and reviewers. A reviewer that ends on `MaxIterationsReached` with no verdict is a void round
+  (`void_why: max_steps` in the round history, `review_rounds` does not move), is NOT sent the "your verdict was text" nudge (that woke 180df90e
+  for 39 more steps), and its last test run goes into the next reviewer's brief (`review.spent`, kept on the task record as
+  `review_carried_test`, used only while the head is the same).
+- Why: reviewer 180df90e (kontrl-api-40, 2026-10-18) used 80 of 80 steps on 97 terminal calls and 22 `run_tests` (13 for one filter, nothing
+  changed between), called a tool that does not exist, never submitted; the task waited for a second reviewer that started from zero.
+- Apply: a reviewer has no binding, so what was said to it is kept on its own goal record (`budget_*`, `testloop_told`, `pace_ts`). The pass
+  speaks only to a `running` reviewer: a message with `run` would resume a stopped one. Text a model reads is in the model catalogue
+  (`budget_hint_reviewer`, `loop_tail_reviewer`, `review_prior_test`); text a person reads is in en/uk (`nudge.reviewer_budget_told`,
+  `nudge.tests_repeated`, `review.reviewer.max_steps*`). Deploy = rigcore install only (loop, review, supervise, common modules).
+
+### Baked-image stacks need a rebuild
+- Rule: a stack whose code is `COPY`'d into its image (serverkit-mcp, conversation-mcp, websearch-mcp, snippet-mcp)
+  is not updated by copying the file and `docker compose restart`. Rebuild with `docker compose up -d --build`
+  and verify with `docker exec <container> md5sum /app/<file>`.
+- Why: on 2026-10-11 serverkit-mcp was "installed" by file copy; the container kept the old `server.py`, two
+  features stayed dead for a day, and a matching host md5 proved nothing.
+- Apply: read the compose file first (bind mount or COPY). `devtools-stacks/host-scripts/baked-files` classifies
+  and rebuilds, `stack-update.sh` runs it, and `deploy_parity` has container rows. Per the closing note of the done
+  task, that change was "install pending" on 2026-10-12; whether it is installed is unverified.
+
+### Client tools are versioned by name
+- Rule: when a canvas client tool's parameter schema changes in `bridge.py`, bump the version in its name
+  (`ask_user_v1` to `ask_user_v2`) and keep the reader accepting the old name while old conversations live
+  (`ASK_TOOL` for what is registered, `ASK_TOOL_NAMES` for what is parsed).
+- Why: the canvas registers tools globally by name; a changed schema under the same name answers every new
+  conversation with a 422, so no reviewers get created and the symptom reads as a review problem.
+
+### Gateway files on LXC 104 have one writer each and one lock order
+- Rule: `config.yaml`, `providers.yaml` and the quarantine go through `gateway_store` (`update_config`, `update_policy` / `write_policy`,
+  `update_yaml`, `restore_config`): each takes the plan lock (`/run/model-plan.lock`), reads the file again once the lock is ours, and
+  installs atomically. The JSON stores (`guard.json`, `quota-state.json`, `usage.json` ...) go through `update_json` (read-modify-write, the
+  store's own `<file>.lock`) or `write_json` (a whole replacement by the store's only owner). Lock order everywhere: plan lock first, a
+  store's lock second, never the reverse; a callback given to `update_json` / `plan_limits.update` must not call a function that takes the
+  plan lock. The plan lock is re-entrant inside one thread; another thread of the same process waits for it.
+- Why: `rig-model-2026-10-03-five-policy-writers-share-no-lock`. A run that read a file, probed for minutes and wrote its copy back whole
+  erased the other writers' changes (`model-prune` did this to `quarantine.yaml`, non-atomically and unlocked, until 2026-10-18).
+- Proof: `tests/test_policy_writers_take_turns.py` (N threads and N processes writing one file all land; the lock-order scan),
+  `tests/test_single_writer.py` and `tests/test_one_door_for_json_stores.py` (no hand-written write). New writer of a gateway file: use the
+  door, never `open(..., "w")`; a long run that edits what it read earlier uses `update_policy` / `update_yaml` / `update_json`, whose callback
+  sees the file as it is now. Open: a script that reads a store with `read_json` and later writes it with `write_json` is safe only while it
+  is the store's one owner and runs one at a time (own lock); a second writer of such a store must move to `update_json` first.
+
+---
+
+## 5. Rooms and agents
+
+### Room-state checks include the rooms' own errors
+- Rule: every room-status answer includes the canvas `AgentErrorEvent`s grouped by message (from
+  `/root/.openhands-canvas/agent-canvas/conversations/*/events` on CT 109), with counts, affected rooms and the
+  "Available: [...]" tool list of any "Tool 'X' not found" error.
+- Why: on 2026-10-14 a clean-round room ran on the canvas default profile with no ServerKit tools and burned
+  22.7M prompt tokens unable to run a test; the panel showed only "the review asked for changes".
+- Apply: a worker room without `run_*` tools is a rig defect, not a model mistake.
+- Tool: `room-outcome-audit --room-errors <full cid>...` prints exactly that grouping (read-only, by event kind, tool and
+  message prefix, with the panel's `fail_kind`); the audit also keeps it on a task's mark (`errors`). The canvas
+  ignores `kind__eq` on `events/search`, so a reader pages the whole log and filters the kinds itself.
+
+### A settings-built room's tools are trimmed by data, from measured calls
+- Rule: the tools a room built from the settings (`rigcore.dispatch.TOOL_PROFILES`, picked by `pick_profile`) is shown are
+  `TOOL_PROFILES` minus the `rooms.<profile>` entry of `/etc/openhands/worker-tool-profiles.json` (`drop_tools`, `drop_mcp`,
+  and a `serverkit` allow-list sent as `?tools=` to serverkit-mcp). The file is read on every room start: copy the repo's
+  `devtools-stacks/etc-openhands/worker-tool-profiles.json` to 109 (md5 equal), no restart. The code reading it
+  (`room_profile`) ships with `rig-core/install --ref`; without an entry nothing changes. The worker keys (`profiles`,
+  `roles`) still need `canvas-worker-profiles` after an edit.
+- Why: 86 retained canvas conversations (58,050 events, 2026-09-24 .. 2026-10-18) called `workflow`, websearch_*,
+  context7_* and conversation_* 0 times and browser_* 4 times; a `full` room carried 68-69 schemas (~79k characters,
+  ~19k tokens) on every call and used 7 of 36 ServerKit tools.
+- Apply: re-measure before adding a tool back or dropping another (the counts are `ActionEvent.tool_name` per
+  conversation, offered tools from the `SystemPromptEvent`). Never drop `terminal`, `file_editor`, a runner a task
+  `check:` maps to (`checkplan.plan_check`); the migration and app tools may sit behind the proxy below.
+
+### Rare ServerKit tools sit behind find_tool/call_tool; a room asks for a tool set with need_tools_v1
+- Rule (the proxy): a `rooms.<profile>` entry has `serverkit` (the long list, what an older rig-core or serverkit-mcp keeps using) and
+  `proxy_serverkit` (the short list). rig-core gives a room the short list, `?tools=<short>&proxy=1`, only when the live serverkit-mcp lists
+  `find_tool` for that URL (`dispatch.serverkit_proxy_listed`: one `tools/list`, 3 s timeout, cached 2 min; no answer, an old image or
+  nonsense all mean "no proxy"), else the long list - so no install order strands a room without `list_apps`, `compose_*`, `start_app`,
+  `run_php`, the migration tools. With the proxy the server adds `find_tool(query)` (the hidden tools matching the words, with their
+  schemas; no words: every hidden name, one line each) and `call_tool(name, args)` (args checked against the real schema, a mistake comes
+  back as one sentence naming the argument; the call then goes through the same library guard, under the real tool's name, as a direct one).
+  A tool a task `check:` maps to is in both lists. Delete `proxy_serverkit` to list the long list always.
+  `canvas-worker-profiles` can pass a worker profile's own `proxy` key on (none set: a worker's 8-13 tools cost less than the pair).
+- Rule (need_tools): `need_tools.sets` in `worker-tool-profiles.json` maps a set name, PER OFFERING PROFILE (the canvas profile the asking
+  room runs on), to the profile its heir runs on; a room gets the client tool `need_tools_v1(set, why)` when some set has an entry for its
+  profile, and not when it is the heir of a room that already used the upgrade. `rigcore.supervise.needtools` reads the call and hands the
+  task over (`handover._hand_over`, `agent_profile=`): one branch, same task, the heir's first message says what was asked and why, the card
+  notes it. At most one upgrade per task (`tools_upgrade` on the heir's record, carried, and `heir_profile` keeps the profile); an unknown
+  set, a second ask and a set the room has get one sentence back and no room; a canvas that cannot say which profile the room runs on is
+  asked again next pass. The schema is static: a changed schema is `need_tools_v2` (client tools are registered by name).
+- Rule (a library room never leaves the lib guard): `lib` and `lib-site` (worker-lib plus the browser) carry `profile=lib` on their
+  serverkit-mcp URL (`guard: lib` in the profile row, written by `canvas-worker-profiles`): no e2e or suite of a consumer. A library task's
+  upgrade targets only profiles whose guard is `lib`; the pass refuses any other, and `heir_profile` returns the library profile for a record
+  that names an unguarded one (`default` and `worker-site` run e2e on a consumer's canonical checkout and have remove_app/host_reclaim).
+- Why: the SDK cannot add tools to a live conversation, and a hidden tool is only useful if its schema can be had when it is wanted.
+  A client tool answers only "dispatched to client", so the proxy had to be an MCP tool and the room-level ask a client tool.
+- Apply, in this order (each step is safe on its own; the order only decides when the saving starts): (1) serverkit-mcp rebuilt
+  (`baked-files sync`; `docker exec serverkit-mcp md5sum /app/server.py`); (2) worker-tool-profiles.json to 109 (md5, read per room start;
+  an old rig-core reads `serverkit` only, the long list); (3) `canvas-worker-profiles` (writes `worker-lib-site` and the `serverkit-lib-site`
+  MCP entry with `profile=lib`; idempotent - before (4), or a `need_tools` target the canvas does not offer is answered "cannot start a
+  room"); (4) `rig-core/install --ref` (dispatch, needtools, supervise.needtools, loop, handover, i18n; restarts oh-telegram); (5) `rig-ship`
+  for `skill-on-tool.py` (a hook, read on each call) and `room-tool-block`. No canvas restart: no `rig-tools` patch changed; new rooms see the
+  lists at once. Measure with `room-tool-block` (per room kind: tool block chars, calls, failed calls and rate, the proxy pair's own calls;
+  `--listing URL` for what an MCP URL lists): compare the first `full` rooms after the install with the baseline in the task file.
+
+### The hygiene gate warns about big source files
+- Rule: a branch that adds a source file, or makes one longer, past `hygiene.big_file_lines` (default 600, panel setting,
+  0 = off) gets an advisory `big_file` finding naming the file and its line count: it reaches the review bundle, the card
+  and the Telegram footer, and never blocks a merge. Generated and vendored paths and the project's `.freellm/readignore`
+  are skipped.
+- Why: three pie-js rooms read a 3,058-line file whole and finished empty (2026-09-29).
+
+### A room can outlive its tree
+- Rule: when a canonical project tree has staged changes, look for a running room whose `working_dir` is missing.
+- Why: a merge or goal-watch retire removed the worktree but left the conversation running; resumed, every hook
+  failed "Hook command not found" (counted as not blocked), the agent ran `git checkout` in the canonical tree,
+  and `git-guard` (which refuses only at `reference-transaction`) let files and index switch. It looks like MEGA
+  or crash damage but every staged blob equals a stale `mirror/task/...` ref.
+- Apply: save the staged diff as a patch before restoring the staged paths to HEAD. The fix lives on branch
+  `fix/room-escape`, installed 2026-10-14 (`installed` = cbbc7296 at that time).
+
+### A remover asks the room's live status, and says every removal of a tree a conversation still references
+- Rule: no remover deletes the worktree of a room the canvas says is running, or paused while its heir is pending, and
+  an answer with no status is not "gone" (only a 404 is). A remover that JUDGES a room gone or idle (`rig-worktree-gc`,
+  `room-superseded-close`'s three passes, `sk-worktree gc` through its roster, the panel's `abandon` for a rig timer) reads the
+  status NOW, right before the removal, never a timestamp or the list it began with. A remover that acts on a decision
+  (merge teardown, empty-branch drop, handover release, the panel's release and leak sweep) stops the room first and KEEPS the
+  tree when the canvas does not confirm the stop. Every removal of a tree whose conversation the canvas still knows is one
+  line, `tree-removal: <remover> room <cid8> (<status>) - <path> - <why>` (journal of the remover, bridge log, or the panel's
+  `actions.log`): `grep tree-removal` answers "who took this tree".
+- Why: room d6eb44ce (2026-10-14, `Stale file handle`): the auto-merge's teardown removed its tree at 04:16:22 (merge ledger
+  `merges.jsonl`) and the room, in `error`, was woken again at 04:19:01; no scheduled remover touched it (`rig-worktree-gc` kept
+  it "room is error" at 04:01 and listed it next at 12:05, `room-superseded-close` closed 0 rooms, `rig-stale-holds` only
+  reports). The resume path was closed the same day (`room_may_run`); this closes the removers.
+- Apply: the predicate is `rigcore.common.treekeep` (`keep_why`, `pending_heir`, `removal_line`); `rig-worktree-gc` keeps its own
+  copy of the status rule (a host script that must run before the rigcore installer). `sk-worktree-rooms` writes the roster
+  from EVERY page of the canvas list and refuses to write a cut-short one (it read one page of 100 before). `rig-stale-holds`
+  and `rig-apphost-gc` have no door to a room tree (tests pin it: a slot that links a room's tree loses the link, never the tree).
+  A new remover adds a case to `tests/test_a_room_keeps_its_worktree_while_it_runs_2026_10_19.py` with a running room's tree.
+
+### Stale rooms are ended by `room-superseded-close`, dry run first
+- Rule: the hourly `room-superseded-close` ends (panel `abandon`, branch kept) a paused, idle, errored or unmerged-finished
+  room silent over `STALE_SWEEP_HOURS` (24) when its task is merged or in `done/`, a newer attempt replaced it (the
+  panel's recommended attempt stays), or it is a reviewer of a room that is over. Never: a room a person stopped by
+  hand, one the panel says is the owner's turn, the recommended attempt, a room whose tree holds uncommitted work, a room the
+  canvas says is running now or paused while its heir is pending (listed as `kept`; see the previous section).
+- Why: 2026-10-18 nine rooms sat paused for days on merged or superseded tasks and the panel counted them as work.
+- Apply: `STALE_SWEEP_DRY_RUN` defaults to 1 (the pass only lists "would end"); read it with
+  `journalctl -u room-superseded-close`, then set `STALE_SWEEP_DRY_RUN=0` in `/etc/rig.conf`.
+
+### Every pause the rig makes records who and why; a pause with no reason is resumed once
+- Rule: a pause the rig makes (goal-watch reaping a hung reviewer, `room.stop_conversation`, a hand-over, the stuck, commit and
+  stall guards, the next-task hand-off, Telegram /pause) calls `records.pause_and_note(cid, by, why)` or `records.note_pause`, which
+  writes `paused_by {at, by, why}` on the goal record (`records.mark_pause`) and one `pause:` journal line. The panel card of a
+  paused room says why (`pause_why`, `places.pause_why`: that record, the operator stop, ceiling cut, hand-over, park, stall
+  give-up, supersede, merged), or "paused with no recorded reason". A paused room nothing explains and with no successor (no
+  newer attempt, no newer reviewer, a reviewer's room still there) is handled by the last pass of `room-superseded-close`
+  (`rigcore.unexplained`): silent 15 min -> resumed once through the panel (a start: lanes, places and a person's stop all
+  apply; one info notice "resumed a room paused by an unknown caller"); paused again within an hour -> left paused, one warn
+  notice, no loop; still unexplained after 24 h -> ended (branch kept, card note, notice). Reviewers of a handed-over room and
+  reviewers replaced by a newer one are ended by the stale sweep's `reviewer` rule.
+- Why: 2026-09-30 room cef83df6 stood paused 1.5 h and blocked its project; 2026-10-19 six of twelve paused rooms on CT 109 were
+  reviewers goal-watch had paused as hung (its journal line: "hung reviewer, tidying it away") and left, 14-74 h, with no record.
+- Apply: a new pause site calls `records.pause_and_note` / `records.note_pause`, never a bare `/pause` post that leaves the room.
+  `PAUSE_SWEEP_DRY_RUN` defaults to 1 (the pass only lists "would handle"); read `journalctl -u room-superseded-close`, then set
+  `PAUSE_SWEEP_DRY_RUN=0` in `/etc/rig.conf`. A pause a person makes in the canvas page is unrecorded and is resumed too (after 15 min,
+  once); pause from Telegram or the panel instead. Tests: `tests/test_a_room_paused_with_no_recorded_reason_2026_10_19.py`.
+
+### Rejected rooms are decided by evidence after two, not counted to six
+- Rule: after `rooms.decide_after` (2) rooms of a task whose own review rejected them, `rigcore.common.attempts` reads them together: the same
+  finding again and no room above its own lane yet - one escalation to `strong` with those findings in the brief; findings over 4+ files - the
+  existing splitter cuts the task, only a whole task the splitter can cut (`parked.cut_state`: not a stage, not `run_whole`, not already split, no `carried_from:`, no stage-0 check); the same finding after the strong lane, or three failed rooms -
+  park with the repeating findings and the lanes tried (the plain count of rooms, `max(3, decide_after+1)`, stays as the backstop). An heir's carried verdict, findings and lanes are its predecessor's: only its own review counts, a ladder park lifts when a room's own review is ok after it, and the lane ladder is not carried either: an heir starts with an empty `model_ladder`/`model_failures`/`ladder_state` and decides on its own rejections; the chain's are kept as `ladder_history` (shown, never added; read only so a lane or a model that already failed the task is not taken again; a record made before this change is read the same way, no migration). A new room is never opened on the failed room's lane with nothing new.
+  Only rooms that worked count (not a reviewer, a duplicate, or a heir the rig removed before it ran: `editsig.unnote_room`).
+  The escalation lane is `strong`, the ladder's own second rung: its chain may end in the flat-rate subscription purse (`opencode-go`,
+  `free: strong_last` in providers.yaml), so an escalated room can draw steps from it as the last link - the same as any rejected round already did.
+- Why: a room is ~68 M tokens; pie-js-32-s2 and pie-js-42 burned 6-8 rooms and the owner got "edit the task file".
+- Apply: `parked.attempt_decision(rows, project, task)` is the one reading (dispatcher, admission, review-server's lane pick, `lanes.end_ladder`).
+
+### A stale branch gets the base merged in (`rigcore.gate.refresh`)
+
+- Rule: a red task check that died loading a file OUTSIDE the task's FILES, which the base head has since repaired (the blob differs), makes
+  the rig merge the base head into the task branch in the room's own tree (no rebase), then measure the check once more. Only a clean
+  merge (`git merge-tree` first, an aborted merge never left half-done); a conflict is a card note and a `base` item in the next fix round's
+  brief naming the files. Never into a room that is running or has a rig step on its record; it waits and is asked again after 5 min.
+  The same step runs before a red-gate fix round and a resume when the branch is more than `BASE_REFRESH_BEHIND` (default 25) commits
+  behind. The verdict is on the record as `base_refresh`; one attempt per (base head, branch head).
+- A base that still holds the defect is not this: `gate.basered` parks the task for the owner.
+- The same holds for the FULL SUITE run (`gate.tests.gate_run`; measured on room a1fa90f1, kontrl-api-41: 27 `MassAssignmentException` failures in
+  eight tariff test files the room never touched, which the base repaired in 4372920 after the branch was cut). When a red run's failing tests are
+  all in files the branch did not change, the base at its current head has none of them (green, or red on other tests) and the base holds commits
+  the branch lacks (`refresh.stale_run`), the base is merged in as above and the whole run is measured once more on the new head (one pass: a red
+  that survives the merge is the room's). While the merge cannot land (room working, tree with edits, conflict) the run is recorded as NOT
+  measured, never red: `test_green` is dropped, `test_line` carries no `N failed` (the "more red tests" reset reads it), `test_base_broken` is set
+  (fix-round refund, no ladder rejection), the `done` is not refused, no red-gate round is sent for those tests, and the bridge does not tell the
+  room "red". The merge stays closed (no measured run). The verdict is `test_stale_base`, cached per (branch head, base head); a waiting merge is
+  asked again after 5 min by the next `gate_run`, a conflict goes to the room as a `base` item. The reader is `result.all_failing_ids` (no
+  `FAILURES_CAP`: a Pest log prints each failure two or three times, so 27 failures are 62 lines). Deploy = the `rigcore` install only (gate/refresh, gate/tests,
+  actions/result, common/cause, i18n en+uk), see "rigcore installer".
+
+### A mergeable task always has a next actor: auto-merge merges it, or the owner is asked once, with the reason
+- Rule: on an auto-merge project the auto-merge pass never schedules a head it will not merge. When it will not act (the project's
+  breaker is tripped, the optional daily cap `AUTOMERGE_DAILY_CAP` is set and used, the due-time run refused it, git refused the merge, the
+  owner pressed "stop") it writes
+  `automerge_blocked` on the goal record (`rigcore.merge.policy.automerge_hold`: key = head + gate, `kind`, `why`), which
+  `cause.gate_of` turns into the owner's merge card carrying the reason, and it asks the plain merge question once per head
+  (`merge_asked_key`). `capped` and `breaker` are re-read every pass and clear themselves when the cap lifts or the breaker is reset;
+  `stopped` and `refused` are sticky for that head until the head or the gate moves. The Telegram note is said when the hold is new,
+  never while it stands (a `breaker` hold has none: the breaker said its one notice).
+- Why: pie-js-43 (2026-10-18) was green, approved and mergeable on a project already at 3 of 3 merges. The pass scheduled it, the due-time
+  run found the cap, cleared the schedule and re-posted the merge card, and the next pass scheduled it again: two cards every ~34 min for
+  12 h, no merge, and the inbox called it the rig's (`mergeable`, next actor `rig`) while the dispatcher said "waits for the owner".
+- Apply: a task that sits in the inbox's `rig` list as `mergeable` for more than `AUTOMERGE_DELAY_MINUTES` plus a few minutes is a
+  bug, not a wait: read `automerge_at`, `automerge_key`, `automerge_blocked` on its goal record and the `held=` count of the
+  `auto-merge: pass` log line. Daily counts: `run-snapshots/automerge-daily.json` (Europe/Kyiv day; kept for display).
+
+### Auto-merge stops on a consequence, not on a count (the breaker, `rigcore.merge.breaker`)
+- Rule: there is no daily limit on automatic merges (`AUTOMERGE_DAILY_CAP` defaults to 0 = off; a positive number is still honoured per
+  project and Kyiv day). What stops auto-merge is the PROJECT's breaker. After an automatic merge lands, the base is measured
+  (`onbase.failures_on_base` at the base's head now: one full suite in the canonical checkout the merge fast-forwarded, the failing-test
+  identities the gate uses for "red only where the base is red") and compared with the base's failures at the head the merge was made on
+  (`base_before` on the merge's ledger line, read from `base-failures.json`; unknown means green, unless the gate itself accepted a
+  red-only-where-the-base-is-red run, then no verdict). A test failing more times than before, or a suite that no longer loads, trips
+  the breaker; so does the owner reverting an automatic merge from its card. A red the merge did not add never trips it.
+- What a trip does: auto-merge in that project stops; every mergeable task of it becomes the owner's merge card with the reason
+  (`automerge_hold` kind `breaker`, picked up by `cause.gate_of`, within one pass); ONE notice names the merge (task, sha) and the new
+  failures. Until the merge is measured the next automatic merge into the project waits (a suite run), so the first bad merge is the last.
+- Reset: only the owner (`POST /api/dash/project` action `automerge_reset`, rig-ops `automerge_reset(project)`), or the base measured green on
+  a later head (rechecked every 10 min). State: `run-snapshots/automerge-breaker.json` (`watch`: merges not yet judged, `tripped`: per project).
+- Why: a count slows a good merge as much as a bad one (components/pie-js hit 3 at 01:30 on 2026-10-18 and merged nothing for the rest of the
+  day) and does not stop the first bad merge. Every automatic merge already passes a green run, the review, the diff caps and a head check;
+  what is left to watch is what it did to the base (owner decision, 2026-10-18).
+- Apply: the base being unmeasurable (ServerKit down, a checkout that does not hold the merge, a report that names no failing test) trips
+  nothing; the watch is dropped after 90 min (`BREAKER_SETTLE_MAX_S`) with a log line `breaker: ... no verdict`. Read a project's state in
+  `automerge-breaker.json` and `docker logs oh-telegram | grep breaker:`. A merge made by hand is never watched.
+
+### Read the branch, never the status
+- Rule: a room's `finished` status, or a `branch` tag, does not prove work happened.
+- Why: specified tasks once produced zero commits across repeated runs while reporting `finished` mid-thought
+  (a missing `max_iterations` made the canvas apply its own default of ten; a second "first, do X" instruction
+  from the operator was read as the job).
+- Apply: `git rev-list --count <base>..<branch>` plus `git status --porcelain` in the worktree is the real test.
+  A brief gives one instruction, not two.
+
+### "Merged" is what git says; the record's flag is a cache (`common.mergetruth`, `merge.seen`)
+- Rule: a room is merged when its branch tip or a head its record measured is in the project's base (a merge made by the rig, by a
+  person or by an operator integration branch), when the base holds its work under other ids (cherry-pick, rebase merge, squash:
+  `git cherry` and patch ids), or when the base carries a task-close commit made after the room began that names the room.
+  `mergetruth.merged_in_git` is that rule, `merged_cached` keeps the answer per head (a yes for good, a no for 2 minutes), `is_merged(row)`
+  and `tags_merged(tags)` read `merged` (the merge step's own flag, the fast path: it also covers a fast-forward, which git's probe does
+  not see) or `merged_git`. Never test `row.get("merged")` in new code.
+- Writer: goal-watch calls `rigcore.merge.seen.note_git_merge` for every unmerged room each pass (a no is remembered on the record for
+  30 minutes per set of heads) and writes `merged_git` + `merged_via: "git:<branch|head|same|task>"`, mirrored to the tags
+  `mergedgit`/`mergedvia`; `merge-crosscheck --apply` writes the same at night. The merge step's `merged` is never overwritten.
+- Readers on it: panel room rows (`merged`, `merged_via`), the dispatcher's room rows (`places.room_row`, `dash_tables`),
+  `parked.ready_unmerged`/`awaiting_fix_round`/`auto_round_coming`, `admission.task_done_refusal`, goal-watch, `model-outcomes`
+  (in memory per run: it asks git itself, so a model is rated by what its rooms achieved). Still on the flag, to move one at a time:
+  `docs/TASKS/proposed/rig-records-2026-10-13-readers-of-merged-move-to-the-git-truth.md`.
+- Measured 2026-10-18 (CT 109, 102 goal records of 21 days): flag and git agreed on 99; git alone said merged for 3; the flag alone for
+  none. Of 86 panel rows 2 read unmerged for a merged room. Fast-forward hand merges are not seen (a branch tip on the base's
+  first-parent chain is indistinguishable from a branch reset to the base); no such case in the sample.
+
+### An heir room carries its task; a merge without a task is an error (`rigcore.roomtask`, 2026-10-19)
+- Rule: a room made from another room (an heir, a fix-round child, a reviewer, a resolver) works the task of the room it continues. The task is
+  read along the lineage (`roomtask.of_room`: the record's `task`, else the nearest of `inherit_of`/`task_of`/`review_of`/`conflict_of` that has
+  one; the canvas tag is the last resort), and the heir's record carries it (`_hand_over`). A merge of a task room (branch `task/...`) that no record
+  and no tag names a task for is REFUSED, by name (state `no task`, `roomtask.NO_TASK`; the room and the branch in the text, on `git_finish_branch` and
+  `apply_conflict_patch` alike); it is never done with an empty task, and the ledger line (`merges.jsonl`) carries the resolved task slug.
+- Why: pie-js-40, 2026-10-18: the heir 6a396b94 had `task_of`/`inherit_of` and no `task`; its auto-merge (e3344c3) had `"task": ""`, the task
+  file was never moved to `done/`, the dispatcher kept opening rooms and two more were spent on a merged task.
+- Apply: when a merge is refused this way, write `task: <slug>` into the room's goal record (or its ancestor's) and press merge again. To
+  sweep what an older merge left behind: `merge-crosscheck --leftovers` on CT 109 (read-only) lists merged rooms whose task file is still open on
+  the base, and merged task rooms that name no task; a listed task is a candidate (a file rewritten on purpose after the merge is open rightly).
+
+### The author of a review round is who served the turns since the last round
+- Rule: `review_rounds_history[].author_model` is the served model with most successful calls of the room's key since the previous
+  round landed (`independence.author_served`; all calls for a first round), and the round row carries `author_shares`. The reviewer
+  must differ from every model with at least a quarter of those turns. Measured 2026-10-18: every live pick said "per lane head":
+  `goal-watch.py` and the bridge run in the oh-telegram container, which holds no management key (its key is refused `/spend/logs`).
+  The container now asks the panel, `GET /api/room-served?cid=` (rows derived from the room record, read-only).
+- First-round verdicts per author route: the first landed round of each task is filed on its record (`first_round_review`) and
+  summed per route by `route-verdicts` (after `model-outcomes`) into `/var/lib/review-server/route-verdicts.json`. A route is marked
+  in `demote[stratum]` (stratum = task declares a runnable check or not) at Wilson upper bound under 0.35 over at least 10 first
+  rounds in at least 6 rooms. Shadow: the planner's read point `rigcore.review.routerating.demoted_routes(stratum)` returns nothing
+  until the file's `mode` is `enforce` (`RIG_ROUTE_DEMOTE=enforce` for `route-verdicts`). Nothing ranks routes.
+
+### What a route's rooms achieved may reorder inside the 5-point rating band only
+- Rule: outcomes may reorder within the 5-point band only; switch to apply after a week of shadow, on or after 2026-10-26; owner decision 2026-10-19.
+  The planner reads `model-outcomes.json` (`since.lane_routes`: rooms, merged rooms, rooms rotated off, per lane and route; merged
+  is judged from git) and `route-verdicts.json` (first-round verdicts per model) as `modelplan.outcome_rank`. A route is judged against the
+  REST of its lane from 8 rooms on (Wilson interval; verdicts: the store's own 10 rounds in 6 rooms): class 2 clearly better, 1 not known
+  or the same, 0 clearly worse. The class does two things: it orders routes of EQUAL rating (`head_order` and `banded`, after the rating and
+  before the prompt-cache class), and a class-0 route sorts behind its peers inside the `TIE_WINDOW` band the head group is cut from
+  (`outcome_demote`), and `hold_head` releases such a live head after its dwell. A better class never lifts a route over a higher rating, a
+  rating outside the band always leads, it never admits or refuses a route, and a route with fewer rooms keeps the middle class. Policy
+  `outcome_rank: shadow` (default) | `apply` | `off` (quote it: an unquoted `off` is a YAML boolean and reads as off too), `outcome_min_rooms`.
+  Shadow prints the table (`model-plan` output, "outcome rank") and `[outcome shadow]` lines with the heads it would change; it moves nothing.
+  Nobody flips `apply` before 2026-10-26.
+- Why: owner, 2026-09-29, a rating of models by what their rooms achieve. The 2026-10-18 rule "a secondary signal never outranks the rating" stands
+  for every other signal (the prompt-cache class, ties); room outcomes count as a primary measurement, limited to the band (owner, 2026-10-19).
+  Measured 2026-10-19 (106 rooms, 33 merged): `code` served 35 rooms by one route, 10 merged; `strong` 9 rooms by its head route, 0 merged
+  (the rest of the lane 4 of 10); every other route has under 8 rooms on a lane. Shadow on the live data changes no head today: the head of
+  `strong` is class 0, and every peer inside its band (rated 71.8-77.1) is blocked from leading by the lane's latency bound or a daily allowance,
+  so the band rule has nobody to give the head to; it acts the day a peer is free to lead.
+- Apply: read the `[outcome shadow]` lines for a week; switch with `outcome_rank: apply` in providers.yaml on or after 2026-10-26, when they show heads
+  you agree with. `model-outcomes` leaves a room that has not merged and called a model in the last 6 hours (`SETTLE_HOURS`) out of the lane
+  counts (`settling_rooms`): it may still be working. "No commit" is not separable in a goal record (only a git walk says it), so it counts inside "not merged".
+
+### Hold a task before you work it by hand, release it when done
+- Rule: an operator or an agent that starts working a task by hand holds it first (`task_hold(project, task, who,
+  hours=4, why)` in rig-ops, or `POST /api/dash/task` `hold`) and releases it when done (`task_release`). `task_holds()`
+  lists what is held.
+- Why: nothing told the rig a person had taken a task, so the dispatcher, fix rounds and heirs opened rooms on the
+  same file (owner, 2026-10-18).
+- Apply: a held task gets no room from any gate (`parked.owner_hold_detail` answers `held`: dispatcher, `may_start`,
+  `may_resume`, heirs, fix rounds) and the rig's own rooms still running on it are paused with a card note
+  "взято: <who> - <why>" (`review.parkhold`); a room the holder started itself is not. A hold lapses by itself
+  (default 4 h, setting `holds.default_hours`; at most 72 h), so a forgotten one costs hours. Rooms it paused stay
+  paused after the release: resume them from the panel.
+- Whole project: `project_hold(project, who, hours=4, why, pause_rooms=False)` / `project_release(project)` (`POST
+  /api/dash/project`) is the same hold on task `*`: every gate reads it as held for each task of the project, the
+  dispatcher skips the project with one line; running rooms go on unless `pause_rooms=True`. It is not dry mode.
+- Pause with no end (the panel's "until I resume", 2026-10-19): `POST /api/dash/task` or `/api/dash/project` `hold` with `indefinite: true` (no
+  `hours`) is the same entry flagged `indefinite`, its `until` ten years away (`holds.OPEN_S`), so no reader and no 72 h sweep treats it as lapsed;
+  only `release` ends it. It writes nothing else: **Pause and Resume never touch `project.level`** (the automation level is Settings'). The dispatcher
+  says "project held by <who> until released - <why>" (code `project_paused`); a task of the project is held by the same rule. The MCP tools still
+  send timed holds only.
+
+### The panel's controls on the project list: a new project, run now, edit a task, pause (2026-10-19)
+- Rule: the owner makes a project, runs a task now with a lane, edits or moves a task file, and pauses or resumes a task or a project from `/projects`
+  and the task page (`review-panel/taskctl.js`, `rigcore.panel.{projectnew,rungates,taskedit}`). Every write needs the panel token and is one line
+  in `actions.log` (`new-project`, `run now choice`, `task-edit`, `task hold`...) that names the outcome and never the text of a file.
+- New project: `POST /api/dash/new-project` `preview` (writes nothing: the path, the files, the git steps and what is NOT done here) then `create` with
+  the preview's `confirm` digest. It makes `<PROJECTS_ROOT>/<name>` with README.md, .gitignore, `docs/TASKS/.gitkeep`, `git init -b main` and one commit by
+  `owner`; nothing outside the root, nothing cloned or pushed, an existing name (any case, or the last segment of a known project) refused. The name rule
+  and the promise of the minimal folder are `rigcore.common.newproject`, shared with the Telegram "new project" button; that door still asks an agent room
+  to make the folder (the bridge cannot write `/workspace` and an agent may not `git init` there), so only the panel door commits. Not done: the guard hooks
+  (`oh-hooks-apply`), the test suite, the VM 105 stack (`sk-run`), and the project's automation, which stays `off` until Settings says otherwise. The
+  bridge's project list is cached for 5 minutes, so Telegram sees the new project after that.
+- Run now: `GET /api/dash/run-options?project=&task=` lists what `dispatch_task` asks (`paused`, `task`, `hold`, `ticked`, `check`, `room`, `preflight`),
+  which of them refuse now, the lanes a room may be started on (`CANVAS_LANES` the gateway lists, never a paid one) and the default. `POST
+  /api/dash/task` `dispatch` takes `lane` and `override`; every gate is still asked by `dispatch_task` and refuses with its `gate`. "Start anyway" exists
+  only where the dispatcher already has an owner override: `clear` for a park, a cap or an ended ladder (the same `cleared_on` line as the card's "clear",
+  used once) and `owner` for the fix rounds waiting for a lane (`places.admit(owner=True)`, which also still refuses a second room on the same task).
+  No override: the lanes full, the project's room limit, a hold taken by hand, a blocked file, a check that cannot be measured, a gateway with no lane.
+  Quiet hours and the same-task cool-off are the machine dispatcher's alone (notifications only; a person's click never waited them out): not asked here.
+- Edit a task: `GET/POST /api/dash/task-edit` writes title, text under the title, acceptance, priority (the task's `severity`), `depends_on` and the place
+  (`proposed/`, queue `docs/TASKS/`, `done/`, `rejected/`) as ONE commit by `owner` in the project's own tree through `rigcore.split.commit_files` (a scratch
+  worktree and `merge --ff-only`; a file with uncommitted edits is refused by name), never pushed. Front-matter fields are replaced in place, boxes and
+  sections stay, a rejection needs a reason (`status: rejected`, `outcome:`), a move into the queue needs an acceptance and a known severity, `depends_on`
+  must name existing tasks and no loop. It answers 409 `working` while a room works the task, like every changing action.
+- Pause: see "Hold a task before you work it by hand" above; the buttons ask for an optional reason and either hours or "until I resume".
+- Deploy set: `rigcore` (`devtools-stacks/rig-core/install --ref <sha>`, restarts review-server and oh-telegram), `review-server` (route wiring; rig-ship),
+  `review-panel/taskctl.js`, `panel.css` and `pages/{projects,task}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_project_task_controls_2026_10_19.py`,
+  `tests/tier2/test_panel_controls_api.py`.
+
+### A park ends with its task
+- Rule: a park (`task-parks.json`) whose task file is in `docs/TASKS/done/`, or in no task directory at all, is closed - `closed_at`, `closed_why`
+  "task done" / "task gone" - by the hourly `rig-stale-holds --lift` (`rigcore.common.parkclose.close_dead_parks`); a park is never closed by hand.
+  `/api/dash/task-parks` and the MCP `parks()` leave closed parks out unless asked (`?include_closed=1`, `parks(include_closed=True)`).
+- Why: five of six live parks (2026-10-18) were on finished tasks, so a count of parks said 6 where the inbox showed 1.
+- Apply: done closes at once; a missing file is closed on the second pass, half an hour on, so a file a sync replaces for a moment closes nothing. A
+  directory this host cannot list, or a project it has no files for, closes nothing. A closed park holds no task (`parked.read_parks` leaves it out)
+  and stays as a record for 30 days. A new park of the same task replaces the record.
+
+### A freed seat starts a dispatcher pass at once; the timer is only the fallback (`rigcore.common.dispatchnudge`)
+- Rule: when a room leaves `running` (finished, error, stuck, paused: the bridge's poll), a merge or a review lands, a room is stopped,
+  deleted, requeued or abandoned, a task is added or cleared, or `dispatch.*` / `rooms.*` settings change, the panel starts ONE
+  `rig-autodispatch.service` pass within about 10-40 s. `rig-autodispatch.timer` stays the 3-minute fallback (owner 2026-10-18: work must not slow down; a pass costs ~4.5 s).
+- Why: the dispatcher was timer-driven only, so a freed seat waited a uniform 0-180 s (90 s on average, measured 2026-10-18 over 7 days:
+  3183 passes, median run 4.5 s, p95 45 s) before the pass even began.
+- Apply: the bridge and goal-watch call `nudge(reason)`, which posts `/api/dash/dispatch-nudge` with the panel token on a daemon thread
+  (never blocks, never raises, no-op without `PANEL_BASE_URL`/token); the panel's own actions call `schedule_pass(reason)`. The first wish
+  of a window fixes the due time (10 s: the room, its review and its merge become one pass), later ones ride along, two passes it started
+  are 30 s apart at least, a running pass is waited out (up to 5 min, then dropped), and nothing starts while the timer is not
+  active (`systemctl disable --now rig-autodispatch.timer` is still the off switch). It runs the same oneshot unit, so two passes never
+  overlap, and every gate (mode, room limit, holds, parks, quiet hours, project locks, failure breaker, one dispatch per pass) applies
+  unchanged: a nudge decides nothing. The pass's journal begins with `triggered by: <reasons> (first asked N s ago)` (the reasons
+  travel in `/var/lib/rig-autodispatch/nudge.json`, consumed by the pass; a manual `--dry-run` leaves it). Nudges are not in actions.log.
+  A change that no event sees (a hold or cool-off running out, a quota back, quiet hours ending, a hand-edited task file) still waits for
+  the 3-minute tick. Look: `journalctl -u review-server | grep dispatch-nudge`, `journalctl -u rig-autodispatch | grep "triggered by"`.
+- "Start request repeated too quickly" / `unit-failed:rig-autodispatch.service` is never a failed pass (2026-10-20): the suite on CT 109
+  (tier 2 runs the real review-server in-process) asked the LIVE unit for passes through this very nudge - measured by sampling /proc
+  during a full run, `systemctl start --no-block rig-autodispatch.service` from a pytest worker, 8-13 times in 40 s, 79 refusals in 6 days -
+  not the timer and not rig-ship's timer stop/start (no burst at the 20:37:19 UTC stop/start). `tests/conftest.py` now names units that
+  do not exist (`NUDGE_TIMER`, `NUDGE_SERVICE`: the nudge is dropped as "the timer is off"), and the unit carries `StartLimitIntervalSec=0`
+  (no `Restart=`, several independent starters, each with its own rate rule: a refused start must not tell the owner a pass failed).
+  A test that touches a live host unit is a bug in the test: `tests/test_a_test_run_never_starts_the_live_dispatcher.py`.
+
+### Concurrent agents need worktree isolation, and verify where they committed
+- Rule: do not run more than one commit-making agent on the same checkout; use `isolation: "worktree"`. Afterwards
+  run `git branch --contains <hash>` yourself.
+- Why: five parallel agents on one checkout (2026-09-13) rewound each other's commits and reverted edits; one
+  isolated agent (2026-09-14) still committed to `main` and its report named the wrong branch.
+- Apply: merge the agent's branch back; do not assume its commits landed. Remove finished agents' worktrees
+  (`git worktree remove --force`, branches stay) and orphan directories, then `git worktree prune`, after each
+  batch (133 worktrees plus 205 orphans took 16 GB once and made the next launch refuse). Do not prune from WSL while
+  Windows-created agent worktrees are alive: WSL git cannot resolve their `.git` path and deletes the registration.
+
+### Agent brief rules
+- Rule: put every requirement in the initial brief. Scope sent mid-run with SendMessage is refused as possible
+  injection (2026-09-29: two agents declined added items).
+- Apply: use SendMessage only to warn, reprioritise or stop. New scope means a new agent or the next brief. If an
+  addendum was refused, re-brief; never assume it was done.
+- Also in every brief: the test-run sentence of "Test runs for agents" (`rig/slot-test`, never bare `uv run pytest`);
+  "do the work yourself, no sub-agents" (an agent that hands work to a background helper dies
+  waiting and loses its worktree); the route to hosts from section 2; "never run anything locally"; scratch files
+  go in `.scratch/` (below). A worktree-isolated agent cannot `git clone` outside its worktree; for work on another
+  repo launch it without `isolation` and authorise the clone in the brief.
+
+### Scratch files
+- Rule: throwaway probe scripts and working-note `.md` files go in `.scratch/` at the repo root and the agent
+  deletes them before finishing. A `rig/.<slug>.py` patch script whose docstring names its measurement is kept
+  documentation and stays tracked.
+- Why: scratch files were scattered through project roots (owner, 2026-09-11).
+- Apply: `.scratch/` is in `.gitignore` and `.megaignore` here (verified). Test: would a future reader learn
+  something from the file's comments? If yes, keep it in `rig/`.
+
+### Hand-off through task files
+- Rule: work reaches an agent as `docs/TASKS/<id>.md` files with measured evidence (`file:line` or numbers from a
+  live run) and an acceptance command that proves it done. Without both, do not write the task.
+- Why: chat is lost when a session ends; dispatch, review and `room-outcome-audit` read the task files.
+- Apply: drafts go in `docs/TASKS/proposed/` (nothing dispatches from there; a person promotes them).
+  A `.megaignore` conflict freezes a whole sync pair, so keep run-artefact patterns in every `.megaignore`.
+
+### The overseer's drafts are commits on a branch, not files in the checkout
+- Rule (2026-10-19): `rig-overseer` writes nothing into the owner's checkout. A draft (and the recurrence line on a task that already
+  exists) is ONE commit on the branch `overseer-drafts` of the rig repo, made with git plumbing (a private index, `commit-tree`,
+  one compare-and-swap `update-ref`): the checkout's HEAD, index and working tree are never touched, so `git status` shows no overseer
+  file. The commit stacks on the branch's own tip while that tip is unmerged, else starts from the line. To promote, merge the branch
+  (or cherry-pick one commit) into the line, then decide as the `rig-proposals` skill says; the next landing starts fresh.
+- "Already filed" is read from git, never from the working tree: the ids of every queued, proposed and closed task on `HEAD installed
+  main origin/installed origin/main` (rig.conf `OVERSEER_REFS`) plus the drafts branch. A closed id outranks a queued one, which
+  outranks a proposed one. The prompt carries every task closed in the last 30 days with its `outcome:` / `triage:` line; a finding
+  that restates one (the pass's `same_as`, or a title whose slug matches an overseer id) becomes a dated "Seen again" line on that
+  closed or proposed file, never a new draft; one that restates a queued task writes nothing (a room dispatches from it). An unreadable
+  index means no draft that pass. The checkout only knows what it has fetched: `git fetch` there, or the closures made on the
+  operator's `main` reach the prompt late.
+- A draft with no decision after 7 days is named once in the daily message, with its age. Deciding stays a person's (or the skill's).
+- Digest facts (same date): a spend row keyed by a lane alias (a name in guard.json's lanes or floors) is one line "failed before a
+  deployment answered", never a ranked deployment; fault counts print `last <slow_hours> h` and `last <client_faults.window_minutes>
+  min` (older health.json: "fast window, width not recorded"); "task files touched" is `git log` over `docs/TASKS` of the rig and
+  every project repo, not mtimes; a lane that shares a probe prints "probed once for <lanes> (same request)". Code:
+  `devtools-stacks/host-scripts/overseer_drafts.py` and `overseer_facts.py` (installed beside the script in `/usr/local/lib/free-llm`).
+- Do not add a warning to the prompt for a line the digest prints wrongly: fix the line.
+
+### A live run beats reading code for UI
+- Rule: for anything visible, open it and record console errors per load, whether the expected request happened,
+  and the rendered text (`%s`, `undefined`, `NaN`, empty lists, disabled buttons).
+- Why: a tariff flow that read as working from the controllers was dead in the browser (empty select, no request).
+
+### Record the work in the repo
+- Rule: read the committed session record and task files first; do not rebuild state from a transcript summary.
+  When rig work happens, append to the record and commit in the same pass; `log.md` gets a pointer, not a copy.
+
+---
+
+### The lean room prompt is a setting, not a file (A/B per profile)
+- Rule: two changes to a room's fixed prefix are switched by settings, read at each room start (a running room keeps its
+  prompt): `rooms.lean_prompt_profiles` names the agent profiles whose new rooms use the trimmed system prompt
+  (`prompts/room-system-prompt.j2`, SDK default minus the sections no room uses; default `worker-app` only; empty is none,
+  `*` is all), and `rooms.repo_context_on_demand` (rig-wide, default on) sends the workspace skill's `## Reference` section
+  as one pointer line and keeps the text in `prompts/workspace-rules-more.md`. The template `01-workspace.md.tmpl` is the one
+  source of both: `oh-workspace-skill` renders the skill with the marker and writes the file from the same text. A section
+  that holds never/secret/credential rules is never moved, whatever the marking says.
+- Install and switch: `SRC=<git archive of the commit> rig/room-prompt-ab.sh install --apply` (files only, inert), restart
+  agent-canvas between rooms (rigcore from the same commit first: the two settings must exist; `worker-app` is then on by default); `on <profiles> --apply` changes the list, `off --apply` and `sections off --apply`
+  are the way back, no file is deleted.
+- Read it: after about a day, `scp rig/prompt-prefix-ab.py root@192.168.1.152:/tmp/ && ssh root@192.168.1.152 python3
+  /tmp/prompt-prefix-ab.py all --since <first day>`: p50 prompt tokens per call by profile and arm (`sdk|lean / full|ptr`,
+  read from each room's own SystemPromptEvent), from the gateway spend log, read-only. Compare `first call` first (only the
+  fixed prefix and the brief); `all calls` moves with the work. Same profile and period, and look at the project line.
+- Why: the repo-context block is about a fifth of all prompt tokens, resent on every call, and the trimmed prompt was built
+  on 2026-10-13 and never switched on (no `prompts/<profile>.j2` on CT 109 on 2026-10-18).
+
+### A room stays on the model that holds its prompt cache (room_sticky, 2026-10-19)
+- Rule: a room's calls to a lane are served by the lane's link that answered last, until that link fails; the router does not choose a
+  model per request for a room. The gateway callback `room_sticky` (core `litellm/room_sticky.py`) pins a room's key alias to the group
+  of the lane's chain that answered (read from the answer's deployment id) and starts the next request there, the rest of the chain
+  (head first) as its per-request fallbacks, context-window and content-policy fallbacks too. A call answered by another group is a fall;
+  the pin moves after 3 falls among the last 6 answers (to the fallen answer closest to the head), a first answer from a link leaves the
+  pin on the head with one fall counted, a pin on a link is released 900 s after it was set (it becomes a head pin carrying 2 falls: the
+  head is tried, and one more fall puts the room back on the link; a failing head costs one failed attempt per 15 minutes, not one per
+  request), after 600 s unused (the provider's cache is gone), when a request that started at the pinned link failed altogether, or when
+  its deployment left the group. Only a lane whose fallbacks are all its own `-fbN` links, only `ROOM_STICKY_CALLERS` keys, never a
+  stream. In memory: a proxy restart forgets it. Nothing in the rule names a provider or a model; a room needs no change (its key alias
+  `room-<id>-<task>` is the identity). Independent review 2026-10-19 (Opus, source of litellm 1.99.0 read): three must-fixes applied
+  (release on a failed pinned request, per-request context-window and content-policy fallbacks, callers default `room-*`).
+- Why (measured 2026-10-19, spend log on 104, 7 days, the five room lanes, `room_switches.py`): of 21,895 calls that followed another
+  call of the same room 3,970 (18.1%) were answered by a different model: 72 with a failure row between, 1,448 answered by a `-fb` link
+  (the lane's group failed the request without a logged failure) and 2,450 by the lane's own group (mostly the return from a fallback to
+  the head). The cache read after a switch was 8-34 points below the read after a call on the same model (code 73% against 81%,
+  review 51% against 70%, strong 44% against 53%, reasoning 44% against 78%).
+- Apply: `ROOM_STICKY_CALLERS` in `hooks.env` (room keys; ship it BEFORE the code, as for every core name); the module is a core file, so
+  the change reaches the gateway by re-pin and rig-ship, and the proxy restarts once (a callback is imported at start; `lane_wait.py`
+  changed with it - it imports `room_sticky` first so the pin is its inner wrap). Journal: `journalctl -u litellm | grep room_sticky:`
+  (a pin moved to a link, a pin on a link released; never one per request). Switch off: an empty `ROOM_STICKY_CALLERS`.
+- Read it: the figure is `usage.json` `room_switches` (per lane: switches, share, cache after a switch against after the same model;
+  rooms: median and p90 of distinct models, share of calls from a room's non-dominant model), or the query in `room_switches.sql()`
+  on 104 as `postgres`. Compare the same window before and after the install, from the install time on (the first hours are the
+  figure that matters: the 7-day window mixes both).
+- Open: a per-room event record (goal `model_switches`, kind `served`) from the journal lines; the pin does not cover streams.
+
+### A route whose tail is a small share of its calls leads a lane at a time-box; the degraded flag reads the lane's own floor (2026-10-19)
+- Rule (owner, 2026-10-19, `code`): a route over a room lane's head bound (p95 60 s) only because of a tail may lead the lane when its head row
+  is cut at 45-60 s, so a stalled call falls to the next link and the room never waits on it longer than that. Universal: no route, provider or
+  model name in the rule. `modelplan.evidence.timebox` decides from the spend log (`model-reliability` `_latency`, per deployment, the answering
+  link's own seconds): the shortest of 45/50/55/60 s that (a) cuts at most `timebox_max_cut_share` (15%) of the route's calls - answers over the cut
+  plus the cuts the chain already made, (b) is over 4 x the route's own p50 (a route slow at its pace has no tail), (c) keeps a step that falls
+  (cut + 10 s for the next link's answer) inside the head bound, with at least 100 calls as evidence. `ordering.over_lane_bound` and `slow_tail`
+  then read the step p95 inside the box, so the quality rule admits it; `writer.box_head` writes the lane's head row with `timeout` = the box and
+  `model_info.adapt.box`; `latency_plan` holds the row there (no growth after a timeout, no rise with the p90, carried across a regenerated lane
+  row); `chain_deadline` stamps every cut on the answering row (`spend_logs_metadata.rig_box_cuts`, journal `box-cut:`) because a cut link leaves
+  no failure row, and `model-reliability` counts them - without that count the box would read the route inside its bound and be given up, then
+  taken again. Policy: `timebox_max_cut_share` (0 = off) and `timebox_min_stall_ratio` (default 0: the p95 of the short half of the route's outputs
+  over the long half; 1.0 asks for a stall), on the policy or on one lane's tier (`tiers.plan.timebox_max_cut_share: 0` keeps that lane unboxed).
+  A fall is a fall for `room_sticky` (the answer comes from another group): one cut in six keeps the room on the head, three in six move it to
+  the link that answers.
+- Measured on the first route (7 days, link seconds, 5,034 answers; the 3-day figure the planner reads is 14.3% over 45 s): cut at 45 s 12.9%
+  of calls (code lane alone 12.9%), p95 of the calls that answer 32 s, step p95 with a fall to the lane's standby 49 s; at 50 s 11.6%, 36 s, 54 s;
+  at 55 s 10.4%, 39 s, 59 s; at 60 s 9.3%, 42 s, 63 s (over the bound). Raw p95 85-89 s.
+- The tail is mostly long generations, not a stall: calls under 200 output tokens are over 60 s 2.6% of the time (p95 40 s), calls of 1,500 tokens and
+  more 61% (p95 113 s); 127 of the 465 calls over 60 s (2.5% of all) had under 300 output tokens - that is the stall part. The figure "12.4% over 60 s,
+  127 s p95 under 200 output tokens" is `endTime - startTime` of the request, which includes every earlier link of a fallback answer: read the
+  answering link's seconds (`latency_plan.LINK_SECONDS`), never the request's, for a route's tail (`lane_demand.py` still reads the request's:
+  filed as `rig-model-2026-10-19-lane-demand-latency-is-the-requests-not-the-links`). The rule therefore gates on the bounded cut share, and the
+  stall test is a policy knob, not a default.
+- One floor per lane: `served.lane_degraded` flags a lane whose serving model is rated under the lane's own floor (`tier.min_quality`, the
+  number the plan admits a head by: the policy's, else derived), no longer under a constant 55; `supply_audit` counts the pool at that floor.
+  `SERVED_MIN_RATING` is gone. The floor is not raised (that would empty `code`: derived 40.2).
+- Apply: re-pin the core (`rig/core-pin`), `rig-ship` (it installs `chain_deadline.py`, `latency_plan.py`, `live_timeout.py`, `model-reliability`
+  and a modelplan release); the proxy restarts ONCE because `chain_deadline` is imported at start (the box itself needs no restart: the row's
+  timeout is read live); then `model-reliability` once by hand (it writes the new `_latency` fields) and a planner `--write`. Journal:
+  `journalctl -u litellm | grep 'box-cut:'`. Read the effect: served share of the head (`guard.json` `served`), and per day
+  `count(*) filter (where metadata::jsonb->'spend_logs_metadata' ? 'rig_box_cuts')` on the answering rows.
+- Watch: every lane the rule admits the route to moves its traffic onto that route's provider; the planner books the day, not the minute. The
+  first route is on NIM's 40 requests a minute shared by every lane that route heads.
+
+## 6. Known hazards
+
+### NFS deadlock when VM 105 dies
+- Rule: do not assume a dead VM 105 recovers itself, and never restart it without asking.
+- Why: serv1 mounts an NFS export served by VM 105 itself. When 105 ran out of memory and left the network, dirty
+  pages became unwritable, memory compaction and journals went into D state, and `qm` stopped answering. The
+  zombie QEMU thread then holds `105.scope`, so `qm start` fails with `timeout waiting on systemd`. `soft` mounts
+  did not prevent it.
+- Apply, cheapest first: `umount -f -l` the dead NFS on the hypervisor and affected containers; move the zombie
+  thread out of the cgroup (`echo <tid> > /sys/fs/cgroup/cgroup.procs`) before any reboot; `ip link del tap105i0`;
+  `echo never > /sys/kernel/mm/transparent_hugepage/enabled` if QEMU still wedges; only then a forced reboot,
+  with the sysrq fallback armed separately (`systemctl reboot` blocks on the jammed systemd). The vhost worker is a
+  thread of QEMU on that kernel, so `ps | grep vhost` finds nothing. `devtools-stacks/host-scripts/rig-vhost-nfs-guard`
+  watches for it; it mentions `rig-vhost-nfs-unwedge --vmid 105 --run --i-accept-the-unclean-stop` (the repo has
+  only the guard script and the task; the tool itself is in `/usr/local/bin` on serv1, seen 2026-10-19). Measured
+  2026-10-19: serv1's fstab line and the live mount are `vers=3,soft,timeo=150,retrans=3,noatime,nofail` (v3 since
+  before 10-12). Rooms that run vitest on a soft mount can get SIGBUS at stall bursts; section "NFS stalls: the
+  7-day proof" below has the counter, the levers done and the ones held back.
+
+### NFS stalls: the 7-day proof (`rig-nfs-stall-proof`), and the levers if it fails
+- Rule: whether the share has stopped stalling is read with `ssh root@192.168.1.152 rig-nfs-stall-proof status --rooms`
+  (exit 0 = proven, 1 = a stall or a room Bus error inside the window, 2 = not enough history), never by hand-counting
+  `journalctl -k`. It prints the mount levers in force, lines per day, host swap and memory pressure, and (with `--rooms`)
+  the rooms' tool results that say `Bus error (core dumped)` (counts against the proof) and `Stale file handle` (a tree
+  deleted under a live room: reported, not a stall). A `soft` mount prints "not responding, timed out" only when it gives up
+  and returns EIO, and never "OK", so each line is roughly one failed request.
+- Why: task `rig-host-2026-09-27-rooms-run-their-tests-on-a-soft-nfs-mount-that-stalls`. Measured 2026-10-19: 627+ lines in
+  10 days (09-23 to 10-11, worst 350 on 09-24), then, after the VM 105 restart at 2026-10-13 18:55 UTC that applied
+  `memory 11264`, ONE line (10-14 06:06 UTC) in 5.7 days; the only room tool result with `Bus error` since is 10-13 18:51 UTC,
+  the shutdown of that very restart, and the only `Stale file handle` (room d6eb44ce, 10-14) is a worktree directory removed
+  while the room stood in it. `deny-test-runner.py` is live in the canvas container (same md5 as the repo, 1419 hook-state
+  files, vitest/phpunit/`npm test` refusals counted). Levers in force: 4 cores on 105, NFS v3, the hook, tree-link repair
+  (`rigcore.gate.tree`), 105's memory 11264 MB. Host swap is still 8189 of 8191 MB but memory pressure is 0 and the pages are
+  cold, so it is not the active cause today. The window closes about 2026-10-21 09:06 serv1 local time if no new line
+  appears; the acceptance's third clause (`git rev-parse HEAD` of each room tree at its end) is carried by `room_tree_ready`,
+  not by this tool.
+- Apply, installing the counter (changes nothing on the mount): `rig-ship` the files (`rig-nfs-stall-proof`, its `.service` and
+  `.timer` go to serv1 only), then `systemctl daemon-reload && systemctl enable --now rig-nfs-stall-proof.timer` and one
+  `rig-nfs-stall-proof record` to seed `/var/lib/rig-nfs-stall/days.tsv` (per-day counts that outlive the journal) and
+  `samples.tsv` (swap, MemAvailable, allocstall, pswpout, memory pressure, daily). Rollback: `systemctl disable --now
+  rig-nfs-stall-proof.timer`, delete the three files and `/var/lib/rig-nfs-stall`; nothing else reads them.
+- If `status` fails (stalls again), the levers still open, cheapest first, each needs the owner and a window with no room running
+  (panel `/api/now`): (1) in 105: `touch /run/rig-vm105-maint`, then in the guest-agent-clean way the owner chooses
+  `qm shutdown 105 && qm start 105` after `qm set 105 --balloon 0` (stops the host squeezing 105 to 8 GB; applies at that start);
+  rollback `qm set 105 --balloon 8192`, `rm /run/rig-vm105-maint`. Never `swapoff -a` on serv1 with 105 up (8 GB of swap
+  needs more free RAM than the host has). (2) `timeo=600,retrans=2` (EIO after about 3 minutes, so a 96 s freeze becomes a wait;
+  stays `soft`, never `hard`): `timeo` cannot be changed by remount, so on serv1: `systemctl stop rig-mega-mount-guard.timer`
+  (it would restart the mount mid-change); `pct stop 109` and `pct stop 101` (both bind `/mnt/pve/mega-domains`); confirm
+  `fuser -vm /mnt/pve/mega-domains` is empty; `cp /etc/fstab /etc/fstab.bak-nfs-timeo`; edit the line's `timeo=150,retrans=3` to
+  `timeo=600,retrans=2`; `systemctl daemon-reload; umount /mnt/pve/mega-domains` (no `-f`/`-l` unless it is already hung, see
+  above); `mount /mnt/pve/mega-domains`; check `grep mega-domains /proc/mounts` shows the new options and `ls` answers;
+  `pct start 109; pct start 101`; `systemctl start rig-mega-mount-guard.timer`. Rollback: the same sequence with
+  `cp /etc/fstab.bak-nfs-timeo /etc/fstab`. Do (2) only when the counter still shows lines after (1); a longer `timeo` also
+  keeps serv1 processes in D state up to about 3 minutes during a stall instead of 90 s.
+
+### The canvas must not live bound to an empty `/workspace` (`canvas-workspace-guard`, two "wait for the tree" drop-ins)
+- Rule: a bind mount is resolved once, when the container starts. `agent-canvas` binds `/mnt/mega` (as `/workspace`
+  and `/projects`); if the real tree is not mounted at that instant it binds the local directory under it for its whole
+  life, and every room edits a lookalike. Three layers, none of them a hard `Requires=` (that would keep 109 down while
+  VM 105 is down): (1) hypervisor `pve-container@109.service.d/10-wait-for-mega.conf` holds 109's start up to 300 s for a
+  non-empty `/mnt/pve/mega-domains`; (2) CT 109 `docker.service.d/10-wait-for-mega.conf` holds dockerd up to 300 s for
+  `$PROJECTS_ROOT/.keepme`, so the autostarted canvas binds the real tree; (3) the healthcheck on `/workspace/.keepme`
+  in `agent-canvas/compose.yaml` shows `unhealthy`, and `canvas-workspace-guard` (2-min timer on 109) acts: it compares
+  the filesystem (device, type) the host's root is on against the one the container reports for each destination bound
+  from it, and after two bad passes runs `docker compose up -d --force-recreate agent-canvas`, notifies, and starts
+  `canvas-lane-follow` to resume the rooms the recreate paused. Not repeated within an hour; if the recreate does not fix
+  it, one critical notice and nothing more.
+- Check by hand, read-only: `pct exec 109 -- canvas-workspace-guard --check` prints `agent-canvas: ok|confirm|recreate - why`.
+  Proof of a start is `docker exec agent-canvas ls /workspace` naming real projects and `grep workspace /proc/mounts` in
+  the container showing the NFS, not unit ordering. A guard that sees the host root unpopulated only waits (a recreate
+  would bind the same emptiness): that is `rig-mega-mount-guard`'s case, not this one.
+- Why / limits: `docs/TASKS/rig-host-2026-09-22-the-canvas-can-start-bound-to-an-empty-directory.md`. Only
+  `agent-canvas` is watched (`CANVAS_GUARD_CONTAINER`); `oh-telegram` and `code-server` bind `/mnt/mega` too and would
+  need the same watch. Ship: the `rig-ship` rows put the files; the timer is enabled by hand once
+  (`systemctl enable --now canvas-workspace-guard.timer` on 109).
+
+### The app host guard starts a stopped VM 105
+- Rule: with `APPHOST_GUARD_MODE=on` in serv1's `/etc/rig.conf`, `rig-apphost-guard` (one-minute timer on serv1)
+  runs `qm start 105` when 105 has been stopped on 2 probes in a row, and says so with one urgent `rig-notify`.
+  Before any deliberate stop or long manual work on 105: `ssh root@192.168.1.152 touch /run/rig-vm105-maint`,
+  and `rm` it afterwards. While it exists the guard does nothing; it lives in `/run`, so a hypervisor reboot clears
+  it. A lock older than 12 h still blocks and is reported once.
+- Why: the Proxmox MCP lives on 105, so nothing else could start it
+  (`rig-host-2026-09-21-the-only-tool-that-can-start-vm-105-runs-on-vm-105`). The guard was installed in `dry`
+  mode (logs "DRY: ... -> start", changes nothing) so it could be watched first.
+- Limits: at most 4 actions per rolling 24 h with backoff 600 s * 2^(n-1); at the cap it only notifies. It also
+  yields to a backup (`lock:` in `qm config`, vzdump) and to rig-update. Details:
+  `docs/research/2026-10-13-vm105-recovery.md`.
+
+### An application's vendor must match its committed lock (`app-vendor-guard`, `sk-run refresh-deps <app>`)
+- Rule: a lock committed into an application's canonical tree (an operator commit, a MEGA sync, a merge) is followed by
+  `sk-run refresh-deps <app> --restart` unless `app-vendor-guard` (VM 105, every 5 minutes) has already done it.
+  The verb installs from the lock (`composer install` / `npm ci`, never update) in the stack's own `app` service, puts
+  back a lock the install changed (exit 3), and with `--restart` restarts only the compose services that bind-mount the
+  tree (never the database or the mail catcher; the list is read from the resolved compose file). `--composer` or `--npm`
+  limits it to one kind. It refuses while an e2e run holds the app's containers and waits behind tests and builds. The
+  guard repairs composer drift itself and tells npm drift once per lock (a node_modules newer than its lock crashes
+  nothing, and `npm ci` replaces what every room reads). A container whose restart count rises by 5 in 10 minutes
+  (`APP_VENDOR_LOOP_RESTARTS` / `_MINUTES`) is one critical notice with its last fatal log line, once per incident.
+- Why: 2026-10-18 kontrl's queue restarted 659 times over hours after php-foundation was renamed and the application's
+  composer.lock was committed directly: vendor/ was from August, every container mounts it, nobody was told. The merge
+  step refreshed only libraries after a rig merge.
+- Apply: `app-vendor-guard check` (read-only) lists every application's drift; enable the timer with
+  `systemctl enable --now app-vendor-guard.timer` after `rig-ship` (units are never enabled by it). Same cause, same
+  fix, whenever a service of a stack restart-loops on "Class/file not found" under `vendor/`.
+
+### A failed unit tells the owner once per incident (`rig-failed-units`)
+- Rule: every service a host runs for the rig carries `OnFailure=rig-notify@%n.service`; the template runs
+  `rig-failed-units tell <unit>`, which keeps `/var/lib/rig-failed-units/state.json` and tells ONCE per incident (a
+  repeat failure with no clean end logged between, inside 24 h, is counted, not told; a daemon with `Restart=` is never
+  held back). It says it through the host's own notifier (`rig-unit-failed` on 104, `rig-notify-unit-failed` on serv1),
+  else through `rig-notify`. A report job that has said its piece exits 0 (`rig-stale-holds`, `rig-mirror-drift`;
+  `--strict` keeps exit 1), so `systemctl --failed` lists only real breakage.
+- Why: 2026-10-18 `rig-stale-holds.service` on 104 failed seven times in four days with a ModuleNotFoundError and nobody
+  was told (no hook); VM 105 had no hook on any of its 14 rig units (`rig-host-2026-10-03-a-failed-unit-on-devtools-tells-nobody`).
+- Apply: the hook is data-driven. rig-ship lays `devtools-stacks/systemd/rig-dropins/rig-onfailure.conf` as
+  `<unit>.service.d/10-rig-onfailure.conf` for EVERY `.service` name in `TARGET_LISTS` of every host (`ONFAILURE_SHARED`,
+  `onfailure_targets()`): a unit added to a table has its hook with no second edit. Exempt: `rig-notify@.service` (it must
+  not hook itself) and the five core units that keep their own files (`ONFAILURE_DROPIN_UNITS`). `oh-provision` lays the
+  same drop-in for every unit the mirror ships. Units no repo file describes (an installer script wrote them, e.g.
+  `rig-backup-stale-check` on serv1): `rig-failed-units coverage` lists the rig service files with no hook (a rig service
+  file = a regular file in /etc/systemd/system running a program under /usr/local or /opt), `rig-failed-units wire`
+  (`--dry-run` first) lays the same drop-in on them. The net: `rig-failed-units.timer` (10 min) runs `sweep`, which
+  reports in ONE notice every unit failed for over 3 minutes that `tell` never saw fail, and so catches a unit with no
+  hook. The first sweep on a host also names units that failed before the gate existed. A new host: enable
+  `rig-failed-units.timer` (rig-ship never enables) and run `rig-failed-units wire`. Tests: `tests/test_rig_failed_units.py`.
+- Limits: an owner's `systemctl reset-failed` does not end an incident (a clean run or 24 h does). rig-backup and the like
+  that also tell from inside their script send two notices on a failure (theirs and the hook's); the hook's is the one
+  that proves the unit ended non-zero.
+
+### Memory overcommit on serv1
+- Rule: do not shrink CT 109; before any VM 105 restart, ask the owner and afterwards confirm the memory setting.
+- Why: measured 2026-10-12: serv1 has 31.5 GB RAM and its guests may use 48.5 GB; swap was 93% used. NFS stalls
+  and a VM 105 soft lockup trace to it (`docs/research/2026-10-12-nfs-and-room-tests.md`). CT 109 peaks at its
+  12 GB limit.
+- Apply: owner decision 2026-10-12: `qm set 105 --memory 11264`, took effect at the 105 start of 2026-10-13 18:55 UTC
+  (measured 2026-10-19: `maxmem` 11811160064, balloon not squeezed, 4 cores). Host swap was still 8189 of 8191 MB then,
+  memory pressure 0. After a 105 restart, check `qm config 105` and host swap. Autoballoon grows 105
+  back when host use is under about 80%; a manual balloon command does not stick.
+
+### Crash truncation and MEGA recovery
+- Rule: after an unclean stop, the local copy is not a backup and `git checkout --` can lose work.
+- Why: an unclean stop of VM 105 truncates files being written (zero bytes or spaces); MEGA syncs the damage both
+  ways within minutes and uploads it as a new version. HEAD may be older than the working copy.
+- Apply, in order: (1) `mega-ls --versions /Domains/<proj>/<path>`, pick the newest version before the crash
+  minute, `mega-get '/Domains/<proj>/<path>#<handle>' /tmp/out`, diff before installing; (2) compare with
+  `git cat-file -s HEAD:<path>` and restore from git only if git is genuinely newer; (3) `find <proj> -type f -empty`
+  plus a whitespace-only check; files empty in HEAD too were always empty; (4) `mega-sync-issues --detail <id>`:
+  delete a truncated local file so the cloud copy can come down. Commit new files early; untracked work is gone.
+
+### MEGA file permissions
+- Rule: when a suite dies at login or Laravel answers 500, check file modes before blaming your change.
+- Why: MEGA sometimes writes a synced file back as `-rw-------`; the app containers run as `www-data` and
+  `include()` fails "Permission denied". It shows up as `Unexpected token '<'` in a Playwright `auth.setup`.
+- Apply: on 105, from `/opt/data/cloud/mega/Domains`:
+  `find kontrl vicus libs components -type f ! -perm -o=r -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/.debris/*'`,
+  then the same with `-exec chmod 644 {} +`.
+
+### pie-js mobile e2e can kill WSL
+- Rule: never run a pie-js e2e fixture over about 8 MP in the mobile Playwright project.
+- Why: the mobile project has `deviceScaleFactor: 2.625`; fabric multiplies the backing store per axis, so an
+  8 MP preview becomes a roughly 55 MP canvas (about 880 MB). On 2026-09-10 that killed the whole WSL distribution
+  and the Claude shell with it. It is also a product defect (the editor cannot open an 8 MP photo on a high-DPI phone).
+- Apply: use a small default fixture (400x300) and keep big sources behind a flag in a desktop-only spec.
+
+---
+
+## 7. Work style
+
+### File improvements immediately
+- Rule: any usability idea or gap noticed during work becomes a task file in the same turn, at minimum in
+  `docs/TASKS/proposed/`. Do not ask first and do not leave it as a sentence in chat.
+- Why: owner, 2026-09-15; chat is not a backlog.
+- Apply: use the frontmatter convention (id, project, source, severity, evidence, acceptance) with measured evidence.
+
+### Fix important rig problems the same turn
+- Rule: file the task and start the fix in the same turn: yourself for small ones, or a Sonnet agent with a full
+  brief. "Important" means it stops rooms, loses data or work, or hides failures. Polish can wait in `proposed/`.
+- Why: owner, 2026-09-30; nobody else picks up rig problems (the canvas does not work on rig tasks), so a filed but
+  unfixed one keeps costing rooms and data.
+- Apply: wait only on a real file-ownership conflict (another agent is changing that file now); queue it into that
+  agent's next brief, not mid-run. Tell the owner what was found and what is already being fixed.
+
+### Independent design review
+- Rule: before implementing a non-trivial design, send it to an Opus reviewer with no conversation context, with the
+  task files, measured facts and your own open questions, and say why Opus. Write its report to
+  `docs/research/<date>-design-review-*.md`.
+- Why: owner, 2026-10-04; the operator and its agents share blind spots, and the 2026-10-03 review found bugs
+  nobody had seen (`docs/research/2026-10-03-independent-orchestration-review.md`).
+- Apply: do it before implementation or in parallel while it can still change course. Verify its load-bearing
+  claims yourself. For UI work also get an independent visual review from the operator's role on real screenshots
+  (light and dark, desktop and phone), taken on 109, never in a local browser.
+
+### Light, maintainable code
+- Rule: shared components over per-page copies; new logic in small `rigcore` modules, not in `bridge.py` or
+  `review-server`; a replacement deletes what it replaces in the same slice; one source of truth per rule or
+  vocabulary; tests cover the rules (unit) and the pages (tier 3 on 109, including mobile).
+- Why: owner, 2026-10-04; the rig became hard to change (a 14k-line `bridge.py`, review-server with its front end in
+  Python strings, dozens of timers, two planners).
+- Apply: put it in every implementation brief.
+
+### Proof budget per step
+- Rule: cheap checks per step, heavy live proof once per batch, one persistent test checkout per host, never wait
+  for a natural event.
+- Why: owner, 2026-09-29: most of a refactor step's time was waiting and setup (a rebuilt test environment took
+  10-20 min, tier-3 browser tests ran even for bridge-only moves, rooms were waited on for hours).
+- Apply: per step run move-check or unit tests plus tier 1; tier 3 only when panel code is touched. Keep one test
+  checkout (for example `/root/rig-test`) and update it with `git fetch && git reset --hard`. Commit steps
+  separately, install once per batch, then run the live set once. Record un-triggered events as "not exercised".
+  Targeted tests: `git bundle create - HEAD | rig-test-env load --slot X`, then
+  `rig-test-env run --slot X -- tests/<files that load what changed> <the ratchet/md5-pin tests those files appear in>`.
+  The full tier 1+2 runs once per merge of several branches or per release.
+
+### Narrow e2e iteration
+- Rule: iterate on failing e2e tests with
+  `proj-test <p> e2e-mobile|e2e-desktop --slot N --branch B --spec <file> [--grep <title>]`; run the full four suites
+  once before the merge.
+- Why: on 2026-10-12 two UX agents ran 3+ hours, one re-running a roughly 430-test mobile suite four times for 2-5
+  failures. `--spec` and `--grep` exist in `proj-test` (verified).
+- Apply: put it in the brief from the start.
+
+### Prompt cache before context trims
+- Rule: before building any context or prompt trim (masking, summaries, reordering), simulate uncached tokens per
+  call against the measured cache share, not only total tokens.
+- Why: providers cache about 59% of room prompt tokens (2026-10-13). Observation masking cut total tokens 4.7-8%
+  but raised uncached tokens per call by 12-112% in an offline simulation over 70 rooms, so it was rejected
+  (branch `p1-masking` exists in the repo).
+- Apply: prefer trims to the stable fixed prefix (tool schemas, repo-context block): they cut both totals and
+  uncached tokens.
+
+### The prompt-cache class never outranks a rating, and counts only on token-bound routes
+- Rule: the planner's prompt-cache class (`evidence.cache_held_class`) only breaks ties between routes of EQUAL rating, after the rating
+  (`ordering.head_order`, `ordering.banded`), and is the neutral class unless the route's price or a limit is counted in tokens
+  (`limits.token_bound`: per-token price, tpm, learned token limit, free-tier tpd, a meter whose unit counts tokens).
+- Why: owner 2026-10-18, "we must not make better models lose their place"; on a request-billed or free request-limited route a cached
+  prefix saves nothing (its latency is already in the speed rank).
+- Apply: a new route-metering unit needs a decision in `limits.UNIT_COUNTS_TOKENS` (a test fails until it has one).

@@ -1,0 +1,297 @@
+{
+ "version": 2,
+ "units": [
+  {
+   "name": "litellm.service",
+   "why": "the gateway itself"
+  },
+  {
+   "name": "model-guard.service",
+   "why": "the lanes, measured at agent request size"
+  },
+  {
+   "name": "model-guard.timer",
+   "why": "one lane per pass, 45 minutes"
+  },
+  {
+   "name": "model-guard-sweep.service",
+   "why": "the full four-lane sweep"
+  },
+  {
+   "name": "model-guard-sweep.timer",
+   "why": "once a day, before the router re-checks itself"
+  },
+  {
+   "name": "model-refusals.service",
+   "why": "deny what refuses our request size"
+  },
+  {
+   "name": "model-refusals.timer",
+   "why": "every ten minutes"
+  },
+  {
+   "name": "model-repair.service",
+   "why": "probe the tiers and repair what is dead"
+  },
+  {
+   "name": "model-repair.timer",
+   "why": "every two hours"
+  },
+  {
+   "name": "model-daily-cap.service",
+   "why": "daily allowances into denies"
+  },
+  {
+   "name": "model-daily-cap.timer",
+   "why": "every half hour"
+  },
+  {
+   "name": "model-widen.service",
+   "why": "widen the chains with what passes a call check"
+  },
+  {
+   "name": "model-widen.timer",
+   "why": "nightly"
+  },
+  {
+   "name": "model-prune.service",
+   "why": "remove what the providers have removed"
+  },
+  {
+   "name": "model-prune.timer",
+   "why": "daily"
+  },
+  {
+   "name": "model-autoroute-check.service",
+   "why": "what the router would change"
+  },
+  {
+   "name": "model-autoroute-check.timer",
+   "why": "daily"
+  },
+  {
+   "name": "model-autoroute-apply.service",
+   "why": "and applying it"
+  },
+  {
+   "name": "model-autoroute-apply.timer",
+   "why": "weekly"
+  },
+  {
+   "name": "model-watch.service",
+   "why": "does each tier answer with its own primary"
+  },
+  {
+   "name": "model-watch.timer",
+   "why": "daily"
+  },
+  {
+   "name": "litellm-unpin.service",
+   "why": "lift the pins that have expired"
+  },
+  {
+   "name": "litellm-unpin.timer",
+   "why": "daily"
+  },
+  {
+   "name": "quota-watch.service",
+   "why": "every provider's allowance and when it resets, in one file"
+  },
+  {
+   "name": "quota-watch.timer",
+   "why": "every few minutes"
+  },
+  {
+   "name": "rig-api.service",
+   "why": "the gateway's own narrow inbound control surface - device-code sign-in for github_copilot and chatgpt (rig-panel-75); its script, devtools-stacks/litellm/rig-api, already ships with core as part of that directory, and provider authentication is a gateway concern"
+  }
+ ],
+ "include": [
+  {
+   "path": "devtools-stacks/litellm",
+   "why": "the gateway itself: the policy, the catalogue and every model-* tool"
+  },
+  {
+   "path": "quickstart",
+   "why": "the smallest working configuration, for a reader who wants one file to copy"
+  },
+  {
+   "path": "docs/providers-registry.json",
+   "why": "the 49 providers: base URL, environment variable, class, access terms and the documented limits of each - every provider tool reads this, and without it a clean host has nothing to discover"
+  },
+  {
+   "path": "docs/contract.md",
+   "why": "what a consumer may rely on, versioned"
+  },
+  {
+   "path": "docs/core",
+   "why": "the core's own documentation"
+  },
+  {
+   "path": "SETUP-CORE.md",
+   "why": "how to install the gateway on a clean host"
+  },
+  {
+   "path": "install.sh",
+   "why": "one command on a clean host: packages, tools, units, one key, both protocols proved"
+  },
+  {
+   "path": "install-local-model.sh",
+   "why": "a local model on its own machine: Ollama pinned, the memory floor in front of it, the watchdog, one answer proved"
+  },
+  {
+   "path": "devtools-stacks/local-model",
+   "why": "the floor guard, Ollama's loopback override, and the forwarder that moves an existing gateway's localhost:11434"
+  },
+  {
+   "path": "LOCAL-MODEL.md",
+   "why": "why the local model gets its own machine, what the floor refuses, and what small hardware delivers"
+  },
+  {
+   "path": "install.ps1",
+   "why": "the client half on Windows: client.env with a tight ACL, three launchers, and the gateway proved before anything is written - the gateway itself is never run there"
+  },
+  {
+   "path": "SETUP-PC.md",
+   "why": "how to point a coding agent on a workstation at it"
+  },
+  {
+   "path": "TROUBLESHOOTING.md",
+   "why": "the failures a reader will actually hit"
+  },
+  {
+   "path": "providers.md",
+   "why": "what each provider gives and what it costs"
+  },
+  {
+   "path": "models.md",
+   "why": "how a model earns a place in a tier"
+  },
+  {
+   "path": "LICENSE",
+   "why": "the licence"
+  },
+  {
+   "path": "CONTRIBUTING.md",
+   "why": "how to contribute"
+  },
+  {
+   "path": "CODE_OF_CONDUCT.md",
+   "why": "the code of conduct"
+  },
+  {
+   "path": "SECURITY.md",
+   "why": "how to report something"
+  },
+  {
+   "path": ".github",
+   "why": "the checks that run on a pull request"
+  },
+  {
+   "path": ".gitignore",
+   "why": "so a clone does not immediately look dirty"
+  }
+ ],
+ "host_scripts": [
+  {
+   "name": "model-watch",
+   "why": "the daily check that each tier answers with its own primary - measurement only"
+  }
+ ],
+ "readme": {
+  "from": "README-core.md",
+  "to": "README.md"
+ },
+ "exclude_notes": [
+  {
+   "what": "keys.md, .env, oh-telegram/data",
+   "why": "secrets and the bridge's learned chats"
+  },
+  {
+   "what": "log.md",
+   "why": "7,000 lines of dated entries about these machines and these tasks"
+  },
+  {
+   "what": "docs/TASKS, plans, measurements",
+   "why": "our workflow, our intentions and our numbers"
+  },
+  {
+   "what": "devtools-stacks/{agent-canvas,oh-telegram,oh-skills,oh-subagents,conversation-mcp,canvas-workspace,openhands*,serverkit-mcp,app-stacks,app-host-scripts,etc-openhands,proxy,searxng,ntfy}",
+   "why": "the rig: canvas, bridge, hosts - one person's opinions, and where the addresses live"
+  },
+  {
+   "what": "devtools-stacks/host-scripts",
+   "why": "mixed by host; the core tools listed below are taken individually"
+  },
+  {
+   "what": "rig, local-runner, claude-commands, attic, inventory-*.json",
+   "why": "how this rig is driven, and the debris of driving it. `rig/*.py` is the biggest trap here: those one-off patches talk about the policy, so the classifier calls many of them core - they are scratch scripts against a live host and must never be published"
+  },
+  {
+   "what": "README.md, README.uk.md, SETUP-NEW-RIG.md*, PRESENTATION.md, agent-rules.md",
+   "why": "written about both halves; the core gets its own README from README-core.md"
+  }
+ ],
+ "unresolved": {
+  "core_not_included": [
+   "devtools-stacks/canvas-workspace/gen-image",
+   "devtools-stacks/oh-subagents/bash_runner.md",
+   "devtools-stacks/oh-subagents/code_explorer.md",
+   "devtools-stacks/oh-subagents/code_reviewer.md",
+   "devtools-stacks/oh-subagents/planner.md",
+   "devtools-stacks/oh-subagents/web_researcher.md",
+   "devtools-stacks/openhands-canvas/skills/model-tiering/SKILL.md",
+   "devtools-stacks/openhands-canvas/skills/side-calls/SKILL.md",
+   "devtools-stacks/openhands/oh-subagents/bash_runner.md",
+   "devtools-stacks/openhands/oh-subagents/code_explorer.md",
+   "devtools-stacks/openhands/oh-subagents/code_reviewer.md",
+   "devtools-stacks/openhands/oh-subagents/planner.md",
+   "devtools-stacks/openhands/oh-subagents/web_researcher.md",
+   "devtools-stacks/openhands/skills/model-tiering/SKILL.md",
+   "devtools-stacks/openhands/skills/side-calls/SKILL.md",
+   "devtools-stacks/systemd/litellm-usage-push.service",
+   "devtools-stacks/systemd/litellm-usage-push.timer",
+   "devtools-stacks/systemd/rig-health.service",
+   "rig/.allowances.py",
+   "rig/.allowances2.py",
+   "rig/.anthropic-front.py",
+   "rig/.cooldown-429.py",
+   "rig/.cooldown-429b.py",
+   "rig/.dashusage.py",
+   "rig/.dedup-policy.py",
+   "rig/.deny-gemma-or.py",
+   "rig/.deny-nano.py",
+   "rig/.fix-gemma-key.py",
+   "rig/.fix-refusal-yaml.py",
+   "rig/.fixcomment.py",
+   "rig/.fixpaid.py",
+   "rig/.floor-60.py",
+   "rig/.floors-back-60.py",
+   "rig/.guard-429.py",
+   "rig/.guard-cheaper.py",
+   "rig/.lanebench.py",
+   "rig/.limits-generic.py",
+   "rig/.orprobe.py",
+   "rig/.orwatch.py",
+   "rig/.orwatch2.py",
+   "rig/.pin-agent-tiers.py",
+   "rig/.pin-by-model-id.py",
+   "rig/.pin-plan-minimax.py",
+   "rig/.pin-probe.py",
+   "rig/.probe.py",
+   "rig/.rename-lane-alias.py",
+   "rig/.retry429.py",
+   "rig/.testpin.py",
+   "rig/.tgmsg2.txt",
+   "rig/.toolprobe.py",
+   "rig/.unpin-note.py",
+   "rig/.workstation-key.py"
+  ],
+  "rig_included": [
+   ".gitignore",
+   "CONTRIBUTING.md",
+   "TROUBLESHOOTING.md",
+   "providers.md"
+  ]
+ }
+}
