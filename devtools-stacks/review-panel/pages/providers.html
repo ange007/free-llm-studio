@@ -1653,7 +1653,7 @@ async function load(){
   const shut = (data.can_write ? "" : (data.can_write_why || t("noPub"))) || (CAN_ENCRYPT ? "" : keyClosedWhy());
   LAST_RESULTS = data.results || [];
   skeleton();
-  $("shut").innerHTML = shut ? "<div class=err>" + esc(shut) + "</div>" : "";
+  $("shut").innerHTML = (shut ? "<div class=err>" + esc(shut) + "</div>" : "") + (data.registry_warning ? "<div class=err>" + esc(data.registry_warning) + "</div>" : "");
 
   // What is broken first, then what waits on the owner, then the rest by name.
   const rows = (data.rows || []).slice().sort((left, right) =>

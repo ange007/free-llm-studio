@@ -77,3 +77,15 @@ def test_the_providers_page_says_the_registry_is_not_carried(tmp_path):
     rs.rig_api = lambda *args, **kwargs: (0, {}, "stubbed")
     answer = rs.dash_providers()
     assert answer["rows"] == [] and carried.NOT_CARRIED in answer["error"]
+
+
+def test_the_stamp_of_when_is_no_part_of_the_hash_and_a_day_old_copy_is_warned_about(tmp_path):
+    with open(fixture.SHIPPED, encoding="utf-8") as handle:
+        data = json.load(handle)
+    now = 1.8e9
+    assert carried.registry_digest(dict(data, _written=123)) == carried.registry_digest(data) == _identity().registry_hash(dict(data, _written=456))
+    registry, why = carried.read_carried(fixture.write(tmp_path / carried.NAME, dict(data, _written=now - 3 * 86400)))
+    assert why == "" and registry["_written"] == now - 3 * 86400, "a stamped copy still passes its hash"
+    assert "3 days old" in carried.registry_warning(registry, now) and "publisher" in carried.registry_warning(registry, now)
+    assert carried.registry_warning(dict(registry, _written=now - 3600), now) == "", "an hour old is fresh"
+    assert carried.registry_warning(data, now) == "" and carried.registry_warning({}, now) == "", "a copy with no stamp is not called old"

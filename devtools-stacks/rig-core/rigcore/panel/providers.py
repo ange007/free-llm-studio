@@ -178,6 +178,7 @@ def dash_providers():
         if why:
             out["error"] = "the registry could not be read: %s" % why
             return out
+        out["registry_warning"] = _carried.registry_warning(registry, time.time())      # a copy no publisher has touched for a day
         out["caps"] = registry.get("caps") or {}
         # The class definitions travel too: their one-line explanations belong to the registry, so the page
         # shows what is true rather than what it was told once.

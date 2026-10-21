@@ -5,17 +5,19 @@ The panel used to read the shipped copy and a docs/ fallback, so a provider the 
 the panel, and a stale fallback was shown as if it were current. Now there is no fallback: a missing copy is "registry not carried" and a copy whose
 hash does not match its bytes (a torn carry, a hand edit) is refused, and the page says which.
 
-`registry_digest` is `lib/identity.registry_hash` (core): the sha256 of the canonical JSON (sorted keys, no spaces) without `_hash`. The same recipe is held
+`registry_digest` is `lib/identity.registry_hash` (core): the sha256 of the canonical JSON (sorted keys, no spaces) without `_hash` and `_written`. The same recipe is held
 by a parity test (tests/test_carried_registry.py) until the panel imports the core's copy of `identity.py` itself.
 """
 import hashlib
 import json
 import os
+import time
 
 import rigcore.common.filestore as _fs
 
 NAME = "providers-registry.merged.json"
 NOT_CARRIED = "registry not carried"
+STALE_AFTER = 86400          # the gateway re-stamps the copy at least hourly (provider_map.REFRESH_SECONDS): one that is a day old has no live publisher
 
 
 def carried_path(mirror):
@@ -24,7 +26,7 @@ def carried_path(mirror):
 
 
 def registry_digest(data):
-    body = {k: v for k, v in (data or {}).items() if k != "_hash"}
+    body = {k: v for k, v in (data or {}).items() if k not in ("_hash", "_written")}      # the stamp says when, not what
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -38,3 +40,13 @@ def read_carried(path):
     if not value.get("_hash") or value["_hash"] != registry_digest(value):
         return {}, "the carried registry does not match its hash (a torn or edited copy)"
     return value, ""
+
+
+def registry_warning(registry, now):
+    """A sentence when the carried copy is older than a day by its own `_written` stamp (the gateway's publisher, or the carrier, has stopped: what is shown
+    is the registry of that day), or "" - also when the copy carries no stamp (published before the stamp existed)."""
+    written = (registry or {}).get("_written")
+    if not isinstance(written, (int, float)) or isinstance(written, bool) or now - written <= STALE_AFTER:
+        return ""
+    return "the registry shown is %d days old (the gateway last published it %s): the publisher or litellm-usage-push has stopped" % (
+        int((now - written) // 86400), time.strftime("%Y-%m-%d %H:%M", time.gmtime(written)) + " UTC")
