@@ -9,7 +9,6 @@ import os
 import re
 
 import conftest
-import rigcore.panel.carried_registry as carried
 
 HOST = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts")
 
@@ -42,7 +41,8 @@ def test_the_panel_reads_the_carried_merged_copy_and_nothing_else():
     text = _read("review-server")
     line = next(l for l in text.splitlines() if l.startswith("REGISTRY_FILE ="))
     assert line.split("#")[0].strip() == 'REGISTRY_FILE = os.path.join(MIRROR, "providers-registry.merged.json")', "no docs/ fallback, no second copy"
-    assert "providers-registry.merged.json" == carried.NAME, "the server's name for it is the reader's"
+    with open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "panel", "carried_registry.py"), encoding="utf-8") as handle:
+        assert 'NAME = "providers-registry.merged.json"' in handle.read(), "the server's name for it is the reader's"
 
 
 def _code_strings(path):
