@@ -83,6 +83,8 @@ def room_ended_badly(project, row):
     canvas-lane-follow's auto-resume does (shared, not copied) - unread or unavailable counts as *not*
     infra-classified, so a room this cannot ask about still judges exactly as it did before this."""
     status = str(row.get("status") or "")
+    if str(row.get("merged") or "").strip().lower() in _places.TRUE_TAGS:
+        return False, "merged"                      # its branch is in the base - whatever the canvas still calls the room (d362cf9b: `error`, merged 02:34)
     if status == "error":
         cid = str(row.get("cid") or "")
         if cid and _optional.infra_fault is not None:
@@ -93,8 +95,6 @@ def room_ended_badly(project, row):
             if is_fault:
                 return False, "status error, but infra-classified (%s) - not counted against the scheduler" % code
         return True, "status error"
-    if str(row.get("merged") or "").strip().lower() in _places.TRUE_TAGS:
-        return False, "merged"
     commits = _branches.commits_ahead(project, str(row.get("branch") or ""))
     has_commit = bool(commits)
     calls = int(row.get("calls") or 0)
@@ -112,14 +112,40 @@ def retried_empties():
     return set((_panelio.audit_verdicts() or {}).get("retries") or ())
 
 
+def merged_tasks(rooms_by_cid):
+    """`{(project, task)}` of every task a room of which the base already holds (the panel's `merged` flag on any room of it: the heir that
+    finished a task its predecessor errored on is the usual one). A task whose file sits under `docs/TASKS/done/` is checked per task where it is
+    asked (`task_merged`)."""
+    out = set()
+    for row in rooms_by_cid.values():
+        if str(row.get("merged") or "").strip().lower() in _places.TRUE_TAGS and row.get("task"):
+            out.update((project, str(row["task"])) for project in _places.room_projects(row.get("project"), row.get("projects")))
+    return out
+
+
+def task_merged(project, task, merged):
+    """Whether `task` of `project` is over: a room of it merged (`merged`, from `merged_tasks`) or its file is under `done/`. Unreadable is not merged."""
+    if (project, task) in merged:
+        return True
+    try:
+        return _taskfile.task_in_done(os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS"), task)
+    except Exception:                                                  # noqa: BLE001
+        return False
+
+
 def scheduler_failure_streak(dispatched, rooms_by_cid, floor=0.0):
-    """Up to the last 3 rooms *this scheduler* dispatched that have actually ended, oldest first, each as
-    (cid, project, task, bad, why). A room still in BUSY_STATES, or missing from the panel's rooms list
+    """Up to the last 3 TASKS *this scheduler* opened a room for that have actually ended, oldest first, each as
+    (cid, project, task, bad, why) of the task's NEWEST room. A room still in BUSY_STATES, or missing from the panel's rooms list
     entirely (deleted since), is skipped rather than judged - "do not count rooms still running" (item 3),
     and a room this cannot see at all is not evidence either way. Stops once 3 are found or the dispatch
     history runs out, so a short history simply cannot trip the breaker yet.
+
+    One task is one witness (2026-10-21: three rooms of two tasks tripped it and held the rig for 14 h, two of them the same stuck
+    task - that is the task's problem, which the per-task attempt and park rules already answer, not the scheduler failing three
+    times), and a task that merged - through the room itself, an heir or a later room - did not fail at all (`d362cf9b` ended `error`, its
+    heir `655f8303` merged the task an hour later).
     """
-    judged, retrying = [], retried_empties()
+    judged, retrying, seen, merged = [], retried_empties(), set(), merged_tasks(rooms_by_cid)
     for entry in reversed(dispatched or []):
         if len(judged) >= 3:
             break
@@ -132,13 +158,19 @@ def scheduler_failure_streak(dispatched, rooms_by_cid, floor=0.0):
         row = rooms_by_cid.get(cid)
         if row is None:
             continue
-        if str(row.get("status") or "") in _knobs.BUSY_STATES:
-            continue
         project = str(entry.get("project") or row.get("project") or "")
         task = str(entry.get("task") or "")
+        witness = (project, task) if task else (project, cid)
+        if witness in seen:
+            continue                                                   # an older room of a task already judged by its newest one
+        seen.add(witness)
+        if str(row.get("status") or "") in _knobs.BUSY_STATES:
+            continue                                                   # being tried right now: its older rooms say nothing either
         bad, why = room_ended_badly(project, row)
         if bad and cid[:8] in retrying:
             bad, why = False, "left nothing - one retry on the next rung is the rig's own policy, not a failure"
+        if bad and task and task_merged(project, task, merged):
+            bad, why = False, "its task merged (through this room's heir or the base): not a failure"
         judged.append((cid, project, task, bad, why))
     judged.reverse()
     return judged
@@ -323,4 +355,4 @@ def project_locks(rows):
     return busy, troubled, released_pauses, released_errors
 
 
-__all__ = ['DISPATCH_HOLD_STATES', 'RUNAWAY_CALLS', 'RUNAWAY_HOURS', 'STALE_IDLE_MIN', 'fix_round_will_start', 'place_rows', 'project_locks', 'retried_empties', 'room_ended_badly', 'room_holds_nothing', 'room_still_holds', 'round_task_hold', 'rounds_that_may_start', 'scheduler_failure_streak', 'stale_room', 'streak_all_bad', 'stuck_still_calling']
+__all__ = ['DISPATCH_HOLD_STATES', 'merged_tasks', 'task_merged', 'RUNAWAY_CALLS', 'RUNAWAY_HOURS', 'STALE_IDLE_MIN', 'fix_round_will_start', 'place_rows', 'project_locks', 'retried_empties', 'room_ended_badly', 'room_holds_nothing', 'room_still_holds', 'round_task_hold', 'rounds_that_may_start', 'scheduler_failure_streak', 'stale_room', 'streak_all_bad', 'stuck_still_calling']

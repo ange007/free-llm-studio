@@ -34,8 +34,8 @@ invented:
       here means that loop is not ticking, which is worth a notice, not a file edit from outside the
       process. `bridge.py` is explicitly off limits to this task.
     - `rig-autodispatch`'s `project_backoff`, `breaker` and `state["dispatched"]` - read-only.
-      `project_backoff` lifts itself on the project's next successful dispatch; `breaker` **never** lifts
-      automatically, by the tool's own design (a person, or a mode flip). `rig-autodispatch` is off limits
+      `project_backoff` lifts itself on the project's next successful dispatch; `breaker` is never lifted from here (rig-autodispatch itself re-judges it
+      every tick and lets a probe pass through every AUTODISPATCH_BREAKER_PROBE_H hours; a person or a mode flip clears it too). `rig-autodispatch` is off limits
       to this task, and inventing a lift for either would contradict what the tool's own author decided.
     - panel-side paused rooms past `PAUSED_HOLD_H` - read-only, via the panel's own read API
       (`/api/dash/rooms`), asking `rigcore.common.places.stale`. The
@@ -441,8 +441,8 @@ def check_project_backoff(now, grace_hours=DEFAULT_GRACE_H, state_path=AUTODISPA
 
 
 def check_breaker(state_path=AUTODISPATCH_STATE):
-    """`rig-autodispatch`'s failure breaker - by the tool's own design this never lifts automatically
-    (a person, or a mode flip). Reported whenever tripped; never a lift candidate."""
+    """`rig-autodispatch`'s failure breaker - not lifted from here: rig-autodispatch re-judges it itself
+    (and a person or a mode flip clears it). Reported whenever tripped; never a lift candidate."""
     state = _read_json(state_path)
     if state is None:
         return []
@@ -452,7 +452,7 @@ def check_breaker(state_path=AUTODISPATCH_STATE):
     at = float(breaker.get("at") or 0)
     age = "%.1f h" % ((time.time() - at) / 3600.0) if at else "unknown age"
     return [Hold("109", "breaker", "global", True,
-                "tripped %s ago, rooms=%s - never lifts automatically by design (a person, or a mode flip)"
+                "tripped %s ago, rooms=%s - rig-autodispatch re-judges it every tick and probes every few hours; a person or a mode flip clears it"
                 % (age, breaker.get("rooms")), liftable=False, since=str(at))]
 
 

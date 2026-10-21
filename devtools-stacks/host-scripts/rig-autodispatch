@@ -59,9 +59,11 @@ dispatches were never a safety limit on a runaway, they were a brake on real wor
 the project lock and TASK_COOLOFF_H already bound one axis of it. `MAX_PER_DAY` is now 200 - an absurdity
 ceiling, not a throttle - and `MIN_GAP_MIN` is 0 - no gap between dispatches by anybody. What replaces the
 cap for the thing it was actually defending against - a scheduler that keeps opening rooms that produce
-nothing - is the failure breaker: if the last 3 rooms *this scheduler* dispatched all ended badly (`error`,
-or `finished` with 0 commits on the branch, or under `FAILURE_MIN_CALLS` calls with no commit), it refuses
-every further dispatch, tells a person once, and stays tripped until a person clears it - a state-file
+nothing - is the failure breaker: if the last 3 TASKS *this scheduler* opened a room for all ended badly (a task's newest
+room: `error`, or `finished` with 0 commits on the branch, or under `FAILURE_MIN_CALLS` calls with no commit; a task that merged
+counts as good and several rooms of one task as one), it refuses every further dispatch and tells a person once per trip. It
+re-judges itself every tick and clears when the streak is no longer all bad, lets one probe pass through every `BREAKER_PROBE_H`
+hours (2026-10-21: 14 h with nothing dispatched, so nothing could end well), and a person can still clear it - a state-file
 reset, or `dispatch.mode` going off then on. The one gap still enforced on this scheduler
 itself is `FAILURE_RETRY_COOLOFF_MIN` (10 minutes): after a refused or failed attempt, not after a good
 one, so a failure cannot loop every tick - which now runs every 3 minutes rather than every 20 (measured
@@ -224,7 +226,9 @@ def run(force_dry):
     seen_trip = float(state.get("breaker_seen") or 0)
     if seen_trip and not state["breaker"].get("tripped") and seen_trip > float(state.get("breaker_floor") or 0):
         state["breaker_floor"] = time.time()
+        (state.get("told") or {}).pop("breaker", None)          # the trip card is once per trip: the next trip after a hand reset must tell the owner again (it never did: `told` kept the first trip's stamp for ever)
         say_line("breaker: cleared by hand since the last run - judging only rooms dispatched from now on")
+        write_state(state)                                       # the floor and the told mark outlive a pass that refuses before its own write
     # rig-autodispatch-2026-09-27-a-refused-dispatch-should-not-hold-back-a-task-nothing-was-wrong-with:
     # the old flat `state["refused"]`/`state["project_cooloff"]` dicts are gone, replaced by
     # `state["project_backoff"]` above - drop any left over from before this change so a stale flat
@@ -254,6 +258,7 @@ def run(force_dry):
         write_state(state)                          # remember last_mode="off" for the next off->on check
         return 0
 
+    probing = False                              # True for the one pass a tripped breaker lets through (BREAKER_PROBE_H): it must not re-trip itself below
     if state["breaker"].get("tripped"):
         # rig-host-2026-09-28-a-gateway-restart-kills-the-rooms-it-was-serving: a tripped breaker never
         # asked again whether the streak that tripped it still holds. Two of the three rooms that tripped
@@ -276,24 +281,37 @@ def run(force_dry):
                                 if r.get("cid")}
         still = scheduler_failure_streak(state["dispatched"], rooms_by_cid_recheck)
         if streak_all_bad(still):
-            say_line("refusing: the failure breaker is tripped (since %s) - the last 3 rooms this scheduler "
-                "dispatched all still ended badly: %s. Clear it with a documented state-file reset (drop "
-                "the \"breaker\" key in %s) or by switching dispatch.mode off then on."
-                % (time.strftime("%Y-%m-%d %H:%M", time.gmtime(state["breaker"].get("at") or 0)),
-                   "; ".join(state["breaker"].get("rooms") or []), STATE))
+            # 2026-10-21: nothing dispatched, so no room could end well and the streak could never change - 278 refusals over 14 h until
+            # the operator dropped the key by hand. One probe pass per BREAKER_PROBE_H lets a normal dispatch through (every other guard
+            # applies): its room is judged like any other, a good end clears the breaker above on a later tick, a bad one keeps it.
+            last_probe = float(state["breaker"].get("probe_at") or state["breaker"].get("at") or 0)
+            if time.time() - last_probe >= BREAKER_PROBE_H * 3600.0:
+                say_line("breaker: tripped since %s and the streak is still all bad (%s) - one probe pass is let through (every %.0f h); "
+                    "its room is judged like any other" % (time.strftime("%Y-%m-%d %H:%M", time.gmtime(state["breaker"].get("at") or 0)),
+                    "; ".join(state["breaker"].get("rooms") or []), BREAKER_PROBE_H))
+                state["breaker"]["probe_at"] = time.time()
+                probing = True
+                write_state(state)
+            else:
+                say_line("refusing: the failure breaker is tripped (since %s) - the last 3 tasks this scheduler "
+                    "opened a room for all still ended badly: %s. A probe pass is let through every %.0f h; or clear it with a documented "
+                    "state-file reset (drop the \"breaker\" key in %s) or by switching dispatch.mode off then on."
+                    % (time.strftime("%Y-%m-%d %H:%M", time.gmtime(state["breaker"].get("at") or 0)),
+                       "; ".join(state["breaker"].get("rooms") or []), BREAKER_PROBE_H, STATE))
+                write_state(state)
+                return 0
+        else:
+            named_now = ["%s/%s (%s: %s)" % (project, task or cid[:8], cid[:8], why)
+                        for cid, project, task, _bad, why in still] or ["fewer than 3 tasks judged now"]
+            say_line("breaker: re-checked and the streak that tripped it no longer is all bad (%s) - clearing it"
+                % "; ".join(named_now))
+            state["breaker"] = {}
+            state["breaker_floor"] = time.time()
+            (state.get("told") or {}).pop("breaker", None)
+            tell("*rig-autodispatch: the failure breaker cleared itself.*\nThe streak that tripped it no "
+                 "longer is all bad: %s. Dispatch can resume." % "; ".join(named_now),
+                 kind="breaker-cleared", state=state, category="rooms", every_h=1)
             write_state(state)
-            return 0
-        named_now = ["%s/%s (%s: %s)" % (project, task or cid[:8], cid[:8], why)
-                    for cid, project, task, _bad, why in still] or ["fewer than 3 rooms judged now"]
-        say_line("breaker: re-checked and the streak that tripped it no longer is all bad (%s) - clearing it"
-            % "; ".join(named_now))
-        state["breaker"] = {}
-        state["breaker_floor"] = time.time()
-        (state.get("told") or {}).pop("breaker", None)
-        tell("*rig-autodispatch: the failure breaker cleared itself.*\nThe streak that tripped it no "
-             "longer is all bad: %s. Dispatch can resume." % "; ".join(named_now),
-             kind="breaker-cleared", state=state, category="rooms", every_h=1)
-        write_state(state)
 
     # No quiet hours here on purpose (owner decision, 2026-09-21): a room working at night disturbs
     # nobody, so this scheduler is free to dispatch at any hour, subject to every guard below. What
@@ -464,20 +482,20 @@ def run(force_dry):
     # already tripped (see the cheap early return near the top of run() once it is).
     judged = scheduler_failure_streak(state["dispatched"], rooms_by_cid,
                                       float(state.get("breaker_floor") or 0))
-    if streak_all_bad(judged):
+    if streak_all_bad(judged) and not probing:
         named = ["%s/%s (%s: %s)" % (project, task or cid[:8], cid[:8], why)
                 for cid, project, task, _bad, why in judged]
         say_line("")
-        say_line("refusing: the failure breaker trips here - the last 3 rooms this scheduler dispatched all "
+        say_line("refusing: the failure breaker trips here - the last 3 tasks this scheduler opened a room for all "
             "ended badly: %s" % "; ".join(named))
         state["breaker"] = {"tripped": True, "at": time.time(), "rooms": named}
         state["breaker_seen"] = state["breaker"]["at"]
         write_state(state)
         tell("*rig-autodispatch: the failure breaker has tripped.*\n"
-             "The last 3 rooms this scheduler dispatched all ended badly - %s.\n"
-             "It will not dispatch again until a person clears it: drop the \"breaker\" key from %s "
-             "(a documented reset), or switch dispatch.mode off then on." % ("; ".join(named), STATE),
-             urgent=True, kind="breaker", state=state, category="rooms", every_h=24 * 365 * 10)
+             "The last 3 tasks this scheduler opened a room for all ended badly - %s.\n"
+             "It clears itself when a later room of one of them ends well or its task merges, and lets one probe pass through every %.0f h; "
+             "or clear it now: drop the \"breaker\" key from %s, or switch dispatch.mode off then on." % ("; ".join(named), BREAKER_PROBE_H, STATE),
+             urgent=True, kind="breaker", state=state, category="rooms", every_h=24 * 365 * 10)   # once per trip: every clearing path pops `told["breaker"]`
         write_state(state)
         return 0
 

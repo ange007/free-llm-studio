@@ -117,6 +117,12 @@ FAILURE_RETRY_COOLOFF_MIN = float(os.environ.get("AUTODISPATCH_FAILURE_RETRY_COO
 # two guards on this rig agree on what "barely started" means instead of each picking its own number.
 FAILURE_MIN_CALLS = int(os.environ.get("AUTODISPATCH_FAILURE_MIN_CALLS", "50"))
 
+# A tripped breaker is re-judged every tick (it clears itself the moment the streak is no longer all bad), but while NOTHING dispatches no room
+# can end well and a streak that is still all bad would hold for ever: 2026-10-21 it refused 278 passes over 14 h until the operator dropped it by
+# hand. So after this many hours tripped - and again every this many hours - one pass is let through as a probe (a normal dispatch, every other
+# guard applying); the probe's room is judged like any other, and its good end clears the breaker, its bad end keeps it for another interval.
+BREAKER_PROBE_H = float(os.environ.get("AUTODISPATCH_BREAKER_PROBE_H", "3"))
+
 # How long the machine keeps off a task it already sent a room for. Not one flat number: the room's own record says why it ended
 # (rigcore.common.cooloff.cooloff_hold, one pure function). A room that blamed a red base, or ran on a base that does not load its
 # suite, is re-sent as soon as the base record is gone; a review that asked for changes or rejected has no clock (the ladder and rejected_hold decide); done, approved or
@@ -196,4 +202,4 @@ GOAL_DIR = os.environ.get("AUTODISPATCH_GOAL_DIR", "/opt/stacks/oh-telegram/data
 
 MEASURE_JOBS = os.environ.get("RIG_MEASURE_JOBS", "/var/lib/rig-autodispatch/measure-jobs")   # long base measurements (`rigcore.common.measurejob`)
 
-__all__ = ['ACTIONS_LOG', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'MIN_GAP_MIN', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_H', 'TASK_COOLOFF_PARTIAL_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']
+__all__ = ['ACTIONS_LOG', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'MIN_GAP_MIN', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_H', 'TASK_COOLOFF_PARTIAL_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']
