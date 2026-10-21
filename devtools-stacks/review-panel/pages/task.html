@@ -362,7 +362,9 @@ async function load(){
   const url = "/api/dash/task-page?" + (params.get("cid") ? "cid=" + encodeURIComponent(params.get("cid")) :
     new URLSearchParams({project: params.get("project") || "", task: params.get("task") || ""}));
   try{
-    const answer = await fetch(url), d = await answer.json().catch(() => ({}));
+    const answer = await fetch(url);
+    if(await signedOut(answer)) return;
+    const d = await answer.json().catch(() => ({}));
     // An answer the page cannot draw says why in words (a code the server gives, words of this page): never the status line of a request.
     if(!answer.ok || d.error){ return showError(d.code ? t("k_err_" + d.code, {room: esc(d.room)}) : t("k_loadFail", {e: esc(d.error || answer.status)}), !!d.code); }
     $("err").hidden = true;

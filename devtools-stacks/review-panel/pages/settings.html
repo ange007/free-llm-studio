@@ -51,6 +51,13 @@ details.how>div{font-size:11px;color:var(--dim);overflow-wrap:anywhere}
        screen you read and a screen you act on have different rules, and mixing them makes both worse. -->
   <div id=cards><div class=sk></div><div class=sk style="width:50%"></div></div>
 
+  <!-- Who may open the panel: an optional password, and the devices that remember it. Its own section, not a settings-registry card:
+       a password is not a setting that is saved with the rest, it is set and checked on its own (rigcore.panel.auth). -->
+  <section id=access>
+    <h2><span id=acc-h></span> <span id=acc-s></span></h2>
+    <div class=card id=acc-card></div>
+  </section>
+
   <!-- rig-panel-2026-09-27-tasks-page-owns-automation-and-adding-tasks clause 1: the sheet of every
        project under Domains moved off this page. What is left of it is one line and a link. -->
   <section>
@@ -466,15 +473,122 @@ $("save").onclick = save;
 $("cancel").onclick = () => { revertFields(cardsBox()); renderBar(); };
 guardUnsaved(() => dirty().length > 0);
 
+// ---------------------------------------------------------------- who may open the panel (rigcore.panel.auth)
+//
+// Not a registry card: a password is set and checked on its own, never saved with the rest. Off until one is set. The password is
+// typed only on the https origin (like a bot token); the server refuses it on the plain port, and this page shows no box there.
+addDict({
+  uk: {
+    h_access: "Доступ", s_access: "пароль для панелі й пристрої, які його пам'ятають",
+    accOff: "Пароль не заданий: панель відкрита для будь-кого в мережі.", accOn: "Пароль заданий: панель просить його на кожному новому пристрої.",
+    accNew: "новий пароль (від 8 символів)", accNew2: "повтори пароль", accCurrent: "поточний пароль",
+    accSet: "задати пароль", accChange: "змінити пароль", accRemove: "прибрати пароль",
+    accDevices: "Пристрої, що запам'ятали вхід", accThis: "цей пристрій", accSeen: "востаннє: {when}", accSince: "вхід: {when}",
+    accOut: "вийти", accOutAll: "вийти скрізь", accNoDevices: "жодного пристрою",
+    accAskRemove: "Прибрати пароль? Панель знову стане відкритою для всіх, а всі пристрої забудуться.",
+    accAskAll: "Вийти на всіх пристроях, і на цьому теж?", accAskOne: "Вийти на цьому пристрої: {label}?",
+    accSame: "паролі не збігаються", accDone: "готово", accHttps: "пароль вводиться лише через https — відкрий цю сторінку за адресою {url}",
+    accE_short: "пароль закороткий: від 8 символів", accE_long: "пароль задовгий", accE_wrong: "поточний пароль не підійшов",
+    accE_locked: "забагато спроб: зачекай {s} с", accE_login: "увійди знову", accE_tls: "пароль вводиться лише через https",
+    accE_other: "не вдалося: {why}",
+  },
+  en: {
+    h_access: "Access", s_access: "a password for the panel and the devices that remember it",
+    accOff: "No password is set: the panel is open to anyone on the network.", accOn: "A password is set: the panel asks for it on every new device.",
+    accNew: "new password (8 or more characters)", accNew2: "repeat the password", accCurrent: "current password",
+    accSet: "set a password", accChange: "change the password", accRemove: "remove the password",
+    accDevices: "Devices that remember the sign-in", accThis: "this device", accSeen: "last seen: {when}", accSince: "signed in: {when}",
+    accOut: "sign out", accOutAll: "sign out everywhere", accNoDevices: "no devices",
+    accAskRemove: "Remove the password? The panel is open to everyone again and every device is forgotten.",
+    accAskAll: "Sign out on every device, this one too?", accAskOne: "Sign out on this device: {label}?",
+    accSame: "the passwords do not match", accDone: "done", accHttps: "the password is typed only over https - open this page at {url}",
+    accE_short: "the password is too short: 8 or more characters", accE_long: "the password is too long", accE_wrong: "the current password is wrong",
+    accE_locked: "too many tries: wait {s} s", accE_login: "sign in again", accE_tls: "the password is typed only over https",
+    accE_other: "not done: {why}",
+  }
+});
+
+const ACC = {on: false, devices: [], typing: true, url: ""};
+const accWhen = sec => whenOf(new Date(sec * 1000).toISOString());
+const accWhy = answer => {
+  const known = {short: "accE_short", long: "accE_long", wrong: "accE_wrong", login: "accE_login", tls: "accE_tls"}[answer.code];
+  if(answer.code === "locked") return t("accE_locked", {s: answer.retry_in});
+  return known ? t(known) : t("accE_other", {why: answer.error || "?"});
+};
+const accBox = (name, label, kind) => "<div class=field><label>" + esc(label) + "</label><input type=password data-acc-" + name +
+  " autocomplete=" + (kind || "new-password") + "></div>";
+
+function accDeviceRow(device){
+  return "<div class=row data-dev='" + esc(device.id) + "'><span><b>" + esc(device.label) + "</b>" + (device.current ? " <span class='pill run'>" + esc(t("accThis")) + "</span>" : "") +
+    "</span> <span class=sub>" + esc(device.ip) + " · " + esc(t("accSeen", {when: accWhen(device.seen)})) + " · " + esc(t("accSince", {when: accWhen(device.created)})) +
+    "</span> <button type=button class='btn quiet' data-signout='" + esc(device.id) + "' data-label='" + esc(device.label) + "'>" + esc(t("accOut")) + "</button></div>";
+}
+
+function accDraw(){
+  $("acc-h").textContent = t("h_access");
+  $("acc-s").textContent = t("s_access");
+  if(!ACC.typing){
+    $("acc-card").innerHTML = "<div class=hint data-acc-https=1>" + esc(t("accHttps", {url: ACC.url || SECURE_URL})) + "</div>" +
+      "<div class=sub data-acc=" + (ACC.on ? "on" : "off") + ">" + esc(t(ACC.on ? "accOn" : "accOff")) + "</div>";
+    return;
+  }
+  $("acc-card").innerHTML = "<div class=sub data-acc=" + (ACC.on ? "on" : "off") + ">" + esc(t(ACC.on ? "accOn" : "accOff")) + "</div>" +
+    (ACC.on
+      ? accBox("current", t("accCurrent"), "current-password") + accBox("new", t("accNew")) +
+        "<div class=field><button type=button class=btn data-acc-change>" + esc(t("accChange")) + "</button> " +
+        "<button type=button class='btn warn' data-acc-remove>" + esc(t("accRemove")) + "</button></div>" +
+        "<div class=sh>" + esc(t("accDevices")) + "</div>" +
+        (ACC.devices.length ? ACC.devices.map(accDeviceRow).join("") : "<div class=sub>" + esc(t("accNoDevices")) + "</div>") +
+        "<div class=field><button type=button class='btn quiet' data-signout-all>" + esc(t("accOutAll")) + "</button></div>"
+      : accBox("new", t("accNew")) + accBox("new2", t("accNew2")) +
+        "<div class=field><button type=button class='btn go' data-acc-set>" + esc(t("accSet")) + "</button></div>") +
+    "<div class=err data-acc-err hidden></div>";
+}
+
+async function accLoad(){
+  try {
+    const got = await get("/api/auth/devices");
+    ACC.on = !!got.password; ACC.devices = got.devices || []; ACC.typing = got.typing !== false; ACC.url = got.secure_url || "";
+  } catch(error){ ACC.on = false; ACC.devices = []; }
+  accDraw();
+}
+
+async function accSend(url, body){
+  const answer = await post(url, body), err = $("acc-card").querySelector("[data-acc-err]");
+  if(answer.ok){ toast(t("accDone")); await accLoad(); return; }
+  if(err){ err.textContent = accWhy(answer); err.hidden = false; }
+}
+
+$("acc-card").addEventListener("click", async event => {
+  const card = $("acc-card"), field = name => (card.querySelector("[data-acc-" + name + "]") || {value: ""}).value, err = card.querySelector("[data-acc-err]");
+  if(err) err.hidden = true;
+  if(event.target.closest("[data-acc-set]")){
+    if(field("new") !== field("new2")){ err.textContent = t("accSame"); err.hidden = false; return; }
+    await accSend("/api/auth/password", {action: "set", password: field("new")});
+  } else if(event.target.closest("[data-acc-change]")){
+    await accSend("/api/auth/password", {action: "change", current: field("current"), password: field("new")});
+  } else if(event.target.closest("[data-acc-remove]")){
+    if(await ask({action: t("accRemove"), what: t("accAskRemove")})) await accSend("/api/auth/password", {action: "remove", current: field("current")});
+  } else if(event.target.closest("[data-signout-all]")){
+    // This device is signed out too: the reload of the list that follows is answered 401 and the page goes to /login by itself.
+    if(await ask({action: t("accOutAll"), what: t("accAskAll")})) await accSend("/api/auth/devices", {action: "signout-all"});
+  } else {
+    const one = event.target.closest("[data-signout]");
+    if(one && await ask({action: t("accOut"), what: t("accAskOne", {label: one.dataset.label})})) await accSend("/api/auth/devices", {action: "signout", id: one.dataset.signout});
+  }
+});
+
 // panel.js switches the language and calls this back.
 async function onLang(){
   FORCE = true;
   try { await draw(); } finally { FORCE = false; }
+  accDraw();
 }
 
 async function boot(){
   applyAppearance();
   drawTopbar();
+  accLoad();
   try {
     await draw();
   } catch(error){

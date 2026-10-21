@@ -136,15 +136,16 @@ LANE_NOTES = {
 
 
 def _panel(path, body=None):
-    """(answer, error): one call to the panel's own API. A write carries the panel's token, mounted read-only into this container."""
+    """(answer, error): one call to the panel's own API. Every call carries the panel's token, mounted read-only into this container:
+    a write needs it, and a read needs it once the panel has a password."""
     if not PANEL_URL:
         return None, "this container has no PANEL_URL - the panel decides which lanes exist"
     headers = {}
-    if body is not None:
-        try:
-            with open(PANEL_TOKEN_FILE, encoding="utf-8") as handle:
-                headers["X-Panel-Token"] = handle.read().strip()
-        except OSError:
+    try:
+        with open(PANEL_TOKEN_FILE, encoding="utf-8") as handle:
+            headers["X-Panel-Token"] = handle.read().strip()
+    except OSError:
+        if body is not None:
             return None, "no panel token at %s" % PANEL_TOKEN_FILE
     try:
         response = requests.request("POST" if body is not None else "GET", PANEL_URL + path, json=body, headers=headers, timeout=120)

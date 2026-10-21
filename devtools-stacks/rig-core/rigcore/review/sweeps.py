@@ -50,7 +50,13 @@ def recommended_attempt_cids():
             _common.log("fixes:", "PANEL_BASE_URL is not set - skipping the recommended-attempt check")
         return out
     try:
-        cards = requests.get(_config.PANEL_BASE_URL + "/api/tasks", timeout=20).json() or []
+        # The panel's token: with a panel password set, this read from the bridge container is let in by it (as the writes always were).
+        try:
+            with open(_config.PANEL_TOKEN_FILE, encoding="utf-8") as handle:
+                token = handle.read().strip()
+        except OSError:
+            token = ""
+        cards = requests.get(_config.PANEL_BASE_URL + "/api/tasks", timeout=20, headers={"X-Panel-Token": token} if token else {}).json() or []
     except Exception as e:                                    # noqa: BLE001
         _common.log("fixes:", "recommended attempts could not be read: %s" % str(e)[:100])
         return out

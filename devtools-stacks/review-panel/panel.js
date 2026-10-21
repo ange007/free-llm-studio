@@ -523,9 +523,21 @@ const span = seconds => {
   return days + t("uDay") + (hours ? " " + hours + t("uHour") : "");
 };
 
+// A sign-in that ended while the page was open (a device signed out, a password set elsewhere): the server answers 401 with code
+// "login" and the page goes to /login, coming back here afterwards. A 401 with another code (a wrong password) is an answer.
+async function signedOut(answer){
+  if(answer.status !== 401) return false;
+  const said = await answer.clone().json().catch(() => ({}));
+  if(said.code !== "login") return false;
+  location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
+  return true;
+}
 async function get(url){
   const answer = await fetch(url);
-  if(!answer.ok) throw new Error(answer.status + " " + url);
+  if(!answer.ok){
+    await signedOut(answer);
+    throw new Error(answer.status + " " + url);
+  }
   return answer.json();
 }
 // The token the page was served with. An audit measured what its absence cost: every write was a CORS
@@ -537,7 +549,7 @@ const post = (url, body) => fetch(url, {
   headers: {"Content-Type": "application/json", "X-Panel-Token": PANEL_TOKEN},
   body: JSON.stringify(body),
   keepalive: true,                  // a write begun as the page goes away still arrives
-}).then(answer => answer.json());
+}).then(async answer => { await signedOut(answer); return answer.json(); });
 
 // ---------------------------------------------------------------- appearance
 //

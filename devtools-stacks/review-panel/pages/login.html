@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>вхід</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* No token in this page on purpose: it is served to anyone, and the token is what a signed-in page carries. */
+main.login{max-width:380px;margin:12vh auto 0;padding:0 18px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px 16px}
+.box h1{font-size:16px;margin:0 0 4px}
+.field input{width:100%;box-sizing:border-box;min-height:44px;font-size:16px}
+.btn.go{width:100%;min-height:44px;margin-top:6px}
+.top{display:flex;justify-content:flex-end;margin-bottom:8px}
+.top button{background:none;border:1px solid var(--line);border-radius:8px;color:var(--dim);min-height:44px;min-width:44px;cursor:pointer}
+</style>
+
+<main class=login>
+  <div class=top><button id=lang type=button title="uk / en"></button></div>
+  <form class=box id=form autocomplete=on>
+    <h1 id=head></h1>
+    <div class=sub id=sub></div>
+    <div class=field>
+      <label for=pw id=pwlabel></label>
+      <input id=pw name=password type=password autocomplete=current-password required autofocus>
+    </div>
+    <div class=err id=err role=alert hidden></div>
+    <button class="btn go" id=go type=submit></button>
+  </form>
+</main>
+
+<script>
+addDict({
+  uk: {
+    lHead: "Вхід у панель", lSub: "Цей пристрій запам'ятається, і наступного разу пароль не знадобиться.",
+    lPassword: "пароль", lGo: "увійти", lBusy: "перевіряю…",
+    lE_wrong: "пароль не підійшов", lE_locked: "забагато спроб: зачекай {s} с", lE_tls: "пароль вводиться лише через https: відкрий {url}",
+    lE_other: "не вдалося увійти: {why}",
+  },
+  en: {
+    lHead: "Sign in to the panel", lSub: "This device is remembered, so the password is not asked for again.",
+    lPassword: "password", lGo: "sign in", lBusy: "checking…",
+    lE_wrong: "wrong password", lE_locked: "too many tries: wait {s} s", lE_tls: "the password is typed only over https: open {url}",
+    lE_other: "could not sign in: {why}",
+  }
+});
+
+const params = new URLSearchParams(location.search);
+const wordOf = answer => {
+  if(answer.code === "wrong") return t("lE_wrong");
+  if(answer.code === "locked") return t("lE_locked", {s: answer.retry_in});
+  if(answer.code === "tls") return t("lE_tls", {url: answer.secure_url || ""});
+  return t("lE_other", {why: answer.error || "?"});
+};
+
+function draw(){
+  document.title = t("lHead") + " · FreeLLM";
+  $("head").textContent = t("lHead");
+  $("sub").textContent = t("lSub");
+  $("pwlabel").textContent = t("lPassword");
+  $("go").textContent = t("lGo");
+  $("lang").textContent = lang === "uk" ? "EN" : "UK";
+}
+function onLang(){ draw(); }              // panel.js's language switch calls this back
+$("lang").onclick = toggleLang;
+
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = $("go"), box = $("err");
+  button.disabled = true; button.textContent = t("lBusy"); box.hidden = true;
+  try {
+    const raw = await fetch("/api/auth/login", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({password: $("pw").value, next: params.get("next") || "/"}),
+    });
+    const answer = await raw.json().catch(() => ({}));
+    if(raw.ok && answer.ok){ location.replace(answer.next || "/"); return; }
+    box.textContent = wordOf(answer); box.hidden = false;
+    $("pw").select();
+  } catch(error){
+    box.textContent = t("lE_other", {why: String(error)}); box.hidden = false;
+  }
+  button.disabled = false; button.textContent = t("lGo");
+});
+
+applyAppearance();
+draw();
+</script>
+</html>
