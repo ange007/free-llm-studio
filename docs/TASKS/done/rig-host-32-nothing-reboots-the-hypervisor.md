@@ -4,10 +4,9 @@ project: free-llm
 source: owner-request
 severity: critical
 depends_on: []
-blocked_on: "two deliberate reboots of serv1 that only the owner can schedule: one clean `reboot` to prove
-  the watchdog survives it, and one `echo c > /proc/sysrq-trigger` with no guests running to prove the box
-  comes back by itself. Also owed: `pct reboot 101` and `pct reboot 109`, whose /mnt/mega is still bound to
-  local disk (see the 2026-09-13 03:0x section) - not done here because other agents were working inside 109."
+status: done
+done_on: 2026-10-21
+outcome: "Both proofs run live with the owner at the machine: a clean reboot and a kernel crash with no guest running; the box came back by itself in ~40 s. Found and fixed on the way: Proxmox deny-lists the watchdog module, so there had been no watchdog since 2026-09-19 (rig-watchdog-module.service)."
 evidence:
   - "**RUN LIVE 2026-09-13 07:45-08:10 EEST, the session that answered 6.3.** The two mechanisms the
     watchdog could not provide are now installed and armed on `serv1`: a `pvestatd` freshness probe
@@ -667,3 +666,42 @@ is `echo c > /proc/sysrq-trigger`, an actual kernel crash, not a graceful reboot
 on the rig down for however long the hardware takes to come back on its own. The owner's answer: not
 now, leave it as is. Still `blocked_on` the owner's own schedule, not on access or on the watchdog's
 own readiness - both are proven ready to be tested whenever that is.
+
+## 8. The two proofs, run live 2026-10-21 with the owner at the machine
+
+**Found before the first reboot: there had been no watchdog since 2026-09-19.**
+- `--check` on the live host showed `/sys/class/watchdog` empty.
+- `journalctl -b -u systemd-modules-load` showed `Module 'sp5100_tco' is deny-listed (by kmod)`.
+  - The Proxmox kernel package ships `/lib/modprobe.d/blacklist_proxmox-kernel-*.conf` with every watchdog module in it, and
+    `systemd-modules-load` honours that deny-list.
+  - On 2026-09-13 the module had been loaded by hand. The watchdog held until the next boot (2026-09-19) and silently never again.
+- `RuntimeWatchdogSec=240` with no device does nothing.
+
+**Fix: `rig-watchdog-module.service`** (devtools-stacks/host-scripts, deployed to serv1 by rig-ship).
+- It is a oneshot before `sysinit.target` that `modprobe`s each module named in `/etc/modules-load.d/60-rig-watchdog.conf`.
+  An explicit `modprobe` is not stopped by the deny-list.
+- The kernel-versioned blacklist file is not overridden, so a kernel update cannot bring the problem back.
+- Measured live: after `modprobe sp5100_tco` (heartbeat 60 s, nowayout=0), PID 1 opened `/dev/watchdog0` by itself within one
+  ping (systemd 257). The device showed `state active`, `timeout 240`.
+
+**Proof 1, clean reboot (18:19-18:27 EEST).**
+- `systemctl reboot`. The host went down at 18:24:47 (shutting the guests down took ~5 min), and ssh was back at 18:25:33.
+- After the reboot:
+  - `rig-watchdog-module` active; watchdog0 `active`, timeout 240, bootstatus 0, held by PID 1;
+  - `is-system-running` = running, 0 failed units;
+  - 5 CTs and 2 VMs up, the NFS export mounted on the host;
+  - CT 101 and CT 109 see `/mnt/mega` over NFS; panel and gateway answer 200.
+
+**Proof 2, `echo c > /proc/sysrq-trigger` with no guest running (18:38 EEST).**
+- Every CT and VM was shut down first.
+- `rig-gateway-watch` and `rig-apphost-guard` restarted 104 and VM 105 within a minute, which is correct behaviour. Their timers
+  were stopped for the test, at runtime only; being enabled, they came back with the boot.
+- The crash was at 18:38:43. The box was back by itself at 18:39:20 (`kernel.panic=10`).
+- The previous boot's journal ends mid-stream at 18:38:12 (the last flush).
+- Three minutes later everything was as after proof 1:
+  - watchdog held by PID 1, system running, 0 failed units;
+  - both guards active, all guests up, NFS mounted;
+  - panel and gateway answer 200.
+
+**Left as found: CT 101's `/mnt/mega`.** It is a bind of the host's mountpoint, taken before the host mounted the export, with
+the NFS mount stacked on top. It reads the export, but the bind underneath is the local directory. It works; it is noted, not fixed.
