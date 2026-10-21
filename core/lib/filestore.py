@@ -171,6 +171,8 @@ def read_status(path, default=None, want=None):
             text = handle.read()
     except FileNotFoundError:
         return copy.deepcopy(default), "missing"
+    except UnicodeDecodeError:                                 # bytes that are not text: damaged, not "nothing there"
+        return copy.deepcopy(default), "corrupt"
     except OSError:
         return copy.deepcopy(default), "unreadable"
     try:
