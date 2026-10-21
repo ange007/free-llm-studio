@@ -25,6 +25,7 @@ import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.dispatchnudge as _dispatchnudge
 import rigcore.common.due as _due
+import rigcore.common.places as _places
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import decide as _decide
@@ -188,6 +189,13 @@ _ACTIVE = set()
 _IN_FLIGHT = set()
 
 _LAST_EVENT = {}   # binding key -> when this binding last produced a new event
+_QUIET_SINCE = {}  # binding key -> when it was first seen quiet in a state nothing moves (`SETTLED_STATES`); a new event or a working state clears it
+SETTLED_STATES = ("finished", "error", "stuck", "deleting", "paused")
+
+
+def settled_gap(quiet, base, cap):
+    """How long until a room that has been quiet for `quiet` seconds in a settled state is polled again: half the quiet time, between `base` and `cap`."""
+    return min(cap, max(base, quiet / 2.0))
 
 
 def poll_backoff(key, status, fresh):
@@ -204,13 +212,17 @@ def poll_backoff(key, status, fresh):
         _ACTIVE.discard(key)
     busy = max(1, len(_ACTIVE))
     running_gap = max(_config.POLL_RUNNING, _config.POLL_PER_ACTIVE * busy)
+    if fresh or status in ("running", "waiting_for_confirmation"):
+        _QUIET_SINCE.pop(key, None)                       # it moved: the quiet clock starts over
     if fresh:
         _LAST_EVENT[key] = now
         return running_gap
-    if status in ("running", "waiting_for_confirmation", "paused"):
+    if status in ("running", "waiting_for_confirmation"):
         return running_gap
-    if status in ("finished", "error", "stuck", "deleting"):
-        return _config.POLL_DONE
+    if status in SETTLED_STATES:
+        # Nothing moves it: a finished, errored, stuck or paused room is asked again after half the time it has been quiet (`settled_gap`),
+        # not every POLL_DONE for ever - each ask is up to four pages of events, and a webhook wakes the room at once when something happens.
+        return settled_gap(now - _QUIET_SINCE.setdefault(key, now), _config.POLL_DONE, _config.POLL_SETTLED_CAP)
     quiet = now - _LAST_EVENT.get(key, now)
     if quiet >= _config.QUIET_SECONDS:
         return _config.POLL_DONE
@@ -901,8 +913,10 @@ def _recover_failed(p):
     if p.status not in ("error", "stuck"):
         return
     key, cid, chat_id, thread = p.ids
-    # First try by ourselves: a quota is cured by another model, not by a report of death.
-    lifted = _guard("recovery:", 160, _stall.recover_conversation, *p.ids, p.evs, p.status)
+    # First try by ourselves: a quota is cured by another model, not by a report of death. Not for a room the operator stopped (or the rig stopped for its
+    # task): every automatic resume of it is refused at the gate, and each try only logged that refusal - 1,309 lines in 24 h for the same few rooms.
+    stopped = _places.operator_stopped(_records.peek_goal(cid))
+    lifted = None if stopped else _guard("recovery:", 160, _stall.recover_conversation, *p.ids, p.evs, p.status)
     if not lifted:
         def tell():
             conv = _canvas.find_conversation(cid[:8]) or {}
@@ -984,4 +998,4 @@ def main():
     _poller.telegram_loop()
 
 
-__all__ = ['AUTOMERGE_EVERY', 'SPOOL', '_ACTIVE', '_HOOKED', '_HOOK_DROPPED', '_IN_FLIGHT', '_LAST_EVENT', '_ROOMS_BORN', '_ROOMS_DUE', '_STATUS_SEEN', '_WATCH_WOKE', '_room_age', '_room_ts', 'adopt_rooms', 'auto_merge_loop', 'events_loop', 'hook_server', 'hook_touch', 'main', 'poll_backoff', 'start_work_loops', 'supervised_rooms', 'wake_watcher']
+__all__ = ['AUTOMERGE_EVERY', 'SETTLED_STATES', '_QUIET_SINCE', 'settled_gap', 'SPOOL', '_ACTIVE', '_HOOKED', '_HOOK_DROPPED', '_IN_FLIGHT', '_LAST_EVENT', '_ROOMS_BORN', '_ROOMS_DUE', '_STATUS_SEEN', '_WATCH_WOKE', '_room_age', '_room_ts', 'adopt_rooms', 'auto_merge_loop', 'events_loop', 'hook_server', 'hook_touch', 'main', 'poll_backoff', 'start_work_loops', 'supervised_rooms', 'wake_watcher']

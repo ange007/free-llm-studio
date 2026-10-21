@@ -403,7 +403,7 @@ def fetch_events(cid, since=None, kinds=None, limit=100):
             # If we truncated, we say so. We already have the newest; older than this bound we have not seen.
             mark = str(cid)[:8] + str(kinds or [])
             when = _PAGE_TOLD.get(mark) or 0
-            if time.time() - when > 300:
+            if time.time() - when > PAGE_TOLD_TTL_S:
                 _PAGE_TOLD[mark] = time.time()
                 _common.log("events:", "%s: stopped at %d pages (%s), did not look at anything older"
                     % (str(cid)[:8], walked, ",".join(kinds or ["all"])))
@@ -1195,6 +1195,7 @@ MCP_PROBE_TIMEOUT = 2.0        # a server that cannot say hello in two seconds w
 _SCHEMA_TOLD = []
 _SENT_FROM_CHAT = {}
 _PAGE_TOLD = {}
+PAGE_TOLD_TTL_S = 6 * 3600     # "stopped at N pages" is said once per room and kind-set, again after this: it was every 5 minutes (5,812 lines in 24 h for ~15 rooms nothing was moving)
 _SANDBOX_CACHE = {"at": 0.0, "value": []}
 MARKS = {"done": "✅", "completed": "✅", "in_progress": "⏳", "todo": "◻️", "pending": "◻️"}
 _PENDING = {}          # binding key -> message id of the live confirmation prompt

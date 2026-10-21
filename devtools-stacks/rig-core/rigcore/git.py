@@ -1318,6 +1318,10 @@ def home_exists(cid, row=None):
     return None
 
 
+_HOME_GONE = {}                 # conversation id -> when the canvas last answered 404 for it (`task_home`)
+HOME_GONE_TTL_S = 600
+
+
 def task_home(cid, row=None):
     """The directory the task worked in — as the server recorded it, not as we remembered it.
 
@@ -1326,13 +1330,24 @@ def task_home(cid, row=None):
     A reviewer given the root stands outside the repository: git answers from what is above, i.e. master, and the
     reviewer goes looking for files upwards — into other projects. So we ask the server.
     """
-    try:
-        info = _canvas.oh_get("/conversations/" + str(cid)) or {}
-        said = str((info.get("workspace") or {}).get("working_dir") or "").strip()
-        if said:
-            return _records.worktree_here(said)
-    except Exception as e:                                        # noqa: BLE001
-        _common.log("рев'ю:", "теку задачі %s не запитав: %s" % (str(cid)[:8], str(e)[:80]))
+    gone_at = _HOME_GONE.get(str(cid))
+    if gone_at is not None and time.time() - gone_at < HOME_GONE_TTL_S:
+        pass                                                      # the canvas said 404 a moment ago: not asked again (and not said again) before the record's own tree is tried
+    else:
+        try:
+            info = _canvas.oh_get("/conversations/" + str(cid)) or {}
+            said = str((info.get("workspace") or {}).get("working_dir") or "").strip()
+            _HOME_GONE.pop(str(cid), None)
+            if said:
+                return _records.worktree_here(said)
+        except Exception as e:                                        # noqa: BLE001
+            gone = "404" in str(e)
+            # a deleted conversation (390b9585, 9211a2a2: 456 and 429 such lines in 24 h, one canvas request each, from the auto-merge pass that
+            # still walks their unmerged branches): said once, asked again after HOME_GONE_TTL_S in case it was only restarting
+            if not gone or gone_at is None:
+                _common.log("рев'ю:", "теку задачі %s не запитав: %s" % (str(cid)[:8], str(e)[:80]))
+            if gone:
+                _HOME_GONE[str(cid)] = time.time()
     row = row if row is not None else (_records.recall_goal(cid) or {})
     tree = _records.worktree_here(row.get("worktree"))
     if not tree:

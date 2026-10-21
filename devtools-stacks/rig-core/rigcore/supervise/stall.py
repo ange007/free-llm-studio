@@ -8,6 +8,7 @@ import time
 from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.backoff as _backoff
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.state as _state
@@ -619,10 +620,19 @@ CONNECTION_STATUS_RE = re.compile(r"(?i)\b(?:http|status(?: code)?|error code|co
                                   r"(?:server error|service unavailable|bad gateway|gateway time-?out|internal server error)")
 
 
+_REDRIVE_WAIT = _backoff.Backoff(base=60.0, cap=600.0)    # room -> when a goal that could not be returned is looked at again (a refusal that stands is not asked every poll)
+
+
 def maybe_redrive_goal(key, cid, chat_id, thread):
-    """Bring the goal back if the conversation stopped while the plan still has open items."""
+    """Bring the goal back if the conversation stopped while the plan still has open items.
+
+    A room whose goal cannot be returned for a reason that stands (the canvas calls it hopeless, the operator stopped it, it cannot be read) is looked at again
+    after a growing wait and the refusal is logged when its reason changes, not on every poll: 430 "goal not returned" lines and a 4-page read of the room's
+    events each time, for the same few rooms, in 24 h (2026-10-21)."""
     row = _records.recall_goal(cid)
     if not row:
+        return False
+    if not _REDRIVE_WAIT.due(cid):
         return False
     # If canvas said there is no sense in retrying, there is no sense in retrying. Otherwise the watchdog and a
     # broken conversation spin each other: 57 errors, 57 messages and not one action across 400 events.
@@ -633,7 +643,9 @@ def maybe_redrive_goal(key, cid, chat_id, thread):
             _notify.say2(chat_id, thread,
                  "Розмова зламалась так, що продовжувати нічим: %s" % fatal + chr(10) + chr(10)
                  + "Ціль більше не повертаю. Тут потрібна нова розмова або гілка від місця до поломки.")
-        _common.log("ціль не вертаю:", "%s безнадійна: %s" % (cid[:8], fatal[:80]))
+        _REDRIVE_WAIT.miss(cid, "fatal")
+        if _REDRIVE_WAIT.changed("said:" + cid, "fatal"):
+            _common.log("ціль не вертаю:", "%s безнадійна: %s" % (cid[:8], fatal[:80]))
         return False
     names = _records.plan_names(row.get("objective"))
     left = _records.open_plan_items(row.get("projects"), names)
@@ -665,8 +677,12 @@ def maybe_redrive_goal(key, cid, chat_id, thread):
     note = _i18n.tr("unclosed_items_note", _records.task_objective(row) or "", chr(10) + chr(10), left)
     place_ok, place_why = _admission.may_resume(cid)               # a redrive wakes the room: the one gate
     if not place_ok:
-        _common.log("ціль не вертаю:", "%s: %s" % (cid[:8], place_why[:140]))
+        if place_why in (_admission.OPERATOR_STOPPED, _admission.UNREADABLE):
+            _REDRIVE_WAIT.miss(cid, place_why)                 # a refusal that stands until a person or the canvas changes: a longer wait each time
+        if _REDRIVE_WAIT.changed("said:" + cid, place_why):
+            _common.log("ціль не вертаю:", "%s: %s" % (cid[:8], place_why[:140]))
         return False
+    _REDRIVE_WAIT.clear(cid)
     outcome = _records.set_goal(cid, note)
     row["last_try"] = time.time()
     if outcome == "busy":
