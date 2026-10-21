@@ -185,7 +185,7 @@ def red_gate_candidates():
         if recommended is None:
             recommended = recommended_attempt_cids()
         # rig-worktree-2026-10-21: `room_may_run` re-adds a released tree (`git worktree add`), so it is asked only of a room that will really get a
-        # round. It used to come first: 13 rooms whose round was refused a line later ("not the recommended attempt", "already done on the base",
+        # round. It used to come first: 13 rooms whose round was refused a line later (another attempt is the recommended one, the task is already done on the base,
         # the conversation gone) had their tree re-added every hour, and `rig-worktree-gc` removed it every hour - ~40 times each in two days.
         over = _places.ended_reason(row)                                   # the half of `room_may_run` that reads no tree
         if over:
