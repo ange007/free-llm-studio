@@ -79,6 +79,10 @@ remove_stack() {
   if [ -f "$where/.sk-demo" ]; then
     left="$(docker volume ls -q --filter "label=com.docker.compose.project=$target" 2>/dev/null)"
     [ -n "$left" ] && docker volume rm $left 2>&1
+    # `--rmi local` above goes with a failed `compose down`, and the image the demo built stayed: about 40 room previews' images
+    # filled VM 105's root to 96% (2026-10-22). Compose labels the images it builds with the project, so they go by label too.
+    left="$(docker images -q --filter "label=com.docker.compose.project=$target" 2>/dev/null | sort -u)"
+    [ -n "$left" ] && docker rmi -f $left 2>&1
   fi
   python3 /usr/local/lib/sk-traefik-route.py remove "$target" 2>&1
   # The mDNS publisher was created with the stack, so it goes with it - otherwise a name keeps answering
