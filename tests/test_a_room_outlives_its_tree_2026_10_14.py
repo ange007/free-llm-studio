@@ -281,6 +281,7 @@ def test_the_gc_stops_no_room_for_a_tree_it_keeps_and_a_canvas_error_skips_the_t
     order = []
     tree = tmp_path / "projects" / ".worktrees" / ("b" * 32) / "p"
     tree.mkdir(parents=True)
+    (tree / ".git").write_text("gitdir: ../../../p/.git/worktrees/p\n", encoding="utf-8")        # a linked tree: `.git` is a file (`tree_healthy`)
     key = gc.worktree_key(str(tree))
     registry = {key: (str(tmp_path / "projects" / "p"), "task/x", False, str(tree))}
     monkeypatch.setattr(gc, "stop_before_remove", lambda cid, apply_, status: order.append("stop"))

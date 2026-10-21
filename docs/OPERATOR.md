@@ -866,6 +866,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   and `rig-apphost-gc` have no door to a room tree (tests pin it: a slot that links a room's tree loses the link, never the tree).
   A new remover adds a case to `tests/test_a_room_keeps_its_worktree_while_it_runs_2026_10_19.py` with a running room's tree.
 
+### The tree sweep and the tree restore share one rule of "healthy", and neither depends on `$HOME`
+- Rule: a tree is healthy when `<tree>/.git` is a file and `git rev-parse HEAD` resolves in it - `rigcore.git.TREE_HEALTH_ARGS` (restore) and
+  `rig-worktree-gc` `tree_healthy` (pinned equal by `tests/test_rig_worktree_gc_one_health_2026_10_21.py`). Every git call of a root-run host
+  script that reads a canvas-owned tree (uid 10001) carries `-c safe.directory=*`: a systemd service has no `$HOME`, so the global config is not read.
+  A clean tree the rig re-added less than `RESTORED_GRACE_S` (6 h) ago is not removed. A salvage never overwrites an earlier one. A sweep that
+  re-adds a tree (`room_may_run`, `ensure_task_tree`) asks it only of a room that will really get the round, after the cheap refusals.
+- Why: 2026-10-19..21, 13 old rooms had their tree re-added ~45 times each and removed every hour as "broken (git cannot read it)" (757 verdicts
+  in two days, since the first run on 09-28): no `$HOME`, so "dubious ownership"; a dirty tree was tarred and `rm -rf`ed instead of kept, and the
+  tarball was overwritten by the next, clean one. `journalctl -u rig-worktree-gc | grep -c "broken (git cannot"` should now read ~0.
+
 ### Stale rooms are ended by `room-superseded-close`, dry run first
 - Rule: the hourly `room-superseded-close` ends (panel `abandon`, branch kept) a paused, idle, errored or unmerged-finished
   room silent over `STALE_SWEEP_HOURS` (24) when its task is merged or in `done/`, a newer attempt replaced it (the

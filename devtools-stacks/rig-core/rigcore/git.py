@@ -1363,6 +1363,13 @@ def task_home(cid, row=None):
     return tree
 
 
+TREE_HEALTH_ARGS = ("rev-parse", "HEAD")
+# THE definition of a healthy tree: `<tree>/.git` is a file and git resolves HEAD in it. `rig-worktree-gc` (a host script that cannot import this)
+# keeps the same words in its own `tree_healthy`; tests/test_rig_worktree_gc_one_health_2026_10_21.py pins the two together, so a tree the restore
+# calls healthy is never one the sweep calls broken (rig-worktree-2026-10-21: the sweep said "broken" of every tree, for want of `$HOME`).
+TREE_HEALTH_SH = "git -c 'safe.directory=*' -C \"$p\" " + " ".join(TREE_HEALTH_ARGS)
+
+
 def restore_tree_script(repo, path, branch, lock=""):
     """Shell text that leaves `path` a live checkout of `branch`; its last line is `RIG_TREE:<verdict>`.
 
@@ -1375,7 +1382,7 @@ def restore_tree_script(repo, path, branch, lock=""):
     lacks, is refused untouched. Never `git init`, never `git worktree prune`."""
     q = shlex.quote
     body = r'''p=@P@; r=@R@; b=@B@
-if [ -f "$p/.git" ] && git -C "$p" rev-parse HEAD >/dev/null 2>&1; then
+if [ -f "$p/.git" ] && @H@ >/dev/null 2>&1; then
   if git -C "$p" symbolic-ref -q HEAD >/dev/null 2>&1; then echo RIG_TREE:healthy; exit 0; fi
   git -C "$p" merge-base --is-ancestor HEAD "refs/heads/$b" 2>/dev/null \
     || { echo "RIG_TREE:refused:it is on a detached HEAD that holds commits branch $b lacks"; exit 0; }
@@ -1403,7 +1410,7 @@ if [ -n "$aside" ]; then
 else
   echo RIG_TREE:restored
 fi'''
-    body = body.replace("@P@", q(path)).replace("@R@", q(repo)).replace("@B@", q(branch))
+    body = body.replace("@P@", q(path)).replace("@R@", q(repo)).replace("@B@", q(branch)).replace("@H@", TREE_HEALTH_SH)
     return "(\n" + body + "\n)" + (lock_tree_script(repo, path, lock) if lock else "")
 
 

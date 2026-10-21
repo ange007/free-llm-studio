@@ -83,6 +83,9 @@ CANON_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
 WORKTREES_ROOT = os.environ.get("RIG_WORKTREE_GC_ROOT", os.path.join(CANON_ROOT, ".worktrees"))
 CANVAS = os.environ.get("CANVAS_API", "http://127.0.0.1:8000")
 SALVAGE_DIR = os.environ.get("RIG_WORKTREE_GC_SALVAGE_DIR", "/root")
+# A clean tree whose `.git` link is younger than this was re-added by the rig (`git worktree add`, `restore_tree_script`) for a measurement or a
+# review and is not removed yet: the sweep and the restore used to take turns hourly (~45 times per room in two days).
+RESTORED_GRACE_S = int(os.environ.get("RIG_WORKTREE_GC_RESTORED_GRACE_S", str(6 * 3600)))
 
 # rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: the tree this rig
 # manages is read under (at least) three prefixes - this host's own PROJECTS_ROOT (/mnt/mega, per
@@ -130,10 +133,17 @@ def _git(*args, cwd=None, timeout=60):
     """Every git call whose output this script parses runs under `LC_ALL=C`/`LANG=C` - the same
     rule bridge.py's own git_finish_branch()/apply_conflict_patch() follow (rig-bridge-writeup-
     2026-09-28), so a refusal like "does not point back" or "cannot remove a locked working tree"
-    is matched in git's own English text regardless of the host's locale."""
+    is matched in git's own English text regardless of the host's locale.
+
+    rig-worktree-2026-10-21: and under `-c safe.directory=*`. A systemd service has no `$HOME`, so git never read
+    `/root/.gitconfig` (`safe.directory = *`) and answered every tree the canvas made (owned by uid 10001, this script
+    runs as root) with "detected dubious ownership" - a non-zero `rev-parse`, so EVERY tree reached here read as "broken
+    (git cannot read it)" (757 times in two days, 271 on 10-14..16 alone, since the first run on 09-28): healthy trees
+    were tarred over and `rm -rf`ed instead of being judged by their `git status`. A manual run has `$HOME` and said
+    "healthy". The config is given on the command line so the answer does not depend on who started the process."""
     env = dict(os.environ, LC_ALL="C", LANG="C")
     try:
-        return subprocess.run(("git",) + args, cwd=cwd, capture_output=True, text=True,
+        return subprocess.run(("git", "-c", "safe.directory=*") + args, cwd=cwd, capture_output=True, text=True,
                               timeout=timeout, env=env)
     except Exception as error:                                      # noqa: BLE001
         class _Failed:
@@ -141,6 +151,25 @@ def _git(*args, cwd=None, timeout=60):
             stdout = ""
             stderr = str(error)[:200]
         return _Failed()
+
+
+TREE_HEALTH_ARGS = ("rev-parse", "HEAD")
+
+
+def tree_healthy(path):
+    """THE definition of a healthy tree, the one `rigcore.git.restore_tree_script` uses (`TREE_HEALTH_ARGS` is its `git -c safe.directory=*
+    -C <tree> rev-parse HEAD`, pinned equal by tests/test_rig_worktree_gc_one_health_2026_10_21.py): `<tree>/.git` is a file (a linked
+    worktree, not a `git init` skeleton) and git resolves HEAD in it. A tree one of them calls broken the other must not call healthy, or
+    the restore re-adds what the sweep removes."""
+    return os.path.isfile(os.path.join(path, ".git")) and _git(*TREE_HEALTH_ARGS, cwd=path, timeout=30).returncode == 0
+
+
+def restored_age_s(path, now=None):
+    """Seconds since the rig last wrote this tree's `.git` link (`git worktree add` in `restore_tree_script`), or None when unreadable."""
+    try:
+        return (time.time() if now is None else now) - os.lstat(os.path.join(path, ".git")).st_mtime
+    except OSError:
+        return None
 
 
 def worktree_key(path):
@@ -362,6 +391,10 @@ def salvage(path, cid, leaf, apply_):
     if not salvage_worthwhile(path):
         return "", "nothing beyond node_modules/vendor - not salvaged"
     dest = os.path.join(SALVAGE_DIR, "salvage-gc-%s-%s.tgz" % (str(cid)[:8], leaf))
+    if os.path.exists(dest):
+        # never over an earlier salvage: it may hold the only copy of work the tree had then, and a tree re-added from its branch holds none
+        # (measured 2026-10-21: 351 files, each rewritten hourly by the next re-added, clean copy)
+        dest = os.path.join(SALVAGE_DIR, "salvage-gc-%s-%s-%s.tgz" % (str(cid)[:8], leaf, time.strftime("%Y%m%d%H%M%S", time.gmtime())))
     if not apply_:
         return dest, "would salvage"
     args = ["tar", "-czf", dest]
@@ -519,10 +552,7 @@ def judge(cid, leaf, dir_path, registry, apply_):
     row["status"] = status                       # None: the canvas does not know the room; else a conversation still references this tree
 
     registered = entry is not None
-    healthy = False
-    if registered:
-        chk = _git("rev-parse", "--is-inside-work-tree", cwd=dir_path, timeout=30)
-        healthy = chk.returncode == 0 and chk.stdout.strip() == "true"
+    healthy = registered and tree_healthy(dir_path)
 
     if not registered or not healthy:
         row["decision"] = "salvage-remove"
@@ -552,6 +582,12 @@ def judge(cid, leaf, dir_path, registry, apply_):
     if is_dirty:
         row["decision"] = "keep"
         row["why"] = "room gone but branch %s has uncommitted changes" % (branch or "(detached)")
+        return row
+
+    age = restored_age_s(dir_path)
+    if age is not None and age < RESTORED_GRACE_S:
+        row["decision"] = "skip"
+        row["why"] = "re-added by the rig %d min ago (a measurement, a review) - kept until it is %d h old" % (age // 60, RESTORED_GRACE_S // 3600)
         return row
 
     row["decision"] = "remove-registration"

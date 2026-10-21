@@ -784,6 +784,7 @@ def load_worktree_gc(tmp_path, env=None):
         "CANVAS_WORKTREE_ROOT": str(tmp_path / "workspace-worktrees"),
         "CANVAS_API": "http://127.0.0.1:1",             # nothing listens here - tests stub conversation_status
         "RIG_WORKTREE_GC_SALVAGE_DIR": str(tmp_path / "salvage"),
+        "RIG_WORKTREE_GC_RESTORED_GRACE_S": "0",        # a test tree was made a moment ago: the grace for a re-added tree is its own test
     }
     full_env.update(env or {})
     os.makedirs(full_env["RIG_WORKTREE_GC_SALVAGE_DIR"], exist_ok=True)
