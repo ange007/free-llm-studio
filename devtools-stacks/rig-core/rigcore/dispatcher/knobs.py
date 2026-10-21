@@ -11,6 +11,7 @@ is why its range stops at 4.
 import os
 
 import rigcore.common.config as _config
+import rigcore.common.holds as _holds
 import rigcore.dispatcher.optional  # noqa: F401  - sets AUTODISPATCH_SPLIT=off when the splitter cannot be imported, before SPLIT_MODE reads it
 
 
@@ -173,7 +174,7 @@ MAX_WORDS = int(os.environ.get("AUTODISPATCH_MAX_WORDS", "6000"))
 
 # Projects a machine may not dispatch into. `free-llm` is this rig's own repository: a room there rewrites
 # the gateway, the panel, the bridge - and this scheduler. That is a change a person starts.
-DENY_PROJECTS = set(x for x in os.environ.get("AUTODISPATCH_DENY", "free-llm").split(",") if x)
+DENY_PROJECTS = _holds.never_dispatched()
 
 # A room in any of these states holds its project: two branches off one project still have to be merged
 # past each other. The same list the dispatch endpoint enforces with.

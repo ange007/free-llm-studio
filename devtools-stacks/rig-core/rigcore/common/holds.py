@@ -176,5 +176,11 @@ def sentence(entry, now=None):
     return _i18n.t(key, who=entry.get("who") or "?", until=until_text(entry, now), why=entry.get("why") or "")
 
 
+def never_dispatched():
+    """The projects no machine starts a room in (`AUTODISPATCH_DENY`, default the rig's own repository: a room there rewrites the rig, which a person
+    starts). The one reading: the dispatcher refuses them (`dispatcher.knobs.DENY_PROJECTS`) and the panel says so on their tasks (`panel.rooms.project_stop`)."""
+    return set(x for x in os.environ.get("AUTODISPATCH_DENY", "free-llm").split(",") if x)
+
+
 __all__ = ["DEFAULT_HOURS", "FILE", "HELD", "MAX_HOURS", "OPEN_S", "PROJECT", "active", "clean", "default_hours", "give_back", "hold", "hours_of", "is_indefinite",
-           "is_project", "pauses_rooms", "read_holds", "sentence", "until_text"]
+           "is_project", "never_dispatched", "pauses_rooms", "read_holds", "sentence", "until_text"]
