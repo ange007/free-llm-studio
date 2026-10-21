@@ -71,11 +71,12 @@ def litellm_tiers(url=None, key=None):
 _TIMEOUTS = {}                       # lane -> (read at, seconds): the gateway is asked once a minute, not once per switch
 TIMEOUT_CACHE_S = 60.0
 def lane_timeout(lane, base=None, rows=None):
-    """The client timeout of a room on `lane`, in seconds (`ladder.rung_timeout`): longer than the usual one for the `strong` rung, from
-    that lane's own measured latency. Any other lane gets `base` (`SDK_LLM_TIMEOUT`) without asking the gateway. Never raises."""
+    """The client timeout of a call on `lane`, in seconds (`ladder.rung_timeout`): never below `base` (`SDK_LLM_TIMEOUT`), longer where the
+    lane's own links are allowed longer (the planner writes a reasoning role's head at its role bound, 2026-10-22: a review or plan head may
+    take 300 s, so a client that gave up at the usual 270 s abandoned it). Every lane is read the same way. Never raises."""
     base = float(_config.SDK_LLM_TIMEOUT if base is None else base)
     lane = _ladder.base_lane(lane)
-    if lane not in (_ladder.STRONG_LANE, _ladder.LEGACY_STRONG):
+    if not lane:
         return int(base)
     if rows is None:
         kept = _TIMEOUTS.get(lane)
@@ -111,6 +112,7 @@ def gateway_chat_completion(lane, system_prompt, user_prompt, room=None, task=No
     }
     headers = dict({"Authorization": "Bearer " + _config.LITELLM_KEY, "Content-Type": "application/json"},
                    **spend_metadata(caller, room=room or "", task=task or ""))
+    timeout = lane_timeout(lane, base=timeout)                   # never shorter than the lane's own links may take (a slow reasoning head)
     r = requests.post(_config.LITELLM_URL + "/v1/chat/completions", headers=headers, json=body, timeout=timeout)
     if not r.ok:
         raise RuntimeError("%s -> %s %s" % (lane, r.status_code, r.text[:200]))

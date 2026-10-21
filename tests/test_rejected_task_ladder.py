@@ -35,14 +35,14 @@ def test_the_timeout_is_never_below_the_usual_one_nor_above_the_ceiling_and_a_mi
     assert ladder.rung_timeout(None, "strong", 270) == 270
 
 
-def test_only_the_strong_rung_asks_the_gateway_and_is_cached(tmp_path, monkeypatch):
+def test_every_lane_reads_the_gateway_once_a_minute_and_a_fast_lane_keeps_the_usual_timeout(tmp_path, monkeypatch):
     conftest.load_bridge(tmp_path)
     import rigcore.gateway as G
     asked = []
     monkeypatch.setattr(G, "litellm_tiers", lambda *a, **k: asked.append(1) or ROWS)
     G._TIMEOUTS.clear()
-    assert G.lane_timeout("code") == G._config.SDK_LLM_TIMEOUT and not asked        # another lane: the usual timeout, no request
-    assert G.lane_timeout("litellm_proxy/strong") == 360 and G.lane_timeout("strong-fb1") == 360 and len(asked) == 1
+    assert G.lane_timeout("code") == G._config.SDK_LLM_TIMEOUT and len(asked) == 1     # a fast lane: the usual timeout (its links are short)
+    assert G.lane_timeout("litellm_proxy/strong") == 360 and G.lane_timeout("strong-fb1") == 360 and len(asked) == 2
     monkeypatch.setattr(G, "litellm_tiers", lambda *a, **k: 1 / 0)
     G._TIMEOUTS.clear()
     assert G.lane_timeout("strong") == G._config.SDK_LLM_TIMEOUT                    # an unreadable gateway never raises
