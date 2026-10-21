@@ -139,12 +139,12 @@ Served share read from the spend log (24 h): nothing in the log
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
-   primary  gemini-3.5-flash-lite                google         score 0.45 | overall    21% bench  100% speed   84% limit   43% reliab 100%p free | p50/p95 -
+   primary  gemini-3.5-flash-lite                google         score 0.21 | overall    21% bench  100% speed   84% limit   43% reliab 100%p free | p50/p95 -
    fallback 1 nvidia/nemotron-3-super-120b-a12b    nim            score 0.55 | overall    46% bench  100% speed   10% limit  100% reliab  64%d free | p50/p95 -
-   fallback 2 poolside/laguna-s-2.1:free           openrouter     score 0.15 | overall     0% bench   —  speed    0% limit   43% reliab  75%d free | p50/p95 -
+   fallback 2 poolside/laguna-s-2.1:free           openrouter     score 0.00 | overall     0% bench   —  speed    0% limit   43% reliab  75%d free | p50/p95 -
    fallback 3 golden/inherits-tools-5              nim            score 0.47 | overall    47% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
-   fallback 4 golden/inherits-tools-4              nim            score 0.44 | overall    42% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
-   fallback 5 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.41 | overall    42% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
+   fallback 4 golden/inherits-tools-4              nim            score 0.42 | overall    42% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
+   fallback 5 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.42 | overall    42% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == reasoning  (balance, minimum quality 56.0, 11 models pass the conditions)
    the primary's capacity: from 300 requests/day (a room lane: a room is hundreds of calls, so the lane's measured demand (10) is not the bar)
@@ -455,6 +455,7 @@ Difference: 1724 lines (the first 40)
    - model_name: agent
    69 row(s) entered their lane now (model_info.since)
 Wrote /etc/litellm/config.yaml in one step (a copy of the previous one: /etc/litellm/config.yaml.bak-plan)
+Wrote `lane_floors` (11 lane(s)) into guard.json
 Wrote /etc/litellm/answer-seen.json (26 route(s) seen answering)
 Wrote /etc/litellm/plan-membership.json (20 provider(s))
 Proxy restart: ok

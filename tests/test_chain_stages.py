@@ -135,4 +135,4 @@ def test_plan_lane_runs_the_passes_in_the_order_of_the_list_and_hands_each_the_c
 def test_the_passes_are_these_in_this_order(tmp_path):
     """The order is the order of the planner's rules (a later one wins a conflict): a new rule is a function and one line in `PASSES`."""
     _module, chain = _chain(tmp_path)
-    assert [p.__name__ for p in chain.PASSES] == ["_score_the_top", "_cut_midchain", "_reorder", "_widen", "_settle", "_hold", "_serve", "_audition"]
+    assert [p.__name__ for p in chain.PASSES] == ["_score_the_top", "_cut_midchain", "_reorder", "_widen", "_settle", "_hold", "_serve", "_apart", "_audition"]

@@ -30,7 +30,8 @@
  },
  "DERIVED_FLOOR": {
   "readers": [
-   "eligible"
+   "eligible",
+   "lane_floors"
   ],
   "writers": [
    "resolve_lane_rules"
@@ -48,7 +49,8 @@
  },
  "FLOORS": {
   "readers": [
-   "build_pool"
+   "build_pool",
+   "lane_floors"
   ],
   "writers": [
    "resolve_lane_rules"
@@ -60,11 +62,13 @@
   ],
   "writers": [
    "hold_head",
+   "keep_apart",
    "one_head_per_provider"
   ]
  },
  "LANE_SUMMARY": {
   "readers": [
+   "apart_models",
    "lane_report"
   ],
   "writers": [

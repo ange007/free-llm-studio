@@ -115,10 +115,10 @@ Served share read from the spend log (24 h): nothing in the log
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
-   primary  gemini-3.5-flash-lite                google         score 0.40 | overall    25% bench  100% speed  100% limit    0% reliab 100%p free | p50/p95 -
+   primary  gemini-3.5-flash-lite                google         score 0.25 | overall    25% bench  100% speed  100% limit    0% reliab 100%p free | p50/p95 -
    fallback 1 nvidia/nemotron-3-super-120b-a12b    nim            score 0.55 | overall    46% bench  100% speed   12% limit  100% reliab  64%d free | p50/p95 -
-   fallback 2 poolside/laguna-s-2.1:free           openrouter     score 0.11 | overall     5% bench   —  speed    0% limit    1% reliab  75%d free | p50/p95 -
-   fallback 3 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.43 | overall    45% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
+   fallback 2 poolside/laguna-s-2.1:free           openrouter     score 0.05 | overall     5% bench   —  speed    0% limit    1% reliab  75%d free | p50/p95 -
+   fallback 3 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.45 | overall    45% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == reasoning  (balance, minimum quality 55.0, 10 models pass the conditions)
    the primary's capacity: from 300 requests/day (a room lane: a room is hundreds of calls, so the lane's measured demand (10) is not the bar)

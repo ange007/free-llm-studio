@@ -1,8 +1,8 @@
 """model-guard's final write of guard.json does not revert what `model-plan` wrote there during the pass.
 
 `model-guard` loads guard.json at the start of a pass, may call `replan()` in the middle of it (the planner then writes `served` and
-`degraded` into the file under the store's lock), and wrote its whole in-memory state at the end without the lock - restoring the old `served`
-and `degraded`. `write_state` now re-reads the file under the lock and carries those two keys as they are on disk; everything else is its own.
+`degraded` (and, since 2026-10-21, `lane_floors`) into the file under the store's lock), and wrote its whole in-memory state at the end without the lock - restoring the old `served`
+and `degraded`. `write_state` now re-reads the file under the lock and carries those keys as they are on disk; everything else is its own.
 Fixtures only: a file under tmp_path, the real `write_state` sliced out of the script."""
 import json
 import os
@@ -35,16 +35,18 @@ def _planner_writes(path, **keys):
 def test_the_planners_keys_written_mid_pass_survive_the_guards_final_write(tmp_path):
     path = tmp_path / "guard.json"
     path.write_text(json.dumps({"version": 1, "written": 1, "lanes": {}, "served": {"written": 1, "day": {"code": {"ok": 5}}},
-                                "degraded": {"code": "before the pass"}}), encoding="utf-8")
+                                "degraded": {"code": "before the pass"}, "lane_floors": {"version": 1, "written": 1, "lanes": {"review": {"floor": 50.0}}}}), encoding="utf-8")
     write_state, keys = _write_state(path)
-    assert keys == ("served", "degraded")
+    assert keys == ("served", "degraded", "lane_floors")
     state = json.loads(path.read_text(encoding="utf-8"))                 # the pass starts: load_state()
-    _planner_writes(path, served={"written": 2, "day": {"code": {"ok": 99}}}, degraded={"strong": "after the replan"})   # replan(), mid-pass
+    _planner_writes(path, served={"written": 2, "day": {"code": {"ok": 99}}}, degraded={"strong": "after the replan"},
+                    lane_floors={"version": 1, "written": 2, "lanes": {"review": {"floor": 57.0}}})   # replan(), mid-pass
     rows = {"code": {"verdict": "ok", "seconds": 1.0}}
     write_state(state, rows, [{"kind": "deny"}], 0, "", "code")
     on_disk = json.loads(path.read_text(encoding="utf-8"))
     assert on_disk["served"] == {"written": 2, "day": {"code": {"ok": 99}}}, "the planner's figure, not the one the pass started with"
     assert on_disk["degraded"] == {"strong": "after the replan"}
+    assert on_disk["lane_floors"]["lanes"]["review"]["floor"] == 57.0, "the floors the planner published, not the ones the pass started with"
     assert on_disk["lanes"] == rows and on_disk["actions"] == [{"kind": "deny"}] and on_disk["recommended_lane"] == "code" and on_disk["floors"] == {"code": 60}
     assert state["served"] == on_disk["served"], "the in-memory state follows the file, so a later write of the same pass keeps them too"
     write_state(state, rows, [], 0, "", "code")

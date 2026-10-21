@@ -1031,9 +1031,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`below_floor`), under the AUTHOR's (`below_author`: the best `overall` of the model that served the reviewed turns and any other with a quarter of them, as
   `independence.pick_for_task` reads them; an unknown author rating switches that clause off, the floor still applies), an UNKNOWN rating (`unknown`,
   fail-closed: an unrated model is no evidence) or a round with no reviewer pick. A round whose pick carries no `overall` was chosen before this was
-  installed (a reviewer in flight): it is not judged, and a record with no `review_strength` is read as one from before. The floor is `independence.review_floor`: the planner's own rule (0.5 quantile of `overall`, as for the
-  `review` tier) read over the distinct rated models the gateway serves, because the planner derives its floor each run and publishes it nowhere (59.9 here
-  on 2026-10-21, 57 in `model-plan --check`). No model or provider name is in the rule; with fewer than 3 rated models there is no floor: the floor clause is off, an unknown rating is still weak and the author clause still applies.
+  installed (a reviewer in flight): it is not judged, and a record with no `review_strength` is read as one from before. The floor is the one the planner PUBLISHES: `guard.json` `lane_floors.lanes.review` (core `modelplan.lane_rules.publish_floors`, written on every
+  `model-plan --apply --write`, carried to CT 109 by `litellm-usage-push` with the rest of guard.json; the bridge container mounts it as `/guard.json`;
+  `independence.published_floor`). A file missing, unreadable, older than a day, of another version, without the lane, or read in another rating than `overall`
+  publishes nothing, and `independence.review_floor` then falls back to the stand-in: the planner's own rule (0.5 quantile of `overall`) read over the
+  distinct rated models the gateway serves. The stand-in is no close copy: 59.9 against the planner's 57 on 2026-10-21, 69.0 against 59 on the same evening's
+  config (it reads what the gateway serves, the planner what passes its hard checks). `floor_source` on the pick says which one answered (`published by the
+  planner (...)` or `derived: ...`). A published lane with a null floor (fewer than 3 rated routes pass the hard checks) is an answer: no floor, nothing to be under.
+  No model or provider name is in the rule; with fewer than 3 rated models there is no floor: the floor clause is off, an unknown rating is still weak and the author clause still applies.
 - A weak `ok` is refused by `merge_gate` (button, command, auto-merge and watchdog alike; `merge.weak_approval`, uk and en): it names the reviewer's model, its
   rating against the bar it failed (the floor, or the author's rating) and the findings still open (those of the last `changes` round and the approving round's own).
   It matches no `REFUSAL_TABLE` row, so it is the owner's card (`merge_refused_other`); the owner's overrule passes as always. `start.second_review` asks ONCE
@@ -1056,6 +1061,27 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   review has no key of its own and keeps the lane head. (F) The author bar counts models with a real share (a quarter) of the work over the WHOLE room, on the room's
   work lanes only (`independence.WORK_LANES`: the review pool's agent lanes and the ladder's rungs; a call on the condenser or another one-shot lane, read from the spend
   row's `model_group`, is nobody's work; a row naming no lane stays); the reviewed-turns window still names the author model itself.
+
+### The review lane is ranked by `overall` alone and its head is not `strong`'s head where an equally rated model can lead (core `lane_roles` `weights` / `apart_from`, 2026-10-21)
+- Rule: a review is judged by the reviewer's `overall` rating against the author's, so the planner ranks the `review` lane's routes by that rating and by nothing else
+  (role field `weights: RATING_ONLY`; the hard checks still decide who may lead and sit), and the lane's head and first links are not the model that heads `strong`
+  (`apart_from: [strong]`) where another model rated inside the same band (5 points of the best) can lead: it must pass `head_order`, meet the role's measured
+  requirements and carry at most `apart_penalty_slack` (4) more lead penalty than the head it replaces. The same weights on another provider are one model. The displaced
+  model stays in the lane, behind the band's other models. Both are role fields in the core's `lane_roles.py`: the policy's `roles:` turns them off or gives any
+  lane the rule (`roles: {review: {weights: null, apart_from: []}}`); no lane's name or model's is in the planner's code. No other lane's score or order changes.
+- Read it: `model-plan --check` prints, in the review lane, `review: <head> (rated 77.0) leads, and is not the model that heads strong`, or `... heads strong as
+  well and no other model of its rating band may lead here - left alone`, or `<new head> leads (rated ..) - <old> heads strong`. The lanes keep the planner's demand order; a
+  lane not planned yet in the run is read from the live config (the head of the previous run).
+- Measured, `--check` on LXC 104, 2026-10-21 (installed planner against the branch): the chain of `review` went from step-5-preview 77.0, minimax-m3.1-flash:free 74.0,
+  Qwen3.8-27B 70.5, minimax-m3.1-flash 74.0, beam-free, glm-5.3-flash 71.3 to step-5-preview 77.0, minimax-m3.1-flash:free 74.0, deepseek-v4.1-flash 72.5,
+  Qwen3.8-27B 70.5, minimax-m3.1-flash 74.0, beam-free (the rating alone ranks the lane: glm-5.3-flash leaves, deepseek-v4.1-flash, rated higher, enters). The head did NOT
+  change: step-5-preview heads `strong`, and no other model of its band may lead `review` - minimax-m3.1-flash:free 74.0 (p95 151 s over the 60 s bound), deepseek-v4.1-flash
+  72.5 (no answer seen in 24 h), gemini-3.8-flash 75.0 and gemini-3.7-flash 74.6 (20 requests a day against the 300 a room lane needs). The rule gives way to that and says so.
+- What it does not do: the supply, not the rule, is the limit. Of the 24 authors on record (321 rounds with a known author) a head rated 77.0 reaches 18 (271 rounds, 84%); the
+  review head the LIVE config holds, gemini-3.5-flash-lite 61.0, reaches 7 (108 rounds, 34%); 5 authors (21 rounds) are unrated. The planner's next write puts step-5-preview at
+  the head of `review` as well as `strong` - the reach rises, the concentration on one model stays, until another model rated within 5 points of it can lead a room lane.
+  Authors rated 77 (step-5-preview itself, kimi-k3) have no reviewer at their level in `review` either way. Whether the weak-approval share falls is not measurable before the
+  install; `rig/weak-review-report` is the reading to repeat after it (2026-10-21, before: 22 of 56 merged rooms would be held, floor 69.0 stand-in).
 
 ### The author of a review round is who served the turns since the last round
 - Rule: `review_rounds_history[].author_model` is the served model with most successful calls of the room's key since the previous
