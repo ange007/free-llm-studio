@@ -185,7 +185,7 @@ def settle_ties(name, tier, picked, pol):
     groups = {}
     for index, row in enumerate(picked):
         key = (str(row.get("provider") or ""), _ordering.stable_key(row, name)[0], _ordering.lead_penalty(row, name, pol), bool(row.get("_busy")),
-               bool(row.get("_unproven")), bool(row.get("_low_capacity")), _evidence.slow_tail(row, pol))
+               bool(row.get("_unproven")), bool(row.get("_low_capacity")), _ordering.tail_of(row, name, pol))
         groups.setdefault(key, []).append(index)
     out = list(picked)
     for slots in groups.values():

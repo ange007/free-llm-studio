@@ -153,30 +153,15 @@ def select(name, tier, pol, want, depth, eligible_models, by_provider, order, re
     """Stage 2 of `chain_for`: fill `depth` links round-robin by provider from `by_provider` (emptied in place), after the primary's daily capacity,
     its per-minute token budget and the demotions that follow from them. Returns the picked rows, best first, no provider twice in a row while
     another is left."""
-    # A primary must survive a day's work: a 50-requests-a-day service is a fallback, not a foundation.
-    need = (tier or {}).get("min_capacity")
-    source = "from the policy"
-    if need is None:
-        peak = (_stores.load_usage() or {}).get(name)
-        if peak:
-            # Demanding that ONE model carry the whole peak with room to spare means paying every day: a free
-            # one gives 1,000 requests a day while the peak can be fifteen hundred. A chain exists exactly for
-            # that — when the primary hits its limit the next ones take over. The primary needs only its share.
-            share = float(pol.get("primary_share") or 1.0)
-            need = int(peak * 1.5 * share)
-            source = "peak %d/day, the primary's share %d%%" % (peak, int(share * 100))
-        else:
-            need = {"quality": 200, "balance": 1000, "speed": 1000, "throughput": 10000}.get(want, 200)
-            source = "the role's default (no measurements)"
-    if _scoring.role(name, pol)["few_calls"]:
-        need, source = min(need, 1), "a single-shot lane: any learned or declared capacity serves"
-    elif _scoring.is_loop(name, pol) and need < _lane_rules.room_lane_min_daily(pol):
-        need, source = _lane_rules.room_lane_min_daily(pol), "a room lane: a room is hundreds of calls, so the lane's measured demand (%s) is not the bar" % need
+    # A primary must survive a day's work: a 50-requests-a-day service is a fallback, not a foundation. What a day's work is, is the role's to say
+    # (`lane_rules.lane_need`); a role may let a model with a shorter allowance stand in the chain (`short_quota`) and a head only where it lets it lead.
+    need, source = _lane_rules.lane_need(name, tier, pol, want)
+    short = _scoring.role(name, pol)["short_quota"]
     if _scoring.is_loop(name, pol):
         for m in eligible_models:
-            if _lane_rules.below_room_floor(m, pol):
+            if _lane_rules.below_head_bar(m, _lane_rules.head_bar(name, need, pol, m), pol):
                 m["_below_room_floor"] = True       # may sit in the chain, never leads a room lane (`head_blocked`)
-    print("   the primary's capacity: from %d requests/day (%s)" % (need, source))
+    print("   the primary's capacity: from %d requests/day (%s)%s" % (need, source, "" if short == "none" else " - a model with less may stand in the chain until its allowance is spent" + (" and lead it" if short == "head" else "")))
     # The per-minute token budget: the primary has to fit several of our steps into a minute, otherwise the
     # cycle stalls on it. Gemini gives 250k/min while a long conversation's step weighs 70-90k — two or three
     # steps, and the cycle hits the wall in seconds. Fallbacks do not save it here: Google returns its 429
@@ -208,6 +193,7 @@ def select(name, tier, pol, want, depth, eligible_models, by_provider, order, re
     grace = int((pol.get("unknown_capacity_grace") or 20))
     unknown_ok = need <= grace
 
+    priced_need = max(need, _lane_rules.room_lane_min_daily(pol)) if _scoring.is_loop(name, pol) else need
     def capacity_blocks(m):
         cap = m.get("capacity") or 0
         # agent-lanes-survive-one-provider >>
@@ -221,7 +207,8 @@ def select(name, tier, pol, want, depth, eligible_models, by_provider, order, re
         # `window_room_share` of it, so the rest of the day's budget stays for the lanes of one completion per call.
         if m.get("_paced") and _scoring.is_loop(name, pol) and cap:
             cap = int(cap * _lane_rules.window_room_share(pol))
-        if cap >= need:
+        # a role that lets a shorter allowance stand keeps a FREE row where its rating puts it (`short_quota`); a priced one keeps the room bar (the purse rule)
+        if cap >= (need if _lane_rules.free_row(m) else priced_need) or (cap and _lane_rules.stands_short(m, name, pol)):
             return False
         if unknown_ok and not m.get("capacity") and m.get("purse_unknown"):
             return False
@@ -250,6 +237,11 @@ def select(name, tier, pol, want, depth, eligible_models, by_provider, order, re
     def filled():
         return len([m for index, m in enumerate(picked) if index == 0 or m["provider"] not in unsafe_here])
     # << agent-lanes-survive-one-provider
+    # A provider that may only lead (`midchain_unsafe`) has ONE place in the chain: it goes to the row of it that may lead, and a row the lane's head rules hold back
+    # (no answer seen, a day too short for the lane, ...) goes behind. Demoting a model whose allowance was under the lane's need used to do that by accident; a
+    # role that lets a short allowance stand (`short_quota`) must not leave the only place to a row that cannot lead (golden world: the lane fell to a model under its floor).
+    for prov in unsafe_here & set(by_provider):
+        by_provider[prov].sort(key=lambda m: bool(_ordering.head_blocked(m, name, pol)))
     picked = []
     while filled() < depth:
         added = False
@@ -326,6 +318,9 @@ def tail(name, tier, models, pol, picked):
             and _evidence.big_for(floor).get("tools_ok") is not True):
         local_ms = pol.get("local_latency_ms") or 45000
     # << agent-lanes-survive-one-provider
+    # A lane that waits for its answer (a head bound over the link timeout: `lane_roles.waits`; not `strong` and `reasoning`, a room waits on every step there) does not send a route to the tail for answering the probe slowly: a thinking model
+    # takes 20 s over one word and 5 s over a real step; what its real calls take is read against the lane's own bound (`over_lane_bound`).
+    patient = _ordering.lane_head_bound(name, pol) > _settings.LINK_TIMEOUT_SECONDS
     fast, slow = [], []
     for m in picked:
         # probe_slow comes from the catalog, _slow from a live verify pass: the same verdict from two
@@ -360,9 +355,8 @@ def tail(name, tier, models, pol, picked):
         if tools_unknown:
             m["_tools_unknown"] = True
         size_matters = _eligibility.size_evidence_applies(tier, pol)
-        if (m.get("_slow") or m.get("probe_slow") or over_budget
-                or (size_matters and _evidence.big_unusable(m))
-                or tools_unknown or ((m.get("latency") or 0) > local_ms)):
+        if ((not patient and (m.get("_slow") or m.get("probe_slow") or (m.get("latency") or 0) > local_ms)) or over_budget
+                or (size_matters and _evidence.big_unusable(m)) or tools_unknown):
             slow.append(m)
         else:
             fast.append(m)

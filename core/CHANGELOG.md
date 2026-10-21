@@ -3,6 +3,44 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-22 — a lane's bars are its role's: head latency, daily allowance, and what a short allowance may do
+
+* **`lane_roles` fields `head_p95_max`, `needs_calls_per_day`, `short_quota` (replacing `head_bound`); `lane_rules.lane_need`, `head_bar`, `below_head_bar`; `stores.lane_demand`; `ordering.tail_of`.** Owner,
+  2026-10-22: gemini-3.8-flash (75), gemini-3.7-flash (74.6) and minimax-m3.1-flash (74) are not weak, and for a planner, a reviewer or any lane that needs reasoning a low daily allowance or a slow
+  answer is fine. The planner held every lane to the bars of a room's work lane - a head's p95 inside 60 s, 300 requests a day (`room_lane_min_daily`), a probe answered inside 20 s - so on LXC 104
+  (`model-plan --check`, 2026-10-22) minimax-m3.1-flash:free (p50 86 s, p95 151 s) and the 20-a-day google models stood outside every head pool and step-5-preview led `code`, `strong`, `reasoning` and
+  `review`. Measured on the spend log (30 days, `-fbN` folded; calls a day, mean / busiest day): code 1137 / 3898, strong 803 / 2722, reasoning 715 / 5005 (last 7 days 161), review 591 / 2158 (last 7
+  days 159), plan 290 / 2015 (70), bulk 297 / 1117, condense 90 / 262, lead 55 / 152, fast 32 / 116, review-static 22 / 97, arbiter 10 / 41, plan-paid 6 / 19. `head_p95_max` is a role's head latency bound
+  (None: the policy's `head_p95_seconds`, 60; a number; 0 none): `plan`, `review`, `lead`, `arbiter`, `review-static`, `plan-paid` 300 s (a room client's patience for one attempt), `strong` and `reasoning`
+  120 s (half the chain's clock: a room waits on every step, `strong` 877 calls a day over 91 rooms), `code` and the lanes of small calls unset; a typical call (p50) must also finish inside half of a longer bound
+  or the link timeout that cuts it. `needs_calls_per_day` is None (a loop lane: the old reading, the primary's share of 1.5 times the head's calls in the day, raised to the room bar), `room`, `demand` (the week's
+  calls the lane is asked for, its fallbacks counted, from `lane-demand.json` or else the day's calls of the lane and its links, with the same headroom and no room bar: `plan` 83 a day -> 74, `review` 213 -> 191)
+  or a number; a tier's own `min_capacity` still decides first. `short_quota` is what a model with less than that may do: `none` (behind in the chain, the work lanes' rule), `link` (in the chain at its
+  rating's place, never leads) or `head` (may lead; the gateway's quota gate hands the lane on when it is spent): `plan` and `review`. A mid-chain-unsafe provider has one place in a chain (it may only lead): `chain.select` now gives it to the row that may lead, so a 20-a-day row a lane would not let lead no longer takes the place of the one with an allowance and an answer seen (the demotion on allowance used to do it by accident; the golden world fell to a model under the floor without it). A route that answered the probe slowly (gemini-3.8-flash: 20 s over one
+  word, p95 47 s on real calls) is no longer sent to the tail as unproven on a lane whose bound is longer than the standard one. Live reading, same state, before -> after: `review` head step-5-preview ->
+  gemini-3.8-flash (75.0, 20 a day) with minimax-m3.1-flash:free (74.0) as the first link; `plan` head gemini-3.5-flash-lite (70.9 reasoning) -> minimax-m3.1-flash:free (79.8); `arbiter` head
+  gemini-3.5-flash-lite -> minimax-m3.1-flash:free; `code`, `strong` and `reasoning` heads and links unchanged. Every field is overridable per lane in the policy's `roles:` block. `tests/lane-needs-by-role.py`.
+
+## 2026-10-22 — the gateway holds a lane that waits for its answer to the bound the planner chose its head by; a short allowance is for free rows only
+
+* **`lane_roles.waits` / `head_timeout` / `chain_budget`; `writer.as_entry`; `live_timeout.lane_budget`; `chain_deadline.budget_for`; `lane_wait.bound_of`.** A role whose `head_p95_max` is over the link timeout (`plan`,
+  `review`, `review-static`, `arbiter`, `plan-paid`: 300 s) was picked by a p95 of up to 300 s while the gateway wrote its rows `timeout: 120` and held the chain to 240 s, half of it for a head
+  (`latency_plan.ceiling_for`): a slow head burned 120 s and fell to its first link on every slow call. The planner now writes such a lane's head rows with the bound as their `timeout` (300 s; the links stay
+  at 120 s) and every row of it with `model_info.chain_budget` (head timeout + one link + 30 s margin = 450 s). The gateway reads the budget from the rows at call time (`live_timeout.lane_budget`, no restart):
+  `chain_deadline.budget_for` gives the request that clock, `lane_wait` waits inside it, `--adapt` keeps the head's configured timeout as its base (a base over the ceiling stays). `strong` and `reasoning`
+  (120 s: a room waits on every step) and every lane without a long bound keep 120 s and 240 s; `lead` keeps its own 300 s / 900 s. Overridable by the policy's `roles:` (a bound of 200 s: a 200 s head and 350 s).
+* **`short_quota` is for free rows only (`lane_rules.free_row`, `stands_short`, `head_bar(.., item)`).** `plan` is `paid: any` and `short_quota: head`: a priced row, or one of a paced subscription's window, with a
+  small allowance could head a room loop lane (the purse rule forbids it). A priced or paced row keeps the room bar (300 a day) as head bar and is demoted behind as before.
+* **`chain.tail`: only a lane that waits for its answer (head bound over the link timeout) lets a slow probe pass.** `strong` and `reasoning` (120 s) had lost the probe-slow and local-latency tail.
+* **The policy's old `roles: {lane: {head_bound: long|room}}` is read as `head_p95_max` (120 s | the standard bound)** unless `head_p95_max` is stated; the live policy on LXC 104 has no `roles:` block.
+  `tests/lane-needs-by-role.py`.
+
+## 2026-10-22 — `keep_apart` with no peer behind the head no longer stops the planner
+
+* **`lane_order.keep_apart`.** With the band's only other model outside the chain (its provider is unsafe mid-chain, so it was cut from behind the head but may lead), the pass sliced `rest[:-1]` for a `last` of
+  -1, found the kept-apart model "in front of a peer" that does not exist and failed on `max()` of nothing: a policy that gave `reasoning` the rule (`roles: {reasoning: {apart_from: [strong]}}`) ended the
+  planning run in a traceback (reproduced on a copy staged on LXC 104, 2026-10-22; the live policy gives no lane the rule). The head changes and the chain behind it stays. `tests/keep-apart-peer-outside-chain.py`.
+
 ## 2026-10-21 — the review lane is ranked by its overall rating and kept apart from `strong`'s head
 
 * **`lane_roles` fields `weights` and `apart_from`; `lane_order.keep_apart`; the review role carries both.** A review is weighed by the reviewer's `overall` rating against the author's,

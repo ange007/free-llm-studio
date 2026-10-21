@@ -291,15 +291,16 @@ def box_text(item, pol, bound=None, lane=None):
     return " boxed at %d s (%s, step p95 %.0f s)" % (box["seconds"], ("TTFT over %d s: %d%%" % (box["seconds"], round(100 * box["cut"])) if box["basis"] == "ttft" else "%d%% cut" % round(100 * box["cut"])), box["p95"]) if box else ""
 
 
-def slow_tail(item, pol):
+def slow_tail(item, pol, bound=None):
     """How slow real traffic says this route's tail is: 0 inside the head bound (or unknown - too few calls
-    is not evidence of slowness), 1 over it but inside the link timeout, 2 beyond the link timeout.
+    is not evidence of slowness), 1 over it but inside the link timeout, 2 beyond the link timeout. `bound`: that of the lane the route is asked to
+    lead (`ordering.lane_head_bound`: a lane of few calls that must be right has a longer one), else the policy's `head_p95_seconds`.
 
     A deployment the live config marks `slow` (`model-plan --adapt`, latency_plan.py: its last 30 minutes' p90 is
     over twice its own 24 h median, or it timed out) counts as 1 at least: the same tie-break, the same
     `fast_second`, nothing removed, and it returns to its quality position when the mark is cleared."""
     route = provider_map.route_prefix(item.get("provider")) + str(item.get("id") or "")
-    return max(_slow_by_p95(item, pol), 1 if (_state.ADAPT_SLOW.get(route) or _state.ADAPT_SLOW.get(str(item.get("id") or ""))) else 0)
+    return max(_slow_by_p95(item, pol, bound), 1 if (_state.ADAPT_SLOW.get(route) or _state.ADAPT_SLOW.get(str(item.get("id") or ""))) else 0)
 
 
 def late_routes(now=None):
@@ -311,17 +312,14 @@ def late_routes(now=None):
             if isinstance(row, dict) and now - float(row.get("at") or 0) <= _settings.SLOW_ROUTES_MAX_AGE}
 
 
-def _slow_by_p95(item, pol):
+def _slow_by_p95(item, pol, bound=None):
     row = latency_record(item)
     if not row or int(row.get("n") or 0) < _settings.LATENCY_MIN_CALLS:
         return 0
-    p95 = float(row.get("p95") or 0)
-    box = timebox(item, pol)                  # a route a time-box bounds is as slow as its box, not as its tail
-    if box:
-        p95 = box["p95"]
-    if p95 <= head_p95_limit(pol):
-        return 0
-    return 1 if p95 <= max(_settings.LINK_TIMEOUT_SECONDS, head_p95_limit(pol)) else 2
+    limit = head_p95_limit(pol) if bound is None else float(bound)
+    box = timebox(item, pol, bound=bound)     # a route a time-box bounds is as slow as its box, not as its tail
+    p95 = box["p95"] if box else float(row.get("p95") or 0)
+    return 0 if p95 <= limit else 1 if p95 <= max(_settings.LINK_TIMEOUT_SECONDS, limit) else 2
 
 
 def latency_text(item, pol=None, bound=None, lane=None):

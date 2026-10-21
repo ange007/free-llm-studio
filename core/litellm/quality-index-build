@@ -391,15 +391,22 @@ def fit_line(pairs):
     return a, b, len(pairs)
 
 
-def impute_categories(rows, out):
+MIN_FRESH_CATEGORIES = 2        # a row BenchLM scores nowhere gets an overall only from this many categories fitted from raw benchmarks
+
+
+def impute_categories(rows, out, fresh=None):
     """Fill missing category scores from raw benchmarks.
 
     A line is fitted for every candidate benchmark that has enough overlap with the published rollup, and
     each model then uses the first of those it actually has. Choosing one predictor by sample size looked
     tidy and filled nothing for `agentic`: the models missing that rollup carry `aaAgenticIndex` and
     `tau2Bench`, while the best-covered predictor was `terminalBench2`, which they do not have.
+
+    A row BenchLM gives no score at all (684 of 972 on 2026-10-22) is not in `out`. What can be fitted for it is collected in `fresh`
+    (`{id of the row: (row, {category: value})}`) for `add_unscored`, which runs after every other source has had its say.
     """
     filled = {}
+    fresh = {} if fresh is None else fresh
     for cat, candidates in FALLBACK_BENCH.items():
         fits = {}
         for bench_name in candidates:
@@ -426,19 +433,56 @@ def impute_categories(rows, out):
                     continue
                 a, b, _n = fits[bench_name]
                 value = max(0.0, min(100.0, a * float(raws[bench_name]) + b))
+                placed = False
                 for field in ("slug", "canonicalModelKey", "model"):
                     key = norm(r.get(field))
                     if key and key in out:
+                        placed = True
                         out[key][cat] = round(value, 1)
                         marks = out[key].setdefault("imputed", [])
                         if cat not in marks:
                             marks.append(cat)
+                if not placed:
+                    fresh.setdefault(id(r), (r, {}))[1][cat] = round(value, 1)
                 count += 1
                 break
         filled[cat] = count
     for cat, n in sorted(filled.items()):
         print("  imputed %-10s for %d models" % (cat, n))
     return filled
+
+
+def add_unscored(fresh, built, names, updated=None):
+    """Rate the BenchLM rows that have no score of their own, from what `impute_categories` fitted for them, last: a row another source
+    already made for the name (AA measured it, LMArena ranked it) is that source's, and a figure fitted from one raw benchmark never
+    outranks a measurement. A row with at least MIN_FRESH_CATEGORIES categories fitted becomes a row, its `overall` the mean of them at the
+    same 0.85 an AA-only row gets (`overall_raw` keeps the mean), every category marked `imputed`. Fewer stays unrated. Returns how many."""
+    added = 0
+    for r, cats in fresh.values():
+        if len(cats) < MIN_FRESH_CATEGORIES:
+            continue
+        keys = [k for k in (norm(r.get(f)) for f in ("slug", "canonicalModelKey", "model")) if k]
+        if any(k in built and rating_match.usable(built[k]) for k in keys):
+            continue
+        mean = sum(cats.values()) / len(cats)
+        entry = dict(cats, overall=round(mean * PLAN_IMPUTED, 1), overall_raw=round(mean, 1), source="benchlm", updated=updated,
+                     imputed=sorted(list(cats) + ["overall"]), evidence="raw-benchmarks")
+        if r.get("releaseDate"):
+            entry["released"] = r["releaseDate"]
+        if (r.get("family") or {}).get("familyKey"):
+            entry["family_key"] = r["family"]["familyKey"]
+        known = [r.get(f) for f in ("slug", "canonicalModelKey", "model") if r.get(f)]
+        for key in keys:
+            if key in built:                                 # an EvalPlus row with no scale: its raw figure stays
+                built[key].update(entry)
+            else:
+                built[key] = entry
+            names.setdefault(key, [])
+            names[key] = list(dict.fromkeys(names[key] + known))
+        added += 1
+    print("  %d BenchLM rows with no score of their own: %d got one from their raw benchmarks (%d or more categories fitted), %d did not"
+          % (len(fresh), added, MIN_FRESH_CATEGORIES, len(fresh) - added))
+    return added
 
 
 # --- Artificial Analysis through OpenRouter; the rules are in the module docstring ---
@@ -559,7 +603,7 @@ def aa_map(fit, x):
 def merge_aa(built, names, rows, openrouter_rows, as_of):
     """Map AA onto BenchLM's scale and combine; returns the list of AA models that could not be placed."""
     ents = aa_entries(rows)
-    matcher = rating_match.Matcher(built, {"names": names, "openrouter": openrouter_rows or []})
+    matcher = rating_match.Matcher(built, {"names": names, "openrouter": openrouter_rows or []}, tiers=False)
     target, claimed = {}, set()
     for e in ents:
         for form in aa_forms(e):
@@ -813,7 +857,7 @@ def arena_series(rows, category):
 
 def merge_arena(built, names, arena, openrouter_rows):
     """Fill missing categories from LMArena, and add the models BenchLM has no row for at all."""
-    matcher = rating_match.Matcher(built, {"names": names, "openrouter": openrouter_rows or []})
+    matcher = rating_match.Matcher(built, {"names": names, "openrouter": openrouter_rows or []}, tiers=False)
     hits = {}
     fills = {"filled": 0, "added": 0}
     new_rows = {}
@@ -877,6 +921,13 @@ def merge_arena(built, names, arena, openrouter_rows):
                 continue
             entry["overall"] = round(base * PLAN_IMPUTED, 1)   # back on the undiscounted-overall footing
         if key in built:
+            # an EvalPlus row with no scale (a raw pass rate) rates nothing: LMArena's figure goes onto it, so the name is rated, not shadowed
+            if not rating_match.usable(built[key]) and entry.get("overall") is not None:
+                old = built[key]
+                old.update(entry)                                # source becomes lmarena; the raw EvalPlus figure and its date stay
+                old["sources"] = ["evalplus@%s" % (old.pop("as_of", None) or "unknown"), "lmarena"]
+                old.pop("stale", None)
+                fills["filled"] += 1
             continue
         built[key] = entry
         fills["added"] += 1
@@ -941,9 +992,10 @@ def main():
         built.update(got)
         raw_rows.extend(data["benchlm"].get("items") or [])
 
+    fresh = {}                      # BenchLM rows with no score of their own, and what their raw benchmarks fit (rated last: `add_unscored`)
     if raw_rows:
         print("  empty categories are filled in from the raw benchmarks:")
-        impute_categories(raw_rows, built)
+        impute_categories(raw_rows, built, fresh)
 
     # Artificial Analysis: measured by AA itself, so it replaces an imputed BenchLM figure and is averaged
     # with a published one, after being put on BenchLM's scale (see the docstring). Before EvalPlus and
@@ -967,6 +1019,9 @@ def main():
     elif not arena:
         print("  LMArena: no copy of any board (%s) — the gap-fill is skipped"
               % "; ".join("%s: %s" % (k, metas[k]["status"]) for k in metas if k.startswith("lmarena")))
+
+    if built and fresh:
+        add_unscored(fresh, built, names, (data.get("benchlm") or {}).get("sourceLastUpdated"))
 
     if not built:
         print("Collected nothing — leaving the old index unchanged.")

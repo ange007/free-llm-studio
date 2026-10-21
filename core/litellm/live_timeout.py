@@ -15,6 +15,7 @@ value stands. `litellm-reload` treats `timeout` (and `model_info.adapt`) as a so
 write never causes a restart; a restart that happens anyway loads the same values natively.
 """
 import os
+import re
 import time
 
 # litellm_params the planner moves in config.yaml while the gateway runs (timeout: --adapt every 5 min; rpm/tpm:
@@ -27,6 +28,7 @@ READ_EVERY = float(os.environ.get("LIVE_TIMEOUT_READ_EVERY", "20"))
 _index = {}                         # (model_name, litellm model) -> timeout
 _bases = {}                         # (model_name, litellm model) -> the row's configured timeout (model_info.adapt.base)
 _boxes = {}                         # (model_name, litellm model) -> the row's time-box (model_info.adapt.box: the planner's cut for a lane's head)
+_budgets = {}                       # lane -> the wall clock of one request on it (model_info.chain_budget: the planner's, for a lane that waits for its answer)
 _stamp = None                       # (mtime, size) the index was built from
 _checked = 0.0
 
@@ -72,8 +74,22 @@ def boxes_of(config):
     return out
 
 
+def budgets_of(config):
+    """{lane: chain_budget} from a parsed config, for the lanes whose rows carry `model_info.chain_budget` (the largest where rows differ). A lane is
+    a row's `model_name` without its `-fbN`."""
+    out = {}
+    for row in (config or {}).get("model_list") or []:
+        if not isinstance(row, dict):
+            continue
+        value = (row.get("model_info") or {}).get("chain_budget")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            lane = re.sub(r"-fb\d+$", "", str(row.get("model_name") or ""))
+            out[lane] = max(float(value), out.get(lane, 0.0))
+    return out
+
+
 def _reload():
-    global _index, _bases, _boxes, _stamp
+    global _index, _bases, _boxes, _budgets, _stamp
     stat = os.stat(CONFIG)
     stamp = (stat.st_mtime, stat.st_size)
     if stamp == _stamp:
@@ -82,7 +98,7 @@ def _reload():
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     with open(CONFIG, encoding="utf-8") as handle:
         config = yaml.load(handle, Loader=loader)                 # noqa: S506 - SafeLoader
-    _index, _bases, _boxes = index_of(config), bases_of(config), boxes_of(config)
+    _index, _bases, _boxes, _budgets = index_of(config), bases_of(config), boxes_of(config), budgets_of(config)
     _stamp = stamp
 
 
@@ -96,6 +112,19 @@ def row_timeout(group, model, now=None):
             _reload()
         return _index.get((str(group or ""), str(model or "")))
     except Exception:                                             # noqa: BLE001 - the row's own value stands
+        return None
+
+
+def lane_budget(group, now=None):
+    """The wall clock config.yaml gives a request on the lane of `group` (`code-fb2` is lane `code`), or None: the gateway's own budget stands."""
+    global _checked
+    now = time.time() if now is None else now
+    try:
+        if now - _checked >= READ_EVERY:
+            _checked = now
+            _reload()
+        return _budgets.get(re.sub(r"-fb\d+$", "", str(group or "")))
+    except Exception:                                             # noqa: BLE001 - the gateway's own budget stands
         return None
 
 

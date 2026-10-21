@@ -22,8 +22,20 @@ Fields (each role takes `BASE` for a field it does not state):
     volume_reserve True: a strong free model with a large allowance is kept as the reserve (policy `volume_reserve`)
     floor_q        the quantile of the hard-checked pool the lane's quality floor sits at; None: no derived floor
     evidence       True: a route that served merged rooms here is admitted below the floor
-    head_bound     room: a head's real p95 must be inside the policy's `head_p95_seconds` | long: twice the link timeout
-    relax_first    what the lane gives up first when no head clears both the floor and the bound: speed | quality
+    head_p95_max   seconds a head's real p95 may be (and a typical call must finish inside half of it, or the link timeout that cuts it): None, the policy's
+                   `head_p95_seconds` (60: a room works step by step); a number; 0, no bound. `HALF_CHAIN` (120) where a room waits on every step and a slow head
+                   may take half of the chain's clock; `ROOM_PATIENCE` (300, what a room's client waits for one attempt) for a lane of few calls that must be right:
+                   judged on the answer, not on the clock. A tier's own `head_p95_seconds` in the policy decides first
+    needs_calls_per_day  requests a day a model must afford to LEAD the lane (a tier's own `min_capacity` in the policy decides first):
+                     None     by the shape: a loop lane (a room runs steps on it) as "room", any other as the lane's busiest-day volume with headroom
+                     "room"   that, raised to the room bar (policy `room_lane_min_daily`, 300): a room is hundreds of calls
+                     "demand" what the lane is really asked for (the spend log over a week, its fallbacks' calls counted: `lane-demand.json`) with the
+                              same headroom and no bar of its own, so a lane asked for a few hundred calls a day is not held to a thousand
+                     a number that many
+    short_quota    what a model whose daily allowance is under that need may do: none (it goes behind in the chain), link (it stays in the chain where its
+                   rating puts it and does not lead: it serves until its allowance is spent and the gateway's quota gate holds it from then), head (it may
+                   also lead, and hands the lane to the next link when it is spent)
+    relax_first   what the lane gives up first when no head clears both the floor and the bound: speed | quality
     rank           how the head is chosen among the routes within TIE_WINDOW points of the best rating:
                      [quality, speed]  the planner's evidence order, then the latency bucket, then the rating
                      [speed, quality]  the fastest measured p95 among them (unmeasured after measured), then the rating
@@ -41,31 +53,48 @@ names lanes (it decides its field for every lane, exactly as it did), then this 
 
 BASE = {
     "shape": "single_shot", "steps": False, "tools": None, "few_calls": False, "paid": "no", "paid_by_design": False,
-    "smart_first": False, "volume_reserve": False, "floor_q": None, "evidence": False, "head_bound": "room",
-    "relax_first": "speed", "rank": ("quality", "speed"), "category": "overall", "strict_rating": False, "weights": None, "apart_from": (),
+    "smart_first": False, "volume_reserve": False, "floor_q": None, "evidence": False, "head_p95_max": None, "needs_calls_per_day": None,
+    "short_quota": "none", "relax_first": "speed", "rank": ("quality", "speed"), "category": "overall", "strict_rating": False, "weights": None,
+    "apart_from": (),
 }
 # A lane judged by one rating and nothing else: the rating (of its `category`) is the whole score, every other criterion weighs nothing.
 RATING_ONLY = {"rating": 1.0, "speed": 0.0, "capacity": 0.0, "price": 0.0, "reliability": 0.0}
+# What a room's client waits for one attempt (the agent server's LLM `timeout`, 300 s): past it the caller has hung up, so no answer is worth more time. Also the timeout of the head row of a lane that waits (`head_timeout`).
+ROOM_PATIENCE = 300.0
+# The most a head's slow answer may take of a chain's clock where a room waits on every step: half of it (`latency_plan`'s 240 s budget, no timeout retry;
+# `strong` once spent all of it on one head, 2026-10-13). What both `strong` and `reasoning` were held to as the `long` head bound, before it was data.
+HALF_CHAIN = 120.0
+LEGACY_HEAD_BOUND = {"room": None, "long": HALF_CHAIN}      # what the policy's old `roles: {lane: {head_bound: ...}}` meant, now `head_p95_max`
 
 _LOOP = {"shape": "loop", "steps": True, "tools": True, "smart_first": True}
 _ONE_CALL = {"shape": "decisive", "tools": False, "few_calls": True, "paid": "tail", "smart_first": True}
+# A lane whose few calls must be right (owner, 2026-10-22: "it is a planner, speed is not critical"): judged on the answer, so a slow route may lead it.
+_THINKS = {"head_p95_max": ROOM_PATIENCE}
+# A lane a room runs steps on and waits for (measured, 7 days: `strong` 877 calls a day over 91 rooms, `reasoning` 205 a day): a slow head is a slow room, so it
+# keeps the half-chain bound, and the room bar of a head's daily allowance, until the lane's work is the few calls of a planner.
+_ROOM_WAITS = {"head_p95_max": HALF_CHAIN}
 
 # The shipped default. Owner rules (2026-10-07, 2026-10-11): `code` may be weaker but not slow - the fastest route within the margin
 # of the best rating leads it, and it gives up quality first; `review` and `reasoning` must be smart and may be slow.
 # `review` (owner, 2026-10-21): a review is judged by the reviewer's `overall` rating against the author's, so the lane is ranked by that rating alone
 # (`weights`) and its head and first links are not the model that heads `strong` where another model rated as high can lead (`apart_from`).
+# Owner, 2026-10-22: a model that is slow or has a small daily allowance is not weak - for a planner, a reviewer or any lane that needs reasoning that is fine.
+# So a lane of few calls that must be right carries `_THINKS` (no 60 s head bound), a need read from what it is really asked for (`demand`) rather than the
+# room bar, and, where it makes calls a day rather than a room's hundreds (`plan`, `review`), lets a short allowance lead it and hand it on when it is spent
+# (`short_quota: head`). A lane a room runs steps on (`code`, `strong`, `reasoning`) is judged on its volume and its clock as before.
 ROLES = {
     "code": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.25, evidence=True, relax_first="quality",
                  rank=("speed", "quality"), category="coding"),
-    "plan": dict(_LOOP, paid="any", category="reasoning"),
-    "review": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.5, head_bound="long", category="overall", weights=RATING_ONLY, apart_from=("strong",)),
-    "reasoning": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.5, head_bound="long"),
-    "strong": dict(_LOOP, head_bound="long", category="agentic"),
-    "plan-paid": {"shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
+    "plan": {**_LOOP, **_THINKS, "paid": "any", "category": "reasoning", "needs_calls_per_day": "demand", "short_quota": "head"},
+    "review": {**_LOOP, **_THINKS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5, "category": "overall", "weights": RATING_ONLY,
+               "apart_from": ("strong",), "needs_calls_per_day": "demand", "short_quota": "head"},
+    "reasoning": {**_LOOP, **_ROOM_WAITS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5},
+    "strong": {**_LOOP, **_ROOM_WAITS, "category": "agentic"},
+    "plan-paid": {**_THINKS, "shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
     "last-chance": {"shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
-    "lead": {"shape": "decisive"},
-    "review-static": dict(_ONE_CALL, category="coding"),
-    "arbiter": dict(_ONE_CALL, category="reasoning", strict_rating=True),
+    "lead": {**_THINKS, "shape": "decisive"},
+    "review-static": {**_ONE_CALL, **_THINKS, "category": "coding"},
+    "arbiter": {**_ONE_CALL, **_THINKS, "category": "reasoning", "strict_rating": True},
     "fast": {},
     "bulk": {},
     "condense": {},
@@ -73,6 +102,7 @@ ROLES = {
 
 SHAPES = ("loop", "decisive", "single_shot")
 PAID = ("any", "tail", "no")
+SHORT_QUOTA = ("none", "link", "head")
 RANKS = (("quality", "speed"), ("speed", "quality"))
 FIELDS = tuple(BASE)
 
@@ -114,6 +144,11 @@ def _legacy(pol):
 _BY_DESIGN = {lane for lane, spec in ROLES.items() if spec.get("paid_by_design")}
 
 
+def _count(value):
+    """True for a number of zero or more (a bool is not one)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
+
 def _valid(field, value):
     """True when `value` is something `field` can hold (a policy typo is ignored, never a crash or a silent new meaning)."""
     if field == "shape":
@@ -122,8 +157,12 @@ def _valid(field, value):
         return value in PAID
     if field == "rank":
         return isinstance(value, (list, tuple)) and tuple(value) in RANKS
-    if field in ("head_bound",):
-        return value in ("room", "long")
+    if field == "short_quota":
+        return value in SHORT_QUOTA
+    if field == "needs_calls_per_day":
+        return value is None or value in ("room", "demand") or _count(value)
+    if field == "head_p95_max":
+        return value is None or _count(value)
     if field == "relax_first":
         return value in ("speed", "quality")
     if field == "tools":
@@ -147,6 +186,9 @@ def own_roles(pol):
     for lane, spec in (raw.items() if isinstance(raw, dict) else ()):
         if isinstance(spec, dict):
             out[str(lane)] = {k: (tuple(v) if k in ("rank", "apart_from") else v) for k, v in spec.items() if k in BASE and _valid(k, v)}
+            old = spec.get("head_bound")                         # the policy's old field (`room` | `long`): honoured as `head_p95_max` unless that is stated
+            if old in LEGACY_HEAD_BOUND and "head_p95_max" not in out[str(lane)]:
+                out[str(lane)]["head_p95_max"] = LEGACY_HEAD_BOUND[old]
     return out
 
 
@@ -176,3 +218,27 @@ def table(pol=None):
 def lanes_where(pol, field, value=True):
     """The lanes whose `field` equals `value`, in `table` order."""
     return [lane for lane, spec in table(pol).items() if spec.get(field) == value]
+
+
+# The clock of a lane that waits for its answer (`head_p95_max` over the link timeout): the head's row is given the bound as its timeout, and the chain
+# a budget for the head and one more link, so the bound the planner picks heads by is a bound the gateway holds them to (a head the planner admits at p95
+# 250 s and the gateway cuts at 120 s would burn 120 s and fall to the next link on every slow call).
+LINK_SECONDS = 120.0          # an agent-lane link's timeout (`modelplan.settings.LINK_TIMEOUT_SECONDS`)
+CHAIN_MARGIN = 30.0           # the answer's way back and the proxy's own work, as in `chain_deadline` (the room's patience minus margins)
+
+
+def waits(spec):
+    """True for a role whose head bound is a finite number of seconds over the link timeout: its lane has a clock of its own."""
+    bound = spec.get("head_p95_max")
+    return isinstance(bound, (int, float)) and not isinstance(bound, bool) and LINK_SECONDS < bound < float("inf")
+
+
+def head_timeout(spec):
+    """The `timeout` of the head row of a lane that waits (its `head_p95_max`), else None: the usual link timeout stands."""
+    return float(spec["head_p95_max"]) if waits(spec) else None
+
+
+def chain_budget(spec):
+    """The wall clock of one request on a lane that waits: its head's timeout, one link at the usual timeout and the margin, else None: the
+    gateway's own budget (`chain_deadline.CHAIN_SECONDS`) stands."""
+    return head_timeout(spec) + LINK_SECONDS + CHAIN_MARGIN if waits(spec) else None

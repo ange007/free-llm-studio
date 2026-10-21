@@ -1,3 +1,3 @@
-commit 562bfca1d3888a780f112e8fe66111190fe86946
-tree 01494439edcedeb7247a5b6f534bddb8a1fd9e8a
-subject filestore: a file whose bytes are not UTF-8 is corrupt, not a crash (read_status caught only OSError; a damaged panel password file dropped every request)
+commit f4e14e94f819f45d91dd139e1993e9bdc314ef09
+tree 8e21169db33cc3eb65f99d37433fe3133872b9cc
+subject modelplan: only the head row of a lane that waits is written with its bound as timeout (write.assemble writes the links under the lane's name too and renames them after)

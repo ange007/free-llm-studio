@@ -6,6 +6,7 @@ import json
 import gateway_store
 import lane_policy
 import lane_roles
+import plan_gate
 import provider_map
 from gateway_store import lane_chain
 
@@ -398,8 +399,8 @@ def route_missing(item):
         print("   %s has candidates but no route (prefix/key/base unknown) - it will not be used"
               % provider)
     return True
-def as_entry(alias, item):
-    """One `model_list` entry, in the shape the rest of the config already uses."""
+def as_entry(alias, item, link=False):
+    """One `model_list` entry, in the shape the rest of the config already uses. `link`: a row behind the head (it is written under the lane's name and renamed after)."""
     # `:free` stays in the route: OpenRouter serves both variants through one endpoint, and without
     # credits the paid one returns 402 where the free one answers. A `:free` id is the
     # route that says it is the free one.
@@ -409,6 +410,12 @@ def as_entry(alias, item):
     # model is worth waiting for - the lane `lead` and its links carry the lane's own timeout (300 s).
     if _marked.lead() is not None and _marked.lead().base_lane(alias) == _settings.LEAD_LANE:
         params["timeout"] = int(_marked.lead_tier(_state.POLICY_CACHE).get("timeout") or 300)
+    # A lane that waits for its answer (role `head_p95_max` over the link timeout) holds its head to the bound the planner chose it by, and the
+    # chain to a budget that has room for that head and one more link (`lane_roles.chain_budget`; the gateway reads it from the row, `live_timeout`).
+    lane, spec = plan_gate.lane_of(alias), _scoring.role(plan_gate.lane_of(alias), _state.POLICY_CACHE)
+    waits = lane_roles.waits(spec) and lane != _settings.LEAD_LANE
+    if waits and not link:
+        params["timeout"] = int(lane_roles.head_timeout(spec))
     env = _stores.key_env(item["provider"])
     if env:
         params["api_key"] = env
@@ -446,6 +453,8 @@ def as_entry(alias, item):
     entry = {"model_name": alias, "litellm_params": params}
     if item.get("context"):
         entry["model_info"] = {"max_input_tokens": item["context"]}
+    if waits:
+        entry.setdefault("model_info", {})["chain_budget"] = int(lane_roles.chain_budget(spec))      # `live_timeout.lane_budget`: the request's wall clock on this lane
     if free_row:
         entry.setdefault("model_info", {})["free"] = True        # `quota_gate.free_row`: a window of money (`quota_state.paid_only`) does not hold this row
     if item.get("_measured_pass") and item.get("_measured_until"):

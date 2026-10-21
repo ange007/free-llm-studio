@@ -12,6 +12,7 @@ import time
 
 import gateway_store
 import lane_policy
+import plan_gate
 import provider_map
 try:
     import quota_state                                            # (the one quota state: used-up windows, scarce allowances, purses)
@@ -111,6 +112,26 @@ def load_usage():
         flat["_raw"] = raw
         _state._USAGE_CACHE["d"] = flat
     return _state._USAGE_CACHE["d"]
+
+
+def lane_demand(name, now=None):
+    """Calls a day lane `name` is really asked for, its links' calls counted: `lane-demand.json` (`lane_demand.py`: the spend log over a week, `-fbN` folded,
+    so what the lane's callers asked for and not what its head managed to serve), else the calls of the lane and its links in the day `usage.json` holds
+    (`load_usage`); 0 when neither says. A reading older than two days is no reading."""
+    doc = gateway_store.read_json(gateway_store.store_path("lane-demand"), {})
+    doc = doc if isinstance(doc, dict) else {}
+    try:
+        fresh = (time.time() if now is None else now) - float(doc.get("written")) <= 2 * 86400
+    except (TypeError, ValueError):
+        fresh = False
+    shapes = ((doc.get("lanes") or {}).get(name) or {}) if fresh else {}
+    try:
+        seen = sum(float((row or {}).get("calls_per_day") or 0) for row in shapes.values())
+    except (TypeError, ValueError, AttributeError):
+        seen = 0.0
+    if seen:
+        return int(round(seen))
+    return sum(calls for alias, calls in (load_usage() or {}).items() if isinstance(calls, int) and plan_gate.lane_of(alias) == name)
 
 
 def load_module(name, paths, say=None, check=None):
@@ -251,4 +272,4 @@ def measured_pass_expiry(pol, lane):
     except Exception:                                             # noqa: BLE001 - the planner never fails on a side store
         return {}
 
-__all__ = ['_ENV_NAMES', 'env_name_of', 'env_names', 'installed', 'key_env', 'load_json_cached', 'load_module', 'load_policy', 'load_prober', 'load_usage', 'load_yaml', 'measured_pass_expiry', 'measured_pass_routes', 'missing_key_for_provider', 'missing_key_name', 'notify_warn', 'patience_for', 'prefix_word', 'step_seconds', 'step_tokens']
+__all__ = ['_ENV_NAMES', 'env_name_of', 'env_names', 'installed', 'key_env', 'lane_demand', 'load_json_cached', 'load_module', 'load_policy', 'load_prober', 'load_usage', 'load_yaml', 'measured_pass_expiry', 'measured_pass_routes', 'missing_key_for_provider', 'missing_key_name', 'notify_warn', 'patience_for', 'prefix_word', 'step_seconds', 'step_tokens']

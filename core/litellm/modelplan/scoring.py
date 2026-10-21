@@ -355,9 +355,10 @@ def near_index_key(model_id, index):
         distinct = {numbers(k) for k in options}
         if len(distinct) == 1:
             return sorted(options)[0], "exact"
+        # BenchLM keys one row under several spellings of its name (`x-3.5-y`, `x-35-y`): rows that carry the same numbers are one
         curated = [k for k in options if isinstance(index[k], dict) and index[k].get("source") == "benchlm"]
-        if len(curated) == 1:
-            return curated[0], "exact"
+        if curated and len({numbers(k) for k in curated}) == 1:
+            return sorted(curated)[0], "exact"
         if quantization_variants(options, index):
             return sorted(options), "variants"
         return sorted(options), "ambiguous"

@@ -23,21 +23,21 @@ def fast_second(name, picked, pol):
     """Give the `-fb1` slot (and so the head group's standby) to a route inside the head bound, when the
     one there is over it and a later link is at least as fit (fit, same or lower lead_penalty, another
     provider than the head). Returns the chain; only the order changes."""
-    if not _scoring.is_loop(name, pol) or len(picked) < 3 or not _evidence.slow_tail(picked[1], pol):
+    if not _scoring.is_loop(name, pol) or len(picked) < 3 or not tail_of(picked[1], name, pol):
         return picked
     bar = lead_penalty(picked[1], name, pol)
-    bar_tail = _evidence.slow_tail(picked[1], pol)
+    bar_tail = tail_of(picked[1], name, pol)
     head_provider = str(picked[0].get("provider") or "")
     for row in picked[2:]:
-        if (_eligibility.unfit_reason(row, pol)[0] or _evidence.slow_tail(row, pol) >= bar_tail or provider_map.is_local(row.get("provider"))
+        if (_eligibility.unfit_reason(row, pol)[0] or tail_of(row, name, pol) >= bar_tail or provider_map.is_local(row.get("provider"))
                 or str(row.get("provider") or "") == head_provider or lead_penalty(row, name, pol) > bar):
             continue
         print("   %s: %s takes -fb1 and the standby - %s is over the %.0f s head bound (%s against %s)"
-              % (name, str(row.get("id"))[:40], str(picked[1].get("id"))[:40], _evidence.head_p95_limit(pol),
+              % (name, str(row.get("id"))[:40], str(picked[1].get("id"))[:40], lane_head_bound(name, pol),
                  _evidence.latency_text(picked[1]), _evidence.latency_text(row)))
         return [picked[0], row] + [m for m in picked[1:] if m is not row]
     print("   %s: -fb1 %s is over the %.0f s head bound (%s) and no later link is as fit - left alone"
-          % (name, str(picked[1].get("id"))[:40], _evidence.head_p95_limit(pol), _evidence.latency_text(picked[1])))
+          % (name, str(picked[1].get("id"))[:40], lane_head_bound(name, pol), _evidence.latency_text(picked[1])))
     return picked
 
 
@@ -47,22 +47,22 @@ def relax_first(name, pol):
 
 
 def lane_head_bound(name, pol):
-    """Seconds a route's real p95 may be and still LEAD lane `name`: the tier's `head_p95_seconds` (policy data), else the head bound
-    (`head_p95_seconds`, 60) for a room working lane and twice the link timeout for a lane of few calls that must be right (role `head_bound: long`)."""
+    """Seconds a route's real p95 may be and still LEAD lane `name`: the tier's `head_p95_seconds` (policy data), else the role's `head_p95_max`
+    (`lane_roles`: `ROOM_PATIENCE` for a lane of few calls that must be right, 0 for no bound), else the head bound (`head_p95_seconds`, 60) of a room
+    working lane. The cost of a head that hangs is not this number: that is the row's timeout, which the chain budget bounds (`latency_plan`)."""
     try:
         own = float(_lane_rules.lane_tier(name, pol).get("head_p95_seconds"))
         if own > 0:
             return own
     except (TypeError, ValueError):
         pass
-    if _scoring.role(name, pol)["head_bound"] != "long":
-        return _evidence.head_p95_limit(pol)
-    # A head's worst case (timeout x (1 + timeout retries)) may take HEAD_BUDGET_SHARE of the chain's clock at most (`strong`: 2 x 120 s was all
-    # of it); a lane with its own budget (`lead`) keeps the long bound.
-    long_bound = 2 * _settings.LINK_TIMEOUT_SECONDS
-    if name == _settings.LEAD_LANE:
-        return long_bound
-    return min(long_bound, _settings.HEAD_BUDGET_SHARE * _settings.CHAIN_BUDGET_SECONDS / (1 + _settings.TIMEOUT_RETRIES))
+    longer = _scoring.role(name, pol)["head_p95_max"]
+    return _evidence.head_p95_limit(pol) if longer is None else float(longer) or float("inf")
+
+
+def tail_of(item, name, pol):
+    """`evidence.slow_tail` of the route against lane `name`'s own head bound."""
+    return _evidence.slow_tail(item, pol, lane_head_bound(name, pol))
 
 
 def boxed_in(item, name, pol):
@@ -82,9 +82,10 @@ def over_lane_bound(item, name, pol, now=None):
     row = _evidence.latency_record(item)
     known = bool(row and int(row.get("n") or 0) >= _settings.LATENCY_MIN_CALLS)
     box = boxed_in(item, name, pol) if known else None
-    # A tail over the bound, or a typical call (p50) over half of it: a model that is always slow, not only slower than itself.
+    # A tail over the bound, or - on a lane with a longer bound than a room's - a typical call (p50) over half of it or over the link timeout that cuts it:
+    # a model that is always slow, not only slower than itself.
     if known and ((box["p95"] if box else float(row.get("p95") or 0)) > bound
-                  or (_scoring.role(name, pol)["head_bound"] == "long" and float(row.get("p50") or 0) > bound / 2)):
+                  or (bound > _evidence.head_p95_limit(pol) and float(row.get("p50") or 0) > min(bound / 2, _settings.LINK_TIMEOUT_SECONDS))):
         return True
     late = _evidence.late_routes(now)
     route = provider_map.route_prefix(item.get("provider")) + str(item.get("id") or "")
@@ -130,7 +131,7 @@ def head_order(name, rows, pol, use_outcomes=None):
 
     def key(pair):
         i, r = pair
-        return (lead_penalty(r, name, pol), 1 if r.get("_busy") else 0, _evidence.slow_tail(r, pol), _outcome_rank.outcome_demote(r, name, use_outcomes),
+        return (lead_penalty(r, name, pol), 1 if r.get("_busy") else 0, tail_of(r, name, pol), _outcome_rank.outcome_demote(r, name, use_outcomes),
                 p95_rank(r, pol) if speed_first else (0, 0.0), -(_scoring.published_rating(r, name, tier) or 0.0), _outcome_rank.outcome_tie(r, name, use_outcomes),
                 -_evidence.cache_held_class(r), i)
     return [r for _i, r in sorted(pool, key=key)]
@@ -217,7 +218,7 @@ def floor_reason(name, tier, rows, pol, bar=None):
         if provider_map.is_local(row.get("provider")) or _scoring.quality_class(row, name, tier) != 0 or (bar and (_scoring.published_rating(row, name, tier) or 0.0) < bar):
             continue
         if row.get("_below_room_floor"):
-            why = "%s requests/day cannot carry a room lane (needs %d)" % (row.get("capacity") or 0, _lane_rules.room_lane_min_daily(pol))
+            why = "%s requests/day cannot carry a room lane (needs %d)" % (row.get("capacity") or 0, _lane_rules.head_bar(name, _lane_rules.lane_need(name, tier, pol)[0], pol, row))
         elif _eligibility.unfit_reason(row, pol)[0]:
             why = "named unfit for agent work"
         elif _evidence.big_unusable(row):
@@ -248,12 +249,12 @@ def single_shot_order(name, picked, pol):
         return picked
     cut = next((i for i, m in enumerate(picked) if provider_map.is_local(m.get("provider"))), len(picked))
     movable, rest = picked[:cut], picked[cut:]
-    ordered = sorted(movable, key=lambda m: _evidence.slow_tail(m, pol))
+    ordered = sorted(movable, key=lambda m: tail_of(m, name, pol))
     if any(a is not b for a, b in zip(ordered, movable)):
-        print("   %s: %s leads - %s answers slower than the %.0f s head bound (%s)" % (
-            name, str(ordered[0].get("id"))[:40], str(movable[0].get("id"))[:40], _evidence.head_p95_limit(pol), _evidence.latency_text(movable[0]))
+        print("   %s: %s leads - %s answers slower than the %.0f s head bound or is marked slow by `--adapt` (%s)" % (
+            name, str(ordered[0].get("id"))[:40], str(movable[0].get("id"))[:40], lane_head_bound(name, pol), _evidence.latency_text(movable[0]))
             if ordered[0] is not movable[0] else
-            "   %s: the links over the %.0f s head bound go behind the ones inside it" % (name, _evidence.head_p95_limit(pol)))
+            "   %s: the links over the %.0f s head bound go behind the ones inside it" % (name, lane_head_bound(name, pol)))
         ordered = spread_providers(name, ordered)
     return ordered + rest
 
@@ -498,9 +499,9 @@ def lead_reasons(item, name, pol):
             out.append("unproven")
     if _evidence.big_unusable(item):
         out.append("fails at our request size")
-    if _evidence.slow_tail(item, pol):                      # the-planner-reads-a-heads-latency-tail
-        box = _evidence.timebox(item, pol)
-        p95, bound = float(box["p95"] if box else (_evidence.latency_record(item) or {}).get("p95") or 0), _evidence.head_p95_limit(pol)
+    if tail_of(item, name, pol):                      # the-planner-reads-a-heads-latency-tail
+        box = _evidence.timebox(item, pol, bound=lane_head_bound(name, pol), lane=name)
+        p95, bound = float(box["p95"] if box else (_evidence.latency_record(item) or {}).get("p95") or 0), lane_head_bound(name, pol)
         out.append("real p95 %.0f s over the %.0f s head bound" % (p95, bound) if p95 > bound else "marked slow by `--adapt`: its last 30 minutes ran over twice its own median")
     return out or ["passes"]
 
@@ -669,7 +670,7 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
             leaders = [row for row in fit_rows if not head_blocked(row, name, pol)] or fit_rows
             best = in_chain[0] if in_chain else contenders[0] if contenders else min(
                 leaders, key=lambda row: (_scoring.quality_class(row, name, _lane_rules.lane_tier(name, pol)),
-                                          lead_penalty(row, name, pol), _evidence.slow_tail(row, pol)))
+                                          lead_penalty(row, name, pol), tail_of(row, name, pol)))
             # Every candidate is withheld (a day too small for a room, or no fresh evidence that it answers): nothing here may be
             # swapped in for the head - a swap would be a choice among rows none of which may lead, and it moves with the data.
             # The lane keeps the order the quality rule gave it and the plan says so (`floor_reason`).
@@ -694,12 +695,12 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
                          else "less evidence",
                          lead_penalty(picked[0], name, pol), lead_penalty(best, name, pol)))
                 picked = [best] + [row for row in picked if row is not best]
-            elif best is not picked[0] and _evidence.slow_tail(picked[0], pol) > _evidence.slow_tail(best, pol):
+            elif best is not picked[0] and tail_of(picked[0], name, pol) > tail_of(best, name, pol):
                 print("   %s: %s leads - %s passes the same conditions but its real p95 is over the %.0f s "
                       "%s (%s against %s)"
                       % (name, str(best.get("id"))[:40], str(picked[0].get("id"))[:40],
-                         _evidence.head_p95_limit(pol) if _evidence.slow_tail(picked[0], pol) == 1 else _settings.LINK_TIMEOUT_SECONDS,
-                         "head bound" if _evidence.slow_tail(picked[0], pol) == 1 else "link timeout",
+                         lane_head_bound(name, pol) if tail_of(picked[0], name, pol) == 1 else _settings.LINK_TIMEOUT_SECONDS,
+                         "head bound" if tail_of(picked[0], name, pol) == 1 else "link timeout",
                          _evidence.latency_text(picked[0]), _evidence.latency_text(best)))
                 picked = [best] + [row for row in picked if row is not best]
     # << agent-lanes-survive-one-provider
@@ -715,7 +716,7 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
         # the lane's whole candidate list (`pool`), because a `midchain_unsafe` provider may lead a lane
         # and had already been cut from every position this pass could see.
         bar = lead_penalty(picked[0], name, pol)
-        bar_tail = _evidence.slow_tail(picked[0], pol)      # the-planner-reads-a-heads-latency-tail
+        bar_tail = tail_of(picked[0], name, pol)      # the-planner-reads-a-heads-latency-tail
 
         def leadable(row):
             if str(row.get("provider") or "") in taken:
@@ -725,7 +726,7 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
             if contender_ids and id(row) not in contender_ids:
                 return False          # diversity never buys a head a rating would not
             # the-planner-reads-a-heads-latency-tail: nor a slower tail than the head it replaces
-            return (lead_penalty(row, name, pol), _evidence.slow_tail(row, pol)) <= (bar, bar_tail)
+            return (lead_penalty(row, name, pol), tail_of(row, name, pol)) <= (bar, bar_tail)
 
         candidates = list(picked[1:]) + [row for row in (pool or []) if not any(row is p for p in picked)]
         alternative = next((row for row in candidates if leadable(row)), None)
@@ -743,7 +744,7 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
                     return False
                 if contender_ids and id(row) not in contender_ids:
                     return False
-                return (lead_penalty(row, name, pol), _evidence.slow_tail(row, pol)) <= (bar, bar_tail)
+                return (lead_penalty(row, name, pol), tail_of(row, name, pol)) <= (bar, bar_tail)
 
             fewer = [row for row in candidates if lighter(row)]
             if fewer:
@@ -766,7 +767,7 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
                          and not (pol is not None and _eligibility.unfit_reason(row, pol)[0])
                          and not _lane_rules.provider_headroom(row, name, pol)
                          # a provider with no room left is one more `_low_capacity` point (`chain_penalty`) on the head it carries
-                         and (lead_penalty(row, name, pol), _evidence.slow_tail(row, pol)) <= (bar + 1, bar_tail)]
+                         and (lead_penalty(row, name, pol), tail_of(row, name, pol)) <= (bar + 1, bar_tail)]
                 if short and spare:
                     alternative = head_order(name, spare, pol)[0]            # the quality rule's own order: class, then the rating window
                     _state.NO_HEADROOM[name] = (head, short)
@@ -791,4 +792,4 @@ def one_head_per_provider(name, picked, taken, pol=None, pool=None):
 def _route_of(row):
     return provider_map.route_prefix(row.get("provider")) + str(row.get("id") or "")
 
-__all__ = ['_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'boxed_in', 'busy_fallback', 'chain_penalty', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'lead_penalty', 'lead_reasons', 'live_members', 'live_since', 'measured_head_first', 'measured_p95', 'one_head_per_provider', 'over_lane_bound', 'p95_rank', 'previous_position', 'relax_first', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'volume_reserve']
+__all__ = ['_read_live_lanes', '_route_of', 'banded', 'below_floor_head', 'boxed_in', 'busy_fallback', 'chain_penalty', 'fast_second', 'floor_reason', 'head_blocked', 'head_gaps', 'head_order', 'lane_booking', 'lane_booking_share', 'lane_head_bound', 'lead_penalty', 'lead_reasons', 'live_members', 'live_since', 'measured_head_first', 'measured_p95', 'one_head_per_provider', 'over_lane_bound', 'p95_rank', 'previous_position', 'relax_first', 'single_shot_order', 'slow_over_weak', 'smart_first', 'spread_providers', 'stable_key', 'tail_of', 'volume_reserve']

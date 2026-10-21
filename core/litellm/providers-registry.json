@@ -42,7 +42,19 @@
    "free",
    "cloud",
    "batch",
-   "thinking-off"
+   "thinking-off",
+   "fp8-fast",
+   "instruct-turbo",
+   "it-turbo"
+  ],
+  "inline_noise": [
+   "instruct",
+   "it",
+   "chat"
+  ],
+  "mode_tail": [
+   "thinking",
+   "reasoning"
   ],
   "serving_tags": [
    "free",

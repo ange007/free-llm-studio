@@ -158,7 +158,7 @@ def keep_apart(name, tier, picked, pol, pool=None, heads_taken=None):
     peers, mine = {id(r) for r in other}, {id(r) for r in same}
     rest = out[1:]
     last = max((i for i, r in enumerate(rest) if id(r) in peers), default=-1)
-    ahead = [r for r in rest[:last] if id(r) in mine]            # the model of the other lane's head, in front of a peer of its band
+    ahead = [r for r in rest[:max(last, 0)] if id(r) in mine]            # the model of the other lane's head, in front of a peer of its band (none behind: nothing to stand behind)
     if ahead:
         keep = [r for r in rest if not any(r is a for a in ahead)]
         at = max(i for i, r in enumerate(keep) if id(r) in peers) + 1

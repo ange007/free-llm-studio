@@ -90,17 +90,23 @@ def _metadata(kwargs):
 
 
 def budget_for(kwargs):
-    """The wall clock of the request: `CHAIN_SECONDS`, or `LEAD_SECONDS` for the lane `lead` and its links.
+    """The wall clock of the request: `CHAIN_SECONDS`, `LEAD_SECONDS` for the lane `lead` and its links, or the lane's own `model_info.chain_budget` (more than `CHAIN_SECONDS`).
 
     The `lead` lane (the presiding service for planning and review) is one single-shot answer from a
     slow strong model with a 300 s timeout per call. The room's 240 s patience (the reason for the figure above)
     is not the caller's there - the rig's own splitter or reviewer waits - so the lane gets room for three of its
-    own attempts. Every other lane is untouched.
+    own attempts. A lane that waits for its answer carries its own budget on its rows (the planner's role data). Every other lane is untouched.
     """
     try:
         model = str((kwargs or {}).get("model") or "").split("/")[-1]
         if model == "lead" or (model.startswith("lead-fb") and model[7:].isdigit()):
             return LEAD_SECONDS
+        # A lane that waits for its answer (the planner's role `head_p95_max` over the link timeout) has a budget of its own on its rows
+        # (`model_info.chain_budget`, `lane_roles.chain_budget`: its head's timeout and one more link); never less than the room's.
+        if live_timeout is not None:
+            own = live_timeout.lane_budget(model)
+            if own:
+                return max(CHAIN_SECONDS, float(own))
     except Exception:                                             # noqa: BLE001 - the room's budget it is
         pass
     return CHAIN_SECONDS
@@ -117,7 +123,11 @@ def _state(kwargs, create=False):
         if not create:
             return None
         now = time.time()
-        state = {"id": uuid.uuid4().hex[:16], "start": now, "deadline": now + budget_for(kwargs), "attempts": 0}
+        budget = budget_for(kwargs)
+        # `patience`: how long a wait for a free link (lane_wait) may last - the room's 240 s, or the lane's own budget where it waits for its answer;
+        # never the 900 s of `lead`, whose callers wait for themselves.
+        state = {"id": uuid.uuid4().hex[:16], "start": now, "deadline": now + budget, "attempts": 0,
+                 "patience": budget if budget != LEAD_SECONDS else CHAIN_SECONDS}
         metadata[KEY] = state
     return state
 

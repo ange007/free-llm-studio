@@ -173,7 +173,7 @@
   "backfill_ratings": "scoring",
   "banded": "ordering",
   "below_floor_head": "ordering",
-  "below_room_floor": "lane_rules",
+  "below_head_bar": "lane_rules",
   "big_for": "evidence",
   "big_latency": "evidence",
   "big_unusable": "evidence",

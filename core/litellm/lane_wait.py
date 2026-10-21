@@ -128,11 +128,12 @@ chain_of = lane_chain.chain_of                              # the chain of a lan
 
 
 def bound_of(state):
-    """Latest instant a wait may end: min(deadline, start + CHAIN_SECONDS) - MIN_LINK_SECONDS, or None.
+    """Latest instant a wait may end: min(deadline, start + patience) - MIN_LINK_SECONDS, or None.
 
-    CHAIN_SECONDS is the room's patience, so the `lead` budget (900 s) is deliberately not what limits it."""
+    `patience` is CHAIN_SECONDS, the room's patience, or the lane's own budget where it waits for its answer (`chain_deadline` stamps it); the `lead`
+    budget (900 s) is deliberately not what limits it."""
     try:
-        return min(float(state["deadline"]), float(state["start"]) + CHAIN_SECONDS) - MIN_LINK_SECONDS
+        return min(float(state["deadline"]), float(state["start"]) + float(state.get("patience") or CHAIN_SECONDS)) - MIN_LINK_SECONDS
     except Exception:                                        # noqa: BLE001 - no clock, no wait
         return None
 

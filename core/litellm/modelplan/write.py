@@ -304,7 +304,7 @@ def assemble(run):
             rest = picked[1:]
         # Each link keeps the name it had: a dropped link no longer renames the rows behind it, so it is a chain edit
         # the running proxy applies itself, not a restart (gateway_store.link_names).
-        links = [_writer.as_entry(alias, m) for m in rest]
+        links = [_writer.as_entry(alias, m, link=True) for m in rest]
         for entry, sub in zip(links, gateway_store.link_names(before, alias, links)):
             entry["model_name"] = sub
             entries.append(entry)

@@ -661,8 +661,14 @@ def main():
     # calling) is filled by `provider-discover`'s last step (`capability_carry`), through the quality index's matcher.
     ext_stats = apply_external(catalog)
 
+    rerated = {}
+
     def build(previous):
+        listed = set(catalog)
         discovered, enriched = carry_discovered(catalog, previous)
+        # a basket carried from the last catalogue was rated when it was filed: rate it again with today's index and matcher
+        for basket in sorted(set(catalog) - listed):
+            rerated[basket] = rating_match.rerate(catalog[basket], _matcher(quality))
         built = {"policy": pol, "errors": errors,
                  "counts": {k: len(v) for k, v in catalog.items()},
                  "models": catalog}
@@ -725,6 +731,9 @@ def main():
                 (str(it["context"] // 1000) + "k") if it.get("context") else "?", price))
         print()
 
+    if any(any(v) for v in rerated.values()):
+        print("Rated again with today's index (carried baskets): %s" % "; ".join(
+            "%s +%d rated, %d moved a point or more, %d lost" % ((b,) + v) for b, v in sorted(rerated.items()) if any(v)))
     if ext_stats:
         print("From the open catalogues (models.dev, LiteLLM): context for %d, tool calling for %d, "
               "prices for %d, a request limit for %d models." % (

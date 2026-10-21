@@ -261,7 +261,7 @@ def plan_lead(free_pool, marked_pool, pol, hope=()):
     def best_first(row):
         # Quality within latency: a route whose measured p95 is over the head bound is behind every one inside it,
         # then the rating decides - the same measurement `single_shot_order` reads for the other single-shot lanes.
-        return (_evidence.slow_tail(row, pol), -(row["_lead_rating"] if row["_lead_rating"] is not None else -1.0),
+        return (_ordering.tail_of(row, _settings.LEAD_LANE, pol), -(row["_lead_rating"] if row["_lead_rating"] is not None else -1.0),
                 str(row.get("provider") or ""), str(row.get("id") or ""))
 
     marked, candidates = [], {}               # `candidates`: every row the selection below may draw on, for the live-member hold
@@ -300,7 +300,7 @@ def plan_lead(free_pool, marked_pool, pol, hope=()):
     # has room it is kept as the LAST of the free links (the strongest model there is, answering slowly, still beats no answer).
     chain_max = int(pol.get("lead_chain_max") or _settings.LEAD_CHAIN_MAX)
     have = {(str(r.get("provider") or ""), str(r.get("id") or "")) for r in chain}
-    slow = [r for r in free if _evidence.slow_tail(r, pol) and (str(r.get("provider") or ""), str(r.get("id") or "")) not in have]
+    slow = [r for r in free if _ordering.tail_of(r, _settings.LEAD_LANE, pol) and (str(r.get("provider") or ""), str(r.get("id") or "")) not in have]
     chain = chain + slow[:max(0, chain_max - len(chain))]
     chain = hold_marked(_settings.LEAD_LANE, chain, list(candidates.values()), pol, lambda row: row["_lead_rating"],
                         exempt={_ordering._route_of(row) for row in hope})

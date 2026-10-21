@@ -65,8 +65,8 @@ check("`host_owner` is on the entry that owns the bare prefix, and `owns_bare_pr
 check("`endpoint`: default ports, request suffixes, generic prefixes",
       REGISTRY["endpoint"]["default_ports"] == {"https": 443, "http": 80} and "/chat/completions" in REGISTRY["endpoint"]["request_suffixes"]
       and REGISTRY["endpoint"]["generic_prefixes"] == ["openai"])
-check("`model_words` has the six roles, each a non-empty list",
-      sorted(REGISTRY["model_words"]) == sorted(("weights_tail", "serving_tags", "snapshot", "dash_noise", "flat_stem", "rating_variant"))
+check("`model_words` has the eight roles, each a non-empty list",
+      sorted(REGISTRY["model_words"]) == sorted(("weights_tail", "serving_tags", "snapshot", "dash_noise", "flat_stem", "rating_variant", "inline_noise", "mode_tail"))
       and all(isinstance(v, list) and v for v in REGISTRY["model_words"].values()))
 try:
     identity.Registry({"providers": []})
@@ -273,6 +273,8 @@ check("`x-2.5` and `x-25` are two families (flat alone would merge them)", key("
 check("`x-20261001` and `x` are one line, two products", key("x-20261001").line == key("x").line == "x" and key("x-20261001").product != key("x").product)
 check("... the tier tag stays on the line", key("x-20261001:free").line == "x:free" != key("x").line)
 check("`x`, `x-fp8`, `x-nvfp4`, `x-mxfp4` are one family", {key(m).family for m in ("x", "x-fp8", "x-nvfp4", "x-mxfp4", "x-q4km", "x-fp8-instruct")} == {"x"})
+check("`x-70b-instruct-fp8-fast` and `x-70b-instruct-turbo` are the weights of `x-70b`", {key(m).family for m in ("x-70b", "x-70b-instruct-fp8-fast", "x-70b-instruct-turbo", "x-70b-it-turbo")} == {"x-70b"})
+check("... but a mode or a bare `fast`/`turbo` is another line: `x-thinking`, `x-fast`, `x-turbo` keep their word", len({key(m).family for m in ("x", "x-thinking", "x-fast", "x-turbo")}) == 4)
 check("`x-8b` and `x-70b` are two families", key("x-8b").family != key("x-70b").family)
 check("a model and its `-free` twin are two products, two lines and one family", key("m").product != key("m-free").product and key("m").line != key("m-free").line and key("m").family == key("m-free").family)
 check("the route prefix the entry writes is taken off the product, and no other",
@@ -305,7 +307,13 @@ check("`serving_tags` is the tuple `canon` drops", tuple(source_value("lib/ratin
 check("`dash_noise` is the planner's _NOISE_TAIL", source_value("litellm/modelplan/settings.py", "_NOISE_TAIL") == "(?:-(?:%s))+$" % "|".join(WORDS["dash_noise"]))
 check("`flat_stem` is the planner's _FLAT_QUANT", source_value("litellm/modelplan/settings.py", "_FLAT_QUANT") == "(?:%s)+$" % "|".join(WORDS["flat_stem"]))
 check("`rating_variant` is QUANT_VARIANT_SUFFIXES", tuple(source_value("litellm/modelplan/settings.py", "QUANT_VARIANT_SUFFIXES")) == tuple(WORDS["rating_variant"]))
-check("the six roles are kept apart: `preview` is noise but not a weights tail, `it` is no flat stem",
+check("`rating_variant` is rating_match.RATING_VARIANT (the tags an index key carries for the same weights)",
+      tuple(source_value("lib/rating_match.py", "RATING_VARIANT")) == tuple(WORDS["rating_variant"]))
+check("`inline_noise` is rating_match.INLINE and `mode_tail` is rating_match.MODE",
+      tuple(source_value("lib/rating_match.py", "INLINE")) == tuple(WORDS["inline_noise"]) and tuple(source_value("lib/rating_match.py", "MODE")) == tuple(WORDS["mode_tail"]))
+check("`inline_noise` words are weights-tail words too, and no `mode_tail` word is one (a mode is not the same weights)",
+      set(WORDS["inline_noise"]) <= set(WORDS["weights_tail"]) and not set(WORDS["mode_tail"]) & set(WORDS["weights_tail"]))
+check("the roles are kept apart: `preview` is noise but not a weights tail, `it` is no flat stem",
       "preview" in WORDS["dash_noise"] and "preview" not in WORDS["weights_tail"] and "it" in WORDS["dash_noise"] and "it" not in WORDS["flat_stem"] and "it" not in WORDS["rating_variant"])
 
 # ---------------------------------------------------------------------------------------------- the module holds no names

@@ -50,7 +50,17 @@ A class takes `all` (every lane), `strong_last` (`lead` and `last-chance` only, 
 from: `weights` (`{rating: 1, speed: 0, capacity: 0, price: 0, reliability: 0}` ranks a lane by its rating alone; the shipped `review` role does, since a review is
 judged by the reviewer's `overall` rating) and `apart_from` (`[strong]`: the lane's head and first links are not the model that heads `strong`, where another model of
 its rating band - within five points of the best - can lead; `apart_penalty_slack`, default 4, is how much more constrained than the head it replaces that model may be).
-`roles: {review: {weights: null, apart_from: []}}` puts the review lane back to the work lanes' scoring. `measured_rating_shadow`
+`roles: {review: {weights: null, apart_from: []}}` puts the review lane back to the work lanes' scoring.
+Three more say what a lane asks of the model that heads it, and are data per role (owner, 2026-10-22: a model that is slow or has a small daily allowance is not weak - for a
+planner, a reviewer or any lane that needs reasoning that is fine): `head_p95_max` (seconds a head's real p95 may be: unset, the standard `head_p95_seconds`, 60; `0`, none;
+the shipped `plan`, `review`, `lead`, `arbiter`, `review-static` and `plan-paid` roles wait 300 s, a room's patience for one attempt, and `strong` and `reasoning`, which a room
+waits on step by step, keep half the chain's clock, 120 s; a tier's own `head_p95_seconds` decides first; a lane whose bound is over the link timeout has the bound written as its head row's timeout and a chain budget of head + one link + 30 s on its rows - 300 s and 450 s - which the gateway reads at call time), `needs_calls_per_day` (the requests a day a head must afford: unset
+is `room` for a lane a room runs steps on, the lane's busiest-day volume raised to `room_lane_min_daily`, 300; `demand` is what the lane is really asked for over a week, its
+fallbacks' calls counted, with the same headroom and no bar of its own - the shipped `plan` and `review`; a number is that many; a tier's own `min_capacity` decides first) and
+`short_quota` (what a model whose allowance is under that need may do: `none` puts it behind in the chain, `link` keeps it in the chain at its rating's place without letting it lead, `head`
+lets it lead, and the gateway's quota gate hands the lane to the next link when it is spent - the shipped `plan` and `review`). A route that answered the planner's probe slowly is
+not sent to the tail of a lane whose head bound is longer than the standard one: what its real calls take is read against the lane's own bound.
+`roles: {review: {head_p95_max: null, needs_calls_per_day: room, short_quota: none}}` puts the review lane back to a work lane's bars. `measured_rating_shadow`
 (default `true`) keeps `measured-rating` a record-only run; `measured_rating_included_daily` is the daily calls it may
 spend per subscription account.
 

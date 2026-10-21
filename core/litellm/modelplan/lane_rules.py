@@ -1,5 +1,5 @@
 """`modelplan.lane_rules` - what each lane asks of a model and of a provider before the chain is built: `resolve_lane_rules` (the floors, the derived strict floor, the room window of
-a lane, the condense window), `provider_headroom`, `below_room_floor`, the default lanes. Level 5: it may import levels 0-4 and no module of its own level.
+a lane, the condense window), `provider_headroom`, `lane_need`, `head_bar`, `below_head_bar`, the default lanes. Level 5: it may import levels 0-4 and no module of its own level.
 """
 
 import re
@@ -72,20 +72,62 @@ def room_lane_min_daily(pol):
         return max(0, int((pol or {}).get("room_lane_min_daily", _settings.ROOM_LANE_MIN_DAILY)))
     except (TypeError, ValueError):
         return _settings.ROOM_LANE_MIN_DAILY
-def below_room_floor(item, pol):
-    """True when the model's own daily allowance (a paced window counts its room share) cannot carry a room lane. An unknown allowance
-    of a subscription's model is not a measurement and is left to the lane's own capacity rule."""
+def asks_for(name, pol):
+    """What lane `name`'s role says its head must afford (`needs_calls_per_day`): "room", "demand", a number, or None. A loop role that says nothing is "room":
+    a lane a room runs steps on has always been held to the room bar."""
+    role = _scoring.role(name, pol)
+    asked = role["needs_calls_per_day"]
+    return asked if asked is not None else "room" if role["shape"] == "loop" else None
+def lane_need(name, tier, pol, want=None):
+    """`(requests a day the head of lane `name` must afford, the words that say where it comes from)`. The tier's own `min_capacity` (policy) first, else the
+    role's number; else the volume the primary has to survive: the primary's share (policy `primary_share`; a chain exists for the overflow, so one free model need not carry the whole peak) of 1.5 times the lane's busiest-day volume, which
+    the role's `needs_calls_per_day` reads as the calls of the lane's head in the day (`room`, the planner's old reading: raised to the room bar) or as what the lane
+    is really asked for over a week, its fallbacks' calls counted (`demand`: `stores.lane_demand`, no bar of its own); no volume known, a figure by the lane's `want`.
+    A lane of one completion per call (role `few_calls`) needs one."""
+    asked, need, source = asks_for(name, pol), (tier or {}).get("min_capacity"), "from the policy"
+    want = want or (tier or {}).get("want") or "quality"
+    if need is None and isinstance(asked, (int, float)):
+        need, source = int(asked), "the role's own figure"
+    if need is None:
+        peak = _stores.lane_demand(name) if asked == "demand" else (_stores.load_usage() or {}).get(name)
+        if peak:
+            share = float((pol or {}).get("primary_share") or 1.0)
+            need, source = int(peak * 1.5 * share), "%s %d/day, the primary's share %d%%" % ("demand" if asked == "demand" else "peak", peak, int(share * 100))
+        else:
+            need, source = {"quality": 200, "balance": 1000, "speed": 1000, "throughput": 10000}.get(want, 200), "the role's default (no measurements)"
+    if _scoring.role(name, pol)["few_calls"]:
+        return min(need, 1), "a single-shot lane: any learned or declared capacity serves"
+    if asked == "room" and need < room_lane_min_daily(pol):
+        return room_lane_min_daily(pol), "a room lane: a room is hundreds of calls, so the lane's measured demand (%s) is not the bar" % need
+    return need, source
+def free_row(item):
+    """True for a row that costs nothing per call: a free model, not one of a paced subscription's window (`_paced`: money, however it is billed)."""
+    return bool(item.get("free")) and not item.get("_paced")
+def stands_short(item, name, pol):
+    """True when `item`'s allowance may be under the lane's need and it still stands (`short_quota` of the role): a FREE row only. A priced row, or one of a
+    paced subscription, spends money or a purse that a room lane's loop of calls would drain (the purse rule), so it keeps the room bar."""
+    return _scoring.role(name, pol)["short_quota"] != "none" and free_row(item)
+def head_bar(name, need, pol, item=None):
+    """Requests a day a model must afford to LEAD room lane `name`: any allowance at all where the role lets a short one lead (`short_quota: head`) and the
+    row is free (`stands_short`; `item` None: a free one), the room bar on a `room` lane or for a priced row (whatever the lane's own need comes to), else
+    the lane's need."""
+    if _scoring.role(name, pol)["short_quota"] == "head" and (item is None or free_row(item)):
+        return 1
+    return room_lane_min_daily(pol) if asks_for(name, pol) == "room" or (item is not None and not free_row(item)) else need
+def below_head_bar(item, bar, pol):
+    """True when the model's own daily allowance (a paced window counts its room share) is under `bar`, the requests a day a head of its lane must afford
+    (`head_bar`). An unknown allowance of a subscription's model is not a measurement and is left to the lane's own capacity rule."""
     cap = item.get("capacity") or 0
     if not cap and item.get("purse_unknown"):
         return False
     if item.get("_paced") and cap:
         cap = int(cap * window_room_share(pol))
-    return cap < room_lane_min_daily(pol)
+    return cap < bar
 def provider_headroom(row, name, pol):
     """`""` when the provider of `row` can carry one more room-lane head, else the reason in words.
 
-    Daily: its allowance less what the lanes planned before this one booked on it (`BOOKED`) against the larger of the room bar and this
-    lane's measured demand. Per minute: the heads it already carries plus this one, each needing the lane's steps a minute, against the
+    Daily: its allowance less what the lanes planned before this one booked on it (`BOOKED`) against the larger of the lane's head bar (`head_bar`) and its
+    calls of the day (a lane a short allowance may lead needs one). Per minute: the heads it already carries plus this one, each needing the lane's steps a minute, against the
     provider's requests a minute. Nothing is known about a provider with no stated allowance, so it is not refused."""
     prov = str(row.get("provider") or "")
     tier = lane_tier(name, pol)
@@ -93,7 +135,8 @@ def provider_headroom(row, name, pol):
     if not cap:
         # Unknown counts as low (the rule for prices): a model with no stated or learned allowance is not room for another lane.
         return "%s states no daily allowance for %s" % (prov, str(row.get("id") or "")[:30])
-    want = max(room_lane_min_daily(pol), int((_stores.load_usage() or {}).get(name) or 0))
+    bar = head_bar(name, lane_need(name, tier, pol)[0], pol, row)
+    want = bar if bar <= 1 else max(bar, int((_stores.load_usage() or {}).get(name) or 0))     # a lane a short allowance may lead needs only that
     left = cap - _state.BOOKED.get(prov, 0)
     if left < want:
         return "%s has %d requests/day, %d already booked by the lanes planned before, and %s needs %d" % (prov, cap, _state.BOOKED.get(prov, 0), name, want)
@@ -241,4 +284,4 @@ def publish_floors(tiers, pol, path="guard", now=None):
     gateway_store.update_json(path, put, default=dict)
     return view
 
-__all__ = ['below_room_floor', 'clears_strict_floor', 'condense_window', 'default_lanes', 'is_room_lane', 'lane_floors', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_floors', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'window_room_share']
+__all__ = ['asks_for', 'below_head_bar', 'clears_strict_floor', 'condense_window', 'default_lanes', 'free_row', 'head_bar', 'is_room_lane', 'lane_floors', 'lane_need', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_floors', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'stands_short', 'window_room_share']

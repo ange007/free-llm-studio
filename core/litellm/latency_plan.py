@@ -110,7 +110,7 @@ def ceiling_for(group, tier_timeout=None, chained=None):
     """The most a row of `group` may be given: the lane's per-call cap (`lead`'s own tier timeout), never above
     the lane's chain budget or the room client's limit. A head group is further held to HEAD_SHARE of the chain budget over its attempts
     (timeout x (1 + timeout retries)) - a head at the whole budget leaves no time for any fallback (`strong`, 2026-10-13). A row's
-    configured `base` above that stays: the cap only stops the growth. `chained` (`chained_heads(cfg)`) names the groups with a
+    configured `base` above that stays: the cap only stops the growth (a lane that waits for its answer is written with its head bound as the head row's `base`: `lane_roles.head_timeout`). `chained` (`chained_heads(cfg)`) names the groups with a
     fallbacks entry; a group with none (`code-local`, `image-pro`, `transcribe`) has no fallback to leave time for and is not
     held to that share. None = unknown: every group without `-fbN` counts as a head."""
     lane = LINK.sub("", str(group or ""))

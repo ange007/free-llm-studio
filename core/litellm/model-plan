@@ -160,7 +160,7 @@ from modelplan.settings import *  # noqa: F401,F403
 # << docs/plans/PLAN-code-lane-by-coding-evidence.md
 
 
-# A lane of few calls that must be right (role `head_bound: long`: strong, review, reasoning) has a longer bound, so the strongest head
+# A lane of few calls that must be right (role `head_p95_max`: strong, review, reasoning, plan, lead, arbiter...) has a longer bound, so the strongest head
 # that answers leads even when it is slow (owner, 2026-10-07); policy `tiers.<lane>.head_p95_seconds` overrides. What a lane gives up
 # first when nothing clears both its floor and its bound is the role's `relax_first` (policy `tiers.<lane>.relax_first` overrides):
 # `code` runs many steps, so a somewhat weaker head beats a slow one there (owner, 2026-10-07); the others relax speed.

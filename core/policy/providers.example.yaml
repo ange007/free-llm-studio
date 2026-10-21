@@ -29,6 +29,8 @@ tiers:
   # that passes the hard checks (`floor_quantile:` is the knob, 0.25 for code and 0.5 for the others; `min_quality:` pins it by hand).
   # `review` is ranked by its `overall` rating alone and its head and first links are not the model that heads `strong` where another model of the same
   # rating band can lead (the role fields `weights` and `apart_from`; `roles: {review: {weights: null, apart_from: []}}` turns both off).
+  # `plan` and `review` ask a head for what the lane is really asked for (`needs_calls_per_day: demand`), let a model with a smaller daily allowance lead (`short_quota: head`) and wait up to 300 s
+  # for it (`head_p95_max`); `code`, `strong` and `reasoning` keep the room work lanes' bars. `roles: {review: {head_p95_max: null, needs_calls_per_day: room, short_quota: none}}` gives them back.
   code:
     want: quality
   review:
