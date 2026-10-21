@@ -127,8 +127,14 @@ PANEL_TOKEN_FILE = os.path.join(PANEL_STATE, "panel-token")
 # config), installed in /usr/local/lib/free-llm next to this host's other shared modules. `rigcore.dispatcher.laneread` asks it which service
 # serves each deployment of a lane.
 _MIRROR_REGISTRY = os.path.join(os.path.dirname(ROUTER_CONFIG), "providers-registry.merged.json")
+# TEMPORARY, removed with core C11: until the gateway has published the merged registry and the next litellm-usage-push has carried it (the rollout), a mirror that
+# still holds only the old carried copy is read from that, said once, so a dispatch does not stop for want of a registry.
+_OLD_MIRROR_REGISTRY = os.path.join(os.path.dirname(ROUTER_CONFIG), "providers-registry.json")
 if os.path.isfile(_MIRROR_REGISTRY):
     os.environ.setdefault("LITELLM_REGISTRY", _MIRROR_REGISTRY)
+elif os.path.isfile(_OLD_MIRROR_REGISTRY):
+    os.environ.setdefault("LITELLM_REGISTRY", _OLD_MIRROR_REGISTRY)
+    print("rig-autodispatch: %s is not carried yet; reading the old carried registry (rollout fallback, removed at C11)" % os.path.basename(_MIRROR_REGISTRY), file=sys.stderr)
 for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm"):    # provider_map is a core file: not beside this script in a checkout
     if os.path.isfile(os.path.join(_base, "provider_map.py")):
         sys.path.insert(0, _base)

@@ -69,7 +69,9 @@ def test_nothing_in_the_panel_reads_another_registry_file():
 def test_the_dispatcher_reads_the_same_carried_copy():
     code = _code(_read("rig-autodispatch"))
     assert 'os.path.join(os.path.dirname(ROUTER_CONFIG), "providers-registry.merged.json")' in code
-    assert "providers-registry.json" not in code
+    # TEMPORARY rollout fallback (removed with core C11): the old carried copy, read only when the merged one is not carried yet
+    assert code.count('"providers-registry.json"') == 1 and "_OLD_MIRROR_REGISTRY" in code
+    assert code.index("if os.path.isfile(_MIRROR_REGISTRY):") < code.index("elif os.path.isfile(_OLD_MIRROR_REGISTRY):"), "the merged copy first"
 
 
 def test_the_two_repo_copies_stay_identical():
