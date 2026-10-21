@@ -38,7 +38,7 @@ MODULES = {
         head_evidence_hours answer_evidence answered_now _spend_log_successes link_evidence observed_capacity
         raise_capacity_by_observation route_measured audition_refused _policy_number learned_row _find_row""",
     "limits": """deny_names route_key entry_request_cap per_minute_limits limit_of rpm_levels effective_rpm model_limit request_cap_of
-        request_caps_on_deployments share_account_rates baskets_of_entry basket_of_entry chain_rank deployment_key capacity_for
+        request_caps_on_deployments share_account_rates chain_rank deployment_key capacity_for
         request_tokens_for unscoped_deny_spread""",
     "scoring": """_log_scale role is_loop needs_tools paid_tail monthly_cost measured_agentic rating_of _relevant_latency measures
         normalize_pool weighted_score score _flat_name id_stem key_stem near_index_key backfill_ratings published_rating quality_class""",

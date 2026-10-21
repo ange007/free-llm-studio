@@ -85,7 +85,7 @@ def lane_chain(lane):
         params = entry.get("litellm_params") or {}
         model = str(params.get("model") or "")
         sdk = model.split("/", 1)[0].lower() if "/" in model else ""
-        service = _legacy_dispatcher.provider_map.basket_of_params(params, bare=True) or sdk or "?"
+        service = _legacy_dispatcher.provider_map.basket_of_params(params) or sdk or "?"
         deployments.setdefault(str(entry.get("model_name") or ""), []).append(service)
 
     fallbacks = {}

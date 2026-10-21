@@ -40,14 +40,14 @@ def _rig_headers(pm, session_id):
 
 
 @pytest.mark.parametrize("url", [
-    HOST_URL, "https://opencode.ai/zen/go/v1", "https://opencode.ai/inference/go/openai/v1/", "opencode.ai"])
+    HOST_URL, "https://opencode.ai/zen/go/v1", "https://opencode.ai/inference/go/openai/v1/", "opencode.ai",
+    "https://OpenCode.ai:443/x", "opencode.ai:443"])         # a capital and the scheme's default port are the same host (core C4: identity.Registry.endpoint)
 def test_an_endpoint_on_the_listed_host_gets_its_header(pm, session, url):
     assert pm.serving_headers(url) == _rig_headers(pm, "sess-42")
 
 
-@pytest.mark.xfail(strict=True, reason="core 3103c1ef: serving_headers asks the registry by address (View.at), which does not normalise a port, "
-                   "a capital or a subdomain as the old host table did; the core has to decide whether these still count")
-@pytest.mark.parametrize("url", ["https://OpenCode.ai:443/x", "https://api.opencode.ai/v1", "opencode.ai:443"])
+@pytest.mark.xfail(strict=True, reason="a sub-domain is another host: it counts when the registry lists it (`hosts`), and the registry does not list api.opencode.ai")
+@pytest.mark.parametrize("url", ["https://api.opencode.ai/v1"])
 def test_an_endpoint_on_a_spelling_of_the_listed_host_gets_its_header(pm, session, url):
     assert pm.serving_headers(url) == _rig_headers(pm, "sess-42")
 

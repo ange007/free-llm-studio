@@ -80,7 +80,7 @@ def test_the_registry_copies_are_one_file():
 # ------------------------------------------------------------------------------------------------ reading a former name
 def test_a_former_name_is_the_account_it_names_for_every_lookup(pm):
     assert pm.basket_of("openrouter-free") == pm.basket_of("openrouter") == pm.basket_of("openrouter/qwen/x:free") == "openrouter"
-    assert pm.store_basket_of("openrouter-free") == "openrouter", "the stores file the account under its own name now"
+    assert pm.store_basket_of_params({"model": "openrouter/x"}) == "openrouter", "the stores file the account under its own name now"
     assert pm.names_of("openrouter-free") >= {"openrouter", "openrouter-free"}
     assert pm.account_names("openrouter") == {"openrouter", "openrouter-free"}
     assert pm.prefix_of("openrouter-free") == "openrouter" and pm.env_of("openrouter-free") == "OPENROUTER_API_KEY"

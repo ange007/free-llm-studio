@@ -22,7 +22,7 @@ REGISTRY = os.path.join(LITELLM, "providers-registry.json")
 # PROVIDER_BUCKET, tool_probe + model-context-bench PREFIX_TO_PROVIDER, model-usage-json AS_POLICY and AS_POLICY_BY_HOST,
 # model-plan PREFIX / KEY_ENV / API_BASE, last_chance.SAME_ACCOUNT)
 OLD_BUCKET = {"nvidia_nim": "nim", "openrouter": "openrouter", "gemini": "google", "ollama_chat": "ollama"}
-OLD_AS_POLICY = {"gemini": "google", "google": "google", "openai": "opencode-go", "nvidia_nim": "nim", "nim": "nim", "ollama": "ollama", "ollama_chat": "ollama", "openrouter": "openrouter",
+OLD_AS_POLICY = {"gemini": "google", "google": "google", "nvidia_nim": "nim", "nim": "nim", "ollama": "ollama", "ollama_chat": "ollama", "openrouter": "openrouter",
                  "mistral": "mistral", "groq": "groq"}
 OLD_HOST = {"opencode.ai": "opencode-go", "api.llm7.io": "llm7", "generativelanguage.googleapis.com": "google",
             "integrate.api.nvidia.com": "nim", "openrouter.ai": "openrouter", "api.mistral.ai": "mistral",
@@ -56,7 +56,7 @@ def test_the_old_tables_answer_the_same_from_the_registry(pm):
     for head, basket in OLD_BUCKET.items():
         assert pm.basket_of(head) == basket, head
     for sdk, basket in OLD_AS_POLICY.items():
-        assert pm.basket_of(sdk, bare=True) == basket, sdk
+        assert pm.basket_of(sdk) == basket, sdk
     for host, basket in OLD_HOST.items():
         assert pm.basket_of(host) == basket, host
         assert pm.basket_of("https://%s/v1/chat/completions" % host) == basket, host
@@ -85,10 +85,9 @@ def test_every_registry_entry_is_known_by_every_name_it_goes_by(pm):
             if word and word not in view.generic:
                 assert pm.basket_of(word + "/some-model") == basket, (item["id"], key)
         base = item.get("api_base") or ""
-        if base and not base.startswith("os.environ/") and pm.host_of(base) in view.by_host:
+        if base and not base.startswith("os.environ/") and view.at(base) is not None:
             assert pm.basket_of(base) == basket, item["id"]
     assert pm.basket_of("openai/some-model") is None, "the generic prefix names no provider"
-    assert pm.basket_of("openai/some-model", bare=True) == "opencode-go", "...except through the entry that owns it"
 
 
 def test_a_deployment_is_told_by_its_endpoint_before_its_prefix(pm):
@@ -99,7 +98,7 @@ def test_a_deployment_is_told_by_its_endpoint_before_its_prefix(pm):
     assert pm.deployment_basket({"model": "ollama_chat/qwen3:4b", "api_base": "http://192.168.1.112:11434"}) == "ollama"
     assert pm.deployment_basket({"model": "somevendor/x"}) == "somevendor", "an unknown prefix stays as written"
     assert pm.names_of_params({"model": "gemini/x"}) == {"gemini", "google"}
-    assert pm.names_of_params({"model": "openai/x", "api_base": "https://opencode.ai/inference/go/openai/v1"}) == {"opencode", "opencode-go"}
+    assert pm.names_of_params({"model": "openai/x", "api_base": "https://opencode.ai/inference/go/openai/v1"}) == {"opencode", "opencode-go", "opencode_go"}, "the endpoint names it: every spelling, the prefix word too"
 
 
 def test_the_local_floor_is_the_registry_flag_and_not_a_name(pm):
@@ -186,7 +185,8 @@ def test_the_small_gates_and_tools_use_the_same_answers(tmp_path):
     probe = _load(os.path.join(conftest.GATEWAY_LIB, "tool_probe.py"), "t_pmap_tool_probe")
     assert probe.store_key_of("nvidia_nim/nvidia/x") == "nim|nvidia/x" and probe.store_key_of("gemini/g") == "google|g"
     assert probe.store_key_of("openrouter/qwen/x") == "openrouter|qwen/x", "the stores file OpenRouter under its own name"
-    assert probe.store_key_of("openai/glm") == "opencode-go|glm" and probe.store_key_of("nothing") is None
+    assert probe.store_key_of("openai/glm") is None and probe.store_key_of("nothing") is None, "a generic prefix with no endpoint names nobody (there is no owner of a bare route)"
+    assert probe.store_key_of("openai/glm", "https://opencode.ai/inference/go/openai/v1") == "opencode-go|glm"
     assert probe.litellm_model_for("nim", "nvidia/x", path=str(tmp_path / "none"))[0] == "nvidia_nim/nvidia/x"
     last = _load(os.path.join(LITELLM, "last_chance.py"), "t_pmap_last_chance")
     assert {"openrouter", "openrouter-free"} <= last.names_of({"last_chance": {"openrouter-free": 1}})
