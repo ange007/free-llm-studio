@@ -19,6 +19,7 @@ owner's rule is "quiet" after 2 minutes and "stuck" after 15, overridable per la
 import re
 import time
 
+import rigcore.common.holds as _holds
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
@@ -52,9 +53,57 @@ NOT_A_PARK = ("carried", "ready_unmerged", "held")
 
 DEFAULT_THRESHOLDS = {"quiet_min": QUIET_MIN, "stuck_min": STUCK_MIN, "lanes": {}}
 
+# A task the rig does not act on, because it opens no room in its project by itself: the rig's own repository (`own_repo`: a person starts a room
+# there), a project the owner stopped (`project_paused` until they resume it, `project_held` until a time) or a task a person or an agent took by hand
+# (`taken`). Its answer is `paused`, nobody's next move: it is not queued, and the rig has no work on it. `dash_tables` puts `stop` on every open row
+# (`rooms.project_stop`); a task's own hold arrives as `owner_hold.kind == "held"`.
+STOP_CODES = ("own_repo", "project_paused", "project_held", "taken")
+# What such a task waits for when the rig would be the one to move it: a room to be started on it. A hold also refuses a fix round (`admission.task_hold_refusal`),
+# the dispatcher's own refusal (`own_repo`) does not: the bridge still runs a fix round there. Everything else (a review, a look, a merge) is the bridge's and goes on.
+WAITS_FOR_A_ROOM = ("queued", "depends_on", "blocked_on", "retry_rung")
+WAITS_FOR_A_ROOM_HELD = WAITS_FOR_A_ROOM + ("gate_failing", "fix_round_pending")
+
 
 def _answer(state, code, actor=None, **vars_):
     return {"state": state, "next_actor": actor or NEXT_ACTOR[state], "reason": {"code": code, "vars": vars_}}
+
+
+def stop_of(task):
+    """`{code, who, why}` when the rig opens no room on this task by itself (see `STOP_CODES`), else `{}`."""
+    stop = (task or {}).get("stop") or {}
+    if stop.get("code") in STOP_CODES:
+        return stop
+    hold = (task or {}).get("owner_hold") or {}
+    if hold.get("kind") == _holds.HELD:
+        return {"code": "taken", "who": "", "why": str(hold.get("reason") or "")[:200]}
+    return {}
+
+
+def is_stopped(answer):
+    """True for the answer of a task the rig does not act on (`STOP_CODES`)."""
+    return ((answer or {}).get("reason") or {}).get("code") in STOP_CODES
+
+
+def _as_stopped(answer, task):
+    """The answer of a task whose project opens no room by itself: a task that waits for the rig to start a room is not the rig's work."""
+    stop = stop_of(task)
+    if not stop or answer["next_actor"] != "rig" or answer["state"] not in ("queued", "waiting"):
+        return answer
+    if answer["reason"]["code"] not in (WAITS_FOR_A_ROOM if stop["code"] == "own_repo" else WAITS_FOR_A_ROOM_HELD):
+        return answer
+    return _answer("paused", stop["code"], "nobody", who=str(stop.get("who") or "")[:60], why=str(stop.get("why") or "")[:200])
+
+
+def room_dead(row, now, limits=None):
+    """True when a room that still says it runs (`running`, `idle`) has said nothing for the stuck limit (the lane's, else the rig's): the canvas keeps
+    the word, and nothing is working. Such a room does not speak for its task - a park or a cap holds it, and a task with none is given up on,
+    the same as `room_state` says of the room itself."""
+    if str(row.get("status") or "").lower() not in LIVE_STATUSES:
+        return False
+    limits = limits or DEFAULT_THRESHOLDS
+    lane = (limits.get("lanes") or {}).get(str(row.get("queue") or "")) or {}
+    silent = silent_minutes(row, now)
+    return silent is not None and silent >= lane.get("stuck_min", limits.get("stuck_min", STUCK_MIN))
 
 
 def task_state(task, room=None, open_ids=(), automerge=False):
@@ -62,12 +111,19 @@ def task_state(task, room=None, open_ids=(), automerge=False):
 
     `task` is a `/api/dash/tasks` open row, `room` its latest room (`task["room"]`; `ask_open` is true when the
     bridge holds a question this room asked and nobody has answered; `deciding` is the owner's decision the rig is
-    carrying out, `decisions.pending`), `open_ids` the ids of the open tasks of the
+    carrying out, `decisions.pending`; `dead` that it says it runs and has been silent past the stuck limit, `room_dead`), `open_ids` the ids of the open tasks of the
     same project (a `depends_on` naming one of them is a live dependency), `automerge` whether this project
     merges green work by itself.
     """
-    task, room = task or {}, room or (task or {}).get("room") or {}
+    task = task or {}
+    return _as_stopped(_judge(task, room, open_ids, automerge), task)
+
+
+def _judge(task, room, open_ids, automerge):
+    room = room or task.get("room") or {}
     status = str(room.get("status") or "").lower()
+    if room.get("dead") and status in LIVE_STATUSES:        # it says it runs and is silent: not a newer attempt, but a room that stopped (`stuck`)
+        status = "stuck"
     blocked = str(task.get("blocked_on") or "").strip()
     rounds = int(room.get("auto_fix_rounds") or 0)
     if room.get("merged"):
@@ -250,7 +306,7 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
     stuck = lane_limits.get("stuck_min", limits.get("stuck_min", STUCK_MIN))
     silent = silent_minutes(row, now)
     extra = {"silent_min": None if silent is None else round(silent, 1), "stuck_in_min": None,
-             "live": status in LIVE_STATUSES or status == "waiting_for_confirmation"}
+             "live": status in LIVE_STATUSES or status == "waiting_for_confirmation", "dead": room_dead(row, now, limits)}
 
     def done(state, code, **vars_):
         out = _answer(state, code, **vars_)

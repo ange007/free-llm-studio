@@ -14,6 +14,7 @@ import rigcore.admission as _admission
 import rigcore.common.cause as _cause
 import rigcore.common.editsig as _editsig
 import rigcore.common.endfacts as _endfacts
+import rigcore.common.holds as _holds
 import rigcore.common.lastevent as _lastevent
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
@@ -436,6 +437,22 @@ def task_cause_fields(project, task, cleared_on, room, now=None, recommended=Non
             startable = False
         cause["fix_pending"] = _parked.auto_round_coming(newest, startable)
     return owner_hold, cause
+
+
+def project_stop(project, now=None):
+    """`{"code", "who", "why"}` when the rig starts no room in `project` by itself, else None - the third fact on a dashboard row, beside `owner_hold` and
+    `cause`: `own_repo` (the rig's own repository, `holds.never_dispatched`: a person starts a room there), `project_paused` (the owner stopped the project
+    until they resume it) or `project_held` (stopped until a time). `panel.states` turns it into "this is nobody's work for the rig", never "queued"."""
+    if project in _holds.never_dispatched():
+        return {"code": "own_repo", "who": "", "why": ""}
+    try:
+        taken = _holds.active(_legacy_panel.SNAP_DIR, project, _holds.PROJECT, now)
+    except Exception:                                              # noqa: BLE001 - a store that cannot be read stops nothing
+        taken = None
+    if not taken or not _holds.is_project(taken):
+        return None
+    return {"code": "project_paused" if _holds.is_indefinite(taken) else "project_held", "who": str(taken.get("who") or "")[:60],
+            "why": _scrub.scrub(taken.get("why"), 200)}
 
 
 def cause_voided(project, task, newest, gate):

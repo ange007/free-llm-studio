@@ -53,7 +53,7 @@ def _task(item, row, mine):
             "kind": item.get("kind") or "", "waiting_min": item.get("waiting_min") or 0, "depth": 0,
             "about": _about(row), "severity": str(row.get("severity") or ""),
             "age_min": int(float(row.get("age") or 0) * 1440), "parent": str(row.get("parent_task") or ""),
-            "umbrella": _stages.is_umbrella(row.get("blocked_on")), "stages": 0, "ended": item.get("ended")}
+            "umbrella": _stages.is_umbrella(row.get("blocked_on")), "stages": 0, "ended": item.get("ended"), "stop": item.get("stop") or ""}
 
 
 def _nested(tasks, parent_of):
@@ -101,7 +101,7 @@ def _oldest(cards):
     return {"task": oldest["task"], "room": oldest["room"], "kind": oldest["kind"], "minutes": oldest["waiting_min"]}
 
 
-def projects_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, holds=None):
+def projects_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, holds=None, limits=None):
     """`{projects, count, gaveup, open, order, tasks}`. `holds` is the host's list of holds (`/api/dash/task-holds`): the ones on a whole project
     (task `*`) become that project's `held` (`{who, why, until, pause_rooms, text}`, else None) - the page says the rig opens no room there; the
     ones on one task become that task's `held` (`{who, why, since, until, text}`, else None). `indefinite: True` is added only for the owner's "until I
@@ -112,13 +112,13 @@ def projects_answer(tasks, asks=None, rooms=None, automerge=(), now=None, decidi
     of open tasks, `order` the states in the order a page lists them. `projects` are in the order the owner needs them: the
     ones with something for him first (the most first), then the ones that work, then the rest by name."""
     now = time.time() if now is None else now
-    answer = _inbox.inbox_answer(tasks, asks, rooms, automerge, now, deciding)
+    answer = _inbox.inbox_answer(tasks, asks, rooms, automerge, now, deciding, limits=limits)
     stopped = {h.get("project"): _held(h, ("who", "why", "until", "pause_rooms", "text")) for h in holds or () if h.get("task") == "*"}
     taken = {(h.get("project"), h.get("task")): _held(h, ("who", "why", "since", "until", "text")) for h in holds or () if h.get("task") != "*"}
     cards, rig = {}, {}
     for card in answer["cards"]:
         cards.setdefault(card["project"], []).append(card)
-    for line in answer["rig"]:
+    for line in answer["rig"] + answer["stopped"]:             # the tasks the rig opens no room on are the project's open tasks too, as `paused`
         rig.setdefault(line["project"], []).append(line)
     opened = {project: (entry or {}).get("open") or [] for project, entry in (tasks or {}).items()}
     rows = {project: {r.get("id"): r for r in its} for project, its in opened.items()}

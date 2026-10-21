@@ -1121,8 +1121,9 @@ def _inbox_card(card: dict[str, Any]) -> dict[str, Any]:
 def inbox() -> dict[str, Any]:
     """What waits for the owner (`GET /api/inbox`, the "Потребує мене" page): `cards` (merge / decide / ask / gave-up items:
     project, task, room_id8, `code`, the human `reason`, `waiting_min`, `actions` that can be taken now and `blocked_actions` with
-    why not), `info` (assumptions and notes, same shape, `assumptions` = how many), `rig` (tasks that are the rig's turn, not
-    the owner's), `groups` counts and the `open` task counts by state."""
+    why not), `info` (assumptions and notes, same shape, `assumptions` = how many), `rig` (tasks the rig will act on: queued for
+    a room, running, in review; `parent` names a stage's umbrella), `stopped` (tasks the rig opens no room on - the rig's own repository,
+    a paused project, a task taken by hand; `stop` says which), `groups` counts and the `open` task counts by state."""
     data = _panel_get("/api/inbox")
     if not isinstance(data, dict) or "_error" in data or data.get("error"):
         return redact(data if isinstance(data, dict) else {"_error": "the panel answered something that is not an object"})
@@ -1130,7 +1131,9 @@ def inbox() -> dict[str, Any]:
         "cards": [_inbox_card(c) for c in data.get("cards") or [] if isinstance(c, dict)],
         "info": [_inbox_card(c) for c in data.get("info") or [] if isinstance(c, dict)],
         "rig": [_compact({"project": r.get("project"), "task": r.get("task"), "state": r.get("state"), "code": (r.get("reason") or {}).get("code"),
-                          "room_id8": _c8(r.get("room"))}) for r in data.get("rig") or [] if isinstance(r, dict)],
+                          "room_id8": _c8(r.get("room")), "parent": r.get("parent")}) for r in data.get("rig") or [] if isinstance(r, dict)],
+        "stopped": [_compact({"project": r.get("project"), "task": r.get("task"), "stop": r.get("stop"), "parent": r.get("parent")})
+                    for r in data.get("stopped") or [] if isinstance(r, dict)],
         "groups": data.get("groups") or {}, "count": data.get("count"), "open": data.get("open") or {},
     })
 

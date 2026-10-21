@@ -263,8 +263,9 @@ def test_an_umbrella_is_never_a_card_and_waits_for_its_stages_and_a_given_up_sta
     umbrellas = {UMB12, UMB47, "pie-js-14-the-layer-model-question", "pie-js-15-a-placed-object-is-a-dead-end"}
     assert not umbrellas & set(by_task(out)), "no run, split, clean-start or merge-despite-review offered on an umbrella"
     rig = rig_by_task(out)
-    assert rig[UMB12]["state"] == "waiting" and rig[UMB12]["reason"] == {"code": "umbrella", "vars": {"n": 3, "stuck": 0, "first": ""}}
-    assert rig[UMB47]["reason"] == {"code": "umbrella_stuck", "vars": {"n": 3, "stuck": 2, "first": "vicus-prod-47-s1-manual-checkout-carries-hours"}}
+    assert rig[UMB12]["state"] == "waiting" and rig[UMB12]["reason"] == {"code": "umbrella", "vars": {"n": 3, "stuck": 0, "first": "", "stages": "s2, s3, s4"}}
+    assert rig[UMB47]["reason"]["code"] == "umbrella_stuck" and {k: v for k, v in rig[UMB47]["reason"]["vars"].items() if k != "stages"} == {
+        "n": 3, "stuck": 2, "first": "vicus-prod-47-s1-manual-checkout-carries-hours"} and rig[UMB47]["reason"]["vars"]["stages"].startswith("s1"), "which stages it waits for"
     assert out["gaveup"] == sum(1 for c in out["cards"] if c["group"] == "gaveup"), "and the count is the cards' own"
 
 

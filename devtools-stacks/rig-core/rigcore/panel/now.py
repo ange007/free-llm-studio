@@ -215,7 +215,7 @@ def dispatch_queue(last, inbox=None):
     """
     last, inbox = last or {}, inbox or {}
     state_of = {(c["project"], c["task"]): c["state"] for c in inbox.get("cards") or []}
-    state_of.update({(r["project"], r["task"]): r["state"] for r in inbox.get("rig") or []})
+    state_of.update({(r["project"], r["task"]): r["state"] for r in (inbox.get("rig") or []) + (inbox.get("stopped") or [])})
     groups = {}
     for row in last.get("held") or []:
         shown = _holds.group(row)
@@ -319,7 +319,7 @@ def room_rows(rooms, now, limits, tasks=None, asks=None, deciding=None, judged=N
         out.append(dict({
             "cid": cid[:8], "task": reviewed_task(row, by_cid) if row.get("review_of") else row.get("task") or "", "project": row.get("project") or "",
             "queue": row.get("queue") or "", "model": row.get("model") or "", "status": str(row.get("status") or ""),
-            "state": got["state"], "next_actor": got["next_actor"], "reason": got["reason"], "live": got["live"],
+            "state": got["state"], "next_actor": got["next_actor"], "reason": got["reason"], "live": got["live"], "dead": got["dead"],
             "silent_min": got["silent_min"], "stuck_in_min": got["stuck_in_min"],
             "steps": int(row.get("events") or 0), "budget": STEP_BUDGET, "calls": int(row.get("calls") or 0),
             "refusals": int(row.get("refusals") or 0),
@@ -421,14 +421,14 @@ def now_answer(sources, mirror, autodispatch_dir, now=None):
     asks = _try(sources, "asks", errors, {})
     deciding = _try(sources, "deciding", errors, {})
     # the inbox first: it is the one judgement of every open task, and the room cards below say what it says
-    inbox = _inbox.inbox_answer(tasks, asks, rooms, automerge=_try(sources, "automerge", errors, ()), now=now, deciding=deciding)
+    inbox = _inbox.inbox_answer(tasks, asks, rooms, automerge=_try(sources, "automerge", errors, ()), now=now, deciding=deciding, limits=limits)
     rows = room_rows(rooms, now, limits, tasks, asks, deciding, judged=_inbox.task_answers(inbox))
     why = lanes_agree(why_line(last, pause, now), sum(1 for r in rows if r["live"]))
     shown = [r for r in rows if shown_row(r)]
     alive = [r for r in shown if r["live"]]
     # a stuck room is stuck whether it is still marked running or the canvas already says `stuck`, and a reviewer room
     # stuck for hours is the rig's own work not being done: it counts, and the page links to each
-    stuck = [r for r in shown if r["reason"]["code"] != "review_wait" and (r["status"] == "stuck" or r["reason"]["code"] in ("stuck", "room_stuck"))]
+    stuck = [r for r in shown if r["reason"]["code"] != "review_wait" and (r["status"] == "stuck" or r["dead"] or r["reason"]["code"] in ("stuck", "room_stuck"))]
     # the header's "working": a reviewer on a task card counts, the task room waiting on it and a stuck room do not
     doing = [r for r in rows if r["live"] and (shown_row(r) or r["on_parent"]) and r["state"] != "gaveup" and r["reason"]["code"] != "review_wait"]
     return {

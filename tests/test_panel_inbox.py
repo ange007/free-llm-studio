@@ -140,11 +140,11 @@ def actions(card):
     return {a["key"]: (a["on"], a["off"]) for a in card["actions"]}
 
 
-def test_a_given_up_task_offers_from_scratch_continue_clear_split_and_close():
+def test_a_given_up_task_offers_from_scratch_continue_clear_split_open_the_file_and_close():
     tasks = tasks_of(row("gone", owner_hold={"kind": "empty", "reason": "x"}, room={"room_id": CID_A, "status": "error", "fail_code": "x"}))
     card = by_task(ib.inbox_answer(tasks, now=NOW))["gone"]
     assert actions(card) == {"scratch": (True, None), "continue": (True, None), "clear": (True, None), "split": (True, None),
-                             "close": (True, None)}
+                             "open": (True, None), "close": (True, None)}
 
 
 def test_an_action_that_does_not_fit_the_room_is_off_with_the_reason_as_a_code():

@@ -13,6 +13,7 @@ codes plus numbers - the page owns the wording in both languages - and never rea
 Pure rules: the host hands over the open task row, the task's rooms, the goal records and the room's card.
 """
 import re
+import time
 
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.ladder as _ladder
@@ -319,7 +320,7 @@ def decide_of(has_room, gate, deciding=None, working=False):
 
 
 def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), automerge=False, asks=None, current="",
-              draft=None, deciding=None, reviewer="", gates=None, working=None):
+              draft=None, deciding=None, reviewer="", gates=None, working=None, limits=None):
     """The whole answer. `row` is the open task's `/api/dash/tasks` row (`{}` for a task already closed), `rooms` the task's
     rooms (`/api/dash/rooms` rows), `goals` `{room id: goal record}`, `card` the current room's card record (`/api/card`),
     `siblings` the project's open rows (stages, dependencies), `closed` the ids closed lately, `asks` the bridge's open
@@ -337,8 +338,9 @@ def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), au
     live = dict(row, room=dict(row.get("room") or room)) if row else {}
     if row:
         card_out = _inbox.inbox_answer({project: {"open": [live]}}, {c: a for c, a in asks.items() if c == current}, rooms,
-                                       [project] if automerge else (), deciding={current: deciding} if deciding else None, gates=gates)
+                                       [project] if automerge else (), deciding={current: deciding} if deciding else None, gates=gates, limits=limits)
         asked = {**(row.get("room") or {}), "deciding": deciding, "ask_open": current in asks and not _inbox.ask_is_stale(asks[current], (row.get("room") or {}).get("status"))}
+        asked["dead"] = _states.room_dead(asked, time.time(), limits)
         answer = _states.task_state(row, asked, [r.get("id") for r in siblings], automerge)
         owner_card = (card_out["cards"] or [None])[0]
     else:

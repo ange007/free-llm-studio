@@ -15,6 +15,18 @@ endpoint is a later slice of the redesign (a disabled button sends nothing, so i
 A question the bridge kept no text for, asked by a room that has stopped, is not a decision: the card would show
 two buttons and no question. It is closed as stale and left to the page's info fold (`info`, kind `ask_stale`).
 
+Every open task is in exactly one of four places, and this is the only place that says which (`task_answers` hands the same judgement to the Now page):
+
+    cards    the owner acts next: a question, a decision, a merge, a task the rig gave up on - a park of any kind (attempts, rejected, the same red,
+             a check green on the base, a split that ended with a person ...) is the owner's, and a room that says it runs and has been silent past the stuck
+             limit does not speak for its task, so it does not hide the park behind it
+    rig      the rig will act on it: queued for a room, running, in review, waiting for something the rig resolves, an auto-merge
+    stopped  the rig will NOT act on it, and nobody has to: a project the rig opens no room in (its own repository: a person starts the room; a project the
+             owner paused) or a task taken by hand (`states.STOP_CODES`). Not `queued`: the dispatcher never starts it
+    info     what nobody waits for (the scout's assumptions, stale questions)
+
+A stage (`parent`) is listed with its umbrella: the umbrella says which stages it waits for (`stages`, `s1, s2`) and is not a piece of work of its own.
+
 The numbers are one function, `counts`: `count` is the decisions (the badge), `gaveup` the tasks the rig gave up on,
 `open` every open task by state with those two folded in the same way. Every page that shows a count asks this answer.
 
@@ -60,7 +72,7 @@ ACTIONS = {
     "verdict": [("accept", "go", "task"), ("reopen", "", "task")],
     "decision": [("note", "pri", "task"), ("close", "warn", "task")],         # a decision is the owner's: a room is never started on it
     "gaveup": [("scratch", "pri", "task"), ("continue", "", "continue"), ("clear", "", "task"), ("split", "", "task"),
-               ("close", "warn", "task")],
+               ("open", "", "task"), ("close", "warn", "task")],
     "assumptions": [("override", "pri", "task"), ("open", "", "task")],
     # a question on a room that cannot run any more: nothing can be answered, so the card closes the task or starts a new room on it
     "ask_dead": [("close", "warn", "task"), ("newroom", "go", "dispatch")],
@@ -68,6 +80,7 @@ ACTIONS = {
 AUTOMERGE = "auto-merge"
 WHY_LIMIT = 200
 ROOM_ON = ("running", "idle", "waiting_for_confirmation")      # a room that can take an answer without being resumed
+TRIED_SHOWN = 4                                                # the rooms a given-up card lists, newest first
 
 
 def asks_from_state(state):
@@ -152,7 +165,17 @@ def _why(room):
     return ""
 
 
-def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False):
+def _tried(rooms):
+    """What was tried on a task the rig gave up on: `{rooms, list}`, the task's own rooms (`/api/dash/rooms` rows, a reviewer's is not one) newest first, with how each
+    ended (its status, its outcome, the review's verdict and rounds) and its own words, scrubbed. The owner decides what to do next from this, not from a count."""
+    rows = sorted((r for r in rooms or [] if not r.get("review_of")), key=lambda r: str(r.get("updated") or ""), reverse=True)
+    return {"rooms": len(rows), "list": [{"cid": str(r.get("cid") or "")[:8], "room": str(r.get("cid") or ""), "status": str(r.get("status") or "").lower(),
+                                          "outcome": str(r.get("outcome") or "").lower(), "verdict": str(r.get("review_verdict") or ""),
+                                          "rounds": int(r.get("review_rounds") or 0),
+                                          "note": _scrub.plain(r.get("outcome_note") or r.get("merge_why") or "", 160)} for r in rows[:TRIED_SHOWN]]}
+
+
+def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False, tried=None):
     card = {"id": "%s:%s/%s" % (kind, project, row.get("id") or room.get("room_id") or ""), "kind": kind,
             "group": group, "state": answer["state"], "reason": answer["reason"], "project": project,
             "task": row.get("id") or "", "room": str(room.get("room_id") or ""),
@@ -181,6 +204,7 @@ def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gat
         card["rounds"] = int(room.get("auto_fix_rounds") or 0)
     if kind == "gaveup":
         card["ended"] = _ending.ended(last, answer)
+        card["tried"] = _tried(tried)
     card["actions"] = _actions(kind, card, gates or {})
     return card
 
@@ -196,28 +220,42 @@ def _stale_ask(project, task, cid, ask):
 
 
 def _umbrellas(judged, rows):
-    """An umbrella's answer carries its stages' standing (`stages.progress`): how many are open and which the rig gave up on.
-    `judged` is the project's `(row, room, cid, ask, answer)` list; the answers of umbrellas are completed in place."""
-    kids = _stages.children(_stages.parents(rows))
+    """An umbrella's answer carries its stages' standing (`stages.progress`): how many are open, which the rig gave up on, and which they are
+    (`stages`: `s1, s2`). `judged` is the project's `(row, room, cid, ask, answer)` list; the answers of umbrellas are completed in place.
+    Returns `{stage id: umbrella id}` (`stages.parents`), so a list can show each stage under its umbrella."""
+    parent_of = _stages.parents(rows)
+    kids = _stages.children(parent_of)
     by_id = {row.get("id"): answer for row, _room, _cid, _ask, answer in judged}
     for row, _room, _cid, _ask, answer in judged:
         if answer["reason"]["code"] == "umbrella":
-            code, vars_ = _stages.progress({k: by_id[k]["state"] for k in kids.get(row.get("id"), []) if k in by_id})
-            answer["reason"] = {"code": code, "vars": vars_}
+            open_stages = [k for k in kids.get(row.get("id"), []) if k in by_id]
+            code, vars_ = _stages.progress({k: by_id[k]["state"] for k in open_stages})
+            answer["reason"] = {"code": code, "vars": dict(vars_, stages=_stages.labels(open_stages) or "-")}
+    return parent_of
 
 
 def counts(cards, rig):
     """The one count every page shows: `{count, gaveup, open}`. `count` is the decisions (cards that are not the rig
     giving up), `gaveup` the given-up tasks, `open` every open task by state, with `needs` meaning exactly the
-    decisions (a mergeable task the owner decides is one of them) and `gaveup` exactly the given-up ones."""
+    decisions (a mergeable task the owner decides is one of them) and `gaveup` exactly the given-up ones. `rig` is every line that is not a card, the stopped
+    ones too: a task the rig opens no room on is `paused`, never `queued`, so `queued` counts only what the dispatcher will pick up."""
     gaveup = sum(1 for c in cards if c["group"] == "gaveup")
     open_by_state = Counter(r["state"] for r in rig)
     open_by_state.update({"needs": len(cards) - gaveup, "gaveup": gaveup})
     return {"count": len(cards) - gaveup, "gaveup": gaveup, "open": {k: v for k, v in open_by_state.items() if v}}
 
 
-def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None):
-    """`{cards, info, rig, closed, count, gaveup, open, groups}`.
+def _line(project, row, answer, cid, parent_of, stages_of):
+    """One line of `rig` or `stopped`: the task, its state and reason, and where it stands among the stages (`parent`, or `stages` for an umbrella)."""
+    line = {"project": project, "task": row.get("id") or "", "state": answer["state"], "reason": answer["reason"],
+            "next_actor": answer["next_actor"], "room": cid, "parent": parent_of.get(row.get("id"), "")}
+    if stages_of.get(row.get("id")):
+        line["stages"] = list(stages_of[row["id"]])
+    return line
+
+
+def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None):
+    """`{cards, info, rig, stopped, closed, count, gaveup, open, groups}`.
 
     `tasks` is `/api/dash/tasks` (`{project: {open: [row...]}}`), `asks` the open questions
     (`asks_from_state`), `rooms` the `/api/dash/rooms` rows (to name a room whose task is not open any more, and to say
@@ -227,17 +265,23 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     (`project`, `task`, `state`, `reason`, `room`), never counted. `count`, `gaveup` and `open` are `counts`: the badge is `count`.
     A task is judged by the room running for it now when there is one (`states.task_room`), as the Now page does.
     `deciding` is `{room id: decision being carried out}` (`decisions.pending_all`): such a task is the rig's, not a card.
-    `gates` are the host's three questions (see the module text); `closed` lists the cards not shown because their task is done or gone.
+    `gates` are the host's three questions (see the module text); `closed` lists the cards not shown because their task is done or gone. `limits` are
+    the rig's room limits (`states.room_limits`): past the stuck one, a room that says it runs does not speak for its task. `stopped` is the tasks the rig opens
+    no room on by itself, a line each like `rig`'s (`states.STOP_CODES`, `stop` the code), and `rig` holds only the tasks the rig acts on.
     """
     gates = gates or {}
     now = time.time() if now is None else now
     asks = dict(asks or {})
     names = {str(r.get("cid") or ""): (r.get("project") or "", r.get("task") or "") for r in rooms or []}
     status_of = {str(r.get("cid") or ""): str(r.get("status") or "") for r in rooms or []}
-    cards, info, rig, closed = [], [], [], []
+    cards, info, rig, stopped, closed = [], [], [], [], []
     live = _states.speaking_rooms_by_task(rooms)
     busy = _working.working_tasks(rooms)                   # tasks a room works on now: their changing actions are off
     newest = _states.latest_rooms_by_task(rooms)
+    tried = {}                                             # {(project, task): its rooms}: what a given-up card says was tried
+    for r in rooms or []:
+        if r.get("task") and not r.get("review_of"):
+            tried.setdefault((r.get("project") or "", r.get("task")), []).append(r)
     for project, entry in sorted((tasks or {}).items()):
         rows = (entry or {}).get("open") or []
         ids = [row.get("id") for row in rows]
@@ -249,21 +293,32 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
             cid = str(room.get("room_id") or "")
             ask = asks.pop(cid, None) if cid else None
             room["deciding"] = (deciding or {}).get(cid)
+            room["dead"] = _states.room_dead(room, now, limits)
             if ask and ask_is_stale(ask, room.get("status")):
                 info.append(_stale_ask(project, row.get("id") or "", cid, ask))
                 ask = None
             room["ask_open"] = bool(ask)
             judged.append((row, room, cid, ask, _states.task_state(row, room, ids, project in automerge)))
-        _umbrellas(judged, rows)
+        parent_of = _umbrellas(judged, rows)
+        stages_of = {}                                      # {umbrella id: its open stages}
+        for stage in ids:                                   # in the order the project lists its tasks
+            if parent_of.get(stage):
+                stages_of.setdefault(parent_of[stage], []).append(stage)
         for row, room, cid, ask, answer in judged:
             if answer["next_actor"] == "owner":
                 kind, group = GAVEUP if answer["state"] == "gaveup" else KIND_OF.get(
                     answer["reason"]["code"], ("merge", "merge"))
                 cards.append(_card(kind, group, row, room, project, answer, now, ask, newest.get((project, row.get("id"))), gates,
-                              working=(project, row.get("id") or "") in busy or _working.room_active(room)))
+                              working=(project, row.get("id") or "") in busy or _working.room_active(room),
+                              tried=tried.get((project, row.get("id")))))
             else:
-                rig.append({"project": project, "task": row.get("id") or "", "state": answer["state"], "reason": answer["reason"],
-                            "next_actor": answer["next_actor"], "room": cid})
+                line = _line(project, row, answer, cid, parent_of, stages_of)
+                umbrella = answer["reason"]["code"] in ("umbrella", "umbrella_stuck")
+                stop = _states.stop_of(row) if _states.is_stopped(answer) or umbrella else {}
+                if stop:                                   # the rig does not act on it, and nobody has to: not the rig's work (an umbrella goes where its project goes)
+                    stopped.append(dict(line, stop=stop["code"]))
+                else:
+                    rig.append(line)
                 if row.get("assumptions") and not room.get("room_id"):
                     info.append(_card("assumptions", INFO, row, room, project, answer, now))
                     info[-1]["assumptions"] = list(row["assumptions"])
@@ -281,7 +336,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
                            gates=gates, task_open=False, working=(project, task) in busy))
     cards.sort(key=lambda c: (GROUPS.index(c["group"]), -c["waiting_min"], c["id"]))
     groups = {name: sum(1 for c in cards if c["group"] == name) for name in GROUPS}
-    return dict({"cards": cards, "info": info, "rig": rig, "closed": closed, "groups": groups}, **counts(cards, rig))
+    return dict({"cards": cards, "info": info, "rig": rig, "stopped": stopped, "closed": closed, "groups": groups}, **counts(cards, rig + stopped))
 
 
 def task_answers(answer):
@@ -289,7 +344,7 @@ def task_answers(answer):
     shows the same tasks another way (the Now page's room cards) and must not judge them a second time. A card is the owner's; a question
     card whose task is closed (`task_open` false) judges no task."""
     out = {}
-    for row in (answer or {}).get("rig") or []:
+    for row in ((answer or {}).get("rig") or []) + ((answer or {}).get("stopped") or []):
         out[(row["project"], row["task"])] = {"state": row["state"], "next_actor": row.get("next_actor") or "rig", "reason": row["reason"]}
     for card in (answer or {}).get("cards") or []:
         if card.get("task") and card.get("task_open", True):

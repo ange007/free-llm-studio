@@ -26,6 +26,7 @@ import rigcore.panel.dash_tables as _dash_tables
 import rigcore.panel.dispatching as _dispatching
 import rigcore.panel.rooms as _rooms
 import rigcore.panel.roomstops as _roomstops
+import rigcore.panel.states as _states
 import rigcore.panel.stores as _stores
 import rigcore.panel.taskrows as _taskrows
 import rigcore.panel.throughput as _throughput
@@ -44,6 +45,15 @@ def bridge_asks():
 def deciding_now():
     """`{room id: decision being carried out}` (rigcore.panel.decisions): every page that states a task's state reads it."""
     return _legacy_panel._rigcore_decisions.pending_all(_legacy_panel.REVIEW_DIR) if _legacy_panel._rigcore_decisions else {}
+
+
+def room_limits_now():
+    """The rig's room limits (`states.room_limits` of the policy's `panel:` block), what `/api/now` judges a quiet or stuck room by: every page that states
+    a task reads it, so the inbox, projects and the task page say what Now says of a room that says it runs and has said nothing for a day."""
+    try:
+        return _states.room_limits(_legacy_panel._rigcore_now.read_policy(_legacy_panel.MIRROR))
+    except Exception:                                          # noqa: BLE001 - no policy is the default limits
+        return None
 
 
 def inbox_task_closed(project, task):
@@ -116,7 +126,7 @@ def panel_inbox():
         return {"error": "rigcore.panel.inbox is not installed on this host: " + _legacy_panel.RIGCORE_NOW_WHY}
     answer = _legacy_panel._rigcore_inbox.inbox_answer(
         _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"),
-        _legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()), deciding=deciding_now(), gates=inbox_gates())
+        _legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now())
     inbox_say_closed(answer.get("closed"))
     return answer
 
@@ -128,7 +138,7 @@ def panel_projects():
         return {"error": "rigcore.panel.projects is not installed on this host: " + _legacy_panel.RIGCORE_PROJECTS_WHY}
     return _legacy_panel._rigcore_projects.projects_answer(
         _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"), _legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()),
-        deciding=deciding_now(), holds=task_holds_listed())
+        deciding=deciding_now(), holds=task_holds_listed(), limits=room_limits_now())
 
 
 def panel_now():
@@ -215,7 +225,7 @@ def task_page_answer(query):
         project, task, row, rooms, goals, card, rows, [d.get("id") for d in entry.get("done_recent") or []],
         project in (_legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()) if _legacy_panel._rigcore_inbox else ()), bridge_asks(), current,
         _taskrows.load_draft(current) if current else {}, _legacy_panel._rigcore_decisions.pending(_legacy_panel.REVIEW_DIR, current) if current else None, reviewer,
-        inbox_gates(), _legacy_panel._rigcore_working.task_working((_dash_rooms.dash_rooms() or {}).get("rows"), project, task))
+        inbox_gates(), _legacy_panel._rigcore_working.task_working((_dash_rooms.dash_rooms() or {}).get("rows"), project, task), limits=room_limits_now())
     page["held"] = hold_of(project, task)
     return page, 200
 
@@ -336,4 +346,4 @@ def task_owner_action(data):
     return out, 200
 
 
-__all__ = ['_SPLIT_JOBS', '_room_ref', '_task_ref_ok', 'bridge_asks', 'deciding_now', 'inbox_gates', 'inbox_room_run', 'inbox_say_closed', 'inbox_task_closed', 'panel_inbox', 'panel_now', 'panel_projects', 'project_hold_action', 'task_dispatch_hold', 'task_hold_action', 'task_holds_listed', 'task_owner_action', 'task_page_answer', 'task_parks_listed', 'task_split_start', 'working_rows']
+__all__ = ['_SPLIT_JOBS', '_room_ref', '_task_ref_ok', 'bridge_asks', 'deciding_now', 'inbox_gates', 'inbox_room_run', 'inbox_say_closed', 'inbox_task_closed', 'panel_inbox', 'panel_now', 'panel_projects', 'room_limits_now', 'project_hold_action', 'task_dispatch_hold', 'task_hold_action', 'task_holds_listed', 'task_owner_action', 'task_page_answer', 'task_parks_listed', 'task_split_start', 'working_rows']

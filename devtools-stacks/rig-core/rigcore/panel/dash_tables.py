@@ -264,7 +264,9 @@ def dash_tasks():
                 entry["open"] = [item for item in entry["open"] if item["id"] not in gone]
                 entry["done"] += len(gone)
             carriers = _stages.carriers(entry["open"])       # the later stages a stage 0's test is carried to (`carried_from:` of their files)
+            stop = _rooms.project_stop(project)              # the rig opens no room here by itself (its own repository, a paused project): once per project
             for task in entry["open"]:
+                task["stop"] = stop
                 task["carried_by"] = carriers.get(task["id"], [])
                 task["room"] = taken.get(task["id"]) or {}
                 task["owner_hold"], task["cause"] = _rooms.task_cause_fields(project, task["id"], task.get("cleared_on"), task["room"],

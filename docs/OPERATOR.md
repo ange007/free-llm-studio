@@ -1659,3 +1659,20 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: the canvas patch needs `docker restart agent-canvas` on CT 109 (rig-tools is imported once at start; a restart interrupts running rooms:
   do it when none is running). The rigcore half is `rig-core/install --ref <sha>`. Look for `[rig] goal judge: patched` in `docker logs agent-canvas` and
   `[rig] goal judge: transcript N characters sent as M` when a room is bounded.
+
+### The inbox says who acts: cards, rig, stopped (one classification, `rigcore.panel.inbox`)
+- Rule: every open task is in exactly one place, and `inbox.inbox_answer` is the only thing that says which (Now, Projects and the task page read its
+  judgement: `inbox.task_answers`, `states.task_state`). `cards` is the owner's turn, and a park of ANY kind is the owner's (attempts, rejected, the same red
+  gate, a check green on the base, a split that ended with a person ...): a card with the reason and way out, what was tried (`tried`: the task's rooms newest
+  first, how each ended) and the buttons (from a clean base, continue, lift the park, split, open the file, close). `rig` is only what the rig will act on
+  (queued for a room, running, in review, waiting for something the rig resolves). `stopped` is what the rig will NOT act on and nobody has to: the rig's
+  own repository (`holds.never_dispatched`, `AUTODISPATCH_DENY`, the dispatcher's `own_repo`: a person starts the room), a project the owner paused
+  (`project_paused` until they resume, `project_held` until a time) and a task taken by hand (`taken`); state `paused`, next actor `nobody`, never `queued`,
+  so `open.queued` counts only what the dispatcher will pick up. A stage is listed under its umbrella (`parent`), the umbrella says which stages it waits for.
+- Rule: a room that says it runs (`running`, `idle`) and has said nothing for the stuck limit (`states.room_dead`, the lane's or `panel:` room_stuck_min,
+  15 min by default) does not speak for its task: a park behind it shows, and without a park the task is `room_stuck`, as Now already said of the room.
+- Why: 2026-10-21 the owner found tasks where nothing happens and that look like the rig's. pie-js s3 was parked (`attempts`) and the inbox called it
+  `rig`/`working` because its newest room had been `idle` for 43 h; 64 of the 74 `rig` lines were the rig's own repository (never dispatched) and 9 more two
+  paused projects; the umbrellas of two splits were separate rig items.
+- Apply: a task in `rig` that never moves is a bug in this classification, not a wait: read its `/api/dash/tasks` row (`stop`, `owner_hold`, `cause`) and its
+  newest room's `status` and `updated`. A project the dispatcher holds for `project_off` (automation level `off`) is still shown as `queued`: not covered yet.

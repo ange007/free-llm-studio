@@ -98,6 +98,21 @@ def children(parent_of):
     return out
 
 
+LABELS_SHOWN = 8
+
+
+def label(task):
+    """The stage's own number in its id, `s3` for `<umbrella>-s3-<title>`; the id itself when it carries no stage marker."""
+    hits = _MARK.findall(str(task or ""))
+    return hits[-1][1:] if hits else str(task or "")
+
+
+def labels(tasks):
+    """The stages' numbers in order, `s1, s2, s3` (the first `LABELS_SHOWN`, then `…`): how an umbrella says which stages it waits for."""
+    ordered = sorted(tasks, key=lambda t: [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", label(t))])
+    return ", ".join(label(t) for t in ordered[:LABELS_SHOWN]) + (", …" if len(ordered) > LABELS_SHOWN else "")
+
+
 def progress(stage_states):
     """The umbrella's reason vars from its open stages' states: how many are open, how many the rig gave up on, the first of
     those. `stage_states` is `{stage id: state}`; the reason code is `umbrella_stuck` when a stage is given up, else `umbrella`."""
