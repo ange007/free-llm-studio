@@ -535,6 +535,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-fb1
@@ -546,6 +547,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    chain_budget: 450
     free: true
 - model_name: review-fb3
   litellm_params:
@@ -557,6 +559,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-fb4
@@ -568,6 +571,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-fb5
@@ -579,6 +583,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-fb6
@@ -590,6 +595,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-fb7
@@ -601,6 +607,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: reasoning
@@ -673,7 +680,7 @@ model_list:
 - model_name: plan
   litellm_params:
     model: gemini/gemini-3.5-flash-lite
-    timeout: 120
+    timeout: 300
     api_key: os.environ/GEMINI_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
@@ -681,6 +688,7 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
 - model_name: plan-fb1
   litellm_params:
@@ -691,6 +699,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: plan-fb2
@@ -702,6 +711,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: plan-fb3
@@ -713,6 +723,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: plan-fb4
@@ -724,6 +735,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: plan-fb5
@@ -735,18 +747,20 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: plan-paid
   litellm_params:
     model: gemini/gemini-3.6-flash
-    timeout: 120
+    timeout: 300
     api_key: os.environ/GEMINI_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
 - model_name: strong
   litellm_params:
@@ -807,12 +821,13 @@ model_list:
 - model_name: review-static
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-5
-    timeout: 120
+    timeout: 300
     api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-static-fb1
@@ -825,6 +840,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-static-fb2
@@ -836,6 +852,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-static-fb3
@@ -848,6 +865,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-static-fb4
@@ -859,6 +877,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review-static-fb5
@@ -870,17 +889,19 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: arbiter
   litellm_params:
     model: nvidia_nim/meta/muse-glimmer-30b
-    timeout: 120
+    timeout: 300
     api_key: os.environ/NVIDIA_NIM_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    chain_budget: 450
     free: true
 - model_name: arbiter-fb1
   litellm_params:
@@ -892,6 +913,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
 - model_name: arbiter-fb2
   litellm_params:
@@ -902,6 +924,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: arbiter-fb3
@@ -914,6 +937,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: arbiter-fb4
@@ -925,6 +949,7 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: arbiter-fb5
@@ -937,6 +962,7 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: condense
@@ -1266,6 +1292,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 128000
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: review
@@ -1279,6 +1306,7 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 1048576
+    chain_budget: 450
     free: true
     since: 1788791400
 - model_name: reasoning

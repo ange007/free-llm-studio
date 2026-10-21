@@ -368,7 +368,8 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
       openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
    plan       providers with a head that passes: google, nim
       openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
-   strong     providers with a head that passes: google, nim
+   strong     providers with a head that passes: nim
+      google           best gemini-3.1-flash-lite - penalty 8: did not answer the probe in time
       openrouter       best nvidia/nemotron-3-ultra-550b-a55b:fr - penalty 16: fails at our request size
 
    the same model through another provider is the first fallback: nvidia/nemotron-3-super-120b-a12b:free (openrouter)
@@ -413,7 +414,7 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 1788 lines (the first 40)
+Difference: 1812 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
   @@ -77,7 +77,7 @@
