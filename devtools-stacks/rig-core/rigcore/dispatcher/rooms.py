@@ -12,6 +12,7 @@ import os
 import time
 
 import rigcore.admission as _admission
+import rigcore.common.calltext as _calltext
 import rigcore.common.places as _places
 import rigcore.common.settings as _settings
 import rigcore.common.stale as _stale
@@ -71,6 +72,19 @@ def rounds_that_may_start(waiting, recommended=None, busy=None):
     return out
 
 
+def lost_call_why(cid):
+    """The sentence when room `cid` ended on a tool call the model wrote as text (`rigcore.common.calltext`: its last word was a lost step, so
+    the room finished with nothing done), else "". That is the model's fault, not the task's and not the scheduler's: it counts for the breaker
+    as no failure at all (bf193345, 2026-10-21). An unreadable room, or a host without `infra_fault` (it reads the canvas), is not one."""
+    if not cid or _optional.infra_fault is None:
+        return ""
+    try:
+        said = _calltext.ended_on_call_text(_optional.infra_fault.recent_events(str(cid)))
+    except Exception:                                                  # noqa: BLE001 - unread: judged as before
+        return ""
+    return "ended on a tool call the model wrote as text - the model's fault, not counted against the scheduler" if said else ""
+
+
 def room_ended_badly(project, row):
     """(bad, why) - one of item 3's three conditions, for a room that has already finished (see
     scheduler_failure_streak(): a room still in BUSY_STATES is never passed here at all).
@@ -98,6 +112,10 @@ def room_ended_badly(project, row):
     commits = _branches.commits_ahead(project, str(row.get("branch") or ""))
     has_commit = bool(commits)
     calls = int(row.get("calls") or 0)
+    if not has_commit and (status == "finished" or calls < _knobs.FAILURE_MIN_CALLS):
+        lost = lost_call_why(row.get("cid"))
+        if lost:
+            return False, lost
     if status == "finished" and not has_commit:
         return True, "finished with 0 commits on its branch"
     if calls < _knobs.FAILURE_MIN_CALLS and not has_commit:
@@ -355,4 +373,4 @@ def project_locks(rows):
     return busy, troubled, released_pauses, released_errors
 
 
-__all__ = ['DISPATCH_HOLD_STATES', 'merged_tasks', 'task_merged', 'RUNAWAY_CALLS', 'RUNAWAY_HOURS', 'STALE_IDLE_MIN', 'fix_round_will_start', 'place_rows', 'project_locks', 'retried_empties', 'room_ended_badly', 'room_holds_nothing', 'room_still_holds', 'round_task_hold', 'rounds_that_may_start', 'scheduler_failure_streak', 'stale_room', 'streak_all_bad', 'stuck_still_calling']
+__all__ = ['DISPATCH_HOLD_STATES', 'lost_call_why', 'merged_tasks', 'task_merged', 'RUNAWAY_CALLS', 'RUNAWAY_HOURS', 'STALE_IDLE_MIN', 'fix_round_will_start', 'place_rows', 'project_locks', 'retried_empties', 'room_ended_badly', 'room_holds_nothing', 'room_still_holds', 'round_task_hold', 'rounds_that_may_start', 'scheduler_failure_streak', 'stale_room', 'streak_all_bad', 'stuck_still_calling']

@@ -13,6 +13,7 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.budget as _budget
+import rigcore.common.calltext as _calltext
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
@@ -1097,15 +1098,10 @@ def push_unfinished(key, cid, chat_id, thread):
 # The signs of a tool call written as text. Every such appearance is a **lost step**: the agent meant to act, the
 # harness saw prose. It was measured that the model can call properly (5/5 briefly, 8/8 under pressure), so this is
 # not "cannot" but imitation of its own spoiled output from the history.
-CALL_AS_TEXT = re.compile(
-    r"</?(tool_call|function_calls|function|invoke|parameter)\b[^>]*>|<unk>", re.IGNORECASE)
-
-
-def call_leaked(text):
-    """Whether the text holds a tool call instead of a real call."""
-    if not isinstance(text, str) or "<" not in text:
-        return False
-    return bool(CALL_AS_TEXT.search(text))
+# One reading, shared with the dispatcher (`rigcore.common.calltext`, which also knows `(tool_use) name=`, the shape bf193345 wrote).
+# Bound here, not redefined: the name stays this module's for `moves.json` and the bridge, the rule lives in one place.
+CALL_AS_TEXT = _calltext.CALL_AS_TEXT
+call_leaked = _calltext.call_leaked
 
 
 def nudge_lost_call(key, cid, chat_id, thread, text):
