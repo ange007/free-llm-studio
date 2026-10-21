@@ -63,7 +63,7 @@ def set_first_password(base, token, password=PASSWORD):
 
 def test_with_no_password_nothing_changes_and_the_status_says_so(panel):
     base, token, rs, state = panel
-    assert call(base, "GET", "/api/auth/status")[:2] == (200, {"password": False, "signed_in": False})
+    assert call(base, "GET", "/api/auth/status")[:2] == (200, {"password": False, "broken": False, "signed_in": False})
     assert call(base, "GET", "/api/dash/rooms")[0] == 200
     assert call(base, "GET", "/dash")[0] == 200
     assert call(base, "GET", "/login")[0] == 302, "nothing to sign in to: /login goes back to the panel"
@@ -82,8 +82,8 @@ def test_the_first_password_signs_this_browser_in_and_closes_the_panel_to_everyo
     assert status == 302 and response.getheader("Location") == "/login?next=/dash%3Fx%3D1"
     assert call(base, "GET", "/api/dash/rooms", headers={"Cookie": cookie})[0] == 200
     assert call(base, "GET", "/dash", headers={"Cookie": cookie})[0] == 200
-    assert call(base, "GET", "/api/auth/status", headers={"Cookie": cookie})[1] == {"password": True, "signed_in": True}
-    assert call(base, "GET", "/api/auth/status")[1] == {"password": True, "signed_in": False}
+    assert call(base, "GET", "/api/auth/status", headers={"Cookie": cookie})[1] == {"password": True, "broken": False, "signed_in": True}
+    assert call(base, "GET", "/api/auth/status")[1] == {"password": True, "broken": False, "signed_in": False}
 
 
 def test_the_open_paths_stay_open(panel):

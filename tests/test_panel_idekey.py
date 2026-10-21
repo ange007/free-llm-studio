@@ -31,7 +31,7 @@ def world(tmp_path):
 
 def _answer(world, action, **data):
     gateway, folder = world
-    return idekey.answer(gateway.call, folder, action, data, sleep=NOW)
+    return idekey.key_answer(gateway.call, folder, action, data, sleep=NOW)
 
 
 def test_no_key_yet_says_so(world):

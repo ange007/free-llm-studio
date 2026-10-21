@@ -1519,16 +1519,21 @@ def panel_token():
     return said
 
 
-def page_body(text):
-    """A page with its token, its key pin and the host's appearance defaults in it.
+def page_body(text, token):
+    """A page with its write token, its key pin and the host's appearance defaults in it.
 
     All three markers are replaced at serve time. The pin has to reach the page from the document,
     not from the same answer that carries the key: that is what makes it a pin rather than a
     restatement. The defaults are in the document for a different reason - a browser that has to
     fetch them paints the factory theme first and corrects itself afterwards.
+
+    `token` is NOT the machine token (the file in STATE_DIR that scripts and containers send): a page is read by browsers, and a
+    machine token in a page opens the panel to anybody who ever loaded one, password or not. It is `rigcore.panel.auth.page_token_for`,
+    derived from the machine token, valid for a write only in the state it was made for. Without the auth module (an older release)
+    it is the machine token, as it always was.
     """
     return (text
-            .replace(TOKEN_MARK, panel_token())
+            .replace(TOKEN_MARK, token)
             .replace(PIN_MARK, PROVIDER_KEY_PIN)
             .replace(DEFAULTS_MARK, html.escape(json.dumps(panel_defaults(), ensure_ascii=False),
                                                 quote=True))).encode()
@@ -1550,7 +1555,13 @@ def write_refused(handler):
     stops being safe the moment something proxies for it, because a proxied request would arrive with no
     token rather than with a local address.
     """
-    if (handler.headers.get("X-Panel-Token") or "") != panel_token():
+    sent = handler.headers.get("X-Panel-Token") or ""
+    if _auth is not None:
+        # The machine token, or the page token of this request's own state (the open panel's, or this signed-in device's).
+        good = _auth.write_token_ok(STATE_DIR, sent, panel_token(), (getattr(handler, "who", None) or ("open", None))[1])
+    else:
+        good = sent == panel_token()
+    if not good:
         return ("this write needs the panel's own token. Open the panel and act from the page, or send "
                 "the X-Panel-Token header with the contents of " + PANEL_TOKEN_FILE)
     return origin_refused(handler)
@@ -1578,6 +1589,19 @@ def origin_refused(handler):
 # a test of the gate turns it off, because every test client is on loopback.
 AUTH_LOOPBACK_EXEMPT = os.environ.get("PANEL_AUTH_LOOPBACK_EXEMPT", "1") != "0"
 _AUTH_THROTTLE = _auth.Throttle() if _auth is not None else None
+_BROKEN_TOLD = []                 # the unreadable-password-file notice goes out once per process, not once per request
+PANEL_NOTIFY_BIN = os.environ.get("PANEL_NOTIFY_BIN", "/usr/local/bin/rig-notify")
+
+
+def tell_owner(text):
+    """One notice through rig-notify (the notices inbox, and Telegram as its own rules decide). Never raises: a notice is not worth a 500."""
+    def send():
+        try:
+            subprocess.run([PANEL_NOTIFY_BIN, "--category", "infra", "--no-hold", "--source", "review-server", text],
+                           capture_output=True, text=True, timeout=30)
+        except Exception:                                          # noqa: BLE001
+            pass
+    threading.Thread(target=send, daemon=True, name="tell-owner").start()
 
 
 def ide_key_value():
@@ -1920,6 +1944,20 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Accept-Encoding")
         for name, value in headers:
             self.send_header(name, value)
+        # An answer is about this moment and may carry a key, a device list or a status: no browser or proxy keeps a copy.
+        if not any(name.lower() == "cache-control" for name, _value in headers):
+            self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_page(self, name, code=200):
+        """A panel page, with the write token for THIS request (see `page_body`), never cached: it is made for one reader."""
+        token = _auth.page_token_for(STATE_DIR, panel_token(), self.who[1]) if _auth is not None else panel_token()
+        body = page_body(page(name), token)
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1944,8 +1982,27 @@ class Handler(BaseHTTPRequestHandler):
             server_ip = self.connection.getsockname()[0]
         except OSError:
             server_ip = ""
-        self.who = _auth.decide(STATE_DIR, parts.path, self.client_address[0], _auth.cookie_token(self.headers.get("Cookie")),
+        self.who = _auth.gate_decision(STATE_DIR, parts.path, self.client_address[0], _auth.cookie_token(self.headers.get("Cookie")),
                                 self.headers.get("X-Panel-Token") or "", panel_token(), server_ip, proxied, AUTH_LOOPBACK_EXEMPT)
+        if self.who[0] == "broken":
+            # The password file is there and cannot be read: not "no password". Said once to the owner, answered 503 to everyone else.
+            if not _BROKEN_TOLD:
+                _BROKEN_TOLD.append(1)
+                note_action("panel password", "file unreadable", "answering 503 until %s/%s is restored or deleted" % (STATE_DIR, _auth.PASSWORD_FILE),
+                            caller=caller_of(self))
+                tell_owner("the panel's password file cannot be read, so the panel refuses everyone but this host: restore %s/%s or delete it to "
+                           "open the panel (docs/OPERATOR.md, the panel's optional password)" % (STATE_DIR, _auth.PASSWORD_FILE))
+            if parts.path.startswith("/api/"):
+                self._json(_auth.BROKEN[0], 503)
+            else:
+                body = (_auth.BROKEN[0]["error"] + "\n").encode("utf-8")
+                self.send_response(503)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            return True
         if self.who[0] != "denied":
             return False
         if parts.path.startswith("/api/"):
@@ -1973,7 +2030,7 @@ class Handler(BaseHTTPRequestHandler):
         """The GET routes of /api/auth/*, /login. True when it answered."""
         device = self.who[1]
         if path == "/api/auth/status":
-            self._json(_auth.status(STATE_DIR, device))
+            self._json(_auth.signin_status(STATE_DIR, device))
         elif path == "/api/auth/devices":
             # `typing`: whether a password may be typed on this listener (https, or no https listener at all); else `secure_url` is where.
             self._json({"password": _auth.password_set(STATE_DIR), "devices": _auth.devices(STATE_DIR, (device or {}).get("id") or ""),
@@ -1984,13 +2041,7 @@ class Handler(BaseHTTPRequestHandler):
             if not _auth.password_set(STATE_DIR) or self.who[0] in ("device", "machine"):
                 self._redirect(_auth.safe_next(ahead))        # nothing to sign in to, or already in
             else:
-                body = page_body(page("login"))
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self.send_page("login")
         else:
             return False
         return True
@@ -2041,7 +2092,7 @@ class Handler(BaseHTTPRequestHandler):
         action = action or str(data.get("action") or "")
         if action == "reveal" and self.auth_needs_tls():
             return None
-        body, status = _idekey.answer(room_keys.call, STATE_DIR, action, data)
+        body, status = _idekey.key_answer(room_keys.call, STATE_DIR, action, data)
         if action in ("create", "reissue", "limit", "reveal"):
             note_action("ide key", action, ("ok" if status == 200 else "refused %d %s" % (status, body.get("code") or "")), caller=caller)
         return self._json(body, status, headers=(("Cache-Control", "no-store"),), unmasked=action == "reveal" and status == 200)
@@ -2120,38 +2171,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parts.path == "/providers":
             # Its own page: twenty providers with four limits each do not belong in a settings dialog.
-            body = page_body(page("providers"))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_page("providers")
         if parts.path == "/settings":
             # A separate page on purpose: reading and changing are different jobs.
-            body = page_body(page("settings"))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_page("settings")
         if parts.path == "/task":
-            body = page_body(page("task"))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_page("task")
         if parts.path == "/inbox":
-            body = page_body(page("inbox"))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_page("inbox")
         if parts.path == "/tasks":
             # The project/task tree is /projects now (rigcore.panel.projects): a bookmark or a link keeps working.
             self.send_response(302)
@@ -2160,21 +2187,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if parts.path == "/projects":
-            body = page_body(page("projects"))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_page("projects")
         if parts.path == "/dash":
-            body = page_body(page("dash"))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_page("dash")
         if parts.path == "/api/dash/task-page":
             body, status = task_page_answer(query)
             return self._json(body, status)
@@ -2265,13 +2280,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(producers[what]())
             return self._json({"error": "no such path"}, 404)
         if parts.path == "/" and not query.get("cid"):
-            body = page_body(page("now"))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_page("now")
         if parts.path in ("/", "/review"):
             # The review is a section of the task page now. A link that names a room (`/?cid=`, `/review?cid=`: what
             # a Telegram card carries) lands on that room's task; the old list is the inbox.

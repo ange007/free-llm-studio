@@ -532,10 +532,16 @@ async function signedOut(answer){
   location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
   return true;
 }
+// A failed answer's body is read and thrown away before the page gives up on it. Every API answer is `Cache-Control: no-store` now, and
+// Chromium holds a no-store response open until somebody reads its body: a `get()` that threw on a 500 without reading it left that request
+// "in flight" for good, so a page whose one call failed (the models table with no gateway) never reached network idle - and a test, a
+// monitor or a browser's own "page loaded" signal waits for it.
+const drain = answer => (typeof answer.text === "function" ? answer.text().catch(() => "") : Promise.resolve(""));
 async function get(url){
   const answer = await fetch(url);
   if(!answer.ok){
     await signedOut(answer);
+    await drain(answer);
     throw new Error(answer.status + " " + url);
   }
   return answer.json();

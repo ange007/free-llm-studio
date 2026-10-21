@@ -25,12 +25,13 @@ class Gateway:
         self.calls = []
         self.refuse = {}               # path -> text: raise this for any call to that path (a gateway having a bad minute)
         self.hide_after_generate = 0   # the next N /key/info calls say "not found" (a mint that landed inside a restart)
+        self.lose_answer = 0           # the next N /key/generate calls make the key and then fail (the answer is lost with the connection)
 
     # ---- the way a test sets the scene
-    def add(self, alias, spend=0.0, max_budget=2.0, duration="24h", key=None):
+    def add(self, alias, spend=0.0, max_budget=2.0, duration="24h", key=None, rpm=None):
         value = key or "sk-" + secrets.token_urlsafe(24)
         self.rows[sha(value)] = {"token": sha(value), "key_alias": alias, "spend": spend, "max_budget": max_budget, "budget_duration": duration,
-                                 "budget_reset_at": "2026-10-22T00:00:00Z", "blocked": None, "models": []}
+                                 "budget_reset_at": "2026-10-22T00:00:00Z", "blocked": None, "models": [], "rpm_limit": rpm}
         return value
 
     def alias(self, alias):
@@ -61,7 +62,10 @@ class Gateway:
         if parsed.path == "/key/generate":
             if self.alias(body["key_alias"]):
                 raise RuntimeError("POST /key/generate -> 400 Key with alias '%s' already exists" % body["key_alias"])
-            value = self.add(body["key_alias"], max_budget=body.get("max_budget"), duration=body.get("budget_duration"))
+            value = self.add(body["key_alias"], max_budget=body.get("max_budget"), duration=body.get("budget_duration"), rpm=body.get("rpm_limit"))
+            if self.lose_answer > 0:
+                self.lose_answer -= 1
+                raise RuntimeError("POST /key/generate -> connection reset by peer")     # the key was made; the answer never arrived
             return {"key": value, "key_alias": body["key_alias"]}
         if parsed.path == "/key/delete":
             for ident in [h for h, r in self.rows.items() if r["key_alias"] in body.get("key_aliases", [])]:
@@ -71,7 +75,7 @@ class Gateway:
             row = self.rows.get(body["key"]) or self.rows.get(sha(body["key"]))
             if row is None:
                 raise RuntimeError("POST /key/update -> 404 key not found")
-            for field in ("max_budget", "budget_duration"):
+            for field in ("max_budget", "budget_duration", "rpm_limit"):
                 if field in body:
                     row[field] = body[field]
             return {"key": body["key"]}

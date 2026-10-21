@@ -700,6 +700,8 @@ def load_review_server(tmp_path, env=None):
         # URL built states its own address, an RFC 5737 documentation one, never this or any other
         # real rig's.
         "APPHOST": "198.51.100.10",
+        # A test that makes the panel say something to its owner (the unreadable password file) must not ring this host's real rig-notify.
+        "PANEL_NOTIFY_BIN": str(tmp_path / "no-such-rig-notify"),
     }
     full_env.update(env or {})
     module = _load_module_from_path(REVIEW_SERVER_PATH, "review_server", full_env)

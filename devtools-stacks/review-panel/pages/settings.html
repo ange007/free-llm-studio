@@ -553,9 +553,10 @@ async function accLoad(){
   accDraw();
 }
 
-async function accSend(url, body){
+async function accSend(url, body, reload){
   const answer = await post(url, body), err = $("acc-card").querySelector("[data-acc-err]");
-  if(answer.ok){ toast(t("accDone")); await accLoad(); return; }
+  // A first or removed password changes what a write needs (the page token is made for one state): the page is read again.
+  if(answer.ok){ toast(t("accDone")); if(reload){ location.reload(); return; } await accLoad(); return; }
   if(err){ err.textContent = accWhy(answer); err.hidden = false; }
 }
 
@@ -564,11 +565,11 @@ $("acc-card").addEventListener("click", async event => {
   if(err) err.hidden = true;
   if(event.target.closest("[data-acc-set]")){
     if(field("new") !== field("new2")){ err.textContent = t("accSame"); err.hidden = false; return; }
-    await accSend("/api/auth/password", {action: "set", password: field("new")});
+    await accSend("/api/auth/password", {action: "set", password: field("new")}, true);
   } else if(event.target.closest("[data-acc-change]")){
     await accSend("/api/auth/password", {action: "change", current: field("current"), password: field("new")});
   } else if(event.target.closest("[data-acc-remove]")){
-    if(await ask({action: t("accRemove"), what: t("accAskRemove")})) await accSend("/api/auth/password", {action: "remove", current: field("current")});
+    if(await ask({action: t("accRemove"), what: t("accAskRemove")})) await accSend("/api/auth/password", {action: "remove", current: field("current")}, true);
   } else if(event.target.closest("[data-signout-all]")){
     // This device is signed out too: the reload of the list that follows is answered 401 and the page goes to /login by itself.
     if(await ask({action: t("accOutAll"), what: t("accAskAll")})) await accSend("/api/auth/devices", {action: "signout-all"});

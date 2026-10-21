@@ -85,7 +85,8 @@ def test_with_no_key_the_block_offers_a_filled_in_limit_and_one_create(browser, 
     block = _text(page.locator("[data-ide]"))
     words = WORDS[lang]
     assert words["head"] in block and words["none"] in block
-    assert page.locator("[data-ide-limit]").input_value() == "2"
+    assert page.locator("[data-ide-limit]").input_value() == "2" and page.locator("[data-ide-rpm]").input_value() == "30"
+    assert {"uk": "запитів на хвилину", "en": "requests per minute"}[lang] in block
     assert page.locator("[data-ide-create]").count() == 1 and words["create"] in _text(page.locator("[data-ide-create]"))
     assert page.locator("[data-ide-key], [data-ide-reissue], [data-ide-show]").count() == 0
     assert words["master"] in _text(page.locator("[data-conn]"))
@@ -101,10 +102,11 @@ def test_create_shows_a_mask_and_the_value_only_on_show_and_copy_does_not_show_i
     context, page, errors = _open(browser, base_url, lang)
     _settled(page)
     page.fill("[data-ide-limit]", "3.5")
+    page.fill("[data-ide-rpm]", "12")
     page.click("[data-ide-create]")
     page.wait_for_selector("[data-ide-key]")
     value = idekey.stored(rs.STATE_DIR)
-    assert gateway.alias("rig-ide")["max_budget"] == 3.5 and gateway.knows(value)
+    assert gateway.alias("rig-ide")["max_budget"] == 3.5 and gateway.alias("rig-ide")["rpm_limit"] == 12 and gateway.knows(value)
     mask = page.locator("[data-ide-key]").inner_text()
     assert re.fullmatch(r"sk-•{8}.{4}", mask) and mask.endswith(value[-4:])
     assert value not in page.content(), "the value is nowhere in the page before it is asked for"
@@ -132,9 +134,11 @@ def test_the_limit_is_saved_and_the_spend_and_a_used_up_limit_are_said_in_words(
     assert words["unkept"] in _text(page.locator("[data-ide]")), "no value kept here: it cannot be shown"
     assert page.locator("[data-ide-show], [data-ide-copy]").count() == 0 and page.locator("[data-ide-reissue]").count() == 1
     page.fill("[data-ide-limit]", "3.5")
+    page.fill("[data-ide-rpm]", "45")
     page.click("[data-ide-save]")
     page.wait_for_function("document.querySelector('[data-ide-spent]').textContent.includes('3.50')")
-    assert gateway.alias("rig-ide")["max_budget"] == 3.5 and words["spent"] in _text(page.locator("[data-ide-spent]"))
+    assert gateway.alias("rig-ide")["max_budget"] == 3.5 and gateway.alias("rig-ide")["rpm_limit"] == 45
+    assert words["spent"] in _text(page.locator("[data-ide-spent]")) and page.locator("[data-ide-rpm]").input_value() == "45"
     gateway.alias("rig-ide")["spend"] = 3.5
     page.reload(wait_until="networkidle")
     page.locator("#allm-sum").click()

@@ -223,7 +223,7 @@ def _decide(folder, path="/dash", **kw):
     args = dict(client_ip="192.168.1.50", token_cookie="", token_header="", panel_token="panel-token-value", server_ip="192.168.1.232",
                 proxied=False, loopback_exempt=True, now=NOW)
     args.update(kw)
-    return auth.decide(folder, path, **args)[0]
+    return auth.gate_decision(folder, path, **args)[0]
 
 
 def test_the_gate_lets_everything_through_while_no_password_is_set(folder):
@@ -241,10 +241,10 @@ def test_with_a_password_a_stranger_is_denied_and_the_open_paths_stay_open(folde
 def test_a_signed_in_device_passes_and_a_signed_out_one_does_not(folder):
     auth.set_password(folder, "a long enough one", NOW)
     token, ident = auth.sign_in(folder, "ua", "ip", NOW)
-    assert auth.decide(folder, "/dash", "192.168.1.50", token, now=NOW)[0] == "device"
-    assert auth.decide(folder, "/login", "192.168.1.50", token, now=NOW)[1]["id"] == ident, "the login page can tell it is already signed in"
+    assert auth.gate_decision(folder, "/dash", "192.168.1.50", token, now=NOW)[0] == "device"
+    assert auth.gate_decision(folder, "/login", "192.168.1.50", token, now=NOW)[1]["id"] == ident, "the login page can tell it is already signed in"
     auth.sign_out(folder, ident)
-    assert auth.decide(folder, "/dash", "192.168.1.50", token, now=NOW)[0] == "denied"
+    assert auth.gate_decision(folder, "/dash", "192.168.1.50", token, now=NOW)[0] == "denied"
 
 
 def test_the_panel_token_is_a_machine_credential_when_it_is_right(folder):
