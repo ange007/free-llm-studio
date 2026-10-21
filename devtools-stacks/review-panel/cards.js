@@ -50,8 +50,13 @@ addDict({
     r_room_error: "Кімната завершилась помилкою, і rig її не повторює. Продовжити, почати з чистої бази чи закрити - твоє рішення.", r_room_stuck: "Кімната застрягла.",
     tr_merged: "Задачу злито.", tr_paused: "Задача на паузі.", tr_fix_round: "Кімната працює над правками рев'ю, раунд {rounds}.", tr_room: "Кімната працює над задачею.",
     tr_review_running: "Іде рев'ю.", tr_depends_on: "Чекає на {on}.", tr_carried: "Етап 0 схвалено: окремо не зливається, його несе останній етап.", tr_carried_by: "Етап 0 схвалено: окремо не зливається, зайде в базу разом з етапом {stage}.", tr_blocked_on: "Чекає: файл задачі каже, що вона заблокована.",
-    tr_umbrella: "Парасолька: сама не запускається, зіллється, коли злиті всі етапи. Відкритих етапів: {n}.",
-    tr_umbrella_stuck: "Парасолька чекає на етапи: відкритих {n}, на {stuck} rig здався (перший: {first}).", tr_queued: "У черзі: кімнати ще немає.",
+    tr_umbrella: "Парасолька: сама не запускається, зіллється, коли злиті всі етапи. Чекає на етапи {stages}, відкритих: {n}.",
+    tr_umbrella_stuck: "Парасолька чекає на етапи {stages}: відкритих {n}, на {stuck} rig здався (перший: {first}).", tr_queued: "У черзі: кімнати ще немає.",
+    tr_own_repo: "Це репозиторій самого rig: кімнату тут запускаєш ти (кнопка «запустити» на задачі). Сам rig її не відкриє.",
+    tr_project_paused: "Проєкт на паузі, доки його не відновлять: rig не відкриває тут кімнат. Відновити можна на сторінці проєктів. {why}",
+    tr_project_held: "Проєкт зупинено на час: rig не відкриває тут кімнат, поки пауза не мине або її не зніме той, хто її поставив. {why}",
+    tr_taken: "Задачу взяла людина або агент вручну, rig її не чіпає: {why}",
+    i_tried: "що пробували · кімнат: {n}", i_tried_rev: "рев'ю: {v}{r}", i_triedMore: "ще {n}",
     tr_merge_ok: "Умови злиття виконані, автозлиття ввімкнене: rig зіллє сам.",
     a_text: "надіслати", a_allow: "дозволити", a_refuse: "відмовити", a_merge: "злити", a_park: "відкласти",
     a_reviewer: "незалежний рев'юер", a_fix: "повернути на виправлення", a_overrule: "злити попри рев'ю",
@@ -61,7 +66,7 @@ addDict({
     a_done: "готово ({n})",
     c_title: "{a}?", c_merge: "Злити гілку {task} у основну?", c_overrule: "Злити {task}, хоча рев'ю просило правки? Це буде записано як «попри рев'ю».",
     c_scratch: "Почати {task} з чистої бази? Попередню гілку кімната не продовжить.", c_close: "Закрити {task}? Файл піде в done/ з приміткою «закрито вручну».",
-    c_clear: "Скинути позначку room-outcome-audit на {task} і дозволити машині спробувати ще раз?",
+    c_clear: "Зняти паузу з {task}? У файл задачі буде дописано cleared_on із сьогоднішньою датою, і rig спробує ще раз.",
     c_split: "Попросити lead розбити {task} ще раз? Модель думає кілька хвилин; позначку «розбиття людиною» буде знято.",
     c_whole: "Запустити {task} цілою? Позначку «розбиття людиною» буде знято з файлу, і почнеться кімната.",
   },
@@ -112,8 +117,13 @@ addDict({
     r_room_error: "The room ended in an error and the rig does not retry it. Continue, restart from a clean base or close - your call.", r_room_stuck: "The room is stuck.",
     tr_merged: "The task is merged.", tr_paused: "The task is paused.", tr_fix_round: "The room is working on the review's changes, round {rounds}.", tr_room: "A room is working on the task.",
     tr_review_running: "Review is running.", tr_depends_on: "Waits for {on}.", tr_carried: "Stage 0 is approved: it is not merged alone, it is carried to the last stage.", tr_carried_by: "Stage 0 is approved: it is not merged alone, it lands with stage {stage}.", tr_blocked_on: "Waits: the task file says it is blocked.",
-    tr_umbrella: "Umbrella: it is never run itself and merges when every stage is merged. Open stages: {n}.",
-    tr_umbrella_stuck: "The umbrella waits for its stages: {n} open, the rig gave up on {stuck} (first: {first}).", tr_queued: "Queued: no room yet.",
+    tr_umbrella: "Umbrella: it is never run itself and merges when every stage is merged. It waits for stages {stages}, open: {n}.",
+    tr_umbrella_stuck: "The umbrella waits for stages {stages}: {n} open, the rig gave up on {stuck} (first: {first}).", tr_queued: "Queued: no room yet.",
+    tr_own_repo: "This is the rig's own repository: you start a room here yourself (the \"run\" button on the task). The rig never opens one.",
+    tr_project_paused: "The project is paused until it is resumed: the rig opens no rooms here. Resume it on the projects page. {why}",
+    tr_project_held: "The project is stopped for a while: the rig opens no rooms here until the pause ends or whoever set it lifts it. {why}",
+    tr_taken: "A person or an agent took the task by hand, the rig leaves it alone: {why}",
+    i_tried: "what was tried · rooms: {n}", i_tried_rev: "review: {v}{r}", i_triedMore: "{n} more",
     tr_merge_ok: "The merge conditions are met and auto-merge is on: the rig merges it itself.",
     a_text: "send", a_allow: "allow", a_refuse: "refuse", a_merge: "merge", a_park: "park",
     a_reviewer: "independent reviewer", a_fix: "send back to fix", a_overrule: "merge despite review",
@@ -123,7 +133,7 @@ addDict({
     a_done: "done ({n})",
     c_title: "{a}?", c_merge: "Merge the {task} branch into main?", c_overrule: "Merge {task} although review asked for changes? It is recorded as \"despite review\".",
     c_scratch: "Start {task} again from a clean base? The room will not continue the old branch.", c_close: "Close {task}? The file moves to done/ with the note \"closed by hand\".",
-    c_clear: "Clear room-outcome-audit's mark on {task} and let the machine try again?",
+    c_clear: "Lift the park on {task}? cleared_on with today's date is written into the task file and the rig tries again.",
     c_split: "Ask the lead to split {task} again? The model thinks for a few minutes; the \"split by a person\" mark is removed.",
     c_whole: "Run {task} whole? The \"split by a person\" mark is removed from the file and a room starts.",
   },
@@ -141,8 +151,9 @@ const Cards = (() => {
     if(c.ended){
       const e = c.ended.vars || {};
       const tail = c.ended.code !== "error" ? "" : e.fault === "rig" ? "_rig" : e.kind === "other" ? "_other" : "";     // "ended in an error: the room ended in an error" says nothing twice
-      return t("e_" + c.ended.code + tail,
-        {err: esc(t("err_" + e.kind)), mark: esc(e.mark), room: esc(e.room), rounds: esc(e.rounds)});
+      const ended = t("e_" + c.ended.code + tail, {err: esc(t("err_" + e.kind)), mark: esc(e.mark), room: esc(e.room), rounds: esc(e.rounds)});
+      // a park says why the rig stopped and what lifts it; how the last room ended is a fact beside it, not instead of it
+      return c.reason && c.reason.code === "owner_park" ? ended + "<br>" + reasonWords(c.reason) : ended;
     }
     return reasonWords(c.reason);
   }
@@ -198,12 +209,23 @@ const Cards = (() => {
       actionsHtml(c.actions, x => t("a_" + x.key)) + "</div>";
   }
 
+  // What was tried on a task the rig gave up on (`c.tried`, rigcore.panel.inbox): its rooms, newest first, how each ended. The way on is the buttons below it.
+  function triedHtml(c){
+    const tr = c.tried;
+    if(!tr || !tr.rooms) return "";
+    const rows = (tr.list || []).map(r => "<li><a href='/task?cid=" + encodeURIComponent(r.room || r.cid) + "'>" + esc(r.cid) + "</a> " +
+      esc([r.status, r.outcome].filter(Boolean).join(" · ") + (r.verdict ? " · " + t("i_tried_rev", {v: r.verdict, r: r.rounds ? " ×" + r.rounds : ""}) : "")) +
+      (r.note ? "<div class=sub>" + foreign(r.note) + "</div>" : "") + "</li>").join("");
+    return "<details class=tried><summary>" + esc(t("i_tried", {n: tr.rooms})) + "</summary><div class=why><ul>" + rows + "</ul>" +
+      (tr.rooms > (tr.list || []).length ? esc(t("i_triedMore", {n: tr.rooms - tr.list.length})) : "") + "</div></details>";
+  }
+
   function bodyHtml(c, href, own){
     if(c.kind === "ask") return optionsHtml(c, href);
     const text = reasonText(c);
     const body = (c.kind === "confirm" && c.pending ? "<div class=q><code>" + esc(c.pending) + "</code></div>" : "") +
       (text ? "<div class=rs>" + text + "</div>" : "") + (c.kind !== "confirm" ? taskSays(c.reason) : "") +
-      (c.kind !== "confirm" ? says(c) : "") + failHtml(c.error);
+      (c.kind !== "confirm" ? says(c) : "") + (c.kind === "gaveup" ? triedHtml(c) : "") + failHtml(c.error);
     const reason = c.kind === "confirm"
       ? "<input type=text data-reason placeholder='" + esc(t("i_reasonPh")) + "' aria-label='" + esc(t("i_reasonPh")) + "'>" : "";
     const acts = actionsHtml(c.actions.filter(x => !own || DECISIONS.indexOf(x.key) < 0), x => t("a_" + x.key));

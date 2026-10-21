@@ -420,7 +420,7 @@ html[data-theme="light"]{
 .pcard .q{font-size:15px;font-weight:600;margin:8px 0 2px;overflow-wrap:anywhere}
 .pcard .why{font-size:12.5px;color:var(--dim);margin:4px 0 0;overflow-wrap:anywhere}
 /* the room's own words, folded under the card's message */
-.pcard details.says>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:13px;color:var(--dim)}
+.pcard details.says>summary,.pcard details.tried>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:13px;color:var(--dim)}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;position:relative;z-index:1}
 .acts input[type=text],.pcard textarea{flex:1 1 200px;min-width:0;background:var(--bg);color:var(--ink);
   border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px}

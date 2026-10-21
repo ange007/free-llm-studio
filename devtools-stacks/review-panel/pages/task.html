@@ -96,7 +96,7 @@ addDict({
     k_err_no_task: "Кімната {room} не належить жодній задачі (це службова кімната rig), а задачу, яку вона рев'ювала, не знайдено.",
     k_err_bad_ref: "Це не схоже на номер кімнати.", k_err_no_ref: "У посиланні не сказано, яка це задача й з якого проєкту.",
     k_openRoom: "відкрити canvas", k_fromReviewer: "відкрито з рев'ю-кімнати {c}",
-    k_next_you: "Далі: ти.", k_next_rig: "Далі: rig.", k_next_nobody: "Далі: ніхто, задача зроблена.",
+    k_next_you: "Далі: ти.", k_next_rig: "Далі: rig.", k_next_nobody: "Далі: ніхто, задача зроблена.", k_next_idle: "Далі: ти, коли захочеш: rig тут нічого не відкриє.",
     k_why: "Чому {id} ще не злито", k_whyMerged: "{id} злито", k_whySmall: "умови злиття",
     k_chk_green: "зелена на цій голові", k_chk_red: "червона", k_chk_unmeasured: "не виміряна", k_chk_not_run: "ще не запускалась",
     k_review: "рев'ю", k_run: "прогін", k_check: "перевірка", k_hygiene: "гігієна", k_validate: "validate", k_gate: "ворота", k_automerge: "автозлиття",
@@ -140,7 +140,7 @@ addDict({
     k_err_no_task: "Room {room} belongs to no task (it is a service room of the rig), and the task it reviewed was not found.",
     k_err_bad_ref: "That does not look like a room id.", k_err_no_ref: "The link does not say which task, in which project.",
     k_openRoom: "open the canvas", k_fromReviewer: "opened from review room {c}",
-    k_next_you: "Next: you.", k_next_rig: "Next: the rig.", k_next_nobody: "Next: nobody, the task is done.",
+    k_next_you: "Next: you.", k_next_rig: "Next: the rig.", k_next_nobody: "Next: nobody, the task is done.", k_next_idle: "Next: you, when you want to: the rig opens nothing here.",
     k_why: "Why {id} is not merged yet", k_whyMerged: "{id} is merged", k_whySmall: "merge conditions",
     k_chk_green: "green on this head", k_chk_red: "red", k_chk_unmeasured: "not measured", k_chk_not_run: "not run yet",
     k_review: "review", k_run: "run", k_check: "check", k_hygiene: "hygiene", k_validate: "validate", k_gate: "gate", k_automerge: "auto-merge",
@@ -231,7 +231,7 @@ function nextStep(P){
     return;
   }
   const text = Cards.reasonWords(P.reason);
-  const who = P.next_actor === "owner" ? "k_next_you" : P.next_actor === "nobody" ? "k_next_nobody" : "k_next_rig";
+  const who = P.next_actor === "owner" ? "k_next_you" : P.next_actor === "nobody" ? (P.open ? "k_next_idle" : "k_next_nobody") : "k_next_rig";
   holder.innerHTML = "<div class='callout' style='--c:var(--st-" + esc(P.state) + ")'>" + stateChip(P.state, "", t("st_" + P.state)) + "<span class=big>" + esc(t(who)) + "</span><span>" + text + "</span></div>";
 }
 

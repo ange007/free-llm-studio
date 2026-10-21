@@ -14,7 +14,9 @@
 main.redo{max-width:980px}
 .cards{display:grid;gap:10px}
 #more{margin-top:10px}
-#g-rig .prow{display:flex;gap:10px;align-items:center;min-height:36px;overflow-wrap:anywhere}
+#g-rig .prow,#g-stopped .prow{display:flex;gap:10px;align-items:center;min-height:36px;overflow-wrap:anywhere}
+#g-rig .prow.kid,#g-stopped .prow.kid{margin-left:22px}
+#g-stopped .sec-h{margin:12px 0 4px}
 </style>
 <body>
 <nav class=topbar id=topbar></nav>
@@ -33,6 +35,7 @@ main.redo{max-width:980px}
     <details class=fold id=more hidden><summary id=more-h></summary><div class=cards id=g-gaveup-more></div></details></section>
   <p class=sub id=empty hidden></p>
   <details class=fold id=rig hidden><summary id=rig-h></summary><div id=g-rig></div></details>
+  <details class=fold id=stopped hidden><summary id=stopped-h></summary><div id=g-stopped></div></details>
   <details class=fold id=info hidden><summary id=info-h></summary><div class=cards id=g-info></div></details>
 </main>
 
@@ -47,6 +50,7 @@ addDict({
     i_hint_3: "скинути позначку: rig знімає свою відмітку «порожній прогін» і сам пробує ще раз.",
     i_hint_4: "розбити: lead ділить задачу на етапи.", i_hint_5: "закрити: задача йде в done з приміткою «закрито вручну».",
     i_more: "ще {n}", i_rig: "У роботі rig · {n}, тут нічого не треба",
+    i_stopped: "Rig тут нічого не робить · {n}: проєкт на паузі, rig-репозиторій або задачу взяли вручну",
     i_info: "Припущення scout і закриті питання · {n}, тут нічого не треба",
   },
   en: {
@@ -58,6 +62,7 @@ addDict({
     i_hint_3: "clear the mark: the rig removes its \"empty run\" mark and tries again by itself.",
     i_hint_4: "split: the lead divides the task into stages.", i_hint_5: "close: the task goes to done with the note \"closed by hand\".",
     i_more: "{n} more", i_rig: "The rig is working on · {n}, nothing to do here",
+    i_stopped: "The rig does nothing here · {n}: a paused project, the rig's own repository, or a task taken by hand",
     i_info: "Scout's assumptions and closed questions · {n}, nothing to do here",
   },
 });
@@ -92,6 +97,26 @@ function drawFilters(){
   });
 }
 
+// The tasks the rig acts on, or does not, one line each. A stage stands under its umbrella (`parent`), and a line that waits says what for
+// (the umbrella says which stages: "s1, s2"): the umbrella is not a piece of work of its own.
+function lines(rows){
+  const key = (project, task) => project + "/" + task, ids = new Set(rows.map(r => key(r.project, r.task))), kids = {};
+  const nested = r => r.parent && ids.has(key(r.project, r.parent));
+  rows.forEach(r => { if(nested(r)) (kids[key(r.project, r.parent)] = kids[key(r.project, r.parent)] || []).push(r); });
+  const line = (r, kid) => "<div class='prow" + (kid ? " kid" : "") + "'>" + stateChip(r.state, "", t("st_" + r.state)) + "<span>" + esc(r.project) + " / <a href='" +
+    Cards.href(r) + "'>" + esc(r.task) + "</a>" + (r.state === "waiting" || (r.state === "paused" && r.reason.code !== r.stop) ? "<div class=sub>" + Cards.reasonWords(r.reason) + "</div>" : "") + "</span></div>";
+  return rows.filter(r => !nested(r)).map(r => line(r, false) + (kids[key(r.project, r.task)] || []).map(k => line(k, true)).join("")).join("");
+}
+// What the rig does not act on, by project and why (`stop`: the rig's own repository, a paused project, a task taken by hand): the reason once, over its tasks.
+function stoppedHtml(rows){
+  const groups = {};
+  rows.forEach(r => { (groups[r.project + "\n" + r.stop] = groups[r.project + "\n" + r.stop] || []).push(r); });
+  return Object.keys(groups).sort().map(k => {
+    const group = groups[k], first = group.find(r => r.reason.code === r.stop) || {reason: {code: group[0].stop, vars: {}}};
+    return "<div class=sec-h><b>" + esc(group[0].project) + "</b> · " + group.length + "<div class=sub>" + Cards.reasonWords(first.reason) + "</div></div>" + lines(group);
+  }).join("");
+}
+
 const draw = () => keepFolds(drawAll);   // panel.js: a redraw must not close what was opened
 function drawAll(){
   const d = INBOX.data;
@@ -115,10 +140,13 @@ function drawAll(){
   $("hint-b").innerHTML = [1, 2, 3, 4, 5].map(i => esc(t("i_hint_" + i))).join("<br>");
   $("more").hidden = !folded.size;
   $("more-h").textContent = t("i_more", {n: folded.size});
-  const rig = d.rig || [];
+  const rig = d.rig || [], stopped = d.stopped || [];
   $("rig").hidden = !rig.length;
   $("rig-h").textContent = t("i_rig", {n: rig.length});
-  $("g-rig").innerHTML = rig.map(r => "<div class=prow>" + stateChip(r.state, "", t("st_" + r.state)) + "<span>" + esc(r.project) + " / <a href='" + Cards.href(r) + "'>" + esc(r.task) + "</a></span></div>").join("");
+  $("g-rig").innerHTML = lines(rig);
+  $("stopped").hidden = !stopped.length;
+  $("stopped-h").textContent = t("i_stopped", {n: stopped.length});
+  $("g-stopped").innerHTML = stoppedHtml(stopped);
   $("empty").hidden = liveCards().length > 0;
   $("empty").textContent = t("i_empty");
   const info = d.info || [];
