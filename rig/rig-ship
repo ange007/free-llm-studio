@@ -193,7 +193,7 @@ TARGET_LISTS = {
             rig-host-memory rig-hv-pull rig-inventory
             rig-nfs-stall-proof rig-notify-unit-failed rig-rest-server.service rig-serial-log rig-serial-log@.service rig-storage-guard
             rig-storage-guard.service rig-storage-guard.timer rig-test-cap rig-update rig-update-status.service
-            rig-update-status.timer rig-vhost-nfs-guard rigguests.py""",
+            rig-update-status.timer rig-vhost-nfs-guard rig-watchdog-module.service rigguests.py""",
         "109": """ai baked-files bridge-apply canvas-agent-profiles canvas-lane-follow canvas-llm-profiles
             canvas-mcp-servers canvas-verify canvas-watch canvas-worker-profiles canvas-workspace-guard container-limits env-backup
             envfile.py rig-failed-units goal-watch-quiesce goal-watch-run infra_fault.py kit-export last-chance-key merge-crosscheck

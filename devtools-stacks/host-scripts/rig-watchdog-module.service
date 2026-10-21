@@ -1,0 +1,14 @@
+[Unit]
+Description=Load the hardware watchdog module the Proxmox kernel deny-lists (rig-host-32); PID 1 then holds the device
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=sysinit.target
+ConditionPathExists=/etc/modules-load.d/60-rig-watchdog.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c "grep -v -e ^# -e ^$ /etc/modules-load.d/60-rig-watchdog.conf | xargs -r -n1 /sbin/modprobe"
+
+[Install]
+WantedBy=sysinit.target
