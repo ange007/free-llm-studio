@@ -9,6 +9,8 @@ import json
 import os
 import time
 
+import pytest
+
 import conftest  # noqa: F401
 import carried_registry_fixture as carried
 from rigcore.panel import allowance as al
@@ -33,6 +35,8 @@ def _write(path, data):
 
 
 def _answer(tmp_path, quota=QUOTA, state=STATE, usage=USAGE, registry=REGISTRY, replan=None):
+    if not os.path.abspath(pn.__file__).startswith(os.path.join(conftest.REPO_ROOT, "devtools-stacks")):
+        pytest.skip("rigcore.panel.now is the HOST's installed copy in this worker (an earlier module put it first on sys.path): this checkout's page is not what is run")
     mirror, state_dir = tmp_path / "mirror", tmp_path / "state"
     mirror.mkdir(exist_ok=True)
     state_dir.mkdir(exist_ok=True)
