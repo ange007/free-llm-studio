@@ -4,6 +4,7 @@ outcome class (`outcome_rank`) changes or would change there (`outcome_notes`: t
 
 import provider_map
 
+from modelplan import eligibility as _eligibility
 from modelplan import evidence as _evidence
 from modelplan import lane_rules as _lane_rules
 from modelplan import ordering as _ordering
@@ -81,5 +82,90 @@ def quality_order(name, picked, pol):
     return ordered + rest
 
 
+def model_key(item):
+    """What two rows share when they are one model: `scoring.id_stem` (the id without provider directory, `:free` tag, precision tag and a flagship's
+    size tail), so the same weights served by two providers are one; a moving alias, which names whatever the vendor points it at, is its own id."""
+    whole, stem = _scoring.id_stem(item.get("id"))
+    return stem or whole or str(item.get("id") or "").lower()
 
-__all__ = ['outcome_notes', 'quality_order']
+
+def apart_models(lanes):
+    """`{model key: lane}` of the heads of `lanes`: the head this run planned for a lane (`LANE_SUMMARY`), else the head of its live chain (a lane the run has not planned yet, a run
+    of `--lanes X` plans no other lane: the lane it is kept apart from still has a head)."""
+    out = {}
+    for lane in lanes:
+        head = (_state.LANE_SUMMARY.get(lane) or {}).get("head")
+        if head is None:
+            live = _ordering.live_members(lane)
+            head = {"id": live[0][0]} if live else None          # a route: its last path part is the id
+        if head is not None:
+            out.setdefault(model_key(head), lane)
+    return out
+
+
+def keep_apart(name, tier, picked, pol, pool=None, heads_taken=None):
+    """Role `apart_from`: the model that heads a lane this one is kept apart from does not head it, and stands behind the other models of its rating band in
+    its first links, where such a model can lead (one model should not carry every lane on top of its own work). The band is the planner's own notion of
+    "rated the same" (`head_order`: the best class, within `TIE_WINDOW` points of the best rating, nothing that is blocked from leading); the model that
+    replaces the head is the best of the band that meets the role's measured requirements (`head_gaps`) and carries at most `APART_PENALTY_SLACK`
+    more lead penalty than the head it replaces (policy `apart_penalty_slack`) - a model outside the band, or less fit to lead than that, never takes
+    the head to buy a different one. Nothing leaves the chain: the model moves behind. `pool`: the lane's whole candidate list (`chain_for`'s output,
+    which a mid-chain cut may have thinned). A head that changes provider moves its count (`HEAD_COUNT`, `heads_taken`). The order the lanes are planned in is the
+    demand order and stays (a lane planned earlier is booked first; moving one moves every lane between): a lane the run has not planned yet is read from the
+    live config (`apart_models`), so its head of the previous run stands for it until it is planned."""
+    apart = tuple(_scoring.role(name, pol)["apart_from"])
+    if not apart or pol is None or not picked or not _scoring.is_loop(name, pol):
+        return picked
+    taken = apart_models([lane for lane in apart if lane != name])
+    if not taken:
+        return picked
+    cut = next((i for i, m in enumerate(picked) if provider_map.is_local(m.get("provider"))), len(picked))
+    movable = [m for m in picked[:cut] if not _evidence.big_unusable(m)]
+    more = [r for r in (pool or []) if not any(r is p for p in picked) and not provider_map.is_local(r.get("provider"))
+            and not _evidence.big_unusable(r) and not _eligibility.unfit_reason(r, pol)[0]]
+    band = _ordering.head_order(name, movable + more, pol)
+    same, other = [r for r in band if model_key(r) in taken], [r for r in band if model_key(r) not in taken]
+    tier = tier or _lane_rules.lane_tier(name, pol)
+    head, out = picked[0], list(picked)
+
+    def said(what):                        # the head's rating and what keeps it apart, in the report, on every run
+        print("   %s: %s (rated %s) %s" % (name, str(head.get("id"))[:40], _rated_text(head, name, tier), what))
+    if not same or not other:
+        if model_key(head) in taken:
+            said("heads %s as well and no other model of its rating band may lead here - left alone" % taken[model_key(head)])
+        else:
+            said("leads, and is not the model that heads %s" % ", ".join(sorted(set(taken.values()))))
+        return picked
+    if model_key(head) not in taken:
+        said("leads, and is not the model that heads %s" % ", ".join(sorted(set(taken.values()))))
+    else:
+        bar = _ordering.lead_penalty(head, name, pol) + int(_evidence._policy_number(pol, "apart_penalty_slack", _settings.APART_PENALTY_SLACK))
+        new = next((r for r in other if not _ordering.head_gaps(r, name, tier, pol) and _ordering.lead_penalty(r, name, pol) <= bar), None)
+        if new is None:
+            said("heads %s as well and no other model of its rating band may lead here - left alone" % taken[model_key(head)])
+            return picked
+        print("   %s: %s leads (rated %s) - %s heads %s (rated %s), and a lane kept apart from it does not take its model while another model rated as high can lead"
+              % (name, str(new.get("id"))[:40], _rated_text(new, name, tier), str(head.get("id"))[:40], taken[model_key(head)], _rated_text(head, name, tier)))
+        out = [new] + [r for r in picked if r is not new]
+        old_provider, new_provider = str(head.get("provider") or ""), str(new.get("provider") or "")
+        if old_provider != new_provider:
+            _state.HEAD_COUNT[old_provider] = max(0, _state.HEAD_COUNT.get(old_provider, 0) - 1)
+            _state.HEAD_COUNT[new_provider] = _state.HEAD_COUNT.get(new_provider, 0) + 1
+            if heads_taken is not None:
+                if not _state.HEAD_COUNT[old_provider]:
+                    heads_taken.discard(old_provider)
+                heads_taken.add(new_provider)
+    peers, mine = {id(r) for r in other}, {id(r) for r in same}
+    rest = out[1:]
+    last = max((i for i, r in enumerate(rest) if id(r) in peers), default=-1)
+    ahead = [r for r in rest[:last] if id(r) in mine]            # the model of the other lane's head, in front of a peer of its band
+    if ahead:
+        keep = [r for r in rest if not any(r is a for a in ahead)]
+        at = max(i for i, r in enumerate(keep) if id(r) in peers) + 1
+        rest = keep[:at] + ahead + keep[at:]
+        print("   %s: %s stand(s) behind the other models of the rating band (the model heads %s)"
+              % (name, ", ".join(str(r.get("id"))[:30] for r in ahead), taken[model_key(ahead[0])]))
+    return out[:1] + rest
+
+
+__all__ = ['apart_models', 'keep_apart', 'model_key', 'outcome_notes', 'quality_order']

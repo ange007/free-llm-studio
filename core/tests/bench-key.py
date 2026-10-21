@@ -9,8 +9,8 @@ called, no store of a host is read.
 
 Claims:
 
-  1. `provider_map.store_basket_of_params` names the provider by the deployment's `api_base`; a generic prefix with an endpoint the registry does not
-     list names nobody; with no endpoint at all the registry's own answer for a bare route stands; a prefix that names one provider is unchanged
+  1. `provider_map.store_basket_of_params` names the provider by the deployment's `api_base` (`identity.of_params`); a generic prefix with an endpoint the registry does not
+     list, or with no endpoint at all, names nobody; a prefix that names one provider is unchanged
   2. `tool_probe.deployment_params` reads the model and the endpoint of each deployment, and `deployments` still reads what it always did
   3. the keys of `store_key_of_params` / `store_key_served` / `deployment_for` / `litellm_model_for` follow the endpoint, `store_key_served` narrows to the
      lane asked and gives no key for a string two providers carry, and `proxy_address` names a group of the deployment's own provider
@@ -74,7 +74,7 @@ check("an endpoint with a trailing slash or a request path is the same endpoint"
       named("openai/x", HETZNER + "/") == "hetzner" and named("openai/x", HETZNER + "/chat/completions") == "hetzner")
 check("a shared prefix at an endpoint the registry does not list names nobody (not the owner of the bare prefix)",
       named("openai/x", "https://api.unlisted.example/v1") is None)
-check("with no endpoint at all the registry's answer for a bare route stands (the entry that owns it)", named("openai/x") == "opencode-go")
+check("with no endpoint at all a bare route names nobody (the registry has no owner of it)", named("openai/x") is None)
 check("a prefix that names one provider is that provider's, with or without an endpoint",
       (named("nvidia_nim/nvidia/x"), named("gemini/g"), named("openrouter/o:free")) == ("nim", "google", "openrouter")
       and named("nvidia_nim/nvidia/x", "https://integrate.api.nvidia.com/v1") == "nim", str((named("nvidia_nim/nvidia/x"), named("gemini/g"))))
@@ -183,8 +183,8 @@ check("a Hetzner deployment's key is hetzner|Qwen3.8-27B, and a model with a sla
       key({"model": "openai/Qwen3.8-27B", "api_base": HETZNER}) == "hetzner|Qwen3.8-27B"
       and key({"model": "openai/Qwen/Qwen3.8-27B", "api_base": HETZNER}) == "hetzner|Qwen/Qwen3.8-27B")
 check("the same string at OpenCode Go's endpoint is opencode-go's", key({"model": "openai/Qwen3.8-27B", "api_base": OPENCODE}) == "opencode-go|Qwen3.8-27B")
-check("`store_key_of` with an endpoint is the same answer; with none it is the registry's bare owner, as before",
-      tool_probe.store_key_of("openai/x", HETZNER) == "hetzner|x" and tool_probe.store_key_of("openai/x") == "opencode-go|x"
+check("`store_key_of` with an endpoint is the same answer; with none a bare route has no key (no owner of it)",
+      tool_probe.store_key_of("openai/x", HETZNER) == "hetzner|x" and tool_probe.store_key_of("openai/x") is None
       and tool_probe.store_key_of("nvidia_nim/nvidia/m") == "nim|nvidia/m" and tool_probe.store_key_of("nvidia_nim") is None)
 served = lambda model, lane=None: tool_probe.store_key_served(model, lane=lane, path=CONFIG_PATH)      # noqa: E731
 check("the string a response names is read against the config: openai/Qwen3.8-27B was served by Hetzner",

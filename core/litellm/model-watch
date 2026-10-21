@@ -207,7 +207,10 @@ def save_verdicts(verdicts, conf):
         model = conf.get(alias) or ""
         provider = model.split("/", 1)[0] if "/" in model else ""
         bare = model.split("/", 1)[-1] if "/" in model else model
-        basket = provider_map.store_basket_of(provider) or provider      # the probe store's name for it
+        # Filed by the route's prefix word, as it always was: `openai` stays `openai`. Filing by the provider the deployment's endpoint proves (`store_basket_of_params`) is C10's
+        # change - the planner's `stored_probe` would start reading these rows for every generic route - and goes with its reader, not before.
+        entry = provider_map.entry_of(provider)
+        basket = (str(entry.get("store_basket") or entry.get("allowance") or entry["id"]) if entry else None) or provider      # the probe store's name for it
         if not bare:
             continue
         changes["%s|%s" % (basket, bare)] = dict(verdict, ts=now, when=stamp, via="model-watch")

@@ -335,11 +335,16 @@ def allowances(rules):
         return None, None
 
     def service_of(row):
-        # Endpoint first: it names the service. The SDK name is the fallback, and an endpoint nobody
-        # has mapped keeps its SDK name rather than being folded into another service's account -
-        # an unknown row is honest, a misattributed one is not.
-        return (provider_map.basket_of(row.get("api_base")) or provider_map.basket_of(row["provider"], bare=True)
-                or row["provider"])
+        # Endpoint first: it names the service. The SDK name is the fallback, and an endpoint nobody has mapped keeps its SDK name rather than being
+        # folded into another service's account - an unknown row is honest, a misattributed one is not.
+        # Until C6 (`identity.of_spend` with the router's deployments: a failed call logs `model_id`, which joins to its endpoint) this reader keeps its
+        # old answer for a row whose provider field is the generic `openai` and whose endpoint is unknown: the owner of the bare prefix, so the
+        # subscription's usage row is not emptied into an `openai` pseudo-row that `laneread`'s paid / purse checks do not look at.
+        found = provider_map.basket_of(row.get("api_base")) or provider_map.basket_of(row["provider"])
+        if not found and str(row["provider"]).split("/", 1)[0] == provider_map.GENERIC_PREFIX:
+            owner = provider_map.load().registry.owner
+            found = owner.allowance if owner is not None else None
+        return found or row["provider"]
 
     # "Today" is each service's own day (`day_window`: its registry `adapter.day_zone`, UTC by default), not the UTC day: a provider
     # that renews its allowance at Pacific midnight read 34 calls against a limit of 20 (170%) when its day held 21 of them.

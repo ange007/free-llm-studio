@@ -244,6 +244,7 @@ def weighted_score(item, want, tier, tier_name=""):
     once, which is a different claim than «we have not measured it».
     """
     weights = dict(_settings.DEFAULT_WEIGHTS.get(want) or _settings.DEFAULT_WEIGHTS["quality"])
+    weights.update(role(tier_name)["weights"] or {})        # a role that ranks by one rating alone (`lane_roles.RATING_ONLY`); the policy's tier says it last
     weights.update((tier or {}).get("weights") or {})
     if role(tier_name)["few_calls"]:
         weights["capacity"] = 0

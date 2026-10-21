@@ -26,7 +26,13 @@ import json
 import re
 from urllib.parse import urlsplit
 
-import rating_match
+
+def _rating_match():
+    """`rating_match` (the model-name functions), loaded when a model name is asked about: it reads stores at import, and the provider functions
+    here are imported by hosts that carry this file and no store (the panel host, the dispatcher)."""
+    import rating_match
+    return rating_match
+
 
 SURE = frozenset(("endpoint", "env_template", "prefix", "named", "config"))
 FREE, INCLUDED, PRICED, UNKNOWN = "free", "included", "priced", "unknown"
@@ -55,7 +61,7 @@ class Key(collections.namedtuple("Key", ("product", "line", "family"))):
 
     def flat(self):
         """The family with nothing but letters and digits: for matching an index key, never an identity (`x-2.5` and `x-25` are alike here)."""
-        return rating_match.flat(self.family)
+        return _rating_match().flat(self.family)
 
 
 def _word(value):
@@ -105,7 +111,7 @@ class Registry(object):
                     self.by_name.setdefault(name, entry)
         self.by_word = {w: next(e for e in self.entries if w in e.words) for w in carriers if w not in self.generic}
         self.owner = next((e for e in self.entries if e.get("host_owner") or e.get("owns_bare_prefix")), None)
-        self._bases, self._hosts, self._templates = {}, {}, []
+        self._bases, self._hosts, self._templates, self._seen = {}, {}, [], {}
         for entry in self.entries:
             base = str(entry.get("api_base") or "").strip()
             if base.startswith("os.environ/"):
@@ -187,8 +193,17 @@ class Registry(object):
 
     def endpoint(self, url):
         """The `Who` an endpoint address names: the exact base, a base it lies under (on a path boundary), an `env_derived` template, a
-        host only one entry has, else the `host_owner` of a shared host with every entry of the host as candidates."""
+        host only one entry has, else the `host_owner` of a shared host with every entry of the host as candidates. Remembered per address
+        (a planner run asks 10^5 times; the registry does not change under a `Registry`)."""
         text = str(url or "").strip()
+        found = self._seen.get(text)
+        if found is None:
+            if len(self._seen) > 4096:
+                self._seen.clear()
+            found = self._seen[text] = self._resolve(text)
+        return found
+
+    def _resolve(self, text):
         if not text:
             return NONE
         if text.startswith("os.environ/"):
@@ -321,6 +336,7 @@ def model_key(upstream_id, who=None, reg=None):
     product = _route_stripped(who, upstream_id).lower()
     name, colon, tag = product.rpartition(":")
     name, tag = (name, colon + tag) if colon else (product, "")      # the tier tag stays on the line, the snapshot before it goes
+    rating_match = _rating_match()
     family = rating_match.canon(product)
     reg = reg or (who.entry.registry if who is not None and who.entry is not None else None)
     cut = reg.tail.search(family) if reg is not None and reg.tail is not None else None
@@ -448,6 +464,7 @@ def merge_registry(shipped, local):
 
 
 def registry_hash(data):
-    """The sha256 of the registry's canonical JSON (sorted keys, no spaces), without a `_hash` key: what two hosts compare."""
-    body = {k: v for k, v in (data or {}).items() if k != "_hash"}
+    """The sha256 of the registry's canonical JSON (sorted keys, no spaces), without its `_hash` and `_written` keys (the stamp of when a copy was
+    published says nothing about what it holds): what two hosts compare."""
+    body = {k: v for k, v in (data or {}).items() if k not in ("_hash", "_written")}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()

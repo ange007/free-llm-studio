@@ -235,7 +235,7 @@ def _pair(entry):
 def violations(cfg, pol, entry_names, registry=None):
     """`[(model_name, model)]` for every deployment of a marked provider that sits in a lane other than
     `last-chance`. `entry_names(params)` maps a deployment's `litellm_params` to the names it can be filed
-    under (model-plan's `baskets_of_entry`)."""
+    under (`provider_map.names_of_params`)."""
     return [_pair(e) for e in _offenders(cfg, pol, entry_names, registry)]
 
 

@@ -243,6 +243,9 @@ mkdir -p "$ETC"
 # `model-bootstrap` wires the ones a first config needs into `litellm_settings.callbacks` below.
 lay_files
 lay_planner
+# The merged registry (the shipped one plus this host's overlay, with its hash) is the one copy a reader that cannot see the overlay is given:
+# written once the files are laid, kept current by provider-apply and litellm-reload. Never fatal: a missing copy is said by its reader.
+FREE_LLM_LIB="$PREFIX/lib/free-llm" python3 "$ETC/provider_map.py" --publish 2>&1 | sed 's/^/   /' || true
 [ -f "$ETC/providers.yaml" ] || die "no policy to start from: expected policy/providers.example.yaml in the tree"
 
 step "the schedule"

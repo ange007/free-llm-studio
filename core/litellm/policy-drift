@@ -89,7 +89,7 @@ def main():
         name = str(item.get("model_name") or "")
         params = item.get("litellm_params") or {}
         model = str(params.get("model") or "")
-        basket = provider_map.deployment_basket(params)   # the endpoint first: twenty providers share `openai/`
+        basket = provider_map.deployment_basket(params, exact=True)   # the endpoint as written first (twenty providers share `openai/`); normalised in C6
 
         # `enabled` decides what may be planned at all, and this check never read it - so a provider
         # taken out from the panel stayed routed and nothing noticed until the next plan.

@@ -51,6 +51,15 @@ def gateway_family(field):
     return None
 
 
+def old_key_of(model):
+    """The key the retired rule filed a string under when no endpoint was looked at: a generic prefix (`openai/`) went to the entry that owns the
+    bare prefix, any other prefix to the provider it names. It is the rule this tool undoes: the registry's owner is read here, nowhere else now."""
+    registry = provider_map.load().registry
+    prefix, _, rest = str(model or "").partition("/")
+    entry = registry.owner if prefix in registry.generic else registry.by_prefix(prefix)
+    return "%s|%s" % (entry.store, rest) if entry is not None and rest else None
+
+
 def proven_moves(deployments):
     """`{old key: new key}` for every key the old rule filed a deployment under that its endpoint proves to be another provider's.
 
@@ -61,7 +70,7 @@ def proven_moves(deployments):
         new = tool_probe.store_key_of_params(params)
         if new:
             named.add(new)
-        old = tool_probe.store_key_of(params["model"])             # the old rule: the string, no endpoint
+        old = old_key_of(params["model"])                          # the old rule: the string, no endpoint
         if old and new and old != new:
             claimed.setdefault(old, set()).add(new)
     return {old: next(iter(news)) for old, news in claimed.items() if len(news) == 1 and old not in named}

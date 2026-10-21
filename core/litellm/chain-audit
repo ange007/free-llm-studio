@@ -50,7 +50,7 @@ def paid_fallback_offences():
 
     Asks `model-plan --dry-run` rather than reading `primary.split("/")[0]`. On this rig `openai/` names
     both the opencode.ai subscription (fifteen deployments) and the free llm7 account (two) — the prefix
-    cannot tell them apart, only `api_base` can, and `model-plan`'s `basket_of_entry()` already resolves it
+    cannot tell them apart, only `api_base` can, and `provider_map.deployment_basket` already resolves it
     against `providers-registry.json`. The gate also reads the whole chain — weighted head, then `-fb1`,
     `-fb2`, ... — not only the primary, so a paid deployment sitting behind a free head is still seen. This
     calls that gate instead of carrying a third copy of the judgement (model-usage-json grew one in
@@ -80,8 +80,6 @@ def main():
     fallback_only = set(lane_roles.lanes_where(policy, "paid", "tail"))      # the lanes where paid only falls back
     needs_tools = set(lane_roles.lanes_where(policy, "tools", True))
     denied = policy.get("deny") or {}
-    caps = policy.get("model_capacity") or {}
-    provider_caps = policy.get("capacity") or {}
     rate_head = policy.get("min_tool_rate")
     rate_tail = policy.get("min_tool_rate_tail")
 
@@ -104,14 +102,6 @@ def main():
             if isinstance(row, dict) and key.split("|")[-1].split("/")[-1] == short:
                 return row
         return {}
-
-    def cap_of(model):
-        short = model.split("/")[-1]
-        for pattern, value in caps.items():
-            if pattern in short:
-                return value
-        provider = model.split("/")[0]
-        return provider_caps.get(provider_map.store_basket_of(provider, bare=True) or provider, 0)
 
     problems, notes = list(problems_from_gate), []
     for tier in ("code", "plan", "review", "reasoning", "fast", "bulk"):

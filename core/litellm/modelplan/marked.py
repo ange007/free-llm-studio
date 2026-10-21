@@ -167,7 +167,7 @@ def last_chance_violations(cfg, pol):
     """`[(model_name, model)]` of marked-provider deployments outside the `last-chance` lane."""
     if last_chance() is None:
         return []
-    return last_chance().violations(cfg, pol, lambda params: _limits.baskets_of_entry(params, pol),
+    return last_chance().violations(cfg, pol, provider_map.names_of_params,
                                     last_chance_registry())
 
 

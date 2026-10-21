@@ -349,7 +349,7 @@ def group_aliases(path=CONFIG):
 def store_key_of_params(params):
     """`provider|model` for a deployment's `litellm_params` (`model`, `api_base`), or None when they name no provider the registry knows."""
     _prefix, _, model = str((params or {}).get("model") or "").partition("/")
-    provider = provider_map.store_basket_of_params(params, bare=True)
+    provider = provider_map.store_basket_of_params(params)
     if not provider or not model:
         return None
     return "%s|%s" % (provider, model)
@@ -357,8 +357,8 @@ def store_key_of_params(params):
 
 def store_key_of(litellm_model, api_base=None):
     """`provider|model` for a litellm model string and the endpoint it is served from, or None when we do not name that provider. With no
-    endpoint a generic prefix (`openai/`) goes to the registry's `owns_bare_prefix` entry, which is the registry's own answer for a route with no endpoint
-    - a caller that has a deployment gives its `api_base`, and one that has only a string uses `store_key_served`."""
+    endpoint a generic prefix (`openai/`) names nobody (the registry has no owner of a bare route). A caller that has a deployment gives its
+    `api_base`, and one that has only a string uses `store_key_served`."""
     return store_key_of_params({"model": litellm_model, "api_base": api_base})
 
 

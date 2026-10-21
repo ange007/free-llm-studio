@@ -1185,6 +1185,11 @@ def main():
     except Exception as error:                                    # noqa: BLE001
         say("the registry could not be read: %s" % str(error)[:120])
         return 1
+    if not args.dry_run and provider_map.is_live_registry(REGISTRY):      # the panel reads the merged copy: it follows the registry and the overlay (the live one only)
+        try:
+            provider_map.publish(REGISTRY)
+        except Exception as error:        # noqa: BLE001 - a stale copy is the panel's "not carried", never a refused request
+            say("the merged registry was not published: %s" % str(error)[:120])
 
     try:
         names = sorted(name for name in os.listdir(REQUESTS)

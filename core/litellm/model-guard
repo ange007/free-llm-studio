@@ -1022,7 +1022,7 @@ def record_lane_verdicts(rows):
 
 
 # The keys of guard.json that `model-plan` owns (docs/contract.md): this tool never writes them, it only carries what is on disk.
-PLANNER_KEYS = ("served", "degraded")
+PLANNER_KEYS = ("served", "degraded", "lane_floors")
 
 
 def write_state(state, rows, actions, paused_until, note, best, gateway_down=False):
@@ -1049,7 +1049,7 @@ def write_state(state, rows, actions, paused_until, note, best, gateway_down=Fal
         # than a multi-hour limit - always written, so a healthy pass clears a stale True back to False.
         "gateway_down": gateway_down,
     })
-    # `model-plan` writes `served` and `degraded` into this file under the store's lock, and `replan()` runs it in the middle of a pass: the state loaded at the
+    # `model-plan` writes `served`, `degraded` and `lane_floors` into this file under the store's lock, and `replan()` runs it in the middle of a pass: the state loaded at the
     # start of the pass holds the old ones. Re-read under the lock and keep those keys as they are on disk; everything else is this tool's.
     def put(current):
         current = current if isinstance(current, dict) else {}

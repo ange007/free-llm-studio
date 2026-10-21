@@ -726,6 +726,11 @@ def _serve(lane, picked):
     return _served.demote_non_serving_head(lane.name, picked, lane.pol)
 
 
+def _apart(lane, picked):
+    """After the hold and the served check, so neither undoes it: a lane kept apart from another lane's head (role `apart_from`) does not take that model."""
+    return _lane_order.keep_apart(lane.name, lane.tier, picked, lane.pol, pool=lane.full, heads_taken=lane.heads_taken)
+
+
 def _audition(lane, picked):
     """Last of all, so no reorder above can lift an audition: it is never the head."""
     name, tier, pol = lane.name, lane.tier, lane.pol
@@ -734,7 +739,7 @@ def _audition(lane, picked):
     return picked
 
 
-PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _serve, _audition)
+PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _serve, _apart, _audition)
 
 
 def _book(lane, picked, usage_now):

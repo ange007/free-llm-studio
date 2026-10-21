@@ -623,8 +623,8 @@ def dry_run(args):
         chain, _mirrors = lane_chain(cfg, lane)
         print("   %-10s %s" % (lane, " -> ".join(
             "%s%s" % (str(((e.get("litellm_params")) or {}).get("model") or "?"),
-                      "" if _limits.chain_rank(e, pol, paid) != 1 else " [PAID %s]" % _limits.basket_of_entry(
-                          e.get("litellm_params") or {}, pol))
+                      "" if _limits.chain_rank(e, pol, paid) != 1 else " [PAID %s]" % provider_map.deployment_basket(
+                          e.get("litellm_params") or {}))
             for e in chain) or "(no deployment)"))
     offences = _writer.paid_fallback_violations(cfg, pol)
     stray = _marked.last_chance_violations(cfg, pol)

@@ -9,8 +9,9 @@ known everywhere at once and nothing in code tests a provider's name.
 
 The registry is shipped data that an install replaces. A host's own providers (and its corrections to a shipped one) live in
 `providers-registry.local.json` beside it (`overlay_path`; `PROVIDER_REGISTRY_LOCAL` names another place): `read_registry` lays it
-over the shipped file by `id` (`merge_registry`), `load` and so every lookup below see the merged registry, and so does every tool
-that reads the registry file directly through `read_registry`. No install writes the overlay.
+over the shipped file by `id` (`identity.merge_registry`), `load` and so every lookup below see the merged registry, and so does every tool
+that reads the registry file directly through `read_registry`. No install writes the overlay. `publish` writes the merged registry with its hash
+to `providers-registry.merged.json`, the one file a reader that cannot see the overlay (the review panel) is given.
 
 Registry fields read (all optional but `id`):
   allowance      the basket the policy, the usage snapshot and the catalogue know it by (default: the id)
@@ -23,23 +24,32 @@ Registry fields read (all optional but `id`):
   api_base       its endpoint; the host is a key. `env_derived` values (a base built from an account id) count too
   hosts          more hosts that serve it, where `api_base` does not say (a native SDK has no base)
   access         `local` marks the local floor (see `is_local`)
-  owns_bare_prefix  the entry a generic-prefix route with no endpoint is filed under (the subscription lane)
+  host_owner     (also read as `owns_bare_prefix`) the entry a host that several entries share resolves to when the address names none of their plans
   store_basket   the name the bench and probe stores file a route under, where it is not the basket
   adapter        what a local runtime needs: `num_ctx`, `output_reserve`, `params`, `env_alias`; what an endpoint asks of every call: `session_header`
                  (the header that carries a conversation's session id) and `user_agent` (true: the rig's own; or the text)
 
-A prefix word (`openai`) shared by several entries names none of them: only a host can. A host two entries share
-names neither. A registry that cannot be read is a loud error (`RegistryError`) the first time a name is asked:
+A prefix word (`openai`) shared by several entries names none of them: only an endpoint can. A host two entries share
+names only its owner, and only when the address names none of their plans. A registry that cannot be read is a loud error (`RegistryError`) the first time a name is asked:
 a wrong basket spends the wrong allowance, so there is no silent fallback. Once read, the last good copy is kept if
 the file later becomes unreadable. Stdlib only: the gateway's callbacks and every tool import this one file.
 """
 import json
 import os
+import sys
 import time
 
 # The OpenAI-compatible SDK name: the prefix of every provider with no SDK of its own. It names no provider.
 GENERIC_PREFIX = "openai"
 HERE = os.path.dirname(os.path.abspath(__file__))
+# `identity.py` (merge, hash, endpoint matching) is a helper like the others: beside this module, else in the library directory ($FREE_LLM_LIB, the
+# checkout's lib/, the installed one) - the one beside the tool wins.
+for _lib in (HERE, os.path.join(HERE, "lib"), os.path.join(HERE, "..", "lib"), os.environ.get("FREE_LLM_LIB") or "", "/usr/local/lib/free-llm"):
+    if _lib and os.path.isfile(os.path.join(_lib, "identity.py")):
+        if os.path.abspath(_lib) not in map(os.path.abspath, sys.path):
+            sys.path.insert(0, _lib)
+        break
+import identity                                                    # noqa: E402  (one merge, one hash, one endpoint rule)
 
 
 class RegistryError(RuntimeError):
@@ -71,31 +81,6 @@ def overlay_path(registry=None):
     return os.path.join(os.path.dirname(registry or registry_path()), OVERLAY_NAME)
 
 
-def merge_registry(shipped, local):
-    """`shipped` with the host's `local` registry laid over it. Both are parsed registries (`{"providers": [...], ...}`).
-
-    Providers are matched by `id`: a local entry with an id the shipped registry has replaces those of its fields it names (the
-    other fields stay: a host that only corrects an `api_base` writes `{"id": ..., "api_base": ...}`); any other id is appended,
-    in the local file's order. Any other top-level key (`caps`) merges one level deep, the local value winning."""
-    out = dict(shipped or {})
-    for key, value in (local or {}).items():
-        if key == "providers":
-            continue
-        out[key] = {**out[key], **value} if isinstance(value, dict) and isinstance(out.get(key), dict) else value
-    rows = [dict(row) if isinstance(row, dict) else row for row in (shipped or {}).get("providers") or []]
-    index = {row["id"]: place for place, row in enumerate(rows) if isinstance(row, dict) and row.get("id")}
-    for entry in (local or {}).get("providers") or []:
-        if not isinstance(entry, dict) or not entry.get("id"):
-            continue
-        if entry["id"] in index:
-            rows[index[entry["id"]]] = {**rows[index[entry["id"]]], **entry}
-        else:
-            index[entry["id"]] = len(rows)
-            rows.append(dict(entry))
-    out["providers"] = rows
-    return out
-
-
 def read_registry(path=None):
     """The parsed registry at `path` (default: `registry_path()`) with the host's overlay laid over it - what every reader of the
     registry file takes instead of `json.load` of it, so the host's additions are seen by every tool alike. Raises what
@@ -114,7 +99,39 @@ def read_registry(path=None):
         raise ValueError("the host's registry overlay %s cannot be read: %s" % (local_path, error))
     if not isinstance(local, dict) or not isinstance(shipped, dict):
         raise ValueError("the host's registry overlay %s is not a registry (an object with `providers`)" % local_path)
-    return merge_registry(shipped, local)
+    return identity.merge_registry(shipped, local)
+
+
+def merged_path():
+    """Where `publish` writes the merged registry: the store `providers-registry-merged` of `gateway_store` (beside the gateway's config; `PROVIDER_REGISTRY_MERGED` moves it)."""
+    import gateway_store
+    return gateway_store.store_path("providers-registry-merged")
+
+
+def is_live_registry(registry=None):
+    """True when the registry (default: `registry_path()`) is the one this gateway runs on - the file sits in the directory of its config - and not a
+    checkout's or a test's: only the live one is published (`publish`)."""
+    import gateway_store
+    return os.path.dirname(os.path.abspath(registry or registry_path())) == os.path.dirname(os.path.abspath(gateway_store.CONFIG))
+
+
+REFRESH_SECONDS = 3600      # a copy whose content did not change is stamped again after this long: its age says the publisher is alive
+
+
+def publish(registry=None):
+    """Write the merged registry (shipped + the host's overlay) with its `_hash` (`identity.registry_hash`) and `_written` (when) to `merged_path()`,
+    through the store door, atomically: the one file a reader that cannot see the overlay (the review panel, carried by `litellm-usage-push`) reads. It is
+    written when the content changed or its stamp is older than `REFRESH_SECONDS`, so the panel can tell a registry nobody has published for a day from one
+    that did not change. True when the file was written. Raises what `read_registry` raises for a registry that cannot be read - a stale copy is no answer."""
+    import gateway_store
+    merged = read_registry(registry)
+    digest, now = identity.registry_hash(merged), time.time()
+
+    def mutate(old):
+        if isinstance(old, dict) and old.get("_hash") == digest and now - float(old.get("_written") or 0) < REFRESH_SECONDS:
+            return old
+        return dict(merged, _hash=digest, _written=int(now))
+    return bool(gateway_store.update_json("providers-registry-merged", mutate, default={}))
 
 
 def _stamp(path):
@@ -218,12 +235,16 @@ def _word(value):
 
 
 class View(object):
-    """Every lookup table, built once from the parsed registry."""
+    """Every lookup table, built once from the parsed registry. Which entry an ENDPOINT names is `identity.Registry.endpoint`'s answer (one
+    rule for every reader: scheme, host and default port normalised, a base on a path boundary, an `env_derived` template, a host one entry has,
+    else the host's owner); the tables here are the names, the prefix words and the exact bases."""
 
     def __init__(self, data):
-        self.entries = [e for e in ((data or {}).get("providers") or []) if isinstance(e, dict) and e.get("id")]
-        if not self.entries:
+        try:
+            self.registry = identity.Registry(data)
+        except ValueError:
             raise RegistryError("the provider registry lists no providers")
+        self.entries = self.registry.entries           # the registry's own entry objects, so an entry found by name and by endpoint is one object
         self.by_name = {}
         for entry in self.entries:                     # an allowance wins over another entry's id
             self.by_name.setdefault(_allowance(entry), entry)
@@ -232,7 +253,7 @@ class View(object):
         for entry in self.entries:                     # a former name never shadows a live one
             for alias in aliases_of(entry):
                 self.by_name.setdefault(alias, entry)
-        words, hosts, bases = {}, {}, {}
+        words, bases = {}, {}
         for entry in self.entries:
             base = str(entry.get("api_base") or "").rstrip("/")
             if base:
@@ -241,30 +262,14 @@ class View(object):
                 word = _word(entry.get(key))
                 if word and entry not in words.setdefault(word, []):
                     words[word].append(entry)
-            found = {host_of(entry.get("api_base"))}
-            found |= {host_of(value) for value in (entry.get("env_derived") or {}).values()}
-            found |= {host_of(value) for value in (entry.get("hosts") or [])}
-            for host in found - {""}:
-                hosts.setdefault(host, []).append(entry)
         self.generic = {GENERIC_PREFIX} | {word for word, rows in words.items() if len(rows) > 1}
         self.by_word = {word: rows[0] for word, rows in words.items() if word not in self.generic}
-        self.bare_owner = next((e for e in self.entries if e.get("owns_bare_prefix")), None)
-        # A host two entries share names neither - except for the one that owns the generic prefix (two plans of one vendor on one
-        # host: the older, subscription lane keeps the answer a host alone has always given; the other is told by its exact endpoint).
-        self.by_host = {host: rows[0] if len(rows) == 1 else next((e for e in rows if e is self.bare_owner), None)
-                        for host, rows in hosts.items()}
-        self.by_host = {host: row for host, row in self.by_host.items() if row is not None}
         self.by_base = {base: rows[0] for base, rows in bases.items() if len(rows) == 1}   # exact, `os.environ/X` included
 
     def at(self, base):
-        """The entry serving this endpoint: its exact `api_base` (two providers can share a host), else the longest `api_base` the
-        URL starts with (a request URL, `.../chat/completions`), else its host."""
-        text = str(base or "").strip().rstrip("/")
-        found = self.by_base.get(text)
-        if found is None:
-            under = [b for b in self.by_base if text.startswith(b + "/")]
-            found = self.by_base[max(under, key=len)] if under else None
-        return found or self.by_host.get(host_of(text))
+        """The entry serving this endpoint (an `api_base`, a request URL such as `.../chat/completions`, a bare host): `identity.Registry.endpoint`'s
+        entry, whether it is sure or only the host's owner."""
+        return self.registry.endpoint(base).entry
 
 
 _STATE = {"path": None, "stamp": None, "view": None, "at": 0.0}
@@ -277,7 +282,8 @@ def reset():
 
 
 def load(path=None):
-    """The `View` of the registry, re-read when the file changes. Raises `RegistryError` when it never was readable."""
+    """The `View` of the registry, re-read when the file changes. Raises `RegistryError` when it never was readable; once read, a file that later
+    breaks (an overlay that is no registry, a shape that does not build) leaves the last good view in use, said once on stderr."""
     path = path or registry_path()
     now = time.monotonic()
     if _STATE["view"] is not None and _STATE["path"] == path and now - _STATE["at"] < RECHECK_SECONDS:
@@ -294,19 +300,21 @@ def load(path=None):
         return _STATE["view"]
     try:
         view = View(read_registry(path))
-    except (OSError, ValueError) as error:
+    except Exception as error:                  # noqa: BLE001 - OSError, ValueError, RegistryError, a shape nobody expected: whatever breaks the NEW view
         if _STATE["view"] is not None and _STATE["path"] == path:
+            _STATE["stamp"] = stamp             # this broken state is not tried again (nor said again) until a file changes
+            print("provider_map: the registry %s cannot be read (%s: %s); the last good copy stays in use" % (path, type(error).__name__, str(error)[:120]), file=sys.stderr)
             return _STATE["view"]
         raise RegistryError("the provider registry %s cannot be read: %s" % (path, error))
     _STATE.update(path=path, stamp=stamp, view=view)
     return view
 
 
-def entry_of(name, bare=False):
+def entry_of(name):
     """The registry entry a basket, id, host, api_base or route names, else None.
 
     Tried in order: an exact allowance or id; the host of an endpoint; the route's prefix word when only one entry
-    carries it, or when it is itself a basket name; and, with `bare`, a generic prefix goes to the entry that owns it.
+    carries it, or when it is itself a basket name. A generic prefix (`openai`) names nobody: only an endpoint does.
     """
     text = str(name or "").strip()
     if not text:
@@ -316,65 +324,63 @@ def entry_of(name, bare=False):
     if entry is not None:
         return entry
     word = text.split("/", 1)[0]
-    entry = view.by_word.get(word) or view.by_name.get(word)
-    if entry is None and bare and word in view.generic:
-        return view.bare_owner if word == GENERIC_PREFIX else None
-    return entry
+    return view.by_word.get(word) or view.by_name.get(word)
 
 
-def entry_of_params(params, bare=False, exact=False):
-    """The entry a deployment's `litellm_params` spend: its endpoint first (twenty providers share `openai/`), then
-    its route. `exact` matches the `api_base` as the registry writes it, not by host: the reading of a written
-    config or a spend-log row, where a request URL (`.../chat/completions`) is not the endpoint."""
-    params = params or {}
-    base = params.get("api_base")
-    view = load()
-    entry = (view.by_base.get(str(base).strip().rstrip("/")) if exact else view.at(base)) if base else None
-    return entry if entry is not None else entry_of(params.get("model"), bare)
+def entry_of_params(params):
+    """The entry a deployment's `litellm_params` spend: `identity.of_params` - its endpoint first (twenty providers share `openai/`), then the
+    prefix of its route when that names one provider; None for a generic prefix nobody proved."""
+    return identity.of_params(load().registry, params).entry
 
 
-def basket_of(name, bare=False):
+def basket_of(name):
     """The basket (allowance) a route, host, id or basket names, or None."""
-    entry = entry_of(name, bare)
+    entry = entry_of(name)
     return _allowance(entry) if entry else None
 
 
-def basket_of_params(params, bare=False, exact=False):
-    entry = entry_of_params(params, bare, exact)
-    return _allowance(entry) if entry else None
+def basket_of_params(params):
+    """The basket (allowance) a deployment's `litellm_params` spend, or None."""
+    return identity.account_of(identity.of_params(load().registry, params))
 
 
-def deployment_basket(params):
-    """The allowance a written deployment spends: its exact `api_base`'s, else its route prefix's. A generic prefix with
-    no endpoint gives ''; a prefix the registry does not know stays as written."""
-    found = basket_of_params(params, exact=True)
-    if found:
-        return found
+def basket_of_spend(row, deployments=None):
+    """The basket a spend-log row was spent at (`identity.of_spend`: its endpoint, else its own non-generic provider field, else the deployment
+    its `model_id` joins to, else the head of its route), or None. `row`: `api_base`, `provider` / `custom_llm_provider`, `model`, `model_id`."""
+    return identity.account_of(identity.of_spend(load().registry, row, deployments))
+
+
+def deployment_basket(params, exact=False):
+    """The allowance a written deployment spends, `''` when it names none: the provider `identity.of_params` is sure of (its endpoint, an `env_derived`
+    template, or its non-generic prefix). A generic prefix nobody proved gives ''; a prefix the registry does not know stays as written.
+
+    `exact` is the reading the spend-log readers keep until C6 moves them (`model-daily-cap`, `policy-drift`): the `api_base` as the registry writes it
+    (only a trailing `/` is ignored) and nothing normalised - a request URL, a default port or the resolved form of an `os.environ/` base names no provider -
+    so a deny scoped to one provider is lifted by the rows that exact reading attributed to it, as before, and by no others."""
+    if exact:
+        view = load()
+        base = str((params or {}).get("api_base") or "").strip().rstrip("/")
+        found = view.by_base.get(base) if base else None
+        found = found if found is not None else entry_of(str((params or {}).get("model") or ""))
+        if found is not None:
+            return _allowance(found)
+    else:
+        who = identity.of_params(load().registry, params)
+        if who.sure:
+            return identity.account_of(who)
     head = str((params or {}).get("model") or "").split("/", 1)[0]
     return "" if is_generic(head) else head
 
 
-def store_basket_of(name, bare=False):
-    """The name the bench and probe stores file this route under: its basket, unless the entry says otherwise."""
-    entry = entry_of(name, bare)
-    return str(entry.get("store_basket") or _allowance(entry)) if entry else None
+def store_basket_of_params(params):
+    """The name the bench and probe stores file a DEPLOYMENT under, from its `litellm_params`, or None: `identity.of_params` (the provider whose
+    registry endpoint its `api_base` is, else the provider its non-generic prefix names) and the entry's store name, for a SURE answer only - a
+    guess (a host one provider has, the owner of a shared host) is never filed.
 
-
-def store_basket_of_params(params, bare=True):
-    """The name the bench and probe stores file a DEPLOYMENT under, from its `litellm_params`: the provider whose registry endpoint its `api_base` is.
-
-    The endpoint decides, never the model string: twenty providers route through the generic prefix `openai/`, and `store_basket_of('openai', bare=True)`
-    is the one that owns it (the subscription lane), so a deployment of any other provider read by its string was filed under that one. A deployment
-    whose endpoint the registry does not list and whose prefix is generic names no provider (None). With no `api_base` at all, `bare` lets a generic
-    prefix go to the entry that owns it, which is what the registry says of a route with no endpoint."""
-    params = params or {}
-    base = str(params.get("api_base") or "").strip()
-    entry = load().at(base) if base else None
-    if entry is None:
-        if base and is_generic(params.get("model")):
-            return None
-        entry = entry_of(str(params.get("model") or "").partition("/")[0], bare)
-    return str(entry.get("store_basket") or _allowance(entry)) if entry else None
+    The endpoint decides, never the model string: twenty providers route through the generic prefix `openai/`, and filing by the string put
+    Hetzner's tool-call verdicts under the provider that owned the bare prefix. A generic prefix with no endpoint, or one the registry does not
+    list, names nobody."""
+    return identity.store_name(identity.of_params(load().registry, params))
 
 
 def is_generic(word):
@@ -451,15 +457,10 @@ def alias_table(registry=None):
 
 
 def names_of_params(params):
-    """Every name a deployment can be filed under: its exact `api_base`'s basket and id, and its route prefix's
-    spellings (a generic prefix such as `openai` names none)."""
-    params = params or {}
-    entry = load().by_base.get(str(params.get("api_base") or "").strip().rstrip("/"))
-    found = account_names(_allowance(entry)) if entry else set()
-    head = str(params.get("model") or "").split("/", 1)[0]
-    if head and not is_generic(head):
-        found |= names_of(head)
-    return {name for name in found if name}
+    """Every name a deployment can be filed under: `identity.names_of(identity.of_params(...))` - the spellings of the provider its endpoint (or,
+    failing that, its non-generic prefix) names. An answer that is only a guess from the host (a host one provider has, the owner of a shared host)
+    is every provider that could be meant, so a guard that asks "is this deployment one of them" fails closed."""
+    return set(identity.names_of(identity.of_params(load().registry, params)))
 
 
 def same_account(first, second):
@@ -606,3 +607,10 @@ def count_aliases(text, table=None):
     """How many times `text` names an alias as a whole name (what `rename_text` would change)."""
     table = alias_table() if table is None else table
     return len(_alias_pattern(table).findall(text)) if table and isinstance(text, str) else 0
+
+
+if __name__ == "__main__":
+    # `python3 provider_map.py --publish`: what the install runs once the files are laid (the writers of the registry and the overlay publish too).
+    if sys.argv[1:] != ["--publish"]:
+        sys.exit("usage: provider_map.py --publish   (write %s)" % merged_path())
+    print("%s: %s" % (merged_path(), "published" if publish() else "unchanged"))

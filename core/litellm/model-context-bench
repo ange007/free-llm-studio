@@ -223,7 +223,7 @@ def routes_from_config():
             continue
         # The bench store's name for the route's provider: the one whose endpoint the deployment's `api_base` is (`openai/` is a prefix twenty
         # providers share - read by the prefix, a Hetzner deployment was measured and filed as `opencode-go`).
-        provider = provider_map.store_basket_of_params(params, bare=True)
+        provider = provider_map.store_basket_of_params(params)
         if not provider or provider_map.is_local(prefix):
             continue
         pair = "%s:%s" % (provider, model)

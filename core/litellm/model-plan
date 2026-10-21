@@ -195,7 +195,7 @@ from modelplan.settings import *  # noqa: F401,F403
 # three named lanes were led by it. Every call answered `Go usage limit exceeded` with a retry-after of
 # 1,714,456 s, which LiteLLM honours as a 19.8-day per-deployment cooldown. Three rooms died on it.
 #
-# Everything below asks the service, never the SDK prefix, through `basket_of_entry()`: on this rig
+# Everything below asks the service, never the SDK prefix, through `provider_map.deployment_basket`: on this rig
 # `openai/` is `https://opencode.ai/zen/go/v1` (paid) fifteen times and `https://api.llm7.io/v1` (free)
 # twice, so `primary.split("/")[0] == "openai"` - what `rig-health` and `chain-audit` ask - calls a free
 # account paid and cannot tell the two apart. It also reads the whole chain rather than the primary: a

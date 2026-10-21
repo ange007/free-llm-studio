@@ -212,4 +212,33 @@ def resolve_lane_rules(models, pol, tiers, now=None):
         _state.FLOORS[name] = "derived %g: the %g quantile of %s on %d routes that pass the hard checks (window %d)" % (
             floor, q, tier["rating_category"], len(best), tier["request_tokens"])
 
-__all__ = ['below_room_floor', 'clears_strict_floor', 'condense_window', 'default_lanes', 'is_room_lane', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'window_room_share']
+def lane_floors(tiers, pol=None):
+    """The floor each lane admits a head by, as one run decided it: `{lane: {"floor", "category", "source", "why"}}`. `floor` is the number a head is
+    held to (`tier["min_quality"]`: the policy's pin, the shipped default's, or the quantile `resolve_lane_rules` derived), None when the lane has none
+    (too few rated routes); `category` the rating it is read in; `source` `pinned` (a number somebody stated), `derived` (this run's quantile) or `none`;
+    `why` the sentence the report prints. A lane that states no floor and asks for none is not in it. Call after `resolve_lane_rules`."""
+    out = {}
+    for name, tier in sorted((tiers or {}).items()):
+        tier = tier if isinstance(tier, dict) else {}
+        value = tier.get("min_quality")
+        if value is None and name not in _state.FLOORS:
+            continue
+        out[name] = {"floor": float(value) if value is not None else None,
+                     "category": tier.get("rating_category") or _scoring.role(name, pol)["category"],
+                     "source": "derived" if name in _state.DERIVED_FLOOR else "pinned" if value is not None else "none",
+                     "why": _state.FLOORS.get(name) or "pinned by the lane's tier: min_quality %g" % float(value)}
+    return out
+def publish_floors(tiers, pol, path="guard", now=None):
+    """Put `lane_floors` into guard.json, beside `served` and `degraded` (the keys `model-plan` owns; `model-guard` keeps them): `{version, written, lanes}`
+    with the lanes of `lane_floors`, so a process outside the planner reads the number a lane admits a head by instead of recomputing it - the guard's
+    own `floors` holds the policy's pins only. One locked read-modify-write and an atomic replace. Returns the view written."""
+    view = {"version": 1, "written": int(time.time() if now is None else now), "lanes": lane_floors(tiers, pol)}
+
+    def put(state):
+        state = state if isinstance(state, dict) else {}
+        state["lane_floors"] = view
+        return state
+    gateway_store.update_json(path, put, default=dict)
+    return view
+
+__all__ = ['below_room_floor', 'clears_strict_floor', 'condense_window', 'default_lanes', 'is_room_lane', 'lane_floors', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_floors', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'window_room_share']

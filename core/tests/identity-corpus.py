@@ -186,7 +186,6 @@ shipped = copy.deepcopy(REGISTRY)
 local_file = {"providers": [{"id": "fixture_x", "api_base": "https://x.example/v1", "prefix": "fixture_x/"}, {"id": "hetzner", "api_base": "https://other.example/v1"}],
               "caps": {"extra": 1}}
 merged = identity.merge_registry(shipped, local_file)
-check("`merge_registry` is `provider_map.merge_registry`", merged == provider_map.merge_registry(copy.deepcopy(REGISTRY), local_file))
 check("... and leaves its inputs alone", shipped == REGISTRY)
 check("an overlay-only provider is seen, and a corrected field replaces the shipped one",
       ident(identity.Registry(merged).endpoint("https://x.example/v1/chat/completions")) == "fixture_x" and ident(identity.Registry(merged).endpoint("https://other.example/v1")) == "hetzner"
@@ -196,7 +195,8 @@ panel = json.loads(json.dumps(published))
 check("the panel reads the published file: the hash holds and the answers are the gateway's",
       identity.registry_hash(panel) == panel["_hash"] == identity.registry_hash(merged)
       and ident(identity.Registry(panel).endpoint("https://x.example/v1")) == "fixture_x")
-check("the hash does not depend on key order or on `_hash`", identity.registry_hash(json.loads(json.dumps(merged, sort_keys=True))) == identity.registry_hash(merged))
+check("the hash does not depend on key order, on `_hash` or on the `_written` stamp", identity.registry_hash(json.loads(json.dumps(merged, sort_keys=True))) == identity.registry_hash(merged)
+      == identity.registry_hash(dict(merged, _hash="x", _written=12345)))
 check("... and changes with the data", identity.registry_hash(merged) != identity.registry_hash(REGISTRY))
 
 # ---------------------------------------------------------------------------------------------- price

@@ -3,6 +3,29 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-21 — the review lane is ranked by its overall rating and kept apart from `strong`'s head
+
+* **`lane_roles` fields `weights` and `apart_from`; `lane_order.keep_apart`; the review role carries both.** A review is weighed by the reviewer's `overall` rating against the author's,
+  and the planner scored the review lane like a work lane (rating beside allowance, speed and reliability): on the live config the lane's own pool held `glm-5.3-flash` (71.3) in its chain while
+  `deepseek-v4.1-flash` (72.5) stood outside it. `weights` is a role's scoring weights laid over the tier's `want` (`RATING_ONLY`: the rating alone); with it the chain of `model-plan --check` on
+  LXC 104, 2026-10-21, went from step-5-preview 77.0, minimax-m3.1-flash:free 74.0, Qwen3.8-27B 70.5, minimax-m3.1-flash 74.0, beam-free, glm-5.3-flash 71.3 to step-5-preview 77.0,
+  minimax-m3.1-flash:free 74.0, deepseek-v4.1-flash 72.5, Qwen3.8-27B 70.5, minimax-m3.1-flash 74.0, beam-free; `code`, `strong`, `reasoning` and every other lane score and order as before (no other
+  shipped role has the field). `apart_from` names the lanes whose head model the lane's head and first links are not, where another model of its rating band (`head_order`: within 5 points of the
+  best) can lead: the same weights on another provider are one model (`scoring.id_stem`), the replacement is no more than `apart_penalty_slack` (4) lead penalty above the head it replaces and meets
+  the role's measured requirements, the displaced model moves behind the band's other models and stays in the lane; the lanes keep the planner's demand order, and a lane the run has not planned yet is read from the live config. On the same
+  live reading no other model of the review band may lead (minimax-m3.1-flash:free 74.0: p95 151 s over the 60 s head bound; deepseek-v4.1-flash 72.5: no answer seen in 24 h;
+  gemini-3.8-flash 75.0 and gemini-3.7-flash 74.6: 20 requests a day against the 300 a room lane needs), so the head stays step-5-preview and the report says `left alone`. Both fields are
+  overridable per lane in the policy (`roles: {review: {weights: null, apart_from: []}}`). `tests/review-lane-overall.py`.
+
+## 2026-10-21 — the planner publishes each lane's floor
+
+* **`lane_rules.lane_floors`, `lane_rules.publish_floors`; `guard.json` carries `lane_floors`.** The floor of `code`, `review` and `reasoning` is derived on every run (a quantile of the
+  routes that pass the hard checks) and was printed in the planner's report only: on the live config `floor review: derived 57` there, while `guard.json`'s `floors` held the policy's pins
+  and nothing for a derived lane. A reader outside the planner recomputed the quantile from the models the gateway serves and got 59.9 (24 rated models) against 57. The planner now
+  writes `lane_floors` (`{version 1, written, lanes: {lane: {floor, category, source, why}}}`; source `pinned`, `derived` or `none`, a null floor for a lane with fewer than 3 rated routes)
+  into `guard.json` under the store's lock, beside `served` and `degraded`; `model-guard` keeps the key when it rewrites the file; `docs/contract.md` describes it. `guard.json` is carried
+  to the mirror and the panel already, so no new store travels. `tests/lane-floors-published.py`: the shape, derived / pinned / none, the other keys untouched, the next run replaces it.
+
 ## 2026-10-20 — a spent window of money holds the priced rows of its account, not the free ones
 
 * **`quota_state.paid_only`, `quota_state.scope`, `quota_state.holds`; the gate, the cooldowns view and the planner's pool read one rule.** Measured on the gateway: a subscription's

@@ -75,7 +75,7 @@ def step_off_routes(cfg, fallbacks, off, ours, pol):
                                          "aliases": {}})
         keep, generated, handwritten = [], [], []
         for item in entries:
-            if basket not in _limits.baskets_of_entry(item.get("litellm_params") or {}, pol):
+            if basket not in provider_map.names_of_params(item.get("litellm_params") or {}):
                 keep.append(item)
                 continue
             name = str(item.get("model_name"))
@@ -224,7 +224,7 @@ def paid_fallback_violations(cfg, pol, leads=None):
             if rank == 1 and index < last_free:
                 params = chain[index].get("litellm_params") or {}
                 offences.append((lane, index + 1,
-                                 _limits.basket_of_entry(params, pol) or "?",
+                                 provider_map.deployment_basket(params) or "?",
                                  str(params.get("model") or "?"),
                                  last_free + 1,
                                  str(((chain[last_free].get("litellm_params")) or {}).get("model") or "?")))

@@ -4,7 +4,7 @@
 stdout (and `--json PATH`, under /tmp), changes no store, restarts and reloads nothing. It reads the config, the merged registry, the catalogue, the
 router's `/model/info` (skipped when unreachable), `--days` days of the spend log (aggregated in SQL, never raw rows) and the keys of the bench, probe,
 outcomes, latency and cache-share stores. Six sections: 1 provider (every old "which provider" next to `of_params` / `of_spend` / `of_key` / `of_route`),
-2 price class (`price_class` against each old free rule callable without side effects), 3 last-chance membership (old `names_of_params` against
+2 price class (`price_class` against each old free rule callable without side effects), 3 last-chance membership (the old `names_of_params` rule, kept here frozen, against
 `names_of(of_params())` through the guard's own `violations`), 4 panel chips (the panel's `modelident` key against `model_key().product`), 5 spend by
 attribution (calls and dollars per `Who.by`; the biggest rows nothing proves), 6 registry hash (the gateway's against the carried copy).
 
@@ -42,7 +42,9 @@ import last_chance                                                 # noqa: E402
 CONFIG = os.environ.get("LITELLM_CONFIG", "/etc/litellm/config.yaml")
 POLICY = os.environ.get("LITELLM_POLICY", "/etc/litellm/providers.yaml")
 ENV_FILE, PROXY = "/etc/litellm/.env", os.environ.get("LITELLM_PROXY", "http://127.0.0.1:4000")
-CARRIED = os.environ.get("PROVIDER_REGISTRY_MERGED", "/etc/litellm/providers-registry.merged.json")
+MIRROR = os.environ.get("LITELLM_MIRROR", "")      # the directory on the panel's host that litellm-usage-push fills (what the panel reads); unset on a gateway host
+CARRIED = gateway_store.store_path("providers-registry-merged", directory=MIRROR) if MIRROR else ""      # the panel's copy of the merged registry (the store door names the file)
+STALE_AFTER = 86400                        # a carried copy written longer ago than this is said to be stale
 CAP = 40                                   # lines of one list
 KIND_BELIEVED = 90 * 86400.0               # quota_state.KIND_BELIEVED: a learned kind older than this is not believed
 SKIPS = []
@@ -162,13 +164,36 @@ def ident(name):
     return entry["id"] if entry else ("?" + text if text else None)
 
 
+def old_names_of_params(params):
+    """`provider_map.names_of_params` as it was before C5d, frozen: the exact `api_base`'s account names, plus the spellings of a non-generic route head. It is
+    what the new `names_of(of_params(...))` is compared with, so the comparison stays one between two rules after `provider_map` itself moved to the new one."""
+    params = params or {}
+    view = provider_map.load()
+    entry = view.by_base.get(str(params.get("api_base") or "").strip().rstrip("/"))
+    found = provider_map.account_names(entry.get("allowance") or entry["id"]) if entry else set()
+    head = str(params.get("model") or "").split("/", 1)[0]
+    if head and not provider_map.is_generic(head):
+        found |= provider_map.names_of(head)
+    return {name for name in found if name}
+
+
+def usage_service_of(row):
+    """`model-usage-json`'s `service_of` as it reads a spend row until C6: the endpoint's basket, else the provider field's, else - for the generic `openai` - the
+    owner of the bare prefix, else the provider field as written."""
+    found = provider_map.basket_of(row["api_base"]) or provider_map.basket_of(row["provider"])
+    owner = provider_map.load().registry.owner
+    if not found and row["provider"].split("/", 1)[0] == provider_map.GENERIC_PREFIX and owner is not None:
+        found = owner.allowance
+    return found or row["provider"]
+
+
 def old_provider(params, row=None):
     """`{old function: registry id}` for a deployment's `litellm_params`; a spend row adds `model-usage-json`'s `service_of`."""
     pm = provider_map
     out = {"entry_of_params": (pm.entry_of_params(params) or {}).get("id"), "basket_of_params": ident(pm.basket_of_params(params)),
            "store_basket_of_params": ident(pm.store_basket_of_params(params)), "deployment_basket": ident(pm.deployment_basket(params))}
-    if row is not None:                      # the endpoint, else the provider field (the bare owner for a generic one)
-        out["service_of"] = ident(pm.basket_of(row["api_base"]) or pm.basket_of(row["provider"], bare=True) or row["provider"])
+    if row is not None:                      # `model-usage-json`'s `service_of` (below)
+        out["service_of"] = ident(usage_service_of(row))
     return out
 
 
@@ -182,7 +207,7 @@ def compare_provider(reg, params, row=None, deployments=None):
     who = identity.of_spend(reg, row, deployments) if row is not None else identity.of_params(reg, params)
     new = who.entry["id"] if who.entry is not None else None
     out = [("%s: %s [new by %s]" % (fn, difference(old, new), who.by), "old=%s new=%s" % (old, new)) for fn, old in old_provider(params, row).items() if old != new]
-    old_names, new_names = {n for n in provider_map.names_of_params(params) if provider_map.entry_of(n)}, identity.names_of(who)      # an unknown head is no provider
+    old_names, new_names = {n for n in old_names_of_params(params) if provider_map.entry_of(n)}, identity.names_of(who)      # an unknown head is no provider
     if old_names != new_names:
         words, short = {w for e in who.candidates for w in e.words}, lambda names: ",".join(sorted(names))[:60] or "-"
         out.append(("names_of_params: %s [new by %s]" % ("new adds only a prefix word" if old_names <= new_names and new_names - old_names <= words else "the names differ", who.by),
@@ -339,17 +364,17 @@ def price_report(reg, ctx, catalogue, deployments, pol, now):
 
 # ---------------------------------------------------------------------------------------------- 3. last-chance membership
 def membership_report(reg, cfg, pol):
-    """Old `last_chance.violations` (names from `provider_map.names_of_params`) against the same function fed `identity.names_of(of_params(...))`, on the live
+    """Old `last_chance.violations` (names from `old_names_of_params`, the rule `provider_map.names_of_params` had before C5d) against the same function fed `identity.names_of(of_params(...))`, on the live
     marked list and again with each provider of the config marked alone (so an empty list still tests the answer)."""
     def new_names(params):
         return identity.names_of(identity.of_params(reg, params))
 
     def run(policy):
-        return set(last_chance.violations(cfg, policy, provider_map.names_of_params)), set(last_chance.violations(cfg, policy, new_names))
+        return set(last_chance.violations(cfg, policy, old_names_of_params)), set(last_chance.violations(cfg, policy, new_names))
     marked, (live_old, live_new) = last_chance.baskets(pol), run(pol)
     lines = ["live list %s: old violations %d, new %d, only old %d, only new %d" % (marked or "(none marked)", len(live_old), len(live_new), len(live_old - live_new), len(live_new - live_old))]
     params = [e.get("litellm_params") or {} for e in cfg.get("model_list") or []]
-    baskets = sorted({provider_map.basket_of(n) or n for p in params for n in provider_map.names_of_params(p) | new_names(p)})
+    baskets = sorted({provider_map.basket_of(n) or n for p in params for n in old_names_of_params(p) | new_names(p)})
     differ, seen = [], [0, 0]
     for basket in baskets:
         old, new = run({"last_chance": {basket: 1}})
@@ -450,15 +475,18 @@ def attribution(reg, rows, deployments):
 
 
 # ---------------------------------------------------------------------------------------------- 6. registry hash
-def hash_report(shipped, overlay, merged_old, carried):
-    """The gateway's merged registry hash; `identity.merge_registry` of the files against `provider_map.read_registry`; the carried copy."""
+def hash_report(shipped, overlay, merged_old, carried, where=None, missing="carried copy: not yet published", now=None):
+    """The gateway's merged registry hash; `identity.merge_registry` of the files against `provider_map.read_registry`; the copy the PANEL reads (`where`, on the
+    panel's host: the gateway's own file is not what the panel shows) with its hash and its age (`_written`)."""
     gateway, merged = identity.registry_hash(merged_old), identity.registry_hash(identity.merge_registry(shipped, overlay))
     lines = ["gateway merged registry (provider_map.read_registry): %s, %d providers, overlay %s" % (gateway, len(merged_old.get("providers") or []), "present" if overlay else "none"),
              "identity.merge_registry of the same two files:        %s  (%s)" % (merged, "equal" if merged == gateway else "DIFFERENT")]
     if carried:
-        lines.append("carried copy %s: stated hash %s, recomputed %s, gateway %s" % (CARRIED, carried.get("_hash"), identity.registry_hash(carried),
+        age = (now if now is not None else time.time()) - float(carried.get("_written") or 0)
+        lines.append("carried copy written %s%s" % ("%.1f h ago" % (age / 3600.0) if carried.get("_written") else "(no `_written` stamp)", "  STALE (older than a day: the gateway's publisher has stopped)" if carried.get("_written") and age > STALE_AFTER else ""))
+        lines.append("carried copy %s: stated hash %s, recomputed %s, gateway %s" % (where or CARRIED, carried.get("_hash"), identity.registry_hash(carried),
                      "equal" if carried.get("_hash") == identity.registry_hash(carried) == gateway else "DIFFERENT"))
-    return lines + ([] if carried else ["carried copy: not yet published"]), {"gateway": gateway, "merge_equal": merged == gateway, "carried": bool(carried)}
+    return lines + ([] if carried else [missing]), {"gateway": gateway, "merge_equal": merged == gateway, "carried": bool(carried)}
 
 
 # ---------------------------------------------------------------------------------------------- the run
@@ -469,6 +497,7 @@ def main(argv=None):
     parser.add_argument("--days", type=int, default=7, help="days of spend log (default 7)")
     parser.add_argument("--cap", type=int, default=CAP, help="lines of one list (default %d)" % CAP)
     parser.add_argument("--json", metavar="PATH", help="also write the numbers as JSON; the file must be under /tmp")
+    parser.add_argument("--carried", metavar="PATH", help="the merged registry the PANEL reads: a copy of the file in the panel host's mirror (default: that file in $LITELLM_MIRROR, when set); a gateway host has no such file and section 6 says where to read it")
     args = parser.parse_args(argv)
     if args.json and not os.path.abspath(args.json).startswith("/tmp/"):
         parser.error("--json PATH must be under /tmp")
@@ -502,7 +531,11 @@ def main(argv=None):
         return lines + ["--- stores"] + more, found
 
     def hashes():
-        return hash_report(read(provider_map.registry_path()), read(provider_map.overlay_path()) or None, registry, read(CARRIED))
+        where = args.carried or CARRIED
+        here = bool(where) and os.path.isfile(where)
+        return hash_report(read(provider_map.registry_path()), read(provider_map.overlay_path()) or None, registry, read(where) if here else {}, where,
+                           "carried copy: not yet published" if where else
+                           "carried copy: read it on the panel's host (the gateway's own file is not what the panel shows): copy the mirror's file here and pass --carried PATH, or set LITELLM_MIRROR")
     section(1, "provider", providers)
     section(2, "price_class", lambda: price_report(reg, helpers(), catalogue, config_rows, pol, now))
     section(3, "last-chance membership", lambda: membership_report(reg, cfg, pol))

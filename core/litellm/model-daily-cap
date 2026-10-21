@@ -1085,7 +1085,7 @@ def row_basket(model, api_base):
     different vendor that happens to serve a model of the same name. Measured 2026-09-21: `glm-5.2` is denied on
     `nim`, and on that day `opencode-go` served `glm-5.2` successfully; counting those rows would have lifted a ban
     on a route nobody had measured. `provider_map` is the one reading of endpoint and prefix."""
-    return provider_map.deployment_basket({"model": model, "api_base": api_base})
+    return provider_map.deployment_basket({"model": model, "api_base": api_base}, exact=True)      # as the registry writes the base, until C6
 
 
 SAFE_PATTERN = re.compile(r"^[A-Za-z0-9._:/+-]+$")

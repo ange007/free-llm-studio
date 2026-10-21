@@ -805,6 +805,7 @@ STORES = {
     "key-health": ("key-health.json", "KEY_HEALTH_FILE", {}),        # key_health: per provider, the refusals of its key and the episode they opened
     "model-catalog": ("model-catalog.json", "LITELLM_CATALOG", {"sort": False}),
     "quota-replan": ("quota-replan.json", "QUOTA_REPLAN_FILE", {}),
+    "providers-registry-merged": ("providers-registry.merged.json", "PROVIDER_REGISTRY_MERGED", {}),   # provider_map.publish: shipped + overlay + `_hash`, the one registry the panel reads
     "model-snapshot": ("model-snapshot.json", "MODEL_SNAPSHOT_FILE", {"sort": False}),
     "continuation-signatures": ("continuation-signatures.json", "STRIP_THINKING_SIGNATURE_FILE", {}),
 }

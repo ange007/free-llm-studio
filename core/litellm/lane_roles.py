@@ -29,6 +29,11 @@ Fields (each role takes `BASE` for a field it does not state):
                      [speed, quality]  the fastest measured p95 among them (unmeasured after measured), then the rating
     category       the rating category the lane is judged on
     strict_rating  True: a route with no rating at all is never admitted
+    weights        {criterion: weight} laid over the tier's `want` weights when routes are scored (a policy tier's own `weights` come after): a lane
+                   ranked by its rating alone says `RATING_ONLY`, so capacity, speed, price and reliability decide nothing between two routes
+                   (what must hold of a head stays the hard checks'). None: the `want` weights as they are
+    apart_from     lanes whose head model this lane's head and first links are not, where another model rated as high (inside the band of
+                   `TIE_WINDOW` points) can lead (`lane_order.keep_apart`): one model should not carry every lane on top of its own work
 
 The precedence, highest first: the policy's `roles:` block (`roles: {code: {floor_q: 0.3}}`), then a legacy policy key that still
 names lanes (it decides its field for every lane, exactly as it did), then this table. Pure functions over plain dicts.
@@ -37,19 +42,23 @@ names lanes (it decides its field for every lane, exactly as it did), then this 
 BASE = {
     "shape": "single_shot", "steps": False, "tools": None, "few_calls": False, "paid": "no", "paid_by_design": False,
     "smart_first": False, "volume_reserve": False, "floor_q": None, "evidence": False, "head_bound": "room",
-    "relax_first": "speed", "rank": ("quality", "speed"), "category": "overall", "strict_rating": False,
+    "relax_first": "speed", "rank": ("quality", "speed"), "category": "overall", "strict_rating": False, "weights": None, "apart_from": (),
 }
+# A lane judged by one rating and nothing else: the rating (of its `category`) is the whole score, every other criterion weighs nothing.
+RATING_ONLY = {"rating": 1.0, "speed": 0.0, "capacity": 0.0, "price": 0.0, "reliability": 0.0}
 
 _LOOP = {"shape": "loop", "steps": True, "tools": True, "smart_first": True}
 _ONE_CALL = {"shape": "decisive", "tools": False, "few_calls": True, "paid": "tail", "smart_first": True}
 
 # The shipped default. Owner rules (2026-10-07, 2026-10-11): `code` may be weaker but not slow - the fastest route within the margin
 # of the best rating leads it, and it gives up quality first; `review` and `reasoning` must be smart and may be slow.
+# `review` (owner, 2026-10-21): a review is judged by the reviewer's `overall` rating against the author's, so the lane is ranked by that rating alone
+# (`weights`) and its head and first links are not the model that heads `strong` where another model rated as high can lead (`apart_from`).
 ROLES = {
     "code": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.25, evidence=True, relax_first="quality",
                  rank=("speed", "quality"), category="coding"),
     "plan": dict(_LOOP, paid="any", category="reasoning"),
-    "review": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.5, head_bound="long"),
+    "review": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.5, head_bound="long", category="overall", weights=RATING_ONLY, apart_from=("strong",)),
     "reasoning": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.5, head_bound="long"),
     "strong": dict(_LOOP, head_bound="long", category="agentic"),
     "plan-paid": {"shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
@@ -123,6 +132,11 @@ def _valid(field, value):
         return value is None or (isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1)
     if field == "category":
         return isinstance(value, str) and bool(value)
+    if field == "weights":
+        return value is None or (isinstance(value, dict) and all(isinstance(k, str) and isinstance(w, (int, float)) and not isinstance(w, bool) and w >= 0
+                                                                 for k, w in value.items()))
+    if field == "apart_from":
+        return isinstance(value, (list, tuple)) and all(isinstance(n, str) and n for n in value)
     return isinstance(value, bool)
 
 
@@ -132,7 +146,7 @@ def own_roles(pol):
     out = {}
     for lane, spec in (raw.items() if isinstance(raw, dict) else ()):
         if isinstance(spec, dict):
-            out[str(lane)] = {k: (tuple(v) if k == "rank" else v) for k, v in spec.items() if k in BASE and _valid(k, v)}
+            out[str(lane)] = {k: (tuple(v) if k in ("rank", "apart_from") else v) for k, v in spec.items() if k in BASE and _valid(k, v)}
     return out
 
 

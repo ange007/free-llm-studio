@@ -12,6 +12,7 @@ import provider_map
 from gateway_store import chain_row_absent, prune_chain_links
 
 from modelplan import eligibility as _eligibility
+from modelplan import lane_rules as _lane_rules
 from modelplan import limits as _limits
 from modelplan import local as _local
 from modelplan import marked as _marked
@@ -362,7 +363,7 @@ def assemble(run):
         for item in cfg.get("model_list") or []:
             params = item.get("litellm_params") or {}
             bare = str(params.get("model") or "").split("/")[-1]
-            names = _limits.baskets_of_entry(params, pol)
+            names = provider_map.names_of_params(params)
             hit = ""
             for pattern, rule in denies.items():
                 if not lane_policy.deny_matches(pattern, rule, (bare,)):
@@ -412,7 +413,7 @@ def assemble(run):
         keep, dropped = [], []
         for item in cfg.get("model_list") or []:
             params = item.get("litellm_params") or {}
-            names = _limits.baskets_of_entry(params, pol)
+            names = provider_map.names_of_params(params)
             hit = sorted(names & set(on_pause))
             if hit:
                 dropped.append("%s (%s)" % (item.get("model_name"), hit[0]))
@@ -573,7 +574,7 @@ def commit(run):
         replanned = set(plan)
         mine = [row for row in stray if _marked.last_chance().base_lane(row[0]) in replanned]
         if not mine:
-            removed = _marked.last_chance().scrub(cfg, pol, lambda params: _limits.baskets_of_entry(params, pol),
+            removed = _marked.last_chance().scrub(cfg, pol, provider_map.names_of_params,
                                           _marked.last_chance_registry())
             print("   %d last-chance deployment(s) taken out of lanes they may not be in: %s"
                   % (len(removed), ", ".join("%s (%s)" % row for row in removed[:6])
@@ -647,6 +648,11 @@ def commit(run):
             print("Wrote `served` and `degraded` (%d degraded lane(s)) into guard.json" % len(_state.DEGRADED))
         except Exception as error:                    # noqa: BLE001 - the figure is not the config
             print("  [!!] guard.json could not be updated: %s" % str(error)[:90])
+    try:                                              # the floor each lane admits a head by: published, so nothing outside the planner has to recompute it
+        floors = _lane_rules.publish_floors(dict(ordered_tiers), pol, path=gateway_store.store_path("guard", beside=gateway_store.CONFIG))
+        print("Wrote `lane_floors` (%d lane(s)) into guard.json" % len(floors["lanes"]))
+    except Exception as error:                        # noqa: BLE001 - the figure is not the config
+        print("  [!!] guard.json lane_floors could not be written: %s" % str(error)[:90])
     _report.write_answer_seen(models, pol)
     write_plan_membership(plan_membership(
         cfg, lanes | {_settings.LEAD_LANE, _settings.LAST_CHANCE_LANE},

@@ -67,8 +67,8 @@ row = spend("openai", "m", "https://beta.example/v1")
 check("a spend row at a known endpoint agrees with every old reader", not shadow.compare_provider(REG, shadow.spend_params(row), row, [])[1], shadow.compare_provider(REG, shadow.spend_params(row), row, [])[1])
 bare = spend("openai", "m")
 who, diffs = shadow.compare_provider(REG, shadow.spend_params(bare), bare, [])
-check("a spend row with provider `openai` and no base: new says nothing, `service_of` says the owner of the bare prefix",
-      who.entry is None and any(kind.startswith("service_of: entry -> nothing") for kind, _ in diffs), diffs)
+check("a spend row with provider `openai` and no base: new says nothing, `service_of` still says the owner of the bare prefix (C6 moves it)",
+      who.entry is None and any(kind.startswith("service_of: entry -> nothing") for kind, _ in diffs) and not any(kind.startswith("store_basket_of_params") for kind, _ in diffs), diffs)
 owned = spend("openai", "m", "https://shared.example/elsewhere/v1")
 who, diffs = shadow.compare_provider(REG, shadow.spend_params(owned), owned, [])
 check("a base on a shared host without a path of its own is `host_owner`, with both entries as candidates",
@@ -110,8 +110,12 @@ print("-- last-chance membership")
 cfg = {"model_list": [at_alpha, deployment("code", "openai/y", "https://shared.example/elsewhere/v1")]}
 lines, data = shadow.membership_report(REG, cfg, {"last_chance": {"alpha": 1}})
 check("a provider marked alone: the exact endpoint agrees", data["live"]["old"] == data["live"]["new"] == 1 and "alpha" not in data["differ"], data)
-check("a host-owner deployment is a violation of every entry on the host for the new names and of none for the old",
+check("a host-owner deployment is a violation of every entry on the host for the new names and of none for the old rule (frozen in the shadow: `provider_map` is the new one now)",
       set(data["differ"]) >= {"gamma", "delta"} and data["differ"]["gamma"] == [0, 1], data)
+check("... and `provider_map.names_of_params` agrees with the new names: the same deployment is every entry of its host",
+      {"gamma", "delta"} <= provider_map.names_of_params(cfg["model_list"][1]["litellm_params"]) and shadow.old_names_of_params(cfg["model_list"][1]["litellm_params"]) == set())
+check("the frozen old rule still names an exact endpoint's account, and the prefix word of a named route",
+      shadow.old_names_of_params({"model": "openai/x", "api_base": "https://alpha.example/v1"}) >= {"alpha"} and shadow.old_names_of_params({"model": "openai/x"}) == set())
 
 print("-- panel chips")
 check("the panel's key drops path, tag, `-free`, a date and a precision tail",
@@ -125,6 +129,12 @@ check("the gateway's merged registry and `identity.merge_registry` of its file a
 lines, data = shadow.hash_report(REGISTRY, None, REGISTRY, dict(REGISTRY, _hash="0" * 64))
 check("a carried copy with a wrong hash is DIFFERENT", lines[-1].endswith("DIFFERENT"), lines)
 
+lines, data = shadow.hash_report(REGISTRY, None, REGISTRY, dict(REGISTRY, _hash=identity.registry_hash(REGISTRY), _written=1000), "/panel/copy.json", now=1000 + 3 * 86400)
+check("the panel's copy written more than a day ago is said to be STALE, and its hash still compares", any("STALE" in line for line in lines) and lines[-1].endswith("equal") and "/panel/copy.json" in lines[-1], lines)
+lines, data = shadow.hash_report(REGISTRY, None, REGISTRY, dict(REGISTRY, _hash=identity.registry_hash(REGISTRY), _written=1000), now=1000 + 3600)
+check("... a fresh one is not, and the stamp is no part of its hash", not any("STALE" in line for line in lines) and lines[-1].endswith("equal"), lines)
+lines, data = shadow.hash_report(REGISTRY, None, REGISTRY, {}, missing="carried copy: read it on the panel's host")
+check("on a host that is not the panel's the carried copy is not read from the gateway's own file: the report says where to read it", lines[-1] == "carried copy: read it on the panel's host" and not data["carried"], lines)
 print()
 print("%d cases, %d failed" % (len(results), results.count(False)))
 sys.exit(1 if False in results else 0)

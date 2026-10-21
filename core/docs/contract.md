@@ -89,6 +89,20 @@ floor_original{}  where each floor started, so a restore cannot invent a number
 actions[]         what this pass changed: deny | floor | floor-restore | pause | resume | alias
 ```
 
+Three more keys are written by `model-plan`, not by `model-guard` (which keeps them when it rewrites the file): `served` and `degraded` (who answered each
+lane over 24 h and 7 days, and which lane's head or real server the index does not back) and
+
+```
+lane_floors{}     version 1; written (epoch seconds); lanes{}: per lane, the floor the planner admits a head by
+  floor           the rating a head must reach (`min_quality`), null when the lane has none (too few rated routes)
+  category        the rating it is read in (overall, agentic, coding, reasoning)
+  source          pinned (a number the policy or the shipped default states) | derived (this run's quantile of the pool) | none
+  why             the sentence the planner's report prints
+```
+
+`floors{}` above is the policy's pins as `model-guard` steps them; `lane_floors` is the number each lane is actually held to, derived floors included
+(`code`, `review` and `reasoning` carry no pin). A reader that needs one lane's floor reads it here and treats a file older than a day as absent.
+
 Two rules a consumer must honour:
 
 * **`paused_until` in the future means do not start work.** Not "retry harder" - the allowance is spent and

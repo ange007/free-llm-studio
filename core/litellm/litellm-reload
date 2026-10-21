@@ -662,6 +662,17 @@ def quiet_for(seconds):
     return False
 
 
+def publish_registry():
+    """Keep the merged registry the panel reads (`providers-registry.merged.json`) in step with the registry and the host's overlay: a reload is
+    when an overlay change takes effect. It never blocks a reload."""
+    try:
+        import provider_map
+        if provider_map.is_live_registry():                       # this gateway's own registry, not a checkout's
+            provider_map.publish()
+    except Exception as error:                                  # noqa: BLE001 - a stale copy is the panel's "not carried", never a failed reload
+        print("litellm-reload: the merged registry was not published (%s)" % str(error)[:120], file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--why", default="", help="what changed, carried into the journal and the chat")
@@ -683,6 +694,8 @@ def main():
         gateway_store.note_restart()
         return 0 if gateway_store.publish(CONFIG, force=True) else 1
 
+    if not args.status:
+        publish_registry()
     # The lock first, then the state and the digests: read before it, they could be a holder's old ones - a write that
     # landed while it restarted was told "picked up by it" though its restart had copied the file already (measured
     # 2026-10-17 12:13:25, the second restart of a model-repair run). An urgent or --now caller waits for the holder.

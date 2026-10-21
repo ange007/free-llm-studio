@@ -46,7 +46,11 @@ lanes:
 A class takes `all` (every lane), `strong_last` (`lead` and `last-chance` only, no room lane), `last`
 (`last-chance` only) or `off`. A basket `lanes:` does not name is read the old way, from `paid:`, `lead:` and
 `last_chance:`, so a policy migrates one provider at a time. `roles:` overrides a field of a lane's role
-(`roles: {code: {floor_q: 0.3}}`; the fields are listed in `litellm/lane_roles.py`). `measured_rating_shadow`
+(`roles: {code: {floor_q: 0.3}}`; the fields are listed in `litellm/lane_roles.py`). Two of them say how a lane ranks its routes and what it keeps apart
+from: `weights` (`{rating: 1, speed: 0, capacity: 0, price: 0, reliability: 0}` ranks a lane by its rating alone; the shipped `review` role does, since a review is
+judged by the reviewer's `overall` rating) and `apart_from` (`[strong]`: the lane's head and first links are not the model that heads `strong`, where another model of
+its rating band - within five points of the best - can lead; `apart_penalty_slack`, default 4, is how much more constrained than the head it replaces that model may be).
+`roles: {review: {weights: null, apart_from: []}}` puts the review lane back to the work lanes' scoring. `measured_rating_shadow`
 (default `true`) keeps `measured-rating` a record-only run; `measured_rating_included_daily` is the daily calls it may
 spend per subscription account.
 

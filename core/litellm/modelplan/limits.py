@@ -1,5 +1,5 @@
 """`modelplan.limits` - the rates and caps a basket may be planned at: per-minute limits, the request caps, the way accounts share a rate
-(`share_account_rates`), the basket maps (`basket_of_entry`, `baskets_of_entry`, `chain_rank`, `capacity_for`), `route_key` and `deny_names`.
+(`share_account_rates`), the basket maps (`chain_rank`, `capacity_for`), `route_key` and `deny_names`.
 Level 2: it may import `settings`, `state` and `stores`, and no module of its own level.
 """
 
@@ -171,7 +171,7 @@ def request_caps_on_deployments(cfg, pol):
         info = item.get("model_info") if isinstance(item.get("model_info"), dict) else {}
         if str(info.get("mode") or "chat") not in ("chat", "completion", "responses"):
             continue                              # a transcription row has no prompt to count
-        cap = request_cap_of(pol, baskets_of_entry(params, pol), model)
+        cap = request_cap_of(pol, provider_map.names_of_params(params), model)
         if not cap:
             continue
         _state.REQUEST_CAPPED.add(str(item.get("model_name")))
@@ -283,9 +283,9 @@ def share_account_rates(cfg, pol, plan):
         limit is shared (not in `per_model_providers`), the provider's pool too - the provider's allowance is
         one budget across all of its models and lanes, and the deployment gets the smaller of its two shares.
         """
-        # `baskets_of_entry` is the resolver the deny filter already trusts: it knows that two providers
+        # `provider_map.names_of_params` is the resolver the deny filter already trusts: it knows that two providers
         # share the openrouter/ prefix and that llm7 is openai/ with its own address.
-        names = baskets_of_entry(params, pol)
+        names = provider_map.names_of_params(params)
         model = str(params.get("model") or "")
         hit = model_limit(pol, names, model)
         if hit and ("rpm" in hit[2] or hit[2].get("tpm")):
@@ -375,24 +375,6 @@ def share_account_rates(cfg, pol, plan):
         params["rpm"] = min(wants)
 
 
-def baskets_of_entry(params, pol):
-    """Every name this deployment could be filed under: allowance, registry id, and mapped prefix.
-
-    A provider has three names in our files and a single lookup can always be the wrong one - which is why
-    the paused-basket removal silently matched nothing.
-    """
-    return provider_map.names_of_params(params)
-
-
-def basket_of_entry(params, pol):
-    """Which allowance a written deployment spends, from its api_base rather than its model prefix.
-
-    Twenty-three providers are written `openai/<model>` with an `api_base`, so the prefix says `openai` for
-    all of them and cannot identify the account.
-    """
-    return provider_map.deployment_basket(params)
-
-
 def chain_rank(entry, pol, paid):
     """0 a free deployment, 1 a paid one, 2 the local floor. A legal chain never decreases.
 
@@ -400,7 +382,7 @@ def chain_rank(entry, pol, paid):
     chain never ends on a provider that can run out - the local model is the floor, always last"* - and a
     rule that pushed the subscription behind an 8B would contradict the thing this file opens with.
     """
-    service = basket_of_entry(entry.get("litellm_params") or {}, pol)
+    service = provider_map.deployment_basket(entry.get("litellm_params") or {})
     if provider_map.is_local(service):
         return 2
     return 1 if service in paid else 0
@@ -495,4 +477,4 @@ def token_bound(item, pol, learned=None, tier_limits=None, units=()):
     return any(UNIT_COUNTS_TOKENS.get(str(unit), False) for unit in units)
 
 
-__all__ = ['UNIT_COUNTS_TOKENS', 'account_counter_lines', 'basket_of_entry', 'baskets_of_entry', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'limit_of', 'model_limit', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']
+__all__ = ['UNIT_COUNTS_TOKENS', 'account_counter_lines', 'capacity_for', 'chain_rank', 'deny_names', 'deployment_key', 'effective_rpm', 'entry_request_cap', 'limit_of', 'model_limit', 'per_minute_limits', 'request_cap_of', 'request_caps_on_deployments', 'request_tokens_for', 'route_key', 'rpm_levels', 'share_account_rates', 'token_bound', 'unscoped_deny_spread']
