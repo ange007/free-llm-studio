@@ -1165,6 +1165,68 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `review-panel/taskctl.js`, `panel.css` and `pages/{projects,task}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_project_task_controls_2026_10_19.py`,
   `tests/tier2/test_panel_controls_api.py`.
 
+### The panel's optional password and the IDE key (2026-10-21)
+- Rule: the panel has an optional password (off until the owner sets one on `/settings`, "Access") and a separate gateway key for IDEs (on `/providers`,
+  "Using the gateway from an IDE"). The master key is never shown. No password, key, cookie token or hash is printed, logged or put on MEGA: names,
+  lengths and `md5` start only. A new caller of the panel has to be one of the three kinds below, or it stops working the day a password is set.
+- Password: `rigcore.panel.auth`, wired in `review-server` (`auth_gate`, `/api/auth/*`, `/login`). Stored in `/var/lib/review-server/` (0600, root, outside
+  every synced tree): `panel-password.json` (`{"hash": "scrypt$...", "set_at"}`, a salted slow hash, never the text) and `panel-devices.json` (per
+  device the SHA-256 of its random cookie token, a label from its User-Agent, address, created, last seen). The cookie `panel_device` is HttpOnly, Lax
+  (a Telegram link is a top-level navigation) and Secure on :8100; a device lasts 180 days from its login. A password is typed only on :8100 (:8099
+  answers 409 `tls` with the https address, like a bot token). Three wrong tries per address are free, then 2 s doubling to 15 min (in memory); a try is
+  counted BEFORE it is hashed and a waiting address is refused before it is hashed, and at most two scrypt hashes (~32 MiB each) run at once - another is
+  a 429 `busy`, never a queue - so parallel logins can neither beat the throttle nor exhaust the container's memory.
+  Changing or removing needs a signed-in device AND the current password; a change signs the other devices out. Devices are listed on `/settings`
+  with "sign out" and "sign out everywhere".
+- Forgot the password: delete the two files on CT 109 - `pct exec 109 -- rm -f /var/lib/review-server/panel-password.json /var/lib/review-server/panel-devices.json`.
+  Nothing is cached and no restart is needed: the next request finds the panel open. Set a new one from `/settings` afterwards. Only a MISSING file (or one
+  that says no password) opens the panel: a `panel-password.json` that is there but cannot be read (damaged, emptied by a crash, wrong permissions) is a
+  503 for everyone but a machine caller, one notice and one `actions.log` line ("file unreadable"), and nobody can sign in or set a password over it -
+  restore it from the backup (`panel.toml` carries it) or delete it as above. A damaged copy is kept beside it as `panel-password.json.corrupt-<mtime>`.
+- The machine token is never in a page. `/var/lib/review-server/panel-token` (mounted as `/panel-token` into oh-telegram and conversation-mcp, read by the
+  host scripts) is the credential of scripts and containers; a PAGE carries a value derived from it (`auth.page_token`, an HMAC): one for the open panel and,
+  with a password, one per signed-in device that a write accepts only together with that device's cookie. So a page loaded before the password was set,
+  or by a device since signed out, writes nothing and opens nothing, and the first password and "sign out everywhere" need no token rotation. Pages and
+  API answers are `Cache-Control: no-store`. The settings page reloads itself after a first or removed password (the page token is made for one state).
+  ONE-TIME ROTATION AT THE DEPLOY of this change: before it every page carried the machine token itself, so every browser that ever opened the panel
+  holds it. Rotate it once, in this order, and never again unless the file leaks: `pct exec 109 -- rm /var/lib/review-server/panel-token`, restart
+  `review-server` (it makes a new 0600 file), then recreate the two containers that mount the file (`oh-telegram`, `conversation-mcp`:
+  `docker compose up -d --force-recreate`; a single-file bind mount keeps the old inode until the container is recreated, and rewriting the file in
+  place was not chosen: it would be a second kind of write to a secret). Host scripts read the file on every call and need nothing. Verify with
+  `rig/slot-test <slot> --panel-smoke` and a bridge log line that reads the panel (`review.sweeps`). Do this BEFORE the first password is set.
+  A state backup taken before the rotation still holds the leaked token (`panel-token` is in its secret list): after restoring one, rotate again.
+  With no password the panel is open to the LAN, the IDE key's `reveal` included: setting a password is what protects the IDE key.
+- Who passes the gate when a password is set: (1) a browser with a device cookie; (2) any caller sending the machine token in `X-Panel-Token`; (3) a request
+  from this host itself - a loopback address or the server's own address - with no `X-Forwarded-For`/`Forwarded` header (`AUTH_LOOPBACK_EXEMPT`, env
+  `PANEL_AUTH_LOOPBACK_EXEMPT=0` turns it off). Open to all: `/login`, `/api/auth/login`, `/api/auth/status`, `/static/`. Machine callers found and
+  how each passes: on 109, loopback - `rig-autodispatch` (`rigcore.dispatcher.panelio`), `rig-health-daily`, `rig-overseer`, `room-superseded-close`,
+  `shared-checkout-write-watch`, `rig-stale-holds`, `canvas-lane-follow`, `room-outcome-audit` and goal-watch (`rigcore.audit.*`), `rig-ship` (`/api/now`),
+  `rig-update`, the backup health check (`/api/now`), `rig/pt.py` and `rig/panel-smoke` (`https://127.0.0.1:8100`), `rig/mcp` (`curl` inside 109), the two
+  hypervisor health jobs (`rig-health-daily`, `critical-notices-and-daily-health`: `pct exec 109 -- curl http://127.0.0.1:8099/...`) and every test slot; by token - the bridge in oh-telegram (`PANEL_BASE_URL`: `rigcore.room`, `dispatch`, `dispatchnudge`, `review.independence`,
+  `review.sweeps`) and conversation-mcp (`_panel`; it sent the token only on writes before, and the bridge's recommended-attempts read sent none: both
+  read with it now). Telegram buttons never touch the panel (they go through the bridge). Nothing on 104, serv1 or 105 calls the panel. A new caller on
+  another host sends `X-Panel-Token`; one on 109 needs nothing. Tests: `tests/test_panel_auth.py`, `tests/tier2/test_panel_auth_api.py`,
+  `tests/tier2/test_panel_auth_machine_callers.py`, `tests/tier3/test_panel_auth_pages.py`.
+- IDE key: `rigcore.panel.idekey`, `GET/POST /api/dash/ide-key`. One LiteLLM virtual key, alias `rig-ide`, every model, `max_budget` per `24h` (a new key
+  starts at the house 2.00; the owner changes it on the page; the gateway enforces it) and `rpm_limit` 30 requests a minute (editable beside it, carried
+  across a reissue): the dollar limit bounds only PRICED spend, a free model costs nothing however often it is asked and the free-tier quotas are shared
+  with the rooms, so the rate is what bounds those. No `tpm_limit` on purpose: one long-context step measured 128k tokens (`room_keys.py`), so a tpm small
+  enough to catch a loop would refuse honest work. Create, reissue and limit changes run one at a time, and a `/key/generate` is never asked twice
+  blindly (the alias is looked up first: a key that landed with its answer lost is deleted and made again). The panel asks the gateway with the restricted management key
+  `room_keys` already holds (`/var/lib/review-server/room-keys-token`: only `/key/generate`, `/key/delete`, `/key/list`, `/key/info`, `/key/update`):
+  no master key on 109, no new route on 104. LiteLLM keeps only a hash of a key and refuses `/key/regenerate` on this licence, so the VALUE is kept in
+  `/var/lib/review-server/ide-key` (0600, root, not on MEGA) and handed out only by a `reveal` (show / copy), over :8100 only, uncached, the one answer
+  `mask_known` leaves alone. The gateway is asked about the key by its SHA-256, never by the value.
+- Reissue the IDE key: the "reissue" button on `/providers` (asks first), or `POST /api/dash/ide-key {"action":"reissue"}` with the panel token. It
+  deletes the alias at the gateway and makes a new key with the same limit: the old key stops authenticating before the new one exists, and the spend
+  starts from zero. If the gateway refuses the new key there is no key and no stale value (the page offers "create"). The new value goes into every IDE.
+  A key the gateway has but this host holds no value for (`ide-key` lost) shows "reissue" only.
+- Deploy set: `rigcore` (`rig-core/install --ref <sha>`: new modules `panel/auth.py`, `panel/idekey.py`, changed `panel/settings.py`, `review/sweeps.py`;
+  restarts review-server and oh-telegram), `review-server` and `room_keys.py` (rig-ship), `review-panel/panel.js` and `pages/{login,settings,providers,task}.html`
+  (rig-ship), `conversation-mcp/server.py` (baked image: rebuild the stack), the one-time token rotation above, then `rig/slot-test <slot> --panel-smoke`.
+  `/var/lib/review-server/{panel-password.json,panel-devices.json,ide-key}` are created on first use (and are in `rig-backup.d/panel.toml`'s secret list,
+  0600 on restore); nothing else is created at install.
+
 ### A park ends with its task
 - Rule: a park (`task-parks.json`) whose task file is in `docs/TASKS/done/`, or in no task directory at all, is closed - `closed_at`, `closed_why`
   "task done" / "task gone" - by the hourly `rig-stale-holds --lift` (`rigcore.common.parkclose.close_dead_parks`); a park is never closed by hand.

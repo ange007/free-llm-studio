@@ -60,6 +60,9 @@ def recommended_attempt_cids():
     except Exception as e:                                    # noqa: BLE001
         _common.log("fixes:", "recommended attempts could not be read: %s" % str(e)[:100])
         return out
+    if not isinstance(cards, list):                           # a refusal (the panel wants its token or a sign-in) is an answer, not a list of cards
+        _common.log("fixes:", "recommended attempts: the panel did not answer with cards: %s" % str(cards)[:100])
+        return out
     for card in cards:
         task, cid = card.get("task"), card.get("cid")
         if task and cid:
