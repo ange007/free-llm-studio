@@ -27,6 +27,7 @@ import rigcore.review.lifecycle as _lifecycle
 import rigcore.review.recheck as _recheck
 import rigcore.review.static as _static
 import rigcore.review.spent as _spent
+import rigcore.common.reviewstrength as _strength
 import rigcore.review.tree as _revtree
 import rigcore.review.landing as _revlanding
 import rigcore.review.verdict as _revverdict
@@ -137,7 +138,8 @@ def review_refused(cid, projects=None, branch=None):
         return _i18n.t("review.reviewer.refuse_empty_branch", branch=branch)
     # *Nothing new since the last verdict.* The verdict on this head stands; judging it again only repeats it.
     head = _git.branch_head(cid, apps[0] if apps else None)
-    same = _lifecycle.unchanged_head(row, head)
+    # (a second review of a weak approval reads the head the weak one judged: `second_review` asks for a rating, and that is the one door)
+    same = "" if row.get("review_min_rating") is not None else _lifecycle.unchanged_head(row, head)
     if same:
         return same
     red = _check.red_at_head(row, head)
@@ -397,4 +399,93 @@ def retry_void_round(cid, prow):
     return again
 
 
-__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'start_reviewer', 'task_scope']
+SECOND_RETRY_S = 300                 # a second review that could not start yet is tried again this often (the sweep, `sweep_second_review`)
+SECOND_PENDING_MAX_S = 6 * 3600      # ... and when it still could not start after this long, it is the owner's (`review_second: none`)
+
+
+def second_review(cid, prow, now=None, retry=False):
+    """Ask once for a second review of a head a WEAK reader approved (`common.reviewstrength`), on a model rated at or over the review lane's floor AND the
+    author's rating (`reviewstrength.needed_rating`), through the same door as any review (so its own refusals stand: a red check, a reviewer still
+    due, silent reviewers over `REVIEW_MAX_VOID`, no free place). `review_min_rating` on the record makes the pick ask for that rating and lets this head
+    be read again (`review_refused`); the landed round clears it.
+
+    The record says only what is true. `pending`: the ask is made and no reviewer runs yet (a refusal that passes - no place, a reviewer still due, a
+    tree not ready - or an error): nothing is decided, `sweep_second_review` asks again, and the gate says it is the rig's wait. `asked`: a reviewer
+    STARTED (`review_cid`). `none`: no lane's head reaches the bar, or `SECOND_PENDING_MAX_S` passed without one starting: the merge gate's refusal is the
+    owner's card and names the clause. `done`: a round landed (a static review lands inside `start_reviewer`). Returns the new reviewer's id, or None."""
+    head = str(prow.get("review_ok_head") or "")
+    if not head or not prow.get("branch"):
+        return None
+    state = _strength.second_state(prow)
+    if state in ("none", "done") or (state and not retry):
+        return None                                               # decided for this head: one ask per approved head
+    now = time.time() if now is None else now
+    info = prow.get("review_strength_info") or {}
+    rounds = int(prow.get("review_rounds") or 0)
+    since = float(prow.get("review_second_since") or now) if state else now
+    need = _strength.needed_rating(info)                          # at or over the floor AND the author's rating
+
+    def mark(state, rating=None):
+        def apply(row):
+            row["review_second_head"], row["review_second"] = head, state
+            row["review_second_since"], row["review_second_tried_at"] = since, now
+            if rating is None:
+                row.pop("review_min_rating", None)
+            else:
+                row["review_min_rating"] = rating
+            return row
+        _records.update_goal(cid, apply)
+
+    def tell(key):
+        _notify.card_note(cid, _i18n.t(key, model=info.get("model") or "?", bar=_strength.bar_text(info)))
+
+    mark("pending", need)                                         # before anything starts: a static review lands inside `start_reviewer` and reads this
+    fresh = _records.recall_goal(cid) or prow
+    try:
+        pick = _independence.pick_for_task(cid, fresh)
+    except Exception as e:                                        # noqa: BLE001 - the gateway or the spend log did not answer: not a verdict about the lanes
+        _common.log("review:", "%s: the second review could not pick a reader yet: %s" % (str(cid)[:8], str(e)[:100]))
+        pick = None
+    if pick is not None and pick.get("model"):
+        if _strength.assess(pick)["strength"] != _strength.STRONG or pick.get("same_model") \
+                or pick.get("overall") is None or float(pick["overall"]) < need:
+            mark("none")                                          # a lane answers, and none reaches the bar: the owner decides, the card names the clause
+            tell("review.reviewer.weak_none")
+            return None
+        try:
+            again = start_reviewer(cid, _records.row_projects(fresh), fresh.get("branch"), fresh.get("title"))
+        except Exception as e:                                    # noqa: BLE001
+            _common.log("review:", "%s: the second review did not start: %s" % (str(cid)[:8], str(e)[:100]))
+            again = None
+        if again:
+            _records.update_goal(cid, lambda row: row.__setitem__("review_cid", str(again)) or row)
+            mark("asked", need)                                   # only now: a reviewer exists
+            tell("review.reviewer.weak_asked")
+            return again
+        if int((_records.recall_goal(cid) or {}).get("review_rounds") or 0) > rounds:
+            return None                                           # a static round landed on the spot and said its own verdict (`done`)
+    # nothing started: a refusal that passes (no place, a reviewer still due, a tree not ready), or no lane answered at all. Not a decision: asked again
+    if now - since >= SECOND_PENDING_MAX_S:
+        mark("none")
+        tell("review.reviewer.weak_none")
+    return None
+
+
+def sweep_second_review(cid, row, now=None):
+    """The retry of `second_review`, for the one pass that walks the goal records (`landing.collect_reviewer_verdicts`): a weak approval whose second
+    review is `pending` (could not start) is asked again every `SECOND_RETRY_S`; one `asked` whose reader is gone (no reviewer alive or due, `REVIEW_RESTART_S`
+    since it started) is asked again too; one with no state at all (the ask was never made - the landing died first) is asked now. Returns 1 when it asked."""
+    if row.get("review_of") or row.get("merged") or not row.get("review_ok") or row.get("review_overruled") or row.get("review_strength") != _strength.WEAK:
+        return 0
+    now = time.time() if now is None else now
+    state = _strength.second_state(row)
+    if state in ("none", "done") or now - float(row.get("review_second_tried_at") or 0) < SECOND_RETRY_S:
+        return 0
+    if state == "asked" and (now - float(row.get("review_second_tried_at") or 0) < REVIEW_RESTART_S or reviewer_alive(cid)
+                             or pending_reviewer(row, reviewers_of(cid, row.get("branch")), now)):
+        return 0
+    second_review(cid, row, now, retry=True)
+    return 1
+
+
+__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']

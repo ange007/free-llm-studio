@@ -1,0 +1,141 @@
+"""`rigcore.common.reviewstrength` - how much a review's word weighs: an approval by a model rated under the review lane's floor does not merge alone.
+
+rig-review-2026-10-20-a-weaker-reviewer-approves-alone. pie-js-40 (2026-10-18) merged on the `ok` of a last-chance reviewer, rated far under the
+review lane, over a blocker an earlier and stronger round had raised and that was still in the code: the record held `review_ok` and nothing
+said whose it was. Now every landed round records its strength (`note`):
+
+* `strong` - the reviewer's `overall` rating is known, at least the floor of the review lane (`independence.review_floor`, the planner's own
+  rule over what the gateway serves; no floor, nothing to be under) and at least the author's (rig-review-2026-10-21: the model that served the
+  turns the round judged, `author_overall`; unknown, and that clause is not applied);
+* `weak` - the rating is under the floor (`below_floor`), under the author's (`below_author`), or unknown (`unknown`: the fail-closed side, an unrated
+  model is not evidence), or the round carries no pick. The record says which clause made it weak (`review_strength_info.clause`).
+
+A weak `no` blocks exactly as any `no` does. A weak `ok` is not merged on: `weak_refusal` is the merge gate's refusal for it (read by the
+button, the command, auto-merge and the watchdog alike), and `start.second_review` asks once for a review on a model rated at or above
+`needed_rating` (the larger of the floor and the author's rating); with none to ask, the refusal is what the owner reads - the reviewer's model, its
+rating against the bar that failed and the findings still open. The owner's overrule (`review_overruled`) is as it always was. A round whose pick
+carries no `overall` at all was chosen before this was installed: it is not judged (the record is as one from before, `note_strength`).
+Pure functions over a record: no I/O."""
+import rigcore.common.i18n as _i18n
+
+STRONG, WEAK = "strong", "weak"
+BELOW_FLOOR, BELOW_AUTHOR, UNKNOWN = "below_floor", "below_author", "unknown"
+OPEN_SHOWN = 3            # findings the refusal names
+REJECTED_VERDICTS = ("changes", "diagnosis")    # `parked.REJECTED_VERDICTS`; not imported from there (parked imports cause, cause imports refusal, refusal imports this)
+
+
+def assess(pick):
+    """`{strength, clause, model, rating, floor, floor_source, author_rating, why}` for a round whose reviewer choice was `pick`
+    (`independence.pick_for_task`: `model`, `overall`, `floor`, `floor_source`, `author_overall`). `clause` is why it is weak (`BELOW_FLOOR`,
+    `BELOW_AUTHOR`, `UNKNOWN`), "" when strong; the floor is read first. `why` is a short English reason, kept on the record."""
+    pick = pick if isinstance(pick, dict) else {}
+    rating, floor, author = pick.get("overall"), pick.get("floor"), pick.get("author_overall")
+    out = {"model": str(pick.get("model") or ""), "rating": rating, "floor": floor, "floor_source": str(pick.get("floor_source") or ""),
+           "author_rating": author, "source": str(pick.get("reviewer_source") or "lane head"), "picked_model": str(pick.get("picked_model") or "")}
+    if rating is None:
+        return dict(out, strength=WEAK, clause=UNKNOWN, why="the reviewer's rating is unknown" if out["model"] else "the round names no reviewer model")
+    if floor is not None and float(rating) < float(floor):
+        return dict(out, strength=WEAK, clause=BELOW_FLOOR, why="rated %g, under the review lane's floor %g" % (rating, floor))
+    if author is not None and float(rating) < float(author):
+        return dict(out, strength=WEAK, clause=BELOW_AUTHOR, why="rated %g, under the author's %g" % (rating, author))
+    return dict(out, strength=STRONG, clause="", why="rated %g, floor %s, author %s" % (
+        rating, "%g" % floor if floor is not None else "none", "%g" % author if author is not None else "unknown"))
+
+
+def needed_rating(info):
+    """The `overall` rating a second review must reach: the larger of the floor and the author's rating (0 when neither is known)."""
+    info = info or {}
+    return max(float(info.get("floor") or 0.0), float(info.get("author_rating") or 0.0))
+
+
+def bar_text(info):
+    """The bar the reviewer failed, in words in the language in effect: its rating against the floor, against the author's, or unknown."""
+    info = info or {}
+    rating, floor, author = info.get("rating"), info.get("floor"), info.get("author_rating")
+    clause = info.get("clause") or (BELOW_FLOOR if floor is not None and rating is not None and rating < floor else UNKNOWN if rating is None else BELOW_AUTHOR)
+    if clause == BELOW_AUTHOR:
+        return _i18n.t("merge.weak_bar_author", rating="%g" % rating, author="%g" % author)
+    if clause == BELOW_FLOOR:
+        return _i18n.t("merge.weak_bar_floor", rating="%g" % rating, floor="%g" % floor)
+    return _i18n.t("merge.weak_bar_unknown")
+
+
+def note_strength(prow, entry, pick):
+    """Write the round's strength: on its history `entry` (`strength`) and on the record `prow` (`review_strength`: strong or weak, and
+    `review_strength_info`: model, rating, floor, floor source, author rating, clause, reason, round). Returns the assessment. A pick that
+    carries no `overall` (chosen before this existed: a reviewer in flight at the install) is not judged: the record loses any strength it had
+    and is read as one from before. A round with no pick at all is weak."""
+    if isinstance(pick, dict) and "overall" not in pick:
+        prow.pop("review_strength", None)
+        prow.pop("review_strength_info", None)
+        return None
+    got = assess(pick)
+    entry["strength"] = got["strength"]
+    entry.update(reviewer_rating=got["rating"], floor=got["floor"], author_rating=got["author_rating"], strength_clause=got["clause"])
+    prow["review_strength"] = got["strength"]
+    prow["review_strength_info"] = dict(got, round=entry.get("round"))
+    return got
+
+
+def still_open(row):
+    """The findings still open against a weakly approved head: those of the last round that asked for changes (an `ok` that follows it
+    did not say they were fixed) and those the approving round itself left, newest first, without repeats."""
+    row = row or {}
+    out, seen = [], set()
+    rejected = [h for h in (row.get("review_rounds_history") or []) if isinstance(h, dict) and h.get("verdict") in REJECTED_VERDICTS]
+    for item in list(row.get("review_findings") or []) + list((rejected[-1].get("findings") if rejected else None) or []):
+        if not isinstance(item, dict):
+            continue
+        key = (str(item.get("where") or ""), str(item.get("what") or "")[:60])
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+def weak_refusal(row):
+    """Why a weak `ok` does not let a merge through, or "" (the approval is strong, none, an owner's overrule, or a record from before the
+    strength was kept). The text names the reviewer's model, the bar its rating failed (`bar_text`) and the open findings, and says what happens next
+    (`second_state` of the CURRENT head: `asked` a second review is running on a model at or over the bar, `pending` it will be asked as soon as it can
+    start, anything else none could be asked and it is the owner's), in the language in effect."""
+    row = row or {}
+    if not row.get("review_ok") or row.get("review_overruled") or row.get("review_strength") != WEAK:
+        return ""
+    info = row.get("review_strength_info") or {}
+    items = still_open(row)
+    shown = "; ".join("%s - %s" % (str(f.get("where") or "?")[:60], " ".join(str(f.get("what") or "").split())[:90]) for f in items[:OPEN_SHOWN])
+    return _i18n.t("merge.weak_approval", model=info.get("model") or "?", bar=bar_text(info),
+                   findings=shown or _i18n.t("merge.weak_no_findings"),
+                   next=_i18n.t({"asked": "merge.weak_asked", "pending": "merge.weak_pending"}.get(second_state(row), "merge.weak_none")))
+
+
+def second_state(row):
+    """The state of the second review of the head the standing approval is bound to: `asked` (a reviewer is running), `pending` (not started yet, the
+    rig tries again), `done`, `none` (no model at the bar: the owner's), or "" - and "" for a state that belongs to ANOTHER head (`review_second_head`)."""
+    row = row or {}
+    if str(row.get("review_second_head") or "") != str(row.get("review_ok_head") or "") or not row.get("review_second_head"):
+        return ""
+    return str(row.get("review_second") or "")
+
+
+def give_up_second(row):
+    """In place, on a goal record: a second review that was `asked` or `pending` for the standing approval will not come (its reader gave no verdict
+    and no other is to follow, or it was lost) - say `none` and drop the rating it asked for, so the record never claims a review runs when none
+    does and the refusal is the owner's. Touches nothing in any other state (a round with no verdict also clears `review_ok`, so the head the state
+    belongs to may already be gone: it is read as the record has it). Returns the row (a `records.update_goal` function)."""
+    if str((row or {}).get("review_second") or "") in ("asked", "pending"):
+        row["review_second"] = "none"
+        row.pop("review_min_rating", None)
+    return row
+
+
+def waiting_for_second(row):
+    """True while a weak `ok` stands and a second review of its head is `asked` or `pending`: the merge refusal is the rig's own wait, not a decision
+    for the owner (`common.refusal`)."""
+    row = row or {}
+    return bool(row.get("review_ok") and not row.get("review_overruled") and row.get("review_strength") == WEAK
+                and second_state(row) in ("asked", "pending"))
+
+
+__all__ = ["BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "STRONG", "UNKNOWN", "WEAK", "assess", "bar_text", "give_up_second", "needed_rating", "note_strength", "second_state", "still_open",
+           "waiting_for_second", "weak_refusal"]

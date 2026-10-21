@@ -305,7 +305,7 @@ def test_the_panel_route_answers_from_the_record_only_and_refuses_what_it_cannot
         return gateway_rows
 
     body, code = ind.room_served_answer(cid, "3", str(tmp_path), call=call)
-    assert code == 200 and body == {"rows": [{"served": NEM, "t": at(5), "ok": True}, {"served": KIMI, "t": at(9), "ok": False}]}
+    assert code == 200 and body == {"rows": [{"served": NEM, "t": at(5), "ok": True, "lane": ""}, {"served": KIMI, "t": at(9), "ok": False, "lane": ""}]}
     assert "key_alias=room-abcdef01-t1" in asked[0]                                    # derived from the record, not from the caller
     assert ind.room_served_answer("../etc/passwd", "3", str(tmp_path))[1] == 400
     assert ind.room_served_answer("deadbeef-0000", "3", str(tmp_path))[1] == 404

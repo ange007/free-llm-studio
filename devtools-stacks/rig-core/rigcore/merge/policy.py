@@ -18,6 +18,7 @@ import rigcore.gate.validate as _validate
 import rigcore.merge.dirt as _dirt
 import rigcore.merge.finish as _finish
 import rigcore.merge.heirok as _heirok
+import rigcore.common.reviewstrength as _strength
 from rigcore import canvas as _canvas
 from rigcore import findings as _findings
 from rigcore import records as _records
@@ -491,6 +492,11 @@ def merge_gate(cid):
     heir_why = _heirok.approval_refusal(cid, row)
     if heir_why:
         return False, heir_why
+    # rig-review-2026-10-20: an approval from a reviewer rated under the review lane's floor, or not rated, is not merged on alone - a second
+    # review on a strong model or the owner's word (`common.reviewstrength`; the owner's overrule is read there, as for the heir).
+    weak_why = _strength.weak_refusal(row)
+    if weak_why:
+        return False, weak_why
     # A pinned copy (core/ + core.pin) changes only through its own tool: a branch that edits core/ without core.pin never merges.
     pin_ok, pin_why = core_pin_gate(_records.row_projects(row), row.get("branch"))
     if not pin_ok:

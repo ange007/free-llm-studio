@@ -15,7 +15,10 @@ file stays ASCII; the comment on each says what the sentence reads.
 """
 import re
 
+import rigcore.common.reviewstrength as _reviewstrength
+
 _RED, _STALE, _UNMEASURED, _OTHER = "red", "review_stale", "rig_unmeasured", "merge_refused_other"   # the strings of `rigcore.common.cause`
+_SECOND = "second_review"      # a weak approval whose second review is running or about to be asked (`common.reviewstrength.waiting_for_second`)
 
 # (gate, pattern, what the sentence reads). First match wins: the more specific kinds come before the generic ones.
 REFUSAL_TABLE = (
@@ -59,6 +62,8 @@ def refusal_gate(row, head=""):
     bound = str(row.get("review_ok_head") or "")
     if head and bound and bound != head and row.get("review_ok") and not row.get("review_overruled"):
         return _STALE
+    if _reviewstrength.waiting_for_second(row):         # a weak ok whose second review is asked (or will be, the moment it can start): the rig's wait, nobody is asked
+        return _SECOND
     named = refusal_text_gate(row.get("merge_why"))
     if named:
         return named

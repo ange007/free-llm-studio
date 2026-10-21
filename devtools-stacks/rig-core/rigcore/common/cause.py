@@ -26,6 +26,7 @@ ATTEMPTS_PER_DAY = 4                     # rooms opened per task per day (never 
 COMMITTED, EMPTY, SUPERSEDED, UNKNOWN, DEFERRED = "committed", "empty", "superseded", "unknown", "deferred"
 OK, RED, NAMED_TEST_MISSING, RIG_UNMEASURED = "ok", "red", "named_test_missing", "rig_unmeasured"
 REVIEW_CHANGES, REVIEW_STALE, MERGE_REFUSED_OTHER, NO_GATE = "review_changes", "review_stale", "merge_refused_other", "none"
+SECOND_REVIEW = "second_review"          # a weak approval whose second review is asked or about to be: the rig waits, nobody is asked (`common.refusal`)
 NONE, FIX_ROUND, NEXT_RUNG, RETRY_RUNG, OWNER, WAIT_LOOK, REREAD, NOTICE, REREVIEW = (
     "none", "fix_round", "next_rung", "retry_rung", "owner", "wait_look", "reread", "notice", "rereview")
 # park kinds this module names (`parked.SIG_KINDS` lifts the first three by an owner edit or a once-used `cleared_on`)
@@ -175,6 +176,8 @@ def decide_end(kind, gate, ledger, now=0.0):
             step = _step(FIX_ROUND, "the named test of the check was not found: the room is told to create it")
         elif gate == RIG_UNMEASURED:
             return _step(NOTICE, "the check could not be run (the rig's fault): measured again next tick")
+        elif gate == SECOND_REVIEW:
+            return _step(NONE, "a second review of the approved head is running or about to be asked: nobody is asked")
         elif gate == MERGE_REFUSED_OTHER:
             return _step(OWNER, "the merge was refused for a reason the owner decides")
         else:
@@ -233,6 +236,6 @@ def red_gate_reason(goal_row):
 
 
 __all__ = ["AGENT_AUTHOR","ATTEMPTS_PER_DAY", "ATTEMPTS_PER_SIG", "COMMITTED", "DEFERRED", "EMPTIES_PER_SIG", "EMPTY", "FIX_ROUND", "GATE_FIX",
-           "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NONE", "NOTICE", "OK", "OWNER", "REREVIEW", "PARK_ATTEMPTS",
+           "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NONE", "NOTICE", "OK", "OWNER", "REREVIEW", "SECOND_REVIEW", "PARK_ATTEMPTS",
            "PARK_ATTEMPTS_DAY", "PARK_BASE_RED", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
            "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "decide_end", "empty_reason", "gate_of", "is_work_commit", "red_gate_reason"]

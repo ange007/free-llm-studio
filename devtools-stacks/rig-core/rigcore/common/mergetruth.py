@@ -180,7 +180,7 @@ def tags_merged(tags):
 
 
 # ------------------------------------------------------------------------------------------------ the merge record
-GATE_KEYS = ("test_green", "test_line", "test_head", "test_scope", "review_ok", "review_verdict", "review_overruled",
+GATE_KEYS = ("test_green", "test_line", "test_head", "test_scope", "review_ok", "review_verdict", "review_overruled", "review_strength",
              "validate_ok", "validate_line", "check_green", "check_line", "hygiene_overruled")
 
 

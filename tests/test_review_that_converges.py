@@ -403,8 +403,11 @@ def test_land_review_round_pie_js_12_becomes_ok(bridge):
         {"severity": "minor", "where": "PROJECT-MAP.md", "what": "timestamp not refreshed"},
         {"severity": "minor", "where": "docs/TASKS/x.md", "what": "checkbox left unticked"},
     ]
+    # a real round always carries its reviewer pick (`start_reviewer`); a strong one, so the verdict card is the round's own (a round with no pick is
+    # weak, and a weak ok with its second review on the way is no card, `landing`)
     verdict = bridge.module.land_review_round(cid, "review", bridge.module.VERDICT_CHANGES,
-                                              findings, "changes requested")
+                                              findings, "changes requested",
+                                              pick={"model": "m", "overall": 90.0, "floor": 60.0, "author_overall": None})
     assert verdict == bridge.module.VERDICT_OK
     row = bridge.module.recall_goal(cid)
     assert row["review_ok"] is True

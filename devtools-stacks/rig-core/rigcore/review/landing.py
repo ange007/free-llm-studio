@@ -20,6 +20,7 @@ import rigcore.merge.policy as _policy
 from rigcore import records as _records
 import rigcore.review.anchors as _anchors
 import rigcore.review.arbiter as _arbiter
+import rigcore.review.independence as _independence
 import rigcore.review.lifecycle as _lifecycle
 import rigcore.review.recheck as _recheck
 import rigcore.review.routerating as _routerating
@@ -29,6 +30,7 @@ from rigcore import cards as _cards
 import rigcore.review.escalate as _revescalate
 import rigcore.review.fixround as _revfixround
 import rigcore.review.start as _revstart
+import rigcore.common.reviewstrength as _strength
 import rigcore.review.verdict as _revverdict
 import rigcore.review.watch as _revwatch
 
@@ -186,8 +188,9 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
     # One verdict per head: an `ok` on record is not withdrawn by a second reading of that head, nor (on a later head) by a
     # reviewer's change of mind, until the arbiter has looked at what withdraws it.
     same_head = bool(judged_head) and judged_head == str(prow.get("review_last_head") or "")
+    # (a weak `ok` is no verdict to hold: a reader at or over the floor that asks for changes after it withdraws it at once, `common.reviewstrength`)
     flip = (verdict_model == _findings.VERDICT_CHANGES and bool(findings) and bool(prev_round) and prow.get("review_verdict") == _findings.VERDICT_OK
-            and int(prow.get("review_rounds") or 0) > 0)
+            and int(prow.get("review_rounds") or 0) > 0 and prow.get("review_strength") != _strength.WEAK)
     flip_held = []
     if verdict_model in (_findings.VERDICT_OK, _findings.VERDICT_CHANGES) and (prev_round or flip or revived):
         disputed = list(findings) if flip else _arbiter.repeated_disputed_findings(prev_round, {"findings": findings})
@@ -282,6 +285,18 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         _routerating.note_first_round(prow, entry, pick)
         if same:
             prow["same_model_reviews"] = int(prow.get("same_model_reviews") or 0) + 1
+    if not void_round:
+        # whose word this is (rig-review-2026-10-20): the reviewer's model, its rating and the review lane's floor; a round with no pick is weak
+        # judged by the model that answered the reviewer room (its key's spend), not by the lane head it was sent to: a lane that fell to a weak link is
+        # that link's word (`independence.judged_pick`); a static review has no key of its own and keeps the head
+        try:
+            judged = _independence.judged_pick(rcid, pick) if rcid else pick
+        except Exception as e:                                    # noqa: BLE001
+            _common.log("review:", "%s: the reviewer's own spend could not be read, the lane head stands: %s" % (str(cid)[:8], str(e)[:80]))
+            judged = pick
+        _strength.note_strength(prow, entry, judged)
+        if prow.get("review_second") in ("asked", "pending"):
+            prow["review_second"] = "done"                      # the second review that was asked has landed; the gate reads its strength
     if filter_counts:
         entry["filter"] = {k: v for k, v in filter_counts.items() if v and k != "anchor_checked"}
         entry["anchor_checked"] = bool(filter_counts.get("anchor_checked"))
@@ -325,6 +340,7 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         # only a head somebody judged: a no-verdict round must not move the start of the next re-review's range
         prow["review_last_head"] = judged
         prow.pop("review_rotate", None)
+        prow.pop("review_min_rating", None)               # a second review's asked-for rating is for the round that read it (`start.second_review`)
     if judged and verdict in (_findings.VERDICT_CHANGES, _findings.VERDICT_DIAGNOSIS):
         prow["review_head"] = judged
     elif judged and verdict == _findings.VERDICT_NONE:
@@ -343,6 +359,13 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         _policy.publish_merge_gate(cid)
     except Exception as e:                                        # noqa: BLE001
         _common.log("gate:", "could not publish: %s" % str(e)[:100])
+    if verdict == _findings.VERDICT_OK and prow.get("review_strength") == _strength.WEAK:
+        # asked BEFORE the card below, so what the card and the gate say is already true (a second review running, or nobody left to ask)
+        try:
+            _revstart.second_review(cid, prow)
+            _policy.publish_merge_gate(cid)                       # the gate's sentence now says whether a second review is running
+        except Exception as e:                                    # noqa: BLE001 - the landed round stands regardless; the gate holds the merge
+            _common.log("review:", "%s: the second review after a weak approval did not go: %s" % (str(cid)[:8], str(e)[:100]))
     auto_ran = False
     if verdict == _findings.VERDICT_CHANGES and prow.get("review_findings"):
         auto_ran = _revfixround.auto_fix_round(cid, prow, spoken)
@@ -352,6 +375,8 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         pass
     elif verdict == _findings.VERDICT_NONE and not prow.get("review_stop"):
         _common.log("review:", "%s: no verdict - not sending a card, waiting for another reader" % str(cid)[:8])
+    elif verdict == _findings.VERDICT_OK and _strength.waiting_for_second(_records.recall_goal(cid) or {}):
+        _common.log("review:", "%s: a weak approval with its second review on the way - no verdict card, that review speaks" % str(cid)[:8])
     else:
         spoken_final = spoken
         if verdict == _findings.VERDICT_CHANGES and prow.get("review_findings") \
@@ -381,6 +406,14 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
             again = _revstart.retry_void_round(cid, prow)
         except Exception as e:                                    # noqa: BLE001 - the landed round stands regardless
             _common.log("review:", "%s: the retry after an empty review did not go: %s" % (str(cid)[:8], str(e)[:100]))
+    if void_round and (prow.get("review_stop") or not again):
+        # a second review's own reader gave no verdict and no other one is coming: the record must not say one is running - the owner decides
+        # (`give_up_second` touches nothing unless a second review is asked or pending for the standing approval)
+        _records.update_goal(cid, _strength.give_up_second)
+        try:
+            _policy.publish_merge_gate(cid)
+        except Exception as e:                                    # noqa: BLE001
+            _common.log("gate:", "could not publish: %s" % str(e)[:100])
     if void_round and void_why == "max_steps":
         try:
             _notify.card_note(cid, _i18n.t("review.reviewer.max_steps", rcid=str(rcid or "")[:8], tail=(
@@ -488,6 +521,11 @@ def collect_reviewer_verdicts():
     for rcid, row in _records.iter_goals():
         parent = row.get("review_of")
         if not parent:
+            if row.get("review_strength") == _strength.WEAK:       # a weak approval whose second review could not start (or was lost) is asked again
+                try:
+                    acted += _revstart.sweep_second_review(rcid, row)
+                except Exception as e:                            # noqa: BLE001
+                    _common.log("review:", "%s: the second-review retry failed: %s" % (str(rcid)[:8], str(e)[:100]))
             continue
         if row.get("verdict_taken"):
             continue

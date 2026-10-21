@@ -115,6 +115,8 @@ def task_state(task, room=None, open_ids=(), automerge=False):
         # its refusal IS the carrying (`merge.carried`) and there is nothing to decide - it waits below, with the stage that lands it
         if cause.get("gate") == "merge_refused_other" and not room.get("carried_ok"):
             return _answer("needs", "merge_refused", why=str(cause.get("why") or "")[:200])
+        if cause.get("gate") == "second_review":              # a weak approval: a second review runs or is about to be asked, nothing is asked of anybody
+            return _answer("waiting", "second_review", why=str(cause.get("why") or "")[:200])
         if cause.get("gate") == "rig_unmeasured":            # the rig could not run the check: it is measured again, nothing is asked of anybody
             return _answer("waiting", "check_unmeasured", why=str(cause.get("why") or "")[:200])
         if cause.get("kind") == "empty" and cause.get("next") == "retry_rung":

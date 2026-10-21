@@ -102,10 +102,10 @@ def canonical(model, index):
     return VARIANT_TAIL.sub("", key) or key
 
 
-def rating_of(model, index):
-    """The model's `agentic` rating, else its `overall`, else None (unknown)."""
+def rating_of(model, index, fields=("agentic", "overall")):
+    """The model's `agentic` rating, else its `overall`, else None (unknown); `fields` names the ratings read, in order."""
     entry = _entry(model, index)[1] or {}
-    for field in ("agentic", "overall"):
+    for field in fields:
         try:
             value = entry.get(field)
             if value is not None:
@@ -113,6 +113,31 @@ def rating_of(model, index):
         except (TypeError, ValueError):
             continue
     return None
+
+
+FLOOR_QUANTILE = 0.5     # the planner's own share for a `review` lane (`modelplan.lane_rules.resolve_lane_rules`, the `floor_quantile` default)
+FLOOR_POOL_MIN = 3       # fewer rated models than this are not a distribution: no floor, as in the planner
+
+
+def review_floor(tiers, index, quantile=FLOOR_QUANTILE):
+    """`(floor, source)`: the `overall` rating a review lane asks of a model, and how it was got. The planner derives it each run as a quantile of the
+    ratings of the routes that pass its hard checks and does not publish it, so it is read here the same way from what the gateway serves: the
+    quantile (linear interpolation) of the `overall` ratings of the distinct models the gateway has a route for, whatever the lane. `(None, why)`
+    when fewer than `FLOOR_POOL_MIN` of them are rated (nothing to compare with). Pure: no I/O. 2026-10-21 on the live gateway: 59.9 here, 57 in the planner."""
+    seen = {}
+    for row in (tiers or []):
+        model = str(row.get("model") or "")
+        value = rating_of(model, index, ("overall",)) if model else None
+        if value is not None:
+            seen[canonical(model, index)] = value
+    if len(seen) < FLOOR_POOL_MIN:
+        return None, "no floor: %d rated model(s) on the gateway (%d needed)" % (len(seen), FLOOR_POOL_MIN)
+    ordered = sorted(seen.values())
+    pos = max(0.0, min(1.0, float(quantile))) * (len(ordered) - 1)
+    low = int(pos)
+    high = min(low + 1, len(ordered) - 1)
+    floor = ordered[low] + (ordered[high] - ordered[low]) * (pos - low)
+    return round(floor, 1), "derived: the %g quantile of overall on %d models the gateway serves" % (quantile, len(ordered))
 
 
 def _head_row(tiers, lane):
@@ -154,17 +179,27 @@ def _other_lanes(tiers, pool):
     return seen
 
 
-def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, last="", rotate=False, exclude=(), also_authors=()):
+def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, last="", rotate=False, exclude=(), also_authors=(), min_rating=None,
+                         floor=None, bar_models=None):
     """The review lane for a task whose author was served `author_model`: a dict with `lane`, `model`, `rating`,
     `author_model`, `author_rating`, `same_model` and `reason` (INDEPENDENT, SAME_MODEL, "lower-rated reviewer", "unrated reviewer",
     "author model unknown" or "no lane answered"). `exclude` lists models that must not review this round (a reviewer
     that gave no verdict): a lane headed by one of them, under any lane name, is not a candidate. `also_authors` are the
     other models that served a real share of the reviewed turns: each counts as the author's own model, and the reviewer
-    must rate at least as high as the best of them. Pure: no I/O."""
+    must rate at least as high as the best of them. `min_rating` (a second review of a weak approval, `common.reviewstrength`) also asks the head's
+    `overall` rating to be known and at least that: a lane under it is never `eligible`, so the reason says "lower-rated reviewer" or
+    "unrated reviewer" when no lane reaches it. The first pick prefers a lane the strength rule (`common.reviewstrength`) would call strong: a head
+    whose `overall` rating is at least the larger of `floor` (the review lane's, None: none), the best `overall` of the author models (`bar_models`,
+    default the author and `also_authors`) and `min_rating`, and that is not the author's own model; when any lane does, only those are picked from
+    (stickiness included), else the ranking below stands unchanged. The answer carries `author_overall` and `bar`. Pure: no I/O."""
     author_key = canonical(author_model, index) if author_model else ""
     author_keys = {author_key} | {canonical(m, index) for m in (also_authors or ()) if m} if author_key else set()
     rates = [r for r in (rating_of(m, index) for m in ([author_model] + list(also_authors or ())) if m) if r is not None]
     author_rate = max(rates) if rates else None
+    bar_rates = [r for r in (rating_of(m, index, ("overall",)) for m in (bar_models if bar_models is not None else [author_model] + list(also_authors or ())) if m)
+                 if r is not None]
+    author_overall = max(bar_rates) if bar_rates else None
+    bar = max(float(floor or 0.0), float(author_overall or 0.0), float(min_rating or 0.0))
     used = set(used or ())
     barred = {canonical(m, index) for m in (exclude or ()) if m}
     cands = []
@@ -179,7 +214,11 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
         same = key in author_keys
         eligible = bool(author_key) and not same and rate is not None \
             and (author_rate is None or rate >= author_rate)
+        overall = rating_of(head, index, ("overall",))
+        if min_rating is not None:
+            eligible = eligible and overall is not None and overall >= float(min_rating)
         cands.append({"lane": lane, "model": head, "rating": rate, "same": same, "eligible": eligible,
+                      "meets": bar > 0 and not same and overall is not None and overall >= bar,
                       "rank": (eligible, eligible and lane == LEAD_LANE, rate if rate is not None else -1.0,
                                lane not in used, -order)})
 
@@ -191,10 +230,13 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
     if author_key and cands and all(c["same"] for c in cands):
         for order, lane in enumerate(_other_lanes(tiers, pool), start=len(pool)):
             add(lane, order)
-    out = {"author_model": author_model or "", "author_rating": author_rate}
+    out = {"author_model": author_model or "", "author_rating": author_rate, "author_overall": author_overall, "bar": bar}
     if not cands:
         out.update(lane="review", model="", rating=None, same_model=False, reason="no lane answered")
         return out
+    # The ranking is by `agentic` (what a loop of steps needs) but the strength of the approval is judged by `overall`: a lane that reaches the bar
+    # by `overall` is picked from first, so the normal path yields a strong review and a second review is the exception.
+    cands = [c for c in cands if c["meets"]] or cands
     # An eligible lane always outranks the others; with none, a different model beats the author's own.
     pick = max(cands, key=lambda c: c["rank"] if c["eligible"] else (False, not c["same"]) + c["rank"][1:])
     # One lane decides a task's review: the lane that judged the previous round judges this one too, so rounds do
@@ -241,6 +283,16 @@ def spend_epoch(stamp):
     if when.tzinfo is None:
         when = when.replace(tzinfo=datetime.timezone.utc)
     return when.timestamp()
+
+
+# The lanes a room's own work runs on: the review pool's agent lanes and the ladder's rungs (`code`, `strong`, `plan-paid`, `last-chance`). A call on
+# any other lane (the condenser, a summary, a one-shot helper) is not the author's work, and a row that names no lane cannot be told apart and stays.
+WORK_LANES = frozenset(AGENT_POOL) | {_ladder.STRONG_LANE, _ladder.PAID_LANE, _ladder.LAST_CHANCE_LANE, _ladder.DEFAULT_WORK_LANE}
+
+
+def work_rows(rows):
+    """`rows` without the calls made on a lane that is not one of the room's work lanes (`WORK_LANES`); a row with no `lane` is kept."""
+    return [r for r in (rows or []) if not r.get("lane") or r["lane"] in WORK_LANES]
 
 
 def served_counts(rows, since=None, until=None):
@@ -302,7 +354,8 @@ def fetch_spend_rows(alias, days=3, call=None):
         for row in got.get("data") or []:
             meta = row.get("metadata") or {}
             rows.append({"served": row.get("model") or "", "t": row.get("startTime"),
-                         "ok": str(meta.get("status") or "").lower() != "failure"})
+                         "ok": str(meta.get("status") or "").lower() != "failure",
+                         "lane": _ladder.base_lane(row.get("model_group")) if row.get("model_group") else ""})   # the lane the call was made on (`-fbN` links folded)
         if page >= int(got.get("total_pages") or 1):
             break
         page += 1
@@ -313,7 +366,7 @@ def room_served_rows(cid, row, days=3, call=None):
     """What the panel's `/api/room-served` answers for room `cid`: its spend rows, trimmed to `served`, `t` and `ok`; None when the
     key alias is unknown here or the gateway does not answer."""
     rows = fetch_spend_rows(room_alias(cid, row), days=days, call=call)
-    return None if rows is None else [{"served": r["served"], "t": r["t"], "ok": r["ok"]} for r in rows]
+    return None if rows is None else [{"served": r["served"], "t": r["t"], "ok": r["ok"], "lane": r.get("lane") or ""} for r in rows]
 
 
 CID_OK = re.compile(r"^[0-9a-f-]{8,40}$")
@@ -387,18 +440,21 @@ def author_served(cid, row, tiers, rows_fn=None, now=None):
     a room switches models mid-run, so the whole-room dominant model labelled 20 of 27 rounds wrongly. `source` is
     "spend" (that window), "spend, whole room" (the window had no call, so the head stands on earlier turns), "lane head"
     (the spend log is not readable here: the head of the lane the room stands on) or "unknown". `shares` is
-    {served model: share of the window's calls}. `rows_fn(alias)` replaces the spend read in tests."""
+    {served model: share of the window's calls}; `whole_shares` the same over the whole room, which is what the author's rating bar is
+    read from (`pick_for_task`: a model that did a real share of the room's work, not only of the last stretch). Only calls on the room's
+    work lanes count (`work_rows`: the condenser's and the other one-shot lanes' calls are not the author's). `rows_fn(alias)` replaces the spend read in tests."""
     now = now if now is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()
     since = last_round_at(row)
     try:
         alias = room_alias(cid, row)
         days = 3 if since is None else max(3, int((now - since) // 86400) + 2)
-        rows = rows_fn(alias) if rows_fn else spend_rows_for(cid, row, alias, days)
+        rows = work_rows(rows_fn(alias) if rows_fn else spend_rows_for(cid, row, alias, days))
         windowed = served_counts(rows, since=since, until=now) if since is not None else served_counts(rows)
+        whole = shares_of(served_counts(rows))
         for counts, source in ((windowed, "spend"), (served_counts(rows), "spend, whole room")):
             model, _share = dominant_model(counts)
             if model:
-                return {"model": model, "source": source, "shares": shares_of(counts), "calls": sum(counts.values())}
+                return {"model": model, "source": source, "shares": shares_of(counts), "whole_shares": whole, "calls": sum(counts.values())}
     except Exception as e:                                        # noqa: BLE001
         _common.log("review pick:", "spend could not be read: %s" % str(e)[:80])
     try:
@@ -406,7 +462,8 @@ def author_served(cid, row, tiers, rows_fn=None, now=None):
     except Exception:                                             # noqa: BLE001
         lane = ""
     head = lane_head(tiers, lane) if lane else ""
-    return {"model": head, "source": "lane head" if head else "unknown", "shares": {head: 1.0} if head else {}, "calls": 0}
+    return {"model": head, "source": "lane head" if head else "unknown", "shares": {head: 1.0} if head else {},
+            "whole_shares": {head: 1.0} if head else {}, "calls": 0}
 
 
 def author_model(cid, row, tiers, rows_fn=None):
@@ -416,6 +473,37 @@ def author_model(cid, row, tiers, rows_fn=None):
 
 
 AUTHOR_SHARE_MIN = 0.25     # a model that served at least this share of the reviewed turns counts as an author too
+
+
+def reviewer_served(rcid, rrow, rows_fn=None):
+    """`{served model: share}` of the calls that answered reviewer room `rcid` since it was started (its own key's spend, as `author_served` reads the
+    author's), most-called first; None when the spend log cannot be read here or holds no call of it yet."""
+    try:
+        alias = room_alias(rcid, rrow)
+        rows = work_rows(rows_fn(alias) if rows_fn else spend_rows_for(rcid, rrow, alias, 3))
+        started = float((rrow or {}).get("review_started") or 0) or None
+        return shares_of(served_counts(rows, since=started)) or None
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("review strength:", "%s: the reviewer's spend could not be read: %s" % (str(rcid)[:8], str(e)[:80]))
+        return None
+
+
+def judged_pick(rcid, pick, index=None, rows_fn=None):
+    """`pick` as `common.reviewstrength` should judge it: by the model(s) that actually answered the reviewer room, not the lane head it was sent to - a lane
+    that fell to a weak `-fbN` link is judged by that link. Every model with a real share (AUTHOR_SHARE_MIN) of the reviewer's calls counts and the WEAKEST
+    decides (an unrated one makes the rating unknown). With no call known, or a pick that carries no `overall` (chosen before this existed) or none at
+    all, the pick stands. The answer says where it was read (`reviewer_source`: "spend") and what the lane head was (`picked_model`)."""
+    if not isinstance(pick, dict) or "overall" not in pick or not rcid:
+        return pick
+    index = index if index is not None else load_ratings()
+    shares = reviewer_served(rcid, _records.recall_goal(rcid) or {}, rows_fn)
+    if not shares:
+        return pick
+    real = [m for m, share in shares.items() if share >= AUTHOR_SHARE_MIN] or [next(iter(shares))]
+    rated = [(rating_of(m, index, ("overall",)), m) for m in real]
+    unrated = [m for r, m in rated if r is None]
+    overall, model = (None, unrated[0]) if unrated else min(rated)
+    return dict(pick, model=model, overall=overall, reviewer_source="spend", reviewer_shares=shares, picked_model=pick.get("model"))
 
 
 def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_POOL):
@@ -430,16 +518,25 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     # `last` is the lane of the last LANDED round: `review_models` also carries a lane the watchdog retired as stuck,
     # which must not be kept for the retry. A retry after a stuck reviewer sets `review_rotate` (`lifecycle`).
     history = [h for h in ((row or {}).get("review_rounds_history") or []) if isinstance(h, dict)]
+    # what `common.reviewstrength` weighs the approval by: the review lane's floor, and the author's bar - the best `overall` of the model that served the
+    # reviewed turns and of every model that did a real share (AUTHOR_SHARE_MIN) of the work over the WHOLE room, not only since the last round
+    # (None: unknown, that clause is not applied)
+    floor, floor_source = review_floor(tiers, index)
+    whole = served.get("whole_shares") or served["shares"]
+    bar_models = [model] + [m for m, share in whole.items() if m != model and share >= AUTHOR_SHARE_MIN]
     pick = choose_reviewer_lane(model, tiers, index, used=used, pool=pool,
                                 last=str(history[-1].get("model") or "") if history else "",
                                 rotate=bool((row or {}).get("review_rotate")),
-                                exclude=(row or {}).get("review_void_models") or (), also_authors=also)
+                                exclude=(row or {}).get("review_void_models") or (), also_authors=also,
+                                min_rating=(row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models)
     pick["author_source"] = source
     pick["author_shares"] = served["shares"]
     pick["author_calls"] = served["calls"]
+    pick["overall"] = rating_of(pick.get("model"), index, ("overall",)) if pick.get("model") else None
+    pick["floor"], pick["floor_source"] = floor, floor_source
     return pick
 
 
-__all__ = ["REVIEW_POOL", "AGENT_POOL", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of",
+__all__ = ["REVIEW_POOL", "AGENT_POOL", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor",
            "lane_head", "choose_reviewer_lane", "dominant_model", "served_counts", "shares_of", "spend_epoch", "last_round_at",
-           "fetch_spend_rows", "fetch_spend_rows_via_panel", "room_served_answer", "room_served_rows", "spend_rows_for", "room_alias", "author_served", "author_model", "pick_for_task"]
+           "fetch_spend_rows", "fetch_spend_rows_via_panel", "room_served_answer", "room_served_rows", "spend_rows_for", "room_alias", "author_served", "author_model", "pick_for_task", "WORK_LANES", "work_rows", "reviewer_served", "judged_pick"]
