@@ -425,6 +425,30 @@ def _is_test(path):
     return bool(_TEST_FILE.search(os.path.basename(path)) or str(path).endswith("Test.php"))
 
 
+MAX_EARLIER_SPECS = 3             # at most this many earlier stages' tests join a later stage's FILES
+
+
+def earlier_specs(stage, before):
+    """The tests of EARLIER stages that a later `stage` may have to bring up to date: those that sit on a source file the stage changes too.
+
+    rig-split-2026-10-21 (pie-js-32): stage 3 changed what stage 2's spec asserted (two expectations of three repaints became two), the spec
+    was not in stage 3's FILES, four rooms (~15 h) left it alone per the brief and the full-suite gate refused each. A stage runs after the
+    ones before it have merged, so a test they wrote that covers the same source as this stage is the one its change can make stale. The
+    stage's own files and tests are never repeated; `before` is the stages before it, nearest last, without the make-the-check stage (its
+    test is red on purpose and is not to be changed). Nearest stage first, at most MAX_EARLIER_SPECS."""
+    mine = list(stage.get("files") or []) + list(stage.get("new_files") or [])
+    sources = {p for p in mine if _is_source(p) and not _is_test(p)}
+    out = []
+    for earlier in reversed(list(before or [])):
+        theirs = list(earlier.get("files") or []) + list(earlier.get("new_files") or [])
+        if not sources.intersection(p for p in theirs if _is_source(p) and not _is_test(p)):
+            continue
+        for path in theirs:
+            if _is_test(path) and path not in mine and path not in out and len(out) < MAX_EARLIER_SPECS:
+                out.append(path)
+    return out
+
+
 def _repair_stage(stage, whole, project, exists, root=""):
     """`stage` with the mechanical faults mended, no model: a test file listed as an existing file that is not there is a new file; a
     stage that carries the whole task's check gets the check of its own spec (one derived from a source it names when it names no
@@ -624,17 +648,21 @@ def clean_assumptions(assumptions):
     return [" ".join(str(a).split()) for a in assumptions or [] if str(a).strip()]
 
 
-def render_stage(task, project, severity, number, stage, previous, reasons, date, note="", assumptions=None, carried=None):
+def render_stage(task, project, severity, number, stage, previous, reasons, date, note="", assumptions=None, carried=None, earlier=None):
     """One stage file's text, in the shape the hand-made stages use. A stage with `check_expect` (stage 0, "make the
     check") carries it as a front-matter field the gate reads; `assumptions` ride on every stage of the task.
     `carried` = `{"id", "files"}` of the stage-0 stage, given to the LAST stage only: stage 0 is never merged alone
     (docs/research/2026-10-14-role-contracts.md P7 (b)); the room of the last stage is cut from the base, which already holds the stages before
     it, and the approved stage-0 head is merged into it (`review-server carried_base`). So the test file stage 0 wrote is part of this stage's
-    diff and is listed among its files, `carried_from:` names the stage, and `depends_on` names the previous stage and stage 0 (its approval)."""
+    diff and is listed among its files, `carried_from:` names the stage, and `depends_on` names the previous stage and stage 0 (its approval).
+    `earlier` = the tests of earlier stages on a source this stage changes too (`earlier_specs`): listed among the files, and the body says
+    they may be brought up to date, nothing more."""
     sid = stage_id(task, number, stage)
     files = list(stage.get("files") or []) + list(stage.get("new_files") or [])
     if carried:
         files += [f for f in carried.get("files") or [] if f not in files]
+    earlier = [f for f in earlier or [] if f not in files]
+    files += earlier
     depends = ", ".join(dict.fromkeys(d for d in (previous, (carried or {}).get("id")) if d))
     # `steps:` as a YAML list is what worker_brief() prints under STEPS: - the brief IS the plan, not "figure it out"
     fields = [("id", sid), ("project", project), ("source", "analysis"), ("severity", severity),
@@ -650,6 +678,10 @@ def render_stage(task, project, severity, number, stage, previous, reasons, date
     if carried:
         body += ["", "The approved branch of %s is merged into this stage's branch: its test is red on purpose, it is not merged alone and reaches the base "
                      "together with this stage. Make it green; do not change what it asserts." % carried["id"]]
+    if earlier:
+        body += ["", "Earlier stages' tests on the same source are in FILES (%s). They are merged and green on the base. If this stage's change "
+                     "makes one of their expectations stale, update that expectation (and the comment that describes it) and nothing else in "
+                     "the file; run the whole suite before `done`. A failing test that is in no stage's files is not yours." % ", ".join(earlier)]
     if note:
         body += ["", note]
     return _taskfile.render_task(fields, "\n".join(body) + "\n")
@@ -1092,7 +1124,9 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         stage_note = ((first_stage.get("note") or stage0_note) if (first_stage and number == 0) else (note if number == 1 else ""))
         files["docs/TASKS/%s.md" % sid] = render_stage(task, project, severity, number, stage, previous,
                                                        est["reasons"], date, stage_note, assumptions,
-                                                       carried=carried if number == last_number else None)
+                                                       carried=carried if number == last_number else None,
+                                                       earlier=earlier_specs(stage, [s for n, s in enumerate(ordered[:number - first_number], first_number)
+                                                                                      if not (first_stage and n == 0)]))
         if first_stage and number == 0 and first_stage.get("check_expect") != _measurement.EXPECT_MEASURES:
             # a measurement stage 0 adds no red test: it is a plain stage that merges on its own, and the last stage carries nothing
             carried = {"id": sid, "files": list(first_stage.get("new_files") or []) + list(first_stage.get("files") or [])}
