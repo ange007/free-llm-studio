@@ -490,6 +490,7 @@ def run(force_dry):
             "ended badly: %s" % "; ".join(named))
         state["breaker"] = {"tripped": True, "at": time.time(), "rooms": named}
         state["breaker_seen"] = state["breaker"]["at"]
+        state.setdefault("told", {}).pop("breaker", None)        # every trip is told: this line is reached once per trip (a tripped breaker refuses above), and a mark left by an earlier trip must not silence it
         write_state(state)
         tell("*rig-autodispatch: the failure breaker has tripped.*\n"
              "The last 3 tasks this scheduler opened a room for all ended badly - %s.\n"

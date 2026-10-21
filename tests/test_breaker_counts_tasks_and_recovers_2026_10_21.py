@@ -109,8 +109,9 @@ def test_a_task_being_tried_right_now_hides_its_older_failed_rooms(tmp_path, mon
 
 # ---- the tick: a tripped breaker re-judges, probes, and tells again after a hand reset
 
-def _tick(tmp_path, monkeypatch, state, rows):
-    """`run()` up to the first guard after the breaker (the lane pause, stubbed to stop there): `(lines, told, state_after)`."""
+def _tick(tmp_path, monkeypatch, state, rows, through_the_lane=False):
+    """`run()` up to the first guard after the breaker (the lane pause, stubbed to stop there): `(lines, told, state_after)`. With
+    `through_the_lane` the pass goes on to the breaker's own trip check (the lane, budget and audit reads are stubbed to say yes)."""
     ad, mods = _load(tmp_path)
     _no_commits(mods, monkeypatch)
     lines, told = [], []
@@ -119,7 +120,12 @@ def _tick(tmp_path, monkeypatch, state, rows):
     monkeypatch.setattr(ad, "say_line", lambda text="": lines.append(text))
     monkeypatch.setattr(ad, "tell", lambda text, **kw: told.append((kw.get("kind"), text)) or True)
     monkeypatch.setattr(ad, "panel_get", lambda path, timeout=90: {"rows": list(rows.values())})
-    monkeypatch.setattr(ad, "lane_paused", lambda: (True, "stop here, after the breaker"))
+    monkeypatch.setattr(ad, "lane_paused", lambda: (not through_the_lane, "stop here, after the breaker"))
+    if through_the_lane:
+        monkeypatch.setattr(ad, "dispatch_lane", lambda: ("code", "test lane"))
+        monkeypatch.setattr(ad, "lane_chain", lambda lane: (["link"], "one link"))
+        monkeypatch.setattr(ad, "budget_ok", lambda lane, links: (True, "budget: fine"))
+        monkeypatch.setattr(ad, "audit_verdicts", lambda: {})
     ad.write_state(state)
     assert ad.run(True) == 0
     return ad, lines, told, ad.read_state()
@@ -176,3 +182,14 @@ def test_the_trip_card_is_told_again_after_a_hand_reset(tmp_path, monkeypatch):
     _ad, lines, _told, after = _tick(tmp_path, monkeypatch, state, rows)
     assert any("cleared by hand" in line for line in lines), lines
     assert "breaker" not in after["told"]
+
+
+def test_a_new_trip_is_told_even_when_an_earlier_trips_mark_is_still_in_the_state(tmp_path, monkeypatch):
+    """The live state at 16:00 on 2026-10-21 still carried `told["breaker"]` from the 01:29 trip (the hand reset dropped only the breaker): the next trip was silent."""
+    state, rows = _tripped(0.0)
+    state["breaker"] = {}                                                   # not tripped now: the pass judges, and trips
+    state["breaker_seen"], state["told"] = 0, {"breaker": time.time() - 3600 * 15}
+    _ad, lines, told, after = _tick(tmp_path, monkeypatch, state, rows, through_the_lane=True)
+    assert any("the failure breaker trips here" in line for line in lines), lines
+    assert [kind for kind, _text in told] == ["breaker"] and after["breaker"].get("tripped")
+    assert "3 tasks" in told[0][1] and "probe" in told[0][1], "the card says what clears it and that a probe goes through"
