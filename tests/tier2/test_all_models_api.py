@@ -11,6 +11,8 @@ learned limits, latency, tool verdict, lanes and the name to send, AT that provi
 """
 import json
 import os
+
+import carried_registry_fixture as carried
 import re
 import time
 import types
@@ -120,8 +122,7 @@ def serve_models(rs, tmp_path, extra=0, policy="enabled: [acme, beta]\n", plan=T
     rs.MIRROR = str(mirror)
     if not isinstance(rs.rigconf, _Conf):
         rs.rigconf = _Conf(rs.rigconf)
-    (tmp_path / "registry.json").write_text(json.dumps(REGISTRY))
-    rs.REGISTRY_FILE = str(tmp_path / "registry.json")
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.json", REGISTRY)
     acme = ACME + generated(extra)
     (mirror / "model-catalog.json").write_text(json.dumps({"policy": {"require_tool_calls": ["code"]},
                                                            "models": {"acme": acme, "beta": BETA, "gone": GONE}}))

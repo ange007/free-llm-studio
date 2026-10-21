@@ -8,6 +8,8 @@ Nothing here touches a host.
 import http.server
 import json
 import os
+
+import carried_registry_fixture as carried
 import stat
 import sys
 import threading
@@ -215,7 +217,7 @@ def test_a_plaintext_provider_key_and_a_key_typed_into_the_wrong_field_are_refus
     registry = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "providers-registry.json")
     with open(registry, encoding="utf-8") as handle:
         first = json.load(handle)["providers"][0]["id"]
-    rs.REGISTRY_FILE = os.path.normpath(registry)
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     for base in (plain, secure):
         status, text = _post(base, {"provider": first, "action": "apply", "secret": LEAK}, token, "/api/dash/provider")
         assert status == 400 and "plaintext" in text and LEAK not in text

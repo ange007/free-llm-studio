@@ -8,6 +8,8 @@ providers that read "waiting" with nothing saying for what.
 """
 import json
 import os
+
+import carried_registry_fixture as carried
 import time
 
 import yaml
@@ -174,9 +176,7 @@ def flat_registry(tmp_path, ids=("opencode",)):
     for item in data["providers"]:
         if item["id"] in ids:
             item.setdefault("adapter", {}).setdefault("quota", {})["billing"] = "flat"
-    path = tmp_path / "registry.json"
-    path.write_text(json.dumps(data))
-    return str(path)
+    return carried.write(tmp_path / "registry.json", data)
 
 
 def _dash(rs, tmp_path, states, policy=POLICY, files=None, results=None):
@@ -249,7 +249,7 @@ def test_dash_providers_rows_carry_the_answer(review_server, tmp_path):
         "version": 2, "written": int(time.time()), "models": [], "totals": {}, "limits": {},
         "hour": {"rows": []}, "day": {"rows": []},
         "allowances": [{"provider": "mistral", "calls": 16, "failed": 16, "percent": 0.4}]}))
-    rs.REGISTRY_FILE = REGISTRY
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     rs.REQUEST_DIR = str(tmp_path / "requests")
     rs.rig_api = lambda *args, **kwargs: (0, {}, "stubbed")
     os.makedirs(rs.REQUEST_DIR, exist_ok=True)

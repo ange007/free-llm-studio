@@ -1670,11 +1670,11 @@ BRIDGE_USERS_FILE = os.environ.get(
     "BRIDGE_USERS_FILE", os.path.join(os.path.dirname(BRIDGE_STATE), "allowed-users.json"))
 
 
-# The registry the gateway runs on, carried here by litellm-usage-push next to providers-state.json: the panel and the gateway
-# read the SAME installed copy (rig-host-2026-10-05-the-registry-carry-reverts-every-edit-made-on-the-gateway). The checkout's
-# docs/ copy is the fallback for a host the carrier has not reached yet.
-_CARRIED_REGISTRY = os.path.join(MIRROR, "providers-registry.json")
-REGISTRY_FILE = _CARRIED_REGISTRY if os.path.isfile(_CARRIED_REGISTRY) else os.path.join(MIRROR, "..", "..", "docs", "providers-registry.json")
+# The registry the panel reads: the gateway's MERGED copy (shipped + the host's overlay, with its hash), carried here by litellm-usage-push next
+# to providers-state.json and read from nowhere else - no docs/ fallback, no shipped copy (a provider the host added in its overlay would be
+# unknown, a stale fallback would pass for current). A missing copy is shown as "registry not carried", a copy that fails its hash is refused
+# (rigcore.panel.carried_registry reads it).
+REGISTRY_FILE = os.path.join(MIRROR, "providers-registry.merged.json")     # the name rigcore.panel.carried_registry.NAME holds (tests/test_registry_has_one_installed_copy.py)
 
 
 REQUEST_DIR = os.path.join(MIRROR, "requests")

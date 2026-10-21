@@ -13,6 +13,8 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+
+import carried_registry_fixture as carried
 import subprocess
 import sys
 import time
@@ -192,7 +194,7 @@ def _serve_providers(rs, tmp_path, enabled):
     (mirror / "providers.yaml").write_text(yaml.safe_dump({"enabled": ids if enabled else [], "free_providers": ids}))
     (mirror / "usage.json").write_text(json.dumps({"version": 2, "written": int(time.time()), "models": [], "totals": {}, "limits": {},
                                                     "hour": {"rows": []}, "day": {"rows": []}, "allowances": []}))
-    rs.REGISTRY_FILE = REGISTRY
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     rs.REQUEST_DIR = str(tmp_path / "requests")
     rs.rig_api = lambda *args, **kwargs: (0, {}, "stubbed")
     os.makedirs(rs.REQUEST_DIR, exist_ok=True)

@@ -10,6 +10,8 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+
+import carried_registry_fixture as carried
 import sys
 import time
 
@@ -149,7 +151,7 @@ def test_the_switch_and_verify_reads_a_missing_key_as_a_switch_that_did_not_take
 @pytest.fixture
 def panel(tmp_path):
     rs = conftest.load_review_server(tmp_path)
-    rs.REGISTRY_FILE = REGISTRY
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     rs.REQUEST_DIR = str(tmp_path / "requests")
     providers = sys.modules["rigcore.panel.providers"]
     providers.provider_key = lambda: ("DER", "")

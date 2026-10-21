@@ -13,6 +13,8 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+
+import carried_registry_fixture as carried
 import sys
 import time
 import urllib.error
@@ -466,7 +468,7 @@ def test_the_static_review_sends_a_lead_review_with_its_own_caller_and_a_long_ti
 @pytest.fixture
 def panel(tmp_path):
     rs = conftest.load_review_server(tmp_path)
-    rs.REGISTRY_FILE = REGISTRY
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     rs.REQUEST_DIR = str(tmp_path / "requests")
     providers = sys.modules["rigcore.panel.providers"]
     providers.provider_key = lambda: ("DER", "")

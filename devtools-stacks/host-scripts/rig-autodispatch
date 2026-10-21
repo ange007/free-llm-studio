@@ -123,10 +123,10 @@ _legacy_dispatcher.install(sys.modules[__name__])      # after the block: it hol
 
 PANEL_TOKEN_FILE = os.path.join(PANEL_STATE, "panel-token")
 
-# Which provider an endpoint or a prefix is: `provider_map`, read from the registry the mirror carries (the repo's own, beside the router
+# Which provider an endpoint or a prefix is: `provider_map`, read from the merged registry the mirror carries (beside the router
 # config), installed in /usr/local/lib/free-llm next to this host's other shared modules. `rigcore.dispatcher.laneread` asks it which service
 # serves each deployment of a lane.
-_MIRROR_REGISTRY = os.path.join(os.path.dirname(ROUTER_CONFIG), "providers-registry.json")
+_MIRROR_REGISTRY = os.path.join(os.path.dirname(ROUTER_CONFIG), "providers-registry.merged.json")
 if os.path.isfile(_MIRROR_REGISTRY):
     os.environ.setdefault("LITELLM_REGISTRY", _MIRROR_REGISTRY)
 for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm"):    # provider_map is a core file: not beside this script in a checkout

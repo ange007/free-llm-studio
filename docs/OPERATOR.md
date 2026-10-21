@@ -699,10 +699,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   never a refusal; no installer runs for them. What it does write is only what was edited and is installed: `oh-provision` and `rig-autodispatch` (109) and
   `rig-carry-tools` (serv1). `rig-core/_movelib.py` and `rig-core/shared-copies.json` are in no rigcore release, so rig-ship skips them
   (a change to either used to run the rigcore installer, which swaps a release and restarts review-server and oh-telegram).
-- The carried registry: `litellm-usage-push` copies the gateway's installed `providers-registry.json` into the mirror's
-  `devtools-stacks/litellm/`, where the panel reads it (`review-server`, `rigcore/panel/now.py`); that file is a record now, ignored by git
-  (`.gitignore`), and the tracked registry is `core/litellm/providers-registry.json`. A fresh checkout without the carried copy falls
-  back to `docs/providers-registry.json` (still equal to the core's; `tests/test_registry_has_one_installed_copy.py`).
+- The carried registry: the gateway publishes `/etc/litellm/providers-registry.merged.json` (`provider_map.publish`: the shipped registry plus the
+  host's overlay, with `_hash`; written by `provider-apply`, `litellm-reload` and the install), `litellm-usage-push` copies it into the mirror's
+  `devtools-stacks/litellm/`, and the panel (`review-server`, `rigcore.panel.carried_registry`, `rigcore/panel/now.py`) and `rig-autodispatch` read that
+  file and nothing else: no `docs/` fallback. A missing copy is "registry not carried" on the providers page, a copy that fails its hash is refused
+  (`tests/test_registry_has_one_installed_copy.py`, `tests/test_carried_registry.py`). The file is a record, ignored by git (`.gitignore`); the tracked
+  registry is `core/litellm/providers-registry.json`. CT 109's `provider_map` imports `identity.py` (rig-ship and oh-provision lay it beside it).
 - Rollback: `git revert` the step 2 commit puts the copies back (they equal `core/`), then `rig/rig-ship <revert sha>`: every restored file
   has its twin, so it reads `already`. Restore the old `rig-carry-tools` on serv1 by shipping the revert.
 

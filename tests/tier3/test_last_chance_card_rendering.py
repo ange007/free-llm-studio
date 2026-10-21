@@ -7,6 +7,8 @@ The room row of /dash says how much of the room's cost went to the pay-as-you-go
 """
 import json
 import os
+
+import carried_registry_fixture as carried
 import time
 
 from conftest import add_conversation
@@ -28,7 +30,7 @@ def _mirror(rs, tmp_path, policy="", last_chance=None):
     if last_chance:
         snapshot["last_chance"] = last_chance
     (mirror / "usage.json").write_text(json.dumps(snapshot))
-    rs.REGISTRY_FILE = REGISTRY
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     rs.REQUEST_DIR = str(tmp_path / "requests")
     rs.rig_api = lambda *args, **kwargs: (0, {}, "stubbed")
     os.makedirs(rs.REQUEST_DIR, exist_ok=True)

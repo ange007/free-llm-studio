@@ -7,6 +7,8 @@ and models that the plan put in no lane, and one that is truly not added. `serve
 """
 import json
 import os
+
+import carried_registry_fixture as carried
 import time
 
 import yaml
@@ -43,8 +45,7 @@ def serve_four(rs, tmp_path, plan=True, written=None):
     for item in registry["providers"]:
         if item["id"] == "opencode":
             item.setdefault("adapter", {}).setdefault("quota", {})["billing"] = "flat"
-    (tmp_path / "registry.json").write_text(json.dumps(registry))
-    rs.REGISTRY_FILE = str(tmp_path / "registry.json")
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.json", registry)
     now = int(time.time())
     (mirror / "providers-state.json").write_text(json.dumps({"written": now, "providers": {
         "opencode": {"state": "waiting", "key_present": True, "in_catalogue": 6, "quota": _quota(

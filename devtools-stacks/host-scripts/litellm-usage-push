@@ -112,8 +112,8 @@ echo "  usage snapshot copied: $(wc -c < "$TMP") bytes, version $ver -> $DST_CT:
 # The chains and the policy travel with it: `litellm-backup` copies them once a day, and a dashboard showing
 # a seven-hour-old routing table as current is a dashboard that lies. These two files are a few tens of
 # kilobytes, so the cost of carrying them every quarter of an hour is nothing.
-# providers-registry.json is the gateway's own installed registry: the panel reads the SAME copy (the provider carrier no longer pushes one the other way).
-for f in config.yaml providers.yaml guard.json quality-index.json providers-registry.json; do
+# providers-registry.merged.json is the gateway's MERGED registry (shipped + the host overlay, with its `_hash`: provider_map.publish): the one registry the panel reads - carried instead of providers-registry.json, which the panel no longer reads.
+for f in config.yaml providers.yaml guard.json quality-index.json providers-registry.merged.json; do
   T=$(mktemp)
   if pct pull "$SRC_CT" "/etc/litellm/$f" "$T" >/dev/null 2>&1 && [ -s "$T" ] && pct push "$DST_CT" "$T" "/mnt/mega/free-llm/devtools-stacks/litellm/$f" >/dev/null 2>&1; then
     echo "  $f refreshed ($(wc -c < "$T") bytes)"

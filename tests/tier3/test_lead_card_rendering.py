@@ -6,6 +6,8 @@ gateway's sentence on the status line; it says what the lane `lead` spent throug
 """
 import json
 import os
+
+import carried_registry_fixture as carried
 import time
 
 REGISTRY = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -31,7 +33,7 @@ def _mirror(rs, tmp_path, policy="", lead=None):
     if lead:
         snapshot["lead"] = lead
     (mirror / "usage.json").write_text(json.dumps(snapshot))
-    rs.REGISTRY_FILE = REGISTRY
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     rs.REQUEST_DIR = str(tmp_path / "requests")
     rs.rig_api = lambda *args, **kwargs: (0, {}, "stubbed")
     os.makedirs(rs.REQUEST_DIR, exist_ok=True)

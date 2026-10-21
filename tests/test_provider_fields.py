@@ -11,6 +11,8 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+
+import carried_registry_fixture as carried
 import sys
 import time
 import urllib.error
@@ -70,7 +72,7 @@ def test_the_two_registry_copies_are_identical():
 @pytest.fixture
 def panel(tmp_path):
     rs = conftest.load_review_server(tmp_path)
-    rs.REGISTRY_FILE = REGISTRY
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     rs.REQUEST_DIR = str(tmp_path / "requests")
     providers = sys.modules["rigcore.panel.providers"]
     providers.provider_key = lambda: ("DER", "")
@@ -394,7 +396,7 @@ def test_the_money_ceiling_travels_as_a_float_an_emptied_box_as_null_and_nothing
     if not os.path.abspath(_providers.__file__).startswith(os.path.join(conftest.REPO_ROOT, "devtools-stacks")):
         pytest.skip("rigcore.panel.providers is the HOST's installed copy in this worker (an earlier test put it first on sys.path): this checkout's "
                     "ceiling code is not what is being run; the file alone, or after the install, runs it")
-    _providers._legacy_panel.REGISTRY_FILE = REGISTRY          # the module the panel reads it through may be another test's: say which registry
+    _providers._legacy_panel.REGISTRY_FILE = carried.write(_tmp / "registry.merged.json")          # the module the panel reads it through may be another test's: say which registry
     body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "check", "usd_day": "0.5"})
     assert status == 200 and _written(rs, body)["usd_day"] == 0.5
     body, status = rs.provider_request({"provider": "cloudflare", "action_kind": "check", "usd_day": None})

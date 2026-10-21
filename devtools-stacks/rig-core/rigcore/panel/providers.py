@@ -24,6 +24,7 @@ import rigcore.panel.models as _models
 import rigcore.panel.allmodels as _all
 import rigcore.panel.lane_setting as _lanes
 import rigcore.panel.allowance as _allowance
+import rigcore.panel.carried_registry as _carried
 import rigcore.panel.dash_tables as _dash_tables
 
 
@@ -110,8 +111,7 @@ def last_chance_spend(snapshot, item):
 
 def _registry():
     """(the providers registry, "") or ({}, what is wrong with it)."""
-    value, status = _fs.read_status(os.path.normpath(_legacy_panel.REGISTRY_FILE), None, dict)
-    return (value, "") if status == "ok" else ({}, status)
+    return _carried.read_carried(_legacy_panel.REGISTRY_FILE)
 
 
 def _names(policy, key):

@@ -6,6 +6,8 @@ request ever reaches a real provider, and no live setting is touched.
 """
 import json
 import os
+
+import carried_registry_fixture as carried
 import time
 
 REGISTRY = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -33,7 +35,7 @@ def _serve(rs, tmp_path):
     # (Without it the card is a paid provider that is off by choice, and says that: the rule is right, the fixture was not.)
     names = ["github_copilot", "mistral", "nvidia_nim", "ollama"]
     (mirror / "providers.yaml").write_text(json.dumps({"enabled": names, "free_providers": names}))
-    rs.REGISTRY_FILE = REGISTRY
+    rs.REGISTRY_FILE = carried.write(tmp_path / "registry.merged.json")
     rs.REQUEST_DIR = str(tmp_path / "requests")
     rs.rig_api = lambda *args, **kwargs: (0, {}, "stubbed")
     rs.BRIDGE_STATE = str(tmp_path / "bridge" / "state.json")

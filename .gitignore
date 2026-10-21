@@ -74,5 +74,6 @@ devtools-stacks/litellm/plan-membership.json
 devtools-stacks/litellm/quota-replan.json
 devtools-stacks/litellm/quota-state.json
 devtools-stacks/litellm/units-gateway.txt
-# The gateway's installed registry, carried into the mirror by litellm-usage-push for the panel to read; the tracked one is core/litellm/providers-registry.json
+# The gateway's MERGED registry (shipped + overlay + hash), carried into the mirror by litellm-usage-push for the panel to read; the tracked one is core/litellm/providers-registry.json
 devtools-stacks/litellm/providers-registry.json
+devtools-stacks/litellm/providers-registry.merged.json

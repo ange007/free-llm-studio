@@ -19,6 +19,7 @@ from collections import Counter
 
 import rigcore.common.filestore as _fs
 import rigcore.panel.allowance as _allowance
+import rigcore.panel.carried_registry as _carried
 import rigcore.panel.holds as _holds
 import rigcore.panel.inbox as _inbox
 import rigcore.common.scrub as _scrub
@@ -450,7 +451,7 @@ def now_answer(sources, mirror, autodispatch_dir, now=None):
         # one entry per provider, the spent ones first (rigcore.panel.allowance: the /providers card reads the same function)
         "quotas": _allowance.blocks(quotas(dict(files, replan={}), now), _read_dict(os.path.join(mirror, "providers-state.json")).get("providers"),
                                     _read_dict(os.path.join(mirror, "usage.json")), files["replan"], now,
-                                    _read_dict(os.path.join(mirror, "providers-registry.json"))),
+                                    _carried.read_carried(_carried.carried_path(mirror))[0]),
         "fallbacks": fallbacks(queues, data.get("guard")), "units": units,
         "inbox": inbox["count"], "inbox_gaveup": inbox["gaveup"],
         "day": last_day(),

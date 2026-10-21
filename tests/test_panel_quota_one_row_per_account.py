@@ -10,6 +10,7 @@ import os
 import time
 
 import conftest  # noqa: F401
+import carried_registry_fixture as carried
 from rigcore.panel import allowance as al
 from rigcore.panel import now as pn
 
@@ -36,7 +37,9 @@ def _answer(tmp_path, quota=QUOTA, state=STATE, usage=USAGE, registry=REGISTRY, 
     mirror.mkdir(exist_ok=True)
     state_dir.mkdir(exist_ok=True)
     _write(mirror / "quota-state.json", {"baskets": quota})
-    for name, data in (("providers-state.json", {"providers": state}), ("usage.json", usage), ("providers-registry.json", registry),
+    if registry is not None:
+        carried.write(mirror / "providers-registry.merged.json", registry)
+    for name, data in (("providers-state.json", {"providers": state}), ("usage.json", usage),
                        ("quota-replan.json", replan)):
         if data is not None:
             _write(mirror / name, data)
