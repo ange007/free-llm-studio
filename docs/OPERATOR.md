@@ -938,6 +938,58 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: a room is ~68 M tokens; pie-js-32-s2 and pie-js-42 burned 6-8 rooms and the owner got "edit the task file".
 - Apply: `parked.attempt_decision(rows, project, task)` is the one reading (dispatcher, admission, review-server's lane pick, `lanes.end_ladder`).
 
+### The ladder climbs on a room that ran out of steps, and the first rung follows the size of the work (owner, 2026-10-21)
+- Rule (amends the 2026-10-12 ladder, `docs/research/2026-10-12-rejected-task-ladder.md`; the rest of it stands): (1) a room that ends at its step limit
+  with no result (`MaxIterationsReached`, the panel's `out_of_steps`) is a failure of the lane it ran on, credited like a counted rejection
+  (`ladder.steps_out_credit` -> `lanes.rotate_worker`, record only -> `model_failures`/`ladder_state`, stamp `steps_out` on the goal record): its heir, a
+  fix round or a new room starts one rung up (`strong`), and a strong room that runs out of steps ends the ladder (split; park or the one last-chance
+  attempt for a stage). A room counts as a failed attempt for `parked.newest_rejected`/`attempt_decision` like a rejected or ceiling-cut one
+  (`attempts.cut_short`). NOT counted: an end by infra (a gateway or canvas restart, the planned reboot: another error code), a room the operator
+  stopped (`operator_stopped`), a merged room or a task that merged through a room that BEGAN at or after this one (an older merge belongs to an earlier life of a re-opened
+  task) or sits in `done/`, a handed-over room, a parked task, an approved room; and (review, 2026-10-22) an END BY THE LANE'S OR THE GATEWAY'S FAULT: the room's lane in guard.json
+  `dead_lanes`, a room the outcome audit holds (`room-audit.json` `held`), or recent events that are mostly LLM or gateway errors (`common.infraend`, the one reading, which
+  `audit.hold` shares for the dead lane) - stamped `steps_out_skipped`, never credited, so no heir is walked towards the paid rung by a lane that was dark. A tool call written
+  as text is the model's fault and moves to the next link of the same lane (unchanged). A credit that ends a ladder goes through `handover._end_over_ceiling` (stop,
+  commit, release the claims) and is stamped only when that is done; `steps_out.lane` is the lane the room RAN on. (2) The first rung follows the WORK, not the file
+  count: `scout.work_size` = the lines the files a task or stage must change hold in the project tree now (the `files:` field minus `new_files:` - never a path named in the
+  prose, the evidence or a `## Plan` - and test files, non-sources and new files not counted) plus `heavy_check_lines` when the `check:` command or the path of a test it runs
+  matches `heavy_check_patterns` (a DOM environment, a browser or end-to-end runner; acceptance prose is not read); small (< `medium_min_lines`) -> `code` as before, medium -> `medium_lane` = `strong` as the FIRST rung, large -> split as before. All
+  four are scout policy data (`DEFAULT_POLICY`; the policy file's `scout` object overrides): `medium_lane` "strong", `medium_min_lines` 600, `heavy_check_lines`
+  300, `heavy_check_patterns`. The route is written as `lane:` in the task file: by the scout for a task, by the dispatcher (`scouting.before_room`, one `route:` commit
+  before the room opens) for a stage or a direct task, by the splitter (`stage_lane`) when it renders a stage; never over an author's `lane:`, not for `scout: skip`,
+  never a paid, last-chance or presiding lane (`ladder.routable`). A stage that starts on `strong` has no `code` rung under it, so (2026-10-22) it gets a second FREE
+  attempt before its one money attempt: `strong`, another free strong-class lane the gateway lists (`ladder.STRONG_CLASS`, passed to `build_ladder` as `peers` by
+  `lanes.rotate_worker`; a peer served by the model that failed is skipped by `pick_lane` as no escalation), then `last-chance`. MONEY IS BY THE GATEWAY'S POSITIVE WORD, never by
+  a lane's or a provider's name: a lane is free only when EVERY deployment behind it is (`ladder.deployment_is_free`: `model_info.free` true or both cost fields zero, none
+  priced; `gateway.litellm_tiers` rows carry it as `free` beside the old `paid` guess, which stays for its other callers; `ladder.lane_is_free`; the dispatcher reads the router
+  config's own entries, `laneread.router_lane_is_free`); anything unsaid counts as paid. A stage that starts on `code` is unchanged.
+  (3) Complexity beside size (2026-10-22): the scout (a task) and the splitter (a stage) write `complexity: low|medium|high` and a one-sentence `complexity_why:` into the
+  task file (never over an author's value); the route is the larger of the size route and the complexity's (`scout._max_route`; policy `complexity_medium`, default `["high"]`),
+  `scout.text_route` / `stage_lane_for` apply it to stages and direct tasks, and the goal record of each room keeps `complexity`, `complexity_why`, `planned` (and
+  `steps_out`) next to its outcome (`panel.brief.outcome_marks`, `room-failures` records) so the ratings can be calibrated. (4) A strong plan before the first room
+  (2026-10-22, `rigcore.roomplan`): for medium work (by size or by complexity) and for the complexities in policy `plan_complexities` (`medium`, `high`; low is skipped) ONE
+  single-shot completion (not an agent) on the first of policy `plan_lanes` (`strong`, `reasoning`) that the router config says is free all down its chain (never a paid,
+  last-chance or presiding lane), client timeout `plan_timeout_s` (600 s: a reasoning lane may be slow) inside ONE deadline `plan_deadline_s` (900 s) over every lane, retry and
+  truncation re-ask, the model's own answer only (never its reasoning text: `gateway_complete(reasoning_ok=False)`; an answer cut off by the token limit is asked again shorter
+  once, then recorded as `truncated`), over the scout's own context, writes a `## Plan` section into the task file (what changes where, the approach, edge
+  cases, how the check proves the acceptance, what could break) in the same `route:` commit as the lane (`scouting.before_room`, which re-reads the file after the call and lays
+  lane and plan on it as it is then: an edit made meanwhile is never reverted, an author's `lane:` or `## Plan` stands; a plan made and not committed is kept in the state and
+  committed next tick without a new call; a step that made none is not repeated for `SPLIT_RETRY_H`; a commit renews the scout's cached `text_sha`); the worker brief carries it
+  (`PLAN (written for you...)`, at most 4200 characters). After a failed rung (a rejection, a room out of steps) the next room's plan is made again once, given the findings and
+  where the last room stopped (`plan_failed:` counts the rungs: `parked.failed_attempts`); a `## Plan` an author wrote (no `planned:` stamp) is never touched; when no lane
+  answers the room starts without a plan and the dispatcher log says so (one model call per tick: a plan that must wait leaves the task for the next tick).
+- Why: pie-js-30-s3 (2026-10-20/21) had eight rooms, four ended at the 300-step limit, and every later room started on `code` again - only a review rejection moved the
+  ladder; its stages 4 and 5 change a 1279-line `tool-panel.ts` and a 2918-line `pie-editor.ts` and add a jsdom test, work the `code` lane does not finish. Replay over 21 days
+  of room records on CT 109 (all the file holds): `docs/TASKS/done/rig-dispatch-2026-10-21-the-ladder-climbs-on-out-of-steps-and-starts-by-size.md`.
+- Apply: `rigcore.handover.credit_out_of_steps` (called by `maybe_auto_handover` before its hand-over threshold; an heir of such a room starts on the ladder's lane exactly
+  as after the calls ceiling), `rigcore.scout.work_size`/`work_route`/`work_route_of`/`text_route`/`stage_lane_for`, `rigcore.roomplan`, `rigcore.dispatcher.scouting.before_room`. Tests:
+  `tests/test_a_room_out_of_steps_fails_its_lane_2026_10_21.py`, `tests/test_the_first_rung_follows_the_size_of_the_work_2026_10_21.py`,
+  `tests/test_complexity_plan_and_second_strong_attempt_2026_10_22.py`, `tests/test_smart_ladder_review_fixes_2026_10_22.py`. The live router config carries `model_info.free: true` on
+  87 of its 122 entries (every deployment of `strong`, `reasoning` and `code`), so the plan and the second attempt find free lanes there; a lane whose entries say nothing is not
+  free and gets neither. No scout policy file exists at the dispatcher's default path (`/var/lib/review-server/scout-policy.json`) and nothing in `/etc/rig.conf` or the units
+  names one, so no `medium_lane: ""` of the old default is pinned; a file written later must not pin it. On install nothing running moves:
+  a lane is chosen when a room starts; a room already at the step limit is credited only if it is not stopped, handed over or over (the seven now are all stopped or handed over).
+
 ### A stale branch gets the base merged in (`rigcore.gate.refresh`)
 
 - Rule: a red task check that died loading a file OUTSIDE the task's FILES, which the base head has since repaired (the blob differs), makes

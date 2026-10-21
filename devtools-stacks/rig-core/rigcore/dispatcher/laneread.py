@@ -64,6 +64,36 @@ def lane_chain(lane):
     the head alias only would refuse a lane that still had four working fallbacks underneath it, which
     is the same over-blocking 7fc99d3 had to undo.
     """
+    entries, why = lane_entries(lane)
+    links = []
+    for alias, entry in entries:
+        params = entry.get("litellm_params") or {}
+        model = str(params.get("model") or "")
+        sdk = model.split("/", 1)[0].lower() if "/" in model else ""
+        links.append((alias, _legacy_dispatcher.provider_map.basket_of_params(params) or sdk or "?"))
+    return links, why
+
+
+def router_lane_is_free(lane):
+    """`(True, why)` only when the router config says POSITIVELY that every deployment `lane` can reach costs nothing (`ladder.deployment_is_free` of each
+    entry's `model_info`: the planner's `free: true` or zero cost fields); an entry that says nothing, or is priced, makes the lane not free. The chain, not the
+    alias: a fallback link that is paid is a place a call can fall through to money. The name of a lane or of its provider proves nothing."""
+    entries, why = lane_entries(lane)
+    if not entries:
+        return False, why
+    def says(entry):
+        # the cost fields may sit in `litellm_params` as well as in `model_info`: a price in either is a price
+        info = {k: v for k, v in (entry.get("litellm_params") or {}).items() if k in ("input_cost_per_token", "output_cost_per_token")}
+        info.update(entry.get("model_info") or {})
+        return info
+    paid = [str((entry.get("litellm_params") or {}).get("model") or alias) for alias, entry in entries if not _ladder.deployment_is_free(says(entry))]
+    if paid:
+        return False, "lane %s reaches %d deployment(s) the router config does not say are free (%s)" % (lane, len(paid), ", ".join(paid[:3]))
+    return True, "every one of the %d deployment(s) lane %s reaches is free" % (len(entries), lane)
+
+
+def lane_entries(lane):
+    """([(alias, config entry)] in router order, why) - every deployment `lane` may reach as the router config's own `model_list` entry, or ([], why)."""
     try:
         import yaml
     except ImportError:
@@ -82,11 +112,7 @@ def lane_chain(lane):
     for entry in (cfg.get("model_list") or []):
         if not isinstance(entry, dict):
             continue
-        params = entry.get("litellm_params") or {}
-        model = str(params.get("model") or "")
-        sdk = model.split("/", 1)[0].lower() if "/" in model else ""
-        service = _legacy_dispatcher.provider_map.basket_of_params(params) or sdk or "?"
-        deployments.setdefault(str(entry.get("model_name") or ""), []).append(service)
+        deployments.setdefault(str(entry.get("model_name") or ""), []).append(entry)
 
     fallbacks = {}
     for row in ((cfg.get("router_settings") or {}).get("fallbacks") or []):
@@ -105,8 +131,8 @@ def lane_chain(lane):
         if alias in seen:
             continue
         seen.add(alias)
-        for service in (deployments.get(alias) or []):
-            links.append((alias, service))
+        for entry in (deployments.get(alias) or []):
+            links.append((alias, entry))
         queue.extend(fallbacks.get(alias) or [])
     if not links:
         return [], ("lane %r has no deployment behind it in the router config - every call on it would "
@@ -268,4 +294,4 @@ def budget_ok(lane, links):
     return False, " - ".join(why)
 
 
-__all__ = ['budget_ok', 'cooled_out', 'dispatch_lane', 'lane_chain', 'lane_links_free', 'paid_lane_on', 'room_lanes_collapse', 'when']
+__all__ = ['budget_ok', 'cooled_out', 'dispatch_lane', 'lane_chain', 'lane_entries', 'router_lane_is_free', 'lane_links_free', 'paid_lane_on', 'room_lanes_collapse', 'when']

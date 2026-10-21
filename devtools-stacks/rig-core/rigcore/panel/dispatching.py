@@ -429,6 +429,9 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
         try:
             _legacy_panel._rigcore_records.recall_goal(cid)
             _legacy_panel._rigcore_records.remember_goal(cid, brief, [project])
+            marks = _brief.outcome_marks(task_path)                 # the task's complexity and whether it was planned, kept beside the room's outcome
+            if marks:
+                _legacy_panel._rigcore_records.update_goal(cid, lambda row: row.update(marks), light=True)
         except Exception as error:                                 # noqa: BLE001 - the room runs either way
             _legacy_panel.note_action("room goal NOT recorded", cid[:8], str(error)[:160])
     else:

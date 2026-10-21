@@ -747,6 +747,12 @@ def build_record(cid, meta, goal, events, spend, stats, goals=None, rooms_meta=N
         "sources": {"goal": bool(goal), "events": events is not None, "spend": spend is not None,
                     "branch": stats is not None},
     }
+    # the task's complexity (scout / splitter) and whether it was planned, next to the outcome: what the ratings are checked against later
+    for key in ("complexity", "planned"):
+        if goal.get(key):
+            rec[key] = goal[key]
+    if goal.get("steps_out"):
+        rec["steps_out"] = True                    # the room ran out of steps and its lane was credited with a failure (`ladder.steps_out_credit`)
     hits = classify(rec)
     rec["classes"] = [name for name in CLASSES if name in hits]
     rec["evidence"] = {name: hits[name] for name in rec["classes"]}

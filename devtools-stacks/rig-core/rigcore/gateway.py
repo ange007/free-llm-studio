@@ -61,7 +61,9 @@ def litellm_tiers(url=None, key=None):
         # what the planner measured for this deployment (`model_info.adapt`, written by `model-plan --adapt`: p90 of the recent
         # successful calls) and the per-call timeout it derived - the strong rung's client timeout is built from them (`lane_timeout`)
         adapt = (m.get("model_info") or {}).get("adapt") or {}
-        rows.append({"alias": m.get("model_name"), "model": model, "paid": paid,
+        # `free`: the gateway says POSITIVELY that the deployment costs nothing (`ladder.deployment_is_free`: `model_info.free` or zero cost fields).
+        # `paid` above is a guess from two provider prefixes and stays for its callers; anything that must not spend money reads `free`.
+        rows.append({"alias": m.get("model_name"), "model": model, "paid": paid, "free": _ladder.deployment_is_free(m.get("model_info")),
                      "budget": lp.get("max_budget"), "period": lp.get("budget_duration"),
                      "weight": lp.get("weight"), "timeout": lp.get("timeout"),
                      "p90": adapt.get("p90") if isinstance(adapt, dict) else None,

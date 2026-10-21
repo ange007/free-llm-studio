@@ -448,6 +448,32 @@ def task_in_done(tasks_dir, task):
     return bool(task) and os.path.isfile("%s/done/%s.md" % (tasks_dir, task)) and not os.path.isfile("%s/%s.md" % (tasks_dir, task))
 
 
-__all__ = ["BRIEF_KEYS", "brief_sig", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
+PLAN_HEADING = "## Plan"
+_PLAN_SECTION = re.compile(r"^## Plan[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
+
+
+def _body_at(text):
+    end = text.find("\n---", 3) if text.startswith("---") else -1
+    return end + 4 if end >= 0 else 0
+
+
+def plan_section(text):
+    """The text under a `## Plan` heading of a task file's body (up to the next `## ` heading), "" when there is none: what the planner wrote
+    for the room before it started (`rigcore.roomplan`) and the worker brief carries."""
+    text = str(text or "")
+    found = _PLAN_SECTION.search(text, _body_at(text))
+    return found.group(1).strip() if found else ""
+
+
+def with_plan(text, plan):
+    """`text` with its `## Plan` section set to `plan` - replaced where it stands, else added at the end of the body. Nothing else moves."""
+    text, block = str(text or ""), "%s\n\n%s\n" % (PLAN_HEADING, str(plan or "").strip())
+    found = _PLAN_SECTION.search(text, _body_at(text))
+    if found:
+        return text[:found.start()] + block + ("\n" if found.end() < len(text) else "") + text[found.end():]
+    return text.rstrip("\n") + "\n\n" + block
+
+
+__all__ = ["BRIEF_KEYS", "PLAN_HEADING", "brief_sig", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
            "with_closed_note", "write_task"]

@@ -38,6 +38,12 @@ except Exception as _scout_error:                                  # noqa: BLE00
 else:
     SCOUT_WHY = ""
 
+# owner, 2026-10-22: a strong plan before the first room of a medium or high-complexity task (rigcore.roomplan; the call site is `scouting.before_room`).
+try:
+    from rigcore import roomplan as rig_plan
+except Exception:                                                  # noqa: BLE001
+    rig_plan = None
+
 # rig-gate-2026-10-04-a-check-is-measurable-before-dispatch-and-fail-to-pass-after: a task whose `check:` cannot be measured, or is already green
 # on the base, is held before a room is spent on it (rigcore.onbase decides; the dispatcher only asks and words the hold).
 try:
@@ -53,4 +59,4 @@ except Exception:                                                  # noqa: BLE00
     _checkplan = rig_measure = None
 
 
-__all__ = ["infra_fault", "rig_split", "SPLIT_WHY", "rig_scout", "SCOUT_WHY", "rig_onbase", "_checkplan", "rig_measure"]
+__all__ = ["infra_fault", "rig_split", "SPLIT_WHY", "rig_scout", "SCOUT_WHY", "rig_plan", "rig_onbase", "_checkplan", "rig_measure"]

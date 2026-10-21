@@ -12,6 +12,7 @@ import rigcore.audit.config as _config
 import rigcore.audit.notices as _notices
 import rigcore.audit.store as _store
 import rigcore.audit.taskfacts as _taskfacts
+import rigcore.common.infraend as _infraend
 
 
 # Bounded give-up for hold_stranded_lane(): a lane that never comes back must not hold a room forever,
@@ -89,7 +90,7 @@ def hold_stranded_lane(rooms, guard, known):
     resumed, or just given up - so `main()` can keep `replace_stranded()` off them (see its own docstring
     for why the overlap exists).
     """
-    dead = guard.get("dead_lanes") or []                         # measured and not answering; unmeasured is not dead
+    # the one reading of a dark lane is `common.infraend.lane_dead` (the ladder reads it too): measured and not answering; unmeasured is not dead
     now = time.time()
     held = known.setdefault("held", {})
     gave_up = known.setdefault("held_gave_up", {})
@@ -111,7 +112,7 @@ def hold_stranded_lane(rooms, guard, known):
             continue
         lane = str((((room.get("agent") or {}).get("llm") or {}).get("model")) or "").split("/")[-1]
         base = re.sub(r"-fb\d+$", "", lane)
-        if not base or base not in dead:
+        if not base or not _infraend.lane_dead(base, guard):
             continue                                              # its own lane answers - not this function's job
 
         held[cid] = {"task": task, "project": project, "lane": base, "branch": branch, "since": now,
@@ -162,7 +163,7 @@ def hold_stranded_lane(rooms, guard, known):
                 "holding forever" % (cid[:8], info["attempts"], int(age // 60), info["lane"]))
             continue
 
-        if info["lane"] in dead:
+        if _infraend.lane_dead(info["lane"], guard):
             continue                                              # still waiting - does not count against the bound
 
         # Its lane answers again - which is not the same as the room being able to run. `7e5d05e0` was

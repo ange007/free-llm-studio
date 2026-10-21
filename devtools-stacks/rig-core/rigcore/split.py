@@ -218,7 +218,10 @@ SYSTEM = (
     "Answer with JSON only, no prose, exactly: "
     '{"stages":[{"slug":"kebab-case-name","title":"short","files":["existing/path.ext"],'
     '"new_files":["path/of/a/new/file.ext"],"check":"one command","acceptance":"one checkable sentence",'
-    '"steps":["short imperative step"]}]}. '
+    '"steps":["short imperative step"],"complexity":"low|medium|high","complexity_why":"one short sentence"}]}. '
+    "`complexity` is how hard the stage's change is for a weak model, whatever its size: high = geometry or algorithms, concurrency or "
+    "caching, several modules changed at once, a public interface, risk to neighbouring code; low = a mechanical or local edit; medium = "
+    "between; `complexity_why` says in one sentence what makes it so. "
     "Rules: at most %d stages, in the order they must be done; each stage touches at most %d files in total "
     "(files + new_files); `files` must be paths from the list you are given; `new_files` are files the stage "
     "creates, in a directory that exists; after a stage alone the build, typecheck and tests are green and "
@@ -331,7 +334,7 @@ def parse_plan(raw, finish=""):
 
 SCHEMA = ('{"stages":[{"slug":"kebab-case-name","title":"short","files":["existing/path.ext"],'
           '"new_files":["path/of/a/new/file.ext"],"check":"one command","acceptance":"one checkable sentence",'
-          '"steps":["short imperative step"]}]}')
+          '"steps":["short imperative step"],"complexity":"low|medium|high","complexity_why":"one short sentence"}]}')
 
 
 def repair_prompt(user, why):
@@ -648,7 +651,21 @@ def clean_assumptions(assumptions):
     return [" ".join(str(a).split()) for a in assumptions or [] if str(a).strip()]
 
 
-def render_stage(task, project, severity, number, stage, previous, reasons, date, note="", assumptions=None, carried=None, earlier=None):
+COMPLEXITIES = ("low", "medium", "high")
+
+
+def clean_complexity(value):
+    """`low`, `medium` or `high` from whatever a model or a person wrote, else "" (never a refusal: an unreadable value is no value)."""
+    value = str(value or "").strip().lower()
+    return value if value in COMPLEXITIES else ""
+
+
+def clean_why(value, width=240):
+    """One short line of `complexity_why`."""
+    return " ".join(str(value or "").split())[:width]
+
+
+def render_stage(task, project, severity, number, stage, previous, reasons, date, note="", assumptions=None, carried=None, earlier=None, lane=""):
     """One stage file's text, in the shape the hand-made stages use. A stage with `check_expect` (stage 0, "make the
     check") carries it as a front-matter field the gate reads; `assumptions` ride on every stage of the task.
     `carried` = `{"id", "files"}` of the stage-0 stage, given to the LAST stage only: stage 0 is never merged alone
@@ -656,7 +673,8 @@ def render_stage(task, project, severity, number, stage, previous, reasons, date
     it, and the approved stage-0 head is merged into it (`review-server carried_base`). So the test file stage 0 wrote is part of this stage's
     diff and is listed among its files, `carried_from:` names the stage, and `depends_on` names the previous stage and stage 0 (its approval).
     `earlier` = the tests of earlier stages on a source this stage changes too (`earlier_specs`): listed among the files, and the body says
-    they may be brought up to date, nothing more."""
+    they may be brought up to date, nothing more. `lane` = the lane the stage's first attempt starts on when the size of its work routes it
+    there (`rigcore.scout.stage_lane_for`, owner 2026-10-21: a medium stage starts on `strong`); written as `lane:`, which `ladder.first_rung` reads."""
     sid = stage_id(task, number, stage)
     files = list(stage.get("files") or []) + list(stage.get("new_files") or [])
     if carried:
@@ -667,6 +685,8 @@ def render_stage(task, project, severity, number, stage, previous, reasons, date
     # `steps:` as a YAML list is what worker_brief() prints under STEPS: - the brief IS the plan, not "figure it out"
     fields = [("id", sid), ("project", project), ("source", "analysis"), ("severity", severity),
               ("depends_on", depends or None), ("carried_from", (carried or {}).get("id") or None), ("parent", task), ("files", ", ".join(files)),
+              ("lane", lane or None), ("complexity", clean_complexity(stage.get("complexity")) or None),
+              ("complexity_why", (clean_why(stage.get("complexity_why")) if clean_complexity(stage.get("complexity")) else "") or None),
               ("check", stage["check"].strip()), ("check_expect", stage.get("check_expect") or None),
               ("check_result", stage.get("check_result") or None),
               ("acceptance", str(stage["acceptance"]).strip()), ("assumptions", clean_assumptions(assumptions)),
@@ -859,7 +879,7 @@ def read_key(path, name="LITELLM_KEY"):
 
 
 def gateway_complete(url, key, system, user, task="", lane=LANE, max_tokens=MAX_TOKENS, timeout=600, attempts=3,
-                     caller="rig-autodispatch-split"):
+                     caller="rig-autodispatch-split", reasoning_ok=True):
     """ONE chat completion on `lane` through the gateway. Raises on any failure (the caller decides what that
     means); the key goes only into the Authorization header.
 
@@ -867,19 +887,22 @@ def gateway_complete(url, key, system, user, task="", lane=LANE, max_tokens=MAX_
     When `lane` is the presiding lane and the gateway has none (400/404) or its gate refuses this key (403), the
     one call is made again on `FALLBACK_LANE`: a split must not stop because the lane is not installed yet.
     `caller` names this call in the gateway's spend log - the panel groups the lead lane's spend by it.
+    `reasoning_ok`: a model that answers with an empty `content` and only `reasoning_content` is taken for the JSON in its reasoning text (the splitter's and the
+    scout's answers are JSON, which that text may hold); a caller that wants prose (the plan, `rigcore.roomplan`) passes False and gets an error instead of a
+    thought process.
     """
     if not url or not key:
         raise RuntimeError("no gateway url/key configured")
     meta = json.dumps({"caller": caller, "task": task, "via": "header"}, sort_keys=True)
     try:
-        return _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta)
+        return _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta, reasoning_ok)
     except urllib.error.HTTPError as exc:
         if lane == LANE and lane != FALLBACK_LANE and exc.code in (400, 403, 404):
-            return _complete_once(url, key, system, user, FALLBACK_LANE, max_tokens, timeout, attempts, meta)
+            return _complete_once(url, key, system, user, FALLBACK_LANE, max_tokens, timeout, attempts, meta, reasoning_ok)
         raise
 
 
-def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta):
+def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta, reasoning_ok=True):
     body = json.dumps({"model": lane, "temperature": 0, "max_tokens": max_tokens,
                        "messages": [{"role": "system", "content": system},
                                     {"role": "user", "content": user}]}).encode("utf-8")
@@ -908,7 +931,7 @@ def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, 
             out.finish = str((data.get("choices") or [{}])[0].get("finish_reason") or "")
             return out
         last = str(message.get("reasoning_content") or "")
-    if "{" in last and "}" in last:
+    if reasoning_ok and "{" in last and "}" in last:
         return last
     raise RuntimeError("%s answered with nothing (%d tries)" % (lane, attempts))
 
@@ -952,7 +975,8 @@ def plan_record(res, role="split"):
         if isinstance(stage, dict) and res.get("status") == "split" and number <= len(res.get("stages") or []):
             stages.append({"id": res["stages"][number - 1], "files": list(stage.get("files") or []),
                            "new_files": list(stage.get("new_files") or []), "check": stage.get("check"),
-                           "steps": list(stage.get("steps") or []), "acceptance": stage.get("acceptance")})
+                           "steps": list(stage.get("steps") or []), "acceptance": stage.get("acceptance"),
+                           "complexity": clean_complexity(stage.get("complexity"))})
     return {"v": 1, "role": res.get("role") or role, "task": res.get("task"), "project": res.get("project"), "lane": LANE,
             "status": res.get("status"), "why": res.get("why") or "", "reasons": list(res.get("reasons") or []),
             "named_files": list(res.get("named") or []), "left_out": list(res.get("warnings") or []),
@@ -973,7 +997,7 @@ def save_plan_record(directory, record):
 
 def run_split(root, project, task, complete, scratch_base, write=False, records=None, date="", now=None,
               force=False, min_stages=MIN_STAGES, extra="", role="split", first_stage=None, assumptions=None,
-              complete_alt=None):
+              complete_alt=None, stage_lane=None):
     """Decide, and when `write`, perform, the split of one task. Never raises for a model/IO problem.
 
     `force` plans a task the size rules call small (a scout plans every task; `min_stages=1` lets it answer with one
@@ -982,6 +1006,8 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     check", `rigcore.scout.make_stage0`): the model plans stages 1..n, the LAST stage's check becomes
     `first_stage["check"]` (the test stage 0 wrote is the proof of the whole task) and any stage may name its spec.
     `assumptions` are the scout's defaults: they go into every stage file and into the parent's front matter.
+    `stage_lane(stage)` answers the lane a planned stage starts on by the size of its work ("" for the code lane): it is written into the stage
+    file as `lane:` (`rigcore.scout.stage_lane_for`).
     `complete_alt` is the same ask on ANOTHER lane: an unreadable answer (no JSON, cut off, invalid) is asked again
     with a short repair prompt, then once more through `complete_alt`; only then is the parent parked, and its
     `blocked_on` names the attempts.
@@ -1126,7 +1152,8 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
                                                        est["reasons"], date, stage_note, assumptions,
                                                        carried=carried if number == last_number else None,
                                                        earlier=earlier_specs(stage, [s for n, s in enumerate(ordered[:number - first_number], first_number)
-                                                                                      if not (first_stage and n == 0)]))
+                                                                                      if not (first_stage and n == 0)]),
+                                                       lane=stage_lane(stage) if stage_lane else "")
         if first_stage and number == 0 and first_stage.get("check_expect") != _measurement.EXPECT_MEASURES:
             # a measurement stage 0 adds no red test: it is a plain stage that merges on its own, and the last stage carries nothing
             carried = {"id": sid, "files": list(first_stage.get("new_files") or []) + list(first_stage.get("files") or [])}

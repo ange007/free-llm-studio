@@ -38,6 +38,7 @@ LAYERS = {
     "scout": 2,
     "onbase": 2,
     "records": 2,
+    "roomplan": 3,       # imports scout (2) and split (1): a strong plan before a medium or high-complexity task's first room
     "notify": 3,
     "admission": 3,
     "previewgc": 0,      # stdlib only: how a preview stack is named and when it must go
@@ -65,7 +66,7 @@ LAYERS = {
     "loop": 13,
 }
 
-HOST_SAFE = frozenset({"common", "previewgc", "actions", "findings", "outcome", "infra_fault", "panel", "audit", "split", "scout", "onbase", "topics"})
+HOST_SAFE = frozenset({"common", "previewgc", "actions", "findings", "outcome", "infra_fault", "panel", "audit", "split", "scout", "roomplan", "onbase", "topics"})
 
 
 def _read_version():

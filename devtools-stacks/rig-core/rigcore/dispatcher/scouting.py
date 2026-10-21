@@ -7,9 +7,12 @@ import time
 import urllib.error
 
 import rigcore.common.config as _config
+import rigcore.common.parked as _parked
+import rigcore.common.taskfile as _taskfile
 import rigcore.dispatcher.eligibility as _eligibility
 import rigcore.dispatcher.explain as _explain
 import rigcore.dispatcher.knobs as _knobs
+import rigcore.dispatcher.laneread as _laneread
 import rigcore.dispatcher.optional as _optional
 import rigcore.dispatcher.panelio as _panelio
 import rigcore.dispatcher.taskstate as _taskstate
@@ -57,6 +60,140 @@ def scout_complete_for(task):
             return _optional.rig_split.gateway_complete(url, key, system, user, task=task, caller=_optional.rig_scout.SCOUT_CALLER,
                                               max_tokens=4000)
     return complete
+
+
+def stage_lane_fn(root):
+    """The `stage_lane(stage)` the splitter is given (`rigcore.scout.stage_lane_for`): the lane a planned stage starts on by the size of its work,
+    or None when the installed scout does not have it."""
+    if not triage_ready() or not hasattr(_optional.rig_scout, "stage_lane_for"):
+        return None
+    return _optional.rig_scout.stage_lane_for(root, _optional.rig_scout.load_policy(_knobs.SCOUT_POLICY_FILE))
+
+
+def plan_complete_for(task, policy):
+    """The `complete(system, user)` the planner is given (`rigcore.roomplan`): ONE completion on the first of the policy's `plan_lanes` that the router config
+    says positively is free all the way down its chain (`laneread.router_lane_is_free`; a lane's name proves nothing), with the policy's generous client
+    timeout (`plan_timeout_s`) inside ONE wall-time deadline over every lane, retry and re-ask (`plan_deadline_s`): a slow lane cannot hold the tick for
+    the time of two lanes times two attempts. The answer must be the model's own text (`reasoning_ok=False`), never its reasoning. `complete.used` names
+    the lane that answered."""
+    lanes = _optional.rig_plan.plan_lanes_of(policy, lambda lane: _laneread.router_lane_is_free(lane)[0])
+    deadline = time.time() + int(policy["plan_deadline_s"])
+
+    def complete(system, user):
+        failure = None
+        for lane in lanes:
+            for _attempt in (1, 2):
+                left = deadline - time.time()
+                if left < 30:
+                    raise failure if failure is not None else TimeoutError("the plan step's %d s are spent" % int(policy["plan_deadline_s"]))
+                try:
+                    got = _optional.rig_split.gateway_complete(_config.rig_setting("LITELLM_URL", ""), _optional.rig_split.read_key(_knobs.SPLIT_KEY_FILE),
+                                                               system, user, task=task, lane=lane, max_tokens=int(policy["plan_max_tokens"]),
+                                                               timeout=int(min(int(policy["plan_timeout_s"]), left)), attempts=1,
+                                                               caller=_optional.rig_plan.PLAN_CALLER, reasoning_ok=False)
+                    complete.used = lane
+                    return got
+                except urllib.error.HTTPError as error:
+                    failure = error
+                    if error.code not in (408, 429, 500, 502, 503, 504):
+                        break                                        # this lane refuses: the next one
+                except Exception as error:                           # noqa: BLE001 - the next lane, then no plan
+                    failure = error
+                    break
+        raise failure if failure is not None else RuntimeError("no lane of the scout policy's `plan_lanes` is free by the router config (a lane is free only when every deployment behind it says so)")
+    complete.used = ""
+    return complete
+
+
+def _read_task(path):
+    return _optional.rig_split._read(path)
+
+
+def before_room(project, task, root, state, live, called):
+    """Everything a task needs before a room opens on it as it is (a stage, a direct task, a scouted one): the lane by the size and the complexity of
+    its work (owner, 2026-10-21/22: `rigcore.scout.text_route`, rules only) and, for medium or high-complexity work, a strong plan (`rigcore.roomplan`:
+    ONE completion, once per failed rung). Both are written into the task file in ONE commit.
+
+    The plan call can take minutes, so the file is read AGAIN after it and lane and plan are laid on the text as it is then - never over a value an
+    author or the owner put there meanwhile (a `lane:`, a `## Plan`, an edit); a file that is gone is not written. A plan made and not committed is kept in
+    the state (`uncommitted`) and committed next tick without asking again; a plan step that made none (`FAILED_STATUSES`) is not repeated for `SPLIT_RETRY_H`.
+    After a commit the scout's cached `text_sha` is renewed, or the next tick would scout the task again. Returns `(go, used)`: `go` False when the plan
+    must wait for the tick's one model call (`called`); `used` True when this made the call. Best effort - a lane that cannot answer, or a commit that is
+    refused, is said and the room starts without it."""
+    if not triage_ready() or not hasattr(_optional.rig_scout, "text_route") or _optional.rig_split is None:
+        return True, False
+    path = os.path.join(root, "docs", "TASKS", task + ".md")
+    plans = _optional.rig_plan
+    try:
+        text = _read_task(path)
+        policy = _optional.rig_scout.load_policy(_knobs.SCOUT_POLICY_FILE)
+        if text is None:
+            return True, False
+        made, used, kept = None, False, (state.setdefault("plan", {})).get(task) or {}
+        rows = _taskstate.run_read("rows") or []
+        failed = len(_parked.failed_attempts(rows, project, task)) if plans is not None else 0
+        if plans is not None:
+            wanted, plan_why = plans.wanted(root, text, policy, failed)
+            recent = kept.get("failed") == failed and time.time() - float(kept.get("at") or 0) < _knobs.SPLIT_RETRY_H * 3600
+            if wanted and recent and kept.get("status") == "uncommitted" and kept.get("plan"):
+                made = {"plan": kept["plan"], "lane": kept.get("lane") or ""}                  # made, its commit refused: commit again, ask nothing
+            elif wanted and recent and kept.get("status") in plans.FAILED_STATUSES:
+                _explain.say_line("  %s/%s: no plan (%s at %s); the room starts without one" % (project, task, kept["status"], time.strftime("%H:%M", time.gmtime(kept["at"]))))
+            elif wanted and not live:
+                _explain.say_line("  DRY RUN: %s/%s would be planned by one completion on a free lane of %s (%s)" % (project, task, "/".join(policy["plan_lanes"]), plan_why))
+            elif wanted and called:
+                _explain.say_line("  %s/%s: its plan waits for the next tick (one model call per tick)" % (project, task))
+                return False, False
+            elif wanted:
+                newest = _parked.newest_rejected(rows, project, task) if failed else None
+                findings = _parked.carried_findings(rows, project, task)[0] if failed else []
+                _explain.say_line("planning %s/%s before its room (%s)" % (project, task, plan_why))
+                res = plans.run_plan(root, project, task, plan_complete_for(task, policy), policy, failed=failed, failure=plans.failure_text(newest, findings))
+                used = res["status"] in ("planned",) + tuple(plans.FAILED_STATUSES)
+                state["plan"][task] = {"status": res["status"], "at": time.time(), "failed": failed, "lane": res["lane"], "elapsed_s": res["elapsed_s"]}
+                if res["status"] == "planned":
+                    made = {"plan": res["plan"], "lane": res["lane"], "elapsed_s": res["elapsed_s"]}
+                elif res["status"] in plans.FAILED_STATUSES:
+                    _explain.say_line("  %s/%s: no plan - %s; the room starts without one" % (project, task, res["why"]))
+
+        def compose(base):
+            """`base` with the lane and, where it is still wanted, the plan laid on it; `(text, what was written)`."""
+            out, said = base, []
+            lane, why = _optional.rig_scout.text_route(root, out, policy)
+            if lane:
+                out = _taskfile.set_fields(out, {"lane": lane}, overwrite=False) or out
+                said.append("starts on %s (%s)" % (lane, why[:90]))
+            if made and plans.wanted(root, out, policy, failed)[0]:
+                out = plans.plan_into(out, made["plan"], failed, made["lane"], time.strftime("%Y-%m-%d", time.gmtime())) or out
+                said.append("planned on %s" % (made["lane"] or "a strong lane"))
+            return out, said
+        if compose(text)[0] == text:
+            return True, used
+        fresh = _read_task(path)                                     # the plan call took minutes: lay the work on the file as it is NOW
+        if fresh is None:
+            _explain.say_line("  %s/%s: its task file is gone (done, or moved) - nothing written" % (project, task))
+            return True, used
+        out, said = compose(fresh)
+        if out == fresh:
+            return True, used
+        if not live:
+            _explain.say_line("  DRY RUN: %s/%s would be written: %s" % (project, task, "; ".join(said)))
+            return True, used
+        sha, bad = _optional.rig_split.commit_files(root, _knobs.PROJECTS_ROOT, "route-" + task, {"docs/TASKS/%s.md" % task: out},
+                                                    "route: %s %s" % (task, "; ".join(said)[:150]), rig=True)
+        _explain.say_line("  %s/%s %s%s" % (project, task, "; ".join(said), "" if sha else " - NOT written: %s" % bad))
+        if sha:
+            entry = (state.get("scout") or {}).get(task)
+            if isinstance(entry, dict) and entry.get("status") == "scouted":
+                entry["text_sha"] = _optional.rig_scout.text_sha(_read_task(path))          # the scout's own cache must still stand
+            if made:
+                state["plan"][task] = {"status": "planned", "at": time.time(), "failed": failed, "lane": made["lane"], "elapsed_s": made.get("elapsed_s", 0)}
+        elif made:
+            state["plan"][task] = {"status": "uncommitted", "at": time.time(), "failed": failed, "lane": made["lane"], "plan": made["plan"]}
+        return True, used
+    except Exception as error:                                       # noqa: BLE001 - a room that is not routed or planned starts on the first rung
+        _explain.say_line("  %s/%s: not routed or planned (%s)" % (project, task, str(error)[:100]))
+        return True, False
 
 
 def scout_on():
@@ -227,4 +364,4 @@ def triage_order(candidates, state, live):
     return ordered
 
 
-__all__ = ['_KIND', '_PROMOTED', 'kept_scout_why', 'scout_complete_for', 'scout_on', 'scout_reminders', 'scout_step', 'split_alt_complete_for', 'split_complete_for', 'triage_order', 'triage_ready']
+__all__ = ['_KIND', '_PROMOTED', 'before_room', 'kept_scout_why', 'plan_complete_for', 'scout_complete_for', 'scout_on', 'scout_reminders', 'scout_step', 'split_alt_complete_for', 'split_complete_for', 'stage_lane_fn', 'triage_order', 'triage_ready']

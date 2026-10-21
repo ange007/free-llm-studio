@@ -146,6 +146,14 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
     if assumed:
         done += (_legacy_panel.NEWLINE + "ASSUMPTIONS (decided for you; work to them, do not ask; the task file wins if it says "
                  "otherwise): " + "; ".join(assumed))
+    # the plan a strong completion wrote for this room before it started (`rigcore.roomplan`: `## Plan` in the task file), cut to a cap: the room
+    # works to it and says in the task file where the code made it wrong
+    # (the section `taskfile.plan_section` reads, spelled out here: tests slice this function with a bare namespace and an old `rigcore` may be loaded)
+    found = re.search(r"^## Plan[ \t]*\n(.*?)(?=^## |\Z)", _fs.read_text(task_path, 40000, None) or "", re.M | re.S)
+    plan = found.group(1).strip()[:4200] if found else ""
+    if plan:
+        done += (_legacy_panel.NEWLINE + "PLAN (written for you by a stronger model before you started; follow it, and where the code shows it wrong, "
+                 "say so in the task file and do what the code needs):" + _legacy_panel.NEWLINE + plan)
     steps = [WORKER_STEPS_FIRST] + (_brief_list(meta.get("steps")) or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
     brief = WORKER_BRIEF % {
         "task": task, "project": project, "title": title or task, "taskfile": taskfile, "boxes": boxes,
@@ -157,6 +165,18 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
                       for s in (row.get("skills") or [])]
     skills = brief_skills(_brief_list(meta.get("skills")) + profile_skills, project, workdir)
     return brief + ((_legacy_panel.NEWLINE + _legacy_panel.NEWLINE + skills) if skills else "")
+
+
+def outcome_marks(task_path):
+    """What a task file says about the work, to be kept on the goal record of the room that does it, next to its outcome: `complexity`, its
+    one-sentence `complexity_why` and whether it was `planned` (`rigcore.roomplan`), so the ratings can be checked against what the rooms achieved
+    later. `{}` when the file says nothing of it or cannot be read."""
+    text = _fs.read_text(task_path, 40000, None)
+    if text is None:
+        return {}
+    marks = {"complexity": _taskfile.field(text, "complexity").lower(), "complexity_why": _taskfile.field(text, "complexity_why")[:240],
+             "planned": bool(_taskfile.plan_section(text) and _taskfile.field(text, "planned"))}
+    return {key: value for key, value in marks.items() if value}
 
 
 def brief_language():
@@ -174,4 +194,4 @@ def brief_language():
             + heading + _legacy_panel.NEWLINE)
 
 
-__all__ = ['BRIEF_SKILLS_CHARS', 'BRIEF_SKILLS_MAX', 'CANVAS_SKILLS_DIR', 'CONTAINER_SKILLS_DIR', 'WORKER_BRIEF', 'WORKER_STEPS_DEFAULT', 'WORKER_STEPS_FIRST', 'WORKER_STEPS_LAST', '_brief_list', 'brief_language', 'brief_skills', 'task_front', 'worker_brief', 'worker_profiles']
+__all__ = ['BRIEF_SKILLS_CHARS', 'BRIEF_SKILLS_MAX', 'CANVAS_SKILLS_DIR', 'CONTAINER_SKILLS_DIR', 'WORKER_BRIEF', 'WORKER_STEPS_DEFAULT', 'WORKER_STEPS_FIRST', 'WORKER_STEPS_LAST', '_brief_list', 'brief_language', 'brief_skills', 'outcome_marks', 'task_front', 'worker_brief', 'worker_profiles']

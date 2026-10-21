@@ -89,6 +89,12 @@ def pick_after_split(candidates, state, live):
                 _explain.say_line("  %s/%s: `scout: skip` in the task file - dispatched as written, no scout, no split"
                     % (project, task))
             if _eligibility.check_on_base(entry, state, live):
+                if asked != _optional.rig_scout.TRIAGE_BYPASS:
+                    # the lane by the size and complexity of the work (rules, no model) and, for medium work, a strong plan (one model call a tick)
+                    go, used = _scouting.before_room(project, task, root, state, live, called)
+                    called = called or used
+                    if not go:
+                        continue
                 return entry
             continue
         if scouting:
@@ -96,6 +102,10 @@ def pick_after_split(candidates, state, live):
             called = called or used
             if action == "dispatch":
                 if _eligibility.check_on_base(entry, state, live):
+                    go, used = _scouting.before_room(project, task, root, state, live, called)      # the scout wrote the lane; a medium task is planned
+                    called = called or used
+                    if not go:
+                        continue
                     return entry
                 continue
             if action == "skip":
@@ -147,7 +157,7 @@ def pick_after_split(candidates, state, live):
                                      records=records, force=forced, extra=extra,
                                      role="scout" if forced else "split", first_stage=stage0,
                                      min_stages=1 if stage0 else _optional.rig_split.MIN_STAGES,
-                                     assumptions=mine.get("assumptions") or None)
+                                     assumptions=mine.get("assumptions") or None, stage_lane=_scouting.stage_lane_fn(root))
         status = result["status"]
         kept[task] = {"status": status, "at": time.time(), "why": str(result.get("why") or "")[:300],
                       "stages": result.get("stages") or [], "gap": result.get("gap") or None}

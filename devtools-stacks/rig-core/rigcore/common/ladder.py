@@ -13,6 +13,24 @@ Owner decision 2026-10-12 (docs/research/2026-10-12-rejected-task-ladder.md), on
             reason is said. A lane that failed a task once never gets it again, so a rejected last-chance attempt parks too;
     park    a STAGE whose own ladder ends is not split again: it is parked for the owner (`rigcore.common.parked`).
 
+Owner decision 2026-10-21 ("a smart ladder"), extended 2026-10-22, amends these things and leaves the rest standing:
+
+    out of steps  a room that ends at its step limit with no result (`MaxIterationsReached`, `out_of_steps`) is a failure of the lane it ran
+            on, credited like a counted rejection (`steps_out_credit`, then `credit_failures` through `lanes.rotate_worker`): the next attempt -
+            heir, fix round or a new room - goes up the ladder. Not counted: a room interrupted by infra (a gateway or canvas restart, the planned
+            reboot - they end on another code), one the operator stopped, one whose task merged through another room, one that already has an
+            approved review. A lost tool call (`common.calltext`) is the model's fault and moves to the next link of the same lane: unchanged;
+    by size  the first rung follows the work's size, from data (`rigcore.scout.work_size`: the lines of the files the task or stage must change,
+            and the kind of its check): small -> `code` (as before), medium -> `strong` as the FIRST rung, large -> split (as before). The
+            scout policy holds the thresholds and the lane names; the route is written into the task file as `lane:` (the scout for a task,
+            the dispatcher or the splitter for a stage - never over an author's own `lane:`) and `first_rung` reads it. Money is untouched: the
+            first rung is never `last-chance` or `plan-paid` (`routable`). A STAGE that starts on `strong` has no `code` rung under it, so it gets
+            a second FREE strong-class attempt before its one `last-chance` one: `strong`, another free strong-class lane the gateway lists (a peer
+            served by the same model is skipped), `last-chance` (`build_ladder`; owner, 2026-10-22). A stage that starts on `code` is unchanged.
+    complexity  beside the size, the scout (a task) and the splitter (a stage) rate the change `low|medium|high` (`complexity:` and `complexity_why:` in the
+            task file); the route is the larger of the size route and the complexity's (`scout._max_route`), and medium or high work is planned by
+            a strong completion before its first room, again after each failed rung (`rigcore.roomplan`).
+
 The rung is decided here and nowhere else: `next_step` reads the failures on record (`model_failures`, credited per lane by
 `credit_failures`) and answers the lane of the next attempt, or `split`/`park` when no lane is left. The stateful half (the goal record,
 `switch_and_verify`, the park) is `rigcore.lanes`; where a task STARTS is `first_rung`/`first_lane` below. Lanes are roles (`lane_roles`:
@@ -52,15 +70,22 @@ _LANE_RE = re.compile(r"^[a-z][a-z0-9]{1,20}$")
 _NEVER_ROUTED = (PAID_LANE, LAST_CHANCE_LANE, "lead")      # money and the presiding lane are never a scout's pick
 
 
-def routed_lane(text):
-    """The lane a scout wrote into the task's front matter (`lane: fast`), or "". Only a plain lane name that is
-    not the paid, last-chance or presiding lane; the caller still checks the gateway serves it."""
-    lane = _taskfile.field(text, "lane").lower()
+def routable(lane):
+    """`lane` as a lane a first attempt may be routed to, or "": a plain lane name that is not the paid, last-chance or presiding lane
+    (money is never a first rung, whoever asks). The one test of it: `routed_lane` and the scout policy's lane names both ask it."""
+    lane = str(lane or "").strip().lower()
     return lane if _LANE_RE.match(lane) and lane not in _NEVER_ROUTED else ""
 
 
+def routed_lane(text):
+    """The lane a scout wrote into the task's front matter (`lane: fast`), or "". Only a routable lane (`routable`); the caller still
+    checks the gateway serves it."""
+    return routable(_taskfile.field(text, "lane"))
+
+
 def first_rung(text):
-    """(lane, why): the lane a task's first attempt runs on - a lane the task file routes it to (`lane:` in the front matter), else
+    """(lane, why): the lane a task's first attempt runs on - a lane the task file routes it to (`lane:` in the front matter: the scout's
+    route for a medium task, the dispatcher's or the splitter's for a medium stage, by the size of the work - `rigcore.scout.work_size`), else
     the code lane. A large task is not a reason for a stronger first rung: it is split before its first dispatch (`rigcore.split`)."""
     routed = routed_lane(text)
     if routed:
@@ -68,13 +93,43 @@ def first_rung(text):
     return DEFAULT_WORK_LANE, "first attempt on the %s lane (rung %s)" % (DEFAULT_WORK_LANE, RUNG_CODE)
 
 
-def build_ladder(own, strong=STRONG_LANE, stage=False):
+STRONG_CLASS = (STRONG_LANE, LEGACY_STRONG)       # the free lanes of the strong rung (`attempts.lane_rank`)
+
+
+def deployment_is_free(info):
+    """True only when the gateway says POSITIVELY that a deployment costs nothing: its `model_info.free` is true (the planner writes it on a vendor-free row), or
+    both cost fields are present and zero - and neither field is priced. A deployment that says nothing, or says a price, is paid: the name of its provider is no
+    evidence either way (`gateway.litellm_tiers`' old `paid` flag knows two provider prefixes)."""
+    info = info if isinstance(info, dict) else {}
+    costs = [info.get(key) for key in ("input_cost_per_token", "output_cost_per_token")]
+    numbers = [c for c in costs if isinstance(c, (int, float)) and not isinstance(c, bool)]
+    if any(c > 0 for c in numbers):
+        return False
+    return info.get("free") is True or (len(numbers) == 2 and all(c == 0 for c in numbers))
+
+
+def lane_is_free(rows, lane):
+    """True when the gateway lists `lane` (`rows`: `gateway.litellm_tiers`, one row per deployment, a fallback link is `<lane>-fbN`) and EVERY one of its
+    deployments is free by the gateway's own word (`deployment_is_free`, the row's `free`) and none is flagged paid. A lane is free only when everything it can
+    reach is: one free row among unknown or paid ones is a lane a call can still fall through to money on."""
+    own = [r for r in rows or [] if base_lane(r.get("alias")) == base_lane(lane)]
+    return bool(own) and all(r.get("free") is True and not r.get("paid") for r in own)
+
+
+def build_ladder(own, strong=STRONG_LANE, stage=False, peers=()):
     """The lanes a task's worker moves along: its own (first) lane, then `strong`; for a STAGE (`stage`, `is_stage(task)`) then `last-chance`,
-    the one money attempt (owner, 2026-10-12). A whole task never has it: what follows `strong` for a task is the split, then the owner."""
+    the one money attempt (owner, 2026-10-12). A whole task never has it: what follows `strong` for a task is the split, then the owner.
+
+    A STAGE whose first rung is already the strong rung (the size or the complexity of its work routed it there, owner 2026-10-21/22) has no `code`
+    rung under it, so it gets a second FREE attempt before the money one: the other strong-class lanes in `peers` (the caller passes the ones the gateway
+    lists, free and different from `own`; a peer served by the model the first rung failed on is skipped by `pick_lane` as no escalation):
+    `strong`, a peer, then `last-chance`. A stage that starts on `code` keeps `code`, `strong`, `last-chance`."""
     own = base_lane(own)
     if own in (PAID_LANE, LAST_CHANCE_LANE):
         return [own]                          # a room put there by hand has nothing above it
     lanes = [own] if own == strong or not strong else [lane for lane in (own, strong) if lane]
+    if stage and own == strong:
+        lanes += [base_lane(p) for p in peers if base_lane(p) in STRONG_CLASS and base_lane(p) not in lanes]
     return lanes + [LAST_CHANCE_LANE] if stage else lanes
 
 
@@ -98,6 +153,36 @@ def credit_failures(failures, attributed, failed_total, lane):
     if lane and fresh:
         failures[lane] = failures.get(lane, 0) + fresh
     return failures, max(int(attributed or 0), int(failed_total))
+
+
+STEPS_OUT_KEY = "steps_out"           # the goal record's stamp: this room ended at its step limit and the lane it ran on was credited with a failure
+
+
+STEPS_OUT_SKIPPED = "steps_out_skipped"       # the stamp of a room whose end was judged an infra end (`common.infraend`): no failure credited, not judged again
+
+
+def steps_out_credit(row, task_done=False, infra=""):
+    """`(counts, why)`: whether a room that ended at its step limit with no result (`MaxIterationsReached`: the caller has read that, from the
+    room's own last error) is a failure of the lane it ran on, credited like a counted rejection (owner, 2026-10-21). `row` is its goal record;
+    `task_done` is the caller's word that the task is over (its file is under done/, or another room merged AFTER this room began); `infra` is the
+    sentence `common.infraend` gave when the room's end was its lane's or the gateway's fault (a dead lane, a room the audit holds, mostly LLM errors), else "".
+
+    The one reading of that ending: heir, fix round and new room all start from the record this credit writes (`lanes.rotate_worker`). Not counted:
+    a room already credited (`steps_out`) or cut by the calls ceiling (`ceiling_cut`, credited the same way); a merged room or a finished task;
+    one the operator stopped (`operator_stopped`); one handed over (its heir carries the task) or whose task is parked; one whose own review
+    approved it (`review_ok`: it has a result). An end caused by infra (a gateway or canvas restart, the planned reboot) is never this one - it
+    ends on another error code - and a tool call written as text (`common.calltext`) is the model's fault and moves to the next link of the same lane."""
+    row = row or {}
+    if infra:
+        return False, infra
+    for key, why in ((STEPS_OUT_KEY, "already credited"), (STEPS_OUT_SKIPPED, "judged an infra end already"), ("ceiling_cut", "cut by the calls ceiling, credited as such"), ("merged", "merged"),
+                     ("operator_stopped", "stopped by the operator"), ("handed_over", "handed over to its heir"),
+                     ("task_parked", "its task is parked for the owner"), ("review_ok", "its own review approved it")):
+        if row.get(key):
+            return False, why
+    if task_done:
+        return False, "its task is over (merged through another room, or in done/)"
+    return True, "the room ran out of steps with no result"
 
 
 HISTORY_KEY = "ladder_history"
@@ -425,6 +510,6 @@ def rung_timeout(rows, lane, base, margin=TIMEOUT_MARGIN, ceiling=TIMEOUT_CEILIN
 
 
 __all__ = ['DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'GATEWAY_PREFIX', 'LAST_CHANCE_LANE', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
-           'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
-           'base_lane', 'build_ladder', 'credit_failures', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
-           'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record']
+           'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STEPS_OUT_KEY', 'STEPS_OUT_SKIPPED', 'STRONG_CLASS', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
+           'base_lane', 'build_ladder', 'credit_failures', 'deployment_is_free', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
+           'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit']

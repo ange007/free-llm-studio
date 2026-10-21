@@ -1,7 +1,8 @@
 """rig-bridge-2026-10-04-a-scout-plans-the-task-before-anyone-writes-code: one completion plans the task, rules route it.
 
 The scout is ONE single-shot completion (never an agent) over context a script gathers; RULES pick the route from its
-plan - small -> the best FAST lane, medium -> a stronger lane, large -> the splitter. There is no `unclear` route (owner:
+plan - small -> the code lane, medium -> `strong` as the first rung (small or medium by the size of the work: lines of the files to change and the kind of
+the check, owner 2026-10-21), large -> the splitter. There is no `unclear` route (owner:
 "unclear is not an option"): no runnable check -> large with a stage 0 "make the check"; an open question -> an
 assumption written into the task; only a real contradiction -> `needs a person`, not dispatched. The plan reaches the worker through the task file's own `files:`, `steps:`, `check:` (what
 `worker_brief()` reads) plus `lane:` (what `ladder.first_rung` reads).
@@ -49,7 +50,8 @@ SMALL = _task("small-1", "src/a.ts")
 BIG = _task("big-1", "src/a.ts, src/b.ts, src/c.ts, src/d.ts, src/e.ts")
 
 
-def _repo(tmp_path, tasks):
+def _repo(tmp_path, tasks, big=0):
+    """A project with five tiny sources; `big` makes src/a.ts that many lines long (the size of the WORK decides small or medium)."""
     root = tmp_path / "projects" / "components" / "pie-js"
     root.mkdir(parents=True)
     _git(root, "init", "-q", "-b", "main")
@@ -57,6 +59,8 @@ def _repo(tmp_path, tasks):
     for name in "abcde":
         (root / "src" / (name + ".ts")).write_text("export const %s = 1;\nexport function renderThing() {}\n" % name,
                                                    encoding="utf-8")
+    if big:
+        (root / "src" / "a.ts").write_text("export function renderThing() {}\n" + "export const x = 1;\n" * big, encoding="utf-8")
     (root / "src" / "__tests__" / ".gitkeep").write_text("", encoding="utf-8")
     (root / "package.json").write_text('{"scripts": {"test": "vitest run", "typecheck": "tsc --noEmit"}}\n',
                                        encoding="utf-8")
@@ -198,8 +202,10 @@ def test_the_policy_file_overrides_defaults_and_a_broken_one_is_ignored(tmp_path
 
 def test_lanes_follow_the_route_and_large_or_blocked_has_none():
     s, _sp, _l = _mods()
-    assert s.lane_for("small") == "" and s.lane_for("medium") == ""        # every first attempt is on the code lane; `strong` is the next rung
-    assert s.lane_for("medium", dict(s.DEFAULT_POLICY, medium_lane="strong")) == "strong"      # a policy file may still route
+    assert s.lane_for("small") == "" and s.lane_for("medium") == "strong"  # small starts on the code lane; a medium task starts on `strong` (owner, 2026-10-21)
+    assert s.lane_for("medium", dict(s.DEFAULT_POLICY, medium_lane="reasoning")) == "reasoning"      # a policy file may name another lane
+    assert s.lane_for("medium", dict(s.DEFAULT_POLICY, medium_lane="last-chance")) == ""             # ... but never money
+    assert s.lane_for("medium", dict(s.DEFAULT_POLICY, medium_lane="plan-paid")) == ""
     assert s.lane_for("large") == "" and s.lane_for("blocked") == ""
 
 
@@ -305,11 +311,48 @@ def test_an_authors_own_check_files_and_steps_are_never_overwritten(tmp_path):
     assert s.merge_files("---\nfiles: [a.ts]\n---\n", ["b.ts"]) == "---\nfiles: [a.ts]\n---\n"   # not a plain line
 
 
-def test_a_medium_plan_is_dispatched_on_the_first_rung_not_the_stronger_lane(tmp_path):
+def test_small_or_medium_is_the_size_of_the_work_not_the_number_of_files(tmp_path):
+    """The medium plan names three files and guesses 500 lines, but they hold five lines: small, on the code lane. The same plan over a 700-line
+    file is medium, and its task file routes it to `strong` as the FIRST rung (owner, 2026-10-21)."""
     root = _repo(tmp_path, {"small-1": SMALL})
     res = _run(tmp_path, root, _model(MEDIUM_PLAN), write=True)
     meta, _text = _front(root, "small-1")
-    assert res["route"] == "medium" and "lane" not in meta and len(meta["files"].split(", ")) == 4
+    assert res["route"] == "small" and "lane" not in meta and len(meta["files"].split(", ")) == 4
+    assert res["work"]["known"] and res["work"]["lines"] < 20 and not res["work"]["heavy"]
+
+
+def test_a_medium_plan_over_a_big_file_starts_on_the_strong_lane(tmp_path):
+    root = _repo(tmp_path, {"small-1": SMALL}, big=700)
+    res = _run(tmp_path, root, _model(MEDIUM_PLAN), write=True)
+    meta, text = _front(root, "small-1")
+    assert res["route"] == "medium" and res["lane"] == "strong" and meta["lane"] == "strong" and res["work"]["lines"] >= 700
+    _s, _sp, ladder = _mods()
+    assert ladder.first_rung(text)[0] == "strong"
+    assert ladder.first_lane(text, ["code", "strong"])[0] == "strong"
+    assert ladder.first_lane(text, ["code"])[0] == "", "a gateway with no strong lane starts it on its own default"
+
+
+def test_a_heavy_check_adds_to_the_lines_and_an_authors_own_lane_stands(tmp_path):
+    s, _sp, ladder = _mods()
+    root = _repo(tmp_path, {"small-1": SMALL}, big=400)                     # 401 lines: under the 600 of the policy
+    plain = s.work_size(str(root), ["src/a.ts", "src/__tests__/t.test.ts"], "npx vitest run src/__tests__/t.test.ts")
+    assert plain["lines"] >= 400 and not plain["heavy"] and s.work_route(plain)[0] == "small"
+    heavy = s.work_size(str(root), ["src/a.ts"], "npx vitest run src/__tests__/t.test.ts", tests=["src/__tests__/panel.jsdom.test.ts"])
+    assert heavy["heavy"] and heavy["weight"] == heavy["lines"] + 300 and s.work_route(heavy)[0] == "medium", "the path of the test the check runs says it"
+    assert s.work_size(str(root), ["src/a.ts"], "npx playwright test e2e/x.spec.ts")["heavy"]
+    assert not s.work_size(str(root), ["src/a.ts"], "npx vitest run src/__tests__/t.test.ts")["heavy"], "a pure function, no DOM"
+    nothing = s.work_size(str(root), ["src/new-file.ts", "src/__tests__/t.test.ts", "README.md"])
+    assert nothing["known"] is False and s.work_route(nothing) == ("", ""), "new files, tests and docs are not the work to change"
+    mine = _task("mine-1", "src/a.ts", "lane: code\n")
+    assert s.text_route(str(root), mine)[0] == "" and ladder.first_rung(mine)[0] == "code", "an author's lane stands"
+    assert s.text_route(str(root), _task("mine-2", "src/a.ts", "check: npx playwright test e2e/x.spec.ts\n"))[0] == "strong"   # 401 lines + a heavy check
+    assert s.text_route(str(root), _task("mine-3", "src/a.ts", "check: npx vitest run src/__tests__/t.test.ts\n"))[0] == ""     # 401 lines, a unit check
+    # the size is read from `files:` alone: a 401-line file named in the prose, the evidence or a plan is not work to change, and the word "end-to-end" in an
+    # acceptance is not a heavy check
+    prose = _task("prose-1", "src/b.ts", "check: npx vitest run src/__tests__/t.test.ts\nevidence:\n  - \"`src/a.ts` is the big file\"\n")
+    assert s.text_route(str(root), prose + "\n## Plan\n\nchange `src/a.ts` and `src/c.ts`\n") == ("", "")
+    wordy = _task("prose-2", "src/a.ts", "check: npx vitest run src/__tests__/t.test.ts\n").replace("it works", "an end-to-end e2e jsdom sentence")
+    assert s.text_route(str(root), wordy) == ("", "") and not s.work_route_of(str(root), wordy)[0] == "medium"
 
 
 def test_a_dry_scout_writes_nothing_but_says_what_it_would(tmp_path):
@@ -633,12 +676,12 @@ def test_the_scout_calls_the_lead_lane_with_its_own_caller_name(tmp_path):
 
 
 def test_the_scout_dry_cli_prints_plan_route_and_time_and_writes_nothing(tmp_path, capsys):
-    root = _repo(tmp_path, {"small-1": SMALL})
+    root = _repo(tmp_path, {"small-1": SMALL}, big=700)
     ad = _ad(tmp_path)
     ad.scout_complete_for = lambda task: _model(MEDIUM_PLAN)
     assert ad.scout_dry_run(PROJECT, "small-1") == 0
     out = capsys.readouterr().out
-    assert "route: medium" in out and "lane: -" in out and '"est_lines": 500' in out
+    assert "route: medium" in out and "lane: strong" in out and '"est_lines": 500' in out
     assert _git(root, "status", "--porcelain") == ""
 
 

@@ -19,12 +19,14 @@ import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.handover_hold as _hold
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
+import rigcore.common.infraend as _infraend
 import rigcore.common.ladder as _ladder
 import rigcore.common.handover_note as _note
 import rigcore.common.parked as _parked
 import rigcore.common.prompts as _prompts
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.state as _state
+import rigcore.common.taskfile as _taskfile
 import rigcore.common.text as _text
 from rigcore import dispatch as _dispatch
 from rigcore import findings as _findings
@@ -37,6 +39,7 @@ from rigcore import needtools as _needtools
 from rigcore import notify as _notify
 from rigcore import records as _records
 from rigcore import room as _room
+import rigcore.review.independence as _independence
 from rigcore import roomtask as _roomtask
 
 
@@ -101,6 +104,64 @@ def tier_ladder(key, cid, chat_id, thread, evs):
         return True
 
     return False
+
+
+def _task_over(row):
+    """True when the room's task is over for it: its file sits under `docs/TASKS/done/` (and not also open: a re-opened task is not over), or a room of
+    the task that began AT or AFTER this one merged (`places.superseded_by_merge`'s rule: an older merge belongs to an earlier life of the task, which a
+    re-opened task climbs again from the start)."""
+    task = str(row.get("task") or "")
+    began = _parked._parks_epoch(row.get("created")) or 0.0
+    for project in [p for p in (row.get("projects") or [row.get("project")]) if p]:
+        if _taskfile.task_in_done(os.path.join(_config.CANVAS_PROJECT_ROOT, str(project), "docs", "TASKS"), task):
+            return True
+        if any(r.get("merged") and (_parked._parks_epoch(r.get("created")) or 0.0) >= began
+               for r in _parked.task_rooms(_parked.load_rows(_config.SNAP_DIR), str(project), task)):
+            return True
+    return False
+
+
+def room_events(cid, limit=60):
+    """The room's newest `limit` events, newest first; `[]` when the canvas cannot say."""
+    try:
+        got = _canvas.oh_get("/conversations/%s/events/search" % _canvas.events_target(cid), limit=limit, sort_order="TIMESTAMP_DESC") or {}
+    except Exception:                                             # noqa: BLE001 - unread says nothing
+        return []
+    return [e for e in ((got.get("items") if isinstance(got, dict) else got) or []) if isinstance(e, dict)]
+
+
+def credit_out_of_steps(cid, row):
+    """The goal record of room `cid`, which ended at its step limit, after its lane was credited with a failure (owner, 2026-10-21): the room
+    ran out of steps with no result, so the lane it ran on failed the task like a counted rejection, and the next attempt - its heir, a fix round
+    or a new room (`panel.attemptlane`) - goes up the ladder. `ladder.steps_out_credit` says which endings count - and `common.infraend` whether the
+    end was the lane's or the gateway's fault (the lane dead by guard.json, the room held by the outcome audit, its recent events mostly LLM errors):
+    that is no failure of the lane at the task and is stamped `steps_out_skipped`, never credited. The decision is `lanes.rotate_worker`'s (record
+    only: the room is stopped, nothing is switched); where it ends the ladder the room goes through `_end_over_ceiling` (stopped, committed, claims freed)
+    and is stamped only once that is done, so a pass that could not finish asks again. Idempotent: `steps_out` / `steps_out_skipped` mark a judged room."""
+    if row.get(_ladder.STEPS_OUT_KEY) or row.get(_ladder.STEPS_OUT_SKIPPED):
+        return row
+    lane = _ladder.base_lane(_room.conversation_model(cid))               # the lane the room RAN on
+    infra = _infraend.infra_reading(cid, lane, _independence.load_guard(), room_events(cid), _infraend.audit_state())
+    counts, why = _ladder.steps_out_credit(row, _task_over(row), infra)
+    if not counts:
+        if not infra:
+            return row
+        fresh = _records.recall_goal(cid) or row
+        fresh[_ladder.STEPS_OUT_SKIPPED] = {"at": time.time(), "why": infra, "lane": lane}
+        _records.save_goal(cid, fresh)
+        _common.log("steps:", "%s ran out of steps but it is not the lane's failure: %s" % (str(cid)[:8], infra[:120]))
+        return fresh
+    status, _lane = _lanes.rotate_worker(cid, row, _fixbudget.review_rounds(row), record_only=True)
+    fresh = _records.recall_goal(cid) or row                 # `rotate_worker` saved the ladder: never save the stale copy over it
+    _common.log("steps:", "%s ran out of steps - the lane it ran on (%s) is credited with a failure (%s)" % (str(cid)[:8], lane, status))
+    if status in (_ladder.RUNG_SPLIT, _ladder.RUNG_PARK):
+        projects = fresh.get("projects") or []
+        if not _end_over_ceiling(cid, fresh, projects, task_branch_of(cid, fresh, projects), status, "the step limit"):
+            return fresh                                      # not stopped yet: not stamped, the next pass finishes it
+        fresh = _records.recall_goal(cid) or fresh
+    fresh[_ladder.STEPS_OUT_KEY] = {"at": time.time(), "why": why, "lane": lane}
+    _records.save_goal(cid, fresh)
+    return fresh
 
 
 _ERROR_WAIT = _backoff.Backoff()       # rooms in `error` that are not at the step limit: when to look again
@@ -570,7 +631,14 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
     total = event_total(cid)
     if total is None:
         return None
+    # A room that stopped at the step limit failed the lane it ran on - whether or not there is anything to hand over (owner, 2026-10-21): the
+    # credit is written first, so the heir below, a fix round or a new room of the dispatcher all start from it.
+    at_wall = status == "error" and wall_reached(cid)
+    if at_wall:
+        row = credit_out_of_steps(cid, row)
     if total < _config.HANDOVER_EVENTS:
+        if status == "error":
+            _ERROR_WAIT.miss(str(cid), total)                    # the same event count again: asked again after a growing wait
         return None
     # Never mid-step: the end of a turn is `finished`, and so are exhausted steps. A conversation that reached the
     # iteration limit spent its history but not its work: the branch stands, and a successor must continue it.
@@ -598,11 +666,13 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
     # The step limit is a spent history; an unrecoverable internal error is a poisoned history. In both cases the
     # work is intact, and only a successor can continue it.
     if status == "error":
-        if not (wall_reached(cid) or resume_hopeless(cid)):
+        if not (at_wall or resume_hopeless(cid)):
             _ERROR_WAIT.miss(str(cid), total)           # the same event count again: the wait doubles
             return None
         _ERROR_WAIT.clear(str(cid))
         _ERROR_WAIT.clear("code:" + str(cid))
+        if at_wall and not row.get(_ladder.STEPS_OUT_SKIPPED):          # an infra end moves no rung: the heir goes on as it always did
+            over_calls = "the step limit"          # its lane failed (credited above): the heir starts on the rung the ladder says, as after the calls ceiling
     projects = row.get("projects") or []
     # The plan the skill asks for is `docs/plans/PLAN-<task>.md`; a room whose objective names no plan still has it.
     left = _records.open_plan_items(projects, _records.plan_names(row.get("objective"))
@@ -697,8 +767,9 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
         if rung == "wait":
             return None                                          # no usable next lane now: asked again next pass, nothing stopped
         row = _records.recall_goal(cid) or row                    # `rotate_worker` saved the ladder: never save the stale copy over it
-        row["ceiling_cut"] = True                                 # the cut room counts in `parked`'s chain though it was never reviewed
-        _records.save_goal(cid, row)
+        if not at_wall:                                           # a room at the step limit carries `steps_out` already (`credit_out_of_steps`)
+            row["ceiling_cut"] = True                             # the cut room counts in `parked`'s chain though it was never reviewed
+            _records.save_goal(cid, row)
         if rung in (_ladder.RUNG_SPLIT, _ladder.RUNG_PARK):
             _end_over_ceiling(cid, row, projects, branch, rung, over_calls)
             return None
@@ -1151,7 +1222,8 @@ def refusal_streak_recover(key, cid, chat_id, thread, evs):
 CARRY_KEYS = ("objective", "title", "task", "task_facts", "task_text", "project", "branch", *_fixbudget.COUNTER_KEYS, "escalated",
               "escalated_lane", "fix_rounds_history", _needtools.USED_KEY,
               "model_switches", "round_snapshots", "round_regressions", "review_rounds",
-              "review_rounds_history", "review_findings", "review_head", "repeat_escalations", "review_finding_seen")
+              "review_rounds_history", "review_findings", "review_head", "repeat_escalations", "review_finding_seen",
+              "complexity", "complexity_why", "planned")
 
 
 def clean_round_reason(events, switched):
@@ -1268,4 +1340,4 @@ _hooks.set_clean_round(clean_round)
 
 WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", "45"))
 
-__all__ = ['BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_DONE_TOLD', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
+__all__ = ['BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_DONE_TOLD', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']

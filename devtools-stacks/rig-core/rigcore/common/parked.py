@@ -172,8 +172,8 @@ def rejected_by_review(row):
 
 def _since_last_approval(rooms):
     """The reviewed rooms after the newest one its own review approved - an approval resets the count. A room the calls ceiling cut
-    (`ceiling_cut`, stamped by the bridge) counts as one: it was never reviewed, but its ladder rung is the task's state."""
-    reviewed = [r for r in rooms if has_own_review(r) or r.get("ceiling_cut")]
+    (`ceiling_cut`, stamped by the bridge) or the step limit (`steps_out`) counts as one: it was never reviewed, but its ladder rung is the task's state."""
+    reviewed = [r for r in rooms if has_own_review(r) or _attempts.cut_short(r)]
     for index in range(len(reviewed) - 1, -1, -1):
         if str(reviewed[index].get("review_verdict") or "") == "ok":
             return reviewed[index + 1:]
@@ -184,7 +184,7 @@ def newest_rejected(rows, project, task):
     """The task's newest room its own review rejected (or the calls ceiling cut) since the last approval, or None - the room whose
     ladder a new room starts from."""
     for row in reversed(_since_last_approval(task_rooms(rows, project, task))):
-        if rejected_by_review(row) or row.get("ceiling_cut"):
+        if rejected_by_review(row) or _attempts.cut_short(row):
             return row
     return None
 
@@ -229,6 +229,12 @@ def real_attempts(rows, project, task, since=None):
     return [r for r in rooms if _attempts.worked(r, has_own_review(r))]
 
 
+def failed_attempts(rows, project, task, since=None):
+    """The task's rooms that failed since the last approval (and since `since`): rejected by their own review, or cut short (the calls ceiling, the step
+    limit). The one count of "how many rungs failed" - the ladder's attempt decision and the planner's once-per-rung refresh both read it."""
+    return [r for r in real_attempts(rows, project, task, since) if rejected_by_review(r) or _attempts.cut_short(r)]
+
+
 def cut_state(root, project, task):
     """Whether the splitter can cut `task`, read from its file under `root`: `yes`; `done` (it is already split: `blocked_on`, stage files open or
     done - its rooms were rejected by design); `no` (a stage, no file, `run_whole`, a `carried_from:` or a stage-0 check - `check_expect: runs` -
@@ -268,7 +274,7 @@ def attempt_decision(rows, project, task, since=None, after=None, root=""):
     """`attempts.decide_attempts` for the task's rooms its own review rejected since the last approval (and since `since`, the owner's `cleared_on`
     as an epoch): what the rooms have in common decides escalate, split or park once `rooms.decide_after` of them failed (`rigcore.common.attempts`).
     `root` (the projects root) is how it knows the task can be cut at all (`cut_possible`); without it the answer is never `split`."""
-    failed = [r for r in real_attempts(rows, project, task, since) if rejected_by_review(r) or r.get("ceiling_cut")]
+    failed = failed_attempts(rows, project, task, since)
     return _attempts.decide_attempts([_attempts.facts(r, _own_rounds(r), has_own_review(r)) for r in failed], after,
                                      lambda: cut_possible(root, project, task), strong=_ladder.STRONG_LANE)
 

@@ -90,11 +90,17 @@ def lanes_run(row):
     return ordered
 
 
+def cut_short(row):
+    """True when the rig ended the room before any review of its own and credited its lane with a failure: the calls ceiling cut it
+    (`ceiling_cut`) or it ran out of steps (`steps_out`, `ladder.steps_out_credit`). Such a room is a failed attempt like a rejected one."""
+    return bool((row or {}).get("ceiling_cut") or (row or {}).get(_ladder.STEPS_OUT_KEY))
+
+
 def worked(row, own_review=False):
     """True when the room did something on the task (a real attempt): its own review, a recorded outcome, work the bridge checkpointed or found
-    left in the tree, a fix round, a test run of its head, or a calls ceiling that cut it. A room that was made and removed leaves none of these."""
+    left in the tree, a fix round, a test run of its head, or a cut short by the calls ceiling or the step limit. A room that was made and removed leaves none of these."""
     row = row or {}
-    return bool(own_review or row.get("outcome") or row.get("ceiling_cut") or row.get("checkpoint_heads") or row.get("left_work_heads")
+    return bool(own_review or row.get("outcome") or cut_short(row) or row.get("checkpoint_heads") or row.get("left_work_heads")
                 or row.get("fix_rounds_history") or row.get("test_head") or row.get("review_rounds"))
 
 
@@ -230,5 +236,5 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
     return _attempt_answer(CONTINUE, _i18n.t("common.attempts.again", n=n, lane=lift or "its own"), lift, failed[-1]["findings"])
 
 
-__all__ = ["CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "NESTED_STAGES", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "can_split", "decide_after", "decide_attempts",
+__all__ = ["CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "NESTED_STAGES", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "can_split", "cut_short", "decide_after", "decide_attempts",
            "facts", "lane_rank", "lanes_run", "repeated", "same_issue", "spread", "stage_depth", "worked"]

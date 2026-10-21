@@ -8,8 +8,10 @@ rig-bridge-2026-10-04-a-scout-plans-the-task-before-anyone-writes-code, as the i
     names, the `check:` it carries and the project's own test command;
   * one planner: it reuses `rigcore.split` (the prompt rules, `gateway_complete`, `commit_files`, the plan record
     `<task>.plan.json`); a LARGE task goes on to `split.run_split(force=True, extra=...)` with the scout's notes;
-  * RULES, not a model, pick the route from the plan: small -> the best FAST lane, medium -> a stronger lane,
-    large -> stages. There is NO "unclear" route (owner, 2026-10-04: "unclear is not an option"):
+  * RULES, not a model, pick the route from the plan: small -> the code lane, medium -> `strong` as the FIRST rung,
+    large -> stages. Small or medium is decided by the WORK, from data (owner, 2026-10-21; `work_size`: the lines of the files to
+    change today and the kind of the check), the same rules that route a stage or a direct task with no scout (`text_route`,
+    `stage_lane_for`). There is NO "unclear" route (owner, 2026-10-04: "unclear is not an option"):
       - no runnable check -> LARGE, through the splitter, with a mandatory first stage 0 "make the check": it sets the
         project's test runner up if it is missing and writes a failing test of the acceptance line; that test's
         command is the `check:` of the later stages, stage 0's own is `check_expect: runs` (it must run, red is fine);
@@ -58,7 +60,28 @@ DEFAULT_POLICY = {
     "medium_max_files": 6,         # above this the task is large and goes to the splitter
     "medium_max_lines": 900,
     "small_lane": "",              # the room's default rung: `fast` is a short-prompt lane (6000-token routes), not a room lane, so a room routed there fails at its first step
-    "medium_lane": "",             # the first attempt of every task is on the code lane; `strong` is the NEXT rung, after a rejection
+    # owner, 2026-10-21 (docs/TASKS/done/rig-dispatch-2026-10-21-the-ladder-climbs-on-out-of-steps-and-starts-by-size.md): a MEDIUM task or stage starts on `strong`, not on `code`. Medium is
+    # decided by the WORK, from data (`work_size`): the lines the files to change hold today, plus what a heavy check weighs.
+    "medium_lane": "strong",
+    "medium_min_lines": 600,       # lines of the files a task or stage must change (tests and new files not counted) from which it is medium
+    "heavy_check_lines": 300,      # what a component / DOM / browser check adds to those lines: it needs more of the room's steps than a unit test
+    # generic words of such a check, searched in the task's `check:` and `acceptance:` (regular expressions, case-insensitive): a DOM environment,
+    # a browser runner or end-to-end test, a custom element named in backticks (`<some-element>`) - never a project's name
+    "heavy_check_patterns": [r"jsdom|happy-?dom", r"\be2e\b|end-to-end|playwright|cypress|puppeteer|selenium|\bdusk\b", r"`<[a-z][a-z0-9]*-[a-z0-9-]+>`"],
+    # owner, 2026-10-22: complexity beside size. The scout (a task) and the splitter (a stage) write `complexity: low|medium|high` and a one-sentence
+    # `complexity_why:` into the task file; the route is the larger of the size route and the route of the complexity (`_max_route`): these
+    # complexities make a task at least medium, and so start on `medium_lane`.
+    "complexity_medium": ["high"],
+    # a strong plan before the first room (`rigcore.roomplan`): for a medium route and for these complexities; one single-shot completion on the
+    # first of `plan_lanes` the gateway answers (lane names are data; a paid, last-chance or presiding lane is never asked), with a generous
+    # client timeout - a reasoning lane may be slow
+    "plan_enabled": True,
+    "plan_complexities": ["medium", "high"],
+    "plan_lanes": ["strong", "reasoning"],
+    "plan_timeout_s": 600,         # one call's client timeout...
+    "plan_deadline_s": 900,        # ...and the whole plan step's wall time over every lane, retry and truncation re-ask (a slow lane must not hold the tick for 40 minutes)
+    "plan_max_tokens": 4000,
+    "plan_max_chars": 4000,
     "clarify_days": 3,             # a contradiction nobody answered is told again after this long
     "context_chars": 30000,
     # rig-bridge-2026-10-06-the-dispatcher-prefers-staged-tasks-with-a-check: the scout's own gateway lane ("" = the
@@ -228,7 +251,10 @@ SYSTEM = (
     '{"summary":"one sentence","files":["existing/path.ext"],"new_files":["path/of/a/new/file.ext"],'
     '"size":"s|m|l","est_lines":0,"risks":["short"],"check":"one command or empty","acceptance":"one checkable sentence",'
     '"steps":["short imperative step"],"assumptions":["the open point -> the default you chose"],'
-    '"contradiction":"empty, or one sentence"}. '
+    '"contradiction":"empty, or one sentence","complexity":"low|medium|high","complexity_why":"one short sentence"}. '
+    "`complexity` is how hard the change is for a weak model, whatever its size: high = geometry or algorithms, concurrency or caching, "
+    "several modules changed at once, a public interface, risk to neighbouring code; low = a mechanical or local edit; medium = between; "
+    "`complexity_why` says in one sentence what makes it so. "
     "Rules: `files` are the existing files the work EDITS (not test files it merely runs), paths from the context you "
     "are given (the task's own list, the grep hits, the tree); "
     "`new_files` are files to create, in a directory that exists; `est_lines` is your estimate of lines changed in "
@@ -247,6 +273,12 @@ SYSTEM = (
 
 def scout_messages(task, project, ctx, max_chars=30000):
     """(system, user) for the scout completion, from `gather`'s dict."""
+    return SYSTEM, scout_user(task, project, ctx, max_chars)
+
+
+def scout_user(task, project, ctx, max_chars=30000):
+    """The context a script gathered (`gather`) as the text of one completion's user message: the task file, the test command, the check, the project
+    map, the grep hits and the outlines of the named files. The scout and the planner (`rigcore.roomplan`) ask over the same context."""
     parts = ["TASK FILE %s (project %s):\n%s" % (task, project, str(ctx["text"])[:9000])]
     if ctx.get("test_command"):
         parts.append("THE PROJECT'S TEST COMMAND (from sk-run): " + ctx["test_command"])
@@ -269,7 +301,7 @@ def scout_messages(task, project, ctx, max_chars=30000):
             continue
         room -= len(block)
         parts.append(block)
-    return SYSTEM, "\n\n".join(parts)
+    return "\n\n".join(parts)
 
 
 # ------------------------------------------------------------------------------------------- the rules
@@ -364,7 +396,8 @@ def validate(plan, project, exists, isdir, facts=None, root=""):
     norm = {"summary": " ".join(str(plan.get("summary") or "").split())[:300], "files": files, "new_files": new,
             "size": size, "est_lines": lines, "risks": risks, "check": check,
             "acceptance": " ".join(str(plan.get("acceptance") or "").split())[:700], "steps": steps,
-            "assumptions": assumptions, "contradiction": contradiction}
+            "assumptions": assumptions, "contradiction": contradiction,
+            "complexity": _split.clean_complexity(plan.get("complexity")), "complexity_why": _split.clean_why(plan.get("complexity_why"))}
     return norm, problems
 
 
@@ -374,15 +407,130 @@ def needs_check(plan, task_check):
     return not (plan.get("check") or task_check)
 
 
-def route(plan, task_check, policy=None, text="", task=""):
+_TEST_DIR = re.compile(r"(^|/)(__tests__|tests?|specs?|e2e)/")
+_TEST_NAME = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.[a-z0-9]+$")
+
+
+def _is_test_path(path):
+    """A test file by its path alone: `*.spec.*` / `*.test.*`, `*Test.php`, a `tests`, `__tests__`, `spec` or `e2e` directory, `test_x.py`."""
+    low = str(path).lower()
+    return bool(_split._is_test(str(path)) or _TEST_DIR.search(low) or _TEST_NAME.search(low))
+
+
+def _line_count(path):
+    """The lines of the file at `path` today, or None when it cannot be read."""
+    try:
+        with io.open(path, "rb") as fh:
+            return sum(chunk.count(b"\n") for chunk in iter(lambda: fh.read(1 << 20), b""))
+    except OSError:
+        return None
+
+
+def _says(patterns, text):
+    """Whether any of the policy's regular expressions is found in `text` (case-insensitive); a pattern that is not one is ignored."""
+    for pattern in patterns or []:
+        try:
+            if re.search(str(pattern), text, re.I):
+                return True
+        except re.error:
+            continue
+    return False
+
+
+def work_size(root, files, check="", policy=None, tests=()):
+    """What the work IS, from data, not from the number of files (owner, 2026-10-21): `{"lines", "files", "heavy", "weight", "known"}`.
+
+    `files` are the files the task or stage must change; a test file (`_is_test_path`), a file that is not a source (`split._is_source`) and a file
+    not in the tree (a new one) are not counted. `lines` is what the others hold TODAY in the project tree `root`; `files` maps each to its lines;
+    `heavy` says the check is a component / DOM / browser one (`heavy_check_patterns` of the policy, searched in the `check:` command and the paths of the
+    test files it runs - `tests`, never in the prose of an acceptance, which says "end-to-end" of things that are not), which weighs `heavy_check_lines`
+    more than a unit check; `weight` is the two added; `known` is False when no file could be measured (a task that only adds files): the size is then
+    not data and `route` falls back to the plan's own estimate."""
+    policy = policy or DEFAULT_POLICY
+    counted = {}
+    for path in files or []:
+        rel = _split._clean_path(path)
+        if not rel or rel in counted or not _split._is_source(rel) or _is_test_path(rel):
+            continue
+        lines = _line_count(os.path.join(root, *rel.split("/")))
+        if lines is not None:
+            counted[rel] = lines
+    total = sum(counted.values())
+    heavy = _says(policy["heavy_check_patterns"], "%s\n%s" % (check or "", "\n".join(p for p in tests or [] if _is_test_path(p))))
+    return {"lines": total, "files": counted, "heavy": heavy, "known": bool(counted),
+            "weight": total + (int(policy["heavy_check_lines"]) if heavy else 0)}
+
+
+def work_route(work, policy=None):
+    """`("small" | "medium", why)` from the measured work (`work_size`), or `("", "")` when nothing could be measured."""
+    policy = policy or DEFAULT_POLICY
+    if not work or not work.get("known"):
+        return "", ""
+    said = "%d line(s) in %d file(s) to change%s" % (work["lines"], len(work["files"]), (", a heavy check (+%d)" % int(policy["heavy_check_lines"])) if work["heavy"] else "")
+    if work["weight"] >= int(policy["medium_min_lines"]):
+        return "medium", "%s: %d line(s) of work, from %d" % (said, work["weight"], int(policy["medium_min_lines"]))
+    return "small", "%s: %d line(s) of work, under %d" % (said, work["weight"], int(policy["medium_min_lines"]))
+
+
+def _max_route(got, why, complexity, complexity_why, policy):
+    """`(route, why)` after complexity: the larger of the size route `got` (`small`, `medium` or "" when unmeasured) and the route of the
+    complexity - one of the policy's `complexity_medium` makes it at least medium, whatever the size (owner, 2026-10-22)."""
+    complexity = _split.clean_complexity(complexity)
+    if complexity and complexity in policy["complexity_medium"] and got != "medium":
+        said = _split.clean_why(complexity_why)
+        return "medium", "complexity %s%s%s" % (complexity, (": " + said) if said else "", ("; the size alone is %s" % got) if got else "")
+    return got, why
+
+
+def work_route_of(root, text, policy=None):
+    """`("small" | "medium", why)` of a task file by rules alone - no model - or ("", "") when neither its size nor its complexity says: the larger of the
+    size of its work (`work_size`: the `files:` field minus `new_files:` - the scout writes its planned files there, the splitter a stage's, an author lists
+    their own; never a path mentioned in the prose, the evidence or a `## Plan` - and the `check:`) and the route of its `complexity:` (written by the scout
+    for a task, by the splitter for a stage). The same reading `stage_lane_for` makes of a stage the splitter has just planned."""
+    policy = policy or DEFAULT_POLICY
+    listed = _plan.file_list(_plan.field(text, "files"))
+    new = set(_plan.file_list(_plan.field(text, "new_files")))
+    got, why = work_route(work_size(root, [f for f in listed if f not in new], _plan.field(text, "check"), policy, tests=listed + sorted(new)), policy)
+    return _max_route(got, why, _plan.field(text, "complexity"), _plan.field(text, "complexity_why"), policy)
+
+
+def text_route(root, text, policy=None):
+    """`(lane, why)` a task file starts on by the size and the complexity of its work - rules, no model - for a task a room starts on as it is, with
+    no scout: a stage of the splitter, or a task the triage called direct. ("", "") when the file routes itself (a `lane:` of its author stands,
+    whatever it says), the work is small, or nothing could be measured. The lane is the policy's `medium_lane`, never a paid one."""
+    policy = policy or DEFAULT_POLICY
+    if _plan.field(text, "lane"):
+        return "", ""
+    got, why = work_route_of(root, text, policy)
+    return (lane_for("medium", policy), why) if got == "medium" else ("", "")
+
+
+def stage_lane_for(root, policy=None):
+    """The `stage_lane(stage)` the splitter is given: the lane a planned stage (`files`, `check`, `acceptance`, `complexity`) starts on by the size of its
+    work and its complexity (`work_size`, `work_route`, `_max_route`), "" for none - written into the stage file's `lane:` when it is rendered
+    (`split.render_stage`)."""
+    policy = policy or DEFAULT_POLICY
+
+    def lane_of(stage):
+        mine = list(stage.get("files") or [])
+        got, why = work_route(work_size(root, mine, stage.get("check") or "", policy, tests=mine + list(stage.get("new_files") or [])), policy)
+        got, _why = _max_route(got, why, stage.get("complexity"), stage.get("complexity_why"), policy)
+        return lane_for("medium", policy) if got == "medium" else ""
+    return lane_of
+
+
+def route(plan, task_check, policy=None, text="", task="", work=None):
     """(route, why) from a validated plan - rules only, no model. There is no "unclear": a task is blocked only by a
     contradiction the scout could not resolve, and a person is told exactly what contradicts what.
 
       blocked  the plan reports a `contradiction`;
       large    no runnable check (the plan's own or the task's: stage 0 makes it), or nothing to touch (the splitter
                names the files), or the task file's own size signals reach the splitter's threshold (`split.size_reason`), or more than `medium_max_files` files, more than `medium_max_lines` lines, size `l`;
-      small    at most `small_max_files` files and `small_max_lines` lines;
-      medium   everything between.
+      small    the work is small: the files it must change hold under `medium_min_lines` lines, a heavy check counted in (`work`, from `work_size`);
+      medium   the work reaches `medium_min_lines`, or the plan's `complexity` is one of the policy's `complexity_medium` (`high`): the larger of the
+               two routes (`_max_route`). Medium starts on the policy's `medium_lane` (`strong`).
+    Where the work could not be measured (`work` absent or not `known`: a task that only adds files) the plan's own guess decides, as before: small is at
+    most `small_max_files` files and `small_max_lines` lines, medium everything between.
     """
     policy = policy or DEFAULT_POLICY
     count = len(plan["files"]) + len(plan["new_files"])
@@ -398,14 +546,20 @@ def route(plan, task_check, policy=None, text="", task=""):
     if count > policy["medium_max_files"] or plan["est_lines"] > policy["medium_max_lines"] or plan["size"] == "l":
         return "large", "%d files, about %d lines%s" % (count, plan["est_lines"],
                                                        ", size l" if plan["size"] == "l" else "")
-    if count <= policy["small_max_files"] and plan["est_lines"] <= policy["small_max_lines"] and plan["size"] != "m":
-        return "small", "%d files, about %d lines, check known" % (count, plan["est_lines"])
-    return "medium", "%d files, about %d lines" % (count, plan["est_lines"])
+    measured, said = work_route(work, policy)
+    if measured:
+        got = (measured, said)
+    elif count <= policy["small_max_files"] and plan["est_lines"] <= policy["small_max_lines"] and plan["size"] != "m":
+        got = ("small", "%d files, about %d lines, check known" % (count, plan["est_lines"]))
+    else:
+        got = ("medium", "%d files, about %d lines" % (count, plan["est_lines"]))
+    return _max_route(got[0], got[1], plan.get("complexity"), plan.get("complexity_why"), policy)
 
 
 def lane_for(route_name, policy=None):
+    """The lane a route starts on, from the policy (`small_lane`, `medium_lane`), "" for the code lane; never a paid, last-chance or presiding lane."""
     policy = policy or DEFAULT_POLICY
-    return {"small": policy["small_lane"], "medium": policy["medium_lane"]}.get(route_name, "")
+    return _ladder.routable({"small": policy["small_lane"], "medium": policy["medium_lane"]}.get(route_name, ""))
 
 
 # ------------------------------------------------------------------------------------------- triage, before any model
@@ -496,7 +650,8 @@ def task_fields(plan, lane, route_name, date):
     `check:`) plus the routed `lane:` and a `scouted:` stamp. An empty one is no field."""
     return {"files": ", ".join(list(plan["files"]) + list(plan["new_files"])), "check": plan.get("check"),
             "acceptance": plan.get("acceptance"), "assumptions": _split.clean_assumptions(plan.get("assumptions")),
-            "steps": list(plan["steps"]), "lane": lane, "scouted": "%s (%s)" % (date, route_name)}
+            "steps": list(plan["steps"]), "lane": lane, "scouted": "%s (%s)" % (date, route_name),
+            "complexity": plan.get("complexity") or None, "complexity_why": (plan.get("complexity_why") if plan.get("complexity") else "") or None}
 
 
 def text_sha(text):
@@ -724,7 +879,9 @@ def run_scout(root, project, task, complete, scratch_base, write=False, policy=N
         # a measurement acceptance with no command to measure it by: an invented test would measure something else
         plan["contradiction"] = ("the acceptance is a measurement (%s) but the task names no command the rig can run; "
                                  "name it in `check:`" % " ".join(str(accept).split())[:120])
-    res["route"], res["route_why"] = route(plan, ctx["check"], policy, text, task)
+    # small or medium is decided by the WORK, from data (owner, 2026-10-21): the lines of the files the plan changes today, the kind of the check
+    res["work"] = work_size(root, plan["files"], plan.get("check") or ctx["check"], policy, tests=list(plan["files"]) + list(plan["new_files"]))
+    res["route"], res["route_why"] = route(plan, ctx["check"], policy, text, task, res["work"])
     if force_large and res["route"] in ("small", "medium"):
         # the rungs of the ladder rejected this task: whatever the plan called it, it is cut into stages (`rigcore.common.ladder`)
         res["route"], res["route_why"] = "large", force_large
@@ -769,6 +926,8 @@ def split_extra(res):
         rows.append("Files it expects to touch: " + ", ".join(list(plan.get("files") or []) + list(plan.get("new_files") or [])))
     if plan.get("risks"):
         rows.append("Risks: " + "; ".join(plan["risks"]))
+    if plan.get("complexity"):
+        rows.append("Complexity it read: %s%s." % (plan["complexity"], (" - " + plan["complexity_why"]) if plan.get("complexity_why") else ""))
     if plan.get("steps"):
         # the splitter's own rule is 1-6 short steps per stage: a longer draft is shown cut, never copied whole
         rows.append("Its draft steps (a stage has at most %d): %s" % (_split.MAX_STEPS, " / ".join(plan["steps"][:5])))
@@ -802,9 +961,10 @@ def record(res):
                 "base": res.get("base") or "", "elapsed_s": res.get("elapsed_s", 0.0), "text_sha": res.get("text_sha") or "",
                 "committed": res.get("commit") or "", "plan": plan, "assumptions": list(res.get("assumptions") or []),
                 "contradiction": plan.get("contradiction") or "",
+                "work": {k: (res.get("work") or {}).get(k) for k in ("lines", "heavy", "weight", "known")} if res.get("work") else None,
                 "stage0": {k: res["stage0"].get(k) for k in ("kind", "setup", "spec", "check")} if res.get("stage0") else None,
                 "estimate": {"files": len(plan.get("files") or []) + len(plan.get("new_files") or []),
-                             "lines": plan.get("est_lines", 0), "size": plan.get("size", "")}})
+                             "lines": plan.get("est_lines", 0), "size": plan.get("size", ""), "complexity": plan.get("complexity", "")}})
     return rec
 
 
