@@ -4,8 +4,8 @@ rig-review-2026-10-20-a-weaker-reviewer-approves-alone. pie-js-40 (2026-10-18) m
 review lane, over a blocker an earlier and stronger round had raised and that was still in the code: the record held `review_ok` and nothing
 said whose it was. Now every landed round records its strength (`note`):
 
-* `strong` - the reviewer's `overall` rating is known, at least the floor of the review lane (`independence.review_floor`, the planner's own
-  rule over what the gateway serves; no floor, nothing to be under) and at least the author's (rig-review-2026-10-21: the model that served the
+* `strong` - the reviewer's `overall` rating is known, at least the floor of the review lane (`independence.review_floor`: the number the planner
+  publishes for the lane in guard.json, else - the file missing or older than a day - the planner's rule over what the gateway serves; no floor, nothing to be under) and at least the author's (rig-review-2026-10-21: the model that served the
   turns the round judged, `author_overall`; unknown, and that clause is not applied);
 * `weak` - the rating is under the floor (`below_floor`), under the author's (`below_author`), or unknown (`unknown`: the fail-closed side, an unrated
   model is not evidence), or the round carries no pick. The record says which clause made it weak (`review_strength_info.clause`).

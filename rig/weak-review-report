@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Merges that rested on a review by a model rated under the review lane's floor. Read-only; runs on CT 109 (where the goal records are).
 
-    weak-review-report [--days 30] [--floor N | --config FILE|-] [--snap DIR] [--json]
+    weak-review-report [--days 30] [--floor N | --config FILE|- | --guard FILE] [--snap DIR] [--json]
 
 rig-review-2026-10-20-a-weaker-reviewer-approves-alone (6). For every merged room whose merge falls in the last `--days` days, take the round
 its merge rested on (the last `ok` of its recorded rounds; a room the owner overruled is counted apart), the reviewer model that round names
 (`reviewer_model`), that model's `overall` rating in the quality index, and compare it with the author's (the round's `author_model` and the models
-with a real share of the turns, as `independence.pick_for_task` takes them; unknown: that clause is not applied) and with the floor: `--floor N`, or the floor derived from
+with a real share of the turns, as `independence.pick_for_task` takes them; unknown: that clause is not applied) and with the floor: `--floor N`, the floor the planner publishes (no flag, or `--guard [FILE]`: guard.json `lane_floors`, `independence.published_floor`), or the floor derived from
 the gateway's own config the way `rigcore.review.independence.review_floor` does (`--config` names a gateway `config.yaml`, `-` reads it from
 stdin: `ssh <gateway> cat /etc/litellm/config.yaml | weak-review-report --config -`). An unknown model or rating counts as weak (fail-closed), listed
 apart. Both the live records (`*.goal.json`) and the retired ones (`*.goal.json.gone`) are read; nothing is written. rigcore is taken from the
@@ -130,6 +130,7 @@ def main(argv=None):
     ap.add_argument("--days", type=int, default=30)
     ap.add_argument("--floor", type=float, help="the review lane's floor, an `overall` rating")
     ap.add_argument("--config", help="a gateway config.yaml ('-' = stdin): the floor is derived from the models it serves")
+    ap.add_argument("--guard", nargs="?", const="", help="guard.json (default: the mirror's): the floor the planner published for the review lane (`lane_floors`); with no flag at all this is what is read")
     ap.add_argument("--snap", default=SNAP, help="the goal-records directory")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
@@ -139,7 +140,10 @@ def main(argv=None):
     elif args.config:
         floor, source = floor_from_config(sys.stdin.read() if args.config == "-" else open(args.config, encoding="utf-8").read(), index)
     else:
-        ap.error("name the floor: --floor N or --config FILE")
+        published = ind.published_floor("review", ind.load_guard([args.guard] if args.guard else None))
+        if published is None:
+            ap.error("no floor published by the planner (guard.json lane_floors, fresh): name it with --floor N or --config FILE")
+        floor, source = published
     rep = report(args.snap, args.days, floor, source, index)
     print(json.dumps(rep, indent=1, sort_keys=True) if args.json else text(rep))
     return 0

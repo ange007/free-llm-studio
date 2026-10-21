@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -117,13 +118,69 @@ def rating_of(model, index, fields=("agentic", "overall")):
 
 FLOOR_QUANTILE = 0.5     # the planner's own share for a `review` lane (`modelplan.lane_rules.resolve_lane_rules`, the `floor_quantile` default)
 FLOOR_POOL_MIN = 3       # fewer rated models than this are not a distribution: no floor, as in the planner
+# The planner publishes the floor each lane admits a head by in guard.json (`lane_floors`: {version, written, lanes: {lane: {floor, category, source,
+# why}}}), which `litellm-usage-push` carries to the mirror the bridge mounts. A floor read from there is the planner's own number; the quantile below is
+# the stand-in for a gateway whose file is missing, unreadable or older than a day (the planner writes it on every run).
+LANE_FLOORS_KEY = "lane_floors"
+LANE_FLOORS_FRESH_S = 86400
+GUARD_PATHS = ("/guard.json",                                                   # the bridge container's mount
+               "/mnt/mega/free-llm/devtools-stacks/litellm/guard.json",
+               "/var/lib/review-server/guard.json",
+               "/etc/litellm/guard.json")
 
 
-def review_floor(tiers, index, quantile=FLOOR_QUANTILE):
-    """`(floor, source)`: the `overall` rating a review lane asks of a model, and how it was got. The planner derives it each run as a quantile of the
-    ratings of the routes that pass its hard checks and does not publish it, so it is read here the same way from what the gateway serves: the
-    quantile (linear interpolation) of the `overall` ratings of the distinct models the gateway has a route for, whatever the lane. `(None, why)`
-    when fewer than `FLOOR_POOL_MIN` of them are rated (nothing to compare with). Pure: no I/O. 2026-10-21 on the live gateway: 59.9 here, 57 in the planner."""
+def guard_paths():
+    """Where guard.json is looked for: `RIG_GUARD` alone when it is set (a test, or a host that keeps it elsewhere), else `GUARD_PATHS`."""
+    own = os.environ.get("RIG_GUARD", "")
+    return (own,) if own else GUARD_PATHS
+
+
+def load_guard(paths=None):
+    """guard.json as a dict, from the first readable path; {} when none is readable (nothing is published)."""
+    for path in (paths if paths is not None else guard_paths()):
+        try:
+            with io.open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            return data
+    return {}
+
+
+def published_floor(lane="review", guard=None, now=None):
+    """`(floor, source)` the planner published for `lane` (guard.json `lane_floors`), or None when nothing usable is published: no document, a document of
+    another version or older than `LANE_FLOORS_FRESH_S`, no entry for the lane, or an entry read in another rating than `overall` (the rating the reviewer
+    and the author are compared by). An entry whose floor is null is an answer, not a gap: `(None, why)` - the planner found no derived floor and nothing is
+    to be under. `guard`: the loaded document (None: read it, `load_guard`). Pure given `guard` and `now`."""
+    doc = (guard if guard is not None else load_guard() or {}).get(LANE_FLOORS_KEY)
+    if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("lanes"), dict):
+        return None
+    try:
+        age = (time.time() if now is None else now) - float(doc.get("written"))
+    except (TypeError, ValueError):
+        return None
+    entry = doc["lanes"].get(lane)
+    if age > LANE_FLOORS_FRESH_S or age < -LANE_FLOORS_FRESH_S or not isinstance(entry, dict) or entry.get("category") != "overall":
+        return None
+    why = "published by the planner (%s)" % (str(entry.get("why") or entry.get("source") or "no sentence")[:160],)
+    value = entry.get("floor")
+    if value is None:
+        return None, why
+    try:
+        return float(value), why
+    except (TypeError, ValueError):
+        return None
+
+
+def review_floor(tiers, index, quantile=FLOOR_QUANTILE, published=None):
+    """`(floor, source)`: the `overall` rating a review lane asks of a model, and how it was got. `published` (`published_floor`, the number the planner
+    wrote into guard.json) stands whenever it is given. Without it the floor is the planner's rule over what the gateway serves: the planner derives it
+    each run as a quantile of the ratings of the routes that pass its hard checks, so here the quantile (linear interpolation) of the `overall` ratings
+    of the distinct models the gateway has a route for, whatever the lane. `(None, why)` when fewer than `FLOOR_POOL_MIN` of them are rated (nothing to
+    compare with). Pure: no I/O. 2026-10-21 on the live gateway: 59.9 here, 57 in the planner."""
+    if published is not None:
+        return published
     seen = {}
     for row in (tiers or []):
         model = str(row.get("model") or "")
@@ -506,9 +563,10 @@ def judged_pick(rcid, pick, index=None, rows_fn=None):
     return dict(pick, model=model, overall=overall, reviewer_source="spend", reviewer_shares=shares, picked_model=pick.get("model"))
 
 
-def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_POOL):
+def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_POOL, guard=None):
     """The reviewer choice for task `cid`, with the author's model and where it was read from (`author_source`),
-    and every model that served a real share of the reviewed turns (`author_shares`)."""
+    and every model that served a real share of the reviewed turns (`author_shares`). The review lane's floor is the one the planner published (`guard`: the loaded
+    guard.json, None: read it), the stand-in quantile only where none is (`review_floor`)."""
     tiers = tiers if tiers is not None else _gateway.litellm_tiers()
     index = index if index is not None else load_ratings()
     served = author_served(cid, row, tiers, rows_fn)
@@ -521,7 +579,7 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     # what `common.reviewstrength` weighs the approval by: the review lane's floor, and the author's bar - the best `overall` of the model that served the
     # reviewed turns and of every model that did a real share (AUTHOR_SHARE_MIN) of the work over the WHOLE room, not only since the last round
     # (None: unknown, that clause is not applied)
-    floor, floor_source = review_floor(tiers, index)
+    floor, floor_source = review_floor(tiers, index, published=published_floor("review", guard))
     whole = served.get("whole_shares") or served["shares"]
     bar_models = [model] + [m for m, share in whole.items() if m != model and share >= AUTHOR_SHARE_MIN]
     pick = choose_reviewer_lane(model, tiers, index, used=used, pool=pool,
@@ -537,6 +595,6 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     return pick
 
 
-__all__ = ["REVIEW_POOL", "AGENT_POOL", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor",
+__all__ = ["REVIEW_POOL", "AGENT_POOL", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "load_guard", "guard_paths",
            "lane_head", "choose_reviewer_lane", "dominant_model", "served_counts", "shares_of", "spend_epoch", "last_round_at",
            "fetch_spend_rows", "fetch_spend_rows_via_panel", "room_served_answer", "room_served_rows", "spend_rows_for", "room_alias", "author_served", "author_model", "pick_for_task", "WORK_LANES", "work_rows", "reviewer_served", "judged_pick"]

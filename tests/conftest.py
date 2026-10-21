@@ -45,6 +45,9 @@ os.environ["NUDGE_SERVICE"] = "rig-tests-no-such-dispatch.service"
 # `rigcore.common.config` and `rigconf` read /etc/rig.conf; a test host that has one must not change what a test
 # sees (the test that wants a rig.conf names its own).
 os.environ.setdefault("RIG_CONF", os.path.join(tempfile.gettempdir(), "no-such-rig.conf"))
+# Nor does a test host that has the planner's guard.json (the review lane's published floor, `independence.published_floor`) change what a test sees:
+# a test that wants one passes the document or names its own file.
+os.environ.setdefault("RIG_GUARD", os.path.join(tempfile.gettempdir(), "no-such-guard.json"))
 # No test writes a rig's LIVE goal-records folder (parks, brief hashes, `cleared_on` dates, the rooms ledger): every module that resolves it reads one of
 # these, and `rigcore.common.editsig` refuses a store outside the temporary directory while pytest runs. One folder per session, emptied before each test
 # (see `_empty_snapshots`).
