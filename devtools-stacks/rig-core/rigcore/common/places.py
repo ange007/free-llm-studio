@@ -69,6 +69,17 @@ def operator_stopped(held):
 RIG_STOP_WHY = ("failed closed", "abandoned ", "parked ")
 
 
+TASK_MOVED_ON_WHY = ("abandoned ", "parked ")     # the rig's stops that say the room's task moved on: `records.park_siblings` (the owner abandoned the task's other attempt), `review.parkhold` (the task is parked for the owner)
+
+
+def task_moved_on(held):
+    """True when the RIG stopped this room because its task moved on (`TASK_MOVED_ON_WHY`): nobody is coming back to it, so it holds no place. A
+    parked task's paused room was a place held for the whole silent window (`HOLD_SILENT_MIN`, 6 h): ef420d6f held one of pie-js's two places
+    from the park at 00:35 on 2026-10-21 and no automatic path could ever wake it. A stop whose reason is unknown or a person's is not one."""
+    stop = (held or {}).get(OPERATOR_STOP)
+    return isinstance(stop, dict) and str(stop.get("why") or "").startswith(TASK_MOVED_ON_WHY)
+
+
 def stopped_by_hand(held):
     """True when a PERSON stopped this room (the panel's stop, Telegram's /stop or stop button): a sweep never ends it. A stop
     the rig wrote (`RIG_STOP_WHY`) is not one; a stop whose reason is unknown counts as a person's, the safe reading."""
@@ -266,7 +277,7 @@ def stale(held, step_at, now=None):
     when the answer needs it (a read of the canvas); None is a room whose age is unknown: it holds. The same call for admission,
     review-server and rig-autodispatch."""
     held = held or {}
-    if abandoned(held):
+    if abandoned(held) or task_moved_on(held):
         return True
     if step_in_flight(held, now):
         return False
@@ -276,6 +287,43 @@ def stale(held, step_at, now=None):
         return False
     limit = min(HOLD_SILENT_MIN, HEIR_HOLD_H * 60) if held.get("inherit_of") else HOLD_SILENT_MIN
     return (time.time() if now is None else now) - step_at > limit * 60
+
+
+WORKING_STATES = ("running", "starting", "waiting_for_confirmation")      # a room in one of these is doing (or is about to do) its task's work
+
+
+def _is_true(value):
+    return value is True or str(value or "").strip().lower() in TRUE_TAGS
+
+
+def _row_projects(row):
+    """The projects of a room row: `room_row`'s list, or the panel row's `project` and comma-separated `projects`."""
+    projects = row.get("projects")
+    if isinstance(projects, (list, tuple, set)):
+        return sorted(str(p) for p in projects if p)
+    return room_projects(row.get("project"), projects)
+
+
+def superseded_by_merge(rows):
+    """The cids of the rooms that hold no place because their task MERGED through a later room: not working, not merged themselves, and another
+    room of the same task and project that is merged was created at or after them (the heir that finished what its predecessor errored on or
+    left paused: d362cf9b ended `error`, 655f8303 merged the task at 02:34). `rows` are `room_row` shapes or the panel's room rows (`cid`, `task`,
+    `status`, `merged`, `created`, `projects` or `project`). A room with no readable creation time is never released by this, and a task reopened
+    after its merge starts again: its new rooms are younger than the merged one."""
+    merged_at = {}
+    for row in rows:
+        when = epoch(row.get("created"))
+        if when is not None and row.get("task") and _is_true(row.get("merged")):
+            for project in _row_projects(row):
+                merged_at[(project, row["task"])] = max(when, merged_at.get((project, row["task"]), 0.0))
+    out = set()
+    for row in rows:
+        mine = epoch(row.get("created"))
+        if mine is None or not row.get("task") or _is_true(row.get("merged")) or row.get("reviewer") or str(row.get("status") or "") in WORKING_STATES:
+            continue
+        if any(merged_at.get((project, row["task"]), -1.0) >= mine for project in _row_projects(row)):
+            out.add(str(row.get("cid") or ""))
+    return out
 
 
 def room_holds(status, merged=False, stale=False):
@@ -332,6 +380,7 @@ def room_row(conv, stale=False, task=None):
     return {"cid": str(conv.get("id") or ""), "task": str(task if task is not None else tags.get("task") or ""),
             "projects": sorted(projects), "reviewer": reviewer, "status": status,
             "review_of": str(tags.get("reviewof") or ""),
+            "merged": merged, "created": str(conv.get("created_at") or ""),        # `superseded_by_merge` reads them
             "holds": room_holds(status, merged, stale),
             "lane": status in LANE_STATES}
 
@@ -382,9 +431,11 @@ def admit(rooms, projects, task, policy, max_running, count_reviewers=True, repl
         ahead = [w for w in (waiting or ()) if not (task and w.get("task") == task)]
         if ahead and max_running - len(lanes_of(rooms, count_reviewers)) <= len(ahead):
             return {"code": "fix_first", "rooms": ahead, "limit": max_running, "project": ""}
+    over = superseded_by_merge(rooms)                       # a room whose task merged through a later one holds nothing (it is not working)
     for project in [p for p in (projects or []) if p]:
         # a reviewer writes nothing: it holds no place and counts toward no project limit (2026-10-17: two reviewers filled pie-js's 3 places)
-        holding = [r for r in rooms if r.get("holds") and not r.get("reviewer") and r["cid"] != replaces and project in r.get("projects", ())]
+        holding = [r for r in rooms if r.get("holds") and not r.get("reviewer") and r["cid"] != replaces and r["cid"] not in over
+                   and project in r.get("projects", ())]
         refusal = _project_refusal(holding, task, *parallel_of((policy or {}).get(project)), owner)
         if refusal:
             refusal["project"] = project
@@ -412,5 +463,5 @@ def named(refusal):
     return ", ".join(str(entry["cid"])[:8] for entry in refusal["rooms"])
 
 
-__all__ = ['child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
+__all__ = ['superseded_by_merge', 'task_moved_on', 'TASK_MOVED_ON_WHY', 'WORKING_STATES', 'child_rooms', 'pause_why', 'PAUSE_RECORD', 'PAUSE_SLACK_S', 'subject_over_why', 'holds_nothing_why', 'abandoned', 'ended_reason', 'operator_stopped', 'stopped_by_hand', 'RIG_STOP_WHY', 'OPERATOR_STOP', 'rig_stopped', 'epoch', 'HEIR_HOLD_H', 'HOLD_SILENT_MIN', 'HOLD_STATES', 'last_step', 'stale', 'step_in_flight', 'STEP_FLIGHT_S', 'is_activity', 'RIG_WRITES', 'LANE_STATES', 'PARALLEL_DEFAULT', 'PARALLEL_MAX', 'PARALLEL_MIN', 'TRUE_TAGS', 'admit',
            'lanes_of', 'named', 'still_waited_for', 'parallel_of', 'priority_of', 'places_of', 'room_holds', 'room_projects', 'room_row', 'ROOM_LIST_LIMIT', 'SILENT_STATES']

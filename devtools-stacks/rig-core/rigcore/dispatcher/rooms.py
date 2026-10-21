@@ -340,9 +340,15 @@ def project_locks(rows):
     workdir, task}]}` for every room holding its project, `troubled` `{project: {cid, left}}` for a project an errored room still
     holds (`left` hours, rigcore.common.stale), the two lists the rooms that no longer hold theirs, as `cid on project`."""
     busy, troubled, released_pauses, released_errors, dead = {}, {}, [], [], []
+    # a room that is not working whose task MERGED through a later room (its heir) holds nothing - the very rule the panel's admission applies (`places.admit`)
+    over = _places.superseded_by_merge([dict(r, reviewer=bool(r.get("review_of")) or str(r.get("kind") or "") == "review") for r in rows])
     for room in rows:
         status = str(room.get("status") or "")
         cid8 = str(room.get("cid") or "")[:8]
+        done = str(room.get("cid") or "") in over or str(room.get("merged") or "").strip().lower() in _places.TRUE_TAGS
+        # a room the rig stopped because its task was parked (`review.parkhold`) or abandoned holds nothing whatever its state: ef420d6f, paused by the
+        # `attempts` park at 00:35, was counted for its whole silent window - and an errored one the same (`places.task_moved_on`).
+        moved = status in _knobs.TROUBLED_STATES and _places.task_moved_on(_records.peek_goal(str(room.get("cid") or ""), _knobs.GOAL_DIR))
         # a-stale-pause-releases-its-project: a paused room whose work moved to an heir, or that has made no agent step for
         # `places.HOLD_SILENT_MIN`, is nobody's work in progress - it must not hold the project for days (dd27b3bd held vicus
         # from 2026-09-24; ea78bf37 held pie-js after handing over to 61d5eee1). The same for an idle or stuck one
@@ -350,8 +356,8 @@ def project_locks(rows):
         silent = status in _places.SILENT_STATES and _places.stale(
             _records.peek_goal(str(room.get("cid") or ""), _knobs.GOAL_DIR), room.get("last_step"))
         for project in _places.room_projects(room.get("project"), room.get("projects")):      # the panel's own reading of a room's projects
-            if room_holds_nothing(room, project):
-                dead.append("%s on %s" % (cid8, project))      # its card is over, its task is in done/ or its tree is gone: nothing left to do there
+            if done or room_holds_nothing(room, project):
+                dead.append("%s on %s" % (cid8, project))      # its card is over, its task is in done/, merged through a later room, or its tree is gone: nothing left to do there
             elif silent:
                 released_pauses.append("%s on %s" % (cid8, project))
             elif status in _knobs.BUSY_STATES:
@@ -363,13 +369,13 @@ def project_locks(rows):
                 # rigcore.common.stale: an errored room holds its project only while something can still recover it - a
                 # room nothing can resume (canvas: not retryable) or one nobody did in ERROR_HOLD_H hours holds nothing, and
                 # its task is a card on the panel instead. Without that bound one such room shut a whole project for good.
-                left = _stale.error_hold_left_h(room)
+                left = 0.0 if moved else _stale.error_hold_left_h(room)
                 if left <= 0:
                     released_errors.append("%s on %s" % (cid8, project))
                 elif project not in troubled:
                     troubled[project] = {"cid": cid8, "left": min(left, _stale.ERROR_HOLD_H)}
     if dead:
-        _explain.say_line("dead rooms not holding their project (card over, task in done/, or tree gone): %s" % ", ".join(dead))
+        _explain.say_line("dead rooms not holding their project (card over, task in done/ or merged through a later room, or tree gone): %s" % ", ".join(dead))
     return busy, troubled, released_pauses, released_errors
 
 
