@@ -267,14 +267,14 @@ Where things are:
   `mode_tail`, `rating_variant`...), `rating_match` keeps a copy and the core's `tests/identity-corpus.py` holds the two equal: a new spelling is one more word there, one
   case in `tests/rating-match.py` for it and one for the pair it must not merge with. No model or provider name is in the code.
 - Never merged: a size (`x-8b`, `x-70b`), a version (`x-2.5` is not `x-25`; `3.5` and `3-5` are one version), a variant word (`flash`, `flash-lite`), an unsized id beside two
-  sized keys. A mode or tier no source rates by itself (`x-thinking`, `x-fast`) and a moving alias with no version (`x-flash-latest`, read as the newest release of the line)
-  are FAMILY matches, 0.85 of the figure, and only for a catalogue id: a rating source's own names are joined with `tiers=False`, so LMArena's `grok-4-fast` stays its own row.
+  sized keys. A mode no source rates by itself (`x-thinking`, `x-reasoning`, cut one at a time from the right, the nearest rated name first; `fast` is no mode, it often names a smaller model) and a moving alias with no version (`x-flash-latest`, read as the newest release of the line)
+  are FAMILY matches, 0.85 of the figure (an unsized alias never takes a sized key), and only for a catalogue id: a rating source's own names are joined with `tiers=False`, so LMArena's `grok-4-fast` stays its own row.
   An index entry that rates nothing (EvalPlus raw pass rate) is never a match. A BenchLM row that has no score gets one last, from at least two fitted raw benchmarks (`evidence:
   raw-benchmarks`, 0.85), and never over an AA or LMArena row of the same name.
 - Read it: `QUALITY=/etc/litellm/quality-index.json python3 /usr/local/lib/free-llm/rating_match.py <id>...` prints the kind, the key and how: `id=` the name, `id:tail=` a serving
   tail cut (`-instruct-fp8-fast`, `-batch`), `id:inline=` an `instruct` inside the name, `id:extends=` the key is the id plus a precision tag or the flagship size, `id:words=` the same
   words in another order, `id:mode:...~` a mode, `id:latest:...~ (moving alias)`. The panel's `matched_by` chip reads the same text.
-- Measured, LXC 104, 2026-10-22 (the installed matcher against the branch, the same catalogue copy re-rated by both): rated rows 1414 -> 1562 of 2536, none lost; 9 rows move by more
+- Measured, LXC 104, 2026-10-22 (the installed matcher against the branch, the same catalogue copy re-rated by both): rated rows 1414 -> 1532 of 2536, none lost; 9 rows move by more
   than a point (the five `mistral-medium-3.5` ids 54.6 -> 58.9: AA's row now joins BenchLM's; `claude-sonnet-4` of the included account 37.8 -> 57.5), 563 by under half a point (the AA and
   LMArena lines are refitted over one or two more models). 576 of the 1414 rows the live catalogue held for the discovered baskets (zenmux, cline_pass, huggingface, opencode-zen,
   deepinfra, novita...) differed by a point or more from what that day's index gives: they were rated when filed and never again; the core branch `feat/rating-match-audit` (not installed, not pinned yet) makes `model-catalog` rate them again on every run.
