@@ -184,7 +184,7 @@ def token():
     return got
 
 
-def call(path, body=None, method=None, timeout=45):
+def call(path, body=None, method=None, timeout=45, attempts=None):
     """One gateway call. Returns the decoded answer; raises RoomKeyError with the gateway's own words.
 
     The gateway's refusals are quoted rather than summarised: `400 Key with alias '…' already exists`
@@ -205,7 +205,8 @@ def call(path, body=None, method=None, timeout=45):
     data = json.dumps(body).encode() if body is not None else None
     verb = method or ("POST" if data else "GET")
     last = None
-    for attempt in range(1, CALL_ATTEMPTS + 1):
+    tries = attempts or CALL_ATTEMPTS
+    for attempt in range(1, tries + 1):
         request = urllib.request.Request(
             GATEWAY + path, data=data, method=verb,
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + token()})
@@ -224,7 +225,7 @@ def call(path, body=None, method=None, timeout=45):
             # `method or "GET"` here would report a POST as a GET, which is how a mint failure
             # during a gateway reload read as `GET /key/generate`. The verb is decided once, above.
             last = RoomKeyError("%s %s -> %s" % (verb, path, str(error)[:160]))
-            if attempt < CALL_ATTEMPTS:
+            if attempt < tries:
                 time.sleep(CALL_BACKOFF[min(attempt - 1, len(CALL_BACKOFF) - 1)])
     raise last or RoomKeyError("%s %s -> failed with no error recorded" % (verb, path))
 

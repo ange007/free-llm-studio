@@ -363,10 +363,11 @@ def dash_messenger():
         "env_file": _legacy_panel.BRIDGE_ENV,
     }
 def known_secret_values():
-    """The secrets this host holds right now (gateway key, bot token, panel token), for `scrub.mask_known`: what an
-    answer or an actions.log line is passed through on its way out. A source that cannot be read is skipped."""
+    """The secrets this host holds right now (gateway key, bot token, panel token, the IDE key, the management key), for
+    `scrub.mask_known`: what an answer or an actions.log line is passed through on its way out. A source that cannot be read is skipped."""
     out = []
-    for read in (lambda: _legacy_panel.litellm_key(), lambda: _legacy_panel.panel_token(),
+    for read in (lambda: _legacy_panel.litellm_key(), lambda: _legacy_panel.panel_token(), lambda: _legacy_panel.ide_key_value(),
+                 lambda: _legacy_panel.room_keys.token(),    # the restricted management key this host asks the gateway with
                  lambda: _legacy_panel.env_get(_legacy_panel.BRIDGE_ENV, "TG_BOT_TOKEN")):
         try:
             out.append(read())

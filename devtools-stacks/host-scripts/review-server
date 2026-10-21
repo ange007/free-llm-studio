@@ -927,6 +927,12 @@ try:
 except Exception as _rigcore_auth_error:                           # noqa: BLE001
     _auth = None
     RIGCORE_AUTH_WHY = str(_rigcore_auth_error)[:200]
+# The IDE key (one virtual key, shown in the panel with a daily limit). Without it the routes answer 501.
+try:
+    import rigcore.panel.idekey as _idekey
+except Exception as _rigcore_idekey_error:                         # noqa: BLE001
+    _idekey = None
+    RIGCORE_IDEKEY_WHY = str(_rigcore_idekey_error)[:200]
 import rigcore.common.scrub as _scrub
 import rigcore.common.lastevent as _lastevent
 import rigcore.common.roomburn as _roomburn
@@ -1574,6 +1580,11 @@ AUTH_LOOPBACK_EXEMPT = os.environ.get("PANEL_AUTH_LOOPBACK_EXEMPT", "1") != "0"
 _AUTH_THROTTLE = _auth.Throttle() if _auth is not None else None
 
 
+def ide_key_value():
+    """The IDE key this host keeps, for the one guard that masks every secret in every answer."""
+    return _idekey.stored(STATE_DIR) if _idekey is not None else ""
+
+
 # Spliced into review-server by install.py, verbatim. Its own file for the reason messenger.py is.
 #
 # The question this answers is "why is this model where it is in the queue", and the contract says which
@@ -2018,6 +2029,23 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def ide_key(self, data, caller=None, action=None):
+        """`/api/dash/ide-key`: the key an IDE uses (`rigcore.panel.idekey`). GET is the status; POST `{action: create|limit|reissue|reveal}`.
+
+        The gateway is asked with the restricted management key `room_keys` holds. The key's value leaves only in a `reveal`, only to
+        a caller who passed the gate and the token, and over https when there is an https listener (the same rule as a bot token coming
+        the other way); it is the one answer that skips the secret mask, and it is not cached."""
+        if _idekey is None or room_keys is None:
+            return self._json({"ok": False, "error": "this host cannot reach the gateway's key API (%s)" % (
+                ROOM_KEYS_WHY if room_keys is None else RIGCORE_IDEKEY_WHY)}, 501)
+        action = action or str(data.get("action") or "")
+        if action == "reveal" and self.auth_needs_tls():
+            return None
+        body, status = _idekey.answer(room_keys.call, STATE_DIR, action, data)
+        if action in ("create", "reissue", "limit", "reveal"):
+            note_action("ide key", action, ("ok" if status == 200 else "refused %d %s" % (status, body.get("code") or "")), caller=caller)
+        return self._json(body, status, headers=(("Cache-Control", "no-store"),), unmasked=action == "reveal" and status == 200)
+
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)
         try:
@@ -2185,6 +2213,8 @@ class Handler(BaseHTTPRequestHandler):
             if why_not:
                 return self._json({"error": why_not}, 409)
             return self._json({"der": published, "bits": provider_key_block(published) * 8})
+        if parts.path == "/api/dash/ide-key":
+            return self.ide_key({}, action="status")
         if parts.path == "/api/dash/routes":
             return self._json(dash_routes())
         if parts.path == "/api/dash/lanes":
@@ -2308,6 +2338,8 @@ class Handler(BaseHTTPRequestHandler):
         data = self._body()
         if _auth is not None and parts.path.startswith("/api/auth/") and self.auth_post(parts.path, data, caller):
             return
+        if parts.path == "/api/dash/ide-key":
+            return self.ide_key(data, caller)
         if parts.path == "/api/dash/notices":
             if str(data.get("action") or "") != "read":
                 return self._json({"ok": False, "error": "action must be read"}, 400)

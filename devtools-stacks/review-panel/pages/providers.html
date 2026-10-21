@@ -82,6 +82,12 @@ details.fold .chiprow{margin-top:4px}
 .tbox .sub,.tbox .row{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
 .trow,.lrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-height:44px;padding:6px 0;border-top:1px solid var(--line);min-width:0}
 .mcall{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere;color:var(--ink)}
+/* The IDE key block: the key (masked until pressed), its limit, the spend of the window, and the one destructive button. Every target 44px. */
+.ide{margin:6px 0;padding:8px 0 4px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.tbox .ide .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:4px 0}
+.ide .btn{min-height:44px}
+.ide .ilim{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);margin:4px 10px 4px 0}
+.ide input[type=number]{width:6.5em;min-height:44px;box-sizing:border-box;font-size:16px;padding:0 8px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px}
 .akind{font-size:11px;color:var(--dim)}
 .alanes>summary,.aprov>summary{cursor:pointer;color:var(--dim);font-size:12px;min-height:44px;display:flex;align-items:center}
 .fbar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;align-items:center}
@@ -278,7 +284,14 @@ addDict({
     takeH: "Що взяти зараз", takeSub: "для IDE-агента (код з викликом інструментів): доступні просто зараз, безкоштовні (або платні, де ввімкнено платний режим), виклик інструментів виміряно ✓, є назва на шлюзі — найкращі за рейтингом кодування",
     takeNone: "зараз жодна модель не підходить під усі умови",
     connH: "Підключення до шлюзу з IDE (Roo Code, Zoo Code тощо)", connUrl: "адреса шлюзу (сумісна з OpenAI):", connNoUrl: "адреса шлюзу не задана (LITELLM_URL у /etc/rig.conf)",
-    connKey: "ключ — це твій ключ шлюзу; тут він ніколи не показується",
+    connKey: "головний ключ шлюзу тут ніколи не показується; в IDE встав ключ для IDE з блоку вище",
+    ideH: "Ключ для IDE", ideSub: "окремий ключ шлюзу з добовим лімітом витрат; його можна випустити заново",
+    ideKey: "ключ:", ideShow: "показати", ideHide: "сховати", ideCopy: "копіювати", ideCopied: "ключ скопійовано",
+    ideLimit: "ліміт на добу, $", ideSave: "зберегти ліміт", ideCreate: "створити ключ", ideReissue: "випустити заново",
+    ideNone: "ключа для IDE ще немає: створи його, і він з'явиться тут", ideUnkept: "ключ є на шлюзі, але цей хост не зберігає його значення: випусти заново, щоб отримати новий",
+    ideSpent: "витрачено за цю добу: {spent} з {limit} · оновиться {when}", ideOver: "ліміт {limit} вичерпано · оновиться {when}", ideSaved: "ліміт збережено", ideCreated: "ключ створено", ideReissued: "новий ключ випущено, старий більше не працює",
+    ideAsk: "Старий ключ перестане працювати одразу, і його треба буде замінити в кожній IDE. Випустити новий?", ideAskGo: "Так, випустити",
+    ideHttps: "ключ показується лише через https: відкрий {url}", ideFail: "ключ для IDE: {why}",
     connKinds: "Назви: власна назва — одна модель; ланка лейна (…-fbN) — спершу ця модель, далі решта лейна; лейн — шлюз сам обирає всередині.", viaLane: "або лейн {lane}: ця модель там голова",
     connLanes: "Найкращий вибір для IDE — назва лейна як model: шлюз сам бере голову й сам переходить на запасну модель, коли голова зайнята чи вичерпана. Назва окремої моделі прив'язує саме її.",
     laneHead: "голова {id} ({provider}, рейтинг {rating})", laneNoHead: "голова невідома", laneLinks: "ланок: {n}", laneTools: "виклик інструментів обов'язковий", laneMore: "ще лейнів: {n}",
@@ -447,7 +460,14 @@ addDict({
     takeH: "What to take now", takeSub: "for an IDE agent (code with tool calls): available right now, free (or priced, where the paid switch is on), tool calls measured OK, with a name on the gateway - the best coding rating first",
     takeNone: "no model fits every condition right now",
     connH: "Using the gateway from an IDE (Roo Code, Zoo Code, ...)", connUrl: "gateway address (OpenAI-compatible):", connNoUrl: "the gateway address is not set (LITELLM_URL in /etc/rig.conf)",
-    connKey: "the key is your gateway key; it is never shown here",
+    connKey: "the master gateway key is never shown here; put the IDE key from the block above into the IDE",
+    ideH: "IDE key", ideSub: "a separate gateway key with a daily spending limit; it can be reissued",
+    ideKey: "key:", ideShow: "show", ideHide: "hide", ideCopy: "copy", ideCopied: "key copied",
+    ideLimit: "limit per day, $", ideSave: "save the limit", ideCreate: "create the key", ideReissue: "reissue",
+    ideNone: "there is no IDE key yet: create one and it appears here", ideUnkept: "the gateway has the key but this host does not keep its value: reissue it to get a new one",
+    ideSpent: "spent in this 24 h window: {spent} of {limit} · resets {when}", ideOver: "the limit of {limit} is used up · resets {when}", ideSaved: "limit saved", ideCreated: "key created", ideReissued: "a new key is issued; the old one no longer works",
+    ideAsk: "The old key stops working at once and has to be replaced in every IDE. Issue a new one?", ideAskGo: "Yes, reissue",
+    ideHttps: "the key is shown only over https: open {url}", ideFail: "IDE key: {why}",
     connKinds: "Names: its own name is one model; a link of a lane (...-fbN) asks that model first, then the rest of the lane; a lane lets the gateway pick inside it.", viaLane: "or the lane {lane}: this model leads it",
     connLanes: "The best default for an IDE is a lane name as the model: the gateway picks the head model and falls back by itself when it is busy or spent. A single model's name pins that one model.",
     laneHead: "head {id} ({provider}, rating {rating})", laneNoHead: "head unknown", laneLinks: "{n} links", laneTools: "tool calls required", laneMore: "{n} more lanes",
@@ -1149,11 +1169,87 @@ const allmTake = d => "<section class=tbox data-take=1><h3>" + esc(t("takeH")) +
 const allmLaneRow = lane => "<div class=lrow><code class=mcall>" + esc(lane.alias) + "</code><span class=mfacts>" +
   [lane.head ? t("laneHead", {id: lane.head.id, provider: lane.head.provider, rating: lane.head.rating.overall == null ? "?" : num(lane.head.rating.overall)}) : t("laneNoHead"),
    t("laneLinks", {n: lane.links}), lane.tools_required ? t("laneTools") : ""].filter(Boolean).map(esc).join(" · ") + "</span></div>";
+// ---- the key an IDE uses (rigcore.panel.idekey): masked until shown, a daily dollar limit, a reissue. The value is fetched only when asked for
+// and held here only while it is shown; the masked status is all a redraw carries.
+const IDE = {data: null, loading: null, err: "", value: "", shown: false, draft: null, busy: false};
+const ideMoney = value => "$" + Number(value || 0).toFixed(2);
+const ideWhy = answer => (answer.code === "tls" ? t("ideHttps", {url: answer.secure_url || ""}) : String(answer.error || "?"));
+function ideWhen(iso){
+  const at = new Date(iso);
+  return isNaN(at) ? "" : at.toLocaleString(locale(), {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+}
+function ideHtml(){
+  const d = IDE.data, head = "<div class=row><b>" + esc(t("ideH")) + "</b> <span class=sub>" + esc(t("ideSub")) + "</span></div>";
+  if(!d) return "<div class=ide data-ide=1>" + head + "<div class=" + (IDE.err ? "err" : "sub") + ">" + esc(IDE.err ? t("ideFail", {why: IDE.err}) : t("mLoading")) + "</div></div>";
+  const limit = IDE.draft !== null ? IDE.draft : (d.exists ? d.limit : d.limit_default);
+  const over = d.exists && d.limit && d.spent >= d.limit;
+  const key = !d.exists ? "<div class=sub data-ide-none=1>" + esc(t("ideNone")) + "</div>"
+    : !d.stored ? "<div class=sub data-ide-unkept=1>" + esc(t("ideUnkept")) + "</div>"
+    : "<div class=row>" + esc(t("ideKey")) + " <code class=mcall data-ide-key=1>" + esc(IDE.shown ? IDE.value : d.mask) + "</code> " +
+      "<button type=button class=btn data-ide-show=1 aria-pressed=" + IDE.shown + ">" + esc(t(IDE.shown ? "ideHide" : "ideShow")) + "</button>" +
+      "<button type=button class=btn data-ide-copy=1>" + esc(t("ideCopy")) + "</button></div>";
+  const limitRow = "<div class=row><label class=ilim>" + esc(t("ideLimit")) + " <input type=number inputmode=decimal min=0.01 step=0.01 data-ide-limit=1 value='" + esc(limit) + "'></label>" +
+    "<button type=button class='btn" + (d.exists ? "" : " go") + "' " + (d.exists ? "data-ide-save=1" : "data-ide-create=1") + ">" + esc(t(d.exists ? "ideSave" : "ideCreate")) + "</button>" +
+    (d.exists ? "<button type=button class='btn warn' data-ide-reissue=1>" + esc(t("ideReissue")) + "</button>" : "") + "</div>";
+  const spent = d.exists ? "<div class=sub data-ide-spent=1>" + esc(t(over ? "ideOver" : "ideSpent", {spent: ideMoney(d.spent), limit: ideMoney(d.limit), when: ideWhen(d.reset_at)})) + "</div>" : "";
+  return "<div class=ide data-ide=1>" + head + key + limitRow + spent + (IDE.err ? "<div class=err data-ide-err=1>" + esc(t("ideFail", {why: IDE.err})) + "</div>" : "") + "</div>";
+}
+function ideDraw(){
+  const box = document.querySelector("[data-ide]");
+  if(box) box.outerHTML = ideHtml();
+}
+function ideLoad(){
+  if(IDE.data || IDE.loading) return IDE.loading;
+  IDE.loading = fetch("/api/dash/ide-key").then(async answer => {
+    if(await signedOut(answer)) return;
+    const body = await answer.json().catch(() => ({}));
+    if(answer.ok && body.ok) { IDE.data = body; IDE.err = ""; } else IDE.err = ideWhy(body);
+  }, error => { IDE.err = String(error && error.message || error); }).then(() => { IDE.loading = null; ideDraw(); });
+  return IDE.loading;
+}
+// One write to the key's route; its answer is the new status (or the refusal in words, kept on screen).
+async function ideRun(action, extra){
+  if(IDE.busy) return null;
+  IDE.busy = true;
+  try {
+    const answer = await post("/api/dash/ide-key", Object.assign({action: action}, extra || {}));
+    if(answer.ok === false){ IDE.err = ideWhy(answer); ideDraw(); return null; }
+    if(action !== "reveal"){ IDE.data = answer; IDE.err = ""; IDE.draft = null; }
+    return answer;
+  } finally { IDE.busy = false; }
+}
+async function ideReveal(){
+  const answer = await ideRun("reveal");
+  return answer ? answer.key : "";
+}
+async function ideClick(event){
+  const hit = selector => event.target.closest(selector);
+  if(!hit("[data-ide]")) return;
+  if(hit("[data-ide-show]")){
+    if(IDE.shown){ IDE.shown = false; IDE.value = ""; } else { IDE.value = await ideReveal(); IDE.shown = !!IDE.value; if(IDE.value) IDE.err = ""; }
+    ideDraw();
+  } else if(hit("[data-ide-copy]")){
+    const key = IDE.shown ? IDE.value : await ideReveal();
+    if(!key){ ideDraw(); return; }
+    try { await navigator.clipboard.writeText(key); toast(t("ideCopied")); }
+    catch(error){ IDE.value = key; IDE.shown = true; ideDraw(); }               // no clipboard here: show it, so it can be selected
+  } else if(hit("[data-ide-create]") || hit("[data-ide-save]")){
+    const limit = (document.querySelector("[data-ide-limit]") || {}).value;
+    const created = !!hit("[data-ide-create]"), answer = await ideRun(created ? "create" : "limit", {limit: limit});
+    if(answer) toast(t(created ? "ideCreated" : "ideSaved"));
+    ideDraw();
+  } else if(hit("[data-ide-reissue]")){
+    if(!(await ask({action: t("ideAskGo"), what: t("ideAsk"), danger: true}))) return;
+    IDE.shown = false; IDE.value = "";
+    if(await ideRun("reissue")) toast(t("ideReissued"));
+    ideDraw();
+  }
+}
 const allmConn = d => {
   const lanes = d.ide_lanes || [];
   return "<section class=tbox data-conn=1><h3>" + esc(t("connH")) + "</h3>" +
     "<div class=row>" + (d.base_url ? esc(t("connUrl")) + " <code class=mcall data-url=1>" + esc(d.base_url) + "</code>" : esc(t("connNoUrl"))) + "</div>" +
-    "<div class=sub>" + esc(t("connKey")) + "</div><div class=sub>" + esc(t("connLanes")) + "</div><div class=sub>" + esc(t("connKinds")) + "</div>" +
+    ideHtml() + "<div class=sub>" + esc(t("connKey")) + "</div><div class=sub>" + esc(t("connLanes")) + "</div><div class=sub>" + esc(t("connKinds")) + "</div>" +
     lanes.slice(0, ALLM_LANES).map(allmLaneRow).join("") +
     (lanes.length > ALLM_LANES ? "<details class=alanes><summary>" + esc(t("laneMore", {n: lanes.length - ALLM_LANES})) + "</summary>" +
       lanes.slice(ALLM_LANES).map(allmLaneRow).join("") + "</details>" : "") + "</section>";
@@ -1189,6 +1285,7 @@ function allmDraw(){
     (view.length ? "<table class='rt mtab'>" + allmHead() + "<tbody>" + shown.map(allmRow).join("") + "</tbody></table>" +
       (view.length > shown.length ? "<button class='btn mshow' data-more=1>" + esc(t("mMore", {n: view.length - shown.length})) + "</button>" : "")
       : "<div class=sub>" + esc(t("mEmpty")) + "</div>");
+  ideLoad();                          // the IDE key block is drawn with the section; its status is asked for once, and again only after a failure
 }
 
 // The rows come once and are good for a minute: a filter, a sort or a link into the section draws from what is held.
@@ -1262,6 +1359,8 @@ function allmInit(){
     if(hit("[data-aclear]")){ ALLM.f = {provider: new Set(), cost: new Set(), min: "", sort: "", dir: "", flags: new Set()}; allmChanged(); return; }
     if(hit("[data-more]")){ ALLM.shown += ALLM_CHUNK; allmDraw(); }
   });
+  box.addEventListener("click", ideClick);
+  box.addEventListener("input", event => { if(event.target.matches("[data-ide-limit]")) IDE.draft = event.target.value; });
   box.addEventListener("change", event => {
     if(event.target.matches("[data-amin]")){ ALLM.f.min = event.target.value; allmChanged(); }
     if(event.target.matches("[data-asort]")){

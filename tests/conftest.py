@@ -703,6 +703,14 @@ def load_review_server(tmp_path, env=None):
     }
     full_env.update(env or {})
     module = _load_module_from_path(REVIEW_SERVER_PATH, "review_server", full_env)
+    # The panel's IDE-key block asks the gateway on every /providers page (`/api/dash/ide-key`, through `room_keys`). On CT 109 `room_keys` imports
+    # for real and would dial this host's own gateway address with the host's real management key: aim it at the discard port with a made-up
+    # key instead, so a test that does not stub it fails fast and never leaves the machine. (A test that wants a gateway sets `module.room_keys`.)
+    keys = getattr(module, "room_keys", None)
+    if keys is not None:
+        fake = tmp_path / "room-keys-token-not-real"
+        fake.write_text("not-a-real-management-key\n", encoding="utf-8")
+        keys.GATEWAY, keys.TOKEN_FILE = "http://127.0.0.1:9", str(fake)
     return module
 
 
