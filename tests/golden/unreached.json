@@ -148,10 +148,6 @@
   "lane_rules": {
    "executable": 148,
    "names": {
-    "below_room_floor": [
-     "5",
-     "7"
-    ],
     "clears_strict_floor": [
      "10"
     ],
@@ -189,7 +185,7 @@
      "3-6"
     ]
    },
-   "unreached": 36
+   "unreached": 34
   },
   "limits": {
    "executable": 209,
@@ -791,5 +787,5 @@
   }
  },
  "unassigned": [],
- "unreached": 1010
+ "unreached": 1008
 }

@@ -177,7 +177,7 @@ model_list:
     timeout: 90
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 5
+    rpm: 3
   model_info:
     id: gemini-35-flash
 - model_name: vision
@@ -187,7 +187,7 @@ model_list:
     timeout: 90
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 5
+    rpm: 3
   model_info:
     id: vision-gemini
 - model_name: auto
@@ -197,7 +197,7 @@ model_list:
     timeout: 90
     input_cost_per_token: 0
     output_cost_per_token: 0
-    rpm: 5
+    rpm: 3
   model_info:
     id: auto-gemini
 - model_name: oss-groq
@@ -527,7 +527,7 @@ model_list:
     weight: 20
 - model_name: review-fb2
   litellm_params:
-    model: gemini/gemini-3.5-flash-lite
+    model: gemini/gemini-3.5-flash
     timeout: 120
     api_key: os.environ/GEMINI_API_KEY
     input_cost_per_token: 0
@@ -536,6 +536,7 @@ model_list:
   model_info:
     max_input_tokens: 1048576
     free: true
+    since: 1788791400
 - model_name: review-fb1
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -548,13 +549,14 @@ model_list:
     free: true
 - model_name: review-fb3
   litellm_params:
-    model: openrouter/poolside/laguna-s-2.1:free
+    model: gemini/gemini-3.7-flash
     timeout: 120
-    api_key: os.environ/OPENROUTER_API_KEY
+    api_key: os.environ/GEMINI_API_KEY
     input_cost_per_token: 0
     output_cost_per_token: 0
+    tpm: 250000
   model_info:
-    max_input_tokens: 262144
+    max_input_tokens: 1048576
     free: true
     since: 1788791400
 - model_name: review-fb4
@@ -570,6 +572,17 @@ model_list:
     since: 1788791400
 - model_name: review-fb5
   litellm_params:
+    model: openrouter/poolside/laguna-s-2.1:free
+    timeout: 120
+    api_key: os.environ/OPENROUTER_API_KEY
+    input_cost_per_token: 0
+    output_cost_per_token: 0
+  model_info:
+    max_input_tokens: 262144
+    free: true
+    since: 1788791400
+- model_name: review-fb6
+  litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
     timeout: 120
     api_key: os.environ/NVIDIA_NIM_API_KEY
@@ -579,7 +592,7 @@ model_list:
     max_input_tokens: 128000
     free: true
     since: 1788791400
-- model_name: review-fb6
+- model_name: review-fb7
   litellm_params:
     model: nvidia_nim/deepseek-ai/deepseek-v4-pro-0813
     timeout: 120
@@ -1257,7 +1270,7 @@ model_list:
     since: 1788791400
 - model_name: review
   litellm_params:
-    model: gemini/gemini-3.5-flash-lite
+    model: gemini/gemini-3.5-flash
     timeout: 120
     api_key: os.environ/GEMINI_API_KEY
     input_cost_per_token: 0
@@ -1267,6 +1280,7 @@ model_list:
   model_info:
     max_input_tokens: 1048576
     free: true
+    since: 1788791400
 - model_name: reasoning
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
@@ -1388,26 +1402,34 @@ router_settings:
     - review-fb4
     - review-fb5
     - review-fb6
+    - review-fb7
   - review-fb2:
     - review-fb1
     - review-fb3
     - review-fb4
     - review-fb5
     - review-fb6
+    - review-fb7
   - review-fb1:
     - review-fb3
     - review-fb4
     - review-fb5
     - review-fb6
+    - review-fb7
   - review-fb3:
     - review-fb4
     - review-fb5
     - review-fb6
+    - review-fb7
   - review-fb4:
     - review-fb5
     - review-fb6
+    - review-fb7
   - review-fb5:
     - review-fb6
+    - review-fb7
+  - review-fb6:
+    - review-fb7
   - reasoning:
     - reasoning-fb1
     - reasoning-fb2
@@ -1715,7 +1737,6 @@ router_settings:
     reasoning-paid: reasoning
     reasoning-paid-cheap: reasoning
     review-paid: review
-    review-fb7: review
     plan-fb6: plan
     code-fb6: code
     reasoning-fb7: reasoning

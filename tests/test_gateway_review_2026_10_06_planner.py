@@ -157,6 +157,10 @@ def test_a_single_shot_lane_is_headed_by_quality_inside_the_latency_bound(tmp_pa
     assert before[0]["id"] == "strong-slow", "no latency measured: quality leads, as it did"
     _latency(module, tmp_path, [("nim", "strong-slow", 203.0), ("groq", "good-fast", 4.0)])
     module._JSON_CACHE.clear()
+    inside, _full = module.plan_lane("review-static", SINGLE, [dict(r) for r in rows], _single_pol(), prober=Prober())
+    assert inside[0]["id"] == "strong-slow", "203 s is inside a lane of few calls' 300 s bound (role head_p95_max): it still leads"
+    _latency(module, tmp_path, [("nim", "strong-slow", 350.0), ("groq", "good-fast", 4.0)])
+    module._JSON_CACHE.clear()
     after, _full = module.plan_lane("review-static", SINGLE, [dict(r) for r in rows], _single_pol(), prober=Prober())
     ids = [m["id"] for m in after]
     assert ids[0] == "good-fast", ids
@@ -181,7 +185,7 @@ def test_the_lead_lane_puts_a_route_over_the_head_bound_behind_the_ones_inside_i
     pol = _pol(enabled=["nim", "groq"], tiers={}, head_p95_seconds=60)
     head = module.plan_lead([dict(slow), dict(fast)], [], pol)[0]["id"]
     assert head == "slow-80"
-    _latency(module, tmp_path, [("nim", "slow-80", 203.0), ("groq", "fast-72", 4.0)])
+    _latency(module, tmp_path, [("nim", "slow-80", 350.0), ("groq", "fast-72", 4.0)])      # over the lane's 300 s bound (role head_p95_max)
     module._JSON_CACHE.clear()
     chain = module.plan_lead([dict(slow), dict(fast)], [], pol)
     assert [m["id"] for m in chain] == ["fast-72", "slow-80"]

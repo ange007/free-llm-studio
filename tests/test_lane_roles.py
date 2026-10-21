@@ -58,7 +58,8 @@ def test_the_shipped_table_says_what_the_deleted_constants_said(roles):
     assert {lane: roles.role_of(lane)["floor_q"] for lane in roles.ROLES if roles.role_of(lane)["floor_q"] is not None} == \
         {"code": 0.25, "review": 0.5, "reasoning": 0.5}, "FLOOR_QUANTILE"
     assert where("evidence") == {"code"} and where("relax_first", "quality") == {"code"}
-    assert where("head_bound", "long") == {"strong", "review", "reasoning"}, "LONG_BOUND_LANES"
+    assert {lane for lane in roles.ROLES if roles.role_of(lane)["head_p95_max"] is not None} == \
+        {"strong", "review", "reasoning", "plan", "lead", "arbiter", "review-static", "plan-paid"}, "LONG_BOUND_LANES (strong, review, reasoning) and, since 2026-10-22, the lanes of few calls"
     assert {lane: roles.role_of(lane)["category"] for lane in ("plan", "review", "code", "reasoning", "strong", "fast", "bulk",
                                                                "review-static", "arbiter", "unknown-lane")} == {
         "plan": "reasoning", "review": "overall", "code": "coding", "reasoning": "overall", "strong": "agentic", "fast": "overall",

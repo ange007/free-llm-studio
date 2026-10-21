@@ -1,7 +1,7 @@
 """`model-plan`: a ROOM lane is not headed by a model whose day cannot carry a room, and the one-head-per-provider rule yields when
 the shared provider has no headroom (rig-model-2026-10-06-a-room-lane-head-has-a-day-and-a-provider-has-headroom).
 
-Measured 2026-10-06 on LXC 104: `review` was headed by a 20-requests-a-day model because the lane's own measured demand was 17 a day
+Measured 2026-10-06 on LXC 104: `review` (then a room lane; since 2026-10-22 a lane of few calls whose role lets a short allowance lead, tests/lane-needs-by-role.py in the core) was headed by a 20-requests-a-day model because the lane's own measured demand was 17 a day
 (what its starved head had managed to serve), and `code` was pushed off the one Google model that clears the floor onto a model rated
 11.2, while the floor warning said nothing fits. Fixtures only; no model or provider name is in the code under test.
 """
@@ -44,36 +44,36 @@ def _fresh(module):
 
 def test_a_model_whose_day_cannot_carry_a_room_does_not_head_a_room_lane(tmp_path):
     module = conftest.load_model_plan(tmp_path)
-    _usage(module, review=10)                                  # measured demand of a lane led by a starved head
+    _usage(module, reasoning=10)                                  # measured demand of a lane led by a starved head
     tiny = _row("google", "tiny-day", 80.0, 20)               # rated highest, 20 requests a day
     steady = _row("nim", "steady", 72.0, 5000)
-    pol = _pol(["review"])
-    picked, _full = module.plan_lane("review", TIER, [tiny, steady], pol, usage_now={"review": 10})
+    pol = _pol(["reasoning"])
+    picked, _full = module.plan_lane("reasoning", TIER, [tiny, steady], pol, usage_now={"reasoning": 10})
     ids = [m["id"] for m in picked]
     assert ids[0] == "steady", ids
     assert "tiny-day" in ids, "it stays a late fallback"
-    assert module.head_blocked(tiny, "review", pol) is True
+    assert module.head_blocked(tiny, "reasoning", pol) is True
     assert module.head_blocked(tiny, "review-static", pol) is False, "a single-shot lane may use it"
 
 
 def test_the_room_bar_is_a_policy_setting_not_a_name(tmp_path):
     module = conftest.load_model_plan(tmp_path)
-    _usage(module, review=10)
+    _usage(module, reasoning=10)
     tiny = _row("google", "tiny-day", 80.0, 20)
     steady = _row("nim", "steady", 72.0, 5000)
-    pol = _pol(["review"])
+    pol = _pol(["reasoning"])
     pol["room_lane_min_daily"] = 10
-    picked, _full = module.plan_lane("review", TIER, [tiny, steady], pol, usage_now={"review": 10})
+    picked, _full = module.plan_lane("reasoning", TIER, [tiny, steady], pol, usage_now={"reasoning": 10})
     assert picked[0]["id"] == "tiny-day"
 
 
 def _two_lanes(module, first_demand):
     """`code` is planned first and books `first_demand` on its head's provider, then `review`."""
     _fresh(module)
-    pol = _pol(["code", "review"])
+    pol = _pol(["code", "reasoning"])
     taken = set()
     heads = {}
-    for lane, demand in (("code", first_demand), ("review", 17)):
+    for lane, demand in (("code", first_demand), ("reasoning", 17)):
         google = _row("google", "above-floor", 70.0, 500)
         low = _row("nim", "below-floor", 52.0, 50000)          # rated under the floor of 60
         picked, _full = module.plan_lane(lane, TIER, [google, low], pol, usage_now={lane: demand}, heads_taken=taken)
@@ -86,10 +86,10 @@ def test_a_provider_with_no_headroom_does_not_get_a_second_room_lane_head(tmp_pa
     heads = _two_lanes(module, first_demand=1954)              # 500 a day, 1954 already booked by the first lane
     out = capsys.readouterr().out
     assert heads["code"] == "above-floor"
-    assert heads["review"] == "below-floor", heads
+    assert heads["reasoning"] == "below-floor", heads
     assert "has no headroom for another lane head" in out
     # the warning names the real reason, not "nothing fits"
-    warning = [line for line in out.splitlines() if "[!!] review" in line]
+    warning = [line for line in out.splitlines() if "[!!] reasoning" in line]
     assert warning and "share provider google, which has no headroom" in warning[0], warning
     assert "nothing that fits" not in warning[0]
 
@@ -98,18 +98,18 @@ def test_a_provider_with_headroom_keeps_sharing_its_head(tmp_path, capsys):
     module = conftest.load_model_plan(tmp_path)
     heads = _two_lanes(module, first_demand=50)                # 500 a day, 50 booked: 450 left covers the room bar (300)
     capsys.readouterr()
-    assert heads == {"code": "above-floor", "review": "above-floor"}, heads
+    assert heads == {"code": "above-floor", "reasoning": "above-floor"}, heads
 
 
 def test_the_floor_warning_names_a_blocked_candidate_and_its_reason(tmp_path, capsys):
     module = conftest.load_model_plan(tmp_path)
     _fresh(module)
-    _usage(module, review=10)
+    _usage(module, reasoning=10)
     tiny = _row("google", "tiny-day", 80.0, 20)
     weak = _row("nim", "weak", 52.0, 50000)
-    module.plan_lane("review", TIER, [tiny, weak], _pol(["review"]), usage_now={"review": 10})
+    module.plan_lane("reasoning", TIER, [tiny, weak], _pol(["reasoning"]), usage_now={"reasoning": 10})
     out = capsys.readouterr().out
-    warning = [line for line in out.splitlines() if "[!!] review" in line]
+    warning = [line for line in out.splitlines() if "[!!] reasoning" in line]
     assert warning, out
     assert "20 requests/day cannot carry a room lane" in warning[0]
 
@@ -294,7 +294,7 @@ def test_strong_head_bound_is_half_the_chain_and_a_typical_call_over_half_of_tha
     module = conftest.load_model_plan(tmp_path)
     _fresh(module)
     pol = _pol(["strong", "code"])
-    assert module.lane_head_bound("strong", pol) == 120.0 and module.lane_head_bound("review", pol) == 120.0
+    assert module.lane_head_bound("strong", pol) == 120.0 and module.lane_head_bound("reasoning", pol) == 120.0
     steady = _row("groq", "steady", 66.0, 5000)
     always_slow = _row("nim", "always_slow", 66.0, 5000)
     _health(module, groq__steady=20, nim__always_slow=20)

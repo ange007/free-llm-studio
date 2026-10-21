@@ -118,43 +118,45 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 4 golden/inherits-tools-4              nim            score 0.65 | overall    60% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
 
 == review  (quality, minimum quality 56.0, 11 models pass the conditions)
-   the primary's capacity: from 300 requests/day (a room lane: a room is hundreds of calls, so the lane's measured demand (22) is not the bar)
-   to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 300
-   to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 300
-   to the fallbacks gemini-3.5-flash                         20 requests/day, and the primary needs 300
+   the primary's capacity: from 22 requests/day (demand 25/day, the primary's share 60%) - a model with less may stand in the chain until its allowance is spent and lead it
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
    volume reserve: nvidia/nemotron-3-super-120b-a12b      57600 requests/day, the tool call is measured
    the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
+   smarter first: gemini-3.7-flash                       rating 73.0
+   smarter first: gemini-3.5-flash                       rating 66.0
    smarter first: golden/inherits-tools-5                rating 65.0
+   smarter first: gemini-3-flash-preview                 rating 65.0
    smarter first: golden/inherits-tools-4                rating 64.0
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
-   review: 4 fallback position(s) dropped - midchain_unsafe google
+   review: 3 fallback position(s) dropped - midchain_unsafe google
    review: 4 link(s) reordered so no two in a row share a provider (longest run now 3)
-   review: nvidia/nemotron-3-super-120b-a12b leads (48.8) - golden/inherits-tools-5 was ahead of it (65.0)
-   review: gemini-3.5-flash-lite leads - nvidia/nemotron-3-super-120b-a12b had reached the head with a lower rating or none (penalty 1 against 0)
-   review: 3 link(s) reordered so no two in a row share a provider (longest run now 3)
+   review: nvidia/nemotron-3-super-120b-a12b leads (48.8) - gemini-3.7-flash was ahead of it (73.0)
+   review: gemini-3.5-flash leads - nvidia/nemotron-3-super-120b-a12b had reached the head with a lower rating or none (penalty 1 against 0)
+   review: 2 link(s) reordered so no two in a row share a provider (longest run now 2)
+   review: gemini/gemini-3.5-flash-lite leaves - its provider is midchain_unsafe, and a member stands behind the head
    review: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
-   reserved at google: 25 requests/day (25 in total)
+   reserved at google: 10 requests/day (10 in total) - the lane needs 25, one lane books at most 50% of a band
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
-   primary  gemini-3.5-flash-lite                google         score 0.21 | overall    21% bench  100% speed   84% limit   43% reliab 100%p free | p50/p95 -
+   primary  gemini-3.5-flash                     google         score 0.53 | overall    53% bench   —  speed   14% limit    0% reliab 100%p free | p50/p95 -
    fallback 1 nvidia/nemotron-3-super-120b-a12b    nim            score 0.55 | overall    46% bench  100% speed   10% limit  100% reliab  64%d free | p50/p95 -
-   fallback 2 poolside/laguna-s-2.1:free           openrouter     score 0.00 | overall     0% bench   —  speed    0% limit   43% reliab  75%d free | p50/p95 -
+   fallback 2 gemini-3.7-flash                     google         score 0.89 | overall    89% bench   —  speed   76% limit    0% reliab 100%p free | p50/p95 -
    fallback 3 golden/inherits-tools-5              nim            score 0.47 | overall    47% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
-   fallback 4 golden/inherits-tools-4              nim            score 0.42 | overall    42% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
-   fallback 5 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.42 | overall    42% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
+   fallback 4 poolside/laguna-s-2.1:free           openrouter     score 0.00 | overall     0% bench   —  speed    0% limit   43% reliab  75%d free | p50/p95 -
+   fallback 5 golden/inherits-tools-4              nim            score 0.42 | overall    42% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
+   fallback 6 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.42 | overall    42% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == reasoning  (balance, minimum quality 56.0, 11 models pass the conditions)
    the primary's capacity: from 300 requests/day (a room lane: a room is hundreds of calls, so the lane's measured demand (10) is not the bar)
    to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 300
    to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 300
-   to the fallbacks gemini-3-flash-preview                   20 requests/day, and the primary needs 300
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
    volume reserve: nvidia/nemotron-3-super-120b-a12b      57600 requests/day, the tool call is measured
    the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
    smarter first: golden/inherits-tools-5                rating 65.0
+   smarter first: gemini-3-flash-preview                 rating 65.0
    smarter first: golden/inherits-tools-4                rating 64.0
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
@@ -166,27 +168,27 @@ Served share read from the spend log (24 h): nothing in the log
    reasoning: 3 link(s) reordered so no two in a row share a provider (longest run now 3)
    reasoning: nvidia_nim/openai/gpt-oss-20b leaves - it no longer meets the lane's conditions (size, tools or price)
    reasoning: gemini-3.5-flash-lite leads - replaces nvidia/nemotron-3-super-120b-a12b because a better quality class
-   reserved at google: 12 requests/day (37 in total)
+   reserved at google: 12 requests/day (22 in total)
    skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
    skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
    skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
-   primary  gemini-3.5-flash-lite                google         score 0.46 | overall    21% bench  100% speed   84% limit    0% reliab 100%p free | p50/p95 -
+   primary  gemini-3.5-flash-lite                google         score 0.56 | overall    21% bench  100% speed   84% limit   42% reliab 100%p free | p50/p95 -
    fallback 1 nvidia/nemotron-3-super-120b-a12b    nim            score 0.55 | overall    46% bench  100% speed   10% limit  100% reliab  64%d free | p50/p95 -
-   fallback 2 poolside/laguna-s-2.1:free           openrouter     score 0.09 | overall     0% bench   —  speed    0% limit    1% reliab  75%d free | p50/p95 -
+   fallback 2 poolside/laguna-s-2.1:free           openrouter     score 0.19 | overall     0% bench   —  speed    0% limit   43% reliab  75%d free | p50/p95 -
    fallback 3 golden/inherits-tools-5              nim            score 0.54 | overall    47% bench   —  speed  100% limit  100% reliab  63%p free | p50/p95 -
    fallback 4 golden/inherits-tools-4              nim            score 0.50 | overall    42% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
    fallback 5 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.38 | overall    42% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == plan  (quality, minimum quality 60, 16 models pass the conditions)
-   the primary's capacity: from 300 requests/day (a room lane: a room is hundreds of calls, so the lane's measured demand (200) is not the bar)
-   to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 300
-   to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 300
+   the primary's capacity: from 200 requests/day (the role's default (no measurements)) - a model with less may stand in the chain until its allowance is spent and lead it
+   to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 200
+   to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 200
    rejected gemini-3.8-flash                         google         HTTP 404 model not found
    the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
    smarter first: golden/inherits-tools-5                rating 65.0
    smarter first: golden/inherits-tools-4                rating 64.0
    smarter first: gemini-3.5-flash-lite                  rating 60.1
-   deeper into the chain: nemotron-3.5-lightning-3 (does not call tools), gemini-2.5-pro (does not call tools)
+   deeper into the chain: nemotron-3.5-lightning-3 (does not call tools)
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
    plan: 4 fallback position(s) dropped - midchain_unsafe google
@@ -311,7 +313,7 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 2 golden/inherits-tools-4              nim            score 0.77 | overall    63% bench   —  speed   84% limit  100% reliab  63%p free | p50/p95 -
    fallback 3 gemini-3-flash-preview               google         score 0.66 | overall  ~ 65% bench   —  speed   60% limit   —  reliab 100%p free | p50/p95 -
    fallback 4 inclusionai/ling-3.0-flash-fin:free  openrouter     score 0.37 | overall    42% bench   —  speed   67% limit    1% reliab   9%d free | p50/p95 -
-   fallback 5 inclusionai/ling-3.0-flash-sante:fre openrouter     score 0.36 | overall    42% bench   —  speed   63% limit    1% reliab   9%d free | p50/p95 -
+   fallback 5 inclusionai/ling-3.0-flash-sante:fre openrouter     score 0.35 | overall    42% bench   —  speed   63% limit    1% reliab   9%d free | p50/p95 -
 
 == lead  (presiding service: github_copilot, modelscope, opencode-go; request 80000 tokens; 300 s per call; not probed)
    lead: github_copilot is marked lead but has no usable model (paid switch off or nothing tool-capable at 80000 tokens)
@@ -353,7 +355,7 @@ Served share read from the spend log (24 h): nothing in the log
           44  x-ratelimit-limit-req-minute: 0 on our key - 429 to the first call of a quiet minute (2026-09-23)
 Agent lane heads (lead penalty 0 = passes every condition to lead; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
    code       nim              nvidia/nemotron-3-super-120b-a12b        penalty 8  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b:fr p50/p95 - | first 3: nim, openrouter, nim (2 providers) - did not answer the probe in time
-   review     google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, openrouter (3 providers)
+   review     google           gemini-3.5-flash                         penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, google (2 providers)
    reasoning  google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, openrouter (3 providers)
    plan       google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 golden/inherits-tools-5 p50/p95 - | first 3: google, nim, openrouter (3 providers)
    strong     nim              z-ai/glm-5.3-flash                       penalty 0  p50/p95 - | fb1 poolside/laguna-s-2.1:free p50/p95 - | first 3: nim, openrouter, nim (2 providers)
@@ -366,8 +368,7 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
       openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
    plan       providers with a head that passes: google, nim
       openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
-   strong     providers with a head that passes: nim
-      google           best gemini-3.1-flash-lite - penalty 8: did not answer the probe in time
+   strong     providers with a head that passes: google, nim
       openrouter       best nvidia/nemotron-3-ultra-550b-a55b:fr - penalty 16: fails at our request size
 
    the same model through another provider is the first fallback: nvidia/nemotron-3-super-120b-a12b:free (openrouter)
@@ -381,10 +382,10 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
    google gemini-3-pro-image: 15 rpm -> by name: image-pro 15; lanes uncapped (none)
    google gemini-3.1-flash-lite: 15 rpm -> by name: flash-lite-31 7; lanes uncapped (review-static)
    google gemini-3.1-flash-lite-image: 15 rpm -> by name: image 15; lanes uncapped (none)
-   google gemini-3.5-flash: 15 rpm -> by name: gemini 5, vision 5, auto 5; lanes uncapped (none)
+   google gemini-3.5-flash: 15 rpm -> by name: gemini 3, vision 3, auto 3; lanes uncapped (review)
    google gemini-3.5-flash-lite: 15 rpm -> by name: flash-lite 2, critic 2; lanes uncapped (arbiter, condense, plan, reasoning, review)
    google gemini-3.6-flash: 10 rpm -> by name: none; lanes uncapped (arbiter, plan-paid)
-   google gemini-3.7-flash: 10 rpm -> by name: none; lanes uncapped (arbiter)
+   google gemini-3.7-flash: 10 rpm -> by name: none; lanes uncapped (arbiter, review)
    google gemini-3.8-flash: 15 rpm -> by name: none; lanes uncapped (lead)
    google gemma-4-26b-a4b-it: 15 rpm -> by name: gemma26 15; lanes uncapped (none)
    google gemma-4-31b-it: 15 rpm -> by name: cheap 15; lanes uncapped (none)
@@ -401,7 +402,7 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
    openrouter: 20 rpm -> by name: none; lanes uncapped (bulk, code, condense, fast, plan, reasoning, review, review-static, strong)
    3 deployment(s) given the policy's per-request cap as max_input_tokens: bulk-fb3 7000, bulk-fb5 7000, fast-fb3 7000
    4 stale chain link(s) now resolve to their lane: strong-fb5, strong-fb6, strong-fb7, strong-fb8
-   rig-model-54: 16 chain link(s) had a stale alias removed - a real deployment now fills that slot and no longer sits behind an alias shadowing it: code-fb2, code-fb3, code-fb4, plan-fb1, plan-fb2, plan-fb3, plan-fb4, plan-fb5 …
+   rig-model-54: 17 chain link(s) had a stale alias removed - a real deployment now fills that slot and no longer sits behind an alias shadowing it: code-fb2, code-fb3, code-fb4, plan-fb1, plan-fb2, plan-fb3, plan-fb4, plan-fb5 …
    ollama: 6 deployment(s) carry http://golden.invalid:11434 (6 changed)
    ollama: 2 deployment(s) set to ollama_chat/, num_ctx 8192, max_input_tokens 6144: bulk-fb4, fast-fb4
    local: context_window_fallbacks mirror the ordinary chain for bulk-fb3, bulk-fb4, fast-fb3 - an oversize prompt moves on instead of answering 400
@@ -412,7 +413,7 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 1724 lines (the first 40)
+Difference: 1788 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
   @@ -77,7 +77,7 @@
@@ -453,7 +454,7 @@ Difference: 1724 lines (the first 40)
        think: false
   @@ -129,7 +129,7 @@
    - model_name: agent
-   69 row(s) entered their lane now (model_info.since)
+   72 row(s) entered their lane now (model_info.since)
 Wrote /etc/litellm/config.yaml in one step (a copy of the previous one: /etc/litellm/config.yaml.bak-plan)
 Wrote `lane_floors` (11 lane(s)) into guard.json
 Wrote /etc/litellm/answer-seen.json (26 route(s) seen answering)

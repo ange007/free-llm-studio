@@ -99,10 +99,10 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 4 poolside/laguna-s-2.1:free           openrouter     score 0.23 | coding      0% bench   —  speed    0% limit   43% reliab  75%d free | p50/p95 -
 
 == review  (quality, minimum quality 55.0, 10 models pass the conditions)
-   the primary's capacity: from 300 requests/day (a room lane: a room is hundreds of calls, so the lane's measured demand (22) is not the bar)
-   to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 300
-   to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 300
-   to the fallbacks gemini-3.5-flash                         20 requests/day, and the primary needs 300
+   the primary's capacity: from 22 requests/day (demand 25/day, the primary's share 60%) - a model with less may stand in the chain until its allowance is spent and lead it
+   to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 22
+   to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 22
+   to the fallbacks gemini-3.5-flash                         20 requests/day, and the primary needs 22
    volume reserve: nvidia/nemotron-3-super-120b-a12b      57600 requests/day, the tool call is measured
    the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
@@ -144,12 +144,11 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 3 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.39 | overall    45% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
 
 == plan  (quality, minimum quality 60, 14 models pass the conditions)
-   the primary's capacity: from 300 requests/day (a room lane: a room is hundreds of calls, so the lane's measured demand (200) is not the bar)
-   to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 300
-   to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 300
+   the primary's capacity: from 200 requests/day (the role's default (no measurements)) - a model with less may stand in the chain until its allowance is spent and lead it
+   to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 200
+   to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 200
    the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
    smarter first: gemini-3.5-flash-lite                  rating 60.1
-   deeper into the chain: nemotron-3.5-lightning-3 (does not call tools), gemini-3.8-flash (does not call tools), gemini-2.5-pro (does not call tools)
    to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
    to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
    plan: 2 fallback position(s) dropped - midchain_unsafe google

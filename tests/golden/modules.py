@@ -25,7 +25,7 @@ MODULES = {
     "state": """_USAGE_CACHE _JSON_CACHE BOOKED LANE_SUMMARY HEAD_COUNT TOOLS_OPTIONAL_TIERS NO_FREE_LANES LEARNED QUOTA_ROWS
         QUOTA_KINDS PROBE_REGIME NO_HEADROOM EVIDENCE DERIVED_FLOOR FLOORS _PREVIOUS POLICY_CACHE REQUEST_CAPPED STEPPED_OFF_WRITE
         WIDEN_NOTES URGENT ADAPT_SLOW AUDITIONED MARKED_MODULES ROUTE_MISSING_SAID""",
-    "stores": """_ENV_NAMES key_env prefix_word load_yaml load_policy step_tokens load_usage load_module load_prober load_json_cached
+    "stores": """_ENV_NAMES key_env prefix_word load_yaml load_policy step_tokens load_usage lane_demand load_module load_prober load_json_cached
         installed notify_warn env_names env_name_of missing_key_name missing_key_for_provider step_seconds patience_for""",
     "rows": """deployments_missing_serving_headers ensure_callback
         local_context_fallbacks deployments_without_a_key""",
@@ -47,12 +47,12 @@ MODULES = {
         catalogue_notes""",
     "eligibility": """wrong_modality is_fim_only denied over_request_cap size_evidence_applies
         tools_shown eligible why_not_in_lane absent_providers unfit_reason capability_barred lane_pool""",
-    "lane_rules": """default_lanes note_lane_modes clears_strict_floor lane_tier room_lane_min_daily below_room_floor provider_headroom
+    "lane_rules": """default_lanes note_lane_modes clears_strict_floor lane_tier room_lane_min_daily asks_for lane_need head_bar below_head_bar provider_headroom
         quantile outcomes_evidence room_window condense_window is_room_lane resolve_lane_rules window_room_share""",
     "ordering": """fast_second relax_first lane_head_bound over_lane_bound head_blocked head_order measured_p95 p95_rank banded
         below_floor_head slow_over_weak floor_reason single_shot_order busy_fallback volume_reserve previous_position _read_live_lanes
         live_members live_since stable_key lead_penalty lane_booking_share lane_booking head_gaps measured_head_first lead_reasons
-        chain_penalty smart_first spread_providers one_head_per_provider _route_of""",
+        chain_penalty smart_first spread_providers one_head_per_provider _route_of tail_of""",
     "outcome_rank": """""",
     "lane_order": """quality_order""",
     "candidates": """""",

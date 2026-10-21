@@ -73,7 +73,8 @@
     ],
     "review": [
      "review",
-     "review-fb2"
+     "review-fb2",
+     "review-fb3"
     ],
     "review-static": [
      "review-static-fb1",
@@ -186,8 +187,8 @@
     "review": [
      "review-fb1",
      "review-fb4",
-     "review-fb5",
-     "review-fb6"
+     "review-fb6",
+     "review-fb7"
     ],
     "review-static": [
      "review-static",
@@ -265,7 +266,7 @@
      "reasoning-fb2"
     ],
     "review": [
-     "review-fb3"
+     "review-fb5"
     ],
     "review-static": [
      "review-static-fb4",

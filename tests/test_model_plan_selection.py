@@ -589,5 +589,6 @@ def test_code_gives_up_quality_first_and_the_judgement_lanes_give_up_speed(tmp_p
     assert module.relax_first("code", {}) == "quality"
     assert module.relax_first("review", {}) == "speed" and module.relax_first("reasoning", {}) == "speed"
     assert module.relax_first("code", {"tiers": {"code": {"relax_first": "speed"}}}) == "speed"
-    assert module.lane_head_bound("review", {}) == module.lane_head_bound("reasoning", {}) == module.HEAD_BUDGET_SHARE * module.CHAIN_BUDGET_SECONDS / (1 + module.TIMEOUT_RETRIES)
+    assert module.lane_head_bound("strong", {}) == module.lane_head_bound("reasoning", {}) == module.HEAD_BUDGET_SHARE * module.CHAIN_BUDGET_SECONDS / (1 + module.TIMEOUT_RETRIES)   # a room waits on every step: half the chain
+    assert module.lane_head_bound("review", {}) == module.lane_head_bound("plan", {}) == 300.0, "a lane of few calls that must be right waits for the answer (role head_p95_max)"
     assert module.lane_head_bound("code", {}) == module.head_p95_limit({})
