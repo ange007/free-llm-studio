@@ -1888,11 +1888,11 @@ description = "review-server, rig-autodispatch, overseer and watcher state, pane
 
 [[path]]
 path = "/var/lib/review-server"
-exclude = ["*.bak*", "*.lock", "settings.json.theme-reset-*", "panel-token", "rig-api-token", "room-keys-token"]
+exclude = ["*.bak*", "*.lock", "*.corrupt-*", "settings.json.theme-reset-*", "panel-token", "rig-api-token", "room-keys-token", "ide-key", "panel-password.json", "panel-devices.json"]
 
 [[path]]
 path = "/var/lib/review-server"
-include = ["panel-token", "rig-api-token", "room-keys-token"]
+include = ["panel-token", "rig-api-token", "room-keys-token", "ide-key", "panel-password.json", "panel-devices.json"]
 class = "secret"
 
 [[path]]
@@ -2194,7 +2194,7 @@ TO_MD5 = {
     "devtools-stacks/host-scripts/rig-backup.timer": "49aa0867927ad4ad0b7c953af3240d59",
     "devtools-stacks/host-scripts/rig-backup-verify.service": "081dc2426f042bae18763a7a7cf38972",
     "devtools-stacks/host-scripts/rig-backup-verify.timer": "2ea76de2f5c65b76f6517b01f97910a2",
-    "devtools-stacks/rig-backup.d/panel.toml": "31f54487cd7bfefd3c7b2942f1b5cf6a",
+    "devtools-stacks/rig-backup.d/panel.toml": "d096c898e01f01fe3c27447420ef7c6f",
     "devtools-stacks/rig-backup.d/canvas.toml": "47b3c97919a46a020e429962f1116369",
     "devtools-stacks/rig-backup.d/canvas-rooms.toml": "f01c7c95d6d22f4aec8be01081e3369a",
     "devtools-stacks/rig-backup.d/bridge.toml": "8be89a3c8fe31566d18fba98d08e2292",
