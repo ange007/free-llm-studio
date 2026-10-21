@@ -216,8 +216,11 @@ def task_hold_detail(project, task, fields, in_done, predecessor, parks, rows, t
         return "decision", why
     if _places.operator_stopped(predecessor):
         return "operator_stop", "an operator stop is on record for the room it would continue"
+    # the projects root lets a file-kind park (`parked.FILE_KINDS`) see that the task file changed: without it an edit lifted the park for the
+    # dispatcher but not here, and the panel refused the dispatch (2026-10-21, pie-js-40-s1)
     return _parked.owner_hold_detail(rows, parks, project, task, _editsig.cleared_used(_config.SNAP_DIR, project, task, (fields or {}).get("cleared_on")),
-                                     folder=_config.SNAP_DIR, sig=_taskfile.brief_sig(text) if text else "", continuing=continuing)
+                                     _config.CANVAS_PROJECT_ROOT, folder=_config.SNAP_DIR, sig=_taskfile.brief_sig(text) if text else "",
+                                     continuing=continuing)
 
 
 def task_hold_why(project, task, fields, in_done, predecessor, parks, rows, text="", parent_done="", continuing=""):
@@ -282,7 +285,7 @@ def parked_hold(projects, task, continuing=""):
     parks, rows = _parked.read_parks(_config.SNAP_DIR), _parked.load_rows(_config.SNAP_DIR)
 
     def held(cleared, sig=""):
-        got = _parked.owner_hold_detail(rows, parks, project, task, cleared, folder=_config.SNAP_DIR, sig=sig, write=False, continuing=continuing)
+        got = _parked.owner_hold_detail(rows, parks, project, task, cleared, root=_config.CANVAS_PROJECT_ROOT, folder=_config.SNAP_DIR, sig=sig, write=False, continuing=continuing)
         return ("", "") if got[0] in NOT_A_PARK else got
     if not held(None)[0]:
         return "", ""
