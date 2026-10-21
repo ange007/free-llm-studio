@@ -12,6 +12,7 @@ import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.parked as _parked
+import rigcore.common.places as _places
 from rigcore import findings as _findings
 import rigcore.gate.basered as _basered
 import rigcore.gate.tests as _tests
@@ -183,13 +184,21 @@ def red_gate_candidates():
             continue                              # the ladder ended: the dispatcher splits it or the owner has it
         if recommended is None:
             recommended = recommended_attempt_cids()
-        may, why = _tree.room_may_run(cid, row)
+        # rig-worktree-2026-10-21: `room_may_run` re-adds a released tree (`git worktree add`), so it is asked only of a room that will really get a
+        # round. It used to come first: 13 rooms whose round was refused a line later ("not the recommended attempt", "already done on the base",
+        # the conversation gone) had their tree re-added every hour, and `rig-worktree-gc` removed it every hour - ~40 times each in two days.
+        over = _places.ended_reason(row)                                   # the half of `room_may_run` that reads no tree
+        if over:
+            _common.log("fixes:", "%s: red gate, but the room may not run (%s) - skipping" % (cid[:8], over))
+            continue
+        ok, conflict = _round_ready(cid, row, recommended)
+        if not ok:
+            continue
+        may, why = _tree.room_may_run(cid, row)                            # the tree was repaired by `_round_ready`; this reads it
         if not may:
             _common.log("fixes:", "%s: red gate, but the room may not run (%s) - skipping" % (cid[:8], why))
             continue
-        ok, conflict = _round_ready(cid, row, recommended)
-        if ok:
-            out.append((cid, dict(row, _conflict=conflict) if conflict else row, reasons))
+        out.append((cid, dict(row, _conflict=conflict) if conflict else row, reasons))
     return out
 
 
