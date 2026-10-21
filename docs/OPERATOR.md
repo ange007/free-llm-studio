@@ -1104,6 +1104,25 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   Authors rated 77 (step-5-preview itself, kimi-k3) have no reviewer at their level in `review` either way. Whether the weak-approval share falls is not measurable before the
   install; `rig/weak-review-report` is the reading to repeat after it (2026-10-21, before: 22 of 56 merged rooms would be held, floor 69.0 stand-in).
 
+### A lane's head bars are its role's: head latency, the daily allowance it needs, and what a short allowance may do (core `lane_roles` `head_p95_max` / `needs_calls_per_day` / `short_quota`, 2026-10-22)
+- Rule (owner, 2026-10-22): a model rated in the top band (gemini-3.8-flash 75, gemini-3.7-flash 74.6, minimax-m3.1-flash 74) is not weak because it is slow or has a small
+  daily allowance; for a planner, a reviewer or any lane that needs reasoning that is fine («швидкість не критична»). The planner no longer holds every lane to the bars of a room's work
+  lane (a head's p95 inside 60 s, 300 requests a day). Three role fields, data in the core's `lane_roles.py`, overridable per lane in the policy's `roles:`:
+  `head_p95_max` (seconds a head's real p95 may be; unset = the policy's `head_p95_seconds`, 60; 0 = none): `plan`, `review`, `lead`, `arbiter`, `review-static`, `plan-paid` 300 s
+  (a room client's patience for one attempt), `strong` and `reasoning` 120 s (half the chain's clock: a room waits on every step), `code` unset; `needs_calls_per_day` (what a
+  head must afford: unset = a room lane's old reading raised to 300; `demand` = what the lane is really asked for over a week, its fallbacks counted, from `lane-demand.json`, with
+  headroom and no room bar: `plan`, `review`); `short_quota` (what a model with less may do: `none` behind in the chain, `link` in the chain never leading, `head` may lead and the
+  gateway's quota gate hands the lane on when it is spent: `plan`, `review`). A tier's own `head_p95_seconds` / `min_capacity` in `providers.yaml` still decide first. A route that answered
+  the probe slowly (a thinking model takes 20 s over one word) is not sent to the tail of a lane with a longer bound. The cost of a hung head is still the row's timeout (half the chain,
+  `latency_plan`): the p95 bound does not change it.
+- Measured (spend log, 30 days, `-fbN` folded, calls a day: mean / busiest day): code 1137 / 3898, strong 803 / 2722, reasoning 715 / 5005 (last 7 days 161), review 591 / 2158 (159), plan
+  290 / 2015 (70), bulk 297 / 1117, condense 90 / 262, lead 55 / 152, fast 32 / 116, review-static 22 / 97, arbiter 10 / 41, plan-paid 6 / 19. By task (session): `plan`, `lead`, `arbiter`, `review-static`, `plan-paid` 1 call at the median and at the 90th percentile (one call is a task); `strong` 79 at the 90th percentile, `reasoning` 19, `review` 13, `code` 10, `bulk` 30.
+- Read it: `model-plan --check` prints, per lane, `the primary's capacity: from N requests/day (demand D/day, the primary's share 60%) - a model with less may stand in the chain until its
+  allowance is spent and lead it`, and `<lane>: ... is over the <bound> s head bound` with the lane's own bound.
+- What it does not do: `strong` and `reasoning` keep the room bars (strong 877 calls a day over 91 rooms, reasoning 205: a slow head is a slow room). When the rig's «strong plan before the
+  first room» step has a lane of its own - or `strong` carries a few calls - give it the planner's bars: `roles: {strong: {head_p95_max: 300, needs_calls_per_day: demand, short_quota: head}}`.
+  The top-band models that can lead a room lane are still limited by volume (a room needs hundreds of calls a day).
+
 ### The author of a review round is who served the turns since the last round
 - Rule: `review_rounds_history[].author_model` is the served model with most successful calls of the room's key since the previous
   round landed (`independence.author_served`; all calls for a first round), and the round row carries `author_shares`. The reviewer
