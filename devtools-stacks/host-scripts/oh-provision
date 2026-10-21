@@ -191,6 +191,14 @@ if [ -f "$PM_SRC" ]; then
 else
   echo "  [!!] no provider_map.py at $PM_SRC - rig-autodispatch will not start"
 fi
+# identity.py: provider_map imports it (the registry merge and the endpoint rule), so it sits beside it.
+ID_SRC="$CORE_DIR/lib/identity.py"
+if [ -f "$ID_SRC" ]; then
+  act "identity.py -> /usr/local/lib/free-llm (provider_map imports it)" \
+    install -D -m 0644 "$ID_SRC" /usr/local/lib/free-llm/identity.py
+else
+  echo "  [!!] no identity.py at $ID_SRC - provider_map, and so rig-autodispatch, will not import"
+fi
 
 step "3. /etc/openhands"
 act "directory" mkdir -p /etc/openhands

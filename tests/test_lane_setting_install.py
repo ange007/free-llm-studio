@@ -255,8 +255,8 @@ def _policy_tree(tmp_path, text=LEGACY):
     root = tmp_path / "live"
     lib = root / "etc" / "litellm"
     lib.mkdir(parents=True)
-    for name in ("lane_policy.py", "provider_map.py", "providers-registry.json"):
-        shutil.copy(conftest.gateway_file(name), str(lib / name))
+    for name in ("lane_policy.py", "provider_map.py", "providers-registry.json", "identity.py"):      # provider_map imports identity (a helper, beside it or in the lib)
+        shutil.copy(conftest.gateway_file(name) if name != "identity.py" else os.path.join(conftest.GATEWAY_LIB, name), str(lib / name))
     (lib / "providers.yaml").write_text(text)
     return str(root), lib / "providers.yaml"
 

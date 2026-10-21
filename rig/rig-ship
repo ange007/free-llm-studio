@@ -251,7 +251,7 @@ TARGET_LISTS = {
     },
     "litellm": {
         "serv1": "rig-notify",
-        "109": "provider_map.py rig-inventory-local rig-notify",
+        "109": "identity.py provider_map.py rig-inventory-local rig-notify",
         "104": """bench-key-migrate budget_gate.py call_meter.py callers.py capability_carry.py chain-audit identity-shadow chain_deadline.py cooldown_bound.py copilot-signin
             copilot_quota.py free_tier.py gateway_store.py key_health.py lane_demand.py lane_policy.py lane_roles.py lane_served.py
             day_window.py lane_wait.py lane_chain.py room_sticky.py room_switches.py session_header.py last-chance-scrub last-chance-scrub.service last-chance-scrub.timer last_chance.py
@@ -305,6 +305,7 @@ LIVE_DIR_OVERRIDE = {
     ("host-scripts", "105", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "105", "rigconf.py"): "/usr/local/lib",
     ("litellm", "109", "provider_map.py"): "/usr/local/lib/free-llm",
+    ("litellm", "109", "identity.py"): "/usr/local/lib/free-llm",         # provider_map imports it (merge_registry, the endpoint rule); beside it, the dispatcher finds it
     ("litellm", "104", "budget_gate.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "prune_guard.py"): "/usr/local/lib/free-llm",
     ("litellm", "104", "identity.py"): "/usr/local/lib/free-llm",

@@ -23,13 +23,14 @@ HELPERS = {
     "filestore": os.path.join(conftest.GATEWAY_LIB, "filestore.py"),
     "envfile": os.path.join(conftest.GATEWAY_LIB, "envfile.py"),
     "pkginstall": os.path.join(conftest.GATEWAY_LIB, "pkginstall.py"),
+    "identity": os.path.join(conftest.GATEWAY_LIB, "identity.py"),            # provider_map imports it (core C3)
 }
 RIGCORE_ROOT = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core")
 
 # tool -> (the files of litellm/ the tool needs beside it that are not helpers, the helpers it needs)
 TOOLS = {
     "gateway_store.py": ((), ("filestore",)),
-    "provider-apply": (("lane_policy.py", "provider_map.py", "gateway_store.py"), ("envfile", "filestore")),
+    "provider-apply": (("lane_policy.py", "provider_map.py", "gateway_store.py"), ("envfile", "filestore", "identity")),
     "model-setup": (("gateway_store.py",), ("envfile", "filestore")),
     "modelplan-install": ((), ("pkginstall", "filestore")),
 }
@@ -45,7 +46,7 @@ try:
     loader.exec_module(importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader)))
 except ImportError as error:
     out["error"] = str(error)
-for helper in ("filestore", "envfile", "pkginstall"):
+for helper in ("filestore", "envfile", "pkginstall", "identity"):
     module = sys.modules.get(helper)
     if module is not None:
         out[helper] = os.path.dirname(os.path.abspath(module.__file__))
