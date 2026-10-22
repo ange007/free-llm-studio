@@ -21,6 +21,7 @@ import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.infraend as _infraend
 import rigcore.common.ladder as _ladder
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.handover_note as _note
 import rigcore.common.parked as _parked
 import rigcore.common.prompts as _prompts
@@ -115,7 +116,7 @@ def _task_over(row):
     for project in [p for p in (row.get("projects") or [row.get("project")]) if p]:
         if _taskfile.task_in_done(os.path.join(_config.CANVAS_PROJECT_ROOT, str(project), "docs", "TASKS"), task):
             return True
-        if any(r.get("merged") and (_parked._parks_epoch(r.get("created")) or 0.0) >= began
+        if any(_mergetruth.is_merged(r) and (_parked._parks_epoch(r.get("created")) or 0.0) >= began
                for r in _parked.task_rooms(_parked.load_rows(_config.SNAP_DIR), str(project), task)):
             return True
     return False
@@ -252,7 +253,7 @@ def waits_for_person(cid, row=None):
     further API calls — and no decisions there is nothing to take.
     """
     row = row if row is not None else (_records.recall_goal(cid) or {})
-    if row.get("merged") or row.get("review_of"):
+    if _mergetruth.is_merged(row) or row.get("review_of"):
         return False
     if not (row.get("merge_asked") and _parked.waits_for_merge(row)):       # the one reading of "ready to merge" (the gate's own answer)
         return False
@@ -615,7 +616,7 @@ def maybe_auto_handover(key, cid, chat_id, thread, status=None):
     # Merged work needs no hand-over: the branch is in master, and the conversation over it is history. This check
     # did not exist before, and a dead conversation with a merged branch entered the hand-over machinery every
     # twenty seconds for three days in a row (7565 passes on 044bc96e), reaching a refusal each time.
-    if row.get("merged"):
+    if _mergetruth.is_merged(row):
         return None
     # The work is finished and waiting for a person: there is nothing to hand over and nothing to decide.
     if waits_for_person(cid, row):
@@ -1297,7 +1298,7 @@ def clean_round(parent, note, switched, lane):
     row = _records.recall_goal(parent) or {}
     projects = _records.row_projects(row)
     branch = row.get("branch")
-    if not (branch and projects and row.get("objective")) or row.get("handed_over") or row.get("merged"):
+    if not (branch and projects and row.get("objective")) or row.get("handed_over") or _mergetruth.is_merged(row):
         return None
     if not _hold.ready(row, time.time())[0]:
         return None

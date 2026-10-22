@@ -11,6 +11,8 @@ approved its work is where the count restarts. Each room's count is stamped on i
 No constant here names a provider or a model."""
 import math
 
+import rigcore.common.mergetruth as _mergetruth
+
 FACTOR = 6.0                  # a task may take this many times the median merged task before the ceiling hands it over
 FLOOR = 200                   # a ceiling below this would hand over an honest attempt on a large task
 MIN_TASKS = 8                 # fewer merged tasks than this say nothing: the configured constant stands
@@ -38,7 +40,7 @@ def chain_total(cid, load, key=KEY, head_counts=True):
 def merged_totals(goals, load, key=KEY):
     """The chain totals of the merged tasks: one per merged goal record (a reviewer's own room is not a task), zeros dropped
     (a room never counted says nothing). `goals` is `(cid, row)` pairs."""
-    return [t for t in (chain_total(cid, load, key) for cid, row in goals if row.get("merged") and not row.get("review_of")) if t > 0]
+    return [t for t in (chain_total(cid, load, key) for cid, row in goals if _mergetruth.is_merged(row) and not row.get("review_of")) if t > 0]
 
 
 def median(values):
@@ -61,4 +63,4 @@ def ceiling(samples, default, factor=FACTOR, floor=FLOOR, minimum=MIN_TASKS):
 def skip(row):
     """Rooms the ceiling never ends: the review approved the work, it was handed over, or it merged. (A room that waits for a merge is
     `parked.waits_for_merge`, which the caller adds: that one reads the gate's own answer.)"""
-    return bool(row.get("review_ok") or row.get("handed_over") or row.get("merged"))
+    return bool(row.get("review_ok") or row.get("handed_over") or _mergetruth.is_merged(row))

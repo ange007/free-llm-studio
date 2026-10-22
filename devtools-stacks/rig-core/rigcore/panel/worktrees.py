@@ -12,6 +12,7 @@ import time
 import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.runverdict as _runverdict
 import rigcore.git as _rigcore_git
@@ -324,7 +325,7 @@ def existing_task_branch(project, task):
     seen = []
     carry_names = _parked.open_carry_names(_legacy_panel.PROJECTS_ROOT, project)
     for cid, row in _stores.goals():
-        if row.get("review_of") or row.get("merged") or not row.get("branch"):
+        if row.get("review_of") or _mergetruth.is_merged(row) or not row.get("branch"):
             continue
         # a-tasks-branch-carries-its-work: c19f5a55's record had task=None - fall back to the branch name
         if (str(row.get("task") or "") or _taskrelations.task_id_from_branch(project, row.get("branch"))) != task:
@@ -369,7 +370,7 @@ def existing_task_branch(project, task):
             tags = room.get("tags") or {}
             if str(tags.get("task") or "") != task or str(tags.get("project") or "") != project:
                 continue
-            if tags.get("reviewof") or str(tags.get("merged") or "").lower() in ("true", "1"):
+            if tags.get("reviewof") or _mergetruth.tags_merged(tags):
                 continue
             branch = str(tags.get("branch") or "")
             if branch:

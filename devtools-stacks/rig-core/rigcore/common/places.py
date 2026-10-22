@@ -292,10 +292,6 @@ def stale(held, step_at, now=None):
 WORKING_STATES = ("running", "starting", "waiting_for_confirmation")      # a room in one of these is doing (or is about to do) its task's work
 
 
-def _is_true(value):
-    return value is True or str(value or "").strip().lower() in TRUE_TAGS
-
-
 def _row_projects(row):
     """The projects of a room row: `room_row`'s list, or the panel row's `project` and comma-separated `projects`."""
     projects = row.get("projects")
@@ -313,13 +309,13 @@ def superseded_by_merge(rows):
     merged_at = {}
     for row in rows:
         when = epoch(row.get("created"))
-        if when is not None and row.get("task") and _is_true(row.get("merged")):
+        if when is not None and row.get("task") and _mergetruth.is_merged(row):
             for project in _row_projects(row):
                 merged_at[(project, row["task"])] = max(when, merged_at.get((project, row["task"]), 0.0))
     out = set()
     for row in rows:
         mine = epoch(row.get("created"))
-        if mine is None or not row.get("task") or _is_true(row.get("merged")) or row.get("reviewer") or str(row.get("status") or "") in WORKING_STATES:
+        if mine is None or not row.get("task") or _mergetruth.is_merged(row) or row.get("reviewer") or str(row.get("status") or "") in WORKING_STATES:
             continue
         if any(merged_at.get((project, row["task"]), -1.0) >= mine for project in _row_projects(row)):
             out.add(str(row.get("cid") or ""))

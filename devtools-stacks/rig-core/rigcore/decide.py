@@ -17,6 +17,7 @@ import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.mailbox as _mailbox
 import rigcore.common.mergecode as _code
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
@@ -877,7 +878,7 @@ def maybe_reraise_merge_card(cid):
     (poster-gen-01: 6 attempts, foundation-test-12: 4, e2e-60: 3 more after 2 approved ones). Once per branch (`merge_reraised`)."""
     row = _records.recall_goal(cid) or {}
     branch = row.get("branch")
-    if (not branch or row.get("merged") or row.get("parked") or row.get("review_of") or row.get("superseded_by")
+    if (not branch or _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of") or row.get("superseded_by")
             or row.get("handed_over") or row.get("task_parked")
             or row.get("merge_reraised") == branch or not row.get("merge_asked") or not _parked.waits_for_merge(row)):
         return False

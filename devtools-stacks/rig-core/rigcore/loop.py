@@ -25,6 +25,7 @@ import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.dispatchnudge as _dispatchnudge
 import rigcore.common.due as _due
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.state as _state
 import rigcore.common.text as _text
@@ -112,9 +113,9 @@ def adopt_rooms():
                     or tags.get("branch"))
         if not ours or row.get("review_of") or row.get("conflict_of"):
             continue
-        if row.get("merged") or row.get("handed_over"):
+        if _mergetruth.is_merged(row) or row.get("handed_over"):
             if key:
-                changed.append(("drop", key, "merged" if row.get("merged") else "handed over"))
+                changed.append(("drop", key, "merged" if _mergetruth.is_merged(row) else "handed over"))
             continue
         stamp = item.get("updated_at") or item.get("created_at")
         if key:

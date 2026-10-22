@@ -16,6 +16,7 @@ import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergecode as _code
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.newproject as _newproject
 import rigcore.common.state as _state
 import rigcore.common.text as _text
@@ -409,7 +410,7 @@ def cmd_sync(chat_id, text, thread, cmd, rest):
         # A merged task does not need a room either: there is no branch, the history is closed, and a new room
         # only adds a place to look at. That is exactly how a "continuation of the task" appeared for work
         # merged that morning.
-        if not t and (_records.recall_goal(c["id"]) or {}).get("merged"):
+        if not t and _mergetruth.is_merged(_records.recall_goal(c["id"])):
             _common.log("тема:", "%s уже злита - кімнати не даю" % str(c["id"])[:8])
             continue
         if not t:

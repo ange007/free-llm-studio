@@ -13,6 +13,7 @@ import urllib.request
 import rigcore.common.editsig as _editsig
 import rigcore.common.endfacts as _endfacts
 import rigcore.common.filestore as _fs
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.roomburn as _roomburn
 import rigcore.panel.worktrees as _worktrees
@@ -196,7 +197,7 @@ def dispatch_project_guard(project, task, recommended_cid="", owner=False):
             continue
         status = str(room.get("execution_status") or "")
         cid = str(room.get("id") or "")
-        merged = str(tags.get("merged") or "").strip().lower() in _legacy_panel.TRUE_TAGS
+        merged = _mergetruth.tags_merged(tags)
         if not _roomadmission.dispatch_room_holds(status, cid, str(room.get("created_at") or ""), merged) or _legacy_panel.room_holds_nothing_why(cid, room):
             continue
         if tags.get("reviewof"):

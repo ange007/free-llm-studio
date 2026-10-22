@@ -11,6 +11,7 @@ import rigcore.common.config as _config
 import rigcore.common.counters as _counters
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergecode as _code
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.runverdict as _runverdict
 import rigcore.gate.check as _check
@@ -889,7 +890,7 @@ def self_heal_refusal(cid, why, force=False):
     if not kind:
         return False
     row = _records.recall_goal(cid) or {}
-    if row.get("merged") or not row.get("branch") or row.get("parked"):
+    if _mergetruth.is_merged(row) or not row.get("branch") or row.get("parked"):
         return False
     projects = _records.row_projects(row)
     head = str((projects and _git.branch_head(cid, projects[0])) or "")
@@ -927,7 +928,7 @@ def republish_remeasurable_refusal(cid):
     reading the overlap is "not yet measured", never a verdict; a missing run or junk the rig can clean is done first).
     True when it asked."""
     row = _records.recall_goal(cid) or {}
-    if row.get("merged") or row.get("merge_ok") is not False:
+    if _mergetruth.is_merged(row) or row.get("merge_ok") is not False:
         return False
     if not any(m in str(row.get("merge_why") or "") for m in REMEASURABLE_REFUSALS):
         return False

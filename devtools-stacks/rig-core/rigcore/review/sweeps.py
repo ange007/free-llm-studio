@@ -11,6 +11,7 @@ import rigcore.common.cause as _cause
 import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 from rigcore import findings as _findings
@@ -183,7 +184,7 @@ def red_gate_candidates():
             row = _records.recall_goal(cid) or row               # the owner lifted the park: the block is gone from the record
         elif row and row.get("task_parked") == _cause.PARK_BASE_RED and _basered.base_red_lifted(cid, row):
             row = _records.recall_goal(cid) or row               # the base moved on (or the owner cleared it): the check is measured again
-        if not row or row.get("review_of") or row.get("merged") or row.get("task_parked"):
+        if not row or row.get("review_of") or _mergetruth.is_merged(row) or row.get("task_parked"):
             continue
         reasons = _cause.red_gate_reason(row)
         if not reasons or _fixbudget.spent(row, "check") or row.get("red_gate_told") == _revredgate.red_gate_key(row):
@@ -506,7 +507,7 @@ def sweep_stale_runs(dry_run=False):
     review-server's own `existing_task_branch()` already uses."""
     out = 0
     for cid, row in _records.iter_goals():
-        if not row.get("branch") or row.get("merged") or row.get("parked") or row.get("review_of"):
+        if not row.get("branch") or _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of"):
             continue
         task = row.get("task") or _handover.branch_task_id((_records.row_projects(row) or [""])[0], row.get("branch"))
         if task:

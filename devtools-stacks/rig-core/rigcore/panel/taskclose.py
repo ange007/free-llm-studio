@@ -13,6 +13,7 @@ import subprocess
 
 from rigcore import outcome as _outcome
 import rigcore.common.filestore as _fs
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.stageclose as _stageclose
 import rigcore.common.taskfile as _taskfile
@@ -528,7 +529,7 @@ def room_verdict(row):
                               "open the room" % (status, row["fail_unread"]))
         return "failed", ("the canvas says `%s` and left no error event to read" % status)
     if status == "finished":
-        if str(row.get("merged") or "").strip().lower() in _legacy_panel.TRUE_TAGS:
+        if _mergetruth.tags_merged(row):
             return "merged", "the bridge recorded this branch as merged"
         if _parked.waits_for_merge(row):
             return "mergeable", (row.get("merge_why")

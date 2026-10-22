@@ -13,6 +13,7 @@ cannot be read counts as holding work. Host-safe: records, a canvas list and two
 import datetime
 
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.treekeep as _treekeep
 import rigcore.records as _records
@@ -70,7 +71,7 @@ def candidates(rooms, goals, now, hours=DEFAULT_HOURS):
         row = goals.get(cid) or {}
         if not key or room.get("execution_status") not in CLOSABLE or row.get("review_of"):
             continue
-        if row.get("merged") or row.get("parked") or row.get("superseded_by"):
+        if _mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by"):
             continue
         if _keeps(room, rooms, goals):
             continue
@@ -134,9 +135,9 @@ def done_candidates(rooms, goals, now, hours, done):
         row = goals.get(cid) or {}
         if not key or str(room.get("execution_status") or "") in FINAL or row.get("review_of"):
             continue
-        if row.get("merged") or row.get("parked") or row.get("superseded_by"):
+        if _mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by"):
             continue
-        if str((room.get("tags") or {}).get("merged") or "").strip().lower() in ("true", "1", "yes"):
+        if _mergetruth.tags_merged(room.get("tags")):
             continue
         if _keeps(room, rooms, goals):
             continue                                              # 2026-10-19: a room that is running is not "idle" because its record is old

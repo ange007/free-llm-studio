@@ -507,7 +507,7 @@ def _carried_rows(rows, project, names, task=None):
     handed-over record is not one), of `task` or of every task of `project`. `names`: `is_carried`'s."""
     return [row for row in rows
             if (task is None or str(row.get("task") or "") == task) and project in _projects_of(row) and row.get("branch") and is_carried(row, names)
-            and row.get("carried_ok") is True and not (row.get("merged") or row.get("parked") or row.get("superseded_by")
+            and row.get("carried_ok") is True and not (_mergetruth.is_merged(row) or row.get("parked") or row.get("superseded_by")
                                                        or row.get("review_of") or row.get("handed_over") or row.get("task_parked"))]
 
 
@@ -531,7 +531,7 @@ def merged_carries(rows):
     resolver) or a rebase never makes that head an ancestor of the base, so the record, not ancestry, says the test landed with it."""
     out = {}
     for row in rows:
-        if row.get("merged") and row.get("carried_merged_sha") and row.get("carried_merged_from"):
+        if _mergetruth.is_merged(row) and row.get("carried_merged_sha") and row.get("carried_merged_from"):
             for project in _projects_of(row):
                 out[(project, str(row["carried_merged_from"]), str(row["carried_merged_sha"]))] = (
                     str(row.get("merged_commit") or row.get("merged_head") or row["carried_merged_sha"]))

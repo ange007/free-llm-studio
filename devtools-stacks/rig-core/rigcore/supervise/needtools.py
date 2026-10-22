@@ -11,6 +11,7 @@ import time
 import rigcore.common.handover_hold as _hold
 import rigcore.common.handover_note as _note
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.prompts as _prompts
 import rigcore.gate.check as _check
 from rigcore import canvas as _canvas
@@ -61,7 +62,7 @@ def serve(key, cid, chat_id, thread, events):
     event_id, name, why = call
     table = _dispatch.worker_table()
     row = _records.recall_goal(cid) or {}
-    if (not table.get("need_tools") or not row.get("objective") or row.get("handed_over") or row.get("merged")
+    if (not table.get("need_tools") or not row.get("objective") or row.get("handed_over") or _mergetruth.is_merged(row)
             or row.get("tools_asked") == event_id):
         return False
     if not _hold.ready(row, time.time())[0]:

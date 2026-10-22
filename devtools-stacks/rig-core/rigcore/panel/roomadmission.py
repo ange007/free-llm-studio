@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 
 import rigcore.admission as _admission
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.settings as rig_settings
@@ -236,7 +237,7 @@ def admit_existing_room(cid, info, caller=None):
         return refusal
     tags = info.get("tags") or {}
     projects = [p for p in str(tags.get("projects") or tags.get("project") or "").split(",") if p]
-    merged = str(tags.get("merged") or "").strip().lower() in _legacy_panel.TRUE_TAGS
+    merged = _mergetruth.tags_merged(tags)
     return admit_room(projects, str(tags.get("task") or ""), replaces=cid, reviewer=bool(tags.get("reviewof")),
                       branch=str(tags.get("branch") or ""), merged=merged)
 

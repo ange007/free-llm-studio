@@ -19,6 +19,7 @@ from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.holds as _holds
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 from rigcore import notify as _notify
@@ -31,7 +32,7 @@ _SWEPT_AT = [0.0]
 def _own_work(row):
     """True for a room the sweep leaves alone: a reviewer or resolver, a merged room, or one the OWNER started (`owner_started`, written by
     `dispatch.start_conversation`). A room the rig made after the park - an heir, a continuation, a fix round - is paused like the rest."""
-    return bool(row.get("review_of") or row.get("merged") or row.get("owner_started"))
+    return bool(row.get("review_of") or _mergetruth.is_merged(row) or row.get("owner_started"))
 
 
 def hold_stamp(project, task, kind, parks=None):

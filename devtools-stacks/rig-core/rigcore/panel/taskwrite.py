@@ -11,6 +11,7 @@ import time
 
 from rigcore import outcome as _outcome
 import rigcore.common.filestore as _fs
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.text as _text
@@ -358,7 +359,7 @@ def close_task_on_verdict(cid, tags):
     source = task_file_of(have)
     if not source:
         return ""
-    merged = str(have.get("merged") or "").strip().lower() in _legacy_panel.TRUE_TAGS
+    merged = _mergetruth.tags_merged(have)
     # a stage-0 room is never merged on its own: it is closed when the last stage has carried its approved head into the base
     carried = (not merged) and str(have.get("carriedok") or "").strip().lower() in _legacy_panel.TRUE_TAGS
     if not merged and not carried:
@@ -433,7 +434,7 @@ def close_carried_stage0s_once():
         sha, task = _parked.carried_sha(row), str(row.get("task") or "")
         project = str(row.get("project") or (row.get("projects") or [""])[0] or "")
         if (not task or not project or not sha or row.get("carried_ok") is not True or not _parked.is_carried(row, {task})
-                or row.get("merged") or row.get("superseded_by") or row.get("review_of")):
+                or _mergetruth.is_merged(row) or row.get("superseded_by") or row.get("review_of")):
             continue
         tags = {"source": "panel-dispatch", "task": task, "project": project, "carriedok": "true", "reviewokhead": sha,
                 "mergewhy": str(row.get("merge_why") or ""), "reviewverdict": str(row.get("review_verdict") or ""),

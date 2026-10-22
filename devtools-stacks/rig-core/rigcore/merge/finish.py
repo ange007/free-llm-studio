@@ -305,7 +305,7 @@ def sibling_attempts(cid, row):
         other_branch = str(other.get("branch") or "")
         if not other_branch or other_branch == branch:
             continue                                                # this attempt's own branch, not a sibling
-        if other.get("merged") or other.get("superseded_by"):
+        if _mergetruth.is_merged(other) or other.get("superseded_by"):
             continue
         out.append((other_cid, other))
     return out

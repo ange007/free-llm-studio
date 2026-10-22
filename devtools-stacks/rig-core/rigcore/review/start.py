@@ -12,6 +12,7 @@ from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.mailbox as _mailbox
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 from rigcore import dispatch as _dispatch
 import rigcore.common.checkplan as _plan
@@ -547,7 +548,7 @@ def sweep_second_review(cid, row, now=None):
     review is `pending` (could not start) is asked again every `SECOND_RETRY_S`; one `asked` whose reader is gone (no reviewer alive or due, `REVIEW_RESTART_S`
     since it started) is asked again too; one with no state at all (the ask was never made - the landing died first) is asked now; one that was carded as `none`
     is judged once more by the rule in force (`rejudge_refusal`, each head once). Returns 1 when it asked or judged."""
-    if row.get("review_of") or row.get("merged") or not row.get("review_ok") or row.get("review_overruled") or row.get("review_strength") != _strength.WEAK:
+    if row.get("review_of") or _mergetruth.is_merged(row) or not row.get("review_ok") or row.get("review_overruled") or row.get("review_strength") != _strength.WEAK:
         return 0
     now = time.time() if now is None else now
     state = _strength.second_state(row)

@@ -15,6 +15,7 @@ The rule, one place:
 """
 import rigcore.actions.result as _result
 import rigcore.common.config as _config
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 from rigcore import canvas as _canvas
 from rigcore import common as _common
@@ -57,7 +58,7 @@ def tell_rooms(project, line):
     text = ROOM_TEXT % {"project": project, "line": line}
     for row in _parked.load_rows(_config.SNAP_DIR):
         projects = _parked._projects_of(row)
-        if project not in projects or row.get("merged") or row.get("parked") or row.get("review_of") or not row.get("branch"):
+        if project not in projects or _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of") or not row.get("branch"):
             continue
         cid = row.get("_cid")
         try:

@@ -19,6 +19,7 @@ import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.mailbox as _mailbox
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
 import rigcore.common.settings as _settings
 import rigcore.common.state as _state
@@ -75,7 +76,7 @@ def retire_gone_record(cid, error):
     # a-gone-room-keeps-its-record-until-asked: a deleted room whose branch carries work is being led
     # through its ending by goal-watch (`ending_open`); the record is that ending's only memory and
     # the merge card's only way back to the branch. Kept until the owner has been asked, or merged.
-    if row.get("ending_open") and not row.get("merge_asked") and not row.get("merged"):
+    if row.get("ending_open") and not row.get("merge_asked") and not _mergetruth.is_merged(row):
         return False
     now = time.time()
     if "404" not in str(error):
@@ -845,7 +846,7 @@ def open_attempt_of_each_task(snap_dir=None, wanted=None):
         task = str(row.get("task") or "")
         if not task or (wanted is not None and task not in wanted):
             continue
-        if row.get("merged") or row.get("parked") or row.get("review_of") or row.get("superseded_by"):
+        if _mergetruth.is_merged(row) or row.get("parked") or row.get("review_of") or row.get("superseded_by"):
             continue
         created = row.get("created")
         if created:
@@ -974,7 +975,7 @@ def park_siblings(cid, is_live=None, snap_dir=None, same_task=True, keeps=None):
     task = str(mine.get("task") or "")
     marked = []
     for other, row in list(iter_goals(root)):
-        if other == cid or row.get("merged") or row.get(_places.OPERATOR_STOP):
+        if other == cid or _mergetruth.is_merged(row) or row.get(_places.OPERATOR_STOP):
             continue
         reviews_mine = str(row.get("review_of") or "") == str(cid)
         sibling = same_task and bool(task) and str(row.get("task") or "") == task and not row.get("review_of")
