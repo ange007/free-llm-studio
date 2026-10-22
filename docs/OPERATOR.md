@@ -1148,6 +1148,23 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   nothing; the watch is dropped after 90 min (`BREAKER_SETTLE_MAX_S`) with a log line `breaker: ... no verdict`. Read a project's state in
   `automerge-breaker.json` and `docker logs oh-telegram | grep breaker:`. A merge made by hand is never watched.
 
+### A missing branch is not a merged one; a merge answers codes, not words (F1 step 1, F10 step 1, 2026-10-22)
+- Rule: "merged" has one owner, `rigcore.common.mergetruth`. `git_finish_branch` answers `(project, code, detail)` with a code from
+  `rigcore.common.mergecode` (`merged`, `already`, `missing`, `no_green`, `no_task`, `no_state`, `dirty`, `overlap`, `conflict`,
+  `not_merged`, `patch_failed`); a branch the canvas view does not show is `already` only when git proves the work is in the base (the
+  branch or a measured head is, or the merge commit the rig's own merge recorded is: `git.room_merged_proof`), else `missing`: the record
+  and its branch field are kept, no sibling attempt is superseded, and the owner is told which branch to check. The merge gate's refusal
+  carries its code too (`mergecode.GateWhy`, published as `merge_code` beside `merge_why`): `needs_review` starts a reviewer from the
+  merge buttons, `red` and `no_run` are what the panel's bucket reads. Words (`merge.result.<code>`, the gate sentences) are for display
+  only: no code reads a sentence in either language, and a new reader of "merged" asks `mergetruth.is_merged` / `tags_merged`.
+- Why: `finish.py` took "no such branch in the canvas view" for "merged" - a force-delete or a wrong root spelling stamped the record
+  merged for good and parked the task's other attempts. The merge buttons looked for "рев'ю" in the gate's sentence (an English rig
+  never matched, a weak approval's text did), and the panel for "червоний" while the stage check says "червона".
+- Apply: a `missing` answer is a person's question, never a retry loop; find why the branch is gone (`git reflog`, the room's
+  record). Not yet moved (audit F1 steps 2-5, F10 steps 2-4): the `branch -D` sites without a merged check, `review-server:400`,
+  `taskdone BRANCH:merged`, `breaker._landed`, `policy.REMEASURABLE_REFUSALS`, `panel/ending.RED`, `common/refusal.REFUSAL_TABLE`,
+  `throughput._TP_MERGE_TEXT_RE`, the dispatcher's `blocked_code`.
+
 ### Read the branch, never the status
 - Rule: a room's `finished` status, or a `branch` tag, does not prove work happened.
 - Why: specified tasks once produced zero commits across repeated runs while reporting `finished` mid-thought
