@@ -1110,6 +1110,12 @@ try:
 except Exception as _rigcore_proposed_error:                       # noqa: BLE001
     _rigcore_proposed = None
     RIGCORE_PROPOSED_WHY = str(_rigcore_proposed_error)[:200]
+# The improvement tasks of merged tasks (rigcore.panel.improvefile): what the reviewers noticed that did not block, filed as ONE proposed task per merged task. Its own guard too.
+try:
+    import rigcore.panel.improvefile as _rigcore_improvefile
+except Exception as _rigcore_improvefile_error:                    # noqa: BLE001
+    _rigcore_improvefile = None
+    RIGCORE_IMPROVEFILE_WHY = str(_rigcore_improvefile_error)[:200]
 # A room that is working now: the panel's "busy" (rigcore.panel.states) is the only place that says which statuses those are.
 try:
     from rigcore.panel.states import BUSY_STATUSES as ROOM_BUSY
@@ -3049,5 +3055,9 @@ if __name__ == "__main__":
     # a-room-that-runs-out-of-steps-can-be-given-more
     threading.Thread(target=outofsteps_watch_loop, daemon=True, name="outofsteps-watch").start()
     threading.Thread(target=carried_close_loop, daemon=True, name="carried-close").start()
+    if _rigcore_improvefile is not None:       # a merged task's reviewers' non-blocking notes become its improvement task in proposed/
+        threading.Thread(target=_rigcore_improvefile.improvements_loop, daemon=True, name="improvements").start()
+    else:
+        print("improvement tasks are not filed: %s" % RIGCORE_IMPROVEFILE_WHY, flush=True)
     _nudge.serve_nudges_here()                  # this process owns the dispatcher unit: its own events schedule a pass directly
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

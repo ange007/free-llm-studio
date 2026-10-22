@@ -104,13 +104,13 @@ def fresh_improvements(items, known):
 
 
 def combine_improvement_items(own, fresh):
-    """The list of a task's own improvement file followed by what is `fresh`: one line per `finding_hash`, the newest wording replacing an older one."""
-    by_hash = {}
-    for item in list(own or []) + list(fresh or []):
-        digest = item.get("hash") or _findings.finding_hash(item)
-        by_hash.pop(digest, None)
-        by_hash[digest] = dict(item, hash=digest)
-    return list(by_hash.values())[-MAX_PENDING:]
+    """The list of a task's own improvement file followed by what is `fresh`: an item the file already has (the same `finding_hash`, or the same place with
+    the same words, as `arbiter.is_dismissed` reads it) is replaced by the newer wording and goes last, so one improvement is one line however often it is seen."""
+    out = [dict(item, hash=item.get("hash") or _findings.finding_hash(item)) for item in (own or [])]
+    for item in (fresh or []):
+        out = [old for old in out if not _arbiter.is_dismissed(item, [old])]
+        out.append(dict(item, hash=_findings.finding_hash(item)))
+    return out[-MAX_PENDING:]
 
 
 def render_improvement_task(project, parent, items, date):
