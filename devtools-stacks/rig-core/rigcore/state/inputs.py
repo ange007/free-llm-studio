@@ -443,7 +443,7 @@ def _project_entry(env, cache, project, burn, now, want):
         row["carried_by"] = carriers.get(row["id"], [])
     entry["stop"] = _project_stop(env, project, now)
     try:
-        entry["git"] = _project_git(env, cache, project, want | ids)
+        entry["git"] = _project_git(env, cache, project, want | ids | {r["parent_task"] for r in entry["tasks"]})
     except Exception as error:                                   # noqa: BLE001 - this project's facts are unknown, the others' are not
         entry["git"] = {"readable": False, "name": "", "error": True, "why": "%s: %s" % (type(error).__name__, str(error)[:120])}
     return entry

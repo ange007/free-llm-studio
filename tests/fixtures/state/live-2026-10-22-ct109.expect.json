@@ -1,0 +1,430 @@
+{
+ "counts": {
+  "count": 1,
+  "gaveup": 0,
+  "open": {
+   "needs": 1,
+   "paused": 74,
+   "waiting": 8
+  }
+ },
+ "note": "recorded 2026-10-22 from CT 109 by the step-2 build; a shape check, not a verdict on any task",
+ "tasks": {
+  "components/pie-js/pie-js-30-a-mixed-selection-has-a-style-panel": [
+   "waiting",
+   "rig",
+   ""
+  ],
+  "components/pie-js/pie-js-30-a-mixed-selection-has-a-style-panel-s3-shared-tool-fields": [
+   "waiting",
+   "rig",
+   "7d6fae9d"
+  ],
+  "components/pie-js/pie-js-30-a-mixed-selection-has-a-style-panel-s4-tool-fields-in-the-panel": [
+   "waiting",
+   "rig",
+   ""
+  ],
+  "components/pie-js/pie-js-30-a-mixed-selection-has-a-style-panel-s5-a-tool-field-change-sets-every-object": [
+   "waiting",
+   "rig",
+   ""
+  ],
+  "components/pie-js/pie-js-40-a-shape-is-picked-by-its-box-not-its-ink": [
+   "waiting",
+   "rig",
+   ""
+  ],
+  "components/pie-js/pie-js-40-a-shape-is-picked-by-its-box-not-its-ink-s1-segment-and-ellipse-hit-test": [
+   "waiting",
+   "rig",
+   "ec460b37"
+  ],
+  "components/pie-js/pie-js-40-a-shape-is-picked-by-its-box-not-its-ink-s2-rounded-rect-and-ink-hit-suite": [
+   "waiting",
+   "rig",
+   ""
+  ],
+  "free-llm/BACKLOG": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-apphost-2026-09-22-the-foundation-suite-borrows-kontrl-from-a-path-only-the-canvas-has": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-apphost-2026-09-28-a-merge-leaves-the-demo-stale-and-nobody-knows": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-apphost-2026-10-11-an-application-tree-that-changes-package-lock-cannot-run-its-node-verbs": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-bridge-2026-09-27-a-handed-over-room-cannot-mint-its-own-gateway-key": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-bridge-2026-09-30-a-room-paused-with-no-recorded-reason-stays-paused": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-bridge-2026-10-03-the-reviewer-is-the-authors-model": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-bridge-2026-10-13-a-room-task-file-flips-and-moves-the-head-every-pass": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-canvas-2026-09-22-a-room-cannot-see-how-much-budget-it-has-left": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-canvas-2026-09-29-a-room-reads-whole-large-files-into-a-small-models-context": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-canvas-2026-09-29-a-room-resends-sixteen-million-tokens-per-fix-round": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-canvas-2026-10-04-the-weakest-model-decides-what-the-room-remembers": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-canvas-2026-10-06-a-conversation-the-canvas-cannot-load-cannot-be-deleted": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-canvas-2026-10-06-tools-on-demand-a-room-asks-for-a-tool-set-and-rare-tools-sit-behind-one-proxy": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-canvas-2026-10-07-one-short-window-lane-blinds-every-room": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-core-2026-10-13-one-goal-watch-pass-takes-thirty-minutes": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-dispatch-2026-10-13-a-stage-0-check-tests-something-the-task-is-not-about": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-dispatch-2026-10-13-split-before-the-first-dispatch-by-default": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-09-15-a-deploy-that-installs-the-same-file-reports-success": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-09-21-a-project-preflight-that-also-proves-the-test-server-comes-up": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-09-21-the-only-tool-that-can-start-vm-105-runs-on-vm-105": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-09-22-the-canvas-can-start-bound-to-an-empty-directory": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-09-27-rooms-run-their-tests-on-a-soft-nfs-mount-that-stalls": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-09-27-the-guest-disk-pool-is-thin-provisioned-past-its-own-free-space": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-09-30-backups-failed-for-two-days-and-nobody-saw": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-10-03-a-failed-unit-on-devtools-tells-nobody": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-10-03-backups-share-the-thin-pool-with-every-guest": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-10-04-a-front-on-the-gateway-port-for-handover-and-later-mirroring": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-10-04-the-shared-checkout-watch-blames-a-room-that-never-wrote": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-10-11-vm-105-reset-itself-and-left-no-trace": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-host-2026-10-13-156-carried-files-differ-from-the-installed-line": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-merge-2026-10-13-a-merge-that-adds-a-dependency-leaves-the-canonical-vendor-stale": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-04-more-free-capacity": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-09-21-a-capability-deny-looks-perfect-to-every-counter-we-have": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-09-22-a-prisma-engine-grew-to-six-gigabytes-in-ten-minutes-and-nobody-knows-why": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-09-22-the-spend-log-has-four-answers-for-who-served-this-call": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-09-23-only-two-providers-can-lead-an-agent-lane": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-09-23-the-watchdog-restarts-ollama-under-a-long-request": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-09-29-the-rig-does-not-rate-models-by-what-their-rooms-achieve": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-09-30-more-capacity-from-the-providers-we-already-have": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-03-a-room-talks-to-three-models": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-03-five-policy-writers-share-no-lock": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-03-gateway-chains-overrun-and-strong-repeats-the-room-model": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-03-lanes-serve-their-weakest-model": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-04-a-lane-is-a-role-and-a-variant-is-a-model": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-04-provider-map-s05-serving-headers-in-one-place": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-05-a-model-with-no-rating-is-measured-on-our-own-stages": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-06-models-get-roles-by-capability-class-and-sub-agents-a-runner-lane": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-07-models-are-allocated-by-measured-need-and-supply": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-11-model-plan-rewrites-the-lane-membership-about-once-an-hour": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-12-a-plan-preview-writes-and-probes": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-13-a-slow-head-and-its-timeout-retry-eat-the-whole-chain": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-model-2026-10-13-rate-author-routes-by-first-round-review-verdicts": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-panel-2026-09-23-a-panel-room-can-start-without-its-branch-tag-and-then-never-reaches-its-ending": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-panel-2026-10-04-settings-s05-the-daily-money-limit-is-enforced-or-gone": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-panel-2026-10-04-settings-s11-a-secret-is-never-accepted-in-clear": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-panel-2026-10-07-a-room-shows-which-model-answered-each-step": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-prompts-2026-10-14-the-room-brief-asks-stage-0-for-a-green-check": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-review-2026-10-13-author-model-label-is-wrong-in-20-of-27-rounds": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-room-2026-10-13-a-room-system-prompt-without-the-sections-no-room-uses": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-room-2026-10-13-shrink-the-fixed-prompt-prefix": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-room-2026-10-13-the-repo-context-block-is-a-fifth-of-every-prompt": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/rig-setup-2026-10-05-scripts-still-hard-code-one-rigs-guest-ids-and-addresses": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "free-llm/room-delegation-01-a-room-may-hand-work-to-a-subagent": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "kontrl/kontrl-acl-16-attachments-403-avatars": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "kontrl/kontrl-api-40-push-notifications-have-no-endpoint": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "kontrl/kontrl-api-41-canonical-tag-string-formats": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "kontrl/kontrl-api-42-host-discovery-for-the-mobile-client": [
+   "needs",
+   "owner",
+   "6c984b42"
+  ],
+  "kontrl/kontrl-auth-43-login-revokes-other-sessions": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "kontrl/kontrl-e2e-61-six-feature-specs-red": [
+   "waiting",
+   "rig",
+   "c0c54265"
+  ],
+  "kontrl/kontrl-e2e-61-six-feature-specs-red-s3-fix-map-picker-spec": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "kontrl/kontrl-e2e-61-six-feature-specs-red-s4-fix-checklist-authoring-spec": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "libs/@foundation/foundation-ui-20-panel-regressions-after-bootstrap5": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "libs/@foundation/foundation-ui-21-toast-never-shows": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "libs/@foundation/foundation-ui-22-header-overlaps-and-menu-links": [
+   "paused",
+   "nobody",
+   ""
+  ],
+  "vicus/vicus-ui-59-auth-panel-menu-dark-theme": [
+   "paused",
+   "nobody",
+   ""
+  ]
+ },
+ "violations": []
+}
