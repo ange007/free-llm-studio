@@ -131,6 +131,8 @@ addDict({
     // own per-project count is canvas rooms held - the review list and /tasks count something else
     // with the same bare number.
     roomsCountUnit: "кімнат",
+    // the census sentence the server also sends in English (`census`): this page says it in its own language, from the numbers
+    roomsCensus: "канва тримає розмов: {n}{lanes}", roomsCensusNone: "канва тримає 0 розмов: нічого не запущено, або всі кімнати видалено",
     tasks: "Задачі", tasksSub: "відкриті файли docs/TASKS, закриті — done/",
     tasksOpenTree: "усе дерево задач і як вони пов'язані &rarr; /projects",
     queues: "Черги моделей", limits: "Ліміти", limitsSub: "платні смуги й наші власні межі",
@@ -321,6 +323,7 @@ addDict({
     cards: "Totals", history: "A day", historySub: "calls and failures by hour",
     rooms: "Rooms", roomsSub: "what the canvas holds right now",
     roomsCountUnit: "rooms",
+    roomsCensus: "the canvas holds {n} conversation(s){lanes}", roomsCensusNone: "the canvas holds 0 conversations: nothing has been dispatched, or every room has been deleted",
     tasks: "Tasks", tasksSub: "open files in docs/TASKS, closed in done/",
     tasksOpenTree: "the full task tree, and how they relate &rarr; /projects",
     queues: "Model queues", limits: "Limits", limitsSub: "paid lanes and our own ceilings",
@@ -863,7 +866,7 @@ async function drawThroughput(){
         const open = groupOpen("dash-throughput", g);
         return "<details class=grp data-page=dash-throughput data-proj='" + esc(g.project) + "'" +
           (open ? " open" : "") + ">" +
-          "<summary style='padding:var(--s-2) 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
+          "<summary>" + esc(g.project) +
           "</summary>" + projTable + "</details>";
       }).join("");
   }
@@ -942,7 +945,7 @@ function drawHistory(usageData){
   const calls = points.map(p => p.calls);
   const failed = points.map(p => p.failed);
   const tokens = points.map(p => Math.round((p.tok_in || 0) / 1e6 * 10) / 10);
-  box.innerHTML = '<div id=chart class=chart></div>';
+  box.innerHTML = '<div id=chart class="chart scrollx"></div>';
   const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const axis = token('--dim'), grid = token('--line');
   const width = Math.max(320, box.clientWidth - 12);
@@ -1015,6 +1018,12 @@ function originPill(r){
   const cls = r.origin === "unknown" ? "pill err" : "pill";
   return " <span class='" + cls + "' title='" + esc(r.origin_why || "") + "'>" + esc(word) + "</span>";
 }
+
+// "the canvas holds 87 conversation(s): 87 work": the server's `census` is an English sentence for API callers; the page says it from the same
+// numbers (`rows`, `lanes`) in its own language, with the lane's own name.
+const laneWord = name => t("lane_" + name) === "lane_" + name ? name : t("lane_" + name).toLowerCase();
+const roomsCensus = data => t("roomsCensus", {n: data.rows.length,
+  lanes: Object.keys(data.lanes || {}).length ? ": " + Object.keys(data.lanes).sort().map(k => data.lanes[k] + " " + laneWord(k)).join(", ") : ""});
 
 async function drawRooms(){
   const data = await get("/api/dash/rooms");
@@ -1128,8 +1137,8 @@ async function drawRooms(){
   // review list and the tasks page use - evidence 04 measured two rooms of one task (pie-js-15,
   // 902c23b8 and 0c6429f5) as unrelated rows in a flat 13-row table.
   const section = (name, rows, open) => rows.length
-    ? "<details" + (open ? " open" : "") + " style='margin:var(--s-3) 0'>" +
-      "<summary style='cursor:pointer;padding:var(--s-1) 0;font-weight:600'>" + esc(t("lane_" + name)) +
+    ? "<details class=sect" + (open ? " open" : "") + ">" +
+      "<summary>" + esc(t("lane_" + name)) +
       " <span class=sub>" + rows.length + " \u00b7 " + esc(t("laneWhy_" + name)) + "</span>" +
       // A fold states its own broken count, so nothing that failed can be concealed by being folded.
       (rows.filter(r => BROKEN.indexOf(r.verdict) >= 0).length
@@ -1150,7 +1159,7 @@ async function drawRooms(){
         const summary = reasonSummary(g.items.map(e => e.item));
         return "<details class=grp data-page=dash-rooms data-proj='" + esc(g.project) + "'" +
           (open ? " open" : "") + ">" +
-          "<summary style='padding:var(--s-2) 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
+          "<summary>" + esc(g.project) +
           " <span class=sub>" + cells.length + " " + esc(t("roomsCountUnit")) +
           (summary ? " · " + summary : "") + "</span></summary>" +
           table(ROOM_HEAD, cells, {name: "rooms-" + name + "-" + g.project, keys: [2, 1]}) +
@@ -1158,13 +1167,13 @@ async function drawRooms(){
       }).join("") + "</details>"
     : "";
   const roomTable = data.rows.length
-    ? "<div class=sub style='margin-bottom:var(--s-2)'>" + esc(data.census || "") + "</div>" +
+    ? "<div class=sub style='margin-bottom:var(--s-2)'>" + esc(roomsCensus(data)) + "</div>" +
       section("work", of("work").concat(of("loose")), true) +
       section("machinery", of("machinery"), false) +
       section("debris", of("debris"), false)
     // An empty list says which kind of empty it is. It used to say "no rooms" whether the canvas held
     // nothing or could not be read, and those want different actions.
-    : emptyNote("nothing", data.census || t("noRooms"));
+    : emptyNote("nothing", t("roomsCensusNone"));
 
   // Cost per task: the same tag can carry several rooms, and the sum is what the task actually cost.
   // It is money now as well as tokens. It was called "Cost per task" while summing only tokens, which
@@ -1203,7 +1212,7 @@ async function drawRooms(){
       const open = groupOpen("dash-cost", g);
       return "<details class=grp data-page=dash-cost data-proj='" + esc(g.project) + "'" +
         (open ? " open" : "") + ">" +
-        "<summary style='padding:var(--s-2) 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
+        "<summary>" + esc(g.project) +
         " <span class=sub>" + sorted.length + "</span></summary>" +
         table([t("colTask"), t("colRooms"), t("colSteps"), t("colPrompt"), t("colSpend"),
                t("colFailures"), t("colStarted"), t("colFor")],

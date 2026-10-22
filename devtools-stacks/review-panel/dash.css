@@ -8,15 +8,16 @@
 :root{--w:var(--w-wide)}
 /* Empty only when a whole tab came back with nothing, so it may take the room it needs to say why. */
 #tabempty:not(:empty){margin:var(--s-3) 0 var(--s-4)}
-.cards{display:flex;gap:var(--s-3);flex-wrap:wrap}
+/* The totals: as many columns as fit (two on a phone), each at least 150px, so a row never runs off the edge and the last card is never cut. */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s-3)}
+.cards>.sk{grid-column:1/-1;max-width:100%}
 .card{box-shadow:var(--shadow-1);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);padding:var(--s-3) var(--s-4);
-  min-width:118px}
-.card b{display:block;font-size:var(--fs-xl);font-weight:600}
-.card span{color:var(--dim);font-size:var(--fs-xs)}
+  min-width:0}
+.card b{display:block;font-size:var(--fs-xl);font-weight:600;overflow-wrap:anywhere}
+.card span{display:block;margin-top:var(--s-1);color:var(--dim);font-size:var(--fs-xs)}
 /* uPlot is served from this host, so the chart works with no way out of the network. Its legend is four
-   series wide, which is what pushed the document past a 390px viewport. */
-.chart{box-shadow:var(--shadow-1);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);padding:var(--s-2);
-  overflow-x:auto}
+   series wide, which is what pushed the document past a 390px viewport. It scrolls sideways (`.scrollx`: an edge shadow says so). */
+.chart{box-shadow:var(--shadow-1);border:1px solid var(--line);border-radius:var(--r-md);padding:var(--s-2)}
 .u-legend{font-size:var(--fs-xs);color:var(--dim)}
 .u-legend .u-marker{width:9px;height:9px}
 .u-tooltip{font-size:var(--fs-xs)}
@@ -58,16 +59,24 @@
 .noticesMarkBtn{flex:0 0 auto;background:none;border:1px solid var(--border-ctl);border-radius:var(--r-md);
   color:var(--dim);min-height:28px;padding:0 var(--s-3);cursor:pointer;font-size:var(--fs-xs)}
 .noticesMarkBtn:hover{color:var(--ink)}
-.grp{margin:2px 0}
-.grp>summary{cursor:pointer;list-style:none;user-select:none}
-.grp>summary::-webkit-details-marker{display:none}
-.grp>summary::before{content:"\25B8";display:inline-block;width:12px;transition:transform .12s}
-.grp[open]>summary::before{transform:rotate(90deg)}
+/* A group of a list (a project's rooms, a lane's rooms): a heading with a rule under it, the way the page's own h2 is one. It was bare text
+   (the arrow, the name and a count in the page's smallest size) with nothing to say it heads the table under it. `.sect` is the lane above
+   the projects, one size up. */
+details:is(.grp,.sect){margin:var(--s-4) 0 var(--s-2)}
+details.grp{margin-top:var(--s-3)}
+details:is(.grp,.sect)>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);min-height:var(--ctl-h);padding:var(--s-1) 0;
+  border-bottom:1px solid var(--line);font-size:var(--fs-sm);font-weight:600;color:var(--ink);cursor:pointer;list-style:none;user-select:none}
+details.sect>summary{font-size:var(--fs-md)}
+details:is(.grp,.sect)>summary .sub{font-size:var(--fs-xs);font-weight:400}
+details:is(.grp,.sect)[open]>summary{margin-bottom:var(--s-2)}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp>summary::before{content:"\25B8";display:inline-block;width:1em;flex:none;color:var(--accent);transition:transform .12s}
+details.grp[open]>summary::before{transform:rotate(90deg)}
 @media (pointer:coarse),(max-width:720px){
   .noticesMarkBtn,.notice button,.nrow button,.nrow select{min-height:44px}
 }
 @media (max-width:640px){
   .modal{padding:var(--s-3) var(--s-2)}
-  .card{flex:1 1 42%;min-width:0;padding:var(--s-2) var(--s-3)}
+  .card{padding:var(--s-2) var(--s-3)}
   .card b{font-size:var(--fs-lg)}
 }
