@@ -935,7 +935,8 @@ function table(head, rows, opts){
     return String(cell).replace(/^<td/, "<td" + extra);
   }).join("");
   return "<table class=rt" + (spec.name ? " data-name=\"" + esc(spec.name) + "\"" : "") + ">" +
-    "<thead><tr>" + head.map(cell => "<th>" + cell + "</th>").join("") + "</tr></thead>" +
+    // a column of numbers has a heading over the digits, not over the empty left side of the cell
+    "<thead><tr>" + head.map((cell, index) => "<th" + (rows.some(row => /^<td[^>]*\bclass=["']?[^"'>]*\bnum\b/.test(String(row[index]))) ? " class=num" : "") + ">" + cell + "</th>").join("") + "</tr></thead>" +
     "<tbody>" + rows.map(row => "<tr>" + cells(row) + "</tr>").join("") + "</tbody></table>";
 }
 

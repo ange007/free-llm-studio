@@ -133,7 +133,7 @@ def test_the_table_is_collapsed_lazy_one_row_per_model_and_fits_every_screen(bro
     context, page, errors, fetched = _page(browser, base_url, size, scheme)
 
     # a section of its own below the cards with its own h2, no fold; the old per-card fold is gone
-    assert page.evaluate("document.getElementById('allm-h').tagName") == "H2" and page.evaluate("document.getElementById('h-title').tagName") == "H2"
+    assert page.evaluate("document.getElementById('allm-h').tagName") == "H2" and page.evaluate("document.getElementById('h-title').tagName") == "H1"
     assert page.evaluate("document.getElementById('allm').tagName") == "SECTION" and page.locator("details#allm, #allm details.mfold").count() == 0
     assert page.evaluate("""() => document.getElementById('allm').getBoundingClientRect().top >=
                             document.getElementById('providers').getBoundingClientRect().bottom - 1""")

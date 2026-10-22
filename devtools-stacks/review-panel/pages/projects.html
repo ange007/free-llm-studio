@@ -13,7 +13,7 @@
 <style>
 /* Only this page's layout. The state chip, the pills, the buttons, the folds and the phone bar are panel.css and panel.js's; the
    words of a task's reason are cards.js's. One row component: a table row on a desk, a stacked row on a phone. */
-.phead,.proj>summary{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(0,2.3fr) minmax(0,1.2fr) minmax(0,1.1fr) minmax(0,1.4fr) 18px;gap:var(--s-1) var(--s-4);align-items:center}
+.phead,.proj>summary{display:grid;grid-template-columns:minmax(200px,1.2fr) minmax(0,2.3fr) minmax(0,1.2fr) minmax(0,1.1fr) minmax(0,1.4fr) 18px;gap:var(--s-1) var(--s-4);align-items:center}
 .phead{padding:var(--s-3) var(--s-3) var(--s-1);font-size:var(--fs-xs);color:var(--dim);font-weight:600}
 .proj{box-shadow:var(--shadow-1);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);margin:0 0 var(--s-2)}
 .proj>summary{list-style:none;cursor:pointer;padding:var(--s-2) var(--s-3);min-height:46px}
@@ -28,7 +28,7 @@
 @media (pointer:coarse),(max-width:720px){.pprop{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--s-3)}}
 .cell{min-width:0;overflow-wrap:anywhere;font-size:var(--fs-sm)}
 .cell .lbl{display:none;color:var(--dim)}
-.cell code{font-size:var(--fs-xs)}
+.cell code{font-size:var(--fs-xs);display:inline-block;max-width:100%;vertical-align:bottom;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* a slug is one line; its title says the rest */
 .pset{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-4);align-items:center;padding:var(--s-2) var(--s-3);border-bottom:1px solid var(--line)}
 .pset label{display:flex;align-items:center;gap:var(--s-2);font-size:var(--fs-sm);color:var(--dim)}
 .pset input[type=number]{width:70px;background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-1) var(--s-2)}
@@ -42,8 +42,8 @@
 .th{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-2);align-items:center}
 .tid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-sm);font-weight:600;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
 .tid:hover{text-decoration:underline}
-.trs{font-size:var(--fs-sm);margin-top:2px;overflow-wrap:anywhere}
-.tab{font-size:var(--fs-sm);color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
+.trs{font-size:var(--fs-sm);margin-top:2px;overflow-wrap:anywhere;max-width:var(--measure)}
+.tab{font-size:var(--fs-sm);color:var(--dim);margin-top:2px;overflow-wrap:anywhere;max-width:var(--measure)}
 .ta{font-size:var(--fs-xs);color:var(--dim);white-space:nowrap}
 .proj .fold{border:0;border-top:1px solid var(--line);border-radius:0 0 var(--r-md) var(--r-md);padding:0}
 .proj .fold>summary{padding:0 var(--s-3)}
@@ -139,10 +139,10 @@ const linkOf = (p, id, room) => Cards.href({project: p.project, task: id, room: 
 // ---------------------------------------------------------------- one project: its row, then what is under it
 function summaryHtml(p, order){
   const chips = order.filter(s => p.open[s]).map(s => stateChip(s, "", t("st_" + s) + " " + p.open[s])).join("");
-  const run = p.running.length ? "<code>" + esc(p.running[0]) + "</code>" + (p.running.length > 1 ? " " + esc(t("pj_more", {n: p.running.length - 1})) : "") : "";
-  const merge = p.last_merge ? esc(fmtDate(p.last_merge.at)) + " · <code>" + esc(p.last_merge.id) + "</code>" : "";
+  const run = p.running.length ? "<code title='" + esc(p.running[0]) + "'>" + esc(p.running[0]) + "</code>" + (p.running.length > 1 ? " " + esc(t("pj_more", {n: p.running.length - 1})) : "") : "";
+  const merge = p.last_merge ? esc(fmtDate(p.last_merge.at)) + " · <code title='" + esc(p.last_merge.id) + "'>" + esc(p.last_merge.id) + "</code>" : "";
   const o = p.oldest;
-  const wait = o ? esc(ago(o.minutes)) + " · " + esc(t("i_k_" + o.kind)) + " · <code>" + esc(o.task || o.room.slice(0, 8)) + "</code>" : "";
+  const wait = o ? esc(ago(o.minutes)) + " · " + esc(t("i_k_" + o.kind)) + " · <code title='" + esc(o.task || o.room.slice(0, 8)) + "'>" + esc(o.task || o.room.slice(0, 8)) + "</code>" : "";
   const drafts = PJ.proposed[p.project] || 0;       // the proposals page, filtered to this project: a link, not a second list
   return "<summary><div class=pname>" + esc(p.project || t("pj_noproject")).replace(/\//g, "/<wbr>") + "<small>" + esc(t("pj_open", {n: p.total})) + "</small></div>" +
     "<div class=pstates>" + (p.held ? "<span class='pill wait'>" + esc(p.held.text) + (p.held.pause_rooms ? " · " + esc(t("pj_held_pause")) : "") + "</span>" : "") + (chips ||"<span class=sub>" + esc(t("pj_noopen")) + "</span>") +

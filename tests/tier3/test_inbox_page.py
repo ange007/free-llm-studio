@@ -221,12 +221,14 @@ def test_an_answer_reads_sent_with_undo_the_badge_drops_the_option_shows_pressed
     assert all(others.nth(i).is_disabled() for i in range(others.count())), "no second answer while one is held"
     colours = page.evaluate("""() => {
         const b = document.querySelector('.kind-ask .opts .btn[aria-pressed=true]');
-        const probe = document.createElement('i'); probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--st-needs'); document.body.appendChild(probe);
-        const amber = getComputedStyle(probe).color; probe.remove();
-        return {bg: getComputedStyle(b).backgroundColor, amber, ink: getComputedStyle(document.body).color};
+        const colourOf = name => { const probe = document.createElement('i'); probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name);
+          document.body.appendChild(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; };
+        const s = getComputedStyle(b);
+        return {bg: s.backgroundColor, border: s.borderTopColor, amber: colourOf('--st-needs'), sel: colourOf('--sel'), accent: colourOf('--accent')};
     }""")
     assert colours["bg"] != colours["amber"], "the pressed option is not left amber"
-    assert colours["bg"] == colours["ink"], "it reads as pressed: the ink colour"
+    # 2026-10-22 (review row 11): the panel has ONE "selected" look, the picked row's tint with an accent edge; it was a solid ink button
+    assert colours["bg"] == colours["sel"] and colours["border"] == colours["accent"], "it reads as pressed: the panel's selected state"
     card.locator(".sentline").scroll_into_view_if_needed()
     _shot(page, "inbox_p390_dark_answer_held")
     assert posts == [], "nothing is sent while the undo window is open"

@@ -667,11 +667,10 @@ function noticeLink(r){
 }
 
 function noticeRow(r){
-  return "<div class='item " + noticeSev(r) + "' style='display:block;margin:0 0 6px;" +
-    (r.unread ? "border-left:3px solid var(--bad,#c33);padding-left:8px" : "opacity:.85") + "'>" +
+  return "<div class='notice " + noticeSev(r) + (r.unread ? " unread" : "") + "'>" +
     noticeHead(r) + noticeLink(r) + " · <span class=sub>" + esc(noticeTg(r)) + "</span>" +
     (r.unread ? " <button type=button data-nread='" + esc(r.key) + "'>" + esc(t("noticesMarkOne")) + "</button>" : "") +
-    "<div style='white-space:pre-wrap;word-break:break-word;margin-top:var(--s-1)'>" + esc(r.text) + "</div></div>";
+    "<div class=ntext role=button tabindex=0 aria-expanded=false>" + esc(r.text) + "</div></div>";
 }
 
 function noticeQuery(offset, limit){
@@ -708,7 +707,7 @@ async function drawNotices(more){
   // just proved it can fire by accident with real, irreversible consequences.
   const line = "<div class=noticesHead>" +
     "<div class=sub id=noticesToggle role=button tabindex=0 aria-expanded=" + open +
-      " style='cursor:pointer'>" + (open ? "▾ " : "▸ ") +
+      ">" + (open ? "▾ " : "▸ ") +
       (s.unread ? "<b>" + esc(t("noticesUnread", {n: s.unread})) + "</b>" : esc(t("noticesAllRead"))) +
       (s.highest ? " · " + esc(t("noticesHighest")) + " <b>" + esc(s.highest) + "</b>" : "") +
       (s.newest_iso ? " · " + esc(t("noticesNewest")) + " " + esc(ago(s.newest_iso)) : "") +
@@ -718,11 +717,11 @@ async function drawNotices(more){
   let body = "";
   if(!open){
     // Folded: an unread critical notice still shows its one line.
-    body = (s.critical_unread || []).map(r => "<div class='item bad' style='display:block;margin:0 0 var(--s-1)'>" +
+    body = (s.critical_unread || []).map(r => "<div class='notice bad unread'>" +
       noticeHead(r) + " · " + esc(String(r.text || "").split("\n")[0].slice(0, 160)) + "</div>").join("");
   } else {
     const f = data.facets || {};
-    const filters = "<div class=sub style='margin:0 0 var(--s-2);display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center'>" +
+    const filters = "<div class='sub nrow'>" +
       noticeSelect("host", f.host, "noticesAnyHost") + noticeSelect("category", f.category, "noticesAnyCategory") +
       noticeSelect("severity", f.severity, "noticesAnySeverity") +
       "<label><input type=checkbox id=noticesUnreadOnly" + (NOTICE_VIEW.unread ? " checked" : "") + "> " +
@@ -730,14 +729,14 @@ async function drawNotices(more){
     const rows = NOTICE_VIEW.rows;
     const left = Math.max(0, (data.matched || 0) - rows.length);
     const shownUnread = rows.filter(r => r.unread).length;
-    const foot = "<div class=sub style='margin-top:var(--s-2);display:flex;gap:var(--s-2);flex-wrap:wrap'>" +
+    const foot = "<div class='sub nrow nfoot'>" +
       (left ? "<button type=button id=noticesMore>" + esc(t("noticesMore", {n: left})) + "</button>" : "") +
       (shownUnread ? "<button type=button id=noticesMarkShown>" + esc(t("noticesMarkShown")) + "</button>" : "") +
       "</div>";
     const files = (data.sources || []).map(src =>
       esc(String(src.file).split("/").pop()) + " " + esc(Math.round(src.minutes)) + t("uMin")).join(", ");
     body = filters + (rows.length ? rows.map(noticeRow).join("") : "<div class=sub>" + esc(t("noticesNone")) + "</div>") +
-      foot + (files ? "<div class=sub style='margin-top:var(--s-2)'>" + esc(t("noticesSources")) + ": " + files + "</div>" : "");
+      foot + (files ? "<div class='sub nfoot'>" + esc(t("noticesSources")) + ": " + files + "</div>" : "");
   }
   $("notices").innerHTML = line + body;
   const toggle = $("noticesToggle");
@@ -767,6 +766,11 @@ async function drawNotices(more){
   if(moreButton) moreButton.onclick = () => { moreButton.disabled = true; drawNotices(true); };
   $("notices").querySelectorAll("[data-nread]").forEach(button => {
     button.onclick = () => { button.disabled = true; markRead({keys: [button.dataset.nread]}); };
+  });
+  $("notices").querySelectorAll(".ntext").forEach(box => {
+    const flipText = () => { box.classList.toggle("open"); box.setAttribute("aria-expanded", String(box.classList.contains("open"))); };
+    box.onclick = flipText;
+    box.onkeydown = event => { if(event.key === "Enter" || event.key === " "){ event.preventDefault(); flipText(); } };
   });
   $("notices").querySelectorAll("[data-nfilter]").forEach(select => {
     select.onchange = () => { NOTICE_VIEW[select.dataset.nfilter] = select.value; NOTICE_VIEW.rows = []; drawNotices(); };
@@ -1351,7 +1355,7 @@ async function drawProviders(){
               "<div class=sub>" + esc(row.why.slice(0, 96)) + "</div></td>",
             "<td>" + providerPill(row) + "</td>",
             "<td class=num>" + num(row.calls) + "</td>",
-            "<td class=num>" + (row.failed ? "<span style='color:var(--bad)'>" + num(row.failed) +
+            "<td class=num>" + (row.failed ? "<span class=t-bad>" + num(row.failed) +
               "</span>" : "0") + "</td>",
             "<td class=num><span class='pill " + share + "'>" + row.percent + "%</span></td>",
             "<td class=num>" + (row.request_cap || "—") + "</td>",

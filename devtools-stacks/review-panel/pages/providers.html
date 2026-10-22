@@ -118,7 +118,7 @@ details.fold .chiprow{margin-top:var(--s-1)}
 .mchip .pm{font-size:var(--fs-xs);font-weight:700;color:var(--warn)}
 .mchip.r .ps{color:var(--bad)}
 .mchip.w{border-color:var(--accent);border-width:2px;padding:1px var(--s-2);font-weight:600}
-.mchip.off{opacity:.4}
+.mchip.off{border-style:dashed;color:var(--dim)}   /* a provider the filter leaves out: dashed like a disabled button, never faded */
 .mchip[aria-expanded=true]{background:var(--sel);border-color:var(--accent)}
 .mchip:focus-visible{border-radius:var(--r-pill)}
 .mchip{-webkit-tap-highlight-color:transparent}
@@ -1580,7 +1580,7 @@ const laneOrder = row =>
     esc(((row.lanes_setting || {}).order) == null ? "" : String(row.lanes_setting.order)) + "'></div>";
 
 const rowLine = (name, text, bad) => text
-  ? "<div class=row data-" + name + "=1" + (bad ? " style='color:var(--bad)'" : "") + ">" + text + "</div>" : "";
+  ? "<div class='row" + (bad ? " t-bad" : "") + "' data-" + name + "=1>" + text + "</div>" : "";
 
 // The header: name, one state chip, one reason line that names the next step when there is one. The access
 // word is a small grey label, and the quota share carries its unit.

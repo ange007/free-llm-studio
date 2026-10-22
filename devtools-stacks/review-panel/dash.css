@@ -44,7 +44,17 @@
    real gap, so a click aimed anywhere at the toggle's own text can never land on the button instead
    (this is what actually happened, live, to ~212 real notices before this fix). */
 .noticesHead{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s-3);margin-bottom:var(--s-2)}
-.noticesHead #noticesToggle{margin-bottom:0;flex:1 1 auto;min-width:0}
+.noticesHead #noticesToggle{margin-bottom:0;flex:1 1 auto;min-width:0;cursor:pointer}
+/* a notice (rig-notify's rows, `.item` had no style at all): a card in the list, a red edge while it is unread, the text cut at two
+   lines until it is pressed. The look comes from here, not from an inline style per row. */
+.notice{margin:0 0 var(--s-2);padding:var(--s-2) var(--s-3);background:var(--panel);border:1px solid var(--line);
+  border-left:3px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-1)}
+.notice.unread{border-left-color:var(--st-gaveup)}
+.notice .ntext{margin-top:var(--s-1);max-width:var(--measure);white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.notice .ntext.open{display:block;-webkit-line-clamp:unset;overflow:visible}
+.nrow{display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center;margin:0 0 var(--s-2)}
+.nfoot{margin:var(--s-2) 0 0}
 .noticesMarkBtn{flex:0 0 auto;background:none;border:1px solid var(--border-ctl);border-radius:var(--r-md);
   color:var(--dim);min-height:28px;padding:0 var(--s-3);cursor:pointer;font-size:var(--fs-xs)}
 .noticesMarkBtn:hover{color:var(--ink)}
@@ -53,6 +63,9 @@
 .grp>summary::-webkit-details-marker{display:none}
 .grp>summary::before{content:"\25B8";display:inline-block;width:12px;transition:transform .12s}
 .grp[open]>summary::before{transform:rotate(90deg)}
+@media (pointer:coarse),(max-width:720px){
+  .noticesMarkBtn,.notice button,.nrow button,.nrow select{min-height:44px}
+}
 @media (max-width:640px){
   .modal{padding:var(--s-3) var(--s-2)}
   .card{flex:1 1 42%;min-width:0;padding:var(--s-2) var(--s-3)}

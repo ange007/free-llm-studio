@@ -19,8 +19,7 @@
 .pfilt select{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-1) var(--s-2);min-height:32px;max-width:100%}
 .pbulk{box-shadow:var(--shadow-1);padding:var(--s-2) var(--s-3);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md)}
 .pbulk .sub{margin:0;flex:1 1 16em}
-/* nothing ticked: the button waits, and stays readable (half opacity left white on green at 2.5:1); the same look as a task row's waiting button */
-.pbulk .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);cursor:not-allowed}
+
 .proj{box-shadow:var(--shadow-1);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);margin:0 0 var(--s-2)}
 .proj>summary{list-style:none;cursor:pointer;padding:var(--s-2) var(--s-3);min-height:46px;display:flex;flex-wrap:wrap;gap:2px var(--s-3);align-items:center}
 .proj>summary::-webkit-details-marker{display:none}
@@ -41,9 +40,9 @@
 .th{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-2);align-items:center;min-height:32px}
 .tid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-sm);font-weight:600;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
 .tid:hover{text-decoration:underline}
-.pt{font-size:var(--fs-md);margin-top:2px;overflow-wrap:anywhere}
-.tab{font-size:var(--fs-sm);color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
-.pmeta{font-size:var(--fs-xs);color:var(--dim);margin-top:var(--s-1);overflow-wrap:anywhere}
+.pt{font-size:var(--fs-md);margin-top:2px;overflow-wrap:anywhere;max-width:var(--measure)}
+.tab{font-size:var(--fs-sm);color:var(--dim);margin-top:2px;overflow-wrap:anywhere;max-width:var(--measure)}
+.pmeta{font-size:var(--fs-xs);color:var(--dim);margin-top:var(--s-1);overflow-wrap:anywhere;max-width:var(--measure)}
 .pmeta span+span::before{content:" \00B7 "}
 .pm .tbtns{margin-top:var(--s-2)}
 @media (pointer:coarse),(max-width:720px){

@@ -66,8 +66,9 @@ section{margin-bottom:var(--s-5)}
 h2{font-size:var(--fs-lg);line-height:var(--lh-tight);margin:0 0 var(--s-2);font-weight:600}
 h1 span,h2 span{color:var(--dim);font-weight:400;font-size:var(--fs-xs);margin-left:var(--s-2)}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);color:var(--code)}
-.sub{color:var(--dim);font-size:var(--fs-xs)}
+.sub{color:var(--dim);font-size:var(--fs-xs);max-width:var(--measure)}
 .err{color:var(--bad);font-size:var(--fs-xs);margin:var(--s-2) 0}
+.t-bad{color:var(--bad)}
 .row{font-size:var(--fs-xs);color:var(--dim);margin:var(--s-1) 0}
 
 /* ---------------------------------------------------------------- the top bar, once */
@@ -139,7 +140,8 @@ table.rt{box-shadow:var(--shadow-1);border-collapse:collapse;width:100%;font-siz
 .rt th,.rt td{padding:var(--s-2) var(--s-3);text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
 .rt th{color:var(--dim);font-weight:500;font-size:var(--fs-xs);background:var(--sunk);white-space:nowrap}
 .rt tbody tr:last-child td{border-bottom:0}
-.rt td.num{text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.rt th.num,.rt td.num{text-align:right}
+.rt td.num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .rt td.chain{font-family:ui-monospace,monospace;font-size:var(--fs-xs)}
 .rt td.chain b{color:var(--ink);font-weight:600}
 .rt td.chain i{color:var(--dim);font-style:normal}
@@ -157,7 +159,7 @@ table.rt{box-shadow:var(--shadow-1);border-collapse:collapse;width:100%;font-siz
 .tabs button{background:var(--raise);border:1px solid var(--border-ctl);border-radius:var(--r-pill);padding:var(--s-1) var(--s-3);
   font-size:var(--fs-sm);color:var(--dim);cursor:pointer;min-height:30px}
 .tabs button:hover{color:var(--ink)}
-.tabs button.on{border-color:var(--accent);color:var(--ink);background:var(--sel);font-weight:600}
+.tabs button.on{font-weight:600}
 
 /* Chips that filter: what a provider costs and what it speaks, which is a different question from the
    class it is grouped under. A chip that would leave nothing is dimmed rather than dropped - a filter
@@ -167,10 +169,10 @@ table.rt{box-shadow:var(--shadow-1);border-collapse:collapse;width:100%;font-siz
 .fchip{border:1px solid var(--border-ctl);background:var(--raise);border-radius:var(--r-pill);padding:var(--s-1) var(--s-3);
   font-size:var(--fs-xs);color:var(--dim);cursor:pointer;min-height:26px}
 .fchip:hover{color:var(--ink)}
-.fchip i{font-style:normal;opacity:.65;font-variant-numeric:tabular-nums;margin-left:2px}
-.fchip.on{border-color:var(--accent);color:var(--ink);background:var(--sel)}
-.fchip.none{opacity:.45}
-.fchip.none i{color:var(--warn);opacity:1}
+.fchip i{font-style:normal;color:var(--dim);font-variant-numeric:tabular-nums;margin-left:2px}
+
+.fchip.none{border-style:dashed}   /* a chip that would leave nothing: dashed like a disabled button, never faded (faded text was 1.9-3.4:1) */
+.fchip.none i{color:var(--warn)}
 /* The provider half of a route. Monospace and quiet: it sits in front of a name that is already
    monospace, and it must read as part of the same thing rather than as a status. */
 .pill.route{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);
@@ -246,7 +248,7 @@ html[data-density="compact"] .rt th,html[data-density="compact"] .rt td{padding:
     overflow-wrap:anywhere}
   .rt td[data-k]{order:0;font-size:var(--fs-sm)}
   .rt td[data-h]{order:1;color:var(--dim);font-size:var(--fs-xs);max-width:100%}
-  .rt td[data-h]::before{content:attr(data-h) " ";font-size:var(--fs-xs);opacity:.75}
+  .rt td[data-h]::before{content:attr(data-h) " ";font-size:var(--fs-xs)}
   /* An empty cell would otherwise show its label with nothing after it. */
   .rt td[data-h]:empty{display:none}
   .tbar input{flex:1 1 100%}
@@ -315,7 +317,9 @@ html[data-theme="light"]{
   padding:var(--s-1) var(--s-3);font-size:var(--fs-sm);cursor:pointer;min-height:32px}
 .btn.go{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-accent);font-weight:600}
 .btn.quiet{background:none;color:var(--dim)}
-.btn:disabled{opacity:.5;cursor:default}
+/* a button that cannot be used is dashed and quiet, never faded: faded text drops below AA (one rule for every page; the
+   pcard / task row / bulk bar copies of it are gone) */
+button.btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);box-shadow:none;cursor:not-allowed}
 .switch{display:flex;align-items:center;gap:var(--s-2);font-size:var(--fs-sm);cursor:pointer;min-height:32px}
 .switch input{width:20px;height:20px;flex:none;margin:0}
 /* The one line that says a thing is changed and not saved, and afterwards what the save did. Sticky, so
@@ -385,7 +389,10 @@ html[data-theme="light"]{
 .pcard .meta{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-3);margin-top:var(--s-2);font-size:var(--fs-xs);color:var(--dim);align-items:center}
 .btn.ok{background:var(--st-mergeable);border-color:var(--st-mergeable);color:var(--on-go);font-weight:600}
 .btn.bad{color:var(--st-gaveup);border-color:var(--st-gaveup)}
-.btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* the one "selected" state of the panel, for a toggle button, a filter chip, a tab and a segment alike: the picked row's tint,
+   an accent edge and an inset accent line (a solid ink button was a different "selected" on each page) */
+.btn[aria-pressed=true],.fchip.on,.fchip[aria-pressed=true],.tabs button.on,.tabs button[aria-pressed=true]{
+  background:var(--sel);color:var(--ink);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 
 /* the sticky phone bar: the main pages under the thumb, always on screen. The top bar's own links move here. */
 .tabbar{display:none}
@@ -431,6 +438,7 @@ html[data-theme="light"]{
   .redo :where(a[href]){display:inline-flex;align-items:center;min-height:46px;min-width:46px}
   .redo :where(button,.btn){min-width:46px}
   .redo input[type=text],.redo input[type=search],.redo textarea{min-height:46px}
+  .tabs button,.fchip{min-height:44px}                    /* also on the pages that are not .redo: the dashboard's tabs were 30px, its chips 26px */
   .topbar button,.topbar a.brand,.topbar a.need{min-height:44px;min-width:44px}
 }
 [data-badge][hidden]{display:none}
@@ -465,9 +473,9 @@ h1{font-size:var(--fs-2xl);line-height:var(--lh-tight);margin:0;letter-spacing:-
 .pcard .tt{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-sm);font-weight:600;overflow-wrap:anywhere;margin:2px 0}
 .pcard .tt a{color:var(--ink);text-decoration:none}
 .pcard .tt a:hover{text-decoration:underline}
-.pcard .rs{font-size:var(--fs-md);margin:var(--s-2) 0 0;overflow-wrap:anywhere}
-.pcard .q{font-size:var(--fs-md);font-weight:600;margin:var(--s-2) 0 2px;overflow-wrap:anywhere}
-.pcard .why{font-size:var(--fs-sm);color:var(--dim);margin:var(--s-1) 0 0;overflow-wrap:anywhere}
+.pcard .rs{font-size:var(--fs-md);margin:var(--s-2) 0 0;overflow-wrap:anywhere;max-width:var(--measure)}
+.pcard .q{font-size:var(--fs-md);font-weight:600;margin:var(--s-2) 0 2px;overflow-wrap:anywhere;max-width:var(--measure)}
+.pcard .why{font-size:var(--fs-sm);color:var(--dim);margin:var(--s-1) 0 0;overflow-wrap:anywhere;max-width:var(--measure)}
 /* the room's own words, folded under the card's message */
 .pcard details.says>summary,.pcard details.tried>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:var(--fs-sm);color:var(--dim)}
 .acts{display:flex;flex-wrap:wrap;gap:var(--s-2);margin-top:var(--s-3);position:relative;z-index:1}
@@ -483,10 +491,8 @@ h1{font-size:var(--fs-2xl);line-height:var(--lh-tight);margin:0;letter-spacing:-
 .pcard .sentline .sent{color:var(--st-mergeable);font-weight:600}
 .pcard .sentline small{color:var(--dim)}
 .btn.warn{color:var(--st-gaveup);border-color:var(--st-gaveup)}
-/* a button that cannot be used is dashed and quiet, never faded: faded text drops below AA. The one that was just
-   pressed keeps its pressed look while the rest are held. */
-.pcard .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);cursor:not-allowed}
-.pcard .btn[aria-pressed=true]:disabled{background:var(--ink);color:var(--bg);border:1px solid var(--ink);cursor:default}
+/* The one that was just pressed keeps its pressed look while the rest are held (the dashed look is `button.btn:disabled`). */
+.pcard .btn[aria-pressed=true]:disabled{background:var(--sel);color:var(--ink);border:1px solid var(--accent);cursor:default}
 .fchip b{font-weight:600;font-variant-numeric:tabular-nums;margin-left:var(--s-1)}
 /* a list heading with its count, and the fold of what nobody waits for */
 .redo .grp{margin:var(--s-4) 0 var(--s-2);display:flex;align-items:baseline;gap:var(--s-2)}
@@ -542,8 +548,7 @@ details.raw code{display:block;font-size:var(--fs-xs);color:var(--dim);overflow-
 .tbtns{display:flex;flex-wrap:wrap;gap:var(--s-2);margin-top:var(--s-2);position:relative;z-index:1}
 .tbtns .btn{font-size:var(--fs-sm);min-height:34px}
 .tbtns a.btn{display:inline-flex;align-items:center;text-decoration:none}      /* «відкрити»: a link that looks like its sibling buttons */
-/* a task a room works: the buttons wait, and stay readable (half opacity left «запустити» at 3.2:1 light, 4.35:1 dark); same look as a card's waiting button */
-.tbtns .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);cursor:not-allowed}
+
 .pctl{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;padding:var(--s-2) var(--s-3);border-bottom:1px solid var(--line)}
 .pctl .sub{flex:1 1 14em;min-width:0;margin:0;overflow-wrap:anywhere}
 dialog.ask .f{display:block;margin:0 0 var(--s-1);font-size:var(--fs-xs);color:var(--dim)}
