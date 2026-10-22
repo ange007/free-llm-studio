@@ -2486,6 +2486,12 @@ def record(g, sha, base, tr):
                 say("  main checkout files refreshed%s" % (" (kept, edited locally: %s)" % ", ".join(kept[:8]) if kept else ""))
                 for path in removed:
                     say("  main checkout: removed %s (deleted in the commit)" % path)
+                try:
+                    healed = heal_empty_files(main_checkout)
+                except OSError as exc:
+                    healed = ["FAILED: %s" % exc]
+                for path in healed:
+                    say("  main checkout: HEALED %s (was 0 bytes, the commit has bytes: truncated by a sync or a crash)" % path)
     bundle = subprocess.Popen(["git", "-C", g.root, "bundle", "create", "-", "installed", "--not", old],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     rc, out = tr.pipe("109", script_record_109(), bundle)
@@ -2534,22 +2540,52 @@ def refresh_checkout_files(main_checkout, old, sha):
                 except OSError:
                     break
                 folder = os.path.dirname(folder)
-        elif now is None or now == was:
-            # Written to a temp file beside it and renamed: `git checkout -- path` truncates the file first, and the MEGA sync of this
-            # tree uploaded those empty moments and spread them back (2026-10-19 12:17: 14 files of a ship came back empty).
-            data = git("show", "installed:" + path)
-            mode = git("ls-tree", "installed", "--", path).split(b" ", 1)[0]
-            os.makedirs(os.path.dirname(local) or ".", exist_ok=True)
-            tmp = local + ".rig-ship-tmp"
-            with open(tmp, "wb") as fh:
-                fh.write(data)
-            os.chmod(tmp, 0o755 if mode == b"100755" else 0o644)
-            os.replace(tmp, local)
-            if os.path.getsize(local) != len(data):
-                kept.append(path + " (WRONG SIZE after the write: %d bytes, the commit has %d)" % (os.path.getsize(local), len(data)))
+        elif now is None or now == was or (now == b"" and was):
+            # An empty file whose old version was not is a truncation (a sync, a crash), never an edit: it takes the new version too.
+            wrong = write_from_installed(main_checkout, path)
+            if wrong:
+                kept.append(path + wrong)
         else:
             kept.append(path)
     return removed, kept
+
+
+def write_from_installed(main_checkout, path):
+    """Write `installed:path` into the checkout through a temp file beside it and a rename, with its mode: `git checkout -- path` truncates
+    the file first, and the MEGA sync of this tree uploaded those empty moments and spread them back (2026-10-19 12:17: 14 files of a ship
+    came back empty). -> "" when the written size is the commit's, else the note to name it with."""
+    def git(*args):
+        return subprocess.run(("git", "-C", main_checkout) + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    local = os.path.join(main_checkout, path)
+    data = git("show", "installed:" + path)
+    mode = git("ls-tree", "installed", "--", path).split(b" ", 1)[0]
+    os.makedirs(os.path.dirname(local) or ".", exist_ok=True)
+    tmp = local + ".rig-ship-tmp"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.chmod(tmp, 0o755 if mode == b"100755" else 0o644)
+    os.replace(tmp, local)
+    if os.path.getsize(local) != len(data):
+        return " (WRONG SIZE after the write: %d bytes, the commit has %d)" % (os.path.getsize(local), len(data))
+    return ""
+
+
+def heal_empty_files(main_checkout):
+    """Every tracked file of the checkout that is empty while `installed` has bytes for it, written back from `installed`. Such a file is
+    a truncation, not an edit, and it may predate this ship: on 2026-10-22 24 files from an earlier commit sat at 0 bytes (mode 0600, the
+    MEGA sync's mark) and this checkout's refresh named only the five this ship touched as "edited locally". -> [healed paths]."""
+    listed = subprocess.run(("git", "-C", main_checkout, "diff", "--name-only", "-z", "installed"), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    healed = []
+    for path in listed.decode("utf-8", "surrogateescape").split("\0"):
+        local = os.path.join(main_checkout, path)
+        if not path or not os.path.isfile(local) or os.path.getsize(local):
+            continue
+        size = subprocess.run(("git", "-C", main_checkout, "cat-file", "-s", "installed:" + path), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip()
+        if size and size != b"0":
+            healed.append(path + write_from_installed(main_checkout, path))
+    return healed
 
 
 # The same for CT 109's checkout (/mnt/mega/free-llm): after `reset --mixed`, each path deleted between the checkout's old HEAD ($OLD) and the new

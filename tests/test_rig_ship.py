@@ -1051,6 +1051,18 @@ def test_a_file_the_commit_deleted_is_removed_from_the_main_checkout_and_an_edit
     assert (repo / "a.txt").read_text() == "2\n" and (repo / "keep.txt").read_text() == "k\n"       # a changed file takes the new version
 
 
+def test_a_truncated_file_is_healed_from_the_commit_and_one_empty_in_the_commit_too_is_left(tmp_path):
+    repo, old, new = _two_commits(tmp_path)
+    (repo / "a.txt").write_bytes(b"")                          # changed by the commit, emptied by a sync: not an edit
+    (repo / "empty.txt").write_bytes(b"")                      # untracked: never touched
+    _g(repo, "reset", "-q", "--mixed", "installed")
+    removed, kept = rs.refresh_checkout_files(str(repo), old, new)
+    assert "a.txt" not in kept and (repo / "a.txt").read_text() == "2\n"
+    (repo / "keep.txt").write_bytes(b"")                       # outside this ship's diff: the refresh does not see it, the heal does
+    assert rs.heal_empty_files(str(repo)) == ["keep.txt"] and (repo / "keep.txt").read_text() == "k\n"
+    assert rs.heal_empty_files(str(repo)) == [] and (repo / "empty.txt").read_bytes() == b""
+
+
 def test_the_directories_a_removal_empties_go_with_it_and_a_crlf_copy_still_counts_as_the_old_one(tmp_path):
     repo, old, new = _two_commits(tmp_path)
     (repo / "d" / "gone.txt").write_bytes(b"gone\r\n")       # MEGA/Windows rewrites line endings
