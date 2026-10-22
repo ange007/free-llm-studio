@@ -381,6 +381,12 @@ def _purge_rigcore():
         if name == "rigcore" or name.startswith("rigcore."):
             del sys.modules[name]
     _forget_atexit(lambda owner: owner == "rigcore" or owner.startswith("rigcore."))
+    # This checkout's package goes first again: a host script a test loaded (`review-unsettle`, `rig-storage-guard`) puts the INSTALLED
+    # /usr/local/lib/free-llm at the front of the path, and the next import would take that older release (on CT 109, one that lacks a module
+    # added since: `ModuleNotFoundError: rigcore.common.basebranch` in every test that loads review-server, 116 of them).
+    if RIGCORE_PKG_ROOT in sys.path:
+        sys.path.remove(RIGCORE_PKG_ROOT)
+    sys.path.insert(0, RIGCORE_PKG_ROOT)
 
 
 # `atexit` keeps what a module registers at import (`rigcore.common.dispatchnudge` registers `_drain`) in C, out of the garbage collector's sight, and a

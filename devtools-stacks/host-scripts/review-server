@@ -243,6 +243,7 @@ def base_branch(project):
     root = os.path.join(PROJECTS_ROOT, project)
     if not os.path.isdir(os.path.join(root, ".git")):
         return ""
+    import rigcore.common.basebranch as _basebranch                # the one base-branch rule (imported here: a rigcore release older than this file must still load it)
     return cached(("base", project), CACHE_TTL_SLOW, lambda: _basebranch.working_base(_basebranch.subprocess_runner(root)))
 
 
@@ -886,8 +887,6 @@ import rigcore.common.config as _dispatch_config    # the one resolver of a rig 
 import rigcore.dispatch as _dispatch                  # the one room builder and the one choice of an agent profile
 import rigcore.git as _rigcore_git                    # the one task-done probe (task_done_check) for the dispatch and resume gate
 import rigcore.common.taskdone as _taskdone
-import rigcore.common.basebranch as _basebranch         # the one base-branch rule
-ROOM_BRANCH_PREFIXES = _basebranch.ROOM_BRANCH_PREFIXES   # a room's own branch is never a project's working branch, even when a checkout stands on it
 import rigcore.gateway as _gateway                 # the one builder of the spend header, the one reader of the gateway's lanes
 import rigcore.lanes as _lanes                        # the one lane switch (read back, recorded)
 import rigcore.room as _rigcore_room
