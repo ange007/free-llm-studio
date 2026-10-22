@@ -763,6 +763,23 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`budget_hint_reviewer`, `loop_tail_reviewer`, `review_prior_test`); text a person reads is in en/uk (`nudge.reviewer_budget_told`,
   `nudge.tests_repeated`, `review.reviewer.max_steps*`). Deploy = rigcore install only (loop, review, supervise, common modules).
 
+### An agent reviewer reads one packet the rig prepared, then at most ten named doubts (`rigcore.review.packet`, 2026-10-22)
+- Rule: `start_reviewer` reads the diff, every changed file and the check's result once and hands the reviewer one markdown text: the task's DONE, the
+  check and its result ON THIS HEAD (`check_head`; an older head's result is "has not run on this head yet"; a red run carries the tail of its output),
+  the task's `files:`, the earlier findings, the three-dot diff (regenerated files left out) and each changed file with line numbers - whole when at most
+  400 lines, else its hunks with 15 lines of context and an outline. Up to 6000 characters it is the end of the brief; larger it is
+  `<tree root>/REVIEW-PACKET-<task8>-<head8>.md` (outside every repository) and the brief says `cat` it in one call. Never over 28000 characters (the
+  agent's tool output is cut at 30000). The brief then allows at most 10 more tool calls, each for a doubt the reviewer can name, runs the check once
+  only when the packet says it has no result on this head, and submits. The packet is masked (`scrub.mask_known` + `git.SECRET_SHAPES`), a secrets
+  file by its name is named and not shown, and the file goes when the reviewer is retired. No packet (nothing read, a write that failed) = the old brief.
+  The step limit (`REVIEW_ITERATIONS`) and the 50/75/90 percent nudges stay as the safety net.
+- Why: 47 reviewer rooms of 14 days (spend rows by room key, read-only on CT 109): median 13 model calls, a quarter 39-112, and two second reviews of
+  a 4-file diff made 58 and 44. The few recorded reviews show the steps going to finding files, reading the diff in pieces, `cat`-ing the touched files
+  and looking for how to run the check.
+- Apply: what a packet held is on the reviewer's goal record (`review_packet`: path, chars, inline, check_missing, head) - measure the next 14 days
+  against the 13/39-112 above by the same spend read. The knobs are constants at the top of `review/packet.py` and `review/brief.py` (`TOOL_BUDGET`).
+  Deploy = rigcore install only (review modules).
+
 ### Baked-image stacks need a rebuild
 - Rule: a stack whose code is `COPY`'d into its image (serverkit-mcp, conversation-mcp, websearch-mcp, snippet-mcp)
   is not updated by copying the file and `docker compose restart`. Rebuild with `docker compose up -d --build`
