@@ -10,6 +10,7 @@ from datetime import datetime
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.runverdict as _runverdict
 from rigcore import canvas as _canvas
 from rigcore import serverkit as _serverkit
 from rigcore import records as _records
@@ -451,7 +452,7 @@ def autofix_gate_run(cid, row=None):
 
 
 # The extensions that cannot break a test suite: text, not behaviour.
-DOCS_ONLY_EXT = (".md", ".markdown", ".txt", ".rst", ".adoc")
+DOCS_ONLY_EXT = _runverdict.DOC_EXT                 # one list (`common.runverdict`: what is documentation; every other file is code)
 # rig-bridge-2026-09-29-changed-files-are-not-checked-before-review (fixed same day, operator report:
 # false FAILs blocking real merges): `validate_code`'s own CHECKABLE set (sk-validate.py) - mirrored
 # here so a path this gate would never get a real answer for is never sent at all. Measured live,

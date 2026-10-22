@@ -782,7 +782,8 @@ def ask_merge(cid, projects, branch, title):
     """Ask about merging into master. Buttons, because this is a decision about master, not about an agent's step."""
     # A room whose own outcome is blocked/partial/wrong-task did not close the plan (merge gate, same rule).
     try:
-        not_closed = _policy.room_outcome_blocks(_records.recall_goal(cid) or {})
+        goal = _records.recall_goal(cid) or {}
+        not_closed = _policy.room_outcome_blocks(goal, _git.row_head(cid, goal))
     except Exception:                                         # noqa: BLE001
         not_closed = ""
     parts = [

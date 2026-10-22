@@ -278,7 +278,7 @@ def test_validate_fail_blocks_merge_the_same_way_a_red_test_run_does(bridge):
 
 def test_validate_ok_does_not_block_merge(bridge):
     cid = "gate-validate-ok"
-    row = _base_row(test_green=True, test_scope="повний")
+    row = _base_row(test_green=True, test_head="deadbeef", test_scope="повний")
     bridge.module.save_goal(cid, row)
     _no_head_lookup(bridge)
     bridge.module.changed_code_file_paths = lambda project, branch: ["src/a.php"]
@@ -380,7 +380,7 @@ def test_validate_refused_is_not_measured_not_a_fail(bridge):
 
 def test_lint_findings_never_block_a_merge(bridge):
     cid = "gate-lint-warns"
-    row = _base_row(test_green=True, test_scope="повний", validate_ok=True, validate_line="validate: 1 ok",
+    row = _base_row(test_green=True, test_head="deadbeef", test_scope="повний", validate_ok=True, validate_line="validate: 1 ok",
                     validate_head="deadbeef")
     bridge.module.save_goal(cid, row)
     _no_head_lookup(bridge)

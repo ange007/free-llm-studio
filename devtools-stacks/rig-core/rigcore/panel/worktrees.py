@@ -13,6 +13,7 @@ import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.parked as _parked
+import rigcore.common.runverdict as _runverdict
 import rigcore.git as _rigcore_git
 import rigcore.panel.stores as _stores
 from rigcore import _legacy_panel
@@ -539,17 +540,17 @@ def redispatch_base(project, task):
     if names:
         full = names[0][: -len(".goal.json")]
         row = _stores.goal(full)
-    why = _legacy_panel._attempt_ended_badly(row, room_failure_record(str(source)[:8]))
+    tip = _legacy_panel.git(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch).strip()
+    why = _legacy_panel._attempt_ended_badly(row, room_failure_record(str(source)[:8]), tip)
     if not why:
         return None
     target = _legacy_panel.base_branch(project)
     if not target:
         return {"ref": "", "kind": "", "line": "", "refusal": "earlier attempt %s ended badly (%s) and the "
                 "project has no working branch to start over from" % (branch, why)}
-    tip = _legacy_panel.git(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch).strip()
-    measured = str(row.get("test_head") or "")
     tip_failed = None
-    if not measured or (tip and (tip.startswith(measured) or measured.startswith(tip))):
+    # the failed count of the tip counts only when the run measured the tip (`common.runverdict`: a run with no head measured nothing of it)
+    if _runverdict.same_head(row.get("test_head"), tip):
         tip_failed = _legacy_panel._run_failed_count(row.get("test_line"), row.get("test_green"))
     best = None
     sha = _legacy_panel.git(project, "rev-parse", "--verify", "--quiet", "refs/rig/best/%s" % full).strip() if len(full) > 8 else ""

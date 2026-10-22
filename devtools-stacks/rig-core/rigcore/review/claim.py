@@ -4,6 +4,7 @@
 claim, never as a decision. A `done` over a red or unmeasured run (`reject_done_over_bad_run`) or with an acceptance quote that is
 not a test result (`quote_problem_of`) is refused once and the room is told what to do."""
 from rigcore import canvas as _canvas
+from rigcore import git as _git
 from rigcore import common as _common
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
@@ -60,7 +61,7 @@ def reject_done_over_bad_run(cid):
     on its own counter (`done_refused_rounds`; it is no failure of the review loop's), and `merge_allowed` says why
     (`policy.room_outcome_blocks`). Returns the problem text, "" when there is none or it was told before."""
     row = _records.recall_goal(cid) or {}
-    problem = _outcome.done_claim_problem(row)
+    problem = _outcome.done_claim_problem(row, _git.row_head(cid, row))
     if not problem or row.get("outcome_rejected") == problem:
         return ""
     row["outcome_rejected"] = problem

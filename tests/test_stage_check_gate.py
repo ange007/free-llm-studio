@@ -244,7 +244,7 @@ def test_a_check_that_cannot_run_is_unmeasured_with_a_reason_and_never_green(bri
 # ------------------------------------------------------------------------------------------ merge_allowed
 
 def _open_every_other_gate(m):
-    m.room_outcome_blocks = lambda row: ""
+    m.room_outcome_blocks = lambda row, head=None: ""
     m.review_approval_stale = lambda cid, row: ""
     m.validate_gate = lambda cid, row: (True, "")
     m.branch_without_source_change = lambda *a, **k: (False, "")

@@ -36,6 +36,7 @@ import rigcore.gate.refresh as _refresh
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
+import rigcore.common.runverdict as _runverdict
 from rigcore import basebroken as _basebroken
 from rigcore import canvas as _canvas
 from rigcore import git as _git
@@ -473,8 +474,12 @@ def check_gate(cid, row=None):
         return False, "перевірка задачі червона: %s" % (str(row.get("check_line") or "")[:160] or cmd[:120])
     if row.get("check_green") is not True:
         return False, "перевірка задачі ще не запускалась: %s" % cmd[:120]
-    head_now = _git.branch_head(cid, _project_of(row))
-    if head_now and row.get("check_head") != head_now:
+    # The one rule (`common.runverdict`): a green check counts for the head it measured and no other - a record with no head, or a
+    # branch whose head cannot be read, is stale too (it used to read as valid).
+    state, why, _files = _runverdict.task_check_verdict(row, _git.branch_head(cid, _project_of(row)))
+    if state == _runverdict.STALE:
+        if why != _runverdict.MOVED:
+            return False, _i18n.t("gate.check.head_unknown")
         return False, "перевірка задачі виміряна на іншій голові - потрібен новий прогін"
     return True, ""
 

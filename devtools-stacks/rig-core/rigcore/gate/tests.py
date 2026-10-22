@@ -10,6 +10,7 @@ from datetime import datetime
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.runverdict as _runverdict
 import rigcore.actions.result as _result
 import rigcore.gate.validate as _validate
 import rigcore.gate.check as _check
@@ -449,22 +450,38 @@ def run_still_valid(cid, row):
     mean "nothing more is needed".
 
     Edits that are not code — the plan, the description, notes — cannot move the tests, so demanding a new run for
-    them would demand a ritual rather than evidence: we look at the difference in code files only.
+    them would demand a ritual rather than evidence: only a change to a file that is not documentation by the positive list
+    (`common.runverdict`: everything else is code) makes a run stale. The rule itself is `runverdict.run_verdict`; this reads
+    the head and the diff for it. A record that measured nothing (no result, no head) has nothing to be stale: (True, "");
+    a result with no head, or a head that cannot be read, is stale.
     """
-    head_then = row.get("test_head")
     project = ((row.get("projects") or [None]) or [None])[0]
-    if not head_then or not project:
+    if not isinstance(row.get("test_green"), bool) and not row.get("test_head"):
         return True, ""
-    head_now = _git.branch_head(cid, project)
-    if not head_now:
+    head_then = row.get("test_head")
+    head_now = _git.branch_head(cid, project) if head_then and project else ""
+    state, why, _files = _runverdict.suite_verdict(row, head_now)
+    if state == _runverdict.STALE and why == _runverdict.MOVED:
+        head_now = str(head_now)
+        state, why, _files = _runverdict.suite_verdict(row, head_now, _changed_between(project, head_then, head_now))
+    if state != _runverdict.STALE:
+        return True, ""
+    if why == _runverdict.NO_HEAD:
+        return False, _i18n.t("gate.tests.no_head")
+    if why == _runverdict.HEAD_UNREADABLE:
         # An unreadable head is not "the branch did not move": kontrl-tariff-34 merged on a run measured at another head, with
         # the room's tree gone (2026-09-29) - what cannot be compared is not valid.
         return False, _i18n.t("gate.tests.head_unreadable")
-    if head_now == head_then:
-        return True, ""
-    # The files that differ between the two heads, from git itself in the canonical repository (the branch is shared by every
-    # tree of it, so a retired room tree changes nothing): one name a line, and the answer counts only with git's own end marker.
-    # An empty answer from a failed command ("unknown revision") used to read as "no code changed" - always in favour of valid.
+    if why == _runverdict.CODE_CHANGED:
+        return False, _i18n.t("gate.tests.run_predates_code", files=", ".join(_files[:3]))
+    return False, _i18n.t("gate.tests.diff_failed")
+
+
+def _changed_between(project, head_then, head_now):
+    """The file names that differ between two heads of `project`, or None when git did not say so. From git itself in the canonical
+    repository (the branch is shared by every tree of it, so a retired room tree changes nothing): one name a line, and the answer counts
+    only with git's own end marker. An empty answer from a failed command ("unknown revision") used to read as "no code changed" -
+    always in favour of valid."""
     try:
         out = _canvas.oh_post("/bash/execute_bash_command",
                               {"command": "git -c core.quotepath=false -C %s/%s diff --name-only %s %s && echo RIG_DIFF_OK"
@@ -474,12 +491,8 @@ def run_still_valid(cid, row):
     except Exception:                                            # noqa: BLE001
         said = ""
     if "RIG_DIFF_OK" not in said:
-        return False, _i18n.t("gate.tests.diff_failed")
-    names = [n.strip() for n in said.splitlines() if n.strip() and n.strip() != "RIG_DIFF_OK"]
-    code = [n for n in names if any(n.lower().endswith(ext) for ext in CODE_EXT)]
-    if not code:
-        return True, ""
-    return False, _i18n.t("gate.tests.run_predates_code", files=", ".join(code[:3]))
+        return None
+    return [n.strip() for n in said.splitlines() if n.strip() and n.strip() != "RIG_DIFF_OK"]
 
 
 def package_roots(project):
@@ -902,7 +915,8 @@ NPM_MISSING_SCRIPT_RE = re.compile(r"missing script", re.I)
 # guessed at from the combined pass/fail.
 WORKSPACE_SECTION_RE = re.compile(r"^==\s*(\S+)\s*$", re.M)
 # The extensions in which code signs make sense. In markdown, quoted code is text rather than logic: a vicus
-# branch got "a condition removed (2)" from exactly that — a decisions file where code is given as an example.
+# branch got "a condition removed (2)" from exactly that — a decisions file where code is given as an example. It answers "where do code
+# signs make sense" for `review.static` ONLY; whether a run still counts is `common.runverdict` (everything that is not documentation is code there).
 CODE_EXT = (".php", ".js", ".ts", ".vue", ".py", ".sh", ".sql", ".yml", ".yaml")
 
 __all__ = ['CODE_EXT', 'NARROW_MARKS', 'NPM_MISSING_SCRIPT_RE', 'TODO_MARK', 'VS_BASE_LEAD', 'WORKSPACE_SECTION_RE', 'base_for_run', 'base_red_line', 'component_gate_fallback', 'component_gate_run', 'failures_in_unchanged_files', 'gate_run', 'maybe_regate_stale_run', 'nearest_package_root', 'note_test_result', 'package_roots', 'prep_brief', 'project_runners', 'run_scope', 'run_still_valid', 'split_workspace_sections', 'verdict_for_each_package', 'verdict_for_touched_packages']

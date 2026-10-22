@@ -12,6 +12,7 @@ import re
 import rigcore.common.checkplan as _plan
 import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
+import rigcore.common.runverdict as _runverdict
 import rigcore.common.taskfile as _taskfile
 from rigcore import findings as _findings
 
@@ -132,14 +133,18 @@ def acceptance_of(task_text, objective=""):
 
 
 def check_measured(row, check="", head=None):
-    """Whether the rig has a result for this review's head: the task's own check run green or red on `head` (a result recorded on another head is
-    none; with no `head` or no head on the record the state stands, as it always did), else, for a task with no check, the last suite run."""
+    """Whether the rig has a result for this review's head: the task's own check run green or red on `head`, else, for a task with no check, the
+    last suite run on `head`. A result recorded on another head is none, and so is one that names no head (`common.runverdict`: a result counts
+    for the head it measured). With no `head` asked (a caller outside a review) the state stands."""
     row = row or {}
     if not check:
-        return row.get("test_green") in (True, False)
-    if str(row.get("check_state") or "") not in ("green", "red"):
+        if row.get("test_green") not in (True, False):
+            return False
+        return head is None or _runverdict.suite_verdict(row, head)[0] != _runverdict.STALE
+    state = str(row.get("check_state") or "")
+    if state not in ("green", "red"):
         return False
-    return not (head and row.get("check_head") and str(row["check_head"]) != str(head))
+    return head is None or _runverdict.run_verdict(state == "green", row.get("check_head"), head)[0] != _runverdict.STALE
 
 
 def check_result(row, check="", expect="", head=None):
@@ -159,6 +164,10 @@ def check_result(row, check="", expect="", head=None):
     if check:
         return "`%s` has not run%s yet." % (" ".join(str(check).split())[:200], " on this head" if stale else "")
     line = " ".join(str(row.get("test_line") or "").split())[:200]
+    if row.get("test_green") in (True, False) and not check_measured(row, "", head):
+        return ("the last suite run (%s) was measured on another head, or on none this record names: it is NOT measured on this head. An approval "
+                "on the diff alone is not accepted by the merge gate: do not answer ok unless you ran the touched tests yourself and they passed."
+                % (line or "no details"))
     if row.get("test_green") is True and row.get("test_vs_base"):
         return "the suite fails only where the base fails too, no new failure: %s" % (line or "no details")
     if row.get("test_green") is True:

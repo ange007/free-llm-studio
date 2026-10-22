@@ -10,6 +10,7 @@ import time
 
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
+import rigcore.common.runverdict as _runverdict
 import rigcore.common.text as _text
 
 
@@ -213,31 +214,33 @@ def quote_problem(quote, haystack):
     return _i18n.t("outcome.quote_unrun" if _UNRUN.search(flat) else "outcome.quote_not_in_output", quote=flat[:120])
 
 
-def done_claim_problem(row):
-    """The reason an outcome of `done` is not accepted ("" when it is, or the outcome is not `done`)."""
+def done_claim_problem(row, head=None):
+    """The reason an outcome of `done` is not accepted ("" when it is, or the outcome is not `done`). `head`: the branch's current head
+    (see `gate_green`)."""
     if str((row or {}).get("outcome") or "").strip().lower() != "done":
         return ""
-    return run_problem(row) or ("" if gate_green(row) else str((row or {}).get("outcome_quote_problem") or ""))
+    return run_problem(row) or ("" if gate_green(row, head) else str((row or {}).get("outcome_quote_problem") or ""))
 
 
-def gate_green(row):
-    """Whether the gate's own run is green on the head it measured (the task's check when it has one, else the test run): a quote
-    that cannot be matched to the room's outputs does not outweigh that."""
+def gate_green(row, head=None):
+    """Whether the gate's own run is green FOR `head`, the branch's current head (the task's check when it has one, else the test run): a
+    quote that cannot be matched to the room's outputs does not outweigh that. A green counts for the head it measured and no other
+    (`common.runverdict`); a caller that does not know the head gets False - a run cannot vouch for a head nobody named."""
     row = row or {}
-    if row.get("check_cmd"):
-        return row.get("check_green") is True and bool(row.get("check_head"))
-    return row.get("test_green") is True and bool(row.get("test_head"))
+    verdict = _runverdict.task_check_verdict if row.get("check_cmd") else _runverdict.suite_verdict
+    return verdict(row, head)[0] == _runverdict.GREEN
 
 
-def attempt_ended_badly(row, failure=None):
+def attempt_ended_badly(row, failure=None, head=None):
     """Why an earlier room's attempt must not be continued ("" = it may be): it said partial / blocked /
     wrong-task, it said `done` over a red or unmeasured run, or room-failures holds an unresolved record
-    for it (`failure`). Positive evidence only - a record with none of these is a good attempt."""
+    for it (`failure`). Positive evidence only - a record with none of these is a good attempt. `head`: the attempt
+    branch's current head (`gate_green`)."""
     row = row or {}
     state = str(row.get("outcome") or "").strip().lower()
     if state in BAD_OUTCOMES:
         return _i18n.t("outcome.room_said", state=state)
-    problem = done_claim_problem(row)
+    problem = done_claim_problem(row, head)
     if problem:
         return _i18n.t("outcome.done_over_bad_run", problem=problem)
     if failure:

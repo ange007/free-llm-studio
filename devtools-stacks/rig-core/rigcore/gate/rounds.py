@@ -24,6 +24,7 @@ import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
+import rigcore.common.runverdict as _runverdict
 from rigcore import git as _git
 from rigcore import notify as _notify
 from rigcore import outcome as _outcome
@@ -314,7 +315,7 @@ def paths_on_branch(project, branch, paths):
 
 # ------------------------------------------------------------------ s1
 def _snapshot(row, head, rounds, base_facts, worse):
-    measured = row.get("test_head") == head
+    measured = _runverdict.same_head(row.get("test_head"), head)
     return {"round": rounds, "head": head, "at": datetime.utcnow().isoformat(), "worse": bool(worse),
             "failed": failed_count(row.get("test_line"), row.get("test_green")) if measured else None,
             "line": str(row.get("test_line") or "")[:160] if measured else "",

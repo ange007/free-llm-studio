@@ -11,6 +11,7 @@ import rigcore.common.config as _config
 import rigcore.common.counters as _counters
 import rigcore.common.i18n as _i18n
 import rigcore.common.parked as _parked
+import rigcore.common.runverdict as _runverdict
 import rigcore.gate.check as _check
 import rigcore.gate.hygiene as _hygiene
 import rigcore.gate.tests as _tests
@@ -295,14 +296,15 @@ def automerge_held_for(row, key):
     return held if held.get("sticky") and held.get("key") == key else None
 
 
-def room_outcome_blocks(row):
+def room_outcome_blocks(row, head=None):
     """Why the room's own outcome bars a merge, or "" when it does not. Any recorded state but `done`
     (`blocked`, `partial`, `wrong-task`) is the room saying it did not solve the task; no state at all
     is not a claim and blocks nothing. `done` blocks only over a red run or one that never reached the
-    task's own package (rig-bridge-2026-09-30-a-re-dispatched-task-inherits-the-broken-branch)."""
+    task's own package (rig-bridge-2026-09-30-a-re-dispatched-task-inherits-the-broken-branch). `head`: the branch's current head - a
+    green run vouches for a `done` whose quote is no result only for the head it measured (`outcome.gate_green`)."""
     state = str((row or {}).get("outcome") or "").strip().lower()
     if state == "done":
-        problem = _outcome.done_claim_problem(row)
+        problem = _outcome.done_claim_problem(row, head)
         return "кімната сказала done, але %s" % problem if problem else ""
     if not state:
         return ""
@@ -469,7 +471,8 @@ def merge_gate(cid):
     pressing an old button — that is exactly how a branch went into master on a question asked before the review existed.
     """
     row = _records.recall_goal(cid) or {}
-    blocked = room_outcome_blocks(row)
+    head = _git.row_head(cid, row) if str(row.get("outcome") or "").strip().lower() == "done" else ""
+    blocked = room_outcome_blocks(row, head)
     if blocked:
         return False, blocked
     if not row.get("review_ok"):
@@ -1038,7 +1041,7 @@ def diff_is_docs_only(projects, branch):
             if not name:
                 continue
             seen_any = True
-            if not name.lower().endswith(_validate.DOCS_ONLY_EXT):
+            if not _runverdict.is_docs_path(name):
                 return False
     return True if seen_any else None
 

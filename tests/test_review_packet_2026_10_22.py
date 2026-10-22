@@ -144,14 +144,18 @@ def test_a_check_with_no_result_on_this_head_is_missing_and_the_packet_says_so(b
     assert missing and "has not run on this head yet" in stale and "NO result on this head (%s)" % new[:12] in stale
     assert not B.check_measured({"check_state": "green", "check_head": old}, "pytest -q", new)
     assert B.check_measured({"check_state": "green", "check_head": new}, "pytest -q", new)
-    assert B.check_measured({"check_state": "green"}, "pytest -q", new), "no head on the record: the state stands, as it always did"
+    assert not B.check_measured({"check_state": "green"}, "pytest -q", new), "no head on the record: a result for no head counts for none"
     assert B.check_measured({"check_state": "green", "check_head": old}, "pytest -q"), "no head asked: the state stands"
     _text, none = P.check_section({}, "pytest -q", "", new)
     assert none is True
     unmeasured, missing = P.check_section({"check_state": "unmeasured", "check_head": ""}, "pytest -q", "", new)
     assert missing and "not measured" in unmeasured
-    suite, missing = P.check_section({"test_green": True, "test_line": "212 passed"}, "", "", new)
+    suite, missing = P.check_section({"test_green": True, "test_head": new, "test_line": "212 passed"}, "", "", new)
     assert not missing and "the suite is green: 212 passed" in suite
+    old_suite, missing = P.check_section({"test_green": True, "test_head": old, "test_line": "212 passed"}, "", "", new)
+    assert missing and "NOT measured on this head" in old_suite, "a suite run of another head is no result for this one"
+    headless, missing = P.check_section({"test_green": True, "test_line": "212 passed"}, "", "", new)
+    assert missing and "NOT measured on this head" in headless
     assert P.check_section({}, "", "", new)[1] is True
 
 
