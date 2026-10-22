@@ -154,6 +154,7 @@
   "readers": [],
   "writers": [
    "build_pool",
+   "price_class_of",
    "settled_free"
   ]
  },

@@ -70,5 +70,102 @@
     "why": "pinned by the lane's tier: min_quality 70"
    }
   }
+ },
+ "lane_roles": {
+  "version": 1,
+  "written": 1788791400,
+  "lanes": {
+   "code": {
+    "client": "agent",
+    "shape": "loop",
+    "tools": true,
+    "category": "coding",
+    "why": "an agent loop with tool calls: a person waits on every step"
+   },
+   "plan": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "reasoning",
+    "why": "closed: its head is sized to the host's own measured demand, not to a person's"
+   },
+   "review": {
+    "client": "no",
+    "shape": "loop",
+    "tools": true,
+    "category": "overall",
+    "why": "closed: its head is sized to the host's own measured demand, not to a person's"
+   },
+   "reasoning": {
+    "client": "think",
+    "shape": "loop",
+    "tools": true,
+    "category": "overall",
+    "why": "a hard question: a few calls, a minute may be fine"
+   },
+   "strong": {
+    "client": "agent",
+    "shape": "loop",
+    "tools": true,
+    "category": "agentic",
+    "why": "an agent loop with tool calls: a person waits on every step"
+   },
+   "plan-paid": {
+    "client": "no",
+    "shape": "decisive",
+    "tools": null,
+    "category": "overall",
+    "why": "closed: gated or paid by design"
+   },
+   "last-chance": {
+    "client": "no",
+    "shape": "decisive",
+    "tools": null,
+    "category": "overall",
+    "why": "closed: gated or paid by design"
+   },
+   "lead": {
+    "client": "no",
+    "shape": "decisive",
+    "tools": null,
+    "category": "overall",
+    "why": "closed: a decisive lane, a few calls that decide something"
+   },
+   "review-static": {
+    "client": "no",
+    "shape": "decisive",
+    "tools": false,
+    "category": "coding",
+    "why": "closed: a decisive lane, a few calls that decide something"
+   },
+   "arbiter": {
+    "client": "no",
+    "shape": "decisive",
+    "tools": false,
+    "category": "reasoning",
+    "why": "closed: a decisive lane, a few calls that decide something"
+   },
+   "fast": {
+    "client": "quick",
+    "shape": "single_shot",
+    "tools": null,
+    "category": "overall",
+    "why": "a short chat that needs no tools"
+   },
+   "bulk": {
+    "client": "no",
+    "shape": "single_shot",
+    "tools": null,
+    "category": "overall",
+    "why": "closed: internal short-prompt work"
+   },
+   "condense": {
+    "client": "no",
+    "shape": "single_shot",
+    "tools": null,
+    "category": "overall",
+    "why": "closed: internal short-prompt work"
+   }
+  }
  }
 }

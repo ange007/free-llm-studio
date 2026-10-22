@@ -414,7 +414,7 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 1812 lines (the first 40)
+Difference: 1976 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
   @@ -77,7 +77,7 @@
@@ -458,6 +458,7 @@ Difference: 1812 lines (the first 40)
    72 row(s) entered their lane now (model_info.since)
 Wrote /etc/litellm/config.yaml in one step (a copy of the previous one: /etc/litellm/config.yaml.bak-plan)
 Wrote `lane_floors` (11 lane(s)) into guard.json
+Wrote `lane_roles` (13 lane(s), 4 open to a client) into guard.json
 Wrote /etc/litellm/answer-seen.json (26 route(s) seen answering)
 Wrote /etc/litellm/plan-membership.json (20 provider(s))
 Proxy restart: ok

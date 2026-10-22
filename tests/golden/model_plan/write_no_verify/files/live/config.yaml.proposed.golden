@@ -343,6 +343,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 256000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: bulk-fb2
   litellm_params:
@@ -353,6 +355,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 256000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: bulk-fb3
   litellm_params:
@@ -362,6 +366,8 @@ model_list:
     tpm: 625000
   model_info:
     max_input_tokens: 256000
+    price_class: free
+    client: 'no'
 - model_name: bulk-fb4
   litellm_params:
     model: nvidia_nim/meta/muse-glimmer-30b
@@ -371,6 +377,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: free
+    client: 'no'
     free: true
 - model_name: bulk-fb5
   litellm_params:
@@ -381,6 +389,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: bulk-fb1
   litellm_params:
@@ -392,6 +402,8 @@ model_list:
     tpm: 8000
   model_info:
     max_input_tokens: 6000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: bulk-fb6
   litellm_params:
@@ -404,6 +416,8 @@ model_list:
     think: false
   model_info:
     max_input_tokens: 6144
+    price_class: free
+    client: 'no'
     free: true
 - model_name: fast
   litellm_params:
@@ -414,6 +428,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: free
+    client: quick
     free: true
 - model_name: fast-fb3
   litellm_params:
@@ -423,6 +439,8 @@ model_list:
     tpm: 625000
   model_info:
     max_input_tokens: 256000
+    price_class: free
+    client: quick
 - model_name: fast-fb4
   litellm_params:
     model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
@@ -432,6 +450,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: quick
     free: true
 - model_name: fast-fb2
   litellm_params:
@@ -442,6 +462,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 256000
+    price_class: free
+    client: quick
     free: true
 - model_name: fast-fb1
   litellm_params:
@@ -453,6 +475,8 @@ model_list:
     tpm: 8000
   model_info:
     max_input_tokens: 6000
+    price_class: free
+    client: quick
     free: true
 - model_name: fast-fb5
   litellm_params:
@@ -465,6 +489,8 @@ model_list:
     think: false
   model_info:
     max_input_tokens: 6144
+    price_class: free
+    client: quick
     free: true
 - model_name: code
   litellm_params:
@@ -476,6 +502,8 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: agent
     free: true
 - model_name: code-fb1
   litellm_params:
@@ -486,6 +514,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: agent
     free: true
 - model_name: code-fb2
   litellm_params:
@@ -497,6 +527,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: agent
     free: true
 - model_name: code-fb3
   litellm_params:
@@ -508,6 +540,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: agent
     free: true
 - model_name: code-fb4
   litellm_params:
@@ -518,6 +552,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: agent
     free: true
 - model_name: review
   litellm_params:
@@ -539,6 +575,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review-fb1
@@ -550,6 +588,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review-fb3
@@ -561,6 +601,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review-fb4
@@ -572,6 +614,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: reasoning
@@ -585,6 +629,8 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: think
     free: true
 - model_name: reasoning-fb1
   litellm_params:
@@ -595,6 +641,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: think
     free: true
 - model_name: reasoning-fb2
   litellm_params:
@@ -605,6 +653,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: think
     free: true
 - model_name: reasoning-fb3
   litellm_params:
@@ -615,6 +665,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: think
     free: true
 - model_name: plan
   litellm_params:
@@ -627,6 +679,8 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: plan-fb1
@@ -638,6 +692,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: plan-fb2
@@ -649,6 +705,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: plan-fb3
@@ -660,6 +718,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: plan-paid
@@ -672,6 +732,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: strong
@@ -684,6 +746,8 @@ model_list:
     weight: 20
   model_info:
     max_input_tokens: 131072
+    price_class: free
+    client: agent
     free: true
 - model_name: strong-fb1
   litellm_params:
@@ -694,6 +758,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: agent
     free: true
 - model_name: strong-fb2
   litellm_params:
@@ -704,6 +770,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: free
+    client: agent
     free: true
 - model_name: strong-fb3
   litellm_params:
@@ -714,6 +782,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: agent
     free: true
 - model_name: strong-fb4
   litellm_params:
@@ -724,6 +794,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: agent
     free: true
 - model_name: strong-fb5
   litellm_params:
@@ -734,6 +806,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: agent
     free: true
 - model_name: review-static
   litellm_params:
@@ -744,6 +818,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review-static-fb1
@@ -756,6 +832,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review-static-fb2
@@ -767,6 +845,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review-static-fb3
@@ -779,6 +859,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review-static-fb4
@@ -790,6 +872,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review-static-fb5
@@ -801,6 +885,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 1000000
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: arbiter
@@ -812,6 +898,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: arbiter-fb1
@@ -824,6 +912,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: arbiter-fb2
@@ -835,6 +925,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: arbiter-fb3
@@ -847,6 +939,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: arbiter-fb4
@@ -858,6 +952,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: arbiter-fb5
@@ -870,6 +966,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: condense
@@ -881,6 +979,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: condense-fb1
   litellm_params:
@@ -890,6 +990,8 @@ model_list:
     tpm: 625000
   model_info:
     max_input_tokens: 256000
+    price_class: free
+    client: 'no'
 - model_name: condense-fb2
   litellm_params:
     model: nvidia_nim/golden/inherits-tools-4
@@ -899,6 +1001,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: condense-fb3
   litellm_params:
@@ -910,6 +1014,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     free: true
 - model_name: condense-fb4
   litellm_params:
@@ -920,6 +1026,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: 'no'
     free: true
 - model_name: condense-fb5
   litellm_params:
@@ -931,6 +1039,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     free: true
 - model_name: lead
   litellm_params:
@@ -943,6 +1053,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: lead-fb1
   litellm_params:
@@ -955,6 +1067,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: lead-fb2
   litellm_params:
@@ -967,6 +1081,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: lead-fb3
   litellm_params:
@@ -982,6 +1098,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: included
+    client: 'no'
     free: true
 - model_name: lead-fb4
   litellm_params:
@@ -997,6 +1115,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: included
+    client: 'no'
     free: true
 - model_name: lead-fb5
   litellm_params:
@@ -1012,6 +1132,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: included
+    client: 'no'
     free: true
 - model_name: lead-fb6
   litellm_params:
@@ -1022,6 +1144,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: free
+    client: 'no'
     free: true
 - model_name: lead-fb7
   litellm_params:
@@ -1033,6 +1157,8 @@ model_list:
     tpm: 250000
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     free: true
 - model_name: lead-fb8
   litellm_params:
@@ -1042,6 +1168,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: included
+    client: 'no'
     free: true
 - model_name: lead-fb9
   litellm_params:
@@ -1051,6 +1179,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: included
+    client: 'no'
     free: true
 - model_name: last-chance
   litellm_params:
@@ -1063,6 +1193,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: last-chance-fb1
   litellm_params:
@@ -1075,6 +1207,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: last-chance-fb2
   litellm_params:
@@ -1087,6 +1221,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: free
+    client: 'no'
     free: true
 - model_name: last-chance-fb3
   litellm_params:
@@ -1102,6 +1238,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: included
+    client: 'no'
     free: true
 - model_name: last-chance-fb4
   litellm_params:
@@ -1117,6 +1255,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: included
+    client: 'no'
     free: true
 - model_name: last-chance-fb5
   litellm_params:
@@ -1132,6 +1272,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 131072
+    price_class: included
+    client: 'no'
     free: true
 - model_name: last-chance-fb6
   litellm_params:
@@ -1141,6 +1283,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: included
+    client: 'no'
     free: true
 - model_name: last-chance-fb7
   litellm_params:
@@ -1150,6 +1294,8 @@ model_list:
     output_cost_per_token: 0
   model_info:
     max_input_tokens: 128000
+    price_class: included
+    client: 'no'
     free: true
 - model_name: code
   litellm_params:
@@ -1161,6 +1307,8 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: agent
     free: true
 - model_name: plan
   litellm_params:
@@ -1172,6 +1320,8 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: review
@@ -1185,6 +1335,8 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 1048576
+    price_class: free
+    client: 'no'
     chain_budget: 450
     free: true
 - model_name: reasoning
@@ -1197,6 +1349,8 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: think
     free: true
 - model_name: strong
   litellm_params:
@@ -1208,6 +1362,8 @@ model_list:
     weight: 0
   model_info:
     max_input_tokens: 262144
+    price_class: free
+    client: agent
     free: true
 router_settings:
   enable_pre_call_checks: true
