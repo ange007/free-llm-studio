@@ -9,6 +9,10 @@ refuses while a room works the task (`rigcore.panel.working`) before this runs.
 Where a task is: `proposed` is `docs/TASKS/proposed/`, `queue` is `docs/TASKS/`, `done` is `docs/TASKS/done/`, `rejected` is `docs/TASKS/rejected/`
 (a file in `done/` whose `status:` says rejected reads as rejected too). The owner's "priority" of a task is its `severity`: the one rank the
 dispatcher sorts by.
+
+A move INTO the queue is the one door the readiness check guards (`rigcore.common.taskready`, owner 2026-10-23): the file as it would be written is checked, a
+task a room could not carry out alone is refused (`not_ready`, every reason in the language in effect, `findings` in both), a note (`needs_split`) is only
+told, and the owner's `anyway` is the one way past - written in the commit. `read_form` and the Proposals list carry the same findings (`ready`).
 """
 import os
 import re
@@ -16,6 +20,7 @@ import re
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskready as _taskready
 from rigcore import _legacy_panel
 from rigcore import split as _split
 
@@ -27,13 +32,34 @@ ID_RE = _taskfile.TASK_ID_RE                                 # the one id rule (
 H1 = re.compile(r"^# (.*)$", re.M)
 MAX_TITLE, MAX_GOAL, MAX_NOTE = 200, 60000, 1000
 AUTHOR = ("owner", "owner@panel")
-STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400}
+STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400, "not_ready": 422}
 
 
 def _say(code, **named):
     """`(refusal body, http status)`: `code` is the page's key for its own words (filled from `values`), `error` the same in the language in effect."""
     return {"ok": False, "code": code, "values": {key: str(value) for key, value in named.items()},
             "error": _i18n.t("panel.taskedit." + code, **named)}, STATUS.get(code, 400)
+
+
+def finding_rows(found):
+    """The findings of `taskready.check_ready` as the page and the MCP read them: each with `note` (a warning, not a refusal) and its sentence in both
+    languages (`text`), so one answer serves whichever language the reader has picked."""
+    both = {language: dict(_i18n.catalogue("en"), **_i18n.catalogue(language)) for language in ("en", "uk")}
+    return [dict(item, note=item["code"] in _taskready.WARNINGS,
+                 text={language: _taskready.describe_findings([item], both[language])[0] for language in both}) for item in found or []]
+
+
+def refuse_not_ready(found):
+    """`(refusal body, http status)` for the findings `found` of `taskready.check_ready`: every reason in the language in effect (`error`), the page's own key
+    (`code`), and ALL the findings (`findings`: the refusals and the notes, each with its sentence in both languages). The one answer of every door of the queue."""
+    reasons = " ".join(_i18n.t("panel.taskready." + item["code"], **item["detail"]) for item in _taskready.refusals(found))
+    answer, status = _say("not_ready", reasons=reasons)
+    return dict(answer, findings=finding_rows(found)), status
+
+
+def readiness(root, text, tree=None):
+    """`finding_rows` of a task file's text in the project at `root`: what the queue would say about it (`taskready`, the one check)."""
+    return finding_rows(_taskready.check_ready_text(root, text, tree=tree))
 
 
 def where(root, task):
@@ -113,7 +139,7 @@ def read_form(project, task):
     return {"ok": True, "project": project, "task": task, "state": state, "path": rel, "title": title, "goal": goal,
             "acceptance": flat.get("acceptance", ""), "severity": _taskfile.severity(meta.get("severity")), "depends_on": depends_ids(meta.get("depends_on")),
             "status": flat.get("status", ""), "front_matter": bool(_fence(text)[0]), "severities": list(_taskfile.SEVERITIES), "states": list(STATES),
-            "others": sorted(_known_ids(root) - {task}), "duplicate": [s for s, _r in found[1:]]}, 200
+            "others": sorted(_known_ids(root) - {task}), "duplicate": [s for s, _r in found[1:]], "ready": readiness(root, text)}, 200
 
 
 def _field_changes(data, meta, root, task):
@@ -203,7 +229,15 @@ def apply(data):
         return _say("target_exists", path=new_rel)
     if new == text and new_rel == rel:
         return _say("unchanged")
+    open_findings = []
+    if target == QUEUE and state != QUEUE:                    # the one door of the queue (`taskready`): what the room could not carry out alone is refused, a note is told
+        found = _taskready.check_ready_text(root, new)
+        open_findings = _taskready.refusals(found)
+        if open_findings and not data.get("anyway"):           # the owner's own word ("queue it anyway") is the only way past, and it is written in the commit
+            return refuse_not_ready(found)
     message = "task: %s %s by the owner" % (task, ("moved %s -> %s" % (state, target)) if new_rel != rel else "edited")
+    if open_findings:
+        message += " (queued anyway: %s)" % ", ".join(item["code"] for item in open_findings)
     sha, why = _split.commit_files(root, _legacy_panel.PROJECTS_ROOT, "owner-edit-%s" % task, {new_rel: new} if new_rel == rel else {rel: None, new_rel: new},
                                    message, author=AUTHOR)
     _legacy_panel._CACHE.pop("dash_tasks", None)

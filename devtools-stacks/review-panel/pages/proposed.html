@@ -42,6 +42,8 @@
 .tid:hover{text-decoration:underline}
 .pt{font-size:var(--fs-md);margin-top:2px;overflow-wrap:anywhere;max-width:var(--measure)}
 .tab{font-size:var(--fs-sm);color:var(--dim);margin-top:2px;overflow-wrap:anywhere;max-width:var(--measure)}
+.pwhy{margin:var(--s-1) 0 0;padding-left:var(--s-4);font-size:var(--fs-xs);color:var(--dim);overflow-wrap:anywhere;max-width:var(--measure)}
+.pwhy li[data-note]{list-style-type:"\2139\00A0"}
 .pmeta{font-size:var(--fs-xs);color:var(--dim);margin-top:var(--s-1);overflow-wrap:anywhere;max-width:var(--measure)}
 .pmeta span+span::before{content:" \00B7 "}
 .pm .tbtns{margin-top:var(--s-2)}
@@ -73,7 +75,7 @@ addDict({
     pp_bulkHint: "Вибрано: {n}. Кожна задача стане окремим комітом у дереві свого проєкту.", pp_bulkNone: "Познач задачі, щоб поставити їх у чергу разом.",
     pp_pick: "вибрати {id}", pp_shown: "{shown} із {n}", pp_count: "{n}",
     pp_src: "джерело", pp_on: "запропоновано", pp_dep: "чекає на", pp_after: "після", pp_today: "сьогодні", pp_days: "{n} дн", pp_fileAge: "{n} дн (за файлом)",
-    pp_missing_acceptance: "немає приймання", pp_missing_severity: "немає пріоритету",
+    pp_missing_acceptance: "немає приймання", pp_missing_severity: "немає пріоритету", pp_notready: "не готова", pp_notreadyTip: "Черга її не візьме, доки це не виправлено",
     sev_critical: "критична", sev_minor: "дрібна", sev_moderate: "помірна", sev_major: "велика",
   },
   en: {
@@ -84,7 +86,7 @@ addDict({
     pp_bulkHint: "Selected: {n}. Each task becomes its own commit in its project's tree.", pp_bulkNone: "Tick tasks to queue them together.",
     pp_pick: "select {id}", pp_shown: "{shown} of {n}", pp_count: "{n}",
     pp_src: "source", pp_on: "proposed", pp_dep: "waits for", pp_after: "after", pp_today: "today", pp_days: "{n} d", pp_fileAge: "{n} d (by the file)",
-    pp_missing_acceptance: "no acceptance", pp_missing_severity: "no priority",
+    pp_missing_acceptance: "no acceptance", pp_missing_severity: "no priority", pp_notready: "not ready", pp_notreadyTip: "The queue will not take it until this is fixed",
     sev_critical: "critical", sev_minor: "minor", sev_moderate: "moderate", sev_major: "major",
   },
 });
@@ -155,6 +157,9 @@ function sevPill(row){
   if(!row.severity) return row.severity_given ? "<span class='pill wait'>" + esc(row.severity_given) + "</span>" : "";
   return "<span class='pill" + (row.severity === "critical" ? " err" : row.severity === "major" ? " wait" : "") + "'>" + esc(t("sev_" + row.severity)) + "</span>";
 }
+// Why the task is not ready, each reason in the page's language: the sentences are the readiness check's (`taskready`, served in both languages with the row).
+const whyHtml = row => (row.ready || []).length ? "<ul class=pwhy>" + row.ready.map(f => "<li data-ready='" + esc(f.code) + "'" + (f.note ? " data-note" : "") + ">" +
+  esc(f.text[lang] || f.text.en) + "</li>").join("") + "</ul>" : "";
 function rowHtml(row){
   const meta = [];
   if(row.source) meta.push("<span>" + esc(t("pp_src")) + ": " + foreign(row.source) + "</span>");
@@ -166,8 +171,9 @@ function rowHtml(row){
   return "<div class=prow data-id='" + esc(row.id) + "' data-project='" + esc(row.project) + "'><label class=pick><input type=checkbox data-pick" +
     (PP.picked.has(keyOf(row)) ? " checked" : "") + " aria-label='" + esc(t("pp_pick", {id: row.id})) + "'></label><div class=pm><div class=th>" +
     "<a class=tid href='" + esc(href) + "'>" + esc(row.id) + "</a>" + sevPill(row) + (row.priority ? "<span class=pill>" + esc(row.priority) + "</span>" : "") +
-    row.missing.map(k => "<span class='pill wait' data-missing='" + esc(k) + "'>" + esc(t("pp_missing_" + k)) + "</span>").join("") + "</div>" +
-    "<div class=pt>" + foreign(row.title) + "</div>" + (row.summary ? "<div class=tab>" + foreign(row.summary) + "</div>" : "") +
+    row.missing.map(k => "<span class='pill wait' data-missing='" + esc(k) + "'>" + esc(t("pp_missing_" + k)) + "</span>").join("") +
+    ((row.ready || []).some(f => !f.note) ? "<span class='pill err' data-notready title='" + esc(t("pp_notreadyTip")) + "'>" + esc(t("pp_notready")) + "</span>" : "") + "</div>" +
+    "<div class=pt>" + foreign(row.title) + "</div>" + (row.summary ? "<div class=tab>" + foreign(row.summary) + "</div>" : "") + whyHtml(row) +
     "<div class=pmeta>" + meta.join("") + "</div>" + TaskCtl.proposalButtons(row.project, row.id, href) + "</div></div>";
 }
 const groupHtml = group => "<details class=proj data-o='" + esc(group.project) + "'" + (PP.shut.has(group.project) ? "" : " open") + "><summary><span class=pname>" + esc(group.project) +

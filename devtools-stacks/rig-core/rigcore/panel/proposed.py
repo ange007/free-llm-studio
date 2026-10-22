@@ -8,7 +8,8 @@ written and nothing is cached across a move: `taskedit.apply` drops the one cach
 A row carries what the owner needs to decide without opening the file: the id, the title, the severity (`taskfile.severity`, the one rank the
 dispatcher sorts by) and the file's own priority word, where it came from, when it was proposed and how old that is, what it waits for, the task it
 improves (a `parent:`, or a title that says "Improvements after <task>"), the first paragraph, and `missing`: what the queue would refuse it for
-(`taskedit` holds a queued task with no acceptance or no known severity).
+(`taskedit` holds a queued task with no acceptance or no known severity), and `ready`: what the queue's readiness check (`rigcore.common.taskready`, the one door)
+says of it - each finding with its sentence in both languages, `note` for a warning that is no refusal; the page's "not ready" mark is any finding that is not a note.
 """
 import calendar
 import os
@@ -18,6 +19,7 @@ import time
 import rigcore.common.filestore as _fs
 import rigcore.common.scrub as _scrub
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskready as _taskready
 from rigcore import _legacy_panel
 import rigcore.panel.taskedit as _taskedit
 
@@ -69,8 +71,9 @@ def _parent(fields, title):
     return found.group(1) if found else ""
 
 
-def read_row(path, project, task, now):
-    """The row of one proposed task file at `path`, or None when the file cannot be read."""
+def read_row(path, project, task, now, root=None, tree=None):
+    """The row of one proposed task file at `path`, or None when the file cannot be read. `root` is the project's tree (the readiness check reads it; without
+    it the row carries no `ready`), `tree` its `taskready.project_tree` when the caller makes many rows of one project."""
     meta, text = _taskfile.read_task(path, READ_LIMIT)
     if text == "" and meta is None:
         return None
@@ -95,7 +98,8 @@ def read_row(path, project, task, now):
             "priority": given[:20], "source": _scrub.plain(source, SOURCE_LIMIT), "proposed_on": proposed_on[:10] if not from_file else "",
             "depends_on": _taskedit.depends_ids(meta.get("depends_on")), "parent": _parent(fields, title),
             "summary": _first_paragraph(body[found.end():] if found else body), "age_days": round(max(0.0, now - epoch) / 86400.0, 1),
-            "age_from": "file" if from_file else "proposed_on", "missing": missing}
+            "age_from": "file" if from_file else "proposed_on", "missing": missing,
+            "ready": _taskedit.finding_rows(_taskready.check_ready(root, meta, body, tree=tree)) if root else []}
 
 
 def _order(row):
@@ -106,11 +110,11 @@ def _order(row):
 def read_project(root, project, now):
     """The proposed tasks of the project whose tree is `root`, in the page's order. A name that is no task id (`README.md`) is not a task."""
     folder = os.path.join(root, *_taskedit.FOLDER[_taskedit.PROPOSED].split("/"))
-    rows = []
+    rows, tree = [], _taskready.project_tree(root)
     for name in _fs.names(folder, ".md"):
         if not _taskedit.ID_RE.match(name[:-3]) or name == "README.md":
             continue
-        row = read_row(os.path.join(folder, name), project, name[:-3], now)
+        row = read_row(os.path.join(folder, name), project, name[:-3], now, root, tree)
         if row:
             rows.append(row)
     return sorted(rows, key=_order)

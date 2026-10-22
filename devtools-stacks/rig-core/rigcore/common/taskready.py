@@ -211,11 +211,18 @@ def names_a_check(meta, texts):
     return any(_CHECK_COMMAND.search(text) or _CHECK_FILE.search(text) or _CHECK_NAME.search(text) for text in texts)
 
 
-def check_ready(project_root, meta, body, split_above_h=None):
+def project_tree(project_root):
+    """The project's tree as `check_ready` reads it. A caller that checks many tasks of one project (the Proposals list) makes it once and passes it as `tree`:
+    the list of the tree's files is then read once, not once per task."""
+    return _ReadyTree(project_root or ".")
+
+
+def check_ready(project_root, meta, body, split_above_h=None, tree=None):
     """`[{"code", "detail"}]`: every rule the task breaks, in the order of `RULES`; [] when it is ready. `meta` is the parsed front matter (`taskfile.parse`),
-    `body` the text under it, `project_root` the project's tree; `split_above_h` overrides the setting (a test, a caller that already read it)."""
+    `body` the text under it, `project_root` the project's tree; `split_above_h` overrides the setting (a test, a caller that already read it); `tree` is
+    `project_tree(project_root)` made earlier."""
     meta = meta or {}
-    tree = _ReadyTree(project_root or ".")
+    tree = tree or _ReadyTree(project_root or ".")
     project = str(meta.get("project") or "").strip().strip("\"'")
     evidence, acceptance, body = _ready_texts(meta.get("evidence")), " ".join(_ready_texts(meta.get("acceptance"))), str(body or "")
     found, said = [], set()
@@ -258,9 +265,9 @@ def notes(found):
     return [item for item in found or [] if item["code"] in WARNINGS]
 
 
-def check_ready_text(project_root, text, split_above_h=None):
+def check_ready_text(project_root, text, split_above_h=None, tree=None):
     """`check_ready` for the whole text of a task file (front matter and body)."""
-    return check_ready(project_root, _taskfile.parse(text)[0], _taskfile.split(text)[1], split_above_h)
+    return check_ready(project_root, _taskfile.parse(text)[0], _taskfile.split(text)[1], split_above_h, tree)
 
 
 def describe_findings(found, catalogue):
@@ -277,4 +284,4 @@ def describe_findings(found, catalogue):
 
 
 __all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "RIG_REPO", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_ready", "check_ready_text", "describe_findings",
-           "estimate_hours", "named_paths", "names_a_check", "notes", "refusals", "split_above_hours", "too_big_note"]
+           "estimate_hours", "named_paths", "names_a_check", "notes", "project_tree", "refusals", "split_above_hours", "too_big_note"]

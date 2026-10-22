@@ -14,9 +14,11 @@ import rigcore.common.filestore as _fs
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskready as _taskready
 import rigcore.common.text as _text
 import rigcore.merge.policy as _policy
 import rigcore.panel.taskclose as _taskclose
+import rigcore.panel.taskedit as _taskedit
 from rigcore import _legacy_panel
 
 
@@ -74,6 +76,25 @@ def project_dirty_check(project):
     return _policy.crlf_only_dirt(dirty, crdiff_ok, crdiff_cached_ok)
 
 
+EXTRA_FIELDS = ("evidence", "estimate_h", "priority", "source", "files", "check", "check_expect", "generated_by", "steps", "assumptions")
+MAX_EXTRA_ITEMS, MAX_EXTRA_TEXT = 12, 800
+
+
+def task_extra_fields(given):
+    """The front-matter fields beyond the form's own that a writer may give (`EXTRA_FIELDS`), each a short text or a short list of texts: an unknown key is not
+    written, a long text is cut. The one filter for every writer that comes through the add-task door."""
+    out = {}
+    for key in EXTRA_FIELDS:
+        value = (given or {}).get(key) if isinstance(given, dict) else None
+        if isinstance(value, (list, tuple)):
+            items = [" ".join(str(item).split())[:MAX_EXTRA_TEXT] for item in value if str(item).strip()][:MAX_EXTRA_ITEMS]
+            if items:
+                out[key] = items
+        elif value is not None and str(value).strip():
+            out[key] = " ".join(str(value).split())[:MAX_EXTRA_TEXT]
+    return out
+
+
 def add_task_write(data):
     """Write and commit one task file, in the project's own tree, the same shape as an existing
     task's frontmatter. Returns (payload, http status). Never pushes - `git_finish_branch` in
@@ -120,12 +141,21 @@ def add_task_write(data):
     target_dir = tasks_dir if queue else os.path.join(tasks_dir, "proposed")
     target_path = os.path.join(target_dir, task_id + ".md")
 
-    body = _taskfile.render_task(
-        [("id", task_id), ("project", project), ("source", "owner"), ("severity", severity),
-         ("parent", parent), ("depends_on", depends_on),
-         ("evidence", ["the owner's own request, filed through the panel's add-task form"]),
-         ("acceptance", acceptance), ("generated_by", "owner"), ("proposed_on", time.strftime("%Y-%m-%d"))],
-        "# %s\n\n%s\n" % (title, goal))
+    extra = task_extra_fields((data or {}).get("fields"))
+    fields = [("id", task_id), ("project", project), ("source", extra.pop("source", "owner")), ("severity", severity),
+              ("parent", parent), ("depends_on", depends_on),
+              ("evidence", extra.pop("evidence", None) or ["the owner's own request, filed through the panel's add-task form"]),
+              ("acceptance", acceptance), ("generated_by", extra.pop("generated_by", "owner")), ("proposed_on", time.strftime("%Y-%m-%d"))] + sorted(extra.items())
+    body = _taskfile.render_task(fields, "# %s\n\n%s\n" % (title, goal))
+
+    # The one door of the queue (`rigcore.common.taskready`): a task asked for the queue, or by a writer that says `strict` (the rig-ops MCP's `task_propose`), is
+    # refused with every reason; the owner's own form files a draft and is told what is open. `anyway` is the owner's word past the refusal; `dry_run` answers only.
+    found = _taskready.check_ready_text(root, body)
+    if _taskready.refusals(found) and (queue or (data or {}).get("strict")) and not (data or {}).get("anyway"):
+        return _taskedit.refuse_not_ready(found)
+    rows = _taskedit.finding_rows(found)
+    if (data or {}).get("dry_run"):
+        return {"ok": True, "dry_run": True, "id": task_id, "path": os.path.relpath(target_path, root).replace(os.sep, "/"), "queue": queue, "findings": rows}, 200
 
     try:
         _taskfile.write_task(target_path, body)
@@ -148,7 +178,7 @@ def add_task_write(data):
                        capture_output=True, text=True, timeout=30)
         return {"ok": False, "error": "git commit відмовив: %s" % (committed.stderr or "").strip()[:160]}, 500
     _legacy_panel._CACHE.pop("dash_tasks", None)
-    return {"ok": True, "id": task_id, "path": rel, "queue": queue}, 200
+    return {"ok": True, "id": task_id, "path": rel.replace(os.sep, "/"), "queue": queue, "findings": rows}, 200
 
 
 def room_outcome(cid):

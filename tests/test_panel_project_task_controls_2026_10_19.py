@@ -247,7 +247,7 @@ def test_every_code_the_server_can_answer_has_a_sentence_in_both_languages_and_a
     en, uk = _catalogue("en"), _catalogue("uk")
     codes = {"newproject": ("bad_action", "invalid", "reserved", "exists", "no_root", "stale", "failed", "created"),
              "taskedit": ("bad_ref", "no_task", "duplicate", "bad_target", "bad_title", "bad_goal", "no_acceptance", "bad_severity", "self_depends",
-                          "unknown_depends", "cycle", "need_reason", "no_front", "target_exists", "unchanged", "commit")}
+                          "unknown_depends", "cycle", "need_reason", "no_front", "target_exists", "unchanged", "commit", "not_ready")}
     js = open(os.path.join(PANEL, "taskctl.js"), encoding="utf-8").read()
     for area, names in codes.items():
         for code in names:

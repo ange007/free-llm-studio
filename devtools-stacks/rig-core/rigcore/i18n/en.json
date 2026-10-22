@@ -476,7 +476,6 @@
  "panel.taskready.other_repo": "{path} is in another repository: a room works in this project's tree only; say in words what it shows.",
  "panel.taskready.outside_project": "{path} is a path on a host, outside the project: cite the file in the repository, or state the fact itself.",
  "panel.taskready.needs_split": "Estimated at {hours} h, above {above} h: the scout splits it into stages before a room starts (a note, not a refusal).",
- "panel.taskready.not_ready_mark": "not ready",
  "panel.taskedit.target_exists": "{path} already exists: nothing is overwritten.",
  "panel.taskedit.unchanged": "Nothing changed.",
  "panel.taskedit.commit": "The change was not committed: {why}",

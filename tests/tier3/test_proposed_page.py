@@ -17,14 +17,14 @@ IDEA, DRAFT, MINOR, NOTE, OLD = "demo-1-idea", "demo-2-draft", "demo-3-minor", "
 FILES = {
     "demo": {
         "docs/TASKS/demo-0-queued.md": "---\nid: demo-0-queued\nseverity: minor\nacceptance: \"queued already\"\n---\n\n# Queued already\n",
-        "docs/TASKS/proposed/%s.md" % IDEA: "---\nid: %s\nsource: measurement\nseverity: major\npriority: P2\ndepends_on: [demo-0-queued]\nacceptance: \"the idea works\"\n"
+        "docs/TASKS/proposed/%s.md" % IDEA: "---\nid: %s\nsource: measurement\nseverity: major\npriority: P2\ndepends_on: [demo-0-queued]\nacceptance: \"the idea works: tests/test_idea.py::test_idea passes\"\n"
                                            "proposed_on: 2026-10-01\n---\n\n# The idea\n\nIt breaks **often**.\nSecond line.\n\nSecond paragraph.\n" % IDEA,
         "docs/TASKS/proposed/%s.md" % DRAFT: "---\nid: %s\nsource: owner\nseverity: bogus\nproposed_on: 2026-09-10\n---\n\n# A draft\n\nNo acceptance yet.\n" % DRAFT,
-        "docs/TASKS/proposed/%s.md" % MINOR: "---\nid: %s\nsource: agent\nseverity: minor\nacceptance: \"it follows\"\nproposed_on: 2026-10-10\n---\n\n"
+        "docs/TASKS/proposed/%s.md" % MINOR: "---\nid: %s\nsource: agent\nseverity: minor\nacceptance: \"it follows: tests/test_follow.py::test_it passes\"\nproposed_on: 2026-10-10\n---\n\n"
                                             "# Improvements after demo-1-idea\n\nA follow-up.\n" % MINOR,
     },
     "other": {
-        "docs/TASKS/proposed/%s.md" % NOTE: "---\nid: %s\nsource: operator\nseverity: critical\nacceptance: \"it is noted\"\nproposed_on: 2026-10-20\n---\n\n# A note\n\nUrgent.\n" % NOTE,
+        "docs/TASKS/proposed/%s.md" % NOTE: "---\nid: %s\nsource: operator\nseverity: critical\nacceptance: \"it is noted: tests/test_note.py::test_it passes\"\nproposed_on: 2026-10-20\n---\n\n# A note\n\nUrgent.\n" % NOTE,
         "docs/TASKS/proposed/%s.md" % OLD: "---\nid: %s\nsource: audit\nseverity: low\nacceptance: \"it is old\"\nproposed_on: 2026-08-01\n---\n\n# An old one\n\nOld.\n" % OLD,
     },
 }

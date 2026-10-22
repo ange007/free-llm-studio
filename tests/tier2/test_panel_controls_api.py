@@ -21,7 +21,7 @@ FIRST, SECOND, IDEA, DRAFT = "demo-1-first", "demo-2-second", "demo-3-idea", "de
 FILES = {
     "docs/TASKS/%s.md" % FIRST: "---\nid: %s\nproject: demo\nseverity: minor\nacceptance: \"it works\"\ngenerated_by: owner\n---\n\n# First\n\nDo the first thing.\n\n- [ ] one\n- [x] two\n\n## Notes\n\nkept\n" % FIRST,
     "docs/TASKS/%s.md" % SECOND: "---\nid: %s\nproject: demo\nseverity: major\nacceptance: \"second works\"\ndepends_on: %s\n---\n\n# Second\n\n- [ ] only\n" % (SECOND, FIRST),
-    "docs/TASKS/proposed/%s.md" % IDEA: "---\nid: %s\nproject: demo\nseverity: moderate\nacceptance: \"the idea works\"\n---\n\n# An idea\n\nMaybe.\n" % IDEA,
+    "docs/TASKS/proposed/%s.md" % IDEA: "---\nid: %s\nproject: demo\nseverity: moderate\nacceptance: \"the idea works: tests/test_idea.py::test_idea passes\"\n---\n\n# An idea\n\nMaybe.\n" % IDEA,
     "docs/TASKS/proposed/%s.md" % DRAFT: "---\nid: %s\nproject: demo\nseverity: bogus\n---\n\n# A draft\n\nNo acceptance yet.\n" % DRAFT,
 }
 
@@ -181,9 +181,9 @@ def test_a_move_into_the_queue_needs_an_acceptance_and_a_known_priority_and_neve
     root = _world(rs, tmp_path)
     status, body = _post(base_url, "/api/dash/task-edit", {"project": "demo", "task": DRAFT, "to": "queue"}, token)
     assert (status, body["code"]) == (400, "no_acceptance"), "the dispatcher would hold it for this: it is said here"
-    status, body = _post(base_url, "/api/dash/task-edit", {"project": "demo", "task": DRAFT, "to": "queue", "acceptance": "the draft is a task"}, token)
+    status, body = _post(base_url, "/api/dash/task-edit", {"project": "demo", "task": DRAFT, "to": "queue", "acceptance": "the draft is a task: tests/test_draft.py::test_draft passes"}, token)
     assert (status, body["code"]) == (400, "bad_severity")
-    status, body = _post(base_url, "/api/dash/task-edit", {"project": "demo", "task": DRAFT, "to": "queue", "acceptance": "the draft is a task", "severity": "minor"}, token)
+    status, body = _post(base_url, "/api/dash/task-edit", {"project": "demo", "task": DRAFT, "to": "queue", "acceptance": "the draft is a task: tests/test_draft.py::test_draft passes", "severity": "minor"}, token)
     assert status == 200 and (root / "docs" / "TASKS" / (DRAFT + ".md")).is_file()
     (root / "docs" / "TASKS" / "done" / (IDEA + ".md")).parent.mkdir(exist_ok=True)
     (root / "docs" / "TASKS" / "done" / (IDEA + ".md")).write_text("---\nstatus: done\n---\n\n# old\n", encoding="utf-8")

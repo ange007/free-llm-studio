@@ -26,6 +26,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskready as _taskready
 from rigcore import _legacy_panel
 from rigcore import records as _records
 from rigcore import split as _split
@@ -87,6 +88,9 @@ def file_improvement_task(project, task, items, date=""):
         return "unchanged", ""
     text = _improve.render_improvement_task(project, task, combined, date or time.strftime("%Y-%m-%d", time.gmtime()))
     message = "task: %s %s by the review of %s" % (tid, "updated" if own else "proposed", task)
+    open_findings = _taskready.refusals(_taskready.check_ready_text(root, text))          # the one door of the queue: a proposal is written either way, the page and the commit say what is open
+    if open_findings:
+        message += " (not ready for the queue: %s)" % ", ".join(item["code"] for item in open_findings)
     sha, why = _split.commit_files(root, _legacy_panel.PROJECTS_ROOT, "improvements-" + tid, {_rel(_taskedit.PROPOSED, tid): text}, message, author=AUTHOR)
     _legacy_panel._CACHE.pop("dash_proposed", None)             # `panel.proposed.CACHE_KEY`: the Proposals page and its badge read the folder this changed
     return ("updated" if own else "filed", sha[:12]) if sha else ("refused", why[:200])

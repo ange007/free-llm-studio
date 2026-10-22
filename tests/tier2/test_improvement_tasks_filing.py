@@ -60,7 +60,7 @@ def test_a_merged_task_gets_one_improvement_task_once(world):
     assert "1. `app/a.py:5` (refactor) - the loop builds the list twice -> build it once" in text
     assert "2. `app/b.py:2` (tests) - nothing tests the new file -> add one" in text
     assert controls._commits(root) == before + 1
-    assert controls._git(root, "log", "-1", "--format=%an|%s").strip() == "rig-review|task: %s proposed by the review of %s" % (IMPROVEMENT, TASK)
+    assert controls._git(root, "log", "-1", "--format=%an|%s").strip() == "rig-review|task: %s proposed by the review of %s (not ready for the queue: no_check)" % (IMPROVEMENT, TASK)
     assert controls._git(root, "status", "--porcelain").strip() == "", "the owner's checkout is as the commit left it"
     assert _read(tmp_path, "aaaa1111")["improvements_filed"]["status"] == "filed"
     assert improvefile.file_improvements_once() == {} and controls._commits(root) == before + 1, "looked at again: nothing more is written"
