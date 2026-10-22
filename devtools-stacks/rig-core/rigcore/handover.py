@@ -26,6 +26,7 @@ import rigcore.common.handover_note as _note
 import rigcore.common.parked as _parked
 import rigcore.common.prompts as _prompts
 import rigcore.common.roomburn as _roomburn
+import rigcore.common.scrub as _scrub
 import rigcore.common.state as _state
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.text as _text
@@ -198,7 +199,7 @@ def wall_reached(cid):
         if str(ev.get("kind")) != "ConversationErrorEvent":
             continue
         code = str(ev.get("code") or "")
-        if code == "MaxIterationsReached":
+        if _scrub.hit_step_limit(code):
             return True
         if _ERROR_WAIT.changed("code:" + str(cid), code):           # once per change of the code, not per pass
             _common.log("передача:", "%s стала не на межі кроків, а на %s" % (str(cid)[:8], code))

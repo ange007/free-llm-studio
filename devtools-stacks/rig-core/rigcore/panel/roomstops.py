@@ -13,6 +13,7 @@ import urllib.request
 
 import rigcore.common.filestore as _fs
 import rigcore.common.places as _places
+import rigcore.common.scrub as _scrub
 import rigcore.common.treekeep as _treekeep
 import rigcore.panel.dash_rooms as _dash_rooms
 import rigcore.panel.roomsweeps as _roomsweeps
@@ -292,7 +293,7 @@ def outofsteps_watch_once():
     told = _outofsteps_told()
     changed, acted = False, 0
     for row in rows:
-        if row.get("fail_code") != "MaxIterationsReached":
+        if not _scrub.hit_step_limit(row.get("fail_code")):
             continue
         cid = str(row.get("cid") or "")
         if not cid:

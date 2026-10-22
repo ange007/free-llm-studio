@@ -28,20 +28,15 @@ import urllib.request
 
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+from rigcore.common import infraend as _infraend                    # the one answer to "is this error the lane's or the gateway's" (over `scrub.fail_kind`, the one code table)
 from rigcore.common import lastevent as _last                       # the one reader of a room's last event
+from rigcore.common import scrub as _scrub
 
 CANVAS = "http://localhost:8000"
 
-# The operator's own list, 2026-09-28 - an error this specific is the gateway's fault, not the project's.
-# Matched against the event's `code` (case-insensitively, so `LLMServiceUnavailableError` and a lowercase
-# variant both hit) and, for the marker strings, against `code + " " + detail` together, since "503"/"429"
-# and "connection error" show up in `detail` rather than in `code` on this canvas build.
-# 2026-10-10: the rig's own plumbing too - a room key the gateway refused (minted, rotated or revoked by the rig),
-# a call that timed out, a gateway 502/504, and a condenser whose summary call failed (the condenser ran with no
-# key on 2026-10-07): 17 rooms ended `error` on these and none was resumed, because none was on this list.
-INFRA_CODES = ("llmserviceunavailableerror", "llmtimeouterror", "apiconnectionerror", "ratelimit",
-               "llmauthenticationerror", "timeouterror")
-INFRA_MARKERS = ("connection error", "apiconnectionerror", "midstreamfallbackerror", "503", "429", "502", "504", "bad gateway", "summarization llm call failed")
+# Which error texts are infra is NOT listed here: `rigcore.common.infraend.infra_error` decides it over `scrub.fail_kind` (2026-10-22, F8 of
+# docs/research/2026-10-22-decisions-without-one-owner-audit.md: this module, `room-failures` and `scrub` held three vocabularies, so a 502 or an
+# "overloaded" end was infra for one reader and not for another). What stays here is the canvas reading: the event, the restart window, the lane faults.
 
 
 # rig-host-2026-10-11-an-interrupted-room-with-no-error-event-is-never-resumed. A planned gateway restart can
@@ -57,14 +52,13 @@ NOISE_KINDS = _last.NOISE_KINDS
 # rig-host-2026-10-11-a-room-keeps-ending-on-a-lane-fault-nothing-moves. Two room ends measured 2026-10-11 on 109 are
 # faults of ONE lane, which a resume on the same lane repeats:
 #   daa18ab8 (on `strong`) `LLMRateLimitError: 429 "You exceeded your current quota, please check your plan and billing
-#   details"` - a provider's allowance is spent, not a minute's limit (`INFRA_MARKERS` already said "429", but the resume went
+#   details"` - a provider's allowance is spent, not a minute's limit (the marker list then already said "429", but the resume went
 #   back to the same exhausted head, up to INFRA_RESUME_LIMIT times);
 #   c951260b `litellm.NotFoundError: 404 "Received Model Group=reasoning ... Nvidia_nimException 404"` - the model behind the
 #   lane was removed upstream. No marker named it, so the room was never resumed at all.
 # A gateway 404 names its model group (or a model that does not exist); a 404 for a missing conversation comes from the canvas
 # and names neither, so it stays the project's.
-GONE_RE = re.compile(r"notfounderror.{0,400}?(model group|model[_ ]not[_ ]found|model\b.{0,40}(does not exist|not found))|"
-                     r"received model group.{0,400}?\b404\b", re.I | re.S)
+GONE_RE = _scrub.MODEL_GONE                                    # the shape is `scrub`'s (its `model` code); a gone model is infra there too
 GROUP_RE = re.compile(r"model group=([\w.\-]+)", re.I)
 # The wording providers use for an allowance that is spent (no window named): the per-minute form of the same sentence names
 # a window ("per minute", "retry in 12s"), which is a wait and not a spent allowance. Same rule as quota_gate.learn_balance.
@@ -132,15 +126,8 @@ def classify(event):
     if not isinstance(event, dict):
         return False, ""
     code = str(event.get("code") or "")
-    detail = str(event.get("detail") or "")
-    haystack = (code + " " + detail).lower()
-    if any(marker in code.lower() for marker in INFRA_CODES):
-        return True, code
-    if any(marker in haystack for marker in INFRA_MARKERS):
-        return True, code
-    if GONE_RE.search(code + " " + detail):
-        return True, code or "model-gone"                      # the lane's model was removed: repaired, then resumed
-    return False, code
+    is_infra, kind = _infraend.infra_error(code, event.get("detail"))
+    return is_infra, code or kind
 
 
 def lane_fault(event):

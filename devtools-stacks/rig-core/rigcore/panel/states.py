@@ -23,6 +23,7 @@ import rigcore.common.holds as _holds
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
+import rigcore.common.scrub as _scrub
 import rigcore.common.stale as _stale
 import rigcore.common.taskfile as _taskfile
 import rigcore.panel.stages as _stages
@@ -183,7 +184,7 @@ def _judge(task, room, open_ids, automerge):
             return _answer("queued", "retry_rung", claim=str(cause.get("claim") or "")[:200])
         if cause.get("kind") == "unknown":
             return _answer("waiting", "unread")
-    if str(room.get("fail_code") or "") == "MaxIterationsReached" or room.get("held_gave_up"):
+    if _scrub.hit_step_limit(room.get("fail_code")) or room.get("held_gave_up"):
         return _answer("gaveup", "out_of_steps" if room.get("fail_code") else "gave_up")
     if str(room.get("review_verdict") or "") == "changes" and status not in LIVE_STATUSES and rounds >= 2:
         return _answer("gaveup", "review_exhausted", rounds=rounds)

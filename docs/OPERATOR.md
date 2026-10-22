@@ -2027,3 +2027,15 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   worked on `future` with a `master` beside it, and sk-worktree's gc kept every room tree of such a project.
 - Apply: change the rule in `basebranch.py` and paste its `RULE_SH` into `sk-run-base.sh`; `tests/test_one_base_branch_2026_10_22.py` runs both and fails when they differ.
   Not changed: the base HEAD used for measurement (`git.branch_head`, audit step 4).
+
+### One table for "was a room's end an infra fault" (2026-10-22, audit F8)
+- Rule: `rigcore.common.scrub.fail_kind` is the single code table of what an error text says (`auth`, `quota`, `rate_limit`, `timeout`, `model`, `provider_down`, `restart`,
+  `max_steps`, `bad_request`, `other`); `rigcore.common.infraend` decides: `infra_error(code, detail)` is the one answer for one error (`INFRA_KINDS`; `TRANSIENT_KINDS` are the ones that
+  pass by themselves, `stale` reads that list), and `scrub.hit_step_limit(code, detail)` is the one reading of a step-limit end (`room.max_steps_stop`, the Now state, the out-of-steps
+  card, the handover). `infra_fault.py` (breaker, auto-resume, outcome credit) and `room-failures` (the digest) call it; neither keeps a list. `infra_fault` keeps only its canvas
+  reading (the last error event, the gateway-restart window) and `lane_fault` (a spent allowance or a gone model: the lane faults a resume on the same lane cannot cure).
+- Why: three vocabularies stood; a 502 or an "overloaded" end was infra for the breaker and not for the digest, "overloaded" was not infra for the resume, and a step-limit end whose
+  text said `(504)` read as a gateway timeout.
+- Apply: a new provider wording goes into `scrub._KINDS` once (a test row in `tests/test_one_infra_vocabulary_2026_10_22.py` with the real text); never a marker list in a reader.
+  Kept apart on purpose: `stall.py`'s QUOTA/CONNECTION marks (which recovery to try, on arbitrary agent text), `audit.canvasapi.LANE_MISSING_MARKS` (the router short of a lane),
+  the panel's JS reading `fail_code === "MaxIterationsReached"` (rows already carry `fail_kind`).

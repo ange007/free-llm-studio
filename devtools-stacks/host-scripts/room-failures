@@ -59,6 +59,7 @@ LAST_WORDS = 600
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.filestore as _fs  # noqa: E402
+import rigcore.common.infraend as _infraend  # noqa: E402  - the one answer to "was this error the lane's or the gateway's"
 import rigcore.common.secretmask as _secretmask  # noqa: E402
 import rigcore.common.basebranch as _basebranch  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
@@ -67,19 +68,11 @@ try:
     import room_keys
 except Exception:                                                  # noqa: BLE001 - spend fields go null
     room_keys = None
-try:
-    import infra_fault
-except Exception:                                                  # noqa: BLE001
-    infra_fault = None
 
 CLASSES = ("infra", "gave-up-early", "context-exhausted", "big-file", "tool-misuse", "wrong-approach",
            "test-red", "validate-fail", "review-loop", "misreport", "unsafe-action")
 BAD_SELF_OUTCOMES = ("partial", "blocked", "wrong-task", "empty")
 
-# The operator's list from infra_fault.py, kept here so a host without that module still classifies.
-INFRA_CODES = ("llmserviceunavailableerror", "llmtimeouterror", "apiconnectionerror", "ratelimit",
-               "internalservererror", "serviceunavailable")
-INFRA_MARKERS = ("connection error", "503", "429", "quota", "high demand", "overloaded")
 OVERFLOW_MARKS = ("context length", "context_length", "maximum context", "contextwindow",
                   "too many tokens", "prompt is too long")
 # Constants below are the thresholds the rules use; each is a measured case, not a guess.
@@ -545,8 +538,8 @@ def follow_up(task, cid, created, meta, goals):
 # ------------------------------------------------------------------------------------------- classifying
 
 def _matches_infra(code, detail):
-    low = (str(code) + " " + str(detail)).lower()
-    return any(mark in str(code).lower() for mark in INFRA_CODES) or any(mark in low for mark in INFRA_MARKERS)
+    """Whether an error is the lane's or the gateway's: `rigcore.common.infraend.infra_error`, the one answer every reader of a room's end asks (no copy here)."""
+    return _infraend.infra_error(code, detail)[0]
 
 
 def _passed_count(text):

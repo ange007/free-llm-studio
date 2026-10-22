@@ -20,6 +20,7 @@ import rigcore.common.config as _config
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.mailbox as _mailbox
+import rigcore.common.scrub as _scrub
 import rigcore.common.state as _state
 from rigcore import findings as _findings
 from rigcore import notify as _notify
@@ -512,7 +513,7 @@ def max_steps_stop(evs):
             return False
         if kind != "ConversationErrorEvent":
             continue
-        return str(ev.get("code") or "") == "MaxIterationsReached" or "maximum iterations" in str(ev.get("detail") or "").lower()
+        return _scrub.hit_step_limit(ev.get("code"), ev.get("detail"))      # the one reading of a step-limit end (`scrub.fail_kind`)
     return False
 
 

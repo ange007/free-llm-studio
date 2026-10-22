@@ -18,9 +18,10 @@ left the task file alone is decided by WHY it ended, not by a clock, so nothing 
 """
 import time
 
+import rigcore.common.infraend as _infraend
 import rigcore.common.places as _places
 
-TRANSIENT_KINDS = ("timeout", "rate_limit", "provider_down", "restart")   # `common.scrub.fail_kind` codes of an error that passes by itself (`restart`: the canvas restarted under the room)
+TRANSIENT_KINDS = _infraend.TRANSIENT_KINDS   # the `common.scrub.fail_kind` codes of an error that passes by itself: `common.infraend` owns the list
 TRANSIENT_HOLD_MIN = 20            # an errored room that fell on one of those holds its project only this long: the audit resumes it, it waits for no place
 ERROR_HOLD_H = 6                  # an errored room nobody can resume holds its project, and stays on the Now page, this long
 

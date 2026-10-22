@@ -11,6 +11,7 @@ is that exception verbatim. No page may show it. Five functions, all pure:
     fail_kind(text)      what went wrong, as a code the page words in its own language: `auth`, `quota`,
                          `rate_limit`, `timeout`, `max_steps` (the room used up its step limit), `model` (the gateway does not know the model asked for: the
                          rig's fault), `bad_request`, `restart` (the canvas restarted under the room), `provider_down` or `other`
+    hit_step_limit(code, detail)  True when an end is the room's own step limit (`fail_kind` says `max_steps`)
     git_path(raw)        a path as git prints it when it quotes it (octal escapes), decoded
 
 The panel shows `fail_kind` as a sentence and offers `scrub(...)` only folded, as "the raw text".
@@ -96,6 +97,12 @@ def clip(text, limit):
 # First match wins. The order matters: an invalid key says "invalid" and must not read as a bad request, a 429
 # that says "quota" is a spent allowance, not a passing rate limit, and an unknown model is a gateway fault that
 # the litellm exception wraps in a BadRequestError.
+# A gateway 404 that names its model group (or a model that does not exist): the model behind a lane was removed upstream. A 404 for a
+# missing conversation comes from the canvas and names neither. One shape for `fail_kind`'s `model` code and for `infra_fault.lane_fault`.
+MODEL_GONE_SRC = (r"(?is:notfounderror.{0,400}?(?:model group|model[_ ]not[_ ]found|model\b.{0,40}(?:does not exist|not found))|"
+                  r"received model group.{0,400}?\b404\b)")
+MODEL_GONE = re.compile(MODEL_GONE_SRC)
+
 _KINDS = (
     # Before every status-code rule: "maximum iterations limit (500)" is the room's own step limit, not an HTTP 500.
     ("max_steps", re.compile(r"(?i)maximum iterations|MaxIterationsReached|iteration limit")),
@@ -103,10 +110,11 @@ _KINDS = (
     ("quota", re.compile(r"(?i)quota|insufficient|credit|billing|payment|exceeded your current|\b402\b")),
     ("rate_limit", re.compile(r"(?i)rate[ _-]?limit|too many requests|\b429\b")),
     ("timeout", re.compile(r"(?i)time[d ]?[ -]?out|deadline exceeded|\b408\b|\b504\b")),
-    ("model", re.compile(r"(?i)invalid model name|unknown model|no such model|model[ _]?not[ _]?found|model[^.\n]{0,40}(?:not found|does not exist)")),
+    ("model", re.compile(r"(?i)invalid model name|unknown model|no such model|model[ _]?not[ _]?found|model[^.\n]{0,40}(?:not found|does not exist)|" + MODEL_GONE_SRC)),
     ("bad_request", re.compile(r"(?i)bad ?request|context[ _]?(?:window|length)|invalid[ _]request|\b400\b|\b422\b")),
     ("restart", re.compile(r"(?i)restart occurred|interrupted by (?:a )?restart")),
-    ("provider_down", re.compile(r"(?i)service ?unavailable|internal ?server|overloaded|connection|mid-?stream|bad gateway|\b50[0-3]\b")),
+    # `high demand` is a provider's 503 text; a failed summarization call (the condenser's own LLM call) is the lane's or gateway's, not the project's.
+    ("provider_down", re.compile(r"(?i)service ?unavailable|internal ?server|overloaded|high demand|connection|mid-?stream|bad gateway|\b50[0-3]\b|summari[sz]ation[^.\n]{0,20}fail")),
 )
 
 
@@ -117,6 +125,11 @@ def fail_kind(text):
         if shape.search(text):
             return kind
     return "other"
+
+
+def hit_step_limit(code, detail=""):
+    """True when a room's end (`code` and `detail` of its error event, or a panel row's `fail_code`) is its own step limit: the one reading of `max_steps`."""
+    return fail_kind("%s %s" % (code or "", detail or "")) == "max_steps"
 
 
 def error(detail):

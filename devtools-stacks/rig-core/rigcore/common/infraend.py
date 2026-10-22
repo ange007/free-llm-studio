@@ -2,7 +2,8 @@
 
 A room that ran out of steps because its lane could not serve it (`audit.hold`: pie-js-16's rooms ended `MaxIterationsReached` while three of four lanes were dark)
 has not shown the lane cannot do the task; crediting it a failure sends the next attempt up the ladder, and from the strong rung of a stage towards the paid one.
-So three questions are asked, here and nowhere else, and any yes means "an infra end": is the room's lane in `guard.json`'s `dead_lanes` (`lane_dead`: the very test
+Whether ONE error event is infra is `infra_error` (`scrub.fail_kind` is the single code table; `INFRA_KINDS` says which codes are the lane's or the gateway's), and every reader asks it:
+`infra_fault.classify` (the breaker, the auto-resume, the outcome credit), `room-failures` (the digest) and `mostly_llm_errors` below. Three questions are asked, here and nowhere else, and any yes means "an infra end": is the room's lane in `guard.json`'s `dead_lanes` (`lane_dead`: the very test
 `audit.hold` holds a room by); does the audit hold the room (`held_by_audit`: its store, `room-audit.json`); and are the room's recent events mostly LLM or gateway errors
 (`mostly_llm_errors`: `roomerrors` counts them by kind). Pure, standard library only; the caller reads the files and the events and hands them over.
 """
@@ -12,11 +13,26 @@ import os
 
 import rigcore.common.ladder as _ladder
 import rigcore.common.roomerrors as _roomerrors
+import rigcore.common.scrub as _scrub
 
 AUDIT_STATE = "/var/lib/review-server/room-audit.json"      # `audit.config.STATE`: the audit's mark store, `held` is {room id: why it is held}
 INFRA_KINDS = ("auth", "quota", "rate_limit", "timeout", "model", "provider_down", "restart")      # `scrub.fail_kind` codes of a lane or gateway fault
+TRANSIENT_KINDS = ("timeout", "rate_limit", "provider_down", "restart")      # the infra kinds that pass by themselves (an `auth`, `quota` or `model` fault stays until the rig or a person mends it); `restart`: the canvas restarted under the room
 MIN_INFRA_ERRORS = 3                                          # fewer is a hiccup the room worked through
 INFRA_SHARE = 0.5                                             # of the room's recent errors (its own step limit not counted) at least this share is infra
+
+
+def error_kind(code, detail=""):
+    """The `scrub.fail_kind` code of one error event's `code` and `detail`: the one reading of what a room's error says."""
+    return _scrub.fail_kind("%s %s" % (code or "", detail or ""))
+
+
+def infra_error(code, detail=""):
+    """`(True, kind)` when one error event (a `ConversationErrorEvent`'s `code` and `detail`) is the lane's or the gateway's fault, else `(False, kind)`.
+    The ONE answer to "was this error infra" - the failure breaker, the auto-resume, the outcome credit, the failure digest and the ladder's
+    `mostly_llm_errors` all read it, so a 502 or an "overloaded" end is the same thing everywhere. A room's own step limit is not infra (`max_steps`)."""
+    kind = error_kind(code, detail)
+    return kind in INFRA_KINDS, kind
 
 
 def lane_dead(lane, guard):
@@ -64,4 +80,5 @@ def infra_reading(cid, lane, guard=None, events=None, state=None):
     return ("its last events are mostly LLM or gateway errors: " + why) if trouble else ""
 
 
-__all__ = ["AUDIT_STATE", "INFRA_KINDS", "INFRA_SHARE", "MIN_INFRA_ERRORS", "audit_state", "held_by_audit", "lane_dead", "mostly_llm_errors", "infra_reading"]
+__all__ = ["AUDIT_STATE", "INFRA_KINDS", "INFRA_SHARE", "MIN_INFRA_ERRORS", "TRANSIENT_KINDS", "audit_state", "error_kind", "held_by_audit", "infra_error", "lane_dead", "mostly_llm_errors",
+           "infra_reading"]
