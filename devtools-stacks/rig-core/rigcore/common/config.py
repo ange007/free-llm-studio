@@ -459,6 +459,9 @@ CLEAN_ROUND_EVENTS = int(_setting("CLEAN_ROUND_EVENTS", str(HANDOVER_EVENTS // 2
 CLEAN_ROUNDS_OFF = _setting("CLEAN_ROUNDS_OFF", "") == "1"
 WATCH_SCRIPT = _setting("WATCH_SCRIPT", "/data/tools/goal-watch.py")
 DONE_QUIET = float(_setting("DONE_QUIET_SECONDS", "3600"))
+# The step limit of a room made for a task (the panel button, rig-autodispatch): one number for the rig, not a literal in the dispatcher. The panel's step ring
+# (`panel.now.STEP_BUDGET`), the splitter's "spent its budget" mark (`split.MAX_ITER_CALLS`) and the second ceiling below are all derived from it.
+TASK_ITERATIONS = int(_setting("TASK_ITERATIONS", "300"))
 # rig-bridge-2026-09-27-a-running-room-has-no-ceiling-once-given-more-steps
 #
 # Measured: `af4b7d15` (pie-js-12) was still `execution_status: running` 65.6 hours after dispatch,
@@ -481,7 +484,7 @@ DONE_QUIET = float(_setting("DONE_QUIET_SECONDS", "3600"))
 #     work). Real rooms are not continuously active (tool waits, gateway backoff, human review gaps),
 #     so this doubles that projected active-work rate to ~24 h as a conservative floor - comfortably
 #     under `af4b7d15`'s own 65.6 h, and stated here rather than picked silently.
-SECOND_CEILING_CALLS = int(_setting("SECOND_CEILING_CALLS", "600"))
+SECOND_CEILING_CALLS = int(_setting("SECOND_CEILING_CALLS", str(2 * TASK_ITERATIONS)))      # the whole step budget a second time over (600 at the 300 default)
 SECOND_CEILING_HOURS = float(_setting("SECOND_CEILING_HOURS", "24"))
 # The same finding as `REVIEW_URL` above, and the same answer. This one *is* passed in by
 # `oh-telegram/compose.yaml` (`- SK_MCP_URL=${SK_MCP_URL}`) out of a `.env` that `rig-stack-env` fills
@@ -572,8 +575,6 @@ ARBITER_DAILY_CAP = int(_setting("ARBITER_DAILY_CAP", "5"))
 # that added this) before it gets one retry message, and how long after that retry before it is dropped.
 REVIEWER_STUCK_GRACE_MINUTES = int(_setting("REVIEWER_STUCK_GRACE_MINUTES", "15"))
 CONFLICT_ITERATIONS = int(_setting("CONFLICT_ITERATIONS", "100"))
-# The step limit of a room made for a task (the panel button, rig-autodispatch): one number for the rig, not a literal in the dispatcher.
-TASK_ITERATIONS = int(_setting("TASK_ITERATIONS", "300"))
 # A room create is attempted this many times (a slow filesystem timing out the worktree is a 5xx and passes), `CREATE_BACKOFF` seconds apart.
 CREATE_ATTEMPTS = int(_setting("CREATE_ATTEMPTS", "3"))
 CREATE_BACKOFF = float(_setting("CREATE_BACKOFF", "5"))

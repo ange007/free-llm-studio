@@ -17,6 +17,7 @@ import subprocess
 import time
 from collections import Counter
 
+import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.panel.allowance as _allowance
 import rigcore.panel.carried_registry as _carried
@@ -25,7 +26,7 @@ import rigcore.panel.inbox as _inbox
 import rigcore.common.scrub as _scrub
 import rigcore.panel.states as _states
 
-STEP_BUDGET = 300                    # the steps one run may use: the ring on a room means this and nothing else
+STEP_BUDGET = _config.TASK_ITERATIONS    # the steps one run may use (the rig's one step limit): the ring on a room means this and nothing else
 LOW_SHARE = 0.3                      # a quota with less than this left is "low"
 LAST_STALE_MIN = 15                  # rig-autodispatch ticks every few minutes; older than this is not "last"
 RECENT_H = 2
