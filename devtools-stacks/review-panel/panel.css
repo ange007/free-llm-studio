@@ -80,7 +80,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-
    matching its own content means the bar can never be squeezed again, on this page or any future one
    that adds its own 100vh pane - it is here in the shared file, not in review.css, on purpose. */
 .topbar{display:flex;align-items:center;gap:var(--s-1);
-  padding:0 max(var(--gutter),calc((100% - var(--w,var(--w-page)))/2 + var(--gutter)));
+  padding:0 max(var(--gutter),calc((100% - max(var(--w,var(--w-page)),var(--w-page)))/2 + var(--gutter)));   /* never narrower than a page: on an 880px page the links did not fit (2026-10-22) */
   border-bottom:1px solid var(--line);
   background:var(--sunk);position:sticky;top:0;z-index:9;flex-shrink:0;min-height:39px}
 .topbar a{display:inline-block;padding:var(--s-2) var(--s-3);color:var(--dim);text-decoration:none;font-size:var(--fs-sm);
