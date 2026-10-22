@@ -121,7 +121,7 @@ class TestKeyedCache(SlotenvTestCase):
 
     def test_the_command_line_does_what_sk_run_needs(self):
         lock = _lock(self.tmp, "a.lock", '{"a":1}')
-        env = dict(os.environ)
+        env = dict(os.environ, PYTHONPATH=conftest.GATEWAY_LIB)      # slotenv imports rigconf, which reads with core/lib's envfile
 
         def cli(*args):
             return subprocess.run([sys.executable, SLOTENV_PY, "deps", *args], env=env, capture_output=True, text=True)
@@ -151,7 +151,7 @@ def _bash(tmp_path, body, cache):
     script.write_text("deny() { echo \"DENIED: $1\" >&2; exit 2; }\n"
                       "docker() { echo \"$@\" >> \"$DOCKER_LOG\"; echo \"$VOLUME\"; }\n"
                       + _helpers() + body)
-    env = dict(os.environ, SLOTENV=SLOTENV_PY, SLOTENV_CACHE=str(cache), SLOTENV_DEP_MIN_FREE_GB="0",
+    env = dict(os.environ, PYTHONPATH=conftest.GATEWAY_LIB, SLOTENV=SLOTENV_PY, SLOTENV_CACHE=str(cache), SLOTENV_DEP_MIN_FREE_GB="0",
                DOCKER_LOG=str(tmp_path / "docker.log"), VOLUME=str(tmp_path / "vol"))
     return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True)
 

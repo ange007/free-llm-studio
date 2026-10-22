@@ -28,11 +28,19 @@ import envfile  # noqa: E402
 CONF = os.environ.get("RIG_CONF", "/etc/rig.conf")
 
 
+def first_set(*values):
+    """The first of `values` that is set: not None and not an empty string ("" when none is). THE rule of every rig setting reader: an EMPTY value is an unset one, so
+    `NAME=` in an environment or a file never beats the next source or the default with "". `get`, `slotenv.conf` and `rigcore.common.config._setting` (which, in the
+    bridge container that has no rigconf, spells the same rule for the environment alone) read by it; the core's `lib/env.py` is a separate repository and has its own."""
+    for value in values:
+        if value is not None and value != "":
+            return value
+    return ""
+
+
 def get(name, fallback=""):
-    """One setting, by name: the environment, then the file, then `fallback`."""
-    if os.environ.get(name):
-        return os.environ[name]
-    return envfile.read(CONF).get(name) or fallback
+    """One setting, by name: the environment, then the file, then `fallback`; an empty value is unset (`first_set`)."""
+    return first_set(os.environ.get(name), envfile.read(CONF).get(name)) or fallback
 
 
 CANVAS_ENV_FILE = os.environ.get("CANVAS_ENV_FILE", "/opt/stacks/agent-canvas/.env")

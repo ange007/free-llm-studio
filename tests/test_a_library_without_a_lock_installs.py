@@ -73,7 +73,7 @@ def _run(tmp_path, body, now=100 * DAY, extra_env=None):
     helpers, install = _sk_parts()
     script = tmp_path / "run.sh"
     script.write_text(STUBS + helpers + install + "\n" + body)
-    env = dict(os.environ, TP=str(tmp_path), SLOTENV=SLOTENV_PY, SLOTENV_CACHE=str(tmp_path / "cache"),
+    env = dict(os.environ, PYTHONPATH=conftest.GATEWAY_LIB, TP=str(tmp_path), SLOTENV=SLOTENV_PY, SLOTENV_CACHE=str(tmp_path / "cache"),
                SLOTENV_DEP_MIN_FREE_GB="0", DOCKER_LOG=str(tmp_path / "docker.log"), RESOLVED_LOCK=LOCK,
                FAKE_NOW=str(now))
     env.update(extra_env or {})

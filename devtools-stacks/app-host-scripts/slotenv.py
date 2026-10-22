@@ -55,6 +55,14 @@ import tarfile
 import time
 import uuid
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_CHECKOUT_LIBS = os.path.join(_HERE, "..", "host-scripts")      # in a checkout rigconf is in host-scripts/, ahead of any older copy a host carries; on a host there is no such directory
+if os.path.isdir(_CHECKOUT_LIBS) and _CHECKOUT_LIBS not in sys.path:
+    sys.path.insert(0, _CHECKOUT_LIBS)
+if _HERE not in sys.path:
+    sys.path.append(_HERE)          # on a host rigconf (and the envfile it reads with) sit beside this file, in /usr/local/lib
+import rigconf  # noqa: E402 - /etc/rig.conf's one reader, and `first_set`, the rig's one rule for an empty setting
+
 # --------------------------------------------------------------------------------------------------
 # Configuration. Same shape as /etc/rig.conf: a plain shell-assignment file, read by both bash and
 # python, and an environment variable of the same name always wins over the file (rig.conf's own rule).
@@ -105,12 +113,9 @@ def _read_conf_file(path):
 
 
 def conf(name):
-    if name in os.environ:
-        return os.environ[name]
-    file_vals = _read_conf_file(CONF_PATH)
-    if name in file_vals:
-        return file_vals[name]
-    return _DEFAULTS[name]
+    """One slotenv setting: the environment, then /etc/slotenv.conf, then the default. An empty value is unset (`rigconf.first_set`, the rig's one rule): it used to
+    win here, so `SLOTENV_ROOT=` named the slot root "" while every other reader of a rig setting fell through to the default."""
+    return rigconf.first_set(os.environ.get(name), _read_conf_file(CONF_PATH).get(name), _DEFAULTS[name])
 
 
 def slots_root():
@@ -144,9 +149,8 @@ def _rig_conf_number(key, fallback):
     if not name:
         return fallback
     try:
-        import rigconf              # /etc/rig.conf, environment first; installed beside this file on every host that has the file
-        raw = rigconf.get(name)
-    except Exception:  # noqa: BLE001 - no reader on this host: the constant
+        raw = rigconf.get(name)     # /etc/rig.conf, environment first
+    except Exception:  # noqa: BLE001 - the file is unreadable: the constant
         return fallback
     try:
         value = int(raw)
