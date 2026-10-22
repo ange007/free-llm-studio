@@ -493,6 +493,34 @@ const t = (key, vars) => {
 
 const locale = () => (lang === "uk" ? "uk-UA" : "en-GB");
 
+// The owner's time zone: an IANA name the server resolved once (`RIG_TZ`, else the host's own, `panel_defaults()["tz"]`), written into
+// the document with the other defaults. Every clock time and every calendar day on a page is read in it - not in the browser's own zone
+// (a laptop abroad would show another clock than the Telegram messages) and never in a fixed offset (Kyiv's moves on 2026-10-25).
+// A name this browser does not know is dropped, which leaves the browser's own zone rather than a broken page.
+const TZ = (() => {
+  const name = PANEL_DEFAULTS.tz || "";
+  try {
+    return name && new Intl.DateTimeFormat("en", {timeZone: name}) ? name : undefined;
+  } catch(error){
+    return undefined;
+  }
+})();
+// A moment (a Date, epoch milliseconds or an ISO string) formatted by `opts` in the owner's zone, in the page's language.
+// "" for a value that is not a moment (Intl throws on one, where `toLocaleString` printed "Invalid Date").
+const fmtAt = (when, opts) => {
+  const moment = new Date(when);
+  return isNaN(moment) ? "" : new Intl.DateTimeFormat(locale(), Object.assign({timeZone: TZ}, opts)).format(moment);
+};
+// The owner's calendar day of a moment, `YYYY-MM-DD` (en-CA writes dates that way): what "today" and "yesterday" mean to him.
+const ownerDay = when => {
+  const moment = new Date(when);
+  return isNaN(moment) ? "" : new Intl.DateTimeFormat("en-CA", {timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit"}).format(moment);
+};
+const TIME_HM = {hour: "2-digit", minute: "2-digit", hourCycle: "h23"};
+const TIME_HMS = {hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"};
+const DATE_TIME = {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"};
+const DATE_TIME_FULL = {year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"};
+
 // A number, or the thing that was passed if it is not one: the two pages that used a regex on the string
 // printed "NaN" for anything unparseable, and the one that used toLocaleString printed it too.
 const num = value => {
@@ -508,9 +536,7 @@ const utcWhen = epoch => {
     ? time : p(d.getUTCDate()) + "." + p(d.getUTCMonth() + 1) + " " + time;
 };
 const mtok = value => (value ? (value / 1e6).toFixed(1) + "M" : "—");
-const at = stamp => stamp
-  ? new Date(stamp).toLocaleTimeString(locale(), {hour: "2-digit", minute: "2-digit"})
-  : "—";
+const at = stamp => (stamp && fmtAt(stamp, TIME_HM)) || "—";
 // The one duration format of the panel (ages, waits, returns): seconds while short, minutes, hours, and from a day on
 // days and hours - "589.8 h" said nothing until it was divided by 24 (owner, 2026-10-07).
 const span = seconds => {

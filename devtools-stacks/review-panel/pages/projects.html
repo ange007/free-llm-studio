@@ -131,7 +131,8 @@ const PJ = {data: null, policy: {}, names: [], open: new Set(), proposed: {}};  
 const PLACE = {y: null, target: "", done: false};                      // where the owner was: restored once, after the first draw
 const list = $("list");
 const emptiesList = $("empties-list");
-const fmtDate = day => day ? new Date(day + "T12:00:00").toLocaleDateString(locale(), {day: "numeric", month: "short"}) : "";
+// `day` is already the owner's calendar date (`YYYY-MM-DD`): format it as a date, in UTC, so no zone can move it to a neighbouring day.
+const fmtDate = day => day ? fmtAt(day + "T12:00:00Z", {day: "numeric", month: "short", timeZone: "UTC"}) : "";
 const ago = minutes => minutes < 2 ? t("pj_now") : t("i_ago", {t: Cards.ago(minutes)});
 const cell = (label, value) => "<div class='cell" + (value ? "" : " empty") + "'><span class=lbl>" + esc(label) + ":</span> " + (value || "—") + "</div>";
 const openAttr = key => PJ.open.has(key) ? " open" : "";

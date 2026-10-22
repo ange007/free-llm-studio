@@ -72,6 +72,24 @@ PANEL_PORT = 8099              # review-server, on the devtools host: the panel 
 PLAYWRIGHT_PORT = 8931         # playwright-mcp's published port, and the one its allow list is keyed on
 
 
+def owner_tz():
+    """The owner's time zone for a container, which is UTC however the host is set: `RIG_TZ` from /etc/rig.conf, else the zone of
+    THIS host (`/etc/timezone`, the `/etc/localtime` link), else "UTC". An IANA name, never an offset: the container's own
+    `rigcore.common.clock` turns it into times and days."""
+    named = rigconf.get("RIG_TZ", "").strip()
+    if named:
+        return named
+    try:
+        with open("/etc/timezone", encoding="utf-8") as handle:
+            named = handle.read().strip()
+    except OSError:
+        named = ""
+    if not named:
+        target = os.path.realpath("/etc/localtime")
+        named = target.split("zoneinfo/", 1)[1] if "zoneinfo/" in target else ""
+    return named or "UTC"
+
+
 def host_addr():
     """This host's own routable address - the same derivation `bootstrap.sh` uses for LITELLM_URL.
 
@@ -221,6 +239,8 @@ def plan():
         ("oh-telegram", "LITELLM_URL", "fill", gateway, "rig.conf LITELLM_URL"),
         ("oh-telegram", "DEFAULT_LANG", "fill", lang,
          "rig.conf DEFAULT_LANG (or \"en\" when unset) - bridge.py's fallback language until /lang picks one"),
+        ("oh-telegram", "RIG_TZ", "fill", owner_tz(),
+         "rig.conf RIG_TZ (or this host's own zone) - the bridge container is UTC; rigcore.common.clock reads every time and day in this zone"),
         ("oh-telegram", "LITELLM_KEY", "mint", None,
          "issued by this rig's own gateway; nothing else on this host can supply it"),
         ("oh-telegram", "SK_MCP_URL", "fill", sk_mcp, "rig.conf SK_MCP_URL"),

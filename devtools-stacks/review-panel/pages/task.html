@@ -179,8 +179,8 @@ addDict({
 
 const TASK = {data: null};
 const params = new URLSearchParams(location.search);
-const when = iso => iso ? new Date(iso).toLocaleString(locale(), {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
-const ts = value => value ? new Date(value * 1000).toLocaleString(locale(), {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
+const when = iso => iso ? fmtAt(iso, DATE_TIME) : "";
+const ts = value => value ? fmtAt(value * 1000, DATE_TIME) : "";
 const word = (prefix, code, vars) => { const key = prefix + code, text = t(key, vars); return text === key ? "" : text; };
 const ico = {ok: "✓", no: "✕", na: "○"};
 const box = id => $(id);

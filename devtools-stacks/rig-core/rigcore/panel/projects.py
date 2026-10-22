@@ -16,6 +16,7 @@ Pure rules, no I/O: the host hands over the task rows, the bridge's open questio
 import re
 import time
 
+import rigcore.common.clock as _clock
 import rigcore.panel.inbox as _inbox
 import rigcore.common.scrub as _scrub
 import rigcore.panel.stages as _stages
@@ -84,7 +85,7 @@ def _closed(entry, now):
     for item in (entry or {}).get("done_recent") or []:
         rows.append({"id": item.get("id") or "", "at": item.get("closed_at") or "", "how": item.get("how") or "",
                      "sha": str(item.get("merged_sha") or "")[:10], "summary": _scrub.plain(item.get("summary"), SUMMARY_LIMIT)})
-    cutoff = time.strftime("%Y-%m-%d", time.localtime(now - WEEK))
+    cutoff = _clock.owner_day(now - WEEK)
     return {"rows": rows, "week": sum(1 for r in rows if r["at"] >= cutoff), "total": max(int((entry or {}).get("done") or 0), len(rows))}
 
 

@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 
 from rigcore import common as _common
+import rigcore.common.clock as _clock
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.hooks as _hooks
@@ -136,7 +137,7 @@ def gate_severity(speaker):
 
 
 def gate_quiet():
-    """(inside quiet hours now?, "HH:MM-HH:MM Europe/Kyiv"), from the settings registry's one reading of the window."""
+    """(inside quiet hours now?, "HH:MM-HH:MM <zone>"), from the settings registry's one reading of the window, in the owner's zone."""
     window = _settings.quiet_window()
     if not window:
         return False, ""
@@ -144,14 +145,10 @@ def gate_quiet():
         start, end = [int(p.split(":")[0]) * 60 + int(p.split(":")[1]) for p in window]
     except (ValueError, IndexError):
         return False, ""
-    try:
-        from zoneinfo import ZoneInfo
-        local = datetime.now(ZoneInfo("Europe/Kyiv"))
-    except Exception:                                             # noqa: BLE001
-        return False, ""
+    local = _clock.display()
     here = local.hour * 60 + local.minute
     quiet = (here >= start or here < end) if start > end else (start <= here < end)
-    return quiet, "%s-%s Europe/Kyiv" % window
+    return quiet, "%s-%s %s" % (window + (_clock.zone_name(),))
 
 
 def gate_caller():

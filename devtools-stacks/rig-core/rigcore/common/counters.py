@@ -1,21 +1,16 @@
 """`rigcore.common.counters` - the one owner of the rig's per-day counters (automatic merges per project, arbiter runs).
 
 A counter file keeps `{date, count}`, or `{<key>: {date, count}}` for one count per key; a stored date that is not today
-reads as 0. The day is Kyiv's (the owner's), and both bump and read go through `filestore`, so two processes bumping at
-once lose nothing.
+reads as 0. The day is the owner's (`rigcore.common.clock`: his zone, so it turns over at his midnight on the 25 h day too), and
+both bump and read go through `filestore`, so two processes bumping at once lose nothing.
 """
-from datetime import datetime
-
+import rigcore.common.clock as _clock
 import rigcore.common.filestore as _fs
 
 
 def today():
     """The owner's date, `YYYY-MM-DD`."""
-    try:
-        from zoneinfo import ZoneInfo
-        return datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%Y-%m-%d")
-    except Exception:                                            # noqa: BLE001
-        return datetime.utcnow().strftime("%Y-%m-%d")
+    return _clock.owner_day()
 
 
 def _slot(data, key):

@@ -1687,8 +1687,8 @@ function drawLimits(limits, stale){
     }
     const resets = r.resets_at
       ? (typeof r.resets_at === "number"
-          ? new Date(r.resets_at * 1000).toLocaleString(locale())
-          : new Date(r.resets_at).toLocaleString(locale()))
+          ? fmtAt(r.resets_at * 1000, DATE_TIME_FULL)
+          : fmtAt(r.resets_at, DATE_TIME_FULL))
       : t("none");
     const extra = [];
     if(r.spent_today != null) extra.push(t("spentToday") + " $" + Number(r.spent_today).toFixed(2));
@@ -1938,7 +1938,7 @@ async function drawPolicy(){
     (p.until ? " · " + esc(p.until) : "") + "</span>").join(" ");
   // Today, as an ISO date, so a `until`/`recheck_after` string compares against it lexically - both are
   // written `YYYY-MM-DD` by the same tools that write `pin_head.until`.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ownerDay(Date.now());
   // rig-panel-2026-09-15: a deny row's duration comes from its own `kind` now, not from a regex over the
   // reason text's embedded date - that derivation, and the blanket ">= 14 days" amber pill that read the
   // same age for a three-week-old data-policy decision and a three-week-old expired daily limit, are
@@ -2013,7 +2013,7 @@ async function boot(){
   await loadAccounts();
   const want = tabSpec();
   const need = block => want.needs.indexOf(block) >= 0;
-  $("stamp").textContent = t("updated") + " " + new Date().toLocaleTimeString(locale());
+  $("stamp").textContent = t("updated") + " " + fmtAt(Date.now(), TIME_HMS);
 
   const settled = [];
   const health = need("health")

@@ -265,10 +265,13 @@ function fieldsOf(items, title){
 // tap puts back what it replaced.
 const pad2 = n => String(n).padStart(2, "0");
 function whenOf(iso){
-  const at = new Date(iso), now = new Date(), midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const days = Math.round((midnight(now) - midnight(at)) / 864e5);
-  const day = days === 0 ? t("today") : days === 1 ? t("yesterday") : pad2(at.getDate()) + "." + pad2(at.getMonth() + 1);
-  return day + " " + pad2(at.getHours()) + ":" + pad2(at.getMinutes());
+  // Days are the owner's calendar days (`ownerDay`), counted as the difference of two DATES - never as hours / 24, which is wrong
+  // on the 23 h and the 25 h day a clock moves.
+  const then = ownerDay(iso), today = ownerDay(Date.now());
+  if(!then) return "";
+  const days = Math.round((Date.parse(today + "T00:00:00Z") - Date.parse(then + "T00:00:00Z")) / 864e5);
+  const day = days === 0 ? t("today") : days === 1 ? t("yesterday") : then.slice(8, 10) + "." + then.slice(5, 7);
+  return day + " " + fmtAt(iso, TIME_HM);
 }
 function shown(item, value){
   const choice = (item.choices || []).find(one => String(one.value) === String(value));

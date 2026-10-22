@@ -3,9 +3,8 @@ ANSI stripping, the "front-matter" mini-parser used for hand-written docs, bindi
 (`bkey`/`split_bkey`), a local-time formatter and `_trim_note` (also used, byte-identical, by
 `review-server` and later by `rigcore.outcome` - design 3.3/3.1's "Duplicates with review-server")."""
 import re
-from datetime import datetime, timedelta, timezone
 
-import rigcore.common.config as _config
+import rigcore.common.clock as _clock
 import rigcore.common.i18n as _i18n
 import rigcore.common.taskfile as _taskfile
 
@@ -27,22 +26,8 @@ def _parse_frontmatter(lines):
 
 
 def local_hm(stamp=None):
-    """The time as HH:MM in Kyiv time — either from the event's stamp, or now."""
-    try:
-        if stamp:
-            when = datetime.fromisoformat(str(stamp)[:26].replace("Z", ""))
-            if when.tzinfo is None:
-                when = when.replace(tzinfo=timezone.utc)
-        else:
-            when = datetime.now(timezone.utc)
-    except Exception:                                             # noqa: BLE001
-        return ""
-    try:
-        from zoneinfo import ZoneInfo
-        return when.astimezone(ZoneInfo(_config.DISPLAY_TZ)).strftime("%H:%M")
-    except Exception:                                             # noqa: BLE001
-        # without the timezone tables in the image, the offset given by the setting remains
-        return (when + timedelta(hours=_config.DISPLAY_OFFSET)).strftime("%H:%M")
+    """The time as HH:MM in the owner's zone (`rigcore.common.clock`) — either from the event's stamp, or now."""
+    return _clock.hm(stamp)
 
 
 def trim_words(text, limit):

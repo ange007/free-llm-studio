@@ -22,6 +22,7 @@ import time
 import subprocess
 
 from rigcore import _legacy_panel
+import rigcore.common.clock as _clock
 import rigcore.common.filestore as _fs
 import rigcore.common.scrub as _scrub
 import rigcore.common.settings as _settings
@@ -289,6 +290,9 @@ def panel_defaults():
     out["gateway_ui"] = rig_conf_get("GATEWAY_UI_URL", "").strip()
     out["canvas_ui"] = rig_conf_get("CANVAS_UI_URL", "").strip()
     out["code_ui"] = rig_conf_get("CODE_URL", "").strip()
+    # The owner's time zone, an IANA name (`RIG_TZ`, else this host's own): panel.js reads every clock time and every calendar day in it
+    # through `Intl.DateTimeFormat`, never in the browser's zone and never in a fixed offset - the offset of Kyiv moves on 2026-10-25.
+    out["tz"] = _clock.zone_name()
     return out
 def bridge_chats():
     """The chats the bridge has learned, so a destination can be picked rather than typed.

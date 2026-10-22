@@ -8,6 +8,7 @@ import os
 import re
 import time
 
+import rigcore.common.clock as _clock
 import rigcore.common.filestore as _fs
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
@@ -81,7 +82,7 @@ def _done_recent_for(done_dir, limit=20):
     for mtime, name, path in rows[:limit]:
         facts = _parse_done_task(path)
         out.append({"id": name[:-3],
-                    "closed_at": time.strftime("%Y-%m-%d", time.localtime(mtime)) if mtime else "",
+                    "closed_at": _clock.owner_day(mtime) if mtime else "",
                     "how": facts["how"], "merged_sha": facts["merged_sha"],
                     "rooms": facts["rooms"], "summary": facts["summary"]})
     return out

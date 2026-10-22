@@ -9,6 +9,7 @@ import io
 
 from rigcore import common as _common
 import rigcore.common.attempts as _attempts
+import rigcore.common.clock as _clock
 import rigcore.common.config as _config
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
@@ -81,7 +82,7 @@ def budget_watch():
     if time.time() - _BUDGET_LAST < _config.BUDGET_CHECK_SECONDS:
         return
     _BUDGET_LAST = time.time()
-    today = time.strftime("%Y-%m-%d")
+    today = _clock.owner_day()
     with _state.LOCK:
         warned = dict(_state.STATE.get("budget_warned") or {})
     changed = False

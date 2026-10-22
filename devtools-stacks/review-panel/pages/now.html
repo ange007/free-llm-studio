@@ -462,7 +462,7 @@ function drawAll(d){
   NOW.data = d;
   document.title = t("n_title") + " · FreeLLM";
   $("h1").textContent = t("n_title");
-  $("stamp").textContent = t("n_sub") + " " + t("n_updated") + " " + new Date().toLocaleTimeString(locale());
+  $("stamp").textContent = t("n_sub") + " " + t("n_updated") + " " + fmtAt(Date.now(), TIME_HMS);
   const errs = Object.keys(d.errors || {});
   $("err").hidden = !errs.length;
   $("err").textContent = errs.length ? t("n_unavailable", {s: errs.join(", ")}) : "";

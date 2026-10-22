@@ -319,6 +319,21 @@ Where things are:
 - Limits: `notices-bridge.jsonl` is trimmed at 512 KB (about 1.4 days at the old volume): a 7-day count needs the rows kept elsewhere.
   `rig-notify` sends from the other hosts (104, 105, serv1) still ring at every severity, except its `--silent` callers.
 
+### The owner's time zone is a zone name, and one module reads it (`rigcore.common.clock`, `RIG_TZ`, 2026-10-22)
+
+- Standing rule: every time the rig shows the owner and every "day" it counts for him goes through `rigcore.common.clock`
+  (`hm`, `display`, `owner_day`, `day_bounds`, `zone_name`). No fixed offset (`DISPLAY_OFFSET_HOURS` is gone), no `Europe/Kyiv` literal in
+  code, no bare `time.strftime("%Y-%m-%d")` for a day the owner reads: Kyiv's offset moves (2026-10-25 04:00 EEST -> 03:00 EET, the
+  day is 25 h long) and a container is UTC while the gateway is Kyiv.
+- The zone is data: `RIG_TZ` (environment, then `/etc/rig.conf`; this rig: `Europe/Kyiv`), then the legacy `DISPLAY_TZ`, then the
+  machine's own zone, then UTC. The bridge container has no rig.conf: `rig-stack-env` fills `RIG_TZ` into the stack's `.env`
+  (rig.conf, else the host's own zone) and the compose file passes it on - after editing rig.conf run `rig-stack-env --apply` and
+  recreate `oh-telegram`. The Dockerfile adds the `tzdata` pip package, so an image with no tz tables still answers.
+- The panel is told the name in the document (`panel_defaults()["tz"]`); `panel.js` formats with `Intl.DateTimeFormat({timeZone: TZ})`
+  (`fmtAt`, `ownerDay`), never in the browser's zone. A new page uses those, not `toLocale*String` / `getHours` / `toISOString().slice`.
+- What is NOT the owner's day: a provider's allowance is the gateway core's `day_window` (the provider's own zone); `... UTC` labels
+  that say so are deliberate. Tests: `tests/test_one_clock_for_the_owners_time_2026_10_22.py`, `tests/tier3/test_panel_owner_zone_2026_10_22.py`.
+
 ---
 
 ## 2. Hosts and access routes

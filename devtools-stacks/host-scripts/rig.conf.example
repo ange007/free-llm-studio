@@ -20,6 +20,9 @@ WORKSPACE_ROOT=/path/to/projects
 APP_HOST_PROJECTS_ROOT=/path/on/the/app/host
 # The language of an answer when the request gives no signal. Empty = only mirror the user's language.
 DEFAULT_LANG=
+# The owner's time zone, an IANA name (Europe/Kyiv, America/New_York): every time shown to him and every per-day count of his is read in it.
+# Never a fixed offset - the zone knows when summer time starts. Empty = the zone of the machine the script runs on (a container is UTC).
+RIG_TZ=
 
 # --- the projects-root watch (projects-root-watch, on the machine that holds the projects root) -------------
 # Everything here is optional. Without any of it the watch derives the root from the keys above and the

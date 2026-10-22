@@ -1035,7 +1035,7 @@ function allmProvLines(p){
 
 // The limits line of a model AT a provider is never blank: the figures its own 429s named (with the day they were learned), else the figures the registry or the
 // gateway's policy give the provider, each with where it came from, else the plain words that nothing was measured and the gateway learns it from the first 429.
-const dayOf = at => (at ? new Date(at * 1000).toISOString().slice(0, 10) : "");
+const dayOf = at => (at ? ownerDay(at * 1000) : "");
 const limitFigures = v => [v.rpm != null ? "rpm " + num(v.rpm) : "", v.rpd != null ? "rpd " + num(v.rpd) : "", v.tpm != null ? "tpm " + num(v.tpm) : ""].filter(Boolean).join(" · ");
 function allmLimitsText(learned, how, at, p){
   const got = limitFigures(learned || {});
@@ -1177,8 +1177,7 @@ const IDE = {data: null, loading: null, err: "", value: "", shown: false, draft:
 const ideMoney = value => "$" + Number(value || 0).toFixed(2);
 const ideWhy = answer => (answer.code === "tls" ? t("ideHttps", {url: answer.secure_url || ""}) : String(answer.error || "?"));
 function ideWhen(iso){
-  const at = new Date(iso);
-  return isNaN(at) ? "" : at.toLocaleString(locale(), {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+  return fmtAt(iso, DATE_TIME);
 }
 function ideHtml(){
   const d = IDE.data, head = "<div class=row><b>" + esc(t("ideH")) + "</b> <span class=sub>" + esc(t("ideSub")) + "</span></div>";
