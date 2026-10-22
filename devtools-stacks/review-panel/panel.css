@@ -114,7 +114,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-
 .field label{display:block;font-size:var(--fs-xs);color:var(--dim);margin-bottom:var(--s-1)}
 .field select,.field input{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);
   border-radius:var(--r-md);padding:var(--s-1) var(--s-2);font-size:var(--fs-sm);max-width:100%}
-/* a box wants a width, a tick box does not: at 220px it stood 110px from its own label */
+/* a box wants a height and a width, a tick box does not: at 220px it stood 110px from its own label */
+.field select,.field input:where(:not([type=checkbox],[type=radio])){min-height:var(--ctl-h)}
 .field select,.field input:where(:not([type=checkbox],[type=radio])){min-width:220px}
 .field .hint{font-size:var(--fs-xs);color:var(--dim);margin-top:2px}
 .field .where{font-size:var(--fs-xs);color:var(--dim);border:1px solid var(--line);border-radius:var(--r-pill);
@@ -206,7 +207,7 @@ dialog.ask .target{font-family:ui-monospace,monospace;color:var(--ink);backgroun
 dialog.ask textarea{display:block;width:100%;min-height:84px;margin:0 0 var(--s-3);background:var(--bg);color:var(--ink);
   border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-2) var(--s-2);font-size:var(--fs-md);resize:vertical}
 dialog.ask .acts{display:flex;gap:var(--s-2);justify-content:flex-end;flex-wrap:wrap}
-dialog.ask button{min-height:36px;padding:0 var(--s-4);border:1px solid var(--border-ctl);border-radius:var(--r-md);
+dialog.ask button{min-height:var(--ctl-h);padding:0 var(--s-4);border:1px solid var(--border-ctl);border-radius:var(--r-md);
   background:var(--raise);cursor:pointer;font-size:var(--fs-sm)}
 dialog.ask button.go{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-accent);font-weight:600}
 dialog.ask button.danger{background:var(--bad);border-color:var(--bad);color:var(--on-gaveup);font-weight:600}
@@ -314,13 +315,13 @@ html[data-theme="light"]{
 /* ---------------------------------------------------------------- buttons, switches, the save bar
  * Shared by /providers and /settings. Every pressable control is 44px tall on a phone. */
 .btn{background:var(--raise);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);
-  padding:var(--s-1) var(--s-3);font-size:var(--fs-sm);cursor:pointer;min-height:32px}
+  padding:var(--s-1) var(--s-3);font-size:var(--fs-sm);cursor:pointer;min-height:var(--ctl-h)}
 .btn.go{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-accent);font-weight:600}
 .btn.quiet{background:none;color:var(--dim)}
 /* a button that cannot be used is dashed and quiet, never faded: faded text drops below AA (one rule for every page; the
    pcard / task row / bulk bar copies of it are gone) */
 button.btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);box-shadow:none;cursor:not-allowed}
-.switch{display:flex;align-items:center;gap:var(--s-2);font-size:var(--fs-sm);cursor:pointer;min-height:32px}
+.switch{display:flex;align-items:center;gap:var(--s-2);font-size:var(--fs-sm);cursor:pointer;min-height:var(--ctl-h)}
 .switch input{width:20px;height:20px;flex:none;margin:0}
 /* The one line that says a thing is changed and not saved, and afterwards what the save did. Sticky, so
    on a long page or a long card it is the thing under the thumb. */
@@ -552,7 +553,7 @@ details.raw code{display:block;font-size:var(--fs-xs);color:var(--dim);overflow-
 .pctl{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;padding:var(--s-2) var(--s-3);border-bottom:1px solid var(--line)}
 .pctl .sub{flex:1 1 14em;min-width:0;margin:0;overflow-wrap:anywhere}
 dialog.ask .f{display:block;margin:0 0 var(--s-1);font-size:var(--fs-xs);color:var(--dim)}
-dialog.ask :where(input[type=text],input[type=number],select,textarea){display:block;width:100%;margin:0 0 var(--s-3);background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-2) var(--s-2);font-size:var(--fs-md);min-height:36px}
+dialog.ask :where(input[type=text],input[type=number],select,textarea){display:block;width:100%;margin:0 0 var(--s-3);background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-2) var(--s-2);font-size:var(--fs-md);min-height:var(--ctl-h)}
 dialog.ask .said{min-height:1.4em;margin:0 0 var(--s-2);font-size:var(--fs-sm);color:var(--bad);overflow-wrap:anywhere}
 dialog.ask .said.fine{color:var(--dim)}
 dialog.ask.wide{max-width:min(94vw,640px);width:min(94vw,640px)}
