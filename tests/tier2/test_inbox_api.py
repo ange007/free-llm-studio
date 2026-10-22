@@ -134,7 +134,7 @@ def test_inbox_is_a_page_and_the_old_review_list_is_gone(review_server_live):
         assert answer.status == 200
     assert "<title>потребує мене</title>" in page and "/api/inbox" in page
     script = open(os.path.join(PANEL, "panel.js"), encoding="utf-8").read()
-    assert '["/inbox", "navInbox"]' in script and 'BADGE_OF = {"/": "live", "/inbox": "inbox"}' in script
+    assert '["/inbox", "navInbox"]' in script and 'BADGE_OF = {"/": "live", "/inbox": "inbox", "/proposed": "proposed"}' in script
     assert "filt_needsYou" not in script and "filt_worksAlone" not in script
     with urllib.request.urlopen(base_url + "/review", timeout=10) as answer:       # redirected to the inbox
         assert "<title>потребує мене</title>" in answer.read().decode("utf-8")

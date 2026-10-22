@@ -19,7 +19,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.scrub as _scrub
 import rigcore.common.taskfile as _taskfile
 from rigcore import _legacy_panel
-from rigcore.panel import taskedit as _taskedit
+import rigcore.panel.taskedit as _taskedit
 
 CACHE_KEY = "dash_proposed"
 CACHE_TTL = 20
@@ -129,18 +129,18 @@ def read_all(projects_root, projects, now=None):
     return {"total": sum(entry["count"] for entry in found), "projects": found, "severities": list(_taskfile.SEVERITIES)}
 
 
-def answer():
+def proposed_answer():
     """`GET /api/dash/proposed`: `read_all` over every project this host knows, kept for `CACHE_TTL` seconds. Read-only."""
     import rigcore.panel.stores as _stores
     return _legacy_panel.cached(CACHE_KEY, CACHE_TTL, lambda: read_all(_legacy_panel.PROJECTS_ROOT, _stores.project_dirs()))
 
 
-def count():
+def proposed_count():
     """How many tasks are proposed in all: the nav badge (`/api/now`'s `proposed`). 0 when they cannot be read."""
     try:
-        return int(answer().get("total") or 0)
+        return int(proposed_answer().get("total") or 0)
     except Exception:                                           # noqa: BLE001 - a badge is not worth a failed page
         return 0
 
 
-__all__ = ["CACHE_KEY", "answer", "count", "read_all", "read_project", "read_row"]
+__all__ = ["CACHE_KEY", "proposed_answer", "proposed_count", "read_all", "read_project", "read_row"]

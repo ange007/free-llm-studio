@@ -157,7 +157,7 @@ def panel_now():
          "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1),
          "goals": lambda: _rooms.cause_stores()[0]},           # the goal records, read once per 5 s: the merges auto-merge has scheduled
         _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE))
-    return dict(answer, holds=task_holds_listed(), proposed=_proposed.count()) if isinstance(answer, dict) else answer      # `proposed`: the top bar's badge on the Proposals page
+    return dict(answer, holds=task_holds_listed(), proposed=_proposed.proposed_count()) if isinstance(answer, dict) else answer      # `proposed`: the top bar's badge on the Proposals page
 
 
 def task_holds_listed():
