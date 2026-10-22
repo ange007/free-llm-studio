@@ -112,6 +112,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-
 /* ---------------------------------------------------------------- forms */
 .field{margin:var(--s-3) 0}
 .field label{display:block;font-size:var(--fs-xs);color:var(--dim);margin-bottom:var(--s-1)}
+.field label.switch{display:flex}   /* the rule above made a tick box and its words touch (2026-10-22) */
 .field select,.field input{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);
   border-radius:var(--r-md);padding:var(--s-1) var(--s-2);font-size:var(--fs-sm);max-width:100%}
 /* a box wants a height and a width, a tick box does not: at 220px it stood 110px from its own label */
