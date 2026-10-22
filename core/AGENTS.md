@@ -57,6 +57,10 @@ in [README.md](README.md) and [SETUP-CORE.md](SETUP-CORE.md); this file is the r
    `version`. Behaviour a stranger would notice goes into `README.md` or `docs/` in the same commit.
 10. **Idempotent, and honest on failure.** `install.sh` and every watchdog may be run twice; a tool exits `1` only when
     it could not read what it needed, never because a *model* failed (that is data).
+11. **One owner for a provider's day, one rule for an empty setting.** When an allowance renews, which date a pause lasts until and what "today" means for a provider come from
+    `litellm/day_window.py` (the registry's `adapter.day_zone`, DST-safe, UTC by default; `rolling:<hours>` for a rolling window) - never a `replace(hour=0)`, a `timedelta(days=1)` on a
+    reset, an epoch divided by 86400, a host-local date or a fixed `+03`; `tests/day-boundary-scan.py` fails on a new one. A setting whose value is empty is unset (`first_set` in `lib/env.py`):
+    read a setting with `env.setting` or `env.environ`, not `os.environ.get(name, default)` (`tests/settings-empty-value.py` counts those down).
 
 ## Checks
 

@@ -8,9 +8,11 @@
      (this rig keeps `FREE_LLM_NOTIFY` there). Keys and tokens stay in `<etc>/.env`; they are not read here;
   3. the default the caller gave.
 
-A variable that is PRESENT in the environment wins even when empty, so `FREE_LLM_NOTIFY= tool` switches the
-hook off for one call. Likewise an empty `KEY=` line in hooks.env beats the default. Nothing is cached: the file is
-small and a tool run by hand must see what the unit saw a minute ago.
+AN EMPTY VALUE IS AN UNSET ONE - the rule of every setting reader, spelled once in `first_set`: `NAME=` in the environment or in
+hooks.env never beats the next source or the default with "". (It used to: `FREE_LLM_NOTIFY= tool` switched the hook off for one
+call, and `LEAD_CALLERS=` fitted no caller. Neither works now; name something that cannot match instead - a hook `/bin/true`, a
+pattern no alias has - because an empty line in a seeded file, or a unit's `NAME=` left blank, must mean "not set".) Nothing is
+cached: the file is small and a tool run by hand must see what the unit saw a minute ago.
 
 Paths (each can be moved, for a test or a different layout):
   FREE_LLM_ETC  the directory with hooks.env       (default /etc/litellm)
@@ -68,7 +70,22 @@ def hooks():
         return {}
 
 
+def first_set(*values):
+    """The first of `values` that is set: not None and not an empty string; None when none is. THE rule of every setting reader of the
+    core: an EMPTY value is an unset one, so `NAME=` in an environment or a file never beats the next source or the default with "".
+    The rig's `rigconf.first_set` is the same rule for the rig's own settings."""
+    for value in values:
+        if value is not None and value != "":
+            return value
+    return None
+
+
+def environ(name, default=None):
+    """A setting of the process environment alone (a unit's `Environment=`), `default` when it is unset or empty (`first_set`)."""
+    value = first_set(os.environ.get(name))
+    return default if value is None else value
+
+
 def setting(name, default=None):
-    if name in os.environ:
-        return os.environ[name]
-    return hooks().get(name, default)
+    value = first_set(os.environ.get(name), hooks().get(name))
+    return default if value is None else value

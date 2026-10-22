@@ -144,7 +144,7 @@ sys.path.insert(0, sys.argv[1])
 import env
 print(repr(env.setting("FREE_LLM_NOTIFY", "default")))
 ' "$lib" 2>&1)"
-    [ "$answer" = "''" ] || bad "the seeded hooks.env should read FREE_LLM_NOTIFY as empty, not $answer"
+    [ "$answer" = "'default'" ] || bad "the seeded hooks.env (FREE_LLM_NOTIFY= left blank) should read as unset, so the caller's default stands, not $answer"
     out="$(bash -c 'set -a; . "$1"; set +a; echo "[${FREE_LLM_NOTIFY-unset}]"' _ "$ROOT$ETC/hooks.env")"
     [ "$out" = "[]" ] || bad "a bash tool sourcing the seeded hooks.env sees $out"
 else

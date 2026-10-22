@@ -65,7 +65,7 @@ provider's clock, not ours.
 
 An allowance row counts `calls` and `percent` in the provider's own day: `day_start` and `resets_at` are the epochs of its midnight,
 `day_zone` the IANA zone the registry gives it (`adapter.day_zone`, with the page that says so in `adapter.day_zone_source`; null = UTC, the
-default) and `day_label` the same in words. A provider whose allowance resets at midnight Pacific time is counted from there, not from 00:00 UTC.
+default) and `day_label` the same in words. A provider whose allowance resets at midnight Pacific time is counted from there, not from 00:00 UTC. Every reset, pause and "today" of the core is read from the same helper (`litellm/day_window.py`): a `paused:` entry's `retry_after` is a date of the provider's calendar, a per-day hold ends at the end of its day, and a zone with summer time has days of 23 and 25 hours. `adapter.day_zone` may also be `rolling:<hours>`: an allowance counted over the last `<hours>`, which has no calendar date (its date key is the UTC date).
 
 ## 3. `/etc/litellm/guard.json`
 
@@ -233,8 +233,8 @@ catalogue, no spend log). A tool never exits non-zero because a *model* failed -
   recorded the same way, with the reason in `hook_error`.
 
   **Where a setting lives.** A tool reads a setting through `lib/env.py` - `setting(name, default)` - which
-  answers from the process environment, else from `hooks.env`, else the default. A variable that is present
-  but empty wins (`FREE_LLM_NOTIFY= tool` switches the hook off for one call). `hooks.env` is `KEY=VALUE`
+  answers from the process environment, else from `hooks.env`, else the default. An empty value is an unset one
+  (`first_set`: `NAME=` falls through to the next source and the default; `FREE_LLM_NOTIFY=/bin/true tool` silences the hook for one call). `hooks.env` is `KEY=VALUE`
   lines and `#` comments, with an optional `export `, one pair of quotes around a value, and no expansion, so
   that systemd can load the same file (`EnvironmentFile=-/etc/litellm/hooks.env`, which every core unit
   does) and a bash tool can `source` it. Keys and tokens do not belong there; they stay in `/etc/litellm/.env`.

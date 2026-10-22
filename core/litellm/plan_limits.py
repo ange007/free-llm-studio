@@ -23,6 +23,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
             sys.path.insert(0, _base)
         break
 import model_throttle                                       # noqa: E402  (what a model's own 429s say it may be sent: the readings and the limit read from them)
+import day_window                                              # noqa: E402  (the day a provider counts its allowance in)
 import gateway_store as gs                                      # noqa: E402  (the one door to the file: read, lock, atomic write)
 
 FILE = gs.store_path("model-limits")
@@ -170,7 +171,7 @@ def verdict(store, key, model, usable, now, provider=None):
 
 # What a model can do besides answer: the same rows carry `tools` (True | False) and `tools_at`, the verdict of ONE tool-call
 # probe (`capability_carry`). It is believed for RECHECK like every other row, and a plan change drops it with the rest (`plan`).
-PROBES_PER_DAY = 5           # tool-call probes one provider is asked per UTC day
+PROBES_PER_DAY = 5           # tool-call probes one provider is asked per day of its own (`day_window`)
 PROBE_HOLD = 3600.0          # a provider that answered a probe with a 429 is not asked again for this long
 
 
@@ -192,21 +193,18 @@ def tools_of(store, key, model, now):
     return bool(row["tools"])
 
 
-def _day(now):
-    return time.strftime("%Y-%m-%d", time.gmtime(now))
-
-
 def probes_left(store, provider, now, limit=PROBES_PER_DAY):
-    """How many probes `provider` may still be asked today (UTC)."""
+    """How many probes `provider` may still be asked today (in its own day: `day_window`)."""
     row = (store.get("probes") or {}).get(provider) or {}
-    return max(0, limit - (int(row.get("n") or 0) if row.get("day") == _day(now) else 0))
+    return max(0, limit - (int(row.get("n") or 0) if row.get("day") == day_window.day_key(provider, now) else 0))
 
 
 def probe_spent(store, provider, now):
     """Count one probe against today's budget of `provider`."""
     row = store.setdefault("probes", {}).setdefault(provider, {})
-    if row.get("day") != _day(now):
-        row["day"], row["n"] = _day(now), 0
+    today = day_window.day_key(provider, now)
+    if row.get("day") != today:
+        row["day"], row["n"] = today, 0
     row["n"] = int(row.get("n") or 0) + 1
 
 

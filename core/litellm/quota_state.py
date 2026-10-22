@@ -31,6 +31,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/etc/litellm"):
             sys.path.insert(0, _base)
         break
 import gateway_store as store                                   # noqa: E402  (the one door to the file: read, lock, atomic write)
+import day_window                                              # noqa: E402  (the day a provider counts its allowance in)
 
 FILE = store.store_path("quota-state")
 VERSION = 1
@@ -417,15 +418,6 @@ def step_tokens(policy, path=None, now=None):
     return int(min(value, bound)) if bound else int(value)
 
 
-def _day_bounds(zone, now):
-    """`(start, end)` of the day of `now` in `zone` (an IANA name; None = UTC): the shared `day_window` helper, the UTC day without it."""
-    try:
-        import day_window
-        return day_window.window_in(zone, now)
-    except ImportError:
-        return float(int(now) // 86400 * 86400), float((int(now) // 86400 + 1) * 86400)
-
-
 def calendar_start(period, now, zone=None):
     """Epoch of the start of the current `day` (in the provider's `zone`, UTC by default: `day_window`) or UTC `month`
     (the counterpart of `calendar_reset`)."""
@@ -433,7 +425,7 @@ def calendar_start(period, now, zone=None):
     stamp = time.gmtime(now)
     if period == "month":
         return float(calendar.timegm((stamp.tm_year, stamp.tm_mon, 1, 0, 0, 0)))
-    return _day_bounds(zone, now)[0]
+    return day_window.window_in(zone, now)[0]
 
 
 def dig(data, path):
@@ -496,7 +488,7 @@ def calendar_reset(period, now, zone=None):
     if period == "month":
         year, month = (stamp.tm_year + 1, 1) if stamp.tm_mon == 12 else (stamp.tm_year, stamp.tm_mon + 1)
         return float(calendar.timegm((year, month, 1, 0, 0, 0)))
-    return _day_bounds(zone, now)[1]
+    return day_window.window_in(zone, now)[1]
 
 
 def add_month(epoch):
@@ -560,21 +552,9 @@ def refill_bounds(conf, now):
     """`(previous, next)` refill instants (epoch) of the clock `conf["refill"]` names (`tz`, `at` as `HH:MM`), or `(None, None)` when
     the registry has no clock or its zone cannot be resolved - the reading then stands alone and RECHECK is the fallback."""
     refill = (conf or {}).get("refill")
-    if not isinstance(refill, dict) or not refill.get("tz"):
+    if not isinstance(refill, dict) or not day_window.zone_known(refill.get("tz")):
         return None, None
-    try:
-        import datetime
-        import zoneinfo
-        zone = zoneinfo.ZoneInfo(str(refill["tz"]))
-        hour, minute = (int(x) for x in str(refill.get("at") or "00:00").split(":")[:2])
-        local = datetime.datetime.fromtimestamp(now, zone)
-        boundary = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if boundary > local:
-            boundary -= datetime.timedelta(days=1)
-        following = (boundary.replace(tzinfo=None) + datetime.timedelta(days=1)).replace(tzinfo=zone)
-        return boundary.timestamp(), following.timestamp()
-    except Exception:                                          # noqa: BLE001 - no tz data or a clock we cannot read: no clock
-        return None, None
+    return day_window.window_in(refill["tz"], now, refill.get("at"))      # the day that starts at the refill clock: DST-safe, one owner
 
 
 def credits_window(window):

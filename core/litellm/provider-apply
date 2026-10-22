@@ -189,7 +189,7 @@ CAP_KEYS = ("provider_rpm", "provider_tpm", "provider_request_cap", "capacity", 
 # The money ceiling is the one limit that is a dollar amount (a float), is kept under another name, and can be taken away (None):
 # `quota-watch` measures it against the spend log and the quota gate holds the account once it is spent (lane_policy.money_ceilings).
 CAP_BLOCK = {"usd_day": "paid_daily_usd"}
-MONEY_NOTE = "held out of every lane until 00:00 UTC once its calls today reach it (list price, the spend log)"
+MONEY_NOTE = "held out of every lane until its provider's day ends (00:00 UTC unless its registry entry names a zone) once its calls today reach it (list price, the spend log)"
 
 
 def caps_write(provider, values, caps_spec):

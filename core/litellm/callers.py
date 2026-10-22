@@ -5,8 +5,8 @@ The gateway tells its callers apart by the alias of the virtual key they present
 spend the last-chance purse (`last_chance`) is the host's decision, not the code's: each is a setting (`LEAD_CALLERS`, `LAST_CHANCE_CALLERS`) holding shell-style
 patterns separated by commas or white space - `room-*, batch`, `[0-9a-f]` and `?` work as in a shell - read through
 `lib/env.py` (the process environment first, then the host's hooks.env) at each decision, so a changed hooks.env needs no
-restart. A pattern fits the whole alias, case-sensitively; `*` alone fits every alias, an empty one included; an empty setting
-fits none.
+restart. A pattern fits the whole alias, case-sensitively; `*` alone fits every alias, an empty one included. An EMPTY setting is an unset
+one (`env.first_set`) and gives the default, so a host that wants a setting to fit no alias names a pattern no alias has.
 
 Every caller also belongs to a CLASS (`class_of`: agent, service, client, other; the table is `caller_classes`), and the class says whether the caller is kept on the link that
 holds its prompt cache (`room_sticky`) and how long it may wait for a lane (`lane_wait`). A class is matched by the same kind of patterns (`AGENT_CALLERS`, `SERVICE_CALLERS`,
@@ -45,16 +45,9 @@ def reset():
     _HOOKS.update(stamp=None, values={})
 
 
-def _setting(setting, default):
-    """The host's value of `setting`: the environment first, then hooks.env, then `default` - as `lib/env.py` says, but hooks.env is parsed again only when its stat changes
+def _hooks_value(reader, setting):
+    """`setting` in the host's hooks.env, None when it is not there; the file is parsed again only when its stat changes
     (a request asks for up to a dozen patterns: one stat each, not one parse each)."""
-    if not _READER:
-        _READER.append(_host_setting_reader())
-    reader = _READER[0]
-    if reader is None:
-        return os.environ.get(setting, default)
-    if setting in os.environ:
-        return os.environ[setting]
     try:
         path = reader.hooks_path()
         info = os.stat(path)
@@ -62,12 +55,22 @@ def _setting(setting, default):
         if _HOOKS["stamp"] != stamp:
             with open(path, encoding="utf-8") as handle:
                 _HOOKS.update(stamp=stamp, values=reader.parse(handle.read()))
-        return _HOOKS["values"].get(setting, default)
+        return _HOOKS["values"].get(setting)
     except (OSError, UnicodeError):
         _HOOKS.update(stamp=None, values={})
-        return default
-    except AttributeError:                                   # a helper without `hooks_path` / `parse`: its own `setting` answers
-        return reader.setting(setting, default)
+        return None
+
+
+def _setting(setting, default):
+    """The host's value of `setting`: the environment first, then hooks.env, then `default`, by the rule `lib/env.py` states
+    (`env.first_set`: an empty value is an unset one). Without the helper on this host the environment alone answers, by the same rule."""
+    if not _READER:
+        _READER.append(_host_setting_reader())
+    reader = _READER[0]
+    if reader is None or not hasattr(reader, "first_set"):
+        return os.environ.get(setting) or default            # the helper's rule, for a host that has no helper
+    found = reader.first_set(os.environ.get(setting), _hooks_value(reader, setting))
+    return default if found is None else found
 
 
 def patterns(setting, default=""):

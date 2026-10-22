@@ -74,9 +74,8 @@ is re-decided the same night by a tool-call bench at the lanes' size instead (`B
 # with a bare `now()` the last 30 minutes selected 0 rows while 300 requests
 # were in it, and "today" began at 21:00 the previous day.
 import argparse
-# The dates here are the provider's, not ours: an allowance resets at 00:00 UTC, and the local
-# date dropped every dated deny three hours early - at 00:00 Kyiv, while the counters that would
-# re-impose them read zero until 03:00.
+# The dates here are the provider's, not ours (`day_window`: an allowance resets at the end of ITS day, 00:00 UTC unless its registry entry names a zone): the
+# host's local date dropped every dated deny three hours early - at 00:00 Kyiv, while the counters that would re-impose them read zero until 03:00.
 import datetime
 import io
 import os
@@ -632,12 +631,6 @@ def block_day(name, now=None):
     return day_of_route(route.split(":", 1)[0], now) if route else day_of_route("", now)
 
 
-def day_after(day):
-    """The day after an ISO date given as a string - when a daily allowance actually reopens."""
-    when = datetime.date(*[int(part) for part in str(day).split("-")[:3]])
-    return (when + datetime.timedelta(days=1)).isoformat()
-
-
 def add_block(policy_text, model, used, cap, today):
     model = catalogue_id_for(model)
     # `until` is the answer to the owner's question - "for how long is it excluded" - and it is a declaration,
@@ -657,7 +650,7 @@ def add_block(policy_text, model, used, cap, today):
         "    exact: true\n"
         "    until: '%s'\n"
         "    tiers: [code, review, reasoning, plan, fast, bulk, plan-paid]\n"
-        % (model, MARK, used, cap, today, used, cap, day_after(today)))
+        % (model, MARK, used, cap, today, used, cap, day_window.day_after(today)))
     # Update in place, not append beside: a second `<model>:` key under `deny:` does not add a second
     # rule, it silently shadows the first - measured, this is how `gemini-3.5-flash` reached six copies
     # in one day. `drop_block` already finds and removes every existing auto-daily-limit
@@ -854,8 +847,9 @@ def learned_day_limits(now=None):
     return out
 
 
-def owner_cap_pauses(policy_text, today, dry_run=False):
-    """Park a paid basket whose owner-set daily cap is reached. Returns (text, notes). Nothing else pauses a basket here."""
+def owner_cap_pauses(policy_text, now, dry_run=False):
+    """Park a paid basket whose owner-set daily cap is reached, until the next date of ITS provider's day (`day_window`). Returns (text, notes).
+    Nothing else pauses a basket here."""
     import yaml
     notes, changed = [], policy_text
     parsed = lane_policy.normalise(yaml.safe_load(changed) or {})
@@ -890,12 +884,13 @@ def owner_cap_pauses(policy_text, today, dry_run=False):
         if dry_run:
             notes.append("%s: would be paused for today - %s" % (basket, reason))
             continue
+        back = day_window.day_after(day_window.day_key(basket, now))      # the provider's own next date, not the UTC one
         entry = ("  %s:\n"
                  "    # auto: %s.\n"
                  "    # Nothing is probed until it resets: a window the owner capped is a fact about a clock.\n"
                  "    retry_after: %s\n"
                  "    reason: %s\n"
-                 % (basket, reason, tomorrow(today).isoformat(), reason))
+                 % (basket, reason, back, reason))
         # `paused: null` and `paused: {}` are what an earlier `yaml.safe_dump` leaves behind, and neither
         # matches a plain `paused:` line. Normalise first; never append a second section, because YAML keeps
         # the last of two duplicate keys and the policy would quietly lose the other half.
@@ -905,16 +900,8 @@ def owner_cap_pauses(policy_text, today, dry_run=False):
                 break
         else:
             changed = changed.rstrip() + "\npaused:\n" + entry
-        notes.append("paused `%s` until %s: %s" % (basket, tomorrow(today).isoformat(), reason))
+        notes.append("paused `%s` until %s: %s" % (basket, back, reason))
     return changed, notes
-
-
-def tomorrow(today):
-    """The next day, whether `today` came in as a date or as its ISO string."""
-    import datetime
-    if isinstance(today, str):
-        today = datetime.date.fromisoformat(today[:10])
-    return today + datetime.timedelta(days=1)
 
 
 def probe_primaries(policy_text, today, dry_run=False):
@@ -1786,7 +1773,7 @@ def recheck_denies(policy_text, today, dry_run=False, limit=3, tools_limit=BENCH
                 notes.extend(lift_notes)
                 lifted.append(name)
                 continue
-            policy_text = set_entry_field(policy_text, name, "recheck_after", day_after(today.isoformat()))
+            policy_text = set_entry_field(policy_text, name, "recheck_after", day_window.day_after(today.isoformat()))
             notes.append("%s (%s) answered a probe on %s via %s - %d of the %d separate days a lift "
                          "needs; it stays denied and is asked again tomorrow"
                          % (name, kind, today.isoformat(), route, len(days), PROBE_LIFT_OK_DAYS))
@@ -1828,7 +1815,7 @@ def recheck_denies(policy_text, today, dry_run=False, limit=3, tools_limit=BENCH
     return policy_text, notes
 
 
-def check_pauses(policy_text, today, dry_run=False):
+def check_pauses(policy_text, today, dry_run=False, now=None):
     """Pauses whose date has arrived: probe once, then lift or postpone.
 
     `provider_budgets()` -
@@ -1850,13 +1837,14 @@ def check_pauses(policy_text, today, dry_run=False):
     entry that *does* name a `probe` is unchanged: it is still asked before anything is decided.
     """
     import yaml
+    now = datetime.datetime.now(datetime.timezone.utc).timestamp() if now is None else now
     parsed = yaml.safe_load(policy_text) or {}
     notes = []
     for name, rule in sorted((parsed.get("paused") or {}).items()):
         if not isinstance(rule, dict):
             continue
         due = str(rule.get("retry_after") or "")
-        if not due or due > today.isoformat():
+        if not due or not day_window.arrived(name, due, now):        # the date is read in the provider's own calendar
             continue
         route = rule.get("probe")
         if not route:
@@ -2004,7 +1992,7 @@ def probe_tokens_today():
     that gap: this cap now adds the probe's own spend to the gateway's, so the shared account-level quota
     is judged by its total consumption rather than only the half that went through us.
     """
-    return tool_probe.probe_spend_today(datetime.datetime.now(datetime.timezone.utc).date().isoformat())   # yesterday's ledger is {}
+    return tool_probe.probe_spend_today(datetime.datetime.now(datetime.timezone.utc).timestamp())      # each provider counts in its own day (`day_window`)
 
 
 def token_caps(policy_text):
@@ -2081,12 +2069,13 @@ def main():
 
     policy_text = io.open(POLICY, encoding="utf-8").read()
     original = policy_text
-    today_date = datetime.datetime.now(datetime.timezone.utc).date()
+    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+    today_date = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()      # the date of denies and probation: bookkeeping, not an allowance
     today = today_date.isoformat()
 
     # Pauses first: an exhausted monthly window (a billion tokens at Mistral) resets by itself, and the
     # service has to come back without a human — otherwise "not yet" stays "never" forever.
-    policy_text, pause_notes = check_pauses(policy_text, today_date, dry_run=args.dry_run)
+    policy_text, pause_notes = check_pauses(policy_text, today_date, dry_run=args.dry_run, now=now)
     for note in pause_notes:
         print(note)
 
@@ -2134,7 +2123,7 @@ def main():
     policy_text, probe_notes = probe_primaries(policy_text, today, dry_run=args.dry_run)
     # Only what a provider said, or what the owner capped on a paid band, pauses anything: a declared `capacity:` never does.
     policy_text, storm_notes = refusal_storms(policy_text, today, dry_run=args.dry_run)
-    policy_text, budget_notes = owner_cap_pauses(policy_text, today, dry_run=args.dry_run)
+    policy_text, budget_notes = owner_cap_pauses(policy_text, now, dry_run=args.dry_run)
     probe_notes = list(probe_notes) + storm_notes + budget_notes
     for note in probe_notes:
         print(note)

@@ -82,6 +82,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         break
 import gateway_store                                               # noqa: E402  (the one door to every JSON store)
 import provider_map                                               # noqa: E402  (the one reader of the provider registry, the host overlay included)
+import day_window                                                  # noqa: E402  (one calendar for every day-keyed record)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
              "/usr/local/lib/free-llm"):
@@ -585,7 +586,7 @@ def main():
 
     now = int(time.time())
     previous = (load_previous().get("routes") or {})
-    today = time.strftime("%Y-%m-%d")
+    today = day_window.key_in(None, time.time())      # a daily counter of the gateway's own: one calendar, not the host clock's
 
     out = {"version": VERSION, "written": now,
            "windows": {"fast_minutes": 0, "slow_hours": SLOW_HOURS,

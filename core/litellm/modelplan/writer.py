@@ -2,7 +2,9 @@
 """
 
 import copy
+import time
 import json
+import day_window                      # a provider's own calendar: a pin's `until` date is read in it
 import gateway_store
 import lane_policy
 import lane_roles
@@ -323,7 +325,7 @@ def pinned_head(alias, entries):
     until = str(want.get("until") or "")
     if until:
         try:
-            expired = datetime.date.today() > datetime.date.fromisoformat(until)
+            expired = day_window.day_key(name, time.time()) > datetime.date.fromisoformat(until).isoformat()      # the model's provider's date, not the host's
         except ValueError:
             print("   pin %s: the date \"%s\" is unreadable, keeping the calculation" % (alias, until))
             return None

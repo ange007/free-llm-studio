@@ -7,6 +7,7 @@ The rule follows the reading: nothing here names a provider; what is scarce, pac
 
 import time
 
+import day_window                          # a provider's day: its registry `adapter.day_zone`, UTC without one
 import gateway_store
 import lane_policy
 import provider_map
@@ -96,7 +97,7 @@ def failing_providers():
 # a-spent-allowance-is-planned-as-a-dead-provider >>
 def quota_pauses(now=None):
     """{basket: rule} for providers that answer 402 because an allowance is spent, shaped like a `paused`
-    row: `reason`, `retry_after` (the UTC date), plus `retry_at` and `next_check` (epoch) and `back_at` /
+    row: `reason`, `retry_after` (the date in the provider's own day, `day_window`), plus `retry_at` and `next_check` (epoch) and `back_at` /
     `check_at` (HH:MM UTC) for the panel and the notice. Empty without the gate module."""
     gate = _stores.load_module("quota_gate", _stores.installed("quota_gate.py"))      # the shared reader of spent-allowance state; None: the old reading
     if gate is None:
@@ -112,14 +113,14 @@ def quota_pauses(now=None):
             # Not a clock: the owner has to act (a payment method, a billing page). Held until a probe or a call answers.
             out[basket] = {
                 "reason": "the owner has to act (%s); %s" % (row["detail"], row["source"]),
-                "retry_after": _time.strftime("%Y-%m-%d", _time.gmtime(row["retry_at"])),
+                "retry_after": day_window.key_in(day_window.zone_of(basket), row["retry_at"]),
                 "retry_at": row["retry_at"], "next_check": row["next_check"], "derived": True, "needs_owner": True,
                 "owner_reason": row.get("reason") or "", "billing_url": row.get("billing_url") or "",
                 "back_at": None, "check_at": _time.strftime("%Y-%m-%d %H:%M", _time.gmtime(row["next_check"])) + " UTC"}
             continue
         out[basket] = {
             "reason": "an allowance is spent (%s); %s" % (row["detail"], row["source"]),
-            "retry_after": _time.strftime("%Y-%m-%d", _time.gmtime(row["retry_at"])),
+            "retry_after": day_window.key_in(day_window.zone_of(basket), row["retry_at"]),
             "retry_at": row["retry_at"], "next_check": row["next_check"], "derived": True,
             "back_at": _time.strftime("%Y-%m-%d %H:%M", _time.gmtime(row["retry_at"])) + " UTC",
             "check_at": _time.strftime("%Y-%m-%d %H:%M", _time.gmtime(row["next_check"])) + " UTC"}
@@ -132,18 +133,18 @@ def paused_now(pol, today=None):
     A pause is not a ban: a 402 from Mistral means the monthly allowance (1 billion tokens) is spent, not that
     the model is bad. So the entry lives in `paused` with the date it will be re-checked, instead of vanishing.
     """
-    import datetime
-    # UTC, because that is when a provider's daily allowance resets. On a +03 clock the local date turns
-    # over three hours early, and this un-paused OpenRouter into a spent allowance: 4,818 attempts against
-    # a documented 1,000 on the UTC day it was still inside.
-    today = today or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    # The date a pause lasts until is a date of the PROVIDER's calendar (`day_window`: its registry `adapter.day_zone`, UTC without one),
+    # because that is when its daily allowance resets. The host's local date turned over three hours early on a +03 clock and
+    # un-paused OpenRouter into a spent allowance: 4,818 attempts against a documented 1,000 on the UTC day it was still inside.
+    # `today` (a test's, an ISO date) stands in for every provider's current date.
+    now = time.time()
     out = {}
     for name, rule in (pol.get("paused") or {}).items():
         if not isinstance(rule, dict):
             out[name] = {"reason": str(rule)}
             continue
         until = str(rule.get("retry_after") or "")
-        if until and until <= today:
+        if until and (until <= today if today else day_window.arrived(name, until, now)):
             continue                                   # time to check — let the checker decide
         out[name] = rule
     return out

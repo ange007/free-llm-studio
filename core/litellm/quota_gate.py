@@ -20,7 +20,7 @@ A provider is spent when, and only until its own reset:
     a deployment that costs nothing (the vendor's own free row `model_info.free`, its free marker, a `:free` id) does not move it. Rate limits and holds (a key or a model
     after a 429) still hold the free deployments: only the money window exempts them.
   * a provider in `providers.yaml` `paused:` with a `retry_after` date (a Mistral quota 402, the OpenRouter
-    band): out until 00:00 UTC of that date, the moment `model-plan` itself stops treating it as paused.
+    band): out until that date starts in the provider's own day (`day_window`), the moment `model-plan` itself stops treating it as paused.
     A pause that says `free_only: true` takes out the free deployments of its provider only.
 
   * a provider whose `providers-state.json` row is failing with HTTP 402 - a spent allowance (a Mistral
@@ -29,14 +29,14 @@ A provider is spent when, and only until its own reset:
     after the return time is permanent (`permanent` in quota-replan.json); `model-plan` reads the same facts.
   * openrouter, learned from the 429 itself: a body naming `free-models-per-day` says the band is spent now,
     whatever the quota state (refreshed every few minutes) still claims; out until the reset header, or the next
-    00:00 UTC. Held in memory only - a restart forgets it, which fails open.
+    the end of the provider's day. Held in memory only - a restart forgets it, which fails open.
 
   * a MODEL after any 429 from it, whatever the provider (NIM: measured 2026-10-04, `glm-5.3` failed 43 of 48 attempts
     with 429 while the other models on the same key failed none; Gemini limits RPM, TPM and RPD per model): out of every
     lane for 60 s, doubling to 15 min while the 429s continue, forgotten at the first success. The pool is (key env var
     NAME, upstream model), never the provider: a provider-wide limit is the paths above (a spent band, a 402). When the
     429 says when its limit lifts, that is the hold (`hold_hint`): Gemini's `retryDelay` (a per-minute quota, capped at
-    15 min; a per-day one, `PerDay` in its quotaId, until the reset the body gives, else the next midnight Pacific),
+    15 min; a per-day one, `PerDay` in its quotaId, until the reset the body gives, else the end of the provider's day),
     OpenRouter's `X-RateLimit-Reset`, a `Retry-After` header. In memory only - a restart forgets it, which fails open -
     but every change (and a refresh each minute while requests arrive) is also written to /run/litellm/holds.json by
     `publish_holds`, for the scripts outside the proxy: `model-cooldowns --json` joins it to the router's config
@@ -186,7 +186,6 @@ def _paused(path, free_only=False):
     """{basket: epoch of the return} from `providers.yaml` `paused:`, only rows with a return date; with `free_only`, only the rows that say
     `free_only: true` (the pause takes out the free deployments of the provider, not the ones its balance pays for)."""
     try:
-        import datetime
         import yaml
         with open(path, encoding="utf-8") as handle:
             data = yaml.safe_load(handle) or {}
@@ -198,8 +197,7 @@ def _paused(path, free_only=False):
                 continue
             if free_only and not (isinstance(rule, dict) and rule.get("free_only") is True):
                 continue
-            day = datetime.datetime.strptime(until[:10], "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
-            out[str(name)] = day.timestamp()      # UTC on purpose: a `paused` date is the OWNER's day (a money cap), read as UTC by the planner too
+            out[str(name)] = day_window.starts_at(name, until)      # a `paused` date is a date of the PROVIDER's calendar (`day_window`), read so by the planner too
         return out
     except Exception:                                       # noqa: BLE001
         return {}
@@ -212,11 +210,6 @@ def _month_start_after(epoch):
     if month == 13:
         year, month = year + 1, 1
     return float(calendar.timegm((year, month, 1, 0, 0, 0)))
-
-
-def _next_midnight(epoch, zone=None):
-    """Epoch of the next 00:00 in `zone` (an IANA name), UTC when there is none: the end of that day (`day_window.window_in`)."""
-    return day_window.window_in(zone, epoch)[1]
 
 
 def quota_rows(quota=None):
@@ -368,7 +361,7 @@ def learn_429(model, api_base, text, now):
         raw = float(match.group(1))
         until = raw / 1000.0 if raw > 1e11 else raw
     if until is None or until <= now:
-        until = _next_midnight(now, day_window.zone_of("openrouter"))
+        until = day_window.day_window(provider_map.basket_of_params({"model": model, "api_base": api_base}), now)[1]      # the end of the provider's own day
     return "openrouter", until
 
 
@@ -679,7 +672,7 @@ def hold_hint(provider, text, headers, now):
         return min(until, now + HOLD_DAY_MAX)
     if PER_DAY_RE.search(text):
         if until is None or until <= now:
-            until = _next_midnight(now, day_window.zone_of(provider))
+            until = day_window.day_window(provider, now)[1]                # the end of the provider's own day
         return min(until, now + HOLD_DAY_MAX)
     return None if until is None else min(until, now + HOLD_MAX)
 

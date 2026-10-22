@@ -70,8 +70,9 @@ Every step is idempotent, and re-running is the first thing to do after a failur
 
 A tool reads a setting through `lib/env.py`: the process environment first, then `hooks.env`, then its own
 default — so a command run by hand sees what the unit saw. Every core unit loads `hooks.env` with
-`EnvironmentFile=-`, and a bash tool may `source` it. A variable present in the environment wins even when
-empty: `FREE_LLM_NOTIFY= model-guard --dry-run` switches the hook off for one call.
+`EnvironmentFile=-`, and a bash tool may `source` it. An empty value is an unset one (`first_set` in `lib/env.py`): `NAME=` in the
+environment or in `hooks.env` falls through to the next source and the default, so a line left blank in the seeded file means "not set".
+To silence the hook for one call name one that keeps the notice and does nothing: `FREE_LLM_NOTIFY=/bin/true model-guard --dry-run`.
 
 ### Telling yourself something
 

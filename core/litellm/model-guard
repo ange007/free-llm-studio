@@ -74,6 +74,7 @@ sys.path.insert(0, "/usr/local/lib/free-llm")
 import tool_probe                                                # noqa: E402
 import provider_map                                              # noqa: E402  (tool_probe has put it on sys.path)
 import gateway_store                                            # noqa: E402  (the only writer of config.yaml and providers.yaml)
+import day_window                                                # noqa: E402  (the day a provider counts its allowance in: its registry `adapter.day_zone`)
 # The owner's rule, part 2: before a sweep spends real requests, weigh its cost
 # against what is left of the provider's day. Parts 1 and 3 already live here (`live_traffic`, the idle
 # cadence below); this is the missing third leg, in the one module every timer-driven spender shares.
@@ -553,17 +554,22 @@ def load_state():
     return gateway_store.read_json(OUT, {})                    # a missing file is a fresh start
 
 
-def next_reset():
+def next_reset(rows=None):
     """When the thing that is refusing us becomes available again.
 
-    Every free allowance we depend on - OpenRouter's daily band, the NIM quotas, the provider day counters
-    that `model-daily-cap` tracks - turns over at midnight UTC. So that boundary is what "until the limit
-    resets" means here, and it is what the paused state waits for. The opencode purse has its own longer
-    window; that one is not this tool's business - `quota-watch` owns it.
+    A daily allowance renews at the end of ITS provider's day (`day_window`: the registry's `adapter.day_zone`, UTC without one;
+    DST-safe), not at 00:00 UTC for everyone: a provider that counts in Pacific time renews seven or eight hours later than
+    that. The pause waits for the first of the providers whose lane did not answer to renew; with no such lane (or none that
+    can be read) it is the UTC day's end. The opencode purse has its own longer window; that one is not this tool's business -
+    `quota-watch` owns it.
     """
-    now = datetime.datetime.now(datetime.timezone.utc)
-    tomorrow = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    return int(tomorrow.timestamp())
+    heads = []
+    for lane in out_of_capacity(rows or {}):
+        try:
+            heads.append(served_now(lane))
+        except OSError:                                           # the config cannot be read: this lane names no provider
+            continue
+    return int(day_window.next_reset([head for head in heads if head], time.time()))
 
 
 def when(ts, fmt="%m-%d %H:%M"):
@@ -1248,7 +1254,7 @@ def main():
                 # One lowering, one re-plan, one re-measure. Whatever the answer, the floor is not
                 # touched again until the reset - repeating it every twenty minutes was pure churn:
                 # eight full-size probes and two proxy restarts to end where it started.
-                state["floor_window"] = {"lowered_at": now, "until": next_reset()}
+                state["floor_window"] = {"lowered_at": now, "until": next_reset(rows)}
                 if not replan(False, urgent={lane: "" for lane in LANES}):     # nothing usable: every lane is dead
                     # This is the exact incident - probing here while the reload
                     # was still in progress read as "nothing fit" and paused the rig for hours over an
@@ -1273,7 +1279,7 @@ def main():
                 % "; ".join("%s %s (%s)" % (lane, rows[lane]["verdict"],
                               "agent_unfit head" if lane in unfit_now else rows[lane]["detail"][:40])
                             for lane in LANES if lane in rows))
-        paused_until = next_reset()
+        paused_until = next_reset(rows)
         say("nothing fit and the floor is spent -> on limit until %s UTC, then it continues by itself"
             % when(paused_until))
         actions.append({"kind": "pause", "until": paused_until,
@@ -1284,7 +1290,7 @@ def main():
 
     # ---- healthy: try the floor back up, but at most once a day ---------------------------------------
     if usable(rows) == list(LANES) and not args.dry_run:
-        today = datetime.date.today().isoformat()
+        today = day_window.key_in(None, time.time())      # the guard's own once-a-day cadence: one calendar, whatever the host clock says
         original = state.get("floor_original") or {}
         current = floors()
         # A tier the policy no longer floors has nothing to restore: 2026-10-10 the daily sweep died on

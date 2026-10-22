@@ -26,6 +26,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import gateway_store as store                                      # noqa: E402  (the only writer of config.yaml and providers.yaml)
+import day_window                                                   # noqa: E402  (one calendar for every date a record carries)
 # The consumer's notice hook (`lib/notify.py`): the gateway tells nobody by itself, it runs the hook FREE_LLM_NOTIFY names.
 for _lib in (os.environ.get("FREE_LLM_LIB"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"),
              "/usr/local/lib/free-llm"):
@@ -125,7 +126,7 @@ def deny_in_policy(model, until, alias):
 
 
 def main():
-    today = time.strftime("%Y-%m-%d")
+    today = day_window.key_in(None, time.time())      # a deployment's `free_until` is a date; one calendar, not the host clock's
     if "--as-of" in sys.argv:
         today = sys.argv[sys.argv.index("--as-of") + 1]
     dry = "--dry" in sys.argv

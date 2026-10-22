@@ -159,7 +159,7 @@ def is_usd_budget(name):
 
 
 def money_ceilings(pol):
-    """`{basket: usd}` of the policy's `paid_daily_usd:` block: the most the OWNER lets one account charge in a UTC day (the list price of
+    """`{basket: usd}` of the policy's `paid_daily_usd:` block: the most the OWNER lets one account charge in the account provider's day (`day_window`: UTC unless its registry entry says otherwise) (the list price of
     its calls in the gateway's spend log). A name is read as the account's basket (an id or a former name is the same account); a value
     that is no positive number is no ceiling. `quota-watch` turns each into a window of the quota state, `quota_gate` holds the account
     when it is spent: this is the one reader of the block, `provider-apply` the one writer."""

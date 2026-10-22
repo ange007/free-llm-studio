@@ -36,6 +36,7 @@ import urllib.request
 sys.path.insert(0, "/usr/local/lib/free-llm")
 import prune_guard                                       # noqa: E402  (puts provider_map on sys.path)
 import provider_map                                      # noqa: E402
+import day_window                                      # noqa: E402  (the day a provider counts its allowance in; one calendar for every day-keyed record)
 import gateway_store                                                   # noqa: E402  (the only writer of config.yaml and providers.yaml)
 import tool_probe                                      # noqa: E402  (the one owner of probe.json)
 
@@ -170,7 +171,7 @@ def budgets():
                                             basket if subscription_window(basket, rows) else "")
     if not caps:
         return []
-    today = time.strftime("%Y-%m-%d")
+    today = day_window.key_in(None, time.time())      # the day the gateway's spend log dates its rows (UTC), not the host clock's
     spent = {}
     try:
         for row in api("/spend/logs", {"start_date": today, "end_date": today}) or []:
@@ -306,7 +307,7 @@ def write_report(problems, money, lanes, deep, pruned, always, throttled=(), slo
     report = {
         "version": REPORT_VERSION,
         "written": int(time.time()),
-        "day": time.strftime("%Y-%m-%d"),
+        "day": day_window.key_in(None, time.time()),
         "gateway": LITELLM_URL,
         "problems": problems,
         # Separate lists on purpose: a spent allowance and a dead model both stop work, but only one of them

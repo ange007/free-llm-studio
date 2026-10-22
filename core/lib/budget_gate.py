@@ -49,6 +49,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import provider_map                                                # noqa: E402
+import env                                                         # noqa: E402  (a setting: an empty value is an unset one)
 
 MODEL_DAILY_CAP = "/usr/local/bin/model-daily-cap"
 
@@ -57,13 +58,13 @@ MODEL_DAILY_CAP = "/usr/local/bin/model-daily-cap"
 # probing alone reaching ~29% of Gemini's allowance without any gate at all, which the owner's own framing
 # ("a nightly pass is enough") treats as already too much - a sweep should never be the reason less than
 # half a provider's day is left over for the rooms that actually need it.
-DEFAULT_RESERVE = float(os.environ.get("BUDGET_GATE_RESERVE", "0.5"))
+DEFAULT_RESERVE = float(env.environ("BUDGET_GATE_RESERVE", "0.5"))
 
 # A provider `providers.yaml` says nothing about at all (no `capacity`, no `provider_token_cap`) is not a
 # failure to report - some providers are genuinely uncapped in the policy. `model-plan`'s own
 # `unknown_capacity_grace` (20) is reused here rather than inventing a second "how many is fine when we
 # don't know" number; if that policy value ever changes, override with `BUDGET_GATE_UNKNOWN_GRACE`.
-UNKNOWN_GRACE = int(os.environ.get("BUDGET_GATE_UNKNOWN_GRACE", "20"))
+UNKNOWN_GRACE = int(env.environ("BUDGET_GATE_UNKNOWN_GRACE", "20"))
 
 
 class BudgetUnavailable(Exception):

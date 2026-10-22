@@ -133,7 +133,7 @@ one quota, so when it is spent, three lanes with three different names stop at o
 | `unknown_capacity_grace` | what to assume for a model nothing is known about, rather than refusing to route to it. |
 | `probe_watch_below` | below this remaining capacity, stop spending it on probes. |
 | `opencode_purse` | the paid subscription's window, read by `quota-watch`. |
-| `paid_daily_usd` | `{account: dollars}`: the most the owner lets an account charge in a UTC day, at list price from the spend log. `quota-watch` (every five minutes) turns it into a window of the quota state; when today's spend reaches it the quota gate holds the account out of every lane until 00:00 UTC. Written by `provider-apply` (`usd_day` on the panel); no entry, no ceiling. |
+| `paid_daily_usd` | `{account: dollars}`: the most the owner lets an account charge in one day of the provider's own (`day_window`: its registry `adapter.day_zone`, UTC without one), at list price from the spend log. `quota-watch` (every five minutes) turns it into a window of the quota state; when today's spend reaches it the quota gate holds the account out of every lane until that day ends. Written by `provider-apply` (`usd_day` on the panel); no entry, no ceiling. |
 
 ## Which routes the tool-call bench measures
 
@@ -163,7 +163,7 @@ gateway. `--dry-run` prints the choice and the gate's answer for each route and 
 | key | written by | how it is lifted |
 |---|---|---|
 | `deny` | `model-guard`, `model-refusals`, `model-daily-cap`, `model-prune` | each entry carries its reason and date; the tool that set it clears it — a daily cap next day, a refusal when a padded probe answers. |
-| `paused` | `model-daily-cap`, `quota-watch` | with the evidence: "4818 attempts today against a documented 1000 a day". `policy-drift` checks that a pause is actually being honoured. |
+| `paused` | `model-daily-cap`, `quota-watch` | with the evidence: "4818 attempts today against a documented 1000 a day". A pause's `retry_after` is a date of the provider's own calendar (`day_window`): it ends when THAT calendar reaches it. `policy-drift` checks that a pause is actually being honoured. |
 | `pin_head` | a person, with `until:` | a pin only works if the model also clears the lane's `min_quality`. That cost a month once. `litellm-unpin` lifts one whose free window has closed. |
 | `agent_unfit` | a person, from experience | **the most expensive knowledge in this file.** A model here answers every probe perfectly and cannot carry a hundred-step task. No probe can find this; only a task that ran can. |
 

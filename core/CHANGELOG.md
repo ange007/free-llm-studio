@@ -3,6 +3,25 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-23 — a provider's day has one owner; an empty setting is an unset one
+
+* **`day_window.py` (`window_in(zone, now, at)`, `day_after`, `starts_at`, `arrived`, `next_reset`, `zone_known`, zone `rolling:<hours>`); readers folded: `model-guard.next_reset`, `model-daily-cap` (`owner_cap_pauses`, `check_pauses`, `day_after`/`tomorrow` deleted), `quota_gate` (`_paused`, `_next_midnight` deleted, `learn_429`), `modelplan.quota` (`paused_now`, `quota_pauses`), `modelplan.writer` (a pin's `until`), `policy-drift` (`still_paused`), `quota-watch` (`{day_start}`, the pace of a window, the money ceiling, a credit day), `quota_state` (`_day_bounds` deleted, `refill_bounds`), `plan_limits` (a provider's probes of the day), `tool_probe` (the probe ledger).**
+  Measured 2026-10-22: a provider's day ended at five different instants depending on who asked - `model-guard` paused until 00:00 UTC (a pause on a Pacific-day provider ended 7-8 h away from the real
+  reset), the pauses of `model-daily-cap` and the planner's `paused_now` compared the UTC date, `quota_gate._paused` read a `retry_after` as UTC "on purpose", the probe ledger was keyed by the UTC date while the
+  counters beside it counted in the provider's own day, and a handful of daily counters took the host's local date (a +03 clock). Kyiv leaves summer time on 2026-10-25: anything with a fixed offset is an hour
+  off from then. Now every one asks `day_window`. What moves: a `paused:` date and a per-day hold end at the provider's own midnight (a zone-less provider: 00:00 UTC, as before; a Pacific provider: 07:00 or 08:00
+  UTC instead of 00:00 UTC); the owner's cap pause (`owner_cap_pauses`) lasts to the provider's next date; the money ceiling (`paid_daily_usd`) counts and renews in the provider's day; the pace of a window
+  that lasts more than a day is held to the end of the provider's day; the probe ledger now carries a `day` per provider (an old ledger with only `date` reads as empty once); `gateway-restarts.json` `per_day`,
+  `model-health`'s `rest_day`, `model-watch`'s `day` and `litellm-unpin`'s date are the UTC calendar's, not the host's. `adapter.day_zone` may be `rolling:<hours>` (no registry entry uses it yet). A refill clock
+  (`adapter.quota.credits.refill`: `tz`, `at`) is the same day starting at a clock. `tests/day-one-owner.py` (each reader against hand-written UTC instants, for a UTC provider, Kyiv on the 25 h day 2026-10-25 and the
+  23 h day 2026-03-29, and a rolling window) and `tests/day-boundary-scan.py` (the AST of `litellm/` and `lib/`: no `replace(hour=)`, `timedelta(days=)`, `// 86400`, host-local date or fixed offset outside
+  `day_window.py` except the allow-listed labels, each with its reason) hold it.
+* **`lib/env.py` `first_set`, `environ`, `setting`; `callers._setting`; `budget_gate`.** The rig decided "an empty value is unset"; the core let `NAME=` win over hooks.env and the default (and `float("")`
+  died on `CHAIN_DEADLINE_SECONDS=`). Now one rule, `first_set`: a blank line in the seeded hooks.env, a blank `Environment=` and a blank variable all fall through to the next source and the default.
+  What stops working: `FREE_LLM_NOTIFY= tool` no longer switches the hook off (name a hook that does nothing: `FREE_LLM_NOTIFY=/bin/true`), and `LEAD_CALLERS=` / `LAST_CHANCE_CALLERS=` empty no longer fit no
+  caller (name a pattern no alias has). `tests/settings-empty-value.py` checks the helper and the readers that go through it, and counts the 98 remaining `os.environ.get(NAME, default)` readers in
+  `tests/environ-default.baseline` (may fall, never rise); the proxy-loaded modules among them cannot import `lib/env.py` and are the next step.
+
 ## 2026-10-22 — a caller belongs to one class, and the class says whether it is pinned and how long it waits
 
 * **`caller_classes.py` (the table), `callers.class_of` / `class_policy` / `key_metadata`; `ROOM_STICKY_CALLERS` and `LANE_WAIT_CALLERS` deleted as switches; `caller_classes.py --migrate`, run by `install.sh`.**

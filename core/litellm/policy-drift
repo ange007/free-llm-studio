@@ -22,10 +22,10 @@ This compares the two files and says what diverges. It changes nothing - the rem
     policy-drift --quiet      exit code only
 """
 import argparse
-import datetime
 import io
 import os
 import sys
+import time
 
 import yaml
 
@@ -34,6 +34,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         sys.path.insert(0, _base)
         break
 import provider_map                                                # noqa: E402
+import day_window                                                  # noqa: E402  (a provider's own calendar: a pause's date is read in it)
 import lane_policy                                                 # noqa: E402
 import lane_roles                                                  # noqa: E402  (what each lane is for)
 
@@ -47,6 +48,16 @@ def load():
     return policy, config
 
 
+def still_paused(name, rule, now):
+    """The same rule as the planner (`modelplan.quota.paused_now`): a pause is active while the PROVIDER's date (`day_window`) is before
+    its `retry_after`. On that date the basket is routed again, and complaining about it then made this tool disagree with the only
+    writer of the config for the whole of the pause's last day."""
+    if not isinstance(rule, dict):
+        return True                                                # no date: paused until somebody says so
+    until = str(rule.get("retry_after") or "")
+    return not (until and day_window.arrived(name, until, now))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--quiet", action="store_true", help="exit code only")
@@ -55,17 +66,6 @@ def main():
     policy, config = load()
     deployments = config.get("model_list") or []
     say = (lambda text: None) if args.quiet else print
-
-    # The same rule as the planner: a pause is active while the UTC date is before `retry_after`. On that
-    # date the basket is routed again, and complaining about it then made this tool disagree with the only
-    # writer of the config for the whole of the pause's last day.
-    _today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-
-    def _still_paused(rule):
-        if not isinstance(rule, dict):
-            return True                                            # no date: paused until somebody says so
-        until = str(rule.get("retry_after") or "")
-        return not (until and until <= _today)
 
     # The same set the planner plans from, and for the same reason this tool exists: it must not disagree
     # with the only writer of the config. `enabled` is the panel's list of free baskets; a paid
@@ -77,7 +77,7 @@ def main():
     enabled = set(policy.get("enabled") or ())
     enabled |= {name for name, allowed in (policy.get("paid") or {}).items() if allowed}
     paused = {name: rule for name, rule in (policy.get("paused") or {}).items()
-              if _still_paused(rule)}
+              if still_paused(name, rule, time.time())}
     unfit = policy.get("agent_unfit") or {}
     denied = policy.get("deny") or {}
     # The lanes an agent runs a loop on (role `shape: loop`): `agent_unfit` is about those, not about `fast` or `bulk`.

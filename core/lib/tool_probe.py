@@ -37,6 +37,7 @@ for _base in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-l
         break
 import provider_map                                                # noqa: E402
 import gateway_store                                               # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
+import day_window                                                  # noqa: E402  (the day a provider counts its allowance in: its registry `adapter.day_zone`)
 
 CONFIG = "/etc/litellm/config.yaml"
 HOOK = "/etc/litellm/strip_thinking.py"
@@ -55,19 +56,20 @@ def record_probe_spend(provider, tokens):
     """Add today's direct-probe tokens for `provider` to the ledger `model-daily-cap` reads. The ONE writer of the ledger:
     `model-probe` and `provider-state` call this, they no longer carry a copy.
 
-    Best-effort and silent on failure: a probe must not fail its own job because a ledger file could not be written. Keyed by
-    UTC day, the same clock `model-daily-cap`'s own SpendLogs query uses. Atomic and under the ledger's lock (it used to be
-    truncated and rewritten in place, and a failed flock was swallowed).
+    Best-effort and silent on failure: a probe must not fail its own job because a ledger file could not be written. Each provider's
+    row carries the date of ITS day (`day_window`, the clock `model-daily-cap`'s own SpendLogs counter uses) and starts over when that date
+    changes. Atomic and under the ledger's lock (it used to be truncated and rewritten in place, and a failed flock was swallowed).
     """
     if not tokens or not provider:
         return
-    today = time.strftime("%Y-%m-%d", time.gmtime())
+    today = day_window.day_key(provider, time.time())
 
     def _add(data):
         data = data if isinstance(data, dict) else {}
-        if data.get("date") != today:
-            data = {"date": today, "providers": {}}
-        row = data.setdefault("providers", {}).setdefault(provider, {"tokens": 0, "requests": 0})
+        providers = data.setdefault("providers", {})
+        row = providers.get(provider)
+        if not isinstance(row, dict) or row.get("day") != today:
+            row = providers[provider] = {"day": today, "tokens": 0, "requests": 0}
         row["tokens"] += int(tokens)
         row["requests"] += 1
         return data
@@ -78,12 +80,13 @@ def record_probe_spend(provider, tokens):
         pass
 
 
-def probe_spend_today(today):
-    """`{provider: tokens}` the direct probes spent on the UTC day `today` (ISO date); `{}` when none or a ledger of another day."""
+def probe_spend_today(now):
+    """`{provider: tokens}` the direct probes spent in each provider's current day at `now` (epoch); a row of another day is not counted."""
     data = gateway_store.read_json(PROBE_LEDGER, {})
-    if not isinstance(data, dict) or data.get("date") != today:
+    if not isinstance(data, dict):
         return {}
-    return {name: int((row or {}).get("tokens") or 0) for name, row in (data.get("providers") or {}).items()}
+    return {name: int(row.get("tokens") or 0) for name, row in (data.get("providers") or {}).items()
+            if isinstance(row, dict) and row.get("day") == day_window.day_key(name, now)}
 
 # The ask. Every required field of the schema below is answerable from this sentence and from nothing else:
 # command=str_replace, path=/workspace/app/Sample.php, old_str='old value', new_str='new value'.

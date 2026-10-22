@@ -11,8 +11,8 @@ a `guard` is switched off in the policy's `paid:` map when the day's spend or th
 re-planned once. A subscription is never switched: the quota gate pauses it while a window is used up.
 
 And the owner's money ceiling: an account the policy's `paid_daily_usd:` names gets one more window, `daily money ceiling`, whose
-used share is the list price of its calls today (UTC) in the spend log and whose limit is the ceiling. It is an ordinary window, so
-the quota gate holds the account out of every lane once it is spent and until the next 00:00 UTC, and the planner, the panel and
+used share is the list price of its calls today (the provider's own day, `day_window`) in the spend log and whose limit is the ceiling. It is an ordinary window, so
+the quota gate holds the account out of every lane once it is spent and until that day ends, and the planner, the panel and
 `lane_wait` read that hold the way they read any spent allowance. Whether or not the account has a quota adapter.
 
     quota-watch           read every provider, write the state
@@ -382,18 +382,19 @@ def publish_step_size(path, lanes, now, steps, sizes=None):
 
 
 # ------------------------------------------------------------------------------------------------ reading a meter
-def _stamp(now, day=False):
-    return time.strftime("%Y-%m-%dT00:00:00Z" if day else "%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+def _stamp(now, day=False, zone=None):
+    """`now` as UTC ISO text, or with `day` the start of the provider's current day (`day_window`: its `zone`, UTC without one)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(day_window.window_in(zone, now)[0] if day else now))
 
 
-def substitute(value, env, now):
+def substitute(value, env, now, zone=None):
     """Fill `{env.NAME}`, `{day_start}`, `{now_iso}`, `{month}` and `{year}` (of the UTC calendar month) in every string of a template."""
     if isinstance(value, dict):
-        return {key: substitute(item, env, now) for key, item in value.items()}
+        return {key: substitute(item, env, now, zone) for key, item in value.items()}
     if isinstance(value, list):
-        return [substitute(item, env, now) for item in value]
+        return [substitute(item, env, now, zone) for item in value]
     if isinstance(value, str):
-        text = value.replace("{day_start}", _stamp(now, True)).replace("{now_iso}", _stamp(now))
+        text = value.replace("{day_start}", _stamp(now, True, zone)).replace("{now_iso}", _stamp(now))
         text = text.replace("{month}", str(time.gmtime(now).tm_mon)).replace("{year}", str(time.gmtime(now).tm_year))
         return re.sub(r"\{env\.([A-Za-z0-9_]+)\}", lambda m: env.get(m.group(1), ""), text)
     return value
@@ -425,16 +426,16 @@ def fetch_http(meter, entry, env, now, opener):
         headers["Authorization"] = "Bearer " + token
     data = None
     if meter.get("body") is not None:
-        data = json.dumps(substitute(meter["body"], env, now)).encode("utf-8")
+        data = json.dumps(substitute(meter["body"], env, now, day_window.zone_of(entry))).encode("utf-8")
         headers["Content-Type"] = "application/json"
     method = str(meter.get("method") or ("POST" if data is not None else "GET")).upper()
-    answer = _request(substitute(meter["url"], env, now), data, headers, method, name, opener)
+    answer = _request(substitute(meter["url"], env, now, day_window.zone_of(entry)), data, headers, method, name, opener)
     for more in meter.get("also") or []:
         if not isinstance(more, dict) or not more.get("url") or not more.get("into"):
             continue
         if not isinstance(answer, dict):
             raise ReadError("the answer is not an object to merge into")
-        answer[str(more["into"])] = _request(substitute(more["url"], env, now), None, headers, "GET", name, opener)
+        answer[str(more["into"])] = _request(substitute(more["url"], env, now, day_window.zone_of(entry)), None, headers, "GET", name, opener)
     return answer
 
 
@@ -474,12 +475,6 @@ def num(value):
     return qs.total(value)
 
 
-def day_zone(entry):
-    """The IANA zone the provider's day starts in (registry `adapter.day_zone`), None = UTC."""
-    adapter = entry.get("adapter") if isinstance(entry, dict) else None
-    return (adapter.get("day_zone") or None) if isinstance(adapter, dict) else None
-
-
 def resolve_reset(spec, fields, src, now, zone=None):
     """The reset epoch of a window: a calendar period (a `day` in the provider's `zone`), a field (with an `else`), or the name of a field in `fields`."""
     if spec is None:
@@ -504,7 +499,7 @@ def plan_allowance(defaults, plan, unknown):
     return float(unknown) if unknown is not None else None
 
 
-def derive_day(window, now, share, spread, prior):
+def derive_day(window, now, share, spread, prior, zone=None):
     """Port of the owner-reserve and per-day rules: `usable` is what is left above the owner's reserve of the largest total
     seen; it is spread over the days until the reset; the day's budget is fixed when the day starts (the previous row
     remembers it) so a day cannot be spent twice. Sets the hold on the window when nothing usable is left or today's share
@@ -516,7 +511,7 @@ def derive_day(window, now, share, spread, prior):
     per_day = usable // days_left
     if usable and not per_day:
         per_day = 1
-    today = time.strftime("%Y-%m-%d", time.gmtime(now))
+    today = day_window.key_in(zone, now)                  # the provider's own date (`day_window`)
     same = bool(prior) and int(prior.get("reset") or 0) == int(reset)
     if same and prior.get("day") == today and prior.get("day_left") is not None:
         day_left, day_budget = int(prior["day_left"]), int(prior.get("day_budget") or 0)
@@ -527,7 +522,7 @@ def derive_day(window, now, share, spread, prior):
     if usable <= 0:
         until, why = reset, "the owner's reserve is all that is left (%d of %d)" % (left, total)
     elif spread and day_budget and used_today >= day_budget:
-        until, why, paced = float((int(now) // DAY + 1) * DAY), "today's share is used (%d of %d)" % (used_today, day_budget), True
+        until, why, paced = day_window.window_in(zone, now)[1], "today's share is used (%d of %d)" % (used_today, day_budget), True
     window.update(reserve=reserved, hold_until=int(until) if until else None, hold_why=why)
     if paced:
         window["hold_kind"] = qs.HOLD_PACE                  # a stop from the day's pace, not a spent window: the panel words it apart
@@ -535,10 +530,10 @@ def derive_day(window, now, share, spread, prior):
         window.update(per_day=per_day, day=today, day_left=day_left, day_budget=day_budget, day_used=used_today)
 
 
-def pace_day(window, now, prior):
+def pace_day(window, now, prior, zone=None):
     """The same per-day pacing for EVERY window that lasts more than a day: the
     day's budget is what was left when the day started over the days to the reset, fixed for the day (the previous row remembers it);
-    the window is held until the next UTC midnight once today's use reaches it. Measured: a monthly subscription window was burned by the
+    the window is held until the end of the provider's day once today's use reaches it. Measured: a monthly subscription window was burned by the
     23rd and a monthly free allowance had 3,053 calls in one day and then refused until the 1st - `derive_day` paced only the windows the
     registry marked `spread_per_day`.
 
@@ -555,7 +550,7 @@ def pace_day(window, now, prior):
             return
         left = max(0.0, (qs._number(window.get("stop_percent")) or 100.0) - percent)
     days_left = max(1, int(math.ceil((reset - now) / float(DAY))))
-    today = time.strftime("%Y-%m-%d", time.gmtime(now))
+    today = day_window.key_in(zone, now)                  # the provider's own date (`day_window`)
     same = bool(prior) and int(prior.get("reset") or 0) == int(reset)
     if same and prior.get("day") == today and qs._number(prior.get("day_left")) is not None:
         day_left, day_budget = float(prior["day_left"]), float(qs._number(prior.get("day_budget")) or 0.0)
@@ -564,13 +559,13 @@ def pace_day(window, now, prior):
     used_today = max(0.0, day_left - float(left))
     window.update(day=today, day_left=round(day_left, 4), day_budget=round(day_budget, 4), day_used=round(used_today, 4))
     if day_budget > 0 and used_today >= day_budget and not window.get("hold_until"):
-        until = min(float((int(now) // DAY + 1) * DAY), reset)
+        until = min(day_window.window_in(zone, now)[1], reset)
         window.update(hold_until=int(until), hold_kind=qs.HOLD_PACE,
                       hold_why="today's pace: %s of %s %s used (the rest of the window is spread over %d more days)" % (
                           _fmt(used_today), _fmt(day_budget), window.get("unit") or "units", max(0, days_left - 1)))
 
 
-def finish(meter, vals, reset, kind, now, prior, share, estimated=False, extra=None, static=None):
+def finish(meter, vals, reset, kind, now, prior, share, estimated=False, extra=None, static=None, zone=None):
     """One finished window from the raw values a meter gave."""
     left, limit, used, percent = (num(vals.get(key)) for key in ("left", "limit", "used", "percent"))
     status = str(vals["status"]) if vals.get("status") is not None else None
@@ -622,14 +617,14 @@ def finish(meter, vals, reset, kind, now, prior, share, estimated=False, extra=N
         window[key] = value
     derived = False
     if (share or meter.get("spread_per_day")) and left is not None and limit and reset is not None:
-        derive_day(window, now, share, bool(meter.get("spread_per_day")), prior)
+        derive_day(window, now, share, bool(meter.get("spread_per_day")), prior, zone)
         derived = True
     if not derived and meter.get("pace") is not False:          # every other window with days in it is paced too
-        pace_day(window, now, prior)
+        pace_day(window, now, prior, zone)
     return qs.settle_hold(window)                            # a hold has a reason and an end, or it is not a hold
 
 
-def windows_from(meter, data, now, prior, share):
+def windows_from(meter, data, now, prior, share, zone=None):
     fields = meter.get("fields") or {}
     root = qs.dig(data, meter["root"]) if meter.get("root") else data
     if not isinstance(root, (dict, list)):
@@ -649,10 +644,10 @@ def windows_from(meter, data, now, prior, share):
             raise ReadError("the answer counts in %s, not %s" % (str(said)[:8], wanted))
         extra = {name: num(qs.dig(src, path)) for name, path in (meter.get("extras") or {}).items()}
         extra = {name: value for name, value in extra.items() if value is not None}
-        reset = resolve_reset(meter.get("reset"), fields, src, now)
+        reset = resolve_reset(meter.get("reset"), fields, src, now, zone)
         static = (meter.get("windows") or {}).get(kind)
         out.append(finish(meter, vals, reset, kind, now, prior.get(kind), share, extra=extra,
-                          static=static if isinstance(static, dict) else None))
+                          static=static if isinstance(static, dict) else None, zone=zone))
     if not out:
         raise ReadError("the answer lists no windows")
     return out
@@ -679,7 +674,7 @@ def count_windows(meter, entry, now, calls, prior, share, learned=None):
     days of the period). It is what lets the pacing reach a free allowance that has no meter to read."""
     spec = meter["estimate"]
     period = (meter.get("reset") or {}).get("calendar") if isinstance(meter.get("reset"), dict) else None
-    zone = day_zone(entry)
+    zone = day_window.zone_of(entry)
     reset = resolve_reset(meter.get("reset"), {}, {}, now, zone)
     if period not in ("day", "month") or reset is None:
         raise ReadError("a call count needs a calendar period")
@@ -695,7 +690,7 @@ def count_windows(meter, entry, now, calls, prior, share, learned=None):
     limit = qs.calibrated_limit(learned, basket_of(entry), kind, limit, used, now, int(reset), meter.get("unit") or "units")   # what a spent signal taught wins over the registry's guess
     if not limit:
         raise ReadError("the registry declares no allowance to count against")
-    return [finish(meter, {"used": used, "limit": limit}, reset, kind, now, prior.get(kind), share, estimated=True)]
+    return [finish(meter, {"used": used, "limit": limit}, reset, kind, now, prior.get(kind), share, estimated=True, zone=zone)]
 
 
 def cost_windows(meter, entry, now, costs, prior, share, why, learned=None):
@@ -705,7 +700,7 @@ def cost_windows(meter, entry, now, costs, prior, share, why, learned=None):
     the window shows the spend and no limit: it never invents one."""
     spec = meter["estimate"]
     period = (meter.get("reset") or {}).get("calendar") if isinstance(meter.get("reset"), dict) else None
-    zone = day_zone(entry)
+    zone = day_window.zone_of(entry)
     reset = resolve_reset(meter.get("reset"), {}, {}, now, zone)
     if period not in ("day", "month") or reset is None:
         raise ReadError("a cost estimate needs a calendar period")
@@ -720,7 +715,7 @@ def cost_windows(meter, entry, now, costs, prior, share, why, learned=None):
     if limit:
         vals["limit"] = limit
     return [finish(meter, vals, reset, kind, now, prior.get(kind), share, estimated=True,
-                   static={"unpriced_calls": int(unpriced)} if unpriced else None)]
+                   static={"unpriced_calls": int(unpriced)} if unpriced else None, zone=zone)]
 
 
 def estimate_windows(meter, entry, now, spend, prior, share, why, calls=None, learned=None, costs=None):
@@ -729,7 +724,7 @@ def estimate_windows(meter, entry, now, spend, prior, share, why, calls=None, le
         return count_windows(meter, entry, now, calls, prior, share, learned)
     if spec.get("cost"):
         return cost_windows(meter, entry, now, costs, prior, share, why, learned)
-    rows = spend(hosts_of(entry), day_window.window_in(day_zone(entry), now)[0])           # today in the provider's own day
+    rows = spend(hosts_of(entry), day_window.window_in(day_window.zone_of(entry), now)[0])           # today in the provider's own day
     if rows is None:
         raise ReadError("the spend log cannot be read%s" % ((" (" + why + ")") if why else ""))
     table = {m["id"]: (float(m.get(spec.get("price_in")) or 0), float(m.get(spec.get("price_out")) or 0))
@@ -738,7 +733,7 @@ def estimate_windows(meter, entry, now, spend, prior, share, why, calls=None, le
         raise ReadError("the registry has no unit prices for an estimate")
     used, unpriced = estimate_used(rows, table)
     kind = str(meter.get("kind") or "window")
-    reset = resolve_reset(meter.get("reset"), {}, {}, now, day_zone(entry))
+    reset = resolve_reset(meter.get("reset"), {}, {}, now, day_window.zone_of(entry))
     extra = {"unpriced": sorted(set(unpriced))}
     if why:
         extra["primary_error"] = why
@@ -747,7 +742,7 @@ def estimate_windows(meter, entry, now, spend, prior, share, why, calls=None, le
                                 meter.get("unit") or "units")
     if limit is not None:
         vals["limit"] = limit
-    return [finish(meter, vals, reset, kind, now, prior.get(kind), share, estimated=True, extra=extra)]
+    return [finish(meter, vals, reset, kind, now, prior.get(kind), share, estimated=True, extra=extra, zone=day_window.zone_of(entry))]
 
 
 def meter_windows(meter, entry, env, now, opener, spend, prior, share, calls=None, learned=None, costs=None):
@@ -758,7 +753,7 @@ def meter_windows(meter, entry, env, now, opener, spend, prior, share, calls=Non
     if source != "estimate":
         try:
             data = fetch_file(meter) if source == "file" else fetch_http(meter, entry, env, now, opener)
-            found = windows_from(meter, data, now, prior, share)
+            found = windows_from(meter, data, now, prior, share, day_window.zone_of(entry))
             for window in found:
                 window["source"] = "file" if source == "file" else "api"
             return found, source
@@ -810,7 +805,7 @@ def read_credits(entry, quota, env, now, opener, calls, prior):
         raise ReadError("the registry has no cost per call")
     balance = quota.get("balance") if isinstance(quota.get("balance"), dict) else None
     prev, following = qs.refill_bounds(conf, now)
-    day = int(prev) if prev else int(now) // DAY * DAY
+    day = int(prev) if prev else int(day_window.window_in(day_window.zone_of(entry), now)[0])      # the refill clock, else the provider's own day
     last = prior if isinstance(prior, dict) and qs._number(prior.get("available")) is not None else {}
     since = last.get("day_from") if int(last.get("day") or 0) == day and last.get("day_from") else (prev or day)
     available = total = frozen = None
@@ -912,10 +907,11 @@ def policy_doc(text):
 
 
 def money_window(basket, usd, entry, prior_row, now, costs):
-    """The `daily money ceiling` window of one account: today's list-price spend (the spend log, UTC day) against the owner's ceiling.
+    """The `daily money ceiling` window of one account: today's list-price spend (the spend log, the provider's own day: `day_window`) against the owner's ceiling.
     When the spend log cannot be read the last reading of today is kept (a hold is not lifted on a failed read); with none, None."""
-    reset = qs.calendar_reset("day", now)
-    spent = costs(hosts_of(entry), qs.calendar_start("day", now)) if costs else None
+    zone = day_window.zone_of(entry)
+    reset = qs.calendar_reset("day", now, zone)
+    spent = costs(hosts_of(entry), qs.calendar_start("day", now, zone)) if costs else None
     if spent is None:
         for window in qs.windows_of(prior_row):
             if window.get("kind") == MONEY_KIND and (qs._number(window.get("reset")) or 0) > now \
@@ -925,7 +921,7 @@ def money_window(basket, usd, entry, prior_row, now, costs):
     spent, unpriced = spent if isinstance(spent, (tuple, list)) else (spent, 0)
     meter = {"kind": MONEY_KIND, "unit": "usd", "pace": False}
     return finish(meter, {"used": round(float(spent), 4), "limit": float(usd)}, reset, MONEY_KIND, now, None, 0.0,
-                  static={"source": "estimate", "unpriced_calls": int(unpriced)} if unpriced else {"source": "estimate"})
+                  static={"source": "estimate", "unpriced_calls": int(unpriced)} if unpriced else {"source": "estimate"}, zone=zone)
 
 
 def money_rows(baskets, ceilings, entries, before, now, costs, dry=False):
