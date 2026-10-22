@@ -2039,3 +2039,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: a new provider wording goes into `scrub._KINDS` once (a test row in `tests/test_one_infra_vocabulary_2026_10_22.py` with the real text); never a marker list in a reader.
   Kept apart on purpose: `stall.py`'s QUOTA/CONNECTION marks (which recovery to try, on arbitrary agent text), `audit.canvasapi.LANE_MISSING_MARKS` (the router short of a lane),
   the panel's JS reading `fail_code === "MaxIterationsReached"` (rows already carry `fail_kind`).
+
+### One owner per knob: the step budget, the slot TTL, an empty setting (2026-10-22, audit F13 steps 1-3)
+- Rule: the step limit of a room made for a task is `config.TASK_ITERATIONS` and nothing else spells it: the panel's step ring (`panel.now.STEP_BUDGET`), the splitter's "spent its
+  budget" mark (`split.MAX_ITER_CALLS`, `MAX_ITER_SHARE` 0.9 of it) and the default of the second ceiling (`config.SECOND_CEILING_CALLS`, twice it) are derived. The idle hours and the size cap of
+  test slots are `slotenv.slot_limits()` (the settings registry's `tests.slot_ttl_hours` 2 and `tests.slots_max_gb` 8 where the registry is, else rig.conf's `SLOT_IDLE_HOURS` / `SLOTS_MAX_GB`, else
+  the same constants); `rig-apphost-gc` and `rig-test-env` both ask it and pass no limit of their own. An EMPTY setting value is an unset one, everywhere: `rigconf.first_set` is the rule
+  (`rigconf.get`, `slotenv.conf`; `config._setting` spells it for the environment alone in the bridge container, which has no rigconf).
+- Why: `rig.conf.example` and `rig-apphost-gc` said a slot lives 24 h and the registry said 2 h, and the gc passed rig.conf in as an explicit limit, so rig.conf beat the registry; the ring and the
+  splitter kept a 300 and a 270 of their own beside `TASK_ITERATIONS`; `SLOTENV_ROOT=` named the slot root "" where every other reader fell through to the default.
+- Apply: a rig that wants another step limit sets `TASK_ITERATIONS` once; `tests/test_one_knob_per_decision_2026_10_22.py` fails on a literal back in either reader and on an example default
+  that is not the registry's. Ship `rigconf.py` with `slotenv.py` (slotenv imports `rigconf.first_set`; on 105 and 109 they sit together in /usr/local/lib). The core's `lib/env.py` still lets an empty
+  value win: a change in the core repository (`docs/TASKS/proposed/rig-settings-2026-10-22-the-knobs-f13-left-and-the-core-empty-value-rule.md`). A test run's memory is two numbers: `RIG_TEST_MEMORY_MAX`
+  (`rig-test-env`, one run, default 4G) inside `rig-test-cap`'s cgroup (all runs, 4608M high, 5G max).
