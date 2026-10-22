@@ -6,7 +6,9 @@ WORKDIR /app
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssh-client \
  && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir requests
+# tzdata: the owner's time zone (`rigcore.common.clock`, RIG_TZ) is read through `zoneinfo`, which needs the tz tables; the pip package
+# is the fallback `zoneinfo` itself reaches for, so an image without /usr/share/zoneinfo still tells time right on the day a clock moves.
+RUN pip install --no-cache-dir requests tzdata
 COPY bridge.py .
 VOLUME /data
 CMD ["python", "-u", "bridge.py"]

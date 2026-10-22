@@ -26,6 +26,10 @@ services:
       # variable (rig-stack-env has not been re-run yet) the same way CANVAS_URL's own default
       # does just above.
       - DEFAULT_LANG=${DEFAULT_LANG:-en}
+      # The owner's time zone, an IANA name (rig.conf RIG_TZ -> rig-stack-env -> .env -> here): the container is UTC, so every time the bridge
+      # shows and every per-day cap it counts reads the owner's zone through rigcore.common.clock - never a fixed offset. Empty = the
+      # container's own zone (UTC).
+      - RIG_TZ=${RIG_TZ:-}
       # Task trees: every task works in its own tree, so a claim on a project is no longer needed in order
       # to edit. The path is identical on all sides — otherwise a git worktree is unusable.
       - WORKTREE_TASKS=1
