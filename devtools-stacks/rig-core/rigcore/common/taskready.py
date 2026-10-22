@@ -1,0 +1,280 @@
+"""`rigcore.common.taskready` - the ONE check a task passes before it enters the queue (owner, 2026-10-23).
+
+Tasks are written by strong reviewers and carried out by weaker free models in a room that sees the project's tree and nothing else. A task a room
+can carry out on its own names a way to verify it, cites evidence the room can open, leans on nothing outside the project and fits one room. This
+module decides that, once; every writer of a task and every road into the queue asks it and never keeps a copy of a rule:
+
+    taskedit.apply (a move to the queue), panel.taskwrite.add_task_write (a new task), panel.improvefile (a reviewer's improvements),
+    panel.proposed (the "not ready" mark), the rig-ops MCP (task_check, task_propose) and split.size_marker (the size rule, for the dispatcher).
+
+`check_ready(project_root, meta, body)` is a pure function of the task and the project's tree (it reads the tree, writes nothing, calls nothing else) and
+answers a list of `{"code", "detail"}`. `detail` is a dict of named values for the words a person reads: the catalogue id is `panel.taskready.<code>`
+(`rigcore/i18n/en.json`, `uk.json`), so this module carries no sentence a person reads. A code in `WARNINGS` is a note, not a refusal; every other
+code refuses the move to the queue (`refusals(found)`).
+
+The rules (`RULES` is the list, each with the code it answers):
+  evidence_missing  an evidence path (`path`, `path:line`, in any evidence string) is not in the project's tree;
+  no_check          neither the acceptance nor the body nor a `check:` field names a check (a test file or name, a spec, a test command);
+  scratch           a scratch directory is named anywhere in the task: a room cannot see it;
+  other_repo        evidence or acceptance reaches into another repository (`../x`, a sibling project's path, the rig's own tree from another project);
+  outside_project   evidence or acceptance names an absolute path on a host (`/opt/x`, `~/x`, `C:\\x`) that is not under the project;
+  needs_split       `estimate_h` is above the setting `tasks.split_above_h` - the scout splits it before a room starts (a WARNING).
+"""
+import os
+import re
+import subprocess
+
+import rigcore.common.taskfile as _taskfile
+
+RULES = ("evidence_missing", "no_check", "scratch", "other_repo", "outside_project", "needs_split")
+WARNINGS = ("needs_split",)
+SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
+RIG_REPO = "free-llm"                                  # the rig's own project: its tree is another repository for every other project
+SCRATCH = ".scratch"
+CHECK_COMMANDS = ("proj-test", "slot-test", "pytest", "vitest", "phpunit", "jest", "playwright")      # a command that runs a project's tests (more: `npm test`, `go test`...)
+HOST_ROOTS = ("home", "opt", "root", "tmp", "var", "etc", "usr", "mnt", "srv", "proc", "run", "media", "Users")
+# A bare file name (no directory) is read as a path when it carries a line (`view.ts:12`) or one of these extensions (`Node.js` is a name, `shot.png` a file).
+BARE_EXTENSIONS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "pdf", "log", "txt", "csv", "json", "md", "yml", "yaml", "toml", "html", "sql", "xml", "ini", "conf")
+TREE_LIMIT = 200000                                    # files looked at when a path is not where it was written
+
+_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S+")
+_SHA = re.compile(r"(?<![\w/.-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![\w/-]|\.\w)")
+_SPLIT = re.compile(r"[\s`'\"(),;<>\[\]{}|=]+")
+_LINE = re.compile(r"(?::\d+(?:[-:]\d+)*|#L\d+(?:-L?\d+)?)$")
+_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
+_GLOB = re.compile(r"[*?$%\\^]")
+_NAME = re.compile(r"^[A-Za-z0-9_@.+-]+$")
+_EXT = re.compile(r"\.([A-Za-z][A-Za-z0-9]{0,7})$")
+_SCRATCH = re.compile(r"(^|[/\\])" + re.escape(SCRATCH) + r"([/\\]|$)")
+_CHECK_COMMAND = re.compile(r"(?i)(?<![\w-])(?:" + "|".join(re.escape(word) for word in CHECK_COMMANDS) + r"|npm\s+(?:run\s+)?test\S*|npx\s+(?:vitest|jest|playwright)|"
+                            r"go\s+test|cargo\s+test|composer\s+(?:run\s+)?test|make\s+test)(?![\w-])")
+_CHECK_FILE = re.compile(r"(?i)(?<![\w-])(?:[\w.@-]+/)*(?:test_[\w.-]+\.\w+|[\w.-]+_test\.\w+|[\w.-]+\.(?:test|spec)\.\w+)(?![\w-])")
+_CHECK_NAME = re.compile(r"(?<![\w-])test_[a-z0-9_]{3,}")
+
+
+def _ready_texts(value):
+    """The strings of a front-matter value: a scalar is one, a list is each of its items."""
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value if str(item).strip()]
+    return [str(value)] if str(value or "").strip() else []
+
+
+def _ready_tokens(text):
+    """The tokens of `text` that may be a path, a URL and a commit sha taken out first; a trailing `.`, `:` or `,` is not part of one."""
+    text = _SHA.sub(" ", _URL.sub(" ", str(text or "")))
+    return [token for token in (raw.strip().lstrip(":").rstrip(".,:;!?") for raw in _SPLIT.split(text)) if token]
+
+
+def _ready_has_dir(tree, first):
+    return tree is not None and first not in ("", ".", "..", "~") and tree.exists(first)
+
+
+def _ready_path(token, tree=None):
+    """The path `token` names (its `:line` or `#L12` dropped), or "" when it is not one: a token with a `/` that ends in a file extension or a `/`, or that
+    starts at a directory the tree has, or is absolute or goes up; a bare file name with a line or a known extension. A glob, a fraction and `and/or` are not."""
+    cited = bool(_LINE.search(token))
+    token = _LINE.sub("", token)
+    if _DRIVE.match(token):
+        return token
+    if not token or _GLOB.search(token) or token.startswith("-"):
+        return ""
+    if "/" in token:
+        probe = token.rstrip("/")
+        if not probe.strip("./~"):
+            return ""
+        if _EXT.search(probe.rsplit("/", 1)[-1]) or token.endswith("/") or token.startswith(("/", "~/", "../")) or _DRIVE.match(token) or _ready_has_dir(tree, probe.split("/")[0]):
+            return token
+        return ""
+    match = _EXT.search(token)
+    if match and _NAME.match(token) and len(token) > len(match.group(0)) and (cited or match.group(1).lower() in BARE_EXTENSIONS):
+        return token
+    return ""
+
+
+def named_paths(texts, tree=None):
+    """The distinct paths the strings `texts` name, in the order they appear (`tree` lets a `dir/sub` with no extension count when `dir` exists)."""
+    seen, out = set(), []
+    for text in texts:
+        for token in _ready_tokens(text):
+            path = _ready_path(token, tree)
+            if path and path not in seen:
+                seen.add(path)
+                out.append(path)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------- the project's tree
+
+
+def _ready_files(root):
+    """The tracked files of the tree as relative paths with `/` (`git ls-files` when it is a repository, else a walk that skips `node_modules` and dot directories)."""
+    try:
+        done = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "ls-files"], capture_output=True, text=True, timeout=20)
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout.splitlines()[:TREE_LIMIT]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    out = []
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d != "node_modules" and not d.startswith(".")]
+        out += [os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/") for name in names]
+        if len(out) >= TREE_LIMIT:
+            break
+    return out
+
+
+class _ReadyTree:
+    """The project's tree under `root`; the list of its files is read once, and only when a path is not where it was written."""
+
+    def __init__(self, root):
+        self.root, self._files = os.path.abspath(root), None
+
+    def exists(self, rel):
+        return os.path.exists(os.path.join(self.root, *[part for part in rel.strip("/").split("/") if part]))
+
+    def inside(self, path):
+        """The path relative to the root when `path` is an absolute path under it, else None."""
+        full = os.path.abspath(path) if path.startswith("/") else ""
+        return os.path.relpath(full, self.root).replace(os.sep, "/") if full.startswith(self.root + os.sep) else None
+
+    def holds(self, rel):
+        """Whether `rel` (a file or a directory) is in the tree, at its place or as the tail of a path (`rigcore/x.py` for `pkg/rigcore/x.py`)."""
+        rel = rel.strip("/")
+        if self.exists(rel):
+            return True
+        if self._files is None:
+            self._files = _ready_files(self.root)
+        tail = "/" + rel
+        return any(("/" + name).endswith(tail) or (tail + "/") in ("/" + name) for name in self._files)
+
+    def sibling_repo(self, first):
+        """Whether `first` names a git repository beside the root (another project of the same host) and is no directory of this tree."""
+        beside = os.path.join(os.path.dirname(self.root), first)
+        return bool(first) and first != os.path.basename(self.root) and not self.exists(first) and os.path.isdir(os.path.join(beside, ".git"))
+
+
+def _ready_reach(path, tree, project):
+    """`other_repo`, `outside_project` or "" for a path as written: where it leads when it is not a path inside the project's tree."""
+    if _SCRATCH.search(path):
+        return "scratch"
+    if path.startswith("../"):
+        return "other_repo"
+    if path.startswith("~/"):
+        return "outside_project"
+    if path.startswith("/") or _DRIVE.match(path):
+        if tree.inside(path) is not None:
+            return ""
+        return "outside_project" if _DRIVE.match(path) or path.split("/")[1] in HOST_ROOTS else ""        # `/api/dash/x` is a route, not a host path
+    first = path.split("/")[0]
+    if "/" in path and ((first == RIG_REPO and project != RIG_REPO and not tree.exists(first)) or tree.sibling_repo(first)):
+        return "other_repo"
+    return ""
+
+
+# ------------------------------------------------------------------------------------------------------- the size rule
+
+
+def split_above_hours(setting=None):
+    """The hours above which a task is split before a room starts: `setting` when given, else the registry's value of `SETTING` (its default when the
+    store cannot be read)."""
+    if setting is not None:
+        return float(setting)
+    import rigcore.common.settings as _settings          # at call time: a host script that only reads a task file needs no settings store
+    try:
+        return float(_settings.get(SETTING))
+    except Exception:                                    # noqa: BLE001 - an unreadable store is the default, never a refusal
+        return float(_settings.BY_KEY[SETTING].default)
+
+
+def estimate_hours(value):
+    """The hours an `estimate_h:` value says (`10`, `1.5`, `6 h`), or None when it says none."""
+    found = re.match(r"^\s*(\d+(?:[.,]\d+)?)", str(value or ""))
+    return float(found.group(1).replace(",", ".")) if found else None
+
+
+def too_big_note(value, setting=None):
+    """The note that an `estimate_h` value makes the task too big for one room, or "" - the one place that decides it (`split.size_marker` and `check_ready` read it)."""
+    hours = estimate_hours(value)
+    if hours is None:
+        return ""
+    above = split_above_hours(setting)
+    return "estimate_h %g h, above %g h" % (hours, above) if hours > above else ""
+
+
+# ------------------------------------------------------------------------------------------------------- the check
+
+
+def names_a_check(meta, texts):
+    """Whether the task names how it is verified: a `check:` field, or a test command, a test file, a spec or a test name in one of `texts`."""
+    if str((meta or {}).get("check") or "").strip():
+        return True
+    return any(_CHECK_COMMAND.search(text) or _CHECK_FILE.search(text) or _CHECK_NAME.search(text) for text in texts)
+
+
+def check_ready(project_root, meta, body, split_above_h=None):
+    """`[{"code", "detail"}]`: every rule the task breaks, in the order of `RULES`; [] when it is ready. `meta` is the parsed front matter (`taskfile.parse`),
+    `body` the text under it, `project_root` the project's tree; `split_above_h` overrides the setting (a test, a caller that already read it)."""
+    meta = meta or {}
+    tree = _ReadyTree(project_root or ".")
+    project = str(meta.get("project") or "").strip().strip("\"'")
+    evidence, acceptance, body = _ready_texts(meta.get("evidence")), " ".join(_ready_texts(meta.get("acceptance"))), str(body or "")
+    found, said = [], set()
+
+    def say(code, **detail):
+        key = (code, tuple(sorted(detail.items())))
+        if key not in said:
+            said.add(key)
+            found.append({"code": code, "detail": {name: str(value) for name, value in detail.items()}})
+
+    for text in evidence + [acceptance, body] + _ready_texts(meta.get("check")):          # a scratch directory, anywhere: a room cannot see it
+        for token in _ready_tokens(text):
+            if _SCRATCH.search(token):
+                say("scratch", path=_LINE.sub("", token))
+    for text in [acceptance] + evidence:                                            # a room reads these as given: no way out of the project in them
+        for path in named_paths([text], tree):
+            reach = _ready_reach(path, tree, project)
+            if reach and reach != "scratch":
+                say(reach, path=path)
+    for path in named_paths(evidence, tree):                                              # and what the evidence points at is there
+        inside = tree.inside(path) if path.startswith("/") else None
+        if _ready_reach(path, tree, project) or (path.startswith(("/", "~/")) and inside is None):
+            continue
+        if not tree.holds(inside if inside is not None else path):
+            say("evidence_missing", path=path)
+    if not names_a_check(meta, [acceptance, body]):
+        say("no_check")
+    reason = too_big_note(meta.get("estimate_h"), split_above_h)
+    if reason:
+        say("needs_split", hours="%g" % estimate_hours(meta.get("estimate_h")), above="%g" % split_above_hours(split_above_h))
+    return sorted(found, key=lambda item: RULES.index(item["code"]))
+
+
+def refusals(found):
+    """The findings that refuse a move to the queue: all but the notes (`WARNINGS`)."""
+    return [item for item in found or [] if item["code"] not in WARNINGS]
+
+
+def notes(found):
+    return [item for item in found or [] if item["code"] in WARNINGS]
+
+
+def check_ready_text(project_root, text, split_above_h=None):
+    """`check_ready` for the whole text of a task file (front matter and body)."""
+    return check_ready(project_root, _taskfile.parse(text)[0], _taskfile.split(text)[1], split_above_h)
+
+
+def describe_findings(found, catalogue):
+    """One sentence per finding from a message `catalogue` (`{"panel.taskready.<code>": "text with {names}"}`, the json of `rigcore/i18n`); a code the catalogue
+    lacks is the bare code. For a caller that does not go through `rigcore.common.i18n` (the rig-ops MCP reads the json file)."""
+    out = []
+    for item in found or []:
+        text = catalogue.get("panel.taskready." + item["code"]) or item["code"]
+        try:
+            out.append(text.format(**item["detail"]))
+        except (KeyError, IndexError, ValueError):
+            out.append(text)
+    return out
+
+
+__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "RIG_REPO", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_ready", "check_ready_text", "describe_findings",
+           "estimate_hours", "named_paths", "names_a_check", "notes", "refusals", "split_above_hours", "too_big_note"]

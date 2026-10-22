@@ -144,6 +144,11 @@ SETTINGS = (
     Setting("rooms.decide_after", "int", 2, "work", min=2, max=5, reload="tick",
             owner="rigcore.common.attempts (read by parked.attempt_decision: rig-autodispatch, the bridge's admission, review-server's lane pick)",
             page={"section": "work", "widget": "stepper"}),
+    # Owner, 2026-10-23: rooms run on free models; a task estimated at 16-24 h burned several rooms. `rigcore.common.taskready` is the one reader (the readiness
+    # check's `needs_split` and, through `split.size_marker`, the dispatcher's scout-first).
+    Setting("tasks.split_above_h", "int", 6, "work", min=1, max=100, reload="tick",
+            owner="rigcore.common.taskready (the readiness check; split.size_marker for the dispatcher's scout-first)",
+            page={"section": "work", "widget": "stepper"}),
     # 2026-10-18: nothing told the rig that an operator or an agent had taken a task by hand; a hold lapses by itself after this many hours (the longest is 72).
     Setting("holds.default_hours", "int", 4, "work", min=1, max=72, reload="read",
             owner="rigcore.common.holds (the panel's task `hold`, the MCP tool task_hold), read by every gate through parked.owner_hold_detail",

@@ -32,6 +32,7 @@ import rigcore.common.measure as _measure
 import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
 import rigcore.common.taskfile as _taskfile
+import rigcore.common.taskready as _taskready
 
 # rig-model-2026-10-04-a-presiding-service-for-planning-and-review: the split asks the presiding lane `lead`
 # (the owner's lead provider first, then the strongest free models, 300 s per call). `strong` stays the
@@ -108,13 +109,14 @@ def named_files(fields_text, exists=None):
 
 
 def size_marker(text):
-    """The front-matter size marker (`size: L|large|...`, `split: needed|yes`), or ""."""
+    """The front-matter size marker (`size: L|large|...`, `split: needed|yes`, or an `estimate_h` above the setting `tasks.split_above_h`: the readiness
+    check's `needs_split`, decided in `rigcore.common.taskready`, so the dispatcher scouts first what the check warned about), or ""."""
     size = _plan.field(text, "size").lower()
     if size in SIZE_WORDS:
         return "size: %s" % size
     if _plan.field(text, "split").lower() in ("needed", "yes", "true", "wanted"):
         return "split: needed"
-    return ""
+    return _taskready.too_big_note(_plan.field(text, "estimate_h"))
 
 
 def bad_attempt(records, task):
