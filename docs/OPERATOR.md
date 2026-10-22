@@ -1151,6 +1151,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   approval is STRONG and says whose it is: `review_strength_info.clause` and the history row's `strength_clause` are `same_model_fresh`, and `same_model` is on the round.
   The card says so ("no other model reaches the bar, so a second review was asked on the author's own model, in a fresh room"). A weak model is weak whoever it is; a reviewer
   room that was answered by another model than the one picked (a lane that fell to a link) is judged by the model that answered, and `same_model` is read again for it.
+- Refusals carded under the old rule are judged once more (`start.rejudge_refusal`, from `sweep_second_review`, i.e. the goal-watch pass after the install). A weak approval whose
+  second review is `none` for the current head and that has not been re-judged (`review_rejudged_head` != `review_ok_head`, written first: each head ONCE) is assessed again from
+  its recorded rating, floor and author rating with the tolerance in force. Passes: `review_strength` becomes `strong` (`review_strength_info.rejudged` = when, the second
+  review's state dropped), the gate is published again, a card note says the refusal is lifted, and the merge goes through the normal gate (button, command, auto-merge,
+  watchdog) - nothing is merged by the sweep. Still weak: `second_review(rejudge=True)` runs the whole order above (a non-author model at the new bar, else the author's own in
+  a fresh room); `pending` -> `asked` when one starts, and with neither it stays `none` and says nothing (the owner holds that card). Read it: `review_rejudged_head` on the record.
 
 ### The review lane is ranked by `overall` alone and its head is not `strong`'s head where an equally rated model can lead (core `lane_roles` `weights` / `apart_from`, 2026-10-21)
 - Rule: a review is judged by the reviewer's `overall` rating against the author's, so the planner ranks the `review` lane's routes by that rating and by nothing else

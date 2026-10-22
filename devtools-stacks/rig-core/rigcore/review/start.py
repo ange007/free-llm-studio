@@ -403,7 +403,7 @@ SECOND_RETRY_S = 300                 # a second review that could not start yet 
 SECOND_PENDING_MAX_S = 6 * 3600      # ... and when it still could not start after this long, it is the owner's (`review_second: none`)
 
 
-def second_review(cid, prow, now=None, retry=False):
+def second_review(cid, prow, now=None, retry=False, rejudge=False):
     """Ask once for a second review of a head a WEAK reader approved (`common.reviewstrength`), on a model rated at or over the review lane's floor AND the
     author's rating less the author tolerance (`reviewstrength.needed_rating`: the best available non-author model at or over it), through the same door as any review (so its own refusals stand: a red check, a reviewer still
     due, silent reviewers over `REVIEW_MAX_VOID`, no free place). `review_min_rating` on the record makes the pick ask for that rating and lets this head
@@ -423,12 +423,12 @@ def second_review(cid, prow, now=None, retry=False):
     if not head or not prow.get("branch"):
         return None
     state = _strength.second_state(prow)
-    if state in ("none", "done") or (state and not retry):
-        return None                                               # decided for this head: one ask per approved head
+    if not rejudge and (state in ("none", "done") or (state and not retry)):
+        return None                                               # decided for this head: one ask per approved head (`rejudge`: the one pass that asks again, `rejudge_refusal`)
     now = time.time() if now is None else now
     info = prow.get("review_strength_info") or {}
     rounds = int(prow.get("review_rounds") or 0)
-    since = float(prow.get("review_second_since") or now) if state else now
+    since = float(prow.get("review_second_since") or now) if state and not rejudge else now
     need = _strength.needed_rating(info)                          # at or over the floor AND the author's rating less the tolerance
 
     def mark(state, rating=None, same=False):
@@ -470,7 +470,8 @@ def second_review(cid, prow, now=None, retry=False):
         pick, same = pick_now(True), True
         if pick is not None and pick.get("model") and not reaches(pick, True):
             mark("none")                                          # (3) neither: the owner decides, the card names the clause
-            tell("review.reviewer.weak_none")
+            if not rejudge:
+                tell("review.reviewer.weak_none")                 # (a re-judge of a refusal the owner already holds says nothing new)
             return None
         if pick is not None and pick.get("model") and not pick.get("same_model"):
             same = False                                          # the gateway moved between the two reads and another model now reaches the bar: say so
@@ -496,14 +497,45 @@ def second_review(cid, prow, now=None, retry=False):
     return None
 
 
+def rejudge_refusal(cid, row, now=None):
+    """Judge once more, by the rule in force now, a weak approval that was carded as `none` (no model at the bar) under an earlier rule (rig-review-2026-10-22:
+    the author clause got a tolerance, and the author's own model became a last resort). Bounded: each approved head once (`review_rejudged_head`, written before
+    anything else). Two ways out. The recorded reviewer passes now (`reviewstrength.assess` over its recorded rating, floor and author rating with the tolerance
+    in force): the refusal is lifted (`reviewstrength.lift_refusal`), the gate is published again and the merge goes through the normal gate - nothing is merged here.
+    Else the second review is asked as `second_review` asks it (a non-author model at the new bar, else the author's own in a fresh room; with neither the record
+    stays `none` and says nothing: the owner already holds that card). Returns 1 when it judged."""
+    now = time.time() if now is None else now
+    head = str(row.get("review_ok_head") or "")
+    _records.update_goal(cid, lambda r: r.__setitem__("review_rejudged_head", head) or r)
+    info = row.get("review_strength_info") or {}
+    got = _strength.assess({"model": info.get("model"), "overall": info.get("rating"), "floor": info.get("floor"), "floor_source": info.get("floor_source"),
+                            "author_overall": info.get("author_rating"), "author_tolerance": _independence.author_tolerance("review")})
+    if got["strength"] == _strength.STRONG:
+        _records.update_goal(cid, lambda r: _strength.lift_refusal(r, head, got, now))
+        _common.log("review:", "%s: the weak approval of %s is strong by the rule now (%s) - the refusal is lifted" % (str(cid)[:8], info.get("model") or "?", got["why"]))
+        try:
+            import rigcore.merge.policy as _policy                  # noqa: PLC0415 - policy reads the review modules; here only, and only to publish the gate again
+            _policy.publish_merge_gate(cid)
+        except Exception as e:                                    # noqa: BLE001
+            _common.log("gate:", "could not publish: %s" % str(e)[:100])
+        _notify.card_note(cid, _i18n.t("review.reviewer.weak_lifted", model=info.get("model") or "?", rating="%g" % got["rating"],
+                                       author="%g" % got["author_rating"] if got["author_rating"] is not None else "?", tolerance="%g" % got["author_tolerance"]))
+        return 1
+    second_review(cid, _records.recall_goal(cid) or row, now, retry=True, rejudge=True)
+    return 1
+
+
 def sweep_second_review(cid, row, now=None):
     """The retry of `second_review`, for the one pass that walks the goal records (`landing.collect_reviewer_verdicts`): a weak approval whose second
     review is `pending` (could not start) is asked again every `SECOND_RETRY_S`; one `asked` whose reader is gone (no reviewer alive or due, `REVIEW_RESTART_S`
-    since it started) is asked again too; one with no state at all (the ask was never made - the landing died first) is asked now. Returns 1 when it asked."""
+    since it started) is asked again too; one with no state at all (the ask was never made - the landing died first) is asked now; one that was carded as `none`
+    is judged once more by the rule in force (`rejudge_refusal`, each head once). Returns 1 when it asked or judged."""
     if row.get("review_of") or row.get("merged") or not row.get("review_ok") or row.get("review_overruled") or row.get("review_strength") != _strength.WEAK:
         return 0
     now = time.time() if now is None else now
     state = _strength.second_state(row)
+    if state == "none" and str(row.get("review_rejudged_head") or "") != str(row.get("review_ok_head") or ""):
+        return rejudge_refusal(cid, row, now)
     if state in ("none", "done") or now - float(row.get("review_second_tried_at") or 0) < SECOND_RETRY_S:
         return 0
     if state == "asked" and (now - float(row.get("review_second_tried_at") or 0) < REVIEW_RESTART_S or reviewer_alive(cid)
@@ -513,4 +545,4 @@ def sweep_second_review(cid, row, now=None):
     return 1
 
 
-__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']
+__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'rejudge_refusal', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']

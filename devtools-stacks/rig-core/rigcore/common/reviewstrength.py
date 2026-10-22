@@ -162,6 +162,20 @@ def give_up_second(row):
     return row
 
 
+def lift_refusal(row, head, got, rejudged_at):
+    """In place, on a goal record (a `records.update_goal` function): the weak approval of `head` is strong by the rule in force (`got`: `assess` of the recorded
+    reviewer) - the record says `strong`, its info takes the new clause, reason and tolerance (`rejudged`: when) and loses the second review's state, which belonged
+    to a refusal that is no more. Touches nothing when the record is no longer a weak approval of that head. The history row of the round keeps what was judged then."""
+    if row.get("review_strength") != WEAK or str(row.get("review_ok_head") or "") != str(head):
+        return row
+    row["review_strength"] = STRONG
+    row["review_strength_info"] = dict(row.get("review_strength_info") or {}, strength=STRONG, clause=got.get("clause") or "", why=got.get("why") or "",
+                                       author_tolerance=got.get("author_tolerance"), rejudged=rejudged_at)
+    for key in ("review_second", "review_second_head", "review_second_since", "review_second_tried_at", "review_second_same", "review_min_rating"):
+        row.pop(key, None)
+    return row
+
+
 def waiting_for_second(row):
     """True while a weak `ok` stands and a second review of its head is `asked` or `pending`: the merge refusal is the rig's own wait, not a decision
     for the owner (`common.refusal`)."""
@@ -170,5 +184,5 @@ def waiting_for_second(row):
                 and second_state(row) in ("asked", "pending"))
 
 
-__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "assess", "bar_text", "give_up_second", "needed_rating", "next_key", "note_strength", "second_state", "still_open",
+__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "assess", "bar_text", "give_up_second", "lift_refusal", "needed_rating", "next_key", "note_strength", "second_state", "still_open",
            "tolerance_of", "waiting_for_second", "weak_refusal"]

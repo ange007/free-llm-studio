@@ -720,3 +720,83 @@ def test_the_reviewer_room_is_a_fresh_conversation_that_holds_only_the_reviewers
     assert body["initial_message"]["content"] == [{"type": "text", "text": "THE REVIEWER BRIEF"}]
     call = inspect.getsource(start.start_reviewer).split("_dispatch.start_conversation(")[1].split("**kin)")[0]
     assert "parent=" not in call and "inherit_from=" not in call and "reviewer=True" in call and 'role="reviewer"' in call and "of=cid" in call
+
+
+# ---------------------------------------------------------------------------------------------------- rig-review-2026-10-22: a refusal carded under the old rule is judged once more
+OLD_NONE = dict(WEAK_INFO, model="x/low-model", rating=61.0, floor=57.0, author_rating=77.0, clause="below_author")        # as written before the tolerance: no `author_tolerance`
+
+
+@pytest.fixture
+def rejudging(mods, monkeypatch, asked):
+    """`asked` plus a fixed tolerance, and the gate publication recorded instead of run."""
+    ind, _stg, start = mods
+    import rigcore.merge.policy as policy
+    monkeypatch.setattr(ind, "load_guard", lambda paths=None: {})
+    monkeypatch.delenv("RIG_AUTHOR_TOLERANCE", raising=False)
+    asked["published"] = []
+    monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked["published"].append(cid))
+    return asked
+
+
+def test_an_old_none_refusal_whose_reviewer_passes_the_tolerance_is_lifted_and_the_merge_goes_through_the_gate(bridge, monkeypatch, rejudging):
+    m, start = bridge.module, rejudging["start"]
+    _record(m, review_strength="weak", review_strength_info=dict(OLD_NONE, model="x/next-model", rating=75.0), review_second="none", review_second_head=HEAD)
+    m.STATE["lang"] = "en"
+    assert _gate(m)[0] is False                                                                    # held under the old rule's record
+    boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("a lifted refusal asks nothing"))     # noqa: E731
+    monkeypatch.setattr(start._independence, "pick_for_task", boom)
+    assert start.sweep_second_review(CID, m.recall_goal(CID), now=5000.0) == 1
+    saved = m.recall_goal(CID)
+    assert saved["review_strength"] == "strong" and saved["review_strength_info"]["rejudged"] == 5000.0 and saved["review_strength_info"]["author_tolerance"] == 5.0
+    assert saved["review_strength_info"]["rating"] == 75.0 and saved["review_strength_info"]["clause"] == ""
+    assert "review_second" not in saved and saved["review_rejudged_head"] == HEAD and saved["review_ok"] is True and not saved.get("merged")      # nothing merged here
+    assert _gate(m)[0] is True and rejudging["published"] == [CID] and rejudging["started"] == []
+    assert any("refusal is lifted" in n and "75" in n and "77" in n for n in rejudging["notes"]), rejudging["notes"]
+    assert start.sweep_second_review(CID, saved, now=9000.0) == 0                                  # strong now: the sweep leaves it
+
+
+def test_an_old_none_refusal_still_weak_asks_the_second_review_when_a_lane_reaches_the_new_bar(bridge, monkeypatch, rejudging):
+    m, start = bridge.module, rejudging["start"]
+    _weak_ok_row(m, review_second="none", review_second_head=HEAD, review_strength_info=OLD_NONE)
+    near = pick_of("x/next-model", 75.0, floor=57.0, lane="plan", author_overall=77.0)
+    monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: near)
+    assert start.sweep_second_review("lw2", m.recall_goal("lw2"), now=5000.0) == 1
+    saved = m.recall_goal("lw2")
+    assert saved["review_second"] == "asked" and saved["review_second_head"] == HEAD and saved["review_min_rating"] == 72.0 and saved["review_cid"] == "rev2"
+    assert "review_second_same" not in saved and saved["review_strength"] == "weak" and saved["review_rejudged_head"] == HEAD
+    assert len(rejudging["started"]) == 1 and any("second review" in n for n in rejudging["notes"]), rejudging["notes"]
+
+
+def test_an_old_none_refusal_with_no_lane_even_now_stays_none_says_nothing_and_is_judged_once(bridge, monkeypatch, rejudging):
+    m, start = bridge.module, rejudging["start"]
+    _weak_ok_row(m, review_second="none", review_second_head=HEAD, review_strength_info=OLD_NONE)
+    far = pick_of("x/low-model", 61.0, floor=57.0, lane="review", author_overall=77.0)
+    calls = []
+    monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: calls.append(1) or far)
+    assert start.sweep_second_review("lw2", m.recall_goal("lw2"), now=5000.0) == 1
+    saved = m.recall_goal("lw2")
+    assert saved["review_second"] == "none" and saved["review_rejudged_head"] == HEAD and "review_min_rating" not in saved and "review_second_same" not in saved
+    assert rejudging["started"] == [] and rejudging["notes"] == [] and len(calls) == 2                      # the owner holds that card already; both reads were made
+    assert start.sweep_second_review("lw2", saved, now=9000.0) == 0 and len(calls) == 2                      # bounded: each head once
+
+
+def test_an_old_none_refusal_with_no_other_lane_asks_the_authors_own_model_in_a_fresh_room(bridge, monkeypatch, rejudging):
+    m, start = bridge.module, rejudging["start"]
+    _weak_ok_row(m, review_second="none", review_second_head=HEAD, review_strength_info=OLD_NONE)
+    far = pick_of("x/low-model", 61.0, floor=57.0, lane="review", author_overall=77.0)
+    near = pick_of("x/top-model", 77.0, floor=57.0, lane="strong", author_overall=77.0, same_model=True, reason="same-model review")
+    monkeypatch.setattr(start._independence, "pick_for_task", _own_model_only_when_allowed(far, near))
+    assert start.sweep_second_review("lw2", m.recall_goal("lw2"), now=5000.0) == 1
+    saved = m.recall_goal("lw2")
+    assert saved["review_second"] == "asked" and saved["review_second_same"] is True and saved["review_min_rating"] == 72.0
+    assert any("author's own model" in n for n in rejudging["notes"]), rejudging["notes"]
+
+
+def test_a_head_already_judged_again_and_an_overruled_one_are_left_alone(bridge, monkeypatch, rejudging):
+    m, start = bridge.module, rejudging["start"]
+    boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("judged already"))                 # noqa: E731
+    monkeypatch.setattr(start._independence, "pick_for_task", boom)
+    row = _weak_ok_row(m, review_second="none", review_second_head=HEAD, review_strength_info=OLD_NONE, review_rejudged_head=HEAD)
+    assert start.sweep_second_review("lw2", row, now=5000.0) == 0
+    row = _weak_ok_row(m, review_second="none", review_second_head=HEAD, review_strength_info=OLD_NONE, review_overruled=True)
+    assert start.sweep_second_review("lw2", row, now=5000.0) == 0                                  # the owner's overrule: nothing to judge
