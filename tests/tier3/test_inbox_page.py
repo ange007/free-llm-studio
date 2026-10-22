@@ -327,6 +327,7 @@ def test_every_action_the_card_offers_has_a_request_behind_it_or_is_disabled(bro
 def test_the_gave_up_group_shows_three_folds_the_rest_and_says_the_reason_in_ukrainian(browser, review_server_live):
     base_url, _token, rs, tmp_path = review_server_live
     _serve(rs, tmp_path)
+    conftest.tier2.list_project("demo")  # the rig's own list holds only a project it takes; an unlisted one reads `off` (F9)
     for i in range(5):
         _task(tmp_path, "demo", "demo-held-%d" % i)
         _park(rs, tmp_path, "demo", "demo-held-%d" % i, "9a721b1%d" % i)

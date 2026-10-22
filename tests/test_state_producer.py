@@ -104,16 +104,21 @@ def test_a_new_rigcore_release_ends_the_unit_so_systemd_starts_it_on_the_new_cod
     assert publish.load_snapshot(folder)["build"] == 1 and any("moved to a new release" in line for line in said)
 
 
-def test_systemd_is_told_through_its_socket_and_only_when_there_is_one(tmp_path):
+def test_systemd_is_told_through_its_socket_and_only_when_there_is_one():
+    import shutil
     import socket
+    import tempfile
     assert producer.tell_systemd("READY=1", {}) is False
-    path = str(tmp_path / "notify.sock")
+    # A short directory, not tmp_path: a socket path is capped at 108 bytes, and tmp_path grows with the slot's name.
+    folder = tempfile.mkdtemp(prefix="sd", dir="/tmp")
+    path = os.path.join(folder, "notify.sock")
     server = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     server.bind(path)
     try:
         assert producer.tell_systemd("WATCHDOG=1", {"NOTIFY_SOCKET": path}) is True and server.recv(64) == b"WATCHDOG=1"
     finally:
         server.close()
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------------------------------------- the shadow

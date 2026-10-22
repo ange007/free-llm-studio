@@ -260,6 +260,7 @@ def test_the_page_opens_with_why_the_task_is_not_merged_then_stages_attempts_che
 def test_an_umbrella_shows_its_stage_bar_and_the_stages_with_their_own_states(browser, review_server_live):
     base_url, _token, rs, tmp_path = review_server_live
     _serve(rs, tmp_path)
+    conftest.tier2.list_project("demo")  # a stage is `в черзі` only in a project the rig takes; an unlisted one reads `off` (F9)
     context, page = _context(browser, "desk", "light")
     page.on("pageerror", lambda error: pytest.fail(str(error)))
     _mock(page, [])
