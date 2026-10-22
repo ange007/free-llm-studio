@@ -1101,7 +1101,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 ### An approval from a reviewer rated under the review lane's floor or under its author does not merge alone (`rigcore.common.reviewstrength`, 2026-10-21)
 - Rule: every landed round records `review_strength` (`strong`/`weak`) and `review_strength_info` (model, `overall` rating, floor, floor source, author rating,
   `clause`, round); the history row carries `strength`, `strength_clause`, `reviewer_rating`, `floor`, `author_rating`. Weak is a rating under the floor
-  (`below_floor`), under the AUTHOR's (`below_author`: the best `overall` of the model that served the reviewed turns and any other with a quarter of them, as
+  (`below_floor`), more than the tolerance (5 points) under the AUTHOR's (`below_author`: the best `overall` of the model that served the reviewed turns and any other with a quarter of them, as
   `independence.pick_for_task` reads them; an unknown author rating switches that clause off, the floor still applies), an UNKNOWN rating (`unknown`,
   fail-closed: an unrated model is no evidence) or a round with no reviewer pick. A round whose pick carries no `overall` was chosen before this was
   installed (a reviewer in flight): it is not judged, and a record with no `review_strength` is read as one from before. The floor is the one the planner PUBLISHES: `guard.json` `lane_floors.lanes.review` (core `modelplan.lane_rules.publish_floors`, written on every
@@ -1115,7 +1115,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - A weak `ok` is refused by `merge_gate` (button, command, auto-merge and watchdog alike; `merge.weak_approval`, uk and en): it names the reviewer's model, its
   rating against the bar it failed (the floor, or the author's rating) and the findings still open (those of the last `changes` round and the approving round's own).
   It matches no `REFUSAL_TABLE` row, so it is the owner's card (`merge_refused_other`); the owner's overrule passes as always. `start.second_review` asks ONCE
-  per approved head, automatically, for a review on a model rated at or over BOTH the floor and the author's rating (`reviewstrength.needed_rating`; `review_min_rating` on the record -> `choose_reviewer_lane(min_rating=)`, `review_refused` lets that head be read again; the other
+  per approved head, automatically, for a review on a model rated at or over BOTH the floor and the author's rating less the tolerance (`reviewstrength.needed_rating`; `review_min_rating` on the record -> `choose_reviewer_lane(min_rating=)`, `review_refused` lets that head be read again; the other
   refusals stand), and says so on the card; with no such model it says that instead (`review_second: none`). A stronger reader that asks for changes withdraws a weak `ok` at once,
   without the arbiter's hold that protects a strong one. A weak `no` blocks exactly as any `no` does.
 - Read it: `rig/weak-review-report --config -` on CT 109 (read-only; `ssh <104> cat /etc/litellm/config.yaml | ...`) lists the merges of the last 30 days by the reviewer they rested on.
@@ -1134,6 +1134,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   review has no key of its own and keeps the lane head. (F) The author bar counts models with a real share (a quarter) of the work over the WHOLE room, on the room's
   work lanes only (`independence.WORK_LANES`: the review pool's agent lanes and the ladder's rungs; a call on the condenser or another one-shot lane, read from the spend
   row's `model_group`, is nobody's work; a row naming no lane stays); the reviewed-turns window still names the author model itself.
+- Author tolerance (2026-10-22). The author of most rooms is the top model (step-5-preview, `overall` 77); no other model reaches 77 and the author is refused as
+  its own reader, so the exact `reviewer >= author` clause made EVERY merge of its work the owner's (live: pie-js-30-s3 and pie-js-40-s1, a 61 reviewer over a 77
+  author, no lane to ask). The clause is now `reviewer >= author - tolerance` (`reviewstrength.AUTHOR_TOLERANCE`, 5 points): 75 against 77 is strong, pie-js-40's
+  70.5 against 77 (a gap of 6.5) stays weak. The number is data read where the floor is (`independence.author_tolerance`): `author_tolerance` on the planner's
+  `lane_floors.lanes.review` entry in guard.json if one is written, else `RIG_AUTHOR_TOLERANCE` in the environment of the process (bridge container, panel), else 5;
+  it rides on the pick and on `review_strength_info.author_tolerance` (a record without one is read with the default). The floor clause has no tolerance. The second
+  review's bar is `max(floor, author - tolerance)` (`needed_rating`, `choose_reviewer_lane`'s `bar`); the card says "рейтинг R нижче за рейтинг автора A більш ніж на T".
 
 ### The review lane is ranked by `overall` alone and its head is not `strong`'s head where an equally rated model can lead (core `lane_roles` `weights` / `apart_from`, 2026-10-21)
 - Rule: a review is judged by the reviewer's `overall` rating against the author's, so the planner ranks the `review` lane's routes by that rating and by nothing else

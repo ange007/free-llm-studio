@@ -25,6 +25,7 @@ import urllib.request
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.ladder as _ladder
+import rigcore.common.reviewstrength as _strength
 from rigcore import gateway as _gateway
 from rigcore import records as _records
 from rigcore import room as _room
@@ -173,6 +174,22 @@ def published_floor(lane="review", guard=None, now=None):
         return None
 
 
+def author_tolerance(lane="review", guard=None):
+    """The `overall` points a reviewer may stand under the author's rating and still count as strong against it (`common.reviewstrength`): data, read where the
+    floor is. An `author_tolerance` on the planner's published entry for the lane (guard.json `lane_floors.lanes.<lane>`, if the planner carries one) stands;
+    else the host's override, the environment variable RIG_AUTHOR_TOLERANCE; else `reviewstrength.AUTHOR_TOLERANCE`. A value that is not a number >= 0 is
+    ignored. `guard`: the loaded document (None: read it, `load_guard`)."""
+    doc = (guard if guard is not None else load_guard() or {}).get(LANE_FLOORS_KEY)
+    entry = (doc.get("lanes") or {}).get(lane) if isinstance(doc, dict) and isinstance(doc.get("lanes"), dict) else None
+    for value in (entry.get("author_tolerance") if isinstance(entry, dict) else None, os.environ.get("RIG_AUTHOR_TOLERANCE")):
+        try:
+            if value is not None and float(value) >= 0:
+                return float(value)
+        except (TypeError, ValueError):
+            continue
+    return _strength.AUTHOR_TOLERANCE
+
+
 def review_floor(tiers, index, quantile=FLOOR_QUANTILE, published=None):
     """`(floor, source)`: the `overall` rating a review lane asks of a model, and how it was got. `published` (`published_floor`, the number the planner
     wrote into guard.json) stands whenever it is given. Without it the floor is the planner's rule over what the gateway serves: the planner derives it
@@ -237,7 +254,7 @@ def _other_lanes(tiers, pool):
 
 
 def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, last="", rotate=False, exclude=(), also_authors=(), min_rating=None,
-                         floor=None, bar_models=None):
+                         floor=None, bar_models=None, tolerance=None):
     """The review lane for a task whose author was served `author_model`: a dict with `lane`, `model`, `rating`,
     `author_model`, `author_rating`, `same_model` and `reason` (INDEPENDENT, SAME_MODEL, "lower-rated reviewer", "unrated reviewer",
     "author model unknown" or "no lane answered"). `exclude` lists models that must not review this round (a reviewer
@@ -247,8 +264,9 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
     `overall` rating to be known and at least that: a lane under it is never `eligible`, so the reason says "lower-rated reviewer" or
     "unrated reviewer" when no lane reaches it. The first pick prefers a lane the strength rule (`common.reviewstrength`) would call strong: a head
     whose `overall` rating is at least the larger of `floor` (the review lane's, None: none), the best `overall` of the author models (`bar_models`,
-    default the author and `also_authors`) and `min_rating`, and that is not the author's own model; when any lane does, only those are picked from
-    (stickiness included), else the ranking below stands unchanged. The answer carries `author_overall` and `bar`. Pure: no I/O."""
+    default the author and `also_authors`) less `tolerance` (points, None: `reviewstrength.AUTHOR_TOLERANCE`) and `min_rating`, and that is not the author's own
+    model; when any lane does, only those are picked from (stickiness included), the best by the ranking below, else the ranking stands unchanged. The answer
+    carries `author_overall`, `author_tolerance` and `bar`. Pure: no I/O."""
     author_key = canonical(author_model, index) if author_model else ""
     author_keys = {author_key} | {canonical(m, index) for m in (also_authors or ()) if m} if author_key else set()
     rates = [r for r in (rating_of(m, index) for m in ([author_model] + list(also_authors or ())) if m) if r is not None]
@@ -256,7 +274,8 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
     bar_rates = [r for r in (rating_of(m, index, ("overall",)) for m in (bar_models if bar_models is not None else [author_model] + list(also_authors or ())) if m)
                  if r is not None]
     author_overall = max(bar_rates) if bar_rates else None
-    bar = max(float(floor or 0.0), float(author_overall or 0.0), float(min_rating or 0.0))
+    tolerance = _strength.tolerance_of({"author_tolerance": tolerance})
+    bar = max(float(floor or 0.0), float(author_overall) - tolerance if author_overall is not None else 0.0, float(min_rating or 0.0))
     used = set(used or ())
     barred = {canonical(m, index) for m in (exclude or ()) if m}
     cands = []
@@ -287,7 +306,7 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
     if author_key and cands and all(c["same"] for c in cands):
         for order, lane in enumerate(_other_lanes(tiers, pool), start=len(pool)):
             add(lane, order)
-    out = {"author_model": author_model or "", "author_rating": author_rate, "author_overall": author_overall, "bar": bar}
+    out = {"author_model": author_model or "", "author_rating": author_rate, "author_overall": author_overall, "author_tolerance": tolerance, "bar": bar}
     if not cands:
         out.update(lane="review", model="", rating=None, same_model=False, reason="no lane answered")
         return out
@@ -579,14 +598,16 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     # what `common.reviewstrength` weighs the approval by: the review lane's floor, and the author's bar - the best `overall` of the model that served the
     # reviewed turns and of every model that did a real share (AUTHOR_SHARE_MIN) of the work over the WHOLE room, not only since the last round
     # (None: unknown, that clause is not applied)
+    guard = guard if guard is not None else load_guard()
     floor, floor_source = review_floor(tiers, index, published=published_floor("review", guard))
+    tolerance = author_tolerance("review", guard)
     whole = served.get("whole_shares") or served["shares"]
     bar_models = [model] + [m for m, share in whole.items() if m != model and share >= AUTHOR_SHARE_MIN]
     pick = choose_reviewer_lane(model, tiers, index, used=used, pool=pool,
                                 last=str(history[-1].get("model") or "") if history else "",
                                 rotate=bool((row or {}).get("review_rotate")),
                                 exclude=(row or {}).get("review_void_models") or (), also_authors=also,
-                                min_rating=(row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models)
+                                min_rating=(row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models, tolerance=tolerance)
     pick["author_source"] = source
     pick["author_shares"] = served["shares"]
     pick["author_calls"] = served["calls"]
@@ -595,6 +616,6 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     return pick
 
 
-__all__ = ["REVIEW_POOL", "AGENT_POOL", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "load_guard", "guard_paths",
+__all__ = ["REVIEW_POOL", "AGENT_POOL", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "author_tolerance", "load_guard", "guard_paths",
            "lane_head", "choose_reviewer_lane", "dominant_model", "served_counts", "shares_of", "spend_epoch", "last_round_at",
            "fetch_spend_rows", "fetch_spend_rows_via_panel", "room_served_answer", "room_served_rows", "spend_rows_for", "room_alias", "author_served", "author_model", "pick_for_task", "WORK_LANES", "work_rows", "reviewer_served", "judged_pick"]

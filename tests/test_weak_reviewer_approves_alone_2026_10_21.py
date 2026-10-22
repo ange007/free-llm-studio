@@ -262,14 +262,74 @@ def test_a_stronger_reader_that_asks_for_changes_withdraws_a_weak_ok_at_once(bri
 # ---------------------------------------------------------------------------------------------------- rig-review-2026-10-21: under the author is weak too
 def test_a_rating_under_the_authors_is_weak_with_its_own_clause_and_the_floor_is_read_first(mods):
     _ind, stg, _start = mods
-    got = stg.assess(pick_of("m", 66.0, author_overall=70.0))                      # over the floor 60, under the author 70
-    assert got["strength"] == stg.WEAK and got["clause"] == stg.BELOW_AUTHOR and got["author_rating"] == 70.0
+    got = stg.assess(pick_of("m", 64.0, author_overall=70.0))                      # over the floor 60, more than the tolerance (5) under the author 70
+    assert got["strength"] == stg.WEAK and got["clause"] == stg.BELOW_AUTHOR and got["author_rating"] == 70.0 and got["author_tolerance"] == 5.0
+    assert "more than 5" in got["why"]
     assert stg.assess(pick_of("m", 52.0, author_overall=70.0))["clause"] == stg.BELOW_FLOOR     # under both: the floor says it
     assert stg.assess(pick_of("m", None, author_overall=70.0))["clause"] == stg.UNKNOWN
     assert stg.assess(pick_of("m", 70.0, author_overall=70.0))["strength"] == stg.STRONG        # equal is not under
     assert stg.assess(pick_of("m", 66.0))["strength"] == stg.STRONG                              # author unknown: only the floor clause applies
     assert stg.assess(pick_of("m", 66.0, author_overall=None))["clause"] == ""
-    assert stg.needed_rating({"floor": 60.0, "author_rating": 70.0}) == 70.0 and stg.needed_rating({"floor": 60.0}) == 60.0 and stg.needed_rating({}) == 0.0
+    assert stg.needed_rating({"floor": 60.0, "author_rating": 70.0}) == 65.0 and stg.needed_rating({"floor": 60.0}) == 60.0 and stg.needed_rating({}) == 0.0
+    assert stg.needed_rating({"floor": 60.0, "author_rating": 77.0}) == 72.0                    # the larger of the floor and the author's rating less the tolerance
+    assert stg.needed_rating({"floor": 60.0, "author_rating": 77.0, "author_tolerance": 0}) == 77.0
+
+
+# ---------------------------------------------------------------------------------------------------- rig-review-2026-10-22: the author clause has a tolerance
+def test_a_reviewer_within_the_tolerance_of_the_author_is_strong_and_the_incident_stays_weak(mods):
+    """The author of most rooms is the top model (77): no other model reaches it, and the author is refused as its own reader, so an exact `>=` made every merge
+    of its work the owner's. 75 vs 77 is strong; pie-js-40's reviewer (70.5 against 77, a gap of 6.5) stays weak."""
+    _ind, stg, _start = mods
+    assert stg.assess(pick_of("m", 75.0, floor=57.0, author_overall=77.0))["strength"] == stg.STRONG
+    assert stg.assess(pick_of("m", 72.0, floor=57.0, author_overall=77.0))["strength"] == stg.STRONG        # the edge: exactly the tolerance under
+    got = stg.assess(pick_of("m", 71.9, floor=57.0, author_overall=77.0))
+    assert got["strength"] == stg.WEAK and got["clause"] == stg.BELOW_AUTHOR
+    incident = stg.assess(pick_of("m", 70.5, floor=57.0, author_overall=77.0))
+    assert incident["strength"] == stg.WEAK and incident["clause"] == stg.BELOW_AUTHOR and incident["author_tolerance"] == 5.0
+    assert stg.assess(pick_of("m", 56.0, floor=57.0, author_overall=77.0))["clause"] == stg.BELOW_FLOOR       # the floor clause has no tolerance
+    assert stg.assess(pick_of("m", 61.0, floor=57.0, author_overall=77.0))["clause"] == stg.BELOW_AUTHOR       # the live cards: 61 against 77 is weak still
+
+
+def test_the_tolerance_is_data_on_the_pick_and_a_record_without_one_reads_the_default(mods):
+    _ind, stg, _start = mods
+    assert stg.assess(pick_of("m", 76.0, floor=57.0, author_overall=77.0, author_tolerance=0))["strength"] == stg.WEAK         # no slack at all
+    assert stg.assess(pick_of("m", 68.0, floor=57.0, author_overall=77.0, author_tolerance=10))["strength"] == stg.STRONG
+    assert stg.tolerance_of({}) == 5.0 and stg.tolerance_of(None) == 5.0 and stg.tolerance_of({"author_tolerance": None}) == 5.0
+    assert stg.tolerance_of({"author_tolerance": "3"}) == 3.0 and stg.tolerance_of({"author_tolerance": -1}) == 5.0 and stg.tolerance_of({"author_tolerance": "x"}) == 5.0
+    old_info = {"rating": 61.0, "floor": 57.0, "author_rating": 77.0, "clause": "below_author"}          # a record written before the tolerance existed
+    assert stg.needed_rating(old_info) == 72.0
+
+
+def test_author_tolerance_is_read_where_the_floor_is(mods, monkeypatch):
+    ind, _stg, _start = mods
+    monkeypatch.delenv("RIG_AUTHOR_TOLERANCE", raising=False)
+    assert ind.author_tolerance("review", guard={}) == 5.0                                                     # nothing published: the default
+    doc = {"lane_floors": {"version": 1, "written": 1, "lanes": {"review": {"floor": 57.0, "category": "overall", "author_tolerance": 3}}}}
+    assert ind.author_tolerance("review", guard=doc) == 3.0                                                    # the planner's entry for the lane
+    assert ind.author_tolerance("plan", guard=doc) == 5.0                                                      # another lane's entry is not this one's
+    monkeypatch.setenv("RIG_AUTHOR_TOLERANCE", "8")
+    assert ind.author_tolerance("review", guard={}) == 8.0                                                     # the host's override
+    assert ind.author_tolerance("review", guard=doc) == 3.0                                                    # ... which the published entry outranks
+    bad = {"lane_floors": {"version": 1, "written": 1, "lanes": {"review": {"author_tolerance": -2}}}}
+    assert ind.author_tolerance("review", guard=bad) == 8.0                                                    # a negative or non-number is ignored
+    monkeypatch.setenv("RIG_AUTHOR_TOLERANCE", "many")
+    assert ind.author_tolerance("review", guard=bad) == 5.0
+
+
+def test_the_pick_carries_the_tolerance_and_the_bar_is_the_authors_rating_less_it(mods, monkeypatch):
+    ind, _stg, _start = mods
+    monkeypatch.delenv("RIG_AUTHOR_TOLERANCE", raising=False)
+    index = {"topmodel": {"agentic": 77.0, "overall": 77.0}, "nextmodel": {"agentic": 70.0, "overall": 75.0}, "lowmodel": {"agentic": 62.0, "overall": 61.0}}
+    tiers = [route("strong", "x/top-model"), route("review", "x/low-model"), route("plan", "x/next-model")]
+    got = ind.choose_reviewer_lane("x/top-model", tiers, index, floor=57.0)
+    assert got["author_overall"] == 77.0 and got["author_tolerance"] == 5.0 and got["bar"] == 72.0
+    assert got["lane"] == "plan" and got["model"] == "x/next-model"                      # 75 is at the bar (72); the 61 head and the author's own lane are not
+    assert ind.choose_reviewer_lane("x/top-model", tiers, index, floor=57.0, tolerance=0)["bar"] == 77.0
+    served = {"model": "x/top-model", "source": "spend", "shares": {"x/top-model": 1.0}, "calls": 9}
+    monkeypatch.setattr(ind, "author_served", lambda cid, row, tiers, rows_fn=None: served)
+    guard = {"lane_floors": {"version": 1, "written": ind.time.time(), "lanes": {"review": {"floor": 57.0, "category": "overall", "author_tolerance": 2}}}}
+    pick = ind.pick_for_task("c1", {}, tiers=tiers, index=index, guard=guard)
+    assert pick["author_tolerance"] == 2.0 and pick["bar"] == 75.0 and pick["floor"] == 57.0 and pick["lane"] == "plan"
 
 
 def test_pick_for_task_carries_the_authors_best_overall_rating(mods, monkeypatch):
@@ -284,17 +344,18 @@ def test_pick_for_task_carries_the_authors_best_overall_rating(mods, monkeypatch
 def test_a_below_author_approval_does_not_merge_and_names_the_authors_rating(bridge):
     m = bridge.module
     m.STATE["lang"] = "en"
-    info = dict(WEAK_INFO, rating=66.0, author_rating=70.0, clause="below_author", model="x/beta-medium")
+    info = dict(WEAK_INFO, rating=64.0, author_rating=70.0, clause="below_author", model="x/beta-medium")
     _record(m, review_strength="weak", review_strength_info=info, review_second="none")
     allowed, why = _gate(m)
-    assert allowed is False and "x/beta-medium" in why and "66" in why and "author" in why and "70" in why, why
+    assert allowed is False and "x/beta-medium" in why and "64" in why and "author" in why and "70" in why and "more than 5" in why, why     # the card names the tolerance
     m.STATE["lang"] = "uk"
-    assert "автора" in _gate(m)[1]
+    uk = _gate(m)[1]
+    assert "автора 70 більш ніж на 5" in uk and "{" not in uk, uk
 
 
 def test_a_below_author_rejection_still_blocks(bridge):
     m = bridge.module
-    info = dict(WEAK_INFO, rating=66.0, author_rating=70.0, clause="below_author")
+    info = dict(WEAK_INFO, rating=64.0, author_rating=70.0, clause="below_author")
     _record(m, review_ok=False, review_verdict="changes", review_findings=[FINDING], review_strength="weak", review_strength_info=info)
     allowed, why = _gate(m)
     assert allowed is False and "просило правки" in why, why
@@ -303,18 +364,34 @@ def test_a_below_author_rejection_still_blocks(bridge):
 def test_a_below_author_ok_asks_a_second_review_on_a_model_at_or_over_the_authors_rating(bridge, monkeypatch, asked):
     monkeypatch.setattr(asked["start"]._independence, "pick_for_task",
                         lambda cid, row, **kw: pick_of("x/alpha-large", 78.0, lane="strong", author_overall=70.0))
-    _got, saved = _land(bridge, monkeypatch, pick_of("x/beta-medium", 66.0, author_overall=70.0))
+    _got, saved = _land(bridge, monkeypatch, pick_of("x/beta-medium", 64.0, author_overall=70.0))
     assert saved["review_strength"] == "weak" and saved["review_strength_info"]["clause"] == "below_author"
     assert saved["review_strength_info"]["author_rating"] == 70.0 and saved["review_rounds_history"][-1]["strength_clause"] == "below_author"
-    assert len(asked["started"]) == 1 and saved["review_second"] == "asked" and saved["review_min_rating"] == 70.0       # the larger of floor 60 and author 70
+    assert saved["review_strength_info"]["author_tolerance"] == 5.0
+    assert len(asked["started"]) == 1 and saved["review_second"] == "asked" and saved["review_min_rating"] == 65.0       # the larger of floor 60 and author 70 less the tolerance 5
     assert any("second review" in n for n in asked["notes"]), asked["notes"]
 
 
 def test_a_second_pick_over_the_floor_but_under_the_author_is_not_asked_and_the_card_names_the_clause(bridge, monkeypatch, asked):
-    monkeypatch.setattr(asked["start"]._independence, "pick_for_task", lambda cid, row, **kw: pick_of("x/beta-medium", 66.0))     # no author known on the second pick
-    _got, saved = _land(bridge, monkeypatch, pick_of("x/beta-medium", 66.0, author_overall=70.0))
+    monkeypatch.setattr(asked["start"]._independence, "pick_for_task", lambda cid, row, **kw: pick_of("x/beta-medium", 63.0))     # no author known on the second pick
+    _got, saved = _land(bridge, monkeypatch, pick_of("x/beta-medium", 64.0, author_overall=70.0))
     assert asked["started"] == [] and saved["review_second"] == "none" and "review_min_rating" not in saved
-    assert any("under the author's 70" in n for n in asked["notes"]), asked["notes"]
+    assert any("under the author's 70 by more than 5" in n for n in asked["notes"]), asked["notes"]
+
+
+def test_the_second_reviews_bar_is_the_floor_or_the_authors_rating_less_the_tolerance(bridge, monkeypatch, asked):
+    """pie-js-30-s3 / pie-js-40-s1, 2026-10-22: a 61 approval over a 77 author. The bar of the second review is max(floor 57, 77 - 5) = 72: a 75 reads, a 70.5 does not."""
+    strong = pick_of("x/next-model", 75.0, floor=57.0, lane="plan", author_overall=77.0)
+    monkeypatch.setattr(asked["start"]._independence, "pick_for_task", lambda cid, row, **kw: strong)
+    _got, saved = _land(bridge, monkeypatch, pick_of("x/low-model", 61.0, floor=57.0, author_overall=77.0))
+    assert saved["review_strength"] == "weak" and saved["review_strength_info"]["clause"] == "below_author"
+    assert len(asked["started"]) == 1 and saved["review_second"] == "asked" and saved["review_min_rating"] == 72.0
+    assert any("under the author's 77 by more than 5" in n for n in asked["notes"]), asked["notes"]
+    asked["started"].clear()
+    weak = pick_of("x/mid-model", 70.5, floor=57.0, lane="plan", author_overall=77.0)
+    monkeypatch.setattr(asked["start"]._independence, "pick_for_task", lambda cid, row, **kw: weak)
+    _got, saved = _land(bridge, monkeypatch, pick_of("x/low-model", 61.0, floor=57.0, author_overall=77.0))
+    assert asked["started"] == [] and saved["review_second"] == "none" and "review_min_rating" not in saved          # 70.5 is the incident: not asked
 
 def test_with_the_author_unknown_only_the_floor_clause_applies(bridge, monkeypatch, asked):
     def boom(*a, **k):
@@ -452,8 +529,9 @@ def test_the_first_pick_prefers_a_lane_that_reaches_the_bar_by_overall_over_the_
     assert plain["lane"] == "strong" and plain["bar"] == 0.0
     chosen = ind.choose_reviewer_lane("x/unknown-author", tiers, index, floor=60.0)
     assert chosen["lane"] == "review"                                              # only `review` reaches the floor by overall: picked from first
-    by_author = ind.choose_reviewer_lane("x/author-model", tiers, index)           # the author's overall (65) is a bar of its own
-    assert by_author["lane"] == "review" and by_author["author_overall"] == 65.0 and by_author["bar"] == 65.0
+    by_author = ind.choose_reviewer_lane("x/author-model", tiers, index)           # the author's overall (65) less the tolerance (5) is a bar of its own
+    assert by_author["lane"] == "review" and by_author["author_overall"] == 65.0 and by_author["bar"] == 60.0
+    assert ind.choose_reviewer_lane("x/author-model", tiers, index, tolerance=0)["bar"] == 65.0
     assert ind.choose_reviewer_lane("x/author-model", [route("strong", "x/hi-agentic")], index, floor=60.0)["lane"] == "strong"   # none reaches it: the ranking stands
     kept = ind.choose_reviewer_lane("x/author-model", tiers, index, floor=60.0, last="strong")
     assert kept["lane"] == "review"                                                   # stickiness does not hold the seat for a lane under the bar
@@ -464,7 +542,7 @@ def test_pick_for_task_hands_the_floor_and_the_whole_room_author_bar_to_the_pick
     monkeypatch.setattr(ind, "author_served", lambda cid, row, tiers, rows_fn=None: {
         "model": "x/gamma-small", "source": "spend", "shares": {"x/gamma-small": 1.0}, "whole_shares": {"x/gamma-small": 0.5, "x/alpha-large": 0.5}, "calls": 8})
     pick = ind.pick_for_task("c1", {}, tiers=TIERS, index=INDEX)
-    assert pick["author_overall"] == 78.0 and pick["bar"] == 78.0 and pick["floor"] == 60.0
+    assert pick["author_overall"] == 78.0 and pick["bar"] == 73.0 and pick["floor"] == 60.0       # the author's best (78) less the tolerance (5)
 
 
 # ---------------------------------------------------------------------------------------------------- review fix E: judged by who answered the reviewer room

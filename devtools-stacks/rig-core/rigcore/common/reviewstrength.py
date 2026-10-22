@@ -5,14 +5,16 @@ review lane, over a blocker an earlier and stronger round had raised and that wa
 said whose it was. Now every landed round records its strength (`note`):
 
 * `strong` - the reviewer's `overall` rating is known, at least the floor of the review lane (`independence.review_floor`: the number the planner
-  publishes for the lane in guard.json, else - the file missing or older than a day - the planner's rule over what the gateway serves; no floor, nothing to be under) and at least the author's (rig-review-2026-10-21: the model that served the
-  turns the round judged, `author_overall`; unknown, and that clause is not applied);
-* `weak` - the rating is under the floor (`below_floor`), under the author's (`below_author`), or unknown (`unknown`: the fail-closed side, an unrated
+  publishes for the lane in guard.json, else - the file missing or older than a day - the planner's rule over what the gateway serves; no floor, nothing to be under) and not more than
+  the author's tolerance under the author's (rig-review-2026-10-21: the model that served the turns the round judged, `author_overall`; unknown, and that clause is not applied;
+  rig-review-2026-10-22: the tolerance, `AUTHOR_TOLERANCE` points unless the pick carries another, because the author of most rooms is the top model, no other reaches
+  its rating and the author is refused as its own reader - an exact `>=` made every merge of its work the owner's);
+* `weak` - the rating is under the floor (`below_floor`), more than the tolerance under the author's (`below_author`), or unknown (`unknown`: the fail-closed side, an unrated
   model is not evidence), or the round carries no pick. The record says which clause made it weak (`review_strength_info.clause`).
 
 A weak `no` blocks exactly as any `no` does. A weak `ok` is not merged on: `weak_refusal` is the merge gate's refusal for it (read by the
 button, the command, auto-merge and the watchdog alike), and `start.second_review` asks once for a review on a model rated at or above
-`needed_rating` (the larger of the floor and the author's rating); with none to ask, the refusal is what the owner reads - the reviewer's model, its
+`needed_rating` (the larger of the floor and the author's rating less the tolerance); with none to ask, the refusal is what the owner reads - the reviewer's model, its
 rating against the bar that failed and the findings still open. The owner's overrule (`review_overruled`) is as it always was. A round whose pick
 carries no `overall` at all was chosen before this was installed: it is not judged (the record is as one from before, `note_strength`).
 Pure functions over a record: no I/O."""
@@ -20,41 +22,56 @@ import rigcore.common.i18n as _i18n
 
 STRONG, WEAK = "strong", "weak"
 BELOW_FLOOR, BELOW_AUTHOR, UNKNOWN = "below_floor", "below_author", "unknown"
+AUTHOR_TOLERANCE = 5.0    # `overall` points a reviewer may stand under the author's and still count (`tolerance_of`); data: the planner's `lane_floors` entry or RIG_AUTHOR_TOLERANCE override it (`independence.author_tolerance`)
 OPEN_SHOWN = 3            # findings the refusal names
 REJECTED_VERDICTS = ("changes", "diagnosis")    # `parked.REJECTED_VERDICTS`; not imported from there (parked imports cause, cause imports refusal, refusal imports this)
 
 
+def tolerance_of(info):
+    """The author tolerance a pick or an info dict carries (`author_tolerance`, points >= 0), else `AUTHOR_TOLERANCE`: a record written before the
+    tolerance existed has none and is read with the default."""
+    try:
+        value = float((info or {}).get("author_tolerance"))
+    except (TypeError, ValueError):
+        return AUTHOR_TOLERANCE
+    return value if value >= 0 else AUTHOR_TOLERANCE
+
+
 def assess(pick):
-    """`{strength, clause, model, rating, floor, floor_source, author_rating, why}` for a round whose reviewer choice was `pick`
-    (`independence.pick_for_task`: `model`, `overall`, `floor`, `floor_source`, `author_overall`). `clause` is why it is weak (`BELOW_FLOOR`,
-    `BELOW_AUTHOR`, `UNKNOWN`), "" when strong; the floor is read first. `why` is a short English reason, kept on the record."""
+    """`{strength, clause, model, rating, floor, floor_source, author_rating, author_tolerance, why}` for a round whose reviewer choice was `pick`
+    (`independence.pick_for_task`: `model`, `overall`, `floor`, `floor_source`, `author_overall`, `author_tolerance`). `clause` is why it is
+    weak (`BELOW_FLOOR`, `BELOW_AUTHOR`: more than the tolerance under the author's rating, `UNKNOWN`), "" when strong; the floor is read first. `why` is a short English reason, kept on the record."""
     pick = pick if isinstance(pick, dict) else {}
     rating, floor, author = pick.get("overall"), pick.get("floor"), pick.get("author_overall")
+    tol = tolerance_of(pick)
     out = {"model": str(pick.get("model") or ""), "rating": rating, "floor": floor, "floor_source": str(pick.get("floor_source") or ""),
-           "author_rating": author, "source": str(pick.get("reviewer_source") or "lane head"), "picked_model": str(pick.get("picked_model") or "")}
+           "author_rating": author, "author_tolerance": tol, "source": str(pick.get("reviewer_source") or "lane head"),
+           "picked_model": str(pick.get("picked_model") or "")}
     if rating is None:
         return dict(out, strength=WEAK, clause=UNKNOWN, why="the reviewer's rating is unknown" if out["model"] else "the round names no reviewer model")
     if floor is not None and float(rating) < float(floor):
         return dict(out, strength=WEAK, clause=BELOW_FLOOR, why="rated %g, under the review lane's floor %g" % (rating, floor))
-    if author is not None and float(rating) < float(author):
-        return dict(out, strength=WEAK, clause=BELOW_AUTHOR, why="rated %g, under the author's %g" % (rating, author))
-    return dict(out, strength=STRONG, clause="", why="rated %g, floor %s, author %s" % (
-        rating, "%g" % floor if floor is not None else "none", "%g" % author if author is not None else "unknown"))
+    if author is not None and float(rating) < float(author) - tol:
+        return dict(out, strength=WEAK, clause=BELOW_AUTHOR, why="rated %g, under the author's %g by more than %g" % (rating, author, tol))
+    return dict(out, strength=STRONG, clause="", why="rated %g, floor %s, author %s%s" % (
+        rating, "%g" % floor if floor is not None else "none", "%g" % author if author is not None else "unknown",
+        " (tolerance %g)" % tol if author is not None else ""))
 
 
 def needed_rating(info):
-    """The `overall` rating a second review must reach: the larger of the floor and the author's rating (0 when neither is known)."""
+    """The `overall` rating a second review must reach: the larger of the floor and the author's rating less the tolerance (0 when neither is known)."""
     info = info or {}
-    return max(float(info.get("floor") or 0.0), float(info.get("author_rating") or 0.0))
+    author = info.get("author_rating")
+    return max(float(info.get("floor") or 0.0), float(author) - tolerance_of(info) if author is not None else 0.0)
 
 
 def bar_text(info):
-    """The bar the reviewer failed, in words in the language in effect: its rating against the floor, against the author's, or unknown."""
+    """The bar the reviewer failed, in words in the language in effect: its rating against the floor, against the author's (and the tolerance), or unknown."""
     info = info or {}
     rating, floor, author = info.get("rating"), info.get("floor"), info.get("author_rating")
     clause = info.get("clause") or (BELOW_FLOOR if floor is not None and rating is not None and rating < floor else UNKNOWN if rating is None else BELOW_AUTHOR)
     if clause == BELOW_AUTHOR:
-        return _i18n.t("merge.weak_bar_author", rating="%g" % rating, author="%g" % author)
+        return _i18n.t("merge.weak_bar_author", rating="%g" % rating, author="%g" % author, tolerance="%g" % tolerance_of(info))
     if clause == BELOW_FLOOR:
         return _i18n.t("merge.weak_bar_floor", rating="%g" % rating, floor="%g" % floor)
     return _i18n.t("merge.weak_bar_unknown")
@@ -137,5 +154,5 @@ def waiting_for_second(row):
                 and second_state(row) in ("asked", "pending"))
 
 
-__all__ = ["BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "STRONG", "UNKNOWN", "WEAK", "assess", "bar_text", "give_up_second", "needed_rating", "note_strength", "second_state", "still_open",
-           "waiting_for_second", "weak_refusal"]
+__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "STRONG", "UNKNOWN", "WEAK", "assess", "bar_text", "give_up_second", "needed_rating", "note_strength", "second_state", "still_open",
+           "tolerance_of", "waiting_for_second", "weak_refusal"]

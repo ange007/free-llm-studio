@@ -405,7 +405,7 @@ SECOND_PENDING_MAX_S = 6 * 3600      # ... and when it still could not start aft
 
 def second_review(cid, prow, now=None, retry=False):
     """Ask once for a second review of a head a WEAK reader approved (`common.reviewstrength`), on a model rated at or over the review lane's floor AND the
-    author's rating (`reviewstrength.needed_rating`), through the same door as any review (so its own refusals stand: a red check, a reviewer still
+    author's rating less the author tolerance (`reviewstrength.needed_rating`: the best available non-author model at or over it), through the same door as any review (so its own refusals stand: a red check, a reviewer still
     due, silent reviewers over `REVIEW_MAX_VOID`, no free place). `review_min_rating` on the record makes the pick ask for that rating and lets this head
     be read again (`review_refused`); the landed round clears it.
 
@@ -423,7 +423,7 @@ def second_review(cid, prow, now=None, retry=False):
     info = prow.get("review_strength_info") or {}
     rounds = int(prow.get("review_rounds") or 0)
     since = float(prow.get("review_second_since") or now) if state else now
-    need = _strength.needed_rating(info)                          # at or over the floor AND the author's rating
+    need = _strength.needed_rating(info)                          # at or over the floor AND the author's rating less the tolerance
 
     def mark(state, rating=None):
         def apply(row):
