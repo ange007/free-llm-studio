@@ -41,14 +41,18 @@ def test_an_attempt_that_git_proved_merged_does_not_release_its_siblings_places_
 
 
 def _goal(**fields):
-    base = {"task": "fix-thing", "projects": ["pie-js"], "branch": "task/x"}
+    base = {"task": "git-truth-task", "projects": ["git-truth-project"], "branch": "task/x"}
     base.update(fields)
     return base
 
 
-def test_a_sibling_git_proved_merged_is_not_superseded(bridge):
-    bridge.module.save_goal("room-a", _goal(branch="task/a-branch"))
-    bridge.module.save_goal("room-b", _goal(branch="task/b-branch", **GIT_ONLY))
-    assert bridge.module.sibling_attempts("room-a", bridge.module.recall_goal("room-a")) == []
-    bridge.module.save_goal("room-c", _goal(branch="task/c-branch"))
-    assert [cid for cid, _row in bridge.module.sibling_attempts("room-a", bridge.module.recall_goal("room-a"))] == ["room-c"]
+def test_a_sibling_git_proved_merged_is_not_superseded(monkeypatch):
+    """`finish.sibling_attempts`: the other open attempts of a task, which a merge supersedes. One git proved merged is not open."""
+    import rigcore.merge.finish as finish
+    mine = _goal(branch="task/a-branch")
+    goals = [("room-a", mine), ("room-b", _goal(branch="task/b-branch", **GIT_ONLY))]
+    monkeypatch.setattr(finish._records, "iter_goals", lambda *a, **kw: iter(goals))
+    assert finish.sibling_attempts("room-a", mine) == []
+    goals.append(("room-c", _goal(branch="task/c-branch")))
+    monkeypatch.setattr(finish._records, "iter_goals", lambda *a, **kw: iter(goals))
+    assert [cid for cid, _row in finish.sibling_attempts("room-a", mine)] == ["room-c"]
