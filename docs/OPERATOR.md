@@ -1015,9 +1015,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   never a paid, last-chance or presiding lane (`ladder.routable`). A stage that starts on `strong` has no `code` rung under it, so (2026-10-22) it gets a second FREE
   attempt before its one money attempt: `strong`, another free strong-class lane the gateway lists (`ladder.STRONG_CLASS`, passed to `build_ladder` as `peers` by
   `lanes.rotate_worker`; a peer served by the model that failed is skipped by `pick_lane` as no escalation), then `last-chance`. MONEY IS BY THE GATEWAY'S POSITIVE WORD, never by
-  a lane's or a provider's name: a lane is free only when EVERY deployment behind it is (`ladder.deployment_is_free`: `model_info.free` true or both cost fields zero, none
-  priced; `gateway.litellm_tiers` rows carry it as `free` beside the old `paid` guess, which stays for its other callers; `ladder.lane_is_free`; the dispatcher reads the router
-  config's own entries, `laneread.router_lane_is_free`); anything unsaid counts as paid. A stage that starts on `code` is unchanged.
+  a lane's or a provider's name: a lane is free only when EVERY deployment behind it is, and there is ONE rig reader of that (`ladder.deployment_class`, 2026-10-22, audit F2): the
+  planner's stamp `model_info.price_class` (free | included | priced | unknown; core `identity.price_class`), else for a row with no stamp a price above zero is priced, `model_info.free`
+  true is free, anything else (zero cost fields included - an included row and a pay-as-you-go one are written at zero too) is unknown. Only `free` is free for a money rule: `included`
+  is a subscription's purse (paced, few high-value calls, never a room's step lane), `unknown` counts as money. `gateway.litellm_tiers` rows carry `price_class`, `free` (class free) and
+  `paid` (any other class) - no provider prefix is read; `ladder.lane_is_free` (every row `free`), `ladder.row_class`; the dispatcher reads the router config's own entries the same
+  way, `laneread.router_lane_is_free`; the guards (automatic ladder `attemptlane`/`lanes.usable_worker_lanes`, the heir, the reviewer `independence._paid`, an agent's switch
+  `dispatching.agent_lanes`, Telegram `/models` and `commands_settings.paid_profiles`) read the row's `paid`. A lane the gateway lists with unstamped rows reads as money
+  until the planner stamps them. A stage that starts on `code` is unchanged.
   (3) Complexity beside size (2026-10-22): the scout (a task) and the splitter (a stage) write `complexity: low|medium|high` and a one-sentence `complexity_why:` into the
   task file (never over an author's value); the route is the larger of the size route and the complexity's (`scout._max_route`; policy `complexity_medium`, default `["high"]`),
   `scout.text_route` / `stage_lane_for` apply it to stages and direct tasks, and the goal record of each room keeps `complexity`, `complexity_why`, `planned` (and
