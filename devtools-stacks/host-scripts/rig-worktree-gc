@@ -79,8 +79,8 @@ import urllib.request
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
 
-CANON_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
-WORKTREES_ROOT = os.environ.get("RIG_WORKTREE_GC_ROOT", os.path.join(CANON_ROOT, ".worktrees"))
+PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")          # this host's own path to the projects; not `rigcore.common.config.CANON_ROOT` (the application host's path)
+WORKTREES_ROOT = os.environ.get("RIG_WORKTREE_GC_ROOT", os.path.join(PROJECTS_ROOT, ".worktrees"))
 CANVAS = os.environ.get("CANVAS_API", "http://127.0.0.1:8000")
 SALVAGE_DIR = os.environ.get("RIG_WORKTREE_GC_SALVAGE_DIR", "/root")
 # A clean tree whose `.git` link is younger than this was re-added by the rig (`git worktree add`, `restore_tree_script`) for a measurement or a
@@ -626,7 +626,7 @@ def scan():
 def run(apply_=False):
     """The whole pass. Returns the list of per-directory decisions (`judge()`'s own rows) - the
     caller (`main()`, or a test) turns that into a report or into assertions."""
-    projects = discover_projects_via_gitdirs() | discover_projects_by_walk(CANON_ROOT)
+    projects = discover_projects_via_gitdirs() | discover_projects_by_walk(PROJECTS_ROOT)
     registry = build_registry(projects)
     rows = []
     pruned = set()
