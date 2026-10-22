@@ -152,7 +152,8 @@ def test_switching_on_asks_once_in_one_sentence_and_cancel_leaves_it_unchanged(b
     page.click("dialog.ask button[value=no]")
     page.wait_for_function("!document.querySelector('dialog.ask')")
     assert _checked(page) == "dry" and not os.path.exists(_registry_path())
-    assert page.inner_text("#dirtycount") == ""
+    # The count is redrawn after the dialog closes, not with it: wait for it (an instant read failed 2 runs in 4 on 109).
+    page.wait_for_function("document.getElementById('dirtycount').textContent === ''", timeout=5000)
     page.click("[data-card=work] .seg:has(+ [data-key='dispatch.mode']) [data-v=on]")
     page.click("#save")
     page.wait_for_selector("dialog.ask[open]")
