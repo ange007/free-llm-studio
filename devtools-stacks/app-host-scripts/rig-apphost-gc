@@ -16,8 +16,8 @@ cache (7 GB). This is the bound, as one timer, for every project (nothing here n
                   `system prune`: tagged images are what a stack restart or an sk-run build needs.
 
 Settings (/etc/rig.conf, environment wins; documented in rig.conf.example):
-  SLOT_IDLE_HOURS=24          idle hours before a test slot goes (the registry's tests.slot_ttl_hours when present)
-  SLOTS_MAX_GB=8              all slots together
+  slot idle hours / all slots together in GB   `slotenv.slot_limits()` owns them: the registry's tests.slot_ttl_hours (default 2) and
+                              tests.slots_max_gb (8) when present, else rig.conf's SLOT_IDLE_HOURS / SLOTS_MAX_GB, else those defaults
   DOCKER_BUILD_CACHE_GB=3     build cache kept
 
     rig-apphost-gc [--dry-run]
@@ -66,10 +66,10 @@ def run(cmd):
 
 
 def gc_slots(dry_run=False):
+    """The limits are not read here: `slotenv.slot_limits()` is their one owner (the settings registry, then rig.conf's SLOT_IDLE_HOURS and SLOTS_MAX_GB, then the
+    constants), the same answer `rig-test-env` sweeps with. This used to read rig.conf first and pass it in, so rig.conf beat the registry (24 h against 2 h)."""
     import slotenv
-    ttl = conf_int("SLOT_IDLE_HOURS", 0) or None      # None: slotenv's own limit (registry, rig.conf, constant)
-    cap = conf_int("SLOTS_MAX_GB", 0) or None
-    return slotenv.gc(ttl_hours=ttl, max_gb=cap, dry_run=dry_run)
+    return slotenv.gc(dry_run=dry_run)
 
 
 def main(argv=None):

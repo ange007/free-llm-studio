@@ -77,7 +77,8 @@ CANVAS_LANES="reasoning code review plan fast bulk strong"
 # `rig-test-env run` lets at most this many suites run at once on the host (default 2; each takes ~2.5 GB),
 # holds each to the memory cap and wall-clock below, and makes a further run wait.
 #RIG_TEST_MAX_PARALLEL=2
-#RIG_TEST_MEMORY_MAX=3G
+# (the default is rig-test-env's DEFAULT_MEMORY_MAX; 4G because a full tier 1 died at 3G; it is ONE run's cap, inside the host-wide cgroup cap below)
+#RIG_TEST_MEMORY_MAX=4G
 #RIG_TEST_TIMEOUT=2700
 # On the hypervisor, rig-test-cap (rig-test-cap.timer, every minute) keeps this memory cap on the cgroup every `pct exec` process of the
 # devtools container lives in (`ns/.lxc`: where the test runs are), because a restart of the container drops it and the container's
@@ -96,8 +97,9 @@ CANVAS_LANES="reasoning code review plan fast bulk strong"
 #GUEST_ROOT_CRIT_PCT=95
 # App host, rig-apphost-gc (hourly): a test slot idle longer than this many hours is deleted, then the least recently
 # used until all slots fit the cap; a slot a run holds is never touched. A host with the settings registry
-# (tests.slot_ttl_hours, tests.slots_max_gb) uses those instead.
-#SLOT_IDLE_HOURS=24
+# (tests.slot_ttl_hours, tests.slots_max_gb) uses those instead; these two are for a host without it (VM 105), and the defaults
+# shown are the registry's own (rig-test-env sweeps with the same limits, so one answer on every host).
+#SLOT_IDLE_HOURS=2
 #SLOTS_MAX_GB=8
 # App host, proj-test: how many e2e suites (e2e-*) may run at once; the next waits for a seat. Default 2.
 #E2E_SEATS=2
