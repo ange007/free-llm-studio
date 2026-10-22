@@ -470,6 +470,8 @@
  "panel.taskedit.need_reason": "A rejection needs its reason.",
  "panel.taskedit.no_front": "The file has no front matter, so its fields cannot be changed here.",
  "panel.taskedit.not_ready": "The task is not ready for the queue: {reasons}",
+ "panel.taskedit.bad_id": "A task id is letters, digits and . _ - only, at most 151 characters.",
+ "panel.taskedit.id_taken": "The task {task} already exists ({places}).",
  "panel.taskready.evidence_missing": "The evidence names {path}, which is not in the project's tree: cite a file a room can open, or commit it first.",
  "panel.taskready.no_check": "The task names no check: put a test file or test name, a spec, or the exact test command in its acceptance.",
  "panel.taskready.scratch": "{path} is in a scratch directory a room cannot see: move what it shows into the project (docs/TASKS/evidence) and cite that.",

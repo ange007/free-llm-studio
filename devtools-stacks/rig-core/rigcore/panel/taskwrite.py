@@ -137,6 +137,14 @@ def add_task_write(data):
            os.path.exists(os.path.join(tasks_dir, "proposed", task_id + ".md"))):
         n += 1
         task_id = "%s-%d-%s" % (prefix, n, slug)
+    named = str((data or {}).get("id") or "").strip()           # a writer that follows its project's own naming (the rig's `rig-<area>-<date>-...`) says the id; never over an existing one
+    if named:
+        if not _taskedit.ID_RE.match(named):
+            return _taskedit._say("bad_id")
+        taken = [state for state, _rel in _taskedit.where(root, named)]
+        if taken:
+            return _taskedit._say("id_taken", task=named, places=", ".join(taken))
+        task_id = named
 
     target_dir = tasks_dir if queue else os.path.join(tasks_dir, "proposed")
     target_path = os.path.join(target_dir, task_id + ".md")

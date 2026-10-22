@@ -284,10 +284,13 @@ def _panel_get(path: str, timeout: int = 20) -> Any:
 def _panel_post(path: str, body: dict[str, Any], timeout: int = 30) -> Any:
     port = PANEL_CFG.get("port", 8099)
     payload = json.dumps(body)
+    # The body travels as a quoted here-document: bash expands nothing in it, so a `$` or a backtick in a task's text (markdown has both) is data, not a command
+    # run on the host. The marker is unique to this call, so no text can end the document early.
+    marker = "RIGOPS_JSON_" + hashlib.sha1(os.urandom(16)).hexdigest()
     script = (
         "T=$(" + _panel_token_script() + ")\n"
         f'curl -s --max-time {timeout - 2} -H "X-Panel-Token: $T" -H "Content-Type: application/json" '
-        f'-d {json.dumps(payload)} "http://127.0.0.1:{port}{path}"\n'
+        f'--data-binary @- "http://127.0.0.1:{port}{path}" <<\'{marker}\'\n{payload}\n{marker}\n'
     )
     r = run_remote(PANEL_CFG.get("host", "devtools"), script, interpreter="bash", timeout=timeout)
     if r["exit_code"] != 0 or not r["stdout"].strip():
@@ -1566,5 +1569,79 @@ def automerge_reset(project: str, who: str = "owner") -> dict[str, Any]:
     return redact(_panel_post("/api/dash/project", {"action": "automerge_reset", "project": project, "who": who or "owner"}))
 
 
+# --------------------------------------------------------------------------------------------
+# Tasks: the panel's one door of the queue. Nothing here knows a rule of what makes a task ready: the check is `rigcore.common.taskready`, run by the panel
+# against the project's own tree (`taskedit.read_form`, `taskwrite.add_task_write`); this returns its findings, each as a code and a sentence.
+# --------------------------------------------------------------------------------------------
+
+_PROJECT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@/-]{0,80}$")
+_TASK_ID = _taskfile.TASK_ID_RE
+_TASK_FIELDS = ("evidence", "estimate_h", "priority", "source", "files", "check", "check_expect", "steps", "assumptions")
+
+
+def _findings_view(rows: Any) -> list[dict[str, Any]]:
+    """The panel's findings (`code`, `detail`, `note`, `text` in both languages) as `{code, detail, note, message}` with the English sentence."""
+    out = []
+    for row in rows or []:
+        if isinstance(row, dict):
+            text = row.get("text") if isinstance(row.get("text"), dict) else {}
+            out.append({"code": row.get("code"), "detail": row.get("detail") or {}, "note": bool(row.get("note")), "message": text.get("en") or row.get("code")})
+    return out
+
+
+def _task_answer(data: Any) -> dict[str, Any]:
+    """What a task tool returns: the panel's answer reduced to `ok`, `ready` (no refusal among the findings), the findings, and where the file is or went."""
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "the panel answered something that is not an object"}
+    if data.get("_error"):
+        return redact(data)
+    findings = _findings_view(data.get("findings") if "findings" in data else data.get("ready"))
+    out: dict[str, Any] = {"ok": bool(data.get("ok")), "ready": not [f for f in findings if not f["note"]], "findings": findings}
+    for key in ("id", "path", "state", "queue", "dry_run", "error", "code"):
+        if data.get(key) not in (None, ""):
+            out[key] = data[key]
+    return redact(out)
+
+
+@mcp.tool()
+def task_check(project: str, task: str) -> dict[str, Any]:
+    """Whether a room could carry out an existing task (proposed or queued) on its own: the panel's readiness check, run on the task's file in the project's
+    tree (`GET /api/dash/task-edit`). `ready` is false when any finding is not a `note`; each finding is a `code`, its named `detail` and the sentence
+    (`message`) that says what to change. A note (the size) never refuses. To check a task you have not filed yet, use `task_propose(..., dry_run=True)`."""
+    if not _PROJECT_NAME.match(project or "") or not _TASK_ID.match(task or ""):
+        return {"ok": False, "error": "project is a name such as components/pie-js; task is a task id"}
+    data = _panel_get(f"/api/dash/task-edit?project={project}&task={task}")
+    answer = _task_answer(data)
+    if isinstance(data, dict) and data.get("ok"):
+        answer["state"], answer["path"] = data.get("state"), data.get("path")
+    return answer
+
+
+@mcp.tool()
+def task_propose(project: str, fields: dict[str, Any], dry_run: bool = False) -> dict[str, Any]:
+    """File a task in a project's `docs/TASKS/proposed/`, through the panel's one door: the panel runs the readiness check on the file as it would be written and
+    refuses it with every reason (a code and a sentence each) or commits it in the project's tree as the owner's commit path does. Never write a task file by hand.
+    `fields`: `title` and `acceptance` (required), `goal` (the body under the title), `severity` (critical, major, moderate, minor), `evidence` (a list of strings),
+    `estimate_h`, `priority`, `source`, `files`, `check`, `depends_on` (a list or a comma-separated text), `parent`, and `id` when the project names its tasks
+    by its own pattern (the skill says which; without it the id is made from the project's own numbering and the title). Read
+    `.claude/skills/rig-task-writing/SKILL.md` first. `dry_run=True` answers what a real call would, writes nothing."""
+    if not _PROJECT_NAME.match(project or ""):
+        return {"ok": False, "error": "project is a name such as components/pie-js"}
+    if not isinstance(fields, dict) or not str(fields.get("title") or "").strip() or not str(fields.get("acceptance") or "").strip():
+        return {"ok": False, "error": "fields needs a title and an acceptance"}
+    depends = fields.get("depends_on")
+    extra = {key: fields[key] for key in _TASK_FIELDS if key in fields}
+    extra.setdefault("source", "agent")
+    extra["generated_by"] = "agent"                  # an agent's task is never the owner's own: the triage never rejects an owner's task without asking
+    body = {"project": project, "id": str(fields.get("id") or ""), "title": fields["title"], "goal": fields.get("goal") or "", "acceptance": fields["acceptance"],
+            "severity": fields.get("severity") or "moderate", "parent": fields.get("parent") or "",
+            "depends_on": ", ".join(str(item) for item in depends) if isinstance(depends, (list, tuple)) else (depends or ""),
+            "strict": True, "dry_run": bool(dry_run), "fields": extra}
+    return _task_answer(_panel_post("/api/dash/add-task", body, timeout=60))
+
+
 if __name__ == "__main__":
+    if "--check" in sys.argv[1:]:                       # `rig-ops --check`: the file loaded (hosts.toml, rig.conf, the rig's task and mask modules) - what a launcher asks before it serves
+        print("rig-ops ok: %d hosts, %d log sources" % (len(HOSTS), len(LOGS_CFG)))
+        sys.exit(0)
     mcp.run()

@@ -86,3 +86,18 @@ def test_the_add_task_door_refuses_a_weak_task_when_strict_and_only_notes_it_oth
     assert "estimate_h: 2" in text and "evidence:" in text and "docs/TASKS/proposed/%s.md" % WEAK in text and controls._commits(root) == before + 1
     status, body = controls._post(base_url, "/api/dash/add-task", weak, token)
     assert status == 200 and body["ok"] and _codes(body["findings"]) == ["evidence_missing", "no_check", "needs_split"], "the owner's own form files a draft and is told"
+
+
+def test_a_writer_that_follows_its_projects_naming_says_the_id_and_never_over_an_existing_one(review_server_live):
+    base_url, token, rs, tmp_path = review_server_live
+    root = _world(rs, tmp_path)
+    good = {"project": "demo", "id": "rig-demo-2026-10-23-a-named-one", "title": "A named one", "goal": "Do it.", "acceptance": "tests/test_n.py::test_n passes", "severity": "minor",
+            "strict": True, "fields": {"evidence": ["docs/TASKS/proposed/%s.md" % WEAK]}}
+    status, body = controls._post(base_url, "/api/dash/add-task", good, token)
+    assert (status, body["ok"], body["id"]) == (200, True, "rig-demo-2026-10-23-a-named-one") and (root / body["path"]).is_file(), body
+    status, body = controls._post(base_url, "/api/dash/add-task", good, token)
+    assert (status, body["code"]) == (409, "id_taken"), "the same id is never written twice"
+    status, body = controls._post(base_url, "/api/dash/add-task", dict(good, id="not an id!"), token)
+    assert (status, body["code"]) == (400, "bad_id")
+    status, body = controls._post(base_url, "/api/dash/add-task", dict(good, id=WEAK), token)
+    assert (status, body["code"]) == (409, "id_taken"), "an id that is in another place counts too"

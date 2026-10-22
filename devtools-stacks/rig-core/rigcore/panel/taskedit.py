@@ -32,7 +32,7 @@ ID_RE = _taskfile.TASK_ID_RE                                 # the one id rule (
 H1 = re.compile(r"^# (.*)$", re.M)
 MAX_TITLE, MAX_GOAL, MAX_NOTE = 200, 60000, 1000
 AUTHOR = ("owner", "owner@panel")
-STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400, "not_ready": 422}
+STATUS = {"no_task": 404, "duplicate": 409, "commit": 409, "target_exists": 409, "unchanged": 400, "not_ready": 422, "id_taken": 409}
 
 
 def _say(code, **named):

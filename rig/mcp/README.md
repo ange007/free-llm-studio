@@ -21,24 +21,52 @@ and resolves an isolated environment for it on first run.
   "mcpServers": {
     "rig-ops": {
       "command": "wsl",
-      "args": ["-e", "bash", "-lc", "~/.local/bin/uv run --script ~/Domains/free-llm/rig/mcp/rig_ops.py"]
+      "args": ["-e", "bash", "-c", "exec bash \"$HOME/Domains/free-llm/rig/mcp/run-rig-ops.sh\""]
     }
   }
 }
 ```
 
-Claude Code on Windows reads this and spawns the server with stdio transport. `wsl -e bash -lc
-"..."` is the form that works: `-e` runs the command directly (no interactive shell startup
-noise on stdout to confuse the stdio handshake); `bash -lc` still loads the login profile so
-`~/.local/bin/uv` and `~` resolve. Requires `uv` at `~/.local/bin/uv` inside the WSL distribution
+Claude Code on Windows reads this and spawns the server with stdio transport. `wsl -e bash -c` runs
+the launcher `rig/mcp/run-rig-ops.sh` directly and reads no login profile, so no profile line can write
+to stdout and corrupt the handshake. The launcher puts `~/.local/bin` on PATH, checks that `uv` and the
+files the server loads are there and not empty, loads the server once with `--check` (the cached
+environment first, `--offline`; only a cache that cannot answer goes online), then `exec`s
+`uv run --script rig_ops.py`. Every refusal to start is one line on stderr and in
+`~/.cache/rig-ops-launch.log`. Requires `uv` at `~/.local/bin/uv` inside the WSL distribution
 (Ubuntu 24.04) and Python 3.10+ there — `uv run --script` provisions everything else itself.
 
-To point Claude Code (or `npx @modelcontextprotocol/inspector --cli`, or the `mcp` Python SDK's own
-`stdio_client`) at it directly for a handshake check, the underlying command is just:
+The same by hand, for a handshake check (or `npx @modelcontextprotocol/inspector --cli`, or the `mcp`
+Python SDK's own `stdio_client`):
 
 ```
-wsl -e bash -lc "~/.local/bin/uv run --script ~/Domains/free-llm/rig/mcp/rig_ops.py"
+wsl -e bash -c 'exec bash "$HOME/Domains/free-llm/rig/mcp/run-rig-ops.sh"'
+wsl -e bash -c 'cd ~/Domains/free-llm && ~/.local/bin/uv run --script rig/mcp/rig_ops.py --check'    # prints "rig-ops ok: ..." and exits
 ```
+
+### When the server shows `CONNECTION_CLOSED`
+
+"Connection closed" only says the process ended before the handshake; the reason is its stderr, and Claude
+Code's own MCP log for it was not written after 2026-10-18. What is known (measured 2026-10-23, from the files
+and the logs, not by running the server):
+
+- The launch never uses the Windows `python`: the command is `wsl` and then `uv` inside WSL, so the Windows
+  "Python was not found" alias (which does bite the operator's Git Bash `python` calls) is not this cause.
+- The one failure the logs hold (2026-10-17) was `ModuleNotFoundError: No module named 'rigcore'` at
+  `rig_ops.py`'s load of `taskfile.py`: fixed by the `sys.path` line in `rig_ops.py` (commit e6f55895c, 10-20).
+- At 2026-10-22/23 the checkout `~/Domains/free-llm` matched git byte for byte for every file the server loads
+  (`rig_ops.py`, `hosts.toml`, `secretmask.py`, the `rigcore.common` modules), and the same file loads under the test
+  suite (`tests/test_mcp_task_hold_2026_10_18.py` executes `rig_ops.py` with the MCP library stubbed), so the code
+  at that commit is not what closes it. What is left is the launch itself: `uv` not on PATH or unable to resolve
+  the script's dependencies (an unreachable package index; `uv` touched its cache last on 10-18), the WSL VM not
+  up inside the 30 s the client waits, or a file under the checkout empty for a moment (a branch switch, a sync that
+  cut a file: the `rig_ops.py` load of a module by path fails the same way `rigcore` did).
+
+The fix is the launcher above: it tells which of these it is, in one line, in `~/.cache/rig-ops-launch.log` and in the
+server's stderr, and it no longer lets the network decide whether a cached environment starts. To see the reason now,
+without the new launcher: `wsl -e bash -c 'cd ~/Domains/free-llm && ~/.local/bin/uv run --script rig/mcp/rig_ops.py --check < /dev/null'`
+and read the last lines (an older `rig_ops.py` ignores `--check` and serves; with stdin closed it ends at once and prints
+its import error, if it has one). To reconnect after a fix: `/mcp` in Claude Code, `rig-ops`, reconnect.
 
 which should answer `initialize` and `tools/list` like any other MCP stdio server.
 
@@ -134,6 +162,18 @@ Measured access routes (from WSL, unless noted):
   `sed -i`, `mv` or `kill` unless `confirm=True`. A read-only script runs immediately.
 - `proposal_edit(id, new_text, message)`, `proposal_decide(id, decision, outcome, superseded_by=None,
   confirm=False)` — write to task proposals (see below).
+- `task_check(project, task)` — what the queue's readiness check says of an existing task (`GET /api/dash/task-edit`, its `ready` field):
+  `ready` and a list of findings, each a `code`, its named `detail`, `note` (a warning that never refuses) and the English sentence
+  `message`. The check is `rigcore.common.taskready`, run by the panel on the project's own tree; this tool has no rule of its own.
+- `task_propose(project, fields, dry_run=False)` — file a task in a project's `docs/TASKS/proposed/` through the panel's one door
+  (`POST /api/dash/add-task` with `strict: true`): the panel checks the file as it would be written and refuses it with every finding
+  (HTTP 422, `ok: false`), or commits it in the project's canonical tree as the owner's commit path does (`generated_by: agent`).
+  `fields`: `title` and `acceptance` (required), `goal`, `severity`, `evidence` (a list), `estimate_h`, `priority`, `source`, `files`,
+  `check`, `depends_on`, `parent`, `id`. `dry_run=True` writes nothing. How to write the fields:
+  `.claude/skills/rig-task-writing/SKILL.md`. No agent writes a task file by hand; the same request without the tool is
+  `curl -H "X-Panel-Token: ..." -d '{"project": "...", "title": "...", "acceptance": "...", "strict": true, "fields": {...}}' .../api/dash/add-task`
+  on the panel's host. A task the owner moves from the Proposals page to the queue goes through the same check; the owner's explicit
+  "queue anyway" (`anyway: true` on `/api/dash/task-edit`) is the only way past and is written in the commit.
 
 ### Proposals
 

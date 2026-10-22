@@ -156,7 +156,8 @@ unchanged while a name lives in `rigcore` but is still reached the old way:**
   `stash push -m "<why, date>"` rather than a discard.
 
 ## Task files (`docs/TASKS/proposed/<id>.md`)
-File one the same turn you find something worth fixing, before or alongside the fix.
+File one the same turn you find something worth fixing, before or alongside the fix. The fields, the body and the id are in
+`.claude/skills/rig-task-writing/SKILL.md`; submit with `rig-ops task_propose` (the readiness check at the door of the queue), do not write the file by hand.
 - The id is `rig-<area>-<YYYY-MM-DD>-<the-problem-as-a-sentence>`; areas are host, bridge, panel,
   canvas, model, core, repo, apphost.
 - Frontmatter:

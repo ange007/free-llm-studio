@@ -44,7 +44,10 @@ A proposal is a claim from the day it was written. Many are already fixed, or we
 3. **Search for duplicates in `proposed/`.** One problem often has two or three drafts from different
    passes.
 4. **Check its `acceptance`.** It must be one checkable sentence. If it is vague, rewrite it before
-   promoting it.
+   promoting it. `rig-ops task_check(project, id)` runs the queue's own readiness check on it and says in sentences what a
+   room could not do with it (promoting a task that fails it is refused on the Proposals page too); how to rewrite a task
+   so that it passes is `.claude/skills/rig-task-writing/SKILL.md`, and a new task is filed with `rig-ops task_propose`, never by
+   writing the file.
 
 ## Deciding
 

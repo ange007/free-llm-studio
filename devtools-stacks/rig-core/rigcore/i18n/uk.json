@@ -473,6 +473,8 @@
  "panel.taskedit.unchanged": "Нічого не змінилося.",
  "panel.taskedit.commit": "Зміну не закомічено: {why}",
  "panel.taskedit.not_ready": "Задача не готова до черги: {reasons}",
+ "panel.taskedit.bad_id": "Ідентифікатор задачі - лише літери, цифри та . _ - , не довший за 151 символ.",
+ "panel.taskedit.id_taken": "Задача {task} уже є ({places}).",
  "panel.taskready.evidence_missing": "Доказ називає {path}, якого немає в дереві проєкту: вкажи файл, який кімната може відкрити, або спершу закоміть його.",
  "panel.taskready.no_check": "Задача не називає перевірки: впиши в приймання тестовий файл чи ім'я тесту, spec або точну команду тестів.",
  "panel.taskready.scratch": "{path} лежить у чорновій теці, якої кімната не бачить: перенеси те, що там показано, у проєкт (docs/TASKS/evidence) і вкажи це.",

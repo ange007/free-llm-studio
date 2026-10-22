@@ -5,8 +5,8 @@
       "args": [
         "-e",
         "bash",
-        "-lc",
-        "~/.local/bin/uv run --script ~/Domains/free-llm/rig/mcp/rig_ops.py"
+        "-c",
+        "exec bash \"$HOME/Domains/free-llm/rig/mcp/run-rig-ops.sh\""
       ]
     }
   }

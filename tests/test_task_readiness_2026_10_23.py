@@ -177,3 +177,72 @@ def test_a_task_estimated_at_24_hours_is_ready_but_for_the_scout_to_split_it_fir
 def test_a_task_with_real_evidence_and_a_vague_acceptance_is_refused_for_its_check_and_noted_for_its_size(tmp_path):
     files = ["packages/core/src/types.ts", "packs/frames/print.pack.json", "packages/core/src/objects/svg.ts"]
     assert _real(tmp_path, "pie-js-pdf-export", files) == [("no_check", "", ""), ("needs_split", "", "10")]
+
+
+def test_a_camel_case_test_file_names_a_check_and_an_ordinary_word_does_not(tmp_path):
+    for acceptance in ("tests/Feature/PushTokenTest.php stays green", "PushTokenTests.php::testIt passes", "src/app.spec.ts goes green"):
+        assert _codes(tmp_path, [], acceptance=acceptance) == [], acceptance
+    for acceptance in ("it is the latest.txt contest", "the attest.md is read"):
+        assert _codes(tmp_path, [], acceptance=acceptance) == [("no_check", "")], acceptance
+
+
+# ---------------------------------------------------------------------------------------------------------------- the skill, the MCP and the pointer
+
+SKILL = os.path.join(conftest.REPO_ROOT, ".claude", "skills", "rig-task-writing", "SKILL.md")
+ROOM_SKILL = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "openhands", "skills", "task-writing", "SKILL.md")
+RIG_OPS = os.path.join(conftest.REPO_ROOT, "rig", "mcp", "rig_ops.py")
+
+
+def _text(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _block(name):
+    found = re.search(r"```%s\n(.*?)\n```" % name, _text(SKILL), re.S)
+    assert found, name
+    return found.group(1) + "\n"
+
+
+def test_the_skills_good_example_passes_the_check_and_its_bad_one_does_not(tmp_path):
+    good = _block("good-task")
+    for path in ready.named_paths(taskfile.parse(good)[0]["evidence"]):
+        _put(tmp_path, path.split(":")[0])
+    assert ready.check_ready_text(str(tmp_path), good, split_above_h=6) == [], "the example a writer copies must pass the check it is taught for"
+    bad = [item["code"] for item in ready.check_ready_text(str(tmp_path), _block("bad-task"), split_above_h=6)]
+    assert sorted(bad) == sorted(["no_check", "outside_project", "needs_split"]), bad
+
+
+def test_the_skill_the_room_pointer_and_the_mcp_restate_no_rule_the_check_owns():
+    owned = [ready.SCRATCH, ready.SETTING, "split_above_h"] + list(ready.CHECK_COMMANDS) + list(ready.RULES)
+    for path in (SKILL, ROOM_SKILL, RIG_OPS):
+        text = _text(path).lower()
+        for word in owned:
+            assert word.lower() not in text, "%s restates %r: the check owns it, point at its messages" % (os.path.basename(os.path.dirname(path)) + "/" + os.path.basename(path), word)
+        if path != RIG_OPS:                                  # the server has `since="6h"` log windows of its own; the teaching texts have no number of hours of the limit
+            assert not re.search(r"\b%d ?(h|hours)\b" % settings.BY_KEY[ready.SETTING].default, text), "the limit is the setting's, not the skill's"
+
+
+def test_the_skill_names_the_severities_the_dispatcher_sorts_by_and_the_door_that_writes():
+    text = _text(SKILL)
+    for word in taskfile.SEVERITIES:
+        assert "`%s`" % word in text, word
+    assert "task_propose" in text and "task_check" in text and "by hand" in text
+    assert "rig-task-writing" in _text(os.path.join(conftest.REPO_ROOT, ".claude", "skills", "rig-proposals", "SKILL.md"))
+    assert "rig-task-writing" in _text(os.path.join(conftest.REPO_ROOT, ".claude", "skills", "rig-change", "SKILL.md"))
+    pointer = _text(ROOM_SKILL)
+    assert ".claude/skills/rig-task-writing/SKILL.md" in pointer and len(pointer.splitlines()) < 25, "a pointer, not a second copy"
+    assert "taskready" in _text(os.path.join(conftest.REPO_ROOT, "docs", "OPERATOR.md")) and "task_propose" in _text(os.path.join(conftest.REPO_ROOT, "docs", "OPERATOR.md"))
+
+
+def test_the_launcher_is_what_mcp_json_starts_and_it_is_valid_shell():
+    config = json.loads(_text(os.path.join(conftest.REPO_ROOT, ".mcp.json")))
+    args = config["mcpServers"]["rig-ops"]["args"]
+    assert config["mcpServers"]["rig-ops"]["command"] == "wsl" and "rig/mcp/run-rig-ops.sh" in args[-1] and "-lc" not in args, args
+    launcher = os.path.join(conftest.REPO_ROOT, "rig", "mcp", "run-rig-ops.sh")
+    import subprocess
+    done = subprocess.run(["bash", "-n", launcher], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    text = _text(launcher)
+    assert "--check" in text and "--offline" in text and "rig-ops-launch.log" in text and "exec uv run" in text
+    assert "--check" in _text(RIG_OPS) and "sys.exit(0)" in _text(RIG_OPS)

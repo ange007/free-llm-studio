@@ -48,7 +48,7 @@ _EXT = re.compile(r"\.([A-Za-z][A-Za-z0-9]{0,7})$")
 _SCRATCH = re.compile(r"(^|[/\\])" + re.escape(SCRATCH) + r"([/\\]|$)")
 _CHECK_COMMAND = re.compile(r"(?i)(?<![\w-])(?:" + "|".join(re.escape(word) for word in CHECK_COMMANDS) + r"|npm\s+(?:run\s+)?test\S*|npx\s+(?:vitest|jest|playwright)|"
                             r"go\s+test|cargo\s+test|composer\s+(?:run\s+)?test|make\s+test)(?![\w-])")
-_CHECK_FILE = re.compile(r"(?i)(?<![\w-])(?:[\w.@-]+/)*(?:test_[\w.-]+\.\w+|[\w.-]+_test\.\w+|[\w.-]+\.(?:test|spec)\.\w+)(?![\w-])")
+_CHECK_FILE = re.compile(r"(?i)(?<![\w-])(?:[\w.@-]+/)*(?:test_[\w.-]+\.\w+|[\w.-]+_test\.\w+|[\w.-]+\.(?:test|spec)\.\w+|(?-i:[A-Z]\w*Tests?\.\w+))(?![\w-])")
 _CHECK_NAME = re.compile(r"(?<![\w-])test_[a-z0-9_]{3,}")
 
 

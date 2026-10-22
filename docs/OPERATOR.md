@@ -1633,6 +1633,18 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: drafts go in `docs/TASKS/proposed/` (nothing dispatches from there; a person promotes them).
   A `.megaignore` conflict freezes a whole sync pair, so keep run-artefact patterns in every `.megaignore`.
 
+### A task enters the queue only through the readiness check (2026-10-23)
+- Rule: `rigcore.common.taskready.check_ready` is the ONE door of the queue; every writer of a task and every road into the queue asks it and keeps no rule
+  of its own. Agents file tasks with the rig-ops MCP `task_propose` (dry run first, `task_check` later), never by writing `docs/TASKS/**` and
+  committing; how to write one is `.claude/skills/rig-task-writing/SKILL.md` (rooms are pointed at it by `devtools-stacks/openhands/skills/task-writing`).
+- Why: tasks are written by strong reviewers and carried out by free models that see one project's tree. 2026-10-22: 40 pie-js tasks from an
+  independent review were queued with estimates of 16-24 h and evidence kept outside the project; nothing checked it until a room gave up.
+- Apply: the check refuses a move to the queue (`taskedit.apply`, `add_task_write` when queued or `strict`) with every reason in the panel's language
+  (`panel.taskready.<code>`, en and uk); the Proposals page shows the "not ready" mark and the reasons; `improvefile` reports what is open in its
+  commit; the owner's explicit `anyway` is the only way past and the commit says what was open. An estimate above the setting `tasks.split_above_h`
+  is a note, not a refusal: `split.size_marker` reads the same rule, so the dispatcher scouts and splits first. A new rule goes into `taskready` and
+  its tests; a skill, a brief or the MCP that restates a rule fails `tests/test_task_readiness_2026_10_23.py`.
+
 ### The overseer's drafts are commits on a branch, not files in the checkout
 - Rule (2026-10-19): `rig-overseer` writes nothing into the owner's checkout. A draft (and the recurrence line on a task that already
   exists) is ONE commit on the branch `overseer-drafts` of the rig repo, made with git plumbing (a private index, `commit-tree`,
