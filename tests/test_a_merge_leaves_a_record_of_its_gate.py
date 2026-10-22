@@ -111,6 +111,7 @@ def _branch_and_merge(root, branch, when, merge=True):
 
 
 def _crosscheck(tmp_path, monkeypatch, root, ledger_lines):
+    conftest._purge_rigcore()                       # the checkout's own rigcore: a script a test loaded earlier may have put the INSTALLED (older) release first on the path
     loader = importlib.machinery.SourceFileLoader("merge_crosscheck_under_test",
                                                   os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "merge-crosscheck"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
