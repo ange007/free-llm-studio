@@ -70,6 +70,18 @@ Where things are:
   overrides set through the panel are allowed; they are recorded with who, when and why and applied on top of the
   automatic result. Agents and tools never write one. Never hand-edit the live `providers.yaml` to repair the planner.
 
+### One owner per decision; a change first finds every rule that decides the same thing (2026-10-22)
+- Rule: every decision (which lane, WHEN the next attempt happens, which room holds a task, is it merged, is it green for
+  this head, is it done, is it paid, what is a secret, which branch is the base, what is "a day") has ONE owner module.
+  A change that adds or replaces a mechanism starts by grepping for every other rule deciding the same question, lists
+  them, and folds each into the owner or states why it stays. Reviews check that list.
+- Why: owner, 2026-10-22, when the dispatcher's 24 h same-task cool-off outlived the ladder: «Знов різні місця
+  імплементації правил». An audit then found 19 decisions with no single owner
+  (`docs/research/2026-10-22-decisions-without-one-owner-audit.md`) and 168 timing rules, 62 superseded or duplicate
+  (`docs/research/2026-10-22-every-rule-that-decides-when-work-happens.md`).
+- Apply: every agent brief that touches a decision has that first step; human-language words are never logic (codes in
+  one place, words only in i18n).
+
 ### Tests only on CT 109 / VM 105 slots, never locally
 - Rule: never run pytest, node, vitest, Playwright, builds or any script (even sandboxed) on the local machine,
   WSL or Windows. Run them on the hosts.
