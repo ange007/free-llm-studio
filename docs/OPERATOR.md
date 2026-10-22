@@ -780,6 +780,30 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   against the 13/39-112 above by the same spend read. The knobs are constants at the top of `review/packet.py` and `review/brief.py` (`TOOL_BUDGET`).
   Deploy = rigcore install only (review modules).
 
+### What a reviewer notices that does not block becomes ONE improvement task per merged task (`rigcore.review.improvements`, `rigcore.panel.improvefile`, 2026-10-22)
+- Rule: a reviewer returns two lists. `findings` (blocker/major, anchored, at most five) gate the merge exactly as before. `improvements` (kind: refactor, tests,
+  style, readability, other; `where` path:line of a changed file; `what` -> the exact change; at most 8) never block and never reach the author as findings; the
+  brief says they cost no tool call ("never spend a tool call looking for one"). The tool is `submit_review_v3` (a client tool is registered globally by
+  name: a changed schema is a new name; v2 and v1 are still read). The static reviewer's JSON has the same `improvements` key. `landing.land_review_round`
+  keeps them on the task's record (`review_improvements`, by `finding_hash`: a later round replaces an item, never repeats it; 20 at most) after dropping
+  what is not about a changed file at a line, what the arbiter dismissed for the task (`review_dismissed`) and what a blocking finding of the round already says;
+  `review_dropped` still counts them as `dropped_minor` and the round's `filter` adds `improvements_kept` / `improvements_dropped`.
+  Once a room of the task has MERGED, `panel.improvefile` (a sweep every 120 s in review-server, thread `improvements`) writes
+  `docs/TASKS/proposed/<task>-improvements.md` ("Improvements after <task>", `parent:`, `source: review`, `severity: minor`, `generated_by: review-improvements`,
+  one numbered line per item) through `split.commit_files` (commit by `rig-review`). It drops what an improvement task of the project already lists - proposed,
+  queued or rejected (a rejection is a dismissal) - updates its own file in place when the task lands more, and adds nothing once the owner has queued, done or
+  rejected it. It is a proposal: the dispatcher reads only the queue, so nothing is dispatched until the owner moves it there on the Proposals page.
+- Why not at each round: a task that is abandoned, split or re-planned leaves no improvement task behind. Why `proposed/` and not a setting: nothing is spent
+  on an improvement nobody asked for; a project setting that lets the dispatcher take them when its queue is empty is a follow-up
+  (`docs/TASKS/proposed/rig-review-2026-10-22-improvement-tasks-may-fill-an-empty-queue.md`).
+- Apply: the review packet also carries the project's own validate and lint result on this head (`packet.checks_section`: what the gate already measured with
+  the checkers the project declares - eslint, tsc, phpstan, phpcs, ruff - none invented; a result of another head reads "NOT measured on this head").
+  Look at `/proposed` for the new rows; `improvements_filed` on a room's record says what was done (`filed`, `updated`, `nothing_new`, `exists`). Measured
+  over the 14 days before: 229 landed rounds, 35 merged tasks, `dropped_minor` 0 (the old tool could not say it), 7 dropped as style-only, 2 merged tasks
+  with any - so the count is the new reviewers' to show; read `review_dropped.improvements_kept` after a week.
+  Deploy = rigcore install (review, panel, gate, findings, common) + restart of review-server (`rig/rig-ship`); the bridge picks the new tool name up with its
+  next reviewer (a reviewer created before the install keeps `submit_review_v2`: its verdict is read all the same).
+
 ### Baked-image stacks need a rebuild
 - Rule: a stack whose code is `COPY`'d into its image (serverkit-mcp, conversation-mcp, websearch-mcp, snippet-mcp)
   is not updated by copying the file and `docker compose restart`. Rebuild with `docker compose up -d --build`
