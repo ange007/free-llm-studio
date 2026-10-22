@@ -2052,3 +2052,25 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   that is not the registry's. Ship `rigconf.py` with `slotenv.py` (slotenv imports `rigconf.first_set`; on 105 and 109 they sit together in /usr/local/lib). The core's `lib/env.py` still lets an empty
   value win: a change in the core repository (`docs/TASKS/proposed/rig-settings-2026-10-22-the-knobs-f13-left-and-the-core-empty-value-rule.md`). A test run's memory is two numbers: `RIG_TEST_MEMORY_MAX`
   (`rig-test-env`, one run, default 4G) inside `rig-test-cap`'s cgroup (all runs, 4608M high, 5G max).
+
+### Where things are: one name and one reader per place (`rigcore.common.config`, 2026-10-22, audit F11 steps 1-4)
+- Rule: a place that differs between rigs is read through `rigcore.common.config`, under one name with one default, and never spelled as a literal:
+  `goal_dir()` (**`RIG_GOAL_DIR`**: the goal records, `<cid>.goal.json` and the stores beside them), `projects_root()` (`PROJECTS_ROOT`),
+  `kit_dir()` / `kit_stacks(*parts)` (`KIT_DIR`: `<root>/<KIT_DIR>/devtools-stacks/...`), `litellm_mirror()` (`LITELLM_MIRROR`, else `kit_stacks("litellm")`: guard.json,
+  usage.json, quality-index.json, config.yaml), and the canvas's view of the tree: `CANVAS_PROJECT_ROOT` (`/workspace`), `WORKTREE_ROOT` and `BRIEF_TOOL` derived from it,
+  `canvas_project_path(project)`, `canvas_to_host(path, root)` (the canvas's spelling to this host's), `canvas_tree_path(path)` (a safe absolute tree path for a
+  script the canvas runs). `rig_setting_any(names, default)` is the reader of a setting that has old names: every name in the environment first, then every
+  name in `/etc/rig.conf`, in the order given.
+- The old goal-dir names (`RUN_SNAP_DIR`, `SNAP_DIR`, `AUTODISPATCH_GOAL_DIR`, `ROOM_AUDIT_GOALS`, `ROOM_FAILURES_GOALS`, `RIG_STALE_HOLDS_GOAL_DIR`) and the audit's
+  `ROOM_AUDIT_PROJECTS` are aliases for one release: accepted, not logged. **A live `/etc/rig.conf` that says `RUN_SNAP_DIR=...` keeps working**; rename the line to
+  `RIG_GOAL_DIR` when convenient (a rig.conf that holds both is read by the new name). `task-forge` had its own default, `data/goals`, a directory nothing else names
+  (the records are in `run-snapshots`): it reads the one place now.
+- Names: `rig-worktree-gc` called this host's projects root `CANON_ROOT`; that name is the application host's path in `config.CANON_ROOT`. Its own is `PROJECTS_ROOT`.
+- Apply: a new script on the devtools host asks `config` (`import rigcore.common.config as _config`); a host without rigcore (104, 105, serv1) reads rig.conf
+  through `rigconf` / `rigguests.conf` (the hypervisor has no `rigconf.py`: `rig-health-daily`). A new literal of `/workspace`, `/mnt/mega`, `/opt/data/cloud/mega`
+  or the run-snapshots path in rigcore fails `tests/test_one_place_per_path_2026_10_22.py` unless it is in its `ALLOWED` table with the reason. `sk-run` reads
+  `SK_CANON` / `SK_ROOT`, the names its sibling `sk-worktree` (which makes the trees) already reads.
+- Why: the goal directory had nine names (one per script that grew its own, the default of one of them a different directory), the canvas root was spelled 21 times
+  in rigcore and its translation to this host's path eight times (`workdir.replace("/workspace", PROJECTS_ROOT, 1)`), and `/mnt/mega/free-llm/devtools-stacks` was
+  hard-coded where `KIT_DIR` and `LITELLM_MIRROR` already said the same.
+- Left (filed): `docs/TASKS/proposed/rig-host-2026-10-22-canvas-and-projects-root-literals-kept-by-hosts-without-rigcore.md`.
