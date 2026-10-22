@@ -114,10 +114,21 @@ def _room_of_tree(path):
     return "" if first.startswith("_") else first
 
 
+def _recommended_of(cid):
+    """The id of the attempt `pick_recommended_attempt` names for `cid`'s task (`roomadmission.recommended_of_tasks`: the card the owner sees),
+    "" for a task with one attempt. Raises when the ranking cannot be read - the caller then parks no sibling."""
+    import rigcore.panel.roomadmission as _roomadmission      # roomadmission imports this module: reached at call time
+    held = _legacy_panel._rigcore_records.peek_goal(cid, _legacy_panel.SNAP_DIR) or {}
+    task = str(held.get("task") or "")
+    return str(_roomadmission.recommended_of_tasks({task}).get(task) or "") if task else ""
+
+
 def _operator_mark(cid, how, caller=None):
     """Record that the operator stopped or abandoned a room, in the goal records the bridge reads (`rigcore.records`), so that
-    nothing automatic wakes it or its older attempt again: `stop` marks `cid`; `abandon` marks the task's other rooms that are
-    not working and the reviewers of `cid`; `run` and `continue` (the operator's own resume) lift `cid`'s mark. Never raises: the
+    nothing automatic wakes it or its older attempt again: `stop` marks `cid`; `abandon` (the OWNER's own click only) marks the task's other
+    rooms that are not working and the reviewers of `cid`, never the room that holds the task (an open card, a step in flight, the
+    recommended attempt: `records.park_siblings`); `end` (a sweep, `requeue`: anything but the owner's abandon) marks the reviewers of `cid` only,
+    so ending one room never takes the place of another; `run` and `continue` (the operator's own resume) lift `cid`'s mark. Never raises: the
     action itself must not fail for a missing record."""
     if _legacy_panel._rigcore_records is None:
         return []
@@ -135,7 +146,14 @@ def _operator_mark(cid, how, caller=None):
             except Exception:                                      # noqa: BLE001 - unreadable: treated as working, left alone
                 return True
             return state in ("running", "waiting_for_confirmation")
-        return _legacy_panel._rigcore_records.park_siblings(cid, is_live=live, snap_dir=_legacy_panel.SNAP_DIR)
+        keep = None
+        if how == "abandon":
+            try:
+                recommended = _recommended_of(cid).replace("-", "")
+            except Exception:                                      # noqa: BLE001 - the holder is unknown: no sibling is parked
+                return _legacy_panel._rigcore_records.park_siblings(cid, is_live=live, snap_dir=_legacy_panel.SNAP_DIR, same_task=False)
+            keep = lambda other: bool(recommended) and str(other).replace("-", "") == recommended
+        return _legacy_panel._rigcore_records.park_siblings(cid, is_live=live, snap_dir=_legacy_panel.SNAP_DIR, same_task=how == "abandon", keeps=keep)
     except Exception:                                              # noqa: BLE001
         return []
 
@@ -151,15 +169,18 @@ def _live_status(cid):
         return ""
 
 
-def _release_stuck_room(cid, caller=None):
+def _release_stuck_room(cid, caller=None, park=False):
     """DELETE a room and revoke its key/profile - the same cleanup the plain 'delete' action already
     does, reused by 'requeue' and 'abandon' alike: rig-autodispatch's TROUBLED_STATES check reads the
     live `/api/dash/rooms` list, so a deleted room is simply gone from it on the scheduler's very next
     pass and the project is free, whether or not the branch survives the call.
 
-    The task's other rooms that are not working (an older, finished attempt with a fix round still queued) and the reviewers of
-    this room are marked `operator_stopped` first, while the record still names the task: a released room frees exactly what
-    those were waiting for (2026-10-13: 357e08fd was resumed within a minute of c574456b's release).
+    The reviewers of this room are marked `operator_stopped` first, while the record still names the task. With `park` - the OWNER's own
+    abandon click, nothing else (`abandon` passes `not _is_automatic(caller)`; `requeue` and every sweep leave it off) - so are the task's
+    other rooms that are not working (an older, finished attempt with a fix round still queued), except the one that holds the task: a
+    released room frees exactly what those were waiting for (2026-10-13: 357e08fd was resumed within a minute of c574456b's release).
+    A mark releases the room's place (`places.task_moved_on`), so a sweep that ended one stale room must not take another's
+    (2026-10-22: an approved older attempt waiting for its merge lost its place that way).
 
     rig-room-2026-10-19: a rig timer (`_is_automatic`) never removes a room the canvas says is running NOW, whatever list it chose the room
     from - a person's own click may (the room is stopped first, and the answer says so).
@@ -169,7 +190,7 @@ def _release_stuck_room(cid, caller=None):
         if kept:
             raise RuntimeError("kept: %s - nothing automatic removes it" % kept)
     stop_room_before_removal(cid, who="panel-abandon (a rig timer)" if _is_automatic(caller) else "panel-abandon")          # the room and its child rooms (reviewers, resolvers) stop BEFORE it goes; then the reviewers read as not working and are marked
-    parked = _operator_mark(cid, "abandon")
+    parked = _operator_mark(cid, "abandon" if park else "end")
     if parked:
         _legacy_panel.note_action("room release: siblings left alone", cid, ", ".join(parked), caller=caller)
     request = urllib.request.Request(_legacy_panel.CANVAS + "/api/conversations/%s" % cid, method="DELETE")

@@ -2764,7 +2764,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "error": str(error)[:200]})
             if action == "abandon":
                 try:
-                    gone, why = _release_stuck_room(cid, caller=caller)
+                    # only a person's own click parks the task's other attempts; a sweep (`room-superseded-close`) ends this room alone
+                    gone, why = _release_stuck_room(cid, caller=caller, park=not _is_automatic(caller))
                     if _rigcore_records is not None:               # nothing is queued or started for it any more (`records.mark_abandoned`)
                         _rigcore_records.mark_abandoned(cid, snap_dir=SNAP_DIR, review_dir=REVIEW_DIR)
                     _outofsteps_mark(cid, "abandoned - room removed, branch left as is")

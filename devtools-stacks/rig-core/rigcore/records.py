@@ -948,13 +948,27 @@ def clear_operator_stop(cid, snap_dir=None):
     return bool(done and done[0])
 
 
-def park_siblings(cid, is_live=None, snap_dir=None):
-    """The operator abandoned `cid`: the task's other rooms that are not working - an older, finished attempt on the same task, and
+def card_is_open(cid, snap_dir=None):
+    """True while the room's own card (`cards/<cid>.json`, `card.state`) is unanswered: a merge, a decision or an out-of-steps card the owner
+    has not resolved (`cards.card_resolved` sets any other state). THE reading of "this room still waits for a decision"."""
+    root = snap_dir if snap_dir is not None else _config.SNAP_DIR
+    store, status = _fs.read_status(os.path.join(root, "cards", "%s.json" % cid), {}, dict)
+    card = store.get("card") if status == "ok" else None
+    return isinstance(card, dict) and card.get("state") == "open"
+
+
+def park_siblings(cid, is_live=None, snap_dir=None, same_task=True, keeps=None):
+    """The OWNER abandoned `cid`: the task's other rooms that are not working - an older, finished attempt on the same task, and
     the reviewers of `cid` itself - are marked `operator_stopped`, so the queued fix round of the old room and the nudge of the
     old reviewer cannot restart them the moment `cid`'s place and lane are free (2026-10-13: 357e08fd, finished, was resumed
     that way within a minute of its sibling c574456b being abandoned). `is_live(other)` says that a room is working or waiting
-    for a person and is left alone (default: none is). Merged rooms and reviewers of other rooms are never touched. Returns the
-    short ids marked."""
+    for a person and is left alone (default: none is). Merged rooms and reviewers of other rooms are never touched.
+
+    A mark of this kind releases the room's place (`places.task_moved_on`) and nothing automatic wakes it, so the room that HOLDS the
+    task is never parked: one with a card still open (`card_is_open`), a rig step in flight (`places.step_in_flight`), or one `keeps(other)`
+    names (the panel hands over its recommended attempt). Only a person's own abandon parks the task's other attempts: a caller that is
+    not one (a sweep, `requeue`, a timer) passes `same_task=False` and ends its own room and that room's reviewers only (2026-10-22: a
+    sweep ending a stale paused room parked an older approved attempt that waited for its merge). Returns the short ids marked."""
     root = snap_dir if snap_dir is not None else _config.SNAP_DIR
     mine = _goal_peek(cid, root) or {}
     task = str(mine.get("task") or "")
@@ -963,8 +977,10 @@ def park_siblings(cid, is_live=None, snap_dir=None):
         if other == cid or row.get("merged") or row.get(_places.OPERATOR_STOP):
             continue
         reviews_mine = str(row.get("review_of") or "") == str(cid)
-        same_task = bool(task) and str(row.get("task") or "") == task and not row.get("review_of")
-        if not (reviews_mine or same_task):
+        sibling = same_task and bool(task) and str(row.get("task") or "") == task and not row.get("review_of")
+        if not (reviews_mine or sibling):
+            continue
+        if sibling and (_places.step_in_flight(row) or card_is_open(other, root) or (keeps is not None and keeps(other))):
             continue
         if is_live is not None and is_live(other):
             continue
@@ -1711,4 +1727,4 @@ def migrate_chat(old_id, new_id):
     _common.log("chat", old_id, "-> supergroup", new_id, "| привʼязок перенесено:", moved)
 
 
-__all__ = ['PAUSE_SWEEP', 'mark_pause', 'note_pause', 'pause_and_note', 'mark_pause_sweep', 'CARD_DIR', 'FIX_BLOCK_MARKS', 'LEFT_WORK_GRACE', 'LEFT_WORK_SECURED', 'LINEAGE_KEYS', 'PLAN_CANDIDATES', 'TAG_FIELDS', 'TAG_VALUE_MAX', 'WORKTREE_ROOT_WAS', '_SWEEP_DUE', '_TAGS_SEEN', '_TAGS_TRIED', '_WORKDIR_SEEN', '_bindings_of', '_set_stage', '_stage', '_stage_cid', '_tasks_of_last_tracker_uncached', 'binding', 'binding_key_for', 'binding_projects', 'binding_tier', 'binding_tools', 'bindings_matching', 'bump_goal', 'card_load', 'card_path', 'card_record_outcome', 'card_teardown_record', 'card_topic', 'card_update', 'checkbox_lines', 'clear_gone_tally', 'clear_operator_stop', 'clear_stage', 'conv_working_dir', 'decision_result', 'drop_binding', 'goal_ids', 'goal_lock', 'goal_path', 'goal_row_by_short', 'is_library_project', 'iter_goals', 'latest_attempt', 'looks_like_plan', 'map_notes_state', 'mark_abandoned', 'mark_operator_stop', 'migrate_chat', 'move_binding', 'open_attempt_of_each_task', 'open_plan_items', 'parent_working_dir', 'park_siblings', 'peek_goal', 'peek_retired', 'plan_names', 'plan_paths', 'plan_roots', 'project_leaf', 'project_on_host', 'project_policy', 'project_policy_all', 'published_facts', 'read_file', 'recall_goal', 'remember_goal', 'remember_map_notes', 'retire_gone_record', 'room_tree_id', 'row_projects', 'save_goal', 'save_trajectory', 'saved_plan_items', 'set_binding_projects', 'set_binding_tier', 'set_binding_tools', 'set_goal', 'strip_fix_blocks', 'sweep_gone_records', 'tag_fit', 'tags_mirror', 'tags_recall', 'task_key', 'task_list', 'task_objective', 'task_root', 'tasks_of_last_tracker', 'topic_candidates', 'topic_forget', 'tree_checkout', 'tree_leaf', 'update_goal', 'work_pending', 'worktree_here', 'worktree_on_host', 'written_docs']
+__all__ = ['PAUSE_SWEEP', 'mark_pause', 'note_pause', 'pause_and_note', 'mark_pause_sweep', 'CARD_DIR', 'FIX_BLOCK_MARKS', 'LEFT_WORK_GRACE', 'LEFT_WORK_SECURED', 'LINEAGE_KEYS', 'PLAN_CANDIDATES', 'TAG_FIELDS', 'TAG_VALUE_MAX', 'WORKTREE_ROOT_WAS', '_SWEEP_DUE', '_TAGS_SEEN', '_TAGS_TRIED', '_WORKDIR_SEEN', '_bindings_of', '_set_stage', '_stage', '_stage_cid', '_tasks_of_last_tracker_uncached', 'binding', 'binding_key_for', 'binding_projects', 'binding_tier', 'binding_tools', 'bindings_matching', 'bump_goal', 'card_is_open', 'card_load', 'card_path', 'card_record_outcome', 'card_teardown_record', 'card_topic', 'card_update', 'checkbox_lines', 'clear_gone_tally', 'clear_operator_stop', 'clear_stage', 'conv_working_dir', 'decision_result', 'drop_binding', 'goal_ids', 'goal_lock', 'goal_path', 'goal_row_by_short', 'is_library_project', 'iter_goals', 'latest_attempt', 'looks_like_plan', 'map_notes_state', 'mark_abandoned', 'mark_operator_stop', 'migrate_chat', 'move_binding', 'open_attempt_of_each_task', 'open_plan_items', 'parent_working_dir', 'park_siblings', 'peek_goal', 'peek_retired', 'plan_names', 'plan_paths', 'plan_roots', 'project_leaf', 'project_on_host', 'project_policy', 'project_policy_all', 'published_facts', 'read_file', 'recall_goal', 'remember_goal', 'remember_map_notes', 'retire_gone_record', 'room_tree_id', 'row_projects', 'save_goal', 'save_trajectory', 'saved_plan_items', 'set_binding_projects', 'set_binding_tier', 'set_binding_tools', 'set_goal', 'strip_fix_blocks', 'sweep_gone_records', 'tag_fit', 'tags_mirror', 'tags_recall', 'task_key', 'task_list', 'task_objective', 'task_root', 'tasks_of_last_tracker', 'topic_candidates', 'topic_forget', 'tree_checkout', 'tree_leaf', 'update_goal', 'work_pending', 'worktree_here', 'worktree_on_host', 'written_docs']
