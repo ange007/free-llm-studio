@@ -42,6 +42,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.secretmask as _secretmask
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
 from rigcore import findings as _findings
@@ -281,11 +282,7 @@ def git_secrets_in_staged(root):
     out = _canvas.oh_post("/bash/execute_bash_command",
                    {"command": "git -C %s diff --cached -U0" % root, "timeout": 120}) or {}
     text = str(out.get("stdout") or out.get("output") or "")
-    found = []
-    for shape in SECRET_SHAPES:
-        for hit in re.findall(shape, text):
-            found.append(str(hit)[:24])
-    return found
+    return _secretmask.find(text)
 
 
 def hygiene_task_names_file(cid, filename):
@@ -1610,14 +1607,7 @@ def git_diff(cid, path):
 PROJECT_CONTAINERS = ("libs", "components")
 # Not a project: per-conversation scratch space that the sandbox image ships.
 PROJECT_SKIP = {"project"}
-SECRET_SHAPES = (
-    r"sk-[A-Za-z0-9_-]{16,}",
-    r"sk_live_[A-Za-z0-9]{8,}",
-    r"pk_live_[A-Za-z0-9]{8,}",
-    r"AIza[A-Za-z0-9_-]{20,}",
-    r"ghp_[A-Za-z0-9]{20,}",
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-)
+SECRET_SHAPES = _secretmask.PATTERNS         # the commit gate's shapes ARE the masking shapes: one table, `rigcore.common.secretmask`
 HYGIENE_JUNK_DEFAULT = (
     "core.[0-9]*", "*.log", "*.tmp", "*.bak*", "*.backup", "*.swp", "*~", "*.orig", "*.rej",   # *.bak* misses .backup (s15)
     ".DS_Store", "Thumbs.db",

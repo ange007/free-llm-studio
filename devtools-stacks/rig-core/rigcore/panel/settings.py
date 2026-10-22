@@ -25,6 +25,7 @@ from rigcore import _legacy_panel
 import rigcore.common.clock as _clock
 import rigcore.common.filestore as _fs
 import rigcore.common.scrub as _scrub
+import rigcore.common.secretmask as _secretmask
 import rigcore.common.settings as _settings
 import rigcore.common.text as _text
 import rigcore.panel.stores as _stores
@@ -453,7 +454,7 @@ def messenger_apply(data, caller=None, secure=False, secure_url=""):
         return {"ok": False, "error": said["en"], "error_uk": said["uk"], "https": secure_url}, 400
     if token:
         # Shape only. Telegram is the authority on whether a token works, and the test button asks it.
-        if not re.match("^[0-9]{6,}:[A-Za-z0-9_-]{20,}$", token):
+        if not re.fullmatch(_secretmask.BOT_TOKEN, token):
             return {"ok": False, "error": "that does not look like a bot token (digits:secret)"}, 400
         changes["TG_BOT_TOKEN"] = token
         did.append("TG_BOT_TOKEN replaced (%d characters)" % len(token))

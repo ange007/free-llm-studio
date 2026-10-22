@@ -67,7 +67,7 @@ for name in $FILES; do
 done
 
 # A key must not reach the mirror even by accident: check what we just wrote, and say so loudly.
-if pct exec "$DEVTOOLS" -- grep -rlE 'sk-[a-zA-Z0-9]{20}|AIza[0-9A-Za-z_-]{33}|nvapi-[a-zA-Z0-9]{30}' \
+if pct exec "$DEVTOOLS" -- env LC_ALL=C.UTF-8 grep -rlP '(?<![A-Za-z0-9])sk-(?:[A-Za-z0-9]{1,12}-){0,3}[A-Za-z0-9_]{20,}[A-Za-z0-9_\-]*|(?<![A-Za-z0-9])[spr]k_live_[A-Za-z0-9]{8,}|(?<![A-Za-z0-9])nvapi-[A-Za-z0-9_\-]{20,}|(?<![A-Za-z0-9])gsk_[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])xai-[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])hf_[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}|(?<![A-Za-z0-9])glpat-[A-Za-z0-9_\-]{20,}|(?<![A-Za-z0-9])(?:csk-|pplx-|fw_|r8_)[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9\-]{10,}|(?<![A-Za-z0-9])AIza[A-Za-z0-9_\-]{20,}|(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])|(?<![A-Za-z0-9])[0-9]{6,}:[A-Za-z0-9_\-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]{32,})*(?:(?:\s|\\[nr])*-----END [A-Z ]*PRIVATE KEY-----)?' \
         "$DEST" >"$TMP/leak" 2>/dev/null; then
     if [ -s "$TMP/leak" ]; then
         pct exec "$GATEWAY" -- /usr/local/bin/rig-notify \

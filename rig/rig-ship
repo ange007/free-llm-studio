@@ -539,6 +539,12 @@ EXACT[ROOT_PREFIX + "rig-core/rigcore/common/filestore.py"] = Res("files", [
     Target("104", "/etc/litellm/filestore.py", "write"), Target("104", LITELLM_LIB_DIR + "/filestore.py", "write"),
     Target("105", "/usr/local/lib/filestore.py", "write"), Target("109", "/usr/local/lib/filestore.py", "write"),
     Target("serv1", "/usr/local/lib/filestore.py", "write")], ("rigcore",), "")   # serv1: rig-failed-units
+# The one table of key shapes (rigcore/common/secretmask.py, stdlib only), placed byte for byte beside every host script that masks by bare name:
+# rig-notify (serv1, 109, 104), rig-unit-failed (104), rig-failed-units (every host), app-vendor-guard (105). rigcore itself imports it as a module.
+EXACT[ROOT_PREFIX + "rig-core/rigcore/common/secretmask.py"] = Res("files", [
+    Target("104", "/etc/litellm/secretmask.py", "write"), Target("104", LITELLM_LIB_DIR + "/secretmask.py", "write"),
+    Target("105", "/usr/local/lib/secretmask.py", "write"), Target("109", "/usr/local/lib/secretmask.py", "write"),
+    Target("serv1", "/usr/local/lib/secretmask.py", "write")], ("rigcore",), "")
 EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
 EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")

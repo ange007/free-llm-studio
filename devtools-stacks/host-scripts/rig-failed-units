@@ -47,6 +47,10 @@ for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr
     if os.path.isfile(os.path.join(_lib, "filestore.py")) and _lib not in sys.path:
         sys.path.append(_lib)
 import filestore  # noqa: E402
+try:                                                 # the one table of what is key-shaped (rigcore/common/secretmask.py, a byte-equal copy beside filestore.py)
+    import secretmask
+except ImportError:                                  # a notifier that dies on a missing helper tells nobody: it degrades to the name rules below
+    secretmask = None
 
 STATE = os.environ.get("RIG_FAILED_UNITS_STATE", "/var/lib/rig-failed-units/state.json")
 NOTIFY_BIN = os.environ.get("RIG_NOTIFY_BIN", "/usr/local/bin/rig-notify")
@@ -62,15 +66,14 @@ SUCCESS = re.compile(r"Deactivated successfully|: Succeeded\.|^Finished ", re.M)
 SECRETS = [
     (re.compile(r"(api_key=)[^&\s\"']+"), r"\1<redacted>"),
     (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"), r"\1<redacted>"),
-    (re.compile(r"\bsk-[A-Za-z0-9_\-]{6,}"), "sk-<redacted>"),
     (re.compile(r"(?i)((?:key|token|secret|password)[\"']?\s*[:=]\s*[\"']?)[^\s\"',&]{8,}"), r"\1<redacted>"),
-]
+]                                                    # what a NAME says is secret; what a value's SHAPE says is `secretmask`'s
 
 
 def redact(text):
     for pattern, replacement in SECRETS:
         text = pattern.sub(replacement, text)
-    return text
+    return text if secretmask is None else secretmask.mask_shapes(text).replace(secretmask.MASK, "<redacted>")
 
 
 def run(argv, timeout=20):

@@ -261,7 +261,7 @@ leak=0
 
 # Two files carry the *patterns* that find keys rather than keys: the CI check and `llm-verify`. A scanner
 # that finds itself trains the reader to ignore it.
-found=$(grep -rlE 'sk-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{30,}|xoxb-|nvapi-[A-Za-z0-9_-]{20,}' "$OUT" 2>/dev/null \
+found=$(LC_ALL=C.UTF-8 grep -rlP -f "$SRC/rig/key-shapes.pcre" "$OUT" 2>/dev/null \
         | grep -v '\.github/workflows/checks.yml' | grep -v '/llm-verify$' | head -5)
 [ -n "$found" ] && { echo "$found" | sed 's/^/   KEY SHAPE: /'; leak=1; }
 

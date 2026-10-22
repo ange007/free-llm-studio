@@ -151,31 +151,17 @@ DEPLOY_PARITY_TREE_CFG: list[dict[str, Any]] = HOSTS_CFG.get("deploy_parity_tree
 # returned, whatever the source (panel JSON, journal text, file contents).
 # --------------------------------------------------------------------------------------------
 
-_SECRET_PATTERNS = [
-    re.compile(p)
-    for p in [
-        r"sk-or-v1-[A-Za-z0-9_-]{10,}",
-        r"sk-[A-Za-z0-9_-]{10,}",
-        r"AIza[A-Za-z0-9_-]{20,}",
-        r"nvapi-[A-Za-z0-9_-]{10,}",
-        r"gsk_[A-Za-z0-9_-]{10,}",
-        r"csk-[A-Za-z0-9_-]{10,}",
-        r"hf_[A-Za-z0-9_-]{10,}",
-        r"xai-[A-Za-z0-9_-]{10,}",
-        r"pplx-[A-Za-z0-9_-]{10,}",
-        r"\d+:AA[\w-]{30,}",  # Telegram bot token
-    ]
-]
+_secretmask_spec = importlib.util.spec_from_file_location(
+    "rigcore_secretmask", _RIGCORE_ROOT / "rigcore" / "common" / "secretmask.py")
+_secretmask = importlib.util.module_from_spec(_secretmask_spec)        # the rig's one table of key shapes (stdlib only, so no package init)
+_secretmask_spec.loader.exec_module(_secretmask)
 
 
 def redact(text: Any) -> Any:
-    """Mask key-shaped strings. Applied to every tool's output, recursively for dict/list values,
-    so a secret cannot leak through a nested field either."""
+    """Mask key-shaped strings (`rigcore.common.secretmask`, the rig's one table). Applied to every tool's output, recursively for
+    dict/list values, so a secret cannot leak through a nested field either."""
     if isinstance(text, str):
-        out = text
-        for pat in _SECRET_PATTERNS:
-            out = pat.sub(lambda m: m.group(0)[:4] + "…redacted…", out)
-        return out
+        return _secretmask.mask_text(text)
     if isinstance(text, dict):
         return {k: redact(v) for k, v in text.items()}
     if isinstance(text, list):

@@ -28,6 +28,15 @@ import subprocess
 import sys
 import time
 
+# secretmask.py (one repo file, rigcore/common/secretmask.py, byte for byte) sits beside this tool or in a shared library directory of the host.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib/free-llm", "/etc/litellm", "/usr/local/lib"):
+    if os.path.isfile(os.path.join(_lib, "secretmask.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+try:
+    import secretmask
+except ImportError:                                  # a notifier that dies on a missing helper tells nobody: it degrades to the name rules below
+    secretmask = None
+
 NOTIFY_BIN = "/usr/local/bin/rig-notify"
 COUNTS = "/var/lib/rig-unit-failed/counts.json"
 ENGINE_WATCH_DIR = "/var/log/litellm-engine-watch"
@@ -36,15 +45,14 @@ ACCESS_LINE = re.compile(r'^INFO:\s+\S+:\d+ - "')
 SECRETS = [
     (re.compile(r"(api_key=)[^&\s\"']+"), r"\1<redacted>"),
     (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"), r"\1<redacted>"),
-    (re.compile(r"\bsk-[A-Za-z0-9_\-]{6,}"), "sk-<redacted>"),
     (re.compile(r"(?i)((?:key|token|secret|password)[\"']?\s*[:=]\s*[\"']?)[^\s\"',&]{8,}"), r"\1<redacted>"),
-]
+]                                                    # what a NAME says is secret; what a value's SHAPE says is `secretmask`'s
 
 
 def redact(text):
     for pattern, replacement in SECRETS:
         text = pattern.sub(replacement, text)
-    return text
+    return text if secretmask is None else secretmask.mask_shapes(text).replace(secretmask.MASK, "<redacted>")
 
 
 def out(argv, timeout=15):

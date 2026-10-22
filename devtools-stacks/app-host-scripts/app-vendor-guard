@@ -52,6 +52,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.environ.get("APP_VENDOR_LIB", "/usr/local/lib"))
 import filestore as fs  # noqa: E402 - the one way a state file is written
 import rigconf  # noqa: E402 - /etc/rig.conf, the rig's one settings file (environment first)
+try:                                                 # the one table of what is key-shaped (rigcore/common/secretmask.py, a byte-equal copy beside filestore.py)
+    import secretmask
+except ImportError:                                  # an alert that dies on a missing helper is no alert: it degrades to the name rules
+    secretmask = None
 
 STACKS_DIR = os.environ.get("APP_VENDOR_STACKS", "/opt/stacks")
 STATE = os.environ.get("APP_VENDOR_STATE", "/var/lib/app-vendor-guard/state.json")
@@ -275,7 +279,6 @@ _SECRETS = (
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://<redacted>@"),
     (re.compile(r"(?i)((?:api[_-]?key|access[_-]?key|key|token|secret|passwd|password|pwd|authorization|dsn)[\"']?\s*[:=]\s*[\"']?)[^\s\"',&;]+"),
      r"\1<redacted>"),
-    (re.compile(r"\b(?:sk|ghp|gho|ghs|xox[abprs]|nvapi|gsk)[-_][A-Za-z0-9_\-]{6,}"), "<redacted>"),
     (re.compile(r"base64:[A-Za-z0-9+/=]{16,}"), "base64:<redacted>"),
     (re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}(?![A-Za-z0-9])"), "<redacted>"),
 )
@@ -290,6 +293,8 @@ def last_fatal_line(log, limit=300):
     line = next((l for l in reversed(lines) if _FATAL.search(l)), lines[-1])
     for pattern, replacement in _SECRETS:
         line = pattern.sub(replacement, line)
+    if secretmask is not None:
+        line = secretmask.mask_shapes(line).replace(secretmask.MASK, "<redacted>")      # a value's shape: the one table
     return line if len(line) <= limit else line[:limit - 1] + "…"
 
 

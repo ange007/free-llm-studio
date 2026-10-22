@@ -59,6 +59,7 @@ LAST_WORDS = 600
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.filestore as _fs  # noqa: E402
+import rigcore.common.secretmask as _secretmask  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
 sys.path.insert(0, "/usr/local/lib/free-llm")
 try:
@@ -169,7 +170,6 @@ def host_of(url):
 # A parameter is a secret by its name (api_key, aws_secret_access_key, extra_headers, ...) or by its look.
 SECRET_NAME = re.compile(r"(?:^|_)(?:key|secret|password|passwd|token|authorization|credentials?)$"
                          r"|secret|password|passwd|credential|header|access_key|private", re.I)
-SECRET_VALUE = re.compile(r"^(?:sk-|AIza|gsk_|nvapi-|xai-|hf_|Bearer\s)", re.I)
 
 
 def safe_params(params):
@@ -194,7 +194,7 @@ def safe_params(params):
         return out
     if isinstance(params, (list, tuple)):
         return [item for item in (safe_params(item) for item in params) if item is not None]
-    if isinstance(params, str) and SECRET_VALUE.match(params.strip()):
+    if isinstance(params, str) and _secretmask.find(params):         # looks like a key: `rigcore.common.secretmask`, the one table
         return None
     return params
 

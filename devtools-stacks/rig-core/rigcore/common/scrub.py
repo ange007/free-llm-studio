@@ -3,7 +3,8 @@
 A litellm exception carries the key it was called with (`Received API Key = sk-...`), and a room's `fail_detail`
 is that exception verbatim. No page may show it. Five functions, all pure:
 
-    mask_known(text, values)  the last guard on a whole answer or log line: the secrets in force, a bot token, a long `sk-` key
+    mask_known(text, values)  the last guard on a whole answer or log line: the secrets in force and every key shape of `secretmask`
+                         (the one table of what is secret-shaped; `scrub` and the commit gate read it too)
 
     scrub(text, limit)   the text with every key-shaped string replaced by `•••`, cut at a word (never inside one)
     plain(text, limit)   scrub, and no markdown left in it (`**bold**`, backticks, links): owner text is not a document
@@ -16,13 +17,15 @@ The panel shows `fail_kind` as a sentence and offers `scrub(...)` only folded, a
 """
 import re
 
-MASK = "•••"
+import rigcore.common.secretmask as _mask
 
-# A key by its prefix (the providers this rig uses and the usual others), a bearer header, a `name = value` pair
-# whose name says secret, and a long unbroken mixed token (an `.env` value of no known prefix: 28+ letters and
-# digits, at least one of each - task ids have hyphens and never match).
-_PREFIXED = re.compile(r"(?<![A-Za-z0-9])(?:sk|nvapi|gsk|xai|hf|ghp|gho|ghs|ghu|csk|pplx|fw|r8|xox[abprs])[-_][A-Za-z0-9_.\-]{3,}")
-_GOOGLE = re.compile(r"AIza[A-Za-z0-9_\-]{8,}")
+MASK = _mask.MASK
+
+# What `scrub` masks beyond `secretmask`'s shapes (those are the unmistakable ones, and `scrub` applies them too, through `mask_known`'s
+# table): a key by its prefix alone (the prefixes are `secretmask.PREFIXES`; here on a short sentence of provider text, so a body of 3
+# characters is enough), a bearer header, a `name = value` pair whose name says secret, and a long unbroken mixed token (an `.env` value
+# of no known prefix: 28+ letters and digits, at least one of each - task ids have hyphens and never match).
+_PREFIXED = re.compile(r"(?<![A-Za-z0-9])(?:%s)[-_][A-Za-z0-9_.\-]{3,}" % "|".join(_mask.PREFIXES))
 _BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=\-]{6,}")
 _NAMED = re.compile(r"(?i)\b((?:api[_ -]?key|access[_ -]?key|secret|token|password|authorization)\s*(?:=|:)\s*)(['\"]?)[^\s'\",;]{4,}")
 _LONG = re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{28,}(?![A-Za-z0-9])")
@@ -33,27 +36,18 @@ def scrub(text, limit=None):
     out = " ".join(str(text or "").split())
     out = _BEARER.sub("Bearer " + MASK, out)
     out = _NAMED.sub(lambda m: m.group(1) + m.group(2) + MASK, out)
-    for shape in (_PREFIXED, _GOOGLE, _LONG):
+    out = _mask.mask_shapes(out)
+    for shape in (_PREFIXED, _LONG):
         out = shape.sub(MASK, out)
     return clip(out, limit) if limit else out
 
 
-# What a panel answer or an actions.log line is passed through on its way out: the secrets this host actually holds (exact
-# match, so a commit sha or a model id is never touched), a Telegram bot token by its unmistakable shape, and a long `sk-` key.
-_BOT_TOKEN = re.compile(r"(?<![A-Za-z0-9])[0-9]{6,}:[A-Za-z0-9_-]{30,}")
-_SK_KEY = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_.\-]{20,}")
-_KNOWN_MIN = 12          # a shorter "secret" would mask ordinary words; none of this rig's keys is that short
-
-
 def mask_known(text, values=()):
-    """`text` with each of `values` (the secrets in force), any bot token and any long `sk-` key replaced by `•••`.
-    Whitespace and length are kept, unlike `scrub`: this runs on a whole JSON body or a log line, not on one sentence."""
-    out = str(text if text is not None else "")
-    for value in sorted({str(v) for v in values if v and len(str(v)) >= _KNOWN_MIN}, key=len, reverse=True):
-        out = out.replace(value, MASK)
-    for shape in (_BOT_TOKEN, _SK_KEY):
-        out = shape.sub(MASK, out)
-    return out
+    """`text` with each of `values` (the secrets in force) and every key-shaped string (`secretmask.SHAPES`: every provider's key, a
+    bot token, a bearer header, a private key) replaced by `•••`. It is the last guard of a panel answer, an actions.log line, a review
+    packet and the state bundle. Whitespace and length are kept, unlike `scrub`: this runs on a whole JSON body or a log line, not on
+    one sentence."""
+    return _mask.mask_text(text, values)
 
 
 _MARKDOWN = re.compile(r"\*\*|__|`+")

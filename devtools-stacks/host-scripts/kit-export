@@ -20,6 +20,11 @@ import re
 import shutil
 import sys
 
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm"):
+    if os.path.isfile(os.path.join(_lib, "secretmask.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+import secretmask  # noqa: E402 - the rig's one table of key shapes (rigcore/common/secretmask.py, a byte-equal copy)
+
 SRC = os.environ.get("KIT_SRC", "/mnt/mega/free-llm")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/kit-public"
 
@@ -39,8 +44,7 @@ REWRITES = [
 ]
 
 FORBIDDEN = [
-    ("ключ API", re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}"
-                            r"|nvapi-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{20,})")),
+    ("ключ API", re.compile(secretmask.GREP_PCRE)),               # the rig's one table of key shapes (secretmask.py)
     ("адреса мережі", re.compile(r"\b192\.168\.\d{1,3}\.\d{1,3}\b")),
     ("chat id", re.compile(r"-100(?!1234567890)\d{9,}")),
     ("особисте", re.compile(r"\b(ange007|ange305|sluggard)\b")),

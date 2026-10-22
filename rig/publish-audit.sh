@@ -22,7 +22,7 @@ find . -name "state.json" -path "*oh-telegram*" | sed 's/^/   bridge state: /'
 
 echo
 echo "== 4. Things shaped like live keys (the shapes, not the values)"
-grep -rlE 'sk-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{30,}|xoxb-' \
+LC_ALL=C.UTF-8 grep -rlP -f rig/key-shapes.pcre \
     --exclude-dir=attic --exclude-dir=.git . 2>/dev/null | head -12 | sed 's/^/   /'
 
 echo

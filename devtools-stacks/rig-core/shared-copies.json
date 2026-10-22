@@ -20,6 +20,16 @@
       "105": ["/usr/local/lib/envfile.py"]
     }
   },
+  "secretmask.py": {
+    "source": "devtools-stacks/rig-core/rigcore/common/secretmask.py",
+    "why": "the one table of what is key-shaped and the one masking function (audit 2026-10-22, F5); stdlib only, so it is copied as one unchanged file beside the host scripts that mask by bare name (rig-notify, rig-unit-failed, rig-failed-units, app-vendor-guard). rigcore imports the source itself as rigcore.common.secretmask",
+    "copies": {
+      "109": ["/usr/local/lib/secretmask.py"],
+      "104": ["/etc/litellm/secretmask.py", "/usr/local/lib/free-llm/secretmask.py"],
+      "105": ["/usr/local/lib/secretmask.py"],
+      "serv1": ["/usr/local/lib/secretmask.py"]
+    }
+  },
   "rigconf.py": {
     "source": "devtools-stacks/host-scripts/rigconf.py",
     "why": "the one reader and writer of /etc/rig.conf; imports envfile from the file beside it (an unguarded import in sk-traefik-route.py on 105, in most 109 host scripts and, since the private rig.conf parsers went, in model-score, oh-model-bench and rig-api on 104)",

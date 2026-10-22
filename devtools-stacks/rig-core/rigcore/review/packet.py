@@ -327,16 +327,13 @@ def read_parts(cid, projects, branch, since=None):
 
 def secrets_in_force():
     """The values this process holds that must never reach a packet (the gateway key, the bot token, the webhook token)."""
-    return [getattr(_config, name, "") for name in ("LITELLM_KEY", "TOKEN", "WEBHOOK_TOKEN", "DB_RESET_TOKEN")]
+    return _config.held_secret_values()
 
 
 def mask_secrets(text):
-    """`text` through the masking guards: `scrub.mask_known` (the secrets in force, a bot token, a long `sk-` key) and the shapes the commit gate
-    refuses (`git.SECRET_SHAPES`: provider keys, a private key's header)."""
-    out = _scrub.mask_known(text, secrets_in_force())
-    for shape in _git.SECRET_SHAPES:
-        out = re.sub(shape, _scrub.MASK, out)
-    return out
+    """`text` through the one masking guard, `scrub.mask_known`: the secrets in force and every shape of `secretmask` (the table the commit gate
+    refuses by too)."""
+    return _scrub.mask_known(text, secrets_in_force())
 
 
 def build_text(row, branch, base, head, done, check, expect, files, recheck=None, parts=None, limit=PACKET_MAX_CHARS):

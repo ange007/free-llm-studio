@@ -18,6 +18,7 @@ import requests
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.hooks as _hooks
+import rigcore.common.scrub as _scrub
 import rigcore.common.text as _text
 from rigcore import notify as _notify
 from rigcore import records as _records
@@ -152,6 +153,9 @@ def tg(method, quiet=(), general=False, files=None, thread=None, **params):
     field message_thread_id is set here and by the topic-management calls."""
     if thread:
         params["message_thread_id"] = int(thread)
+    for field in ("text", "caption"):                                  # the last guard: no key leaves in a message (rigcore.common.secretmask)
+        if isinstance(params.get(field), str):
+            params[field] = _scrub.mask_known(params[field], _config.held_secret_values())
     if str(params.get("chat_id")) == _config.ROOM_CHAT:               # every-room-is-supervised
         return {"ok": False, "description": "a panel room has no chat"}
     if _notify.telegram_off():

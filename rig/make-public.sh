@@ -116,7 +116,8 @@ echo "-- pre-publication check --"
 
 leak=0
 # The scanners themselves contain key patterns — otherwise they would forever find themselves.
-if grep -rlE 'sk-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{30,}|xoxb-' "$OUT" 2>/dev/null | grep -v 'rig/make-public.sh' | grep -v 'rig/publish-audit.sh' | grep -v '.github/workflows/checks.yml' | head -5 | sed 's/^/   KEY? /'; then
+# The shapes are the one table of key shapes (rigcore/common/secretmask.py; rig/key-shapes.pcre is held equal to it by a test).
+if LC_ALL=C.UTF-8 grep -rlP -f "$SRC/rig/key-shapes.pcre" "$OUT" 2>/dev/null | grep -v 'rig/make-public.sh' | grep -v 'rig/publish-audit.sh' | grep -v '.github/workflows/checks.yml' | head -5 | sed 's/^/   KEY? /'; then
     leak=1
 fi
 

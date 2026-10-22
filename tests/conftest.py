@@ -273,6 +273,8 @@ atexit.register(shutil.rmtree, HELPERS_DIR, True)
 for _helper in sorted(os.listdir(GATEWAY_LIB)):
     if _helper.endswith(".py"):
         shutil.copy(os.path.join(GATEWAY_LIB, _helper), HELPERS_DIR)
+# `secretmask` is the rig's own shared copy (one file of rigcore, installed byte for byte beside the host scripts that mask by bare name).
+shutil.copy(os.path.join(RIGCORE_PKG_ROOT, "rigcore", "common", "secretmask.py"), HELPERS_DIR)
 sys.path.append(HELPERS_DIR)
 # The modules of core/lib import their siblings of core/litellm the same way (`provider_map`): on a host both sit in /etc/litellm or beside each other.
 # Last on the path, so nothing of site-packages is shadowed; a test that wants the gateway first inserts it itself.

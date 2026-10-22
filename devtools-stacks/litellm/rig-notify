@@ -104,6 +104,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+# secretmask.py (one repo file, rigcore/common/secretmask.py, byte for byte) sits beside this tool or in a shared library directory of the host.
+# A notice is a message that leaves the host: it passes the one masking function before anything records or sends it.
+for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr/local/lib/free-llm", "/etc/litellm"):
+    if os.path.isfile(os.path.join(_lib, "secretmask.py")) and _lib not in sys.path:
+        sys.path.append(_lib)
+try:
+    import secretmask
+except ImportError:                      # a guard that cannot tell is no guard: the notice still goes, and says its text was not masked
+    secretmask = None
+
 ENV = os.environ.get("LITELLM_ENV", "/etc/litellm/.env")
 STATE_DIR = os.environ.get("RIG_NOTIFY_STATE_DIR", "/var/lib/rig-notify")   # tests point this elsewhere
 SPOOL = os.environ.get("RIG_NOTIFY_SPOOL", "/root/.openhands-canvas/notify-spool")   # the bridge's /canvas/notify-spool; tests point this elsewhere
@@ -202,6 +212,16 @@ def env_value(name):
     except OSError:
         return ""
     return ""
+
+
+def masked(text):
+    """`text` with the bot token, the gateway key and every key-shaped string taken out (`secretmask.mask`). Without the module on this
+    host the text goes as it is, with a first line saying so: the notice is worth more than the silence, and the gap is not hidden."""
+    if not text:
+        return text
+    if secretmask is None:
+        return "(secretmask.py is missing on this host: this text is not masked) " + text
+    return secretmask.mask_text(text, [env_value("TG_BOT_TOKEN"), env_value("LITELLM_MASTER_KEY")])
 
 
 def critical_due(key):
@@ -935,7 +955,8 @@ def main():
     as_json = "--json" in argv
     DRY_RUN = "--dry-run" in argv
     argv = [a for a in argv if not a.startswith("--")]
-    text = " ".join(argv).strip()
+    text = masked(" ".join(argv).strip())
+    values = {name: masked(value) if name == "title" else value for name, value in values.items()}
     if self_test and not text:
         text = ("rig-notify self-test from %s at %s - if you can read this, the guards can reach you"
                 % (HOST, time.strftime("%H:%M:%S")))

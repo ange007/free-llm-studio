@@ -18,9 +18,10 @@ jobs:
 
       - name: Live key shapes
         run: |
-          # Shapes, not values: an `sk-` followed by twenty characters is a key wherever it appears.
+          # Shapes, not values: an `sk-` followed by twenty characters is a key wherever it appears. The pattern is the table of
+          # devtools-stacks/rig-core/rigcore/common/secretmask.py (rig/key-shapes.pcre is the same line; tests/test_secretmask_2026_10_22.py holds them equal).
           # The scanners themselves contain these patterns, so they are excluded by name.
-          if grep -rInE 'sk-[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{30,}|xoxb-[0-9A-Za-z-]{20,}' . \
+          if LC_ALL=C.UTF-8 grep -rInP '(?<![A-Za-z0-9])sk-(?:[A-Za-z0-9]{1,12}-){0,3}[A-Za-z0-9_]{20,}[A-Za-z0-9_\-]*|(?<![A-Za-z0-9])[spr]k_live_[A-Za-z0-9]{8,}|(?<![A-Za-z0-9])nvapi-[A-Za-z0-9_\-]{20,}|(?<![A-Za-z0-9])gsk_[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])xai-[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])hf_[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}|(?<![A-Za-z0-9])glpat-[A-Za-z0-9_\-]{20,}|(?<![A-Za-z0-9])(?:csk-|pplx-|fw_|r8_)[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9\-]{10,}|(?<![A-Za-z0-9])AIza[A-Za-z0-9_\-]{20,}|(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])|(?<![A-Za-z0-9])[0-9]{6,}:[A-Za-z0-9_\-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]{32,})*(?:(?:\s|\\[nr])*-----END [A-Z ]*PRIVATE KEY-----)?' . \
                --exclude-dir=.git \
                --exclude='make-public.sh' --exclude='publish-audit.sh' --exclude='checks.yml'; then
             echo "::error::something shaped like a live key is in the tree"
