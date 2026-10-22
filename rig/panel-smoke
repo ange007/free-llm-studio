@@ -5,6 +5,9 @@ Runs the same rendering checks as tests/tier3 (zero console errors, no raw i18n 
 horizontal overflow, no NaN/future dates) against the actual, currently-running panel instead of a
 fixture-backed one - the post-deploy check for any panel change (see the rig-change skill).
 
+It also lints the layout (rig/panel-layout-lint.js) at 1440 and 390 in both themes, with every <details> open, on every page it visits:
+a box past its holder, two stacked cards with under 8px between them, a card on its parent's own surface with no inset.
+
 Never clicks an action button (merge, park, fix, requeue, abandon, confirm/refuse, demo up/down,
 anything under /api/dash/room or /api/decide) - it only navigates, toggles `<details class=grp>`
 groups open and closed, and switches filter chips/inputs already present on the page. It clears this
@@ -22,16 +25,23 @@ page source and is never read or printed here: finding texts have any long token
 Exit code: 0 if every check passes, 1 otherwise - with a readable list of what failed. Findings here
 are reported, not fixed by this script.
 """
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
 
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://192.168.1.232:8099"
-PAGES = ("/", "/dash", "/tasks", "/providers", "/settings")
+PAGES = ("/", "/inbox", "/projects", "/dash", "/dash?tab=routing", "/dash?tab=history", "/proposed", "/providers", "/settings")
 RAW_I18N_KEY = re.compile(r"\b(?:p|bkt|a|k|o|c)_[A-Za-z][A-Za-z0-9_]*\b")
 VIEWPORTS = [(1440, 900), (390, 844)]
+# The layout lint (rig/panel-layout-lint.js: one function evaluated in the page; tier 3 runs the same file on fixtures): three rules, both themes.
+LINT_JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel-layout-lint.js"), encoding="utf-8").read()
+LINT_RULES = {1: "a box past its holder (viewport, overflow:hidden parent, or a scroll box with no cue)",
+              2: "two stacked cards with under 8px between them",
+              3: "a card on its parent's own surface with no inset"}
+LINT_SHOW = 4                                                         # examples per rule and page; the count is always the whole
 # words that put a date in the future on purpose: a quota that returns, a pause that ends, a reset
-FUTURE_OK = re.compile(r"(until|resets?|resum|returns?|paused|pause|retry|expires?|до|скидан|поверн|пауз|відновл|діє|спробу|чекає|\bon\b)\W*$")
+FUTURE_OK = re.compile(r"(until|resets?|resum|returns?|paused|pause|retry|expires?|до|скидан|поверн|пауз|відновл|діє|спробу|чекає|перевірка|\bon\b)\W*$")
 
 # Never touch anything under these prefixes/paths - this script only reads.
 FORBIDDEN_CLICK_MARKERS = ("merge", "park", "fix", "abandon", "requeue", "revert", "overrule",
@@ -88,6 +98,34 @@ def _clear_group_state_js(page):
     }""")
 
 
+def lint_layout(page, path, width, findings):
+    """Opens every <details> of the page (so a folded card is seen in the state the owner opens it in), then runs the layout lint in the light
+    and the dark theme (the theme is an attribute: no reload) and files one finding per rule, with its count and the first few boxes by
+    selector. Read-only: it sets `open` and `data-theme` in this browser tab, nothing else."""
+    try:
+        page.evaluate("() => document.querySelectorAll('details').forEach(d => { if (!d.closest('.tabbar')) d.open = true; })")
+        page.wait_for_timeout(150)
+        seen = {}
+        for theme in ("light", "dark"):
+            page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+            for item in page.evaluate(LINT_JS):
+                entry = seen.setdefault((item["rule"], item["a"], item["b"]), {"why": item["why"], "themes": {}})
+                entry["themes"][theme] = entry["themes"].get(theme, 0) + 1
+    except Exception as error:                                         # noqa: BLE001
+        findings.append("%s@%d: layout lint did not run (%s)" % (path, width, str(error)[:160]))
+        return
+    for rule, name in sorted(LINT_RULES.items()):
+        rows = [(key, value) for key, value in seen.items() if key[0] == rule]
+        if not rows:
+            continue
+        # a selector can name many boxes (every row of a table): the number is how many, the themes are where it was seen
+        shown = ["%s%s: %s [%s%s]" % (key[1], (" -> " + key[2]) if key[2] else "", value["why"], ",".join(sorted(value["themes"])),
+                                     (" x%d" % max(value["themes"].values())) if max(value["themes"].values()) > 1 else "")
+                 for key, value in rows[:LINT_SHOW]]
+        findings.append("%s@%d: layout rule %d, %s: %d - %s%s" % (path, width, rule, name, len(rows), "; ".join(shown),
+                                                                   ("; +%d more" % (len(rows) - LINT_SHOW)) if len(rows) > LINT_SHOW else ""))
+
+
 def check_page(playwright_page, path, findings):
     url = BASE_URL.rstrip("/") + path
     errors = []
@@ -100,6 +138,7 @@ def check_page(playwright_page, path, findings):
         return
     _clear_group_state(playwright_page)
     playwright_page.wait_for_timeout(400)
+    lint_layout(playwright_page, path, playwright_page.viewport_size["width"], findings)
 
     if errors:
         findings.append("%s: %d console error(s): %s" % (path, len(errors), errors[:5]))
