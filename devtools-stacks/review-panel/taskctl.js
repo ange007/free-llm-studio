@@ -20,7 +20,7 @@ addDict({
     tc_prio: "Пріоритет (важливість)", tc_deps: "Залежить від (id через кому)", tc_where: "Де лежить задача", tc_note: "Причина або підсумок",
     tc_s_queue: "черга (docs/TASKS)", tc_s_proposed: "пропозиції (proposed)", tc_s_done: "закриті (done)", tc_s_rejected: "відхилені (rejected)",
     tc_sev_critical: "критична", tc_sev_major: "велика", tc_sev_moderate: "помірна", tc_sev_minor: "дрібна",
-    tc_q_btn: "у чергу", tc_q_done: "{task}: у черзі.", tc_q_many: "У чергу поставлено: {ok} із {n}.", tc_q_not: "Не поставлено в чергу: {list}",
+    tc_q_btn: "у чергу", tc_q_wait: "ставлю в чергу…", tc_q_done: "{task}: у черзі.", tc_q_many: "У чергу поставлено: {ok} із {n}.", tc_q_not: "Не поставлено в чергу: {list}",
     tc_q_ask: "Поставити в чергу задач: {n}? Диспетчер візьме їх у роботу за важливістю. Кожна — окремий коміт у дереві свого проєкту.",
     tc_rj_btn: "відхилити", tc_rj_title: "Відхилити пропозицію", tc_rj_what: "Задача піде в docs/TASKS/rejected разом із причиною; з редагування її можна повернути.",
     tc_rj_reason: "Причина відхилення (обов'язкова)", tc_rj_done: "{task}: відхилено.", tc_open_btn: "відкрити",
@@ -66,7 +66,7 @@ addDict({
     tc_prio: "Priority (severity)", tc_deps: "Depends on (ids, comma separated)", tc_where: "Where the task lives", tc_note: "Reason or outcome",
     tc_s_queue: "queue (docs/TASKS)", tc_s_proposed: "proposed", tc_s_done: "done", tc_s_rejected: "rejected",
     tc_sev_critical: "critical", tc_sev_major: "major", tc_sev_moderate: "moderate", tc_sev_minor: "minor",
-    tc_q_btn: "queue it", tc_q_done: "{task}: queued.", tc_q_many: "Queued: {ok} of {n}.", tc_q_not: "Not queued: {list}",
+    tc_q_btn: "queue it", tc_q_wait: "queueing…", tc_q_done: "{task}: queued.", tc_q_many: "Queued: {ok} of {n}.", tc_q_not: "Not queued: {list}",
     tc_q_ask: "Queue {n} tasks? The dispatcher takes them up by severity. Each one is its own commit in its project's tree.",
     tc_rj_btn: "reject", tc_rj_title: "Reject the proposal", tc_rj_what: "The task goes to docs/TASKS/rejected with its reason; the edit form can bring it back.",
     tc_rj_reason: "Reason for rejecting (required)", tc_rj_done: "{task}: rejected.", tc_open_btn: "open",
@@ -361,13 +361,29 @@ const TaskCtl = (() => {
     "<a class=btn data-open href='" + esc(href) + "'>" + esc(t("tc_open_btn")) + "</a></div>";
 
   const ACT = {run: runNow, edit, pause, resume, queue: (project, task, opts) => queue([{project, task}], opts), reject};
+  // While an action talks to the server its row says so: the row is busy (no second click, buttons off) and a queue button says what it does.
+  // Without it a move to the queue (one commit in the project's tree, seconds) looked like a click that did nothing (the owner, 2026-10-23).
   function wire(root, opts){
-    root.addEventListener("click", event => {
+    root.addEventListener("click", async event => {
       const el = event.target.closest("[data-tc]");
       if(!el || !ACT[el.dataset.tc]) return;
       event.preventDefault();
       event.stopPropagation();
-      ACT[el.dataset.tc](el.dataset.project, el.dataset.task, opts);
+      const row = el.closest(".prow, .pcard, .tbtns") || el;
+      if(row.getAttribute("aria-busy") === "true") return;
+      const label = el.textContent;
+      row.setAttribute("aria-busy", "true");
+      row.querySelectorAll("button").forEach(button => { button.disabled = true; });
+      if(el.dataset.tc === "queue") el.textContent = t("tc_q_wait");
+      try{
+        await ACT[el.dataset.tc](el.dataset.project, el.dataset.task, opts);
+      } finally {
+        if(row.isConnected){
+          row.removeAttribute("aria-busy");
+          row.querySelectorAll("button").forEach(button => { button.disabled = false; });
+          el.textContent = label;
+        }
+      }
     });
   }
 

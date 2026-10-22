@@ -594,3 +594,6 @@ dialog.ask .gate b{color:var(--ink)}
   .tbtns .btn{min-height:44px}
   dialog.ask :where(input[type=text],input[type=number],select,textarea,button){min-height:44px}
 }
+/* A row whose action is with the server (taskctl.wire): dimmed, a progress cursor, no second click. */
+[aria-busy=true]{opacity:.6;cursor:progress}
+[aria-busy=true] *{pointer-events:none}
