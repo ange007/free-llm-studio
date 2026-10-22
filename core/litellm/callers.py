@@ -51,17 +51,54 @@ def allowed(setting, default, alias):
     return fits(patterns(setting, default), alias)
 
 
+def _holders(kwargs):
+    """The metadata dicts of a request, `litellm_metadata` ones and `metadata` ones apart: `(proxy_named, plain)`, each a list, the
+    call's own first and the `litellm_params` copy a success or failure hook gets after."""
+    params = kwargs.get("litellm_params") if isinstance(kwargs.get("litellm_params"), dict) else {}
+    pick = lambda name: [d for d in (kwargs.get(name), params.get(name)) if isinstance(d, dict)]    # noqa: E731
+    return pick("litellm_metadata"), pick("metadata")
+
+
+def _auth_object(held):
+    """The proxy's `user_api_key_auth` object of a request, or None. A request body is JSON, so it can only send a dict, a string or a
+    number under that name; the proxy's own value is an object, and an object is the one thing a client cannot forge."""
+    for meta in held:
+        auth = meta.get("user_api_key_auth")
+        if auth is not None and not isinstance(auth, (dict, list, tuple, str, bytes, int, float, bool)) and hasattr(auth, "key_alias"):
+            return auth
+    return None
+
+
 def request_meta(kwargs):
-    """The metadata dict a proxy request carries (`metadata`, or `litellm_metadata` on the routes that name it so); {} when there is none."""
-    meta = (kwargs or {}).get("metadata") or (kwargs or {}).get("litellm_metadata") or {}
-    return meta if isinstance(meta, dict) else {}
+    """What the proxy says about who made a request: `{"user_api_key_alias", "user_api_key_hash"}`, '' for what it does not say.
+
+    Only proxy-set fields are read, never a field the client wrote. Per route (LiteLLM 1.99.0, `proxy/litellm_pre_call_utils.py`):
+
+    * every route: the proxy stores the authenticated key as the object `user_api_key_auth` in its metadata dict; that is read first, wherever
+      it is (`litellm_metadata`, `metadata`, and the same two in `litellm_params` for the success and failure hooks). It also settles a
+      request whose key has no alias: the answer is '' and no other field is asked;
+    * `/chat/completions`: the proxy names its dict `metadata` (the body's own `metadata` is merged into it, and the proxy writes its
+      `user_api_key_*` fields over it); without the object the flat `user_api_key_alias` / `user_api_key_hash` there are read;
+    * `/v1/messages` (and batches, responses, files, assistants): the proxy names its dict `litellm_metadata`, and `metadata` is the
+      request BODY's own field, written by the client (Claude Code puts its `user_id` there). Once the request carries a `litellm_metadata`
+      dict, `metadata` is never read.
+
+    No top-level `user_api_key_alias` is read: a body may carry any top-level field and the proxy sets none of them."""
+    named, plain = _holders(kwargs if isinstance(kwargs, dict) else {})
+    auth = _auth_object(named + plain)
+    if auth is not None:
+        return {"user_api_key_alias": str(getattr(auth, "key_alias", None) or ""), "user_api_key_hash": str(getattr(auth, "api_key", None) or "")}
+    for meta in named or plain:
+        if meta.get("user_api_key_alias") or meta.get("user_api_key_hash"):
+            return {"user_api_key_alias": str(meta.get("user_api_key_alias") or ""), "user_api_key_hash": str(meta.get("user_api_key_hash") or "")}
+    return {"user_api_key_alias": "", "user_api_key_hash": ""}
 
 
 def alias_of(kwargs):
     """The alias of the virtual key a request was made with ('' for the master key and for a request with no key)."""
-    return str(request_meta(kwargs).get("user_api_key_alias") or (kwargs or {}).get("user_api_key_alias") or "")
+    return request_meta(kwargs)["user_api_key_alias"]
 
 
 def key_of(kwargs):
     """The caller's own stable key: its alias, else the hash of the key it presented ('' when the request names neither)."""
-    return alias_of(kwargs) or str(request_meta(kwargs).get("user_api_key_hash") or "")
+    return alias_of(kwargs) or request_meta(kwargs)["user_api_key_hash"]

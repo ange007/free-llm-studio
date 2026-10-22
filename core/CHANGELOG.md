@@ -3,6 +3,16 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-22 — the caller is what the proxy says it is, never a field the client wrote
+
+* **`callers.request_meta` / `alias_of` / `key_of`; `lane_wait` asks `callers.alias_of`.** `request_meta` read `metadata` before `litellm_metadata`. On `/v1/messages` `metadata` is the request body's own field
+  (LiteLLM 1.99.0 `proxy/litellm_pre_call_utils.py`: the proxy names its dict `litellm_metadata` on that route), so every per-caller module (`lane_wait`, `room_sticky`, `session_header`) read a client's text as the
+  caller. Measured on an isolated proxy on the gateway host (a custom auth returning a key with an alias, one request per route, every hook logged): on both routes the proxy strips a body's `user_api_key_*`
+  fields, so a spoofed alias did not get through on this version - but a message request whose body had any `metadata` (Claude Code sends `user_id`) was read as alias `''`, so `session_header` and the pins
+  were off for it, a body `free_llm_class` survived untouched, and a top-level body `user_api_key_alias` was read for a key with no alias. The lead and last-chance gates read `user_api_key_dict.key_alias` and were never
+  exposed. Now the alias and hash come from the proxy's `user_api_key_auth` object (a client cannot send an object), else from the flat fields of the proxy-named dict, and `metadata` is never read once the request
+  carries `litellm_metadata`; no top-level field is read. After the change every hook of both routes reads the key's alias. `tests/caller-from-proxy.py`.
+
 ## 2026-10-22 — a lane's bars are its role's: head latency, daily allowance, and what a short allowance may do
 
 * **`lane_roles` fields `head_p95_max`, `needs_calls_per_day`, `short_quota` (replacing `head_bound`); `lane_rules.lane_need`, `head_bar`, `below_head_bar`; `stores.lane_demand`; `ordering.tail_of`.** Owner,

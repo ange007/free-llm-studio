@@ -320,8 +320,7 @@ def _install():
         who, state = None, None
         try:
             if not stream:
-                meta = kwargs.get("metadata") or kwargs.get("litellm_metadata") or {}
-                who = str(meta.get("user_api_key_alias") or kwargs.get("user_api_key_alias") or "")
+                who = callers.alias_of(kwargs)               # the one reader: proxy-set fields only
                 if waits_allowed(who) and re.sub(r"-fb\d+$", "", str(model)) not in NO_WAIT_LANES:
                     import chain_deadline
                     state = chain_deadline.chain_clock(dict(kwargs, model=model), create=True)
