@@ -739,16 +739,18 @@ def merge_failure_text(results, branch):
     "The branch remains" without a reason is not a report but a question mark: a conflict, a dirty directory and a
     failed switch all look the same, though each needs something different done about it.
     """
-    parts = []
+    parts, missing = [], False
     for project, state, detail in (results or []):
         if _code.landed(state):
             continue
+        missing = missing or state == _code.MISSING
         text = "%s: %s" % (project, _code.result_words(state))
         if detail and str(detail) != branch:
             text += " (%s)" % " ".join(str(detail).split())[:120]
         parts.append(text)
-    return ("Не вдалось злити - %s. Гілка `%s` лишилась."
-            % ("; ".join(parts) or "без подробиць", branch))
+    said = "Не вдалось злити - %s." % ("; ".join(parts) or "без подробиць")
+    # a branch the rig cannot see did not "remain": say what is known (nothing proves a merge) and what to check
+    return "%s\n\n%s" % (said, _i18n.t("merge.missing_note", branch=branch)) if missing else "%s Гілка `%s` лишилась." % (said, branch)
 
 
 def readable_subject(cid, branch, title):

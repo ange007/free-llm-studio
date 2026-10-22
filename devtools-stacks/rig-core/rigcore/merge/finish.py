@@ -459,6 +459,20 @@ def record_merge(row, cid, project, path, shas, why, reason="", base_before=""):
     return line
 
 
+def gone_branch_result(cid, project, branch, row):
+    """`(code, detail)` for a branch the canvas view of `project` does not show. A missing branch is NOT a merged one: `ALREADY` only when
+    `common.mergetruth` proves the work is in the base (`git.room_merged_proof`: the branch or a measured head is, or the rig's own merge
+    commit is), else `MISSING` - the record is kept, no sibling attempt is superseded, and the owner is told why (`decide.merge_unblock`).
+    A probe that could not run is `MISSING` too: what cannot be shown is not assumed."""
+    merged, how = _git.room_merged_proof(project, dict(row or {}, branch=branch), cid)
+    if merged:
+        _common.log("merge:", "%s: branch %s is gone and the base holds its work (%s) - already merged" % (project, branch, how))
+        return _code.ALREADY, branch
+    _common.log("merge:", "%s: branch %s is not visible and nothing proves it merged (%s) - kept as missing, not merged"
+                % (project, branch, "git said no" if merged is False else "git could not be asked"))
+    return _code.MISSING, branch
+
+
 @_records.rig_step("merge", ttl_s=1800)      # its calls total a few minutes: a stamp that outlives a dead process by half an hour at most
 def git_finish_branch(cid, projects, branch, title, source=""):
     """Merge the task's branch into master and release the project. We do not "fix" a conflict: we abort the
@@ -504,9 +518,8 @@ def git_finish_branch(cid, projects, branch, title, source=""):
     for project in (projects or []):
         root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
         canon = _records.project_on_host(project)
-        # The branch may already be gone — it was merged earlier. That is not a breakage, and saying "master did not
-        # move" here is as meaningless as on a dirty tree: the same phrase for "already done" and "something is
-        # wrong" makes a working system look broken.
+        # The branch may be gone because it was merged earlier (then the base proves it) or because something removed it - a
+        # force-delete, a wrong project-root spelling, a mount the sandbox does not see. Only the first is "already merged".
         try:
             alive = _canvas.oh_post("/bash/execute_bash_command",
                             {"command": "git -C %s rev-parse --verify --quiet %s >/dev/null 2>&1 && echo yes || echo no" % (root, branch), "timeout": 60}) or {}
@@ -514,8 +527,8 @@ def git_finish_branch(cid, projects, branch, title, source=""):
         except Exception:                                        # noqa: BLE001
             exists = True
         if not exists:
-            _common.log("merge:", "%s: гілки %s немає - вважаю злитою" % (project, branch))
-            results.append((project, _code.ALREADY, branch))
+            code, detail = gone_branch_result(cid, project, branch, row_now)
+            results.append((project, code, detail))
             continue
         # rig-bridge-writeup-2026-09-28: the merge is built away from the owner's tree - a temporary,
         # detached integration worktree of our own, never the main checkout. We only read `root` here

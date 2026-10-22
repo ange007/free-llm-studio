@@ -39,6 +39,20 @@ def row_heads(row):
     return out
 
 
+def row_merge_commits(row):
+    """The commits the rig's own merge of this room put on the base: `merged_commit`, and `merged_commits` (by project). Short or full ids."""
+    row = row or {}
+    found = [row.get("merged_commit")]
+    if isinstance(row.get("merged_commits"), dict):
+        found += list(row["merged_commits"].values())
+    out = []
+    for value in found:
+        value = str(value or "").strip()
+        if _SHA.match(value) and value not in out:
+            out.append(value)
+    return out
+
+
 def _created_epoch(stamp):
     """The epoch of a record's `created`, or None when it is missing or unreadable: unknown is not 0 (0 would make every commit
     "newer than the room")."""
@@ -77,6 +91,11 @@ _SAME_FN = (
     'W=$(git -C "$R" diff "$M" "$H" 2>/dev/null | git patch-id --stable | cut -d" " -f1); [ -n "$W" ] || return 1; '
     'for X in $(git -C "$R" log "$BASE" --no-merges --format=%H --since=@CREATED@ -n 300 2>/dev/null); do '
     '[ "$(git -C "$R" show "$X" 2>/dev/null | git patch-id --stable | cut -d" " -f1)" = "$W" ] && return 0; done; return 1; }')
+_LANDED_FN = (
+    # landed REF: REF is a commit of this repository that the base contains. Asked of a commit the rig's own merge of the room made
+    # (`row_merge_commits`): it needs no date and no first-parent test, a merge commit the rig wrote IS the room's work in the base.
+    'landed() { H=$(git -C "$R" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1; '
+    'git -C "$R" merge-base --is-ancestor "$H" "$BASE" 2>/dev/null; }')
 _CLOSE_FN = (
     # closed ID8 TEXT: the base carries a commit whose subject has TEXT (`file: <slug> merged`), made after the room was created,
     # whose task-file diff names this room in its `rooms:` line. The slug alone is not a room: a task is worked by several rooms
@@ -88,7 +107,8 @@ _CLOSE_FN = (
 
 def probe_script(base_cmd, root, row, slug="", cid=""):
     """The shell script that prints one `MERGED:<how>` line: `branch` (the room's branch tip reached the base through a merge),
-    `head` (a head its record measured did), `same` (the branch or a head is not in the base, but the base carries its work under
+    `head` (a head its record measured did), `commit` (a merge commit the rig's own merge of the room recorded is in the base: what proves
+    a room whose branch is gone), `same` (the branch or a head is not in the base, but the base carries its work under
     other commit ids: a cherry-pick, a rebase merge, a squash), `task` (the base carries a task-close commit made after the room
     began that names this room), `no`, or `unknown` (no base branch found). A row with no usable `created` has no script: nothing
     can be dated, so `merged_in_git` answers unknown."""
@@ -99,12 +119,18 @@ def probe_script(base_cmd, root, row, slug="", cid=""):
     branch = str((row or {}).get("branch") or "")
     has_branch = bool(branch and re.match(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$", branch))
     heads = row_heads(row)
+    commits = row_merge_commits(row)
     lines = [base_cmd, "R=%s" % shlex.quote(str(root)), _OK_FN.replace("@CREATED@", str(created)),
-             _SAME_FN.replace("@CREATED@", str(created)), 'if [ -z "$BASE" ]; then echo MERGED:unknown']
+             _SAME_FN.replace("@CREATED@", str(created))]
+    if commits:
+        lines.append(_LANDED_FN)
+    lines.append('if [ -z "$BASE" ]; then echo MERGED:unknown')
     if has_branch:
         lines.append('elif ok %s; then echo MERGED:branch' % shlex.quote(branch))
     if heads:
         lines.append("elif %s; then echo MERGED:head" % " || ".join("ok %s" % shlex.quote(h) for h in heads))
+    if commits:
+        lines.append("elif %s; then echo MERGED:commit" % " || ".join("landed %s" % shlex.quote(c) for c in commits))
     if has_branch or heads:
         lines.append("elif %s; then echo MERGED:same" % " || ".join("same %s" % shlex.quote(r) for r in ([branch] if has_branch else []) + heads))
     short = str(cid or "")[:8].lower()
@@ -118,7 +144,7 @@ def probe_script(base_cmd, root, row, slug="", cid=""):
 def verdict(out):
     """`(merged, how)` from a probe's output: `(True, how)`, `(False, "no")`, or `(None, "unknown")` - never a guess."""
     said = str(out or "")
-    for how in ("branch", "head", "same", "task"):
+    for how in ("branch", "head", "commit", "same", "task"):
         if "MERGED:%s" % how in said:
             return True, how
     return (False, "no") if "MERGED:no" in said else (None, "unknown")
@@ -151,7 +177,8 @@ def merged_cached(row, root, run, base_cmd, slug="", cid="", now=None):
     and its task. A "yes" stays for the life of the process; a "no" for `NO_TTL_S`; an "unknown" is never kept. A room that measured a
     new head is a new key. Callers that sweep many rooms every tick (panel, dispatcher, a nightly model count) pay for each head once."""
     row = row or {}
-    key = (str(root), str(row.get("branch") or ""), tuple(row_heads(row)), str(row.get("created") or ""), str(slug), str(cid)[:8])
+    key = (str(root), str(row.get("branch") or ""), tuple(row_heads(row)), tuple(row_merge_commits(row)), str(row.get("created") or ""),
+           str(slug), str(cid)[:8])
     now = time.time() if now is None else now
     seen = _SEEN.get(key)
     if seen and (seen[0] or now - seen[2] < NO_TTL_S):
@@ -262,4 +289,4 @@ def closed_gates(lines, since=0):
 
 
 __all__ = ["HEAD_KEYS", "probe_script", "verdict", "merged_in_git", "merged_cached", "is_merged", "tags_merged", "gate_state", "merge_row", "write_line", "recorded_shas",
-           "unrecorded", "closed_gates", "row_heads", "ACK_PATH"]
+           "unrecorded", "closed_gates", "row_heads", "row_merge_commits", "ACK_PATH"]

@@ -1300,6 +1300,29 @@ def room_merged_check(project, row, cid="", root=""):
         return None, "unknown"
 
 
+def room_merged_proof(project, row, cid=""):
+    """`(merged, how)` for a room whose branch the canvas view does not show: `(True, how)` only when `common.mergetruth` proves the work is in
+    the base (the branch or a measured head is, or the rig's own merge commit is, or a base commit closed the task naming this room). Asked
+    fresh each time, never from the per-head memory, and in both spellings of the repository - the canvas view and the canonical path - so that
+    a wrong root in one of them cannot decide: a "yes" from either is proof, nothing else is. A branch that is simply gone is not a merged one.
+    `(False, "no")` when git answered no, `(None, "unknown")` when it could not be asked. Never raises."""
+    if not project or not row:
+        return None, "unknown"
+    seen, said = [], []
+    for where in ("%s/%s" % (_config.CANVAS_PROJECT_ROOT, project), "%s/%s" % (_config.CANON_ROOT, project)):
+        if where in seen:
+            continue
+        seen.append(where)
+        try:
+            got = _mergetruth.merged_in_git(row, where, _probe_runner(), base_branch_cmd(where), str(row.get("task") or ""), cid)
+        except Exception:                                        # noqa: BLE001 - an unread repository is not an answer
+            got = (None, "unknown")
+        if got[0]:
+            return got
+        said.append(got[0])
+    return (False, "no") if False in said else (None, "unknown")
+
+
 def task_done_sentence(projects, task, branch="", root=""):
     """"" when a room may work `task` in `projects` (the first is the task's project), else the refusal sentence. The hook
     `rigcore.admission` reaches this through (`common.hooks.task_done_why`). `root`: the projects root on this host."""
