@@ -32,7 +32,7 @@ def daily_count(path, key=None):
 def daily_bump(path, key=None):
     """One more today, under the file's lock; returns the new count. A file that cannot be written raises OSError."""
     def change(data):
-        entry = _slot(data, key)
+        entry = dict(_slot(data, key))                 # a copy: with no key the slot IS `data`, and `data.clear()` below would empty it too
         entry["count"] = int(entry.get("count") or 0) + 1
         if key is None:
             data.clear()
