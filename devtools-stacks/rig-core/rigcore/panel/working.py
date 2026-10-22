@@ -26,7 +26,7 @@ KIND_READ, KIND_ANSWER, KIND_BRAKE, KIND_MUTATE = "read", "answer", "brake", "mu
 
 ACTION_INVENTORY = {
     "/api/decide": {k: KIND_MUTATE for k in ("merge", "park", "overrule", "fix", "skip", "task", "minors", "reviewer", "preview",
-                                        "automerge_stop", "revert", "buildfix")},
+                                        "automerge_stop", "revert", "buildfix", "mark_merged")},
     "/api/dash/room": {"run": KIND_MUTATE, "continue": KIND_MUTATE, "requeue": KIND_MUTATE, "delete": KIND_MUTATE, "review": KIND_MUTATE,
                        "stop": KIND_BRAKE, "abandon": KIND_BRAKE, "admit": KIND_READ},
     "/api/dash/task": dict({k: KIND_MUTATE for k in ("dispatch", "split", "whole", "note", "assume")},
@@ -49,7 +49,7 @@ PANEL_KEY_ACTION = {
     "merge": ("/api/decide", "merge"), "park": ("/api/decide", "park"), "reviewer": ("/api/decide", "reviewer"),
     "fix": ("/api/decide", "fix"), "overrule": ("/api/decide", "overrule"), "minors": ("/api/decide", "minors"),
     "task": ("/api/decide", "task"), "preview": ("/api/decide", "preview"), "automerge_stop": ("/api/decide", "automerge_stop"),
-    "revert": ("/api/decide", "revert"), "buildfix": ("/api/decide", "buildfix"),
+    "revert": ("/api/decide", "revert"), "buildfix": ("/api/decide", "buildfix"), "mark_merged": ("/api/decide", "mark_merged"),
     "scratch": ("/api/dash/task", "dispatch"), "dispatch": ("/api/dash/task", "dispatch"), "newroom": ("/api/dash/task", "dispatch"),
     "resplit": ("/api/dash/task", "split"), "split": ("/api/dash/task", "split"), "whole": ("/api/dash/task", "whole"),
     "note": ("/api/dash/task", "note"), "reopen": ("/api/dash/task", "note"), "override": ("/api/dash/task", "assume"),

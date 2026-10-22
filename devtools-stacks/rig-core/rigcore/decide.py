@@ -76,10 +76,10 @@ def merge_unblock(project, state, detail):
 # the panel button alike. Returns (state, text); the outcome is recorded in the card record, in
 # reviews/<cid>.decision.result for the panel, and as a note under the card.
 CARD_ACTIONS = ("merge", "park", "overrule", "fix", "task", "minors", "reviewer", "preview",
-                "automerge_stop", "revert", "buildfix")
+                "automerge_stop", "revert", "buildfix", "mark_merged")
 # Whether the answer keeps the card's preview for the next card (an overruled verdict, a merge press).
 CARD_KEEP = {"merge": True, "overrule": True, "park": False, "fix": False, "task": False, "minors": False,
-             "automerge_stop": True, "buildfix": False}
+             "automerge_stop": True, "buildfix": False, "mark_merged": False}
 AUTOMERGE_PASS_BUDGET = 120      # seconds: past this a pass stops evaluating new rows and goes on from there next time
 _automerge_cursor = 0            # where the unscheduled rows resume after a pass stopped at its budget
 
@@ -486,6 +486,8 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
                 ask_merge(cid, projects, branch, title)
             except Exception as e:                                # noqa: BLE001
                 _common.log("автозлиття:", "звичайну картку не надіслав: %s" % str(e)[:100])
+    elif action == "mark_merged":
+        state, text = card_mark_merged(cid, row, projects, source)
     elif action == "revert":
         if not row.get("merged"):
             state, text = "refused", "Ця задача ще не злита - відкочувати нічого."
@@ -530,6 +532,8 @@ def card_act(cid, action, source="panel", payload=None, message_id=None):
     note_kb = None
     if action == "merge" and state == "merged":
         note_kb = {"inline_keyboard": [[{"text": "скасувати злиття", "callback_data": "amrevert:" + cid[:8]}]]}
+    elif action == "merge" and state == "refused" and (_records.recall_goal(cid) or {}).get("merge_missing"):
+        note_kb = {"inline_keyboard": [[{"text": _i18n.t("merge.mark.button"), "callback_data": "mkmrg:" + cid[:8]}]]}
     if not _notify.card_note(cid, text, note_kb):
         _notify.say_conv(cid, text, note_kb)
     return state, text
@@ -560,8 +564,14 @@ def card_merge(cid, row, projects, branch, title, source=""):
     already = [p for p, s, _d in results if s == _code.ALREADY]
     stuck = [(p, s, d) for p, s, d in results if not _code.landed(s)]
     if stuck or not results:
-        lines = ["Злиття НЕ відбулось - гілка `%s` лишилась як була, запис не позначено злитим; після "
-                 "виправлення натисни «злити» ще раз." % branch, ""]
+        missing = bool(stuck) and any(s == _code.MISSING for _p, s, _d in stuck)
+        if missing:
+            # a branch the rig cannot see did not "remain as it was": the same words as `merge_failure_text`, and the way out the card offers
+            lines = [_i18n.t("merge.missing_note", branch=branch), ""]
+            _offer_mark_merged(cid)
+        else:
+            lines = ["Злиття НЕ відбулось - гілка `%s` лишилась як була, запис не позначено злитим; після "
+                     "виправлення натисни «злити» ще раз." % branch, ""]
         lines += ["• " + merge_unblock(p, s, d) for p, s, d in stuck] or ["• у записі немає проектів - зливати нічого"]
         if merged:
             lines += ["", "Частково злито: %s." % ", ".join("%s %s" % pd for pd in merged)]
@@ -584,6 +594,47 @@ def card_merge(cid, row, projects, branch, title, source=""):
     return "merged", ("Злито в %s: %s. Гілку видалено, проект відпущено."
                       % (_git.merge_target(projects), ", ".join("%s %s" % pd for pd in merged)
                          or "уже було злито раніше (%s)" % ", ".join(already)))
+
+
+def _offer_mark_merged(cid):
+    """Put "mark merged" on the card's own button bar (the panel reads `actions` of the card record) beside what it already offers. A card
+    record that has no bar yet is left alone: the panel offers the button from `merge_missing` on the room row (`panel.inbox`)."""
+    def add(st):
+        if st.get("actions") is not None and "mark_merged" not in st["actions"]:
+            st["actions"] = list(st["actions"]) + ["mark_merged"]
+    try:
+        _records.card_update(cid, add)
+    except Exception:                                            # noqa: BLE001 - a button that cannot be added is not a reason to lose the answer
+        pass
+
+
+def card_mark_merged(cid, row, projects, source=""):
+    """The owner says a branch the rig cannot see was merged (`merge_missing` on the record): the record says so too, with who and when
+    (`merged_via` `owner`, `merged_by`, `merged_at`), and the task's other attempts are superseded as after any merge. Refused when nothing is
+    missing, or when the record is merged already - the button is for a branch nothing could prove, not a second way to merge."""
+    if _mergetruth.is_merged(row):
+        return "refused", _i18n.t("merge.mark.already")
+    branch = str(row.get("merge_missing") or "")
+    if not branch:
+        return "refused", _i18n.t("merge.mark.not_missing")
+    now = time.time()
+
+    def mark(fresh):
+        fresh.update(merged=True, committed=True, merged_via="owner", merged_by=str(source or "panel"), merged_at=now)
+        fresh.pop("merge_missing", None)
+        fresh.pop("merge_missing_at", None)
+    _records.update_goal(cid, mark)
+    try:
+        _finish.supersede_sibling_attempts(cid, _records.recall_goal(cid) or row)
+    except Exception as e:                                       # noqa: BLE001
+        _common.log("attempts:", "%s: superseding the other attempts failed - %s" % (str(cid)[:8], str(e)[:100]))
+    try:
+        _cards.card_resolved(cid, "merged")
+        _records.card_update(cid, lambda st: st.update({"actions": []}))
+    except Exception:                                            # noqa: BLE001
+        pass
+    _common.log("merge:", "%s: branch %s marked merged by the owner (%s)" % (str(cid)[:8], branch, source or "panel"))
+    return "merged", _i18n.t("merge.mark.done", branch=branch, who=str(source or "panel"))
 
 
 _REVIEW_WAIT = _backoff.Backoff()    # review file name -> when a waiting fix round is looked at again

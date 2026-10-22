@@ -510,13 +510,14 @@ def cmd_merge_park_fix(chat_id, text, thread, cmd, rest):
         _notify.say2(chat_id, thread, "Не зливаю: %s." % why)
         return
     results = _finish.git_finish_branch(cid, projects, branch, " ".join(str(row.get("title") or "робота").split())[:110], source="telegram-command")
+    row = _records.recall_goal(cid) or row                # the merge wrote to the record (merged, merge_missing ...): save over THAT, not the row read before it
     merged = ["%s %s" % (p, h) for p, state, h in results if state == _code.MERGED]
     # "Already merged" is done, not stuck. Otherwise the button reports forever the failure of something that
     # happened earlier, and the record is never closed.
     already = [p for p, state, _h in results if state == _code.ALREADY]
     stuck = [p for p, state, _h in results if not _code.landed(state)]
     row["committed"] = True
-    row["merged"] = bool(merged) or bool(already and not stuck)
+    row["merged"] = bool(merged) or bool(already and not stuck) or bool(row.get("merged"))      # never False over the merge step's own True
     _records.save_goal(cid, row)
     if merged:
         _notify.say2(chat_id, thread, "Злито в %s: %s. Гілку видалено, проект відпущено."

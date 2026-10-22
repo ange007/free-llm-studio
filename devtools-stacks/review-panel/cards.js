@@ -60,12 +60,13 @@ addDict({
     i_tried: "що пробували · кімнат: {n}", i_tried_rev: "рев'ю: {v}{r}", i_triedMore: "ще {n}",
     tr_merge_ok: "Умови злиття виконані, автозлиття ввімкнене: rig зіллє сам.",
     a_text: "надіслати", a_allow: "дозволити", a_refuse: "відмовити", a_merge: "злити", a_park: "відкласти",
-    a_reviewer: "незалежний рев'юер", a_fix: "повернути на виправлення", a_overrule: "злити попри рев'ю",
+    a_reviewer: "незалежний рев'юер", a_fix: "повернути на виправлення", a_overrule: "злити попри рев'ю", a_mark_merged: "позначити злитим",
     a_resplit: "хай lead розіб'є ще раз", a_open: "відкрити файл", a_whole: "запустити цілою", a_clarify: "відповісти й запустити",
     a_accept: "прийняти й закрити", a_reopen: "повернути", a_note: "записати рішення", a_dispatch: "запустити", a_newroom: "нова кімната на задачі",
     a_clear: "скинути позначку, спробувати ще раз", a_close: "закрити", a_scratch: "з чистої бази", a_continue: "продовжити", a_split: "розбити", a_override: "змінити припущення",
     a_done: "готово ({n})",
-    c_title: "{a}?", c_merge: "Злити гілку {task} у основну?", c_overrule: "Злити {task}, хоча рев'ю просило правки? Це буде записано як «попри рев'ю».",
+    c_title: "{a}?", c_mark_merged: "Записати, що гілку {task} злито? Риг не побачив цієї гілки й нічим не довів злиття; запис скаже, що це сказала людина.",
+    c_merge: "Злити гілку {task} у основну?", c_overrule: "Злити {task}, хоча рев'ю просило правки? Це буде записано як «попри рев'ю».",
     c_scratch: "Почати {task} з чистої бази? Попередню гілку кімната не продовжить.", c_close: "Закрити {task}? Файл піде в done/ з приміткою «закрито вручну».",
     c_clear: "Зняти паузу з {task}? У файл задачі буде дописано cleared_on із сьогоднішньою датою, і rig спробує ще раз.",
     c_split: "Попросити lead розбити {task} ще раз? Модель думає кілька хвилин; позначку «розбиття людиною» буде знято.",
@@ -128,12 +129,13 @@ addDict({
     i_tried: "what was tried · rooms: {n}", i_tried_rev: "review: {v}{r}", i_triedMore: "{n} more",
     tr_merge_ok: "The merge conditions are met and auto-merge is on: the rig merges it itself.",
     a_text: "send", a_allow: "allow", a_refuse: "refuse", a_merge: "merge", a_park: "park",
-    a_reviewer: "independent reviewer", a_fix: "send back to fix", a_overrule: "merge despite review",
+    a_reviewer: "independent reviewer", a_fix: "send back to fix", a_overrule: "merge despite review", a_mark_merged: "mark merged",
     a_resplit: "let the lead split again", a_open: "open the file", a_whole: "run it whole", a_clarify: "answer and run",
     a_accept: "accept and close", a_reopen: "send back", a_note: "record the decision", a_dispatch: "run", a_newroom: "start a new room on the task",
     a_clear: "clear the mark, try again", a_close: "close", a_scratch: "from a clean base", a_continue: "continue", a_split: "split", a_override: "change an assumption",
     a_done: "done ({n})",
-    c_title: "{a}?", c_merge: "Merge the {task} branch into main?", c_overrule: "Merge {task} although review asked for changes? It is recorded as \"despite review\".",
+    c_title: "{a}?", c_mark_merged: "Record that the {task} branch was merged? The rig cannot see the branch and nothing proved the merge; the record will say a person said so.",
+    c_merge: "Merge the {task} branch into main?", c_overrule: "Merge {task} although review asked for changes? It is recorded as \"despite review\".",
     c_scratch: "Start {task} again from a clean base? The room will not continue the old branch.", c_close: "Close {task}? The file moves to done/ with the note \"closed by hand\".",
     c_clear: "Lift the park on {task}? cleared_on with today's date is written into the task file and the rig tries again.",
     c_split: "Ask the lead to split {task} again? The model thinks for a few minutes; the \"split by a person\" mark is removed.",
@@ -270,6 +272,7 @@ const Cards = (() => {
     reviewer: c => post("/api/decide", {cid: c.room, action: "reviewer"}),
     fix: c => post("/api/decide", {cid: c.room, action: "fix"}),
     overrule: c => post("/api/decide", {cid: c.room, action: "overrule"}),
+    mark_merged: c => post("/api/decide", {cid: c.room, action: "mark_merged"}),
     scratch: c => post("/api/dash/task", Object.assign({action: "dispatch", from_scratch: true}, taskArgs(c))),
     dispatch: c => post("/api/dash/task", Object.assign({action: "dispatch"}, taskArgs(c))),
     newroom: c => post("/api/dash/task", Object.assign({action: "dispatch"}, taskArgs(c))),
@@ -285,7 +288,7 @@ const Cards = (() => {
     override: (c, el, text, index) => edit(c, {action: "assume", index, text}),
   };
   // Taking these back is not possible once the room has them, so they ask first; answers have the undo window instead.
-  const CONFIRM = {merge: "c_merge", overrule: "c_overrule", scratch: "c_scratch", clear: "c_clear", close: "c_close", accept: "c_close",
+  const CONFIRM = {merge: "c_merge", overrule: "c_overrule", mark_merged: "c_mark_merged", scratch: "c_scratch", clear: "c_clear", close: "c_close", accept: "c_close",
                    resplit: "c_split", split: "c_split", whole: "c_whole"};
   // These need the owner's own words first: [dialog title, placeholder]. The text is what the file gets.
   const WRITES = {note: ["i_noteTitle", "i_notePh"], reopen: ["i_reopenTitle", "i_reopenPh"], override: ["i_assumeTitle", "i_assumePh"]};

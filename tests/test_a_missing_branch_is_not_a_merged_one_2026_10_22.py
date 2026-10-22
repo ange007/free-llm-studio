@@ -77,7 +77,8 @@ def test_a_branch_that_never_committed_and_was_deleted_is_not_merged(tmp_path):
     branch = "task/%s-never-committed-0002" % scratch["project"]
     _git(scratch["project_root"], "branch", branch, "master")
     _git(scratch["project_root"], "branch", "-D", branch)
-    module.save_goal(cid, _row(scratch, branch=branch, review_head=base_tip, test_head=base_tip))
+    began = (datetime.utcnow() + timedelta(minutes=10)).isoformat()      # the room began after the base's tip was written: the head is older than the room
+    module.save_goal(cid, _row(scratch, branch=branch, review_head=base_tip, test_head=base_tip, created=began))
 
     results = module.git_finish_branch(cid, [scratch["project"]], branch, "demo fix")
 

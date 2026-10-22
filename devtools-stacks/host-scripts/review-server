@@ -1397,6 +1397,7 @@ def room_gate(seen, room_id):
             "merge_ok": str(seen.get("mergeok") or "").strip().lower() in TRUE_TAGS,
             "merge_why": seen.get("mergewhy") or "",
             "merge_code": seen.get("mergecode") or "",      # what the sentence is about (`rigcore.common.mergecode`): the page decides from this
+            "merge_missing": seen.get("mergemissing") or "",   # the branch a merge could not see and nothing proved merged: the card offers "mark merged"
             "reviewed": str(seen.get("reviewok") or "").strip().lower() in TRUE_TAGS,
             # a stage-0 room approved to be carried to the last stage: never merge_ok (`merge.policy.merge_verdict`)
             "carried_ok": str(seen.get("carriedok") or "").strip().lower() in TRUE_TAGS,
@@ -2938,7 +2939,7 @@ class Handler(BaseHTTPRequestHandler):
             # the-panel-is-where-a-card-lives: every action a room's card offers.
             # `buildfix` is the card's own action for a build that fails on the branch head (bridge.py `card_actions`); the
             # old review page offered it and this list refused it.
-            if action not in ("merge", "park", "overrule", "fix", "task", "minors", "reviewer", "preview", "automerge_stop", "revert", "buildfix"):
+            if action not in ("merge", "park", "overrule", "fix", "task", "minors", "reviewer", "preview", "automerge_stop", "revert", "buildfix", "mark_merged"):
                 return self._json({"ok": False, "error": "unknown action"})
             os.makedirs(REVIEW_DIR, exist_ok=True)
             busy = _rigcore_decisions.pending(REVIEW_DIR, cid)

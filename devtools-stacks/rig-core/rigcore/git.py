@@ -1302,7 +1302,8 @@ def room_merged_check(project, row, cid="", root=""):
 
 def room_merged_proof(project, row, cid=""):
     """`(merged, how)` for a room whose branch the canvas view does not show: `(True, how)` only when `common.mergetruth` proves the work is in
-    the base (the branch or a measured head is, or the rig's own merge commit is, or a base commit closed the task naming this room). Asked
+    the base (the branch or a measured head is, or a recorded head that the room itself made is - a hand fast-forward merge - or the rig's
+    own merge commit is, or a base commit closed the task naming this room). Asked
     fresh each time, never from the per-head memory, and in both spellings of the repository - the canvas view and the canonical path - so that
     a wrong root in one of them cannot decide: a "yes" from either is proof, nothing else is. A branch that is simply gone is not a merged one.
     `(False, "no")` when git answered no, `(None, "unknown")` when it could not be asked. Never raises."""
@@ -1314,7 +1315,7 @@ def room_merged_proof(project, row, cid=""):
             continue
         seen.append(where)
         try:
-            got = _mergetruth.merged_in_git(row, where, _probe_runner(), base_branch_cmd(where), str(row.get("task") or ""), cid)
+            got = _mergetruth.merged_in_git(row, where, _probe_runner(), base_branch_cmd(where), str(row.get("task") or ""), cid, gone=True)
         except Exception:                                        # noqa: BLE001 - an unread repository is not an answer
             got = (None, "unknown")
         if got[0]:

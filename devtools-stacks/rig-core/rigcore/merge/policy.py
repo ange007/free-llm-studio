@@ -746,6 +746,23 @@ def publish_merge_gate(cid):
     return allowed
 
 
+def republish_unpublished_gates():
+    """One pass at bridge start: ask `publish_merge_gate` again for every open room whose gate was published BEFORE the gate carried a code
+    (`merge_ok` on the record, no `merge_code`). The panel reads the code and nothing else, so such a room would read as waiting for a review
+    until something else republished it. Idempotent: a room whose code is there, a merged one, a reviewer, a room with no branch is not asked;
+    the second pass finds nothing. Returns how many it asked."""
+    asked = 0
+    for cid, row in list(_records.iter_goals()):
+        if "merge_ok" not in row or row.get("merge_code") or not row.get("branch") or row.get("review_of") or _mergetruth.is_merged(row):
+            continue
+        try:
+            publish_merge_gate(cid)
+            asked += 1
+        except Exception as e:                                       # noqa: BLE001 - one room's gate must not stop the others
+            _common.log("gate:", "%s: gate code not published: %s" % (str(cid)[:8], str(e)[:80]))
+    return asked
+
+
 def merge_failure_text(results, branch):
     """Why it did not merge, not only that it did not merge.
 

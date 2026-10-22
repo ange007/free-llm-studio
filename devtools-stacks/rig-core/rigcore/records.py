@@ -1693,6 +1693,9 @@ TAG_FIELDS = (
     ("merge_why", "mergewhy"),
     # what `merge_why` is about, as a code (`common.mergecode`: needs_review, red, no_run ...): the panel and the buttons read this, never the sentence
     ("merge_code", "mergecode"),
+    # a branch the rig could not see when a merge was pressed and nothing proved merged (`merge.finish.gone_branch_result`): the name; the owner may
+    # say it was merged (`decide.card_mark_merged`)
+    ("merge_missing", "mergemissing"),
     # rig-panel-2026-09-27-each-task-says-who-acts-next: the review-to-fix loop's own bookkeeping
     # (`auto_fix_round`, `collect_reviewer_verdicts` below) never reached the panel before - it read
     # `review_rounds`/`review_ok` and had no way to tell "the loop already sent this back" from "a

@@ -78,6 +78,8 @@ ACTIONS = {
     # a question on a room that cannot run any more: nothing can be answered, so the card closes the task or starts a new room on it
     "ask_dead": [("close", "warn", "task"), ("newroom", "go", "dispatch")],
 }
+MARK_MERGED = ("mark_merged", "", "decide")      # offered beside a merge or changes card whose branch the rig could not see (`merge_missing`)
+MISSING_KINDS = ("merge", "changes")
 AUTOMERGE = "auto-merge"
 WHY_LIMIT = 200
 ROOM_ON = ("running", "idle", "waiting_for_confirmation")      # a room that can take an answer without being resumed
@@ -142,7 +144,10 @@ def _actions(kind, card, gates):
     out = []
     if kind == "ask" and not card["ask"]["can_answer"]:
         kind = "ask_dead"
-    for key, style, needs in ACTIONS.get(kind, []):
+    entries = list(ACTIONS.get(kind, []))
+    if card.get("merge_missing") and kind in MISSING_KINDS:          # a branch nothing could prove merged: the owner may say it was
+        entries.append(MARK_MERGED)
+    for key, style, needs in entries:
         off, why = _off(needs, card, gates)
         if off is None and _working.working_key_off(key, card.get("working")):      # a room is working on the task: only a look, an answer or the brake
             off, why = _working.WORKING_OFF, _working.WORKING_WHY
@@ -182,8 +187,8 @@ def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gat
             "task": row.get("id") or "", "room": str(room.get("room_id") or ""),
             "room_status": str(room.get("status") or "").lower(), "waiting_min": _waiting_min(row, room, now),
             "why": _why(room), "blocked_on": _scrub.scrub(row.get("blocked_on"), WHY_LIMIT), "task_open": task_open,
-            "working": bool(working)}
-    last = last or room                    # the task's newest room: how the last attempt ended is its fact, not the file's mark
+            "working": bool(working), "merge_missing": str(room.get("merge_missing") or "")}
+    last = last or room                   # the task's newest room: how the last attempt ended is its fact, not the file's mark
     if last.get("fail_detail") or room.get("fail_detail"):
         card["error"] = _scrub.error(last.get("fail_detail") or room["fail_detail"])
     if ask:

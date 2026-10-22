@@ -39,13 +39,13 @@ import rigcore.telegram.transport as _transport
 
 CARD_BUTTONS = {"mrg": "merge", "nomrg": "park", "rvskip": "overrule", "rvfix": "fix", "rvtask": "task",
                 "rvmin": "minors", "revsub": "reviewer", "pvup": "preview",
-                "amstop": "automerge_stop", "amrevert": "revert", "rvbld": "buildfix"}
+                "amstop": "automerge_stop", "amrevert": "revert", "rvbld": "buildfix", "mkmrg": "mark_merged"}
 
 CARD_TOASTS = {"mrg": "Перевіряю ворота й зливаю", "nomrg": "Лишаю гілку", "rvskip": "Записала",
                "rvfix": "Віддаю задачі", "rvtask": "Роблю задачу", "rvmin": "Віддаю дрібниці",
                "revsub": "Запускаю рев'ювера", "pvup": "Піднімаю прев'ю",
                "amstop": "Зупиняю автозлиття", "amrevert": "Відкочую злиття",
-               "rvbld": "Віддаю помилки збірки"}
+               "rvbld": "Віддаю помилки збірки", "mkmrg": "Записую: злито"}
 
 
 def inbound_thread(chat_id, thread):
@@ -392,6 +392,7 @@ def cb_mrg_nomrg(tap):
             return
         toast("Зливаю")
         results = _finish.git_finish_branch(cid, projects, branch, " ".join(str(title).split())[:110], source="telegram-button")
+        row = _records.recall_goal(cid) or row            # the merge wrote to the record (merged, merge_missing ...): save over THAT, not the row read before it
         merged = ["%s %s" % (p, h) for p, state, h in results if state == _code.MERGED]
         already = [p for p, state, _h in results if state == _code.ALREADY]
         stuck = [p for p, state, _h in results if not _code.landed(state)]
@@ -404,7 +405,7 @@ def cb_mrg_nomrg(tap):
                  )
             return
         row["committed"] = True
-        row["merged"] = bool(merged)
+        row["merged"] = bool(merged) or bool(row.get("merged"))        # never False over the merge step's own True
         _records.save_goal(cid, row)
         if merged:
             _notify.say2(chat_id, thread, "Злито в %s: %s. Гілку видалено, проект відпущено."

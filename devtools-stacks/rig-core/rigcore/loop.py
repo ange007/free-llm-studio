@@ -35,6 +35,7 @@ import rigcore.gate.tree as _tree
 from rigcore import handover as _handover
 from rigcore import lanes as _lanes
 import rigcore.merge.conflicts as _conflicts
+import rigcore.merge.policy as _policy
 from rigcore import notify as _notify
 from rigcore import records as _records
 import rigcore.review.parkhold as _parkhold
@@ -957,6 +958,8 @@ def main():
     # needs (`STATE`, line 331) is built at import - so there is nothing to gain by refusing one. The
     # *processing* is what needs a token, and that is gated in `do_POST` instead.
     threading.Thread(target=hook_server, daemon=True).start()
+    # Rooms whose gate was published before it carried a code get one now (once, beside the work loops): the panel reads the code only.
+    threading.Thread(target=_guard, args=("gate:", 120, _policy.republish_unpublished_gates), daemon=True).start()
     if not _config.TOKEN:
         _common.log("TG_BOT_TOKEN не заданий — місток не може працювати.")
         _common.log("Візьми токен у @BotFather, впиши у /opt/stacks/oh-telegram/.env і перезапусти.")

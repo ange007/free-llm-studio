@@ -462,15 +462,40 @@ def record_merge(row, cid, project, path, shas, why, reason="", base_before=""):
 def gone_branch_result(cid, project, branch, row):
     """`(code, detail)` for a branch the canvas view of `project` does not show. A missing branch is NOT a merged one: `ALREADY` only when
     `common.mergetruth` proves the work is in the base (`git.room_merged_proof`: the branch or a measured head is, or the rig's own merge
-    commit is), else `MISSING` - the record is kept, no sibling attempt is superseded, and the owner is told why (`decide.merge_unblock`).
-    A probe that could not run is `MISSING` too: what cannot be shown is not assumed."""
+    commit is, or a recorded head the room made is), else `MISSING` - the record is kept, no sibling attempt is superseded, and the owner is
+    told why (`decide.merge_unblock`) and may say it was merged (`decide` action `mark_merged`). A probe that could not run is `MISSING` too:
+    what cannot be shown is not assumed. The one thing that needs no probe is the merge step's own record: a record whose `merged` flag the
+    rig's merge set (or git's answer written beside it, `merged_git`) IS the proof - a probe that cannot be answered now (a timeout, an
+    unresolved base, a record from before `merged_commit`) must not turn it into a branch that is "missing"."""
+    if _mergetruth.is_merged(row):
+        _common.log("merge:", "%s: branch %s is gone and the record says it was merged - already merged" % (project, branch))
+        _note_missing(cid, "", row)
+        return _code.ALREADY, branch
     merged, how = _git.room_merged_proof(project, dict(row or {}, branch=branch), cid)
     if merged:
         _common.log("merge:", "%s: branch %s is gone and the base holds its work (%s) - already merged" % (project, branch, how))
+        _note_missing(cid, "", row)
         return _code.ALREADY, branch
     _common.log("merge:", "%s: branch %s is not visible and nothing proves it merged (%s) - kept as missing, not merged"
                 % (project, branch, "git said no" if merged is False else "git could not be asked"))
+    _note_missing(cid, branch)
     return _code.MISSING, branch
+
+
+def _note_missing(cid, branch, row=None):
+    """Write on the goal record that the owner has a branch to account for (`merge_missing`: its name; "" clears it): the panel and the
+    Telegram card read it to offer the "mark merged" action, and `decide.card_act` reads it to refuse that action when nothing is missing."""
+    def change(fresh):
+        if branch:
+            fresh.update(merge_missing=branch, merge_missing_at=time.time())
+        else:
+            fresh.pop("merge_missing", None)
+            fresh.pop("merge_missing_at", None)
+    try:
+        if branch or (row or {}).get("merge_missing"):
+            _records.update_goal(cid, change)
+    except Exception as e:                                        # noqa: BLE001 - a note about a missing branch must not hide the answer
+        _common.log("merge:", "%s: merge_missing not written: %s" % (str(cid)[:8], str(e)[:80]))
 
 
 @_records.rig_step("merge", ttl_s=1800)      # its calls total a few minutes: a stamp that outlives a dead process by half an hour at most
@@ -966,6 +991,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
         def _save_merged(project=project, head_now=head_now, short_sha=short_sha, bhead=bhead, final_sha=final_sha, old_target=old_target):
             done_row = _records.recall_goal(cid) or {}
             done_row["merged"] = True
+            done_row.pop("merge_missing", None)                    # a branch that was missing and is merged now is not missing any more
             done_row["merged_head"] = head_now or _git.branch_head(cid, project)
             done_row["merged_commit"] = short_sha
             done_row.setdefault("merged_commits", {})[project] = short_sha

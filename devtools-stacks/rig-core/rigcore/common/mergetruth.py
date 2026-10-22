@@ -96,6 +96,14 @@ _LANDED_FN = (
     # (`row_merge_commits`): it needs no date and no first-parent test, a merge commit the rig wrote IS the room's work in the base.
     'landed() { H=$(git -C "$R" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1; '
     'git -C "$R" merge-base --is-ancestor "$H" "$BASE" 2>/dev/null; }')
+_INBASE_FN = (
+    # inbase REF: REF is in the base and was committed after the room was created - with NO first-parent test. Asked only about a room whose
+    # branch is gone (`probe_script(gone=True)`): a hand fast-forward merge puts the room's own head on the base's first-parent chain, and
+    # `ok()` rejects that exactly as it rejects a branch that never committed. For a gone branch the `created` test does the second job: a
+    # head the base held before the room began is older than the room, a head the room made is newer.
+    'inbase() { H=$(git -C "$R" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1; '
+    'git -C "$R" merge-base --is-ancestor "$H" "$BASE" 2>/dev/null || return 1; '
+    '[ "$(git -C "$R" log -1 --format=%ct "$H" 2>/dev/null || echo 0)" -ge @CREATED@ ]; }')
 _CLOSE_FN = (
     # closed ID8 TEXT: the base carries a commit whose subject has TEXT (`file: <slug> merged`), made after the room was created,
     # whose task-file diff names this room in its `rooms:` line. The slug alone is not a room: a task is worked by several rooms
@@ -105,16 +113,26 @@ _CLOSE_FN = (
     'git -C "$R" show --format= "$C" 2>/dev/null | grep -E "^[+].*rooms:.*$1" >/dev/null && return 0; done; return 1; }')
 
 
-def probe_script(base_cmd, root, row, slug="", cid=""):
+def _commit_only_script(base_cmd, root, commits):
+    """The probe of a record with no usable `created`: only the rig's own merge commit can be asked, `landed()` needs no date. A "yes" is a
+    proof; anything else is `unknown` - without a start nothing else can be dated, so nothing is said to be not merged."""
+    return "\n".join([base_cmd, "R=%s" % shlex.quote(str(root)), _LANDED_FN, 'if [ -z "$BASE" ]; then echo MERGED:unknown',
+                      "elif %s; then echo MERGED:commit" % " || ".join("landed %s" % shlex.quote(c) for c in commits),
+                      "else echo MERGED:unknown; fi"]) + "\n"
+
+
+def probe_script(base_cmd, root, row, slug="", cid="", gone=False):
     """The shell script that prints one `MERGED:<how>` line: `branch` (the room's branch tip reached the base through a merge),
     `head` (a head its record measured did), `commit` (a merge commit the rig's own merge of the room recorded is in the base: what proves
-    a room whose branch is gone), `same` (the branch or a head is not in the base, but the base carries its work under
+    a room whose branch is gone), `ff` (only with `gone`: a recorded head is in the base and newer than the room, with or without a merge
+    commit - a hand fast-forward merge, then the branch deleted), `same` (the branch or a head is not in the base, but the base carries its work under
     other commit ids: a cherry-pick, a rebase merge, a squash), `task` (the base carries a task-close commit made after the room
-    began that names this room), `no`, or `unknown` (no base branch found). A row with no usable `created` has no script: nothing
-    can be dated, so `merged_in_git` answers unknown."""
+    began that names this room), `no`, or `unknown` (no base branch found). A row with no usable `created` can be asked only for the rig's own
+    merge commit (`commit`); anything else cannot be dated, so `merged_in_git` answers unknown."""
     created = _created_epoch((row or {}).get("created"))
     if created is None:
-        return ""
+        commits = row_merge_commits(row)
+        return _commit_only_script(base_cmd, root, commits) if commits else ""
     created = max(0, created - SLACK_S)
     branch = str((row or {}).get("branch") or "")
     has_branch = bool(branch and re.match(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$", branch))
@@ -124,11 +142,15 @@ def probe_script(base_cmd, root, row, slug="", cid=""):
              _SAME_FN.replace("@CREATED@", str(created))]
     if commits:
         lines.append(_LANDED_FN)
+    if gone and heads:
+        lines.append(_INBASE_FN.replace("@CREATED@", str(created)))
     lines.append('if [ -z "$BASE" ]; then echo MERGED:unknown')
     if has_branch:
         lines.append('elif ok %s; then echo MERGED:branch' % shlex.quote(branch))
     if heads:
         lines.append("elif %s; then echo MERGED:head" % " || ".join("ok %s" % shlex.quote(h) for h in heads))
+    if gone and heads:
+        lines.append("elif %s; then echo MERGED:ff" % " || ".join("inbase %s" % shlex.quote(h) for h in heads))
     if commits:
         lines.append("elif %s; then echo MERGED:commit" % " || ".join("landed %s" % shlex.quote(c) for c in commits))
     if has_branch or heads:
@@ -144,20 +166,20 @@ def probe_script(base_cmd, root, row, slug="", cid=""):
 def verdict(out):
     """`(merged, how)` from a probe's output: `(True, how)`, `(False, "no")`, or `(None, "unknown")` - never a guess."""
     said = str(out or "")
-    for how in ("branch", "head", "commit", "same", "task"):
+    for how in ("branch", "head", "commit", "ff", "same", "task"):
         if "MERGED:%s" % how in said:
             return True, how
     return (False, "no") if "MERGED:no" in said else (None, "unknown")
 
 
-def merged_in_git(row, root, run, base_cmd, slug="", cid=""):
+def merged_in_git(row, root, run, base_cmd, slug="", cid="", gone=False):
     """`(merged, how)` for the room `row` (goal id `cid`; `slug` the task file it works) in the repository at `root`. `run(script)`
-    returns the script's stdout, or None when it could not run; a probe that fails, or a row with no `created`, is
-    `(None, "unknown")`, which no caller treats as "not merged"."""
+    returns the script's stdout, or None when it could not run; a probe that fails, or a row with no `created` (and no merge commit of its
+    own to ask for), is `(None, "unknown")`, which no caller treats as "not merged". `gone`: the room's branch is not visible (`probe_script`)."""
     if not root:
         return None, "unknown"
     try:
-        script = probe_script(base_cmd, root, row, slug, cid)
+        script = probe_script(base_cmd, root, row, slug, cid, gone)
         return verdict(run(script)) if script else (None, "unknown")
     except Exception:                                            # noqa: BLE001 - an unread repository is not an answer
         return None, "unknown"
