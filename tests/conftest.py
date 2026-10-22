@@ -39,6 +39,7 @@ os.environ.setdefault("QUOTA_GATE_HOLDS_FILE", os.path.join(tempfile.gettempdir(
 # `systemctl start --no-block rig-autodispatch.service` from a pytest worker, 12 times in 40 s, then "Start request repeated too quickly"
 # and an `unit-failed:rig-autodispatch.service` alarm to the owner - 79 times in 6 days, every full run. The nudge reads these two
 # names when it is imported; a test names units that do not exist, so its nudge is dropped as "the timer is off". (Hard set, not setdefault.)
+os.environ["RIG_STATE_DIR"] = os.path.join(tempfile.gettempdir(), "rig-state-tests")      # the panel pokes the state unit's folder on a decision: a test never touches the host's
 os.environ["NUDGE_TIMER"] = "rig-tests-no-such-dispatch.timer"
 os.environ["NUDGE_SERVICE"] = "rig-tests-no-such-dispatch.service"
 

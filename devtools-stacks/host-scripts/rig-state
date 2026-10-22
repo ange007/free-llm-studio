@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""rig-state - builds the rig's one state snapshot (`rig-state.service`; docs/research/2026-10-22-one-state-model-for-tasks-and-rooms-design.md).
+
+    rig-state                 run the unit: a build every 20 s (sooner after a poke), /var/lib/rig-state/state.json, a ping to systemd's watchdog after each
+    rig-state --once          one build, written to the folder, said in one line (a trial; nothing else is asked)
+    --folder DIR              where the snapshot goes (default $RIG_STATE_DIR, else /var/lib/rig-state)
+
+The panel serves the file (`GET /api/state`); in this step no page reads it. The unit also compares the model with the panel's own answers and logs each task
+that differs (`shadow: ...` in the journal, `shadow.jsonl` in the folder), and logs the acts it would do (`dry: ...`); it changes nothing else. The work is
+`rigcore.state.producer`.
+"""
+import sys
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.state.producer as _producer  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(_producer.run_unit_cli())

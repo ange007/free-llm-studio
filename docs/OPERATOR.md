@@ -1388,6 +1388,19 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (no `Restart=`, several independent starters, each with its own rate rule: a refused start must not tell the owner a pass failed).
   A test that touches a live host unit is a bug in the test: `tests/test_a_test_run_never_starts_the_live_dispatcher.py`.
 
+### One state model for tasks and rooms: `rig-state.service`, `/api/state` (design 2026-10-22, steps 1-3)
+- Rule: a task's state, its card, its holder room and the counts are built ONCE, from one gather of every input, by `rigcore.state` (pure `roles`, `model`,
+  `invariants`, `closeplan`; the readers in `inputs`). Design and the migration: `docs/research/2026-10-22-one-state-model-for-tasks-and-rooms-design.md`.
+- Where: CT 109, `rig-state.service` (`Type=notify`, `WatchdogSec=90`, `Restart=always`) runs `/usr/local/bin/rig-state`: a build every 20 s, sooner after a
+  poke (a decision, a room ending or a merge: `POST /api/state/poke`, the panel's `/api/decide` and `/api/dash/dispatch-nudge`), never closer than 5 s.
+  It writes `/var/lib/rig-state/state.json` (atomic, not MEGA) and pings the watchdog after each build. The panel only serves it: `GET /api/state`, `?min_version=N`
+  waits up to 5 s for a build number of at least N. The dispatcher writes its complete verdict map (`verdicts: {"project/task": [category, code]}`) into `last.json`.
+- Step 3 (now): NO page reads the snapshot. For a day the unit compares the model with `/api/inbox` and `/api/dash/tasks` every 60 s and logs every open task on
+  which they differ (`journalctl -u rig-state | grep shadow:`, `/var/lib/rig-state/shadow.jsonl`: `{key, what, new, old, rule, role_of_old}`), and logs the act and close
+  plans it WOULD run (`dry:` lines). Classify every difference before step 4. `rig-state --once --folder /tmp/x` is a trial build; `rig-state-check --capture` keeps the inputs.
+- Off switch: `systemctl disable --now rig-state` (nothing depends on it yet). A restart after an install is automatic: the unit exits when the rigcore release moves.
+- Install: `rig/rig-ship <sha> --restart-units` lays the scripts and the unit and daemon-reloads; a NEW unit is never enabled by rig-ship: `systemctl enable --now rig-state`.
+
 ### Concurrent agents need worktree isolation, and verify where they committed
 - Rule: do not run more than one commit-making agent on the same checkout; use `isolation: "worktree"`. Afterwards
   run `git branch --contains <hash>` yourself.

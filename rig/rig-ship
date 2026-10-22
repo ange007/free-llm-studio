@@ -210,7 +210,7 @@ TARGET_LISTS = {
             room-superseded-close.timer room-tool-block room_keys.py shadow-diff shadow-log shadow-mirror shadow-resolve
             shadow-restore shadow-snap shadow-status shared-checkout-write-watch shared-map-gen site-watch
             sk-worktree-rooms sk-worktree-rooms.service sk-worktree-rooms.timer stack-update.sh stacks-backup
-            state-backup rig-state-check task-forge""",
+            state-backup rig-state rig-state-check task-forge""",
         "104": """envfile.py rig-failed-units rig-backup rig-backup-verify.service rig-backup-verify.timer rig-backup.service
             rig-backup.timer rig-inventory-local rig-stale-holds rigconf.py""",
         "105": """envfile.py mega-revert-watch rig-failed-units rig-backup rig-backup-offsite-watch.service rig-backup-offsite-watch.timer
@@ -233,7 +233,7 @@ TARGET_LISTS = {
             room-outcome-audit.service room-outcome-audit.timer shadow-mirror.service shadow-mirror.timer
             shadow-snap.service shadow-snap.timer shared-checkout-write-watch.service
             shared-checkout-write-watch.timer shared-map.service shared-map.timer site-watch.service site-watch.timer
-            stack-update.service stack-update.timer stacks-backup.service stacks-backup.timer state-backup.service
+            rig-state.service stack-update.service stack-update.timer stacks-backup.service stacks-backup.timer state-backup.service
             state-backup.timer rig-failed-units.service rig-failed-units.timer""",
         "104": """rig-failed-units.service rig-failed-units.timer litellm-engine-watch.service litellm-unpin.service litellm-unpin.timer litellm.service
             model-autoroute-apply.service model-autoroute-apply.timer model-autoroute-check.service

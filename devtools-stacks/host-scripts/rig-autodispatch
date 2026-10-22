@@ -166,7 +166,7 @@ def write_last(rc):
             try:
                 with io.open(LAST, encoding="utf-8") as fh:
                     old = json.load(fh)
-                _LAST.update({k: old[k] for k in ("pool", "eligible", "held") if k in old}, pool_from=old.get("pool_from") or old.get("at"))
+                _LAST.update({k: old[k] for k in ("pool", "eligible", "held", "verdicts") if k in old}, pool_from=old.get("pool_from") or old.get("at"))
             except (OSError, ValueError):
                 pass
         tmp = LAST + ".tmp"
@@ -566,6 +566,8 @@ def run(force_dry):
             held_by.setdefault((project, why), {"project": project, "why": why[:160], "category": category,
                                                 "code": hold_code(why), "count": 0, "tasks": []})["count"] += len(rows)
             tally[category] += len(rows)
+            for row in rows:                                           # the verdict map is complete: a task of a refused project has its project's
+                note_verdict(project, row["id"], category, hold_code(why))
             continue
         holding = busy_projects.get(project) or []
         for row in rows:
@@ -582,6 +584,7 @@ def run(force_dry):
             row["source"] = (fields or {}).get("source") or ""
             row["cleared_on"] = (fields or {}).get("cleared_on") or ""
             ok, why, category = judge_task(project, row, audit, recent, state, holding)
+            note_verdict(project, row["id"], "eligible" if ok else category, "" if ok else hold_code(why))
             if ok:
                 candidates.append((rank(project, row), project, row))
             else:

@@ -1,0 +1,24 @@
+[Unit]
+Description=rig-state: the one state snapshot of tasks and rooms, built every 20 s and published for the panel
+Documentation=file:/usr/local/bin/rig-state
+After=network-online.target review-server.service
+Wants=network-online.target
+
+[Service]
+# The model is built here and not in the panel: the panel is one process and the project tree is an NFS mount, so a hang there stops this unit's build only.
+# A build that stops answering misses the watchdog and the unit is restarted; the last published file stays for the panel to serve.
+Type=notify
+NotifyAccess=main
+WatchdogSec=90
+ExecStart=/usr/local/bin/rig-state
+Restart=always
+RestartSec=5
+# /var/lib/rig-state: state.json, shadow.jsonl, poke, captures/. Local to this container, never the synced tree.
+StateDirectory=rig-state
+StateDirectoryMode=0755
+# A rigcore release that moves under this process makes it exit(0): `Restart=always` starts it on the new code.
+Environment=RIG_STATE_DIR=/var/lib/rig-state
+EnvironmentFile=-/etc/rig.conf
+
+[Install]
+WantedBy=multi-user.target

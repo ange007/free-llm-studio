@@ -145,6 +145,11 @@ def tell(text, urgent=False, kind="", state=None, every_h=6.0, category="", room
     return sent
 
 
+def note_verdict(project, task, category, code=""):
+    """Keep this pass's verdict on one open task for `last.json` `verdicts` (`"project/task": [category, code]`): `eligible`, or the category of the hold or refusal (`held`, `audit`, `other`) with its code. The state model reads the map whole."""
+    _LAST.setdefault("verdicts", {})["%s/%s" % (project, task)] = [category, code]
+
+
 def hold_task(project, task, why, code=""):
     """The panel's held list names `why` as the reason (its code, or the one `HOLD_CODES` finds in it); the task leaves this pass's eligible list."""
     say_line("  %s/%s: held - %s" % (project, task, why))
@@ -153,4 +158,4 @@ def hold_task(project, task, why, code=""):
     _LAST["eligible"] = [e for e in _LAST.get("eligible") or [] if e.get("task") != task]
 
 
-__all__ = ['HOLD_CODES', 'REFUSAL_CODES', 'SKIP_TABLE_EVERY_S', '_LAST', 'hold_code', 'hold_task', 'note_decision', 'say_line', 'skip_table_due', 'skip_table_signature', 'tell']
+__all__ = ['HOLD_CODES', 'REFUSAL_CODES', 'SKIP_TABLE_EVERY_S', '_LAST', 'hold_code', 'hold_task', 'note_decision', 'note_verdict', 'say_line', 'skip_table_due', 'skip_table_signature', 'tell']

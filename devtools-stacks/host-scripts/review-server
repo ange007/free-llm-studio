@@ -1080,6 +1080,24 @@ try:
 except Exception as _rigcore_now_error:                            # noqa: BLE001
     _rigcore_now = _rigcore_inbox = None
     RIGCORE_NOW_WHY = str(_rigcore_now_error)[:200]
+# The one state snapshot the `rig-state` unit builds (`GET /api/state`, the poke): this process only serves the file. Its own guard, like the others.
+try:
+    import rigcore.state.publish as _rigcore_state
+except Exception as _rigcore_state_error:                          # noqa: BLE001
+    _rigcore_state = None
+    RIGCORE_STATE_WHY = str(_rigcore_state_error)[:200]
+STATE_FOLDER = os.environ.get("RIG_STATE_DIR", "/var/lib/rig-state")
+
+
+def state_poke():
+    """Ask the state unit for a build soon: a decision, a merge or a card just changed. Never raises, never waits."""
+    try:
+        if _rigcore_state is not None:
+            _rigcore_state.poke_producer(STATE_FOLDER)
+    except Exception:                                              # noqa: BLE001 - a poke is a convenience; the unit builds every 20 s anyway
+        pass
+
+
 # The Projects page's answer (`GET /api/projects`), rigcore.panel.projects. Its own guard: a host still on an older rigcore keeps every other page.
 try:
     import rigcore.panel.projects as _rigcore_projects
@@ -2202,6 +2220,13 @@ class Handler(BaseHTTPRequestHandler):
                               or {"state": "none"})
         if parts.path == "/api/now":
             return self._json(panel_now())
+        if parts.path == "/api/state":
+            # The one state snapshot, read only: the file the `rig-state` unit publishes. `?min_version=N` waits up to 5 s for a build of at least that number.
+            if _rigcore_state is None:
+                return self._json({"error": "rigcore.state is not installed on this host: " + RIGCORE_STATE_WHY}, 501)
+            asked = (query.get("min_version") or ["0"])[0]
+            snapshot = _rigcore_state.wait_for_build(STATE_FOLDER, int(asked) if asked.isdigit() else 0)
+            return self._json(snapshot if snapshot is not None else {"error": "no snapshot is published yet"}, 200 if snapshot is not None else 503)
         if parts.path == "/api/inbox":
             return self._json(panel_inbox())
         if parts.path == "/api/projects":
@@ -2451,7 +2476,11 @@ class Handler(BaseHTTPRequestHandler):
             # by `rigcore.common.dispatchnudge`; the pass it starts is the ordinary one with every gate. Not written to actions.log -
             # rig-autodispatch reads that file for its own dispatches, and this is one line per event.
             body, status = _nudge.nudge_action(data)
+            state_poke()                                           # a room ended or a merge landed: the state moved too
             return self._json(body, status)
+        if parts.path == "/api/state/poke":
+            state_poke()
+            return self._json({"ok": _rigcore_state is not None})
         if parts.path == "/api/dash/room-switch":
             body, status = room_switch_action(data)
             note_action("room switch " + ("done" if body.get("ok") else "REFUSED"), str(data.get("cid") or "")[:8], body, caller=caller)
@@ -2904,6 +2933,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             _mailbox.post(REVIEW_DIR, "%s.decision.json" % cid, {
                 "cid": cid, "action": action, "branch": task.get("branch"), "base": task.get("base"), "id": pending})
+            state_poke()                                           # the owner decided: the state says `deciding` at the next build, not in 20 s
             return self._json({"ok": True, "pending": pending})
         if parts.path == "/api/confirm":
             # rig-panel-confirm: the panel's own path to `bridge.py`'s `respond_confirmation()` -
