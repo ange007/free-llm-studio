@@ -155,7 +155,12 @@ def retire_reviewer(rcid):
     # We close the card in the task's topic: the next review must start its own trail rather than append to
     # somebody else's.
     try:
-        parent = (_records.recall_goal(rcid) or {}).get("review_of")
+        mine = _records.recall_goal(rcid) or {}
+        parent = mine.get("review_of")
+        packet_path = (mine.get("review_packet") or {}).get("path")
+        if packet_path:                  # the review packet written for this reviewer (`review.packet`), read by nobody after it
+            import rigcore.review.packet as _packet               # noqa: PLC0415 - `packet` imports `static`, which reaches back here
+            _packet.discard_file(packet_path)
         if parent:
             # the reviewer's own tree (`review.tree.ensure` locked it) goes back to the sweep; the task's own tree
             # stays locked for the preview and the merge

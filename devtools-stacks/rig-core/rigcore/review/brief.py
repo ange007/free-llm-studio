@@ -32,7 +32,7 @@ FINDING_RULE = "\n".join([
 # The text form of one finding, used only when the tool is missing; `findings.parse_findings` reads it.
 FINDING_EXAMPLE = "major | src/cart/total.ts:42 | the discount is ignored -> subtract it before tax"
 
-REVIEW_BRIEF = "\n".join([
+_BRIEF_HEAD = [
     "You review branch %(branch)s of %(projects)s before it merges into %(base)s. You change nothing.",
     "1. Run `git branch --show-current`. It must print %(branch)s. If not: call " + REVIEW_TOOL_NAME
     + " with state=diagnosis and summary = that line. Stop. Never `git checkout`, `switch`, `reset` or `stash`: "
@@ -40,14 +40,39 @@ REVIEW_BRIEF = "\n".join([
     "both work from any tree.",
     "2. The rig ran the task's check: %(test)s",
     "3. DONE means: %(acceptance)s",
-    "4. Read `%(diff)s`. Read only the files it touches.%(generated)s For a file over 400 lines use "
-    "`sed -n 'A,Bp' FILE`.",
-    "5. Answer one question: does the diff do DONE, and break nothing else?",
+]
+_BRIEF_TAIL = [
     FINDING_RULE,
     "Finish with one " + REVIEW_TOOL_NAME + " call: state ok, changes or diagnosis; a one-sentence summary; "
     "the findings.",
     "No tool? End with a ```findings block, one finding per line: " + FINDING_EXAMPLE,
-])
+]
+# The brief when there is no review packet (`review.packet`): the reviewer finds its own way through the diff.
+REVIEW_BRIEF = "\n".join(_BRIEF_HEAD + [
+    "4. Read `%(diff)s`. Read only the files it touches.%(generated)s For a file over 400 lines use "
+    "`sed -n 'A,Bp' FILE`.",
+    "5. Answer one question: does the diff do DONE, and break nothing else?",
+] + _BRIEF_TAIL)
+# The brief with a packet: the rig has already read the diff and the files; the reviewer reads one text, settles the doubts it can name in a
+# fixed number of calls, and submits (rig-review-2026-10-22-an-efficient-agent-reviewer: reviews on the packet's absence took 13 calls at the
+# median and 39-112 in the long quarter).
+REVIEW_BRIEF_PACKET = "\n".join(_BRIEF_HEAD + [
+    "4. Read the review packet first: %(packet_where)s. It holds the task, the check and its result on this head, the diff, "
+    "every changed file with line numbers (a long one as its hunks with context and an outline) and the earlier findings. Do not run "
+    "`git diff` again and do not read a file the packet already shows.",
+    "5. After the packet you have at most %(budget)d more tool calls, each to settle one doubt you can name: a caller, a file or a line the packet "
+    "does not show (`git show %(branch)s:PATH`, `sed -n 'A,Bp' FILE`, `grep -n`). A call with no doubt behind it is not made. %(check_rule)s "
+    "Then submit: the steps you did not use are not owed.",
+    "6. Answer one question: does the diff do DONE, and break nothing else?",
+] + _BRIEF_TAIL)
+CHECK_RULE_RESULT = "The packet carries the check's result on this head: do not run the check again."
+CHECK_RULE_RUN = ("The packet has NO result of the check on this head: run `%s` once, and only once; that call is one of the %d. If it cannot "
+                  "run, say so in the summary and judge from the diff.")
+CHECK_RULE_NONE = "The task has no check command: judge from the packet."
+PACKET_WHERE_FILE = "in ONE call, `cat %s`"
+PACKET_WHERE_INLINE = "it is at the end of this message, under REVIEW PACKET, and costs no call"
+PACKET_HEADING = "REVIEW PACKET"
+TOOL_BUDGET = 10               # `review.packet.TOOL_BUDGET` is the same number; the brief is the one that says it
 PROJECT_BRIEF_LINE = ("The diff changes PROJECT-BRIEF.md: open the files three of its claims name. A claim the files "
                       "do not confirm is a major finding.")
 STAGE0 = "runs"                    # `check_expect: runs`, see `rigcore.gate.check.EXPECT_RUNS`
@@ -98,18 +123,33 @@ def acceptance_of(task_text, objective=""):
     return " ".join(str(objective or "").split())[:OBJECTIVE_FALLBACK_CHARS] or "what the task asked for"
 
 
-def check_result(row, check="", expect=""):
+def check_measured(row, check="", head=None):
+    """Whether the rig has a result for this review's head: the task's own check run green or red on `head` (a result recorded on another head is
+    none; with no `head` or no head on the record the state stands, as it always did), else, for a task with no check, the last suite run."""
+    row = row or {}
+    if not check:
+        return row.get("test_green") in (True, False)
+    if str(row.get("check_state") or "") not in ("green", "red"):
+        return False
+    return not (head and row.get("check_head") and str(row["check_head"]) != str(head))
+
+
+def check_result(row, check="", expect="", head=None):
     """What the rig measured, in English: the task's own check when it has one, else the last suite run. For `check_expect: runs`
-    (stage 0) "green" only means the test loads and reports, and red is by design."""
+    (stage 0) "green" only means the test loads and reports, and red is by design. With `head`, a result recorded on another head is
+    "not run yet" (`check_measured`)."""
     row = row or {}
     state = str(row.get("check_state") or "")
+    stale = bool(check) and not check_measured(row, check, head) and state in ("green", "red")
+    if stale:
+        state = ""                   # measured on an older head: no result for this one
     if check and expect == STAGE0 and state in CHECK_STATES:
         return "`%s` is %s (stage 0: the test is red on purpose)." % (" ".join(str(check).split())[:200],
                                                                   "red, and it loads" if state == "green" else CHECK_STATES[state])
     if check and state in CHECK_STATES:
         return "`%s` is %s." % (" ".join(str(check).split())[:200], CHECK_STATES[state])
     if check:
-        return "`%s` has not run yet." % " ".join(str(check).split())[:200]
+        return "`%s` has not run%s yet." % (" ".join(str(check).split())[:200], " on this head" if stale else "")
     line = " ".join(str(row.get("test_line") or "").split())[:200]
     if row.get("test_green") is True and row.get("test_vs_base"):
         return "the suite fails only where the base fails too, no new failure: %s" % (line or "no details")
@@ -137,28 +177,53 @@ def diff_command(base, branch, generated=()):
     return plain + " -- . " + " ".join("':(exclude,literal)%s'" % p.replace("'", "") for p in generated)
 
 
+def done_text(acceptance, check="", expect=""):
+    """What DONE means for this task: its acceptance, and the check that has to pass (or, at a stage 0 or a measurement, what it has to show)."""
+    if check and expect == STAGE0:
+        return STAGE0_DONE % (" ".join(str(check).split())[:200], acceptance)
+    if check and expect == _measurement.EXPECT_MEASURES:
+        return MEASURE_DONE % (" ".join(str(check).split())[:200], acceptance)
+    if check:
+        return "`%s` passes, and: %s" % (" ".join(str(check).split())[:200], acceptance)
+    return acceptance
+
+
+def packet_steps(packet, check="", branch=""):
+    """The brief's packet fields: where it is read (`packet_where`), the tool-call budget and what to do about the check, from a prepared packet
+    (`review.packet.prepare`: {text, path, inline, check_missing})."""
+    if packet.get("check_missing") and check:
+        rule = CHECK_RULE_RUN % (" ".join(str(check).split())[:200], TOOL_BUDGET)
+    elif not check and packet.get("check_missing"):
+        rule = CHECK_RULE_NONE
+    else:
+        rule = CHECK_RULE_RESULT
+    return {"packet_where": PACKET_WHERE_INLINE if packet.get("inline") else PACKET_WHERE_FILE % packet.get("path"), "budget": TOOL_BUDGET,
+            "check_rule": rule}
+
+
 def build(base, branch, projects, acceptance, test, check="", project_brief=False, recheck="", generated=(), files=(), diff_paths=(), expect="", tools="",
-          carried=""):
+          carried="", packet=None, note=""):
     """The brief text. `project_brief`: the diff touches PROJECT-BRIEF.md, so its claims get checked too.
     `recheck`: `review.recheck.brief_block` - the previous findings and the range to read, for a re-review.
     `generated`: the changed paths that are regenerated files; the diff line leaves them out, and a long list is named
     instead, so the reviewer does not read 900 KB of bundle churn to find 4 KB of change.
-    `carried`: `review.spent.carry_block` - the last test run of a reviewer that ran out of steps on this head, so this one does not repeat it."""
-    done = acceptance
-    if check and expect == STAGE0:
-        done = STAGE0_DONE % (" ".join(str(check).split())[:200], acceptance)
-    elif check and expect == _measurement.EXPECT_MEASURES:
-        done = MEASURE_DONE % (" ".join(str(check).split())[:200], acceptance)
-    elif check:
-        done = "`%s` passes, and: %s" % (" ".join(str(check).split())[:200], acceptance)
+    `carried`: `review.spent.carry_block` - the last test run of a reviewer that ran out of steps on this head, so this one does not repeat it.
+    `packet`: a prepared review packet (`review.packet.prepare`). With one the reviewer reads it first and has `TOOL_BUDGET` calls for named doubts
+    (`REVIEW_BRIEF_PACKET`); a packet small enough (`inline`) is the end of this text, a larger one is a file the brief names. Without one the
+    reviewer reads the diff itself (`REVIEW_BRIEF`)."""
+    done = done_text(acceptance, check, expect)
     generated = list(generated or ())
     named = ""
     if generated:
         named = " Regenerated, never read: %s%s." % (", ".join(generated[:10]),
                                                      " and %d more" % (len(generated) - 10) if len(generated) > 10 else "")
-    text = REVIEW_BRIEF % {"base": base, "branch": branch, "projects": ", ".join(projects or []),
-                           "acceptance": done, "test": test, "diff": diff_command(base, branch, generated),
-                           "generated": named}
+    fields = {"base": base, "branch": branch, "projects": ", ".join(projects or []),
+              "acceptance": done, "test": test, "diff": diff_command(base, branch, generated),
+              "generated": named}
+    if packet:
+        fields.update(packet_steps(packet, check, branch))
+        fields["generated"] = ""                     # the packet names the regenerated files itself
+    text = (REVIEW_BRIEF_PACKET if packet else REVIEW_BRIEF) % fields
     scope = ""
     if files:
         scope = ("\nThe author may change only these files: %s. A defect in any other file, or outside the diff, is not a "
@@ -169,9 +234,11 @@ def build(base, branch, projects, acceptance, test, check="", project_brief=Fals
                                                " and %d more" % (len(diff_paths) - DIFF_FILES_SHOWN) if len(diff_paths) > DIFF_FILES_SHOWN else "")
     # The room's main project decides, as for the worker's task block (`checkplan.is_library_room`); a mixed tree is not a library room.
     library = "\n" + _prompts.consumers_review_rule() if _plan.is_library_room((projects or [""])[0], tools) else ""
+    inline = "\n\n" + PACKET_HEADING + "\n" + packet["text"] if packet and packet.get("inline") else ""
     return (text + library + ("\n" + PROJECT_BRIEF_LINE if project_brief else "") + scope + ("\n" + recheck if recheck else "")
-            + ("\n" + carried if carried else ""))
+            + ("\n" + carried if carried else "") + note + inline)
 
 
-__all__ = ["DIFF_FILES_SHOWN", "contract_block", "GENERATED_SPEC_MAX", "diff_command", "CHECK_STATES", "FINDING_EXAMPLE", "FINDING_RULE", "MAX_FINDINGS", "PROJECT_BRIEF_LINE", "REVIEW_BRIEF", "STAGE0", "STAGE0_DONE", "MEASURE_DONE",
+__all__ = ["CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
+           "packet_steps", "DIFF_FILES_SHOWN", "contract_block", "GENERATED_SPEC_MAX", "diff_command", "CHECK_STATES", "FINDING_EXAMPLE", "FINDING_RULE", "MAX_FINDINGS", "PROJECT_BRIEF_LINE", "REVIEW_BRIEF", "STAGE0", "STAGE0_DONE", "MEASURE_DONE",
            "REVIEW_TOOL_NAME", "acceptance_of", "build", "check_result"]

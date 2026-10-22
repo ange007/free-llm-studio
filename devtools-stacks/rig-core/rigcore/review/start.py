@@ -24,6 +24,7 @@ from rigcore import records as _records
 import rigcore.review.brief as _brief
 import rigcore.review.independence as _independence
 import rigcore.review.lifecycle as _lifecycle
+import rigcore.review.packet as _packet
 import rigcore.review.recheck as _recheck
 import rigcore.review.static as _static
 import rigcore.review.spent as _spent
@@ -269,18 +270,23 @@ def start_reviewer(cid, projects, branch, title=None):
     check = _plan.field(task_text, "check") if task_text else ""
     expect = _plan.field(task_text, "check_expect").strip().lower() if task_text else ""
     task_files, _contract = task_scope(cid, row)
-    brief = _brief.build(base, branch, projects,
-                         _brief.acceptance_of(task_text, _records.task_objective(row)),
-                         _brief.check_result(row, check, expect), check=check, expect=expect,
-                         project_brief=any(p.rsplit("/", 1)[-1] == "PROJECT-BRIEF.md" for p in touched),
-                         generated=[p for p in touched if _hygiene.path_is_generated(p)],
-                         recheck=_recheck.brief_block(recheck, branch) if recheck else "",
-                         files=task_files, diff_paths=touched,
-                         tools=_plan.field(task_text, "tools") if task_text else "",
-                         carried=_spent.carry_block(row, started_head))
+    acceptance = _brief.acceptance_of(task_text, _records.task_objective(row))
+
+    different = ""
     if len(set(n for _p, n in bases if n)) > 1:
-        brief += (_common.NL + _common.NL + "The projects merge into different branches: %s - in each project's git "
-                  "commands use its own." % ", ".join("%s -> %s" % (p, n or "?") for p, n in bases))
+        different = (_common.NL + _common.NL + "The projects merge into different branches: %s - in each project's git "
+                     "commands use its own." % ", ".join("%s -> %s" % (p, n or "?") for p, n in bases))
+
+    def compose(packet=None):
+        return _brief.build(base, branch, projects, acceptance,
+                            _brief.check_result(row, check, expect, head=started_head), check=check, expect=expect,
+                            project_brief=any(p.rsplit("/", 1)[-1] == "PROJECT-BRIEF.md" for p in touched),
+                            generated=[p for p in touched if _hygiene.path_is_generated(p)],
+                            recheck=_recheck.brief_block(recheck, branch) if recheck else "",
+                            files=task_files, diff_paths=touched,
+                            tools=_plan.field(task_text, "tools") if task_text else "",
+                            carried=_spent.carry_block(row, started_head), packet=packet, note=different)
+    brief = compose()
     # A child is obliged to take the parent's directory — the API demands it. For a task with a tree that is bad:
     # conversations created before the trees were mounted into the sandbox hold a path that does not exist there,
     # and the reviewer ended up in /workspace, i.e. reading master instead of the branch. So then — separately, with
@@ -312,6 +318,14 @@ def start_reviewer(cid, projects, branch, title=None):
         except Exception as e:                                    # noqa: BLE001
             _common.log("review:", "could not tell about the tree: %s" % str(e)[:80])
         return None
+    # The review packet (`review.packet`): the diff, the changed files and the check's result on this head, read once here so the reviewer reads one
+    # text instead of spending its steps finding them. No packet (nothing read, a failed write): the brief keeps its own reading rules.
+    packet = _packet.prepare(cid, row, projects, branch, base, started_head, home, _brief.done_text(acceptance, check, expect), check=check,
+                             expect=expect, files=task_files, recheck=recheck)
+    if packet:
+        brief = compose(packet)
+        _common.log("review:", "%s: packet of %d characters (%s), check %s" % (
+            str(cid)[:8], packet["chars"], "in the brief" if packet["inline"] else "a file", "to run" if packet["check_missing"] else "measured"))
     kin = {}                                      # never `parent`: it would hand over the parent's directory
     _dispatch.NO_PLACE[0] = ""
     try:
@@ -372,6 +386,9 @@ def start_reviewer(cid, projects, branch, title=None):
         # rig-bridge-2026-09-22-a-reviewer-is-watched-by-nothing: tagged rather than left blank, so the panel can tell "unattributed" from
         # "unread": the alias of the reviewer's own gateway key (`create_room` asked the panel for one), or why it has none.
         fresh["keyed"] = _dispatch.key_state(conv)
+        if packet:      # what it held (a later measurement reads this), and the file `retire_reviewer` removes
+            fresh["review_packet"] = {"path": packet["path"], "chars": packet["chars"], "inline": packet["inline"],
+                                      "check_missing": packet["check_missing"], "head": packet["head"]}
         _records.save_goal(rcid, fresh)
     except Exception:                                            # noqa: BLE001
         pass
