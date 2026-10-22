@@ -1293,6 +1293,23 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `review-panel/taskctl.js`, `panel.css` and `pages/{projects,task}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_project_task_controls_2026_10_19.py`,
   `tests/tier2/test_panel_controls_api.py`.
 
+### The Proposals page: every proposed task in one place (2026-10-22)
+- Rule: the drafts in each project's `docs/TASKS/proposed/` are listed at `/proposed` (nav entry «Пропозиції», top bar and the phone's «ще» sheet, with a quiet
+  count), grouped by project, with a filter by project and priority and a sort by priority or age kept in the URL fragment
+  (`#project=<name>&sev=critical,major,none&sort=age&rev=1`). The Projects page links each project's count to `/proposed#project=<name>`. Each row has
+  «у чергу», «відхилити» (asks why) and «відкрити» (the task page); ticked rows move together with «у чергу (N)» after one question. Nothing here writes
+  by itself: a move is `POST /api/dash/task-edit` (the owner's commit path above, one commit per task, a draft with no acceptance or no known severity is
+  refused by name and the rest still go).
+- Read: `GET /api/dash/proposed` (`rigcore.panel.proposed`, read-only, no token, cached 20 s; `taskedit.apply` drops the entry) answers `{total, projects:
+  [{project, count, tasks}], severities}`. A row: id, title, `severity` (canonical; the file's own word in `severity_given`) and the file's `priority`
+  (`P3`), `source` (else `generated_by`), `proposed_on`, `depends_on`, `parent` (a `parent:` or a title "Improvements after <task>"), the first paragraph,
+  `age_days` (from `proposed_on`, else the file's mtime, `age_from` says which) and `missing` (`acceptance`, `severity`: what the queue would refuse).
+  It reads the project's canonical tree the way the tasks page does (`docs/TASKS/proposed/*.md` through `rigcore.common.taskfile`); `README.md` and names
+  that are not task ids are skipped. `/api/now` carries `proposed` (the total) for the badge. Both routes are rooms-only (`ROOM_PATHS`).
+- Deploy set: `rigcore` (`rig-core/install --ref <sha>`), `review-server` (route wiring; rig-ship), `review-panel/{panel.js,panel.css,taskctl.js}` and
+  `pages/{proposed,projects,now}.html` (rig-ship), then `rig/slot-test <slot> --panel-smoke`. Tests: `tests/test_panel_proposed.py`,
+  `tests/tier2/test_proposed_api.py`, `tests/tier3/test_proposed_page.py`.
+
 ### The panel's optional password and the IDE key (2026-10-21)
 - Rule: the panel has an optional password (off until the owner sets one on `/settings`, "Access") and a separate gateway key for IDEs (on `/providers`,
   "Using the gateway from an IDE"). The master key is never shown. No password, key, cookie token or hash is printed, logged or put on MEGA: names,

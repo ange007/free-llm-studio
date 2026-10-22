@@ -25,7 +25,9 @@ main.redo{max-width:1180px}
 .proj[open]>summary{border-bottom:1px solid var(--line)}
 .pname{font-weight:700;overflow-wrap:break-word}
 .pname small{display:block;font-weight:400;font-size:12px;color:var(--dim)}
-.pstates{display:flex;flex-wrap:wrap;gap:4px 6px}
+.pstates{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.pprop{text-decoration:none;color:var(--ink)}
+@media (pointer:coarse),(max-width:720px){.pprop{display:inline-flex;align-items:center;min-height:44px;padding:0 12px}}
 .cell{min-width:0;overflow-wrap:anywhere;font-size:13px}
 .cell .lbl{display:none;color:var(--dim)}
 .cell code{font-size:12px}
@@ -88,7 +90,7 @@ addDict({
     pj_more: "і ще {n}", pj_you: "тобі", pj_umbrella: "парасолька, етапів: {n}", pj_now: "щойно", pj_changed: "змінено {t}",
     pj_closed: "Закриті: {week} за 7 днів, усього {total}", pj_closedShown: "Показано останні {shown} із {total}.",
     pj_merged: "злито", pj_byHand: "закрито вручну", pj_summary: "що зроблено", pj_settings: "налаштування проєкту", pj_emptyN: "ще {n} без задач",
-    pj_loadFail: "Не вдалося прочитати проєкти.",
+    pj_loadFail: "Не вдалося прочитати проєкти.", pj_proposed: "пропозицій: {n}", pj_proposedTitle: "Відкрити пропозиції цього проєкту",
     pol_auto: "Автоматизація", pol_off: "вимк", pol_auto_review: "авто-рев'ю", pol_auto_merge: "авто-злиття",
     pol_par: "Кімнат паралельно", pol_rooms1: "1 кімната", pol_rooms2: "2 кімнати", pol_rooms3: "3 кімнати", pol_safe: "безпечно паралельно",
     pol_prio: "Пріоритет", pol_prio_hint: "Вищий іде першим; нижчі проєкти отримують лінії лише тоді, коли вищим нічого диспетчеризувати.",
@@ -109,7 +111,7 @@ addDict({
     pj_more: "and {n} more", pj_you: "you", pj_umbrella: "umbrella, stages: {n}", pj_now: "just now", pj_changed: "changed {t}",
     pj_closed: "Closed: {week} in 7 days, {total} in all", pj_closedShown: "Showing the latest {shown} of {total}.",
     pj_merged: "merged", pj_byHand: "closed by hand", pj_summary: "what was done", pj_settings: "project settings", pj_emptyN: "{n} more with no tasks",
-    pj_loadFail: "Could not read the projects.",
+    pj_loadFail: "Could not read the projects.", pj_proposed: "proposed: {n}", pj_proposedTitle: "Open this project's proposals",
     pol_auto: "Automation", pol_off: "off", pol_auto_review: "auto-review", pol_auto_merge: "auto-merge",
     pol_par: "Rooms in parallel", pol_rooms1: "1 room", pol_rooms2: "2 rooms", pol_rooms3: "3 rooms", pol_safe: "parallel-safe",
     pol_prio: "Priority", pol_prio_hint: "Higher goes first; lower projects get lanes only when higher ones have nothing to dispatch.",
@@ -125,7 +127,7 @@ addDict({
   },
 });
 
-const PJ = {data: null, policy: {}, names: [], open: new Set()};     // `open`: the rows and folds the owner has open, kept across a redraw
+const PJ = {data: null, policy: {}, names: [], open: new Set(), proposed: {}};     // `open`: the rows and folds the owner has open, kept across a redraw
 const PLACE = {y: null, target: "", done: false};                      // where the owner was: restored once, after the first draw
 const list = $("list");
 const emptiesList = $("empties-list");
@@ -142,8 +144,10 @@ function summaryHtml(p, order){
   const merge = p.last_merge ? esc(fmtDate(p.last_merge.at)) + " · <code>" + esc(p.last_merge.id) + "</code>" : "";
   const o = p.oldest;
   const wait = o ? esc(ago(o.minutes)) + " · " + esc(t("i_k_" + o.kind)) + " · <code>" + esc(o.task || o.room.slice(0, 8)) + "</code>" : "";
+  const drafts = PJ.proposed[p.project] || 0;       // the proposals page, filtered to this project: a link, not a second list
   return "<summary><div class=pname>" + esc(p.project || t("pj_noproject")).replace(/\//g, "/<wbr>") + "<small>" + esc(t("pj_open", {n: p.total})) + "</small></div>" +
-    "<div class=pstates>" + (p.held ? "<span class='pill wait'>" + esc(p.held.text) + (p.held.pause_rooms ? " · " + esc(t("pj_held_pause")) : "") + "</span>" : "") + (chips ||"<span class=sub>" + esc(t("pj_noopen")) + "</span>") + "</div>" +
+    "<div class=pstates>" + (p.held ? "<span class='pill wait'>" + esc(p.held.text) + (p.held.pause_rooms ? " · " + esc(t("pj_held_pause")) : "") + "</span>" : "") + (chips ||"<span class=sub>" + esc(t("pj_noopen")) + "</span>") +
+    (drafts ? "<a class='pill btn pprop' href='/proposed#project=" + encodeURIComponent(p.project) + "' title='" + esc(t("pj_proposedTitle")) + "'>" + esc(t("pj_proposed", {n: drafts})) + "</a>" : "") + "</div>" +
     cell(t("pj_h_run"), run) + cell(t("pj_h_merge"), merge) + cell(t("pj_h_wait"), wait) + "</summary>";
 }
 
@@ -195,7 +199,7 @@ function drawAll(){
   $("phead").innerHTML = ["proj", "open", "run", "merge", "wait"].map(k => "<span>" + esc(t("pj_h_" + k)) + "</span>").join("") + "<span></span>";
   list.querySelectorAll(".sk").forEach(el => el.remove());
   // an open row, or one with a control in use, keeps its own DOM: a redraw must not close what the owner is reading
-  const bare = d.projects.filter(p => !p.total && !p.closed.rows.length);       // a project with nothing open and nothing closed: one line, not a card
+  const bare = d.projects.filter(p => !p.total && !p.closed.rows.length && !PJ.proposed[p.project]);       // a project with nothing open, nothing closed and nothing proposed: one line, not a card
   const isBare = p => bare.indexOf(p) >= 0;
   patchKeyed(d.projects, {parents: [list, emptiesList], key: p => p.project, html: projectHtml, parentOf: p => isBare(p) ? emptiesList : list, keep: el => el.contains(document.activeElement)});
   $("empties").hidden = !bare.length;
@@ -207,7 +211,9 @@ function drawAll(){
 
 async function load(){
   try{
-    const d = await get("/api/projects");
+    const [d, drafts] = await Promise.all([get("/api/projects"), get("/api/dash/proposed").catch(() => ({}))]);      // the proposed counts are a link; the page does without them
+    PJ.proposed = {};
+    (drafts.projects || []).forEach(entry => { PJ.proposed[entry.project] = entry.count; });
     if(d.error){ $("err").hidden = false; $("err").innerHTML = esc(t("pj_loadFail")) + " " + foreign(d.error); return; }
     $("err").hidden = true;
     PJ.data = d;

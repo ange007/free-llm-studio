@@ -466,7 +466,7 @@ function drawAll(d){
   const errs = Object.keys(d.errors || {});
   $("err").hidden = !errs.length;
   $("err").textContent = errs.length ? t("n_unavailable", {s: errs.join(", ")}) : "";
-  setBadges({live: (d.weather || {}).live || 0, inbox: d.inbox || 0});
+  setBadges({live: (d.weather || {}).live || 0, inbox: d.inbox || 0, proposed: d.proposed || 0});
   drawWeather(d); drawWhy(d); drawHealth(d); drawRooms(d); drawDay(d); drawPlan(d); drawQueue(d); drawQuotas(d);
 }
 

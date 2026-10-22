@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>пропозиції</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script src="/static/cards.js"></script>
+<script src="/static/taskctl.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* Only this page's layout. The pills, the buttons, the folds, the dialogs and the phone bar are panel.css and panel.js's; the row's controls are taskctl.js's.
+   One row component: a grid row on a desk, the same row stacked on a phone. */
+main.redo{max-width:1180px}
+.pfilt,.pbulk{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px}
+.pfilt .grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pfilt .lbl{font-size:12px;color:var(--dim)}
+.pfilt select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 8px;min-height:32px;max-width:100%}
+.pbulk{padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.pbulk .sub{margin:0;flex:1 1 16em}
+/* nothing ticked: the button waits, and stays readable (half opacity left white on green at 2.5:1); the same look as a task row's waiting button */
+.pbulk .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--line);cursor:not-allowed}
+.proj{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 8px}
+.proj>summary{list-style:none;cursor:pointer;padding:8px 12px;min-height:46px;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center}
+.proj>summary::-webkit-details-marker{display:none}
+.proj>summary::after{content:"\25B8";color:var(--dim);margin-left:auto;transition:transform .12s}
+.proj[open]>summary::after{transform:rotate(90deg)}
+.proj[open]>summary{border-bottom:1px solid var(--line)}
+.pname{font-weight:700;overflow-wrap:anywhere}
+.pcount{font-size:12.5px;color:var(--dim)}
+.prow{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 6px;align-items:start;padding:6px 12px 8px 4px;border-top:1px solid var(--line)}
+.pl>.prow:first-child{border-top:0}
+/* One tick box, drawn here and pressed anywhere in its 44 px label: the real input is invisible and covers the whole label, so a thumb cannot miss it. */
+.pick{position:relative;display:flex;align-items:center;gap:9px;min-width:44px;min-height:44px;cursor:pointer;font-size:13px}
+.pick::before{content:"";flex:none;box-sizing:border-box;width:20px;height:20px;margin-left:12px;border:2px solid var(--dim);border-radius:5px;background:var(--bg)}
+.pick:has(input:checked)::before{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--bg)}
+.pick:has(input:focus-visible)::before{outline:2px solid var(--accent);outline-offset:2px}
+.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.pbulk .pick{padding-right:12px}
+.th{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-height:32px}
+.tid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:600;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.tid:hover{text-decoration:underline}
+.pt{font-size:14px;margin-top:2px;overflow-wrap:anywhere}
+.tab{font-size:12.5px;color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
+.pmeta{font-size:12px;color:var(--dim);margin-top:3px;overflow-wrap:anywhere}
+.pmeta span+span::before{content:" \00B7 "}
+.pm .tbtns{margin-top:6px}
+@media (pointer:coarse),(max-width:720px){
+  .pfilt .btn,.pfilt select,.pbulk .btn{min-height:44px}
+  .prow{padding-right:8px}
+}
+</style>
+<body>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <div class=top><h1 id=h1></h1></div>
+  <p class=sub id=sub></p>
+  <div class=err id=err hidden></div>
+  <div class=pfilt id=pfilt></div>
+  <div class=pbulk id=pbulk hidden></div>
+  <div id=list><div class=sk></div><div class=sk style="width:62%"></div></div>
+  <p class=sub id=empty hidden></p>
+</main>
+
+<script>
+addDict({
+  uk: {
+    pp_title: "Пропозиції", pp_sub: "Запропонованих задач: {n} · проєктів: {p}. Це чернетки: диспетчер їх не чіпає, доки ти не поставиш їх у чергу.",
+    pp_subShown: "Показано {shown} із {n}.", pp_empty: "Запропонованих задач немає.", pp_emptyFilter: "За цим фільтром пропозицій немає.",
+    pp_loadFail: "Не вдалося прочитати пропозиції.", pp_project: "Проєкт", pp_allProjects: "усі проєкти ({n})", pp_prio: "Пріоритет", pp_sort: "Сортувати",
+    pp_s_priority: "за пріоритетом", pp_s_age: "за віком", pp_sevNone: "без пріоритету", pp_selAll: "вибрати всі показані", pp_queueSel: "у чергу ({n})",
+    pp_bulkHint: "Вибрано: {n}. Кожна задача стане окремим комітом у дереві свого проєкту.", pp_bulkNone: "Познач задачі, щоб поставити їх у чергу разом.",
+    pp_pick: "вибрати {id}", pp_shown: "{shown} із {n}", pp_count: "{n}",
+    pp_src: "джерело", pp_on: "запропоновано", pp_dep: "чекає на", pp_after: "після", pp_today: "сьогодні", pp_days: "{n} дн", pp_fileAge: "{n} дн (за файлом)",
+    pp_missing_acceptance: "немає приймання", pp_missing_severity: "немає пріоритету",
+    sev_critical: "критична", sev_minor: "дрібна", sev_moderate: "помірна", sev_major: "велика",
+  },
+  en: {
+    pp_title: "Proposals", pp_sub: "Proposed tasks: {n} · projects: {p}. They are drafts: the dispatcher leaves them alone until you queue them.",
+    pp_subShown: "Showing {shown} of {n}.", pp_empty: "No task is proposed.", pp_emptyFilter: "No proposals match this filter.",
+    pp_loadFail: "Could not read the proposals.", pp_project: "Project", pp_allProjects: "all projects ({n})", pp_prio: "Priority", pp_sort: "Sort",
+    pp_s_priority: "by priority", pp_s_age: "by age", pp_sevNone: "no priority", pp_selAll: "select all shown", pp_queueSel: "queue ({n})",
+    pp_bulkHint: "Selected: {n}. Each task becomes its own commit in its project's tree.", pp_bulkNone: "Tick tasks to queue them together.",
+    pp_pick: "select {id}", pp_shown: "{shown} of {n}", pp_count: "{n}",
+    pp_src: "source", pp_on: "proposed", pp_dep: "waits for", pp_after: "after", pp_today: "today", pp_days: "{n} d", pp_fileAge: "{n} d (by the file)",
+    pp_missing_acceptance: "no acceptance", pp_missing_severity: "no priority",
+    sev_critical: "critical", sev_minor: "minor", sev_moderate: "moderate", sev_major: "major",
+  },
+});
+
+// The view is in the URL fragment (`#project=<name>&sev=critical,major&sort=age&rev=1`), so it can be sent and the Projects page can link to one project.
+const PP = {data: null, f: {project: "", sev: new Set(), sort: "priority", rev: false}, picked: new Set(), shut: new Set(), toolbar: "", bulkLang: ""};
+const list = $("list");
+const rankOf = row => { const at = PP.data.severities.indexOf(row.severity); return at < 0 ? PP.data.severities.length : at; };
+const order = {
+  priority: (a, b) => rankOf(a) - rankOf(b) || b.age_days - a.age_days || (a.id < b.id ? -1 : 1),
+  age: (a, b) => b.age_days - a.age_days || rankOf(a) - rankOf(b) || (a.id < b.id ? -1 : 1),
+};
+const keyOf = row => row.project + "\t" + row.id;
+const sevOf = row => row.severity || "none";
+
+function readHash(){
+  const q = new URLSearchParams(location.hash.replace(/^#/, ""));
+  PP.f.project = q.get("project") || "";
+  PP.f.sev = new Set((q.get("sev") || "").split(",").filter(Boolean));
+  PP.f.sort = order[q.get("sort")] ? q.get("sort") : "priority";
+  PP.f.rev = q.get("rev") === "1";
+}
+function writeHash(){
+  const q = new URLSearchParams();
+  if(PP.f.project) q.set("project", PP.f.project);
+  if(PP.f.sev.size) q.set("sev", Array.from(PP.f.sev).join(","));
+  if(PP.f.sort !== "priority") q.set("sort", PP.f.sort);
+  if(PP.f.rev) q.set("rev", "1");
+  history.replaceState(null, "", location.pathname + location.search + (q.toString() ? "#" + q.toString().replace(/%2C/g, ",") : ""));
+}
+
+// ---------------------------------------------------------------- what is shown: the filters, then the order
+function groups(){
+  const f = PP.f;
+  return PP.data.projects.filter(entry => !f.project || entry.project === f.project).map(entry => {
+    const rows = entry.tasks.filter(row => !f.sev.size || f.sev.has(sevOf(row))).sort(order[f.sort]);
+    return {project: entry.project, total: entry.count, rows: f.rev ? rows.reverse() : rows};
+  }).filter(group => group.rows.length);
+}
+const shownRows = () => groups().reduce((all, group) => all.concat(group.rows), []);
+
+// ---------------------------------------------------------------- the toolbar: project, priority, sort
+function toolbarHtml(){
+  const d = PP.data, f = PP.f;
+  const options = [["", t("pp_allProjects", {n: d.total})]].concat(d.projects.map(e => [e.project, e.project + " (" + e.count + ")"]));
+  if(f.project && !d.projects.some(e => e.project === f.project)) options.push([f.project, f.project + " (0)"]);
+  const inProject = d.projects.filter(e => !f.project || e.project === f.project).reduce((all, e) => all.concat(e.tasks), []);
+  const sevs = d.severities.concat(["none"]);
+  const chip = sev => "<button type=button class=btn data-sev='" + esc(sev) + "' aria-pressed=" + f.sev.has(sev) + ">" +
+    esc(sev === "none" ? t("pp_sevNone") : t("sev_" + sev)) + " " + inProject.filter(row => sevOf(row) === sev).length + "</button>";
+  const sort = key => "<button type=button class=btn data-sort='" + key + "' aria-pressed=" + (f.sort === key) + ">" + esc(t("pp_s_" + key)) +
+    (f.sort === key ? (f.rev ? " ↑" : " ↓") : "") + "</button>";
+  return "<div class=grp><label class=lbl for=pf-project>" + esc(t("pp_project")) + "</label><select id=pf-project data-f=project>" +
+    options.map(o => "<option value='" + esc(o[0]) + "'" + (o[0] === f.project ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("") + "</select></div>" +
+    "<div class=grp><span class=lbl>" + esc(t("pp_prio")) + "</span>" + sevs.map(chip).join("") + "</div>" +
+    "<div class=grp><span class=lbl>" + esc(t("pp_sort")) + "</span>" + sort("priority") + sort("age") + "</div>";
+}
+function drawToolbar(){
+  const html = toolbarHtml();
+  if(html === PP.toolbar) return;                  // an open drop-down is not rebuilt under the owner's hand
+  PP.toolbar = html;
+  $("pfilt").innerHTML = html;
+}
+
+// ---------------------------------------------------------------- the rows
+const ageWord = row => row.age_days < 1 ? t("pp_today") : t(row.age_from === "file" ? "pp_fileAge" : "pp_days", {n: Math.floor(row.age_days)});
+function sevPill(row){
+  if(!row.severity) return row.severity_given ? "<span class='pill wait'>" + esc(row.severity_given) + "</span>" : "";
+  return "<span class='pill" + (row.severity === "critical" ? " err" : row.severity === "major" ? " wait" : "") + "'>" + esc(t("sev_" + row.severity)) + "</span>";
+}
+function rowHtml(row){
+  const meta = [];
+  if(row.source) meta.push("<span>" + esc(t("pp_src")) + ": " + foreign(row.source) + "</span>");
+  if(row.proposed_on) meta.push("<span>" + esc(t("pp_on")) + ": " + esc(row.proposed_on) + "</span>");
+  meta.push("<span>" + esc(ageWord(row)) + "</span>");
+  if(row.depends_on.length) meta.push("<span>" + esc(t("pp_dep")) + ": <code>" + row.depends_on.map(esc).join("</code>, <code>") + "</code></span>");
+  if(row.parent) meta.push("<span>" + esc(t("pp_after")) + ": <code>" + esc(row.parent) + "</code></span>");
+  const href = Cards.href({project: row.project, task: row.id});
+  return "<div class=prow data-id='" + esc(row.id) + "' data-project='" + esc(row.project) + "'><label class=pick><input type=checkbox data-pick" +
+    (PP.picked.has(keyOf(row)) ? " checked" : "") + " aria-label='" + esc(t("pp_pick", {id: row.id})) + "'></label><div class=pm><div class=th>" +
+    "<a class=tid href='" + esc(href) + "'>" + esc(row.id) + "</a>" + sevPill(row) + (row.priority ? "<span class=pill>" + esc(row.priority) + "</span>" : "") +
+    row.missing.map(k => "<span class='pill wait' data-missing='" + esc(k) + "'>" + esc(t("pp_missing_" + k)) + "</span>").join("") + "</div>" +
+    "<div class=pt>" + foreign(row.title) + "</div>" + (row.summary ? "<div class=tab>" + foreign(row.summary) + "</div>" : "") +
+    "<div class=pmeta>" + meta.join("") + "</div>" + TaskCtl.proposalButtons(row.project, row.id, href) + "</div></div>";
+}
+const groupHtml = group => "<details class=proj data-o='" + esc(group.project) + "'" + (PP.shut.has(group.project) ? "" : " open") + "><summary><span class=pname>" + esc(group.project) +
+  "</span><span class=pcount>" + esc(group.rows.length === group.total ? t("pp_count", {n: group.total}) : t("pp_shown", {shown: group.rows.length, n: group.total})) +
+  "</span></summary><div class=pl>" + group.rows.map(rowHtml).join("") + "</div></details>";
+
+// ---------------------------------------------------------------- the bulk bar
+function pickedNow(){
+  const shown = new Set(shownRows().map(keyOf));
+  return Array.from(PP.picked).filter(key => shown.has(key));
+}
+function drawBulk(){
+  const rows = shownRows(), n = pickedNow().length;
+  $("pbulk").hidden = !rows.length;
+  if(!rows.length) return;
+  if(PP.bulkLang !== lang || !$("pall")){                  // built once per language: the box under the owner's finger is updated, not replaced
+    PP.bulkLang = lang;
+    $("pbulk").innerHTML = "<label class=pick><input type=checkbox id=pall><span id=pall-l></span></label><button type=button class='btn ok' id=pbulkq></button><p class=sub id=pbulk-h></p>";
+  }
+  $("pall").checked = n === rows.length;
+  $("pall-l").textContent = t("pp_selAll");
+  $("pbulkq").disabled = !n;
+  $("pbulkq").textContent = t("pp_queueSel", {n});
+  $("pbulk-h").textContent = n ? t("pp_bulkHint", {n}) : t("pp_bulkNone");
+}
+
+const draw = () => keepFolds(drawAll);               // panel.js: a redraw must not close what was opened
+function drawAll(){
+  const d = PP.data, found = groups();
+  const live = new Set(d.projects.reduce((all, e) => all.concat(e.tasks.map(keyOf)), []));
+  PP.picked.forEach(key => { if(!live.has(key)) PP.picked.delete(key); });          // a task that was moved is no longer picked
+  const projects = d.projects.length, shown = found.reduce((n, g) => n + g.rows.length, 0);
+  $("h1").textContent = t("pp_title");
+  $("sub").textContent = t("pp_sub", {n: d.total, p: projects}) + (shown !== d.total ? " " + t("pp_subShown", {shown, n: d.total}) : "");
+  drawToolbar();
+  list.querySelectorAll(".sk").forEach(el => el.remove());
+  patchKeyed(found, {parents: [list], key: g => g.project, html: groupHtml, parentOf: () => list, keep: el => el.contains(document.activeElement)});
+  $("empty").hidden = shown > 0;
+  $("empty").textContent = d.total ? t("pp_emptyFilter") : t("pp_empty");
+  drawBulk();
+  setBadges(Object.assign({}, BADGES, {proposed: d.total}));
+  applyTitle();
+}
+
+async function load(){
+  try{
+    const d = await get("/api/dash/proposed");
+    if(d.error){ $("err").hidden = false; $("err").innerHTML = esc(t("pp_loadFail")) + " " + foreign(d.error); return; }
+    $("err").hidden = true;
+    PP.data = d;
+    draw();
+  } catch(error){
+    $("err").hidden = false; $("err").textContent = t("pp_loadFail");
+  }
+}
+function onLang(){ PP.toolbar = ""; if(PP.data) draw(); }
+
+// ---------------------------------------------------------------- the controls
+function refilter(){ writeHash(); draw(); }
+document.body.addEventListener("change", event => {
+  const el = event.target;
+  if(el.matches("select[data-f=project]")) { PP.f.project = el.value; refilter(); }
+  else if(el.matches("input[data-pick]")){
+    const row = el.closest(".prow"), key = row.dataset.project + "\t" + row.dataset.id;
+    if(el.checked) PP.picked.add(key); else PP.picked.delete(key);
+    drawBulk();
+  } else if(el.id === "pall"){
+    shownRows().forEach(row => { if(el.checked) PP.picked.add(keyOf(row)); else PP.picked.delete(keyOf(row)); });
+    document.querySelectorAll("input[data-pick]").forEach(box => { box.checked = el.checked; });
+    drawBulk();
+  }
+});
+document.body.addEventListener("click", event => {
+  const sev = event.target.closest("button[data-sev]"), sort = event.target.closest("button[data-sort]");
+  if(sev){ const k = sev.dataset.sev; if(PP.f.sev.has(k)) PP.f.sev.delete(k); else PP.f.sev.add(k); return refilter(); }
+  if(sort){ const k = sort.dataset.sort; if(PP.f.sort === k) PP.f.rev = !PP.f.rev; else { PP.f.sort = k; PP.f.rev = false; } return refilter(); }
+  if(event.target.closest("#pbulkq")){
+    const rows = shownRows(), take = new Set(pickedNow());
+    TaskCtl.queue(rows.filter(row => take.has(keyOf(row))).map(row => ({project: row.project, task: row.id})), {reload: load});
+  }
+});
+document.body.addEventListener("toggle", event => {
+  const key = event.target.dataset && event.target.dataset.o;
+  if(key) event.target.open ? PP.shut.delete(key) : PP.shut.add(key);
+}, true);
+window.addEventListener("hashchange", () => { readHash(); if(PP.data) draw(); });
+TaskCtl.wire(document.body, {reload: load});             // queue and reject on every row (taskctl.js)
+
+readHash();
+applyAppearance();
+drawTopbar();
+load();
+setInterval(() => { if(!document.hidden && !document.querySelector("dialog[open]")) load(); }, 20000);
+</script>

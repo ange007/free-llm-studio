@@ -72,7 +72,7 @@ const esc = value => String(value === undefined || value === null ? "" : value)
 // shared key, so no page's wording changed when its dictionary stopped being its own mechanism.
 const DICT = {
   uk: {
-    navInbox: "потребує мене", navProjects: "проєкти", navDash: "стенд", navProviders: "провайдери",
+    navInbox: "потребує мене", navProjects: "проєкти", navProposed: "пропозиції", navDash: "стенд", navProviders: "провайдери",
     navSettings: "налаштування", navCanvas: "канва", navCode: "код", navLitellm: "шлюз",
     filter: "фільтр", nothingMatched: "нічого не підійшло",
     emptyNothing: "нічого немає — джерело відповіло, але порожнім",
@@ -124,7 +124,7 @@ const DICT = {
     filt_merged: "злито", filt_all: "усі",
   },
   en: {
-    navInbox: "needs me", navProjects: "projects", navDash: "dashboard", navProviders: "providers",
+    navInbox: "needs me", navProjects: "projects", navProposed: "proposals", navDash: "dashboard", navProviders: "providers",
     navSettings: "settings", navCanvas: "canvas", navCode: "code", navLitellm: "gateway",
     filter: "filter", nothingMatched: "nothing matched",
     emptyNothing: "nothing to show - the source answered, with nothing in it",
@@ -640,10 +640,10 @@ const ROOMS_ON = PANEL_DEFAULTS.rooms !== false;
 // What the top bar drops when the rooms half is not configured here: the review page, which is one
 // room's diff and nothing else, and the link out to the canvas's own UI. The three gateway-facing
 // entries and the link to the code host do not move.
-const NAV = [["/", "navNow"], ["/inbox", "navInbox"], ["/projects", "navProjects"],
+const NAV = [["/", "navNow"], ["/inbox", "navInbox"], ["/projects", "navProjects"], ["/proposed", "navProposed"],
              ["/dash", "navDash"],
              ["/providers", "navProviders"], ["/settings", "navSettings"]]
-  .filter(item => ROOMS_ON || !["/", "/inbox", "/projects"].includes(item[0]));
+  .filter(item => ROOMS_ON || !["/", "/inbox", "/projects", "/proposed"].includes(item[0]));
 // Every address comes from the rig's configuration, written into the page's `panel-defaults` meta by
 // panel_defaults() (rig.conf: CANVAS_UI_URL, CODE_URL, GATEWAY_UI_URL); a link whose address is not configured is
 // not drawn. No host name lives in this file.
@@ -677,7 +677,7 @@ function applyTitle(count){
 // Remembered, so a redraw of the bar (the language switch) keeps them; a page that already has the answer
 // calls setBadges() itself, the others ask once after they paint.
 let BADGES = {};
-const BADGE_OF = {"/": "live", "/inbox": "inbox"};
+const BADGE_OF = {"/": "live", "/inbox": "inbox", "/proposed": "proposed"};
 function setBadges(counts){
   BADGES = counts || {};
   document.querySelectorAll("[data-badge]").forEach(node => {
@@ -689,7 +689,7 @@ function setBadges(counts){
 let badgesAsked = false;
 function loadBadges(){
   if(!ROOMS_ON || !window.fetch) return;
-  get("/api/now").then(data => setBadges({live: (data.weather || {}).live || 0, inbox: data.inbox || 0})).catch(() => {});
+  get("/api/now").then(data => setBadges({live: (data.weather || {}).live || 0, inbox: data.inbox || 0, proposed: data.proposed || 0})).catch(() => {});
 }
 
 // The sticky bar of the phone (panel.css `.tabbar`, shown under 720 px): the three main pages and "ще", which
@@ -706,7 +706,8 @@ function drawTabbar(here){
     "<a href=\"" + path + "\"" + (path === here ? " aria-current=page" : "") + "><span class=ti aria-hidden=true>" +
     glyph + "</span>" + esc(label) + (badge ? "<span class='cnt " + (cls || "") + "' data-badge=" + badge + " hidden></span>" : "") + "</a>";
   const more = NAV.filter(entry => !["/", "/inbox", "/projects"].includes(entry[0]))
-    .map(entry => "<a href=\"" + entry[0] + "\">" + esc(t(entry[1])) + "</a>").join("") +
+    .map(entry => "<a href=\"" + entry[0] + "\">" + esc(t(entry[1])) +
+      (BADGE_OF[entry[0]] ? "<span class=cnt data-badge=" + BADGE_OF[entry[0]] + " hidden></span>" : "") + "</a>").join("") +
     OUT.map(entry => "<a href=\"" + esc(entry[0]) + "\" target=_blank>" + esc(t(entry[1])) + "</a>").join("");
   bar.setAttribute("aria-label", "nav");
   bar.innerHTML = item("/", "\u25c9", t("barNow"), "live", "live") + item("/inbox", "\u25c6", t("barInbox"), "inbox") +

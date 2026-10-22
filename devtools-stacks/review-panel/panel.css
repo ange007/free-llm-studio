@@ -376,6 +376,7 @@ html[data-theme="light"]{
   .tabbar .cnt{position:absolute;top:6px;left:calc(50% + 8px);font:700 11px/1 system-ui,sans-serif;padding:3px 5px;
     border-radius:999px;background:var(--st-needs);color:var(--on-needs)}
   .tabbar .cnt.live{background:var(--st-working);color:var(--on-working)}
+  .tabbar .sheet .cnt{position:static;margin-left:8px}              /* a count beside a link in the «ще» sheet, not over a tab icon */
   .tabbar details{position:relative}
   .tabbar .sheet{position:absolute;right:6px;bottom:64px;min-width:220px;background:var(--panel);
     border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px #0006;padding:6px;display:grid}
@@ -398,6 +399,8 @@ html[data-theme="light"]{
 .topbar .cnt{font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 6px;border-radius:999px;
   background:var(--st-needs);color:var(--on-needs);margin-left:5px}
 .topbar [data-badge=live]{background:var(--st-working);color:var(--on-working)}
+/* the number of proposed tasks is a note, not an alarm: the quiet chip, never the needs-me colour */
+.topbar [data-badge=proposed],.tabbar .sheet [data-badge=proposed]{background:var(--raise);color:var(--dim);border:1px solid var(--line)}
 .redo h1{font-size:24px;margin:6px 0 2px;letter-spacing:-.01em}
 .redo .weather{font-size:17px;line-height:1.55;max-width:80ch;margin:0 0 14px}
 .redo .weather .hl{font-size:15px}
@@ -489,6 +492,7 @@ details.raw code{display:block;font-size:12px;color:var(--dim);overflow-wrap:any
  * ones /projects' "new task" always had. */
 .tbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;position:relative;z-index:1}
 .tbtns .btn{font-size:12.5px;min-height:34px}
+.tbtns a.btn{display:inline-flex;align-items:center;text-decoration:none}      /* «відкрити»: a link that looks like its sibling buttons */
 /* a task a room works: the buttons wait, and stay readable (half opacity left «запустити» at 3.2:1 light, 4.35:1 dark); same look as a card's waiting button */
 .tbtns .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--line);cursor:not-allowed}
 .pctl{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}

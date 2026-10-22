@@ -1,5 +1,5 @@
 // taskctl.js - the owner's controls on the project list and its task rows: run a task now (with a lane, and "start anyway" where the dispatcher
-// has an owner override), edit or move a task file, pause and resume a task or a project, and make a new project. Needs panel.js (esc, t, addDict,
+// has an owner override), edit or move a task file, queue or reject a proposal (`/proposed`), pause and resume a task or a project, and make a new project. Needs panel.js (esc, t, addDict,
 // get, post, ask, toast, foreign). A page asks for the buttons (`TaskCtl.taskButtons`, `TaskCtl.projectButtons`), wires its root once
 // (`TaskCtl.wire(root, {reload})`) and `TaskCtl.newProject({reload})` opens the form behind its own button. Every write is a POST with the panel
 // token to the endpoints the server already guards: this file decides nothing a gate decides, it shows which gate said no.
@@ -20,6 +20,10 @@ addDict({
     tc_prio: "Пріоритет (важливість)", tc_deps: "Залежить від (id через кому)", tc_where: "Де лежить задача", tc_note: "Причина або підсумок",
     tc_s_queue: "черга (docs/TASKS)", tc_s_proposed: "пропозиції (proposed)", tc_s_done: "закриті (done)", tc_s_rejected: "відхилені (rejected)",
     tc_sev_critical: "критична", tc_sev_major: "велика", tc_sev_moderate: "помірна", tc_sev_minor: "дрібна",
+    tc_q_btn: "у чергу", tc_q_done: "{task}: у черзі.", tc_q_many: "У чергу поставлено: {ok} із {n}.", tc_q_not: "Не поставлено в чергу: {list}",
+    tc_q_ask: "Поставити в чергу задач: {n}? Диспетчер візьме їх у роботу за важливістю. Кожна — окремий коміт у дереві свого проєкту.",
+    tc_rj_btn: "відхилити", tc_rj_title: "Відхилити пропозицію", tc_rj_what: "Задача піде в docs/TASKS/rejected разом із причиною; з редагування її можна повернути.",
+    tc_rj_reason: "Причина відхилення (обов'язкова)", tc_rj_done: "{task}: відхилено.", tc_open_btn: "відкрити",
     tc_saved: "{task}: збережено, коміт {commit}.", tc_edit_hint: "Одна зміна — один коміт у дереві проєкту, без push. Поки над задачею працює кімната, редагувати не можна.",
     tc_pause_task: "Поставити задачу на паузу", tc_pause_project: "Поставити проєкт на паузу",
     tc_pause_task_what: "На цій задачі не відкриється жодна кімната, а кімнати rig, що вже працюють, буде призупинено.",
@@ -62,6 +66,10 @@ addDict({
     tc_prio: "Priority (severity)", tc_deps: "Depends on (ids, comma separated)", tc_where: "Where the task lives", tc_note: "Reason or outcome",
     tc_s_queue: "queue (docs/TASKS)", tc_s_proposed: "proposed", tc_s_done: "done", tc_s_rejected: "rejected",
     tc_sev_critical: "critical", tc_sev_major: "major", tc_sev_moderate: "moderate", tc_sev_minor: "minor",
+    tc_q_btn: "queue it", tc_q_done: "{task}: queued.", tc_q_many: "Queued: {ok} of {n}.", tc_q_not: "Not queued: {list}",
+    tc_q_ask: "Queue {n} tasks? The dispatcher takes them up by severity. Each one is its own commit in its project's tree.",
+    tc_rj_btn: "reject", tc_rj_title: "Reject the proposal", tc_rj_what: "The task goes to docs/TASKS/rejected with its reason; the edit form can bring it back.",
+    tc_rj_reason: "Reason for rejecting (required)", tc_rj_done: "{task}: rejected.", tc_open_btn: "open",
     tc_saved: "{task}: saved, commit {commit}.", tc_edit_hint: "One change is one commit in the project's tree, never pushed. While a room works the task it cannot be edited.",
     tc_pause_task: "Pause the task", tc_pause_project: "Pause the project",
     tc_pause_task_what: "No room is opened on this task, and the rig's rooms already working on it are paused.",
@@ -211,6 +219,54 @@ const TaskCtl = (() => {
     }}]);
   }
 
+  // ------------------------------------------------------------ queue and reject (the Proposals page)
+  // The same endpoint as the edit form (`POST /api/dash/task-edit`, one owner commit per move), asked for one move only.
+  const moveTo = async (project, task, body) => {
+    try{ return await post("/api/dash/task-edit", Object.assign({project, task}, body)); } catch(error){ return {ok: false, error: t("tc_load_fail")}; }
+  };
+  // What a refusal says as plain text (a toast sets textContent): the page's own words for its code, else the server's sentence.
+  const saidPlain = reply => {
+    const key = "tc_c_" + (reply && reply.code);
+    return reply && reply.code && t(key) !== key ? t(key, reply.values || {}) : String((reply && reply.error) || "?");
+  };
+
+  // `items`: `{project, task}` or a list of them. Each is moved in turn (one commit each); one that is refused (no acceptance, a room at work) does not stop
+  // the others, and is told by name at the end. Several at once are asked about first: that is work for the dispatcher.
+  async function queue(items, opts){
+    const list = Array.isArray(items) ? items : [items];
+    if(!list.length) return;
+    if(list.length > 1 && !(await ask({action: t("tc_q_btn"), target: String(list.length), what: t("tc_q_ask", {n: list.length})}))) return;
+    let ok = 0;
+    const refused = [];
+    for(const item of list){
+      const reply = await moveTo(item.project, item.task, {to: "queue"});
+      if(reply.ok) ok++; else refused.push(item.task + " (" + saidPlain(reply) + ")");
+    }
+    if(!refused.length) return done(opts, list.length === 1 ? t("tc_q_done", {task: list[0].task}) : t("tc_q_many", {ok, n: list.length}));
+    toast((ok ? t("tc_q_many", {ok, n: list.length}) + " " : "") + t("tc_q_not", {list: refused.join("; ")}), "bad");
+    if(opts && opts.reload) opts.reload();
+  }
+
+  // A rejection carries its reason (taskedit refuses one without): asked here, written to the file's `outcome:`.
+  function reject(project, task, opts){
+    const box = modal(t("tc_rj_title"));
+    box.body("<p class=what><span class=target>" + esc(task) + "</span> " + esc(t("tc_rj_what")) + "</p><label class=f for=tc-rj-note>" + esc(t("tc_rj_reason")) + "</label>" +
+      "<input type=text id=tc-rj-note data-f=note maxlength=1000 autocomplete=off>");
+    box.say("", true);
+    const go = async () => {
+      const note = box.f("note").value.trim();
+      if(!note) return box.say(esc(t("tc_c_need_reason")));
+      box.say(esc(t("tc_loading")), true);
+      const reply = await moveTo(project, task, {to: "rejected", note});
+      if(!reply.ok) return box.say(said(reply));
+      box.close();
+      done(opts, t("tc_rj_done", {task}));
+    };
+    box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_rj_btn"), cls: "danger", run: go}]);
+    box.f("note").onkeydown = event => { if(event.key === "Enter"){ event.preventDefault(); go(); } };
+    box.f("note").focus();
+  }
+
   // ------------------------------------------------------------ pause and resume
   // A task is paused with `POST /api/dash/task` hold, a whole project with `POST /api/dash/project` hold (the same store, task `*`).
   async function pause(project, task, opts){
@@ -300,7 +356,11 @@ const TaskCtl = (() => {
   const projectButtons = (project, held) => "<div class=pctl>" + button(held ? "resume" : "pause", project, "", t(held ? "tc_resume" : "tc_pause")) +
     (held ? "<span class=sub data-held>" + esc(heldLine(held)) + "</span>" : "") + "</div>";
 
-  const ACT = {run: runNow, edit, pause, resume};
+  // The three controls of a proposed task: queue it, reject it (asks why), open its task page (`href`: the page's own link to it).
+  const proposalButtons = (project, task, href) => "<div class=tbtns>" + button("queue", project, task, t("tc_q_btn")) + button("reject", project, task, t("tc_rj_btn")) +
+    "<a class=btn data-open href='" + esc(href) + "'>" + esc(t("tc_open_btn")) + "</a></div>";
+
+  const ACT = {run: runNow, edit, pause, resume, queue: (project, task, opts) => queue([{project, task}], opts), reject};
   function wire(root, opts){
     root.addEventListener("click", event => {
       const el = event.target.closest("[data-tc]");
@@ -311,5 +371,5 @@ const TaskCtl = (() => {
     });
   }
 
-  return {runNow, edit, pause, resume, newProject, taskButtons, projectButtons, wire};
+  return {runNow, edit, pause, resume, queue, reject, newProject, taskButtons, projectButtons, proposalButtons, wire};
 })();

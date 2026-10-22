@@ -147,7 +147,7 @@ def test_top_nav_is_a_single_row_on_every_page(page, review_server_live):
     scrolls sideways now instead; every direct child must sit on the same line, at every width this
     panel is used at, not only the one the bug was measured on."""
     base_url, token, rs, tmp_path = review_server_live
-    for path in ("/", "/projects", "/dash", "/providers", "/settings"):
+    for path in ("/", "/projects", "/proposed", "/dash", "/providers", "/settings"):
         _load_and_collect_console_errors(page, base_url + path)
         # `align-items:center` puts a button and a link (different heights) at different `top`
         # offsets on the very same line, so a per-child `top` comparison is not what "one row" means
@@ -183,7 +183,7 @@ def test_top_nav_links_are_all_tappable_at_390x844_on_every_page(page, review_se
                      "showed it")
     base_url, token, rs, tmp_path = review_server_live
     heights = {}
-    for path in ("/", "/projects", "/dash", "/providers", "/settings"):
+    for path in ("/", "/projects", "/proposed", "/dash", "/providers", "/settings"):
         page.goto(base_url + path, wait_until="networkidle", timeout=15000)
         page.wait_for_timeout(200)
         result = page.evaluate("""() => {
