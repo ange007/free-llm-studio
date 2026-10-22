@@ -11,10 +11,11 @@
 <script src="/static/uplot.min.js"></script>
 
 <nav class=topbar id=topbar></nav>
-<div class=tabs id=tabs></div>
-<div class=stamp id=stamp></div>
 
 <main>
+  <header class=page-head><div><h1 id=h1></h1>
+    <p class=sub id=stamp></p></div></header>
+  <div class=tabs id=tabs></div>
   <div id=pausebar></div>
   <div class=sub id=tabempty></div>
 
@@ -606,6 +607,7 @@ function onLang(){
 
 function applyLang(){
   document.documentElement.lang = lang;
+  $("h1").textContent = t("navDash");
   const heads = {"h-throughput": ["throughput", "throughputSub"],
                  "h-notices": ["notices", "noticesSub"], "h-cards": ["cards", ""],
                  "h-history": ["history", "historySub"], "h-rooms": ["rooms", "roomsSub"],

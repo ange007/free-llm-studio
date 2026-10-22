@@ -13,8 +13,6 @@
 <style>
 /* Only this page's layout. The state chip, the pills, the buttons, the folds and the phone bar are panel.css and panel.js's; the
    words of a task's reason are cards.js's. One row component: a table row on a desk, a stacked row on a phone. */
-main.redo{max-width:1180px}
-.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
 .phead,.proj>summary{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(0,2.3fr) minmax(0,1.2fr) minmax(0,1.1fr) minmax(0,1.4fr) 18px;gap:4px 14px;align-items:center}
 .phead{padding:10px 12px 4px;font-size:12px;color:var(--dim);font-weight:600}
 .proj{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 8px}
@@ -53,7 +51,6 @@ main.redo{max-width:1180px}
 .trow details.raw,.trow details.says{margin:0;position:relative;z-index:1}
 .trow details.says>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:13px;color:var(--dim)}
 #empties{margin:8px 0}
-.top .acts{display:flex;flex-wrap:wrap;gap:8px}
 @media (max-width:720px){
   .phead{display:none}
   .proj>summary{grid-template-columns:minmax(0,1fr) 18px}
@@ -72,8 +69,9 @@ main.redo{max-width:1180px}
 <nav class=topbar id=topbar></nav>
 
 <main class=redo>
-  <div class=top><h1 id=h1></h1><div class=acts><button type=button class=btn id=newp></button><button type=button class='btn ok' id=add></button></div></div>
-  <p class=sub id=sub></p>
+  <header class=page-head><div><h1 id=h1></h1>
+    <p class=sub id=sub></p></div>
+    <div class=acts><button type=button class=btn id=newp></button><button type=button class='btn ok' id=add></button></div></header>
   <div class=err id=err hidden></div>
   <div class=phead id=phead aria-hidden=true></div>
   <div id=list><div class=sk></div><div class=sk style="width:62%"></div></div>

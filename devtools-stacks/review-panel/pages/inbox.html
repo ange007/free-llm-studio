@@ -11,7 +11,7 @@
 <script>applyAppearance()</script>
 <style>
 /* Only this page's layout. The card, the chip, the buttons, the undo line and the phone bar are panel.css and panel.js's. */
-main.redo{max-width:980px}
+:root{--w:var(--w-narrow)}
 .cards{display:grid;gap:10px}
 #more{margin-top:10px}
 #g-rig .prow,#g-stopped .prow{display:flex;gap:10px;align-items:center;min-height:36px;overflow-wrap:anywhere}
@@ -22,8 +22,8 @@ main.redo{max-width:980px}
 <nav class=topbar id=topbar></nav>
 
 <main class=redo>
-  <h1 id=h1></h1>
-  <p class=sub id=sub></p>
+  <header class=page-head><div><h1 id=h1></h1>
+    <p class=sub id=sub></p></div></header>
   <div class=chiprow id=filters></div>
   <div class=err id=err hidden></div>
 

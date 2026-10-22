@@ -64,7 +64,7 @@ a{color:var(--accent)}
 main{max-width:var(--w,var(--w-page));margin-inline:auto;padding:var(--s-4) var(--gutter) var(--s-7)}
 section{margin-bottom:var(--s-5)}
 h2{font-size:var(--fs-lg);line-height:var(--lh-tight);margin:0 0 var(--s-2);font-weight:600}
-h2 span{color:var(--dim);font-weight:400;font-size:var(--fs-xs);margin-left:var(--s-2)}
+h1 span,h2 span{color:var(--dim);font-weight:400;font-size:var(--fs-xs);margin-left:var(--s-2)}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);color:var(--code)}
 .sub{color:var(--dim);font-size:var(--fs-xs)}
 .err{color:var(--bad);font-size:var(--fs-xs);margin:var(--s-2) 0}
@@ -78,22 +78,27 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-
    the column, and it lost, measured at 0.8px tall on `/` at 390px. `flex-shrink:0` plus a min-height
    matching its own content means the bar can never be squeezed again, on this page or any future one
    that adds its own 100vh pane - it is here in the shared file, not in review.css, on purpose. */
-.topbar{display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid var(--line);
+.topbar{display:flex;align-items:center;gap:var(--s-1);
+  padding:0 max(var(--gutter),calc((100% - var(--w,var(--w-page)))/2 + var(--gutter)));
+  border-bottom:1px solid var(--line);
   background:var(--sunk);position:sticky;top:0;z-index:9;flex-shrink:0;min-height:39px}
-.topbar a{display:inline-block;padding:9px 13px;color:var(--dim);text-decoration:none;font-size:13px;
+.topbar a{display:inline-block;padding:var(--s-2) var(--s-3);color:var(--dim);text-decoration:none;font-size:var(--fs-sm);
   border-bottom:2px solid transparent;white-space:nowrap}
 .topbar a:hover{color:var(--ink)}
 .topbar a.on{color:var(--ink);border-bottom-color:var(--accent)}
 /* rig-panel-2026-09-27: the one mark that says every one of these pages is the same product. Quiet -
    no underline, no accent colour, nothing a tab already claims - but its own weight and a divider so
    it never reads as one more tab. */
-.topbar a.brand{font-weight:700;color:var(--ink);padding:9px 12px 9px 13px;border-bottom-color:transparent;
+.topbar a.brand{font-weight:700;color:var(--ink);padding:var(--s-2) var(--s-3);border-bottom-color:transparent;
   border-right:1px solid var(--line);margin-right:2px;letter-spacing:.1px}
 .topbar a.brand:hover{color:var(--ink)}
-.topbar .gap{flex:1;min-width:4px}
-.topbar .out{color:var(--dim);font-size:12px}
-.topbar button{background:none;border:1px solid var(--line);border-radius:8px;color:var(--dim);
-  min-height:28px;padding:0 8px;cursor:pointer;font-size:12px;margin-left:6px;white-space:nowrap}
+.topbar .gap{flex:1;min-width:var(--s-1)}
+.topbar .out{color:var(--dim);font-size:var(--fs-xs)}
+.topbar button{background:none;border:1px solid var(--border-ctl);border-radius:var(--r-md);color:var(--dim);
+  min-height:28px;padding:0 var(--s-2);cursor:pointer;font-size:var(--fs-xs);margin-left:var(--s-2);white-space:nowrap}
+/* on a phone the links move to the bottom bar; what stays here is the page's name and the one count that asks
+   something of the owner (the next block draws them, a desk shows neither) */
+.topbar .here,.topbar a.need{display:none}
 
 /* ---------------------------------------------------------------- pills */
 .pill{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:11px;
@@ -146,7 +151,7 @@ table.rt{border-collapse:collapse;width:100%;font-size:13px;background:var(--pan
 /* Tabs. The dashboard was fourteen blocks and ten and a half screens on a desktop, seventeen on a
    phone, with every block refreshing whether or not it was on screen. The tab lives in the URL, so a
    link opens on the block being discussed. */
-.tabs{display:flex;gap:6px;flex-wrap:wrap;padding:8px 18px 0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 var(--s-3)}
 .tabs button{background:var(--raise);border:1px solid var(--line);border-radius:999px;padding:3px 13px;
   font-size:13px;color:var(--dim);cursor:pointer;min-height:30px}
 .tabs button:hover{color:var(--ink)}
@@ -203,9 +208,8 @@ dialog.ask button.go{background:var(--accent-solid);border-color:var(--accent-so
 dialog.ask button.danger{background:var(--bad);border-color:var(--bad);color:var(--on-gaveup);font-weight:600}
 
 /* ---------------------------------------------------------------- density */
-html[data-density="compact"] body{font-size:14px}
-html[data-density="compact"] section{margin-bottom:14px}
-html[data-density="compact"] main{padding:8px 12px 24px}
+html[data-density="compact"] section{margin-bottom:var(--s-4)}
+html[data-density="compact"] main{padding-block:var(--s-2) var(--s-5)}
 html[data-density="compact"] .rt th,html[data-density="compact"] .rt td{padding:3px 7px}
 
 /* ---------------------------------------------------------------- the phone
@@ -213,8 +217,7 @@ html[data-density="compact"] .rt th,html[data-density="compact"] .rt td{padding:
  * 914 of it, and `/` was 560 because of the top bar alone. Seven to nine columns do not fit and never
  * will, so each table names the two columns worth reading first and the rest fold under them. */
 @media (max-width:640px){
-  main{padding:10px 12px 32px}
-  h2 span{display:block;margin-left:0}
+  h1 span,h2 span{display:block;margin-left:0}
   /* rig-panel-2026-09-27-tasks-settings-readable-on-mobile: wrapping put the four or five tabs on one
      line and the outside links + language button on a second - which was fine until "провайдери" and
      "налаштування" pushed the tab row itself past one line too, measured on a live 390x844 screenshot
@@ -222,12 +225,12 @@ html[data-density="compact"] .rt th,html[data-density="compact"] .rt td{padding:
      the whole point of a top bar is that it stays put while the page under it scrolls; three rows of
      it defeats that. drawTopbar() (panel.js) scrolls the active tab into view after every redraw, so a
      person never has to guess which direction to swipe to find where they already are. */
-  .topbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 8px}
+  .topbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .topbar::-webkit-scrollbar{height:0}
   .topbar a{padding:7px 9px;font-size:12.5px}
   .topbar .out{padding:4px 9px}
   .topbar button{min-height:26px;margin-left:4px}
-  .tabs{padding:6px 12px 0}
+
   code{overflow-wrap:anywhere}
   .rt{display:block;border:0;background:none;border-radius:0}
   .rt thead{display:none}
@@ -325,6 +328,8 @@ html[data-theme="light"]{
 @media (max-width:640px){
   .btn,.field input:not([type=checkbox]),.field select,.field textarea,.tbar input{min-height:44px}
   .switch{min-height:44px}
+  /* the pinned page bar covers the end of the page: leave room for it under the last block */
+  main:has(.savebar.page){padding-bottom:calc(var(--s-7)*2 + var(--s-3))}
   /* A page-level bar (settings) is pinned to the screen; a card's own bar sticks inside its card. */
   .savebar.page{position:fixed;left:0;right:0;bottom:0;margin:0;border-radius:12px 12px 0 0;
     padding-bottom:calc(var(--s-2) + env(safe-area-inset-bottom));box-shadow:var(--shadow-up)}
@@ -382,7 +387,11 @@ html[data-theme="light"]{
 /* the sticky phone bar: the main pages under the thumb, always on screen. The top bar's own links move here. */
 .tabbar{display:none}
 @media (max-width:720px){
-  .topbar a:not(.brand),.topbar button{display:none}              /* the «ще» sheet below carries the theme and the language */
+  .topbar a:not(.brand,.need),.topbar button,.topbar .gap{display:none}   /* the «ще» sheet below carries the theme and the language */
+  .topbar .here{display:block;flex:1 1 auto;min-width:0;padding:0 var(--s-2);font-size:var(--fs-md);font-weight:600;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar a.need{display:inline-flex;align-items:center;gap:var(--s-1);padding:0 var(--s-2);color:var(--ink);font-weight:600}
+  .topbar a.need .cnt{margin-left:0}
   body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
   /* A page-level save bar sits ON the tab bar, not under it: pinned to the bottom edge it was covered, and a phone could
      not reach "save" at all. The tab bar is 59px (58 + its border) plus the safe area. */
@@ -394,9 +403,10 @@ html[data-theme="light"]{
     min-height:58px;text-decoration:none;color:var(--dim);font-size:12px;line-height:1.2;font-weight:600;
     list-style:none;cursor:pointer;position:relative;padding:0}
   .tabbar>details>summary::-webkit-details-marker{display:none}
-  .tabbar>a[aria-current=page]{color:var(--ink)}
-  .tabbar>a[aria-current=page]::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;
+  .tabbar>a[aria-current=page],.tabbar>details.on>summary{color:var(--ink)}
+  .tabbar>a[aria-current=page]::before,.tabbar>details.on>summary::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;
     border-radius:0 0 3px 3px;background:currentColor}
+  .tabbar .sheet a[aria-current=page]{color:var(--accent);font-weight:600}
   .tabbar .ti{font-size:18px;line-height:1}
   .tabbar .cnt{position:absolute;top:6px;left:calc(50% + 8px);font:700 11px/1 system-ui,sans-serif;padding:3px 5px;
     border-radius:999px;background:var(--st-needs);color:var(--on-needs)}
@@ -418,7 +428,7 @@ html[data-theme="light"]{
   .redo :where(a[href]){display:inline-flex;align-items:center;min-height:46px;min-width:46px}
   .redo :where(button,.btn){min-width:46px}
   .redo input[type=text],.redo input[type=search],.redo textarea{min-height:46px}
-  .topbar button,.topbar a.brand{min-height:44px;min-width:44px}
+  .topbar button,.topbar a.brand,.topbar a.need{min-height:44px;min-width:44px}
 }
 [data-badge][hidden]{display:none}
 .topbar .cnt{font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 6px;border-radius:999px;
@@ -426,7 +436,13 @@ html[data-theme="light"]{
 .topbar [data-badge=live]{background:var(--st-working);color:var(--on-working)}
 /* the number of proposed tasks is a note, not an alarm: the quiet chip, never the needs-me colour */
 .topbar [data-badge=proposed],.tabbar .sheet [data-badge=proposed]{background:var(--raise);color:var(--dim);border:1px solid var(--line)}
-.redo h1{font-size:24px;margin:6px 0 2px;letter-spacing:-.01em}
+/* the page head, once: a title and one quiet line under it, with the page's own actions on the right */
+h1{font-size:var(--fs-2xl);line-height:var(--lh-tight);margin:0;letter-spacing:-.01em}
+.page-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--s-2) var(--s-4);
+  margin:0 0 var(--s-4)}
+.page-head>div:first-child{min-width:0;flex:1 1 16em}
+.page-head .sub{margin:var(--s-1) 0 0;max-width:var(--measure)}
+.page-head .acts{margin:0}
 .redo .weather{font-size:17px;line-height:1.55;max-width:80ch;margin:0 0 14px}
 .redo .weather .hl{font-size:15px}
 .route{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;overflow-wrap:anywhere;color:var(--ink);

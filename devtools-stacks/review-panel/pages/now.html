@@ -11,7 +11,7 @@
 <style>
 /* Only this page's layout. Every component (state chip, card, row, ring, meter, health, buttons, the phone bar)
    is panel.css's, shared with every page built on them. */
-main.redo{max-width:1560px}
+:root{--w:var(--w-wide)}
 .rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
 @media (max-width:900px){.three{grid-template-columns:minmax(0,1fr)}}
@@ -36,8 +36,8 @@ main.redo{max-width:1560px}
 <nav class=topbar id=topbar></nav>
 
 <main class=redo>
-  <h1 id=h1></h1>
-  <p class=sub id=stamp></p>
+  <header class=page-head><div><h1 id=h1></h1>
+    <p class=sub id=stamp></p></div></header>
   <p class=weather id=weather></p>
   <div id=why></div>
   <div class=pills id=health aria-label="health"></div>

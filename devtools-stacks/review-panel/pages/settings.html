@@ -8,7 +8,7 @@
 <script src="/static/panel.js"></script>
 <style>
 /* Everything else came from panel.css: the tokens, the top bar, the fields, the buttons, the save bar. */
-main{max-width:880px;padding:14px 18px 48px}
+:root{--w:var(--w-narrow)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px 12px}
 .field select,.field input[type=text],.field input[type=number],.field input[type=password]{width:100%;max-width:460px}
 .field textarea{width:100%;min-height:9em;background:var(--bg);color:var(--ink);border:1px solid var(--line);
@@ -39,7 +39,6 @@ details.how{margin-top:2px}
 details.how>summary{cursor:pointer;color:var(--dim);font-size:11px;min-height:24px;display:flex;align-items:center}
 details.how>div{font-size:11px;color:var(--dim);overflow-wrap:anywhere}
 @media (max-width:640px){
-  main{padding-bottom:110px}
   details.how>summary{min-height:44px}
 }
 </style>
@@ -49,6 +48,10 @@ details.how>div{font-size:11px;color:var(--dim);overflow-wrap:anywhere}
 <main>
   <!-- The dashboard shows what is happening; this page changes it. Keeping them apart is the point: a
        screen you read and a screen you act on have different rules, and mixing them makes both worse. -->
+  <!-- rig-panel-2026-09-27-tasks-page-owns-automation-and-adding-tasks clause 1: the sheet of every
+       project under Domains moved off this page. What is left of it is one line and a link. -->
+  <header class=page-head><div><h1 id=h1></h1>
+    <p class=sub><a href=/projects id=projects-moved></a></p></div></header>
   <div id=cards><div class=sk></div><div class=sk style="width:50%"></div></div>
 
   <!-- Who may open the panel: an optional password, and the devices that remember it. Its own section, not a settings-registry card:
@@ -56,12 +59,6 @@ details.how>div{font-size:11px;color:var(--dim);overflow-wrap:anywhere}
   <section id=access>
     <h2><span id=acc-h></span> <span id=acc-s></span></h2>
     <div class=card id=acc-card></div>
-  </section>
-
-  <!-- rig-panel-2026-09-27-tasks-page-owns-automation-and-adding-tasks clause 1: the sheet of every
-       project under Domains moved off this page. What is left of it is one line and a link. -->
-  <section>
-    <p class=sub><a href=/projects id=projects-moved></a></p>
   </section>
 
   <!-- One save for the page: it says how many fields differ from what is stored, writes only those, and
@@ -440,6 +437,7 @@ async function draw(){
   DATA = await get("/api/dash/settings");
   ITEMS = {};
   (DATA.schema || []).forEach(item => { ITEMS[item.key] = item; });
+  $("h1").textContent = t("navSettings");
   $("projects-moved").textContent = t("projectsMoved");
   $("save").textContent = t("save");
   $("cancel").textContent = t("cancel");

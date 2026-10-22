@@ -5,7 +5,7 @@
 /* What is left after panel.css: the blocks that exist on this page only. The tokens, the top bar, the
    tables, the pills, the fields, the skeleton and the light theme all moved, because three other pages
    carried their own copy of each. */
-.stamp{color:var(--dim);font-size:12px;padding:8px 18px 0}
+:root{--w:var(--w-wide)}
 /* Empty only when a whole tab came back with nothing, so it may take the room it needs to say why. */
 #tabempty:not(:empty){margin:10px 0 16px}
 .cards{display:flex;gap:10px;flex-wrap:wrap}
@@ -54,7 +54,6 @@
 .grp>summary::before{content:"\25B8";display:inline-block;width:12px;transition:transform .12s}
 .grp[open]>summary::before{transform:rotate(90deg)}
 @media (max-width:640px){
-  .stamp{padding:6px 12px 0}
   .modal{padding:12px 8px}
   .card{flex:1 1 42%;min-width:0;padding:8px 10px}
   .card b{font-size:17px}

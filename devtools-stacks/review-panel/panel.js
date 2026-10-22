@@ -733,14 +733,16 @@ function drawTabbar(here){
   const item = (path, glyph, label, badge, cls) => (!ROOMS_ON && path !== "/dash") ? "" :
     "<a href=\"" + path + "\"" + (path === here ? " aria-current=page" : "") + "><span class=ti aria-hidden=true>" +
     glyph + "</span>" + esc(label) + (badge ? "<span class='cnt " + (cls || "") + "' data-badge=" + badge + " hidden></span>" : "") + "</a>";
+  // the page is inside «ще» when it is none of the three tabs: the tab says so, and so does its row in the sheet
+  const inMore = !["/", "/inbox", "/projects"].includes(here) && NAV.some(entry => entry[0] === here);
   const more = NAV.filter(entry => !["/", "/inbox", "/projects"].includes(entry[0]))
-    .map(entry => "<a href=\"" + entry[0] + "\">" + esc(t(entry[1])) +
+    .map(entry => "<a href=\"" + entry[0] + "\"" + (entry[0] === here ? " aria-current=page" : "") + ">" + esc(t(entry[1])) +
       (BADGE_OF[entry[0]] ? "<span class=cnt data-badge=" + BADGE_OF[entry[0]] + " hidden></span>" : "") + "</a>").join("") +
     OUT.map(entry => "<a href=\"" + esc(entry[0]) + "\" target=_blank>" + esc(t(entry[1])) + "</a>").join("");
   bar.setAttribute("aria-label", "nav");
   bar.innerHTML = item("/", "\u25c9", t("barNow"), "live", "live") + item("/inbox", "\u25c6", t("barInbox"), "inbox") +
     item("/projects", "\u2630", t("barProjects")) +
-    "<details><summary><span class=ti aria-hidden=true>\u22ef</span>" + esc(t("barMore")) + "</summary><div class=sheet>" +
+    "<details" + (inMore ? " class=on" : "") + "><summary><span class=ti aria-hidden=true>\u22ef</span>" + esc(t("barMore")) + "</summary><div class=sheet>" +
     more + "<button type=button id=theme-m>" + esc(t("themeLabel")) + ": " + esc(themeWord()) + "</button>" +
     "<button type=button id=lang-m>" + esc(lang === "uk" ? "EN" : "UK") + "</button></div></details>";
   $("theme-m").onclick = cycleTheme;
@@ -756,6 +758,9 @@ function drawTopbar(){
     // colour) - the one clue that every one of these pages is part of the same product, which
     // neither the bare tab titles nor the top bar had before.
     "<a class=brand href=/>FreeLLM</a>" +
+    // a phone shows no links up here (the bottom bar has them): the name of this page and the one count that asks something of the owner
+    "<span class=here>" + esc(navHere() ? t(navHere()[1]) : "") + "</span>" +
+    (ROOMS_ON && here !== "/inbox" ? "<a class=need href=/inbox>" + esc(t("navInbox")) + "<span class=cnt data-badge=inbox hidden></span></a>" : "") +
     NAV.map(item => "<a href=\"" + item[0] + "\"" + (item[0] === here ? " class=on" : "") + ">" +
       esc(t(item[1])) + (BADGE_OF[item[0]] ? "<span class=cnt data-badge=" + BADGE_OF[item[0]] + " hidden></span>" : "") +
       "</a>").join("") +
