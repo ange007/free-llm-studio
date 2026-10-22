@@ -1160,8 +1160,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: `finish.py` took "no such branch in the canvas view" for "merged" - a force-delete or a wrong root spelling stamped the record
   merged for good and parked the task's other attempts. The merge buttons looked for "рев'ю" in the gate's sentence (an English rig
   never matched, a weak approval's text did), and the panel for "червоний" while the stage check says "червона".
+  The merge step's own record (`merged`, or git's answer `merged_git`) is itself the proof; a record with a merge commit and no
+  `created` is still asked for that commit; and for a gone branch only, a recorded head that is in the base and newer than the room
+  counts (a hand fast-forward merge, then `branch -d`). The card of a `missing` branch offers "mark merged" (`mark_merged`): the record
+  then says `merged_via: owner`, `merged_by`, `merged_at`, and the task's other attempts close as after any merge. A gate published before
+  it carried a code is republished once at bridge start (`policy.republish_unpublished_gates`).
 - Apply: a `missing` answer is a person's question, never a retry loop; find why the branch is gone (`git reflog`, the room's
-  record). Not yet moved (audit F1 steps 2-5, F10 steps 2-4): the `branch -D` sites without a merged check, `review-server:400`,
+  record), then press merge again or "mark merged". Not yet moved (audit F1 steps 2-5, F10 steps 2-4): the `branch -D` sites without a merged check, `review-server:400`,
   `taskdone BRANCH:merged`, `breaker._landed`, `policy.REMEASURABLE_REFUSALS`, `panel/ending.RED`, `common/refusal.REFUSAL_TABLE`,
   `throughput._TP_MERGE_TEXT_RE`, the dispatcher's `blocked_code`.
 
