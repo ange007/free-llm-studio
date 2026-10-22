@@ -546,7 +546,7 @@ function drawTabs(){
     "<button type=button data-tab='" + esc(tab.name) + "'" +
     (tab.name === here ? " class=on" : "") + " aria-pressed=" + (tab.name === here) + ">" +
     esc(t(tab.label)) + (tab.blocks.indexOf("notices") >= 0
-      ? " <span id=nbadge class=pill style='display:none;background:var(--bad,#c33);color:#fff'></span>" : "") +
+      ? " <span id=nbadge class='cnt bad' hidden></span>" : "") +
     "</button>").join("");
   noticeBadge();
   $("tabs").querySelectorAll("[data-tab]").forEach(button => {
@@ -639,7 +639,7 @@ function noticeBadge(){
   const badge = $("nbadge");
   if(!badge) return;
   badge.textContent = NOTICE_UNREAD ? String(NOTICE_UNREAD) : "";
-  badge.style.display = NOTICE_UNREAD ? "" : "none";
+  badge.hidden = !NOTICE_UNREAD;
 }
 
 const noticeSev = r => (r.severity === "urgent" || r.severity === "critical") ? "bad"

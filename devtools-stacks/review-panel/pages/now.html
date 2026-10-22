@@ -27,7 +27,11 @@
 .gauge .hl,.weather .hl{white-space:normal;overflow-wrap:anywhere;min-width:0}
 .rooms+details.fold,.rooms+.sub+details.fold{margin-top:10px}
 .weather .whl{display:block}
-.weather a.hl{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
+.weather .whl:has(>a.hl){display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 var(--s-2);align-items:baseline}   /* a held task and its sentence line up */
+/* a link inside the sentence reads as text on a desk (it was a 44px box with 8px of empty padding); a thumb gets its 44px back */
+.weather a.hl{min-height:0;padding:0;font-size:inherit}
+.weather a.hl:not(.ok,.warn,.down,.unk){display:inline}
+@media (pointer:coarse),(max-width:720px){.weather a.hl{display:inline-flex;align-items:center;min-height:46px;min-width:46px}}
 .top{display:flex;gap:10px;align-items:center}
 .top .ttl{min-width:0;display:grid;gap:3px}
 .top .ttl a{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:600;overflow-wrap:anywhere}

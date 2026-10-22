@@ -16,12 +16,12 @@
 .pfilt,.pbulk{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px}
 .pfilt .grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}   /* panel.css `.redo .grp` is a list heading with its own margin */
 .pfilt .lbl{font-size:12px;color:var(--dim)}
-.pfilt select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 8px;min-height:32px;max-width:100%}
-.pbulk{padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.pfilt select{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:8px;padding:4px 8px;min-height:32px;max-width:100%}
+.pbulk{box-shadow:var(--shadow-1);padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 .pbulk .sub{margin:0;flex:1 1 16em}
 /* nothing ticked: the button waits, and stays readable (half opacity left white on green at 2.5:1); the same look as a task row's waiting button */
-.pbulk .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--line);cursor:not-allowed}
-.proj{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 8px}
+.pbulk .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);cursor:not-allowed}
+.proj{box-shadow:var(--shadow-1);background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 8px}
 .proj>summary{list-style:none;cursor:pointer;padding:8px 12px;min-height:46px;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center}
 .proj>summary::-webkit-details-marker{display:none}
 .proj>summary::after{content:"\25B8";color:var(--dim);margin-left:auto;transition:transform .12s}

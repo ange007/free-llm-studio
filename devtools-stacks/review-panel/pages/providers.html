@@ -11,7 +11,7 @@
 /* What is left after panel.css: the provider card and the class group. The tokens, the top bar, the
    pills, the state chip, the buttons, the save bar and the fields live there. */
 .lede{color:var(--dim);font-size:12px;margin:0 0 12px;max-width:var(--measure)}
-.prov{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;margin:8px 0}
+.prov{box-shadow:var(--shadow-1);border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;margin:8px 0}
 .prov.need{border-left:3px solid var(--st-needs)}
 .prov .head{display:flex;align-items:center;gap:4px 9px;cursor:pointer;flex-wrap:wrap;min-height:32px}
 .prov .head b{font-size:13px;font-weight:600}
@@ -75,7 +75,7 @@ details.fold .chiprow{margin-top:4px}
 .allm-head:hover{color:var(--accent)}
 .mshow{min-height:44px;min-width:44px;width:100%;margin:6px 0}
 .mlink{display:inline-flex;align-items:center;min-height:44px;margin:6px 0;text-decoration:none}
-.tbox{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px;margin:8px 0;min-width:0}
+.tbox{box-shadow:var(--shadow-1);border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px;margin:8px 0;min-width:0}
 .tbox h3{font-size:13px;margin:0 0 2px}
 .tbox .sub,.tbox .row{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
 .trow,.lrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-height:44px;padding:6px 0;border-top:1px solid var(--line);min-width:0}
@@ -85,13 +85,13 @@ details.fold .chiprow{margin-top:4px}
 .tbox .ide .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:4px 0}
 .ide .btn{min-height:44px}
 .ide .ilim{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);margin:4px 10px 4px 0}
-.ide input[type=number]{width:6.5em;min-height:44px;box-sizing:border-box;font-size:16px;padding:0 8px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+.ide input[type=number]{width:6.5em;min-height:44px;box-sizing:border-box;font-size:16px;padding:0 8px;background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:8px}
 .akind{font-size:11px;color:var(--dim)}
 .alanes>summary,.aprov>summary{cursor:pointer;color:var(--dim);font-size:12px;min-height:44px;display:flex;align-items:center}
 .fbar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;align-items:center}
 .allm .fchip,.allm .fbar .btn{min-height:44px;display:inline-flex;align-items:center;font-size:12px}
 .asel{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim);flex:1 1 220px;min-width:0}
-.asel select{min-height:44px;max-width:100%;min-width:0;flex:1 1 auto;font-size:12px;background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:0 8px}
+.asel select{min-height:44px;max-width:100%;min-width:0;flex:1 1 auto;font-size:12px;background:var(--raise);color:var(--ink);border:1px solid var(--border-ctl);border-radius:8px;padding:0 8px}
 .mst{font-weight:600}
 .mst.ok{color:var(--good)}
 .mst.warn{color:var(--warn)}
@@ -107,7 +107,7 @@ details.fold .chiprow{margin-top:4px}
 .mtab .mt.o{color:var(--good)}
 .mtab .mt.f{color:var(--bad)}
 .mchips{display:flex;flex-wrap:wrap;gap:4px}
-.mchip{display:inline-flex;align-items:center;gap:5px;min-height:28px;border:1px solid var(--line);background:var(--raise);color:var(--ink);
+.mchip{display:inline-flex;align-items:center;gap:5px;min-height:28px;border:1px solid var(--border-ctl);background:var(--raise);color:var(--ink);
   border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;max-width:100%}
 .mchip small{font-size:11px;color:var(--dim)}
 .mchip .ps{font-size:13px;line-height:1}

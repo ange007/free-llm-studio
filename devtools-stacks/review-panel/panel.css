@@ -111,8 +111,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-
 /* ---------------------------------------------------------------- forms */
 .field{margin:10px 0}
 .field label{display:block;font-size:12px;color:var(--dim);margin-bottom:3px}
-.field select,.field input{background:var(--bg);color:var(--ink);border:1px solid var(--line);
-  border-radius:8px;padding:5px 8px;font-size:13px;min-width:220px;max-width:100%}
+.field select,.field input{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);
+  border-radius:8px;padding:5px 8px;font-size:13px;max-width:100%}
+/* a box wants a width, a tick box does not: at 220px it stood 110px from its own label */
+.field select,.field input:not([type=checkbox],[type=radio]){min-width:220px}
 .field .hint{font-size:11px;color:var(--dim);margin-top:2px}
 .field .where{font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:999px;
   padding:0 6px;margin-left:6px}
@@ -132,7 +134,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-
  * `.rt` is the shared table: a real <thead> so a header can be clicked, `data-k` on the two columns that
  * matter on a phone and `data-h` on the rest so they can name themselves on a second line. The review
  * page's `table.diff` is deliberately not one of these. */
-table.rt{border-collapse:collapse;width:100%;font-size:13px;background:var(--panel);
+table.rt{box-shadow:var(--shadow-1);border-collapse:collapse;width:100%;font-size:13px;background:var(--panel);
   border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .rt th,.rt td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
 .rt th{color:var(--dim);font-weight:500;font-size:12px;background:var(--sunk);white-space:nowrap}
@@ -152,7 +154,7 @@ table.rt{border-collapse:collapse;width:100%;font-size:13px;background:var(--pan
    phone, with every block refreshing whether or not it was on screen. The tab lives in the URL, so a
    link opens on the block being discussed. */
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 var(--s-3)}
-.tabs button{background:var(--raise);border:1px solid var(--line);border-radius:999px;padding:3px 13px;
+.tabs button{background:var(--raise);border:1px solid var(--border-ctl);border-radius:999px;padding:3px 13px;
   font-size:13px;color:var(--dim);cursor:pointer;min-height:30px}
 .tabs button:hover{color:var(--ink)}
 .tabs button.on{border-color:var(--accent);color:var(--ink);background:var(--sel);font-weight:600}
@@ -162,7 +164,7 @@ table.rt{border-collapse:collapse;width:100%;font-size:13px;background:var(--pan
    that hides its own empty options looks broken. */
 .chiprow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}
 .chiprow .lead{color:var(--dim);font-size:11px;text-transform:lowercase;margin-right:2px}
-.fchip{border:1px solid var(--line);background:var(--raise);border-radius:999px;padding:3px 10px;
+.fchip{border:1px solid var(--border-ctl);background:var(--raise);border-radius:999px;padding:3px 10px;
   font-size:12px;color:var(--dim);cursor:pointer;min-height:26px}
 .fchip:hover{color:var(--ink)}
 .fchip i{font-style:normal;opacity:.65;font-variant-numeric:tabular-nums;margin-left:2px}
@@ -175,7 +177,7 @@ table.rt{border-collapse:collapse;width:100%;font-size:13px;background:var(--pan
   color:var(--ink);background:var(--sunk);vertical-align:1px;white-space:nowrap}
 
 .tbar{display:flex;align-items:center;gap:8px;margin:0 0 6px;flex-wrap:wrap}
-.tbar input{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;
+.tbar input{background:var(--panel);color:var(--ink);border:1px solid var(--border-ctl);border-radius:8px;
   padding:4px 9px;font-size:13px;min-width:170px;max-width:100%}
 .tbar .count{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
 .tbar .none{color:var(--warn);font-size:12px}
@@ -191,7 +193,7 @@ table.rt{border-collapse:collapse;width:100%;font-size:13px;background:var(--pan
 /* A failure has to survive long enough to be read out and copied, which is why it also gets a border. */
 #toast.bad{border-color:var(--bad-line);color:var(--bad)}
 #toast .x{color:var(--dim);margin-left:10px;font-size:11px}
-dialog.ask{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:12px;
+dialog.ask{border:1px solid var(--border-ctl);background:var(--panel);color:var(--ink);border-radius:12px;
   padding:0;max-width:min(92vw,460px);box-shadow:var(--shadow-2)}
 dialog.ask::backdrop{background:var(--scrim)}
 dialog.ask .in{padding:14px 16px;margin:0}
@@ -200,9 +202,9 @@ dialog.ask .what{font-size:13px;color:var(--dim);margin:0 0 12px;white-space:pre
 dialog.ask .target{font-family:ui-monospace,monospace;color:var(--ink);background:var(--sunk);
   border:1px solid var(--line);border-radius:6px;padding:0 5px}
 dialog.ask textarea{display:block;width:100%;min-height:84px;margin:0 0 12px;background:var(--bg);color:var(--ink);
-  border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:14px;resize:vertical}
+  border:1px solid var(--border-ctl);border-radius:8px;padding:6px 9px;font-size:14px;resize:vertical}
 dialog.ask .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
-dialog.ask button{min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:9px;
+dialog.ask button{min-height:36px;padding:0 14px;border:1px solid var(--border-ctl);border-radius:9px;
   background:var(--raise);cursor:pointer;font-size:13px}
 dialog.ask button.go{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-accent);font-weight:600}
 dialog.ask button.danger{background:var(--bad);border-color:var(--bad);color:var(--on-gaveup);font-weight:600}
@@ -309,7 +311,7 @@ html[data-theme="light"]{
 
 /* ---------------------------------------------------------------- buttons, switches, the save bar
  * Shared by /providers and /settings. Every pressable control is 44px tall on a phone. */
-.btn{background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:8px;
+.btn{background:var(--raise);color:var(--ink);border:1px solid var(--border-ctl);border-radius:8px;
   padding:5px 12px;font-size:13px;cursor:pointer;min-height:32px}
 .btn.go{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-accent);font-weight:600}
 .btn.quiet{background:none;color:var(--dim)}
@@ -339,7 +341,8 @@ html[data-theme="light"]{
  * Used by every page built on them (`main.redo`); each is a class, never a per-page copy. */
 /* health: ok / warn / down / unknown - the shape differs as well as the colour */
 .hl{display:inline-flex;align-items:center;gap:.4em;font-weight:600;white-space:nowrap}
-.hl::before{content:"";width:.7em;height:.7em;flex:none}
+.hl::before{content:none}
+.hl.ok::before,.hl.warn::before,.hl.down::before,.hl.unk::before{content:"";width:.7em;height:.7em;flex:none}
 .hl.ok{color:var(--st-mergeable)} .hl.ok::before{background:currentColor;border-radius:50%}
 .hl.warn{color:var(--st-needs)} .hl.warn::before{background:currentColor;clip-path:polygon(50% 0,100% 100%,0 100%)}
 .hl.down{color:var(--st-gaveup)} .hl.down::before{background:currentColor;border-radius:1px}
@@ -349,7 +352,7 @@ html[data-theme="light"]{
   display:inline-flex;gap:6px;align-items:center}
 .pills small{color:var(--dim);font-size:12px}
 /* a card with a state band on top */
-.pcard{--c:var(--line);background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--c);
+.pcard{box-shadow:var(--shadow-1);--c:var(--line);background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--c);
   border-radius:12px;padding:10px 12px 11px;min-width:0}
 .pcard.queued{--c:var(--st-queued)} .pcard.waiting{--c:var(--st-waiting)} .pcard.working{--c:var(--st-working)}
 .pcard.deciding{--c:var(--st-deciding)} .pcard.reviewing{--c:var(--st-reviewing)} .pcard.mergeable{--c:var(--st-mergeable)} .pcard.merged{--c:var(--st-merged)}
@@ -375,7 +378,7 @@ html[data-theme="light"]{
 .meter>i{position:absolute;left:0;top:0;bottom:0;width:var(--v);background:var(--st-mergeable)}
 .meter.low>i{background:var(--st-needs)} .meter.out>i{background:var(--st-gaveup)}
 /* a line that says why, with a state band on its left */
-.callout{--c:var(--st-needs);display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:var(--panel);
+.callout{box-shadow:var(--shadow-1);--c:var(--st-needs);display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:var(--panel);
   border:1px solid var(--line);border-left:8px solid var(--c);border-radius:12px;padding:12px 16px;margin:0 0 14px}
 .callout .big{font-size:16px;font-weight:700}
 .callout .st{font-size:20px}
@@ -431,8 +434,10 @@ html[data-theme="light"]{
   .topbar button,.topbar a.brand,.topbar a.need{min-height:44px;min-width:44px}
 }
 [data-badge][hidden]{display:none}
-.topbar .cnt{font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 6px;border-radius:999px;
-  background:var(--st-needs);color:var(--on-needs);margin-left:5px}
+.topbar .cnt,.tabs .cnt{font:700 var(--fs-xs)/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px var(--s-2);border-radius:var(--r-pill);
+  background:var(--st-needs);color:var(--on-needs);margin-left:var(--s-1)}
+/* the unread-notices count on the dashboard's tab: the state vocabulary's red with its own text colour (white on the pale dark-theme red was 2:1) */
+.tabs .cnt.bad{background:var(--st-gaveup);color:var(--on-gaveup)}
 .topbar [data-badge=live]{background:var(--st-working);color:var(--on-working)}
 /* the number of proposed tasks is a note, not an alarm: the quiet chip, never the needs-me colour */
 .topbar [data-badge=proposed],.tabbar .sheet [data-badge=proposed]{background:var(--raise);color:var(--dim);border:1px solid var(--line)}
@@ -467,7 +472,7 @@ h1{font-size:var(--fs-2xl);line-height:var(--lh-tight);margin:0;letter-spacing:-
 .pcard details.says>summary,.pcard details.tried>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:13px;color:var(--dim)}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;position:relative;z-index:1}
 .acts input[type=text],.pcard textarea{flex:1 1 200px;min-width:0;background:var(--bg);color:var(--ink);
-  border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px}
+  border:1px solid var(--border-ctl);border-radius:8px;padding:5px 9px;font-size:13px}
 .opts{display:grid;gap:6px;margin-top:10px;position:relative;z-index:1}
 .opts .btn{display:flex;gap:10px;align-items:center;text-align:left;justify-content:flex-start;white-space:normal;overflow-wrap:anywhere}
 .opts .btn .k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim);flex:none}
@@ -480,7 +485,7 @@ h1{font-size:var(--fs-2xl);line-height:var(--lh-tight);margin:0;letter-spacing:-
 .btn.warn{color:var(--st-gaveup);border-color:var(--st-gaveup)}
 /* a button that cannot be used is dashed and quiet, never faded: faded text drops below AA. The one that was just
    pressed keeps its pressed look while the rest are held. */
-.pcard .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--line);cursor:not-allowed}
+.pcard .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);cursor:not-allowed}
 .pcard .btn[aria-pressed=true]:disabled{background:var(--ink);color:var(--bg);border:1px solid var(--ink);cursor:default}
 .fchip b{font-weight:600;font-variant-numeric:tabular-nums;margin-left:3px}
 /* a list heading with its count, and the fold of what nobody waits for */
@@ -488,7 +493,10 @@ h1{font-size:var(--fs-2xl);line-height:var(--lh-tight);margin:0;letter-spacing:-
 .redo .grp h2{margin:0;font-size:16px}
 .redo .grp .n{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
 .stack{display:grid;gap:10px}
-details.fold{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 12px}
+/* blocks that name no margin of their own (a fold, a list) are one step apart; any rule with a class wins over this one */
+:where(main>*+*){margin-top:var(--s-3)}
+details.fold+details.fold{margin-top:var(--s-2)}
+details.fold{box-shadow:var(--shadow-1);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 12px}
 details.fold>summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-weight:600;font-size:14px}
 details.fold[open]>summary{border-bottom:1px solid var(--line)}
 details.fold .pcard{margin:10px 0}
@@ -535,11 +543,11 @@ details.raw code{display:block;font-size:12px;color:var(--dim);overflow-wrap:any
 .tbtns .btn{font-size:12.5px;min-height:34px}
 .tbtns a.btn{display:inline-flex;align-items:center;text-decoration:none}      /* «відкрити»: a link that looks like its sibling buttons */
 /* a task a room works: the buttons wait, and stay readable (half opacity left «запустити» at 3.2:1 light, 4.35:1 dark); same look as a card's waiting button */
-.tbtns .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--line);cursor:not-allowed}
+.tbtns .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);cursor:not-allowed}
 .pctl{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
 .pctl .sub{flex:1 1 14em;min-width:0;margin:0;overflow-wrap:anywhere}
 dialog.ask .f{display:block;margin:0 0 3px;font-size:12px;color:var(--dim)}
-dialog.ask :where(input[type=text],input[type=number],select,textarea){display:block;width:100%;margin:0 0 10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:14px;min-height:36px}
+dialog.ask :where(input[type=text],input[type=number],select,textarea){display:block;width:100%;margin:0 0 10px;background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:8px;padding:6px 9px;font-size:14px;min-height:36px}
 dialog.ask .said{min-height:1.4em;margin:0 0 8px;font-size:13px;color:var(--bad);overflow-wrap:anywhere}
 dialog.ask .said.fine{color:var(--dim)}
 dialog.ask.wide{max-width:min(94vw,640px);width:min(94vw,640px)}
