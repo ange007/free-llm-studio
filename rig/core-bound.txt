@@ -28,6 +28,7 @@ core/litellm/bench-key-migrate
 core/lib/budget_gate.py
 core/litellm/call_meter.py
 core/litellm/cache_share.py
+core/litellm/caller_classes.py
 core/litellm/callers.py
 core/litellm/capability_carry.py
 core/litellm/chain-audit
