@@ -21,7 +21,7 @@
 .u-legend .u-marker{width:9px;height:9px}
 .u-tooltip{font-size:12px}
 /* The task panel: a slug in a table says nothing, so a click opens what the file says. */
-.modal{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-start;
+.modal{position:fixed;inset:0;background:var(--scrim);display:flex;align-items:flex-start;
   justify-content:center;padding:40px 16px;z-index:20;overflow:auto}
 .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;max-width:760px;
   width:100%;padding:16px 18px}
@@ -34,7 +34,6 @@
   border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0 0;max-height:280px;
   overflow:auto}
 .modal .row{font-size:12px;color:var(--dim);margin:2px 0}
-html[data-theme="light"] .modal{background:#0003}
 .pill.task{cursor:pointer}
 /* rig-panel-2026-09-27 follow-up: the rooms-by-project and cost-per-task blocks grouped by project
    (groupByProject(), shared) but only as a label div over a table - every project open at once, the
