@@ -629,7 +629,7 @@ def tool_summary(ev):
         if not cmd:
             return _i18n.t("canvas.tool_run_command")
         # "cd /workspace/kontrl && grep …" reads better as just "grep …"
-        cmd = re.sub(r"^cd\s+\S+\s*&&\s*", "", cmd).replace("/workspace/", "")
+        cmd = re.sub(r"^cd\s+\S+\s*&&\s*", "", cmd).replace(_config.CANVAS_PROJECT_ROOT + "/", "")
         return _i18n.t("canvas.tool_run", cmd=_text.trim_words(cmd, 100))
 
     if "task_tracker" in tool or "task_list" in tool:

@@ -120,6 +120,7 @@ def test_cleanup_merged_branch_never_drops_a_registration_alive_in_another_view(
     conflicts = _load_conflicts(tmp_path, {
         "CANON_ROOT": _p(projects_root),
         "CANVAS_PROJECT_ROOT": _p(projects_root),
+        "WORKTREE_ROOT": "/workspace/.worktrees",                     # the row below spells the canvas way; WORKTREE_ROOT follows CANVAS_PROJECT_ROOT unless named
     })
     conflicts._records.recall_goal = lambda cid: {"worktree": "/workspace/.worktrees/%s" % target_cid}
     conflicts._records.save_goal = lambda cid, row: None

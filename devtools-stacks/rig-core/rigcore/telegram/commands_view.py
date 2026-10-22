@@ -275,8 +275,8 @@ def cmd_plan_todo(chat_id, text, thread, cmd, rest):
         return
     _notify.say2(chat_id, thread,
          "Плану не знайшов. Дивився в: %s.%s"
-         "Можна вказати шлях: /plan /workspace/<проект>/PLAN.md — або попросити агента "
-         "записати план у файл." % (", ".join(_records.plan_roots(cid, key)), _common.NL))
+         "Можна вказати шлях: /plan %s/<проект>/PLAN.md — або попросити агента "
+         "записати план у файл." % (", ".join(_records.plan_roots(cid, key)), _common.NL, _config.CANVAS_PROJECT_ROOT))
 
 
 def cmd_history(chat_id, text, thread, cmd, rest):

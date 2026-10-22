@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 
 import rigcore.admission as _admission
+import rigcore.common.config as _config
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
@@ -194,8 +195,7 @@ def room_run_check(cid, info, operator):
         held = (_legacy_panel._rigcore_records.peek_goal(cid, _legacy_panel.SNAP_DIR) if _legacy_panel._rigcore_records is not None else None) or {}
         if not where and held.get("worktree") and held.get("projects"):
             where = os.path.join(str(held["worktree"]), str(held["projects"][0]))
-        if where.startswith("/workspace/"):
-            where = os.path.join(_legacy_panel.PROJECTS_ROOT, where[len("/workspace/"):])
+        where = _config.canvas_to_host(where, _legacy_panel.PROJECTS_ROOT)
         ok, why = _rigcore_tree.room_may_run(cid, held, tags, operator=operator, local_dir=where)
     except Exception:                                          # noqa: BLE001 - a check that cannot read refuses nothing
         return "", ""
@@ -276,7 +276,7 @@ def _room_worktree_changed_files(workdir):
     already use for the same reason."""
     if not workdir:
         return None
-    here = workdir.replace("/workspace", _legacy_panel.PROJECTS_ROOT.rstrip("/"), 1)
+    here = _config.canvas_to_host(workdir, _legacy_panel.PROJECTS_ROOT)
     if not os.path.isfile(os.path.join(here, ".git")):
         return None                                 # a linked worktree's `.git` is a file, not a directory
     if not _legacy_panel.git_ok_in(here, "rev-parse", "--is-inside-work-tree", timeout=20):

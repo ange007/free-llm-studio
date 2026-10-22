@@ -115,6 +115,7 @@ def test_release_task_worktree_never_drops_a_registration_alive_in_another_view(
     module, router = conftest.load_bridge(tmp_path, env={
         "CANON_ROOT": _p(projects_root),
         "CANVAS_PROJECT_ROOT": _p(projects_root),
+        "WORKTREE_ROOT": "/workspace/.worktrees",                     # the row below spells the canvas way; WORKTREE_ROOT follows CANVAS_PROJECT_ROOT unless named
     })
     router.routes["oh_post:/bash/execute_bash_command"] = _real_bash
     router.routes["oh_get:/conversations/%s" % target_cid] = {"execution_status": "paused"}      # the stop before the release reads back a room that is not running

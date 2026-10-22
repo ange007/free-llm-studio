@@ -1552,8 +1552,8 @@ def plan_roots(cid, key):
     if wd:
         roots.append(wd.rstrip("/"))
     for proj in binding_projects(key) or []:
-        roots.append("/workspace/" + proj.strip("/"))
-    roots.append("/workspace")
+        roots.append(_config.canvas_project_path(proj))
+    roots.append(_config.CANVAS_PROJECT_ROOT)
     seen, out = set(), []
     for r in roots:
         if r and r not in seen:

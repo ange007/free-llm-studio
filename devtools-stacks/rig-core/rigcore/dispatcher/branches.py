@@ -5,6 +5,7 @@ import os
 import subprocess
 
 import rigcore.common.basebranch as _basebranch
+import rigcore.common.config as _config
 import rigcore.common.taskfile as _taskfile
 import rigcore.dispatcher.knobs as _knobs
 
@@ -65,7 +66,7 @@ def worktree_changed_files(workdir):
     base()`'s callers and review-server's `room_tree()`/`branch_holds_work()` already use."""
     if not workdir:
         return None
-    here = workdir.replace("/workspace", _knobs.PROJECTS_ROOT.rstrip("/"), 1)
+    here = _config.canvas_to_host(workdir, _knobs.PROJECTS_ROOT)
     if not os.path.isfile(os.path.join(here, ".git")):
         return None                                 # a linked worktree's `.git` is a file, not a directory
     if not _git_quiet(here, "rev-parse", "--is-inside-work-tree", timeout=20).strip():

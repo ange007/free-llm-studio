@@ -280,7 +280,7 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     carried_in = False
     fresh_base, base_line = None, ""
     if workdir and _worktrees.own_checkout(workdir, project):
-        host_dir = workdir.replace("/workspace", _legacy_panel.PROJECTS_ROOT.rstrip("/"), 1)
+        host_dir = _dispatch_config.canvas_to_host(workdir, _legacy_panel.PROJECTS_ROOT)
         # A real linked worktree's `.git` is a file holding a gitdir pointer. rig-canvas-19's
         # empty-.git failure mode is a directory (a bare `git init`, disconnected from anything) -
         # `isfile` tells the two apart without guessing.
@@ -379,7 +379,7 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
         # The listing missed it (f148b92e, 2026-09-23 21:20): ask the tree itself, the way the rename
         # above did, and say what the listing held - a room without this tag never reaches its ending.
         if not branch and _worktrees.own_checkout(workdir, project):
-            tree_dir = workdir.replace("/workspace", _legacy_panel.PROJECTS_ROOT.rstrip("/"), 1)
+            tree_dir = _dispatch_config.canvas_to_host(workdir, _legacy_panel.PROJECTS_ROOT)
             try:
                 asked = subprocess.run(["git", "-c", "safe.directory=" + tree_dir, "-C", tree_dir,
                                         "branch", "--show-current"],

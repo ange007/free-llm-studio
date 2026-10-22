@@ -115,7 +115,7 @@ def loop_advice(ev, role=None):
     elif klass == "no_replacement":
         body = _i18n.tr("loop_body_no_replacement")
     elif klass == "bad_path":
-        body = _i18n.tr("loop_body_bad_path")
+        body = _i18n.tr("loop_body_bad_path", _config.CANVAS_PROJECT_ROOT)
     elif klass == "denied":
         body = _i18n.tr("loop_body_denied")
     elif klass == "missing":

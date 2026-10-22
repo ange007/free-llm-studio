@@ -55,6 +55,7 @@ from rigcore import serverkit as _serverkit
 
 # The same four spellings sk-worktree's own PRUNE_VIEW_ROOTS and rig-worktree-gc's own VIEW_ROOTS
 # default to (49441df) - every path view this rig is known to record a worktree registration under.
+# A registry of SPELLINGS, not this process's own settings (a registration may carry any of them whatever this process is configured with): it stays literal, and three lists are held equal by tests/test_rigcore_git_safe_prune.py.
 VIEW_ROOTS_DEFAULT = ("/workspace", "/projects", "/opt/data/cloud/mega/Domains", "/mnt/mega")
 
 

@@ -35,7 +35,7 @@ def own_checkout(workdir, project):
     """
     if not workdir:
         return False
-    return workdir != "/workspace/" + str(project or "")
+    return workdir != _dispatch_config.canvas_project_path(project)
 
 
 def worktree_branch(project, workdir):
@@ -96,7 +96,7 @@ def branch_holds_work(project, branch, workdir):
                 pass
     if workdir:
         # The canvas sees `/workspace/...`; this host mounts the same tree under PROJECTS_ROOT.
-        here = workdir.replace("/workspace", _legacy_panel.PROJECTS_ROOT.rstrip("/"), 1)
+        here = _dispatch_config.canvas_to_host(workdir, _legacy_panel.PROJECTS_ROOT)
         if os.path.isdir(here):
             dirty = git("status", "--porcelain", where=here)
             if dirty and dirty.returncode == 0 and (dirty.stdout or "").strip():
@@ -591,7 +591,7 @@ def merge_stage0_head(workdir, sha):
     the files stay the room's). `state` is `in` (already an ancestor), `merged`, `conflict` (git stopped on conflicting files; the merge was
     aborted, the tree is as it was) or `fault` (the rig could not do it: no tree, a canvas error or timeout, a repository hook, local changes -
     nothing the owner resolves in the code, so the caller retries instead of parking)."""
-    if not re.fullmatch(r"[0-9a-f]{7,40}", sha or "") or not re.match(r"^/workspace/[A-Za-z0-9._/@-]+$", workdir or ""):
+    if not re.fullmatch(r"[0-9a-f]{7,40}", sha or "") or not _dispatch_config.canvas_tree_path(workdir):
         return "fault", "no tree or no head to merge (%r, %r)" % (workdir, sha)
     script = ("cd %s || exit 1; "
               "if git merge-base --is-ancestor %s HEAD; then echo MERGE:in; "

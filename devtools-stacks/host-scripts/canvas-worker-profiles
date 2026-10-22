@@ -74,8 +74,9 @@ def project_dirs():
     """Every project directory, as the canvas sees it (/workspace/...). Two levels, never a deep walk:
     the projects root is NFS."""
     # What a project is (no dot-directory, `libs/` and `components/` one level down) is `rigcore.common.projectlist`'s, the rig's one definition.
+    import rigcore.common.config as _config
     import rigcore.common.projectlist as _projectlist
-    return ["/workspace/" + path for path in _projectlist.list_projects(PROJECTS_ROOT, dirs_only=True)]
+    return [_config.canvas_project_path(path) for path in _projectlist.list_projects(PROJECTS_ROOT, dirs_only=True)]
 
 
 def skill_names(ctx):

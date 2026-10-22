@@ -8,6 +8,7 @@ import os
 import re
 
 from rigcore import outcome as _outcome
+import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.taskfile as _taskfile
 import rigcore.panel.settings as _settings
@@ -66,7 +67,7 @@ def brief_skills(names, project, workdir):
     out, used = [], 0
     for name in list(dict.fromkeys(str(n).strip() for n in names if str(n).strip()))[:BRIEF_SKILLS_MAX]:
         candidates = [(os.path.join(_legacy_panel.PROJECTS_ROOT, project, ".agents", "skills", name, "SKILL.md"),
-                       "%s/.agents/skills/%s/SKILL.md" % ((workdir or "/workspace/" + project).rstrip("/"), name)),
+                       "%s/.agents/skills/%s/SKILL.md" % ((workdir or _config.canvas_project_path(project)).rstrip("/"), name)),
                       (os.path.join(CANVAS_SKILLS_DIR, name, "SKILL.md"),
                        "%s/%s/SKILL.md" % (CONTAINER_SKILLS_DIR, name))]
         for host_path, room_path in candidates:
@@ -96,7 +97,7 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
     """The first message of a dispatched room. Everything it says is read from the task file, the room's
     own tree and worker-tool-profiles.json, so the same inputs always give the same text."""
     meta, title = task_front(task_path)
-    shared = "/workspace/" + str(project or "")
+    shared = _config.canvas_project_path(project)
     leaf = str(project or "").rstrip("/").rsplit("/", 1)[-1]
     here = (workdir or shared).rstrip("/")
     mine = "%s/docs/TASKS/%s.md" % (here, task)
@@ -108,7 +109,7 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
                  "write to `%s`."
                  % (here, project, (" on branch `%s`" % branch) if branch else "", leaf,
                     key.group(1) if key else "?", shared))
-        if not os.path.isfile(mine.replace("/workspace", _legacy_panel.PROJECTS_ROOT.rstrip("/"), 1)):
+        if not os.path.isfile(_config.canvas_to_host(mine, _legacy_panel.PROJECTS_ROOT)):
             taskfile = "%s/docs/TASKS/%s.md" % (shared, task)
             taskfile_note = (_legacy_panel.NEWLINE + "The task file is not in your branch yet: read it there, keep your "
                              "notes in `%s`." % mine)

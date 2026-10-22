@@ -11,6 +11,7 @@ import urllib.parse
 import urllib.request
 
 import rigcore.common.editsig as _editsig
+import rigcore.common.config as _config
 import rigcore.common.endfacts as _endfacts
 import rigcore.common.filestore as _fs
 import rigcore.common.mergetruth as _mergetruth
@@ -106,10 +107,9 @@ def drop_unguarded_room(cid, project, workdir, branches, keyed):
             said.append("key NOT revoked (%s)" % str(error)[:80])
     protected = _parked.carried_branches(_parked.load_rows(_legacy_panel.SNAP_DIR), project, _legacy_panel.PROJECTS_ROOT) if project else set()
     names = [n for n in ["openhands/" + cid] + [b for b in (branches or []) if b] if n not in protected]   # an approved stage-0 branch is carried
-    repo = "/workspace/" + str(project or "")
-    safe_path = re.compile(r"^/workspace/[A-Za-z0-9._/@-]+$")
+    repo = _config.canvas_project_path(project)
     safe_branch = re.compile(r"^[A-Za-z0-9._/@-]+$")
-    if _worktrees.own_checkout(workdir, project) and safe_path.match(workdir) and safe_path.match(repo):
+    if _worktrees.own_checkout(workdir, project) and _config.canvas_tree_path(workdir) and _config.canvas_tree_path(repo):
         # rig-host-2026-09-29-a-prune-from-one-path-view-kills-another-views-worktrees: NEVER a bare
         # `git worktree prune` in this remote script - `worktree remove --force <workdir>` already
         # deregisters this one room's own entry on its own (proven live to clear an admin entry
@@ -261,7 +261,7 @@ def stamp_start_head(cid, project, workdir, branch):
     if _legacy_panel._rigcore_records is None:
         return
     try:
-        tree = workdir.replace("/workspace", _legacy_panel.PROJECTS_ROOT.rstrip("/"), 1) if workdir else ""
+        tree = _config.canvas_to_host(workdir, _legacy_panel.PROJECTS_ROOT) if workdir else ""
         sha = _endfacts.resolve_commit(tree, "HEAD") if tree and os.path.isdir(tree) else ""
         sha = sha or _endfacts.head_of(os.path.join(_legacy_panel.PROJECTS_ROOT, project), branch)
         if sha:

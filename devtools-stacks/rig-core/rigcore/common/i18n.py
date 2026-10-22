@@ -106,7 +106,7 @@ MSG_EN = {
     'loop_body_no_command': 'There is no php, composer or artisan in this sandbox. Run PHP tests with run_tests(app, filter, worktree).',
     'loop_body_bad_args': 'The tool refused your arguments. Pass only the fields in its schema. For ServerKit runs always pass `app` and `worktree`.',
     'loop_body_no_replacement': '`old_str` did not match the file, so nothing was replaced. Do not repeat it: view the exact lines with `view_range`, copy the text exactly, spaces included, or rewrite the file with `create`.',
-    'loop_body_bad_path': 'The tool does not accept this path. Pass an absolute path under `/workspace/` and check that the file exists.',
+    'loop_body_bad_path': 'The tool does not accept this path. Pass an absolute path under `%s/` and check that the file exists.',
     'loop_body_denied': 'This path cannot be read (usually `.debris` or other service files). Leave it out of the search.',
     'loop_body_missing': 'There is no file at this path. Stop guessing the name: list the folder, or take the path from the config or `composer.json`.',
     'loop_body_tool_error': 'The tool returns an error, not a result:\n```\n%s\n```\nRepeating it will not help. Fix the cause the error names (path, arguments, environment), or get the same information another way.',
@@ -236,7 +236,7 @@ MSG_EN = {
         "disk what already exists from this list."
     ),
     "create_new_project": (
-        "Create a new project \"%s\": the folder /workspace/%s with a minimal structure "
+        "Create a new project \"%s\": the folder %s with a minimal structure "
         "(README.md with the name, .gitignore, and whatever is appropriate for the kind of "
         "project I'll name next). Commit nothing. Once you've created it — say what you did, "
         "and ask me what kind of project this will be and what to do next."
@@ -319,7 +319,7 @@ MSG_UK = {
         "на диску, що вже існує з цього переліку."
     ),
     "create_new_project": (
-        "Створи новий проект «%s»: теку /workspace/%s з мінімальною структурою (README.md з "
+        "Створи новий проект «%s»: теку %s з мінімальною структурою (README.md з "
         "назвою, .gitignore, і те, що доречно для типу проекту, який я назву далі). Нічого не "
         "комітити. Коли створиш — скажи, що зробив, і спитай мене, що це буде за проект і що "
         "робити далі."

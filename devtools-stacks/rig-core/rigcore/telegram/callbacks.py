@@ -565,8 +565,8 @@ def cb_project_new(tap):
     _ask.set_awaiting(key, "new_project")
     _notify.say2(chat_id, thread,
          "Надішли назву нового проекту одним словом (маленькі літери, цифри, дефіс) —"
-         " створю теку в /workspace і відкрию розмову під неї.%s"
-         "Або /cancel, щоб не створювати." % _common.NL)
+         " створю теку в %s і відкрию розмову під неї.%s"
+         "Або /cancel, щоб не створювати." % (_config.CANVAS_PROJECT_ROOT, _common.NL))
     toast("Чекаю назву")
 
 

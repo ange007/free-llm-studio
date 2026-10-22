@@ -99,7 +99,7 @@ def project_prefix(key):
     projects = _records.binding_projects(key)
     if not projects:
         return ""
-    paths = " ".join("/workspace/" + p for p in projects)
+    paths = " ".join(_config.canvas_project_path(p) for p in projects)
     return _i18n.tr("context_prefix", paths, _common.NL, _common.NL)
 
 
@@ -313,7 +313,7 @@ def relay_message(chat_id, text, thread, cmd):
         _notify.say(chat_id, "Створюю проект «%s»…" % name, thread=target)
         try:
             c = _dispatch.start_conversation(
-                _i18n.tr("create_new_project", name, name),
+                _i18n.tr("create_new_project", name, _config.canvas_project_path(name)),
                 title="Новий проект: " + name, topic_by_caller=True)
         except Exception as e:
             _notify.say(chat_id, "Не вдалось створити: %s" % str(e)[:300], thread=target)
