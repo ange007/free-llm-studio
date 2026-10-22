@@ -1174,6 +1174,35 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   none. Of 86 panel rows 2 read unmerged for a merged room. Fast-forward hand merges are not seen (a branch tip on the base's
   first-parent chain is indistinguishable from a branch reset to the base); no such case in the sample.
 
+### A green run counts for the head it measured, and every file that is not documentation is code (`rigcore.common.runverdict`, 2026-10-22)
+- Rule: a recorded test run or task check counts for the exact head it measured, or for a head whose diff since touches documentation only
+  (`.md .markdown .txt .rst .adoc` and `LICENSE`-like names, a positive list). Every other file type is code: `.tsx .jsx .json .css .html` too.
+  A result that names no head is stale; a branch whose head cannot be read is stale; unknown is not green.
+- Owner: `runverdict.run_verdict(green, head_then, head_now, changed)` returns green / red / stale / unmeasured and why. Readers on it:
+  `gate.tests.run_still_valid` (merge gate, re-gate sweep), `gate.check.check_gate`, `outcome.gate_green` (takes the branch's current head; a caller
+  that names none gets "not green"), `review.brief.check_measured` (so the packet's check section), `gate.rounds`, `panel.worktrees`. A new reader
+  asks `runverdict`; it never compares `test_head` to a head by hand and never keeps its own list of code extensions.
+- Why: kontrl-tariff-34 merged on a run measured at another head (a049dad): the old list of code extensions had no `.tsx`/`.json`/`.css`, an
+  empty head read as valid, and the reviewer's brief said "green" without a head. Audit `docs/research/2026-10-22-decisions-without-one-owner-audit.md` F3.
+- Left on purpose: `gate.tests.CODE_EXT` answers "where do code signs make sense" for `review.static` only; the readers of `test_green is False`
+  (`common.refusal`, `review.escalate`, `common.cause`, `handover`) do not decide a merge.
+
+### A task is open, proposed, done or rejected in ONE place; a rejected task is never done (`rigcore.common.taskfile`, 2026-10-22)
+- Rule: `taskfile.place_of / task_place` say where a task is: the queue (`docs/TASKS/`), `proposed/`, `done/`, `rejected/`, none (`gone`) or a queue copy
+  beside a closed one (`both`: re-opened, which is open). The folder decides; only a `status:` that closes without doing (`rejected`, `superseded`)
+  moves a file to rejected whatever folder holds it; any other `status:` is a note. A proposal left beside a closed copy changes nothing.
+  `common.taskdone` is the same rule for the base branch through git (`TASKFILE:rejected|both|done|open|gone`); its states are DONE, REJECTED, OPEN,
+  OWN, UNKNOWN, and `taskdone.CLOSED` (done and rejected) is what every start gate, the superseded sweep and the inbox refuse a room on. A rejected task's
+  sentence says "was rejected", never "already done".
+- `depends_on` has one reading, `taskfile.depends_ids` (commas, spaces, a list, brackets and quotes; no length or case limit), shared by the dispatcher
+  (`dispatcher.eligibility`), the panel (`states`, `taskpage`, `dash_tables`, `state.model`) and the edit form. A task that depends on a REJECTED task is
+  held for good and says so: hold code `dep_rejected` in the dispatcher, state `needs` / reason `dep_rejected` in the panel (a decision card: edit the
+  file or close it). A dependency still in the queue is waited for, one in `done/` is released, a proposed one is not waited for (as before).
+- Why: 72 tasks in `rejected/` read "already done on the base branch" (or open) to `taskdone`, a task with both copies was DONE for one reader and OPEN for
+  three, and an id of fewer than 7 characters (`pf-04`) was ignored by the dispatcher while the panel showed "waits for pf-04". Audit F7.
+- Left for later (audit F7 steps 3-4): `acceptance()` read from the section as well as the front matter everywhere, the branch-to-task id rule
+  (five copies), and `BACKLOG.md` / `TRIAGE-*.md` counted as tasks by five listers.
+
 ### An heir room carries its task; a merge without a task is an error (`rigcore.roomtask`, 2026-10-19)
 - Rule: a room made from another room (an heir, a fix-round child, a reviewer, a resolver) works the task of the room it continues. The task is
   read along the lineage (`roomtask.of_room`: the record's `task`, else the nearest of `inherit_of`/`task_of`/`review_of`/`conflict_of` that has
@@ -1473,10 +1502,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### A park ends with its task
 - Rule: a park (`task-parks.json`) whose task file is in `docs/TASKS/done/`, or in no task directory at all, is closed - `closed_at`, `closed_why`
-  "task done" / "task gone" - by the hourly `rig-stale-holds --lift` (`rigcore.common.parkclose.close_dead_parks`); a park is never closed by hand.
+  "task done" / "task rejected" / "task gone" - by the hourly `rig-stale-holds --lift` (`rigcore.common.parkclose.close_dead_parks`); a park is never closed by hand.
   `/api/dash/task-parks` and the MCP `parks()` leave closed parks out unless asked (`?include_closed=1`, `parks(include_closed=True)`).
 - Why: five of six live parks (2026-10-18) were on finished tasks, so a count of parks said 6 where the inbox showed 1.
-- Apply: done closes at once; a missing file is closed on the second pass, half an hour on, so a file a sync replaces for a moment closes nothing. A
+- Apply: done and rejected close at once; a missing file is closed on the second pass, half an hour on, so a file a sync replaces for a moment closes nothing. A
   directory this host cannot list, or a project it has no files for, closes nothing. A closed park holds no task (`parked.read_parks` leaves it out)
   and stays as a record for 30 days. A new park of the same task replaces the record.
 
