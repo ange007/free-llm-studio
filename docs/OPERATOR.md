@@ -45,7 +45,7 @@ Where things are:
   the box. Provider keys travel RSA-encrypted from the browser; a plaintext `secret` is refused. A secret reaches disk only through
   `envfile` (0600, `.bak-panel` 0600). No answer, log line or notice says one back: names, lengths, presence and `md5` start only
   (`rigcore.panel.settings.secret_tag`, `provider_label`), and every JSON answer and `actions.log` line passes
-  `rigcore.common.scrub.mask_known` (held secrets, bot-token shape, long `sk-`). A new door that takes a secret adds a case to
+  `rigcore.common.scrub.mask_known` (held secrets and every key shape of `rigcore.common.secretmask`: see "One table of key shapes" below). A new door that takes a secret adds a case to
   `tests/tier2/test_settings_secret_clear.py` that posts a made-up value and searches answers, pages and the whole state tree.
 
 ### No key rotation
@@ -1414,6 +1414,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   only `release` ends it. It writes nothing else: **Pause and Resume never touch `project.level`** (the automation level is Settings'). The dispatcher
   says "project held by <who> until released - <why>" (code `project_paused`); a task of the project is held by the same rule. The MCP tools still
   send timed holds only.
+- A pause also stops AUTO-MERGE (owner, 2026-10-22; audit F9): `decide._automerge_rows` asks `projectmode.merge_hold` and leaves out a room whose project is
+  held or paused, or whose own task is held; a merge it had scheduled is taken back, so its card does not promise one. Approved work waits for the owner's merge
+  button (the ordinary merge card is still asked once per head) or for the end of the pause. The pages are given `projectmode.automerging` (level `auto-merge`
+  minus the paused), not the bare level. Live on 2026-10-22: kontrl, vicus, libs/@foundation and libs/php-foundation were paused (indefinite) and `auto-merge`,
+  so none of them merged by itself from then on; components/pie-js, the one `auto-merge` project not paused, went on. Tests: `tests/test_project_mode_2026_10_22.py`.
 
 ### The panel's controls on the project list: a new project, run now, edit a task, pause (2026-10-19)
 - Rule: the owner makes a project, runs a task now with a lane, edits or moves a task file, and pauses or resumes a task or a project from `/projects`
@@ -1996,4 +2001,29 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `rig`/`working` because its newest room had been `idle` for 43 h; 64 of the 74 `rig` lines were the rig's own repository (never dispatched) and 9 more two
   paused projects; the umbrellas of two splits were separate rig items.
 - Apply: a task in `rig` that never moves is a bug in this classification, not a wait: read its `/api/dash/tasks` row (`stop`, `owner_hold`, `cause`) and its
-  newest room's `status` and `updated`. A project the dispatcher holds for `project_off` (automation level `off`) is still shown as `queued`: not covered yet.
+  newest room's `status` and `updated`. A project the dispatcher holds for `project_off` (nobody listed it in Settings, or its level is `off`) is `stopped` with
+  that reason too (2026-10-22): `common.projectmode.why_no_room` is the one answer the dispatcher, the panel and the state model read. A fixture project of a
+  tier-2 test is listed by name (`tests/tier2/conftest.list_project`).
+
+### One table of key shapes, one masking function (2026-10-22, audit F5)
+- Rule: what is secret-shaped is `rigcore.common.secretmask.SHAPES` and nothing else (stdlib only; a provider prefix plus the body length it issues, so a task id
+  `sk-run-...`, a model id or a sha is never touched), and `mask_text(text, values)` is how text is made safe: the secrets in force first (exact), then every shape.
+  `scrub.mask_known` is it (the panel's last guard, `actions.log`, the state bundle, the review packet); `telegram.transport.tg` masks every message with
+  `config.held_secret_values()` before it is recorded or sent; `rig-notify` masks its text and title; `git.SECRET_SHAPES` is the table's patterns; the host
+  redactors (`rig-failed-units`, `rig-unit-failed`, `app-vendor-guard`), `room-failures`, `kit-export` and the operator's rig-ops server read the table. Hosts with
+  no rigcore have `secretmask.py` byte for byte beside the scripts (`shared-copies.json`; 109, 104, 105, serv1). The tree scans (CI `checks.yml`, `rig-carry-tools`,
+  `make-public`, `publish-audit`, `make-rig`) carry the same table as one `grep -P` pattern (`rig/key-shapes.pcre`).
+- Why: eleven lists stood, each missing what another had; the panel's last guard masked only `sk-` and a bot token, so an upstream error quoting an `AIza`,
+  `nvapi-`, `gsk_` or `ghp_` key left in clear, and `rig-notify` masked nothing.
+- Apply: a new provider's key shape is added to `SHAPES` (and `GREP_PCRE` follows; `tests/test_secretmask_2026_10_22.py` holds the grep files equal and fails on a
+  new file that spells a provider prefix). The core's own greps (`core/`, `rig/core-greps`) are changed in the core repository.
+
+### One base-branch rule (2026-10-22, audit F6 step 1)
+- Rule: a project's base is decided by `rigcore.common.basebranch`: `.freellm/branch` in the main tree when it names a local branch; the branch the main tree has
+  checked out unless it is a room's (`task/`, `openhands/`, `review/`); `master`, else `main`; what is checked out. `RULE_SH` is the shell form (`git.BASE_RULE_SH`),
+  `working_base(run)` the Python twin (state input, dispatcher, audits, panel, review-server, room-failures); the app host has the shell text as `freellm_base_branch` in
+  `sk-run-base.sh` (a part sk-run loads; also sk-worktree, proj-test and rig-test-env through `slotenv.working_branch`). With no `--branch` the runners ask the rule.
+- Why: eight copies in eight orders: the state model's input checked `main` before `master` and ignored `.freellm/branch`, `sk-run-deps` denied a refresh on a project
+  worked on `future` with a `master` beside it, and sk-worktree's gc kept every room tree of such a project.
+- Apply: change the rule in `basebranch.py` and paste its `RULE_SH` into `sk-run-base.sh`; `tests/test_one_base_branch_2026_10_22.py` runs both and fails when they differ.
+  Not changed: the base HEAD used for measurement (`git.branch_head`, audit step 4).

@@ -11,7 +11,7 @@ generated_by: the agent that made the inbox say who acts (cards / rig / stopped)
 `rigcore.panel.inbox` now puts a task of the rig's own repository, of a paused project and one taken by hand in `stopped` (state `paused`, next actor
 `nobody`), and a park behind a dead room is the owner's card. Two kinds of task still sit in `rig` although the rig does nothing with them:
 
-1. **A project the owner never listed (`project.level` = `off`).** The dispatcher holds it (`project_off`, "automation is off for it"), the panel calls its
+1. **DONE 2026-10-22 (audit F9, `common.projectmode.why_no_room`: the third code `project_off`, tier-2 fixtures list their projects by name).** **A project the owner never listed (`project.level` = `off`).** The dispatcher holds it (`project_off`, "automation is off for it"), the panel calls its
    open tasks `queued`. Not changed because the panel's test projects are unlisted too (every tier-2 and tier-3 fixture would become `stopped`), and
    because no project of the live rig is in that state today (2026-10-21: free-llm, kontrl, libs/@foundation are stopped by the rule above, pie-js is listed).
    `rooms.project_stop` is where a third code (`project_off`, from `settings.dispatch_level`) goes; the fixtures need a `projects` entry.
