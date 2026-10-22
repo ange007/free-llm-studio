@@ -93,6 +93,24 @@ def test_the_host_line_reads_the_numbers_it_is_given():
     assert "8000" in line or "1200" in line
 
 
+def test_the_host_line_names_memory_and_the_root_disk_and_the_short_one_leads():
+    """2026-10-22: «мало місця на диску - вільно 7873 МБ із 10892» put the memory numbers under a disk headline and called the disk figure a bare
+    «диск 1798 МБ». Memory and disk are now each labelled, and a disk verdict leads with the disk."""
+    state = {"total_mb": 10892, "available_mb": 7873, "disk_free_mb": 1798, "disk_total_mb": 52204, "verdict": "disk_tight",
+             "containers": [{"name": "lampac-nextgen", "mb": 1086}], "last_reclaim": {"freed_mb": 8, "disk_freed_mb": 0, "level": "light"}}
+    line = stall.host_line(state).split("\n")[0]
+    assert line.startswith("⚠️ Хост застосунків: мало місця на диску - диск (/): вільно 1798 МБ із 52204; памʼять: вільно 7873 МБ із 10892")
+    assert "найбільший за памʼяттю: lampac-nextgen 1086 МБ" in line
+    assert "8 МБ памʼяті й 0 МБ диска" in stall.host_line(state)
+    tight = stall.host_line(dict(state, verdict="tight", available_mb=900, swap_used_mb=300))
+    assert tight.index("памʼять: вільно 900 МБ із 10892, своп 300 МБ") < tight.index("диск (/): вільно 1798 МБ із 52204")
+
+
+def test_the_host_line_still_reads_a_collector_that_does_not_report_the_disk_size_yet():
+    line = stall.host_line({"total_mb": 8000, "available_mb": 1200, "disk_free_mb": 1500, "verdict": "disk_tight"})
+    assert "диск (/): вільно 1500 МБ;" in line and "із 1500" not in line
+
+
 def test_the_stall_constants_name_the_events_that_count():
     assert "MessageEvent" in stall.STALL_PROGRESS_KINDS and "ServerErrorEvent" in stall.STALL_ERROR_KINDS
     assert stall.RECOVERY_LIMIT >= 1

@@ -43,7 +43,7 @@
 "devtools-stacks/rig-core/rigcore/review/verdict.py": 1,
 "devtools-stacks/rig-core/rigcore/split.py": 1,
 "devtools-stacks/rig-core/rigcore/supervise/nudges.py": 56,
-"devtools-stacks/rig-core/rigcore/supervise/stall.py": 63,
+"devtools-stacks/rig-core/rigcore/supervise/stall.py": 62,
 "devtools-stacks/rig-core/rigcore/telegram/access.py": 1,
 "devtools-stacks/rig-core/rigcore/telegram/ask.py": 57,
 "devtools-stacks/rig-core/rigcore/telegram/callbacks.py": 132,
@@ -57,5 +57,5 @@
 "devtools-stacks/rig-core/rigcore/telegram/topics.py": 49,
 "devtools-stacks/rig-core/rigcore/telegram/transport.py": 5
 },
-"total": 1772
+"total": 1771
 }

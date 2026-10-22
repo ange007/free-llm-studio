@@ -777,11 +777,13 @@ _HOST_DUE = [0.0]
 
 
 def host_line(state):
-    """One line about the host's memory: the numbers, the biggest consumer and what the collector has already returned."""
+    """One line about the host: memory and the root disk, each named as what it is (the verdict says which one is short, and
+    that one leads), the biggest memory consumer and what the collector has already returned."""
     total = int(state.get("total_mb") or 0)
     avail = int(state.get("available_mb") or 0)
     swap = int(state.get("swap_used_mb") or 0)
     disk = int(state.get("disk_free_mb") or 0)
+    disk_total = int(state.get("disk_total_mb") or 0)               # absent until the host's collector is the one that reports it
     verdict = str(state.get("verdict") or "")
     head = {
         "critical": "🔴 Хост застосунків: памʼять на межі",
@@ -789,14 +791,12 @@ def host_line(state):
         "disk_tight": "⚠️ Хост застосунків: мало місця на диску",
         "ok": "✅ Хост застосунків: памʼять у нормі",
     }.get(verdict, "Хост застосунків: %s" % verdict)
-    parts = ["%s - вільно %d МБ із %d" % (head, avail, total)]
-    if swap:
-        parts.append("своп %d МБ" % swap)
-    parts.append("диск %d МБ" % disk)
+    memory = "памʼять: вільно %d МБ із %d" % (avail, total) + (", своп %d МБ" % swap if swap else "")
+    root_disk = "диск (/): вільно %d МБ" % disk + (" із %d" % disk_total if disk_total else "")
+    said = "%s - %s" % (head, "; ".join([root_disk, memory] if verdict == "disk_tight" else [memory, root_disk]))
     biggest = (state.get("containers") or [{}])[0]
     if biggest.get("name"):
-        parts.append("найбільший: %s %d МБ" % (biggest["name"], int(biggest.get("mb") or 0)))
-    said = ", ".join(parts)
+        said += "; найбільший за памʼяттю: %s %d МБ" % (biggest["name"], int(biggest.get("mb") or 0))
     last = state.get("last_reclaim") or {}
     if last.get("freed_mb") or last.get("disk_freed_mb"):
         said += "%sЗбирач віддав %d МБ памʼяті й %d МБ диска (%s)." % (

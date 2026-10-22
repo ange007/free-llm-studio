@@ -131,6 +131,21 @@ def test_the_gateway_and_canvas_manifests_say_what_the_owner_decided(rb):
     assert any("bash_events" in i["path"] for i in rooms["ignores"])
 
 
+def test_the_gateway_manifest_keeps_every_registry_session_file_as_a_secret_not_only_opencodes(rb, tmp_path):
+    """core/litellm/provider_map.fixed_session reads `<registry id>-session` beside the config: the manifest names the pattern, not a provider."""
+    gw = rb.parse_manifest(open(MANIFESTS + "/gateway.toml", encoding="utf-8").read(), "gateway")
+    for name in ("opencode-session", "another-session", "config.yaml", ".env"):
+        (tmp_path / name).write_text("x")
+    plain, secret = set(), set()
+    for p in gw["paths"]:
+        if p["path"] != "/etc/litellm":
+            continue
+        files, _missing = rb.select_files(dict(p, path=str(tmp_path)))
+        (secret if p["class"] == "secret" else plain).update(os.path.basename(f) for f in files)
+    assert {"opencode-session", "another-session", ".env"} <= secret and not {"opencode-session", "another-session", ".env"} & plain
+    assert "config.yaml" in plain
+
+
 def test_the_live_rooms_are_their_own_volatile_component_so_a_canvas_outage_keeps_the_secrets_in_the_nightly(rb):
     canvas = rb.parse_manifest(open(MANIFESTS + "/canvas.toml", encoding="utf-8").read(), "canvas")
     rooms = rb.parse_manifest(open(MANIFESTS + "/canvas-rooms.toml", encoding="utf-8").read(), "canvas-rooms")
@@ -326,12 +341,14 @@ def test_the_plan_fails_a_component_whose_live_source_is_down_and_keeps_the_othe
     assert plan[0]["errors"] and "unreadable" in plan[0]["errors"][0]
 
 
-def test_a_vanished_path_is_a_warning_the_first_time_and_an_error_after(rb, tmp_path):
+def test_a_vanished_path_is_a_warning_the_first_time_and_a_critical_incomplete_after(rb, tmp_path):
+    """After the first run a declared path that is gone is `vanished`: the component is still backed up and the run ends critical
+    (not an error that stops the component: that left the git mirrors unbacked for four nights over one removed stack)."""
     m = rb.parse_manifest('schema = 1\ncomponent = "c"\n[[path]]\npath = "%s"\n' % (tmp_path / "gone"), "m")
     first = rb.build_plan([m], seen={})[0]
-    assert first["warnings"] and not first["errors"]
+    assert first["warnings"] and not first["errors"] and not first["vanished"]
     later = rb.build_plan([m], seen={"c": [str(tmp_path / "gone")]})[0]
-    assert later["errors"] and not later["warnings"]
+    assert later["vanished"] == [str(tmp_path / "gone")] and not later["errors"] and "earlier run" in later["warnings"][0]
 
 
 def test_secret_class_files_are_flagged_per_entry(rb, tmp_path):

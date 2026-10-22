@@ -103,6 +103,12 @@ def disk_free_mb(path="/"):
     return int(st.f_bavail * st.f_frsize / (1024 * 1024))
 
 
+def disk_total_mb(path="/"):
+    """The size of the filesystem `disk_free_mb` measures (the root one), so a reader can say "free of how much"."""
+    st = os.statvfs(path)
+    return int(st.f_blocks * st.f_frsize / (1024 * 1024))
+
+
 def as_mb(text):
     """«946.8MiB» / «1.2GiB» / «512KiB» -> megabytes."""
     hit = re.match(r"([0-9.]+)\s*([KMG])i?B", str(text).strip(), re.I)
@@ -190,6 +196,7 @@ def report():
     out = dict(mem)
     out.update({
         "disk_free_mb": disk,
+        "disk_total_mb": disk_total_mb(),
         "verdict": verdict_of(mem, disk),
         "thresholds": {"tight_mb": CFG["TIGHT_MB"], "critical_mb": CFG["CRITICAL_MB"],
                        "disk_tight_mb": CFG["DISK_TIGHT_MB"]},

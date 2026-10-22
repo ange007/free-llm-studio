@@ -1715,6 +1715,19 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   and the Claude shell with it. It is also a product defect (the editor cannot open an 8 MP photo on a high-DPI phone).
 - Apply: use a small default fixture (400x300) and keep big sources behind a flag in a desktop-only spec.
 
+### rig-backup: manifests are shipped by hand, and two notices are about the manifest
+- Rule: `devtools-stacks/rig-backup.d/*.toml` is laid to `/etc/rig-backup.d/<name>.toml` on its host by hand (rig-ship refuses it); the tool
+  `devtools-stacks/host-scripts/rig-backup` is a normal `rig-ship` file. Edit the repo copy, copy it over the host's, then `rig-backup run --dry-run`.
+- A declared path that existed on an earlier run and is gone (a stack removed on purpose) no longer stops its component: the rest is backed up and the
+  run ends critical with `backup of <component> on <host> is INCOMPLETE`, naming the manifest and the `[[path]]` block to delete, every night until
+  the block is gone (2026-10-22: `/opt/stacks/dnsmasq`, four nights of no app-host snapshot).
+- Every snapshot carries `def-<hash>` of its manifest's paths and dumps; the repository host's prune guard sizes a snapshot against the snapshots of the
+  SAME definition, so removing something from a manifest needs no `rig-backup accept`. Such a shrink is named once in a notice; the older
+  definition's snapshots are retired after two nights. `accept` stays for a shrink no manifest explains.
+- "N secret file(s) readable by any local user: <component>: <path> <mode>" names the manifest that declares the file; the remedy is `chmod 600`.
+  `/etc/litellm/opencode-session` (and any `<registry id>-session`) is NOT a leftover: `core/litellm/provider_map.fixed_session` reads it for a caller
+  with no key of its own and the planner writes its value into the deployments; deleting it would turn that header into the shared fallback `rig`.
+
 ---
 
 ## 7. Work style

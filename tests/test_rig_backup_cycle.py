@@ -172,6 +172,11 @@ htpasswd_file = "%s"
         return p.read_text().splitlines() if p.exists() else []
 
 
+def named(snap):
+    """A snapshot's tags without the `def-<hash>` definition tag every snapshot carries (the guard's baseline marker)."""
+    return [t for t in snap["tags"] if not t.startswith("def-")]
+
+
 def restored(rig, tmp_path, rb):
     target = tmp_path / "restored"
     shutil.rmtree(str(target), ignore_errors=True)
@@ -186,7 +191,8 @@ def test_a_backup_then_a_restore_brings_back_the_live_rooms_only_and_modes_and_d
     rig = Rig(tmp_path, rb)
     assert rb.main(["run"]) == 0
     snaps = rig.snapshots()
-    assert len(snaps) == 1 and snaps[0]["tags"] == ["app"] and snaps[0]["hostname"] == "demo"
+    assert len(snaps) == 1 and named(snaps[0]) == ["app"] and snaps[0]["hostname"] == "demo"
+    assert len(snaps[0]["tags"]) == 2 and snaps[0]["tags"][1].startswith("def-"), "the snapshot says which definition it was taken under"
     # the only thing the run may say is that the fixture's 0647 token is open to every local user (it is on purpose: the restore below must
     # still bring it back 0600); a backup, a prune or a verify says nothing
     assert len(rig.notices()) == 1 and "secret-modes:demo" in rig.notices()[0]
@@ -245,9 +251,11 @@ def test_a_vanished_state_directory_is_noticed_after_the_first_run(rb, tmp_path)
     assert rb.main(["run"]) == 0
     shutil.rmtree(str(rig.state / "sub"))
     assert rb.main(["run"]) == 0, "a removed sub-directory is a change, not a vanished root"
+    before = len(rig.snapshots())
     shutil.rmtree(str(rig.state))
     assert rb.main(["run"]) == 1
-    assert any("does not exist" in n for n in rig.notices())
+    assert any("does not exist" in n and "delete its [[path]] block" in n for n in rig.notices())
+    assert len(rig.snapshots()) == before + 1, "the paths still there (the live conversations, the dumps) are backed up, not abandoned"
 
 
 @needs_restic
@@ -509,7 +517,7 @@ def test_a_missing_sqlite_file_fails_only_its_component_and_the_run_goes_on(rb, 
     rig = Rig(tmp_path, rb)
     add_manifest(tmp_path, "aaa", '[[dump]]\nname = "gone"\nkind = "sqlite"\npath = "%s"\n' % (tmp_path / "nowhere.db"))   # sorts before `app`
     assert rb.main(["run"]) == 1
-    assert [s["tags"] for s in rig.snapshots()] == [["app"]], "the later component ran"
+    assert [named(s) for s in rig.snapshots()] == [["app"]], "the later component ran"
     last = json.load(open(str(tmp_path / "state" / "last-run.json")))
     assert last["failed"] == ["aaa"] and last["ok"] == ["app"], "the run record exists"
     assert any("backup of aaa on demo failed" in n and "gone" in n and "--severity critical" in n for n in rig.notices())
@@ -527,7 +535,7 @@ def test_any_surprise_in_one_component_is_recorded_as_its_failure_not_a_tracebac
         return real(cfg, entry, run)
     monkeypatch.setattr(rb, "backup_component", flaky)
     assert rb.main(["run"]) == 1
-    assert [s["tags"] for s in rig.snapshots()] == [["app"]]
+    assert [named(s) for s in rig.snapshots()] == [["app"]]
     assert any("KeyError" in n and "aaa" in n for n in rig.notices())
 
 
@@ -536,7 +544,7 @@ def test_a_volatile_component_gets_the_volatile_tag_and_restores_by_its_name(rb,
     rig = Rig(tmp_path, rb)
     add_manifest(tmp_path, "rooms", 'volatile = true\n[[path]]\npath = "%s"\n' % rig.state)
     assert rb.main(["run"]) == 0
-    tags = sorted(sorted(s["tags"]) for s in rig.snapshots())
+    tags = sorted(sorted(named(s)) for s in rig.snapshots())
     assert tags == [["app"], ["rooms", "volatile"]]
     target = tmp_path / "rooms-restored"
     assert rb.main(["restore", "rooms", "--target", str(target)]) == 0

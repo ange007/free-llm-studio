@@ -137,7 +137,9 @@ COMMANDS
     receive-credentials                          reads a JSON credential bundle on stdin (written by `enroll`), writes the host's files
   on the host that stores the repositories:
     enroll --host NAME --via "ARGV PREFIX"       create NAME's repository and rest-server login, push the credentials into the guest
-    forget                                       guarded `forget --group-by host,tags --keep-daily 2 --prune` on every repository
+    forget                                       guarded `forget --group-by host,tags --keep-daily 2 --prune` on every repository. Each snapshot
+                                                 carries the tag `def-<hash>` of the manifest definition it was taken under; the guard's
+                                                 size baseline is the snapshots of the SAME definition, so editing a manifest needs no `accept`
     accept --repo NAME                           accept the newest snapshots of NAME as legitimately smaller (lifts a guard refusal)
     check                                        `restic check` on every repository (+ owner-passphrase slot, + the off-site copy and
                                                  its upload record); writes last-check.json (owner_slots_ok, offsite_ok)
@@ -185,7 +187,8 @@ CLASSES = ("state", "secret")
 DUMP_KINDS = ("postgres", "sqlite", "command")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 SOURCE = "rig-backup"
-VOLATILE_TAG = "volatile"                            # a manifest's `volatile = true`: the prune guard does not size-test its snapshots
+DEFINITION_PREFIX = "def-"                           # every snapshot is tagged `def-<hash>` of the manifest definition it was taken under
+VOLATILE_TAG = "volatile"                         # a manifest's `volatile = true`: the prune guard does not size-test its snapshots
 OFFSITE_BUDGET = 4 << 30                             # bytes the off-site copy may hold: an over-quota cloud account stops EVERY sync on its host
 OFFSITE_STATUS_HOURS = 3                             # how old the upload-status record may be before it proves nothing
 STATUS_NAME = ".sync-status.json"                    # the upload record `offsite-watch` writes beside the copy
@@ -736,11 +739,15 @@ def notify(cfg, text, kind, run=subprocess.run):
 # --------------------------------------------------------------------------- the nightly run
 
 def build_plan(manifests, live_fetch=None, seen=None):
-    """Per component: files, dumps, warnings and errors. Pure of side effects except reading the tree and the live source."""
+    """Per component: files, dumps, warnings, errors and `vanished`. Pure of side effects except reading the tree and the live source.
+
+    A declared path that existed on an earlier run and is gone now (`seen`) is `vanished`, not an error: the rest of the component is
+    still backed up (one removed stack must not stop the git mirrors from being copied), and the run ends critical, naming the path and
+    the manifest to edit, every night until the definition is corrected. A path never seen is a warning (first run)."""
     plan = []
     seen = seen or {}
     for m in manifests:
-        entry = {"component": m["component"], "files": [], "secret": set(), "warnings": [], "errors": [], "manifest": m}
+        entry = {"component": m["component"], "files": [], "secret": set(), "warnings": [], "errors": [], "vanished": [], "manifest": m}
         for p in m["paths"]:
             live = None
             if p["live"]:
@@ -752,14 +759,29 @@ def build_plan(manifests, live_fetch=None, seen=None):
             files, missing = select_files(p, live)
             if missing:
                 msg = "%s: declared path %s does not exist" % (m["component"], p["path"])
-                (entry["errors"] if p["path"] in seen.get(m["component"], []) else entry["warnings"]).append(
-                    msg + (" (it existed on an earlier run)" if p["path"] in seen.get(m["component"], []) else " (first run)"))
+                if p["path"] in seen.get(m["component"], []):
+                    entry["vanished"].append(p["path"])
+                    entry["warnings"].append(msg + " (it existed on an earlier run)")
+                else:
+                    entry["warnings"].append(msg + " (first run)")
                 continue
             entry["files"] += files
             if p["class"] == "secret":
                 entry["secret"].update(files)
         plan.append(entry)
     return plan
+
+
+def vanished_notice(host, entry):
+    """The sentence for a component whose declared path is gone: what was still backed up, and the exact edit that ends the
+    notice (the manifest file on this host and the block in it), for a path removed on purpose."""
+    m = entry["manifest"]
+    paths = ", ".join(entry["vanished"])
+    return ("backup of %s on %s is INCOMPLETE: declared path %s does not exist (it existed on an earlier run); %s. "
+            "If it was removed on purpose, delete its [[path]] block from %s on %s (and from the rig repository's copy of that manifest); "
+            "if not, restore it" % (m["component"], host, paths,
+                                    "the rest of the component was backed up" if entry["files"] else "nothing else of the component was left to back up",
+                                    m.get("_source", "its manifest"), host))
 
 
 def plan_bytes(entry):
@@ -802,7 +824,7 @@ def backup_component(cfg, entry, run=subprocess.run):
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write("\n".join(files) + "\n")
     t0 = time.time()
-    tags = ["--tag", m["component"]] + (["--tag", VOLATILE_TAG] if m["volatile"] else [])
+    tags = ["--tag", m["component"], "--tag", definition_tag(m)] + (["--tag", VOLATILE_TAG] if m["volatile"] else [])
     got = restic(cfg, ["backup", "--json", "--files-from-verbatim", listing, "--host", cfg["host"]] + tags, run=run)
     summary = parse_backup_summary(got.stdout)
     return {"component": m["component"], "files": len(files), "snapshot": summary.get("snapshot_id", ""),
@@ -831,6 +853,12 @@ def loose_secrets(files):
     return out
 
 
+def loose_listing(loose, limit=8):
+    """"<component>: <path> <mode>, ..." for (component, path, mode) triples: the component is the manifest that declares the file as a
+    secret, i.e. whose owner knows what writes and reads it."""
+    return ", ".join("%s: %s %o" % item for item in loose[:limit]) + (" ..." if len(loose) > limit else "")
+
+
 def cmd_run(args):
     cfg = load_config()
     refuse_synced([("key file", cfg["password_file"]), ("staging directory", cfg["staging"]),
@@ -847,7 +875,7 @@ def cmd_run(args):
     if args.dry_run:
         return _print_plan(plan, args.json)
     os.makedirs(cfg["staging"], mode=0o700, exist_ok=True)
-    results, failures = [], []
+    results, failures, incomplete = [], [], []
     for entry in plan:
         name = entry["component"]
         for w in entry["warnings"]:
@@ -861,7 +889,10 @@ def cmd_run(args):
             failures.append((name, str(exc) if isinstance(exc, (Refusal, OSError)) else "%s: %s" % (type(exc).__name__, exc)))
         finally:
             shutil.rmtree(os.path.join(cfg["staging"], name), ignore_errors=True)
-        seen[name] = [p["path"] for p in entry["manifest"]["paths"] if os.path.lexists(p["path"])]
+        if entry["vanished"]:
+            incomplete.append(entry)
+        # a vanished path stays in the record: the notice comes every night until the manifest is corrected, not once
+        seen[name] = [p["path"] for p in entry["manifest"]["paths"] if os.path.lexists(p["path"]) or p["path"] in entry["vanished"]]
     _write_json(seen_path, seen)
     for r in results:
         print("rig-backup: %s: snapshot %s, %d files, %.1f MB read, %.2f MB added, %.0fs%s" % (
@@ -869,12 +900,12 @@ def cmd_run(args):
             " (some files vanished or were unreadable)" if r["partial"] else ""))
     _write_json(os.path.join(cfg["state_dir"], "last-run.json"),
                 {"host": cfg["host"], "at": int(time.time()), "ok": [r["component"] for r in results],
-                 "failed": [n for n, _ in failures], "results": results})
-    loose = loose_secrets(f for e in plan for f in e["secret"])
+                 "failed": [n for n, _ in failures], "incomplete": [e["component"] for e in incomplete], "results": results})
+    loose = [(e["component"], f, mode) for e in plan for f, mode in loose_secrets(e["secret"])]
     if loose:
-        listing = ", ".join("%s %o" % item for item in loose[:8]) + (" ..." if len(loose) > 8 else "")
+        listing = loose_listing(loose)
         print("rig-backup: warning: secret files readable by any local user: " + listing, file=sys.stderr)
-        notify(cfg, "%s: %d secret file(s) readable by any local user: %s" % (cfg["host"], len(loose), listing[:300]),
+        notify(cfg, "%s: %d secret file(s) readable by any local user: %s; `chmod 600` them" % (cfg["host"], len(loose), listing[:300]),
                "secret-modes:" + cfg["host"])
     late = verify_overdue(cfg["state_dir"])
     if late:
@@ -882,7 +913,11 @@ def cmd_run(args):
     for name, why in failures:
         print("rig-backup: %s FAILED: %s" % (name, why), file=sys.stderr)
         notify(cfg, "backup of %s on %s failed: %s" % (name, cfg["host"], why[:300]), "backup:%s:%s" % (cfg["host"], name))
-    return 1 if failures else 0
+    for entry in incomplete:
+        text = vanished_notice(cfg["host"], entry)
+        print("rig-backup: %s" % text, file=sys.stderr)
+        notify(cfg, text[:500], "backup-incomplete:%s:%s" % (cfg["host"], entry["component"]))
+    return 1 if failures or incomplete else 0
 
 
 def verify_overdue(state_dir, now=None, days=40):
@@ -916,7 +951,7 @@ def _print_plan(plan, as_json):
                   ", ".join(r["dumps"]) or "none", r["secret_files"]))
             for w in r["warnings"] + ["ERROR " + x for x in r["errors"]]:
                 print("    " + w)
-    return 1 if any(r["errors"] for r in rows) else 0
+    return 1 if any(r["errors"] or e["vanished"] for r, e in zip(rows, plan)) else 0
 
 
 def _read_json(path):
@@ -950,7 +985,13 @@ def snap_size(snap):
 def guard_group(snaps, accepted=(), ratio=0.5):
     """May `forget` run on this group (one host + tag set)? Refuse when the newest snapshot is empty or under `ratio`
     of the LARGEST snapshot the group still holds. Comparing against the largest, not the previous one, is what stops
-    a compromised guest from appending two empty snapshots: after the second, "previous" is also empty."""
+    a compromised guest from appending two empty snapshots: after the second, "previous" is also empty.
+
+    A snapshot carries the tag `def-<hash>` of the manifest's path and dump definition it was taken under. When the newest one is
+    under a different definition than older ones, only the snapshots under ITS definition form the baseline: a deliberate change of
+    what is backed up (a directory dropped from the manifest) is not a loss. The first snapshot under a new definition is judged
+    only for being empty; `definition_change` says so for the notice. (A guest holding its repository key can forge the tag, as it can
+    write any snapshot: the notice and the two-night wait before `retired_ids` removes the old ones are what make that visible.)"""
     if len(snaps) < 2:
         return True, ""
     ordered = sorted(snaps, key=_snap_epoch)
@@ -958,13 +999,19 @@ def guard_group(snaps, accepted=(), ratio=0.5):
     if newest.get("id") in accepted or newest.get("short_id") in accepted:
         return True, ""
     nb, nf = snap_size(newest)
-    sizes = [snap_size(s) for s in ordered[:-1]]
+    older = ordered[:-1]
+    definition = snap_definition(newest)
+    if definition:
+        older = [s for s in older if snap_definition(s) == definition]
+    sizes = [snap_size(s) for s in older]
     if nb is None or any(b is None for b, _ in sizes):
         return False, "a snapshot has no size summary; cannot judge"
-    biggest_b = max(b for b, _ in sizes)
-    biggest_f = max(f for _, f in sizes)
     if nf == 0 or nb == 0:
         return False, "the newest snapshot %s is empty" % newest.get("short_id", "?")
+    if not sizes:
+        return True, ""
+    biggest_b = max(b for b, _ in sizes)
+    biggest_f = max(f for _, f in sizes)
     if biggest_b and nb < ratio * biggest_b:
         return False, "the newest snapshot %s is %d%% of the largest kept (%d bytes against %d)" % (
             newest.get("short_id", "?"), 100 * nb // biggest_b, nb, biggest_b)
@@ -973,12 +1020,56 @@ def guard_group(snaps, accepted=(), ratio=0.5):
     return True, ""
 
 
+def definition_tag(manifest):
+    """`def-<8 hex>`: a hash of what the manifest says to back up (its paths with their include/exclude/class and its dumps), not of the
+    live files. Editing the definition changes it; a path vanishing or a file changing does not."""
+    body = json.dumps({"paths": manifest["paths"], "dumps": manifest["dumps"]}, sort_keys=True, default=str)
+    return DEFINITION_PREFIX + hashlib.sha256(body.encode("utf-8")).hexdigest()[:8]
+
+
+def snap_definition(snap):
+    """The definition tag of a snapshot, "" for one taken before the tool wrote them."""
+    for t in snap.get("tags") or []:
+        if t.startswith(DEFINITION_PREFIX):
+            return t
+    return ""
+
+
 def group_snapshots(snaps):
+    """(host, component tags) -> snapshots. The definition tag is not part of the key: a component is one group across definitions."""
     groups = {}
     for s in snaps:
-        key = (s.get("hostname", ""), tuple(sorted(s.get("tags") or [])))
+        key = (s.get("hostname", ""), tuple(sorted(t for t in (s.get("tags") or []) if not t.startswith(DEFINITION_PREFIX))))
         groups.setdefault(key, []).append(s)
     return groups
+
+
+def definition_change(group, ratio=0.5):
+    """"" or a sentence: the newest snapshot of this group is under a different definition than older ones AND is under `ratio` of the
+    largest of them, i.e. the guard passes it only because the definition changed. For the notice that makes such a pass visible."""
+    ordered = sorted(group, key=_snap_epoch)
+    newest = ordered[-1]
+    definition = snap_definition(newest)
+    other = [s for s in ordered[:-1] if snap_definition(s) != definition]
+    if not definition or not other or any(snap_definition(s) == definition for s in ordered[:-1]):
+        return ""
+    nb, _ = snap_size(newest)
+    sizes = [b for b, _f in (snap_size(s) for s in other) if b is not None]
+    if nb is None or not sizes or nb >= ratio * max(sizes):
+        return ""
+    return "%s is %d%% of the largest earlier snapshot, accepted because its definition changed (%s)" % (
+        newest.get("short_id", "?"), 100 * nb // max(sizes), definition)
+
+
+def retired_ids(group):
+    """The snapshots of a group taken under an OLDER definition, once the newest definition has two snapshots of its own (so the
+    baseline exists and a new definition has been seen on two nights). `forget --group-by host,tags` would keep two of them for ever:
+    the definition tag makes them a group of their own."""
+    ordered = sorted(group, key=_snap_epoch)
+    definition = snap_definition(ordered[-1])
+    if not definition or sum(1 for s in ordered if snap_definition(s) == definition) < 2:
+        return []
+    return [s["id"] for s in ordered if snap_definition(s) != definition and s.get("id")]
 
 
 def stale_groups(snaps, now=None, hours=36):
@@ -1046,19 +1137,29 @@ def cmd_forget(args):
         if old:
             bad += 1
             notify(cfg, "no fresh backup in repository %s: %s" % (name, "; ".join(old)[:300]), "backup-stale:" + name)
-        problems = []
+        problems, retire = [], []
         for (host, tags), group in sorted(group_snapshots(snaps).items()):
+            retire += retired_ids(group)
             if VOLATILE_TAG in tags:                  # its size swings by design; every other test still applies to the repository
                 continue
             ok, why = guard_group(group, accepted.get(name, []))
             if not ok:
                 problems.append("%s %s: %s" % (host, "+".join(tags), why))
+            else:
+                changed = definition_change(group)
+                if changed:                           # the guard let a big shrink through on the strength of a tag the guest wrote: say so
+                    print("rig-backup: %s %s: %s" % (host, "+".join(tags), changed))
+                    notify(cfg, "repository %s, %s %s: %s. Expected after a manifest in /etc/rig-backup.d on that host was edited; if nobody "
+                           "edited it, look at that host before the older snapshots are retired (in two nights)"
+                           % (name, host, "+".join(tags), changed), "backup-definition:%s:%s" % (name, "+".join(tags)))
         if problems:
             bad += 1
             notify(cfg, "prune of repository %s REFUSED, snapshots kept: %s. If the drop is real, run `rig-backup accept --repo %s`."
                    % (name, "; ".join(problems)[:400], name), "backup-guard:" + name)
             continue
         try:
+            if retire:                                # snapshots under a superseded definition: the grouped rule below would keep two for ever
+                restic(cfg, ["forget"] + sorted(retire), env=env)
             restic(cfg, ["forget", "--group-by", "host,tags", "--keep-daily", "2", "--prune"], env=env)
             print("rig-backup: pruned %s" % name)
         except Refusal as exc:
@@ -1894,11 +1995,13 @@ versions = [
 [[path]]
 path = "/etc/litellm"
 exclude = ["*.bak*", "*.proposed", "*.corrupt*", "*-prev", "cache", "__pycache__", ".git", ".git.corrupt*", "*.py",
-           ".env", ".env.*", "provider-request.key", "room-keys.token", "rig-api-token", "opencode-session"]
+           ".env", ".env.*", "provider-request.key", "room-keys.token", "rig-api-token", "*-session"]
 
 [[path]]
 path = "/etc/litellm"                   # the keys: .env holds the master key and the provider keys
-include = [".env", "provider-request.key", "room-keys.token", "rig-api-token", "opencode-session"]
+# `<registry id>-session`: the fixed session id of an endpoint that asks for one (OpenCode Go: opencode-session), read by
+# core/litellm/provider_map.fixed_session for a caller with no key of its own and written into the plan's deployments; created by hand
+include = [".env", "provider-request.key", "room-keys.token", "rig-api-token", "*-session"]
 class = "secret"
 
 [[path]]
@@ -2018,12 +2121,12 @@ exclude = ["*.bak*", "*.lock"]
 CONTENT = {k: v[1:] for k, v in CONTENT.items()}
 CONTENT.update(GENERATED)
 TO_MD5 = {
-    "devtools-stacks/host-scripts/rig-backup": "1e9fc06c50cd8da265db14b70cb342b1",
+    "devtools-stacks/host-scripts/rig-backup": "1450f55080ce78152870b820da0397be",
     "devtools-stacks/host-scripts/rig-backup.service": "3119383962d72922ba2656f3484fcb91",
     "devtools-stacks/host-scripts/rig-backup.timer": "49aa0867927ad4ad0b7c953af3240d59",
     "devtools-stacks/host-scripts/rig-backup-verify.service": "081dc2426f042bae18763a7a7cf38972",
     "devtools-stacks/host-scripts/rig-backup-verify.timer": "2ea76de2f5c65b76f6517b01f97910a2",
-    "devtools-stacks/rig-backup.d/gateway.toml": "0ded3e0c9888e988fa5755da6071f77c",
+    "devtools-stacks/rig-backup.d/gateway.toml": "ffdbed1919051cd960565af848dbde20",
     "devtools-stacks/rig-backup.d/notify.toml": "143a437ee7058689a786955dbce51755",
 }
 

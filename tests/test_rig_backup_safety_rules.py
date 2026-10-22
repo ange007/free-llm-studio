@@ -735,3 +735,163 @@ def test_a_channel_that_always_exits_zero_but_reports_the_command_status_as_json
     code, err = rb.via_exit(ns(0, '{"exitcode": 2, "exited": 1, "err-data": "no such file\\n"}'))
     assert code == 2 and "no such file" in err
     assert rb.via_exit(ns(3, ""))[0] == 3
+
+
+# --------------------------------------------------------------------------- a vanished declared path (app host, 2026-10-22)
+# /opt/stacks/dnsmasq was removed on purpose on 2026-10-18; the manifest still declared it, the run counted it an error, and the whole
+# component (the git mirrors, the only copy of the branch history, included) went unbacked for four nights while one notice repeated.
+
+def vanished_rig(tmp_path):
+    """A component with two paths, one of which existed on an earlier run and is gone now."""
+    a, b = tmp_path / "data" / "kept", tmp_path / "data" / "removed-stack"
+    a.mkdir(parents=True)
+    (a / "f").write_text("x")
+    write_config(tmp_path)
+    (tmp_path / "m" / "c.toml").write_text('schema = 1\ncomponent = "c"\n[[path]]\npath = "%s"\n[[path]]\npath = "%s"\n' % (a, b))
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "seen.json").write_text(json.dumps({"c": [str(a), str(b)]}))
+    return a, b
+
+
+def test_a_path_that_vanished_is_not_an_error_the_rest_of_the_component_is_still_planned(rb, tmp_path):
+    a, b = vanished_rig(tmp_path)
+    seen = json.load(open(str(tmp_path / "state" / "seen.json")))
+    entry = rb.build_plan(rb.load_manifests(str(tmp_path / "m")), seen=seen)[0]
+    assert entry["errors"] == [] and entry["vanished"] == [str(b)] and entry["files"] == [str(a / "f")]
+    first = rb.build_plan(rb.load_manifests(str(tmp_path / "m")), seen={})[0]
+    assert first["vanished"] == [] and "first run" in first["warnings"][0], "a path never seen is only a warning"
+
+
+def test_the_run_backs_up_what_is_left_ends_critical_and_names_the_manifest_to_edit(rb, tmp_path, monkeypatch):
+    a, b = vanished_rig(tmp_path)
+    done = []
+    monkeypatch.setattr(rb, "backup_component", lambda cfg, entry, run=None: done.append(list(entry["files"])) or
+                        {"component": entry["component"], "files": len(entry["files"]), "snapshot": "abcdef012345", "bytes": 1, "added": 1,
+                         "seconds": 0, "partial": False})
+    assert rb.main(["run"]) == 1, "a stale definition still ends the run non-zero"
+    assert done == [[str(a / "f")]], "the component's other path was backed up"
+    text = [n for n in notices(tmp_path) if "backup-incomplete:demo:c" in n]
+    assert text and "--severity critical" in text[0]
+    assert str(b) in text[0] and "does not exist" in text[0] and "delete its [[path]] block" in text[0] and str(tmp_path / "m" / "c.toml") in text[0]
+    assert not [n for n in notices(tmp_path) if "backup:demo:c" in n], "it is not a failed backup"
+    last = json.load(open(str(tmp_path / "state" / "last-run.json")))
+    assert last["ok"] == ["c"] and last["incomplete"] == ["c"] and not last["failed"]
+    assert str(b) in json.load(open(str(tmp_path / "state" / "seen.json")))["c"], "tomorrow's run says it again until the manifest is corrected"
+    (tmp_path / "m" / "c.toml").write_text('schema = 1\ncomponent = "c"\n[[path]]\npath = "%s"\n' % a)
+    done.clear()
+    assert rb.main(["run"]) == 0 and done, "once the block is deleted the notice ends"
+    assert str(b) not in json.load(open(str(tmp_path / "state" / "seen.json")))["c"]
+
+
+# --------------------------------------------------------------------------- the open-secret notice says whose file it is
+# 2026-10-22: "1 secret file(s) readable by any local user: /etc/litellm/opencode-session 644" - no component, no remedy.
+
+def test_the_loose_secret_notice_names_the_component_that_declares_each_file_and_the_remedy(rb, tmp_path, monkeypatch):
+    a, b = vanished_rig(tmp_path)
+    token = a / "opencode-session"
+    token.write_text("s")
+    token.chmod(0o644)
+    (tmp_path / "m" / "c.toml").write_text('schema = 1\ncomponent = "c"\n[[path]]\npath = "%s"\nclass = "secret"\n' % a)
+    monkeypatch.setattr(rb, "backup_component", lambda cfg, entry, run=None: {"component": "c", "files": 1, "snapshot": "abcdef012345", "bytes": 1,
+                                                                              "added": 1, "seconds": 0, "partial": False})
+    assert rb.main(["run"]) == 0
+    text = [n for n in notices(tmp_path) if "secret-modes:demo" in n]
+    assert len(text) == 1 and "c: %s 644" % token in text[0] and "chmod 600" in text[0] and "1 secret file(s)" in text[0]
+    assert rb.loose_listing([("c", "/p/x", 0o644)] * 9) == ", ".join(["c: /p/x 644"] * 8) + " ..."
+    token.chmod(0o600)
+    (tmp_path / "notices.log").unlink()
+    assert rb.main(["run"]) == 0 and not [n for n in notices(tmp_path) if "secret-modes" in n], "narrowed: the notice ends"
+
+
+# --------------------------------------------------------------------------- a changed definition restarts the prune guard's baseline
+# 2026-10-22: the panel's snapshot fell 28.7 -> 11.1 MB because the 300-file ring /var/lib/rig/sk-raw (test logs) turned over, and the guard refused
+# every prune of the repository against the largest snapshot it still held. Taking that ring out of the manifest is a definition change; a
+# definition change must not need the operator's `accept`.
+
+def defsnap(i, nbytes, definition, nfiles=10, tags=("c",)):
+    return snap(i, nbytes, nfiles, tags=tuple(tags) + ((definition,) if definition else ()))
+
+
+def test_the_first_snapshot_under_a_new_definition_is_judged_against_that_definition_not_against_the_old_one(rb):
+    snaps = [defsnap(1, 28000, "def-aaaaaaaa"), defsnap(2, 27000, "def-aaaaaaaa"), defsnap(3, 9000, "def-bbbbbbbb")]
+    assert rb.guard_group(snaps) == (True, "")
+    assert rb.guard_group([defsnap(1, 28000, ""), defsnap(2, 27000, ""), defsnap(3, 9000, "")])[0] is False, "with no definition tags it is the old rule"
+
+
+def test_within_one_definition_a_shrink_still_refuses_whatever_older_definitions_hold(rb):
+    snaps = [defsnap(1, 28000, "def-aaaaaaaa"), defsnap(2, 9000, "def-bbbbbbbb"), defsnap(3, 9100, "def-bbbbbbbb"), defsnap(4, 2000, "def-bbbbbbbb")]
+    ok, why = rb.guard_group(snaps)
+    assert ok is False and "21%" in why and "9100" in why
+
+
+def test_a_new_definition_does_not_excuse_an_empty_snapshot_and_a_snapshot_with_no_tag_is_not_excused(rb):
+    assert rb.guard_group([defsnap(1, 28000, "def-aaaaaaaa"), defsnap(2, 0, "def-bbbbbbbb", nfiles=0)])[0] is False
+    assert rb.guard_group([defsnap(1, 28000, "def-aaaaaaaa"), defsnap(2, 9000, "")])[0] is False, "an older tool's snapshot after a tagged one"
+
+
+def test_the_definition_tag_is_not_part_of_the_group_so_a_component_stays_one_group(rb):
+    snaps = [defsnap(1, 100, "def-aaaaaaaa"), defsnap(2, 100, "def-bbbbbbbb"), defsnap(3, 100, "")]
+    assert list(rb.group_snapshots(snaps)) == [("h", ("c",))]
+
+
+def test_a_definition_change_that_the_guard_lets_through_is_named_once_and_the_old_snapshots_go_after_two_nights(rb):
+    old = [defsnap(1, 28000, "def-aaaaaaaa"), defsnap(2, 27000, "def-aaaaaaaa")]
+    first = old + [defsnap(3, 9000, "def-bbbbbbbb")]
+    assert "accepted because its definition changed" in rb.definition_change(first) and "def-bbbbbbbb" in rb.definition_change(first)
+    assert rb.retired_ids(first) == [], "one night under the new definition proves nothing"
+    second = first + [defsnap(4, 9100, "def-bbbbbbbb")]
+    assert rb.definition_change(second) == "", "said on the first night only"
+    assert rb.retired_ids(second) == [old[0]["id"], old[1]["id"]]
+    assert rb.definition_change(old + [defsnap(3, 20000, "def-bbbbbbbb")]) == "", "a change that did not shrink the snapshot needs no notice"
+
+
+def test_forget_retires_the_superseded_definitions_snapshots_and_says_so_when_it_let_a_shrink_through(rb, tmp_path):
+    store(tmp_path)
+    calls = []
+    snaps = [defsnap(1, 28000, "def-aaaaaaaa"), defsnap(2, 27000, "def-aaaaaaaa"), defsnap(3, 9000, "def-bbbbbbbb")]
+    for s, hours_ago in zip(snaps, (30, 20, 10)):
+        s["time"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 3600 * hours_ago))
+    fake_restic(rb, snaps, calls)
+    assert rb.main(["forget"]) == 0
+    assert ["forget", "--group-by", "host,tags", "--keep-daily", "2", "--prune"] in calls
+    assert not [c for c in calls if c[:1] == ["forget"] and snaps[0]["id"] in c], "nothing is retired on the first night"
+    assert any("backup-definition:demo:c" in n and "definition changed" in n for n in notices(tmp_path))
+    snaps.append(defsnap(4, 9100, "def-bbbbbbbb"))
+    snaps[3]["time"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 3600))
+    calls.clear()
+    assert rb.main(["forget"]) == 0
+    assert ["forget", snaps[0]["id"], snaps[1]["id"]] in calls
+    assert calls.index(["forget", snaps[0]["id"], snaps[1]["id"]]) < calls.index(["forget", "--group-by", "host,tags", "--keep-daily", "2", "--prune"])
+
+
+def test_a_refused_group_retires_nothing(rb, tmp_path):
+    store(tmp_path)
+    calls = []
+    snaps = [defsnap(1, 28000, "def-aaaaaaaa"), defsnap(2, 27000, "def-aaaaaaaa"), defsnap(3, 9000, "def-bbbbbbbb"), defsnap(4, 900, "def-bbbbbbbb")]
+    for s, hours_ago in zip(snaps, (40, 30, 20, 10)):
+        s["time"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 3600 * hours_ago))
+    fake_restic(rb, snaps, calls)
+    assert rb.main(["forget"]) == 1
+    assert not [c for c in calls if c[:1] == ["forget"]]
+
+
+def test_the_manifest_definition_hash_follows_what_is_backed_up_not_the_files_or_the_reasons(rb, tmp_path):
+    base = 'schema = 1\ncomponent = "c"\n[[path]]\npath = "%s"\n' % tmp_path
+    one = rb.definition_tag(rb.parse_manifest(base, "m"))
+    assert one.startswith("def-") and len(one) == 12
+    assert rb.definition_tag(rb.parse_manifest(base + 'exclude = ["sk-raw"]\n', "m")) != one, "an exclude changes what is kept"
+    assert rb.definition_tag(rb.parse_manifest(base + '[[ignore]]\npath = "/x"\nreason = "r"\n', "m")) == one
+    (tmp_path / "new-file").write_text("x")
+    assert rb.definition_tag(rb.parse_manifest(base, "m")) == one, "a changed tree is not a changed definition"
+
+
+def test_the_backup_tags_its_snapshot_with_the_definition_it_was_taken_under(rb, tmp_path, monkeypatch):
+    a, b = vanished_rig(tmp_path)
+    got = []
+    monkeypatch.setattr(rb, "restic", lambda cfg, args, env=None, check=True, run=None: got.append(args) or types.SimpleNamespace(stdout=b"", returncode=0))
+    cfg = rb.load_config()
+    entry = rb.build_plan(rb.load_manifests(str(tmp_path / "m")), seen={})[0]
+    rb.backup_component(cfg, entry)
+    args = got[0]
+    tags = [args[i + 1] for i, x in enumerate(args) if x == "--tag"]
+    assert tags == ["c", rb.definition_tag(entry["manifest"])]
