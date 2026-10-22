@@ -22,7 +22,7 @@ set -u
 umask 077
 
 STACKS=/opt/stacks
-PROJECTS=/opt/data/cloud/mega/Domains
+PROJECTS="${SK_CANON:-/opt/data/cloud/mega/Domains}"           # the one name sk-worktree reads for the same directory
 # Which stacks the key may touch is derived, not listed: a stack is a development project when it has source
 # under $PROJECTS. Infrastructure sharing this host — traefik, dnsmasq, rclone, serverkit — has no such
 # directory and therefore stays out of reach, on any rig, with nothing to configure.
@@ -105,7 +105,7 @@ name_ok() {
 }
 
 # The trees of rooms live here: .worktrees/<tree id>/<project leaf>.
-WT_ROOT="$PROJECTS/.worktrees"
+WT_ROOT="${SK_ROOT:-$PROJECTS/.worktrees}"                  # sk-worktree's own name: it makes the trees, this reads them
 
 # What a library room is told when a call leaves its own project (server.py LIB_ANSWER says the same, and a test holds them equal).
 LIB_ANSWER="A library room does not run the suites of the projects that import it; this call is not available to a library room."
@@ -244,7 +244,7 @@ if [ "$verb" = "preview" ]; then
   { name_ok "$app" && is_project_app "$app"; } || deny "unknown project '$app'"
   case "$arg" in *[!a-zA-Z0-9._-]*|.|..|*..*) deny "bad worktree id" ;; esac
   PREVIEW_CANON="$(app_source "$app")"
-  pv_root="$PROJECTS/.worktrees"
+  pv_root="$WT_ROOT"
   pv_key="$arg"
   pv_dir=""
   if [ ! -d "$pv_root/$pv_key" ]; then
