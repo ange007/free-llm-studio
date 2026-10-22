@@ -33,7 +33,7 @@ HOLD_CODES = (("its base is broken", "base_broken"), ("its canonical tree has st
               ("no evidence file path", "overlap_unknown"), ("changed files could not be read", "overlap_unread"),
               ("already changes", "overlap"), ("every box in the file is ticked", "verdict"),
               ("a survey, not a unit of work", "too_big"), ("severity is", "bad_severity"),
-              ("no front matter", "no_front"), ("the file says it is blocked", "blocked"),
+              ("no front matter", "no_front"), ("waits for its stages", "umbrella"), ("the file says it is blocked", "blocked"),
               ("no acceptance criterion", "no_acceptance"), ("asks for a decision", "wants_person"),
               ("which is still open", "depends"), ("the rig cannot run", "rig_gap"),
               ("its check cannot be measured (no_runner)", "check_no_runner"),

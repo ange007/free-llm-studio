@@ -1064,6 +1064,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   running - the real reason was the review, not a cool-off.
 - Apply: tests `tests/test_the_cooloff_moves_on_with_the_ladder_2026_10_22.py`. Nothing to migrate: the knob names are read from the environment at start; a unit file that sets the old
   `AUTODISPATCH_TASK_COOLOFF_H` or `..._PARTIAL_H` is simply ignored.
+- The same list names an UMBRELLA truthfully (owner's screenshot, 2026-10-22). A split parent whose `blocked_on:` starts `split into <its stages>` (pie-js-30, pie-js-40) used to read
+  "the file says the task is blocked -> remove blocked_on in the task file when the reason is gone" - wrong advice: nothing is to be done, it closes itself when its stages merge.
+  `judge_task` now words it `waits for its stages: s4, s5 (closes itself when they merge)` (`parked.umbrella_wait`; the open stages are `taskfile.umbrella_stages`: the ids `blocked_on:`
+  names and the `<task>-s<N>-...` files that are still open, not under `done/`), hold code `umbrella`, the panel line «чекає на свої етапи: s4, s5 (закриється сама, коли їх зіллють)»
+  and the action «нічого: rig закриє її сам, коли етапи зіллють» (next actor: the rig). The advice to remove `blocked_on:` stays for a `blocked_on:` that names something else (a person,
+  an external fact). Tests: `tests/test_an_umbrella_waits_for_its_stages_2026_10_22.py`.
 
 ### A stale branch gets the base merged in (`rigcore.gate.refresh`)
 

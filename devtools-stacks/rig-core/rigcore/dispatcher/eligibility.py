@@ -163,7 +163,11 @@ def judge_task(project, row, audit, recent, state, holding=None):
 
     blocked = _parked.file_hold(fields, parent_done=_taskfile.parent_in_done(os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS"), fields, task))
     if blocked:
-        return False, blocked, "other"
+        # an umbrella (a split parent) is not blocked by anything a person can lift: it waits for its stages and closes itself when they merge
+        said = str(fields.get("blocked_on") or "")
+        stages = (_taskfile.umbrella_stages(os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS"), task, said)
+                  if said.strip().startswith(_taskfile.SPLIT_INTO) else [])
+        return False, _parked.umbrella_wait(task, blocked, fields, stages) or blocked, "other"
 
     if not fields.get("acceptance"):
         return False, "no acceptance criterion - a room would have no way to know it had finished", "other"

@@ -189,6 +189,30 @@ def has_stages(tasks_dir, task):
     return False
 
 
+def umbrella_stages(tasks_dir, task, blocked_on=""):
+    """The ids of the stages of umbrella `task` that are still open - a file in `tasks_dir` itself, not under `done/` - ordered by stage number: the ids its
+    `blocked_on:` names and any `<task>-s<N>-...` file. [] when none is open (or `tasks_dir` cannot be read)."""
+    try:
+        names = os.listdir(tasks_dir)
+    except OSError:
+        return []
+    named = set(re.findall(r"[a-z0-9][a-z0-9\-]+", str(blocked_on or "")))
+    own = re.compile(r"^%s-s(\d+)(?:-|$)" % re.escape(task))
+    found = []
+    for name in names:
+        stage = name[:-3] if name.endswith(".md") else ""
+        if stage and stage != task and (stage in named or own.match(stage)):
+            hit = own.match(stage)
+            found.append((int(hit.group(1)) if hit else 10 ** 6, stage))
+    return [stage for _number, stage in sorted(found)]
+
+
+def stage_label(task, stage):
+    """`s4` for stage `<task>-s4-...` of umbrella `task`, else the stage's id cut to 40 characters."""
+    hit = re.match(r"^%s-(s\d+)(?:-|$)" % re.escape(task), str(stage))
+    return hit.group(1) if hit else str(stage)[:40]
+
+
 def owner_runs_whole(text):
     """True when the task file carries the owner's `run_whole:` decision. THE one predicate: the size split, the scout, the
     split-before-dispatch path and every writer of `blocked_on` ask it, and none of them cuts or marks such a task."""
@@ -476,4 +500,4 @@ def with_plan(text, plan):
 
 __all__ = ["BRIEF_KEYS", "PLAN_HEADING", "brief_sig", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
-           "with_closed_note", "write_task"]
+           "stage_label", "umbrella_stages", "with_closed_note", "write_task"]

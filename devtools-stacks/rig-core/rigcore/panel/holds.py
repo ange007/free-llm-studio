@@ -53,6 +53,7 @@ HOLD = {
     "bad_severity": ("panel.holds.line.bad_severity", None),
     "no_front": ("panel.holds.line.no_front", None),
     "blocked": ("panel.holds.line.blocked", None),
+    "umbrella": ("panel.holds.line.umbrella", r"waits for its stages: (?P<stages>[^()]+?) \(closes"),     # a split parent: its stages carry the work, it closes itself
     "no_acceptance": ("panel.holds.line.no_acceptance", None),
     "wants_person": ("panel.holds.line.wants_person", None),
     "depends": ("panel.holds.line.depends", r"waits for (?P<dep>[\w\-]+)"),
@@ -109,6 +110,7 @@ UNBLOCK = _Rendered({
     "bad_severity": "panel.holds.unblock.bad_severity",
     "no_front": "panel.holds.unblock.no_front",
     "blocked": "panel.holds.unblock.blocked",
+    "umbrella": "panel.holds.unblock.umbrella",
     "no_acceptance": "panel.holds.unblock.no_acceptance",
     "wants_person": "panel.holds.unblock.wants_person",
     "depends": "panel.holds.unblock.depends",

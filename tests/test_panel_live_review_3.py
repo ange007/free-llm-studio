@@ -121,6 +121,7 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "bad_severity": "severity is '?', which this does not know how to rank",
     "no_front": "the file has no front matter this can read",
     "blocked": "the file says it is blocked: blocked_on: split into stages, see below - do not dispatch this file itself",
+    "umbrella": "waits for its stages: s4, s5 (closes itself when they merge)",
     "no_acceptance": "no acceptance criterion - a room would have no way to know it had finished",
     "wants_person": "its acceptance asks for a decision, not a change - that is the owner's call, not a room's",
     "depends": "it waits for pf-02-auth-tests, which is still open",

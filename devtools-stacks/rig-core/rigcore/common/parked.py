@@ -749,9 +749,27 @@ def file_hold(fields, in_done=False, now=None, parent_done=""):
     cleared = cleared_epoch((fields or {}).get("cleared_on"))
     if cleared is not None and cleared >= (now if now is not None else time.time()):
         return ""
-    return "the file says it is blocked: blocked_on: %s" % said[:90]
+    return "%s: blocked_on: %s" % (BLOCKED_SAYS, said[:90])
+
+
+BLOCKED_SAYS = "the file says it is blocked"      # what `file_hold` says of a `blocked_on:`; an umbrella's is worded by `umbrella_wait` instead
+STAGES_SHOWN = 6
+
+
+def umbrella_wait(task, blocked, fields, stages):
+    """The sentence for an UMBRELLA - a split parent whose `blocked_on:` is "split into <its stages> ..." - instead of `file_hold`'s `blocked` ("the file says
+    it is blocked": the advice to remove `blocked_on:` is wrong for it, nothing is to be done, it closes itself when its stages merge); "" for any other
+    `blocked` sentence or any other `blocked_on:` (a person, an external fact: the plain sentence stands). `stages`: the ids of its stages still open
+    (`taskfile.umbrella_stages`), shown as `s4, s5`."""
+    if not blocked.startswith(BLOCKED_SAYS) or not str((fields or {}).get("blocked_on") or "").strip().startswith(_taskfile.SPLIT_INTO):
+        return ""
+    labels = [_taskfile.stage_label(task, stage) for stage in stages or []]
+    if not labels:
+        return "waits for its stages (closes itself when they merge)"
+    more = len(labels) - STAGES_SHOWN
+    return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
 __all__ = ["approved_after", "attempt_decision", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "is_base_red", "lifted", "load_rows", "newest_rejected", "note_base_red", "park", "read_base_red", "read_parks",
-           "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "waits_for_merge"]
+           "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]
