@@ -5,7 +5,7 @@ by the owner, moved to `docs/TASKS/done/`, or its file removed - nothing ended t
 were on tasks in `done/` or with no file at all (parked 10-07 to 10-18), so the parks list and the MCP `parks` counted 6 where the inbox, which
 builds its cards from open task files, showed 1.
 
-The rule is the inbox's own: a task is OPEN while its file is in `<root>/<project>/docs/TASKS/` (or `proposed/`), DONE when it is in `done/`
+The rule is the inbox's own (`taskfile.place_of`): a task is OPEN while its file is in `<root>/<project>/docs/TASKS/` (or `proposed/`), REJECTED when it is in `rejected/`, DONE when it is in `done/`
 and nowhere else open, GONE when it is in none of them. A directory that cannot be listed says nothing (`UNKNOWN`): an unreadable mount is
 never a finished task.
 
@@ -23,9 +23,10 @@ import time
 import rigcore.common.editsig as _editsig
 import rigcore.common.parked as _parked
 import rigcore.common.taskdone as _taskdone
+import rigcore.common.taskfile as _taskfile
 
-OPEN, DONE, GONE, UNKNOWN = "open", "done", "gone", "unknown"
-WHY_DONE, WHY_GONE = "task done", "task gone"
+OPEN, DONE, GONE, UNKNOWN, REJECTED = "open", "done", "gone", "unknown", "rejected"
+WHY_DONE, WHY_GONE, WHY_REJECTED = "task done", "task gone", "task rejected"
 GONE_CONFIRM_S = 1800.0                # a missing file is "gone" only when it was still missing this long after the first look
 KEEP_CLOSED_S = 30 * 86400.0           # how long a closed park stays in the store as a record
 SEEN = "gone_seen"                     # the epoch of the first look that found the task file missing
@@ -50,12 +51,17 @@ def file_state(root, project, task):
     if not top and not os.path.isdir(tasks):
         return UNKNOWN                                          # no task directory here: this host does not hold the project's files
     done, proposed = _listing(os.path.join(tasks, "done")), _listing(os.path.join(tasks, "proposed"))
-    if top is None or done is None or proposed is None:
+    rejected = _listing(os.path.join(tasks, "rejected"))
+    if top is None or done is None or proposed is None or rejected is None:
         return UNKNOWN
     name = task + ".md"
-    if name in top or name in proposed:
+    # `taskfile.place_of` over the listings (the folders only: a park closes on either end, so a `status:` would change nothing): a rejected
+    # task is closed at once and says so, it is not "gone"; an open copy beside a closed one is open; a proposal beside a closed copy is stale
+    place = _taskfile.place_of({place: "" for place, found in ((_taskfile.OPEN, top), (_taskfile.PROPOSED, proposed), (_taskfile.DONE, done),
+                                                               (_taskfile.REJECTED, rejected)) if name in found})
+    if place in (_taskfile.OPEN, _taskfile.PROPOSED, _taskfile.BOTH):
         return OPEN
-    return DONE if name in done else GONE
+    return {_taskfile.DONE: DONE, _taskfile.REJECTED: REJECTED}.get(place, GONE)
 
 
 def _closed_stamp(entry):
@@ -64,7 +70,7 @@ def _closed_stamp(entry):
 
 def closed_why(root, project, task):
     """"" while the task is open or cannot be told, else `WHY_DONE` / `WHY_GONE`: the park's end judged from the files now."""
-    return {DONE: WHY_DONE, GONE: WHY_GONE}.get(file_state(root, project, task), "")
+    return {DONE: WHY_DONE, GONE: WHY_GONE, REJECTED: WHY_REJECTED}.get(file_state(root, project, task), "")
 
 
 def _sweep(store, root, now):
@@ -84,8 +90,8 @@ def _sweep(store, root, now):
         if state == GONE and entry.get(SEEN) is None:
             entry[SEEN] = now
             report.append({"key": key, "project": project, "task": task, "action": "confirming", "why": WHY_GONE})
-        elif state == DONE or (state == GONE and now - float(entry.get(SEEN) or now) >= GONE_CONFIRM_S):
-            entry[_parked.CLOSED], entry["closed_why"] = now, WHY_DONE if state == DONE else WHY_GONE
+        elif state in (DONE, REJECTED) or (state == GONE and now - float(entry.get(SEEN) or now) >= GONE_CONFIRM_S):
+            entry[_parked.CLOSED], entry["closed_why"] = now, {DONE: WHY_DONE, REJECTED: WHY_REJECTED}.get(state, WHY_GONE)
             entry.pop(SEEN, None)
             report.append({"key": key, "project": project, "task": task, "action": "closed", "why": entry["closed_why"]})
         elif state == OPEN and SEEN in entry:

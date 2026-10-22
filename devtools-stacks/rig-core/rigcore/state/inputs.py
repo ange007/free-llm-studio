@@ -322,6 +322,7 @@ def _task_row(project, name, path, ids, burn):
     return {"id": task_id, "severity": _taskfile.severity(field("severity")) or field("severity") or "?", "age": round(age, 1),
             "todo": body.count("- [ ]"), "boxes": body.count("- ["), "words": len(body.split()), "about": _scrub.scrub(words.split(". ")[0], 200),
             "parent_task": stated or inferred, "parent_inferred": bool(inferred), "depends_on": field("depends_on"), "carried_from": field("carried_from"),
+            "rejected_deps": _taskfile.rejected_deps(os.path.dirname(path), field("depends_on")),
             "blocked_on": field("blocked_on"), "kind": field("kind"), "assumptions": assumptions,
             "cleared_on": _taskfile.field(body, "cleared_on"), "rooms_opened": burn.get((project, task_id), {}).get("opened", 0),
             "empty_rooms": burn.get((project, task_id), {}).get("empty", 0)}
@@ -373,17 +374,19 @@ def _refs(env, root, base):
 
 
 def _on_base(env, cache, root, base, sha):
-    """The task files the base commit holds, `{"open": [...], "done": [...]}` (`git ls-tree`, kept per base sha)."""
+    """The task files the base commit holds, `{"open": [...], "done": [...], "rejected": [...]}` (`git ls-tree`, kept per base sha)."""
     key = (root, sha)
     memo = cache.setdefault("ls_tree", {})
     if key not in memo:
         code, out = _ask_vcs(env, root, ["ls-tree", "-r", "--name-only", sha, "--", "docs/TASKS/"], 60)
         if code is None or code != 0:
             raise RuntimeError("ls-tree failed in %s" % os.path.basename(root))
-        found = {"open": [], "done": []}
+        found = {"open": [], "done": [], "rejected": []}
         for path in out.splitlines():
             if path.startswith("docs/TASKS/done/") and path.endswith(".md") and path.count("/") == 3:
                 found["done"].append(path[len("docs/TASKS/done/"):-3])
+            elif path.startswith("docs/TASKS/rejected/") and path.endswith(".md") and path.count("/") == 3:
+                found["rejected"].append(path[len("docs/TASKS/rejected/"):-3])
             elif path.startswith("docs/TASKS/") and path.endswith(".md") and path.count("/") == 2:
                 found["open"].append(path[len("docs/TASKS/"):-3])
         if len(memo) > 60:
@@ -427,6 +430,7 @@ def _project_git(env, cache, project, want):
     files = _on_base(env, cache, root, base, sha)
     return {"readable": True, "name": base, "sha": sha, "on_base": code == 0 and head.strip() == base, "staged": staged == 1,
             "open": [t for t in files["open"] if t in want], "done": [t for t in files["done"] if t in want],
+            "rejected": [t for t in files["rejected"] if t in want],
             "reopened": {t: at for t, at in _reopened(env, cache, root, sha).items() if t in want},
             "refs": {"heads": {b: s for b, s in heads.items() if b in want or b == base}, "ahead": {b: n for b, n in ahead.items() if b in want},
                      "attempts": attempts}}

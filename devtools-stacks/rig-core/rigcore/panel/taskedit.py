@@ -23,7 +23,7 @@ PROPOSED, QUEUE, DONE, REJECTED = "proposed", "queue", "done", "rejected"
 STATES = (QUEUE, PROPOSED, DONE, REJECTED)
 FOLDER = {PROPOSED: "docs/TASKS/proposed", QUEUE: "docs/TASKS", DONE: "docs/TASKS/done", REJECTED: "docs/TASKS/rejected"}
 CLOSED = (DONE, REJECTED, "superseded")                # what a task's own `status:` says once it is closed
-ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")
+ID_RE = _taskfile.TASK_ID_RE                                 # the one id rule (`taskfile.is_task_id`)
 H1 = re.compile(r"^# (.*)$", re.M)
 MAX_TITLE, MAX_GOAL, MAX_NOTE = 200, 60000, 1000
 AUTHOR = ("owner", "owner@panel")
@@ -44,7 +44,7 @@ def where(root, task):
         meta = _taskfile.read_flat(os.path.join(root, *rel.split("/")))[0]
         if meta is None and not os.path.isfile(os.path.join(root, *rel.split("/"))):
             continue
-        found.append((REJECTED if state == DONE and str((meta or {}).get("status") or "").strip().lower() == REJECTED else state, rel))
+        found.append((REJECTED if _taskfile.closing_status((meta or {}).get("status")) else state, rel))      # `taskfile.place_of`'s rule, per file
     return found
 
 
@@ -70,10 +70,7 @@ def with_title_goal(body, title, goal):
     return body[:found.start()] + "# %s" % (found.group(1) if title is None else title) + rest
 
 
-def depends_ids(value):
-    """The task ids a `depends_on` value names (a list, or a string split on commas and spaces), in order, without repeats."""
-    items = value if isinstance(value, (list, tuple)) else str(value or "").replace(",", " ").split()
-    return list(dict.fromkeys(str(item).strip() for item in items if str(item).strip()))
+depends_ids = _taskfile.depends_ids          # the one reading of a `depends_on` value: the dispatcher's hold and the panel's row share it
 
 
 def _known_ids(root):

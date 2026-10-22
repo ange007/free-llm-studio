@@ -24,6 +24,7 @@ import rigcore.common.parked as _parked
 import rigcore.common.places as _places
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.stale as _stale
+import rigcore.common.taskfile as _taskfile
 import rigcore.panel.stages as _stages
 
 # `deciding` is not a stage of the work: it is the owner's own decision (merge, send back, overrule) being carried out by the
@@ -196,7 +197,10 @@ def _judge(task, room, open_ids, automerge):
         return _answer("waiting", "carried_by", stage=", ".join(stages[:3])) if stages else _answer("waiting", "carried")
     if _parked.waits_for_merge(room):
         return _answer("mergeable", "merge_ok", "rig" if automerge else "owner")
-    deps = [part.strip() for part in str(task.get("depends_on") or "").replace(",", " ").split()]
+    rejected = [str(dep) for dep in task.get("rejected_deps") or ()]      # a dependency the owner rejected is never released: the dependent says so, it does not wait
+    if rejected:
+        return _answer("needs", "dep_rejected", on=", ".join(rejected[:3]))
+    deps = _taskfile.depends_ids(task.get("depends_on"))
     carried = set(task.get("carried_deps") or ())      # stages whose stage-0 room is approved and carried: not waited for (they are never merged alone)
     waiting_on = [dep for dep in deps if dep in set(open_ids) and dep not in carried]
     if waiting_on:

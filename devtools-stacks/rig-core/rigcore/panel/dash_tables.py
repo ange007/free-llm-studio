@@ -273,8 +273,10 @@ def dash_tasks():
                 task["owner_hold"], task["cause"] = _rooms.task_cause_fields(project, task["id"], task.get("cleared_on"), task["room"],
                                                                          recommended=fix_recommended.get(project) or {})
                 # the stages this one depends on whose stage-0 room is approved and carried: nothing to wait for, they are never merged alone
-                task["carried_deps"] = [dep for dep in str(task.get("depends_on") or "").replace(",", " ").split()
+                task["carried_deps"] = [dep for dep in _taskfile.depends_ids(task.get("depends_on"))
                                         if (taken.get(dep) or {}).get("carried_ok")]
+                # the dependencies the owner REJECTED (`taskfile.task_place`): the dispatcher holds the task on them for good (`dispatcher.eligibility`) and the row says so
+                task["rejected_deps"] = _taskfile.rejected_deps(os.path.join(_legacy_panel.PROJECTS_ROOT, project, "docs", "TASKS"), task.get("depends_on"))
                 # rig-autodispatch-2026-09-27-a-merged-or-superseded-room-still-reads-as-holding-it:
                 # named independently of `task["room"]` - a recommended attempt can exist (a git branch,
                 # `pick_recommended_attempt()`'s own ranking) even when no *live* room speaks for it any

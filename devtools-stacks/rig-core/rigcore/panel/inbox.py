@@ -53,7 +53,8 @@ import rigcore.panel.states as _states
 KIND_OF = {"ask": ("ask", "ask"), "confirm": ("confirm", "ask"),
            "merge_ok": ("merge", "merge"), "changes_returned": ("changes", "merge"),
            "merge_refused": ("merge", "merge"), "split": ("split", "decide"), "contradiction": ("contradiction", "decide"),
-           "verdict": ("verdict", "decide"), "decision": ("decision", "decide")}
+           "verdict": ("verdict", "decide"), "decision": ("decision", "decide"),
+           "dep_rejected": ("decision", "decide")}      # a task that waits for a rejected one: the owner edits its file or closes it (a room is never started on it)
 GAVEUP = ("gaveup", "gaveup")                 # every code of the `gaveup` state
 GROUPS = ("ask", "merge", "decide", "gaveup")
 INFO = "info"                                 # what the owner may override and nobody is waiting for

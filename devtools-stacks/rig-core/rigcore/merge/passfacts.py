@@ -66,7 +66,7 @@ def parse_probe(out, items):
     dead = {}
     for n in range(len(items)):
         state, why = _taskdone.task_verdict(said.get(n, ""))
-        if state in (_taskdone.DONE, _taskdone.OWN):
+        if state in _taskdone.CLOSED + (_taskdone.OWN,):
             dead[n] = why
     return (heads if finished else None), dead
 

@@ -125,6 +125,7 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "no_acceptance": "no acceptance criterion - a room would have no way to know it had finished",
     "wants_person": "its acceptance asks for a decision, not a change - that is the owner's call, not a room's",
     "depends": "it waits for pf-02-auth-tests, which is still open",
+    "dep_rejected": "it depends on pf-02, which was rejected - it is never released; take the dependency out of the file or bring that task back",
     "rig_gap": "the rig cannot run e2e for component libs/x yet",
     "check_no_runner": "its check cannot be measured (no_runner): no runner for `make test`",
     "check_verb_refused": "its check cannot be measured (verb_refused): `php artisan test A.php` (run_tests) is sent to sk-run as `tests`, which it refuses for a component",

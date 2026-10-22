@@ -11,6 +11,7 @@ measured green (the act phase asks for that measurement); it is then the owner's
 """
 import rigcore.common.cause as _cause
 import rigcore.common.places as _places
+import rigcore.common.taskfile as _taskfile
 import rigcore.panel.inbox as _inbox
 import rigcore.panel.stages as _stages
 import rigcore.panel.states as _states
@@ -122,7 +123,7 @@ def _tasks_of_project(bundle, project, entry, rooms, holders, now):
         goal = goals.get(holder["cid"]) if holder else None
         cause = dict(CLEAN_CAUSE) if not holder else _cause_of(
             rrow, goal, row["id"], edit, _roles.attempt_only(bundle, project, goal), audit, now)
-        carried = [d for d in str(row.get("depends_on") or "").replace(",", " ").split()
+        carried = [d for d in _taskfile.depends_ids(row.get("depends_on"))
                    if ((by_cid.get((holders.get("%s/%s" % (project, d)) or {}).get("cid")) or {}).get("carried_ok"))]
         full = dict(row, stop=entry.get("stop"), owner_hold=(bundle.get("owner_hold") or {}).get(key), cause=cause, carried_deps=carried, room=room_dict)
         answer = _answer_of(bundle, full, room_dict, holder, ids, bool(entry.get("automerge")))

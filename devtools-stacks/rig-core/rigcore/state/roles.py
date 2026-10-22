@@ -79,11 +79,14 @@ def holds_a_place(room):
 
 
 def task_filed_as(bundle, project, task):
-    """`open` (the task file is in the open folder), `done` (it is in `done/` on the base), `gone` (neither, and git and the folder were read), else `unknown`."""
+    """`open` (the task file is in the open folder), `done` (it is in `done/` on the base), `rejected` (it is in `rejected/` on the base: nothing was done,
+    `taskfile.place_of`), `gone` (none of them, and git and the folder were read), else `unknown`."""
     entry = (bundle.get("projects") or {}).get(project) or {}
     if any(row["id"] == task for row in entry.get("tasks") or []):
         return "open"
     git = entry.get("git") or {}
+    if task in (git.get("rejected") or []) and task not in (git.get("done") or []):
+        return "rejected"
     if task in (git.get("done") or []):
         return "done"
     return "gone" if entry.get("readable") and git.get("readable") else "unknown"
@@ -162,7 +165,7 @@ def _subject_over(subject, goal, fstate, fresh):
         return "its subject is gone from the canvas" if fresh else ""
     if subject["merged"] or any((goal or {}).get(flag) for flag in OVER_FLAGS):
         return "its subject is over"
-    return "its task is done" if fstate == "done" else ""
+    return {"done": "its task is done", "rejected": "its task was rejected"}.get(fstate, "")
 
 
 def classify_rooms(bundle, prev, now):
@@ -199,7 +202,7 @@ def classify_rooms(bundle, prev, now):
         for room in attempts:
             room["merged_new"] = bool(room["merged"]) and merged_at(room, goals.get(room["cid"])) > ctx["reopen"]
             room["merged_when"] = merged_at(room, goals.get(room["cid"]))
-            if room["merged_new"] or ctx["file"] == "done":
+            if room["merged_new"] or ctx["file"] in ("done", "rejected"):          # a rejected task is over too: nothing more is done on it
                 room["role"] = "done"
             elif room["origin"] == "rig" and absent_n >= ORPHAN_BUILDS:
                 room["role"] = "orphan"

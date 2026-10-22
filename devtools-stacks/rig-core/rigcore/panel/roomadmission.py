@@ -99,10 +99,10 @@ def panel_task_done_refusal(projects, task, replaces="", reviewer=False, branch=
         state, why = _rigcore_git.task_done_check(project, task, branch, root=os.path.join(_legacy_panel.PROJECTS_ROOT, project))
     except Exception:                                          # noqa: BLE001 - a probe that fails stops nothing
         return None
-    if state != _taskdone.DONE:
+    if state not in _taskdone.CLOSED:
         return None
     return {"code": "task_done", "project": project, "limit": 0, "rooms": [{"cid": "", "status": "task done"}],
-            "error": _taskdone.task_sentence(project, task, why)}
+            "error": _taskdone.task_sentence(project, task, why, state)}
 
 
 def recommended_of_tasks(tasks_wanted):

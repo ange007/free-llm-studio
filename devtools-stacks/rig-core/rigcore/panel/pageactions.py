@@ -65,7 +65,7 @@ def inbox_task_closed(project, task):
             state, why = _rigcore_git.task_done_check(project, task, "", root=os.path.join(_legacy_panel.PROJECTS_ROOT, project))
         except Exception:                                      # noqa: BLE001 - a probe that fails closes nothing
             return ""
-        return why if state == _taskdone.DONE else ""
+        return why if state in _taskdone.CLOSED else ""
     return _legacy_panel.cached("inbox_closed:%s/%s" % (project, task), 60, probe)
 
 

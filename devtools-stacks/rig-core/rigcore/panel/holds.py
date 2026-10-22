@@ -57,6 +57,7 @@ HOLD = {
     "no_acceptance": ("panel.holds.line.no_acceptance", None),
     "wants_person": ("panel.holds.line.wants_person", None),
     "depends": ("panel.holds.line.depends", r"waits for (?P<dep>[\w\-]+)"),
+    "dep_rejected": ("panel.holds.line.dep_rejected", r"depends on (?P<dep>[\w\-.]+), which was rejected"),
     # rig-gate-2026-10-04-a-check-is-measurable-before-dispatch-and-fail-to-pass-after: held BEFORE a room is spent on it
     "check_no_runner": ("panel.holds.line.check_no_runner", None),
     "check_verb_refused": ("panel.holds.line.check_verb_refused", None),
@@ -114,6 +115,7 @@ UNBLOCK = _Rendered({
     "no_acceptance": "panel.holds.unblock.no_acceptance",
     "wants_person": "panel.holds.unblock.wants_person",
     "depends": "panel.holds.unblock.depends",
+    "dep_rejected": "panel.holds.unblock.dep_rejected",
     "check_no_runner": "panel.holds.unblock.check_no_runner",
     "check_verb_refused": "panel.holds.unblock.check_verb_refused",
     "rig_gap": "panel.holds.unblock.rig_gap",

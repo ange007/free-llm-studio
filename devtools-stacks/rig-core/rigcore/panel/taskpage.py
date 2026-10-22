@@ -20,6 +20,7 @@ import rigcore.common.ladder as _ladder
 import rigcore.common.parked as _parked
 import rigcore.panel.inbox as _inbox
 import rigcore.common.scrub as _scrub
+import rigcore.common.taskfile as _taskfile
 import rigcore.panel.stages as _stages
 import rigcore.panel.states as _states
 import rigcore.panel.working as _working
@@ -247,7 +248,7 @@ def _after_deps(rows):
     while len(out) < len(rows):
         left = [r for r in rows if r["id"] not in placed]
         ready = [r for r in left if not any(d in ids and d not in placed
-                                            for d in str(r.get("depends_on") or "").replace(",", " ").split())] or left
+                                            for d in _taskfile.depends_ids(r.get("depends_on")))] or left
         for r in sorted(ready, key=lambda r: r["id"]):
             out.append(r)
             placed.add(r["id"])

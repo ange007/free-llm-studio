@@ -466,10 +466,83 @@ def brief_sig(text):
     return hashlib.sha1("\n".join(parts).encode("utf-8", "replace")).hexdigest()[:16]
 
 
-def task_in_done(tasks_dir, task):
-    """True when task `task` sits under `<tasks_dir>/done/` and is not also open: its work is over, no room has anything left to do for it."""
+# --------------------------------------------------------------------------------------------------- where a task is
+#
+# THE one answer to "is this task open, proposed, done or rejected": the folder it sits in (`docs/TASKS/`, `proposed/`, `done/`, `rejected/`) and,
+# where the folder is not the whole story, its front-matter `status:`. Readers: `task_in_done` (the working tree), `common.taskdone` (the
+# base branch, through git - it asks `place_of` for the same rules in shell form), the dispatcher's `depends_on` check and the panel's
+# row of a dependent. A task in `rejected/` is REJECTED, never DONE: nothing was done, and what waits for it can never be released.
+OPEN, PROPOSED, DONE, REJECTED, GONE, BOTH = "open", "proposed", "done", "rejected", "gone", "both"
+PLACES = (OPEN, PROPOSED, DONE, REJECTED, GONE, BOTH)
+PLACE_FOLDERS = ((OPEN, ""), (PROPOSED, "proposed"), (DONE, "done"), (REJECTED, "rejected"))
+CLOSING_STATUSES = ("rejected", "superseded")           # a `status:` that closes a task without doing it, whatever folder holds the file
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")   # a task id (a file name without `.md`): the one validity rule
+
+
+def is_task_id(value):
+    """Whether `value` is a task id: safe to be a file name and to put in a shell word."""
+    return bool(TASK_ID_RE.match(str(value or "")))
+
+
+def closing_status(value):
+    """True when a front-matter `status:` says the task was closed without being done (`rejected`, `superseded`; a first word, so
+    `superseded by x-1` counts)."""
+    word = re.match(r"[a-z]+", str(value or "").strip().strip("\"'").lower())
+    return bool(word) and word.group(0) in CLOSING_STATUSES
+
+
+def place_of(copies):
+    """The place a task is, from `copies`: `{folder place: its front-matter status}` for each folder (OPEN, PROPOSED, DONE, REJECTED) that
+    holds a file of it. A file in the queue AND a file closed (`done/`, `rejected/`) is BOTH: the task was re-opened, and a re-opened task is
+    open. A proposal left beside a closed copy is stale and the closed copy says (5 such pairs live, 2026-10-22: the proposal was carried out).
+    Otherwise the folder says, except that a `status:` that closes without doing (`CLOSING_STATUSES`) makes the file REJECTED wherever it
+    sits; any other `status:` ("open", "proposed" in a `done/` file) is a note and never moves a file out of its folder. No copy: GONE."""
+    copies = copies or {}
+    closed = [p for p in (DONE, REJECTED) if p in copies]
+    if OPEN in copies and closed:
+        return BOTH
+    if OPEN in copies:
+        place = OPEN
+    elif closed:
+        place = closed[0]
+    elif PROPOSED in copies:
+        place = PROPOSED
+    else:
+        return GONE
+    return REJECTED if place in (DONE, OPEN, PROPOSED) and closing_status(copies.get(place)) else place
+
+
+def task_place(tasks_dir, task):
+    """The place of `task` read from the files under `tasks_dir` (`<project>/docs/TASKS`, the working tree): see `place_of`."""
     tasks_dir = str(tasks_dir).rstrip("/")
-    return bool(task) and os.path.isfile("%s/done/%s.md" % (tasks_dir, task)) and not os.path.isfile("%s/%s.md" % (tasks_dir, task))
+    if not is_task_id(task):
+        return GONE
+    copies = {}
+    for place, folder in PLACE_FOLDERS:
+        path = "%s/%s%s.md" % (tasks_dir, folder + "/" if folder else "", task)
+        if os.path.isfile(path):
+            copies[place] = (read_flat(path, 20000)[0] or {}).get("status", "")
+    return place_of(copies)
+
+
+def task_in_done(tasks_dir, task):
+    """True when task `task` sits under `<tasks_dir>/done/` and is not also open or proposed, and does not say it was rejected: its work is over,
+    no room has anything left to do for it."""
+    return task_place(tasks_dir, task) == DONE
+
+
+def depends_ids(value):
+    """The task ids a `depends_on` value names (a list, or a string split on commas and spaces, each without the brackets or quotes a hand-written
+    file may carry), in order, without repeats. THE one reading: the dispatcher's hold, the panel's row and the edit form share it. An id is
+    whatever the file names - validity (`is_task_id`) is the caller's to ask, so that an id it cannot use is reported rather than dropped."""
+    items = value if isinstance(value, (list, tuple)) else re.split(r"[,\s]+", str(value or ""))
+    names = (str(item).strip().strip("[]\"'").strip() for item in items)
+    return list(dict.fromkeys(name for name in names if name))
+
+
+def rejected_deps(tasks_dir, depends_on):
+    """The ids in a `depends_on` value whose task is REJECTED (`task_place`): what waits for them can never be released."""
+    return [dep for dep in depends_ids(depends_on) if task_place(tasks_dir, dep) == REJECTED]
 
 
 PLAN_HEADING = "## Plan"
@@ -498,6 +571,6 @@ def with_plan(text, plan):
     return text.rstrip("\n") + "\n\n" + block
 
 
-__all__ = ["BRIEF_KEYS", "PLAN_HEADING", "brief_sig", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
+__all__ = ["BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
            "stage_label", "umbrella_stages", "with_closed_note", "write_task"]

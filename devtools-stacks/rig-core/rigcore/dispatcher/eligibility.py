@@ -176,8 +176,17 @@ def judge_task(project, row, audit, recent, state, holding=None):
     if person:
         return False, person, "other"
 
-    for dep in re.findall(r"[a-z0-9][a-z0-9\-]{6,}", fields.get("depends_on") or ""):
-        if os.path.exists(os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS", dep + ".md")):
+    # `depends_on`: the ONE reading the panel's row uses too (`taskfile.depends_ids`; the regex that stood here ignored an id of fewer than 7
+    # characters, `pf-04`, while the panel showed "waits for pf-04"), and the one place a task is (`taskfile.task_place`): a dependency still open
+    # is waited for, and one that was REJECTED is never released - the dependent says so instead of being dispatched as if it were done.
+    tasks_dir = os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS")
+    for dep in _taskfile.depends_ids(fields.get("depends_on")):
+        if not _taskfile.is_task_id(dep):
+            continue
+        place = _taskfile.task_place(tasks_dir, dep)
+        if place == _taskfile.REJECTED:
+            return False, "it depends on %s, which was rejected - it is never released; take the dependency out of the file or bring that task back" % dep, "other"
+        if place in (_taskfile.OPEN, _taskfile.BOTH):
             if _parked.carried_room(_taskstate.run_read("rows"), project, dep, _knobs.PROJECTS_ROOT):
                 continue                  # its stage-0 room is approved and carried: nothing to wait for (the last stage merges its head, review-server `carried_base`)
             return False, "it waits for %s, which is still open" % dep, "other"

@@ -1305,7 +1305,7 @@ def task_done_sentence(projects, task, branch="", root=""):
     `rigcore.admission` reaches this through (`common.hooks.task_done_why`). `root`: the projects root on this host."""
     project = next((p for p in (projects or []) if p), "")
     state, why = task_done_check(project, task, branch, root=os.path.join(root, project) if root and project else "")
-    return _taskdone.task_sentence(project, task, why) if state == _taskdone.DONE else ""
+    return _taskdone.task_sentence(project, task, why, state) if state in _taskdone.CLOSED else ""
 
 
 def home_exists(cid, row=None):
