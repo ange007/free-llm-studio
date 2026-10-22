@@ -115,7 +115,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-
 .field select,.field input{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);
   border-radius:var(--r-md);padding:var(--s-1) var(--s-2);font-size:var(--fs-sm);max-width:100%}
 /* a box wants a width, a tick box does not: at 220px it stood 110px from its own label */
-.field select,.field input:not([type=checkbox],[type=radio]){min-width:220px}
+.field select,.field input:where(:not([type=checkbox],[type=radio])){min-width:220px}
 .field .hint{font-size:var(--fs-xs);color:var(--dim);margin-top:2px}
 .field .where{font-size:var(--fs-xs);color:var(--dim);border:1px solid var(--line);border-radius:var(--r-pill);
   padding:0 var(--s-2);margin-left:var(--s-2)}

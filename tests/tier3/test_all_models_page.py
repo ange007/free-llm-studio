@@ -366,7 +366,7 @@ def test_a_popover_follows_the_hand_hover_leaves_it_and_a_click_keeps_it(browser
     other = _chip(page, "m-open", "Acme")
     other.click()
     page.wait_for_function("document.querySelector('#allm-pop .pt b').textContent === 'm-open'")
-    page.locator("h2").first.click()
+    page.locator("h1").first.click()
     assert page.locator("#allm-pop").is_hidden(), "a click elsewhere closes it"
     assert errors == []
     context.close()
