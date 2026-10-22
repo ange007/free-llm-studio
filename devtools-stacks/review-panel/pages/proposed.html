@@ -13,42 +13,42 @@
 <style>
 /* Only this page's layout. The pills, the buttons, the folds, the dialogs and the phone bar are panel.css and panel.js's; the row's controls are taskctl.js's.
    One row component: a grid row on a desk, the same row stacked on a phone. */
-.pfilt,.pbulk{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px}
-.pfilt .grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}   /* panel.css `.redo .grp` is a list heading with its own margin */
+.pfilt,.pbulk{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;margin:0 0 var(--s-3)}
+.pfilt .grp{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;margin:0}   /* panel.css `.redo .grp` is a list heading with its own margin */
 .pfilt .lbl{font-size:var(--fs-xs);color:var(--dim)}
-.pfilt select{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:8px;padding:4px 8px;min-height:32px;max-width:100%}
-.pbulk{box-shadow:var(--shadow-1);padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.pfilt select{background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-1) var(--s-2);min-height:32px;max-width:100%}
+.pbulk{box-shadow:var(--shadow-1);padding:var(--s-2) var(--s-3);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md)}
 .pbulk .sub{margin:0;flex:1 1 16em}
 /* nothing ticked: the button waits, and stays readable (half opacity left white on green at 2.5:1); the same look as a task row's waiting button */
 .pbulk .btn:disabled{opacity:1;background:transparent;color:var(--dim);border:1px dashed var(--border-ctl);cursor:not-allowed}
-.proj{box-shadow:var(--shadow-1);background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 8px}
-.proj>summary{list-style:none;cursor:pointer;padding:8px 12px;min-height:46px;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center}
+.proj{box-shadow:var(--shadow-1);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);margin:0 0 var(--s-2)}
+.proj>summary{list-style:none;cursor:pointer;padding:var(--s-2) var(--s-3);min-height:46px;display:flex;flex-wrap:wrap;gap:2px var(--s-3);align-items:center}
 .proj>summary::-webkit-details-marker{display:none}
 .proj>summary::after{content:"\25B8";color:var(--dim);margin-left:auto;transition:transform .12s}
 .proj[open]>summary::after{transform:rotate(90deg)}
 .proj[open]>summary{border-bottom:1px solid var(--line)}
 .pname{font-weight:700;overflow-wrap:anywhere}
 .pcount{font-size:var(--fs-sm);color:var(--dim)}
-.prow{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 6px;align-items:start;padding:6px 12px 8px 4px;border-top:1px solid var(--line)}
+.prow{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 var(--s-2);align-items:start;padding:var(--s-2) var(--s-3) var(--s-2) var(--s-1);border-top:1px solid var(--line)}
 .pl>.prow:first-child{border-top:0}
 /* One tick box, drawn here and pressed anywhere in its 44 px label: the real input is invisible and covers the whole label, so a thumb cannot miss it. */
-.pick{position:relative;display:flex;align-items:center;gap:9px;min-width:44px;min-height:44px;cursor:pointer;font-size:var(--fs-sm)}
-.pick::before{content:"";flex:none;box-sizing:border-box;width:20px;height:20px;margin-left:12px;border:2px solid var(--dim);border-radius:5px;background:var(--bg)}
+.pick{position:relative;display:flex;align-items:center;gap:var(--s-2);min-width:44px;min-height:44px;cursor:pointer;font-size:var(--fs-sm)}
+.pick::before{content:"";flex:none;box-sizing:border-box;width:20px;height:20px;margin-left:var(--s-3);border:2px solid var(--dim);border-radius:var(--r-sm);background:var(--bg)}
 .pick:has(input:checked)::before{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--bg)}
 .pick:has(input:focus-visible)::before{outline:2px solid var(--accent);outline-offset:2px}
 .pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.pbulk .pick{padding-right:12px}
-.th{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-height:32px}
+.pbulk .pick{padding-right:var(--s-3)}
+.th{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-2);align-items:center;min-height:32px}
 .tid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-sm);font-weight:600;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
 .tid:hover{text-decoration:underline}
 .pt{font-size:var(--fs-md);margin-top:2px;overflow-wrap:anywhere}
 .tab{font-size:var(--fs-sm);color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
-.pmeta{font-size:var(--fs-xs);color:var(--dim);margin-top:3px;overflow-wrap:anywhere}
+.pmeta{font-size:var(--fs-xs);color:var(--dim);margin-top:var(--s-1);overflow-wrap:anywhere}
 .pmeta span+span::before{content:" \00B7 "}
-.pm .tbtns{margin-top:6px}
+.pm .tbtns{margin-top:var(--s-2)}
 @media (pointer:coarse),(max-width:720px){
   .pfilt .btn,.pfilt select,.pbulk .btn{min-height:44px}
-  .prow{padding-right:8px}
+  .prow{padding-right:var(--s-2)}
 }
 </style>
 <body>

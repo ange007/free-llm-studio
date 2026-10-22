@@ -12,12 +12,12 @@
 /* Only this page's layout. Every component (state chip, card, row, ring, meter, health, buttons, the phone bar)
    is panel.css's, shared with every page built on them. */
 :root{--w:var(--w-wide)}
-.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px}
-.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:var(--s-3)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-4);margin-top:var(--s-4);align-items:start}
 @media (max-width:900px){.three{grid-template-columns:minmax(0,1fr)}}
-.gauge{display:grid;gap:2px;padding:7px 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
+.gauge{display:grid;gap:2px;padding:var(--s-2) 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
 .gauge:last-child{border-bottom:0}
-.gauge .v{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.gauge .v{display:flex;gap:var(--s-3);align-items:center;flex-wrap:wrap}
 .gauge small{color:var(--dim);font-size:var(--fs-xs);overflow-wrap:anywhere}
 /* one provider of the quota block; a spent provider's other windows are grey, never a green reserve */
 .qprov{padding:2px 0;border-bottom:2px solid var(--line)}
@@ -25,15 +25,15 @@
 .gauge.dim>span,.gauge.dim .v{color:var(--dim)}
 .meter.dim>i{background:var(--dim)}
 .gauge .hl,.weather .hl{white-space:normal;overflow-wrap:anywhere;min-width:0}
-.rooms+details.fold,.rooms+.sub+details.fold{margin-top:10px}
+.rooms+details.fold,.rooms+.sub+details.fold{margin-top:var(--s-3)}
 .weather .whl{display:block}
 .weather .whl:has(>a.hl){display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 var(--s-2);align-items:baseline}   /* a held task and its sentence line up */
 /* a link inside the sentence reads as text on a desk (it was a 44px box with 8px of empty padding); a thumb gets its 44px back */
 .weather a.hl{min-height:0;padding:0;font-size:inherit}
 .weather a.hl:not(.ok,.warn,.down,.unk){display:inline}
 @media (pointer:coarse),(max-width:720px){.weather a.hl{display:inline-flex;align-items:center;min-height:46px;min-width:46px}}
-.top{display:flex;gap:10px;align-items:center}
-.top .ttl{min-width:0;display:grid;gap:3px}
+.top{display:flex;gap:var(--s-3);align-items:center}
+.top .ttl{min-width:0;display:grid;gap:var(--s-1)}
 .top .ttl a{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-sm);font-weight:600;overflow-wrap:anywhere}
 </style>
 <body data-own-badges>

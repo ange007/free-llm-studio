@@ -671,7 +671,7 @@ function noticeRow(r){
     (r.unread ? "border-left:3px solid var(--bad,#c33);padding-left:8px" : "opacity:.85") + "'>" +
     noticeHead(r) + noticeLink(r) + " · <span class=sub>" + esc(noticeTg(r)) + "</span>" +
     (r.unread ? " <button type=button data-nread='" + esc(r.key) + "'>" + esc(t("noticesMarkOne")) + "</button>" : "") +
-    "<div style='white-space:pre-wrap;word-break:break-word;margin-top:3px'>" + esc(r.text) + "</div></div>";
+    "<div style='white-space:pre-wrap;word-break:break-word;margin-top:var(--s-1)'>" + esc(r.text) + "</div></div>";
 }
 
 function noticeQuery(offset, limit){
@@ -718,11 +718,11 @@ async function drawNotices(more){
   let body = "";
   if(!open){
     // Folded: an unread critical notice still shows its one line.
-    body = (s.critical_unread || []).map(r => "<div class='item bad' style='display:block;margin:0 0 4px'>" +
+    body = (s.critical_unread || []).map(r => "<div class='item bad' style='display:block;margin:0 0 var(--s-1)'>" +
       noticeHead(r) + " · " + esc(String(r.text || "").split("\n")[0].slice(0, 160)) + "</div>").join("");
   } else {
     const f = data.facets || {};
-    const filters = "<div class=sub style='margin:0 0 8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'>" +
+    const filters = "<div class=sub style='margin:0 0 var(--s-2);display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center'>" +
       noticeSelect("host", f.host, "noticesAnyHost") + noticeSelect("category", f.category, "noticesAnyCategory") +
       noticeSelect("severity", f.severity, "noticesAnySeverity") +
       "<label><input type=checkbox id=noticesUnreadOnly" + (NOTICE_VIEW.unread ? " checked" : "") + "> " +
@@ -730,14 +730,14 @@ async function drawNotices(more){
     const rows = NOTICE_VIEW.rows;
     const left = Math.max(0, (data.matched || 0) - rows.length);
     const shownUnread = rows.filter(r => r.unread).length;
-    const foot = "<div class=sub style='margin-top:6px;display:flex;gap:6px;flex-wrap:wrap'>" +
+    const foot = "<div class=sub style='margin-top:var(--s-2);display:flex;gap:var(--s-2);flex-wrap:wrap'>" +
       (left ? "<button type=button id=noticesMore>" + esc(t("noticesMore", {n: left})) + "</button>" : "") +
       (shownUnread ? "<button type=button id=noticesMarkShown>" + esc(t("noticesMarkShown")) + "</button>" : "") +
       "</div>";
     const files = (data.sources || []).map(src =>
       esc(String(src.file).split("/").pop()) + " " + esc(Math.round(src.minutes)) + t("uMin")).join(", ");
     body = filters + (rows.length ? rows.map(noticeRow).join("") : "<div class=sub>" + esc(t("noticesNone")) + "</div>") +
-      foot + (files ? "<div class=sub style='margin-top:6px'>" + esc(t("noticesSources")) + ": " + files + "</div>" : "");
+      foot + (files ? "<div class=sub style='margin-top:var(--s-2)'>" + esc(t("noticesSources")) + ": " + files + "</div>" : "");
   }
   $("notices").innerHTML = line + body;
   const toggle = $("noticesToggle");
@@ -833,7 +833,7 @@ async function drawThroughput(){
   const idleText = isNone(data.lanes_idle_hours_24h)
     ? t("tpNone") + " — " + esc(data.lanes_idle_reason || t("tpUnmeasured"))
     : esc(t("tpHours", {n: data.lanes_idle_hours_24h}));
-  html += "<div class=sub style='margin-top:8px' title='" + esc(idleWhy) + "'>" +
+  html += "<div class=sub style='margin-top:var(--s-2)' title='" + esc(idleWhy) + "'>" +
     esc(t("tpIdle")) + ": " + idleText + "</div>";
 
   // Per-project breakdown, collapsed by default (groupByProject()/wireGroupToggles(), panel.js) - one
@@ -841,7 +841,7 @@ async function drawThroughput(){
   const projects = data.projects || {};
   const projRows = Object.keys(projects).map(name => ({project: name, windows: (projects[name] || {}).windows || {}}));
   if(projRows.length){
-    html += "<h3 style='margin:14px 0 6px;font-size:var(--fs-sm)'>" + esc(t("tpProjects")) + "</h3>" +
+    html += "<h3 style='margin:var(--s-4) 0 var(--s-2);font-size:var(--fs-sm)'>" + esc(t("tpProjects")) + "</h3>" +
       groupByProject(projRows).map(g => {
         const w = (g.items[0].item.windows) || {};
         const projTable = table([t("tpMetric"), t("tpWin1"), t("tpWin7"), t("tpWin30")], [
@@ -859,7 +859,7 @@ async function drawThroughput(){
         const open = groupOpen("dash-throughput", g);
         return "<details class=grp data-page=dash-throughput data-proj='" + esc(g.project) + "'" +
           (open ? " open" : "") + ">" +
-          "<summary style='padding:6px 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
+          "<summary style='padding:var(--s-2) 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
           "</summary>" + projTable + "</details>";
       }).join("");
   }
@@ -886,9 +886,9 @@ function drawLanes(data){
   const held = data.lane_pause || {};
   if(held.until){
     const left = Math.max(0, Math.round((held.until * 1000 - Date.now()) / 60000));
-    $("pausebar").innerHTML = "<div class='err' style='margin:0 0 12px'>" +
+    $("pausebar").innerHTML = "<div class='err' style='margin:0 0 var(--s-3)'>" +
       "<b>" + t("lanePaused") + "</b> " + t("laneResumes", {min: left}) +
-      (held.reason ? "<div class=sub style='margin-top:4px'>" + esc(held.reason) + "</div>" : "") +
+      (held.reason ? "<div class=sub style='margin-top:var(--s-1)'>" + esc(held.reason) + "</div>" : "") +
       "</div>";
   } else { $("pausebar").innerHTML = ""; }
 
@@ -912,7 +912,7 @@ function drawLanes(data){
   });
   const floors = guard.floors || {};
   const floorLine = Object.keys(floors).length
-    ? "<div class=sub style='margin-top:6px'>" + t("laneFloors") + ": " +
+    ? "<div class=sub style='margin-top:var(--s-2)'>" + t("laneFloors") + ": " +
       names.filter(n => floors[n] != null).map(n => n + " " + floors[n]).join(", ") + "</div>"
     : "";
   $("lanes").innerHTML = table([t("colLane"), t("colVerdict"), t("colAnswerIn"), t("colModel"),
@@ -1124,8 +1124,8 @@ async function drawRooms(){
   // review list and the tasks page use - evidence 04 measured two rooms of one task (pie-js-15,
   // 902c23b8 and 0c6429f5) as unrelated rows in a flat 13-row table.
   const section = (name, rows, open) => rows.length
-    ? "<details" + (open ? " open" : "") + " style='margin:10px 0'>" +
-      "<summary style='cursor:pointer;padding:5px 0;font-weight:600'>" + esc(t("lane_" + name)) +
+    ? "<details" + (open ? " open" : "") + " style='margin:var(--s-3) 0'>" +
+      "<summary style='cursor:pointer;padding:var(--s-1) 0;font-weight:600'>" + esc(t("lane_" + name)) +
       " <span class=sub>" + rows.length + " \u00b7 " + esc(t("laneWhy_" + name)) + "</span>" +
       // A fold states its own broken count, so nothing that failed can be concealed by being folded.
       (rows.filter(r => BROKEN.indexOf(r.verdict) >= 0).length
@@ -1146,7 +1146,7 @@ async function drawRooms(){
         const summary = reasonSummary(g.items.map(e => e.item));
         return "<details class=grp data-page=dash-rooms data-proj='" + esc(g.project) + "'" +
           (open ? " open" : "") + ">" +
-          "<summary style='padding:6px 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
+          "<summary style='padding:var(--s-2) 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
           " <span class=sub>" + cells.length + " " + esc(t("roomsCountUnit")) +
           (summary ? " · " + summary : "") + "</span></summary>" +
           table(ROOM_HEAD, cells, {name: "rooms-" + name + "-" + g.project, keys: [2, 1]}) +
@@ -1154,7 +1154,7 @@ async function drawRooms(){
       }).join("") + "</details>"
     : "";
   const roomTable = data.rows.length
-    ? "<div class=sub style='margin-bottom:6px'>" + esc(data.census || "") + "</div>" +
+    ? "<div class=sub style='margin-bottom:var(--s-2)'>" + esc(data.census || "") + "</div>" +
       section("work", of("work").concat(of("loose")), true) +
       section("machinery", of("machinery"), false) +
       section("debris", of("debris"), false)
@@ -1199,7 +1199,7 @@ async function drawRooms(){
       const open = groupOpen("dash-cost", g);
       return "<details class=grp data-page=dash-cost data-proj='" + esc(g.project) + "'" +
         (open ? " open" : "") + ">" +
-        "<summary style='padding:6px 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
+        "<summary style='padding:var(--s-2) 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
         " <span class=sub>" + sorted.length + "</span></summary>" +
         table([t("colTask"), t("colRooms"), t("colSteps"), t("colPrompt"), t("colSpend"),
                t("colFailures"), t("colStarted"), t("colFor")],
@@ -1212,7 +1212,7 @@ async function drawRooms(){
   $("rooms").innerHTML =
     (data.keys_error ? "<div class=err>" + esc(t("keysOff", {why: data.keys_error})) + "</div>" : "") +
     roomTable +
-    "<h2 style='margin:18px 0 8px'>" + t("perTask") +
+    "<h2 style='margin:var(--s-4) 0 var(--s-2)'>" + t("perTask") +
     " <span>" + t("perTaskSub") + "</span></h2>" +
     perTaskGrouped;
   wireTables($("rooms"));
@@ -1464,7 +1464,7 @@ async function drawTasks(rooms){
             "<td class=num>" + data[p].done + "</td>"];
   });
   $("tasks").innerHTML =
-    "<div class=sub style='margin-bottom:8px'><a href='/projects'>" + t("tasksOpenTree") + "</a></div>" +
+    "<div class=sub style='margin-bottom:var(--s-2)'><a href='/projects'>" + t("tasksOpenTree") + "</a></div>" +
     table([t("colProject"), t("colOpenN"), t("colDoneN")], rows, {name: "tasks", keys: [0, 1]});
   wireTables($("tasks"));
   return {open: open, done: done};
@@ -1591,7 +1591,7 @@ async function drawRoutes(){
 
   const calm = !data.resting && !rows.filter(row => row.blame).length;
   $("routes").innerHTML =
-    "<div class=sub style='margin-bottom:8px'>" +
+    "<div class=sub style='margin-bottom:var(--s-2)'>" +
       esc(t("answeringAll", {n: data.answering_all, all: rows.length})) + " · " +
       esc(t("restingNow", {n: data.resting})) +
       (calm ? " · " + esc(t("healthCalm")) : "") +
@@ -1599,10 +1599,10 @@ async function drawRoutes(){
                                         min: windows.min_attempts, floor: windows.broken_floor})) +
       "</div></div>" +
     // Ours, kept apart from every provider's numbers on purpose.
-    "<div class=sub style='margin-bottom:8px'><b>" + esc(t("ours")) + ":</b> " +
+    "<div class=sub style='margin-bottom:var(--s-2)'><b>" + esc(t("ours")) + ":</b> " +
       esc(t("oursNote", {day: num(faults.day), win: num(faults.window)})) +
       (Object.keys(faults.reasons || {}).length
-        ? "<button class='pill btn' data-kinds='client' style='margin-left:6px'>" +
+        ? "<button class='pill btn' data-kinds='client' style='margin-left:var(--s-2)'>" +
           esc(t("showKinds")) + "</button><div class=sub data-kindsof='client' " +
           "style='display:none'>" +
           esc(Object.keys(faults.reasons).sort((a, b) => faults.reasons[b] - faults.reasons[a])
@@ -1610,7 +1610,7 @@ async function drawRoutes(){
         : "") +
       (faults.note ? "<div>" + esc(faults.note) + "</div>" : "") + "</div>" +
     (purposeOrder.length
-      ? "<div class=sub style='margin-bottom:8px'><b>" + esc(t("purposes")) + ":</b> " +
+      ? "<div class=sub style='margin-bottom:var(--s-2)'><b>" + esc(t("purposes")) + ":</b> " +
           purposeOrder.map(p => esc(t("purpose_" + p)) + " " + num(purposes[p].rows) +
             " (" + (purposes[p].share == null ? t("none") : purposes[p].share.toFixed(1) + "%") + ")" +
             " · 429 " + num(purposes[p].refused_429)).join("   ") +
@@ -1653,9 +1653,9 @@ async function drawQueues(){
     table([t("colTier"), t("colFirst"), t("colChain")],
           rowsFor(queuesAll ? primary.concat(rest) : primary), {name: "queues", keys: [0, 1]}) +
     (oldMirror ? emptyNote("stale", oldMirror) : "") +
-    "<div class=sub style='margin-top:8px'><button class='pill btn' id=queues-toggle>" +
+    "<div class=sub style='margin-top:var(--s-2)'><button class='pill btn' id=queues-toggle>" +
       (queuesAll ? t("hideRest") : t("showRest")) + " (" + rest.length + ")</button> " +
-      "<span style='margin-left:8px'>" + t("restNote") + "</span></div>";
+      "<span style='margin-left:var(--s-2)'>" + t("restNote") + "</span></div>";
   wireTables($("queues"));
   const toggle = $("queues-toggle");
   if(toggle) toggle.onclick = () => {
@@ -1717,7 +1717,7 @@ function drawLimits(limits, stale){
     (rows.length ? table([t("colLane"), t("colStatus"), t("colKind"), t("colUsed"),
                           t("colResets")], rows, {name: "limits", keys: [0, 3]})
                  : emptyNote(stale ? "stale" : "nothing", stale)) +
-    (capLine.length ? "<div class=sub style='margin-top:8px'>" + t("ourCaps") + ": " +
+    (capLine.length ? "<div class=sub style='margin-top:var(--s-2)'>" + t("ourCaps") + ": " +
        esc(capLine.join(" · ")) + "</div>" : "");
   wireTables($("limits"));
 }
@@ -1780,7 +1780,7 @@ function drawServices(usageData, providerData, stale){
     ? table([t("colService"), t("colStatus"), t("colCalls"), t("colFailures"), t("colCap"),
              t("colUsedShare"), t("colServedAs")], rows, {name: "services", keys: [0, 5]})
     : emptyNote(stale ? "stale" : "nothing", stale)) +
-    "<div class=sub style='margin-top:8px'>" + t("countedByUs") + "</div>";
+    "<div class=sub style='margin-top:var(--s-2)'>" + t("countedByUs") + "</div>";
   wireTables($("services"));
 }
 
@@ -1800,7 +1800,7 @@ function drawFailures(usageData, stale){
     "<td class=num>" + mtok(r.tok_in) + "</td>"]);
   const wasted = win.reduce((s, r) => s + (r.tok_in || 0), 0);
   $("failures").innerHTML =
-    "<div class=sub style='margin-bottom:8px'>" + (failWindow === "hour" ? t("hour") : t("day")) +
+    "<div class=sub style='margin-bottom:var(--s-2)'>" + (failWindow === "hour" ? t("hour") : t("day")) +
       " · " + mtok(wasted) + " " + (lang === "uk" ? "токенів у нікуди" : "tokens thrown away") +
       " &nbsp; " + button + "</div>" +
     (rows.length ? table([t("colTier"), t("colReason"), t("colFailures"), t("colTokens")], rows,
@@ -1853,7 +1853,7 @@ function drawUsageTable(data, stale){
             "<td class=num>" + (r.spend ? "$" + r.spend.toFixed(4) : t("none")) + "</td>"];
   });
   $("usage").innerHTML =
-    "<div class=sub style='margin-bottom:8px'>" + (usageWindow === "hour" ? t("hour") : t("day")) + ": " +
+    "<div class=sub style='margin-bottom:var(--s-2)'>" + (usageWindow === "hour" ? t("hour") : t("day")) + ": " +
       num(totals.calls) + " " + t("colCalls") + " · " + t("colFailures") + " " + num(totals.failed) +
       " (" + failShare + "%) · " + mtok(totals.tok_in) + " " + t("colPrompt") + " · " +
       num(totals.tok_out) + " " + t("colAnswer") + " · $" + (totals.spend || 0).toFixed(4) + " · " +
@@ -1995,7 +1995,7 @@ async function drawPolicy(){
   // The list used to be cut to the first twenty of twenty-three with nothing saying so. It sorts and it
   // filters now, so the whole list is the useful thing to show.
   $("policy").innerHTML =
-    "<div class=sub style='margin-bottom:8px'>" + t("pins") + ": " + (pins || t("noPins")) + "</div>" +
+    "<div class=sub style='margin-bottom:var(--s-2)'>" + t("pins") + ": " + (pins || t("noPins")) + "</div>" +
     (deny.length
       ? table([t("colDeny"), t("colKind"), t("colReason"), t("colWhere"), t("colDuration")], deny,
               {name: "deny", keys: [0, 4]})

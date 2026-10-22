@@ -14,57 +14,57 @@
 <script src="/static/review.js"></script>
 <style>
 /* Only this page's layout. The card, the chip, the buttons and the dialogs are panel.css and panel.js's; the Review section is review.css. */
-main.redo>.pcard{margin:0 0 14px}
-.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 18px;align-items:start}
+main.redo>.pcard{margin:0 0 var(--s-4)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s-3) var(--s-4);align-items:start}
 .hero h1{overflow-wrap:anywhere}
-.hero .hd{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;color:var(--dim);font-size:var(--fs-sm)}
-.hero .about{margin:6px 0 0;max-width:80ch;overflow-wrap:anywhere}
+.hero .hd{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-3);align-items:center;color:var(--dim);font-size:var(--fs-sm)}
+.hero .about{margin:var(--s-2) 0 0;max-width:80ch;overflow-wrap:anywhere}
 .hero .acts{margin:0;justify-content:flex-end;max-width:26em}   /* the waiting note («кімната працює») has a long max-content: unbounded, the auto column took the whole row and the title got 0px */
-.stages{display:inline-flex;gap:3px;vertical-align:middle}
+.stages{display:inline-flex;gap:var(--s-1);vertical-align:middle}
 .stages i{display:block;width:18px;height:8px;border-radius:3px;background:var(--st-queued)}
 .stages i.waiting{background:var(--st-waiting)} .stages i.working{background:var(--st-working)} .stages i.reviewing{background:var(--st-reviewing)}
 .stages i.mergeable{background:var(--st-mergeable)} .stages i.merged{background:var(--st-merged)} .stages i.needs{background:var(--st-needs)}
 .stages i.gaveup{background:var(--st-gaveup)} .stages i.paused{background:var(--st-paused)} .stages i.deciding{background:var(--st-deciding)}
-.cardbox{margin:0 0 14px;display:grid;gap:10px}
+.cardbox{margin:0 0 var(--s-4);display:grid;gap:var(--s-3)}
 .callout .st{font-size:var(--fs-lg)}
-.tgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:"stages attempts" "check attempts" "assume attempts" "spend attempts";gap:0 14px;margin:0 0 4px}
-.tgrid>.pcard{margin:0 0 14px;--c:var(--line)}
+.tgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:"stages attempts" "check attempts" "assume attempts" "spend attempts";gap:0 var(--s-4);margin:0 0 var(--s-1)}
+.tgrid>.pcard{margin:0 0 var(--s-4);--c:var(--line)}
 .tgrid .a-stages{grid-area:stages} .tgrid .a-attempts{grid-area:attempts} .tgrid .a-check{grid-area:check}
 .tgrid .a-assume{grid-area:assume} .tgrid .a-spend{grid-area:spend}
-.merge-line{margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+.merge-line{margin:0 0 var(--s-2);font-weight:600;overflow-wrap:anywhere}
 .merge-line.need{color:var(--ink)} .merge-line.go{color:var(--st-mergeable)}
 .checklist{list-style:none;margin:0;padding:0}
-.checklist li{display:grid;grid-template-columns:22px 92px minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:var(--fs-md);align-items:baseline}
+.checklist li{display:grid;grid-template-columns:22px 92px minmax(0,1fr);gap:var(--s-2);padding:var(--s-2) 0;border-bottom:1px solid var(--line);font-size:var(--fs-md);align-items:baseline}
 .checklist li:last-child{border-bottom:0}
 .checklist .k{color:var(--dim)} .checklist .ok{color:var(--st-mergeable);font-weight:700} .checklist .no{color:var(--st-gaveup);font-weight:700} .checklist .na{color:var(--dim)}
 .checklist li>span:last-child{min-width:0;overflow-wrap:anywhere}
-.checklist details{margin-top:4px;font-size:var(--fs-sm)} .checklist details>summary{cursor:pointer;color:var(--dim)}
+.checklist details{margin-top:var(--s-1);font-size:var(--fs-sm)} .checklist details>summary{cursor:pointer;color:var(--dim)}
 .pcard h2 small{font-weight:400}
-.stagelist{list-style:none;margin:8px 0 0;padding:0}
-.stagelist li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
+.stagelist{list-style:none;margin:var(--s-2) 0 0;padding:0}
+.stagelist li{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-3);align-items:center;padding:var(--s-2) 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
 .stagelist li:last-child{border-bottom:0}
 .stagelist .chk{margin-left:auto;color:var(--dim);font-size:var(--fs-sm)}
-.attempt{padding:8px 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
+.attempt{padding:var(--s-2) 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
 .attempt:last-child{border-bottom:0}
-.attempt .h{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.attempt .h{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-2);align-items:center}
 .attempt .d{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);color:var(--dim)}
-.attempt .end{margin-top:3px;overflow-wrap:anywhere} .attempt .end.bad{color:var(--st-gaveup)}
-.attempt .sw{margin-top:3px;font-size:var(--fs-sm);color:var(--dim);overflow-wrap:anywhere}
+.attempt .end{margin-top:var(--s-1);overflow-wrap:anywhere} .attempt .end.bad{color:var(--st-gaveup)}
+.attempt .sw{margin-top:var(--s-1);font-size:var(--fs-sm);color:var(--dim);overflow-wrap:anywhere}
 .attempt .st{font-size:var(--fs-xs)}
 .pill.route{white-space:normal;overflow-wrap:anywhere}
-.chk-s{margin:0 0 6px;font-weight:600} .chk-s .ok{color:var(--st-mergeable)} .chk-s .no{color:var(--st-gaveup)} .chk-s .na{color:var(--dim)}
+.chk-s{margin:0 0 var(--s-2);font-weight:600} .chk-s .ok{color:var(--st-mergeable)} .chk-s .no{color:var(--st-gaveup)} .chk-s .na{color:var(--dim)}
 .pill.paid{border-color:var(--st-needs);color:var(--st-needs)}
-.spend{display:flex;flex-wrap:wrap;gap:6px 22px}
+.spend{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-5)}
 .spend div{display:grid} .spend b{font-size:var(--fs-lg)} .spend span{color:var(--dim);font-size:var(--fs-xs)}
 .spend .lc{color:var(--st-needs)}
 .assumes{margin:0;padding:0;list-style:none}
-.assumes li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:var(--fs-md)}
+.assumes li{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;justify-content:space-between;padding:var(--s-2) 0;border-bottom:1px solid var(--line);font-size:var(--fs-md)}
 .assumes li:last-child{border-bottom:0}
 .assumes li>span{min-width:0;overflow-wrap:anywhere;flex:1 1 200px}
-.fold.capfold{margin:6px 0 0;border:0;padding:0;background:none}
-main.redo>#file{margin:0 0 14px;--c:var(--line)}
+.fold.capfold{margin:var(--s-2) 0 0;border:0;padding:0;background:none}
+main.redo>#file{margin:0 0 var(--s-4);--c:var(--line)}
 .todo{list-style:none;margin:0;padding:0}
-.todo li{display:flex;gap:8px;padding:4px 0;font-size:var(--fs-md);overflow-wrap:anywhere}
+.todo li{display:flex;gap:var(--s-2);padding:var(--s-1) 0;font-size:var(--fs-md);overflow-wrap:anywhere}
 .todo li.done{color:var(--dim)}
 @media (max-width:900px){
   .tgrid{grid-template-columns:minmax(0,1fr);grid-template-areas:"stages" "attempts" "check" "assume" "spend"}
