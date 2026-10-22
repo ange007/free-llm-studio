@@ -46,7 +46,7 @@ NIGHTLY = "rig-nightly"
 DIRS = [("/etc/rig-backup", 0o700), ("/etc/rig-backup/repos", 0o700), ("/var/lib/rig-backup", 0o700),
         ("/etc/rig-backup.d", 0o755), ("/etc/systemd/system/rig-backup-verify.service.d", 0o755)]
 PACKAGES = [("restic", "restic")]
-REQUIRE = [("/usr/local/bin/rig-notify", "1e61fdc05f942698b32a851344a3aad9")]       # origin/main's: --severity critical
+REQUIRE = [("/usr/local/bin/rig-notify", "84fe5c1ceb71901da24794034f520623")]       # origin/main's: --severity critical
 
 # (repo path, live path, 'from' md5 = the live file now (None: a new file), mode, create-only)
 FILES = [

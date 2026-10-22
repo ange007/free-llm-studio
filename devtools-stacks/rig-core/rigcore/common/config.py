@@ -630,6 +630,7 @@ GOAL_WATCH = _setting("GOAL_WATCH", "/data/tools/goal-watch.py")
 # escalation round (aa43442d) added commits past the last gate run.
 REGATE_BUSY_STATES = ("running", "waiting_for_confirmation")
 
+
 def held_secret_values():
     """The secrets this process holds (the gateway key, the bot token, the webhook token), read at call time: what `secretmask.mask` /
     `scrub.mask_known` are given as `values` by anything that sends text out (Telegram, a review packet). (`DB_RESET_TOKEN` is a file

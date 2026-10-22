@@ -295,6 +295,7 @@ def test_no_other_python_or_shell_tool_keeps_its_own_provider_key_table():
         "devtools-stacks/app-host-scripts/sk-demo.py",                    # which compose values to strip: by name and by entropy; the shape test is one prefix tuple
         "rig/publish-audit.py", "rig/publish-audit-language-directive-rule.py",   # plants a canary per shape and checks the scan finds it
         "rig/key-shapes.pcre", "rig/core-greps",                          # the grep line; and the core's own greps (core-bound, changed in the core)
+        "rig/state-backup-apphost.py",                                    # the app host's installer embeds the table's file (rig/state-backup/build.sh; tests hold it equal)
     }
     found = set()
     for top in ("devtools-stacks", "rig"):

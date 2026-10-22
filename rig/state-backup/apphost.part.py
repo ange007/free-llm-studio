@@ -39,6 +39,7 @@ REQUIRE = []
 
 # (repo path, live path, 'from' md5 = the live file now (None: a new file), mode, create-only)
 FILES = [
+    ("devtools-stacks/rig-core/rigcore/common/secretmask.py", "/usr/local/lib/secretmask.py", None, 0o644, False),      # rig-notify masks through it (guarded import)
     ("devtools-stacks/litellm/rig-notify", "/usr/local/bin/rig-notify", "57a283231ac8db7e0a9eac58ea6f5d17", 0o755, False),
     ("devtools-stacks/host-scripts/rig-backup", "/usr/local/bin/rig-backup", "092ad98a1b3cf9e7e1bfc3fab5502d06", 0o755, False),
     ("devtools-stacks/host-scripts/rig-backup.service", "/etc/systemd/system/rig-backup.service", None, 0o644, False),
