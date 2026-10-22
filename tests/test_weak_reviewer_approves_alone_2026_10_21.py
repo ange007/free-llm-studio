@@ -607,3 +607,116 @@ def test_the_author_bar_counts_the_whole_room_and_only_its_work_lanes(mods):
     pick = ind.pick_for_task("c1", row, tiers=TIERS, index=INDEX, rows_fn=lambda alias: early + late + helper)
     assert pick["author_overall"] == 66.0                                         # the whole room's best (beta 66), not the condenser's alpha 78
     assert ind.work_rows([{"lane": "condense"}, {"lane": "code"}, {"lane": ""}, {}]) == [{"lane": "code"}, {"lane": ""}, {}]
+
+
+# ---------------------------------------------------------------------------------------------------- rig-review-2026-10-22: the author's own model, fresh, as the last resort
+TOP = {"topmodel": {"agentic": 77.0, "overall": 77.0}, "nextmodel": {"agentic": 70.0, "overall": 75.0}, "lowmodel": {"agentic": 62.0, "overall": 61.0}}
+
+
+def _floor_57(ind):
+    return {"lane_floors": {"version": 1, "written": ind.time.time(), "lanes": {"review": {"floor": 57.0, "category": "overall"}}}}
+
+
+def _own_model_only_when_allowed(far, near):
+    """pick_for_task as the live one answers it: the author's own model (`near`) only once the record leaves it (`review_second_same`), else `far`."""
+    return lambda cid, row, **kw: near if row.get("review_second_same") else far
+
+
+def test_a_first_pick_prefers_a_different_model_and_the_authors_own_is_allowed_only_when_asked(mods):
+    ind, _stg, _start = mods
+    tiers = [route("strong", "x/top-model"), route("review", "x/low-model")]
+    first = ind.choose_reviewer_lane("x/top-model", tiers, TOP, floor=57.0, min_rating=72.0)
+    assert first["lane"] == "review" and first["same_model"] is False and first["model"] == "x/low-model"      # a different model, whatever its rating
+    last = ind.choose_reviewer_lane("x/top-model", tiers, TOP, floor=57.0, min_rating=72.0, allow_same=True)
+    assert last["lane"] == "strong" and last["same_model"] is True and last["reason"] == ind.SAME_MODEL and last["bar"] == 72.0
+    both = ind.choose_reviewer_lane("x/top-model", tiers + [route("plan", "x/next-model")], TOP, floor=57.0, min_rating=72.0, allow_same=True)
+    assert both["lane"] == "plan" and both["same_model"] is False                                              # a different model at the bar is still picked first
+
+
+def test_pick_for_task_lets_the_authors_own_model_read_only_while_a_second_review_asks_for_it(mods, monkeypatch):
+    ind, _stg, _start = mods
+    monkeypatch.delenv("RIG_AUTHOR_TOLERANCE", raising=False)
+    monkeypatch.setattr(ind, "author_served", lambda cid, row, tiers, rows_fn=None: {"model": "x/top-model", "source": "spend", "shares": {"x/top-model": 1.0}, "calls": 9})
+    tiers = [route("strong", "x/top-model"), route("review", "x/low-model")]
+    allowed = {"review_min_rating": 72.0, "review_second_same": True, "review_second": "pending"}
+    pick = ind.pick_for_task("c1", dict(allowed), tiers=tiers, index=TOP, guard=_floor_57(ind))
+    assert pick["lane"] == "strong" and pick["same_model"] is True and pick["overall"] == 77.0
+    for gone in ({"review_second": "none"}, {"review_second_same": False}, {"review_min_rating": None}, {"review_second": "done"}):
+        pick = ind.pick_for_task("c1", dict(allowed, **gone), tiers=tiers, index=TOP, guard=_floor_57(ind))
+        assert pick["lane"] == "review" and pick["same_model"] is False, gone
+
+
+def test_the_authors_own_model_that_reads_afresh_is_strong_with_a_clause_that_says_so(mods):
+    ind, stg, _start = mods
+    got = stg.assess(pick_of("x/top-model", 77.0, floor=57.0, author_overall=77.0, same_model=True))
+    assert got["strength"] == stg.STRONG and got["clause"] == stg.SAME_FRESH == "same_model_fresh"
+    assert stg.assess(pick_of("m", 75.0, floor=57.0, author_overall=77.0))["clause"] == ""
+    assert stg.assess(pick_of("x/low-model", 61.0, floor=57.0, author_overall=77.0, same_model=True))["strength"] == stg.WEAK       # a weak model is weak whoever it is
+    pick = dict(pick_of("x/top-model", 77.0, floor=57.0, author_overall=77.0, same_model=True), author_model="x/top-model")
+    rows = lambda alias: [{"served": "y/next-model", "t": 10 ** 9 + i, "ok": True, "lane": "review"} for i in range(5)]
+    judged = ind.judged_pick("rv1", pick, TOP, rows_fn=rows)
+    assert judged["model"] == "y/next-model" and judged["same_model"] is False and stg.assess(judged)["clause"] == ""            # another model answered: read again
+
+
+def test_with_no_other_model_at_the_bar_the_authors_own_model_is_asked_in_a_fresh_room_and_the_card_says_so(bridge, monkeypatch, asked):
+    far = pick_of("x/low-model", 61.0, floor=57.0, lane="review", author_overall=77.0)
+    near = pick_of("x/top-model", 77.0, floor=57.0, lane="strong", author_overall=77.0, same_model=True, reason="same-model review")
+    monkeypatch.setattr(asked["start"]._independence, "pick_for_task", _own_model_only_when_allowed(far, near))
+    _got, saved = _land(bridge, monkeypatch, pick_of("x/low-model", 61.0, floor=57.0, author_overall=77.0))
+    assert len(asked["started"]) == 1 and saved["review_second"] == "asked" and saved["review_cid"] == "rev2"
+    assert saved["review_second_same"] is True and saved["review_min_rating"] == 72.0
+    assert any("author's own model" in n and "fresh room" in n and "more than 5" in n for n in asked["notes"]), asked["notes"]
+    m = bridge.module
+    _record(m, review_strength="weak", review_strength_info=WEAK_INFO, review_second="asked", review_second_head=HEAD, review_second_same=True)
+    m.STATE["lang"] = "en"
+    assert "author's own model in a fresh room" in _gate(m)[1]
+    m.STATE["lang"] = "uk"
+    assert "самій моделі автора" in _gate(m)[1]
+    _record(m, review_strength="weak", review_strength_info=WEAK_INFO, review_second="asked", review_second_head=HEAD)
+    assert "самій моделі автора" not in _gate(m)[1]                                                                 # another model asked: the plain sentence
+
+
+def test_the_authors_own_model_that_lands_its_approval_is_strong_and_the_leave_is_spent(bridge, monkeypatch, asked):
+    def boom(*a, **k):
+        raise AssertionError("a strong approval needs no second review")
+    monkeypatch.setattr(asked["start"]._independence, "pick_for_task", boom)
+    near = pick_of("x/top-model", 77.0, floor=57.0, lane="strong", author_overall=77.0, same_model=True, reason="same-model review")
+    _got, saved = _land(bridge, monkeypatch, near, review_second="asked", review_second_head=HEAD, review_second_same=True, review_min_rating=72.0)
+    assert saved["review_ok"] is True and saved["review_strength"] == "strong" and saved["review_strength_info"]["clause"] == "same_model_fresh"
+    assert saved["review_rounds_history"][-1]["strength_clause"] == "same_model_fresh" and saved["review_rounds_history"][-1]["same_model"] is True
+    assert saved["review_second"] == "done" and "review_second_same" not in saved and "review_min_rating" not in saved and asked["started"] == []
+
+
+def test_with_neither_another_model_nor_the_authors_own_it_is_the_owners_card(bridge, monkeypatch, asked):
+    far = pick_of("x/low-model", 61.0, floor=57.0, lane="review", author_overall=77.0)
+    monkeypatch.setattr(asked["start"]._independence, "pick_for_task", _own_model_only_when_allowed(far, far))        # the author's model heads no lane
+    _got, saved = _land(bridge, monkeypatch, pick_of("x/low-model", 61.0, floor=57.0, author_overall=77.0))
+    assert asked["started"] == [] and saved["review_second"] == "none" and "review_second_same" not in saved and "review_min_rating" not in saved
+    assert any("nor the author's own model in a fresh room" in n for n in asked["notes"]), asked["notes"]
+
+
+def test_another_model_at_the_bar_comes_before_the_authors_own(bridge, monkeypatch, asked):
+    calls = []
+    near = pick_of("x/next-model", 75.0, floor=57.0, lane="plan", author_overall=77.0)
+    monkeypatch.setattr(asked["start"]._independence, "pick_for_task", lambda cid, row, **kw: calls.append(dict(row)) or near)
+    _got, saved = _land(bridge, monkeypatch, pick_of("x/low-model", 61.0, floor=57.0, author_overall=77.0))
+    assert saved["review_second"] == "asked" and "review_second_same" not in saved and len(calls) == 1
+    assert "review_second_same" not in calls[0] and not any("author's own model" in n for n in asked["notes"]), asked["notes"]
+
+
+def test_the_reviewer_room_is_a_fresh_conversation_that_holds_only_the_reviewers_brief(bridge):
+    """The same model reading its own work must not read it as the author: a reviewer room is a NEW conversation, made from the reviewer's brief (the diff and the
+    task as any reviewer gets them) with no parent, no heir link and no copy of the author's conversation - checked on the spec/body the builder makes and on the call
+    `start_reviewer` makes."""
+    import inspect
+    import rigcore.dispatch as D
+    import rigcore.review.start as start
+    author, new = "aaaaaaaa-1111-2222-3333-444444444444", "bbbbbbbb-1111-2222-3333-444444444444"
+    spec = D.room_spec("reviewer", "THE REVIEWER BRIEF", ["vicus"], title="review", of=author, tools_profile="review", work_dir="/tmp/tree",
+                       agent_profile="reviewer", hook_config={}, room_cid=new, key=False)
+    assert spec.parent is None and spec.inherit_from is None and spec.of == author
+    body = D.create_body(spec, "", {}, settings={})
+    assert "parent_conversation_id" not in body and body["conversation_id"] == new != author
+    assert body["initial_message"]["content"] == [{"type": "text", "text": "THE REVIEWER BRIEF"}]
+    call = inspect.getsource(start.start_reviewer).split("_dispatch.start_conversation(")[1].split("**kin)")[0]
+    assert "parent=" not in call and "inherit_from=" not in call and "reviewer=True" in call and 'role="reviewer"' in call and "of=cid" in call

@@ -1141,6 +1141,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `lane_floors.lanes.review` entry in guard.json if one is written, else `RIG_AUTHOR_TOLERANCE` in the environment of the process (bridge container, panel), else 5;
   it rides on the pick and on `review_strength_info.author_tolerance` (a record without one is read with the default). The floor clause has no tolerance. The second
   review's bar is `max(floor, author - tolerance)` (`needed_rating`, `choose_reviewer_lane`'s `bar`); the card says "рейтинг R нижче за рейтинг автора A більш ніж на T".
+- The second review's order, with no stronger model (owner, 2026-10-22: "if there is no stronger model, the same model without context and with the right prompt is enough"):
+  (1) the best available non-author model at or over the bar; (2) none: the AUTHOR'S OWN model, read as a fresh reviewer room (`review_second_same` + `review_min_rating` on the
+  record -> `pick_for_task` -> `choose_reviewer_lane(allow_same=True)`); (3) neither can run: the owner's card (`review_second: none`, the sentence says "nor the author's own
+  model in a fresh room"). The author's own model counts as the reader only for this: a FIRST review still prefers a different model (the 2026-10-03 rule stands) and
+  `allow_same` is read only while the second review is `pending`/`asked`. The room is the one every review gets (`start.start_reviewer`): a NEW conversation (own id and
+  gateway key), the reviewer profile and the brief (task, acceptance, the branch's diff, the carried findings of earlier rounds) as its only message - no `parent`, no
+  `inherit_from`, nothing of the author's conversation or its memory (`tests/test_weak_reviewer_approves_alone_2026_10_21.py` pins the spec, the body and the call). Its
+  approval is STRONG and says whose it is: `review_strength_info.clause` and the history row's `strength_clause` are `same_model_fresh`, and `same_model` is on the round.
+  The card says so ("no other model reaches the bar, so a second review was asked on the author's own model, in a fresh room"). A weak model is weak whoever it is; a reviewer
+  room that was answered by another model than the one picked (a lane that fell to a link) is judged by the model that answered, and `same_model` is read again for it.
 
 ### The review lane is ranked by `overall` alone and its head is not `strong`'s head where an equally rated model can lead (core `lane_roles` `weights` / `apart_from`, 2026-10-21)
 - Rule: a review is judged by the reviewer's `overall` rating against the author's, so the planner ranks the `review` lane's routes by that rating and by nothing else

@@ -409,10 +409,16 @@ def second_review(cid, prow, now=None, retry=False):
     due, silent reviewers over `REVIEW_MAX_VOID`, no free place). `review_min_rating` on the record makes the pick ask for that rating and lets this head
     be read again (`review_refused`); the landed round clears it.
 
+    The order of readers: (1) the best available non-author model at or over the bar; (2) when none reaches it, the AUTHOR'S OWN model as the reader of a fresh
+    reviewer room (`review_second_same` + `review_min_rating` on the record let `pick_for_task` allow it, `choose_reviewer_lane(allow_same=)`): `start_reviewer`
+    makes a new conversation with the reviewer's brief only - no `parent`, no `inherit_from`, none of the author's context - and that approval is strong
+    (`reviewstrength.SAME_FRESH`); (3) only when neither can run, the owner's card. A FIRST review is not touched: it still prefers a different model.
+
     The record says only what is true. `pending`: the ask is made and no reviewer runs yet (a refusal that passes - no place, a reviewer still due, a
     tree not ready - or an error): nothing is decided, `sweep_second_review` asks again, and the gate says it is the rig's wait. `asked`: a reviewer
-    STARTED (`review_cid`). `none`: no lane's head reaches the bar, or `SECOND_PENDING_MAX_S` passed without one starting: the merge gate's refusal is the
-    owner's card and names the clause. `done`: a round landed (a static review lands inside `start_reviewer`). Returns the new reviewer's id, or None."""
+    STARTED (`review_cid`; `review_second_same` says it is the author's own model). `none`: no lane's head reaches the bar, the author's own model heads no lane
+    either, or `SECOND_PENDING_MAX_S` passed without one starting: the merge gate's refusal is the owner's card and names the clause. `done`: a round landed (a
+    static review lands inside `start_reviewer`). Returns the new reviewer's id, or None."""
     head = str(prow.get("review_ok_head") or "")
     if not head or not prow.get("branch"):
         return None
@@ -425,7 +431,7 @@ def second_review(cid, prow, now=None, retry=False):
     since = float(prow.get("review_second_since") or now) if state else now
     need = _strength.needed_rating(info)                          # at or over the floor AND the author's rating less the tolerance
 
-    def mark(state, rating=None):
+    def mark(state, rating=None, same=False):
         def apply(row):
             row["review_second_head"], row["review_second"] = head, state
             row["review_second_since"], row["review_second_tried_at"] = since, now
@@ -433,25 +439,44 @@ def second_review(cid, prow, now=None, retry=False):
                 row.pop("review_min_rating", None)
             else:
                 row["review_min_rating"] = rating
+            if same and rating is not None:
+                row["review_second_same"] = True                  # the author's own model may read this head, in a fresh room (`pick_for_task`)
+            else:
+                row.pop("review_second_same", None)
             return row
         _records.update_goal(cid, apply)
 
     def tell(key):
         _notify.card_note(cid, _i18n.t(key, model=info.get("model") or "?", bar=_strength.bar_text(info)))
 
+    def pick_now(same):
+        """`pick_for_task` for the record as it stands, None when the gateway or the spend log did not answer (not a verdict about the lanes)."""
+        try:
+            return _independence.pick_for_task(cid, _records.recall_goal(cid) or prow)
+        except Exception as e:                                    # noqa: BLE001
+            _common.log("review:", "%s: the second review could not pick a reader yet%s: %s" % (str(cid)[:8], " (the author's own model)" if same else "", str(e)[:100]))
+            return None
+
+    def reaches(pick, same_ok):
+        """The pick is a reader the second review may ask: strong by the rule in force, at or over the bar, and not the author's own model unless `same_ok`."""
+        return bool(pick.get("model") and pick.get("overall") is not None and float(pick["overall"]) >= need
+                    and _strength.assess(pick)["strength"] == _strength.STRONG and (same_ok or not pick.get("same_model")))
+
     mark("pending", need)                                         # before anything starts: a static review lands inside `start_reviewer` and reads this
-    fresh = _records.recall_goal(cid) or prow
-    try:
-        pick = _independence.pick_for_task(cid, fresh)
-    except Exception as e:                                        # noqa: BLE001 - the gateway or the spend log did not answer: not a verdict about the lanes
-        _common.log("review:", "%s: the second review could not pick a reader yet: %s" % (str(cid)[:8], str(e)[:100]))
-        pick = None
-    if pick is not None and pick.get("model"):
-        if _strength.assess(pick)["strength"] != _strength.STRONG or pick.get("same_model") \
-                or pick.get("overall") is None or float(pick["overall"]) < need:
-            mark("none")                                          # a lane answers, and none reaches the bar: the owner decides, the card names the clause
+    pick, same = pick_now(False), False
+    if pick is not None and pick.get("model") and not reaches(pick, False):
+        # (1) nobody else reaches the bar. (2) The author's own model, as a reader that has none of the author's context: a fresh reviewer room.
+        mark("pending", need, same=True)
+        pick, same = pick_now(True), True
+        if pick is not None and pick.get("model") and not reaches(pick, True):
+            mark("none")                                          # (3) neither: the owner decides, the card names the clause
             tell("review.reviewer.weak_none")
             return None
+        if pick is not None and pick.get("model") and not pick.get("same_model"):
+            same = False                                          # the gateway moved between the two reads and another model now reaches the bar: say so
+            mark("pending", need)
+    if pick is not None and pick.get("model"):
+        fresh = _records.recall_goal(cid) or prow
         try:
             again = start_reviewer(cid, _records.row_projects(fresh), fresh.get("branch"), fresh.get("title"))
         except Exception as e:                                    # noqa: BLE001
@@ -459,8 +484,8 @@ def second_review(cid, prow, now=None, retry=False):
             again = None
         if again:
             _records.update_goal(cid, lambda row: row.__setitem__("review_cid", str(again)) or row)
-            mark("asked", need)                                   # only now: a reviewer exists
-            tell("review.reviewer.weak_asked")
+            mark("asked", need, same=same)                        # only now: a reviewer exists
+            tell("review.reviewer.weak_asked_same" if same else "review.reviewer.weak_asked")
             return again
         if int((_records.recall_goal(cid) or {}).get("review_rounds") or 0) > rounds:
             return None                                           # a static round landed on the spot and said its own verdict (`done`)

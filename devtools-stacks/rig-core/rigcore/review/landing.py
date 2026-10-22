@@ -341,6 +341,7 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         prow["review_last_head"] = judged
         prow.pop("review_rotate", None)
         prow.pop("review_min_rating", None)               # a second review's asked-for rating is for the round that read it (`start.second_review`)
+        prow.pop("review_second_same", None)              # ... and so is the leave to ask the author's own model in a fresh room
     if judged and verdict in (_findings.VERDICT_CHANGES, _findings.VERDICT_DIAGNOSIS):
         prow["review_head"] = judged
     elif judged and verdict == _findings.VERDICT_NONE:

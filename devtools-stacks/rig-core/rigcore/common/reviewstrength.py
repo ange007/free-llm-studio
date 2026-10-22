@@ -12,6 +12,10 @@ said whose it was. Now every landed round records its strength (`note`):
 * `weak` - the rating is under the floor (`below_floor`), more than the tolerance under the author's (`below_author`), or unknown (`unknown`: the fail-closed side, an unrated
   model is not evidence), or the round carries no pick. The record says which clause made it weak (`review_strength_info.clause`).
 
+The second review's order (`start.second_review`): the best available non-author model at or over `needed_rating`; with none, the AUTHOR'S OWN model as the reader of
+a fresh reviewer room (a new conversation, the reviewer's brief and the branch as any reviewer gets them, none of the author's context; `review_second_same` on the
+record) and that approval is strong, its clause `SAME_FRESH`; only when neither can run, the owner's card. A FIRST review still prefers a different model.
+
 A weak `no` blocks exactly as any `no` does. A weak `ok` is not merged on: `weak_refusal` is the merge gate's refusal for it (read by the
 button, the command, auto-merge and the watchdog alike), and `start.second_review` asks once for a review on a model rated at or above
 `needed_rating` (the larger of the floor and the author's rating less the tolerance); with none to ask, the refusal is what the owner reads - the reviewer's model, its
@@ -22,6 +26,7 @@ import rigcore.common.i18n as _i18n
 
 STRONG, WEAK = "strong", "weak"
 BELOW_FLOOR, BELOW_AUTHOR, UNKNOWN = "below_floor", "below_author", "unknown"
+SAME_FRESH = "same_model_fresh"     # not a weakness: the clause of a strong approval whose reader is the author's own model, in a room that holds none of the author's context
 AUTHOR_TOLERANCE = 5.0    # `overall` points a reviewer may stand under the author's and still count (`tolerance_of`); data: the planner's `lane_floors` entry or RIG_AUTHOR_TOLERANCE override it (`independence.author_tolerance`)
 OPEN_SHOWN = 3            # findings the refusal names
 REJECTED_VERDICTS = ("changes", "diagnosis")    # `parked.REJECTED_VERDICTS`; not imported from there (parked imports cause, cause imports refusal, refusal imports this)
@@ -39,8 +44,9 @@ def tolerance_of(info):
 
 def assess(pick):
     """`{strength, clause, model, rating, floor, floor_source, author_rating, author_tolerance, why}` for a round whose reviewer choice was `pick`
-    (`independence.pick_for_task`: `model`, `overall`, `floor`, `floor_source`, `author_overall`, `author_tolerance`). `clause` is why it is
-    weak (`BELOW_FLOOR`, `BELOW_AUTHOR`: more than the tolerance under the author's rating, `UNKNOWN`), "" when strong; the floor is read first. `why` is a short English reason, kept on the record."""
+    (`independence.pick_for_task`: `model`, `overall`, `floor`, `floor_source`, `author_overall`, `author_tolerance`, `same_model`). `clause` is why it is
+    weak (`BELOW_FLOOR`, `BELOW_AUTHOR`: more than the tolerance under the author's rating, `UNKNOWN`), `SAME_FRESH` when strong and the author's own model
+    read it (a second review's last resort: a fresh reviewer room has none of the author's context, only the reviewer's brief), "" otherwise; the floor is read first. `why` is a short English reason, kept on the record."""
     pick = pick if isinstance(pick, dict) else {}
     rating, floor, author = pick.get("overall"), pick.get("floor"), pick.get("author_overall")
     tol = tolerance_of(pick)
@@ -53,7 +59,7 @@ def assess(pick):
         return dict(out, strength=WEAK, clause=BELOW_FLOOR, why="rated %g, under the review lane's floor %g" % (rating, floor))
     if author is not None and float(rating) < float(author) - tol:
         return dict(out, strength=WEAK, clause=BELOW_AUTHOR, why="rated %g, under the author's %g by more than %g" % (rating, author, tol))
-    return dict(out, strength=STRONG, clause="", why="rated %g, floor %s, author %s%s" % (
+    return dict(out, strength=STRONG, clause=SAME_FRESH if pick.get("same_model") else "", why="rated %g, floor %s, author %s%s" % (
         rating, "%g" % floor if floor is not None else "none", "%g" % author if author is not None else "unknown",
         " (tolerance %g)" % tol if author is not None else ""))
 
@@ -123,7 +129,16 @@ def weak_refusal(row):
     shown = "; ".join("%s - %s" % (str(f.get("where") or "?")[:60], " ".join(str(f.get("what") or "").split())[:90]) for f in items[:OPEN_SHOWN])
     return _i18n.t("merge.weak_approval", model=info.get("model") or "?", bar=bar_text(info),
                    findings=shown or _i18n.t("merge.weak_no_findings"),
-                   next=_i18n.t({"asked": "merge.weak_asked", "pending": "merge.weak_pending"}.get(second_state(row), "merge.weak_none")))
+                   next=_i18n.t(next_key(row)))
+
+
+def next_key(row):
+    """The catalogue id of the sentence that says what happens next to a weak `ok` (`second_state` of the CURRENT head): a second review is `asked` - on the
+    author's own model in a fresh room when no other model reached the bar (`review_second_same`) - or `pending`; anything else: none could be asked."""
+    state = second_state(row)
+    if state == "asked" and row.get("review_second_same"):
+        return "merge.weak_asked_same"
+    return {"asked": "merge.weak_asked", "pending": "merge.weak_pending"}.get(state, "merge.weak_none")
 
 
 def second_state(row):
@@ -143,6 +158,7 @@ def give_up_second(row):
     if str((row or {}).get("review_second") or "") in ("asked", "pending"):
         row["review_second"] = "none"
         row.pop("review_min_rating", None)
+        row.pop("review_second_same", None)
     return row
 
 
@@ -154,5 +170,5 @@ def waiting_for_second(row):
                 and second_state(row) in ("asked", "pending"))
 
 
-__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "STRONG", "UNKNOWN", "WEAK", "assess", "bar_text", "give_up_second", "needed_rating", "note_strength", "second_state", "still_open",
+__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "assess", "bar_text", "give_up_second", "needed_rating", "next_key", "note_strength", "second_state", "still_open",
            "tolerance_of", "waiting_for_second", "weak_refusal"]

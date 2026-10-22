@@ -254,7 +254,7 @@ def _other_lanes(tiers, pool):
 
 
 def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, last="", rotate=False, exclude=(), also_authors=(), min_rating=None,
-                         floor=None, bar_models=None, tolerance=None):
+                         floor=None, bar_models=None, tolerance=None, allow_same=False):
     """The review lane for a task whose author was served `author_model`: a dict with `lane`, `model`, `rating`,
     `author_model`, `author_rating`, `same_model` and `reason` (INDEPENDENT, SAME_MODEL, "lower-rated reviewer", "unrated reviewer",
     "author model unknown" or "no lane answered"). `exclude` lists models that must not review this round (a reviewer
@@ -265,8 +265,9 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
     "unrated reviewer" when no lane reaches it. The first pick prefers a lane the strength rule (`common.reviewstrength`) would call strong: a head
     whose `overall` rating is at least the larger of `floor` (the review lane's, None: none), the best `overall` of the author models (`bar_models`,
     default the author and `also_authors`) less `tolerance` (points, None: `reviewstrength.AUTHOR_TOLERANCE`) and `min_rating`, and that is not the author's own
-    model; when any lane does, only those are picked from (stickiness included), the best by the ranking below, else the ranking stands unchanged. The answer
-    carries `author_overall`, `author_tolerance` and `bar`. Pure: no I/O."""
+    model; when any lane does, only those are picked from (stickiness included), the best by the ranking below, else the ranking stands unchanged. `allow_same` (a
+    second review's last resort, `start.second_review`, when no other model reaches the bar): a head that is the author's own model counts as reaching the bar
+    too, but a different model that reaches it is still picked first. The answer carries `author_overall`, `author_tolerance` and `bar`. Pure: no I/O."""
     author_key = canonical(author_model, index) if author_model else ""
     author_keys = {author_key} | {canonical(m, index) for m in (also_authors or ()) if m} if author_key else set()
     rates = [r for r in (rating_of(m, index) for m in ([author_model] + list(also_authors or ())) if m) if r is not None]
@@ -294,7 +295,7 @@ def choose_reviewer_lane(author_model, tiers, index, used=(), pool=REVIEW_POOL, 
         if min_rating is not None:
             eligible = eligible and overall is not None and overall >= float(min_rating)
         cands.append({"lane": lane, "model": head, "rating": rate, "same": same, "eligible": eligible,
-                      "meets": bar > 0 and not same and overall is not None and overall >= bar,
+                      "meets": bar > 0 and (allow_same or not same) and overall is not None and overall >= bar,
                       "rank": (eligible, eligible and lane == LEAD_LANE, rate if rate is not None else -1.0,
                                lane not in used, -order)})
 
@@ -579,7 +580,11 @@ def judged_pick(rcid, pick, index=None, rows_fn=None):
     rated = [(rating_of(m, index, ("overall",)), m) for m in real]
     unrated = [m for r, m in rated if r is None]
     overall, model = (None, unrated[0]) if unrated else min(rated)
-    return dict(pick, model=model, overall=overall, reviewer_source="spend", reviewer_shares=shares, picked_model=pick.get("model"))
+    out = dict(pick, model=model, overall=overall, reviewer_source="spend", reviewer_shares=shares, picked_model=pick.get("model"))
+    if pick.get("model") and canonical(model, index) != canonical(pick["model"], index):
+        # another model answered than the one picked (a lane that fell to a link): whether it is the author's own is read again, not carried over
+        out["same_model"] = bool(pick.get("author_model")) and canonical(model, index) == canonical(pick["author_model"], index)
+    return out
 
 
 def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_POOL, guard=None):
@@ -607,7 +612,10 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
                                 last=str(history[-1].get("model") or "") if history else "",
                                 rotate=bool((row or {}).get("review_rotate")),
                                 exclude=(row or {}).get("review_void_models") or (), also_authors=also,
-                                min_rating=(row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models, tolerance=tolerance)
+                                min_rating=(row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models, tolerance=tolerance,
+                                # a second review's last resort only (`start.second_review` sets both while it asks): never the first pick of a head
+                                allow_same=bool((row or {}).get("review_second_same") and (row or {}).get("review_min_rating") is not None
+                                                and (row or {}).get("review_second") in ("pending", "asked")))
     pick["author_source"] = source
     pick["author_shares"] = served["shares"]
     pick["author_calls"] = served["calls"]
