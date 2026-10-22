@@ -43,3 +43,9 @@ read rigconf.py already does. On a second rig (the stated goal of `rigconf.py`'s
 
 ## Depends on
 None. Purely mechanical, matches an established and already-used pattern in the same directories.
+
+## Done (2026-10-22, audit F11)
+Re-measured at `2e83230e6`: `model-context-bench` and `model-budget` no longer carry the literal (their pinned core copies, `core/litellm/`, read it from rig.conf);
+`project-map` `projects_root()` calls `rigconf.get` (the hand parse is gone); `rig-inventory-local` (both copies, `litellm/` and `host-scripts/`, identical) now reads
+`PROJECTS_ROOT`, `APP_HOST_PROJECTS_ROOT` and `KIT_DIR` through a guarded `rigconf` import, with this rig's paths as the fallback. What other scripts still repeat
+the `"/mnt/mega"` default is filed in `docs/TASKS/proposed/rig-host-2026-10-22-canvas-and-projects-root-literals-kept-by-hosts-without-rigcore.md`.

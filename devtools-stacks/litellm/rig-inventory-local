@@ -19,10 +19,27 @@ be assembled without reaching the machine live.
 import json
 import os
 import subprocess
+import sys
+
+for _lib in ("/usr/local/lib", "/etc/litellm"):          # where rigconf.py sits on 109 / 105 and on the gateway; the hypervisor has none
+    if os.path.isdir(_lib) and _lib not in sys.path:
+        sys.path.append(_lib)
+try:
+    import rigconf                                       # /etc/rig.conf: where this rig keeps its projects
+except Exception:                                        # noqa: BLE001 - no rigconf here: the rig's own default paths below
+    rigconf = None
 
 BIN = "/usr/local/bin"
 SEARCH = ["/etc/systemd/system", "/etc/cron.d", "/etc/cron.daily", BIN, "/usr/local/lib", "/opt/stacks"]
-SHARED = ["/mnt/mega/free-llm/devtools-stacks", "/opt/data/cloud/mega/Domains/free-llm/devtools-stacks"]
+
+
+def _conf(name, fallback):
+    return rigconf.get(name, fallback) if rigconf else fallback
+
+
+# The rig's repository mirror as each side spells it: the devtools host's `PROJECTS_ROOT`, the application host's `APP_HOST_PROJECTS_ROOT`.
+SHARED = [os.path.join(root, _conf("KIT_DIR", "free-llm"), "devtools-stacks")
+          for root in (_conf("PROJECTS_ROOT", "/mnt/mega"), _conf("APP_HOST_PROJECTS_ROOT", "/opt/data/cloud/mega/Domains"))]
 
 
 def sh(*cmd):
