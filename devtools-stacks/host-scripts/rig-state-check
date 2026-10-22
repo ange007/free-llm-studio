@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""rig-state-check - read the rig's inputs once and keep them as a bundle (the state model's evidence and its test fixtures).
+
+    rig-state-check --capture [--out DIR] [--name NAME]    read every input (read only), write DIR/NAME.json, say where and what it holds
+    rig-state-check --inputs                               read every input and say what each source gave (nothing is written)
+
+The bundle is `rigcore.state.inputs.gather_inputs`: the canvas list, the goal records, the task files, parks, holds, cards, git. It holds no key
+or token (whitelisted fields, scrubbed text). DIR defaults to /var/lib/rig-state/captures, which keeps 14 days. The hourly cross-check and the
+post-install call (design step 10) are added to this script later.
+"""
+import argparse
+import sys
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.state.capture as _capture  # noqa: E402
+import rigcore.state.inputs as _inputs  # noqa: E402
+
+
+def say_sources(bundle):
+    print("gathered in %.1f s; %d room(s), %d goal view(s), %d project(s)" % (bundle["gather_s"], len(bundle["rooms"]), len(bundle["goals"]), len(bundle["projects"])))
+    for name, stamp in sorted(bundle["inputs"].items()):
+        print("  %-18s %-5s n=%-5s %s" % (name, "ok" if stamp["ok"] else "FAILED", stamp["n"], stamp["error"]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--capture", action="store_true")
+    parser.add_argument("--inputs", action="store_true")
+    parser.add_argument("--out", default=_capture.CAPTURES)
+    parser.add_argument("--name", default="")
+    args = parser.parse_args()
+    if not (args.capture or args.inputs):
+        parser.print_help()
+        return 2
+    bundle = _inputs.gather_inputs(_inputs.host_env())
+    say_sources(bundle)
+    if args.capture:
+        print("written: %s" % _capture.write_capture(bundle, args.out, args.name))
+    return 0 if bundle["inputs_ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

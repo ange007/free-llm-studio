@@ -63,10 +63,11 @@ LAYERS = {
     "panel": 12,
     "dispatcher": 12,    # the dispatcher's judging, lanes and picking, moved out of the rig-autodispatch script (imports every layer below)
     "audit": 12,         # the room-outcome-audit host script: reads canvas, panel, git and the stores; imports only what is below it
+    "state": 13,         # the one state model of tasks and rooms: imports panel (12) for the pure state rules; a host process, never in the bridge container
     "loop": 13,
 }
 
-HOST_SAFE = frozenset({"common", "previewgc", "actions", "findings", "outcome", "infra_fault", "panel", "audit", "split", "scout", "roomplan", "onbase", "topics"})
+HOST_SAFE = frozenset({"common", "previewgc", "actions", "findings", "outcome", "infra_fault", "panel", "audit", "split", "scout", "roomplan", "onbase", "topics", "state"})
 
 
 def _read_version():

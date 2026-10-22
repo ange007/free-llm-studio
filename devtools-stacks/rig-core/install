@@ -75,7 +75,7 @@ DEFAULT_GOAL_WATCH_TIMER = "goal-watch.timer"
 # The one helper every planned restart of the container goes through (host-scripts/goal-watch-quiesce): it stops
 # the timer AND waits for a pass already running, so the restart does not kill it (39 of 54 failed passes, 2026-10).
 DEFAULT_QUIESCE = "/usr/local/bin/goal-watch-quiesce"
-NOT_IN_THE_CONTAINER = ("panel", "dispatcher")      # review-server's and rig-autodispatch's modules: a change to one restarts no container
+NOT_IN_THE_CONTAINER = ("panel", "dispatcher", "state")      # review-server's and rig-autodispatch's modules: a change to one restarts no container
 
 
 # --------------------------------------------------------------------------------------------
