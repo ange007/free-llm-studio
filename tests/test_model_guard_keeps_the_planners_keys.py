@@ -35,18 +35,21 @@ def _planner_writes(path, **keys):
 def test_the_planners_keys_written_mid_pass_survive_the_guards_final_write(tmp_path):
     path = tmp_path / "guard.json"
     path.write_text(json.dumps({"version": 1, "written": 1, "lanes": {}, "served": {"written": 1, "day": {"code": {"ok": 5}}},
-                                "degraded": {"code": "before the pass"}, "lane_floors": {"version": 1, "written": 1, "lanes": {"review": {"floor": 50.0}}}}), encoding="utf-8")
+                                "degraded": {"code": "before the pass"}, "lane_floors": {"version": 1, "written": 1, "lanes": {"review": {"floor": 50.0}}},
+                                "lane_roles": {"version": 1, "written": 1, "lanes": {"review": {"client": "no"}}}}), encoding="utf-8")
     write_state, keys = _write_state(path)
-    assert keys == ("served", "degraded", "lane_floors")
+    assert keys == ("served", "degraded", "lane_floors", "lane_roles")
     state = json.loads(path.read_text(encoding="utf-8"))                 # the pass starts: load_state()
     _planner_writes(path, served={"written": 2, "day": {"code": {"ok": 99}}}, degraded={"strong": "after the replan"},
-                    lane_floors={"version": 1, "written": 2, "lanes": {"review": {"floor": 57.0}}})   # replan(), mid-pass
+                    lane_floors={"version": 1, "written": 2, "lanes": {"review": {"floor": 57.0}}},
+                    lane_roles={"version": 1, "written": 2, "lanes": {"review": {"client": "think"}}})   # replan(), mid-pass
     rows = {"code": {"verdict": "ok", "seconds": 1.0}}
     write_state(state, rows, [{"kind": "deny"}], 0, "", "code")
     on_disk = json.loads(path.read_text(encoding="utf-8"))
     assert on_disk["served"] == {"written": 2, "day": {"code": {"ok": 99}}}, "the planner's figure, not the one the pass started with"
     assert on_disk["degraded"] == {"strong": "after the replan"}
     assert on_disk["lane_floors"]["lanes"]["review"]["floor"] == 57.0, "the floors the planner published, not the ones the pass started with"
+    assert on_disk["lane_roles"]["lanes"]["review"]["client"] == "think", "the lane roles the planner published (what a client may call), not the ones the pass started with"
     assert on_disk["lanes"] == rows and on_disk["actions"] == [{"kind": "deny"}] and on_disk["recommended_lane"] == "code" and on_disk["floors"] == {"code": 60}
     assert state["served"] == on_disk["served"], "the in-memory state follows the file, so a later write of the same pass keeps them too"
     write_state(state, rows, [], 0, "", "code")

@@ -35,6 +35,7 @@ ALLOWED = {
     "litellm-local-fixes": "patches the installed litellm package source (a backup and an atomic swap of THAT file)",
     "model-catalog": "the daily download cache of two public price catalogs under /etc/litellm/cache",
     "modelplan/write.py": "config.yaml.proposed: the preview of the config a --dry-run would write (gateway_store owns the config itself)",
+    "caller_classes.py": "the install-time `--migrate` of hooks.env and the policy: a one-off translation of the two settings it replaced, run by install.sh (this rig ships the migrated hooks.env, so it finds nothing to write)",
     "model-score": "the throw-away JavaScript case it runs under /tmp",
     "oh-model-bench": "the throw-away JavaScript case it runs under /tmp",
     "provider-apply": "/etc/litellm/.env, and the request/result files of the provider inbox under /var/lib/provider-requests",
