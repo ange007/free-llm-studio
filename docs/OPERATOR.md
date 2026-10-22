@@ -472,9 +472,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   the re-pin commit (`tests/test_core_copy_parity.py` fails until it is). The pin tool is `rig/core-pin`; "Switching the gateway to the
   pinned core" under section 4 is how the switch was made.
 - This rig's names for the core's settings live in `devtools-stacks/litellm/hooks.env` (shipped to
-  `/etc/litellm/hooks.env`), never in core code: `LANE_WAIT_CALLERS` (key aliases that may wait for a lane; core
-  default `*`), `LEAD_CALLERS` and `LAST_CHANCE_CALLERS` (key aliases that may call those lanes; core defaults are
-  the lane names), `ROOM_STICKY_CALLERS` (key aliases kept on the link that holds their prompt cache; core default `room-*`; this rig: the 8-hex room keys). Values are shell patterns, read at each decision by `callers.py`. A change to a core name
+  `/etc/litellm/hooks.env`), never in core code: `AGENT_CALLERS`, `SERVICE_CALLERS` and `CLIENT_CALLERS` (key aliases of the three caller classes, core
+  `litellm/caller_classes.py`; they replaced `LANE_WAIT_CALLERS` and `ROOM_STICKY_CALLERS`, which are deleted as switches: the class says whether a caller is kept on the link that
+  holds its prompt cache and how long it waits; this rig: agent = the 8-hex room keys, service = `oh-telegram-*`, client = `client-*,rig-ide,workstation,pc`; the policy `callers: {other: {wait: 0}, client: {wait: 0}}` in
+  the live `providers.yaml` keeps the master key, every key no class claims and the client keys from waiting, as the narrowed `LANE_WAIT_CALLERS` did; delete `client: {wait: 0}` to give a client its 20 s), `LEAD_CALLERS` and `LAST_CHANCE_CALLERS` (key aliases that may call those lanes; core defaults are
+  the lane names). Values are shell patterns, read at each decision by `callers.py`. A change to a core name
   (`room-*`, `oh-telegram-*`, `rig-lead`, `rung-last-chance`) is a change to this file, shipped BEFORE the code that reads it.
   A provider added on a host goes in `/etc/litellm/providers-registry.local.json`, which `provider_map` lays over the
   shipped registry; never edit the shipped file on a host, an install replaces it. The proxy's executable is
@@ -1481,7 +1483,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   pin on the head with one fall counted, a pin on a link is released 900 s after it was set (it becomes a head pin carrying 2 falls: the
   head is tried, and one more fall puts the room back on the link; a failing head costs one failed attempt per 15 minutes, not one per
   request), after 600 s unused (the provider's cache is gone), when a request that started at the pinned link failed altogether, or when
-  its deployment left the group. Only a lane whose fallbacks are all its own `-fbN` links, only `ROOM_STICKY_CALLERS` keys, never a
+  its deployment left the group. Only a lane whose fallbacks are all its own `-fbN` links, only the keys of a sticky class (`agent`, `client`: `callers.class_policy`), never a
   stream. In memory: a proxy restart forgets it. Nothing in the rule names a provider or a model; a room needs no change (its key alias
   `room-<id>-<task>` is the identity). Independent review 2026-10-19 (Opus, source of litellm 1.99.0 read): three must-fixes applied
   (release on a failed pinned request, per-request context-window and content-policy fallbacks, callers default `room-*`).
@@ -1490,10 +1492,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (the lane's group failed the request without a logged failure) and 2,450 by the lane's own group (mostly the return from a fallback to
   the head). The cache read after a switch was 8-34 points below the read after a call on the same model (code 73% against 81%,
   review 51% against 70%, strong 44% against 53%, reasoning 44% against 78%).
-- Apply: `ROOM_STICKY_CALLERS` in `hooks.env` (room keys; ship it BEFORE the code, as for every core name); the module is a core file, so
+- Apply: `AGENT_CALLERS` in `hooks.env` (room keys; ship it BEFORE the code, as for every core name); the module is a core file, so
   the change reaches the gateway by re-pin and rig-ship, and the proxy restarts once (a callback is imported at start; `lane_wait.py`
   changed with it - it imports `room_sticky` first so the pin is its inner wrap). Journal: `journalctl -u litellm | grep room_sticky:`
-  (a pin moved to a link, a pin on a link released; never one per request). Switch off: an empty `ROOM_STICKY_CALLERS`.
+  (a pin moved to a link, a pin on a link released; never one per request). Switch off: an empty `AGENT_CALLERS` and `CLIENT_CALLERS` (nothing is a sticky class then).
 - Read it: the figure is `usage.json` `room_switches` (per lane: switches, share, cache after a switch against after the same model;
   rooms: median and p90 of distinct models, share of calls from a room's non-dominant model), or the query in `room_switches.sql()`
   on 104 as `postgres`. Compare the same window before and after the install, from the install time on (the first hours are the

@@ -20,7 +20,7 @@ ROOM = "room-0123abcd-task"
 @pytest.fixture
 def rs(monkeypatch):
     monkeypatch.setitem(sys.modules, "litellm", None)                  # `import litellm` fails: pure helpers only
-    for name in ("ROOM_STICKY_CALLERS", "ROOM_STICKY_IDLE_SECONDS", "ROOM_STICKY_RETURN_SECONDS", "ROOM_STICKY_FALLS"):
+    for name in ("AGENT_CALLERS", "SERVICE_CALLERS", "CLIENT_CALLERS", "ROOM_STICKY_IDLE_SECONDS", "ROOM_STICKY_RETURN_SECONDS", "ROOM_STICKY_FALLS"):
         monkeypatch.delenv(name, raising=False)
     spec = importlib.util.spec_from_file_location("t_room_sticky_%d" % next(conftest._counter), os.path.join(GATEWAY, "room_sticky.py"))
     module = importlib.util.module_from_spec(spec)
@@ -71,7 +71,7 @@ def test_who_is_pinned_and_who_is_passed_through(rs, monkeypatch):
     router = Router()
     assert ask(rs, router, T0) is not None, "a room's key, a lane whose fallbacks are its own links"
     assert ask(rs, router, T0, alias=None) is None, "the master key has no alias"
-    assert ask(rs, router, T0, alias="open-webui-chat") is None, "the default lists room keys only"
+    assert ask(rs, router, T0, alias="open-webui-chat") is None, "the default agent class is the room keys only"
     assert ask(rs, router, T0, stream=True) is None, "a stream is neither pinned nor read"
     assert ask(rs, router, T0, fallbacks=[{"lane": ["lane-fb2"]}]) is None, "a request naming its own fallbacks is its caller's"
     assert ask(rs, router, T0, specific_deployment=True) is None
@@ -79,10 +79,10 @@ def test_who_is_pinned_and_who_is_passed_through(rs, monkeypatch):
     assert ask(rs, router, T0, model="alone") is None, "a group with no fallbacks has nothing to choose between"
     router.fallbacks = [{"lane": ["lane-fb1", "other-lane"]}]
     assert ask(rs, router, T0) is None, "a chain that reaches another lane is not this lane's own links"
-    monkeypatch.setenv("ROOM_STICKY_CALLERS", "*")
-    assert ask(rs, Router(), T0, alias="open-webui-chat") is not None, "a host that lists every key pins every key with an alias"
-    monkeypatch.setenv("ROOM_STICKY_CALLERS", "")
-    assert ask(rs, Router(), T0) is None, "an empty setting switches it off"
+    monkeypatch.setenv("AGENT_CALLERS", "*")
+    assert ask(rs, Router(), T0, alias="open-webui-chat") is not None, "a host whose agent class is every key pins every key with an alias"
+    monkeypatch.setenv("AGENT_CALLERS", "")
+    assert ask(rs, Router(), T0) is None, "an empty agent class pins nothing: no other class is sticky until a client key exists"
 
 
 def test_the_head_answering_pins_the_head_and_the_lane_is_asked_as_before(rs, capsys):

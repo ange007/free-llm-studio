@@ -26,6 +26,7 @@ import conftest                                                       # noqa: E4
 
 lane_wait = importlib.import_module("lane_wait")
 room_sticky = importlib.import_module("room_sticky")
+caller_classes = importlib.import_module("caller_classes")
 from litellm import Router                                            # noqa: E402
 
 ROOM = "room-0123abcd-task"
@@ -99,9 +100,9 @@ def stub():
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
-    """Pins live on a clock the test moves. The default callers (room keys), the default numbers; no walk waits unless a test says so."""
-    monkeypatch.delenv("ROOM_STICKY_CALLERS", raising=False)
-    monkeypatch.setenv("LANE_WAIT_CALLERS", "")
+    """Pins live on a clock the test moves. The default callers (room keys are the agent class), the default numbers; no walk waits unless a test says so."""
+    monkeypatch.delenv("AGENT_CALLERS", raising=False)
+    monkeypatch.setitem(caller_classes.TABLE["agent"], "wait", 0)               # the agent class never waits here (the shipped table says `chain`)
     state = {"t": 1_000_000.0}
     monkeypatch.setattr(room_sticky, "_now", lambda: state["t"])
     room_sticky._PINS.clear()
@@ -256,12 +257,12 @@ def test_an_unlisted_caller_the_master_key_and_a_request_with_its_own_fallbacks_
     stub.mode["lane"] = "429"
     assert [run(router, alias="open-webui-chat") for _ in range(3)] == ["lane-fb1"] * 3
     assert room_sticky._PINS == {}, "the default lists room keys only"
-    monkeypatch.setenv("ROOM_STICKY_CALLERS", "*")
+    monkeypatch.setenv("AGENT_CALLERS", "*")
     assert run(router, alias=None) == "lane-fb1"
     assert room_sticky._PINS == {}, "no alias, no pin"
     assert run(router, fallbacks=[{"lane": ["lane-fb2"]}]) == "lane-fb2"
     assert room_sticky._PINS == {}, "a request that names its own fallbacks is its caller's"
-    monkeypatch.setenv("ROOM_STICKY_CALLERS", "")
+    monkeypatch.setenv("AGENT_CALLERS", "")
     assert run(router) == "lane-fb1"
     assert room_sticky._PINS == {}, "an empty setting switches it off"
 
@@ -286,7 +287,7 @@ def test_a_pin_on_a_deployment_the_planner_replaced_is_dropped(stub):
 def test_with_lane_wait_active_a_lane_out_of_capacity_is_waited_for_and_the_failed_walk_released_the_pin(stub, monkeypatch):
     """lane_wait outside, the pin inside: every link refuses for a second, the request that started at the pinned link fails, its pin is released,
     lane_wait waits and walks again through the lane, and the room is answered."""
-    monkeypatch.setenv("LANE_WAIT_CALLERS", "*")
+    monkeypatch.setitem(caller_classes.TABLE["agent"], "wait", "chain")
     monkeypatch.setattr(lane_wait, "STAGGER", 0.05)
     monkeypatch.setattr(lane_wait, "JITTER", 0.0)
     monkeypatch.setattr(lane_wait, "BACKOFF", (0.3, 0.3, 0.3, 0.3, 0.3))

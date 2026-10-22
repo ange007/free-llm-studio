@@ -36,7 +36,7 @@ def _load(path, name):
 
 
 def rig_callers(monkeypatch):
-    """This rig's caller settings (LANE_WAIT_CALLERS, LEAD_CALLERS, LAST_CHANCE_CALLERS), read from the hooks.env that ships to
+    """This rig's caller settings (AGENT_CALLERS, SERVICE_CALLERS, CLIENT_CALLERS, LEAD_CALLERS, LAST_CHANCE_CALLERS), read from the hooks.env that ships to
     /etc/litellm/hooks.env, into the environment: the gates decide by what a host sets, and this rig's answers are these."""
     sys.path.insert(0, conftest.GATEWAY_LIB)
     try:
@@ -45,7 +45,7 @@ def rig_callers(monkeypatch):
             rig = env.parse(handle.read())
     finally:
         sys.path.remove(conftest.GATEWAY_LIB)
-    for name in ("LANE_WAIT_CALLERS", "LEAD_CALLERS", "LAST_CHANCE_CALLERS"):
+    for name in ("AGENT_CALLERS", "SERVICE_CALLERS", "CLIENT_CALLERS", "LEAD_CALLERS", "LAST_CHANCE_CALLERS"):
         monkeypatch.setenv(name, rig[name])
 
 

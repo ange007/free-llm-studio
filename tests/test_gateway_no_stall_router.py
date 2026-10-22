@@ -35,6 +35,7 @@ sys.path.insert(0, GATEWAY)
 
 chain_deadline = importlib.import_module("chain_deadline")
 lane_wait = importlib.import_module("lane_wait")
+caller_classes = importlib.import_module("caller_classes")
 live_timeout = importlib.import_module("live_timeout")
 from litellm import Router  # noqa: E402
 
@@ -216,9 +217,11 @@ def test_the_bound_never_follows_the_lead_budget(stub):
 
 
 def test_a_stream_a_non_room_caller_and_the_master_key_never_wait(stub, fast_clock, monkeypatch):
-    """P2 acceptance 4: they get the instant answer they got before - on a host whose LANE_WAIT_CALLERS names only room and
-    bridge keys (this rig's hooks.env; the core default lets every key wait)."""
-    monkeypatch.setenv("LANE_WAIT_CALLERS", "room-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-*,oh-telegram-*")
+    """P2 acceptance 4: they get the instant answer they got before - on a host whose policy says `callers: {other: {wait: 0}}` (this rig; the shipped
+    table lets `other` wait the chain): room keys are agents and the bridge key a service, both wait; every other key and the master key do not."""
+    monkeypatch.setenv("AGENT_CALLERS", "room-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-*")
+    monkeypatch.setenv("SERVICE_CALLERS", "oh-telegram-*")
+    monkeypatch.setitem(caller_classes.TABLE["other"], "wait", 0)       # what the policy block `callers: {other: {wait: 0}}` lays over the table
     router, names = router_for(stub, links=1, cooldown=30)
     for name in names:
         stub.mode[name] = "429"

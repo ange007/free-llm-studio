@@ -80,19 +80,14 @@ def _state(deadline=240.0, start=T0):
 
 # --- who waits and the bound ------------------------------------------------------------------------------
 
-def _rig_wait_callers():
-    """The value this rig's own hooks.env gives LANE_WAIT_CALLERS (the file that ships to /etc/litellm/hooks.env)."""
-    sys.path.insert(0, conftest.GATEWAY_LIB)
-    try:
-        import env
-        with open(os.path.join(conftest.RIG_GATEWAY_DIR, "hooks.env"), encoding="utf-8") as handle:
-            return env.parse(handle.read())["LANE_WAIT_CALLERS"]
-    finally:
-        sys.path.remove(conftest.GATEWAY_LIB)
+def _rig_hooks_env():
+    """The text of this rig's own hooks.env (the file that ships to /etc/litellm/hooks.env)."""
+    with open(os.path.join(conftest.RIG_GATEWAY_DIR, "hooks.env"), encoding="utf-8") as handle:
+        return handle.read()
 
 
-# The rule the module had before the callers became a setting, kept here to prove the rig's configured value decides the same.
-def _the_rule_before_it_was_a_setting(alias):
+# The rule the module had before the callers were classes, kept here to prove the rig's configuration decides the same for every key but the client keys.
+def _the_rule_before_it_was_a_class(alias):
     import re
     name = str(alias or "")
     return bool(re.match(r"^room-[0-9a-f]{8}-", name)) or name.startswith(("oh-telegram-",))
@@ -102,38 +97,75 @@ ALIASES = ("room-0123abcd-task-1", "room-0123abcd-", "room-0123ABCD-task", "room
            "room-0123abcd", "xroom-0123abcd-t", "oh-telegram-1785886085", "oh-telegram-", "oh-telegram", "Oh-Telegram-1",
            "open-webui", "rig-lead", "", None, "room-xyz", "(no alias)", "last-chance-ladder", "rung-last-chance",
            "room-0123abcg-task", " oh-telegram-1", "ROOM-0123abcd-t")
+CLIENT_KEYS = ("rig-ide", "workstation", "pc")
 
 
-def test_the_rigs_configured_callers_decide_as_the_rule_it_replaced_did(monkeypatch):
-    m = _lane_wait(monkeypatch)
-    monkeypatch.setenv("LANE_WAIT_CALLERS", _rig_wait_callers())
-    for alias in ALIASES:
-        assert m.waits_allowed(alias) == _the_rule_before_it_was_a_setting(alias), repr(alias)
-    assert m.waits_allowed("room-0123abcd-task-1") and m.waits_allowed("oh-telegram-1785886085")
-    assert not m.waits_allowed("open-webui") and not m.waits_allowed("") and not m.waits_allowed("room-xyz")
+def _chat(alias):
+    """What the proxy hands a chat completion: its own dict `metadata`, with the key's alias."""
+    return {"metadata": {"user_api_key_alias": alias} if alias else {}}
 
 
-def test_the_rig_value_is_read_from_hooks_env_when_the_environment_has_none(monkeypatch, tmp_path, live_lib):
-    m = _lane_wait(monkeypatch)
-    monkeypatch.delenv("LANE_WAIT_CALLERS", raising=False)
+def _the_rig_host(monkeypatch, tmp_path, live_lib, policy="callers:\n  other:\n    wait: 0\n  client:\n    wait: 0\n"):
+    """A host set up as this rig's repo files say: its hooks.env in /etc, its policy `callers:` block (the one the operator lays on 104)."""
+    for name in ("AGENT_CALLERS", "SERVICE_CALLERS", "CLIENT_CALLERS", "LANE_WAIT_CALLERS", "ROOM_STICKY_CALLERS"):
+        monkeypatch.delenv(name, raising=False)
     etc = tmp_path / "etc"
     etc.mkdir()
-    (etc / "hooks.env").write_text('LANE_WAIT_CALLERS="%s"\n' % _rig_wait_callers())
+    (etc / "hooks.env").write_text(_rig_hooks_env())
+    (etc / "providers.yaml").write_text("enabled: []\n" + policy)
     monkeypatch.setenv("FREE_LLM_ETC", str(etc))
+    import pool_limits
+    monkeypatch.setattr(pool_limits, "POLICY_FILE", str(etc / "providers.yaml"))
+    for kept in ("policy", "learned"):                                   # what the reader cached before is put back at the end: no later test reads this policy
+        monkeypatch.setitem(pool_limits._CACHE, kept, pool_limits._CACHE[kept])
+    pool_limits.reset()
+    import caller_classes
+    monkeypatch.setitem(caller_classes._LAST, "block", {})
+    return _lane_wait(monkeypatch)
+
+
+def test_the_rigs_hooks_env_and_policy_make_the_same_callers_wait_as_before_and_the_client_keys_are_pinned_and_never_wait(monkeypatch, tmp_path, live_lib):
+    m = _the_rig_host(monkeypatch, tmp_path, live_lib)
     for alias in ALIASES:
-        assert m.waits_allowed(alias) == _the_rule_before_it_was_a_setting(alias), repr(alias)
+        waits = m.caller_classes.waits(m.callers.class_policy(_chat(alias))) is not None
+        assert waits == _the_rule_before_it_was_a_class(alias), repr(alias)
+    rooms, bridge = m.callers.class_policy(_chat("room-0123abcd-task-1")), m.callers.class_policy(_chat("oh-telegram-1785886085"))
+    assert (rooms["class"], rooms["wait"], rooms["sticky"]) == ("agent", "chain", True)
+    assert (bridge["class"], bridge["wait"], bridge["sticky"]) == ("service", "chain", False), "the bridge waits and is not pinned, as before"
+    for alias in ("open-webui", "rig-lead", "rung-last-chance", "", None, "room-xyz"):
+        assert m.callers.class_policy(_chat(alias))["class"] == "other", alias
+    for alias in CLIENT_KEYS + ("client-laptop",):
+        client = m.callers.class_policy(_chat(alias))
+        assert (client["class"], client["wait"], client["sticky"]) == ("client", 0, True), alias        # the policy line `client: {wait: 0}`: none of them ever waited
+        assert m.caller_classes.waits(client) is None, alias
 
 
-def test_the_default_lets_every_authenticated_key_wait_and_the_setting_narrows_it(monkeypatch):
+def test_without_the_policy_block_the_keys_no_class_claims_would_wait_and_a_client_would_for_20_seconds(monkeypatch, tmp_path, live_lib):
+    """Why the policy lines ship with the hooks.env: the narrowed LANE_WAIT_CALLERS is gone, `other` waits the chain and a client 20 s unless the policy says 0."""
+    m = _the_rig_host(monkeypatch, tmp_path, live_lib, policy="")
+    for alias in ("open-webui", "rig-lead", "", None):
+        assert m.caller_classes.waits(m.callers.class_policy(_chat(alias))) == "chain", alias
+    assert m.caller_classes.waits(m.callers.class_policy(_chat("rig-ide"))) == 20.0
+
+
+def test_the_rigs_hooks_env_is_already_migrated_and_the_install_translation_finds_nothing_to_do(monkeypatch, tmp_path, live_lib):
+    m = _the_rig_host(monkeypatch, tmp_path, live_lib)
+    hooks, policy = tmp_path / "etc" / "hooks.env", tmp_path / "etc" / "providers.yaml"
+    before = (hooks.read_text(), policy.read_text())
+    assert m.caller_classes.migrate(str(hooks), str(policy)) == []
+    assert (hooks.read_text(), policy.read_text()) == before
+    text = before[0]
+    assert "\nLANE_WAIT_CALLERS=" not in "\n" + text and "\nROOM_STICKY_CALLERS=" not in "\n" + text, "the two old settings are comments, not settings"
+
+
+def test_the_translation_of_the_rigs_old_two_settings_is_the_policy_block_the_operator_lays_on_104(monkeypatch):
+    """What `caller_classes --migrate` would have made of the rig's old hooks.env: the same three settings (the PC keys are the rig's addition) and
+    the same `callers:` block, so laying the migrated file and the block by hand is the install's translation done ahead."""
     m = _lane_wait(monkeypatch)
-    monkeypatch.delenv("LANE_WAIT_CALLERS", raising=False)
-    for alias in ("open-webui", "my-script", "room-0123abcd-task-1", "", None):
-        assert m.waits_allowed(alias), alias
-    monkeypatch.setenv("LANE_WAIT_CALLERS", "my-*, batch")
-    assert m.waits_allowed("my-script") and m.waits_allowed("batch")
-    assert not m.waits_allowed("batch-2") and not m.waits_allowed("open-webui") and not m.waits_allowed("")
-    monkeypatch.setenv("LANE_WAIT_CALLERS", "")
-    assert not m.waits_allowed("my-script"), "an empty setting switches waiting off"
+    hex8 = "[0-9a-f]" * 8
+    settings, block = m.caller_classes.translate({"LANE_WAIT_CALLERS": "room-%s-*,oh-telegram-*" % hex8, "ROOM_STICKY_CALLERS": "room-%s-*,rig-ide" % hex8})
+    assert settings == {"AGENT_CALLERS": "room-%s-*" % hex8, "SERVICE_CALLERS": "oh-telegram-*", "CLIENT_CALLERS": "rig-ide,client-*"}
+    assert block == {"other": {"wait": 0}, "client": {"wait": 0}}
 
 
 def test_the_bound_is_the_smaller_of_the_deadline_and_start_plus_240_minus_the_minimum_link(monkeypatch):
