@@ -6,7 +6,8 @@ made 13 model calls, the quarter that did not finish early made 39-112, and the 
 (`find`, `ls`, a wrong directory), reading the diff in pieces, `cat`-ing the touched files, and looking for how to run the check. All of that is
 known to the rig before the reviewer starts, so the rig reads it once and the reviewer reads one file.
 
-The packet is one markdown text: the task (DONE, the files its author may change), the check and its result ON THIS HEAD, the earlier findings,
+The packet is one markdown text: the task (DONE, the files its author may change), the check and its result ON THIS HEAD, the project's own validate and lint
+result on this head (`checks_section`: what the gate already measured with the checkers the project declares, none invented), the earlier findings,
 the three-dot diff (regenerated files left out, as the brief's own diff line leaves them), and for each changed file its post-change text with line
 numbers when it is at most `FILE_FULL_LINES` long - else the hunks with `HUNK_CONTEXT_LINES` lines of context and an outline. It stays under
 `PACKET_MAX_CHARS`: the agent's tool output is cut at 30000 characters (`max_message_chars`), and a packet read in one call must not be cut. A
@@ -40,6 +41,8 @@ DIFF_MIN_CHARS = 3000               # the diff is never cut below this to make r
 LINE_MAX_CHARS = 240                # a longer line (a bundle, a data row) is cut in the numbered text
 OUTLINE_MAX = 60                    # entries of a file's outline
 CHECK_TAIL_CHARS = 1200             # the tail of a red check's output
+LINT_SHOWN = 25                     # lint notes of the changed files shown (the gate keeps 60)
+CHECKS_MAX_CHARS = 3500             # the project's validate and lint section, cut here
 PACKET_NAME = "REVIEW-PACKET-%s-%s.md"      # task id (8), head (8)
 MARK = "@@RIGPKT@@"
 # A declaration line in any of the languages the rig's projects use: a function, class, type or test block, or a markdown heading. POSIX ERE, run by `grep -nE`.
@@ -101,6 +104,31 @@ def check_section(row, check, expect, head):
     if not measured:
         text += " It has NO result on this head (%s)." % (str(head or "")[:12] or "unknown head")
     return text, not measured
+
+
+def checks_section(row, head):
+    """The project's OWN validate (syntax / type check) and lint result on THIS head, from what the gate already measured (`gate.validate`: the checkers the
+    project's files declare - eslint, tsc, phpstan, phpcs, ruff; none is invented), or "" when the gate measured neither. A result recorded on another head is
+    said to be no result for this one, as the check's is (`check_section`): a reviewer is never shown a lint of code that has since changed. Lint notes name
+    their file and, when the checker gave one, their line, at most `LINT_SHOWN`."""
+    row = row or {}
+    if not row.get("validate_line") and not row.get("lint_line"):
+        return ""
+    lines = ["The checks the project itself declares, run by the rig on the changed files (a lint note is a warning, never a finding by itself):"]
+    if row.get("validate_line"):
+        on_head = bool(head) and str(row.get("validate_head") or "") == str(head)
+        lines.append("- validate: %s%s" % (" ".join(str(row["validate_line"]).split())[:300], "" if on_head else " (NOT measured on this head)"))
+        if on_head and row.get("validate_excerpt"):
+            lines.append(_fenced("\n".join(str(row["validate_excerpt"]).splitlines()[:20])))
+    if row.get("lint_line"):
+        on_head = bool(head) and str(row.get("lint_head") or "") == str(head)
+        lines.append("- lint: %s%s" % (" ".join(str(row["lint_line"]).split())[:300], "" if on_head else " (NOT measured on this head)"))
+        notes = [f for f in (row.get("lint_findings") or []) if isinstance(f, dict)] if on_head else []
+        for note in notes[:LINT_SHOWN]:
+            lines.append("  - %s%s: %s" % (note.get("path") or "?", (":%s" % note["line"]) if note.get("line") else "", " ".join(str(note.get("what") or "").split())[:200]))
+        if len(notes) > LINT_SHOWN:
+            lines.append("  - ... and %d more" % (len(notes) - LINT_SHOWN))
+    return "\n".join(lines)[:CHECKS_MAX_CHARS]
 
 
 def prior_section(prior):
@@ -186,6 +214,8 @@ def render_packet(facts, limit=PACKET_MAX_CHARS):
                facts.get("branch"), facts.get("base"), head[:12] or "unknown"),
            "", "## Task", facts.get("done") or "(no acceptance recorded)", "", "## Check",
            facts.get("check_text") or "(the task declares no check)"]
+    if facts.get("checks"):
+        top += ["", "## The project's own validate and lint on the changed files", facts["checks"]]
     if facts.get("files"):
         top += ["", "## Files the task allows its author to change", ", ".join(str(f) for f in facts["files"])]
     if facts.get("prior"):
@@ -316,7 +346,7 @@ def build_text(row, branch, base, head, done, check, expect, files, recheck=None
     prior = (recheck or {}).get("prior") if recheck else (row or {}).get("review_findings")
     regenerated = [p for part in parts for p in (part.get("generated") or [])]
     facts = {"branch": branch, "base": base, "head": head, "done": done, "check_text": check_text, "files": list(files or []),
-             "prior": prior_section(prior), "regenerated": regenerated, "parts": parts}
+             "prior": prior_section(prior), "regenerated": regenerated, "parts": parts, "checks": checks_section(row, head)}
     return mask_secrets(render_packet(facts, limit)), missing
 
 
@@ -376,6 +406,6 @@ def prepare(cid, row, projects, branch, base, head, home, done, check="", expect
         return None
 
 
-__all__ = ["CHECK_TAIL_CHARS", "DIFF_MAX_CHARS", "FILE_FULL_LINES", "HUNK_CONTEXT_LINES", "OUTLINE_PATTERN", "PACKET_INLINE_CHARS", "PACKET_MAX_CHARS",
+__all__ = ["CHECKS_MAX_CHARS", "LINT_SHOWN", "checks_section", "CHECK_TAIL_CHARS", "DIFF_MAX_CHARS", "FILE_FULL_LINES", "HUNK_CONTEXT_LINES", "OUTLINE_PATTERN", "PACKET_INLINE_CHARS", "PACKET_MAX_CHARS",
            "WITHHELD_PATH", "build_text", "check_section", "discard_file", "files_script", "fit_file", "read_parts", "mask_secrets", "modes_of",
            "number_lines", "outline", "packet_path", "parse_files", "prepare", "prior_section", "render_packet", "tail_lines", "write_file"]

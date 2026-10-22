@@ -65,7 +65,7 @@ REVIEW_BRIEF = "\n".join(_BRIEF_HEAD + [
 # fixed number of calls, and submits (rig-review-2026-10-22-an-efficient-agent-reviewer: reviews on the packet's absence took 13 calls at the
 # median and 39-112 in the long quarter).
 REVIEW_BRIEF_PACKET = "\n".join(_BRIEF_HEAD + [
-    "4. Read the review packet first: %(packet_where)s. It holds the task, the check and its result on this head, the diff, "
+    "4. Read the review packet first: %(packet_where)s. It holds the task, the check and its result on this head, the project's own validate and lint notes on the changed files when the rig ran them, the diff, "
     "every changed file with line numbers (a long one as its hunks with context and an outline) and the earlier findings. Do not run "
     "`git diff` again and do not read a file the packet already shows.",
     "5. After the packet you have at most %(budget)d more tool calls, each to settle one doubt you can name: a caller, a file or a line the packet "

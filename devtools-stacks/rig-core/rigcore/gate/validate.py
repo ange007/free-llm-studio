@@ -325,9 +325,10 @@ def lint_gate_run(cid, row=None):
     for ln in said.splitlines():
         if not ln.startswith("WARN"):
             continue
-        m = re.match(r"^WARN\s+([^:]+):?\d*:?\d*:\s*(.*)$", ln.strip())
+        m = re.match(r"^WARN\s+([^:]+):?(\d*):?\d*:\s*(.*)$", ln.strip())
         if m:
-            findings.append({"path": m.group(1).strip(), "what": m.group(2).strip()[:300]})
+            # the line is kept for the review packet (`review.packet.checks_section`): a lint note names the place it is about
+            findings.append(dict({"path": m.group(1).strip(), "what": m.group(3).strip()[:300]}, **({"line": int(m.group(2))} if m.group(2) else {})))
     configured = [ln[5:].strip() for ln in said.splitlines() if ln.startswith("NOTE") and "не налаштовано" in ln]
     if findings:
         by_file = len({f["path"] for f in findings})

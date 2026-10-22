@@ -273,3 +273,64 @@ def test_the_pending_list_is_capped_with_the_newest_kept():
     many = [{"kind": "other", "where": "app/a.py:%d" % n, "what": "item number %d needs another look here -> change it" % n} for n in range(1, 40)]
     got = improve.merge_pending_improvements([], many, 3)
     assert len(got) == improve.MAX_PENDING and got[-1]["where"] == "app/a.py:39" and all(p["round"] == 3 for p in got)
+
+
+# ------------------------------------------------------------------------------------------------- 5. the packet carries the project's own checks
+
+HEAD = "0123456789abcdef"
+
+
+def _measured(**over):
+    row = {"validate_line": "validate: 2 ok", "validate_head": HEAD, "lint_line": "lint: 2 warnings in 1 file(s)", "lint_head": HEAD,
+           "lint_findings": [{"path": "app/a.py", "line": 12, "what": "unused variable y  [ruff]"}, {"path": "app/a.py", "what": "... and 3 more"}]}
+    row.update(over)
+    return row
+
+
+def test_the_packet_carries_the_projects_validate_and_lint_on_this_head_with_the_notes_named_by_file_and_line():
+    import rigcore.review.packet as packet
+    text = packet.checks_section(_measured(), HEAD)
+    assert "validate: validate: 2 ok" in text and "lint: lint: 2 warnings in 1 file(s)" in text
+    assert "- app/a.py:12: unused variable y [ruff]" in text and "- app/a.py: ... and 3 more" in text
+    assert "NOT measured" not in text and "never a finding by itself" in text
+    fail = packet.checks_section(_measured(validate_line="validate: 0 ok, 1 FAIL (app/a.py)", validate_excerpt="FAIL app/a.py:3:1: Expected identifier  [tsc]"), HEAD)
+    assert "FAIL app/a.py:3:1: Expected identifier  [tsc]" in fail, "a failing validate carries its lines verbatim"
+
+
+def test_a_result_of_another_head_is_no_result_and_a_gate_that_measured_nothing_adds_no_section():
+    import rigcore.review.packet as packet
+    stale = packet.checks_section(_measured(validate_head="ffff", lint_head="eeee"), HEAD)
+    assert stale.count("(NOT measured on this head)") == 2 and "unused variable" not in stale, "a lint of code that has since changed is not shown"
+    assert packet.checks_section({}, HEAD) == "" and packet.checks_section({"test_line": "green"}, HEAD) == ""
+    assert "NOT measured" in packet.checks_section(_measured(), ""), "no head is known: nothing is measured on it"
+
+
+def test_only_the_first_lint_notes_are_shown_and_the_section_has_a_cap():
+    import rigcore.review.packet as packet
+    many = [{"path": "app/a.py", "line": n, "what": "note %d" % n} for n in range(1, 60)]
+    text = packet.checks_section(_measured(lint_findings=many), HEAD)
+    assert text.count("\n  - app/a.py:") == packet.LINT_SHOWN + 0 and "... and %d more" % (59 - packet.LINT_SHOWN) in text
+    assert len(packet.checks_section(_measured(validate_excerpt="x" * 9000), HEAD)) <= packet.CHECKS_MAX_CHARS
+
+
+def test_the_rendered_packet_has_the_section_after_the_check_and_before_the_files_and_none_when_there_is_none():
+    import rigcore.review.packet as packet
+    part = {"project": "demo", "diff": "+a = 1\n", "diff_cut": False, "files": []}
+    text, _missing = packet.build_text(dict(_measured(), check_state="green"), "task/x", "main", HEAD, "the cart totals", "`pytest -q`", "", ["app/a.py"], parts=[part])
+    order = ["## Check", "## The project's own validate and lint on the changed files", "## Files the task allows its author to change", "## Diff"]
+    at = [text.index(heading) for heading in order]
+    assert at == sorted(at)
+    plain, _missing = packet.build_text({"check_state": "green"}, "task/x", "main", HEAD, "the cart totals", "`pytest -q`", "", ["app/a.py"], parts=[part])
+    assert "validate and lint" not in plain
+    assert "validate and lint notes on the changed files when the rig ran them" in brief.REVIEW_BRIEF_PACKET
+
+
+def test_the_lint_gate_keeps_the_line_a_checker_named(bridge):
+    cid = "gate-lint-line"
+    bridge.module.save_goal(cid, {"branch": "task/demo-branch", "projects": ["demo-project"], "worktree": "abcd1234"})
+    bridge.module.branch_head = lambda c, project: "deadbeef"
+    bridge.module.changed_code_file_paths = lambda project, branch: ["src/a.js"]
+    out = "WARN src/a.js:12:3: no-unused-vars  [eslint]\nWARN src/a.js: ... and 3 more\nSUMMARY"
+    bridge.module.sk_call = lambda tool, args, timeout=1000: {"exit_code": 0, "output": out}
+    _line, found = bridge.module.lint_gate_run(cid)
+    assert found == [{"path": "src/a.js", "what": "no-unused-vars  [eslint]", "line": 12}, {"path": "src/a.js", "what": "... and 3 more"}]
