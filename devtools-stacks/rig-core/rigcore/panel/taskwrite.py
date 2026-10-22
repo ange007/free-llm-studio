@@ -246,7 +246,7 @@ CLOSING_OUTCOME = "done"
 # row for the same task, one endpoint over, offered it. The fail-safe is right and stays; what was wrong
 # is that the modal could never get past it. A field the shared renderer reads belongs in the shared
 # payload, or the payload is not shared.
-GATE_EMPTY = {"room_id": "", "branch": "", "merge_ok": False, "merge_why": "", "reviewed": False, "carried_ok": False,
+GATE_EMPTY = {"room_id": "", "branch": "", "merge_ok": False, "merge_why": "", "merge_code": "", "reviewed": False, "carried_ok": False,
               "check_state": "", "check_line": "",
               "status": ""}
 

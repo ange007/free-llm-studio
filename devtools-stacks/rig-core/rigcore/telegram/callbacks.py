@@ -365,7 +365,7 @@ def cb_mrg_nomrg(tap):
         allowed, why = _policy.merge_allowed(cid)
         if not allowed:
             toast("Не зливаю", True)
-            if "рев'ю" in why:
+            if _code.gate_code(allowed, why) == _code.NEEDS_REVIEW:
                 rcid = row.get("review_cid")
                 if not rcid:
                     rcid = _revstart.start_reviewer(cid, projects, branch, title)

@@ -1396,6 +1396,7 @@ def room_gate(seen, room_id):
             "branch": seen.get("branch") or "",
             "merge_ok": str(seen.get("mergeok") or "").strip().lower() in TRUE_TAGS,
             "merge_why": seen.get("mergewhy") or "",
+            "merge_code": seen.get("mergecode") or "",      # what the sentence is about (`rigcore.common.mergecode`): the page decides from this
             "reviewed": str(seen.get("reviewok") or "").strip().lower() in TRUE_TAGS,
             # a stage-0 room approved to be carried to the last stage: never merge_ok (`merge.policy.merge_verdict`)
             "carried_ok": str(seen.get("carriedok") or "").strip().lower() in TRUE_TAGS,

@@ -8,7 +8,7 @@
 "devtools-stacks/rig-core/rigcore/cards.py": 42,
 "devtools-stacks/rig-core/rigcore/common/config.py": 1,
 "devtools-stacks/rig-core/rigcore/common/text.py": 1,
-"devtools-stacks/rig-core/rigcore/decide.py": 108,
+"devtools-stacks/rig-core/rigcore/decide.py": 107,
 "devtools-stacks/rig-core/rigcore/dispatch.py": 2,
 "devtools-stacks/rig-core/rigcore/dispatcher/scouting.py": 1,
 "devtools-stacks/rig-core/rigcore/findings.py": 6,
@@ -46,7 +46,7 @@
 "devtools-stacks/rig-core/rigcore/supervise/stall.py": 62,
 "devtools-stacks/rig-core/rigcore/telegram/access.py": 1,
 "devtools-stacks/rig-core/rigcore/telegram/ask.py": 57,
-"devtools-stacks/rig-core/rigcore/telegram/callbacks.py": 123,
+"devtools-stacks/rig-core/rigcore/telegram/callbacks.py": 122,
 "devtools-stacks/rig-core/rigcore/telegram/commands.py": 78,
 "devtools-stacks/rig-core/rigcore/telegram/commands_room.py": 96,
 "devtools-stacks/rig-core/rigcore/telegram/commands_settings.py": 68,
@@ -57,5 +57,5 @@
 "devtools-stacks/rig-core/rigcore/telegram/topics.py": 49,
 "devtools-stacks/rig-core/rigcore/telegram/transport.py": 5
 },
-"total": 1732
+"total": 1730
 }

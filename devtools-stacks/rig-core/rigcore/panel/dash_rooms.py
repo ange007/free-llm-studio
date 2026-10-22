@@ -154,6 +154,7 @@ def dash_rooms():
                 "room_id": gate["room_id"],
                 "merge_ok": gate["merge_ok"],
                 "merge_why": gate["merge_why"],
+                "merge_code": gate.get("merge_code") or "",
                 "reviewed": gate["reviewed"],
                 "status": conv.get("execution_status") or "?",
                 "task": (conv.get("tags") or {}).get("task") or (conv.get("title") or "")[:60],

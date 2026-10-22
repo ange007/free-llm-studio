@@ -269,7 +269,7 @@ function summaryText(counts, order){
 // `changes` verdict sits on a room that has *stopped* moving does it become the owner's again, and
 // `auto_fix_rounds` says whether that is because the loop never got to it (still bounded rounds left)
 // or because it tried twice and gave up (`exhausted`). Only once none of that applies does a shut
-// gate's own `merge_why` sentence decide red-run/no-run, and a room the loop cannot see (no verdict at
+// gate's own `merge_code` decide red-run/no-run, and a room the loop cannot see (no verdict at
 // all yet, or one that answered nothing) reads as ordinary waiting rather than a demand.
 function taskStatus(item){
   const room = item.room || {};
@@ -322,9 +322,11 @@ function taskStatus(item){
     !!room.merge_why || item.merge_ok !== undefined || !!item.execution_status;
   // unstarted-task-reads-queued: a task with no room yet is waiting in the queue, not "without a run".
   if(!started) return {key: "queued", needsOwner: false, rounds: 0};
-  const why = String(item.reason || item.merge_why || room.merge_why || "");
-  if(why.indexOf("червоний") >= 0) return {key: "red", needsOwner: true, rounds: rounds};
-  if(why.indexOf("прогон") >= 0) return {key: "noRun", needsOwner: true, rounds: rounds};
+  // The gate's own code (`rigcore.common.mergecode`, published beside `merge_why`), never a word of its sentence: the sentence is in
+  // the language in effect and was worded two ways for one fact ("червоний" / "червона"), so a red check read as waiting for a review.
+  const gateCode = String(item.merge_code || room.merge_code || "");
+  if(gateCode === "red") return {key: "red", needsOwner: true, rounds: rounds};
+  if(gateCode === "no_run") return {key: "noRun", needsOwner: true, rounds: rounds};
   // Stopped, with no verdict of any kind on record yet: a reviewer is either already reading it or has
   // not started - either way this is ordinary waiting, not a demand ("чекає рев'ю").
   return {key: "reviewPending", needsOwner: false, rounds: rounds};

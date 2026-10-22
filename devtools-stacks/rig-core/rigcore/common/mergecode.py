@@ -32,6 +32,38 @@ CODES = (MERGED, ALREADY, MISSING, NO_GREEN, NO_TASK, NO_STATE, DIRTY, OVERLAP, 
 LANDED = (MERGED, ALREADY)           # the work is in the base: nothing is left for the owner to do about the branch
 
 
+# What the merge GATE (`merge.policy.merge_gate`) says when it refuses - the other half of the same rule: a decision reads the code, the
+# sentence (`merge_why`, in the language in effect) is only shown. `NEEDS_REVIEW`: a review of this head is what is missing (never read,
+# asked for changes, said nothing, an approval bound to an older head, an heir's approval). `WEAK_APPROVAL`: an `ok` from a reader the review
+# lane would not lead with; the rig asks the second review itself, so the button starts none. `RED`: the run or the task's check came out
+# red. `NO_RUN`: no valid measured run of this head. `BLOCKED`: the room's own outcome stops it. `OTHER`: any other refusal (hygiene, validate,
+# overlap, core pin, a stage waiting for the last stage ...); the sentence says which. `OK`: the gate is open.
+GATE_OK = "ok"
+NEEDS_REVIEW = "needs_review"
+WEAK_APPROVAL = "weak_approval"
+RED = "red"
+NO_RUN = "no_run"
+BLOCKED = "blocked"
+OTHER = "other"
+GATE_CODES = (GATE_OK, NEEDS_REVIEW, WEAK_APPROVAL, RED, NO_RUN, BLOCKED, OTHER)
+
+
+class GateWhy(str):
+    """A gate refusal sentence that carries its code (`.code`): it is the sentence everywhere a sentence is read, and the one
+    place that produces it (`merge_gate`) says why in a code at the same time. A sentence that lost its code (a stub, a copy, a record
+    from before) reads as `OTHER`: nothing is decided from its words."""
+
+    def __new__(cls, text="", code=OTHER):
+        self = super().__new__(cls, text)
+        self.code = code
+        return self
+
+
+def gate_code(allowed, why):
+    """The code of a `merge_allowed` answer `(allowed, why)`: `GATE_OK` when open, else the code its sentence carries (`OTHER` when none)."""
+    return GATE_OK if allowed else (getattr(why, "code", "") or OTHER)
+
+
 def landed(code):
     """True when the result `code` says the work is in the base (it just landed, or it had landed before)."""
     return code in LANDED
@@ -44,5 +76,6 @@ def result_words(code):
     return _i18n.t("merge.result.%s" % code) if code in CODES else code
 
 
-__all__ = ["CODES", "LANDED", "MERGED", "ALREADY", "MISSING", "NO_GREEN", "NO_TASK", "NO_STATE", "DIRTY", "OVERLAP", "CONFLICT",
+__all__ = ["GATE_OK", "NEEDS_REVIEW", "WEAK_APPROVAL", "RED", "NO_RUN", "BLOCKED", "OTHER", "GATE_CODES", "GateWhy", "gate_code",
+           "CODES", "LANDED","MERGED", "ALREADY", "MISSING", "NO_GREEN", "NO_TASK", "NO_STATE", "DIRTY", "OVERLAP", "CONFLICT",
            "NOT_MERGED", "PATCH_FAILED", "landed", "result_words"]

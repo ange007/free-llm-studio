@@ -96,11 +96,17 @@ test("taskStatus: running/idle with no other signal reads as working, not needin
   assert.equal(taskStatus({ execution_status: "idle" }).key, "working");
 });
 
-test("taskStatus: a shut gate's own text decides red/noRun once nothing else applies", () => {
+test("taskStatus: a shut gate's own code decides red/noRun once nothing else applies, never the words of its sentence", () => {
   const stopped = { execution_status: "finished", merge_ok: false };
-  assert.equal(taskStatus({ ...stopped, reason: "останній прогін червоний: 3 failed" }).key, "red");
-  assert.equal(taskStatus({ ...stopped, reason: "зеленого прогону не зафіксовано" }).key, "noRun");
-  // Stopped, no verdict of any kind and no red/noRun text on record: ordinary waiting.
+  assert.equal(taskStatus({ ...stopped, merge_code: "red", reason: "останній прогін червоний: 3 failed" }).key, "red");
+  assert.equal(taskStatus({ ...stopped, merge_code: "no_run", reason: "зеленого прогону не зафіксовано" }).key, "noRun");
+  // the code is read off the room object too (`item.room`)
+  assert.equal(taskStatus({ ...stopped, room: { merge_code: "red" } }).key, "red");
+  // the same sentence in English, or worded the other way ("червона"): no code, no bucket - the words decide nothing
+  assert.equal(taskStatus({ ...stopped, reason: "the task check is red: 2 failed" }).key, "reviewPending");
+  assert.equal(taskStatus({ ...stopped, reason: "перевірка задачі червона: 2 failed" }).key, "reviewPending");
+  // A code that is not red or no_run (needs_review, other ...) is ordinary waiting, as no code at all is.
+  assert.equal(taskStatus({ ...stopped, merge_code: "needs_review", reason: "" }).key, "reviewPending");
   assert.equal(taskStatus({ ...stopped, reason: "" }).key, "reviewPending");
 });
 
@@ -163,7 +169,7 @@ test("no dead ends: NEEDS_OWNER_ACTIONS covers every status this file marks need
     exhausted: { execution_status: "finished", review_verdict: "changes", auto_fix_rounds: 2 },
     changesNoLoop: { execution_status: "finished", review_verdict: "changes", auto_fix_rounds: 0 },
     red: { verdict: "failed" },
-    noRun: { execution_status: "finished", merge_ok: false, reason: "зеленого прогону не зафіксовано" },
+    noRun: { execution_status: "finished", merge_ok: false, merge_code: "no_run", reason: "зеленого прогону не зафіксовано" },
     noVerdict: { execution_status: "finished", review_verdict: "no_verdict" },
     waitConfirm: { execution_status: "waiting_for_confirmation" },
     maxIter: { fail_code: "MaxIterationsReached" },
@@ -183,7 +189,7 @@ test("no dead ends: a failed preview build always adds a buildfix action, even w
   // The measured dead end this rule fixed: pie-js-15 (902c23b8)'s card said "did not build ... send
   // the defects to the task" and ended "so there is no button" - its verdict was not `changes`, so
   // the ordinary `fix` action was never offered for a broken *build*.
-  const item = { execution_status: "finished", merge_ok: false, reason: "зеленого прогону не зафіксовано" };
+  const item = { execution_status: "finished", merge_ok: false, merge_code: "no_run", reason: "зеленого прогону не зафіксовано" };
   const withoutPreview = cardActionsFor(item);
   const withFailedPreview = cardActionsFor(item, "failed");
   assert.ok(withFailedPreview.actions.includes("buildfix"));

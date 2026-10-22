@@ -287,6 +287,7 @@ def tasks():
         # rig-panel-2026-09-27: the same two facts `pick_recommended_attempt()` ranks attempts by,
         # read once here rather than a second time inside that pass.
         card["merge_ok"] = bool(dash_row.get("merge_ok"))
+        card["merge_code"] = dash_row.get("merge_code") or ""         # what the gate's sentence is about: `taskStatus()` reads this, not the words
         card["reviewed"] = bool(dash_row.get("reviewed"))
         overlay_fix_loop_fields(card, dash_row)
         card["merge_after"] = _taskrelations.unmerged_prereq(project, card.get("parent_task") or card.get("depends_on") or "")

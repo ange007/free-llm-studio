@@ -463,9 +463,16 @@ def review_approval_stale(cid, row=None):
     return ""
 
 
+def _shut_with(code, why):
+    """`(False, why)` where `why` carries `code` (`common.mergecode.GateWhy`): the one place a refusal gets its code, so no reader has to
+    find a word in a sentence in the language in effect."""
+    return False, _code.GateWhy(why, code)
+
+
 def merge_gate(cid):
     """What the gate would say if every room were mergeable alone: the old `merge_allowed`, kept whole. A stage-0 room that passes it is
-    approved to be CARRIED to the last stage (`merge_verdict`), not merged. Returns (may, reason).
+    approved to be CARRIED to the last stage (`merge_verdict`), not merged. Returns (may, reason); a refusal's reason is a
+    `common.mergecode.GateWhy`: the sentence, with the code (`.code`) of what refused.
 
     The gate stands here rather than in the question to a person, because four different paths do the merging: the
     button, the command, the watchdog and my own scripts. A condition placed before the question is bypassed by
@@ -475,7 +482,7 @@ def merge_gate(cid):
     head = _git.row_head(cid, row) if str(row.get("outcome") or "").strip().lower() == "done" else ""
     blocked = room_outcome_blocks(row, head)
     if blocked:
-        return False, blocked
+        return _shut_with(_code.BLOCKED, blocked)
     if not row.get("review_ok"):
         rounds = int(row.get("review_rounds") or 0)
         if rounds:
@@ -484,43 +491,45 @@ def merge_gate(cid):
             # exactly the distinction that sent a person a phantom "review asked for changes" for a
             # review that never happened.
             if row.get("review_verdict") == _findings.VERDICT_NONE:
-                return False, ("рев'ю завершилось без вердикту (кіл: %d) - "
+                return _shut_with(_code.NEEDS_REVIEW, "рев'ю завершилось без вердикту (кіл: %d) - "
                                "це не заперечення, просто порожня відповідь" % rounds)
-            return False, "рев'ю просило правки (кіл: %d) і схвалення не давало" % rounds
-        return False, "рев'ю не проходило - без нього злиття немає"
+            return _shut_with(_code.NEEDS_REVIEW, "рев'ю просило правки (кіл: %d) і схвалення не давало" % rounds)
+        return _shut_with(_code.NEEDS_REVIEW, "рев'ю не проходило - без нього злиття немає")
     stale = review_approval_stale(cid, row)
     if stale:
-        return False, stale
+        return _shut_with(_code.NEEDS_REVIEW, stale)
     # rig-review-2026-10-19: an heir's approval counts only when a review of its own approved this head, and never over a head or tree that a
     # room of its lineage had rejected (`merge.heirok`). Read here, so the button, the command and the watchdog all meet it.
     heir_why = _heirok.approval_refusal(cid, row)
     if heir_why:
-        return False, heir_why
+        return _shut_with(_code.NEEDS_REVIEW, heir_why)
     # rig-review-2026-10-20: an approval from a reviewer rated under the review lane's floor, or not rated, is not merged on alone - a second
     # review on a strong model or the owner's word (`common.reviewstrength`; the owner's overrule is read there, as for the heir).
     weak_why = _strength.weak_refusal(row)
     if weak_why:
-        return False, weak_why
+        return _shut_with(_code.WEAK_APPROVAL, weak_why)
     # A pinned copy (core/ + core.pin) changes only through its own tool: a branch that edits core/ without core.pin never merges.
     pin_ok, pin_why = core_pin_gate(_records.row_projects(row), row.get("branch"))
     if not pin_ok:
-        return False, pin_why
+        return _shut_with(_code.OTHER, pin_why)
     # rig-bridge-2026-09-29-changed-files-are-not-checked-before-review: a `validate_code` FAIL on the
     # branch's own changed files blocks a merge exactly the way a red test run does - checked here, for
     # every branch, not only the no-test libraries `component_gate_fallback()` already covered. See
     # `validate_gate`'s own docstring for the two measured cases a green *test* run said nothing about.
     val_ok, val_why = _validate.validate_gate(cid, row)
     if not val_ok:
-        return False, val_why
+        return _shut_with(_code.OTHER, val_why)
     no_src, no_src_why = branch_without_source_change(cid, _records.row_projects(row), row.get("branch"))
     if no_src is True:
-        return False, no_src_why
+        return _shut_with(_code.OTHER, no_src_why)
     # rig-bridge-2026-10-03-a-stage-is-done-when-its-check-passes: a task that declares `check:` merges only on a
     # green run of it on the current head - whatever the suite, the reviewer or a docs-only diff says. No `check:`:
     # this returns (True, "") without reading anything else.
     chk_ok, chk_why = _check.check_gate(cid, row)
     if not chk_ok:
-        return False, chk_why
+        # red only when the check was measured and failed (`check_gate`'s own order); not measured, not run yet, run on another head: no run
+        red = row.get("check_state") != "unmeasured" and row.get("check_green") is False
+        return _shut_with(_code.RED if red else _code.NO_RUN, chk_why)
     row = _records.recall_goal(cid) or row                # `check_gate` read the task file and kept `check_cmd`/`check_expect` on the record
     # a scout found the task had no runnable check, so its stage 0 ("make the check") adds a test that is red ON
     # PURPOSE until the later stages land. `check_gate` already measured that the command ran and reported tests
@@ -529,20 +538,20 @@ def merge_gate(cid):
     if row.get("check_cmd") and row.get("check_expect") == _check.EXPECT_RUNS and row.get("check_green") is True:
         hyg_ok, hyg_why = _hygiene.hygiene_gate(cid, row)
         if not hyg_ok:
-            return False, hyg_why
+            return _shut_with(_code.OTHER, hyg_why)
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
-            return False, ov_why
+            return _shut_with(_code.OTHER, ov_why)
         return True, "етап 0 (зробити перевірку): тест запускається, червоний очікується - %s" % (
             str(row.get("check_line") or "")[:120])
     if row.get("test_green") is True:
         fresh, stale = _tests.run_still_valid(cid, row)
         if not fresh:
-            return False, stale
+            return _shut_with(_code.NO_RUN, stale)
         # Four tests say nothing about the remaining two hundred. That is exactly how a branch passed the gate on
         # "Tests: 4 passed" — green, the same head, the gate opened.
         if row.get("test_scope") == "частковий":
-            return False, ("прогін у записі звужений (%s) - для гілки потрібен повний"
+            return _shut_with(_code.NO_RUN, "прогін у записі звужений (%s) - для гілки потрібен повний"
                            % (_findings.clean_test_line(row.get("test_line")) or "без подробиць"))
         # a-project-without-a-test-suite-can-never-merge: "лише білд"/"лише синтаксис" are never the
         # string "частковий" above, on purpose - a project with no suite at all is not "a suite run
@@ -559,31 +568,31 @@ def merge_gate(cid):
         # right beside the run and the review - the owner can still overrule it (`hygiene_overruled`).
         hyg_ok, hyg_why = _hygiene.hygiene_gate(cid, row)
         if not hyg_ok:
-            return False, hyg_why
+            return _shut_with(_code.OTHER, hyg_why)
         # rig-bridge-writeup-2026-09-28: the main checkout being merely dirty is no longer a reason to
         # refuse - only a file both the branch and the owner's own uncommitted work touch is
         # (`owner_merge_overlap`); `git merge --ff-only` in the main checkout enforces the identical
         # rule, file for file, when the merge actually runs (`git_finish_branch`).
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
-            return False, ov_why
+            return _shut_with(_code.OTHER, ov_why)
         return True, ok_line
     if row.get("test_green") is False:
-        return False, "останній прогін червоний: %s" % (_findings.clean_test_line(row.get("test_line")) or "без подробиць")
+        return _shut_with(_code.RED, "останній прогін червоний: %s" % (_findings.clean_test_line(row.get("test_line")) or "без подробиць"))
     # A suite that does not exist for this project is not "unknown" — it is inapplicable. But that is decided not by
     # the project's name but by the diff itself: no file with code, no way to break a run.
     docs_only = diff_is_docs_only(_records.row_projects(row), row.get("branch"))
     if docs_only is True:
         hyg_ok, hyg_why = _hygiene.hygiene_gate(cid, row)
         if not hyg_ok:
-            return False, hyg_why
+            return _shut_with(_code.OTHER, hyg_why)
         ov_ok, ov_why = owner_merge_overlap(_records.row_projects(row), row.get("branch"))
         if not ov_ok:
-            return False, ov_why
+            return _shut_with(_code.OTHER, ov_why)
         return True, "дифф без коду (лише текст) - прогін тут незастосовний"
     # an `ok` review is not an approval on its own: the run on this head is what is missing, and the gate says why
     why = " ".join(str(row.get("test_unmeasured") or "").split())[:200]
-    return False, ("рев'ю ok, але на цій голові немає виміряного прогону%s - схвалення без виміряного прогону не приймається; "
+    return _shut_with(_code.NO_RUN, "рев'ю ok, але на цій голові немає виміряного прогону%s - схвалення без виміряного прогону не приймається; "
                    "зеленого прогону не зафіксовано - невідоме це не зелене" % (" (%s)" % why if why else ""))
 
 
@@ -683,9 +692,9 @@ def merge_verdict(cid):
     row = _records.recall_goal(cid) or {}                 # after the gate: it read the task file and kept `check_expect` on the record
     facts = _check.task_facts(cid, row)
     if carried_stage0(cid, row, facts):
-        return False, _i18n.t("merge.carried", why=why), True
+        return False, _code.GateWhy(_i18n.t("merge.carried", why=why), _code.OTHER), True
     held = carry_hold(cid, row, facts)
-    return (False, held, False) if held else (True, why, False)
+    return (False, _code.GateWhy(held, _code.OTHER), False) if held else (True, why, False)
 
 
 def merge_allowed(cid):
@@ -723,10 +732,13 @@ def publish_merge_gate(cid):
         _common.log("ворота:", "%s: не порахував - %s" % (str(cid)[:8], str(e)[:100]))
         return None
     row = _records.recall_goal(cid) or {}
-    if row.get("merge_ok") == bool(allowed) and row.get("merge_why") == why and bool(row.get("carried_ok")) == carried:
+    code = _code.gate_code(allowed, why)
+    if (row.get("merge_ok") == bool(allowed) and row.get("merge_why") == why and row.get("merge_code") == code
+            and bool(row.get("carried_ok")) == carried):
         return allowed                    # already written - do not rewrite the tags every cycle
     row["merge_ok"] = bool(allowed)
-    row["merge_why"] = why
+    row["merge_why"] = str(why)
+    row["merge_code"] = code              # what the sentence is about, as a code: the panel and the buttons decide from it, never from the words
     row["carried_ok"] = carried           # a stage-0 room approved to be carried to the last stage (`merge_verdict`)
     _records.save_goal(cid, row)
     _common.log("ворота:", "%s: %s - %s" % (str(cid)[:8], "можна" if allowed else "не можна", str(why)[:90]))
