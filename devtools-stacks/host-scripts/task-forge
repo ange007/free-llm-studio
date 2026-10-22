@@ -40,6 +40,7 @@ if "/usr/local/lib/free-llm" not in sys.path:
 import rigcore.common.taskfile as _taskfile  # noqa: E402
 import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
+import rigcore.common.config as _config  # noqa: E402  - where things are
 from datetime import datetime, timezone
 
 NL = chr(10)
@@ -47,7 +48,7 @@ SKIP = {"vendor", "node_modules", ".git", "storage", "dist", "build", "coverage"
         ".shadow-git", "playwright-report", "__pycache__", ".venv", "bootstrap"}
 CODE_EXT = (".php", ".js", ".ts", ".vue", ".py", ".scss", ".css", ".blade.php", ".sql", ".sh")
 NOTE_MARKS = ("TODO", "FIXME", "HACK", "XXX")
-SNAP_DIR = os.environ.get("SNAP_DIR", "/opt/stacks/oh-telegram/data/goals")
+SNAP_DIR = _config.goal_dir()          # the goal records: RIG_GOAL_DIR (its default here was `data/goals`, a directory nothing else names: the records are in `run-snapshots`)
 
 
 def sh(args, cwd=None, timeout=120):
@@ -89,7 +90,7 @@ def review_files(project, root=None):
                                   ".tools", "findings"))
     if os.environ.get("FINDINGS_DIR"):
         bases.insert(0, os.environ["FINDINGS_DIR"])
-    for base in bases + ["/workspace/.tools/findings", "/mnt/mega/.tools/findings"]:
+    for base in bases + [os.path.join(_config.CANVAS_PROJECT_ROOT, ".tools", "findings"), os.path.join(_config.projects_root(), ".tools", "findings")]:
         path = os.path.join(base, "%s.json" % project.split("/")[-1])
         if os.path.exists(path) and path not in out:
             out.append(path)
@@ -211,7 +212,7 @@ def from_brief(root, project):
                  "не відповідає дереву. Заповнювати з посиланнями на файли; чого не встановив - «невідомо»."
                  % human.get(state.split()[0] if state else "", "спогад не в порядку")),
         "evidence": ["PROJECT-BRIEF.md (%s)" % (state or "?")],
-        "acceptance": "python3 /workspace/.tools/project-brief --path . --check дає fresh",
+        "acceptance": "python3 %s --path . --check дає fresh" % _config.BRIEF_TOOL,
     }]
 
 

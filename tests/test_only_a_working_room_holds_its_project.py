@@ -169,7 +169,7 @@ def _row(cid, status, steps_ago_h, task="t1"):
 def ad(tmp_path):
     goal_dir = tmp_path / "goals"
     goal_dir.mkdir()
-    module = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goal_dir)})
+    module = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(goal_dir)})
     _write_goal(goal_dir, "heirheir1", inherit_of="parentpar")
     return module, goal_dir
 

@@ -40,7 +40,7 @@ def _iso(seconds_ago):
 
 def test_paused_room_that_handed_over_is_stale(tmp_path):
     goal_dir = _goal_dir(tmp_path)
-    ad = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goal_dir)})
+    ad = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(goal_dir)})
     _write_goal(goal_dir, "ea78bf37", handed_over="61d5eee1-aaaa-bbbb-cccc-dddddddddddd")
     room = {"cid": "ea78bf37", "last_step": time.time() - 60}   # a recent step, but it handed over
     assert _stale(ad, room) is True
@@ -48,7 +48,7 @@ def test_paused_room_that_handed_over_is_stale(tmp_path):
 
 def test_paused_room_silent_past_hold_is_stale(tmp_path):
     goal_dir = _goal_dir(tmp_path)
-    ad = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goal_dir)})
+    ad = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(goal_dir)})
     # dd27b3bd: paused since 2026-09-24T01:58, no goal record at all in this reproduction.
     room = {"cid": "dd27b3bd", "last_step": time.mktime(time.strptime("2026-09-24T01:58:00", "%Y-%m-%dT%H:%M:%S"))}
     assert _stale(ad, room) is True
@@ -56,7 +56,7 @@ def test_paused_room_silent_past_hold_is_stale(tmp_path):
 
 def test_paused_room_updated_recently_is_not_stale(tmp_path):
     goal_dir = _goal_dir(tmp_path)
-    ad = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goal_dir)})
+    ad = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(goal_dir)})
     room = {"cid": "freshpause", "last_step": time.time() - 300}   # 5 minutes ago, well under HOLD_SILENT_MIN
     assert _stale(ad, room) is False
 
@@ -64,7 +64,7 @@ def test_paused_room_updated_recently_is_not_stale(tmp_path):
 def test_paused_room_with_unparsable_updated_and_no_record_holds(tmp_path):
     """Unknown age is not evidence of staleness - the room still holds its project."""
     goal_dir = _goal_dir(tmp_path)
-    ad = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goal_dir)})
+    ad = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(goal_dir)})
     assert _stale(ad, {"cid": "nogoalatall", "last_step": None}) is False
     assert _stale(ad, {"cid": "nogoalatall2"}) is False
 
@@ -80,7 +80,7 @@ def test_working_states_always_hold_regardless_of_age(tmp_path, status):
 @pytest.mark.parametrize("status", ["idle", "stuck"])
 def test_a_silent_room_past_the_hold_releases_its_project(tmp_path, status):
     """2026-10-10: a stuck room silent 27 h and an idle one silent 36 h held the only places of their projects."""
-    ad = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(_goal_dir(tmp_path))})
+    ad = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(_goal_dir(tmp_path))})
     old = {"cid": "silentroom", "status": status, "project": "p", "updated": _iso(60), "last_step": time.time() - 40 * 3600}
     busy, _troubled, released, _errors = ad.project_locks([old])
     assert "p" not in busy and released == ["silentro on p"]
@@ -140,7 +140,7 @@ def test_paused_room_the_stall_guard_gave_up_on_is_stale_at_once(tmp_path):
     revives, stayed `paused`, and held their project's only place for the full PAUSED_HOLD_H while fix rounds were skipped
     "місця немає". The guard's `stall_gave_up` flag makes them stale at once - through places.abandoned, the one rule."""
     goal_dir = _goal_dir(tmp_path)
-    ad = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goal_dir)})
+    ad = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(goal_dir)})
     _write_goal(goal_dir, "60c7b25c", stall_gave_up=time.time())
     assert _stale(ad, {"cid": "60c7b25c", "last_step": time.time() - 60}) is True
     from rigcore.common import places

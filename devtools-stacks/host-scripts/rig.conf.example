@@ -61,8 +61,9 @@ CANVAS_LANES="reasoning code review plan fast bulk strong"
 # Where the canvas and the panel answer for a script on THIS host (the defaults are loopback; a container is handed its own by compose).
 #CANVAS_URL=http://localhost:8000
 #PANEL_URL=http://127.0.0.1:8099
-# Where the bridge keeps its goal records, seen from this host (the container holds them at /data/run-snapshots).
-#RUN_SNAP_DIR=/opt/stacks/oh-telegram/data/run-snapshots
+# Where the bridge keeps its goal records, seen from this host (the container holds them at /data/run-snapshots). One name: RIG_GOAL_DIR.
+# The old names (RUN_SNAP_DIR, SNAP_DIR, AUTODISPATCH_GOAL_DIR, ROOM_AUDIT_GOALS, ROOM_FAILURES_GOALS, RIG_STALE_HOLDS_GOAL_DIR) are read as aliases.
+#RIG_GOAL_DIR=/opt/stacks/oh-telegram/data/run-snapshots
 
 # --- the roles: which guest is which (hypervisor only) -----------------------------------------------------
 # Read by every hypervisor script (`rigguests.py`). Unset, it finds a guest by hostname in `pct list` / `qm list` (gateway, devtools,

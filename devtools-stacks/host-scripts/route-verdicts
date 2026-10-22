@@ -19,11 +19,12 @@ import time
 for _path in ("/usr/local/lib/free-llm", "/usr/local/lib"):
     if _path not in sys.path:
         sys.path.append(_path)                                      # appended: a checkout's own rigcore still wins
+import rigcore.common.config as _config  # noqa: E402
 import rigcore.records as _records  # noqa: E402
 import rigcore.review.independence as _ind  # noqa: E402
 import rigcore.review.routerating as _rr  # noqa: E402
 
-GOAL_DIR = os.environ.get("RIG_GOAL_DIR", "/opt/stacks/oh-telegram/data/run-snapshots")
+GOAL_DIR = _config.goal_dir()
 
 
 def spend_author(cid, rec, until, known=()):

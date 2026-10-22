@@ -209,7 +209,7 @@ def _branch_with_bundles(tmp_path, real_lines=3):
     _commit(repo, "dist/out.min.js", "y" * 60000 + "\n", "built")
     _git(repo, "checkout", "-q", "master")
     module, _router = conftest.load_bridge(tmp_path, env={"CANVAS_PROJECT_ROOT": str(repo.parent),
-                                                          "SNAP_DIR": str(tmp_path / "snap")})
+                                                          "RIG_GOAL_DIR": str(tmp_path / "snap")})
     module.oh_post = lambda path, body: _bash(body.get("command", ""), body.get("timeout"))
     return module
 
@@ -266,7 +266,7 @@ def test_a_project_readignore_on_the_base_is_honoured(tmp_path):
     _commit(repo, "gen/table.txt", "x\n" * 50)
     _commit(repo, "src/a.py", "a = 2\n")
     _git(repo, "checkout", "-q", "master")
-    module, _router = conftest.load_bridge(tmp_path, env={"CANVAS_PROJECT_ROOT": str(repo.parent), "SNAP_DIR": str(tmp_path / "s")})
+    module, _router = conftest.load_bridge(tmp_path, env={"CANVAS_PROJECT_ROOT": str(repo.parent), "RIG_GOAL_DIR": str(tmp_path / "s")})
     module.oh_post = lambda path, body: _bash(body.get("command", ""), body.get("timeout"))
     import rigcore.review.static as S
     info = {}

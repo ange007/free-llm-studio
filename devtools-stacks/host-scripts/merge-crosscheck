@@ -41,7 +41,7 @@ import rigcore.common.mergetruth as _truth  # noqa: E402
 import rigcore.git as _git  # noqa: E402
 import rigcore.records as _records  # noqa: E402
 
-PROJECTS_ROOT = _config.rig_setting("PROJECTS_ROOT", "/mnt/mega")
+PROJECTS_ROOT = _config.projects_root()
 LEDGER = os.environ.get("MERGE_LEDGER") or os.path.join(os.path.dirname(_config.SNAP_DIR.rstrip("/")), "merges.jsonl")
 RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
 

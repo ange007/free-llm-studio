@@ -184,7 +184,7 @@ def test_the_dispatcher_lock_and_the_panel_admission_read_one_predicate(tmp_path
     root = _projects(tmp_path, done=["foundation-test-13"], open_=["foundation-test-14"])
     goals = tmp_path / "goals"
     goals.mkdir()
-    ad = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goals), "PROJECTS_ROOT": root})
+    ad = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(goals), "PROJECTS_ROOT": root})
     ad.PROJECTS_ROOT = root
     rows = [{"cid": "f7144cd6", "status": "idle", "project": "libs/@foundation", "task": "foundation-test-13"},
             {"cid": "89d20f2c", "status": "idle", "project": "libs/@foundation", "task": "foundation-test-14"}]

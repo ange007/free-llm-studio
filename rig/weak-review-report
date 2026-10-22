@@ -21,10 +21,11 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "devtools-stacks", "rig-core"))
+from rigcore.common import config                              # noqa: E402
 from rigcore.review import independence as ind                # noqa: E402
 from rigcore.common import reviewstrength as strength                         # noqa: E402
 
-SNAP = os.environ.get("RUN_SNAP_DIR") or "/opt/stacks/oh-telegram/data/run-snapshots"
+SNAP = config.goal_dir()
 
 
 def merge_time(row, path):

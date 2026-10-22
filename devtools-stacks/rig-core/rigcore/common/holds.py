@@ -185,7 +185,7 @@ def never_dispatched():
     (`common.projectmode.why_no_room`)."""
     named = os.environ.get("AUTODISPATCH_DENY")
     if named is None:
-        named = _config.rig_setting("KIT_DIR", "free-llm")
+        named = _config.kit_dir()
     return set(x for x in str(named).split(",") if x)
 
 

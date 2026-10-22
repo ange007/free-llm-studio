@@ -30,7 +30,7 @@ def test_an_operator_stop_is_rig_stopped_but_does_not_free_the_place():
 
 @pytest.fixture
 def snap(tmp_path):
-    conftest.load_bridge(tmp_path, free_project=False)            # puts rigcore on the path, points RUN_SNAP_DIR at tmp
+    conftest.load_bridge(tmp_path, free_project=False)            # puts rigcore on the path, points RIG_GOAL_DIR at tmp
     import rigcore.records as records
     d = tmp_path / "snaps"
     d.mkdir()

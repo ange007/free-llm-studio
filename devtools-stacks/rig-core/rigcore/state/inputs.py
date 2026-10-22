@@ -75,14 +75,13 @@ CARD_OPEN = "open"
 def host_env(**override):
     """The paths and doors of this host, as review-server and the host scripts resolve them (`/etc/rig.conf`, then the environment, then the default).
     `override` replaces any name: a test names its own directories and its own `canvas_get` / `git`."""
-    root = _config.rig_setting("PROJECTS_ROOT", "/mnt/mega")
-    snap = os.environ.get("SNAP_DIR") or _config.rig_setting("RUN_SNAP_DIR", "/opt/stacks/oh-telegram/data/run-snapshots")
+    root = _config.projects_root()
+    snap = _config.goal_dir()
     panel = os.environ.get("PANEL_STATE", "/var/lib/review-server")
-    kit = _config.rig_setting("KIT_DIR", "free-llm")
     env = {"root": root, "snap": snap, "reviews": os.environ.get("REVIEW_DIR", "/opt/stacks/oh-telegram/data/reviews"), "panel_state": panel,
            "bridge_state": os.environ.get("BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json"),
            "dispatch_state": os.environ.get("AUTODISPATCH_STATE", "/var/lib/rig-autodispatch"),
-           "mirror": os.environ.get("LITELLM_MIRROR", "") or os.path.join(root, kit, "devtools-stacks", "litellm"),
+           "mirror": _config.litellm_mirror(),
            "canvas": _config.rig_setting("CANVAS_URL", "http://localhost:8000").rstrip("/"),
            "canvas_get": None, "git": _endfacts.run_git, "now": time.time}
     env.update(override)

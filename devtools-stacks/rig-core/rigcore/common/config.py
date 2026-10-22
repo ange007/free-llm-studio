@@ -9,6 +9,7 @@ raising `AttributeError` on the first attempt at this move; see this step's comm
 pre-existing duplicate top-level assignment in bridge.py itself - the second silently wins today;
 left in bridge.py untouched, filed separately, not a decision this move makes)."""
 import os
+import re
 import sys
 
 
@@ -49,6 +50,95 @@ def rig_setting(name, default=None):
     """The public name of the resolver above: what every script and module asks for a rig setting, so that one
     precedence (environment, `/etc/rig.conf`, default) holds on every host and in every container."""
     return _setting(name, default)
+
+
+def rig_setting_any(names, default=None):
+    """The first of `names` that is set: every name in the environment first (a one-off run overrides anything), then every name in
+    `/etc/rig.conf`, in the order given, then `default`. What a setting that used to have several names is read through: the one
+    current name first, the old ones after it (a rig.conf or a unit written with an old name keeps working)."""
+    for name in names:
+        value = os.environ.get(name)
+        if value:
+            return value
+    for name in names:
+        value = _setting(name)
+        if value:
+            return value
+    return default
+
+
+# ---------------------------------------------------------------- where things are (audit 2026-10-22, F11)
+#
+# Every place the rig names that differs between rigs is read here, under ONE name with one default; a script or module that needs the place
+# asks the function below and never carries the literal. (The hosts without rigcore - 104, 105, serv1 - read `rig.conf` through `rigconf` and
+# have no code that needs these.) `tests/test_one_place_per_path_2026_10_22.py` fails when a literal of one of them appears again.
+#
+# The goal records (one `<cid>.goal.json` per room, and the stores beside them) lived under nine names, one per script that grew its own:
+# `RIG_GOAL_DIR` is the name now, the others are read as aliases so a rig.conf or a unit written with one keeps working. The general names
+# come before the specific ones; the order matters only when two disagree.
+GOAL_DIR_NAME = "RIG_GOAL_DIR"
+GOAL_DIR_ALIASES = ("RUN_SNAP_DIR", "SNAP_DIR", "AUTODISPATCH_GOAL_DIR", "ROOM_AUDIT_GOALS", "ROOM_FAILURES_GOALS", "RIG_STALE_HOLDS_GOAL_DIR")
+HOST_GOAL_DIR = "/opt/stacks/oh-telegram/data/run-snapshots"          # the bridge's `/data/run-snapshots`, as a host sees the bridge's data directory
+
+
+def goal_dir(default=None):
+    """The goal-records directory. `default`: where this process keeps it when nothing names it (the bridge: beside its state file; a host: the
+    bridge's data directory as the host sees it, `HOST_GOAL_DIR`)."""
+    return rig_setting_any((GOAL_DIR_NAME,) + GOAL_DIR_ALIASES, default or HOST_GOAL_DIR)
+
+
+# The projects root as THIS host sees it (`/mnt/mega` on the devtools host). `ROOM_AUDIT_PROJECTS`, the audit's own name for it, is its alias.
+PROJECTS_ROOT_DEFAULT = "/mnt/mega"
+PROJECTS_ROOT_ALIASES = ("ROOM_AUDIT_PROJECTS",)
+
+
+def projects_root():
+    """The directory the projects live in, on this host (read at call time, so a test or a one-off run that names it is seen)."""
+    return rig_setting_any(("PROJECTS_ROOT",) + PROJECTS_ROOT_ALIASES, PROJECTS_ROOT_DEFAULT).rstrip("/") or "/"
+
+
+def kit_dir():
+    """The name of the rig's own repository directory under the projects root (`KIT_DIR`)."""
+    return rig_setting("KIT_DIR", "free-llm")
+
+
+def kit_stacks(*parts):
+    """`<projects root>/<KIT_DIR>/devtools-stacks[/parts...]` on this host: the repository's mirror, where the rig's own files (guard.json, usage.json,
+    the router config, the canvas helper scripts) sit. Never spelled as a literal."""
+    return os.path.join(projects_root(), kit_dir(), "devtools-stacks", *parts)
+
+
+def litellm_mirror():
+    """The directory that mirrors the gateway's files on this host (`LITELLM_MIRROR`, else the repository's `litellm/`): usage.json, guard.json,
+    quality-index.json, the router config, room-model-usage.json."""
+    return os.environ.get("LITELLM_MIRROR") or kit_stacks("litellm")
+
+
+def canvas_project_path(project=""):
+    """A project's directory as the canvas spells it: `<CANVAS_PROJECT_ROOT>/<project>` (the root itself for no project)."""
+    project = str(project or "").strip("/")
+    return "%s/%s" % (CANVAS_PROJECT_ROOT, project) if project else CANVAS_PROJECT_ROOT
+
+
+def under_canvas_root(path):
+    """True when `path` is the canvas's project root or lies under it."""
+    text = str(path or "")
+    return text == CANVAS_PROJECT_ROOT or text.startswith(CANVAS_PROJECT_ROOT + "/")
+
+
+def canvas_to_host(path, root=None):
+    """A path the canvas spells under its own project root (`CANVAS_PROJECT_ROOT`, `/workspace`) as this host mounts the same tree: under `root`
+    (default `projects_root()`); the two mirror each other 1:1 below it. A path that is not under the canvas root comes back as it is."""
+    text = str(path or "")
+    if not under_canvas_root(text):
+        return text
+    return (root or projects_root()).rstrip("/") + text[len(CANVAS_PROJECT_ROOT):]
+
+
+def canvas_tree_path(path):
+    """True for a safe absolute path under the canvas root (what a script the canvas's shell runs may be handed as its tree)."""
+    text = str(path or "")
+    return bool(text.startswith(CANVAS_PROJECT_ROOT + "/") and re.fullmatch(r"[A-Za-z0-9._/@-]+", text[len(CANVAS_PROJECT_ROOT) + 1:]))
 
 
 def canvas_session_key():
@@ -217,7 +307,7 @@ CANON_ROOT = _setting("CANON_ROOT", "/opt/data/cloud/mega/Domains")
 # agent's sandbox: canvas mounts /mnt/mega as /workspace, and the sandbox gets /mnt/mega/.worktrees as
 # /workspace/.worktrees. The application host's absolute path does not exist in the sandbox, and a working_dir
 # holding it silently became /workspace — i.e. the task edited master while the commits came from a branch it never saw.
-WORKTREE_ROOT = _setting("WORKTREE_ROOT", "/workspace/.worktrees")
+WORKTREE_ROOT = _setting("WORKTREE_ROOT", CANVAS_PROJECT_ROOT + "/.worktrees")
 # Native conversation trees (agent-server 1.43). Behind a flag until it is proven on real work:
 # the old path stays working and comes back with one variable.
 NATIVE_WORKTREE = _setting("NATIVE_WORKTREE", "on").strip().lower() not in ("0", "off", "no")
@@ -373,7 +463,7 @@ RIG_CHECK_KEY = _setting("RIG_CHECK_KEY", "/data/keys/rig-check")
 RIG_CHECK_TIMEOUT = float(_setting("RIG_CHECK_TIMEOUT", "900"))
 # Snapshots of the working tree and the goal memory: it holds the changes of previous runs, because we have no
 # commits. The constant was once carried off by the removal of a dead function — it stood between it and the next `def`.
-SNAP_DIR = _setting("RUN_SNAP_DIR", os.path.join(os.path.dirname(STATE_PATH), "run-snapshots"))
+SNAP_DIR = goal_dir(os.path.join(os.path.dirname(STATE_PATH), "run-snapshots"))   # RIG_GOAL_DIR, or one of its old names
 
 
 def rig_host_address():
@@ -492,7 +582,7 @@ SECOND_CEILING_HOURS = float(_setting("SECOND_CEILING_HOURS", "24"))
 # The literal only ever spoke where the variable was missing - which is exactly the case in which
 # naming another rig's serverkit does the most harm, because that one runs commands.
 SK_MCP_URL = _setting("SK_MCP_URL", "") or rig_url(_setting("SK_MCP_PORT", "8933"), "/mcp")
-BRIEF_TOOL = _setting("BRIEF_TOOL", "/workspace/.tools/project-brief")
+BRIEF_TOOL = _setting("BRIEF_TOOL", CANVAS_PROJECT_ROOT + "/.tools/project-brief")
 # ---------------------------------------------------------------------------------------------------
 # a-room-ends-with-a-card-the-owner-can-open (2026-09-23). The card a room ends with - the review's
 # verdict or the merge question - is the one message the owner acts on, and it was sent and forgotten:
@@ -538,7 +628,7 @@ REVIEW_STALE_MINUTES = int(_setting("REVIEW_STALE_MINUTES", "10"))
 # conversation reporting done before it has done any of the reviewing work `finished` is supposed to
 # mean. Below this age, `reviewer_verdict` holds off calling it terminal.
 REVIEW_MIN_SECONDS = int(_setting("REVIEW_MIN_SECONDS", "30"))
-FINDINGS_DIR = _setting("FINDINGS_DIR", "/mnt/mega/.tools/findings")
+FINDINGS_DIR = _setting("FINDINGS_DIR", os.path.join(projects_root(), ".tools", "findings"))
 AUTO_FIX_ROUNDS_MAX = int(_setting("AUTO_FIX_ROUNDS_MAX", "2"))
 # rig-bridge-2026-09-27-old-changes-verdicts-never-loop: the fix loop above fires only inside
 # `collect_reviewer_verdicts()`, at the moment a *new* verdict comes in - a `changes` verdict recorded

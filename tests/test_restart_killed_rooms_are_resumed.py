@@ -82,12 +82,12 @@ def test_infra_fault_reads_the_error_under_trailing_state_updates():
     assert module.infra_fault("x", restarts=[]) == (True, "LLMTimeoutError")
 
 
-def test_the_paused_restart_resume_leaves_a_room_the_rig_stopped(canvas_lane_follow, tmp_path):
+def test_the_paused_restart_resume_leaves_a_room_the_rig_stopped(canvas_lane_follow, tmp_path, monkeypatch):
     module = canvas_lane_follow
     snap = tmp_path / "snap"
     snap.mkdir()
     (snap / "cid1.goal.json").write_text('{"stall_gave_up": true}', encoding="utf-8")
     (snap / "cid2.goal.json").write_text('{}', encoding="utf-8")
-    module.rigconf = type("R", (), {"get": staticmethod(lambda key, default=None: str(snap))})
+    monkeypatch.setenv("RIG_GOAL_DIR", str(snap))                  # the one name; `_rig_stopped` asks `rigcore.common.config.goal_dir()`
     assert module._rig_stopped("cid1") is True
     assert module._rig_stopped("cid2") is False

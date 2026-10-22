@@ -3,16 +3,18 @@ records, goal-watch's heartbeat and the helpers it calls. Read at import, so an 
 sets the name on `room-outcome-audit` itself and the script's forwarding module (`common.forward`) writes it here."""
 import os
 
+import rigcore.common.config as _config
+
 
 
 CANVAS = "http://localhost:8000"
 PANEL = "http://localhost:8099"
-GUARD = "/mnt/mega/free-llm/devtools-stacks/litellm/guard.json"
+GUARD = os.path.join(_config.litellm_mirror(), "guard.json")
 CONTRACT_VERSION = 1                         # docs/contract.md, guard.json
 
 # Overridable so a one-off run can point this at a non-existent path (a copy, never the real mount)
 # to prove the "cannot read the task directory" path below without touching anything live.
-PROJECTS = os.environ.get("ROOM_AUDIT_PROJECTS", "/mnt/mega")
+PROJECTS = _config.projects_root()                  # PROJECTS_ROOT (ROOM_AUDIT_PROJECTS, this audit's old name for it, is read too)
 STATE = "/var/lib/review-server/room-audit.json"
 
 # The panel refuses a write without its own token, from every origin including this host. The file is
@@ -22,7 +24,7 @@ PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
 
 # a-finished-room-with-uncommitted-work: the bridge's commit of a finished room's tree is recorded on the goal
 # record (`left_work_state`); a finished room is not deleted or called empty before it is.
-GOAL_DIR = os.environ.get("ROOM_AUDIT_GOALS", "/opt/stacks/oh-telegram/data/run-snapshots")
+GOAL_DIR = _config.goal_dir()                       # RIG_GOAL_DIR (ROOM_AUDIT_GOALS is an old name of it)
 
 # goal-watch-run rewrites this file every tick (`served`): its age is the watcher's heartbeat. A stale one means no room's tree is being looked at.
 WATCHER_HEARTBEAT = os.environ.get("ROOM_AUDIT_WATCHER_HEARTBEAT", "/run/goal-watch-served.json")

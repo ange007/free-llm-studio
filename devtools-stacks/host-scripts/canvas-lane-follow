@@ -461,7 +461,8 @@ def _rig_stopped(cid):
     record must leave the room as found, like an unreadable actions log."""
     try:
         from rigcore.common import places
-        goal = fs.read_status(os.path.join(rigconf.get("RUN_SNAP_DIR", "/opt/stacks/oh-telegram/data/run-snapshots"),
+        from rigcore.common import config as rig_config
+        goal = fs.read_status(os.path.join(rig_config.goal_dir(),
                                            "%s.goal.json" % cid), {}, dict)[0]
         return places.rig_stopped(goal)
     except Exception:                                              # noqa: BLE001

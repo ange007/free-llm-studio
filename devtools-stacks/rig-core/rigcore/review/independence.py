@@ -42,7 +42,7 @@ LEAD_LANE = "lead"
 AGENT_POOL = tuple(lane for lane in REVIEW_POOL if lane not in (LEAD_LANE, "review-static"))
 QUALITY_INDEX_PATHS = tuple(p for p in (os.environ.get("RIG_QUALITY_INDEX", ""),
                                         "/quality-index.json",    # the bridge container's mount
-                                        "/mnt/mega/free-llm/devtools-stacks/litellm/quality-index.json",
+                                        os.path.join(_config.litellm_mirror(), "quality-index.json"),
                                         "/var/lib/review-server/quality-index.json",
                                         "/etc/litellm/quality-index.json") if p)
 SAME_MODEL = "same-model review"
@@ -125,7 +125,7 @@ FLOOR_POOL_MIN = 3       # fewer rated models than this are not a distribution: 
 LANE_FLOORS_KEY = "lane_floors"
 LANE_FLOORS_FRESH_S = 86400
 GUARD_PATHS = ("/guard.json",                                                   # the bridge container's mount
-               "/mnt/mega/free-llm/devtools-stacks/litellm/guard.json",
+               os.path.join(_config.litellm_mirror(), "guard.json"),
                "/var/lib/review-server/guard.json",
                "/etc/litellm/guard.json")
 

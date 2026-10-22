@@ -46,10 +46,9 @@ SCOUT_POLICY_FILE = os.environ.get("AUTODISPATCH_SCOUT_POLICY", os.path.join(PAN
 # `off` keeps the pool's own order instead of putting staged / checked tasks before those that still need the scout.
 PREFER_DIRECT = os.environ.get("AUTODISPATCH_PREFER_DIRECT", "on").strip().lower()
 
-PROJECTS_ROOT = _config.rig_setting("PROJECTS_ROOT", "/mnt/mega")
+PROJECTS_ROOT = _config.projects_root()
 
-USAGE_MIRROR = os.environ.get("LITELLM_USAGE_MIRROR",
-                              "/mnt/mega/free-llm/devtools-stacks/litellm/usage.json")
+USAGE_MIRROR = os.environ.get("LITELLM_USAGE_MIRROR", os.path.join(_config.litellm_mirror(), "usage.json"))
 
 NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
 
@@ -70,8 +69,7 @@ PILOT_ROOM_FLAG_BIN = os.environ.get("PILOT_ROOM_FLAG_BIN", "/usr/local/bin/pilo
 # The router's own config, as the mirror already carries it (byte-identical to the gateway's
 # /etc/litellm/config.yaml, checked 2026-09-22). It is the only place that says which deployments
 # a lane may reach - the usage snapshot counts services, it does not map them to lanes.
-ROUTER_CONFIG = os.environ.get("AUTODISPATCH_ROUTER_CONFIG",
-                               "/mnt/mega/free-llm/devtools-stacks/litellm/config.yaml")
+ROUTER_CONFIG = os.environ.get("AUTODISPATCH_ROUTER_CONFIG", os.path.join(_config.litellm_mirror(), "config.yaml"))
 
 # Names the lane instead of asking the canvas. For verifying this gate against a doctored snapshot
 # without touching the canvas's live active profile - the same role `LITELLM_USAGE_MIRROR` plays
@@ -204,7 +202,7 @@ BUSY_STATES = ("running", "idle", "paused", "stuck", "waiting_for_confirmation")
 # still recover the room, and at most ERROR_HOLD_H hours after its last event.
 TROUBLED_STATES = ("error",)
 
-GOAL_DIR = os.environ.get("AUTODISPATCH_GOAL_DIR", "/opt/stacks/oh-telegram/data/run-snapshots")
+GOAL_DIR = _config.goal_dir()                          # RIG_GOAL_DIR (the old AUTODISPATCH_GOAL_DIR still read)
 
 MEASURE_JOBS = os.environ.get("RIG_MEASURE_JOBS", "/var/lib/rig-autodispatch/measure-jobs")   # long base measurements (`rigcore.common.measurejob`)
 

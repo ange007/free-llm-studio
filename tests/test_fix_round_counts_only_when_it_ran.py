@@ -258,7 +258,7 @@ def test_rig_autodispatch_reads_the_same_rule(tmp_path):
     goal_dir.mkdir()
     import json
     (goal_dir / "heir0001.goal.json").write_text(json.dumps({"inherit_of": "parent01"}), encoding="utf-8")
-    ad = conftest.load_autodispatch(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goal_dir)})
+    ad = conftest.load_autodispatch(tmp_path, env={"RIG_GOAL_DIR": str(goal_dir)})
     now = time.time()
     assert ad.room_still_holds({"cid": "heir0001", "status": "paused", "last_step": now - 2 * 3600}) is False
     assert ad.room_still_holds({"cid": "plain001", "status": "paused", "last_step": now - 2 * 3600}) is True

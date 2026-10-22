@@ -38,7 +38,7 @@ def _load_bridge(canvas_root, snap_dir, tmp_path):
     overridden again right after, in `setUp`, to run real bash locally instead."""
     module, _router = conftest.load_bridge(tmp_path, env={
         "CANVAS_PROJECT_ROOT": canvas_root,
-        "SNAP_DIR": snap_dir,
+        "RIG_GOAL_DIR": snap_dir,
     })
     return module
 

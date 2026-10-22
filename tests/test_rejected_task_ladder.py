@@ -566,7 +566,7 @@ def test_the_review_unsettle_script_dry_runs_applies_and_a_second_run_changes_no
     cid = "6fa7fc88-bd11-454c-bb46-2d82401a9faf"
     (snap / (cid + ".goal.json")).write_text(json.dumps({"settled_head": "f18db42f", "review_last_head": "8e2799e4", "merge_asked": True, "task": "pf-04"}))
     path = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "review-unsettle")
-    monkeypatch.setenv("RUN_SNAP_DIR", str(snap))
+    monkeypatch.setenv("RIG_GOAL_DIR", str(snap))
     loader = importlib.machinery.SourceFileLoader("t_review_unsettle", path)
     spec = importlib.util.spec_from_loader(loader.name, loader)
     tool = importlib.util.module_from_spec(spec)

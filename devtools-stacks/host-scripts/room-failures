@@ -44,11 +44,9 @@ import urllib.parse
 import urllib.request
 
 CANVAS = os.environ.get("CANVAS", "http://localhost:8000")
-GOAL_DIR = os.environ.get("ROOM_FAILURES_GOALS", "/opt/stacks/oh-telegram/data/run-snapshots")
 OUT = os.environ.get("ROOM_FAILURES_OUT", "/var/lib/review-server/room-failures.jsonl")
 STATE = os.environ.get("ROOM_FAILURES_STATE", "/var/lib/review-server/room-failures-state.json")
 DOCS = os.environ.get("ROOM_FAILURES_DOCS", "/var/lib/review-server/research")
-PROJECTS = os.environ.get("ROOM_AUDIT_PROJECTS", "/mnt/mega")
 RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
 # A copy of the gateway's `/model/info` answer, read when the live call is refused (see deployment_index).
 DEPLOYMENTS = os.environ.get("ROOM_FAILURES_DEPLOYMENTS", "/var/lib/review-server/model-info.json")
@@ -63,6 +61,10 @@ import rigcore.common.infraend as _infraend  # noqa: E402  - the one answer to "
 import rigcore.common.secretmask as _secretmask  # noqa: E402
 import rigcore.common.basebranch as _basebranch  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
+import rigcore.common.config as _config  # noqa: E402  - where things are
+
+GOAL_DIR = _config.goal_dir()                                      # RIG_GOAL_DIR (ROOM_FAILURES_GOALS is an old name of it)
+PROJECTS = _config.projects_root()                                 # PROJECTS_ROOT (ROOM_AUDIT_PROJECTS is an old name of it)
 sys.path.insert(0, "/usr/local/lib/free-llm")
 try:
     import room_keys
@@ -319,7 +321,7 @@ def branch_stats(project, branch, paths=()):
         return None
     found["commits"], found["base"], found["file_lines"] = int(count), base, {}
     for path in list(paths)[:8]:
-        rel = re.match(r"^/workspace/\.worktrees/[^/]+/[^/]+/(.*)$", str(path))
+        rel = re.match(r"^%s/[^/]+/[^/]+/(.*)$" % re.escape(_config.WORKTREE_ROOT), str(path))
         text = git("show", "%s:%s" % (branch, rel.group(1))) if rel else None
         if text is not None:
             found["file_lines"][path] = text.count("\n") + (0 if text.endswith("\n") or not text else 1)

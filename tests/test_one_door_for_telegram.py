@@ -23,7 +23,7 @@ def _real_bridge(tmp_path):
     state = tmp_path / "bridge-state"
     state.mkdir(exist_ok=True)
     return conftest._load_module_from_path(conftest.BRIDGE_PATH, "bridge", {
-        "STATE_PATH": str(state / "state.json"), "RUN_SNAP_DIR": str(state / "run-snapshots"),
+        "STATE_PATH": str(state / "state.json"), "RIG_GOAL_DIR": str(state / "run-snapshots"),
         "TG_BOT_TOKEN": "test-token", "TG_ALLOWED_CHATS": str(CHAT), "SK_MCP_URL": ""})
 
 

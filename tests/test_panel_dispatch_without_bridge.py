@@ -81,7 +81,7 @@ rs._dispatch.resolve_agent_profile = lambda name, fresh=True: ("profile-1", "def
 rs._dispatch.starting_instruction = lambda: ""
 
 payload, status = rs.dispatch_task("t1", "proj")
-snap = os.environ["RUN_SNAP_DIR"]
+snap = os.environ["RIG_GOAL_DIR"]
 print("RESULT " + json.dumps({
     "status": status, "payload": payload, "posted": posted,
     "snap": sorted(os.listdir(snap)),
@@ -119,7 +119,7 @@ def test_a_panel_dispatch_creates_a_keyed_room_and_records_its_goal_with_no_brid
     task_dir = tmp_path / "projects" / "proj" / "docs" / "TASKS"
     task_dir.mkdir(parents=True)
     (task_dir / "t1.md").write_text("# T1\n\nA small change.\n", encoding="utf-8")
-    env = dict(os.environ, SNAP_DIR=str(snap), RUN_SNAP_DIR=str(snap), REVIEW_DIR=str(tmp_path / "reviews"),
+    env = dict(os.environ, RIG_GOAL_DIR=str(snap), REVIEW_DIR=str(tmp_path / "reviews"),
                PROJECTS_ROOT=str(tmp_path / "projects"), PANEL_STATE=str(tmp_path / "panel-state"),
                PANEL_STATIC=str(tmp_path / "static"), CANVAS_URL="http://127.0.0.1:1", REVIEW_PORT="0",
                BRIDGE_STATE=str(tmp_path / "bridge-state.json"), AUTODISPATCH_STATE=str(tmp_path / "autodispatch"),

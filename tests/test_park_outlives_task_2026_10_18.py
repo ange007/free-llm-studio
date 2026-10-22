@@ -257,7 +257,7 @@ def test_the_watchdog_still_runs_on_a_host_without_rigcore(tmp_path, monkeypatch
     monkeypatch.setitem(sys.modules, "filestore", fake_fs)
     for key, value in {"RIG_STALE_HOLDS_PROVIDERS_YAML": tmp_path / "providers.yaml", "RIG_STALE_HOLDS_LITELLM_ENV": tmp_path / "litellm.env",
                        "RIG_COOLDOWN_SNAPSHOT": tmp_path / "cooldowns.json", "RIG_STALE_HOLDS_MODEL_REPAIR_STATE": tmp_path / "mr.json",
-                       "RIG_STALE_HOLDS_BRIDGE_STATE": tmp_path / "bridge.json", "RIG_STALE_HOLDS_GOAL_DIR": tmp_path / "goals",
+                       "RIG_STALE_HOLDS_BRIDGE_STATE": tmp_path / "bridge.json", "RIG_GOAL_DIR": tmp_path / "goals",
                        "RIG_STALE_HOLDS_AUTODISPATCH_STATE": tmp_path / "ad.json", "RIG_STALE_HOLDS_PANEL_TOKEN_FILE": tmp_path / "token",
                        "RIG_STALE_HOLDS_STATE_DIR": tmp_path / "state"}.items():
         monkeypatch.setenv(key, str(value))

@@ -41,8 +41,8 @@ except Exception:                                                  # noqa: BLE00
     room_keys = None
 
 CANVAS = os.environ.get("CANVAS", "http://localhost:8000")
-SEEN = os.environ.get("ROOM_SUPERSEDED_SEEN", "/workspace")        # the canvas's own root, as its tags spell paths
-PROJECTS_ROOT = _config.rig_setting("PROJECTS_ROOT", "/mnt/mega")
+SEEN = os.environ.get("ROOM_SUPERSEDED_SEEN", _config.CANVAS_PROJECT_ROOT)        # the canvas's own root, as its tags spell paths
+PROJECTS_ROOT = _config.projects_root()
 
 
 def canvas_rooms():

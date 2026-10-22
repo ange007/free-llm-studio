@@ -62,8 +62,6 @@ sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
 import envfile                     # every KEY=value file: one reader, one writer
 
-PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
-SNAP_DIR = os.environ.get("SNAP_DIR") or rigconf.get("RUN_SNAP_DIR", "/opt/stacks/oh-telegram/data/run-snapshots")
 REVIEW_DIR = os.environ.get("REVIEW_DIR", "/opt/stacks/oh-telegram/data/reviews")
 # Where `salvage_broken_worktree()` tars a broken attempt's worktree before it is released - "/root"
 # in production (this process runs as root), overridable so a test never has to touch the real one.
@@ -262,7 +260,7 @@ def repoint_to_working_branch(project, workdir, cid, ref=None):
     base = ref or base_branch(project)
     if not base or not re.match(r"^[A-Za-z0-9._/-]+$", base):
         return "no working branch found (%r) - left where the canvas cut it" % base
-    if not re.match(r"^/workspace/[A-Za-z0-9._/@-]+$", workdir or ""):
+    if not _dispatch_config.canvas_tree_path(workdir):
         return "unexpected working directory %r - left where the canvas cut it" % workdir
     target_ref = ref or "refs/heads/" + base
     script = ("cd %s || exit 1; "
@@ -325,7 +323,7 @@ def room_tree(project, workdir):
 
     def produce():
         # The canvas sees `/workspace/...`; this host mounts the same tree under PROJECTS_ROOT.
-        here = workdir.replace("/workspace", PROJECTS_ROOT.rstrip("/"), 1)
+        here = _dispatch_config.canvas_to_host(workdir, PROJECTS_ROOT)
         if not os.path.isdir(here):
             return "", "missing"
         if not os.path.isfile(os.path.join(here, ".git")):
@@ -725,11 +723,6 @@ CANVAS = rigconf.get("CANVAS_URL", "http://localhost:8000")
 LITELLM = rigconf.get("LITELLM_URL", "http://127.0.0.1:4000")
 # The gateway key lives with the bridge's other secrets; there is no second copy to keep in step.
 KEY_FILE = os.environ.get("LITELLM_KEY_FILE", "/opt/stacks/oh-telegram/.env")
-# Derived rather than stated: it is the gateway's own directory inside this rig's kit, and both halves
-# of that path are already in /etc/rig.conf. The unit used to carry the whole thing as a literal too.
-MIRROR = os.environ.get("LITELLM_MIRROR", "") or os.path.join(
-    rigconf.get("PROJECTS_ROOT", "/mnt/mega"), rigconf.get("KIT_DIR", "free-llm"),
-    "devtools-stacks", "litellm")
 DASH_TTL = 60
 GZIP_MIN_BYTES = 16384          # a JSON answer bigger than this is sent gzipped to a client that accepts it (`Handler._json`)
 
@@ -884,6 +877,10 @@ else:
 # safety gate into one that throws on the first untracked file. Left as a note for whichever step
 # moves `_CRLF_ALLOWLISTED_UNTRACKED` itself, or adds `merge.policy` to `HOST_SAFE`.
 import rigcore.common.config as _dispatch_config    # the one resolver of a rig setting (the guard file, the create attempts)
+
+PROJECTS_ROOT = _dispatch_config.projects_root()           # where things are: one reader (`rigcore.common.config`), the names and defaults in one place
+SNAP_DIR = _dispatch_config.goal_dir()                    # RIG_GOAL_DIR (SNAP_DIR and RUN_SNAP_DIR are old names of it)
+MIRROR = _dispatch_config.litellm_mirror()                # LITELLM_MIRROR, else the repository's litellm/ under PROJECTS_ROOT/KIT_DIR
 import rigcore.dispatch as _dispatch                  # the one room builder and the one choice of an agent profile
 import rigcore.git as _rigcore_git                    # the one task-done probe (task_done_check) for the dispatch and resume gate
 import rigcore.common.taskdone as _taskdone

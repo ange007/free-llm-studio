@@ -89,7 +89,7 @@ def _moved_base(tmp_path):
     for number in range(25):                                      # enough for a two-dot diff to read as a mass deletion
         commit("legacy/f%02d.txt" % number, "x\n", "another task's file %d merged" % number)
     module, _router = conftest.load_bridge(tmp_path, env={"CANVAS_PROJECT_ROOT": str(root),
-                                                          "SNAP_DIR": str(tmp_path / "snap")})
+                                                          "RIG_GOAL_DIR": str(tmp_path / "snap")})
     module.oh_post = lambda path, body: _bash(body.get("command", ""), body.get("timeout"))
     return module, repo
 

@@ -71,30 +71,27 @@ import re
 import sys
 import time
 
-GOAL_DIR = "/opt/stacks/oh-telegram/data/run-snapshots"
 OUT = "/var/lib/review-server/model-outcomes.json"
 CONTRACT_VERSION = 1
 SINCE_DAYS_DEFAULT = 30
 SETTLE_HOURS = 6                   # a room that has not merged and called a model inside this window may still be working: it is no failure of its routes yet
 
-sys.path.insert(0, "/usr/local/lib")
-import rigconf                     # /etc/rig.conf: what differs between rigs
 
-
-PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
-KIT_DIR = rigconf.get("KIT_DIR", "free-llm")
-MIRROR = os.environ.get("LITELLM_MIRROR", "") or os.path.join(PROJECTS_ROOT, KIT_DIR,
-                                                               "devtools-stacks", "litellm")
-ROOM_MODEL_USAGE = os.path.join(MIRROR, "room-model-usage.json")
 # Written by `room-failures`: one classified record per room that ended badly.
 ROOM_FAILURES = os.environ.get("ROOM_FAILURES_OUT", "/var/lib/review-server/room-failures.jsonl")
 
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.common.config as _config  # noqa: E402  - where things are: the goal records, the projects root, the litellm mirror
 import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.mergetruth as _truth  # noqa: E402
 import rigcore.merge.seen as _seen  # noqa: E402  - git's answer on "merged"
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
+
+GOAL_DIR = _config.goal_dir()
+PROJECTS_ROOT = _config.projects_root()
+MIRROR = _config.litellm_mirror()
+ROOM_MODEL_USAGE = os.path.join(MIRROR, "room-model-usage.json")
 sys.path.insert(0, "/usr/local/lib/free-llm")
 try:
     import infra_fault

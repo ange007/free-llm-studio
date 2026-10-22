@@ -35,6 +35,7 @@ import sys
 import time
 
 import rigcore.common.checkplan as _plan
+import rigcore.common.config as _config
 import rigcore.common.collected as _collected
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
@@ -195,8 +196,8 @@ def outline_text(root, rels, outline_py="", limit_each=1800):
     candidates = [outline_py, os.environ.get("SCOUT_OUTLINE", ""),
                   "/home/openhands/.openhands/hooks/outline.py",
                   os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "canvas-workspace", "outline.py"),
-                  os.path.join(root, "..", "..", "free-llm", "devtools-stacks", "canvas-workspace", "outline.py"),
-                  "/mnt/mega/free-llm/devtools-stacks/canvas-workspace/outline.py"]
+                  os.path.join(root, "..", "..", _config.kit_dir(), "devtools-stacks", "canvas-workspace", "outline.py"),
+                  _config.kit_stacks("canvas-workspace", "outline.py")]
     script = next((c for c in candidates if c and os.path.isfile(c)), "")
     for rel in rels[:MAX_FILES]:
         path = os.path.join(root, *rel.split("/"))

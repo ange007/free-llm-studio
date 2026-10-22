@@ -16,7 +16,7 @@ SPLIT_LINE = "split into big-1-s1-x, big-1-s2-y (rig-autodispatch 2026-10-01)"
 def _ad_with_goals(tmp_path):
     goals = tmp_path / "goals"
     goals.mkdir(exist_ok=True)
-    ad = _ad(tmp_path, env={"AUTODISPATCH_GOAL_DIR": str(goals)})
+    ad = _ad(tmp_path, env={"RIG_GOAL_DIR": str(goals)})
     ad.tell = lambda text, **kw: True
     return ad
 

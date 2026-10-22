@@ -49,12 +49,12 @@ os.environ.setdefault("RIG_CONF", os.path.join(tempfile.gettempdir(), "no-such-r
 # Nor does a test host that has the planner's guard.json (the review lane's published floor, `independence.published_floor`) change what a test sees:
 # a test that wants one passes the document or names its own file.
 os.environ.setdefault("RIG_GUARD", os.path.join(tempfile.gettempdir(), "no-such-guard.json"))
-# No test writes a rig's LIVE goal-records folder (parks, brief hashes, `cleared_on` dates, the rooms ledger): every module that resolves it reads one of
-# these, and `rigcore.common.editsig` refuses a store outside the temporary directory while pytest runs. One folder per session, emptied before each test
-# (see `_empty_snapshots`).
+# No test writes a rig's LIVE goal-records folder (parks, brief hashes, `cleared_on` dates, the rooms ledger): every module that resolves it reads
+# `RIG_GOAL_DIR` first (`rigcore.common.config.goal_dir`; its old names are aliases, read after it), and `rigcore.common.editsig` refuses a store outside
+# the temporary directory while pytest runs. One folder per session, emptied before each test (see `_empty_snapshots`). A test that names its own folder
+# sets `RIG_GOAL_DIR`; a test of an old name deletes it first (`tests/test_one_place_per_path_2026_10_22.py`).
 SNAPSHOTS = tempfile.mkdtemp(prefix="rig-test-snapshots-")
-for _name in ("RUN_SNAP_DIR", "SNAP_DIR", "AUTODISPATCH_GOAL_DIR", "ROOM_AUDIT_GOALS"):
-    os.environ.setdefault(_name, SNAPSHOTS)
+os.environ.setdefault("RIG_GOAL_DIR", SNAPSHOTS)
 # Nor does a test host that carries the canvas stack lend its session key: `rigconf.canvas_session_key` falls back to these two
 # files when nothing names `CANVAS_SESSION_KEY`.
 os.environ.setdefault("CANVAS_ENV_FILE", os.path.join(tempfile.gettempdir(), "no-such-canvas.env"))
@@ -631,7 +631,7 @@ def load_bridge_from_source(tmp_path, source_text, env=None, tag="prefix"):
     state_dir.mkdir(exist_ok=True)
     full_env = {
         "STATE_PATH": str(state_dir / "state.json"),
-        "RUN_SNAP_DIR": str(state_dir / "run-snapshots"),
+        "RIG_GOAL_DIR": str(state_dir / "run-snapshots"),
         "TG_BOT_TOKEN": "test-token",
         "TG_ALLOWED_CHATS": "1",
         "SK_MCP_URL": "",
@@ -658,7 +658,7 @@ def load_bridge(tmp_path, env=None, free_project=True):
     state_dir.mkdir(exist_ok=True)
     full_env = {
         "STATE_PATH": str(state_dir / "state.json"),
-        "RUN_SNAP_DIR": str(state_dir / "run-snapshots"),
+        "RIG_GOAL_DIR": str(state_dir / "run-snapshots"),
         "TG_BOT_TOKEN": "test-token",
         "TG_ALLOWED_CHATS": "1",
         "SK_MCP_URL": "",
@@ -692,7 +692,7 @@ def load_review_server(tmp_path, env=None):
     for d in (snap, review, projects, state):
         d.mkdir(exist_ok=True, parents=True)
     full_env = {
-        "SNAP_DIR": str(snap),
+        "RIG_GOAL_DIR": str(snap),
         "REVIEW_DIR": str(review),
         "PROJECTS_ROOT": str(projects),
         "PANEL_STATE": str(state),
@@ -756,7 +756,7 @@ def load_stale_holds(tmp_path, env=None):
         "RIG_COOLDOWN_SNAPSHOT": str(tmp_path / "cooldowns.json"),
         "RIG_STALE_HOLDS_MODEL_REPAIR_STATE": str(tmp_path / "model-repair-state.json"),
         "RIG_STALE_HOLDS_BRIDGE_STATE": str(tmp_path / "bridge-state.json"),
-        "RIG_STALE_HOLDS_GOAL_DIR": str(tmp_path / "run-snapshots"),
+        "RIG_GOAL_DIR": str(tmp_path / "run-snapshots"),
         "RIG_STALE_HOLDS_AUTODISPATCH_STATE": str(tmp_path / "autodispatch-state.json"),
         "RIG_STALE_HOLDS_PANEL_TOKEN_FILE": str(tmp_path / "panel-token"),
         "RIG_STALE_HOLDS_STATE_DIR": str(tmp_path / "rig-stale-holds-state"),

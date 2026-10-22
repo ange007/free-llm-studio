@@ -43,7 +43,7 @@ class World:
         _git(self.repo, "worktree", "add", "-q", "-b", BRANCH, str(self.tree), "master")
         self.bridge, _ = conftest.load_bridge(tmp_path, env={"CANVAS_PROJECT_ROOT": str(self.projects).replace("\\", "/"),
                                                               "CANON_ROOT": str(self.projects).replace("\\", "/"),
-                                                              "SNAP_DIR": str(tmp_path / "snap")})
+                                                              "RIG_GOAL_DIR": str(tmp_path / "snap")})
         self.policy, self.notes, self.row = {}, [], {"branch": BRANCH, "projects": ["proj"], "title": "t", "objective": "o"}
         self.root_for_room = str(self.tree).replace("\\", "/")
         r = sys.modules
