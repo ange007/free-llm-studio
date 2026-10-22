@@ -252,3 +252,57 @@ def test_the_checks_fail_on_the_old_patterns():
     assert inline_colour_offences("<i style='color:red'>")
     assert not inline_colour_offences("<div style='width:60%'><i style=\"--d:2\"><b style='color:var(--bad)'>")
     assert undefined_tokens("a{margin:var(--s-8)}", {"--s-1"}) == ["--s-8"]
+
+
+# ---------------------------------------------------------------- the inside of a card (2026-10-22, the owner's second pass: padding and separation)
+
+def _rule_bodies(css, selector):
+    """The declaration text of every top-level rule whose selector list holds `selector` exactly (not inside @media)."""
+    flat = re.sub(r"@media[^{]*\{(?:[^{}]*\{[^}]*\})*[^{}]*\}", "", css)
+    return [body for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", flat) if selector in [s.strip() for s in sel.split(",")]]
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_a_nested_surface_is_a_different_colour_from_the_card_it_sits_in(theme):
+    t = _themes()[theme]
+    assert _ratio(t["--raise"], t["--panel"]) >= 1.12, "%s: a fold or a bar inside a card is --raise on --panel" % theme
+    assert _ratio(t["--panel"], t["--bg"]) >= 1.10, "%s: a card against the page" % theme
+
+
+def test_a_card_has_one_padding_and_a_nested_fold_has_its_own_surface():
+    css = _strip_comments(_read("panel.css"))
+    assert any("padding:var(--s-3) var(--s-4)" in body.replace("  ", " ") for body in _rule_bodies(css, ".pcard")), ".pcard pads --s-3 --s-4"
+    assert any("padding:0 var(--s-4)" in body for body in _rule_bodies(css, "details.fold")), "a fold pads its summary row --s-4 from the edge"
+    flat = css.replace(" ", "").replace("\n", "")
+    assert ":where(.pcard,.prov,.card,.pbody,details.fold)details.fold{background:var(--raise)" in flat, "a fold in a card is raised"
+    assert ".pcard>details:is(.says,.tried,.raw){background:var(--raise)" in flat, "the room's words under a card are raised bars"
+    assert ".pcard>.acts,.pcard>.opts{padding-top:var(--s-3);border-top:1px solid var(--line)}".replace(" ", "") in flat, "the actions are under a divider"
+    assert ">:where(*+*:not(.prow,.sec-h,.row)){margin-top:var(--s-3)}" in flat and ":where(main,section,.pcard,.card,.prov,.pbody,details.fold)" in flat, \
+        "any two sibling blocks in main, a section, a card or a fold are one step apart"
+
+
+def test_a_summary_is_36px_on_a_desk_and_44px_only_under_a_thumb():
+    css = _strip_comments(_read("panel.css"))
+    for selector in ("details.fold>summary", "details.raw>summary", ".pcard details.says>summary"):
+        bodies = _rule_bodies(css, selector)
+        assert bodies, selector
+        assert all("min-height:44px" not in body.replace(" ", "") for body in bodies), "%s is var(--ctl-h) (36px; 44px under pointer:coarse)" % selector
+    assert any("min-height:var(--ctl-h)" in body.replace(" ", "") for body in _rule_bodies(css, "details.fold>summary"))
+
+
+def test_a_phone_table_is_a_list_of_cards_not_a_card_inside_a_card():
+    """`.rt{border:0}` lost to `table.rt{border:1px}` (more specific): every row card sat in a second, bordered, overflow:hidden box."""
+    css = _strip_comments(_read("panel.css"))
+    block = re.search(r"@media\s*\(max-width:720px\)\s*\{\s*table\.rt\{([^}]*)\}", css)
+    assert block, "the phone's table rule must be `table.rt{...}` (a class alone loses to the desk rule)"
+    body = block.group(1).replace(" ", "")
+    for want in ("border:0", "background:none", "box-shadow:none", "overflow:visible", "display:block"):
+        assert want in body, want
+
+
+def test_the_totals_are_a_grid_that_wraps_and_a_box_that_scrolls_sideways_says_so():
+    dash = _strip_comments(_read("dash.css")).replace(" ", "").replace("\n", "")
+    assert ".cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))" in dash
+    css = _strip_comments(_read("panel.css")).replace(" ", "").replace("\n", "")
+    assert ".scrollx{" in css and "background-attachment:local,local,scroll,scroll" in css and "overflow-x:auto" in css
+    assert 'class="chart scrollx"' in _read("pages", "dash.html")
