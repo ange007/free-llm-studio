@@ -841,7 +841,7 @@ async function drawThroughput(){
   const projects = data.projects || {};
   const projRows = Object.keys(projects).map(name => ({project: name, windows: (projects[name] || {}).windows || {}}));
   if(projRows.length){
-    html += "<h3 style='margin:14px 0 6px;font-size:13px'>" + esc(t("tpProjects")) + "</h3>" +
+    html += "<h3 style='margin:14px 0 6px;font-size:var(--fs-sm)'>" + esc(t("tpProjects")) + "</h3>" +
       groupByProject(projRows).map(g => {
         const w = (g.items[0].item.windows) || {};
         const projTable = table([t("tpMetric"), t("tpWin1"), t("tpWin7"), t("tpWin30")], [
@@ -859,7 +859,7 @@ async function drawThroughput(){
         const open = groupOpen("dash-throughput", g);
         return "<details class=grp data-page=dash-throughput data-proj='" + esc(g.project) + "'" +
           (open ? " open" : "") + ">" +
-          "<summary style='padding:6px 2px;font-weight:600;font-size:12px'>" + esc(g.project) +
+          "<summary style='padding:6px 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
           "</summary>" + projTable + "</details>";
       }).join("");
   }
@@ -1146,7 +1146,7 @@ async function drawRooms(){
         const summary = reasonSummary(g.items.map(e => e.item));
         return "<details class=grp data-page=dash-rooms data-proj='" + esc(g.project) + "'" +
           (open ? " open" : "") + ">" +
-          "<summary style='padding:6px 2px;font-weight:600;font-size:12px'>" + esc(g.project) +
+          "<summary style='padding:6px 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
           " <span class=sub>" + cells.length + " " + esc(t("roomsCountUnit")) +
           (summary ? " · " + summary : "") + "</span></summary>" +
           table(ROOM_HEAD, cells, {name: "rooms-" + name + "-" + g.project, keys: [2, 1]}) +
@@ -1199,7 +1199,7 @@ async function drawRooms(){
       const open = groupOpen("dash-cost", g);
       return "<details class=grp data-page=dash-cost data-proj='" + esc(g.project) + "'" +
         (open ? " open" : "") + ">" +
-        "<summary style='padding:6px 2px;font-weight:600;font-size:12px'>" + esc(g.project) +
+        "<summary style='padding:6px 2px;font-weight:600;font-size:var(--fs-xs)'>" + esc(g.project) +
         " <span class=sub>" + sorted.length + "</span></summary>" +
         table([t("colTask"), t("colRooms"), t("colSteps"), t("colPrompt"), t("colSpend"),
                t("colFailures"), t("colStarted"), t("colFor")],
