@@ -17,11 +17,13 @@ versions = [
 [[path]]
 path = "/etc/litellm"
 exclude = ["*.bak*", "*.proposed", "*.corrupt*", "*-prev", "cache", "__pycache__", ".git", ".git.corrupt*", "*.py",
-           ".env", ".env.*", "provider-request.key", "room-keys.token", "rig-api-token", "opencode-session"]
+           ".env", ".env.*", "provider-request.key", "room-keys.token", "rig-api-token", "*-session"]
 
 [[path]]
 path = "/etc/litellm"                   # the keys: .env holds the master key and the provider keys
-include = [".env", "provider-request.key", "room-keys.token", "rig-api-token", "opencode-session"]
+# `<registry id>-session`: the fixed session id of an endpoint that asks for one (OpenCode Go: opencode-session), read by
+# core/litellm/provider_map.fixed_session for a caller with no key of its own and written into the plan's deployments; created by hand
+include = [".env", "provider-request.key", "room-keys.token", "rig-api-token", "*-session"]
 class = "secret"
 
 [[path]]

@@ -20,6 +20,9 @@ class = "secret"
 
 [[path]]
 path = "/var/lib/rig"
+# sk-raw: the untrimmed test/lint/build logs serverkit-mcp saves for a room to open by path (a ring of 300 files, 3 to 23 MB over a week);
+# the panel's snapshot swung 28 -> 9 MB on it and the prune guard refused. A log of a finished run is not state.
+exclude = ["sk-raw"]
 [[path]]
 path = "/var/lib/rig-autodispatch"
 exclude = ["*.bak*"]

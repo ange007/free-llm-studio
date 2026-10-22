@@ -5,15 +5,12 @@
 # mirrors and the owner's PC clones are all there is. Plain files, not bundles: the packs dedup.
 schema = 1
 component = "app-host"
-description = "git mirrors, rig stacks (compose, .env, traefik, dnsmasq), rclone and mcp keys"
+description = "git mirrors, rig stacks (compose, .env, traefik), rclone and mcp keys"
 
 [[path]]
 path = "/srv/git"
 exclude = ["*.lock", "gc.log"]
 
-[[path]]
-path = "/opt/stacks/dnsmasq"
-exclude = ["*.bak*"]
 [[path]]
 path = "/opt/stacks/traefik"
 exclude = ["*.bak*"]
