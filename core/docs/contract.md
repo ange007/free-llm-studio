@@ -89,7 +89,7 @@ floor_original{}  where each floor started, so a restore cannot invent a number
 actions[]         what this pass changed: deny | floor | floor-restore | pause | resume | alias
 ```
 
-Three more keys are written by `model-plan`, not by `model-guard` (which keeps them when it rewrites the file): `served` and `degraded` (who answered each
+Four more keys are written by `model-plan`, not by `model-guard` (which keeps them when it rewrites the file): `served` and `degraded` (who answered each
 lane over 24 h and 7 days, and which lane's head or real server the index does not back) and
 
 ```
@@ -99,6 +99,20 @@ lane_floors{}     version 1; written (epoch seconds); lanes{}: per lane, the flo
   source          pinned (a number the policy or the shipped default states) | derived (this run's quantile of the pool) | none
   why             the sentence the planner's report prints
 ```
+
+and, written by `model-plan` the same way:
+
+```
+lane_roles{}      version 1; written (epoch seconds); lanes{}: per lane of the role table, whether a person's own tool may call it
+  client          agent (an agent loop with tool calls) | think (a hard question, a few calls) | quick (a short chat, no tools) | no (closed to clients)
+  shape           loop | decisive | single_shot
+  tools           true | false | null (no rule)
+  category        the rating the lane is judged on
+  why             the sentence that says why the lane is open or closed, from the role's own fields
+```
+
+A client key's `models` are the lanes whose `client` is not `no`. Every `model_list` row also carries `model_info.client` (its lane's value) and `model_info.price_class`
+(`free` | `included` | `priced` | `unknown`, from `identity.price_class`; `unknown` is never free, and an `included` row is written at cost 0 like a free one).
 
 `floors{}` above is the policy's pins as `model-guard` steps them; `lane_floors` is the number each lane is actually held to, derived floors included
 (`code`, `review` and `reasoning` carry no pin). A reader that needs one lane's floor reads it here and treats a file older than a day as absent.

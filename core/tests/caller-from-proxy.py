@@ -21,7 +21,7 @@ LITELLM = os.path.join(HERE, "..", "litellm")
 sys.modules["litellm"] = None                                # `import litellm` fails: the pure parts only, whatever the host has
 sys.path.insert(0, LITELLM)
 os.environ["FREE_LLM_LIB"] = os.path.join(HERE, "..", "lib")
-for name in ("ROOM_STICKY_CALLERS", "LANE_WAIT_CALLERS", "LEAD_CALLERS", "LAST_CHANCE_CALLERS"):
+for name in ("ROOM_STICKY_CALLERS", "LANE_WAIT_CALLERS", "AGENT_CALLERS", "SERVICE_CALLERS", "CLIENT_CALLERS", "LEAD_CALLERS", "LAST_CHANCE_CALLERS"):
     os.environ.pop(name, None)
 
 import callers                                               # noqa: E402

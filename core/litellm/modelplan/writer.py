@@ -453,6 +453,9 @@ def as_entry(alias, item, link=False):
     entry = {"model_name": alias, "litellm_params": params}
     if item.get("context"):
         entry["model_info"] = {"max_input_tokens": item["context"]}
+    # What a call on this row may cost, and whether a person's tool may call its lane: marks a gateway tool reads from the row (`quota_gate`'s client price rule, a client
+    # key's `models`) instead of judging again. `price_class`: free | included | priced | unknown (`identity.price_class`; an included row is written at cost 0 too).
+    entry.setdefault("model_info", {}).update(price_class=_quota.price_class_of(item, params, _state.POLICY_CACHE), client=spec["client"])
     if waits:
         entry.setdefault("model_info", {})["chain_budget"] = int(lane_roles.chain_budget(spec))      # `live_timeout.lane_budget`: the request's wall clock on this lane
     if free_row:

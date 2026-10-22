@@ -64,7 +64,7 @@ Every step is idempotent, and re-running is the first thing to do after a failur
 |---|---|---|
 | `/etc/litellm/.env` | keys and tokens (mode 0600): provider keys, `LITELLM_MASTER_KEY`, `DATABASE_URL` | you |
 | `/etc/litellm/providers.yaml` | decisions: enabled providers, paid on or off, lane floors, capacities, denies with a reason | you; the watchdogs add dated `deny`/`paused` entries ([docs/policy.md](docs/policy.md)) |
-| `/etc/litellm/hooks.env` | non-secret answers to what the gateway leaves to you: `FREE_LLM_NOTIFY`, `FREE_LLM_NOTICES`, `FREE_LLM_CONTEXT_METER`, `SK_MCP_URL`, `LANE_WAIT_CALLERS`, `ROOM_STICKY_CALLERS`, `LEAD_CALLERS`, `LAST_CHANCE_CALLERS` | you |
+| `/etc/litellm/hooks.env` | non-secret answers to what the gateway leaves to you: `FREE_LLM_NOTIFY`, `FREE_LLM_NOTICES`, `FREE_LLM_CONTEXT_METER`, `SK_MCP_URL`, `AGENT_CALLERS`, `SERVICE_CALLERS`, `CLIENT_CALLERS`, `LEAD_CALLERS`, `LAST_CHANCE_CALLERS` | you |
 | `/etc/litellm/providers-registry.json` | what is true of each provider (endpoint, key variable, class, limits, how its quota is read) | this repository |
 | `/etc/litellm/providers-registry.local.json` | providers this host adds to the registry, laid over it by id; install never writes it | you |
 

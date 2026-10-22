@@ -10,6 +10,7 @@ import time
 import gateway_store
 import lane_policy
 import provider_map
+import identity                           # provider_map has put its directory on the path (one answer to "what does this cost")
 
 try:
     import free_tier                      # a free tier behind a card: which models are free once an account answers, and its limits
@@ -290,6 +291,27 @@ def free_account(prov, free_accounts):
     return prov in free_accounts and not lane_policy.is_metered(prov)
 
 
+def price_class_of(item, params, pol, now=None):
+    """`free` | `included` | `priced` | `unknown`: `identity.price_class` of a planned row `item` as it is written (`params`, its `litellm_params`) - the mark a gateway
+    reads to tell what a call may cost (a client key is never sent an `included` or `unknown` row). The account is the one the written route names (a generic route
+    head with no known endpoint names none, and the answer is `unknown`); the learned kinds are the ones `settled_free` reads, believed for `KIND_BELIEVED`; whether the
+    account has answered is its `providers-state` row. Never raises: a row this cannot judge is `unknown`."""
+    now = time.time() if now is None else now
+    try:
+        who = identity.of_params(provider_map.load().registry, params)
+        if not who.sure:
+            return identity.UNKNOWN
+        kinds = {}
+        if quota_state is not None:
+            if "rows" not in _state.QUOTA_KINDS:
+                _state.QUOTA_KINDS["rows"] = quota_state.load_kinds(gateway_store.store_path("quota-state", gateway_store.CONFIG))
+            kinds = {slot: row for slot, row in _state.QUOTA_KINDS["rows"].items() if now - float(row.get("at") or 0) < quota_state.KIND_BELIEVED}
+        opened = free_tier is not None and free_tier.account_open(provider_state_row(item.get("provider")))
+        return identity.price_class(params.get("model"), who, dict(item, litellm_params=params), kinds, set((pol or {}).get("free_providers") or ()), opened)[0]
+    except Exception:                                         # noqa: BLE001 - a mark that could not be worked out is no mark: unknown, never free
+        return identity.UNKNOWN
+
+
 def _counts_requests_now(row, now):
     """True when the row holds a counted window (`unit: requests`, a limit) whose period has not ended."""
     return any(w.get("unit") == "requests" and w.get("limit") and float(w.get("reset") or 0) > now
@@ -410,4 +432,4 @@ def tail_verified(rows, lane):
         dropped |= {(prov, mid) for mid in ids if mid not in usable}
     return [row for row in rows if (str(row.get("provider") or ""), str(row.get("id"))) not in dropped]
 
-__all__ = ['_counts_requests_now', 'credit_capacity', 'failing_providers', 'flat_rate_baskets', 'free_account', 'free_class', 'free_tier_of', 'key_invalid_providers', 'meter_units', 'paced_names', 'paused_now', 'provider_state_row', 'purse_capacity', 'quota_pauses', 'quota_row', 'quota_rows', 'quota_spec', 'registry_quota', 'scarce_baskets', 'scarce_capacity', 'scarce_names', 'settled_free', 'spent_quotas', 'tail_verified', 'verify_answer']
+__all__ = ['_counts_requests_now', 'credit_capacity', 'failing_providers', 'flat_rate_baskets', 'free_account', 'free_class', 'free_tier_of', 'key_invalid_providers', 'meter_units', 'paced_names', 'price_class_of', 'paused_now', 'provider_state_row', 'purse_capacity', 'quota_pauses', 'quota_row', 'quota_rows', 'quota_spec', 'registry_quota', 'scarce_baskets', 'scarce_capacity', 'scarce_names', 'settled_free', 'spent_quotas', 'tail_verified', 'verify_answer']

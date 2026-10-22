@@ -3,6 +3,32 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-22 — a caller belongs to one class, and the class says whether it is pinned and how long it waits
+
+* **`caller_classes.py` (the table), `callers.class_of` / `class_policy` / `key_metadata`; `ROOM_STICKY_CALLERS` and `LANE_WAIT_CALLERS` deleted as switches; `caller_classes.py --migrate`, run by `install.sh`.**
+  Design `client access belongs to the core`, step C2. Four classes: `agent` (a room: `AGENT_CALLERS`, `room-*`; pinned, waits the chain), `service` (`SERVICE_CALLERS`, none; waits, not pinned),
+  `client` (a person's tool: `CLIENT_CALLERS`, `client-*`, or a key's metadata `free_llm_class: client`; pinned, waits at most 20 s from its first failed walk), `other` (the rest, the master key
+  included; not pinned, waits the chain). The class is read only from what the proxy set (`key_metadata`: the proxy object's `metadata`, else `user_api_key_metadata` of the proxy-named dict, never the
+  body's); a key's metadata may name `client` and nothing else (it can only move a key down; `agent` and `service` are host patterns), and `rung` and `lead` stay host patterns (`LAST_CHANCE_CALLERS`, `LEAD_CALLERS`). The policy's `callers:` block
+  overrides a class's `sticky`, `wait` and `price`. `room_sticky.sticks` and `lane_wait.waits_allowed` / `wait_callers` are gone: both ask the class. A hooks.env that still sets the two old settings
+  is translated once by `install.sh` (the old lines stay as comments): patterns that were pinned and waited become `AGENT_CALLERS`, the rest of the waiters `SERVICE_CALLERS`, the rest of the pinned
+  `CLIENT_CALLERS` (and, because those patterns never waited and a client waits 20 s, `callers: {client: {wait: 0}}`; a host that wants the short wait deletes that line), and a narrowed
+  `LANE_WAIT_CALLERS` adds `callers: {other: {wait: 0}}` to the policy. The policy is written first and hooks.env after, with nothing changed when the policy file is missing or cannot be written;
+  a new setting the operator already has in hooks.env is never overridden by an appended line (the old lines are only commented out); a symlinked hooks.env stays a link. A key's own metadata may name
+  `client` only - it can only move a key down; `agent` and `service` come from host patterns. hooks.env is parsed again only when its stat changes (a request reads a dozen patterns). Measured on one
+  gateway (spend log, 7 days to 2026-10-21, 186 room keys): `tests/caller-classes.py` runs the rig's two settings through the translation and every key alias of that log, on both routes, is pinned and
+  waits as before, `rig-ide` included; `workstation`, `pc` and any new client key are pinned (new), and wait 20 s once `client: {wait: 0}` is taken out.
+
+## 2026-10-22 — which lanes a person's tool may call is role data, published; every written row says what it may cost
+
+* **`lane_roles` field `client`, `client_view`, `client_lanes`; guard.json `lane_roles{}` (`lane_rules.publish_roles`); `model_info.price_class` and `model_info.client` on every written row.**
+  Design `client access belongs to the core`, step C1. A client key's lanes were a hand-written list (`workstation-key`, the rig's `idekey.py`: every model). Now the role says it: `code` and `strong`
+  `agent` (an agent loop with tool calls, a person waits on every step), `reasoning` `think`, `fast` `quick`, every other role `no` (`plan` and `review`: heads sized to the host's measured demand; the
+  judges; `bulk`, `condense`; `lead`, `last-chance`, `plan-paid`: gated or paid by design); the policy's `roles:` block overrides it. The planner writes `lane_roles{version, written, lanes{client, shape, tools,
+  category, why}}` into guard.json beside `lane_floors` (`model-guard` keeps it through its rewrite) and stamps each row's `model_info.client` (its lane's value) and `model_info.price_class`
+  (`identity.price_class`: free | included | priced | unknown; a row nobody priced is `unknown`, never free, and an included row is written at cost 0 like a free one - the mark is what tells them
+  apart). Nothing reads either yet: new keys in guard.json and model_info only. A row whose `price_class` flips is a changed row to `litellm-reload` (a restart, held like any other row change), on purpose: the mark is read from the rows the proxy holds, and a stale `free` would serve a row that has become priced. `tests/lane-floors-published.py` section 5, `tests/paid-window-free-rows.py` section 7.
+
 ## 2026-10-22 — the caller is what the proxy says it is, never a field the client wrote
 
 * **`callers.request_meta` / `alias_of` / `key_of`; `lane_wait` asks `callers.alias_of`.** `request_meta` read `metadata` before `litellm_metadata`. On `/v1/messages` `metadata` is the request body's own field

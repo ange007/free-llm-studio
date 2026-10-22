@@ -43,6 +43,7 @@ lib/tool_probe.py	{lib}/tool_probe.py	644	lib	-
 litellm/cache_share.py	{etc}/cache_share.py	644	module	-
 litellm/call_meter.py	{etc}/call_meter.py	644	module	-
 litellm/callers.py	{etc}/callers.py	644	module	-
+litellm/caller_classes.py	{etc}/caller_classes.py	644	module	-
 litellm/capability_carry.py	{etc}/capability_carry.py	644	module	-
 litellm/chain_deadline.py	{etc}/chain_deadline.py	644	module	-
 litellm/cooldown_bound.py	{etc}/cooldown_bound.py	644	module	-

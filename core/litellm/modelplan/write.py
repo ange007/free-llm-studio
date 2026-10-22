@@ -653,6 +653,11 @@ def commit(run):
         print("Wrote `lane_floors` (%d lane(s)) into guard.json" % len(floors["lanes"]))
     except Exception as error:                        # noqa: BLE001 - the figure is not the config
         print("  [!!] guard.json lane_floors could not be written: %s" % str(error)[:90])
+    try:                                              # which lanes a person's tool may call: published, so a key tool reads it instead of holding a list
+        roles = _lane_rules.publish_roles(pol, path=gateway_store.store_path("guard", beside=gateway_store.CONFIG))
+        print("Wrote `lane_roles` (%d lane(s), %d open to a client) into guard.json" % (len(roles["lanes"]), sum(1 for v in roles["lanes"].values() if v["client"] != "no")))
+    except Exception as error:                        # noqa: BLE001 - the figure is not the config
+        print("  [!!] guard.json lane_roles could not be written: %s" % str(error)[:90])
     _report.write_answer_seen(models, pol)
     write_plan_membership(plan_membership(
         cfg, lanes | {_settings.LEAD_LANE, _settings.LAST_CHANCE_LANE},

@@ -243,6 +243,8 @@ mkdir -p "$ETC"
 # `model-bootstrap` wires the ones a first config needs into `litellm_settings.callbacks` below.
 lay_files
 lay_planner
+# The caller classes replaced ROOM_STICKY_CALLERS and LANE_WAIT_CALLERS: a hooks.env that still sets them is translated once (nothing happens when it does not).
+python3 "$ETC/caller_classes.py" --migrate "$ETC/hooks.env" "$ETC/providers.yaml" 2>&1 | sed 's/^/   /' || true
 # The merged registry (the shipped one plus this host's overlay, with its hash) is the one copy a reader that cannot see the overlay is given:
 # written once the files are laid, kept current by provider-apply and litellm-reload. Never fatal: a missing copy is said by its reader.
 FREE_LLM_LIB="$PREFIX/lib/free-llm" python3 "$ETC/provider_map.py" --publish 2>&1 | sed 's/^/   /' || true

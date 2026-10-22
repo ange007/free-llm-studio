@@ -5,6 +5,7 @@ a lane, the condense window), `provider_headroom`, `lane_need`, `head_bar`, `bel
 import re
 import time
 import gateway_store
+import lane_roles
 
 try:
     import quota_state                      # the one quota state: used-up windows, scarce allowances, purses
@@ -275,13 +276,20 @@ def publish_floors(tiers, pol, path="guard", now=None):
     """Put `lane_floors` into guard.json, beside `served` and `degraded` (the keys `model-plan` owns; `model-guard` keeps them): `{version, written, lanes}`
     with the lanes of `lane_floors`, so a process outside the planner reads the number a lane admits a head by instead of recomputing it - the guard's
     own `floors` holds the policy's pins only. One locked read-modify-write and an atomic replace. Returns the view written."""
-    view = {"version": 1, "written": int(time.time() if now is None else now), "lanes": lane_floors(tiers, pol)}
+    return _publish("lane_floors", lane_floors(tiers, pol), path, now)
+def publish_roles(pol, path="guard", now=None):
+    """Put `lane_roles` into guard.json, beside `lane_floors`: `{version, written, lanes}` with `lane_roles.client_view(pol)` (which lanes a person's tool may call, and why),
+    so the key tool that sets a client key's `models` reads it instead of holding a list. Same write as `publish_floors`. Returns the view written."""
+    return _publish("lane_roles", lane_roles.client_view(pol), path, now)
+def _publish(key, lanes, path, now):
+    """One locked read-modify-write of guard.json: `key` becomes `{version: 1, written, lanes}`, every other key stays. Returns the view."""
+    view = {"version": 1, "written": int(time.time() if now is None else now), "lanes": lanes}
 
     def put(state):
         state = state if isinstance(state, dict) else {}
-        state["lane_floors"] = view
+        state[key] = view
         return state
     gateway_store.update_json(path, put, default=dict)
     return view
 
-__all__ = ['asks_for', 'below_head_bar', 'clears_strict_floor', 'condense_window', 'default_lanes', 'free_row', 'head_bar', 'is_room_lane', 'lane_floors', 'lane_need', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_floors', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'stands_short', 'window_room_share']
+__all__ = ['asks_for', 'below_head_bar', 'clears_strict_floor', 'condense_window', 'default_lanes', 'free_row', 'head_bar', 'is_room_lane', 'lane_floors', 'lane_need', 'lane_tier', 'note_lane_modes', 'outcomes_evidence', 'provider_headroom', 'publish_floors', 'publish_roles', 'quantile', 'resolve_lane_rules', 'room_lane_min_daily', 'room_window', 'stands_short', 'window_room_share']

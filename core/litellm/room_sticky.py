@@ -15,8 +15,7 @@ head again.
 
 What this does. ONE class-level wrap, `Router.acompletion` - the proxy calls it once per chat request (the same seam `lane_wait`
 wraps; `lane_wait` imports this module first so that its wrap is the OUTER one: when a walk fails it is walked again over the whole
-lane, and each walk starts here). For a caller the host lists (setting `ROOM_STICKY_CALLERS`, default `room-*`: the key a room
-presents), a non-streaming request to a lane whose fallbacks are all links of that lane (`<lane>-fbN`):
+lane, and each walk starts here). For a caller whose class is sticky (`caller_classes`: `agent`, the key a room presents, and `client`), a non-streaming request to a lane whose fallbacks are all links of that lane (`<lane>-fbN`):
 
   * the pin of (caller, lane) is the group of the lane's chain that holds the caller's prompt cache: the lane group itself (its head)
     or a link. A request with a pin on a link starts at that link, with the rest of the chain, the head first, as its fallbacks (also
@@ -59,6 +58,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import callers                                               # noqa: E402  (which key aliases a host lets through, and its numbers)
+import caller_classes                                         # noqa: E402  (which classes are kept on a link)
 import lane_chain                                            # noqa: E402  (a lane and the groups its fallbacks reach)
 
 try:
@@ -71,8 +71,6 @@ except Exception:                                            # noqa: BLE001 - te
         pass
 
 # Settings, read at each request (the environment, then the host's hooks.env: a change needs no restart).
-CALLERS_SETTING = "ROOM_STICKY_CALLERS"
-DEFAULT_CALLERS = "room-*"             # a room's virtual key; an empty setting switches the whole thing off, `*` pins every key with an alias
 # Seconds a pin may sit unused (a provider's cache is gone after about ten minutes of silence).
 IDLE_SETTING, IDLE_SECONDS = "ROOM_STICKY_IDLE_SECONDS", 600.0
 # Seconds after which a pin on a link that is not the lane's head is released, so the head is tried again.
@@ -104,15 +102,6 @@ def _number(setting, default):
         return value if value > 0 else float(default)
     except Exception:                                        # noqa: BLE001
         return float(default)
-
-
-def sticky_callers():
-    return callers.patterns(CALLERS_SETTING, DEFAULT_CALLERS)
-
-
-def sticks(alias):
-    """Whether a caller is pinned: it has an alias (the master key has none) and the alias fits the host's patterns."""
-    return bool(alias) and callers.fits(sticky_callers(), alias)
 
 
 def _deployments(router, group):
@@ -243,7 +232,7 @@ def decide(router, model, stream, kwargs, now):
         return None
     alias = callers.alias_of(kwargs)                         # the same reader every per-caller module uses
     lane = str(model)
-    if not sticks(alias) or lane_chain.lane_of(lane) != lane:
+    if not alias or not callers.class_policy(kwargs)["sticky"] or lane_chain.lane_of(lane) != lane:
         return None
     chain = lane_chain.chain_of(router, lane)
     if len(chain) < 2 or any(lane_chain.lane_of(group) != lane for group in chain):
@@ -297,8 +286,8 @@ class RoomSticky(CustomLogger):
 
 if Router is not None:
     _install()
-    _say("loaded: callers %s, idle %.0f s, head retried after %.0f s, a pin moves after %d falls in %d answers"
-         % (",".join(sticky_callers()) or "(none: off)", _number(IDLE_SETTING, IDLE_SECONDS), _number(RETURN_SETTING, RETURN_SECONDS),
+    _say("loaded: sticky classes %s, idle %.0f s, head retried after %.0f s, a pin moves after %d falls in %d answers"
+         % (",".join(c for c in caller_classes.CLASSES if caller_classes.policy_of(c)["sticky"]) or "(none: off)", _number(IDLE_SETTING, IDLE_SECONDS), _number(RETURN_SETTING, RETURN_SECONDS),
             int(_number(FALL_SETTING, FALL_LIMIT)), FALL_WINDOW))
 
 handler = RoomSticky()

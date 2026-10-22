@@ -20,7 +20,8 @@ Plain assertions, no pytest, no litellm, no network: `python3 tests/paid-window-
   6. the planner's pool (`modelplan.quota.holds_model`) agrees: a free row stays in the pool, a priced one leaves it, a free flag on a row that has a list
      price is not free (free credits are charged at list).
   7. the planner writes the vendor's own free rows with `model_info.free`, which the gate reads (a price of zero alone is also what an included row of a
-     subscription is written at, and that one moves the window).
+     subscription is written at, and that one moves the window), and marks every row with its `price_class` (free | included | priced | unknown) and the
+     lane's `client` role.
   8. `provider-state` tells the panel what a spent record holds out (`quota.spent_scope`), so a chip is drawn from the same rule.
 """
 import os
@@ -198,6 +199,26 @@ check("an included row is written at price zero (the lane's cost) but without th
 check("a priced row has neither", "input_cost_per_token" not in written["priced row"]["litellm_params"] and not written["priced row"]["model_info"].get("free"), written["priced row"])
 check("the gate keeps what the planner wrote as free and holds the rest, under a spent money window",
       [quota_gate.keep(written[label], spent, NOW) for label in ("free row", "included row", "priced row")] == [True, False, False])
+marks = {label: (written[label]["model_info"].get("price_class"), written[label]["model_info"].get("client")) for label in written}
+check("every written row carries its price class (`model_info.price_class`, `identity.price_class`): the vendor's own free row is free, and every other row of a subscription account is included",
+      [marks[label][0] for label in ("free row", "included row", "priced row")] == ["free", "included", "included"], marks)
+
+
+import json                                                  # noqa: E402
+
+# A fixed account that bills by use, named by this test: an overlay of the registry (the host's own `providers-registry.local.json`, here `PROVIDER_REGISTRY_LOCAL`).
+with open(os.path.join(SCRATCH, "registry.local.json"), "w", encoding="utf-8") as handle:
+    json.dump({"providers": [{"id": "fixture-metered", "name": "Fixture metered", "env": ["FIXTURE_METERED_KEY"], "prefix": "openai", "api_base": "https://metered.fixture.example/v1",
+                              "free": False, "allowance": "fixture-metered", "class": "openai_compatible", "access": "usage_based", "limits": {"rpm": 5}}]}, handle)
+os.environ["PROVIDER_REGISTRY_LOCAL"] = os.path.join(SCRATCH, "registry.local.json")
+provider_map.reset()
+metered = {label: plan_writer.as_entry("lane", dict({"id": "a-model", "provider": "fixture-metered", "context": 1000, "free": False}, **row))["model_info"].get("price_class")
+           for label, row in (("stated price", {"price_in": 0.15, "price_out": 0.6}), ("no price", {}))}
+check("on an account that bills by use a row with a stated price is `priced`, and one nobody priced is `unknown` - never free (it is not sent to a client)",
+      metered == {"stated price": "priced", "no price": "unknown"}, metered)
+del os.environ["PROVIDER_REGISTRY_LOCAL"]
+provider_map.reset()
+check("a row of a lane no client may call is marked `client: no`", all(mark[1] == "no" for mark in marks.values()) and plan_writer.as_entry("code", {"id": "a-free", "free": True, "provider": entry["id"]})["model_info"]["client"] == "agent")
 
 print("8. the panel is told the scope")
 import importlib.machinery                                      # noqa: E402

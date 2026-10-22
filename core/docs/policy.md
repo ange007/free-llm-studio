@@ -51,6 +51,9 @@ from: `weights` (`{rating: 1, speed: 0, capacity: 0, price: 0, reliability: 0}` 
 judged by the reviewer's `overall` rating) and `apart_from` (`[strong]`: the lane's head and first links are not the model that heads `strong`, where another model of
 its rating band - within five points of the best - can lead; `apart_penalty_slack`, default 4, is how much more constrained than the head it replaces that model may be).
 `roles: {review: {weights: null, apart_from: []}}` puts the review lane back to the work lanes' scoring.
+`callers:` overrides the behaviour of a caller class (`litellm/caller_classes.py`: `agent`, `service`, `client`, `other`) with the fields `sticky` (true | false: kept on the link that holds its prompt
+cache), `wait` (`chain`, a number of seconds, or 0 for never: how long a request that found its lane out of quota may sleep for a link's return) and `price` (`lane` | `client`):
+`callers: {other: {wait: 0}}` keeps the master key and every key no class claims from waiting. Which key belongs to which class is `AGENT_CALLERS`, `SERVICE_CALLERS`, `CLIENT_CALLERS` in hooks.env.
 Three more say what a lane asks of the model that heads it, and are data per role (owner, 2026-10-22: a model that is slow or has a small daily allowance is not weak - for a
 planner, a reviewer or any lane that needs reasoning that is fine): `head_p95_max` (seconds a head's real p95 may be: unset, the standard `head_p95_seconds`, 60; `0`, none;
 the shipped `plan`, `review`, `lead`, `arbiter`, `review-static` and `plan-paid` roles wait 300 s, a room's patience for one attempt, and `strong` and `reasoning`, which a room

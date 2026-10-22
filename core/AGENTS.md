@@ -80,8 +80,7 @@ written here. If you edit a ported file, say so in the commit message, so that t
 
 What a stranger will hit today, as of 2026-10-18. They are the next things to fix, at the source:
 
-* `lane_wait`, `lead_lane` and `last_chance` admit the callers named by `LANE_WAIT_CALLERS`, `LEAD_CALLERS` and
-  `LAST_CHANCE_CALLERS` (`litellm/callers.py`, read through `lib/env.py`; `room_sticky` takes `ROOM_STICKY_CALLERS` the same way, default `room-*`). The defaults are every key for the wait and
+* `lead_lane` and `last_chance` admit the callers named by `LEAD_CALLERS` and `LAST_CHANCE_CALLERS` (`litellm/callers.py`, read through `lib/env.py`); `room_sticky` and `lane_wait` ask the caller's class (`litellm/caller_classes.py`: `AGENT_CALLERS` default `room-*`, `SERVICE_CALLERS`, `CLIENT_CALLERS` default `client-*`, a key's metadata `free_llm_class`). The defaults are every other key waiting the chain and
   the lane names `lead,lead-*` and `last-chance,last-chance-*` for the two gates; a host whose keys are named
   differently sets them in `hooks.env`.
 * `provider-apply` is the gateway end of a panel: it pulls request files (keys encrypted to a keypair it makes) from a

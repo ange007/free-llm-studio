@@ -46,6 +46,12 @@ Fields (each role takes `BASE` for a field it does not state):
                    (what must hold of a head stays the hard checks'). None: the `want` weights as they are
     apart_from     lanes whose head model this lane's head and first links are not, where another model rated as high (inside the band of
                    `TIE_WINDOW` points) can lead (`lane_order.keep_apart`): one model should not carry every lane on top of its own work
+    client         whether a person's own tool (an IDE, a terminal agent) may call the lane, and as what (`client_view`; a client key's `models` are the lanes this is
+                   not `no` for):
+                     agent  an agent loop with tool calls where a person waits on every step
+                     think  a hard question: a few calls, a minute may be fine
+                     quick  a short chat that needs no tools
+                     no     closed: a lane sized to the host's own demand, a judge, internal short-prompt work, a gated or paid lane
 
 The precedence, highest first: the policy's `roles:` block (`roles: {code: {floor_q: 0.3}}`), then a legacy policy key that still
 names lanes (it decides its field for every lane, exactly as it did), then this table. Pure functions over plain dicts.
@@ -55,7 +61,7 @@ BASE = {
     "shape": "single_shot", "steps": False, "tools": None, "few_calls": False, "paid": "no", "paid_by_design": False,
     "smart_first": False, "volume_reserve": False, "floor_q": None, "evidence": False, "head_p95_max": None, "needs_calls_per_day": None,
     "short_quota": "none", "relax_first": "speed", "rank": ("quality", "speed"), "category": "overall", "strict_rating": False, "weights": None,
-    "apart_from": (),
+    "apart_from": (), "client": "no",
 }
 # A lane judged by one rating and nothing else: the rating (of its `category`) is the whole score, every other criterion weighs nothing.
 RATING_ONLY = {"rating": 1.0, "speed": 0.0, "capacity": 0.0, "price": 0.0, "reliability": 0.0}
@@ -82,20 +88,22 @@ _ROOM_WAITS = {"head_p95_max": HALF_CHAIN}
 # So a lane of few calls that must be right carries `_THINKS` (no 60 s head bound), a need read from what it is really asked for (`demand`) rather than the
 # room bar, and, where it makes calls a day rather than a room's hundreds (`plan`, `review`), lets a short allowance lead it and hand it on when it is spent
 # (`short_quota: head`). A lane a room runs steps on (`code`, `strong`, `reasoning`) is judged on its volume and its clock as before.
+# `client` (design 2026-10-22, "client access belongs to the core"): a person's tool may call the lanes of a room's own agent loop and the short ones, and no lane
+# whose head is sized to the host's demand (`plan`, `review`), no judge, no internal work (`bulk`, `condense`), and none that is gated or paid by design.
 ROLES = {
     "code": dict(_LOOP, paid="tail", volume_reserve=True, floor_q=0.25, evidence=True, relax_first="quality",
-                 rank=("speed", "quality"), category="coding"),
+                 rank=("speed", "quality"), category="coding", client="agent"),
     "plan": {**_LOOP, **_THINKS, "paid": "any", "category": "reasoning", "needs_calls_per_day": "demand", "short_quota": "head"},
     "review": {**_LOOP, **_THINKS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5, "category": "overall", "weights": RATING_ONLY,
                "apart_from": ("strong",), "needs_calls_per_day": "demand", "short_quota": "head"},
-    "reasoning": {**_LOOP, **_ROOM_WAITS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5},
-    "strong": {**_LOOP, **_ROOM_WAITS, "category": "agentic"},
+    "reasoning": {**_LOOP, **_ROOM_WAITS, "paid": "tail", "volume_reserve": True, "floor_q": 0.5, "client": "think"},
+    "strong": {**_LOOP, **_ROOM_WAITS, "category": "agentic", "client": "agent"},
     "plan-paid": {**_THINKS, "shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
     "last-chance": {"shape": "decisive", "steps": True, "paid": "any", "paid_by_design": True},
     "lead": {**_THINKS, "shape": "decisive"},
     "review-static": {**_ONE_CALL, **_THINKS, "category": "coding"},
     "arbiter": {**_ONE_CALL, **_THINKS, "category": "reasoning", "strict_rating": True},
-    "fast": {},
+    "fast": {"client": "quick"},
     "bulk": {},
     "condense": {},
 }
@@ -104,6 +112,7 @@ SHAPES = ("loop", "decisive", "single_shot")
 PAID = ("any", "tail", "no")
 SHORT_QUOTA = ("none", "link", "head")
 RANKS = (("quality", "speed"), ("speed", "quality"))
+CLIENTS = ("agent", "think", "quick", "no")
 FIELDS = tuple(BASE)
 
 
@@ -159,6 +168,8 @@ def _valid(field, value):
         return isinstance(value, (list, tuple)) and tuple(value) in RANKS
     if field == "short_quota":
         return value in SHORT_QUOTA
+    if field == "client":
+        return value in CLIENTS
     if field == "needs_calls_per_day":
         return value is None or value in ("room", "demand") or _count(value)
     if field == "head_p95_max":
@@ -242,3 +253,36 @@ def chain_budget(spec):
     """The wall clock of one request on a lane that waits: its head's timeout, one link at the usual timeout and the margin, else None: the
     gateway's own budget (`chain_deadline.CHAIN_SECONDS`) stands."""
     return head_timeout(spec) + LINK_SECONDS + CHAIN_MARGIN if waits(spec) else None
+
+
+# ---- what a person's tool may call: published as guard.json `lane_roles` and read by the gateway's key tools (a client key's `models`) ----------------------------------
+CLIENT_WHY = {"agent": "an agent loop with tool calls: a person waits on every step",
+              "think": "a hard question: a few calls, a minute may be fine",
+              "quick": "a short chat that needs no tools"}
+
+
+def client_why(spec):
+    """The sentence that says why a role is, or is not, open to a client, from the role's own fields (never from its name)."""
+    if spec["client"] in CLIENT_WHY:
+        return CLIENT_WHY[spec["client"]]
+    if spec["paid_by_design"]:
+        return "closed: gated or paid by design"
+    if spec["needs_calls_per_day"] == "demand":
+        return "closed: its head is sized to the host's own measured demand, not to a person's"
+    if spec["shape"] == "decisive":
+        return "closed: a decisive lane, a few calls that decide something"
+    return "closed: internal short-prompt work"
+
+
+def client_view(pol=None):
+    """`{lane: {"client", "shape", "tools", "category", "why"}}` for every lane of `table(pol)`: the document the planner publishes (guard.json
+    `lane_roles`), so a key tool reads which lanes a client may call and why instead of holding a list of its own."""
+    out = {}
+    for lane, spec in table(pol).items():
+        out[lane] = {"client": spec["client"], "shape": spec["shape"], "tools": spec["tools"], "category": spec["category"], "why": client_why(spec)}
+    return out
+
+
+def client_lanes(pol=None):
+    """The lanes a client may call, in `table` order: the names a client key's `models` hold."""
+    return [lane for lane, view in client_view(pol).items() if view["client"] != "no"]

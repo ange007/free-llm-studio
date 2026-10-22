@@ -12,6 +12,7 @@ Plain assertions, no pytest: `python3 tests/lane-floors-published.py`. The lane 
   2. a lane the pool is too thin to derive a floor for says `none` and a null floor, not a number
   3. `publish_floors` writes the document into guard.json, keeps every other key, and replaces its own on the next run
   4. `model-guard` lists `lane_floors` among the keys the planner owns
+  5. `lane_roles`: the role field `client`, its view, its publication beside the floors
 """
 import importlib
 import importlib.machinery
@@ -157,6 +158,33 @@ try:
           "lane_floors" in guard.PLANNER_KEYS and "served" in guard.PLANNER_KEYS and "degraded" in guard.PLANNER_KEYS, str(guard.PLANNER_KEYS))
     check("the state map knows who reads the floors: `lane_floors` is a reader of FLOORS and DERIVED_FLOOR",
           "lane_floors" in state.FLOWS["FLOORS"]["readers"] and "lane_floors" in state.FLOWS["DERIVED_FLOOR"]["readers"])
+
+    # ---- 5. which lanes a person's tool may call: the role field `client`, published beside the floors ----------------------------------
+    import lane_roles
+    view = lane_roles.client_view(pol)
+    check("the agent lanes (`code`, `strong`), the hard-question lane (`reasoning`) and the short lane (`fast`) are open to a client, as what the role says",
+          [view[lane]["client"] for lane in ("code", "strong", "reasoning", "fast")] == ["agent", "agent", "think", "quick"], str({k: v["client"] for k, v in view.items()}))
+    closed = ("plan", "review", "review-static", "arbiter", "bulk", "condense", "lead", "last-chance", "plan-paid")
+    check("the lanes sized to the host's demand, the judges, internal work and the gated or paid lanes are closed", all(view[lane]["client"] == "no" for lane in closed),
+          str({lane: view[lane]["client"] for lane in closed}))
+    check("a lane the table does not know is closed too (BASE), and `client_lanes` lists the open ones in table order",
+          lane_roles.role_of("some-new-lane")["client"] == "no" and lane_roles.client_lanes(pol) == ["code", "reasoning", "strong", "fast"], str(lane_roles.client_lanes(pol)))
+    check("every entry says its client value, shape, tools, category and why",
+          all(set(v) == {"client", "shape", "tools", "category", "why"} and v["why"] for v in view.values()), str(view["code"]))
+    own = {"roles": {"code": {"client": "no"}, "plan": {"client": "think"}, "fast": {"client": "bogus"}}}
+    changed = lane_roles.client_view(own)
+    check("the policy's `roles:` block moves a lane in or out of the client set, and a value it cannot hold is ignored",
+          changed["code"]["client"] == "no" and changed["plan"]["client"] == "think" and changed["fast"]["client"] == "quick", str({k: v["client"] for k, v in changed.items()}))
+    roles_path = os.path.join(scratch, "guard-roles.json")
+    with open(roles_path, "w", encoding="utf-8") as fh:
+        json.dump({"version": 1, "lane_floors": {"version": 1, "written": 7, "lanes": {}}, "served": {"day": {}}}, fh)
+    written = lane_rules.publish_roles(pol, path=roles_path, now=4000)
+    with open(roles_path, encoding="utf-8") as fh:
+        stored = json.load(fh)
+    check("`lane_roles` is written as {version, written, lanes}, beside the floors, which it leaves as they are",
+          stored["lane_roles"] == written and set(written) == {"version", "written", "lanes"} and written["written"] == 4000 and written["lanes"]["code"]["client"] == "agent"
+          and stored["lane_floors"]["written"] == 7 and stored["served"] == {"day": {}}, str(stored)[:300])
+    check("model-guard carries `lane_roles` through its rewrite of the file", "lane_roles" in guard.PLANNER_KEYS, str(guard.PLANNER_KEYS))
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
 

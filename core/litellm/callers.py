@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
 """Which callers a host lets through a gate or a wait: key aliases matched against patterns the host sets.
 
-The gateway tells its callers apart by the alias of the virtual key they present. Which aliases may wait for a lane
-(`lane_wait`), call the strong single-shot lane (`lead_lane`), spend the last-chance purse (`last_chance`) or are kept on the link
-that holds their prompt cache (`room_sticky`) is the host's decision, not the code's: each is a setting (`LANE_WAIT_CALLERS`,
-`LEAD_CALLERS`, `LAST_CHANCE_CALLERS`, `ROOM_STICKY_CALLERS`) holding shell-style
+The gateway tells its callers apart by the alias of the virtual key they present. Which aliases call the strong single-shot lane (`lead_lane`) or
+spend the last-chance purse (`last_chance`) is the host's decision, not the code's: each is a setting (`LEAD_CALLERS`, `LAST_CHANCE_CALLERS`) holding shell-style
 patterns separated by commas or white space - `room-*, batch`, `[0-9a-f]` and `?` work as in a shell - read through
 `lib/env.py` (the process environment first, then the host's hooks.env) at each decision, so a changed hooks.env needs no
 restart. A pattern fits the whole alias, case-sensitively; `*` alone fits every alias, an empty one included; an empty setting
 fits none.
+
+Every caller also belongs to a CLASS (`class_of`: agent, service, client, other; the table is `caller_classes`), and the class says whether the caller is kept on the link that
+holds its prompt cache (`room_sticky`) and how long it may wait for a lane (`lane_wait`). A class is matched by the same kind of patterns (`AGENT_CALLERS`, `SERVICE_CALLERS`,
+`CLIENT_CALLERS`) or named by the key's own metadata, `free_llm_class` - and only `client`: a key's metadata can only move it down. `ROOM_STICKY_CALLERS` and `LANE_WAIT_CALLERS` no longer exist.
 
 Stdlib only; imported by the gateway callbacks, which the proxy loads from its own directory.
 """
@@ -33,10 +35,44 @@ def _host_setting_reader():
     return None
 
 
+_READER = []                                                 # [the helper module or None], found once
+_HOOKS = {"stamp": None, "values": {}}                       # hooks.env as last read, and the stat it was read at
+
+
+def reset():
+    """Forget what was read (a test that rewrites a file in place within one clock tick)."""
+    del _READER[:]
+    _HOOKS.update(stamp=None, values={})
+
+
+def _setting(setting, default):
+    """The host's value of `setting`: the environment first, then hooks.env, then `default` - as `lib/env.py` says, but hooks.env is parsed again only when its stat changes
+    (a request asks for up to a dozen patterns: one stat each, not one parse each)."""
+    if not _READER:
+        _READER.append(_host_setting_reader())
+    reader = _READER[0]
+    if reader is None:
+        return os.environ.get(setting, default)
+    if setting in os.environ:
+        return os.environ[setting]
+    try:
+        path = reader.hooks_path()
+        info = os.stat(path)
+        stamp = (path, info.st_mtime_ns, info.st_size, info.st_ino)
+        if _HOOKS["stamp"] != stamp:
+            with open(path, encoding="utf-8") as handle:
+                _HOOKS.update(stamp=stamp, values=reader.parse(handle.read()))
+        return _HOOKS["values"].get(setting, default)
+    except (OSError, UnicodeError):
+        _HOOKS.update(stamp=None, values={})
+        return default
+    except AttributeError:                                   # a helper without `hooks_path` / `parse`: its own `setting` answers
+        return reader.setting(setting, default)
+
+
 def patterns(setting, default=""):
     """The patterns a host set under `setting`, else `default`: a tuple of words."""
-    reader = _host_setting_reader()
-    value = reader.setting(setting, default) if reader is not None else os.environ.get(setting, default)
+    value = _setting(setting, default)
     return tuple(str(default if value is None else value).replace(",", " ").split())
 
 
@@ -102,3 +138,57 @@ def alias_of(kwargs):
 def key_of(kwargs):
     """The caller's own stable key: its alias, else the hash of the key it presented ('' when the request names neither)."""
     return alias_of(kwargs) or request_meta(kwargs)["user_api_key_hash"]
+
+
+def _classes():
+    """`caller_classes` (the table), found beside this module."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.append(here)
+    import caller_classes
+    return caller_classes
+
+
+def key_metadata(kwargs):
+    """The metadata of the key a request was made with, as the proxy holds it (`{}` when it says none). Read like the alias is, from proxy-set fields only: the
+    `metadata` attribute of the `user_api_key_auth` object (which settles it), else `user_api_key_metadata` of the proxy-named dict. The request body's own `metadata` is
+    never read: a client must not be able to name its own class."""
+    named, plain = _holders(kwargs if isinstance(kwargs, dict) else {})
+    auth = _auth_object(named + plain)
+    if auth is not None:
+        found = getattr(auth, "metadata", None)
+        return found if isinstance(found, dict) else {}
+    for meta in named or plain:
+        if meta.get("user_api_key_alias") or meta.get("user_api_key_hash"):
+            found = meta.get("user_api_key_metadata")
+            return found if isinstance(found, dict) else {}
+    return {}
+
+
+def class_of(kwargs):
+    """The class of the caller (`caller_classes.CLASSES`): the first match of
+
+      1. the key's metadata `free_llm_class`, when it is `client` (the one class a key may name: it can only move a key down; `agent` and `service` are host patterns only);
+      2. the host's patterns, `AGENT_CALLERS`, `SERVICE_CALLERS`, `CLIENT_CALLERS`, in that order (`caller_classes.TABLE`) - never for a request with no alias;
+      3. `other`: everything else, the master key included.
+
+    Only proxy-set fields are read (`key_metadata`, `alias_of`). `rung` and `lead` are not classes: they are gates decided by `LAST_CHANCE_CALLERS` and `LEAD_CALLERS`."""
+    caller_classes = _classes()
+    named = key_metadata(kwargs).get("free_llm_class")
+    if named in caller_classes.KEY_CLASSES:
+        return named
+    alias = alias_of(kwargs)
+    if alias:
+        for cls in caller_classes.MATCH_ORDER:
+            row = caller_classes.TABLE[cls]
+            if allowed(row["match"], row["default"], alias):
+                return cls
+    return "other"
+
+
+def class_policy(kwargs):
+    """`{"class": ..., "sticky", "wait", "price", "limits"}` for a request: its class and that class's behaviour (`caller_classes.policy_of`: the shipped row, then the
+    host policy's `callers:` block)."""
+    caller_classes = _classes()
+    cls = class_of(kwargs)
+    return dict(caller_classes.policy_of(cls), **{"class": cls})

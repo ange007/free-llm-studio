@@ -28,11 +28,10 @@ patience is 300 s per attempt (openhands-sdk), and the bridge key `oh-telegram-*
 admitted to `lead` whose own budget is 900 s. Never derived from that 900: a wait bounded only by the request's
 own deadline could hold a 300 s client for 880 s.
 
-Who waits: the callers a host lists in the setting `LANE_WAIT_CALLERS` (shell-style patterns for the key
-alias, separated by commas or spaces; read through lib/env.py, so the environment or hooks.env), non-streaming
-chat completions only. The default is `*`: every authenticated key waits, an alias-less one (the master key)
-included, and the wait is bounded as below. A host whose clients give up sooner than the bound narrows it to
-the callers whose patience is known - a client whose own timeout is shorter would hold a request nobody reads.
+Who waits: the class of the caller says (`caller_classes`, `callers.class_policy`; non-streaming chat completions only). `chain` waits up to the bound below; a number is the seconds
+the sleeping may take from the first failed walk, inside that bound (a client with a short patience: the person at an IDE retries on its own); 0 never waits. The shipped table:
+rooms (`agent`), services and `other` (the master key and every key no class claims) wait the chain, a `client` 20 s; a host narrows it in the policy's `callers:` block
+(`callers: {other: {wait: 0}}`: the master key, the lead callers and the rung do not wait - a client whose own timeout is shorter would hold a request nobody reads).
 Anything that is not a chat completion gets the answer it got before. A started stream is never re-run because
 no stream waits.
 
@@ -67,6 +66,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import callers                                               # noqa: E402  (which key aliases a host lets through: its settings)
+import caller_classes                                         # noqa: E402  (how long a class may wait)
 import lane_chain                                            # noqa: E402  (a lane and the groups its fallbacks reach)
 
 try:
@@ -91,11 +91,6 @@ JITTER = float(os.environ.get("LANE_WAIT_JITTER", "1.0"))
 BACKOFF = (2.0, 4.0, 8.0, 15.0, 30.0)
 MAX_WALKS = 8                       # walks of one request, the first included
 
-# Which key aliases may wait: shell patterns (`room-*`, `oh-telegram-*`) from the host's setting, read at each request so a
-# changed hooks.env needs no restart. `*` is the default: every key waits, bounded. A host whose callers are known to give
-# up sooner than the bound (a client with a short timeout) lists only the callers it knows.
-WAIT_CALLERS_SETTING = "LANE_WAIT_CALLERS"
-DEFAULT_WAIT_CALLERS = "*"
 # Lanes a caller reaches directly with a client timeout shorter than the bound (the bridge's calls to review lanes: 150 s).
 NO_WAIT_LANES = tuple(w for w in os.environ.get("LANE_WAIT_NO_WAIT_LANES", "review-static,arbiter").split(",") if w)
 # 4xx other than these is the request's own fault: no capacity coming back changes the answer.
@@ -112,16 +107,6 @@ def _say(text):
         sys.stderr.flush()
     except Exception:                                        # noqa: BLE001 - never break a request
         pass
-
-
-def wait_callers():
-    """The patterns of the key aliases that may wait (setting `LANE_WAIT_CALLERS`, default `*`)."""
-    return callers.patterns(WAIT_CALLERS_SETTING, DEFAULT_WAIT_CALLERS)
-
-
-def waits_allowed(key_alias):
-    """Whether a caller may wait: its key alias fits one of the host's `LANE_WAIT_CALLERS` patterns."""
-    return callers.fits(wait_callers(), key_alias)
 
 
 chain_of = lane_chain.chain_of                              # the chain of a lane, read from the router's fallbacks (lane_chain.py)
@@ -268,16 +253,18 @@ def _spent_now():
         return {}
 
 
-async def _walk_again(router, alias, error, state, walked):
+async def _walk_again(router, alias, error, state, walked, limit=None):
     """Decide what follows a failed walk: sleep to the earliest return (and return), or raise.
 
     Raises `error` itself when there is nothing to wait for or the wait does not fit, `LaneOutOfQuota` when
-    the return is known and past the bound."""
+    the return is known and past the bound. `limit`: the instant a caller of limited patience stops waiting (`caller_classes`), else the chain's bound alone."""
     if getattr(error, "_rig_chain_stop", False) or client_error(error) or walked >= MAX_WALKS:
         raise error
     bound = bound_of(state)
     if bound is None:
         raise error
+    if limit is not None:
+        bound = min(bound, limit)                            # a class with a short patience: the sleeping ends by then, inside the chain's own bound
     now = _now()
     rows, _far = live_rows(router, alias, now, _spent_now())
     when, precise = earliest(rows)
@@ -317,25 +304,28 @@ def _install():
     original = Router.acompletion
 
     async def acompletion(self, model, messages, stream=False, **kwargs):
-        who, state = None, None
+        who, state, patience = None, None, None
         try:
             if not stream:
                 who = callers.alias_of(kwargs)               # the one reader: proxy-set fields only
-                if waits_allowed(who) and re.sub(r"-fb\d+$", "", str(model)) not in NO_WAIT_LANES:
+                patience = caller_classes.waits(callers.class_policy(kwargs))
+                if patience is not None and re.sub(r"-fb\d+$", "", str(model)) not in NO_WAIT_LANES:
                     import chain_deadline
                     state = chain_deadline.chain_clock(dict(kwargs, model=model), create=True)
         except Exception:                                    # noqa: BLE001 - no clock, no wait
             state = None
         if state is None:
             return await original(self, model, messages, stream=stream, **kwargs)
-        started, walked = _now(), 0
+        started, walked, limit = _now(), 0, None
         while True:
             walked += 1
             try:
                 answer = await original(self, model, messages, stream=stream, **kwargs)
             except Exception as error:                       # CancelledError is not an Exception: it propagates
+                if isinstance(patience, float) and limit is None:
+                    limit = _now() + patience                # the first failed walk starts the sleeping a client with a short patience is given
                 try:
-                    await _walk_again(self, str(model), error, state, walked)
+                    await _walk_again(self, str(model), error, state, walked, limit)
                 except LaneOutOfQuota as gone:
                     _say("gave up: %s, %s asked %d time(s) over %.0f s - out of quota until %s"
                          % (model, who, walked, _now() - started, iso(gone.until)))
@@ -363,7 +353,7 @@ class LaneWait(CustomLogger):
 
 if Router is not None:
     _install()
-    _say("loaded: waits are bounded by min(rig_chain deadline, start + %.0f s) - %.0f s, for callers %s"
-         % (CHAIN_SECONDS, MIN_LINK_SECONDS, ",".join(wait_callers()) or "(none)"))
+    _say("loaded: waits are bounded by min(rig_chain deadline, start + %.0f s) - %.0f s, by class: %s"
+         % (CHAIN_SECONDS, MIN_LINK_SECONDS, ", ".join("%s %s" % (c, caller_classes.waits(caller_classes.policy_of(c)) or "never") for c in caller_classes.CLASSES)))
 
 handler = LaneWait()
