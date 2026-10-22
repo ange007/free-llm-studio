@@ -210,6 +210,7 @@ def apply(data):
     sha, why = _split.commit_files(root, _legacy_panel.PROJECTS_ROOT, "owner-edit-%s" % task, {new_rel: new} if new_rel == rel else {rel: None, new_rel: new},
                                    message, author=AUTHOR)
     _legacy_panel._CACHE.pop("dash_tasks", None)
+    _legacy_panel._CACHE.pop("dash_proposed", None)             # `rigcore.panel.proposed.CACHE_KEY`: the Proposals page and its badge read the folder this may have changed
     if not sha:
         return _say("commit", why=why[:200])
     return {"ok": True, "commit": sha[:12], "state": target, "path": new_rel, "moved": new_rel != rel,
