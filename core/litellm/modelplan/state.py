@@ -165,7 +165,7 @@ FLOWS = {
     'OUTCOME_RANK': {"writers": ['resolve_lane_rules'], "readers": ['build_pool', 'lane_report', 'outcome_applied', 'outcome_class', 'outcome_notes', 'outcome_signs', 'outcome_words']},
     'POLICY_CACHE': {"writers": ['dry_run', 'gather'], "readers": ['_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'assemble', 'measures', 'pinned_head', 'role']},
     'PROBE_REGIME': {"writers": ['build_pool'], "readers": ['eligible']},
-    'QUOTA_KINDS': {"writers": ['build_pool', 'settled_free'], "readers": []},
+    'QUOTA_KINDS': {"writers": ['build_pool', 'price_class_of', 'settled_free'], "readers": []},
     'QUOTA_ROWS': {"writers": ['gather', 'quota_rows'], "readers": []},
     'REQUEST_CAPPED': {"writers": ['request_caps_on_deployments'], "readers": ['local_context_fallbacks']},
     'ROUTE_MISSING_SAID': {"writers": ['route_missing'], "readers": []},

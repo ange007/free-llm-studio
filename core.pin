@@ -1,3 +1,3 @@
-commit 6d6dd117e5a958c28e8150926da74c18224f21c7
-tree c39697315d44229a61e99421a6fbf5bda8f6dd6a
-subject callers: review fixes for the caller classes - a key's metadata may name only `client`; the migration is policy first, never appends over the operator's settings, keeps a pinned-but-never-waiting pattern from waiting, and writes through a symlink; hooks.env is parsed when its stat changes
+commit 230ba2b82a52d475755f395faec1cdc72c345493
+tree d975900d7c2fba1417d9e0a2ca57f9d7c773ce03
+subject modelplan/state: price_class_of is a writer of QUOTA_KINDS (the FLOWS table and the state map agree)
