@@ -58,7 +58,8 @@ def test_the_audit_hold_reads_a_dark_lane_the_way_the_ladder_does():
 def test_a_deployment_is_free_only_when_the_gateway_says_so():
     ladder = _mod("rigcore.common.ladder")
     free = ladder.deployment_is_free
-    assert free({"free": True}) and free({"input_cost_per_token": 0, "output_cost_per_token": 0.0}) and free({"free": True, "input_cost_per_token": 0})
+    assert free({"free": True}) and free({"price_class": "free"}) and free({"free": True, "input_cost_per_token": 0})
+    assert not free({"input_cost_per_token": 0, "output_cost_per_token": 0.0}), "zero costs alone prove nothing: an included row and a pay-as-you-go one are written at zero too"
     assert not free(None) and not free({}) and not free({"free": "yes"}) and not free({"free": 1}), "no word, no money"
     assert not free({"input_cost_per_token": 0}), "one zero is not both"
     assert not free({"free": True, "output_cost_per_token": 0.000002}) and not free({"input_cost_per_token": 1e-7, "output_cost_per_token": 0}), "a price is a price"
@@ -82,8 +83,9 @@ def test_the_gateway_rows_carry_the_positive_word_and_keep_the_old_flag(tmp_path
                 {"model_name": "bulk", "litellm_params": {"model": "mistral/d"}, "model_info": {"free": True}}]}
     monkeypatch.setattr(gw.requests, "get", lambda *a, **k: Answer())
     by = {r["alias"]: r for r in gw.litellm_tiers("http://gateway", "k")}
-    assert by["strong"]["free"] is True and by["strong-fb1"]["free"] is False and by["code"]["free"] is False
-    assert by["bulk"]["paid"] is True and by["strong"]["paid"] is False and by["code"]["paid"] is False, "`paid` stays for its other callers"
+    assert by["strong"]["free"] is True and by["strong-fb1"]["free"] is False and by["code"]["free"] is False and by["code"]["price_class"] == "unknown"
+    assert by["bulk"]["paid"] is False and by["strong"]["paid"] is False, "a provider name is no evidence: `mistral/` with the free word is free"
+    assert by["strong-fb1"]["paid"] is True and by["code"]["paid"] is True, "priced, or no word at all: money"
 
 
 def test_the_second_free_attempt_needs_a_lane_whose_every_deployment_is_free(rig, monkeypatch):                    # noqa: F811
@@ -110,6 +112,7 @@ ROUTER = """model_list:
     model_info: {free: true}
   - model_name: strong-fb1
     litellm_params: {model: "p/m2", input_cost_per_token: 0, output_cost_per_token: 0}
+    model_info: {price_class: free}
   - model_name: reasoning
     litellm_params: {model: "p/m3"}
     model_info: {free: true}
@@ -117,7 +120,7 @@ ROUTER = """model_list:
     litellm_params: {model: "p/m4"}
   - model_name: priced
     litellm_params: {model: "p/m5", input_cost_per_token: 0.000001}
-    model_info: {free: true}
+    model_info: {price_class: priced, free: true}
 router_settings:
   fallbacks:
     - strong: [strong-fb1]
@@ -131,10 +134,10 @@ def test_the_router_config_says_a_lane_is_free_only_for_its_whole_chain(tmp_path
     path = tmp_path / "config.yaml"
     path.write_text(ROUTER, encoding="utf-8")
     monkeypatch.setattr(lr._knobs, "ROUTER_CONFIG", str(path))
-    assert lr.router_lane_is_free("strong")[0] is True, "a free flag, and zero costs, are positive words"
+    assert lr.router_lane_is_free("strong")[0] is True, "a free flag, and the planner's free stamp, are positive words"
     ok, why = lr.router_lane_is_free("reasoning")
     assert ok is False and "p/m4" in why, "the fallback says nothing: not free"
-    assert lr.router_lane_is_free("priced")[0] is False, "a price in `litellm_params` is a price whatever `model_info` says"
+    assert lr.router_lane_is_free("priced")[0] is False, "a priced stamp is money whatever else the row says"
     assert lr.router_lane_is_free("nope")[0] is False
     monkeypatch.setattr(lr._knobs, "ROUTER_CONFIG", str(tmp_path / "missing.yaml"))
     assert lr.router_lane_is_free("strong")[0] is False, "unreadable is not free"

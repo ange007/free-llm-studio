@@ -43,6 +43,13 @@ def key_of(path):
 
 FILES += package_files(LITELLM)
 
+# The bridge's own readers of a price class (2026-10-22, audit F2): what a deployment, a lane or a profile may cost is read from the planner's stamp
+# (`model_info.price_class`, through `rigcore.common.ladder`), never from the name of a provider. The money guards below are held to the same rule.
+RIGCORE = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore")
+FILES += [os.path.join(RIGCORE, *name.split("/")) for name in (
+    "gateway.py", "common/ladder.py", "dispatcher/laneread.py", "telegram/commands_settings.py", "review/independence.py", "panel/attemptlane.py",
+    "panel/dispatching.py", "dispatch.py", "lanes.py")]
+
 PROVIDER_LITERALS = {
     "ollama", "ollama_chat", "lmstudio", "nvidia_nim", "nim", "gemini", "google", "openrouter", "openrouter-free", "mistral",
     "groq", "cloudflare", "opencode-go", "opencode", "github_copilot", "llm7", "openai", "vertex_ai", "hosted_vllm"}

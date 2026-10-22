@@ -365,7 +365,6 @@
   "THOUGHT_CHARS": "common.config",
   "THROUGHPUT_CYCLE_SECONDS": "panel.throughput",
   "THROUGHPUT_WINDOWS_DAYS": "panel.throughput",
-  "TIER_PAID": "telegram.commands_settings",
   "TIER_ROLES": "telegram.commands_settings",
   "TODO_MARK": "gate.tests",
   "TOKEN": "common.config",

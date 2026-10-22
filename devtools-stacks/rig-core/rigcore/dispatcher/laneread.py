@@ -75,18 +75,14 @@ def lane_chain(lane):
 
 
 def router_lane_is_free(lane):
-    """`(True, why)` only when the router config says POSITIVELY that every deployment `lane` can reach costs nothing (`ladder.deployment_is_free` of each
-    entry's `model_info`: the planner's `free: true` or zero cost fields); an entry that says nothing, or is priced, makes the lane not free. The chain, not the
-    alias: a fallback link that is paid is a place a call can fall through to money. The name of a lane or of its provider proves nothing."""
+    """`(True, why)` only when the router config says POSITIVELY that every deployment `lane` can reach is `free` (`ladder.deployment_class` of each entry's
+    `model_info`: the planner's `price_class` stamp, the same reading `gateway.litellm_tiers` makes); an entry that is included (a subscription's), priced, or says
+    nothing makes the lane not free - zero cost fields alone prove nothing, an included row is written at zero too. The chain, not the alias: a fallback link that
+    costs is a place a call can fall through to money. The name of a lane or of its provider proves nothing."""
     entries, why = lane_entries(lane)
     if not entries:
         return False, why
-    def says(entry):
-        # the cost fields may sit in `litellm_params` as well as in `model_info`: a price in either is a price
-        info = {k: v for k, v in (entry.get("litellm_params") or {}).items() if k in ("input_cost_per_token", "output_cost_per_token")}
-        info.update(entry.get("model_info") or {})
-        return info
-    paid = [str((entry.get("litellm_params") or {}).get("model") or alias) for alias, entry in entries if not _ladder.deployment_is_free(says(entry))]
+    paid = [str((entry.get("litellm_params") or {}).get("model") or alias) for alias, entry in entries if not _ladder.deployment_is_free(entry.get("model_info"))]
     if paid:
         return False, "lane %s reaches %d deployment(s) the router config does not say are free (%s)" % (lane, len(paid), ", ".join(paid[:3]))
     return True, "every one of the %d deployment(s) lane %s reaches is free" % (len(entries), lane)

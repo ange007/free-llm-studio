@@ -96,24 +96,54 @@ def first_rung(text):
 STRONG_CLASS = (STRONG_LANE, LEGACY_STRONG)       # the free lanes of the strong rung (`attempts.lane_rank`)
 
 
-def deployment_is_free(info):
-    """True only when the gateway says POSITIVELY that a deployment costs nothing: its `model_info.free` is true (the planner writes it on a vendor-free row), or
-    both cost fields are present and zero - and neither field is priced. A deployment that says nothing, or says a price, is paid: the name of its provider is no
-    evidence either way (`gateway.litellm_tiers`' old `paid` flag knows two provider prefixes)."""
+# ---------------------------------------------------------------------------------------------- the one reader of a price class
+#
+# What a call may cost is the planner's word, stamped on each deployment (`model_info.price_class`, core `identity.price_class`: free | included | priced |
+# unknown) - never the name of a provider or of a lane. This is the ONE rig reader of it; `gateway.litellm_tiers` (every row's `price_class`, `free`, `paid`),
+# `lane_is_free`, `laneread.router_lane_is_free` and the money guards of the ladder, the heir, the reviewer, an agent's switch and Telegram all read it here.
+# For a MONEY rule only `free` is free: `included` is a subscription's purse (paced, few high-value calls - not a room's step lane), `priced` is money and
+# `unknown` is read as money (an unsure answer must not be taken for a free one).
+FREE, INCLUDED, PRICED, UNKNOWN = "free", "included", "priced", "unknown"
+PRICE_CLASSES = (FREE, INCLUDED, PRICED, UNKNOWN)
+
+
+def deployment_class(info):
+    """`free` | `included` | `priced` | `unknown` of a deployment, from its `model_info` as the gateway lists it (`/model/info`) or the router config holds it.
+
+    The stamp is the word: `model_info.price_class`, when it is one of `PRICE_CLASSES`. A row with no stamp (written before the planner stamped, or by hand) is
+    read by what it says positively: a price above zero in its cost fields is `priced`, `model_info.free` true is `free`; anything else is `unknown` - zero cost
+    fields alone prove nothing, an included (subscription) row and a pay-as-you-go one are written at zero too. The name of a provider is no evidence either way."""
     info = info if isinstance(info, dict) else {}
+    stamped = info.get("price_class")
+    if isinstance(stamped, str) and stamped in PRICE_CLASSES:
+        return stamped
     costs = [info.get(key) for key in ("input_cost_per_token", "output_cost_per_token")]
-    numbers = [c for c in costs if isinstance(c, (int, float)) and not isinstance(c, bool)]
-    if any(c > 0 for c in numbers):
-        return False
-    return info.get("free") is True or (len(numbers) == 2 and all(c == 0 for c in numbers))
+    if any(isinstance(c, (int, float)) and not isinstance(c, bool) and c > 0 for c in costs):
+        return PRICED
+    return FREE if info.get("free") is True else UNKNOWN
+
+
+def deployment_is_free(info):
+    """True only when a deployment is `free` by `deployment_class`: the planner's stamp, or its positive `free` flag. Included, priced and unknown are money."""
+    return deployment_class(info) == FREE
+
+
+def row_class(row):
+    """`deployment_class` of a `gateway.litellm_tiers` row: its `price_class`; a row made before that key existed (or by hand) is `free` only when its `free` flag is
+    true and it is not flagged `paid`, else `unknown`."""
+    row = row if isinstance(row, dict) else {}
+    stamped = row.get("price_class")
+    if isinstance(stamped, str) and stamped in PRICE_CLASSES:
+        return stamped
+    return FREE if row.get("free") is True and not row.get("paid") else UNKNOWN
 
 
 def lane_is_free(rows, lane):
     """True when the gateway lists `lane` (`rows`: `gateway.litellm_tiers`, one row per deployment, a fallback link is `<lane>-fbN`) and EVERY one of its
-    deployments is free by the gateway's own word (`deployment_is_free`, the row's `free`) and none is flagged paid. A lane is free only when everything it can
-    reach is: one free row among unknown or paid ones is a lane a call can still fall through to money on."""
+    deployments is `free` (`row_class`). A lane is free for a money rule only when everything it can reach is: one included, priced or unknown row among free ones
+    is a lane a call can still fall through to money on."""
     own = [r for r in rows or [] if base_lane(r.get("alias")) == base_lane(lane)]
-    return bool(own) and all(r.get("free") is True and not r.get("paid") for r in own)
+    return bool(own) and all(row_class(r) == FREE for r in own)
 
 
 def build_ladder(own, strong=STRONG_LANE, stage=False, peers=()):
@@ -509,7 +539,7 @@ def rung_timeout(rows, lane, base, margin=TIMEOUT_MARGIN, ceiling=TIMEOUT_CEILIN
     return int(min(max(float(base), float(want)), max(float(ceiling), float(base))))
 
 
-__all__ = ['DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'GATEWAY_PREFIX', 'LAST_CHANCE_LANE', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
+__all__ = ['DEFAULT_WORK_LANE', 'FAILED_ROUNDS_PER_SWITCH', 'FREE', 'GATEWAY_PREFIX', 'INCLUDED', 'PRICED', 'PRICE_CLASSES', 'UNKNOWN', 'LAST_CHANCE_LANE', 'LEGACY_STRONG', 'MODEL_FAIL_LIMIT', 'PAID_LANE',
            'RESOLVER_LANE', 'RUNG_CODE', 'RUNG_LAST', 'RUNG_PARK', 'RUNG_SPLIT', 'RUNG_STRONG', 'STEPS_OUT_KEY', 'STEPS_OUT_SKIPPED', 'STRONG_CLASS', 'STRONG_LANE', 'TIMEOUT_CEILING', 'TIMEOUT_MARGIN', 'TIMEOUT_STEP',
-           'base_lane', 'build_ladder', 'credit_failures', 'deployment_is_free', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
-           'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit']
+           'base_lane', 'build_ladder', 'credit_failures', 'deployment_class', 'deployment_is_free', 'failed_with_repeats', 'first_lane', 'free_lanes', 'first_rung', 'heir_lane', 'is_stage',
+           'lane_is_free', 'lane_model', 'links_collapsed', 'next_lane', 'next_step', 'pick_lane', 'reached_lane', 'retry_lane', 'routable', 'row_class', 'rung_label', 'rung_of', 'room_family', 'rung_timeout', 'same_served_model', 'start_lane', 'state_of', 'state_record', 'steps_out_credit']

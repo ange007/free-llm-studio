@@ -56,14 +56,15 @@ def litellm_tiers(url=None, key=None):
     for m in data:
         lp = m.get("litellm_params") or {}
         model = str(lp.get("model") or "")
-        paid = (model.startswith("openrouter/") and ":free" not in model) \
-            or model.startswith("mistral/")
+        # what a call on this deployment may cost is the planner's word, stamped on the row (`model_info.price_class`, read by `ladder.deployment_class`):
+        # never the name of its provider
+        cls = _ladder.deployment_class(m.get("model_info"))
         # what the planner measured for this deployment (`model_info.adapt`, written by `model-plan --adapt`: p90 of the recent
         # successful calls) and the per-call timeout it derived - the strong rung's client timeout is built from them (`lane_timeout`)
         adapt = (m.get("model_info") or {}).get("adapt") or {}
-        # `free`: the gateway says POSITIVELY that the deployment costs nothing (`ladder.deployment_is_free`: `model_info.free` or zero cost fields).
-        # `paid` above is a guess from two provider prefixes and stays for its callers; anything that must not spend money reads `free`.
-        rows.append({"alias": m.get("model_name"), "model": model, "paid": paid, "free": _ladder.deployment_is_free(m.get("model_info")),
+        # `price_class`: free | included | priced | unknown. `free`: the class is `free`. `paid`: it is anything else - an included row is a subscription's purse
+        # (not free for a money rule) and an unknown one counts as money. Every money guard (the ladder, the heir, the reviewer, an agent's switch, Telegram) reads these.
+        rows.append({"alias": m.get("model_name"), "model": model, "price_class": cls, "paid": cls != _ladder.FREE, "free": cls == _ladder.FREE,
                      "budget": lp.get("max_budget"), "period": lp.get("budget_duration"),
                      "weight": lp.get("weight"), "timeout": lp.get("timeout"),
                      "p90": adapt.get("p90") if isinstance(adapt, dict) else None,

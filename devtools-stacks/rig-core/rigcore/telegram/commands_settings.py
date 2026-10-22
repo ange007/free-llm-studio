@@ -9,6 +9,7 @@ from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.ladder as _ladder
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import dispatch as _dispatch
@@ -25,8 +26,15 @@ import rigcore.telegram.commands as _commands
 # name, and noise in a list you read on a phone.
 TIER_ROLES = ("plan", "code", "review", "reasoning", "fast", "bulk")
 
-# Paid models live behind their own word: they cost money, so choosing one should be deliberate.
-TIER_PAID = ("plan-paid", "review-paid", "reasoning-paid", "code-paid")
+
+def paid_profiles(profiles, rows=None):
+    """The profiles whose lane the gateway lists and does not say is free in EVERY deployment (`ladder.lane_is_free`: the planner's price class on each row) -
+    paid models live behind their own word: they cost money, so choosing one should be deliberate. Not a list of names: a lane's name proves nothing about its
+    price. `rows`: `gateway.litellm_tiers()`, asked when not given; with no answer from the gateway there is no way to say which are paid, and none is listed."""
+    rows = _gateway.litellm_tiers() if rows is None else rows
+    listed = {_ladder.base_lane(r.get("alias")) for r in rows}
+    return [x for x in profiles if _ladder.base_lane(x.get("name")) in listed and not _ladder.lane_is_free(rows, x.get("name"))]
+
 
 POLICIES = {
     "never": {"kind": "NeverConfirm"},
@@ -185,7 +193,7 @@ def cmd_tier(chat_id, text, thread, cmd, rest):
         if want == "all":
             shown = lst
         elif want == "paid":
-            shown = [x for x in lst if x.get("name") in TIER_PAID]
+            shown = paid_profiles(lst)
         else:
             shown = [x for x in lst if x.get("name") in TIER_ROLES]
         hidden = len(lst) - len(shown)
@@ -249,8 +257,8 @@ def cmd_profile(chat_id, text, thread, cmd, rest):
         if want == "all":
             shown, note = lst, ""
         elif want == "paid":
-            shown = [x for x in lst if x.get("name") in TIER_PAID]
-            note = "%s%s(гроші витрачаються з першого виклику — стеля стоїть на кожній моделі)" % (_common.NL, _common.NL)
+            shown = paid_profiles(lst)
+            note ="%s%s(гроші витрачаються з першого виклику — стеля стоїть на кожній моделі)" % (_common.NL, _common.NL)
         else:
             shown = [x for x in lst if x.get("name") in TIER_ROLES]
             note = ("%s%s(%d інших: /profile paid — платні, /profile all — усі, разом із ланками "
@@ -310,4 +318,4 @@ def cmd_yes_no(chat_id, text, thread, cmd, rest):
     _notify.say2(chat_id, thread, "Відповів: %s" % ("підтверджено" if cmd == "/yes" else "відмовлено"))
 
 
-__all__ = ['POLICIES', 'ROLE_OF_MODEL', 'TIER_PAID', 'TIER_ROLES', 'cmd_backend', 'cmd_confirm', 'cmd_lang', 'cmd_models', 'cmd_profile', 'cmd_project', 'cmd_tier', 'cmd_tools', 'cmd_yes_no']
+__all__ = ['POLICIES', 'ROLE_OF_MODEL', 'TIER_ROLES', 'cmd_backend', 'cmd_confirm', 'cmd_lang', 'cmd_models', 'cmd_profile', 'cmd_project', 'cmd_tier', 'paid_profiles', 'cmd_tools', 'cmd_yes_no']
