@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.hooks as _hooks
@@ -642,23 +643,14 @@ def branch_name(cid, title, projects=None):
 
 
 def base_branch_cmd(root):
-    """The command that puts the repository's default branch into $BASE.
+    """The command that puts the project's base branch into $BASE: the ONE rule of `rigcore.common.basebranch` (its docstring has the
+    order: `.freellm/branch`, the main tree's own branch, `master`, `main`, what is checked out), in its shell form.
 
-    Tried in order: the literal `master` (true for kontrl and vicus), then `main` (true for
-    components/pie-js - confirmed live, rig-canvas-24), then whatever branch this checkout actually has
-    checked out, so a project with neither name still gets a real answer instead of a silently wrong one
-    (`None`, read everywhere as "did not find out"). `git symbolic-ref refs/remotes/origin/HEAD` was
-    considered and rejected: the remote here is named `mirror`, not `origin`, and none of the three
-    projects checked (vicus, kontrl, components/pie-js) had a symbolic HEAD ref recorded for either remote
-    name inside agent-canvas - confirmed live, 2026-09-12.
+    `git symbolic-ref refs/remotes/origin/HEAD` was considered and rejected: the remote here is named `mirror`, not `origin`, and none of the
+    projects checked had a symbolic HEAD ref recorded for either remote name inside agent-canvas - confirmed live, 2026-09-12.
     """
-    # a-room-is-cut-from-the-working-branch: the order above named branches, not the one the owner
-    # works on - pie-js is worked on `future` while `main` sat a week behind, and every pie-js room was
-    # cut from and measured against `main`. Now: `.freellm/branch` in the project's main tree (the
-    # per-project override), else the branch that main tree has checked out unless it is a room's own
-    # (task/*, openhands/*, review/*), else the old master -> main -> checked-out order. The main tree
-    # is found through the common git dir, so the answer is the same asked from a room's worktree.
-    # No `%` anywhere in the rule: branch_load() formats the concatenation as a whole.
+    # a-room-is-cut-from-the-working-branch: pie-js is worked on `future` while `main` sat a week behind, and every pie-js room was cut from
+    # and measured against `main`. No `%` anywhere in the rule: branch_load() formats the concatenation as a whole.
     return BASE_RULE_SH.replace("@R@", str(root))
 
 
@@ -1618,23 +1610,6 @@ HYGIENE_JUNK_DEFAULT = (
     "test-results/", "playwright-report/", "blob-report/", ".nyc_output/", "*.tsbuildinfo", ".last-run.json",
 )
 HYGIENE_TASK_AWARE = ("PROJECT-MAP.md",)
-BASE_RULE_SH = (
-    # @R@ is always double-quoted once substituted in - see the note beside @ROOT@ in
-    # `hygiene_scan_project`'s template: unquoted, a Windows-style root mangles under bash's own
-    # backslash stripping outside quotes, and every `-C` below silently opens nothing.
-    'C=$(git -C "@R@" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); '
-    'M=$(dirname "$C" 2>/dev/null); BASE=; '
-    'if [ -n "$C" ] && [ -r "$M/.freellm/branch" ]; then '
-    'BASE=$(head -n1 "$M/.freellm/branch" | tr -d \' \\t\\r\'); fi; '
-    'if [ -n "$BASE" ] && ! git -C "@R@" rev-parse --verify --quiet "refs/heads/$BASE" >/dev/null 2>&1; '
-    'then BASE=; fi; '
-    'if [ -z "$BASE" ] && [ -n "$C" ]; then '
-    'BASE=$(git --git-dir="$C" symbolic-ref --quiet --short HEAD 2>/dev/null); '
-    'case "$BASE" in task/*|openhands/*|review/*) BASE=;; esac; fi; '
-    'if [ -z "$BASE" ]; then BASE=master; '
-    'git -C "@R@" rev-parse --verify --quiet refs/heads/master >/dev/null 2>&1 || BASE=main; '
-    'git -C "@R@" rev-parse --verify --quiet "refs/heads/$BASE" >/dev/null 2>&1 || '
-    'BASE=$(git -C "@R@" rev-parse --abbrev-ref HEAD 2>/dev/null); fi; '
-)
+BASE_RULE_SH = _basebranch.RULE_SH          # the one base-branch rule (rigcore.common.basebranch): its shell form, for the canvas shell
 _hooks.set_task_done(task_done_sentence)
 __all__ = ['VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'commit_tree', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'git_secrets_in_staged', 'git_start_branch', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'row_head', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']

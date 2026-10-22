@@ -28,6 +28,12 @@ LEASES=/var/lib/sk-e2e/leases
 
 die() { echo "ERROR: $1" >&2; exit 1; }
 
+# The one base-branch rule (rigcore.common.basebranch, in shell form): beside the sk-run libraries, or beside this script in a checkout.
+for bb_dir in "${SK_LIB:-/usr/local/lib}" "$(dirname "${BASH_SOURCE[0]:-$0}")"; do
+  [ -r "$bb_dir/sk-run-base.sh" ] && { . "$bb_dir/sk-run-base.sh"; break; }
+done
+type freellm_base_branch >/dev/null 2>&1 || die "sk-run-base.sh is not installed beside sk-run (rig-ship app-host-scripts)"
+
 usage() {
   cat <<'TXT'
 sk-worktree add    <project> <key> [branch]  create a tree (the branch defaults to task/<key>)
@@ -448,9 +454,10 @@ tree_predates_roster() {
   [ "$tpr_born" -le "$tpr_asof" ]
 }
 
+# The project's base branch - the one rule, not "master else main": on a project worked on `future` every room tree looked "ahead" of master
+# and was kept by the gc.
 default_branch() {
-  git -C "$1" rev-parse --verify --quiet master >/dev/null 2>&1 && { echo master; return 0; }
-  echo main
+  freellm_base_branch "$1"
 }
 
 # A tree's OWN branch. The project's refs are asked first and the tree's own git last, because the
@@ -685,24 +692,9 @@ case "$cmd" in
     mkdir -p "$ROOT/$key"
     # The branch is cut from master rather than from wherever the canonical tree stands: otherwise the task
     # inherits somebody else's work, as has happened once.
-    # a-room-is-cut-from-the-working-branch: the project's working branch, by the rule bridge.py's
-    # base_branch_cmd and review-server's base_branch hold - `.freellm/branch` when it names a local
-    # branch, else what the canonical tree stands on unless it is a room's own, else master, else main.
-    base=""
-    if [ -r "$CANON/$app/.freellm/branch" ]; then
-      base=$(head -n1 "$CANON/$app/.freellm/branch" | tr -d ' \t\r')
-    fi
-    if [ -n "$base" ] && ! git -C "$CANON/$app" rev-parse --verify --quiet "refs/heads/$base" >/dev/null 2>&1; then
-      base=""
-    fi
-    if [ -z "$base" ]; then
-      base=$(git -C "$CANON/$app" symbolic-ref --quiet --short HEAD 2>/dev/null || true)
-      case "$base" in task/*|openhands/*|review/*) base="" ;; esac
-    fi
-    if [ -z "$base" ]; then
-      base=master
-      git -C "$CANON/$app" rev-parse --verify --quiet master >/dev/null 2>&1 || base=main
-    fi
+    # a-room-is-cut-from-the-working-branch: the project's working branch, by the ONE rule (sk-run-base.sh, rigcore.common.basebranch).
+    base="$(freellm_base_branch "$CANON/$app")"
+    [ -n "$base" ] || die "$app has no base branch to cut from"
     if git -C "$CANON/$app" rev-parse --verify --quiet "$branch" >/dev/null 2>&1; then
       git -C "$CANON/$app" worktree add "$dir" "$branch" 2>&1 | tail -2
     else

@@ -833,6 +833,19 @@ def create_from_worktree(project, key, worktree_path):
     return d
 
 
+def working_branch(tree):
+    """The project's base branch by the ONE rule - `freellm_base_branch` of sk-run-base.sh (`.freellm/branch`, the branch the main tree stands on,
+    master, main), which is `rigcore.common.basebranch`'s rule in shell form. "" when it cannot be told (the library is not installed, `tree` is no
+    repository): the caller says so and asks for `--branch`, it does not guess a branch name of one project for every project."""
+    lib = os.path.join(os.environ.get("SK_LIB", "/usr/local/lib"), "sk-run-base.sh")
+    try:
+        got = subprocess.run(["bash", "-c", '. "$1" && freellm_base_branch "$2"', "base", lib, tree], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return got.stdout.strip() if got.returncode == 0 else ""
+
+
 def create_from_branch(project, key, canonical_repo, branch):
     d = slot_dir(project, key)
     if os.path.exists(d) or os.path.islink(d):

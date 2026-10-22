@@ -65,7 +65,8 @@ def _run_gc(tmp_path, script_text, extra_args):
     env = dict(os.environ)
     env.update({"PATH": str(bin_dir) + os.pathsep + env.get("PATH", ""), "DOCKER_LOG": str(log),
                 "SK_ROOT": str(root), "SK_CANON": str(canon), "SK_STACKS": str(stacks),
-                "SK_KEPT": str(root / ".kept-trees"), "WORKTREE_PATH_ALIASES": str(tmp_path / "noalias")})
+                "SK_KEPT": str(root / ".kept-trees"), "WORKTREE_PATH_ALIASES": str(tmp_path / "noalias"),
+                "SK_LIB": os.path.dirname(SCRIPT)})            # the script is copied out of the checkout: base-branch.sh stays where it is
     before = sorted(str(p) for p in root.rglob("*"))
     out = subprocess.run(conftest.bash_argv("bash %s gc %s" % (str(script).replace("\\", "/"), extra_args)),
                          env=env, capture_output=True, text=True, timeout=60)

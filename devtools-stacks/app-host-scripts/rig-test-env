@@ -80,7 +80,11 @@ def prepare_slot(key, branch, do_load):
     if do_load:
         return slotenv.load_from_stdin_bundle(PROJECT, key, sys.stdin.buffer.read())
     if not os.path.exists(slotenv.slot_dir(PROJECT, key)) and not os.path.islink(slotenv.slot_dir(PROJECT, key)):
-        return slotenv.create_from_branch(PROJECT, key, CANONICAL, branch or "main")
+        # No --branch: the project's own base branch by the ONE rule (slotenv.working_branch, sk-run-base.sh), not the name `main`.
+        branch = branch or slotenv.working_branch(CANONICAL)
+        if not branch:
+            sys.exit("rig-test-env: no base branch for %s (the rule in sk-run-base.sh could not say): pass --branch <ref>" % CANONICAL)
+        return slotenv.create_from_branch(PROJECT, key, CANONICAL, branch)
     slotenv.write_meta(PROJECT, key)
     return slotenv.slot_dir(PROJECT, key)
 

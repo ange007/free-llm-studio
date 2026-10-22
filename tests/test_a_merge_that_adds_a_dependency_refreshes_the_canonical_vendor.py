@@ -62,7 +62,7 @@ def _commit(tree):
 def _refresh(tmp_path, tree, rc=0):
     helpers, refresh = _parts()
     script = tmp_path / "run.sh"
-    script.write_text(STUBS + helpers + refresh + '\nrefresh_canonical_deps "%s" php83 php:8.3-cli /work\n' % tree)
+    script.write_text(STUBS + skrun_src.lib("base") + helpers + refresh + '\nrefresh_canonical_deps "%s" php83 php:8.3-cli /work\n' % tree)
     env = dict(os.environ, TP=str(tmp_path), TREE=str(tree), DOCKER_LOG=str(tmp_path / "docker.log"), DOCKER_RC=str(rc))
     return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True)
 

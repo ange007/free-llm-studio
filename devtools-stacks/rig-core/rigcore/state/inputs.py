@@ -29,6 +29,7 @@ import types
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.config as _config
 import rigcore.common.editsig as _editsig
 import rigcore.common.endfacts as _endfacts
@@ -341,14 +342,21 @@ def _ask_vcs(env, root, args, timeout=GIT_TIMEOUT):
     return code, out
 
 
+BASE_NAME_TTL = 60            # seconds a project's base branch is remembered between builds
+
+
 def _base_name(env, cache, root, project):
-    name = cache.setdefault("base_name", {}).get(project)
-    if not name:
-        for candidate in ("main", "master"):
-            code, _out = _ask_vcs(env, root, ["rev-parse", "--verify", "--quiet", "refs/heads/" + candidate])
-            if code == 0:
-                name = cache["base_name"][project] = candidate
-                break
+    """The project's base branch: the one rule of `rigcore.common.basebranch` (the project's own `.freellm/branch`, the main tree's own branch,
+    master, main), asked through `env.git`. It used to look at `main` then `master` alone, so a project worked on `future` was measured against
+    a branch the owner does not use. The answer can change (the owner checks another branch out, edits the declaration), so the memo holds for a
+    minute, not for the life of the process."""
+    memo, now = cache.setdefault("base_name", {}), time.time()
+    hit = memo.get(project)
+    if hit and now - hit[1] < BASE_NAME_TTL:
+        return hit[0]
+    name = _basebranch.working_base(lambda args: _ask_vcs(env, root, args))
+    if name:
+        memo[project] = (name, now)
     return name or ""
 
 
@@ -420,7 +428,7 @@ def _project_git(env, cache, project, want):
     root = os.path.join(env.root, project)
     base = _base_name(env, cache, root, project)
     if not base:
-        return {"readable": False, "name": "", "why": "no main or master branch"}
+        return {"readable": False, "name": "", "why": "no base branch found"}
     heads, ahead, attempts = _refs(env, root, base)
     sha = heads.get(base, "")
     if not sha:

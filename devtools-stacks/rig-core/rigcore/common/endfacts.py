@@ -6,6 +6,8 @@ never a guess: `classify_end` turns it into `unknown`.
 import re
 import subprocess
 
+import rigcore.common.basebranch as _basebranch
+
 _SEP, _FIELD = "\x1e", "\x1f"
 LOG_LIMIT = 400                          # commits read for one range
 
@@ -27,11 +29,9 @@ def resolve_commit(root, name):
 
 
 def base_of(root):
-    """`main` or `master`, whichever resolves; "" when neither does."""
-    for name in ("main", "master"):
-        if resolve_commit(root, name):
-            return name
-    return ""
+    """The project's base branch, by the one rule (`rigcore.common.basebranch`); "" when git cannot say, or the name does not resolve to a commit."""
+    name = _basebranch.working_base(lambda args: run_git(root, args))
+    return name if name and resolve_commit(root, name) else ""
 
 
 def commits_in(root, rng):

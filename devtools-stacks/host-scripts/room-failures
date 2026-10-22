@@ -60,6 +60,7 @@ if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.common.secretmask as _secretmask  # noqa: E402
+import rigcore.common.basebranch as _basebranch  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
 sys.path.insert(0, "/usr/local/lib/free-llm")
 try:
@@ -311,19 +312,9 @@ def branch_stats(project, branch, paths=()):
     if git("rev-parse", "--verify", "--quiet", branch) is None:
         return {"commits": None, "files": None, "insertions": None, "deletions": None,
                 "branch": "missing", "file_lines": {}}
-    # Rooms are cut from the working branch (`.freellm/branch`, else what the main tree has checked
-    # out), not necessarily main: measuring against main counted a working branch's own history.
-    base = ""
-    try:
-        base = io.open(os.path.join(root, ".freellm", "branch"), encoding="utf-8").read().strip()
-    except OSError:
-        pass
-    if not base or git("rev-parse", "--verify", "--quiet", base) is None:
-        head = (git("symbolic-ref", "--short", "-q", "HEAD") or "").strip()
-        base = head if head and not head.startswith(("task/", "openhands/", "review/")) else ""
-    if not base:
-        base = next((b for b in ("master", "main") if git("rev-parse", "--verify", "--quiet", b) is not None),
-                    "")
+    # Rooms are cut from the working branch, not necessarily main: measuring against main counted a working branch's own history.
+    # The one base-branch rule (`rigcore.common.basebranch`).
+    base = _basebranch.working_base(_basebranch.subprocess_runner(root, 45))
     if not base:
         return None
     count = (git("rev-list", "--count", "%s..%s" % (base, branch)) or "").strip()

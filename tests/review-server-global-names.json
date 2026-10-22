@@ -172,6 +172,7 @@
 "_endfacts": "module",
 "_epoch_iso": "function",
 "_fs": "module",
+"_basebranch": "module",
 "_gateway": "module",
 "_handover_note": "module",
 "_has_ref": "function",

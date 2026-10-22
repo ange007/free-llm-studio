@@ -136,13 +136,9 @@ refresh_canonical_deps() {
     [ ! -L "$rd_tree/vendor" ] || deny "$rd_tree/vendor is a link: it is not this checkout's own"
     rd_git() { git -c safe.directory='*' -C "$rd_tree" "$@"; }
     rd_cur="$(rd_git symbolic-ref -q --short HEAD 2>/dev/null)"
-    rd_base="$(head -n1 "$rd_tree/.freellm/branch" 2>/dev/null | tr -d ' \t\r')"
-    if [ -n "$rd_base" ] && ! rd_git rev-parse --verify --quiet "refs/heads/$rd_base" >/dev/null 2>&1; then rd_base=""; fi
-    for rd_b in $rd_base master main; do
-      [ -n "$rd_base" ] && break
-      if rd_git rev-parse --verify --quiet "refs/heads/$rd_b" >/dev/null 2>&1; then rd_base="$rd_b"; fi
-    done
-    case "$rd_cur" in task/*|openhands/*|review/*|"") ;; *) [ -n "$rd_base" ] || rd_base="$rd_cur" ;; esac
+    # The ONE base-branch rule (sk-run-base.sh): the project's own `.freellm/branch`, else the branch this tree stands on, else master, else main.
+    # It used to pick master before the branch the tree stands on, so a project worked on `future` with a `master` beside it was always denied.
+    rd_base="$(freellm_base_branch "$rd_tree")"
     [ -n "$rd_cur" ] && [ "$rd_cur" = "$rd_base" ] ||
       deny "$rd_tree stands on '${rd_cur:-no branch}', not on its base branch '${rd_base:-?}': refresh-deps writes the canonical vendor/ only from the base. Check out the base branch, then run it again"
     [ -z "$(rd_git status --porcelain -- composer.json 2>/dev/null)" ] ||

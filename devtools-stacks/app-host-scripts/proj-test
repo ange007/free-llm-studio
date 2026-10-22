@@ -143,17 +143,22 @@ def run_node_suite(project, suite, key, branch, in_worktree, json_out, narrow=No
         pkg = json.load(fh)
 
     project = project_slug(project, pdir)
+    if not in_worktree:
+        # No --branch: the project's own base branch, by the ONE rule (slotenv.working_branch, sk-run-base.sh) - not one project's `future` for all.
+        branch = branch or slotenv.working_branch(pdir)
+        if not branch:
+            deny("no base branch for '%s' (the rule in sk-run-base.sh could not say): pass --branch <ref>" % project)
     if in_worktree:
         slot_path = slotenv.create_from_worktree(project, key, in_worktree)
     else:
-        slot_path = slotenv.create_from_branch(project, key, pdir, branch or "future")
+        slot_path = slotenv.create_from_branch(project, key, pdir, branch)
     real_slot = os.path.realpath(slot_path)
 
     t0 = time.time()
     with slotenv.slot_lock(project, key, why=suite):
-        # Every run re-points the slot at the requested branch's current tip (default: future) and
+        # Every run re-points the slot at the requested branch's current tip (default: the project's base branch) and
         # reports the sha first, so a result can always cite which code it tested.
-        sha = slotenv.sync_branch_slot(project, key, branch or "future")
+        sha = slotenv.sync_branch_slot(project, key, branch)
         if not json_out:
             print("testing sha: %s" % sha, flush=True)
         _ensure_lockfile(real_slot, pdir)

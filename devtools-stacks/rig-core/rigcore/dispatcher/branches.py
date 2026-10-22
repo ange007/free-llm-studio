@@ -1,10 +1,10 @@
 """`rigcore.dispatcher.branches` - what a project's branches and rooms' worktrees changed, read with git and never written: commits ahead of the
 working base, the files a room changed (committed, uncommitted and untracked), and whether a task's own evidence paths overlap them.
 """
-import io
 import os
 import subprocess
 
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.taskfile as _taskfile
 import rigcore.dispatcher.knobs as _knobs
 
@@ -20,30 +20,9 @@ def _git_quiet(root, *args, timeout=30):
 
 
 def _working_base(root):
-    """The branch a project's own room branches are judged against - `.freellm/branch` when it names a
-    real local branch, else the tree's own checked-out branch (unless it is itself a room's own), else
-    master, else main. The same rule review-server's own base_branch()/branch_state() applies, so every
-    reader of "did this branch do anything" - and, since rig-autodispatch-2026-09-27-a-project-can-run-
-    rooms-in-parallel, "which files did this branch touch" - agrees by construction. Extracted out of
-    commits_ahead() so room_branch_files() below does not carry a second, drifting copy of it."""
-    base = ""
-    try:
-        with io.open(os.path.join(root, ".freellm", "branch"), encoding="utf-8") as fh:
-            base = "".join((fh.readline() or "").split())
-    except OSError:
-        base = ""
-    if base and not _git_quiet(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + base).strip():
-        base = ""
-    if not base:
-        head = _git_quiet(root, "symbolic-ref", "--quiet", "--short", "HEAD").strip()
-        if head and not head.startswith(("task/", "openhands/", "review/")):
-            base = head
-    if not base:
-        for name in ("master", "main"):
-            if _git_quiet(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + name).strip():
-                base = name
-                break
-    return base
+    """The branch a project's own room branches are judged against: the one base-branch rule (`rigcore.common.basebranch`), so every reader of
+    "did this branch do anything" - and "which files did this branch touch" - agrees with the rest of the rig by construction."""
+    return _basebranch.working_base(_basebranch.subprocess_runner(root))
 
 
 def commits_ahead(project, branch):

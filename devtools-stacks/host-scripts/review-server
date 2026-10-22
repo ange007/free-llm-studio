@@ -237,32 +237,13 @@ def base_branch(project):
     It used to be the literal string `master` in three places. `pie-js` has `main`, so a diff against
     `master` there returned nothing at all and the panel showed a branch with no changes.
     """
-    # a-room-is-cut-from-the-working-branch: the same rule as bridge.py's base_branch_cmd - the
-    # first line of `.freellm/branch` in the project's tree when it names a local branch, else the
-    # branch that tree has checked out unless it is a room's own, else master, else main. It used to
-    # prefer origin/HEAD (a 2019 `release` for two components) and `main` over the `future` pie-js is
-    # worked on. Cached for CACHE_TTL_SLOW rather than for the life of the process: the checked-out
-    # branch is an answer that can change.
+    # The ONE rule, `rigcore.common.basebranch` (a-room-is-cut-from-the-working-branch): `.freellm/branch` when it names a local branch, else the
+    # branch the main tree has checked out unless it is a room's own, else master, else main. Cached for CACHE_TTL_SLOW rather than for the
+    # life of the process: the checked-out branch is an answer that can change.
     root = os.path.join(PROJECTS_ROOT, project)
     if not os.path.isdir(os.path.join(root, ".git")):
         return ""
-
-    def produce():
-        declared = "".join((_fs.read_text(os.path.join(root, ".freellm", "branch"), 200)).split("\n")[0].split())
-        if declared and git_ok(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + declared):
-            return declared
-        head = git(project, "symbolic-ref", "--quiet", "--short", "HEAD").strip()
-        if head and not head.startswith(ROOM_BRANCH_PREFIXES):
-            return head
-        for name in ("master", "main"):
-            if git_ok(project, "rev-parse", "--verify", "--quiet", "refs/heads/" + name):
-                return name
-        return git(project, "rev-parse", "--abbrev-ref", "HEAD").strip()
-    return cached(("base", project), CACHE_TTL_SLOW, produce)
-
-
-# A room's own branch is never a project's working branch, even when a checkout happens to stand on it.
-ROOM_BRANCH_PREFIXES = ("task/", "openhands/", "review/")
+    return cached(("base", project), CACHE_TTL_SLOW, lambda: _basebranch.working_base(_basebranch.subprocess_runner(root)))
 
 
 def repoint_to_working_branch(project, workdir, cid, ref=None):
@@ -905,6 +886,8 @@ import rigcore.common.config as _dispatch_config    # the one resolver of a rig 
 import rigcore.dispatch as _dispatch                  # the one room builder and the one choice of an agent profile
 import rigcore.git as _rigcore_git                    # the one task-done probe (task_done_check) for the dispatch and resume gate
 import rigcore.common.taskdone as _taskdone
+import rigcore.common.basebranch as _basebranch         # the one base-branch rule
+ROOM_BRANCH_PREFIXES = _basebranch.ROOM_BRANCH_PREFIXES   # a room's own branch is never a project's working branch, even when a checkout stands on it
 import rigcore.gateway as _gateway                 # the one builder of the spend header, the one reader of the gateway's lanes
 import rigcore.lanes as _lanes                        # the one lane switch (read back, recorded)
 import rigcore.room as _rigcore_room

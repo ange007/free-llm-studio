@@ -84,7 +84,9 @@ def test_every_sk_run_helper_file_is_shipped_beside_sk_validate():
     helpers = sorted(os.path.basename(p) for p in glob.glob(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "sk-run-*.sh")))
     assert helpers, "sk-run keeps its code in sk-run-<part>.sh files"
     for name in helpers:
-        assert targets("app-host-scripts/" + name) == [("105", "/usr/local/lib/" + name, "write")], name
+        # sk-run-base.sh is also the base-branch rule of rig-test-env / slotenv on 109 (like slotenv.py itself)
+        want = [("105", "/usr/local/lib/" + name, "write")] + ([("109", "/usr/local/lib/" + name, "write")] if name == "sk-run-base.sh" else [])
+        assert targets("app-host-scripts/" + name) == want, name
 
 
 def test_panel_pages_assets_hooks_and_prompts_land_on_109():

@@ -10,8 +10,18 @@ import subprocess
 
 import rigcore.audit.config as _config
 import rigcore.audit.deps as _deps
+import rigcore.common.basebranch as _basebranch
 
 _endfacts = _deps._endfacts
+
+
+def _base_of(run):
+    """The project's base branch by the one rule (`rigcore.common.basebranch`), through this module's own `run(args)` (a CompletedProcess, or None
+    when git could not run); None when it cannot be told - never a guess."""
+    def ask(args):
+        done = run(args)
+        return (None, "") if done is None else (done.returncode, done.stdout or "")
+    return _basebranch.working_base(ask) or None
 
 
 def started(room):
@@ -66,14 +76,9 @@ def task_branch_empty(project, branch):
         return None
     if exists.returncode != 0:
         return True          # never created - nothing to hold, same reading as bridge.py's "NEMAE"
-    base = None
-    for candidate in ("main", "master"):
-        probe = run(["rev-parse", "--verify", "--quiet", candidate])
-        if probe is not None and probe.returncode == 0:
-            base = candidate
-            break
+    base = _base_of(run)
     if base is None:
-        return None           # neither default name resolved - unknown, not "empty"
+        return None           # no base branch told - unknown, not "empty"
     counted = run(["rev-list", "--count", "%s..%s" % (base, branch)])
     if counted is None or counted.returncode != 0:
         return None
@@ -117,12 +122,7 @@ def branch_touched_task_file(project, branch, rel_path):
     exists = run(["rev-parse", "--verify", "--quiet", branch])
     if exists is None or exists.returncode != 0:
         return None            # never created, or unreadable - task_branch_empty() covers "never created"
-    base = None
-    for candidate in ("main", "master"):
-        probe = run(["rev-parse", "--verify", "--quiet", candidate])
-        if probe is not None and probe.returncode == 0:
-            base = candidate
-            break
+    base = _base_of(run)
     if base is None:
         return None
     diff = run(["diff", "--quiet", base, branch, "--", rel_path])

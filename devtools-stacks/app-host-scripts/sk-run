@@ -129,7 +129,7 @@ log()  { logger -t sk-run "$*" 2>/dev/null || true; }
 # use) and nothing that runs, so loading them changes nothing until a verb calls one. A missing file refuses the
 # call - sk-run is the ssh key's forced command, so it never runs half-installed.
 SK_LIB=/usr/local/lib
-for sk_part in tools deps stacks newapp e2e host verbs; do
+for sk_part in base tools deps stacks newapp e2e host verbs; do
   [ -r "$SK_LIB/sk-run-$sk_part.sh" ] || deny "sk-run-$sk_part.sh is not installed beside sk-run (rig-ship app-host-scripts)"
   . "$SK_LIB/sk-run-$sk_part.sh"
 done

@@ -9,6 +9,7 @@ import re
 import subprocess
 import time
 
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
@@ -82,19 +83,17 @@ def branch_holds_work(project, branch, workdir):
             return None
 
     if branch:
-        head = git("rev-parse", "--abbrev-ref", "HEAD")
-        base = (head.stdout or "").strip() if head and head.returncode == 0 else ""
-        for candidate in [base, "main", "master"]:
-            if not candidate or candidate == branch:
-                continue
-            counted = git("rev-list", "--count", "%s..%s" % (candidate, branch))
-            if counted and counted.returncode == 0:
-                try:
-                    if int((counted.stdout or "0").strip() or 0) > 0:
-                        return True                                # commits the base does not have
-                except ValueError:
-                    pass
-                break
+        def ask(args):
+            done = git(*args)
+            return (None, "") if done is None else (done.returncode, done.stdout or "")
+        base = _basebranch.working_base(ask)                     # the one base-branch rule, not main-or-master
+        counted = git("rev-list", "--count", "%s..%s" % (base, branch)) if base and base != branch else None
+        if counted and counted.returncode == 0:
+            try:
+                if int((counted.stdout or "0").strip() or 0) > 0:
+                    return True                                  # commits the base does not have
+            except ValueError:
+                pass
     if workdir:
         # The canvas sees `/workspace/...`; this host mounts the same tree under PROJECTS_ROOT.
         here = workdir.replace("/workspace", _legacy_panel.PROJECTS_ROOT.rstrip("/"), 1)
