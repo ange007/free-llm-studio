@@ -10,6 +10,7 @@ from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.counters as _counters
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergecode as _code
 import rigcore.common.parked as _parked
 import rigcore.common.runverdict as _runverdict
 import rigcore.gate.check as _check
@@ -740,9 +741,9 @@ def merge_failure_text(results, branch):
     """
     parts = []
     for project, state, detail in (results or []):
-        if state in ("злито", "вже злито"):
+        if _code.landed(state):
             continue
-        text = "%s: %s" % (project, state)
+        text = "%s: %s" % (project, _code.result_words(state))
         if detail and str(detail) != branch:
             text += " (%s)" % " ".join(str(detail).split())[:120]
         parts.append(text)

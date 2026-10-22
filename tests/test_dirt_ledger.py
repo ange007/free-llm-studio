@@ -15,6 +15,7 @@ import subprocess
 import time
 
 import conftest
+import rigcore.common.mergecode as mergecode
 from test_dirty_tree_attribution import OTHER_EDIT, ROOM_EDIT, _leftovers, _setup
 from test_git_finish_branch_safe_merge import _git, _write
 
@@ -139,7 +140,7 @@ def test_a_row_the_hook_wrote_names_the_room_and_the_merge_clears_it_saved(tmp_p
     assert (got["shared.txt"]["kind"], got["shared.txt"]["cid"]) == ("room", other_room)
 
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     assert (root / "shared.txt").read_text(encoding="utf-8") == ROOM_EDIT
     assert len(_leftovers(tmp_path, cid)) == 1                                    # saved before it went
 

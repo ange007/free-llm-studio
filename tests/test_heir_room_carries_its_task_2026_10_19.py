@@ -14,6 +14,7 @@ import re
 
 import conftest
 import pytest
+import rigcore.common.mergecode as mergecode
 import test_git_finish_branch_safe_merge as base
 from test_heir_own_ladder import rig  # noqa: F401  (the fixture: the real `_hand_over` with the canvas and git sides stubbed)
 
@@ -107,7 +108,7 @@ def test_an_heir_merge_moves_the_task_file_to_done_and_names_the_task(tmp_path, 
 
     results = module.git_finish_branch(HEIR, [scratch["project"]], scratch["branch"], "demo fix", source="auto")
 
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     root = scratch["project_root"]
     assert (root / "docs" / "TASKS" / "done" / (SLUG + ".md")).exists(), "the task file is in done/"
     assert not (root / "docs" / "TASKS" / (SLUG + ".md")).exists()

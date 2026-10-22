@@ -16,6 +16,7 @@ import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
 import rigcore.common.mailbox as _mailbox
+import rigcore.common.mergecode as _code
 import rigcore.common.parked as _parked
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
@@ -41,11 +42,11 @@ from rigcore import room as _room
 def merge_unblock(project, state, detail):
     """What would let this merge through, in the owner's words. The bridge clears none of it itself."""
     detail = " ".join(str(detail or "").split())
-    if state == "брудне дерево":
+    if state == _code.DIRTY:
         files = detail.split("незакомічене:", 1)[-1].strip() or detail
         return ("основна тека %s має незакомічені зміни: %s. Я її не чіпаю (не ховаю, не комічу, не "
                 "чищу) - закоміть або прибери це сам(а), тоді «злити» ще раз." % (project, files))
-    if state == "перетин з незакоміченим":
+    if state == _code.OVERLAP:
         # rig-bridge-writeup-2026-09-28: named because it is one of the design's own required
         # sentences - the merge's own files overlap something the owner edited and never committed.
         # Nothing was touched: not the branch, not the integration commit, not the owner's tree.
@@ -58,16 +59,16 @@ def merge_unblock(project, state, detail):
         return ("%s: %s. Гілку `%s` лишено як є - нічого твого не займаю (не ховаю, не комічу, не "
                 "чищу); закоміть або прибери це сам(а), тоді «злити» ще раз."
                 % (project, detail or OWNER_OVERLAP_PREFIX, _git.base_branch_name(project) or "базову гілку"))
-    if state == _roomtask.NO_TASK:
+    if state == _code.NO_TASK:
         return "%s: %s" % (project, detail)         # `roomtask.merge_refusal` names the room, the branch and what to write
-    if state == "без зеленого прогону":
+    if state == _code.NO_GREEN:
         return "%s: ворота злиття зачинені - %s." % (project, detail)
-    if state == "конфлікт":
+    if state == _code.CONFLICT:
         return ("%s: злиття в `%s` дає конфлікт - %s. Гілку лишено як є."
                 % (project, _git.base_branch_name(project) or "базову гілку", detail))
-    if state.startswith("не перемкнулось"):
-        return "%s: основна тека не перемкнулась на базову гілку (%s)." % (project, detail)
-    return "%s: %s (%s)." % (project, state, detail or "без подробиць")
+    if state == _code.MISSING:
+        return _i18n.t("merge.unblock.missing", project=project, branch=detail)
+    return "%s: %s (%s)." % (project, _code.result_words(state), detail or "без подробиць")
 
 
 # the-panel-is-where-a-card-lives: every action a card offers, one code path for the Telegram button and
@@ -554,9 +555,9 @@ def card_merge(cid, row, projects, branch, title, source=""):
                            "гілці коміт, або перекрий вердикт." % (why, _revstart.review_refused(cid, projects, branch)
                                                                     or "не створився"))
     results = _finish.git_finish_branch(cid, projects, branch, " ".join(str(title).split())[:110], source=source)
-    merged = [(p, d) for p, s, d in results if s == "злито"]
-    already = [p for p, s, _d in results if s == "вже злито"]
-    stuck = [(p, s, d) for p, s, d in results if s not in ("злито", "вже злито")]
+    merged = [(p, d) for p, s, d in results if s == _code.MERGED]
+    already = [p for p, s, _d in results if s == _code.ALREADY]
+    stuck = [(p, s, d) for p, s, d in results if not _code.landed(s)]
     if stuck or not results:
         lines = ["Злиття НЕ відбулось - гілка `%s` лишилась як була, запис не позначено злитим; після "
                  "виправлення натисни «злити» ще раз." % branch, ""]
@@ -567,7 +568,7 @@ def card_merge(cid, row, projects, branch, title, source=""):
     fresh = _records.recall_goal(cid) or {}
     fresh["committed"] = True
     fresh["merged"] = True
-    if already and not merged:
+    if already and not merged:                       # `stuck` is empty here: every project's work is in the base
         fresh.pop("branch", None)
     _records.save_goal(cid, fresh)
     try:

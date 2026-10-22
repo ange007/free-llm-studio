@@ -12,6 +12,7 @@ import time
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.dispatchnudge as _dispatchnudge
+import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.stageclose as _stageclose
@@ -481,7 +482,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
         allowed, why = _policy.merge_allowed(cid)        # the refusal waited for a measurement the rig can make itself
     if not allowed:
         _common.log("злиття відмовлено:", "%s: %s" % (str(cid)[:8], why))
-        return [(p, "без зеленого прогону", why) for p in (projects or [])]
+        return [(p, _code.NO_GREEN, why) for p in (projects or [])]
     # Pressing again on the same head is not a merge but the question "already?". We answer with a fact: the merge
     # is recorded together with the head that was merged.
     row_now = _records.recall_goal(cid) or {}
@@ -489,7 +490,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
     if row_now.get("merged") and head_now and row_now.get("merged_head") == head_now:
         _common.log("merge:", "%s: голова %s уже злита - другий раз не зливаю"
             % (str(cid)[:8], str(head_now)[:8]))
-        return [(p, "вже злито", str(row_now.get("merged_commit") or head_now)[:12])
+        return [(p, _code.ALREADY, str(row_now.get("merged_commit") or head_now)[:12])
                 for p in (projects or [])]
     # A room made for a task that names no task would merge with an empty name and leave the task file open (pie-js-40, 2026-10-18): an
     # error with the room named, on every door - never a quiet success.
@@ -514,7 +515,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
             exists = True
         if not exists:
             _common.log("merge:", "%s: гілки %s немає - вважаю злитою" % (project, branch))
-            results.append((project, "вже злито", branch))
+            results.append((project, _code.ALREADY, branch))
             continue
         # rig-bridge-writeup-2026-09-28: the merge is built away from the owner's tree - a temporary,
         # detached integration worktree of our own, never the main checkout. We only read `root` here
@@ -553,11 +554,11 @@ def git_finish_branch(cid, projects, branch, title, source=""):
                     dirty.append(line)
         except Exception as e:                                   # noqa: BLE001
             # Failing to read the tree's state is not "the tree is clean" - the unknown does not count as safe.
-            results.append((project, "не прочитав стан дерева", str(e)[:80]))
+            results.append((project, _code.NO_STATE, str(e)[:80]))
             _common.log("merge:", "%s стан дерева не прочитався: %s" % (project, str(e)[:80]))
             continue
         if not base_name:
-            results.append((project, "не злилось", "базової гілки не визначив"))
+            results.append((project, _code.NOT_MERGED, "базової гілки не визначив"))
             _common.log("merge:", "%s: базової гілки не визначив" % project)
             continue
         # CR-only drift (rig-apphost-2026-09-27) is restored here, before anything is measured against
@@ -576,7 +577,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
                     detail = ("дерево на %s, незакомічене: %s"
                              % (here or "?", ", ".join(d.strip()[:40] for d in still_dirty)))
                     _common.log("merge:", "%s відмова (CR-відновлення не дало чистого дерева): %s" % (project, detail))
-                    results.append((project, "брудне дерево", detail))
+                    results.append((project, _code.DIRTY, detail))
                     continue
                 crlf_note = "crlf-only відновлено: %s" % ", ".join(restore_paths)
             elif safe:
@@ -609,7 +610,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
         old_target = (sha_part.strip().split() or [""])[0]
         merge_diffstat = stat_part.strip()
         if not old_target:
-            results.append((project, "не злилось", "не визначив голову базової гілки (%s)" % base_name))
+            results.append((project, _code.NOT_MERGED, "не визначив голову базової гілки (%s)" % base_name))
             _common.log("merge:", "%s: голову %s не визначив" % (project, base_name))
             continue
         candidate_files = set(merge_files)
@@ -641,7 +642,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
             overlap = sorted(set(overlap) - set(freed))
             if overlap:
                 detail = _dirt.say_dirt(project, writers, overlap[:12])
-                results.append((project, "перетин з незакоміченим", detail))
+                results.append((project, _code.OVERLAP, detail))
                 _common.log("merge:", "%s відмова (перетин): %s" % (project, detail))
                 continue
         _git.git_commit_task([project], title, cid=cid, extra="Гілка %s. Прогін: %s" % (branch, why))
@@ -726,7 +727,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
             elif line.startswith("ГОЛОВА:"):
                 bhead = line.split(":", 1)[1].strip()
         if badd != "0":
-            results.append((project, "не злилось",
+            results.append((project, _code.NOT_MERGED,
                             "інтеграційне дерево не створилось: %s" % " ".join(btext.split())[:180]))
             _common.log("merge:", "%s: інтеграційне дерево не створилось: %s" % (project, " ".join(btext.split())[:160]))
             _prune_merge_worktree()
@@ -745,7 +746,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
             if entry.get("key") == key and entry.get("state") in ("pending", "proposed", "rejected"):
                 state_word = {"pending": "розв'язувач ще працює", "proposed": "пропозиція вже чекає",
                              "rejected": "пропозицію вже відхилено"}[entry["state"]]
-                results.append((project, "конфлікт",
+                results.append((project, _code.CONFLICT,
                                 "розійшлись: %s (%s)" % (bconf, state_word)))
                 _common.log("merge:", "%s конфлікт у %s, стан %s - не дублюю"
                     % (project, bconf, entry["state"]))
@@ -763,18 +764,18 @@ def git_finish_branch(cid, projects, branch, title, source=""):
                 conflicts[project] = entry
                 fresh_row["conflicts"] = conflicts
                 _records.save_goal(cid, fresh_row)
-                results.append((project, "конфлікт",
+                results.append((project, _code.CONFLICT,
                                 "розійшлись: %s - поставив розв'язувача %s"
                                 % (bconf, str(rcid)[:8])))
                 _common.log("merge:", "%s конфлікт у %s - розв'язувач %s поставлений"
                     % (project, bconf, str(rcid)[:8]))
             else:
-                results.append((project, "конфлікт", "розійшлись: %s" % bconf))
+                results.append((project, _code.CONFLICT, "розійшлись: %s" % bconf))
                 _common.log("merge:", "%s конфлікт у %s, гілку лишаю" % (project, bconf))
             _prune_merge_worktree()
             continue
         if not bhead:
-            results.append((project, "не злилось",
+            results.append((project, _code.NOT_MERGED,
                             "інтеграційне злиття не дало голови: %s" % " ".join(btext.split())[:160]))
             _prune_merge_worktree()
             continue
@@ -832,7 +833,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
                 if line.startswith("RC:"):
                     arc = line.split(":", 1)[1].strip()
             if arc != "0":
-                results.append((project, "не злилось",
+                results.append((project, _code.NOT_MERGED,
                                 "update-ref не пройшов (%s тим часом зрушила?): %s"
                                 % (base_name, " ".join(atext.split())[:160])))
                 _common.log("merge:", "%s update-ref відмовив: %s" % (project, " ".join(atext.split())[:160]))
@@ -855,7 +856,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
             bad_dirs = unwritable_target_dirs(root, write_targets)
             if bad_dirs:
                 detail = "каталоги без права запису: %s" % ", ".join(bad_dirs[:12])
-                results.append((project, "не злилось", detail))
+                results.append((project, _code.NOT_MERGED, detail))
                 _common.log("merge:", "%s відмова (каталоги без права запису): %s" % (project, detail))
                 _prune_merge_worktree()
                 continue
@@ -921,7 +922,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
                 if overlap_files:
                     detail = _dirt.say_dirt(project, _dirt.attribute_dirt(project, root, overlap_files, cid, branch),
                                             overlap_files)
-                    results.append((project, "перетин з незакоміченим", detail))
+                    results.append((project, _code.OVERLAP, detail))
                     _common.log("merge:", "%s відмова при ff-only (перетин): %s" % (project, detail))
                 else:
                     # acceptance 3: whatever this failed attempt had already written into `root`
@@ -932,7 +933,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
                     if removed:
                         _common.log("merge:", "%s: після невдалого ff-only прибрано залишені файли: %s"
                             % (project, ", ".join(removed)))
-                    results.append((project, "не злилось", " ".join(ftext.split())[:200]))
+                    results.append((project, _code.NOT_MERGED, " ".join(ftext.split())[:200]))
                     _common.log("merge:", "%s ff-only не пройшов: %s" % (project, " ".join(ftext.split())[:160]))
                 _prune_merge_worktree()
                 continue
@@ -945,7 +946,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
             detail_out = "%s (згенеровані файли розв'язано автоматично: %s)" % (detail_out, bautogen)
         if moved_detail:
             detail_out = "%s (%s)" % (detail_out, moved_detail)
-        results.append((project, "злито", detail_out))
+        results.append((project, _code.MERGED, detail_out))
         merged_projects.add(project)
         # We record the head that was merged and master's commit — without them the next press has nothing to
         # tell "done" from "it did not work" by.
@@ -1035,7 +1036,7 @@ def git_finish_branch(cid, projects, branch, title, source=""):
     # least one project - either way its task is settled, so every other still-open attempt of it
     # is superseded now, from here, whichever of the three callers of this function it was
     # (`card_merge`'s manual button, the fix-loop's re-attempt, or auto-merge).
-    if any(status in ("злито", "вже злито") for _p, status, _d in results):
+    if any(_code.landed(status) for _p, status, _d in results):
         try:
             superseded = supersede_sibling_attempts(cid, row_now or _records.recall_goal(cid) or {})
             if superseded:

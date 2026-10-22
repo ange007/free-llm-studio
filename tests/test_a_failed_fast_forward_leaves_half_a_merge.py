@@ -31,6 +31,7 @@ import sys
 import pytest
 
 import conftest
+import rigcore.common.mergecode as mergecode
 
 
 def _p(path):
@@ -138,7 +139,7 @@ def test_untracked_task_file_identical_to_the_incoming_blob_is_salvaged_and_the_
 
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     assert "shared ONE CHANGED" in (scratch["project_root"] / "shared.txt").read_text(encoding="utf-8")
     # the task file really landed at done/, committed - carrying its own Outcome section now
     # (rig-panel-2026-09-28-a-closed-task-says-nothing-about-what-was-done), on top of the room's
@@ -197,7 +198,7 @@ def test_directory_without_write_permission_refuses_before_touching_the_tree(tmp
 
     assert len(results) == 1
     project, state, detail = results[0]
-    assert state == "не злилось", results
+    assert state == mergecode.NOT_MERGED, results
     assert "locked" in detail, detail
     assert _git(scratch["project_root"], "rev-parse", "master").strip() == master_before
     assert not (locked_dir / "new-file.txt").exists()

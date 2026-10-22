@@ -14,6 +14,7 @@ import re
 import time
 
 import pytest
+import rigcore.common.mergecode as mergecode
 
 ANCESTOR = "a4094f83-ab11-402a-b2f5-b56ac2e82d82"
 HEIR = "6a396b94-1902-498d-8cb5-14643001f722"
@@ -111,7 +112,7 @@ def test_the_refusal_reaches_the_owner_by_name_in_both_languages(bridge):
         allowed, why = m.merge_allowed(HEIR)
         assert allowed is False and why.startswith(word) and "{" not in why, why
         done = m.git_finish_branch(HEIR, ["demo-project"], "task/demo-branch", "t")
-        assert done == [("demo-project", "без зеленого прогону", why)]
+        assert done == [("demo-project", mergecode.NO_GREEN, why)]
         card = m.merge_unblock("demo-project", done[0][1], done[0][2])
         assert why in card, card
     # not an answer the rig finds by itself: a person decides (`refusal_gate`), and the text matches no other kind

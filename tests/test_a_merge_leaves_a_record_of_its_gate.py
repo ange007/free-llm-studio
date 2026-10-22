@@ -10,6 +10,7 @@ import subprocess
 import time
 
 import conftest
+import rigcore.common.mergecode as mergecode
 import rigcore.common.mergetruth as truth
 import rigcore.gate.validate as validate
 import rigcore.merge.conflicts as conflicts
@@ -65,7 +66,7 @@ def test_git_finish_branch_is_refused_on_a_closed_gate(monkeypatch):
     monkeypatch.setattr(policy, "merge_allowed", lambda cid: (False, "validate: 1 FAIL"))
     monkeypatch.setattr(policy, "self_heal_refusal", lambda *a, **k: False)
     got = finish.git_finish_branch.__wrapped__("aa43442d-0000", ["kontrl"], "task/x", "t", source="panel")
-    assert got and all(state == "без зеленого прогону" for _p, state, _d in got)
+    assert got and all(state == mergecode.NO_GREEN for _p, state, _d in got)
 
 
 def test_apply_conflict_patch_asks_the_same_gate(monkeypatch):

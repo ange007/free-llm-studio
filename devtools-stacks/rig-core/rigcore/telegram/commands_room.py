@@ -15,6 +15,7 @@ from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergecode as _code
 import rigcore.common.newproject as _newproject
 import rigcore.common.state as _state
 import rigcore.common.text as _text
@@ -508,11 +509,11 @@ def cmd_merge_park_fix(chat_id, text, thread, cmd, rest):
         _notify.say2(chat_id, thread, "Не зливаю: %s." % why)
         return
     results = _finish.git_finish_branch(cid, projects, branch, " ".join(str(row.get("title") or "робота").split())[:110], source="telegram-command")
-    merged = ["%s %s" % (p, h) for p, state, h in results if state == "злито"]
+    merged = ["%s %s" % (p, h) for p, state, h in results if state == _code.MERGED]
     # "Already merged" is done, not stuck. Otherwise the button reports forever the failure of something that
     # happened earlier, and the record is never closed.
-    already = [p for p, state, _h in results if state == "вже злито"]
-    stuck = [p for p, state, _h in results if state not in ("злито", "вже злито")]
+    already = [p for p, state, _h in results if state == _code.ALREADY]
+    stuck = [p for p, state, _h in results if not _code.landed(state)]
     row["committed"] = True
     row["merged"] = bool(merged) or bool(already and not stuck)
     _records.save_goal(cid, row)

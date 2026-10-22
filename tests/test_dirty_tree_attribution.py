@@ -14,6 +14,7 @@ import os
 from datetime import datetime, timedelta
 
 import conftest
+import rigcore.common.mergecode as mergecode
 from test_git_finish_branch_safe_merge import (_base_row, _env, _git, _p, _real_bash, _scratch, _write)
 
 ROOM_EDIT = "shared ONE CHANGED\nshared two\nshared three\n"        # exactly what `_scratch`'s branch commits
@@ -136,7 +137,7 @@ def test_staged_copy_of_the_rooms_own_branch_is_saved_cleared_and_the_merge_land
 
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     assert (root / "shared.txt").read_text(encoding="utf-8") == ROOM_EDIT          # master now carries it
     assert "shared.txt" not in _git(root, "status", "--porcelain")
     patches = _leftovers(tmp_path, cid)
@@ -169,7 +170,7 @@ def test_another_rooms_staged_bytes_block_no_one_they_are_saved_under_that_room_
 
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     assert (root / "shared.txt").read_text(encoding="utf-8") == ROOM_EDIT
     assert _leftovers(tmp_path, cid) == []
     saved = _leftovers(tmp_path, other)
@@ -186,7 +187,7 @@ def test_a_rooms_leftover_that_differs_from_its_branch_is_saved_in_full_before_i
 
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     patches = _leftovers(tmp_path, cid)
     assert len(patches) == 1 and "+shared one, edited by somebody else" in patches[0].read_text(encoding="utf-8")
 
@@ -202,7 +203,7 @@ def test_a_person_change_still_blocks_with_the_file_and_the_reason_and_nothing_i
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
     (project, state, detail), = results
-    assert state == "перетин з незакоміченим" and "shared.txt" in detail and dirt.PERSON_PREFIX in detail
+    assert state == mergecode.OVERLAP and "shared.txt" in detail and dirt.PERSON_PREFIX in detail
     assert _git(root, "rev-parse", "master").strip() == master_before
     assert (root / "shared.txt").read_text(encoding="utf-8") == OTHER_EDIT
     assert _leftovers(tmp_path, cid) == []
@@ -216,7 +217,7 @@ def test_unknown_writer_with_different_content_blocks_and_is_not_called_you(tmp_
 
     (project, state, detail), = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
-    assert state == "перетин з незакоміченим" and "shared.txt" in detail
+    assert state == mergecode.OVERLAP and "shared.txt" in detail
     assert "не встановлено" in detail and "ти змінив" not in detail
     assert (root / "shared.txt").read_text(encoding="utf-8") == OTHER_EDIT
     assert _leftovers(tmp_path, cid) == []
@@ -229,5 +230,5 @@ def test_a_patch_that_cannot_be_saved_leaves_the_file_where_it_is(tmp_path, monk
     _write(root / "shared.txt", ROOM_EDIT)
     monkeypatch.setattr(dirt, "_keep_patch", lambda *a, **k: "")                   # the write did not stick
     (project, state, detail), = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
-    assert state == "перетин з незакоміченим"
+    assert state == mergecode.OVERLAP
     assert (root / "shared.txt").read_text(encoding="utf-8") == ROOM_EDIT

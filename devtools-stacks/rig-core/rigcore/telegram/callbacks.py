@@ -15,6 +15,7 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
+import rigcore.common.mergecode as _code
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import decide as _decide
@@ -298,7 +299,7 @@ def cb_cfapply_cfreject(tap):
         # the same conflict, sees this key already answered "rejected", and does not dispatch a
         # second resolver - it resets, keeps the branch, and says why, same as before this task.
         results = _finish.git_finish_branch(cid, projects, branch, " ".join(str(title).split())[:110], source="conflict-reject")
-        stuck = [p for p, state, _h in results if state not in ("злито", "вже злито")]
+        stuck = [p for p, state, _h in results if not _code.landed(state)]
         if stuck:
             _notify.say2(chat_id, thread, _policy.merge_failure_text(results, branch))
         return
@@ -313,16 +314,16 @@ def cb_cfapply_cfreject(tap):
             _conflicts._cleanup_merged_branch(cid, project, root, branch, branch_head_then, master_commit)
             entry = dict(entry)
             entry["state"] = "applied"
-            results.append((project, "злито", master_commit))
+            results.append((project, _code.MERGED, master_commit))
             # rig-bridge-2026-09-28: apply_conflict_patch() now moves the task file to done/
             # itself, inside its own integration worktree, before the target ever advances - the
             # same design git_finish_branch() already uses. A second, direct move here would run
             # against the owner's tree again, exactly what this task removed.
         else:
-            results.append((project, "патч не застосувався", detail))
+            results.append((project, _code.PATCH_FAILED, detail))
         conflicts[project] = entry
     row["conflicts"] = conflicts
-    merged = [r for r in results if r[1] == "злито"]
+    merged = [r for r in results if r[1] == _code.MERGED]
     row["committed"] = True
     row["merged"] = bool(merged) or bool(row.get("merged"))
     _records.save_goal(cid, row)
@@ -334,8 +335,8 @@ def cb_cfapply_cfreject(tap):
         _common.log("claim:", "не відпустив: %s" % str(e)[:100])
     if merged:
         _notify.say2(chat_id, thread, "Злито в %s розв'язанням конфлікту: %s. Гілку видалено, проект відпущено."
-             % (_git.merge_target(projects), ", ".join("%s %s" % (p, h) for p, s, h in results if s == "злито")))
-    stuck = [r for r in results if r[1] != "злито"]
+             % (_git.merge_target(projects), ", ".join("%s %s" % (p, h) for p, s, h in results if s == _code.MERGED)))
+    stuck = [r for r in results if r[1] != _code.MERGED]
     if stuck:
         _notify.say2(chat_id, thread, _policy.merge_failure_text(results, branch))
 
@@ -391,10 +392,10 @@ def cb_mrg_nomrg(tap):
             return
         toast("Зливаю")
         results = _finish.git_finish_branch(cid, projects, branch, " ".join(str(title).split())[:110], source="telegram-button")
-        merged = ["%s %s" % (p, h) for p, state, h in results if state == "злито"]
-        already = [p for p, state, _h in results if state == "вже злито"]
-        stuck = [p for p, state, _h in results if state not in ("злито", "вже злито")]
-        if already and not merged:
+        merged = ["%s %s" % (p, h) for p, state, h in results if state == _code.MERGED]
+        already = [p for p, state, _h in results if state == _code.ALREADY]
+        stuck = [p for p, state, _h in results if not _code.landed(state)]
+        if already and not merged and not stuck:
             row["merged"] = True
             row.pop("branch", None)
             _records.save_goal(cid, row)

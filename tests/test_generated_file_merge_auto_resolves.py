@@ -21,6 +21,7 @@ git_finish_branch commands against real, throwaway git repositories.
 import subprocess
 
 import conftest
+import rigcore.common.mergecode as mergecode
 
 
 def _p(path):
@@ -122,7 +123,7 @@ def test_conflict_only_on_project_map_auto_resolves_no_resolver(tmp_path):
 
     assert len(results) == 1
     project, state, detail = results[0]
-    assert state == "злито", results
+    assert state == mergecode.MERGED, results
     # the target's own version of the generated file was kept, not the branch's
     assert (scratch["project_root"] / "PROJECT-MAP.md").read_text(encoding="utf-8") == master_target_content
     # no resolver room was ever dispatched
@@ -161,7 +162,7 @@ def test_conflict_with_one_real_file_still_uses_the_resolver(tmp_path):
 
     assert len(results) == 1
     project, state, detail = results[0]
-    assert state == "конфлікт", results
+    assert state == mergecode.CONFLICT, results
     assert "shared.txt" in detail and "PROJECT-MAP.md" in detail
     assert _git(scratch["project_root"], "rev-parse", "master").strip() == master_after_owner_commit
     assert resolver_calls == [True]
@@ -203,7 +204,7 @@ def test_freellm_generated_extends_the_default_list(tmp_path):
 
     assert len(results) == 1
     project, state, detail = results[0]
-    assert state == "злито", results
+    assert state == mergecode.MERGED, results
     assert (scratch["project_root"] / "config" / "generated.json").read_text(
         encoding="utf-8") == master_target_content
     assert resolver_calls == []

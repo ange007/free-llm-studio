@@ -8,11 +8,12 @@ resort. A room the rig made for a task (its branch is `task/...`) that names no 
 merge with an empty name.
 """
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergecode as _code
 from rigcore import canvas as _canvas
 from rigcore import records as _records
 
 TASK_BRANCH = "task/"
-NO_TASK = "no task"                # the state `git_finish_branch` answers a room it refuses for want of a task
+NO_TASK = _code.NO_TASK            # the code `git_finish_branch` answers a room it refuses for want of a task
 LINEAGE_LIMIT = 24                 # rooms looked at in one walk: a lineage is a handful, a cycle or a runaway chain is not read on
 
 

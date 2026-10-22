@@ -26,6 +26,7 @@ roles here, exactly as it does live.
 import subprocess
 
 import conftest
+import rigcore.common.mergecode as mergecode
 
 
 def _p(path):
@@ -141,7 +142,7 @@ def test_non_overlapping_local_edit_survives_and_the_merge_lands(tmp_path):
 
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     # master really moved and carries the branch's own change
     assert "shared ONE CHANGED" in (scratch["project_root"] / "shared.txt").read_text(encoding="utf-8")
     # the owner's own edit is untouched, byte for byte, and still shows as uncommitted
@@ -174,7 +175,7 @@ def test_overlapping_local_edit_refuses_named_and_touches_nothing(tmp_path):
 
     assert len(results) == 1
     project, state, detail = results[0]
-    assert state == "перетин з незакоміченим", results
+    assert state == mergecode.OVERLAP, results
     assert "shared.txt" in detail
     assert "автора не встановлено" in detail and "ти змінив" not in detail   # unknown is never worded as "you"
     # nothing moved: master is exactly where it was
@@ -216,7 +217,7 @@ def test_target_not_checked_out_advances_by_update_ref(tmp_path):
 
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     # master (not checked out anywhere) really advanced
     assert "shared ONE CHANGED" in _git(scratch["project_root"], "show", "master:shared.txt")
     # the owner's own checkout was never switched or touched: still on its own branch, same head
@@ -249,7 +250,7 @@ def test_conflict_inside_the_integration_worktree_uses_the_resolver_path(tmp_pat
 
     assert len(results) == 1
     project, state, detail = results[0]
-    assert state == "конфлікт", results
+    assert state == mergecode.CONFLICT, results
     assert "shared.txt" in detail
     # master is exactly where the owner's own commit left it - the conflicted merge was aborted
     assert _git(scratch["project_root"], "rev-parse", "master").strip() == master_after_owner_commit
@@ -280,6 +281,6 @@ def test_cr_only_dirty_tree_still_merges(tmp_path):
 
     results = module.git_finish_branch(cid, [scratch["project"]], scratch["branch"], "demo fix")
 
-    assert [(p, s) for p, s, _d in results] == [(scratch["project"], "злито")], results
+    assert [(p, s) for p, s, _d in results] == [(scratch["project"], mergecode.MERGED)], results
     assert "shared ONE CHANGED" in (scratch["project_root"] / "shared.txt").read_text(encoding="utf-8")
     assert scratch["branch"] not in _git(scratch["project_root"], "branch", "--list", "task/*")
