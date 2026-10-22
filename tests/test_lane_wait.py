@@ -121,6 +121,8 @@ def _the_rig_host(monkeypatch, tmp_path, live_lib, policy="callers:\n  other:\n 
     pool_limits.reset()
     import caller_classes
     monkeypatch.setitem(caller_classes._LAST, "block", {})
+    import callers
+    callers.reset()                                                      # the patterns are cached by the hooks.env stat: an earlier test's file must not answer
     return _lane_wait(monkeypatch)
 
 
