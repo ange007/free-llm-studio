@@ -334,6 +334,21 @@ Where things are:
 - What is NOT the owner's day: a provider's allowance is the gateway core's `day_window` (the provider's own zone); `... UTC` labels
   that say so are deliberate. Tests: `tests/test_one_clock_for_the_owners_time_2026_10_22.py`, `tests/tier3/test_panel_owner_zone_2026_10_22.py`.
 
+### Panel styles read the tokens in panel.css; a page sets only `--w` (2026-10-22)
+
+- Standing rule: a panel page or stylesheet takes its spacing (`--s-1..--s-7`, 4/8/12/16/24/32/48 px), type (`--fs-xs..--fs-2xl`, 12/13/15/17/20/24 px),
+  radius (`--r-sm`, `--r-md`, `--r-pill`), control height (`--ctl-h`), surfaces (`--bg --panel --raise --sunk --sel`), borders (`--line` for a decorative
+  divider, `--border-ctl` for a control: 3:1) and colours from `devtools-stacks/review-panel/panel.css`. A page sets only `--w` (`var(--w-narrow)`,
+  `var(--w-wide)`; the default is `--w-page`): `main` has ONE rule in panel.css (centred, `max-width:var(--w,...)`, the `--gutter`), and the top bar's
+  content is aligned to the same column. No page sets `main`'s max-width or padding, a font size outside the scale, a margin/padding/gap in px outside the
+  scale (0 and a 1-2px hairline stay), a hex colour in an inline `style=`, or an opacity to dim text (`--dim`; a dashed edge says "off").
+- The vocabulary: `.page-head` (h1 + `.sub`, actions on the right) opens every page; one "selected" look for a pressed button, a chip, a tab and a segment
+  (`--sel` fill, `--accent` edge); a `button.btn:disabled` is dashed, never faded; a notice is `.notice`, a count badge `.cnt`.
+- Why: before 2026-10-22 each page set its own width (880/980/1000/1180/1560), 15 font sizes, 25 spacing values and 11 radii; content sat left on a 1440 screen
+  and card edges were 1.1:1 against the page (`docs/research/2026-10-22-panel-design-review.md`).
+- Apply: change a token in panel.css, not a literal in a page. Test: `tests/test_panel_tokens_2026_10_22.py` (plain text checks, no browser) fails on each of the
+  above and on a token pair under 4.5:1 (text) or 3:1 (control border).
+
 ---
 
 ## 2. Hosts and access routes

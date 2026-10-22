@@ -3,7 +3,9 @@ id: rig-panel-2026-10-22-one-layout-and-token-system-for-every-page
 project: free-llm
 source: review
 severity: major
-depends_on: []
+status: done
+resolved_on: 2026-10-22
+outcome: "Tokens in panel.css (spacing, type, containers, radius, control height, surfaces and a 3:1 control border per theme); one `main` rule, a page sets only `--w`; review rows 1-14, 16-21 and 27 done, 9 and 15 partly (task page keeps its hero card; `how it works` is still per field). tests/test_panel_tokens_2026_10_22.py plus tier 3 green on CT 109. INSTALL PENDING (not shipped): the operator compares live before/after screenshots (desk+mob, light+dark) after the ship, as the acceptance says."
 evidence:
   - "docs/research/2026-10-22-panel-design-review.md: an independent design review of 99 live screenshots (desk/mob, light/dark). 33 findings, 8 of them P1.
     The owner saw the same: content not centred, no padding between some blocks, weak separation, contrast."
