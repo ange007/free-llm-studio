@@ -18,6 +18,7 @@ ROOT = conftest.REPO_ROOT
 STACKS = os.path.join(ROOT, "devtools-stacks")
 RIGCORE = os.path.join(STACKS, "rig-core", "rigcore")
 OLD_GOAL_NAMES = ("RUN_SNAP_DIR", "SNAP_DIR", "AUTODISPATCH_GOAL_DIR", "ROOM_AUDIT_GOALS", "ROOM_FAILURES_GOALS", "RIG_STALE_HOLDS_GOAL_DIR")
+ROUTE_VERDICTS = os.path.join(STACKS, "host-scripts", "route-verdicts")          # a host script that reads the goal dir at import and loads nothing that needs the installed release
 
 
 @pytest.fixture
@@ -63,9 +64,9 @@ def test_an_empty_value_is_unset(clean, monkeypatch):
 def test_a_script_that_names_its_folder_by_an_old_name_still_gets_it(tmp_path):
     folder = str(tmp_path / "goals")
     for old in ("ROOM_FAILURES_GOALS", "RUN_SNAP_DIR", "SNAP_DIR"):
-        module = conftest._load_module_from_path(conftest.MODEL_OUTCOMES_PATH, "model_outcomes_alias", {config.GOAL_DIR_NAME: "", old: folder})
+        module = conftest._load_module_from_path(ROUTE_VERDICTS, "route_verdicts_alias", {config.GOAL_DIR_NAME: "", old: folder})
         assert module.GOAL_DIR == folder, old
-    module = conftest._load_module_from_path(conftest.MODEL_OUTCOMES_PATH, "model_outcomes_alias", {config.GOAL_DIR_NAME: folder, "RUN_SNAP_DIR": "/elsewhere"})
+    module = conftest._load_module_from_path(ROUTE_VERDICTS, "route_verdicts_alias", {config.GOAL_DIR_NAME: folder, "RUN_SNAP_DIR": "/elsewhere"})
     assert module.GOAL_DIR == folder
 
 
