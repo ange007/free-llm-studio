@@ -200,7 +200,7 @@ def test_a_reviewer_is_told_at_each_rung_how_many_steps_it_has_left_and_to_submi
     assert [key for key, _c, _t in rig.sent] == ["reviewer:rev1"] * len(rig.sent)
     assert rig.rows["rev1"]["budget_told"] == 3 and rig.rows["rev1"]["budget_steps"] == 80, "kept on the reviewer's own record: it has no binding"
     told = [nudges._i18n.t("nudge.reviewer_budget_told", pct=p) for p in (50, 75, 90)]
-    assert [text for text in rig.chat if text in told] == told, "the person is told too, in the task's topic"
+    assert not [text for text in rig.chat if text in told], "the person is not told: it asks nothing of them (owner 2026-10-22: Telegram carries only what needs the owner)"
 
 
 def test_the_reviewer_message_is_fixed_wording_with_only_the_numbers_changing(monkeypatch):

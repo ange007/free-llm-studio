@@ -648,9 +648,9 @@ def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
     if not _room.inject(key, cid, text):
         return False
     stage_set(key, cid, role, budget_told=reached)
-    if chat_id is not None:
-        _notify.say(chat_id, _i18n.t("nudge.reviewer_budget_told" if reviewer else "nudge.budget_told",
-                                     pct=int(100 * rungs[reached - 1])), thread=thread)
+    # The room was told; the owner is not (2026-10-22, owner: Telegram carries only what needs the owner - "told the reviewer it has
+    # used 50% of its steps" asked nothing of them). One log line keeps the trace.
+    _common.log("budget:", "%s %s told at %d%% of its steps" % (role or "room", str(cid)[:8], int(100 * rungs[reached - 1])))
     return True
 
 
