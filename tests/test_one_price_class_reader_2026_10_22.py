@@ -15,6 +15,12 @@ def _mod(name):
     return importlib.import_module(name)
 
 
+@pytest.fixture(autouse=True)
+def _this_checkouts_rigcore():
+    """A worker that ran a host-script test first holds the INSTALLED rigcore in `sys.modules` (a stale one on CT 109): every test here starts from this checkout's."""
+    ts._fresh()
+
+
 def _data(*rows):
     return {"data": [{"model_name": alias, "litellm_params": {"model": model}, "model_info": info} for alias, model, info in rows]}
 
