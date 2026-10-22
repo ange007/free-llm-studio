@@ -222,9 +222,11 @@ STATIC_REVIEW_SYSTEM = "\n".join([
     "the touched files.",
     "Judge only against the task's DONE line.",
     _brief.FINDING_RULE,
+    _brief.IMPROVEMENT_RULE,
     "Answer one JSON object and nothing else:",
     '{"verdict": "ok" or "changes" or "diagnosis", "findings": [{"severity": "blocker" or "major", '
-    '"where": "path:line", "what": "what is wrong -> the exact fix"}], "need_more": ["path"]}',
+    '"where": "path:line", "what": "what is wrong -> the exact fix"}], "improvements": [{"kind": "refactor", '
+    '"where": "path:line", "what": "the weak spot -> the exact change"}], "need_more": ["path"]}',
     "diagnosis: the diff and the task describe different things.",
     "need_more: only paths you must see to decide. Otherwise leave it out.",
 ])
@@ -516,7 +518,7 @@ def run_static_review(cid, projects, branch, title=None, row=None, lane=STATIC_R
                 _common.log("static review:", "%s: the second pass did not answer: %s" % (str(cid)[:8], str(e)[:100]))
             if parsed2 is not None:
                 verdict, findings, _more2 = parsed2
-    spoken = _findings.findings_text(findings) or _i18n.t("review.static.no_remarks", verdict=_cards.VERDICT_HUMAN.get(verdict, verdict))
+    spoken = _findings.findings_text(findings, _findings.BLOCKING) or _i18n.t("review.static.no_remarks", verdict=_cards.VERDICT_HUMAN.get(verdict, verdict))
     return verdict, findings, spoken, lane
 
 

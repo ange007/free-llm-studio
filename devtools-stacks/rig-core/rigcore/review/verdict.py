@@ -24,9 +24,10 @@ from rigcore import room as _room
 # The verdict as a tool call rather than as text: fields with enumerated values are read by a machine, and they
 # do not depend on the language of the report. A review in English, Ukrainian or any other gives the same state.
 # rig-prompts-2026-10-04-review-prompts-disagree-on-what-a-finding-is: v2 states the one finding rule
-# (`brief.FINDING_RULE`): blocker|major only, `where` a path:line. A changed schema is a new name; v1 is still read.
+# (`brief.FINDING_RULE`): blocker|major only, `where` a path:line. A changed schema is a new name; v1 is still read. v3 adds `improvements` (the
+# non-blocking list, `brief.IMPROVEMENT_RULE`); v2 and v1 are still read for the reviewers that were created with them.
 REVIEW_TOOL = _brief.REVIEW_TOOL_NAME
-REVIEW_TOOL_NAMES = (REVIEW_TOOL, "submit_review_v1")
+REVIEW_TOOL_NAMES = (REVIEW_TOOL, "submit_review_v2", "submit_review_v1")
 REVIEW_TOOL_SPEC = {
     "name": REVIEW_TOOL,
     "description": "Submit the review verdict, once, as your last action. Only these fields are read.",
@@ -51,6 +52,21 @@ REVIEW_TOOL_SPEC = {
                         "what": {"type": "string", "description": "What is wrong -> the exact fix."},
                     },
                     "required": ["severity", "where", "what"],
+                },
+            },
+            "improvements": {
+                "type": "array",
+                "description": "At most %d improvements that never block the merge: a refactor, a missing test for old behaviour, readability, "
+                               "style. Only what you noticed while reading; empty is a valid result. A finding is not an improvement."
+                               % _brief.MAX_IMPROVEMENTS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": list(_findings.IMPROVEMENT_KINDS)},
+                        "where": {"type": "string", "description": "path:line of a changed file."},
+                        "what": {"type": "string", "description": "The weak spot -> the exact change."},
+                    },
+                    "required": ["kind", "where", "what"],
                 },
             },
         },
@@ -104,7 +120,15 @@ def review_tool_call(ev):
         findings.append({"severity": severity,
                          "where": str(item.get("where") or "").strip()[:120],
                          "what": what[:400]})
+    # the v3 tool's `improvements` ride after the findings as `minor` items tagged with their `kind`: the landing tells them from a finding by that
+    # tag and files them (`review.improvements`); they are never shown to the author as findings (`blocking`)
+    findings += _findings.improvement_findings(args.get("improvements"))
     return state, str(args.get("summary") or "").strip(), findings
+
+
+def blocking_findings(findings):
+    """The findings of a review that the author must answer: everything but its improvements."""
+    return [f for f in (findings or []) if not f.get("kind")]
 
 
 def nudge_has_place(rcid):
@@ -187,11 +211,12 @@ def reviewer_verdict(rcid):
                 task_row["review_findings"] = findings
                 _records.save_goal(owner, task_row)
                 # And into the tree: from there task-forge, the sandbox and the person's local agent read them.
-                publish_findings(_records.row_projects(task_row), findings)
-            _common.log("review:", "verdict through the tool: %s, findings %d" % (state_word, len(findings)))
+                publish_findings(_records.row_projects(task_row), blocking_findings(findings))
+            _common.log("review:", "verdict through the tool: %s, findings %d, improvements %d" % (
+                state_word, len(blocking_findings(findings)), len(findings) - len(blocking_findings(findings))))
             spoken = summary or text
-            if findings:
-                spoken = (summary + _common.NL + _common.NL if summary else "") + _findings.findings_text(findings)
+            if blocking_findings(findings):
+                spoken = (summary + _common.NL + _common.NL if summary else "") + _findings.findings_text(blocking_findings(findings))
             return state_word, spoken
     except Exception as e:                                       # noqa: BLE001
         _common.log("review:", "the tool call could not be read: %s" % str(e)[:100])
@@ -238,4 +263,4 @@ def reviewer_verdict(rcid):
     return None, text
 
 
-__all__ = ['REVIEW_TOOL', 'REVIEW_TOOL_NAMES', 'REVIEW_TOOL_SPEC', 'SEVERITY_WORD', 'nudge_has_place', 'publish_findings', 'review_tool_call', 'reviewer_verdict', 'verdict_nudge_once']
+__all__ = ['REVIEW_TOOL', 'REVIEW_TOOL_NAMES', 'REVIEW_TOOL_SPEC', 'SEVERITY_WORD', 'blocking_findings', 'nudge_has_place', 'publish_findings', 'review_tool_call', 'reviewer_verdict', 'verdict_nudge_once']

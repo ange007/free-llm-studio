@@ -749,7 +749,7 @@ def create_body(spec, profile_id, hooks, settings=None):
     # asking through a tool beats parsing the question out of prose - in a room a person talks to; a profile-built room (a reviewer, a
     # resolver, a panel task's heir) has nobody to answer it
     body["client_tools"] = ([] if profile_id else [ASK_TOOL_SPEC]) + list(spec.extra_tools)
-    # A worker room gets the outcome tool; a reviewer or a resolver does not: `submit_review_v2` and `submit_conflict_resolution_v1` are
+    # A worker room gets the outcome tool; a reviewer or a resolver does not: `submit_review_v3` and `submit_conflict_resolution_v1` are
     # already their way of saying the same kind of thing.
     if spec.tools_profile != "review" and spec.agent_profile not in ROLE_PROFILES:
         body["client_tools"] = body["client_tools"] + [_outcome.OUTCOME_TOOL_SPEC]

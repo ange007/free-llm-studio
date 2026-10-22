@@ -29,6 +29,7 @@ import rigcore.review.spent as _revspent
 from rigcore import cards as _cards
 import rigcore.review.escalate as _revescalate
 import rigcore.review.fixround as _revfixround
+import rigcore.review.improvements as _improve
 import rigcore.review.start as _revstart
 import rigcore.common.reviewstrength as _strength
 import rigcore.review.verdict as _revverdict
@@ -101,6 +102,7 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
     filter_counts, filtered_all, no_verdict = None, False, False
     task_files, contract = _revstart.task_scope(cid, prow)
     off_task, dismissed_all = [], False
+    noted, diff_paths = [], None            # what the reviewer noticed that does not block (`review.improvements`), and the diff's files
     if verdict_model in (_findings.VERDICT_OK, _findings.VERDICT_CHANGES) and findings:
         # Junk and test-run artefacts are the hygiene gate's: it removes them or holds the merge (and tells the author once), so a
         # finding that names one is not a round's business - it is how one `.last-run.json` cost vicus-e2e-60 five rounds.
@@ -112,6 +114,9 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         raw, off_task = _anchors.split_scope(raw, full_diff, task_files)
         findings, filter_counts = _anchors.filter_findings(raw, full_diff)
         filter_counts["dropped_out_of_scope"] = len(off_task)
+        # The non-blocking rest is not thrown away: it is counted as dropped above (the measurement keeps its meaning) and kept for the task's improvement task.
+        noted = _improve.improvements_of(raw)
+        diff_paths = _anchors.diff_files(full_diff) if full_diff else None
         if off_task:
             _common.log("review:", "%s: %d finding(s) name files outside the diff and the task's files%s" % (
                 str(cid)[:8], len(off_task), " (the base is broken)" if prow.get("test_base_broken") or prow.get("check_base_broken") else ""))
@@ -216,6 +221,13 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
                 except Exception as e:                            # noqa: BLE001
                     _common.log("arbiter:", "%s: could not update the card: %s" % (str(cid)[:8], str(e)[:80]))
     prow = _records.recall_goal(cid) or prow
+    if noted:
+        # After the arbiter: what it just dismissed is in `review_dismissed`, and an improvement about that place is not one. The pending list is filed as
+        # the task's improvement task once the task merges (`panel.improvefile`); a later round updates an item by its hash and never repeats it.
+        kept_notes, dropped_notes = _improve.screen_improvements(noted, diff_paths, task_files, prow.get("review_dismissed"), findings)
+        prow["review_improvements"] = _improve.merge_pending_improvements(prow.get("review_improvements"), kept_notes, int(prow.get("review_rounds") or 0) + 1)
+        filter_counts["improvements_kept"] = len(kept_notes)
+        filter_counts["improvements_dropped"] = dropped_notes
     # A round that reached no verdict is not a round: it neither counts toward the cap nor moves the round number
     # (7 of them were spent on reasoning lanes that never concluded, 2026-10-10). It is retried once on another model.
     if rcid:

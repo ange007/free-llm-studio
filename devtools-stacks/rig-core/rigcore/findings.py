@@ -108,7 +108,30 @@ def parse_static_review(text):
     need_more_raw = data.get("need_more")
     need_more = [str(p).strip() for p in need_more_raw if str(p or "").strip()][:20] \
         if isinstance(need_more_raw, list) else []
-    return verdict, findings[:30], need_more
+    return verdict, findings[:30] + improvement_findings(data.get("improvements")), need_more
+
+
+# What a reviewer may add beside its findings (rig-review-2026-10-22-non-blocking-findings-become-improvement-tasks): refactors, tests for old behaviour,
+# readability, style. They never block a merge; the review's landing collects them (`review.improvements`) and the merged task's improvement task lists them.
+IMPROVEMENT_KINDS = ("refactor", "tests", "style", "readability", "other")
+MAX_IMPROVEMENTS = 8
+BLOCKING = ("blocker", "major")
+
+
+def improvement_findings(items):
+    """A reviewer's `improvements` list as findings of severity `minor`, each tagged with its `kind` (an unknown kind is `other`; at most
+    `MAX_IMPROVEMENTS`; an item with no `what` is no item). The tag is what tells them from a finding the author must answer."""
+    out = []
+    for item in (items if isinstance(items, list) else []):
+        if not isinstance(item, dict):
+            continue
+        what = str(item.get("what") or "").strip()
+        if not what:
+            continue
+        kind = str(item.get("kind") or "").strip().lower()
+        out.append({"severity": "minor", "kind": kind if kind in IMPROVEMENT_KINDS else "other",
+                    "where": str(item.get("where") or "").strip()[:120], "what": what[:400]})
+    return out[:MAX_IMPROVEMENTS]
 
 
 HASH_WORDS = 7
@@ -305,4 +328,4 @@ SEVERITY_HUMAN = {"blocker": "findings.severity_blocker", "major": "findings.sev
 # the verdict word of a review round that gave none (void round)
 VERDICT_NONE = "no_verdict"
 
-__all__ = ['HASH_WORDS', 'SEEN_KEEP', 'SEVERITIES', 'SEVERITY_ALIAS', 'SEVERITY_HUMAN', 'STATE_TOKENS', 'VERDICT_CHANGES', 'VERDICT_DIAGNOSIS', 'VERDICT_NONE', 'VERDICT_OK', '_extract_json_object', '_normalize_finding_text', 'clean_test_line', 'finding_hash', 'findings_text', 'mark_repeats', 'parse_arbiter_rulings', 'parse_findings', 'parse_state', 'parse_static_review', 'sev_key', 'strip_machine_blocks', 'verdict_by_rule']
+__all__ = ['BLOCKING', 'IMPROVEMENT_KINDS', 'MAX_IMPROVEMENTS', 'improvement_findings', 'HASH_WORDS', 'SEEN_KEEP', 'SEVERITIES', 'SEVERITY_ALIAS', 'SEVERITY_HUMAN', 'STATE_TOKENS', 'VERDICT_CHANGES', 'VERDICT_DIAGNOSIS', 'VERDICT_NONE', 'VERDICT_OK', '_extract_json_object', '_normalize_finding_text', 'clean_test_line', 'finding_hash', 'findings_text', 'mark_repeats', 'parse_arbiter_rulings', 'parse_findings', 'parse_state', 'parse_static_review', 'sev_key', 'strip_machine_blocks', 'verdict_by_rule']

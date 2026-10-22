@@ -13,11 +13,13 @@ import rigcore.common.checkplan as _plan
 import rigcore.common.measurement as _measurement
 import rigcore.common.prompts as _prompts
 import rigcore.common.taskfile as _taskfile
+from rigcore import findings as _findings
 
 ACCEPTANCE_CHARS = 700
 OBJECTIVE_FALLBACK_CHARS = 500
-REVIEW_TOOL_NAME = "submit_review_v2"
+REVIEW_TOOL_NAME = "submit_review_v3"     # v3 adds `improvements`; the canvas registers a client tool globally by name, so a changed schema is a new name (v2 and v1 are still read)
 MAX_FINDINGS = 5
+MAX_IMPROVEMENTS = _findings.MAX_IMPROVEMENTS
 
 FINDING_RULE = "\n".join([
     "A finding is a defect: wrong behaviour, a broken caller, a missing test for new behaviour, a red check.",
@@ -29,6 +31,11 @@ FINDING_RULE = "\n".join([
     "Style, naming and \"could be better\" are not findings.",
     "At most %d findings. No findings is a valid result." % MAX_FINDINGS,
 ])
+# What a reviewer may say beside its findings (rig-review-2026-10-22-non-blocking-findings-become-improvement-tasks). Improvements never block a merge and
+# never reach the author as findings: the rig files them as one improvement task for the owner (`review.improvements`). Free to give, never worth a call.
+# One sentence: the brief is held to a word count (`test_reviewer_independence`), and the fields (kind, where, what) are the tool's own schema.
+IMPROVEMENT_RULE = ("You may also list up to %d `improvements` (refactor, tests, readability, style) as you read: they never block, and no tool call is spent "
+                    "looking for them." % MAX_IMPROVEMENTS)
 # The text form of one finding, used only when the tool is missing; `findings.parse_findings` reads it.
 FINDING_EXAMPLE = "major | src/cart/total.ts:42 | the discount is ignored -> subtract it before tax"
 
@@ -43,6 +50,7 @@ _BRIEF_HEAD = [
 ]
 _BRIEF_TAIL = [
     FINDING_RULE,
+    IMPROVEMENT_RULE,
     "Finish with one " + REVIEW_TOOL_NAME + " call: state ok, changes or diagnosis; a one-sentence summary; "
     "the findings.",
     "No tool? End with a ```findings block, one finding per line: " + FINDING_EXAMPLE,
@@ -239,6 +247,6 @@ def build(base, branch, projects, acceptance, test, check="", project_brief=Fals
             + ("\n" + carried if carried else "") + note + inline)
 
 
-__all__ = ["CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
+__all__ = ["IMPROVEMENT_RULE", "MAX_IMPROVEMENTS", "CHECK_RULE_NONE", "CHECK_RULE_RESULT", "CHECK_RULE_RUN", "PACKET_HEADING", "REVIEW_BRIEF_PACKET", "TOOL_BUDGET", "check_measured", "done_text",
            "packet_steps", "DIFF_FILES_SHOWN", "contract_block", "GENERATED_SPEC_MAX", "diff_command", "CHECK_STATES", "FINDING_EXAMPLE", "FINDING_RULE", "MAX_FINDINGS", "PROJECT_BRIEF_LINE", "REVIEW_BRIEF", "STAGE0", "STAGE0_DONE", "MEASURE_DONE",
            "REVIEW_TOOL_NAME", "acceptance_of", "build", "check_result"]

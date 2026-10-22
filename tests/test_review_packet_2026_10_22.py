@@ -326,7 +326,7 @@ def test_the_brief_scope_rules_survive_the_packet(bridge):
     text = B.build("main", "task/x", ["demo"], "it works", "green", check="pytest -q", files=["app/a.py"], diff_paths=["app/a.py"], packet=PACKET_FILE)
     assert B.FINDING_RULE in text, "one definition of a finding, with the caller the diff broke"
     assert "The author may change only these files: app/a.py" in text and "The diff touches: app/a.py." in text
-    assert "git branch --show-current" in text and "Never `git checkout`" in text and "submit_review_v2" in text
+    assert "git branch --show-current" in text and "Never `git checkout`" in text and "submit_review_v3" in text
     assert "No tool? End with a ```findings block" in text
 
 

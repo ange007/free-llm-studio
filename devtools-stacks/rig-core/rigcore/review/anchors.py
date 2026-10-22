@@ -7,8 +7,10 @@ Pure functions, no I/O.
 """
 import re
 
+from rigcore import findings as _findings
+
 MAX_FINDINGS = 5
-KEEP_SEVERITIES = ("blocker", "major")
+KEEP_SEVERITIES = _findings.BLOCKING        # the rest (minor, and a reviewer's improvements) is dropped here and kept by `review.improvements`
 SEVERITY_ALIAS = {"блокер": "blocker", "важливе": "major", "дрібне": "minor", "nit": "minor"}
 
 _FILE_RE = re.compile(r"^\+\+\+ (?:b/)?(.+?)\s*$")
