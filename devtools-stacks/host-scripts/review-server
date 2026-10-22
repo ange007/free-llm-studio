@@ -1104,6 +1104,12 @@ try:
 except Exception as _rigcore_projects_error:                       # noqa: BLE001
     _rigcore_projects = None
     RIGCORE_PROJECTS_WHY = str(_rigcore_projects_error)[:200]
+# The Proposals page's answer (`GET /api/dash/proposed`), rigcore.panel.proposed: the drafts in every project's docs/TASKS/proposed/. Its own guard too.
+try:
+    import rigcore.panel.proposed as _rigcore_proposed
+except Exception as _rigcore_proposed_error:                       # noqa: BLE001
+    _rigcore_proposed = None
+    RIGCORE_PROPOSED_WHY = str(_rigcore_proposed_error)[:200]
 # A room that is working now: the panel's "busy" (rigcore.panel.states) is the only place that says which statuses those are.
 try:
     from rigcore.panel.states import BUSY_STATUSES as ROOM_BUSY
@@ -2206,6 +2212,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parts.path == "/projects":
             return self.send_page("projects")
+        if parts.path == "/proposed":
+            return self.send_page("proposed")
+        if parts.path == "/api/dash/proposed":
+            # Every project's proposed tasks, read-only (rigcore.panel.proposed); the moves are POST /api/dash/task-edit, the owner's commit path.
+            if _rigcore_proposed is None:
+                return self._json({"error": "rigcore.panel.proposed is not installed on this host: " + RIGCORE_PROPOSED_WHY}, 501)
+            return self._json(_rigcore_proposed.answer())
         if parts.path == "/dash":
             return self.send_page("dash")
         if parts.path == "/api/dash/task-page":

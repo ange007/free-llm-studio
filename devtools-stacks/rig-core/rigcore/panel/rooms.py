@@ -137,6 +137,7 @@ ROOM_PATHS = frozenset((
     "/task", "/api/dash/task-page", "/api/dash/task-job",   # the task page with its Review section
     "/inbox", "/api/inbox", "/api/ask", "/api/answer/result",   # Потребує мене, and the answer to a room's question
     "/projects", "/api/projects",                           # Проєкти: the tasks of every project, by state
+    "/proposed", "/api/dash/proposed",                      # Proposals: the drafts the owner moves to the queue, which only a room works
 ))
 
 

@@ -24,6 +24,7 @@ import rigcore.panel.roomadmission as _roomadmission
 import rigcore.panel.dash_rooms as _dash_rooms
 import rigcore.panel.dash_tables as _dash_tables
 import rigcore.panel.dispatching as _dispatching
+import rigcore.panel.proposed as _proposed
 import rigcore.panel.rooms as _rooms
 import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.states as _states
@@ -156,7 +157,7 @@ def panel_now():
          "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1),
          "goals": lambda: _rooms.cause_stores()[0]},           # the goal records, read once per 5 s: the merges auto-merge has scheduled
         _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE))
-    return dict(answer, holds=task_holds_listed()) if isinstance(answer, dict) else answer
+    return dict(answer, holds=task_holds_listed(), proposed=_proposed.count()) if isinstance(answer, dict) else answer      # `proposed`: the top bar's badge on the Proposals page
 
 
 def task_holds_listed():
