@@ -29,6 +29,7 @@ HOLD_CODES = (("its base is broken", "base_broken"), ("its canonical tree has st
               ("git will not answer", "git_error"), ("no commit to branch from", "no_commit"),
               (" is on it", "room_on_it"),
               ("the bridge's look at its tree is not recorded", "audit_unknown"), ("ended on a red base", "base_red_cooloff"), ("cool-off", "cooloff"),
+              ("on review:", "on_review"), ("waiting for its merge:", "merge_pending"),
               ("no evidence file path", "overlap_unknown"), ("changed files could not be read", "overlap_unread"),
               ("already changes", "overlap"), ("every box in the file is ticked", "verdict"),
               ("a survey, not a unit of work", "too_big"), ("severity is", "bad_severity"),

@@ -1045,6 +1045,26 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   names one, so no `medium_lane: ""` of the old default is pinned; a file written later must not pin it. On install nothing running moves:
   a lane is chosen when a room starts; a room already at the step limit is credited only if it is not stopped, handed over or over (the seven now are all stopped or handed over).
 
+### The dispatcher has no "same day" pause: the ladder moves on at once, a short guard stops only a repeat (owner, 2026-10-22)
+- Rule: the same-task cool-off used to hold a task for 24 h (6 h for partial work) after any room - from before the ladder existed. The owner asked what that is for
+  when there are stronger lanes and agents to go to. Now the runaway guard is the ladder's own end (split, park), the failure breaker (`BREAKER_PROBE_H`), the per-task caps
+  (`cause.ATTEMPTS_PER_SIG` / `ATTEMPTS_PER_DAY`) and the rejected/park holds; a clock only answers two questions (`common.cooloff.cooloff_hold`, one pure function;
+  `dispatcher.eligibility.same_task_cooloff` gathers the facts): (1) NO clock when the previous attempt FAILED on its rung (`eligibility.attempt_moved`: the newest real attempt was
+  rejected by its own review, or was cut at the step limit or the calls ceiling - `parked.failed_attempts`, the ladder credited its lane) - the next attempt goes at once on its rung
+  (a higher lane, a refreshed plan, a re-split, a stage's second free strong-class attempt) - and none when the owner changed the task file after the dispatch (a brief edit seen by
+  `editsig`, a `cleared_on:` first seen on or after it, FILES widened; a file mtime is no lever) or the cause rules already decided the next step (a fix round, the next rung, one
+  retry of an empty room). (2) A SHORT guard, `TASK_COOLOFF_SAME_RUNG_MIN` (45 min, env `AUTODISPATCH_TASK_COOLOFF_SAME_RUNG_MIN`), for a repeat of the SAME attempt: the same rung
+  on the same brief - an infra end that credited nothing, a room with no commit or barely started, partial work nobody reviewed, a room the dispatcher cannot read yet. The line reads
+  `dispatched N min ago (cool-off M min) - the same rung on the same brief is not re-sent at once`. `TASK_COOLOFF_H` and `TASK_COOLOFF_PARTIAL_H` are gone. While somebody else acts on
+  the room's result the line says so: `on review: room X finished ... its review is running` (hold code `on_review`) and `waiting for its merge: ...` (`merge_pending`), bounded by
+  `TASK_REVIEW_WAIT_H` (6 h, env `AUTODISPATCH_TASK_REVIEW_WAIT_H`) so a review that never comes back cannot hold a task for ever; an approved, merge-ready branch is the owner's
+  hold (`ready_unmerged`) without a clock, as before. A red base, a red gate's fix round (`FIX_FIRST_MAX_H`) and an unmeasurable check keep their own rules.
+- Why: a room that ends rejected or out of steps credits its lane and the ladder has a next rung; the clock only delayed it. Measured 2026-10-22: the dispatcher's held list said
+  "dispatched 1.9 h ago (cool-off 24 h) - a machine does not re-send the same task the same day" for two stages (pie-js-30-s4, pie-js-40-s2) whose rooms had finished and whose review was
+  running - the real reason was the review, not a cool-off.
+- Apply: tests `tests/test_the_cooloff_moves_on_with_the_ladder_2026_10_22.py`. Nothing to migrate: the knob names are read from the environment at start; a unit file that sets the old
+  `AUTODISPATCH_TASK_COOLOFF_H` or `..._PARTIAL_H` is simply ignored.
+
 ### A stale branch gets the base merged in (`rigcore.gate.refresh`)
 
 - Rule: a red task check that died loading a file OUTSIDE the task's FILES, which the base head has since repaired (the blob differs), makes

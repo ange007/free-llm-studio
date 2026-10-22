@@ -53,7 +53,7 @@ def test_a_held_group_carries_the_ukrainian_line_and_the_dispatchers_own_sentenc
     _status, now = get_json(base_url, "/api/now")
     first, second, third = now["queue"]["held"]
     assert first["line"] == "у проєкті зайнято місць: 2 при ліміті 2 (кімната в паузі теж тримає місце): чекає, поки звільниться" and first["raw"].startswith("room(s) 4fa9bb5f")
-    assert second["line"] == "запущено 8.7 год тому, повтор не раніше ніж через 24 год" and "sk-" not in second["raw"] and "•••" in second["raw"]
+    assert second["line"].startswith("ту саму спробу (та сама лінія, той самий текст задачі) щойно запущено") and "sk-" not in second["raw"] and "•••" in second["raw"]
     assert third["line"] == "" and third["raw"] == "a sentence from a newer dispatcher", "no code: the sentence, never a blank"
     assert not any("why" in g for g in now["queue"]["held"])
 

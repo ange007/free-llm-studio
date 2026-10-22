@@ -1,9 +1,20 @@
-"""How long the dispatcher keeps its hands off a task it already sent a room for - decided by how that room ended.
+"""What keeps the dispatcher's hands off a task it already sent a room for - decided by how that room ended, never by "the same day".
 
-A flat window held tasks whose cause was already gone (2026-10-12: a room ended `partial` because the BASE had a syntax error; the
-base was fixed hours later and the task still waited out 24 h). One pure function, so each rule is a unit test:
+The cool-off predates the escalation ladder (`rigcore.common.ladder`). With the ladder the runaway guard is the ladder's own end (split, park) plus
+the failure breaker, so a clock is only the answer to two questions:
 
-    cooloff_hold(room, ago_h, base_broken, base_red, bad_start, full_h, partial_h) -> the sentence that holds the task, or "".
+    - the next attempt would be THE SAME one (the same rung, the same brief: an infra end that credited nothing, a room that made no commit, partial work
+      nobody reviewed): a short guard, `same_rung_min` minutes, so a tick that sees it again does not open a room every three minutes;
+    - somebody else is already acting on the room's result (its review runs, its merge is pending): it is said so, in those words, and nothing is re-sent
+      meanwhile - bounded by `review_wait_h`, because a review that never comes back must not hold a task for ever.
+
+When the previous attempt FAILED (`moved`: its own review rejected it, or it was cut at its step limit or by the calls ceiling - the ladder credited its lane),
+or the cause rules already decided the next step (`released`), or the owner changed the task file (the caller's levers), there is no clock at all: the next
+attempt goes on its rung - a higher lane, a refreshed plan, a re-split, the second free strong-class attempt - right away.
+
+One pure function, so each rule is a unit test:
+
+    cooloff_hold(room, ago_h, base_broken, base_red, bad_start, review_wait_h, same_rung_min, released, fix_startable, moved) -> the sentence that holds the task, or "".
 """
 import re
 
@@ -16,26 +27,56 @@ _BASE_NOTE = re.compile(r"\bbase\b[^.\n]{0,60}\b(red|broken|fail\w*)\b|\b(red|br
 _TRUE = ("1", "true", "yes", "y")
 FIX_FIRST = "the room's gate is red: its fix round comes first, no new room is sent meanwhile"     # ends with the round's budget, a green gate, or FIX_FIRST_MAX_H
 FIX_FIRST_MAX_H = 3.0      # safety net: the bridge's fix sweep (`sweeps.sweep_red_gate_rounds`) sends the round within the hour; if none came by now a new room continues the branch
+SAME_RUNG = "the same rung on the same brief is not re-sent at once"        # what the short guard says it is for
 
 
 def _said_base(room):
     return bool(_BASE_NOTE.search(str(room.get("outcome_note") or room.get("outcomenote") or "")))
 
 
-def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False, full_h=24.0, partial_h=6.0, released=False, fix_startable=True):
+def _same_rung(what, ago_h, same_rung_min):
+    """The short guard: `what` ("dispatched", "partial work", ...) `N min ago (cool-off M min) - ...`, "" once `same_rung_min` minutes have passed."""
+    minutes = ago_h * 60.0
+    return "%s %.0f min ago (cool-off %.0f min) - %s" % (what, minutes, same_rung_min, SAME_RUNG) if minutes < same_rung_min else ""
+
+
+def _on_review(room, ago_h, review_wait_h):
+    """The room finished, its verdict is not in: the task is on review (the review runs, or has not started), nothing is re-sent meanwhile."""
+    cid = str(room.get("_cid") or "")[:8] or "?"
+    if ago_h >= review_wait_h:
+        return ""                                                                # a review that never came back: a new room may go on
+    if room.get("review_cid"):
+        return "on review: room %s finished %.1f h ago and its review is running - no new room meanwhile" % (cid, ago_h)
+    return ("on review: room %s finished %.1f h ago and its review has not started yet - no new room meanwhile (at most %.0f h)"
+            % (cid, ago_h, review_wait_h))
+
+
+def _waiting_merge(room, ago_h, review_wait_h):
+    """The room's work is approved (or the merge gate is open): the branch waits for its merge, which is somebody else's step."""
+    cid = str(room.get("_cid") or "")[:8] or "?"
+    if ago_h >= review_wait_h:
+        return ""
+    return ("waiting for its merge: room %s was approved %.1f h ago and the task is not closed yet - no new room meanwhile (at most %.0f h)"
+            % (cid, ago_h, review_wait_h))
+
+
+def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False, review_wait_h=6.0, same_rung_min=45.0, released=False,
+                 fix_startable=True, moved=False):
     """`room`: the task's newest room record (or None). `ago_h`: hours since it was dispatched. `base_broken`: the project's base
     does not load its suite now; `base_red`: its base has failing tests now (each record is dropped when the base is green again).
     A red base holds the task only when the room itself blamed the base: rooms are measured against the base's own red line, so
     unrelated base failures do not stop other work. `bad_start`: the failure breaker's verdict for the room (error, finished with
     no commit, or barely started with no commit). `released`: the cause rules (`rigcore.common.cause`) already decided what happens next for this room - a
     fix round, the next rung, one retry of an empty room, the owner - so no clock stands in the way; a gate that is red or not measured is read from the
-    room's own `check_*` fields and has no clock either (retry-by-cause, docs/research/2026-10-15).
+    room's own `check_*` fields and has no clock either (retry-by-cause, docs/research/2026-10-15). `moved`: the newest attempt FAILED on its rung (rejected by
+    its own review, or cut at the step limit or the calls ceiling: `parked.failed_attempts`), so the ladder's next step is a different one - a higher lane, a
+    refreshed plan, a re-split - and it goes at once. `review_wait_h` bounds a hold for somebody else's step (the review, the merge); `same_rung_min` is the
+    short guard of a repeat of the same attempt.
     """
-    full = "dispatched %.1f h ago (cool-off %.0f h) - a machine does not re-send the same task the same day" % (ago_h, full_h)
     if released:
         return ""                                                                # the cause rules decided what happens next: no clock
     if not isinstance(room, dict) or not room:
-        return full if ago_h < full_h else ""                                    # unknown: fail closed
+        return _same_rung("dispatched", ago_h, same_rung_min)                    # unknown: fail closed, but only for the short guard
     if str(room.get("review_verdict") or "") in REJECTED_VERDICTS:
         return ""                                                                # the cause rules, the ladder and rejected_hold decide, not a clock
     # BEFORE the "review ok / merge_ok" branch below: a room whose review is green but whose own check is red (or named a test nobody wrote) is a fix round, not a
@@ -51,15 +92,21 @@ def cooloff_hold(room, ago_h, base_broken=False, base_red=False, bad_start=False
         return "" if spent else FIX_FIRST
     if gate == _cause.RIG_UNMEASURED:
         return "the task check could not be run (the rig's fault); it is measured again, and nothing is re-sent meanwhile"   # no clock: until the gate changes
+    if moved:
+        return ""                                                                # the ladder moves on: the next attempt is on another rung or a refreshed plan
     outcome = str(room.get("outcome") or "")
-    if (outcome in GOOD_OUTCOMES or str(room.get("review_verdict") or "") == "ok" or room.get("merge_ok") is True
-            or str(room.get("merged") or "").strip().lower() in _TRUE):
-        return full if ago_h < full_h else ""                                    # waits on review or merge: ready_unmerged holds it
+    if str(room.get("review_verdict") or "") == "ok" or room.get("merge_ok") is True or str(room.get("merged") or "").strip().lower() in _TRUE:
+        return _waiting_merge(room, ago_h, review_wait_h)
+    if outcome in GOOD_OUTCOMES:
+        return _on_review(room, ago_h, review_wait_h)
     if base_broken or _said_base(room):
         held = base_broken or base_red
         return "the room ended on a red base; re-sent when the base is green" if held else ""
     if bad_start:
-        return ("the room made no commit or barely started %.1f h ago (cool-off %.0f h)" % (ago_h, full_h)) if ago_h < full_h else ""
+        return _same_rung("the room made no commit or barely started", ago_h, same_rung_min)
     if outcome in ("partial", "blocked", "wrong-task"):
-        return ("partial work %.1f h ago (cool-off %.0f h)" % (ago_h, partial_h)) if ago_h < partial_h else ""
-    return full if ago_h < full_h else ""                                        # anything else: fail closed
+        return _same_rung("partial work", ago_h, same_rung_min)
+    return _same_rung("dispatched", ago_h, same_rung_min)                        # anything else: the short guard
+
+
+__all__ = ["FIX_FIRST", "FIX_FIRST_MAX_H", "GOOD_OUTCOMES", "REJECTED_VERDICTS", "SAME_RUNG", "cooloff_hold"]

@@ -23,9 +23,19 @@ import rigcore.dispatcher.rooms as _rooms
 import rigcore.dispatcher.taskstate as _taskstate
 
 
+def attempt_moved(rows, project, task, since=None):
+    """True when the task's newest real attempt FAILED on its rung - rejected by its own review, or cut at the step limit or the calls ceiling
+    (`parked.failed_attempts`: the ladder credited its lane) - so the ladder's next step is another rung, a refreshed plan or a re-split, never a repeat."""
+    real = _parked.real_attempts(rows, project, task, since)
+    failed = _parked.failed_attempts(rows, project, task, since)
+    return bool(real and failed and str(failed[-1].get("_cid") or "") == str(real[-1].get("_cid") or ""))
+
+
 def same_task_cooloff(project, task, ago_h, row, judged=None):
     """The sentence that holds `task` after a room was sent for it `ago_h` hours ago, or "" (rigcore.common.cooloff decides by how
-    the newest room ended, and gives way to the cause rules: what the audit READ the room to have left, `cause_step`). The owner's levers re-admit
+    the newest room ended, and gives way to the cause rules: what the audit READ the room to have left, `cause_step`). There is no clock when the ladder
+    moves on (`attempt_moved`: the attempt failed, so the next one is on another rung with a refreshed plan) - only a short guard for a repeat of the same
+    rung on the same brief, and a plain "on review" / "waiting for its merge" while somebody else acts on the room's result. The owner's levers re-admit
     it: a `cleared_on:` first seen on or after the dispatch, or an edit of what the room is briefed with (`editsig`: a brief hash no rig writer registered).
     A file mtime is not a lever - a MEGA sync or the rig's own split commit touches the file too, and that would re-send in a loop."""
     sent = time.time() - ago_h * 3600.0
@@ -34,7 +44,8 @@ def same_task_cooloff(project, task, ago_h, row, judged=None):
         return ""
     if _taskstate.owner_edit_at(project, task) >= sent:
         return ""                                                  # the owner changed the brief since: it starts fresh
-    rooms = _parked.task_rooms(_taskstate.run_read("rows"), project, task)
+    rows = _taskstate.run_read("rows")
+    rooms = _parked.task_rooms(rows, project, task)
     # the newest room that said how it ended: an heir that left nothing behind (no outcome, no review) would otherwise read as
     # "unknown" and hide the verdict of the room it inherited from (kontrl-e2e-61-s0, 2026-10-12: four rooms, the last one empty)
     said = [r for r in rooms if r.get("outcome") or r.get("review_verdict")]
@@ -62,7 +73,8 @@ def same_task_cooloff(project, task, ago_h, row, judged=None):
         startable = _rooms.fix_round_will_start(project, task, rooms[-1] if rooms else room)
     return _cooloff.cooloff_hold(room, ago_h, base_broken=bool(_parked.read_base_broken(_knobs.GOAL_DIR, project)),
                                  base_red=bool(_parked.read_base_red(_knobs.GOAL_DIR, project)), bad_start=bad,
-                                 full_h=_knobs.TASK_COOLOFF_H, partial_h=_knobs.TASK_COOLOFF_PARTIAL_H, released=released, fix_startable=startable)
+                                 review_wait_h=_knobs.TASK_REVIEW_WAIT_H, same_rung_min=_knobs.TASK_COOLOFF_SAME_RUNG_MIN, released=released,
+                                 fix_startable=startable, moved=attempt_moved(rows, project, task, cleared))
 
 
 def judge_task(project, row, audit, recent, state, holding=None):
@@ -379,4 +391,4 @@ def rank(project, row):
             -float(row.get("age") or 0))
 
 
-__all__ = ['BASE_BROKEN_RECHECK_S', 'base_broken_hold', 'canon_dirty_hold', 'check_on_base', 'check_verdict', 'judge_task', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']
+__all__ = ['BASE_BROKEN_RECHECK_S', 'attempt_moved', 'base_broken_hold', 'canon_dirty_hold', 'check_on_base', 'check_verdict', 'judge_task', 'project_priority', 'project_usable', 'rank', 'report_rig_gap', 'same_task_cooloff']

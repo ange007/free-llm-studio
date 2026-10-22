@@ -56,7 +56,7 @@ value dates it). Every run also prints how big the eligible pool is and what is 
 What throttled it and what bounds it now, owner decision 2026-09-27. Tasks on this rig can be tiny and
 number in the tens or hundreds; a fixed `MAX_PER_DAY` of 4 and a fixed 45-minute `MIN_GAP_MIN` between
 dispatches were never a safety limit on a runaway, they were a brake on real work, now that `rooms.max_running`,
-the project lock and TASK_COOLOFF_H already bound one axis of it. `MAX_PER_DAY` is now 200 - an absurdity
+the project lock and TASK_COOLOFF_SAME_RUNG_MIN already bound one axis of it. `MAX_PER_DAY` is now 200 - an absurdity
 ceiling, not a throttle - and `MIN_GAP_MIN` is 0 - no gap between dispatches by anybody. What replaces the
 cap for the thing it was actually defending against - a scheduler that keeps opening rooms that produce
 nothing - is the failure breaker: if the last 3 TASKS *this scheduler* opened a room for all ended badly (a task's newest
@@ -550,7 +550,7 @@ def run(force_dry):
         say_line("refusing: the panel would not list the tasks (%s)" % str(error)[:140])
         return 0
 
-    recent = recently_dispatched_tasks(max(TASK_COOLOFF_H, TASK_COOLOFF_PARTIAL_H))
+    recent = recently_dispatched_tasks(max(TASK_REVIEW_WAIT_H, TASK_COOLOFF_SAME_RUNG_MIN / 60.0))
     policy = _settings.projects()
     candidates, refused, held_by = [], [], {}
     total_open = 0

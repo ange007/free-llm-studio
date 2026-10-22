@@ -110,7 +110,9 @@ SENTENCES = {                      # the sentences judge_task() / project_usable
     "check_rig_unmeasured": "the task check could not be run (the rig's fault); it is measured again, and nothing is re-sent meanwhile",
     "fix_round_pending": "the room's gate is red: its fix round comes first, no new room is sent meanwhile",
     "look_pending": "the bridge has not yet looked at what room b803a76e left - room-outcome-audit reads it after that look",
-    "cooloff": "dispatched 8.7 h ago (cool-off 24 h) - a machine does not re-send the same task the same day",
+    "cooloff": "dispatched 30 min ago (cool-off 45 min) - the same rung on the same brief is not re-sent at once",
+    "on_review": "on review: room abcd1234 finished 1.9 h ago and its review is running - no new room meanwhile",
+    "merge_pending": "waiting for its merge: room abcd1234 was approved 1.0 h ago and the task is not closed yet - no new room meanwhile (at most 6 h)",
     "overlap_unknown": "no evidence file path is named in its evidence or title - an unknown overlap counts as one while 4fa9bb5f already works in pie-js",
     "overlap_unread": "room 4fa9bb5f's changed files could not be read - an unknown overlap counts as one",
     "overlap": "room 4fa9bb5f already changes src/a.ts, src/b.ts",
@@ -163,7 +165,7 @@ def test_the_live_hold_groups_get_their_lines_with_the_numbers_from_the_sentence
     wanted = {"room(s) 4fa9bb5f, 9a484c74 working there (limit 2)": "у проєкті зайнято місць: 2 при ліміті 2 (кімната в паузі теж тримає місце): чекає, поки звільниться",
               "room(s) c262813d, a600d2e7, a8aba80b, 7d1ab530 working there (limit 1)": "у проєкті зайнято місць: 4 при ліміті 1 (кімната в паузі теж тримає місце): чекає, поки звільниться",
               "dispatched 8.7 h ago (cool-off 24 h) - a machine does not re-send the same task the same day":
-                  "запущено 8.7 год тому, повтор не раніше ніж через 24 год"}
+                  "ту саму спробу (та сама лінія, той самий текст задачі) щойно запущено: коротка пауза, щоб не повторювати її одразу; невдала спроба або виправлена задача йдуть без неї"}
     seen = set()
     for row in fx()["held"]:
         if "left the file untouched" in row["why"]:

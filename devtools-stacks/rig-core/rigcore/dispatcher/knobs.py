@@ -88,7 +88,7 @@ USER_AGENT = "rig-autodispatch/1 (+scheduled dispatch; free-llm)"
 # decision 2026-09-27: tasks on this rig can be tiny and number in the tens or hundreds, and "four" was
 # never a safety limit, it was 2026-09-15's own busiest day of dispatches that produced work - a fixed
 # daily cap just throttled real work once `rooms.max_running` (concurrency), the project lock (BUSY_STATES /
-# TROUBLED_STATES), TASK_COOLOFF_H and the failure breaker below already bound a runaway between them.
+# TROUBLED_STATES), the ladder's own end, TASK_COOLOFF_SAME_RUNG_MIN and the failure breaker below already bound a runaway between them.
 # 200 is a number nothing sane reaches in a day even at one dispatch per 3-minute tick (480 ticks/day):
 # it exists only so a bug that somehow silenced every other guard still could not spend an unattended day
 # unbounded.
@@ -124,16 +124,21 @@ FAILURE_MIN_CALLS = int(os.environ.get("AUTODISPATCH_FAILURE_MIN_CALLS", "50"))
 # guard applying); the probe's room is judged like any other, and its good end clears the breaker, its bad end keeps it for another interval.
 BREAKER_PROBE_H = float(os.environ.get("AUTODISPATCH_BREAKER_PROBE_H", "3"))
 
-# How long the machine keeps off a task it already sent a room for. Not one flat number: the room's own record says why it ended
-# (rigcore.common.cooloff.cooloff_hold, one pure function). A room that blamed a red base, or ran on a base that does not load its
-# suite, is re-sent as soon as the base record is gone; a review that asked for changes or rejected has no clock (the ladder and rejected_hold decide); done, approved or
-# merge-waiting rooms keep TASK_COOLOFF_H (ready_unmerged holds them anyway); a room with no commit or barely started keeps it too,
-# as the runaway guard; partial work with commits waits TASK_COOLOFF_PARTIAL_H; anything unread waits TASK_COOLOFF_H. A `cleared_on:`
-# dated on or after the dispatch re-admits the task at once. recently_dispatched_tasks() reads the
-# window from the actions log, so it spans the longer of the two.
-TASK_COOLOFF_H = float(os.environ.get("AUTODISPATCH_TASK_COOLOFF_H", "24"))
+# What keeps the machine off a task it already sent a room for. There is no "same day" rule any more (owner, 2026-10-22: a 24 h pause makes no
+# sense when the ladder has stronger lanes and agents to go to): the runaway guard is the ladder's own end (split, park), the failure breaker and the
+# per-task caps in `rigcore.common.cause`. The room's own record says what is next (rigcore.common.cooloff.cooloff_hold, one pure function):
+#   - the attempt FAILED (its own review rejected it, or it was cut at the step limit / the calls ceiling: the ladder credited its lane): no clock - the next
+#     attempt goes at once on its rung (a higher lane, a refreshed plan, a re-split, the second free strong-class attempt of a stage);
+#   - the owner changed the task file since (a brief edit, a `cleared_on:` first seen on or after the dispatch, FILES widened): no clock either;
+#   - a room that blamed a red base, or ran on a base that does not load its suite, is re-sent as soon as the base record is gone;
+#   - the room finished and somebody else acts on its result - its review runs, its approved branch waits for the merge: the task is held with the real
+#     reason ("on review" / "waiting for its merge"), at most TASK_REVIEW_WAIT_H, so a review that never comes back cannot hold it for ever;
+#   - anything else is a repeat of the SAME attempt (same rung, same brief: an infra end that credited nothing, a room with no commit, partial work nobody
+#     reviewed): only the short guard TASK_COOLOFF_SAME_RUNG_MIN keeps a tick that sees it again from opening a room every three minutes.
+# recently_dispatched_tasks() reads its window from the actions log, so it spans the longer of the two numbers.
+TASK_COOLOFF_SAME_RUNG_MIN = float(os.environ.get("AUTODISPATCH_TASK_COOLOFF_SAME_RUNG_MIN", "45"))
 
-TASK_COOLOFF_PARTIAL_H = float(os.environ.get("AUTODISPATCH_TASK_COOLOFF_PARTIAL_H", "6"))
+TASK_REVIEW_WAIT_H = float(os.environ.get("AUTODISPATCH_TASK_REVIEW_WAIT_H", "6"))
 
 # rig-autodispatch-2026-09-27-a-refused-dispatch-should-not-hold-back-a-task-nothing-was-wrong-with:
 # measured 2026-09-27 ~06:40 UTC - a canvas hiccup ([Errno 104] Connection reset by peer, surfaced as
@@ -147,7 +152,7 @@ TASK_COOLOFF_PARTIAL_H = float(os.environ.get("AUTODISPATCH_TASK_COOLOFF_PARTIAL
 # jumping straight to a flat number; PROJECT_BACKOFF_CAP_H is only the ceiling that escalation cannot
 # pass, and it resets the moment a dispatch into that project actually succeeds. There is no separate
 # same-task cool-off here any more (the old `state["refused"]` dict) - a project-caused refusal is about
-# the project, and the real same-task protection is TASK_COOLOFF_H above, which only ever counts a task
+# the project, and the real same-task protection is TASK_COOLOFF_SAME_RUNG_MIN above (and the ladder's end), which only ever counts a task
 # actually dispatched (a room created for it), now that review-server logs a refused attempt distinctly
 # (rig-panel-2026-09-27-a-refused-dispatch-must-not-log-as-a-dispatch).
 PROJECT_BACKOFF_STEPS_MIN = (30.0, 60.0, 120.0, 240.0)
@@ -203,4 +208,4 @@ GOAL_DIR = os.environ.get("AUTODISPATCH_GOAL_DIR", "/opt/stacks/oh-telegram/data
 
 MEASURE_JOBS = os.environ.get("RIG_MEASURE_JOBS", "/var/lib/rig-autodispatch/measure-jobs")   # long base measurements (`rigcore.common.measurejob`)
 
-__all__ = ['ACTIONS_LOG', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'MIN_GAP_MIN', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_H', 'TASK_COOLOFF_PARTIAL_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']
+__all__ = ['ACTIONS_LOG', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'MIN_GAP_MIN', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_SAME_RUNG_MIN', 'TASK_REVIEW_WAIT_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']

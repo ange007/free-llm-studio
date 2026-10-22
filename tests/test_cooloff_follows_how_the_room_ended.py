@@ -8,7 +8,7 @@ import time
 import conftest  # noqa: F401
 from rigcore.common import cooloff as co
 
-HOLD = dict(full_h=24.0, partial_h=6.0)
+HOLD = dict(review_wait_h=6.0, same_rung_min=45.0)
 
 
 def hold(room, ago, **kw):
@@ -28,7 +28,7 @@ def test_a_base_that_does_not_load_holds_any_unfinished_room():
 
 
 def test_unrelated_base_failures_do_not_hold_a_room_that_failed_on_its_own():
-    assert hold({"outcome": "partial"}, 3.1, base_red=True) == "partial work 3.1 h ago (cool-off 6 h)"
+    assert hold({"outcome": "partial"}, 0.5, base_red=True).startswith("partial work 30 min ago (cool-off 45 min)")
 
 
 def test_a_review_that_asked_for_changes_or_rejected_has_no_clock():
@@ -36,30 +36,36 @@ def test_a_review_that_asked_for_changes_or_rejected_has_no_clock():
         assert hold({"outcome": "partial", "review_verdict": verdict}, 0.1) == ""
 
 
-def test_a_done_approved_or_merge_waiting_room_keeps_the_full_window():
-    for room in ({"outcome": "done"}, {"outcome": "partial", "review_verdict": "ok"}, {"merge_ok": True}, {"merged": "true"}):
-        assert "cool-off 24 h" in hold(room, 2.0), room
-        assert hold(room, 25.0) == ""
+def test_a_done_room_is_on_review_and_an_approved_one_waits_for_its_merge_not_a_cooloff():
+    """2026-10-22: the held list said "dispatched 2 h ago (cool-off 24 h)" for rooms whose review was running; it now says what it waits for."""
+    done = hold({"outcome": "done", "_cid": "abcdef1234", "review_cid": "r1"}, 2.0)
+    assert done.startswith("on review: room abcdef12 finished 2.0 h ago") and "review is running" in done and "cool-off" not in done
+    assert "has not started yet" in hold({"outcome": "done", "_cid": "abcdef1234"}, 2.0)
+    for room in ({"outcome": "partial", "review_verdict": "ok"}, {"merge_ok": True}, {"merged": "true"}):
+        why = hold(room, 2.0)
+        assert why.startswith("waiting for its merge:") and "cool-off" not in why, room
+    for room in ({"outcome": "done"}, {"review_verdict": "ok"}):
+        assert hold(room, 7.0) == "", "a review that never came back, a merge nobody did: bounded by review_wait_h"
 
 
-def test_no_commit_or_barely_started_keeps_the_full_window():
-    why = hold({"outcome": "partial"}, 10.0, bad_start=True)
-    assert "no commit or barely started" in why and "cool-off 24 h" in why
-    assert hold({"outcome": "partial"}, 24.5, bad_start=True) == ""
+def test_no_commit_or_barely_started_keeps_only_the_short_guard():
+    why = hold({"outcome": "partial"}, 0.5, bad_start=True)
+    assert "no commit or barely started" in why and "cool-off 45 min" in why
+    assert hold({"outcome": "partial"}, 0.8, bad_start=True) == ""
 
 
-def test_partial_work_with_commits_waits_the_partial_window_only():
+def test_partial_work_with_commits_waits_the_short_guard_only():
     room = {"outcome": "partial", "branch": "task/x"}
-    assert hold(room, 3.1) == "partial work 3.1 h ago (cool-off 6 h)"
-    assert hold(room, 6.5) == ""
-    assert hold({"outcome": "blocked"}, 1.0).startswith("partial work")
+    assert hold(room, 0.5) == "partial work 30 min ago (cool-off 45 min) - the same rung on the same brief is not re-sent at once"
+    assert hold(room, 3.1) == ""
+    assert hold({"outcome": "blocked"}, 0.2).startswith("partial work")
 
 
-def test_anything_unknown_falls_back_to_the_full_window():
-    assert "cool-off 24 h" in hold(None, 8.0)
-    assert "cool-off 24 h" in hold({}, 8.0)
-    assert "cool-off 24 h" in hold({"status": "finished"}, 8.0)
-    assert hold({"status": "finished"}, 30.0) == ""
+def test_anything_unknown_falls_back_to_the_short_guard():
+    assert "cool-off 45 min" in hold(None, 0.5)
+    assert "cool-off 45 min" in hold({}, 0.5)
+    assert "cool-off 45 min" in hold({"status": "finished"}, 0.5)
+    assert hold({"status": "finished"}, 1.0) == ""
 
 
 def test_the_dispatcher_wiring_reads_the_newest_room_and_the_owners_levers(autodispatch, monkeypatch, tmp_path):
@@ -70,14 +76,14 @@ def test_the_dispatcher_wiring_reads_the_newest_room_and_the_owners_levers(autod
     monkeypatch.setattr(ad, "cleared_on_of", lambda project, task, row: "")
     monkeypatch.setattr(ad, "PROJECTS_ROOT", str(tmp_path))
     monkeypatch.setattr(ad, "GOAL_DIR", str(tmp_path / "goals"))
-    assert ad.same_task_cooloff("p", "t", 3.1, {}).startswith("partial work 3.1 h ago")
-    assert ad.same_task_cooloff("p", "t", 7.0, {}) == ""
+    assert ad.same_task_cooloff("p", "t", 0.5, {}).startswith("partial work 30 min ago")
+    assert ad.same_task_cooloff("p", "t", 1.5, {}) == ""
     tasks = tmp_path / "p" / "docs" / "TASKS"
     tasks.mkdir(parents=True)
     (tasks / "t.md").write_text("x")                                  # a touched file (MEGA sync, a split commit) is no lever
-    assert ad.same_task_cooloff("p", "t", 3.1, {}).startswith("partial work 3.1 h ago")
+    assert ad.same_task_cooloff("p", "t", 0.5, {}).startswith("partial work 30 min ago")
     monkeypatch.setattr(ad, "cleared_on_of", lambda project, task, row: "2999-01-01")
-    assert ad.same_task_cooloff("p", "t", 3.1, {}) == ""
+    assert ad.same_task_cooloff("p", "t", 0.5, {}) == ""
 
 
 def test_an_empty_heir_does_not_hide_the_verdict_of_the_room_it_inherited_from(autodispatch, monkeypatch, tmp_path):
@@ -128,7 +134,7 @@ def test_an_owner_edit_after_the_dispatch_lifts_the_cooloff(autodispatch, monkey
     task = tmp_path / "p" / "docs" / "TASKS" / "t.md"
     task.parent.mkdir(parents=True)
     task.write_text("---\nid: t\nacceptance: x\n---\n# T\n\nDo it.\n", encoding="utf-8")
-    assert ad.same_task_cooloff("p", "t", 3.1, {}).startswith("partial work"), "the first look takes the baseline: no edit yet"
+    assert ad.same_task_cooloff("p", "t", 0.5, {}).startswith("partial work"), "the first look takes the baseline: no edit yet"
     task.write_text("---\nid: t\nacceptance: x\n---\n# T\n\nDo it differently.\n", encoding="utf-8")   # the owner rewrote what the room is asked
-    assert ad.same_task_cooloff("p", "t", 3.1, {}) == ""
+    assert ad.same_task_cooloff("p", "t", 0.5, {}) == ""
     assert ad.same_task_cooloff("p", "t", 9.0, {}) == "", "...and an older dispatch than the edit is lifted too"
