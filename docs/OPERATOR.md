@@ -123,10 +123,10 @@ Where things are:
     summary with "tier 3 ... NOT RUN" so a green full suite is never read as "the pages are fine". Run the whole of it before a panel ship.
   - `--panel-smoke [url]` (operator, **the post-ship step of every panel change**): this tree's `rig/panel-smoke` run on CT 109 by the
     venv's Python against the LIVE panel, `https://127.0.0.1:8100` (the TLS listener; `RIG_PANEL_URL` or the argument changes it).
-    Read-only by construction: it opens the five pages at desk and phone width, toggles groups and filter chips, presses no action
+    Read-only by construction: it opens nine pages (home, inbox, projects, dash x3 tabs, proposed, providers, settings) at desk and phone width, toggles groups and filter chips, presses no action
     button, and aborts and reports any request that is not GET/HEAD/OPTIONS. The panel's write token sits in the page and is
     never read or printed (findings mask long token-like strings). It checks no console error, no raw i18n key, no overflow, no `NaN`,
-    no future date except a reset/pause/"until" date. ~25 s; prints "N finding(s)" and exits 1 when there are any. It uses a
+    no future date except a reset/pause/"until" date, and the layout lint (below). ~40 s; prints "N finding(s)" and exits 1 when there are any. It uses a
     narrow seat, so it may wait behind running tests. Never run `rig/panel-smoke` itself on the operator machine (no Playwright there).
   - `--affected`: test impact selection against the installed commit. The baseline is a full testmon run of `installed`
     (`/var/lib/rig-test-base/<sha>.testmondata`, newest three kept); the run diffs your tree against the nearest baseline, reads
@@ -348,6 +348,15 @@ Where things are:
   and card edges were 1.1:1 against the page (`docs/research/2026-10-22-panel-design-review.md`).
 - Apply: change a token in panel.css, not a literal in a page. Test: `tests/test_panel_tokens_2026_10_22.py` (plain text checks, no browser) fails on each of the
   above and on a token pair under 4.5:1 (text) or 3:1 (control border).
+- Inside a card (2026-10-22, second pass): `.pcard`, `.prov`, `.card` pad `var(--s-3) var(--s-4)`; any two sibling blocks in main, a section, a card or a fold are `--s-3` apart
+  (the zero-specificity flow rule in panel.css, folds after a card group included); a card's sections are told apart (header strip and actions under a 1px `--line`);
+  a fold or a disclosure bar INSIDE a card is `--raise` on `--panel` (>= 1.12:1), inset by its parent's padding, never the same surface edge to edge; a summary row is
+  `--ctl-h` (36px; 44px only under `pointer:coarse` or <= 720px); a table is a list of cards at <= 720px (`table.rt{...}`: a bare `.rt` loses to it); a box that scrolls
+  sideways carries `.scrollx` (an edge shadow).
+- The layout lint, `rig/panel-layout-lint.js` (one function; `rig/panel-smoke` runs it on the live panel at 1440 and 390, light and dark, every `<details>` open, on every page it
+  visits; `tests/tier3/test_panel_layout_lint_2026_10_22.py` runs it on fixtures): (1) a box past its holder (the viewport, an overflow:hidden parent) or a scroll box with no
+  edge shadow, (2) two stacked card-like blocks under 8px apart, (3) a card on its parent's own surface with its border on the parent's padding edge. A finding names the
+  selectors; fix the CSS, not the lint.
 
 ---
 
