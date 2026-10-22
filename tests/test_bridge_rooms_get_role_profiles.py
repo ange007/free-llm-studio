@@ -193,9 +193,10 @@ def test_the_profile_writer_disables_every_skill_for_a_role_and_keeps_the_worker
             return {}
         raise AssertionError(path)
     ns = conftest.load_symbols_from_script(
-        WRITER, ["BASE", "CONF", "SUFFIX_PATCH", "SUFFIX_MARK", "PROJECTS_ROOT", "PROJECT_TREES", "render",
+        WRITER, ["BASE", "CONF", "SUFFIX_PATCH", "SUFFIX_MARK", "PROJECTS_ROOT", "render",
                  "project_dirs", "skill_names", "ensure_mcp", "suffix_text", "mcp_url", "main"],
-        {"io": io, "json": json, "os": os, "sys": __import__("sys"), "urllib": __import__("urllib.parse"), "rigconf": __import__("rigconf")})
+        {"io": io, "json": json, "os": os, "sys": __import__("sys"), "urllib": __import__("urllib.parse"), "rigconf": __import__("rigconf"),
+         "_projectlist": __import__("rigcore.common.projectlist", fromlist=["list_projects"])})
     ns["req"] = req
     ns["CONF"] = str(conf_path)
     ns["PROJECTS_ROOT"] = str(tmp_path / "none")

@@ -43,6 +43,7 @@ import rigcore.common.filestore as _fs
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
+import rigcore.common.projectlist as _projectlist
 import rigcore.common.secretmask as _secretmask
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
@@ -193,17 +194,13 @@ def _discover_projects():
         top = [n for n in _subdirs(_config.CANVAS_PROJECT_ROOT) if n not in PROJECT_SKIP]
     except Exception:
         return list(_config.PROJECT_FALLBACK)
-    out = []
-    for name in top:
-        if name in PROJECT_CONTAINERS:
-            try:
-                out.extend("%s/%s" % (name, child)
-                           for child in _subdirs(_config.CANVAS_PROJECT_ROOT + "/" + name))
-            except Exception:
-                out.append(name)
-        else:
-            out.append(name)
-    return out or list(_config.PROJECT_FALLBACK)
+    def children(container):
+        try:
+            return _subdirs(_config.CANVAS_PROJECT_ROOT + "/" + container)
+        except Exception:                                         # noqa: BLE001 - the container stands in for what is inside it
+            return None
+    # What a project is - no dot-directory, containers one level deep - is `common.projectlist`'s; the names come from the canvas's file API here.
+    return _projectlist.project_paths(top, children) or list(_config.PROJECT_FALLBACK)
 
 
 def mentioned_projects(text, known=None):
@@ -1596,7 +1593,7 @@ def git_diff(cid, path):
 
 
 # -- tables this module reads, moved here from bridge.py
-PROJECT_CONTAINERS = ("libs", "components")
+PROJECT_CONTAINERS = _projectlist.CONTAINERS
 # Not a project: per-conversation scratch space that the sandbox image ships.
 PROJECT_SKIP = {"project"}
 SECRET_SHAPES = _secretmask.PATTERNS         # the commit gate's shapes ARE the masking shapes: one table, `rigcore.common.secretmask`

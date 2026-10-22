@@ -235,6 +235,8 @@ def _rooms_out(bundle, rooms, tasks, now):
         task = tasks.get("%s/%s" % (room["project"], room["task"])) or {}
         holder = rooms.get(task.get("holder")) if task.get("holder") else None
         stop = ((bundle.get("projects") or {}).get(room["project"]) or {}).get("stop")
+        if (stop or {}).get("code") == "project_off":
+            stop = None                  # nobody listed the project: the dispatcher opens no room there, but a room that exists is closed on its own clock
         ctx = {"now": now, "grace_h": policy.get("close_grace_h"), "holder": holder, "holder_since": task.get("holder_since"), "stop": stop,
                "heirs": heirs.get(_roles.short_id(cid), [])}
         room["close"] = _closeplan.close_plan(room, goals.get(cid), ctx)

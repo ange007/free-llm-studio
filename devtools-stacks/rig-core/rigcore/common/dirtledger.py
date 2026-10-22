@@ -18,6 +18,7 @@ import time
 
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.projectlist as _projectlist
 
 KIND_ROOM = "room"
 KIND_TOOL = "tool"
@@ -42,7 +43,7 @@ def project_of(root):
         if base and root.startswith(base + "/"):
             return root[len(base) + 1:]
     parts = root.split("/")
-    return "/".join(parts[-2:]) if len(parts) > 1 and parts[-2] in ("libs", "components") else parts[-1]
+    return "/".join(parts[-2:]) if len(parts) > 1 and parts[-2] in _projectlist.CONTAINERS else parts[-1]
 
 
 def writer_file(kind, cid=""):

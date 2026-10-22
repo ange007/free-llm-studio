@@ -14,6 +14,7 @@ import rigcore.common.holds as _holds
 import rigcore.common.parkclose as _parkclose
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
+import rigcore.common.projectmode as _projectmode
 import rigcore.common.settings as rig_settings
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.taskfile as _taskfile
@@ -121,13 +122,19 @@ def inbox_say_closed(closed):
     _fs.write_json(_legacy_panel.INBOX_CLOSED_TOLD, told, ensure_ascii=False, indent=1)
 
 
+def automerging_now():
+    """The projects that merge green work by themselves right now: level `auto-merge` and not paused or held (`common.projectmode.automerging`) - what the
+    inbox, the projects page, `/api/now` and the task page read, so none of them promises an automatic merge that a pause has stopped."""
+    return _projectmode.automerging(rig_settings.projects(), _legacy_panel.SNAP_DIR)
+
+
 def panel_inbox():
     """`GET /api/inbox`: the items whose next actor is the owner (rigcore.panel.inbox). Route wiring only."""
     if _legacy_panel._rigcore_inbox is None:
         return {"error": "rigcore.panel.inbox is not installed on this host: " + _legacy_panel.RIGCORE_NOW_WHY}
     answer = _legacy_panel._rigcore_inbox.inbox_answer(
         _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"),
-        _legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now())
+        automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now())
     inbox_say_closed(answer.get("closed"))
     return answer
 
@@ -138,7 +145,7 @@ def panel_projects():
     if _legacy_panel._rigcore_projects is None:
         return {"error": "rigcore.panel.projects is not installed on this host: " + _legacy_panel.RIGCORE_PROJECTS_WHY}
     return _legacy_panel._rigcore_projects.projects_answer(
-        _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"), _legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()),
+        _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"), automerging_now(),
         deciding=deciding_now(), holds=task_holds_listed(), limits=room_limits_now())
 
 
@@ -153,7 +160,7 @@ def panel_now():
     answer = _legacy_panel.cached_warm("panel_now", 15, lambda: _legacy_panel._rigcore_now.now_answer(
         {"rooms": _dash_rooms.dash_rooms, "tasks": _dash_tables.dash_tasks, "queues": _dash_tables.dash_queues, "health": _throughput.dash_health,
          "units": _legacy_panel._rigcore_now.failed_units_here, "marks": _throughput.throughput_audit_marks,
-         "asks": bridge_asks, "deciding": deciding_now, "automerge": lambda: _legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()),
+         "asks": bridge_asks, "deciding": deciding_now, "automerge": lambda: automerging_now(),
          "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1),
          "goals": lambda: _rooms.cause_stores()[0]},           # the goal records, read once per 5 s: the merges auto-merge has scheduled
         _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE))
@@ -224,7 +231,7 @@ def task_page_answer(query):
     card = _stores.card(current) if current else {}
     page = _legacy_panel._rigcore_taskpage.task_page(
         project, task, row, rooms, goals, card, rows, [d.get("id") for d in entry.get("done_recent") or []],
-        project in (_legacy_panel._rigcore_inbox.automerge_projects(rig_settings.projects()) if _legacy_panel._rigcore_inbox else ()), bridge_asks(), current,
+        project in (automerging_now() if _legacy_panel._rigcore_inbox else ()), bridge_asks(), current,
         _taskrows.load_draft(current) if current else {}, _legacy_panel._rigcore_decisions.pending(_legacy_panel.REVIEW_DIR, current) if current else None, reviewer,
         inbox_gates(), _legacy_panel._rigcore_working.task_working((_dash_rooms.dash_rooms() or {}).get("rows"), project, task), limits=room_limits_now())
     page["held"] = hold_of(project, task)

@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import rigcore.actions.result as _result
 import rigcore.common.filestore as _fs
+import rigcore.common.projectlist as _projectlist
 import rigcore.panel.stores as _stores
 from rigcore import _legacy_panel
 
@@ -132,7 +133,7 @@ def dash_demos():
     """
     def produce():
         candidates = []
-        for root in [p for p in _stores.project_dirs() if p not in ("libs", "components")]:
+        for root in [p for p in _stores.project_dirs() if p not in _projectlist.CONTAINERS]:
             # rig-panel-compose-demo: a project that ships its own compose.demo.yaml is one demo, the
             # project itself - sk-run builds and serves it from that file, and its index.html folders
             # (pie-js: build/, examples/) are build outputs, not separate demos.

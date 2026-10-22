@@ -19,6 +19,7 @@ import rigcore.common.mailbox as _mailbox
 import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
+import rigcore.common.projectmode as _projectmode
 import rigcore.common.taskdone as _taskdone
 import rigcore.common.text as _text
 from rigcore import git as _git
@@ -167,13 +168,23 @@ def _automerge_run_due(cid, row, projects, branch, title):
 
 
 def _automerge_rows():
-    """The goal rows an automatic merge can concern: (cid, row, projects, branch, title). No canvas call."""
+    """The goal rows an automatic merge can concern: (cid, row, projects, branch, title). No canvas call.
+
+    A row under a hold is not one (owner, 2026-10-22: a paused or held project stops auto-merge too): its project's pause, or a hold on its own task
+    (`projectmode.merge_hold`). Approved work waits for the owner's merge button - the ordinary merge card is still asked - or for the end of the pause,
+    and a merge it had scheduled before the pause is taken back, so its card does not promise one."""
     out = []
     for cid, row in _records.iter_goals():
         if _passfacts.row_over_why(row):                   # merged/closed/retired/parked/abandoned/review/no branch
             continue
         projects = _records.row_projects(row)
         if not projects or _records.project_policy(projects) != "auto-merge":
+            continue
+        if _projectmode.merge_hold(_config.SNAP_DIR, projects, row.get("task") or None):
+            if row.get("automerge_at") or row.get("automerge_key"):
+                for field in ("automerge_at", "automerge_key"):
+                    row.pop(field, None)
+                _records.save_goal(cid, row)
             continue
         branch = row.get("branch")
         out.append((cid, row, projects, branch, row.get("title") or row.get("objective") or "задача"))

@@ -33,13 +33,14 @@ import urllib.request
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 
 BASE = rigconf.get("CANVAS_URL", "http://localhost:8000") + "/api"
 CONF = os.environ.get("WORKER_TOOL_PROFILES", "/etc/openhands/worker-tool-profiles.json")
 SUFFIX_PATCH = "/usr/local/lib/oh-suffix-patch.py"
 SUFFIX_MARK = "{{DEFAULT_LANG_CLAUSE}}"
 PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
-PROJECT_TREES = ("libs", "components")
 
 
 def req(path, method="GET", body=None, tolerate=()):
@@ -72,24 +73,9 @@ def render(text):
 def project_dirs():
     """Every project directory, as the canvas sees it (/workspace/...). Two levels, never a deep walk:
     the projects root is NFS."""
-    out = []
-    try:
-        names = sorted(os.listdir(PROJECTS_ROOT))
-    except OSError:
-        return out
-    for name in names:
-        if name.startswith(".") or not os.path.isdir(os.path.join(PROJECTS_ROOT, name)):
-            continue
-        if name in PROJECT_TREES:
-            try:
-                out += ["/workspace/%s/%s" % (name, child)
-                        for child in sorted(os.listdir(os.path.join(PROJECTS_ROOT, name)))
-                        if not child.startswith(".")]
-            except OSError:
-                pass
-            continue
-        out.append("/workspace/" + name)
-    return out
+    # What a project is (no dot-directory, `libs/` and `components/` one level down) is `rigcore.common.projectlist`'s, the rig's one definition.
+    import rigcore.common.projectlist as _projectlist
+    return ["/workspace/" + path for path in _projectlist.list_projects(PROJECTS_ROOT, dirs_only=True)]
 
 
 def skill_names(ctx):

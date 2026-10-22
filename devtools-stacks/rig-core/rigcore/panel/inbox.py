@@ -44,6 +44,7 @@ import time
 from collections import Counter
 
 import rigcore.panel.ending as _ending
+import rigcore.common.projectmode as _projectmode
 import rigcore.common.scrub as _scrub
 import rigcore.panel.stages as _stages
 import rigcore.panel.working as _working
@@ -102,10 +103,9 @@ def asks_from_state(state):
 
 
 def automerge_projects(policy):
-    """The projects set to merge green work by themselves, from the raw `project-policy.json` (a level string, or
-    a dict with a `level`)."""
-    return {project for project, raw in (policy or {}).items()
-            if (raw.get("level") if isinstance(raw, dict) else raw) == AUTOMERGE}
+    """The projects whose LEVEL is `auto-merge`, from the raw `project-policy.json` (a level string, or a dict with a `level`). A paused or held project is
+    still listed here: what merges by itself right now is `common.projectmode.automerging` (this minus the paused ones), which is what the pages are given."""
+    return _projectmode.at_level(policy, AUTOMERGE)
 
 
 def _room_run(card, gates):

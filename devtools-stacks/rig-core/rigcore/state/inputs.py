@@ -39,6 +39,8 @@ import rigcore.common.lastevent as _lastevent
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
+import rigcore.common.projectlist as _projectlist
+import rigcore.common.projectmode as _projectmode
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.scrub as _scrub
 import rigcore.common.settings as _settings
@@ -295,13 +297,7 @@ def _fix_coming(row):
 
 def _project_dirs(env):
     """The projects with a `docs/TASKS` folder (`panel.stores.project_dirs`: under the root, `libs/` and `components/`)."""
-    names = []
-    for name in _fs.names(env.root):
-        if name.startswith("."):
-            continue
-        names.append(name)
-        if name in ("libs", "components"):
-            names += ["%s/%s" % (name, child) for child in _fs.names(os.path.join(env.root, name)) if not child.startswith(".")]
+    names = _projectlist.list_projects(env.root, with_containers=True)           # the one definition of a project directory
     return [p for p in names if os.path.isdir(os.path.join(env.root, p, "docs", "TASKS"))]
 
 
@@ -462,14 +458,8 @@ def _project_entry(env, cache, project, burn, now, want):
 
 
 def _project_stop(env, project, now):
-    """`{code, who, why}` when the rig opens no room here by itself (`panel.rooms.project_stop`), else None."""
-    if project in _holds.never_dispatched():
-        return {"code": "own_repo", "who": "", "why": ""}
-    taken = _holds.active(env.snap, project, _holds.PROJECT, now)
-    if not taken or not _holds.is_project(taken):
-        return None
-    return {"code": "project_paused" if _holds.is_indefinite(taken) else "project_held", "who": str(taken.get("who") or "")[:60],
-            "why": _scrub.scrub(taken.get("why"), 200)}
+    """`{code, who, why}` when the rig opens no room here by itself, else None - the panel's own answer (`common.projectmode.why_no_room`), so the two agree."""
+    return _projectmode.why_no_room(project, env.snap, now=now)
 
 
 def _owner_holds(env, projects, rows, now):
@@ -521,7 +511,7 @@ def _policy(env):
     out = {}
     for project, raw in _settings.projects().items():
         limit, safe = _places.parallel_of(raw)
-        out[project] = {"automerge": project in _inbox.automerge_projects({project: raw}), "parallel": [limit, safe]}
+        out[project] = {"automerge": project in _projectmode.automerging({project: raw}, env.snap), "parallel": [limit, safe]}   # a paused project merges nothing by itself
     return (_states.room_limits(block), {"max_running": _settings.get("rooms.max_running"), "count_reviewers": bool(_settings.get("rooms.count_reviewers"))}, out)
 
 

@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
-from conftest import add_conversation, get_json
+from conftest import add_conversation, get_json, list_project
 
 CID = "aaaaaaaa-1111-2222-3333-444444444444"
 OLD = "bbbbbbbb-1111-2222-3333-444444444444"
@@ -52,6 +52,7 @@ def _iso(epoch):
 
 def _project(tmp_path, front=FRONT, body="- [ ] one\n- [ ] two\n"):
     """A real git repository standing in for the project, on its working branch, with one task file."""
+    list_project("demo")
     root = tmp_path / "projects" / "demo"
     (root / "docs" / "TASKS").mkdir(parents=True)
     (root / ".freellm").mkdir()

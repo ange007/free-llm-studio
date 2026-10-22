@@ -124,6 +124,15 @@ def review_server_live(tmp_path, stub_canvas):
             os.environ["CANVAS_URL"] = prev_canvas_url
 
 
+def list_project(*names, level="auto-review"):
+    """The fixture projects the rig is meant to take: a project nobody LISTED reads `off` to the dispatcher and the panel alike
+    (`rigcore.common.projectmode`, audit 2026-10-22 F9), so its tasks are `stopped`, not `queued`. Call it after the review-server fixture has loaded:
+    the registry module is the live one, aimed at the test's own store."""
+    import rigcore.common.settings as settings
+    for name in names:
+        settings.list_project(name, level, "tier2")
+
+
 def get_json(base_url, path, token=None):
     """(status, body) for any status - a 4xx/5xx is still a real, JSON-shaped answer this server
     always gives (`_json(payload, code)`), so it must not raise past this helper the way a bare

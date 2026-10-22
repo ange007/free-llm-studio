@@ -22,29 +22,20 @@ import json
 import os
 import sys
 
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+
 ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
 SOURCE = os.environ.get("HOOKS_SOURCE", "/root/canvas-workspace/hooks.json")
-# Directories holding packages rather than being one; their children are the projects.
-CONTAINERS = ("libs", "components")
 # Not projects: agent state, backups and the notes tree that no agent edits under a guard.
 SKIP = {"shadow-git", "devtools", "project", "backup"}
 IGNORE_RULE = "-dnG:.openhands"
 
 
 def projects():
-    out = []
-    for name in sorted(os.listdir(ROOT)):
-        path = os.path.join(ROOT, name)
-        if name in SKIP or name.startswith(".") or not os.path.isdir(path):
-            continue
-        if name in CONTAINERS:
-            for child in sorted(os.listdir(path)):
-                cpath = os.path.join(path, child)
-                if os.path.isdir(cpath) and not child.startswith("."):
-                    out.append(cpath)
-        else:
-            out.append(path)
-    return out
+    """The project directories, by the rig's one definition (`rigcore.common.projectlist`) minus what is not a project here (`SKIP`)."""
+    import rigcore.common.projectlist as _projectlist
+    return [os.path.join(ROOT, name) for name in _projectlist.list_projects(ROOT, dirs_only=True) if name.split("/")[0] not in SKIP]
 
 
 def ensure_hooks(project, want):

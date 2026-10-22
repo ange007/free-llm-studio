@@ -3,13 +3,14 @@
 cached for two minutes, so each case has its own server.)"""
 import time
 
-from conftest import get_json
+from conftest import get_json, list_project
 from rigcore.common import roomburn
 
 PROJECT, TASK = "libs/php-foundation", "pf-03-auth-billing-tariff-have-almost-no-tests"
 
 
 def _ledger(rs, tmp_path, empty):
+    list_project(PROJECT)
     root = tmp_path / "projects" / PROJECT / "docs" / "TASKS"
     root.mkdir(parents=True, exist_ok=True)
     (root / (TASK + ".md")).write_text("---\nseverity: minor\n---\n\n# %s\n\n- [ ] one\n" % TASK, encoding="utf-8")

@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 
-from conftest import add_conversation, get_json
+from conftest import add_conversation, get_json, list_project
 
 TASK = "demo-1-fix-the-thing"
 
@@ -32,6 +32,7 @@ def _world(rs, tmp_path):
     snaps = tmp_path / "run-snapshots"
     snaps.mkdir(exist_ok=True)
     rs.SNAP_DIR = str(snaps)
+    list_project("demo")                                           # a project nobody listed is `off`: the dispatcher and the panel both say so
     root = tmp_path / "projects" / "demo" / "docs" / "TASKS"
     root.mkdir(parents=True, exist_ok=True)
     (root / (TASK + ".md")).write_text("---\nseverity: minor\nabout: fix the thing\nacceptance: \"it works\"\n---\n\n# %s\n\n- [ ] one\n" % TASK, encoding="utf-8")

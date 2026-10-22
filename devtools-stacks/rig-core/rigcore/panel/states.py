@@ -58,7 +58,10 @@ DEFAULT_THRESHOLDS = {"quiet_min": QUIET_MIN, "stuck_min": STUCK_MIN, "lanes": {
 # there), a project the owner stopped (`project_paused` until they resume it, `project_held` until a time) or a task a person or an agent took by hand
 # (`taken`). Its answer is `paused`, nobody's next move: it is not queued, and the rig has no work on it. `dash_tables` puts `stop` on every open row
 # (`rooms.project_stop`); a task's own hold arrives as `owner_hold.kind == "held"`.
-STOP_CODES = ("own_repo", "project_paused", "project_held", "taken")
+STOP_CODES = ("own_repo", "project_paused", "project_held", "project_off", "taken")
+# `project_off` (nobody listed the project, or its level is off) and `own_repo` are the DISPATCHER's refusals: the bridge still runs a fix round there. A pause or
+# a hold also refuses one (`admission.task_hold_refusal`).
+DISPATCHER_ONLY = ("own_repo", "project_off")
 # What such a task waits for when the rig would be the one to move it: a room to be started on it. A hold also refuses a fix round (`admission.task_hold_refusal`),
 # the dispatcher's own refusal (`own_repo`) does not: the bridge still runs a fix round there. Everything else (a review, a look, a merge) is the bridge's and goes on.
 WAITS_FOR_A_ROOM = ("queued", "depends_on", "blocked_on", "retry_rung")
@@ -90,7 +93,7 @@ def _as_stopped(answer, task):
     stop = stop_of(task)
     if not stop or answer["next_actor"] != "rig" or answer["state"] not in ("queued", "waiting"):
         return answer
-    if answer["reason"]["code"] not in (WAITS_FOR_A_ROOM if stop["code"] == "own_repo" else WAITS_FOR_A_ROOM_HELD):
+    if answer["reason"]["code"] not in (WAITS_FOR_A_ROOM if stop["code"] in DISPATCHER_ONLY else WAITS_FOR_A_ROOM_HELD):
         return answer
     return _answer("paused", stop["code"], "nobody", who=str(stop.get("who") or "")[:60], why=str(stop.get("why") or "")[:200])
 

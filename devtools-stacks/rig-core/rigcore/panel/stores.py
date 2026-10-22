@@ -12,6 +12,7 @@ reader at once. Reads only: the writers are the stores' owners (`records`, `stat
 import os
 
 import rigcore.common.filestore as _fs
+import rigcore.common.projectlist as _projectlist
 from rigcore import _legacy_panel
 import rigcore.panel.rooms as _rooms
 
@@ -56,14 +57,6 @@ def mirror_yaml(name, default=None):
 
 def project_dirs(dirs_only=False):
     """Where a project can be, without walking a tree that holds node_modules: directly under the projects root and
-    under `libs/` or `components/` (`libs/x`). Listed here once; every page that walks the projects asks this."""
-    root = _legacy_panel.PROJECTS_ROOT
-    out = []
-    for name in _fs.names(root):
-        if name.startswith(".") or (dirs_only and not os.path.isdir(os.path.join(root, name))):
-            continue
-        out.append(name)
-        if name in ("libs", "components"):
-            out += ["%s/%s" % (name, child) for child in _fs.names(os.path.join(root, name))
-                    if not child.startswith(".") and (not dirs_only or os.path.isdir(os.path.join(root, name, child)))]
-    return out
+    under `libs/` or `components/` (`libs/x`). Listed here once; every page that walks the projects asks this. The definition of a project is
+    `common.projectlist`'s (the container directories are listed too: a page of every directory)."""
+    return _projectlist.list_projects(_legacy_panel.PROJECTS_ROOT, dirs_only, with_containers=True)

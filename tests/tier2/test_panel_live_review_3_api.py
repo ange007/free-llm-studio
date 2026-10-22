@@ -5,7 +5,7 @@ an umbrella is judged by its stages on every page, and the headline's lanes come
 import json
 import time
 
-from conftest import add_conversation, get_json
+from conftest import add_conversation, get_json, list_project
 
 CID = "aaaaaaaa-1111-2222-3333-444444444444"
 
@@ -15,6 +15,7 @@ def _iso(epoch):
 
 
 def _task(tmp_path, project, task_id, front="", body="- [ ] one\n- [ ] two\n"):
+    list_project(project)
     root = tmp_path / "projects" / project / "docs" / "TASKS"
     root.mkdir(parents=True, exist_ok=True)
     (root / (task_id + ".md")).write_text("---\nseverity: minor\n%s---\n\n# %s\n\n%s" % (front, task_id, body), encoding="utf-8")

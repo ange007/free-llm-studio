@@ -23,10 +23,11 @@ import time
 
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 
 ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
 OUT = os.environ.get("SHAPES_OUT", "/opt/stacks/oh-telegram/data/project-shapes.json")
-CONTAINERS = ("libs", "components")          # directories that hold projects rather than being one
 E2E_MARKERS = ("playwright.config.ts", "playwright.config.js", "tests/e2e", "__tests__/e2e")
 
 # The project's own declaration directory. `sk-run` has read `.rig/toolchain` from here since the
@@ -114,7 +115,8 @@ def project_of(source):
     parts = [part for part in str(source or "").split("/") if part]
     if not parts or parts[0] == "-":
         return None
-    if parts[0] in CONTAINERS:
+    import rigcore.common.projectlist as _projectlist             # the rig's one definition of a project directory
+    if parts[0] in _projectlist.CONTAINERS:
         return "/".join(parts[:2]) if len(parts) > 1 else None
     return parts[0]
 
@@ -216,23 +218,12 @@ def main():
     if not os.path.isdir(ROOT):
         sys.exit("немає теки проєктів %s" % ROOT)
 
+    import rigcore.common.projectlist as _projectlist
     shapes = {}
-    for name in sorted(os.listdir(ROOT)):
-        base = os.path.join(ROOT, name)
-        if name.startswith(".") or not os.path.isdir(base):
-            continue
-        if name in CONTAINERS:
-            for sub in sorted(os.listdir(base)):
-                inner = os.path.join(base, sub)
-                if sub.startswith(".") or not os.path.isdir(inner):
-                    continue
-                kinds = shape_of(inner)
-                if kinds:
-                    shapes["%s/%s" % (name, sub)] = kinds
-            continue
-        kinds = shape_of(base)
+    for project in _projectlist.list_projects(ROOT, dirs_only=True):          # the one definition of a project directory
+        kinds = shape_of(os.path.join(ROOT, project))
         if kinds:
-            shapes[name] = kinds
+            shapes[project] = kinds
 
     # Read before it is overwritten: an unreachable app host keeps the last answer it gave.
     try:

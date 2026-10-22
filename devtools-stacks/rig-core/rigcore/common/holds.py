@@ -6,7 +6,9 @@ or an agent that started a task by hand raced the dispatcher, which opened a roo
 task, who, why, since, until}}`. It lapses by itself (`until`: default `holds.default_hours` = 4 h, never more than `MAX_HOURS`), so a forgotten hold
 costs hours, not the task; an entry past its time is ignored by every reader and dropped by the next write (`hold`, `give_back`, `clean`). The owner's
 own pause may instead be indefinite (`hold(..., indefinite=True)`, the panel's "until I resume"): the same entry, flagged, with an `until` ten years away, so
-no reader and no sweep treats it as lapsed - only `give_back` ends it. It is a pause and nothing more: the project's automation level stays what Settings says.
+no reader and no sweep treats it as lapsed - only `give_back` ends it. It is a pause: the project's automation LEVEL stays what Settings says, but while the pause
+stands nothing is merged by itself either (owner, 2026-10-22: `projectmode.merge_hold`, read by the merge pass); approved work waits for the owner's merge button
+or for the end of the pause.
 
 One rule, read everywhere: `parked.owner_hold_detail` answers `(HELD, sentence)` for a held task first of all, so the dispatcher (`judge_task`), the
 bridge (`admission.task_hold_refusal`, `parked_hold`: every start, resume, heir, fix round) and the panel's card share it, and `review.parkhold`
@@ -20,6 +22,7 @@ already covered, with no second rule. `pause_rooms` (default false) says the par
 import os
 import time
 
+import rigcore.common.config as _config
 import rigcore.common.editsig as _editsig
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
@@ -177,9 +180,13 @@ def sentence(entry, now=None):
 
 
 def never_dispatched():
-    """The projects no machine starts a room in (`AUTODISPATCH_DENY`, default the rig's own repository: a room there rewrites the rig, which a person
-    starts). The one reading: the dispatcher refuses them (`dispatcher.knobs.DENY_PROJECTS`) and the panel says so on their tasks (`panel.rooms.project_stop`)."""
-    return set(x for x in os.environ.get("AUTODISPATCH_DENY", "free-llm").split(",") if x)
+    """The projects no machine starts a room in (`AUTODISPATCH_DENY`, default the rig's own repository, `KIT_DIR` of rig.conf: a room there rewrites the rig,
+    which a person starts). The one reading: the dispatcher refuses them (`dispatcher.knobs.DENY_PROJECTS`) and the panel says so on their tasks
+    (`common.projectmode.why_no_room`)."""
+    named = os.environ.get("AUTODISPATCH_DENY")
+    if named is None:
+        named = _config.rig_setting("KIT_DIR", "free-llm")
+    return set(x for x in str(named).split(",") if x)
 
 
 __all__ = ["DEFAULT_HOURS", "FILE", "HELD", "MAX_HOURS", "OPEN_S", "PROJECT", "active", "clean", "default_hours", "give_back", "hold", "hours_of", "is_indefinite",
