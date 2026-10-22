@@ -302,7 +302,7 @@ def test_the_popover_of_a_chip_has_the_model_at_that_provider(review_server_live
     assert bench["use"] == {"calls": 40, "failed": 1, "tok_in": 5000, "limit": 100, "limit_from": "learned", "percent": 40.0, "shared": False,
                             "resets_at": NOW + 10 * HOUR}, "the model's own learned per-day limit is what its day is counted against"
     assert bench["latency"] == {"n": 12, "p50": 0.9, "p95": 2.0, "ttft_p95": 1.1}
-    assert bench["lanes"] == [{"lane": "code", "pos": "fb1"}] and bench["alias"]["call_as"] == {"name": "code-fb1", "kind": "link"}
+    assert bench["lanes"] == [{"lane": "code", "pos": "fb1"}] and bench["alias"]["call_as"] == {"name": "code-fb1", "kind": "link", "lane": "code"}
     assert bench["status"] == {"code": "available", "until": None, "reason": None} and bench["in_use"] is True
     free = detail(base_url, token, "m-open")[0][0]
     assert (free["use"]["calls"], free["use"]["limit"], free["use"]["limit_from"]) == (20, 500, "capacity")
@@ -319,7 +319,7 @@ def test_the_popover_of_a_chip_has_the_model_at_that_provider(review_server_live
     assert detail(base_url, token, "m-inherited")[0][0]["tools"] == {"code": "claimed", "via": "inherited", "rate": None, "when": None, "from": "elsewhere"}
     unknown = detail(base_url, token, "m-unknown")[0][0]
     assert unknown["cost"]["class"] == "unknown" and unknown["alias"] == {"call_as": None, "lane_head": None, "aliases": []} and unknown["lanes"] == []
-    assert detail(base_url, token, "b-two")[1][0]["alias"]["call_as"] == {"name": "code-fb2", "kind": "link"}
+    assert detail(base_url, token, "b-two")[1][0]["alias"]["call_as"] == {"name": "code-fb2", "kind": "link", "lane": "code"}
     status, none = get_json(base_url, "/api/dash/models?model=nothingofthatname", token)
     assert status == 404 and none["ok"] is False
 
@@ -337,28 +337,76 @@ def test_the_status_now_in_the_popover_names_the_reason_and_the_return(review_se
     assert refused["code"] == "refused" and refused["reason"]["code"] == "provider" and refused["reason"]["vars"]["code"] == "not_added"
 
 
-def test_the_take_now_box_ranks_the_available_free_tool_checked_exposed_models_by_coding_rating(review_server_live):
+def with_lanes(rs):
+    """The written config with more lanes behind the fixture's: `code` gets two more links (`m-open`, then `m-paid-ok`), `strong` is a lane of its own (its
+    head is `beta`'s spent `b-top`, then `m-bench`), and `bulk` is a lane no client is told to call (`m-open`, then `m-bench`). Call it after `serve_models`."""
+    path = os.path.join(rs.MIRROR, "config.yaml")
+    names = "".join("- model_name: %s\n  litellm_params:\n    model: %s\n    api_key: os.environ/%s_KEY\n" % (name, route, route.split("/")[0].upper())
+                    for name, route in (("code-fb3", "acme/m-open"), ("code-fb4", "acme/m-paid-ok"), ("strong", "beta/b-top"), ("strong-fb1", "acme/m-bench"),
+                                        ("bulk", "acme/m-open"), ("bulk-fb1", "acme/m-bench")))
+    with open(path) as handle:
+        text = handle.read()
+    with open(path, "w") as handle:
+        handle.write(text.replace("router_settings:", names + "router_settings:"))
+    rs._CACHE.clear()
+
+
+def lane_models(take, lane):
+    """The models the take-now box gives under one lane: the one leading it, then the ones behind it."""
+    one = next((entry for entry in take if entry["lane"] == lane), None)
+    return None if one is None else [one["now"]["id"]] + [m["id"] for m in one["then"]]
+
+
+def test_the_take_now_box_names_the_lanes_to_call_and_the_model_leading_each_not_a_link(review_server_live):
     base_url, token, rs, tmp_path = review_server_live
     serve_models(rs, tmp_path)
     take = ask(base_url, token)["take"]
-    assert [m["id"] for m in take] == ["m-bench", "m-open"], "m-priced only claims tools, m-paid-ok is priced and acme's paid switch is off, beta is spent"
-    assert take[0]["alias"]["call_as"]["name"] == "code-fb1" and take[0]["provider"] == "acme" and take[0]["score"] == 66.0
-    assert take[1]["score"] == 60.0, "no coding rating: the overall one"
+    assert [one["lane"] for one in take] == ["code"], "the lane a client calls, not `plan` (not for a client) and not a link or a name of one model"
+    assert lane_models(take, "code") == ["m-bench"], "m-priced heads it but only claims tools and acme's paid switch is off; beta's b-two is spent"
+    assert take[0]["now"]["provider"] == "acme" and take[0]["now"]["score"] == 66.0 and take[0]["tools_required"] is True and take[0]["then"] == []
+    with_lanes(rs)
+    take = ask(base_url, token)["take"]
+    assert [one["lane"] for one in take] == ["code", "strong"], "tool lanes first; `bulk` and `plan` are not lanes of a client"
+    assert lane_models(take, "code") == ["m-bench", "m-open"], "m-paid-ok is priced and acme's paid switch is off"
+    assert lane_models(take, "strong") == ["m-bench"], "its head b-top is spent: the model leading it now is the one behind"
+    assert take[1]["tools_required"] is False and take[0]["now"]["tools"]["code"] == "ok" and take[0]["then"][0]["score"] == 60.0, "no coding rating: the overall one"
+    for one in take:                           # a lane is the name to call: no link name is anywhere in the box, however it was reached
+        assert "-fb" not in json.dumps(one) and "alias" not in one["now"] and "call_as" not in json.dumps(one)
     # the owner's paid switch for that provider allows its priced models
     serve_models(rs, tmp_path, policy="enabled: [acme, beta]\npaid: {acme: true}\n")
+    with_lanes(rs)
     take = ask(base_url, token)["take"]
-    assert [m["id"] for m in take] == ["m-bench", "m-open", "m-paid-ok"] and take[2]["alias"]["call_as"]["name"] == "paid-name", "free first, then paid"
-    assert take[2]["cost"]["class"] == "priced" and take[2]["cost"]["paid"] == "all" and take[0]["cost"]["paid"] is None
+    assert lane_models(take, "code") == ["m-bench", "m-open", "m-paid-ok"], "the lane's own order: the priced one is its last link"
+    assert take[0]["then"][1]["cost"]["class"] == "priced" and take[0]["then"][1]["cost"]["paid"] == "all" and take[0]["now"]["cost"]["paid"] is None
     serve_models(rs, tmp_path, policy=PAID_ON["last"])
+    with_lanes(rs)
     take = ask(base_url, token)["take"]
-    assert [m["id"] for m in take] == ["m-bench", "m-open", "m-paid-ok"] and take[2]["cost"]["paid"] == "last", "a last resort is marked, and comes after the free ones"
+    assert lane_models(take, "code") == ["m-bench", "m-open", "m-paid-ok"] and take[0]["then"][1]["cost"]["paid"] == "last", "a last resort is marked"
     body = ask(base_url, token)
     providers = [p["id"] for p in body["providers"]]
     for entry in take:                         # the box and the chips are one reading: whatever is taken is a chip that is available now
-        chip = next(c for m in body["models"] for c in m["p"] if providers[c["p"]] == entry["provider"] and m["n"] == entry["id"])
-        assert chip["s"] == "a", entry["id"]
+        for m in [entry["now"]] + entry["then"]:
+            chip = next(c for row in body["models"] for c in row["p"] if providers[c["p"]] == m["provider"] and row["n"] == m["id"])
+            assert chip["s"] == "a", m["id"]
     # a filter is the page's business: whatever the query, the table is one answer
     assert ask(base_url, token, "provider=beta&min_rating=99") == ask(base_url, token)
+
+
+def test_the_lanes_a_client_is_told_to_call_are_the_cores_role_data_once_it_publishes_it(review_server_live):
+    base_url, token, rs, tmp_path = review_server_live
+    serve_models(rs, tmp_path)
+    with_lanes(rs)
+    body = ask(base_url, token)
+    assert {lane["alias"]: lane["client"] for lane in body["ide_lanes"]} == {"code": True, "strong": True, "bulk": False, "plan": False}
+    assert [lane["alias"] for lane in body["ide_lanes"]] == ["code", "strong", "bulk", "plan"], "the lanes of a client first, in the lanes box too"
+    assert "rows" not in json.dumps(body["ide_lanes"]) and all("chain" not in lane for lane in body["ide_lanes"])
+    roles = {"version": 1, "lanes": {"code": {"client": "agent"}, "bulk": {"client": "quick"}, "plan": {"client": "no"}, "strong": {"client": "no"}}}
+    (tmp_path / "mirror" / "guard.json").write_text(json.dumps({"lane_roles": roles}))
+    rs._CACHE.clear()
+    body = ask(base_url, token)
+    assert {lane["alias"]: lane["client"] for lane in body["ide_lanes"]} == {"code": True, "bulk": True, "strong": False, "plan": False}
+    assert [one["lane"] for one in body["take"]] == ["code", "bulk"], "what the core says is a client lane replaces the panel's own list"
+    assert lane_models(body["take"], "bulk") == ["m-open", "m-bench"]
 
 
 def test_the_table_is_one_compact_answer_however_many_models_there_are(review_server_live):
@@ -401,6 +449,7 @@ def test_the_ide_lanes_name_the_head_and_the_base_url_is_the_rigs_own(review_ser
     assert set(lanes) == {"code", "plan"}, "own names are not lanes; a lane is a name with links behind it"
     assert [lane["alias"] for lane in body["ide_lanes"]] == ["code", "plan"], "the lane the policy wants tool calls on comes first"
     assert lanes["code"]["links"] == 3 and lanes["code"]["tools_required"] is True and lanes["plan"]["tools_required"] is False
+    assert lanes["code"]["client"] is True and lanes["plan"]["client"] is False, "`plan` is not a lane a client is told to call"
     assert lanes["code"]["head"]["id"] == "m-priced" and lanes["code"]["head"]["provider"] == "acme"
     assert lanes["plan"]["links"] == 2 and lanes["plan"]["head"]["id"] == "m-open"
     rs.rigconf = types.SimpleNamespace(get=lambda name, default="": default)
@@ -514,8 +563,10 @@ def _write(rs, tmp_path, name, change):
 def test_a_route_the_gateway_recorded_as_refused_is_a_cross_with_its_reason_until_it_answers(review_server_live):
     base_url, token, rs, tmp_path = review_server_live
     serve_models(rs, tmp_path, policy=PAID_ON["all"])
+    with_lanes(rs)
     state = lambda name="m-open": chips(ask(base_url, token), name)[0]["s"]                                   # noqa: E731
     assert state() == "a" and chips(ask(base_url, token), "m-open")[0]["w"] == 1
+    assert lane_models(ask(base_url, token)["take"], "code") == ["m-bench", "m-open", "m-paid-ok"]
     # the verify's direct call: HTTP 403 "free tier users do not have access", yesterday
     _write(rs, tmp_path, "bench-big.json", lambda d: d.setdefault("acme|m-open", {}).update({"tools_direct_note": FREE_TIER_403, "tools_direct_when": _day(1)}))
     body = ask(base_url, token)
@@ -525,7 +576,7 @@ def test_a_route_the_gateway_recorded_as_refused_is_a_cross_with_its_reason_unti
     assert status["code"] == "refused" and status["until"] is None and status["reason"]["code"] == "route_refused"
     assert status["reason"]["vars"]["http"] == 403 and status["reason"]["vars"]["kind"] == "entitlement" and status["reason"]["vars"]["source"] == "verify"
     assert "Free tier users do not have access" in status["reason"]["vars"]["why"] and "{" not in status["reason"]["vars"]["why"]
-    assert [m["id"] for m in ask(base_url, token)["take"]] == ["m-bench", "m-paid-ok"], "a refused route is not taken, however it is rated"
+    assert lane_models(ask(base_url, token)["take"], "code") == ["m-bench", "m-paid-ok"], "a refused route is not taken, however it is rated"
     # a priced route the provider does not serve: not "paid, off", the gateway's own record says what it is
     _write(rs, tmp_path, "bench-big.json", lambda d: d.setdefault("acme|m-unknown", {}).update({"tools_direct_note": "HTTP 404 model not found", "when": _day(2)}))
     assert state("m-unknown") == "r" and detail(base_url, token, "m-unknown")[0][0]["status"]["reason"]["vars"]["kind"] == "gone"

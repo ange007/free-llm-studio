@@ -57,7 +57,7 @@ def test_the_name_handed_to_a_client_is_own_then_link_then_lane():
     assert view["lane_head"] == "work", "the lane it leads: the better default for a client than the link that pins it"
     assert lanes == [{"lane": "work", "pos": "fb1"}, {"lane": "work", "pos": "head"}]
     view, _ = am.alias_view(["work", "work-fb1"], kinds)
-    assert view["call_as"] == {"name": "work-fb1", "kind": "link"}
+    assert view["call_as"] == {"name": "work-fb1", "kind": "link", "lane": "work"}
     view, lanes = am.alias_view(["unknown-name"], kinds)
     assert view == {"call_as": None, "lane_head": None, "aliases": []} and lanes == []
 
@@ -215,22 +215,74 @@ def test_paid_usable_through_every_lane_ranks_below_free_and_paid_as_a_last_reso
     assert am.default_key(one)[0] == 1, "the better provider decides the model's tier"
 
 
-def test_take_now_takes_free_first_and_a_last_resort_paid_one_only_to_fill_the_places():
-    def source(provider, mid, coding, **kw):
-        return row(provider, mid, overall=coding, coding=coding, tools="ok", call_as=mid + "-name", **kw)
+def chain(alias, *rows, client=True, tools=False):
+    """One lane of `ide_lanes` as `take_now` reads it: the rows of its models in the order the gateway falls back through them."""
+    return {"alias": alias, "links": len(rows), "tools_required": tools, "client": client, "head": None, "chain": list(rows)}
 
-    five_free = [source("a", "f%d" % i, 10 + i) for i in range(5)]
-    paid = [source("a", "paid-all", 98, cost="priced", paid="all"), source("a", "paid-last", 99, cost="priced", paid="last")]
-    assert [m["id"] for m in am.take_now([group("a", *five_free, *paid)])] == ["f4", "f3", "f2", "f1", "f0"], \
-        "five free ones qualify: nothing paid, however well rated"
-    two_free = five_free[3:]
-    got = am.take_now([group("a", *two_free, *paid, source("a", "paid-last2", 97, cost="unknown", paid="strong_last"),
-                             source("a", "paid-last3", 50, cost="priced", paid="last"))])
-    assert [m["id"] for m in got] == ["f4", "f3", "paid-all", "paid-last", "paid-last2"], "free, then paid through every lane, then the last resorts, each by rating"
-    assert [m["cost"]["paid"] for m in got] == [None, None, "all", "last", "strong_last"], "the box marks them with `$` from this"
-    off = source("a", "paid-off", 100, status="paid_off", cost="priced", paid="off")
-    refused = source("a", "refused", 100, status="refused")
-    assert [m["id"] for m in am.take_now([group("a", off, refused, source("a", "free", 1))])] == ["free"], "what the chip does not call available is not taken"
+
+def lead(provider, mid, coding, **kw):
+    """A row a lane may take: rated, tool calls measured OK. It carries a link name, which the box must never show."""
+    kw.setdefault("tools", "ok")
+    return row(provider, mid, overall=coding, coding=coding, call_as=mid + "-fb9", **kw)
+
+
+def test_take_now_names_the_lane_to_call_the_model_leading_it_now_and_the_next_ones():
+    a_rows = [lead("a", "gone", 99, status="spent", until=5), lead("a", "unrated", 0), lead("a", "first", 70), lead("a", "second", 60),
+              lead("a", "third", 50), lead("a", "fourth", 40), lead("a", "fifth", 30)]
+    a_rows[1]["rating"].update(overall=None, coding=None)
+    groups = [group("a", *a_rows)]
+    got = am.take_now(groups, [chain("code", *a_rows, tools=True)])
+    assert len(got) == 1 and got[0]["lane"] == "code" and got[0]["tools_required"] is True and got[0]["links"] == 7
+    assert got[0]["now"]["id"] == "first" and got[0]["now"]["provider_name"] == "A" and got[0]["now"]["score"] == 70, \
+        "the first of the lane's models the gateway can use: a spent one and an unrated one are passed over, however well rated"
+    assert [m["id"] for m in got[0]["then"]] == ["second", "third", "fourth"], "at most TAKE_THEN models behind it, in the lane's own order"
+    assert am.TAKE_THEN == 3
+    assert "-fb" not in repr(got) and "alias" not in got[0]["now"] and "call_as" not in repr(got), "the lane is the name to call: no link name is ever handed out"
+
+
+def test_take_now_keeps_the_filters_per_lane_tools_where_required_paid_where_allowed_and_one_row_per_model():
+    rows = [lead("a", "claims", 90, tools="claimed"), lead("a", "fails", 90, tools="failing"), lead("a", "paid-off", 90, status="paid_off", cost="priced", paid="off"),
+            lead("a", "refused", 90, status="refused"), lead("a", "held", 90, status="held", until=5),
+            lead("a", "paid", 80, cost="priced", paid="last"), lead("a", "free", 70)]
+    groups = [group("a", *rows)]
+    got = am.take_now(groups, [chain("code", *rows, tools=True)])[0]
+    assert [got["now"]["id"]] + [m["id"] for m in got["then"]] == ["paid", "free"], "a lane that requires tool calls takes only models measured OK, and only those the chip calls available"
+    assert got["now"]["cost"]["paid"] == "last" and got["then"][0]["cost"]["paid"] is None, "the box marks a priced one with `$` from this"
+    quick = am.take_now(groups, [chain("fast", *rows)])[0]
+    assert [quick["now"]["id"]] + [m["id"] for m in quick["then"]] == ["claims", "paid", "free"], "a lane that does not require tools leaves out only one whose tool calls FAILED"
+    twice = [lead("a", "same", 70, ident="one"), lead("b", "same:free", 70, ident="one"), lead("a", "other", 60)]
+    got = am.take_now([group("a", twice[0], twice[2]), group("b", twice[1])], [chain("code", *twice, tools=True)])[0]
+    assert got["now"]["id"] == "same" and [m["id"] for m in got["then"]] == ["other"], "one model through two links or two providers is one"
+    assert am.take_now(groups, [chain("code", rows[1], rows[3], tools=True)]) == [] and am.take_now([], []) == [], "a lane with nothing usable now is not offered"
+
+
+def test_take_now_offers_only_the_lanes_a_client_is_told_to_call_the_tool_lanes_and_the_better_leader_first():
+    a = [lead("a", "slow", 50), lead("a", "mid", 60), lead("a", "top", 80), lead("a", "judge", 99)]
+    groups = [group("a", *a)]
+    lanes = [chain("review", a[3], client=False, tools=True), chain("fast", a[1]), chain("code", a[0], tools=True), chain("strong", a[2], tools=True)]
+    assert [one["lane"] for one in am.take_now(groups, lanes)] == ["strong", "code", "fast"], \
+        "a lane that is not a client's is left out, however well it is rated; tool lanes first, then the better model leading it"
+
+
+def test_the_lanes_a_client_may_call_are_the_cores_role_data_else_the_one_list():
+    assert am.client_lanes(None) == set(am.CLIENT_LANES) == {"code", "strong", "reasoning", "fast"}
+    assert am.client_lanes({"lanes": {"plan": {"shape": "loop"}}}) == set(am.CLIENT_LANES), "role data that says nothing of clients leaves the list"
+    roles = {"version": 1, "lanes": {"code": {"client": "agent"}, "plan": {"client": "no"}, "solo": {"client": "quick"}, "odd": {}}}
+    assert am.client_lanes(roles) == {"code", "solo"}, "once the core publishes the role it is the role: `no` is not a client lane"
+
+
+def test_a_lanes_chain_is_head_then_its_links_in_order_and_client_lanes_come_first():
+    config = ("model_list:\n- model_name: work-fb2\n  litellm_params:\n    model: acme/c\n- model_name: work\n  litellm_params:\n    model: acme/a\n"
+              "- model_name: work-fb1\n  litellm_params:\n    model: acme/b\n- model_name: work-fb10\n  litellm_params:\n    model: acme/d\n"
+              "- model_name: aside\n  litellm_params:\n    model: acme/a\n- model_name: aside-fb1\n  litellm_params:\n    model: acme/b\n"
+              "- model_name: solo\n  litellm_params:\n    model: acme/a\nrouter_settings:\n  fallbacks: []\n")
+    rows = {mid: lead("a", mid, 10) for mid in "abcd"}
+    got = am.ide_lanes(pm.config_aliases(config), lambda e: ("a", e["route"].split("/")[1]), lambda p, mid: rows.get(mid), {"aside"}, {"work"})
+    assert [one["alias"] for one in got] == ["work", "aside"], "the client lane first, though the other one requires tool calls"
+    assert [r["id"] for r in got[0]["chain"]] == ["a", "b", "c", "d"] and got[0]["links"] == 4 and got[0]["client"] is True and got[1]["client"] is False
+    assert got[0]["head"]["id"] == "a" and got[1]["tools_required"] is True
+    public = am.public_lanes(got)
+    assert all("chain" not in one for one in public) and public[0]["client"] is True, "the chain is internal: the answer carries the lane, not the rows"
 
 
 def test_a_recent_refusal_the_gateway_recorded_for_a_route_is_read_from_its_own_files():
@@ -396,3 +448,14 @@ def test_the_unknown_limit_and_the_unmeasured_tools_are_said_in_ukrainian_and_in
         assert len(re.findall(r"\b%s: \"" % key, text)) == 2, "%s is worded in both languages" % key
     assert all("{date}" in found for found in re.findall(r'\blimSrc429At: "([^"]*)"', text)), "the day it was learned"
     assert "mNoLimits" not in text and "mLimSrc429:" not in text, "what the new words replace is gone"
+
+
+def test_the_take_now_and_link_words_are_in_both_languages_and_the_box_has_no_link_name_to_call():
+    text = open(PAGE, encoding="utf-8").read()
+    for key in ("takeLeads", "takeThen", "takeNone", "takeSub", "akLinkOf", "laneNotIde"):
+        assert len(re.findall(r"\b%s: \"" % key, text)) == 2, "%s is worded in both languages" % key
+    assert all("{lane}" in found for found in re.findall(r'\bakLinkOf: "([^"]*)"', text)), "a link is labelled with its lane: the one to call instead"
+    assert all("{list}" in found for found in re.findall(r'\btakeThen: "([^"]*)"', text))
+    assert "viaLane" not in text and "ak_link" not in text, "what the lane-first box and the labelled link replace is gone"
+    box = text[text.index("const allmTake"):text.index("const allmLaneRow")]
+    assert "call_as" not in box and "alias" not in box, "the box draws lanes and models: no name of a link"

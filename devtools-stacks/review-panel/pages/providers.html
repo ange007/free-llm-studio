@@ -98,7 +98,6 @@ details.fold .chiprow{margin-top:4px}
 .mst.ok{color:var(--good)}
 .mst.warn{color:var(--warn)}
 .mst.bad{color:var(--bad)}
-.mq{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
 .mfacts{flex:1 0 100%;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
 /* the table: a row per model; the header buttons sort (panel.css `.rt th.so`) */
 .mtab td{vertical-align:top}
@@ -281,8 +280,8 @@ addDict({
     allmFound: "знайдено моделей: {n}, провайдерів: {g}", allmNoLane: "у жодному лейні",
     mIdle: "Таблиця завантажиться, коли розділ наблизиться до екрана, або по натисканню на заголовок.", mLoading: "завантажую моделі…", mFail: "не вдалося завантажити моделі: {why}", mEmpty: "за цими фільтрами моделей немає",
     mMore: "показати ще {n}", mCtx: "контекст {n}", mOut: "вихід до {n}", cardModels: "моделі цього провайдера ({n}) ›",
-    takeH: "Що взяти зараз", takeSub: "для IDE-агента (код з викликом інструментів): доступні просто зараз, безкоштовні (або платні, де ввімкнено платний режим), виклик інструментів виміряно ✓, є назва на шлюзі — найкращі за рейтингом кодування",
-    takeNone: "зараз жодна модель не підходить під усі умови",
+    takeH: "Що взяти зараз", takeSub: "для IDE-агента: викликайте лейн — шлюз сам обирає голову й падає далі по запасних. Тут: яка модель веде лейн просто зараз і що за нею (доступні, з рейтингом, платні — де дозволено; виклик інструментів ✓ там, де лейн його вимагає)",
+    takeNone: "зараз жоден лейн для IDE не має моделі, що підходить під усі умови", takeLeads: "веде зараз:", takeThen: "далі: {list}",
     connH: "Підключення до шлюзу з IDE (Roo Code, Zoo Code тощо)", connUrl: "адреса шлюзу (сумісна з OpenAI):", connNoUrl: "адреса шлюзу не задана (LITELLM_URL у /etc/rig.conf)",
     connKey: "головний ключ шлюзу тут ніколи не показується; в IDE встав ключ для IDE з блоку вище",
     ideH: "Ключ для IDE", ideSub: "окремий ключ шлюзу з добовим лімітом витрат; його можна випустити заново",
@@ -292,9 +291,9 @@ addDict({
     ideSpent: "витрачено за цю добу: {spent} з {limit} · оновиться {when}", ideOver: "ліміт {limit} вичерпано · оновиться {when}", ideSaved: "ліміти збережено", ideCreated: "ключ створено", ideReissued: "новий ключ випущено, старий більше не працює",
     ideAsk: "Старий ключ перестане працювати одразу, і його треба буде замінити в кожній IDE. Випустити новий?", ideAskGo: "Так, випустити",
     ideHttps: "ключ показується лише через https: відкрий {url}", ideFail: "ключ для IDE: {why}",
-    connKinds: "Назви: власна назва — одна модель; ланка лейна (…-fbN) — спершу ця модель, далі решта лейна; лейн — шлюз сам обирає всередині.", viaLane: "або лейн {lane}: ця модель там голова",
+    connKinds: "Назви: лейн — шлюз сам обирає голову й падає далі (так і викликайте); власна назва — одна модель; ланка лейна (…-fbN) — лише ця модель і хвіст лейна, без кращої голови (для знавців).",
     connLanes: "Найкращий вибір для IDE — назва лейна як model: шлюз сам бере голову й сам переходить на запасну модель, коли голова зайнята чи вичерпана. Назва окремої моделі прив'язує саме її.",
-    laneHead: "голова {id} ({provider}, рейтинг {rating})", laneNoHead: "голова невідома", laneLinks: "ланок: {n}", laneTools: "виклик інструментів обов'язковий", laneMore: "ще лейнів: {n}",
+    laneHead: "голова {id} ({provider}, рейтинг {rating})", laneNoHead: "голова невідома", laneLinks: "ланок: {n}", laneTools: "виклик інструментів обов'язковий", laneMore: "ще лейнів: {n}", laneNotIde: "не для IDE",
     af_active: "активні провайдери", af_inuse: "взяті моделі", af_available: "доступні зараз", af_tools: "інструменти ✓", af_alias: "є назва на шлюзі",
     ac_free: "лише безкоштовні", ac_priced: "платні", ac_unknown: "ціна невідома",
     fMin: "рейтинг від", fAny: "будь-який", fSort: "сортування", sort_default: "за замовчуванням: доступні, код", dirAsc: "↑ за зростанням", dirDesc: "↓ за спаданням", fProviders: "провайдери ({n}, обрано {on})",
@@ -305,7 +304,7 @@ addDict({
     latLine: "p50 {p50} · p95 {p95} · перший токен p95 {ttft}",
     tl_ok: "інструменти ✓ {via}", tl_failing: "інструменти ✗", tl_claimed: "інструменти ~ заявлено", tl_unmeasured: "інструменти ? не виміряно",
     tv_proxy: "(через шлюз)", tv_direct: "(напряму в провайдера)", tv_probe: "(проба)", tv_claim: "", tv_inherited: "",
-    callAs: "model:", notExposed: "не відкрита на шлюзі", ak_own: "власна назва", ak_link: "одна ланка лейна", ak_lane: "лейн (шлюз обирає всередині)",
+    callAs: "model:", notExposed: "не відкрита на шлюзі", ak_own: "власна назва", akLinkOf: "запасна ланка лейна {lane} — краще викликати {lane}", ak_lane: "лейн (шлюз обирає всередині)",
     namesLabel: "назви на шлюзі", mLanesLabel: "лейни", rCoding: "код {n}", mq: "рейтинг {n}",
     col_name: "Модель", col_overall: "Загал", col_code: "Код", col_ctx: "Контекст", col_tools: "Інстр.", col_prov: "Провайдери", col_lanes: "Лейни",
     legend: "● використовується з цього провайдера · ○ доступна зараз · ◌ вичерпано або утримується (з часом повернення) · $ платна, вимкнено (шлюз її не візьме) · ✕ відмовлено. $ після назви — платна, але цей провайдер дозволяє її в якомусь лейні (якщо лише як останню надію — модель стоїть нижче за безкоштовні). ✕ також там, де записи шлюзу (перевірка, проба, журнал) показують недавню відмову маршруту. Наведи або торкнися мітки провайдера — подробиці саме про цю модель у нього. Лейни: ▲ голова, ·N місце в запасних.",
@@ -457,8 +456,8 @@ addDict({
     allmFound: "{n} models found across {g} providers", allmNoLane: "in no lane",
     mIdle: "The table loads when the section comes near the screen, or when its heading is pressed.", mLoading: "loading the models…", mFail: "could not load the models: {why}", mEmpty: "no models under these filters",
     mMore: "show {n} more", mCtx: "context {n}", mOut: "output up to {n}", cardModels: "models of this provider ({n}) ›",
-    takeH: "What to take now", takeSub: "for an IDE agent (code with tool calls): available right now, free (or priced, where the paid switch is on), tool calls measured OK, with a name on the gateway - the best coding rating first",
-    takeNone: "no model fits every condition right now",
+    takeH: "What to take now", takeSub: "for an IDE agent: call the lane - the gateway picks the head and falls back by itself. Here: the model leading each lane right now and the ones behind it (available, rated, priced only where allowed; tool calls OK where the lane requires them)",
+    takeNone: "no lane for an IDE has a model that fits every condition right now", takeLeads: "leads now:", takeThen: "then: {list}",
     connH: "Using the gateway from an IDE (Roo Code, Zoo Code, ...)", connUrl: "gateway address (OpenAI-compatible):", connNoUrl: "the gateway address is not set (LITELLM_URL in /etc/rig.conf)",
     connKey: "the master gateway key is never shown here; put the IDE key from the block above into the IDE",
     ideH: "IDE key", ideSub: "a separate gateway key with a daily spending limit; it can be reissued",
@@ -468,9 +467,9 @@ addDict({
     ideSpent: "spent in this 24 h window: {spent} of {limit} · resets {when}", ideOver: "the limit of {limit} is used up · resets {when}", ideSaved: "limits saved", ideCreated: "key created", ideReissued: "a new key is issued; the old one no longer works",
     ideAsk: "The old key stops working at once and has to be replaced in every IDE. Issue a new one?", ideAskGo: "Yes, reissue",
     ideHttps: "the key is shown only over https: open {url}", ideFail: "IDE key: {why}",
-    connKinds: "Names: its own name is one model; a link of a lane (...-fbN) asks that model first, then the rest of the lane; a lane lets the gateway pick inside it.", viaLane: "or the lane {lane}: this model leads it",
+    connKinds: "Names: a lane - the gateway picks the head and falls back by itself (call this); its own name is one model; a link of a lane (...-fbN) is only that model and the lane's tail, without the better head (for experts).",
     connLanes: "The best default for an IDE is a lane name as the model: the gateway picks the head model and falls back by itself when it is busy or spent. A single model's name pins that one model.",
-    laneHead: "head {id} ({provider}, rating {rating})", laneNoHead: "head unknown", laneLinks: "{n} links", laneTools: "tool calls required", laneMore: "{n} more lanes",
+    laneHead: "head {id} ({provider}, rating {rating})", laneNoHead: "head unknown", laneLinks: "{n} links", laneTools: "tool calls required", laneMore: "{n} more lanes", laneNotIde: "not for an IDE",
     af_active: "active providers", af_inuse: "models in use", af_available: "available now", af_tools: "tool calls OK", af_alias: "has a gateway name",
     ac_free: "free only", ac_priced: "priced", ac_unknown: "price unknown",
     fMin: "rating from", fAny: "any", fSort: "sort", sort_default: "default: available first, by code", dirAsc: "↑ ascending", dirDesc: "↓ descending", fProviders: "providers ({n}, chosen {on})",
@@ -481,7 +480,7 @@ addDict({
     latLine: "p50 {p50} · p95 {p95} · first token p95 {ttft}",
     tl_ok: "tools ✓ {via}", tl_failing: "tools ✗", tl_claimed: "tools ~ claimed", tl_unmeasured: "tools ? not measured",
     tv_proxy: "(through the gateway)", tv_direct: "(straight at the provider)", tv_probe: "(a probe)", tv_claim: "", tv_inherited: "",
-    callAs: "model:", notExposed: "not exposed on the gateway", ak_own: "its own name", ak_link: "one link of a lane", ak_lane: "a lane (the gateway picks inside it)",
+    callAs: "model:", notExposed: "not exposed on the gateway", ak_own: "its own name", akLinkOf: "a fallback link of lane {lane} - better call {lane}", ak_lane: "a lane (the gateway picks inside it)",
     namesLabel: "names on the gateway", mLanesLabel: "lanes", rCoding: "code {n}", mq: "rating {n}",
     col_name: "Model", col_overall: "Overall", col_code: "Code", col_ctx: "Context", col_tools: "Tools", col_prov: "Providers", col_lanes: "Lanes",
     legend: "● used from this provider · ○ available now · ◌ spent or held (with the time it returns) · $ paid, off (the gateway will not take it) · ✕ refused. A $ after the name: priced, but this provider allows it in some lane (only as a last resort: the model ranks below the free ones). ✕ also where the gateway's records (verify, probe, error log) show a recent refusal of the route. Hover or tap a provider's mark for the details of this model at that provider. Lanes: ▲ head, ·N place among the fallbacks.",
@@ -1015,7 +1014,8 @@ const allmCost = m => {
   return t(c.class === "priced" ? "mPaid" : "mPriceUnknown");
 };
 const allmCall = m => (m.alias && m.alias.call_as
-  ? esc(t("callAs")) + " <code class=mcall>" + esc(m.alias.call_as.name) + "</code> <span class=akind>" + esc(t("ak_" + m.alias.call_as.kind)) + "</span>"
+  ? esc(t("callAs")) + " <code class=mcall>" + esc(m.alias.call_as.name) + "</code> <span class=akind>" +
+    esc(m.alias.call_as.kind === "link" ? t("akLinkOf", {lane: m.alias.call_as.lane}) : t("ak_" + m.alias.call_as.kind)) + "</span>"
   : esc(t("notExposed")));
 const laneMark = (lane, pos) => lane + (pos === "head" ? "▲" : "·" + String(pos).replace(/^fb/, ""));
 const ctxShort = n => (n >= 1000000 ? String(Math.round(n / 100000) / 10) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n));
@@ -1161,14 +1161,16 @@ async function allmPopOpen(el, pinned){
 
 // ---- the two boxes at the top
 const allmTake = d => "<section class=tbox data-take=1><h3>" + esc(t("takeH")) + "</h3><div class=sub>" + esc(t("takeSub")) + "</div>" +
-  ((d.take || []).length ? d.take.map((m, i) => "<div class=trow data-take-row=1><span class=mq>" + (i + 1) + ".</span> <code class=mcall>" +
-    esc(m.alias.call_as.name) + "</code> " + (m.cost.paid ? "<small class=pm>$</small> " : "") + "<span class=akind>" + esc(t("ak_" + m.alias.call_as.kind)) + "</span><span class=mfacts>" +
-    [m.id, m.provider_name, allmRating(m.rating), allmTools(m), allmCost(m), m.cost.paid === "last" || m.cost.paid === "strong_last" ? t("takeLast") : "", allmLatency(m), allmUse(m),
-     m.alias.lane_head && m.alias.lane_head !== m.alias.call_as.name ? t("viaLane", {lane: m.alias.lane_head}) : ""]
-      .filter(Boolean).map(esc).join(" · ") + "</span></div>").join("") : "<div class=sub data-take-none=1>" + esc(t("takeNone")) + "</div>") + "</section>";
+  ((d.take || []).length ? d.take.map(lane => "<div class=trow data-take-row=1><code class=mcall>" + esc(lane.lane) + "</code> " +
+    (lane.now.cost.paid ? "<small class=pm>$</small> " : "") + "<span class=mfacts>" + esc(t("takeLeads")) + " " +
+    [lane.now.id, lane.now.provider_name, allmRating(lane.now.rating), allmTools(lane.now), allmCost(lane.now),
+     lane.now.cost.paid === "last" || lane.now.cost.paid === "strong_last" ? t("takeLast") : "", allmLatency(lane.now), allmUse(lane.now)]
+      .filter(Boolean).map(esc).join(" · ") + "</span>" +
+    (lane.then.length ? "<span class=mfacts data-take-then=1>" + esc(t("takeThen", {list: lane.then.map(m => m.id + (m.cost.paid ? " $" : "") + " (" + m.provider_name + ")").join(", ")})) + "</span>" : "") +
+    "</div>").join("") : "<div class=sub data-take-none=1>" + esc(t("takeNone")) + "</div>") + "</section>";
 const allmLaneRow = lane => "<div class=lrow><code class=mcall>" + esc(lane.alias) + "</code><span class=mfacts>" +
   [lane.head ? t("laneHead", {id: lane.head.id, provider: lane.head.provider, rating: lane.head.rating.overall == null ? "?" : num(lane.head.rating.overall)}) : t("laneNoHead"),
-   t("laneLinks", {n: lane.links}), lane.tools_required ? t("laneTools") : ""].filter(Boolean).map(esc).join(" · ") + "</span></div>";
+   t("laneLinks", {n: lane.links}), lane.tools_required ? t("laneTools") : "", lane.client === false ? t("laneNotIde") : ""].filter(Boolean).map(esc).join(" · ") + "</span></div>";
 // ---- the key an IDE uses (rigcore.panel.idekey): masked until shown, a daily dollar limit, a reissue. The value is fetched only when asked for
 // and held here only while it is shown; the masked status is all a redraw carries.
 const IDE = {data: null, loading: null, err: "", value: "", shown: false, draft: null, draftRpm: null, busy: false};

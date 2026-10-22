@@ -151,10 +151,10 @@ def test_the_table_is_collapsed_lazy_one_row_per_model_and_fits_every_screen(bro
 
     # what to take now, and how to reach the gateway: its address, no key, the lane names
     take = _text(page.locator("[data-take]"))
-    assert "Що взяти зараз" in take and page.locator("[data-take-row]").count() == 2
-    assert page.locator("[data-take-row]").nth(0).locator(".mcall").inner_text() == "code-fb1" and "m-bench" in take and "Acme" in take
-    assert "рейтинг 70, код 66" in take and "рейтинг 60 ·" in take and "код —" not in take, "a missing coding rating is left out, not drawn as a dash"
-    assert "або лейн plan: ця модель там голова" in _text(page.locator("[data-take-row]").nth(1))
+    assert "Що взяти зараз" in take and page.locator("[data-take-row]").count() == 1, "one lane a client is told to call; `plan` is not one"
+    assert page.locator("[data-take-row]").nth(0).locator(".mcall").inner_text() == "code" and "веде зараз: m-bench" in take and "Acme" in take
+    assert "рейтинг 70, код 66" in take and "код —" not in take, "a missing coding rating is left out, not drawn as a dash"
+    assert re.search(r"-fb\d|plan|m-open", take) is None, "no link name, no lane that is not a client's, nothing the lane does not hold"
     conn = _text(page.locator("[data-conn]"))
     assert page.locator("[data-url]").inner_text() == "http://gateway.test:4000/v1"
     assert "ключ" in conn and "ніколи не показується" in conn and "назва лейна як model" in conn
@@ -187,7 +187,7 @@ def test_the_table_is_collapsed_lazy_one_row_per_model_and_fits_every_screen(bro
     assert "ціна: безкоштовна" in said and "сьогодні 40 із 100 (40 %) (ліміт з її 429)" in said and "доба провайдера 00:00 UTC, скидання" in said
     assert "rpm 20 · rpd 100 · tpm 90 000" in said and "з відповіді 429 від " + time.strftime("%Y-%m-%d", time.gmtime(api.NOW)) in said, said
     assert "p50 0.9 с · p95 2.0 с · перший токен p95 1.1 с" in said and "інструменти ✓ (через шлюз) · 100 % · 2026-10-20 04:48" in said
-    assert "лейни: code·1" in said and "model: code-fb1 одна ланка лейна" in said and "контекст 32 000" in said
+    assert "лейни: code·1" in said and "model: code-fb1 запасна ланка лейна code — краще викликати code" in said and "контекст 32 000" in said
     assert "ліміти: rpm 30 · 1 000/день" in said and "сьогодні: 60 викл., 6 % з 1 000" in said and "доба провайдера: 00:00 UTC, скидання" in said
     for secret in (api.CANARY, "ACME_KEY", "os.environ", "api.acme.test"):
         assert secret not in pop.inner_html(), secret
@@ -283,6 +283,7 @@ def test_a_priced_chip_is_a_dollar_where_the_paid_setting_is_off_and_marked_wher
 def test_a_route_the_gateway_recorded_as_refused_is_a_cross_with_the_reason_and_a_later_success_clears_it(browser, review_server_live, size):
     base_url, _token, rs, tmp_path = review_server_live
     api.serve_models(rs, tmp_path, policy=api.PAID_ON["all"])
+    api.with_lanes(rs)
     api._write(rs, tmp_path, "bench-big.json", lambda d: d.setdefault("acme|m-open", {}).update(
         {"tools_direct_note": api.FREE_TIER_403, "tools_direct_when": api._day(1)}))
     context, page, errors, fetched = _page(browser, base_url, size, "dark")
@@ -305,6 +306,38 @@ def test_a_route_the_gateway_recorded_as_refused_is_a_cross_with_the_reason_and_
     _open(page)
     back = _chip(page, "m-open", "Acme")
     assert back.locator(".ps").inner_text() == "●" and "m-open" in _text(page.locator("[data-take]"))
+    assert errors == []
+    context.close()
+
+
+@pytest.mark.parametrize("size", ["desk1440", "phone360"])
+def test_what_to_take_now_names_the_lanes_to_call_with_the_model_leading_each_and_never_a_link(browser, review_server_live, size):
+    base_url, _token, rs, tmp_path = review_server_live
+    api.serve_models(rs, tmp_path)
+    api.with_lanes(rs)
+    context, page, errors, fetched = _page(browser, base_url, size, "light")
+    _open(page)
+    rows = page.locator("[data-take-row]")
+    assert rows.count() == 2 and [rows.nth(i).locator(".mcall").first.inner_text() for i in range(2)] == ["code", "strong"], "the lanes a client calls, tool lanes first"
+    code, strong = _text(rows.nth(0)), _text(rows.nth(1))
+    assert "веде зараз: m-bench · Acme · рейтинг 70, код 66" in code and "далі: m-open (Acme)" in code, code
+    assert "веде зараз: m-bench" in strong and "далі" not in strong, "its head is spent: the model behind it leads it now"
+    assert re.search(r"-fb\d", _text(page.locator("[data-take]"))) is None and "bulk" not in _text(page.locator("[data-take]")) and "plan" not in _text(page.locator("[data-take]"))
+    lanes = page.locator("[data-conn] .lrow")
+    assert [_text(lanes.nth(i).locator(".mcall")) for i in range(lanes.count())] == ["code", "strong", "bulk", "plan"], "the lanes box lists a client's lanes first"
+    assert "не для IDE" not in _text(lanes.nth(0)) and "не для IDE" in _text(lanes.nth(2)) and "не для IDE" in _text(lanes.nth(3))
+    pop = _text(_pop(page, _chip(page, "m-bench", "Acme"), size))
+    assert "model: code-fb1 запасна ланка лейна code — краще викликати code" in pop, pop
+    _fits(page, size)
+    assert errors == []
+    context.close()
+    context, page, errors, fetched = _page(browser, base_url, size, "dark", lang="en")
+    _open(page)
+    rows = page.locator("[data-take-row]")
+    assert "leads now: m-bench" in _text(rows.nth(0)) and "then: m-open (Acme)" in _text(rows.nth(0))
+    assert "not for an IDE" in _text(page.locator("[data-conn]")) and "call the lane" in _text(page.locator("[data-take]"))
+    cyrillic = page.evaluate("Array.from(document.querySelectorAll('#allm *')).filter(n => n.childElementCount === 0 && /[а-яіїєґ]/i.test(n.textContent)).map(n => n.textContent)")
+    assert cyrillic == []
     assert errors == []
     context.close()
 
@@ -566,7 +599,7 @@ def test_a_table_a_minute_old_is_asked_for_again_a_fresh_one_is_not_and_english_
     pop = _pop(page, _chip(page, "m-bench", "Acme"), "desk1440")
     said = _text(pop)
     assert "available" in said and "used from here" in said and "price: free" in said and "today 40 of 100 (40 %)" in said and "tools ✓ (through the gateway)" in said
-    assert "model: code-fb1 one link of a lane" in said and "lanes: code·1" in said and "limits: rpm 20 · rpd 100 · tpm 90,000" in said, said
+    assert "model: code-fb1 a fallback link of lane code - better call code" in said and "lanes: code·1" in said and "limits: rpm 20 · rpd 100 · tpm 90,000" in said, said
     page.keyboard.press("Escape")
     held = _pop(page, _chip(page, "m-held", "Acme"), "desk1440")
     assert "held until" in _text(held)

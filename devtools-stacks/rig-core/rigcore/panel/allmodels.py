@@ -30,8 +30,12 @@ import rigcore.panel.modelident as _ident
 import rigcore.panel.models as _models
 
 LANE_RANK = {"own": 0, "link": 1, "lane": 2}        # which name to hand a client first: a name of its own, then one link, then a lane
-TAKE_SHOWN = 5
+TAKE_THEN = 3                                       # how many of a lane's next available models the "take now" box names after the one leading it
 LAST_RESORT = ("last", "strong_last")               # a paid lane setting that lets the gateway use a priced model only after the free ones
+# The lanes a CLIENT (an IDE agent) is told to call: docs/research/2026-10-22-client-access-belongs-to-the-core-design.md section 3.1 (clients get
+# these four; never `plan`, `review`, the judges, `bulk`, `condense`, `lead`, `last-chance`, `plan-paid`). This is the ONE place the panel names them,
+# until the core publishes the role (`guard.json` `lane_roles.lanes{lane: {client}}`, section 3.2): `client_lanes` then reads that and this list goes.
+CLIENT_LANES = ("code", "strong", "reasoning", "fast")
 ALIASES_SHOWN = 6
 _num = _allowance._number          # a number, or None (a bool is no number)
 _tail = _models._tail              # the last part of a model id: a model is named with or without its vendor path
@@ -55,7 +59,7 @@ def kinds_of(aliases):
 
 def alias_view(names, kinds, required=()):
     """`({call_as, aliases}, lanes)` for one model from the names that route to it: `call_as` is the name to send as `model`
-    (`{name, kind}`: an own name first, then one link of a lane, a lane last - a lane's own name asks the gateway to pick within
+    (`{name, kind}`, and `lane` for a link: an own name first, then one link of a lane, a lane last - a lane's own name asks the gateway to pick within
     the lane), None when no name reaches it ("not exposed"); `aliases` every name (kind each, at most ALIASES_SHOWN); `lanes`
     `[{lane, pos}]` - which lanes use it and where (`head` or `fb<n>`). A lane the policy requires tool calls of is offered first.
     `lane_head` is the lane (a name for the gateway to pick within) this model leads, if any: the better default for a client than
@@ -72,7 +76,7 @@ def alias_view(names, kinds, required=()):
         if f["kind"] != "own" and key not in seen:
             seen.add(key)
             lanes.append({"lane": f["lane"], "pos": f["pos"]})
-    names_out = [{"name": f["name"], "kind": f["kind"]} for f in found]
+    names_out = [dict({"name": f["name"], "kind": f["kind"]}, **({"lane": f["lane"]} if f["kind"] == "link" else {})) for f in found]
     heads = [f["name"] for f in found if f["kind"] == "lane"]
     return {"call_as": names_out[0] if names_out else None, "lane_head": heads[0] if heads else None,
             "aliases": names_out[:ALIASES_SHOWN]}, lanes
@@ -360,9 +364,10 @@ def _score(row):
     return rating["coding"] if rating["coding"] is not None else rating["overall"]
 
 
-def _slim(group, row):
-    return {"provider": group["id"], "provider_name": group["name"], "id": row["id"], "rating": row["rating"], "cost": row["cost"],
-            "tools": row["tools"], "latency": row["latency"], "alias": row["alias"], "status": row["status"], "use": row["use"],
+def _slim(names, row):
+    """One model of the "take now" box. It carries no `alias`: the box names the LANE to call, never the link that reaches the model."""
+    return {"provider": row["provider"], "provider_name": names.get(row["provider"], row["provider"]), "id": row["id"], "rating": row["rating"],
+            "cost": row["cost"], "tools": row["tools"], "latency": row["latency"], "status": row["status"], "use": row["use"],
             "context": row["context"], "score": _score(row)}
 
 
@@ -373,44 +378,89 @@ def grade_of(row):
     return 0 if paid is None else 2 if paid in LAST_RESORT else 1
 
 
-def take_now(groups):
-    """The best TAKE_SHOWN models for an IDE agent right now (coding with tool calls): available (the chip's own state: a priced model
-    counts only where the provider's paid lane setting allows it, not past its money ceiling and with no recent refusal of the route), tool
-    calls measured OK, rated, and reachable by a name a client can send. Free ones first (best coding rating, then the faster one), then
-    priced ones allowed in every lane, then priced ones allowed only as a last resort: each rank is used only to fill what the better ranks
-    left of the TAKE_SHOWN places. The rows carry `cost.paid`, which the page marks with `$`."""
-    pool = [(g, r) for g in groups for r in g["rows"]
-            if r["status"]["code"] == "available" and r["tools"]["code"] == "ok" and r["alias"]["call_as"] and _score(r) is not None]
-    pool.sort(key=lambda pair: (grade_of(pair[1]), -_score(pair[1]), (pair[1]["latency"] or {}).get("p50") is None,
-                                (pair[1]["latency"] or {}).get("p50") or 0, pair[1]["id"]))
-    return [_slim(g, r) for g, r in pool[:TAKE_SHOWN]]
+def client_lanes(roles):
+    """The set of lanes a client may be told to call: from the role data the core publishes (`guard.json` `lane_roles`: `lanes{lane: {client}}`,
+    `client` `agent`, `think`, `quick` or `no`) once it carries any, else CLIENT_LANES."""
+    lanes = (roles or {}).get("lanes") if isinstance(roles, dict) else None
+    if isinstance(lanes, dict) and any(isinstance(v, dict) and "client" in v for v in lanes.values()):
+        return {name for name, v in lanes.items() if isinstance(v, dict) and v.get("client") not in (None, "", "no")}
+    return set(CLIENT_LANES)
 
 
-def ide_lanes(aliases, owner_of, index, required):
+def _fits(row, lane):
+    """Whether a lane's model may be called the model leading it NOW: the chip's own `available` (a priced model counts only where the provider's
+    paid lane setting allows it, not past its money ceiling and with no recent refusal of the route), rated, and tool calls measured OK where the
+    lane requires them (a lane that does not still leaves out a model whose tool calls FAILED)."""
+    tools = row["tools"]["code"]
+    return (row["status"]["code"] == "available" and _score(row) is not None
+            and (tools == "ok" if lane["tools_required"] else tools != "failing"))
+
+
+def take_now(groups, lanes):
+    """What to take now, lane first: `[{lane, links, tools_required, now, then}]` for every lane a client is to call (`ide_lanes` `client`) that
+    has a model usable at all. `now` is the model that leads the lane now - the first of its chain (head, then `fb1`, `fb2`...: the order the
+    gateway falls back in) that `_fits` - and `then` the next TAKE_THEN models of it that fit, a model once (the same model through two links
+    or two providers is one). The names to call are the lanes, whose head the gateway picks and whose tail it falls back along; no link name
+    (`-fbN`) is in the answer. Lanes that require tool calls come first, then the better-rated model leading it. The models carry `cost.paid`,
+    which the page marks with `$`."""
+    names = {g["id"]: g["name"] for g in groups}
+    out = []
+    for lane in lanes:
+        if not lane["client"]:
+            continue
+        seen, usable = set(), []
+        for row in lane["chain"]:
+            if _fits(row, lane) and row["ident"]["k"] not in seen:
+                seen.add(row["ident"]["k"])
+                usable.append(_slim(names, row))
+        if usable:
+            out.append({"lane": lane["alias"], "links": lane["links"], "tools_required": lane["tools_required"], "now": usable[0],
+                        "then": [{k: m[k] for k in ("provider", "provider_name", "id", "score", "cost")} for m in usable[1:1 + TAKE_THEN]]})
+    out.sort(key=lambda one: (not one["tools_required"], -one["now"]["score"], one["lane"]))
+    return out
+
+
+def _chain_order(item):
+    """A lane's models in the order the gateway tries them: its head, then `fb1`, `fb2`..."""
+    pos = item[0]
+    return 0 if pos == "head" else int(pos[2:]) if pos[2:].isdigit() else 10 ** 6
+
+
+def ide_lanes(aliases, owner_of, index, required, clients=()):
     """The lanes a client can name as `model` so the gateway picks the head and falls back by itself:
-    `[{alias, links, tools_required, head: {provider, id, rating, tools} | None}]`. Lanes that require tool calls (the policy's
-    `require_tool_calls`) come first, then the better-coding-rated head. `owner_of(entry)` gives `(provider, model id)` of a config
+    `[{alias, links, tools_required, client, head: {provider, id, rating, tools} | None, chain}]`. `client` says the lane is one a client is told to
+    call (`clients`: `client_lanes`); `chain` is the rows of the lane's models in the order the gateway falls back through them (internal: the
+    "take now" box reads it, `public_lanes` takes it off). Client lanes come first, those that require tool calls (the policy's
+    `require_tool_calls`) first among them, then the better-coding-rated head. `owner_of(entry)` gives `(provider, model id)` of a config
     entry, `index(provider, id)` its row."""
     lanes = {}
     for entry in aliases:
         if entry["kind"] == "own":
             continue
-        one = lanes.setdefault(entry["lane"], {"alias": entry["lane"], "links": 0, "head": None})
+        one = lanes.setdefault(entry["lane"], {"alias": entry["lane"], "links": 0, "head": None, "chain": []})
         one["links"] += 1
-        if entry["kind"] == "lane" and one["head"] is None:
-            owner = owner_of(entry)
-            row = index(*owner) if owner else None
-            if row:
+        owner = owner_of(entry)
+        row = index(*owner) if owner else None
+        if row:
+            one["chain"].append((entry["pos"], row))
+            if entry["kind"] == "lane" and one["head"] is None:
                 one["head"] = {"provider": row["provider"], "id": row["id"], "rating": row["rating"], "tools": row["tools"]["code"]}
     out = list(lanes.values())
     for one in out:
         one["tools_required"] = one["alias"] in required
+        one["client"] = one["alias"] in clients
+        one["chain"] = [row for _, row in sorted(one["chain"], key=_chain_order)]
 
     def best(one):
         rating = (one["head"] or {}).get("rating") or {}
         return -(rating["coding"] if rating.get("coding") is not None else rating.get("overall") or 0)
-    out.sort(key=lambda one: (not one["tools_required"], best(one), one["alias"]))
+    out.sort(key=lambda one: (not one["client"], not one["tools_required"], best(one), one["alias"]))
     return out
+
+
+def public_lanes(lanes):
+    """The lanes as the answer carries them: without the internal `chain`."""
+    return [{k: v for k, v in one.items() if k != "chain"} for one in lanes]
 
 
 def build_providers(providers, ctx, now):
@@ -450,7 +500,7 @@ def build_providers(providers, ctx, now):
         exact, tails = by_provider.get(provider, ({}, {}))
         return exact.get(mid) or tails.get(_tail(mid))
 
-    return groups, ide_lanes(aliases, owner_of, index, ctx["required"])
+    return groups, ide_lanes(aliases, owner_of, index, ctx["required"], client_lanes(ctx.get("roles")))
 
 
 # ---------------------------------------------------------------- one model across providers
@@ -586,6 +636,7 @@ def build_table(providers, ctx, now=None):
     for it and its raw catalogue rows. `ctx`: `aliases` (`models.config_aliases`), `bench` (bench-big.json), `latency`
     (`reliability.json` `_latency.deployments`), `usage_rows` ({basket: usage.json allowance row}), `holds` (`allowance.holds_of`),
     `required` (the lanes the policy wants tool calls on), `index` (the quality index: published ratings and quantization variants),
+    `roles` (guard.json `lane_roles`, when the core publishes it: which lanes a client may call, see `client_lanes`),
     `base_url` (where a client sends its requests; no key)."""
     now = time.time() if now is None else now
     groups, lanes = build_providers(providers, ctx, now)
@@ -597,7 +648,7 @@ def build_table(providers, ctx, now=None):
     heads = [{k: v for k, v in g.items() if k != "rows"} for g in groups]
     for index, head in enumerate(heads):
         head["count"] = place.get(index, 0)
-    return {"providers": heads, "models": models, "detail": detail, "take": take_now(groups), "ide_lanes": lanes,
+    return {"providers": heads, "models": models, "detail": detail, "take": take_now(groups, lanes), "ide_lanes": public_lanes(lanes),
             "counts": {"models": len(models), "rows": sum(len(g["rows"]) for g in groups), "providers": len(groups),
                        "available": sum(1 for m in models if any(c["s"] == "a" for c in m["p"])),
                        "exposed": sum(1 for m in models if any(c.get("a") for c in m["p"])),

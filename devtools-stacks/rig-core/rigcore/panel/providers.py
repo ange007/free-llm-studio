@@ -835,7 +835,7 @@ def _build_all_models():
            "latency": (_mirror_json("reliability.json").get("_latency") or {}).get("deployments") or {},
            "usage_rows": {str(row.get("provider") or ""): row for row in usage.get("allowances") or []},
            "holds": _allowance.holds_of(usage, now), "required": (catalogue.get("policy") or {}).get("require_tool_calls") or [],
-           "index": _mirror_json("quality-index.json"),
+           "index": _mirror_json("quality-index.json"), "roles": _mirror_json("guard.json").get("lane_roles"),
            # the gateway's own records of a refused route (`allmodels.refusal_of`): its probe, its health log and the verify in bench-big.json
            "probe": _mirror_json("probe.json"), "health": health if isinstance(health, dict) else {}, "health_at": health_file.get("written"),
            "base_url": gateway + "/v1" if gateway else ""}
