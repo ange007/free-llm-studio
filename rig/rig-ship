@@ -274,6 +274,7 @@ TARGET_LISTS = {
         "109": "rig-test-env sk-run-base.sh slotenv.py",
         "105": """app-vendor-guard app-vendor-guard.service app-vendor-guard.timer
             proj-test project-dir-perms-guard project-dir-perms-guard.service project-dir-perms-guard.timer
+            mirror-sync mirror-sync.conf mirror-sync.service mirror-sync.timer
             projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
@@ -303,6 +304,7 @@ LIVE_DIR_OVERRIDE = {
     ("host-scripts", "109", "overseer_facts.py"): "/usr/local/lib/free-llm",
     ("host-scripts", "104", "envfile.py"): "/etc/litellm",
     ("host-scripts", "104", "rigconf.py"): "/etc/litellm",
+    ("app-host-scripts", "105", "mirror-sync.conf"): "/etc",
     ("host-scripts", "105", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "105", "rigconf.py"): "/usr/local/lib",
     ("litellm", "109", "provider_map.py"): "/usr/local/lib/free-llm",

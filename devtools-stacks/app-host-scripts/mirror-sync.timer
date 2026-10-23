@@ -1,0 +1,10 @@
+[Unit]
+Description=Every minute: the git mirrors follow the canonical trees (the net under the reference-transaction hook)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

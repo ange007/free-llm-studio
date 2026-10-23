@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""mirror-sync - every canonical project tree on the app host has its /srv/git/<name>.git mirror, and the mirror follows the tree.
+
+Why (2026-10-23): the mirrors are where clones and backups come from, and the only thing that fed them was a `post-commit` hook
+written by hand into four trees. A fast-forward merge, a reset, a rebase and the panel's owner commits (which run on CT 109 over NFS,
+where /srv/git does not exist) moved a branch without a commit in the tree and left the mirror behind with no word said: pie-js was
+behind, vicus was pushed by hand, libs/@foundation and components/vue-edit-form-inputs had no mirror at all.
+
+ONE owner of the decision "is the mirror up to date": this script. Three callers, no second copy of the rule:
+  * the `reference-transaction` hook it installs in each tree (any ref change on this host: commit, merge, reset, rebase,
+    update-ref) - the mirror follows at once;
+  * mirror-sync.timer (every minute) - the net for what no hook sees: a change made on CT 109 over NFS, a tree whose hooks were
+    rewritten (yorkie/husky rewrite .git/hooks), a tree cloned later;
+  * an operator, by hand.
+
+Rules:
+  * the canonical tree wins. A branch or tag the mirror holds at another commit is moved to the tree's. The tip it overwrote is
+    kept in the mirror as refs/overwritten/<utc time>/<ref> (an operator commit pushed only to the mirror is recoverable, never lost);
+  * a branch or tag only the mirror has is left alone; nothing is ever deleted from a mirror;
+  * the list of trees and mirror names is DATA (/etc/mirror-sync.conf, `<tree relative to the projects root> <mirror name>` per line);
+    a listed tree without a mirror gets one (git init --bare, remote `mirror` added), so a new line is all a new project takes.
+
+Usage:
+  mirror-sync                  every listed tree: create the missing mirror, install the hook, push what differs (the timer's call)
+  mirror-sync check            read-only: print the trees whose mirror is missing or behind, exit 1 when there are any
+  mirror-sync --git-dir DIR    the hook's call: only the tree that owns git directory DIR, no creating, no hook install
+Environment: MIRROR_SYNC_ROOT (projects root), MIRROR_SYNC_MIRRORS (/srv/git), MIRROR_SYNC_CONF (/etc/mirror-sync.conf),
+MIRROR_SYNC_BIN (the path the hook calls: this script's installed path).
+"""
+import fcntl
+import os
+import subprocess
+import sys
+import time
+
+ROOT = os.environ.get("MIRROR_SYNC_ROOT", "/opt/data/cloud/mega/Domains")
+MIRRORS = os.environ.get("MIRROR_SYNC_MIRRORS", "/srv/git")
+CONF = os.environ.get("MIRROR_SYNC_CONF", "/etc/mirror-sync.conf")
+BIN = os.environ.get("MIRROR_SYNC_BIN", "/usr/local/bin/mirror-sync")
+REMOTE = "mirror"
+HOOK = "reference-transaction"
+LINES = 8                                          # refs named per tree in the output; the rest is counted
+MARK = "# mirror-sync hook"                       # first-line marker: a hook that carries it is ours to rewrite
+OLD_POST_COMMIT = "git push --quiet mirror --all"  # the hand-written hook this replaces (same text in every tree)
+
+HOOK_TEXT = """#!/bin/sh
+%s - installed by mirror-sync, rewritten by it: do not edit.
+# A branch or tag moved in this repository (commit, merge, reset, rebase, update-ref): the mirror follows.
+[ "$1" = committed ] || exit 0
+grep -q -E ' refs/(heads|tags)/' || exit 0
+[ -x "%s" ] || exit 0                              # a host without the tool (CT 109 over NFS): the timer on the app host catches up
+GD=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
+GD=$(cd "$GD" 2>/dev/null && pwd) || exit 0
+env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX timeout 120 "%s" --git-dir "$GD" >/dev/null 2>&1
+exit 0
+"""
+
+
+def _env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
+def git(*args, cwd=None, hooks=True, timeout=120):
+    cmd = ["git", "-c", "safe.directory=*"] + ([] if hooks else ["-c", "core.hooksPath=/dev/null"]) + list(args)
+    out = subprocess.run(cmd, cwd=cwd, env=_env(), capture_output=True, text=True, timeout=timeout)
+    return out.returncode, (out.stdout or "").strip(), (out.stderr or "").strip()
+
+
+def read_list(path=None):
+    """[(tree path, mirror name)] from the conf; a missing conf is an empty list."""
+    rows = []
+    try:
+        with open(path or CONF, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.split("#", 1)[0].split()
+                if len(line) == 2:
+                    rows.append((os.path.join(ROOT, line[0]), line[1]))
+    except OSError:
+        pass
+    return rows
+
+
+def mirror_path(name):
+    return os.path.join(MIRRORS, name + ".git")
+
+
+def refs(repo):
+    """{refname: sha} of the branches and tags of `repo` (a tree or a bare mirror); {} when it is not one."""
+    code, out, _ = git("for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags", cwd=repo)
+    if code != 0:
+        return {}
+    return {row.split(" ", 1)[1]: row.split(" ", 1)[0] for row in out.splitlines() if " " in row}
+
+
+def is_tree(tree):
+    return os.path.isdir(os.path.join(tree, ".git"))
+
+
+def plan(tree, name):
+    """What the mirror lacks: [(ref, new sha, old sha or '', fast_forward)] - the tree's refs the mirror has not got at the same commit."""
+    ours, theirs = refs(tree), refs(mirror_path(name))
+    rows = []
+    for ref in sorted(ours):
+        old = theirs.get(ref, "")
+        if old == ours[ref]:
+            continue
+        ff = (not old) or git("merge-base", "--is-ancestor", old, ours[ref], cwd=tree)[0] == 0
+        rows.append((ref, ours[ref], old, ff))
+    return rows
+
+
+def ensure_mirror(tree, name, say):
+    """A bare mirror and the tree's remote `mirror`, made when absent. True when something was made."""
+    path, made = mirror_path(name), False
+    if not os.path.isdir(path):
+        os.makedirs(MIRRORS, exist_ok=True)
+        code, _, err = git("init", "--bare", "-q", path)
+        if code != 0:
+            say("%s: could not create %s: %s" % (name, path, err[:160]))
+            return False
+        code, head, _ = git("symbolic-ref", "--short", "-q", "HEAD", cwd=tree)
+        if code == 0 and head:
+            git("symbolic-ref", "HEAD", "refs/heads/" + head, cwd=path)
+        say("%s: created the mirror %s" % (name, path))
+        made = True
+    code, url, _ = git("config", "--get", "remote.%s.url" % REMOTE, cwd=tree)
+    if code != 0:
+        git("remote", "add", REMOTE, path, cwd=tree)
+        say("%s: remote %s added (%s)" % (name, REMOTE, path))
+        made = True
+    elif url != path:
+        say("%s: remote %s points at %s, not %s (left as it is)" % (name, REMOTE, url, path))
+    return made
+
+
+def install_hook(tree, say):
+    """The reference-transaction hook in the tree's common git directory; the hand-written post-commit push it replaces is removed."""
+    code, common, _ = git("rev-parse", "--git-common-dir", cwd=tree)
+    if code != 0:
+        return
+    hooks = os.path.join(os.path.realpath(os.path.join(tree, common)), "hooks")
+    text = HOOK_TEXT % (MARK, BIN, BIN)
+    target = os.path.join(hooks, HOOK)
+    try:
+        have = open(target, encoding="utf-8").read() if os.path.exists(target) else None
+        if have is not None and MARK not in have:
+            say("%s: a %s hook that is not ours is there - left alone" % (tree, HOOK))
+            return
+        if have != text:
+            os.makedirs(hooks, exist_ok=True)
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.chmod(target, 0o755)
+            say("%s: %s hook installed" % (os.path.basename(tree), HOOK))
+        old = os.path.join(hooks, "post-commit")
+        if os.path.exists(old) and OLD_POST_COMMIT in open(old, encoding="utf-8", errors="replace").read():
+            os.remove(old)
+            say("%s: the old post-commit mirror push removed (the %s hook covers it)" % (os.path.basename(tree), HOOK))
+    except OSError as err:
+        say("%s: hook not installed: %s" % (tree, err))
+
+
+def sync(tree, name, say):
+    """Push what the mirror lacks, forced where the tree rewrote history; the overwritten tips are kept. Returns the number of refs moved."""
+    rows = plan(tree, name)
+    if not rows:
+        return 0
+    path, stamp = mirror_path(name), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    for ref, _new, old, ff in rows:
+        if old and not ff:                       # keep the tip the push is about to overwrite
+            git("update-ref", "refs/overwritten/%s/%s" % (stamp, ref[len("refs/"):]), old, cwd=path)
+    specs = ["%s%s:%s" % ("" if ff else "+", new, ref) for ref, new, _old, ff in rows]
+    code, _, err = git("push", "--quiet", path, *specs, cwd=tree, hooks=False, timeout=300)
+    if code != 0:
+        say("%s: push to %s failed: %s" % (name, path, err[:200]))
+        return 0
+    for ref, new, old, ff in rows[:LINES]:
+        say("%s: %s %s -> %s%s" % (name, ref[len("refs/"):], old[:9] or "(new)", new[:9], "" if ff else " (the mirror's tip kept under refs/overwritten/%s)" % stamp))
+    if len(rows) > LINES:
+        say("%s: ... and %d more refs" % (name, len(rows) - LINES))
+    return len(rows)
+
+
+class Lock:
+    """One run at a time: the hook of a rebase's many updates and the timer queue up here instead of pushing over each other."""
+    def __enter__(self):
+        os.makedirs(MIRRORS, exist_ok=True)
+        self.fh = open(os.path.join(MIRRORS, ".mirror-sync.lock"), "w")
+        deadline = time.time() + 90
+        while True:
+            try:
+                fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except OSError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.2)
+
+    def __exit__(self, *exc):
+        self.fh.close()
+
+
+def main(argv):
+    say = lambda line: print(line, flush=True)     # noqa: E731
+    rows = read_list()
+    if argv[:1] == ["check"]:
+        behind = 0
+        for tree, name in rows:
+            if not is_tree(tree):
+                continue
+            if not os.path.isdir(mirror_path(name)):
+                say("%s: NO MIRROR (%s)" % (name, mirror_path(name)))
+                behind += 1
+                continue
+            lacking = plan(tree, name)
+            for ref, new, old, _ff in lacking[:LINES]:
+                say("%s: BEHIND %s: mirror %s, tree %s" % (name, ref[len("refs/"):], old[:9] or "(none)", new[:9]))
+            if len(lacking) > LINES:
+                say("%s: ... and %d more refs behind" % (name, len(lacking) - LINES))
+            behind += len(lacking)
+        say("mirrors: %s" % ("all in step" if not behind else "%d behind" % behind))
+        return 1 if behind else 0
+    only = None
+    if argv[:1] == ["--git-dir"] and len(argv) == 2:
+        only = os.path.realpath(argv[1])
+    elif argv:
+        say("usage: mirror-sync [check | --git-dir DIR]")
+        return 2
+    with Lock():
+        for tree, name in rows:
+            if not is_tree(tree) or (only and os.path.realpath(os.path.join(tree, ".git")) != only):
+                continue
+            if not only:
+                ensure_mirror(tree, name, say)
+                install_hook(tree, say)
+            if os.path.isdir(mirror_path(name)):
+                sync(tree, name, say)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

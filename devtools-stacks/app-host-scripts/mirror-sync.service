@@ -1,0 +1,9 @@
+[Unit]
+Description=Bring every /srv/git mirror level with its canonical project tree (create what is missing, install the hook, push what differs)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mirror-sync
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=600

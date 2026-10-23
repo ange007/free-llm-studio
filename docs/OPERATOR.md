@@ -474,19 +474,28 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   no common ancestor). GitHub is deliberately not in the path.
 - Apply: this repo (the rig) pushes to `free-rig.git` (`origin`, verified). The core is `free-llm-core`, mirrored at
   `free-llm.git`. Other mirrors: vicus, kontrl, php-foundation, pie-js, vue-block-builder (unverified, from memory,
-  2026-09-09). A `post-commit` hook pushes to the mirror. If histories are unrelated, never use
+  2026-09-09). `mirror-sync` keeps them level (next section). If histories are unrelated, never use
   `--allow-unrelated-histories`; branch the local state aside and `git checkout -B master rig/master`.
   `components/pie-js` has its own git now (base branch `future`, mirror `/srv/git/pie-js.git`, checked 2026-10-14).
 
 ### Canonical project trees vs mirrors; operator commits go to the canonical tree
 - Rule: rooms branch from and test in the canonical project trees on VM 105
   (`/opt/data/cloud/mega/Domains/<project>`); the rig's merges land there. The `/srv/git` mirrors are secondary
-  (the canonical tree has them as remote `mirror`) and are not kept in sync automatically.
+  (the canonical tree has them as remote `mirror`) and `mirror-sync` keeps each one level with its tree.
 - Why: on 2026-10-12/13 a kontrl base fix and a vicus task close were pushed only to the mirrors; a day later the
   canonical kontrl base was still red and the task still open.
 - Apply: after any operator commit to a mirror, merge it into the canonical tree (check first that it touches none
   of the tree's dirty files), or commit in the canonical tree and push to the mirror. Verify with
   `git -C <canonical> merge-base --is-ancestor <sha> master`. pie-js is the exception: its base is `future`.
+- `mirror-sync` (app host, `devtools-stacks/app-host-scripts/`; the list of trees is data, `/etc/mirror-sync.conf`) is the one
+  owner of "the mirror is level": any change of a branch or tag in a listed tree (commit, ff-merge, reset, rebase, update-ref)
+  fires the `reference-transaction` hook it installs, and `mirror-sync.timer` (every minute) catches what no hook saw - the
+  panel's owner commits run on CT 109 over NFS, where `/srv/git` and the tool do not exist. The tree wins: a mirror tip it
+  overwrites is kept as `refs/overwritten/<time>/<ref>` in the mirror; refs only the mirror has are never touched or deleted.
+  A new project is one line in the conf (the next run makes `/srv/git/<name>.git`, the remote `mirror` and the hook, and removes
+  the old hand-written `post-commit` push). `mirror-sync check` lists what is behind (exit 1). After a ship of these files the
+  operator runs `systemctl enable --now mirror-sync.timer` once and `mirror-sync` once by hand (first sync of pie-js' room
+  branches is large). A tree that must not mirror every room branch is not supported: the old hooks pushed `--all` too.
 
 ### The core/rig split
 - Rule: `free-llm` (this repo) is the private rig; the publishable core (gateway, `providers.yaml`, catalogue,
