@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 
+import rigcore.common.waits as _waits
 import rigcore.common.cause as _cause
 import rigcore.common.cooloff as _cooloff
 import rigcore.common.holds as _holds
@@ -218,7 +219,7 @@ def check_verdict(project, text, state, run, task="?"):
         return "", "", ""
 
 
-BASE_BROKEN_RECHECK_S = 600         # a held project's base is measured again after this long (one suite run, within the tick's budget)
+BASE_BROKEN_RECHECK_S = _waits.MEASURE_AGAIN_S         # a held project's base is measured again after this long (one suite run, within the tick's budget)
 
 
 def base_broken_hold(project):

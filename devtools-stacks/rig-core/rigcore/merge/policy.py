@@ -7,6 +7,7 @@ import re
 import time
 
 from rigcore import common as _common
+import rigcore.common.waits as _waits
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergecode as _code
@@ -879,7 +880,7 @@ JUNK_REFUSAL = "у гілці сміття"
 # cleaned (or a leftover been moved aside) since the refusal was written.
 REMEASURABLE_REFUSALS = (OVERLAP_UNMEASURED, JUNK_REFUSAL, "останній прогін червоний", NO_GREEN_RUN,
                          _dirt.PERSON_PREFIX, "злиття торкається файлів з незакоміченою")
-MEASURE_RETRY_S = 1800        # a measurement that said "unknown" is not repeated more often than this per head
+MEASURE_RETRY_S = _waits.MEASURE_UNKNOWN_AGAIN_S        # a measurement that said "unknown" is not repeated more often than this per head
 _BUSY_STATES = ("running", "waiting_for_confirmation")
 
 

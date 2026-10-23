@@ -11,6 +11,7 @@ from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import cards as _cards
 from rigcore import common as _common
+import rigcore.common.waits as _waits
 import rigcore.common.backoff as _backoff
 import rigcore.common.config as _config
 import rigcore.common.fixbudget as _fixbudget
@@ -914,7 +915,7 @@ def ask_merge(cid, projects, branch, title):
     return _cards.send_card(cid, "merge", text, {"inline_keyboard": keyboard}, projects)
 
 
-RERAISE_MERGE_AFTER_S = 6 * 3600.0
+RERAISE_MERGE_AFTER_S = _waits.RERAISE_MERGE_AFTER_S
 
 
 def maybe_reraise_merge_card(cid):

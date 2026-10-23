@@ -7,6 +7,7 @@ import re
 import time
 import urllib.request
 
+import rigcore.common.budgets as _budgets
 import rigcore.audit.canvasapi as _canvasapi
 import rigcore.audit.config as _config
 import rigcore.audit.notices as _notices
@@ -37,7 +38,7 @@ HOLD_MAX_AGE = 6 * 3600
 # run staying under its own cap while the room's cumulative work never converges. Bounded here, at a
 # much tighter number than HOLD_LIMIT, and gated on the branch still being empty - a room that has
 # committed anything is not this function's problem and keeps the full HOLD_LIMIT/HOLD_MAX_AGE run.
-RESUME_ITERATION_LIMIT = 3
+RESUME_ITERATION_LIMIT = _budgets.RESUME_ITERATION_LIMIT
 
 
 def hold_stranded_lane(rooms, guard, known):

@@ -8,8 +8,9 @@ costly mistake and waiting one pass is not.
 import time
 
 import rigcore.common.filestore as _fs
+import rigcore.common.waits as _waits
 
-UNKNOWN_PAUSE_S = 60
+UNKNOWN_PAUSE_S = _waits.UNKNOWN_PAUSE_S
 
 
 def current(path, now=None):

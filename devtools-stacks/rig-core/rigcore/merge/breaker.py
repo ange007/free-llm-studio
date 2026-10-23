@@ -26,6 +26,7 @@ import shlex
 import threading
 import time
 
+import rigcore.common.waits as _waits
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
@@ -38,7 +39,7 @@ from rigcore import records as _records
 
 BREAKER_FILE = "automerge-breaker.json"
 BREAKER_SETTLE_MAX_S = 5400                  # a merge with no verdict this long after it landed is dropped from the watch (the rig could not measure it)
-BREAKER_SETTLE_RETRY_S = 600                 # an attempt that gave no verdict is made again after this long
+BREAKER_SETTLE_RETRY_S = _waits.MEASURE_AGAIN_S                 # an attempt that gave no verdict is made again after this long
 BREAKER_KIND_RED, BREAKER_KIND_REVERTED = "red", "reverted"
 BREAKER_NAMED_FAILURES = 5                   # failing tests the notice and the card name; the store keeps more
 BREAKER_KEPT_FAILURES = 20

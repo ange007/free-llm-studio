@@ -13,6 +13,7 @@ import re
 
 import rigcore.common.config as _config
 import rigcore.common.holds as _holds
+import rigcore.common.waits as _waits
 import rigcore.dispatcher.optional  # noqa: F401  - sets AUTODISPATCH_SPLIT=off when the splitter cannot be imported, before SPLIT_MODE reads it
 
 
@@ -152,7 +153,7 @@ PROJECT_BACKOFF_CAP_H = float(os.environ.get("AUTODISPATCH_PROJECT_BACKOFF_CAP_H
 # How long a hold may still run for its link to count as free. `lane_wait` (the gateway) sleeps a request to the earliest
 # return of its chain when that is inside CHAIN_DEADLINE_SECONDS (240) minus a link's minimum (20): a hold shorter than that
 # is waited out inside the room's own call. A per-day hold or a provider spent until its reset is far past it.
-SHORT_HOLD_S = float(os.environ.get("AUTODISPATCH_SHORT_HOLD_S", "180"))
+SHORT_HOLD_S = float(os.environ.get("AUTODISPATCH_SHORT_HOLD_S", str(_waits.SHORT_HOLD_S)))
 
 # How old the carried usage snapshot may be. `litellm-usage-push.timer` runs every 15 minutes, so an hour
 # is four missed cycles: by then the number is not "today's spend", it is a guess.

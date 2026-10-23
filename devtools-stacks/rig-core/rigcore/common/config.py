@@ -12,6 +12,9 @@ import os
 import re
 import sys
 
+import rigcore.common.budgets as _budgets
+import rigcore.common.waits as _waits
+
 
 _RIGCONF_WARNED = []
 
@@ -348,7 +351,7 @@ INJECT_COOLDOWN = float(_setting("INJECT_COOLDOWN", "120"))
 # Of the last BATCH_WINDOW terminal commands, how many may be lone reads before the bridge says so.
 BATCH_WINDOW = int(_setting("BATCH_WINDOW", "12"))
 BATCH_HINT_AT = int(_setting("BATCH_HINT_AT", "9"))
-NUDGE_LIMIT = int(_setting("NUDGE_LIMIT", "3"))
+NUDGE_LIMIT = int(_setting("NUDGE_LIMIT", str(_budgets.NUDGE_LIMIT)))
 NOTES_FILE = _setting("NOTES_FILE", "/data/project-notes.json")
 HEAVY_STEP_TOKENS = float(_setting("HEAVY_STEP_TOKENS", "80000"))
 # rig-canvas-2026-09-16: every loop guard above keys on *repetition* (`repeated_action` needs three
@@ -384,7 +387,7 @@ STALL_TOOL_SECONDS = float(_setting("STALL_TOOL_SECONDS", "5400"))
 # 10 min: the sharp rung - the newest event is an error the server itself published.
 STALL_ERROR_SECONDS = float(_setting("STALL_ERROR_SECONDS", "600"))
 # How many times we try to lift a room before handing it to a person.
-STALL_REVIVE_TRIES = int(_setting("STALL_REVIVE_TRIES", "2"))
+STALL_REVIVE_TRIES = int(_setting("STALL_REVIVE_TRIES", str(_budgets.STALL_REVIVE_TRIES)))
 # How long to wait for `interrupt` to actually move the room out of `running`.
 STALL_SETTLE_SECONDS = float(_setting("STALL_SETTLE_SECONDS", "12"))
 # How long after a revive we wait for the room to prove it took, before calling that attempt failed.
@@ -519,7 +522,7 @@ REVIEW_DIR = _setting("REVIEW_DIR", os.path.join(os.path.dirname(STATE_PATH), "r
 # an-auto-merge-project-merges-a-rooms-branch-by-itself: the conditions rig-panel-2026-09-26 names,
 # all of them, before a room's branch is ever merged without a click. Every helper below reads the
 # tree, changes nothing - the same discipline `card_merge_note`'s own `git merge-tree` already keeps.
-AUTOMERGE_DELAY_MINUTES = int(_setting("AUTOMERGE_DELAY_MINUTES", "30"))
+AUTOMERGE_DELAY_MINUTES = int(_setting("AUTOMERGE_DELAY_MINUTES", str(_waits.AUTOMERGE_DELAY_MINUTES)))
 # rig-bridge-2026-09-29-auto-merge-counts-lines-instead-of-asking-whether-the-review-read-them: the
 # hard 20/400 cap almost nothing real fit is now only the runaway ceiling (`automerge_runaway_cap()`),
 # not the whole condition - "did the review cover the diff" is asked directly instead. Default raised
@@ -531,7 +534,7 @@ AUTOMERGE_DIFF_LINE_CAP = int(_setting("AUTOMERGE_DIFF_LINE_CAP", "5000"))
 GOAL_ITERATIONS = int(_setting("GOAL_ITERATIONS", "200"))
 # How many times we reissue a goal. A run that closed not one item in six goals will not close one in seven —
 # after that a person should look.
-GOAL_REDRIVES = int(_setting("GOAL_REDRIVES", "6"))
+GOAL_REDRIVES = int(_setting("GOAL_REDRIVES", str(_budgets.GOAL_REDRIVES)))
 # How many seconds to wait between attempts to bring a goal back. The poller walks often, and the work takes minutes.
 GOAL_COOLDOWN = int(_setting("GOAL_COOLDOWN", "300"))
 TAGS_RETRY = float(_setting("TAGS_RETRY_SECONDS", "120"))
@@ -618,7 +621,7 @@ REVIEW_STALE_MINUTES = int(_setting("REVIEW_STALE_MINUTES", "10"))
 # mean. Below this age, `reviewer_verdict` holds off calling it terminal.
 REVIEW_MIN_SECONDS = int(_setting("REVIEW_MIN_SECONDS", "30"))
 FINDINGS_DIR = _setting("FINDINGS_DIR", os.path.join(projects_root(), ".tools", "findings"))
-AUTO_FIX_ROUNDS_MAX = int(_setting("AUTO_FIX_ROUNDS_MAX", "2"))
+AUTO_FIX_ROUNDS_MAX = int(_setting("AUTO_FIX_ROUNDS_MAX", str(_budgets.AUTO_FIX_ROUNDS_MAX)))
 # rig-bridge-2026-09-27-old-changes-verdicts-never-loop: the fix loop above fires only inside
 # `collect_reviewer_verdicts()`, at the moment a *new* verdict comes in - a `changes` verdict recorded
 # before the loop was installed (2026-09-26 ~23:xx) is never revisited, because nothing about it ever
@@ -663,7 +666,7 @@ PANEL_TOKEN_FILE = _setting("PANEL_TOKEN_FILE", "/panel-token")
 REFUSAL_STREAK_NEED = int(_setting("REFUSAL_STREAK_NEED", "4"))
 # Two switches spent on one refusal streak, then a person looks - the same shape as
 # `STALL_REVIVE_TRIES` and `recovery_budget`'s own `RECOVERY_LIMIT`: bounded, not infinite.
-REFUSAL_SWITCH_LIMIT = int(_setting("REFUSAL_SWITCH_LIMIT", "2"))
+REFUSAL_SWITCH_LIMIT = int(_setting("REFUSAL_SWITCH_LIMIT", str(_budgets.REFUSAL_SWITCH_LIMIT)))
 # NOT here: "no deployments available for selected model" - that one is LLMRateLimitError, a
 # provider-set cooldown that can run into days, not an absent-from-router condition. It goes to
 # QUOTA_MARKS below, where the answer is to switch models, not to wait one out. Traced on

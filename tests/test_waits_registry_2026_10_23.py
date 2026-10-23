@@ -202,7 +202,9 @@ def test_an_owner_step_without_a_park_is_the_owners_merge_decision(autodispatch,
 # ------------------------------------------------------------------------------------------------ (b) the table of time constants
 
 SUFFIX = r"(?:H|S|MIN|SECONDS|HOURS|MINUTES)"
-DEFINITION = re.compile(r"^[ \t]{0,4}([A-Z][A-Z0-9_]*_%s)[ \t]*(?::[^=\n]+)?=(?!=)" % SUFFIX, re.M)
+DEFINITION = re.compile(r"^[ \t]{0,4}([A-Z][A-Z0-9_]*_%s)[ \t]*(?::[^=\n]+)?=(?!=)([^\n]*)" % SUFFIX, re.M)
+# a name whose value (or whose default, under an environment override) is read from waits.py or budgets.py is a reader, not a new clock
+FROM_THE_TABLE = re.compile(r"\b_(?:waits|budgets)\.")
 SCANNED = (("devtools-stacks/rig-core/rigcore", "rigcore"), ("devtools-stacks/host-scripts", "host-scripts"))
 SKIPPED_SUFFIXES = (".md", ".json", ".pyc", ".example", ".png", ".jpg", ".gz", ".timer", ".service")
 TABLES = ("rigcore/common/waits.py", "rigcore/common/budgets.py")      # the one home of the clocks and the counts that stay: each entry is named in the file's own TABLE
@@ -238,9 +240,7 @@ ALLOWED = (
     ("rigcore/canvas.py", "plumbing", "keep", "PAGE_TOLD_TTL_S ROOM_STEP_DOWN_S ROOM_STEP_TIMEOUT_S ROOM_STEP_TTL_S"),
     ("rigcore/cards.py", "plumbing", "keep", "CARD_TICK_SECONDS"),
     ("rigcore/common/backoff.py", "F14", "fold", "BASE_SECONDS CAP_SECONDS"),
-    ("rigcore/common/cause.py", "D06", "keep", "LOOK_GRACE_S"),
     ("rigcore/common/cause.py", "D07", "keep", "UNREAD_PARK_S"),
-    ("rigcore/common/config.py", "M01", "keep", "AUTOMERGE_DELAY_MINUTES"),
     ("rigcore/common/config.py", "P19", "keep", "BUDGET_CHECK_SECONDS"),
     ("rigcore/common/config.py", "M13", "keep", "CARD_PREVIEW_MINUTES"),
     ("rigcore/common/config.py", "P12", "keep", "CHECKPOINT_SECONDS"),
@@ -256,11 +256,9 @@ ALLOWED = (
     ("rigcore/common/config.py", "F27", "keep", "STALL_ERROR_SECONDS STALL_PROOF_SECONDS STALL_SETTLE_SECONDS STALL_SILENT_SECONDS STALL_TOOL_SECONDS"),
     ("rigcore/common/config.py", "U06", "keep", "STREAM_EDIT_SECONDS STREAM_STALE_SECONDS TG_PER_MIN THINK_EDIT_SECONDS TOOL_EDIT_SECONDS"),
     ("rigcore/common/cooloff.py", "D05", "fold", "FIX_FIRST_MAX_H"),
-    ("rigcore/common/dispatchnudge.py", "D26", "keep", "BUSY_RECHECK_S DEBOUNCE_S MAX_WAIT_S SPACING_S STALE_S"),
     ("rigcore/common/dispatchnudge.py", "plumbing", "keep", "POST_TIMEOUT_S"),
     ("rigcore/common/handover_hold.py", "F13", "keep", "RETRY_SECONDS"),
     ("rigcore/common/holds.py", "D12", "keep", "DEFAULT_HOURS MAX_HOURS OPEN_S"),
-    ("rigcore/common/lanepause.py", "D22", "keep", "UNKNOWN_PAUSE_S"),
     ("rigcore/common/measurejob.py", "G10", "keep", "JOB_KEEP_S JOB_MAX_AGE_S"),
     ("rigcore/common/mergetruth.py", "M08", "fold", "NO_TTL_S"),
     ("rigcore/common/mergetruth.py", "M11", "keep", "SLACK_S"),
@@ -274,32 +272,25 @@ ALLOWED = (
     ("rigcore/common/secretmask.py", "plumbing", "keep", "KNOWN_MIN"),
     ("rigcore/common/stale.py", "H03", "fold", "ERROR_HOLD_H TRANSIENT_HOLD_MIN"),
     ("rigcore/common/stale.py", "F19", "fold", "TRANSIENT_FIRST_MIN"),
-    ("rigcore/decide.py", "M06", "keep", "RERAISE_MERGE_AFTER_S"),
-    ("rigcore/dispatcher/eligibility.py", "D20", "keep", "BASE_BROKEN_RECHECK_S"),
     ("rigcore/dispatcher/explain.py", "U07", "keep", "SKIP_TABLE_EVERY_S"),
     ("rigcore/dispatcher/knobs.py", "D18", "keep", "BREAKER_PROBE_H"),
     ("rigcore/dispatcher/knobs.py", "D13", "keep", "FAILURE_RETRY_COOLOFF_MIN"),
     ("rigcore/dispatcher/knobs.py", "D14", "keep", "PROJECT_BACKOFF_CAP_H PROJECT_BACKOFF_STEPS_MIN"),
-    ("rigcore/dispatcher/knobs.py", "D23", "keep", "SHORT_HOLD_S SNAPSHOT_MAX_MIN"),
+    ("rigcore/dispatcher/knobs.py", "D23", "keep", "SNAPSHOT_MAX_MIN"),
     ("rigcore/dispatcher/knobs.py", "D19", "fold", "SPLIT_RETRY_H"),
     ("rigcore/dispatcher/knobs.py", "P13", "keep", "PLAN_START_S SCOUT_DEADLINE_S SPLIT_DEADLINE_S TICK_BUDGET_S TICK_MARGIN_S UNIT_TIMEOUT_FALLBACK_S UNIT_TIMEOUT_S"),
     ("rigcore/dispatcher/knobs.py", "D01", "fold", "TASK_COOLOFF_SAME_RUNG_MIN TASK_REVIEW_WAIT_H"),
     ("rigcore/dispatcher/rooms.py", "H10", "fold", "RUNAWAY_HOURS STALE_IDLE_MIN"),
-    ("rigcore/gate/check.py", "G03", "keep", "RESTORE_RETRY_S UNMEASURED_RETRY_S"),
     ("rigcore/gate/check.py", "plumbing", "keep", "STEP_TIMEOUT_S"),
-    ("rigcore/gate/refresh.py", "G08", "keep", "RETRY_S"),
-    ("rigcore/gate/tree.py", "G01", "keep", "RETRY_SECONDS"),
     ("rigcore/gate/tree.py", "G02", "keep", "FAILED_CLOSED_AGAIN_S WORKING_DIR_BACKOFF_S WORKING_DIR_CONFIRM_MAX_S WORKING_DIR_EVERY_S"),
     ("rigcore/gateway.py", "plumbing", "keep", "TIMEOUT_CACHE_S"),
     ("rigcore/git.py", "P21", "keep", "HOME_GONE_TTL_S"),
-    ("rigcore/merge/breaker.py", "G07", "keep", "BREAKER_SETTLE_MAX_S BREAKER_SETTLE_RETRY_S"),
+    ("rigcore/merge/breaker.py", "G07", "keep", "BREAKER_SETTLE_MAX_S"),
     ("rigcore/merge/dirt.py", "M11", "keep", "SLACK_S"),
     ("rigcore/merge/finish.py", "M09", "keep", "REFRESH_DELAY_S"),
     ("rigcore/merge/policy.py", "M03", "fold", "AUTOMERGE_BLOCK_AFTER_S"),
     ("rigcore/merge/policy.py", "plumbing", "keep", "CARRY_NAMES_TTL_S"),
-    ("rigcore/merge/policy.py", "G06", "keep", "MEASURE_RETRY_S"),
     ("rigcore/merge/seen.py", "M08", "fold", "CHECK_EVERY_S"),
-    ("rigcore/onbase.py", "G05", "keep", "RETRY_S"),
     ("rigcore/onbase.py", "plumbing", "keep", "STEP_TIMEOUT_S SUITE_TIMEOUT_S WHOLE_E2E_TIMEOUT_S"),
     ("rigcore/panel/decisions.py", "plumbing", "keep", "FRESH_S SLOW_S"),
     ("rigcore/panel/dispatching.py", "plumbing", "keep", "ROOM_KEY_MINT_SECONDS"),
@@ -363,8 +354,9 @@ def _defined():
                     continue
                 if b"\0" in raw[:2048]:
                     continue
-                for name in DEFINITION.findall(raw.decode("utf-8", "replace")):
-                    found.setdefault((relative, name), True)
+                for name, value in DEFINITION.findall(raw.decode("utf-8", "replace")):
+                    if not FROM_THE_TABLE.search(value):
+                        found.setdefault((relative, name), True)
     return found
 
 
@@ -408,3 +400,36 @@ def test_the_tables_name_every_entry_with_its_kind_and_reason():
         for name, (kind, value, reason) in table.items():
             assert kind in kinds, "%s: %s has the kind %r, not one of %s" % (relative, name, kind, kinds)
             assert getattr(module, name) == value and len(reason) >= 20, "%s: %s: its value, or its reason, is not stated" % (relative, name)
+
+
+# ------------------------------------------------------------------------------------------------ (c) the readers read the tables, and no number moved with them
+
+# (module, name) -> the value it had before it was read from waits.py / budgets.py (2026-10-23, waits inventory step 5: move values, change none)
+READ_FROM_THE_TABLE = (
+    ("rigcore.common.cause", "LOOK_GRACE_S", 7200), ("rigcore.records", "LEFT_WORK_GRACE", 7200),
+    ("rigcore.gate.tree", "RETRY_SECONDS", 600), ("rigcore.gate.check", "UNMEASURED_RETRY_S", 600), ("rigcore.onbase", "RETRY_S", 600),
+    ("rigcore.dispatcher.eligibility", "BASE_BROKEN_RECHECK_S", 600), ("rigcore.merge.breaker", "BREAKER_SETTLE_RETRY_S", 600),
+    ("rigcore.gate.check", "RESTORE_RETRY_S", 900), ("rigcore.gate.refresh", "RETRY_S", 300), ("rigcore.merge.policy", "MEASURE_RETRY_S", 1800),
+    ("rigcore.common.lanepause", "UNKNOWN_PAUSE_S", 60), ("rigcore.dispatcher.knobs", "SHORT_HOLD_S", 180.0),
+    ("rigcore.common.config", "AUTOMERGE_DELAY_MINUTES", 30), ("rigcore.decide", "RERAISE_MERGE_AFTER_S", 21600.0),
+    ("rigcore.common.dispatchnudge", "DEBOUNCE_S", 10.0), ("rigcore.common.dispatchnudge", "SPACING_S", 30.0), ("rigcore.common.dispatchnudge", "BUSY_RECHECK_S", 5.0),
+    ("rigcore.common.dispatchnudge", "MAX_WAIT_S", 300.0), ("rigcore.common.dispatchnudge", "STALE_S", 900), ("rigcore.handover", "WATCH_DEBOUNCE", 45.0),
+    ("rigcore.common.cause", "EMPTIES_PER_SIG", 2), ("rigcore.common.cause", "ATTEMPTS_PER_SIG", 6), ("rigcore.common.cause", "ATTEMPTS_PER_DAY", 4),
+    ("rigcore.common.parked", "MAX_REJECTED", 3), ("rigcore.common.parked", "MAX_HEIRS", 3), ("rigcore.common.attempts", "MAX_FAILED", 3),
+    ("rigcore.common.config", "AUTO_FIX_ROUNDS_MAX", 2), ("rigcore.common.fixbudget", "SIDE_CAP", 2),
+)
+
+
+def test_every_reader_of_a_moved_value_reads_the_table_and_the_number_is_the_old_one():
+    import importlib
+    waits, budgets = importlib.import_module("rigcore.common.waits"), importlib.import_module("rigcore.common.budgets")
+    for module_name, name, old in READ_FROM_THE_TABLE:
+        value = getattr(importlib.import_module(module_name), name)
+        assert value == old, "%s.%s is %r, it was %r before the move" % (module_name, name, value, old)
+    for module_name, name, old in (("rigcore.supervise.stall", "RECOVERY_LIMIT", 4), ("rigcore.common.config", "STALL_REVIVE_TRIES", 2), ("rigcore.common.config", "NUDGE_LIMIT", 3),
+                                   ("rigcore.common.config", "GOAL_REDRIVES", 6), ("rigcore.common.config", "REFUSAL_SWITCH_LIMIT", 2),
+                                   ("rigcore.audit.hold", "RESUME_ITERATION_LIMIT", 3), ("rigcore.audit.resume", "RESUME_LIMIT", 3), ("rigcore.common.stale", "TRANSIENT_RESUMES", 3)):
+        assert getattr(importlib.import_module(module_name), name) == old, (module_name, name)
+    # the five clocks that said "a measurement could not be made, ask again" with the same 600 read ONE entry; the others keep their own number
+    assert {waits.MEASURE_AGAIN_S, waits.RESTORE_RETRY_S, waits.REFRESH_RETRY_S, waits.MEASURE_UNKNOWN_AGAIN_S, waits.NOT_MEASURED_KEEP_S} == {600, 900, 300, 1800, 3600}
+    assert waits.LOOK_GRACE_S == 7200 and budgets.RESUME_LIMIT == 3

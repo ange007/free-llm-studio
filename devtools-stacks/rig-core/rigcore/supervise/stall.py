@@ -8,6 +8,7 @@ import time
 from rigcore import admission as _admission
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.budgets as _budgets
 import rigcore.common.backoff as _backoff
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
@@ -598,7 +599,7 @@ def report_finished(key, chat_id, thread, cid, title, evs=None, status=None):
 
 # How many times per assignment we are willing to change the model ourselves. The chain has six links, so a
 # fifth refusal in a row is no longer a provider's coincidence but something of ours, and a person should see it.
-RECOVERY_LIMIT = 4
+RECOVERY_LIMIT = _budgets.RECOVERY_LIMIT
 # Errors whose answer is another model: somebody else's quota is not cured by our hands.
 QUOTA_MARKS = ("429", "rate limit", "ratelimit", "rate-limited", "quota", "resource exhausted",
                "resource_exhausted", "too many requests", "insufficient", "402", "payment required",

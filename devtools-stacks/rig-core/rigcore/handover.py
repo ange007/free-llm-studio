@@ -9,6 +9,7 @@ import requests
 
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.waits as _waits
 import rigcore.common.backend as _backend
 import rigcore.common.backoff as _backoff
 import rigcore.common.callceiling as _ceiling
@@ -1307,6 +1308,6 @@ def clean_round(parent, note, switched, lane):
 
 _hooks.set_clean_round(clean_round)
 
-WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", "45"))
+WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", str(_waits.WATCH_DEBOUNCE_S)))
 
 __all__ = ['BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']

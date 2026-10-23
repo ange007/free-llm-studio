@@ -22,6 +22,7 @@ import hashlib
 import subprocess
 import time
 
+import rigcore.common.waits as _waits
 import rigcore.common.checkplan as _plan
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
@@ -34,7 +35,7 @@ from rigcore import serverkit as _serverkit
 RED, GREEN, UNMEASURED, UNREACHABLE = _result.RED, _result.GREEN, _result.UNMEASURED, _result.UNREACHABLE
 STALE = "stale"                    # a job ran on a checkout whose head was no longer the base it was asked about: its answer is about another head
 STEP_TIMEOUT_S = 1500
-RETRY_S = 600                      # a base run that did not give a verdict is asked again after this long
+RETRY_S = _waits.MEASURE_AGAIN_S                      # a base run that did not give a verdict is asked again after this long
 SUITE_TIMEOUT_S = 300              # a base SUITE run stays under rig-autodispatch.service TimeoutStartSec=420 (a 1500 s run timed it out 5 times in a day)
 WHOLE_E2E_TIMEOUT_S = 1500         # a whole e2e suite takes 10-16 min: a measurement of one is given the step timeout, not the suite one
 _SUITE_LEFT = [None]               # suite runs this process may still make; None = no limit (the dispatcher sets 1 a tick: `limit_suite_runs`)

@@ -23,11 +23,12 @@ import re
 import time
 
 from rigcore import findings as _findings
+import rigcore.common.budgets as _budgets
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
 
 DECIDE_AFTER = 2             # failed rooms before the evidence is read (setting `rooms.decide_after`)
-MAX_FAILED = 3               # failed rooms with no way left: the owner (`parked.MAX_REJECTED`); `backstop` raises it with the setting
+MAX_FAILED = _budgets.MAX_FAILED               # failed rooms with no way left: the owner (`parked.MAX_REJECTED`); `backstop` raises it with the setting
 SPREAD_FILES = 4             # findings over this many files: the task is bigger than one room
 SHARED_WORDS = 3             # two findings on one file are one issue when they share this many content words...
 SAME_SHARE = 0.5             # ...or this share of all the words either uses (Jaccard)

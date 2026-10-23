@@ -1,0 +1,53 @@
+"""`rigcore.common.budgets` - the one table of the COUNTS that bound how often the rig tries (docs/research/2026-10-22-every-rule-that-decides-when-work-happens.md, rows D08-D11, F07, F16-F17).
+
+A count stops a loop by what was spent, not by how long ago: it is what makes it safe for the dispatcher to hold no clock after a failed attempt (`common.cooloff`).
+The clocks that stay are in `waits.py`. Pure data (HOST_SAFE). The reader keeps its own name where a test, a script or a setting reads that name (`cause.ATTEMPTS_PER_DAY`,
+`config.NUDGE_LIMIT`): that name is an alias of the entry here, and an environment override reads the entry as its default. Values moved from where they were; none changed.
+
+Not here, and why: `rooms.decide_after` (the settings registry owns it; `attempts.backstop()` derives from it), `INFRA_RESUME_LIMIT` (3 per 24 h, `canvas-lane-follow` is a script that may run without
+rigcore), `HOLD_LIMIT` (20, `audit.hold`: the panel reads it from there), `BUDGET_RUNGS` and the stall rungs (liveness of a running room, not a bound on attempts).
+"""
+
+# ---------------------------------------------------------------------------------------------------- per task: rooms opened (D08, `common.cause`, `common.parked._cap_hold`)
+EMPTIES_PER_SIG = 2               # rooms that left nothing, per version of the task file, before the owner is asked
+ATTEMPTS_PER_SIG = 6              # rooms opened per version of the task file
+ATTEMPTS_PER_DAY = 4              # rooms opened per task per day (never lifted by an edit)
+
+# ---------------------------------------------------------------------------------------------------- per task: stop trying (D09-D11)
+MAX_REJECTED = 3                  # rooms of one task its own review rejected; the next would be a fourth try at the same work (`common.parked`)
+MAX_FAILED = 3                    # failed rooms with no way left: the owner; `attempts.backstop` raises it with the setting `rooms.decide_after` (`common.attempts`)
+MAX_HEIRS = 3                     # handovers of one task in its lifetime; the 4th would be the 4th inheritor of one branch (`common.parked`)
+
+# ---------------------------------------------------------------------------------------------------- fix rounds (F07)
+AUTO_FIX_ROUNDS_MAX = 2           # automatic fix rounds the review's changes get (setting `AUTO_FIX_ROUNDS_MAX` overrides)
+SIDE_CAP = 2                      # rounds of each side kind (hygiene, regression, prereview, check, done_refused, build); a round that did not move the head is refunded at most this often (`common.fixbudget`)
+
+# ---------------------------------------------------------------------------------------------------- "N tries, then a person" (F16)
+RECOVERY_LIMIT = 4                # times per assignment the rig changes the model itself (`supervise.stall`)
+STALL_REVIVE_TRIES = 2            # revives of a stalled running room (setting `STALL_REVIVE_TRIES` overrides)
+NUDGE_LIMIT = 3                   # nudges of one room before it is the owner's (setting `NUDGE_LIMIT` overrides)
+GOAL_REDRIVES = 6                 # re-drives of a goal (setting `GOAL_REDRIVES` overrides)
+REFUSAL_SWITCH_LIMIT = 2          # lane switches on a refusal streak (setting `REFUSAL_SWITCH_LIMIT` overrides)
+RESUME_ITERATION_LIMIT = 3        # resumes of a room whose branch still holds nothing: each `/run` hands it a fresh step budget (`audit.hold`)
+
+# ---------------------------------------------------------------------------------------------------- resumes of an errored room (F17, F19)
+RESUME_LIMIT = 3                  # resumes of an errored or stuck room per window before it is noticed (`audit.resume`, `common.stale.TRANSIENT_RESUMES`)
+
+# name -> (kind, value, reason). The test reads this: every entry has the kind "count" and a reason.
+TABLE = {
+    "EMPTIES_PER_SIG": ("count", EMPTIES_PER_SIG, "rooms that left nothing per version of the task file, then the owner"),
+    "ATTEMPTS_PER_SIG": ("count", ATTEMPTS_PER_SIG, "rooms opened per version of the task file"),
+    "ATTEMPTS_PER_DAY": ("count", ATTEMPTS_PER_DAY, "rooms opened per task per day"),
+    "MAX_REJECTED": ("count", MAX_REJECTED, "rooms of one task its own review rejected before the owner"),
+    "MAX_FAILED": ("count", MAX_FAILED, "failed rooms with no way left before the owner"),
+    "MAX_HEIRS": ("count", MAX_HEIRS, "handovers of one task in its lifetime"),
+    "AUTO_FIX_ROUNDS_MAX": ("count", AUTO_FIX_ROUNDS_MAX, "automatic fix rounds of the review's changes"),
+    "SIDE_CAP": ("count", SIDE_CAP, "rounds of each side kind of a fix round"),
+    "RECOVERY_LIMIT": ("count", RECOVERY_LIMIT, "model changes per assignment before a person sees it"),
+    "STALL_REVIVE_TRIES": ("count", STALL_REVIVE_TRIES, "revives of a stalled running room"),
+    "NUDGE_LIMIT": ("count", NUDGE_LIMIT, "nudges of one room before it is the owner's"),
+    "GOAL_REDRIVES": ("count", GOAL_REDRIVES, "re-drives of one goal"),
+    "REFUSAL_SWITCH_LIMIT": ("count", REFUSAL_SWITCH_LIMIT, "lane switches on a refusal streak"),
+    "RESUME_ITERATION_LIMIT": ("count", RESUME_ITERATION_LIMIT, "resumes of a room whose branch holds nothing"),
+    "RESUME_LIMIT": ("count", RESUME_LIMIT, "resumes of an errored room per window"),
+}

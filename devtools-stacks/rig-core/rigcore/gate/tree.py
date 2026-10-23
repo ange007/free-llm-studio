@@ -18,6 +18,7 @@ import time
 from rigcore import canvas as _canvas
 import rigcore.admission as _admission
 from rigcore import common as _common
+import rigcore.common.waits as _waits
 import rigcore.common.hooks as _hooks
 import rigcore.common.places as _places
 import rigcore.common.i18n as _i18n
@@ -26,7 +27,7 @@ from rigcore import notify as _notify
 from rigcore import records as _records
 from rigcore import room as _room
 
-RETRY_SECONDS = 600
+RETRY_SECONDS = _waits.MEASURE_AGAIN_S
 
 
 def subject_over_why_now(subject, local_dir=None):

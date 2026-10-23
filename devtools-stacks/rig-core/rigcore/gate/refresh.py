@@ -27,6 +27,7 @@ import shlex
 import time
 
 import rigcore.actions.result as _result
+import rigcore.common.waits as _waits
 import rigcore.common.config as _config
 import rigcore.common.hooks as _hooks
 import rigcore.common.i18n as _i18n
@@ -39,7 +40,7 @@ from rigcore import notify as _notify
 from rigcore import onbase as _onbase
 from rigcore import records as _records
 
-RETRY_S = 300                                  # a refresh that waited (the room was working, the tree had edits) is asked again after this
+RETRY_S = _waits.REFRESH_RETRY_S                                  # a refresh that waited (the room was working, the tree had edits) is asked again after this
 WAITING = ("busy", "dirty")
 FINAL = ("merged", "conflict", "failed")       # kept per (base head, branch head): not tried twice
 SCRIPT = r'''t=@T@; b=@B@; h=@H@; msg=@M@

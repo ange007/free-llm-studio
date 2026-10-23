@@ -23,6 +23,7 @@ from datetime import datetime
 
 from rigcore import common as _common
 import rigcore.actions.result as _result
+import rigcore.common.waits as _waits
 import rigcore.common.cause as _cause
 import rigcore.common.checkplan as _plan
 import rigcore.common.editsig as _editsig
@@ -46,8 +47,8 @@ from rigcore import onbase as _onbase
 from rigcore import records as _records
 from rigcore import serverkit as _serverkit
 
-RESTORE_RETRY_S = 900             # a tree that did not come back (or was released again) is re-added after this long, not never
-UNMEASURED_RETRY_S = 600         # a runner that could not start is not asked again on every pass for this long
+RESTORE_RETRY_S = _waits.RESTORE_RETRY_S             # a tree that did not come back (or was released again) is re-added after this long, not never
+UNMEASURED_RETRY_S = _waits.MEASURE_AGAIN_S         # a runner that could not start is not asked again on every pass for this long
 STEP_TIMEOUT_S = 1500
 _SLUG_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,120}$")
 EXPECT_RUNS = "runs"

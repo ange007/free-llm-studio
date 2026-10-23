@@ -16,6 +16,7 @@ prints the same numbers beside the card.
 An audit mark is no longer a pause that lapses (retry by cause, not by timer: `rigcore.common.cause`, docs/research/2026-10-15): what happens after a room
 left the task file alone is decided by WHY it ended, not by a clock, so nothing about marks lives here any more.
 """
+import rigcore.common.budgets as _budgets
 import time
 
 import rigcore.common.infraend as _infraend
@@ -43,7 +44,7 @@ def error_hold_left_h(room, now=None):
 
 
 TRANSIENT_FIRST_MIN = 60           # a room that fell on one of those is first in line for a lane this long after its last step
-TRANSIENT_RESUMES = 3              # resumes per TRANSIENT_FIRST_MIN a room gets before it stops being waited for (the audit's RESUME_LIMIT)
+TRANSIENT_RESUMES = _budgets.RESUME_LIMIT              # resumes per TRANSIENT_FIRST_MIN a room gets before it stops being waited for (the audit's RESUME_LIMIT)
 
 
 def transient_waiting(rows, resumed=None, now=None):

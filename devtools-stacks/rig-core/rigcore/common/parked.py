@@ -23,6 +23,7 @@ import re
 import subprocess
 import time
 
+import rigcore.common.budgets as _budgets
 import rigcore.common.attempts as _attempts
 import rigcore.common.cause as _cause
 import rigcore.common.editsig as _editsig
@@ -35,7 +36,7 @@ import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.roomburn as _roomburn
 import rigcore.common.taskfile as _taskfile
 
-MAX_HEIRS = 3                          # handovers of one task in its lifetime; the 4th would be the 4th inheritor of one branch
+MAX_HEIRS = _budgets.MAX_HEIRS                          # handovers of one task in its lifetime; the 4th would be the 4th inheritor of one branch
 FILE = "task-parks.json"
 SPLIT_PERSON = "split_person"          # the park kind of a split that ended with a person: tied to the task file's version (`task_sig`)
 # The park kind of a task whose check the dispatcher measured green on the base before any work (`onbase`: done already, or it tests nothing). The
@@ -154,7 +155,7 @@ def should_park(chain, base_red=None):
 # (72 goal records, 4 days, 1 merge): pie-js-24-s18 had four attempts, and the newest (0255d9cf) was rejected for the very
 # findings the review gave an earlier one (4c29a237: "backing-store cap 4096, the task fixes 8192", "no ResizeObserver") - a fresh
 # attempt was told nothing of them; pie-js-24-s15 had eight rooms. The heir cap above sees one branch's chain, never the attempts.
-MAX_REJECTED = 3                       # rooms of one task its own review rejected; the next would be a fourth try at the same work
+MAX_REJECTED = _budgets.MAX_REJECTED                       # rooms of one task its own review rejected; the next would be a fourth try at the same work
 REJECTED_VERDICTS = ("changes", "diagnosis")
 
 

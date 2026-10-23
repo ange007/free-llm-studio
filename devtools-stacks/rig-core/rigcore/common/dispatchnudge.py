@@ -30,6 +30,7 @@ import urllib.request
 
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.waits as _waits
 from rigcore import common as _common
 
 SERVICE = os.environ.get("NUDGE_SERVICE", "rig-autodispatch.service")
@@ -37,13 +38,13 @@ TIMER = os.environ.get("NUDGE_TIMER", "rig-autodispatch.timer")
 STATE_DIR = os.environ.get("AUTODISPATCH_STATE", "/var/lib/rig-autodispatch")
 FILE = "nudge.json"
 
-DEBOUNCE_S = float(os.environ.get("NUDGE_DEBOUNCE_S", "10"))        # the events of one ending arrive within seconds of each other
-SPACING_S = float(os.environ.get("NUDGE_SPACING_S", "30"))          # two passes this module started are never closer than this
-BUSY_RECHECK_S = float(os.environ.get("NUDGE_BUSY_RECHECK_S", "5"))  # how often it asks whether the running pass has ended
-MAX_WAIT_S = float(os.environ.get("NUDGE_MAX_WAIT_S", "300"))       # past this a nudge is dropped; the timer is the fallback
+DEBOUNCE_S = float(os.environ.get("NUDGE_DEBOUNCE_S", str(_waits.NUDGE_DEBOUNCE_S)))        # the events of one ending arrive within seconds of each other
+SPACING_S = float(os.environ.get("NUDGE_SPACING_S", str(_waits.NUDGE_SPACING_S)))          # two passes this module started are never closer than this
+BUSY_RECHECK_S = float(os.environ.get("NUDGE_BUSY_RECHECK_S", str(_waits.NUDGE_BUSY_RECHECK_S)))  # how often it asks whether the running pass has ended
+MAX_WAIT_S = float(os.environ.get("NUDGE_MAX_WAIT_S", str(_waits.NUDGE_MAX_WAIT_S)))       # past this a nudge is dropped; the timer is the fallback
 POST_TIMEOUT_S = 5
 REASONS_KEPT = 6
-STALE_S = 900                                                       # a nudge file older than this was never consumed in time: said, not trusted
+STALE_S = _waits.NUDGE_STALE_S                                                       # a nudge file older than this was never consumed in time: said, not trusted
 
 _LOCAL = [False]
 _FAILED_AT = [0.0]

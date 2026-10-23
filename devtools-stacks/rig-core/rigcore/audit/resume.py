@@ -7,6 +7,7 @@ import re
 import time
 import urllib.request
 
+import rigcore.common.budgets as _budgets
 import rigcore.audit.canvasapi as _canvasapi
 import rigcore.audit.config as _config
 import rigcore.audit.notices as _notices
@@ -15,7 +16,7 @@ import rigcore.audit.store as _store
 
 # Three attempts an hour: enough to ride out an overloaded upstream, few enough that a room with a real
 # problem stops being restarted and starts being noticed.
-RESUME_LIMIT = 3
+RESUME_LIMIT = _budgets.RESUME_LIMIT
 RESUME_WINDOW = 3600
 
 

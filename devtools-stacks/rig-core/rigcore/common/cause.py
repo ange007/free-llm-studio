@@ -14,14 +14,16 @@ rig's own commits (hygiene, autofix) and heads that survive only under an `attem
 """
 
 import rigcore.common.refusal as _refusal
+import rigcore.common.budgets as _budgets
+import rigcore.common.waits as _waits
 
 AGENT_AUTHOR = "agent"                   # the identity the bridge commits a room's tree under (`git.git_commit_task`)
 TASKS_DIR = "docs/TASKS/"
-LOOK_GRACE_S = 2 * 3600                  # how long a finished room's tree may stay unlooked-at before the answer is `unknown`
+LOOK_GRACE_S = _waits.LOOK_GRACE_S                  # how long a finished room's tree may stay unlooked-at before the answer is `unknown`
 UNREAD_PARK_S = 24 * 3600                # how long a room may stay unreadable (watcher up) before the owner is asked
-EMPTIES_PER_SIG = 2                      # rooms that left nothing, per version of the task file, before the owner is asked
-ATTEMPTS_PER_SIG = 6                     # rooms opened per version of the task file
-ATTEMPTS_PER_DAY = 4                     # rooms opened per task per day (never lifted by an edit)
+EMPTIES_PER_SIG = _budgets.EMPTIES_PER_SIG                      # rooms that left nothing, per version of the task file, before the owner is asked
+ATTEMPTS_PER_SIG = _budgets.ATTEMPTS_PER_SIG                     # rooms opened per version of the task file
+ATTEMPTS_PER_DAY = _budgets.ATTEMPTS_PER_DAY                     # rooms opened per task per day (never lifted by an edit)
 
 COMMITTED, EMPTY, SUPERSEDED, UNKNOWN, DEFERRED = "committed", "empty", "superseded", "unknown", "deferred"
 OK, RED, NAMED_TEST_MISSING, RIG_UNMEASURED = "ok", "red", "named_test_missing", "rig_unmeasured"

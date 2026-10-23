@@ -14,10 +14,11 @@ summed every kind. A review fix round (and an escalated one) leaves an entry in 
 never did. So such a record reads as `min(auto_fix_rounds, len(fix_rounds_history))` review rounds - 0 when no
 review fix round was ever sent - and the first `bump()` writes that value together with the `MARK`.
 """
+import rigcore.common.budgets as _budgets
 import rigcore.common.config as _config
 
 REVIEW = "review"
-SIDE_CAP = 2
+SIDE_CAP = _budgets.SIDE_CAP
 SIDE_FIELDS = {"hygiene": "hygiene_rounds", "regression": "regression_rounds", "prereview": "prereview_rounds", "check": "check_fix_rounds",
                "done_refused": "done_refused_rounds", "build": "build_fix_rounds"}
 MARK = "rounds_split"

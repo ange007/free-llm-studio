@@ -18,6 +18,7 @@ from rigcore import common as _common
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
+import rigcore.common.waits as _waits
 import rigcore.common.mailbox as _mailbox
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.places as _places
@@ -1172,7 +1173,7 @@ def task_root(cid, project):
 
 
 LEFT_WORK_SECURED = ("clean", "committed")
-LEFT_WORK_GRACE = 7200
+LEFT_WORK_GRACE = _waits.LOOK_GRACE_S
 
 
 def work_pending(row, branch=None, ended_at=None, grace=LEFT_WORK_GRACE, now=None):

@@ -11,6 +11,7 @@ from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.runverdict as _runverdict
+import rigcore.common.waits as _waits
 import rigcore.actions.result as _result
 import rigcore.gate.validate as _validate
 import rigcore.gate.check as _check
@@ -187,7 +188,7 @@ def gate_run(cid, project=None, _refreshed=False):
     # hour, so a tree whose runner cannot start is not re-run on every goal-watch pass.
     if (head_now and all(_records.is_library_project(a) for a in apps)
             and row.get("test_unmeasured_head") == head_now
-            and time.time() - float(row.get("test_unmeasured_ts") or 0) < 3600):
+            and time.time() - float(row.get("test_unmeasured_ts") or 0) < _waits.NOT_MEASURED_KEEP_S):
         return None, str(row.get("test_unmeasured") or "")
     # the full suite is the heaviest step the rig runs (up to 1500 s a step, several steps an app): the room carries the stamp
     # `places.step_in_flight` reads, bounded by the steps' own timeouts, not a fixed hour

@@ -82,6 +82,22 @@ Where things are:
 - Apply: every agent brief that touches a decision has that first step; human-language words are never logic (codes in
   one place, words only in i18n).
 
+### One table for "when": a clock lives in `common/waits.py`, a count in `common/budgets.py` (2026-10-23)
+- Rule: a time may stand between a task and its next attempt for five reasons only: `lane_back`, `measurement`, `look`, `owner_veto`, `spacing`. Each such clock is an entry of
+  `rigcore/common/waits.py` (name, kind, value, reason); every count that bounds how often the rig tries (rooms per task, rejected and failed rooms, heirs, fix rounds, "N tries, then a
+  person", resumes) is an entry of `rigcore/common/budgets.py`. Everything else that decides what happens next is a CAUSE (`common/cause.py`, `common/ladder.py`) or a STATE (a park, a hold,
+  a place), never a clock. A module that needs the value keeps its own name only as an alias (`cause.LOOK_GRACE_S = _waits.LOOK_GRACE_S`) or reads the entry as the default of an
+  environment override; it never writes the number again. A change that adds or moves a cause of "what next" names, in its task file, the clocks it retires or says "none".
+- Check: `tests/test_waits_registry_2026_10_23.py` (a) answers, for every end a room can have and every action `decide_end` can produce, what the dispatcher's hold logic says: "" or one
+  named hold code, and a week later no clocked hold is left; (b) lists every time constant (`*_H`, `*_S`, `*_MIN`, `*_SECONDS`, `*_HOURS`, `*_MINUTES`) of `rigcore/` and `host-scripts/` with the
+  inventory row it belongs to (`docs/research/2026-10-22-every-rule-that-decides-when-work-happens.md`) and a verdict keep / fold / delete: a new constant that is not there fails, and so does an
+  entry whose constant is gone; (c) pins the number each moved reader had before the move. Adding a clock: put it in `waits.py` with its kind and reason (the test checks `TABLE`).
+- Why: owner, 2026-10-22, on the 24 h cool-off that outlived the ladder: a "when" rule was a constant plus a branch in whichever module used it, so every new owner of "what next" added its own
+  and the old ones stayed. Done 2026-10-23 (steps 1, 3, 5 of section 9.4, no behaviour change): the guard, MIN_GAP_MIN, the daily cap of automatic merges (`AUTOMERGE_DAILY_CAP`, 0), `DONE_QUIET`,
+  `SECOND_CEILING_HOURS` and the copies in `rig-stale-holds` and the panel's held-room limits are gone; the nine measurement-retry clocks read five entries (600 s x5, 900, 300, 1800, 3600).
+  Left for the next steps: the dispatcher's cool-off (D01-D05), the pre-ladder retry rules (F03-F06, F21), the state model's duplicate close graces (H12-H18), `WATCH_DEBOUNCE` stays (it is a spacing
+  clock with tests), `review-unsettle`, `review_rejudged_head` and the out-of-steps card wait for their conditions.
+
 ### Tests only on CT 109 / VM 105 slots, never locally
 - Rule: never run pytest, node, vitest, Playwright, builds or any script (even sandboxed) on the local machine,
   WSL or Windows. Run them on the hosts.
