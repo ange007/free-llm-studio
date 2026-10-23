@@ -113,8 +113,8 @@ def test_a_branch_with_nothing_on_it_and_a_fresh_dispatch_get_the_brief_they_alw
 
 
 def test_the_branch_state_sentence_has_one_owner_the_heir_and_the_dispatch_say_it_alike():
-    sentence = note.branch_state("task/x", 3)
+    sentence = note.branch_state_line("task/x", 3)
     assert sentence == "Branch state: `task/x`, 3 commits ahead of the base."
     assert sentence in note.heir_sections([], "task/x", 3) and sentence in note.branch_holds("task/x", {"ahead": 3})
-    assert "1 commit ahead" in note.branch_state("task/x", 1) and "missing in the project" in note.branch_state("task/x", -1)
+    assert "1 commit ahead" in note.branch_state_line("task/x", 1) and "missing in the project" in note.branch_state_line("task/x", -1)
     assert note.branch_holds("", {"ahead": 3}) == ""

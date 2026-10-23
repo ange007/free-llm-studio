@@ -175,11 +175,11 @@ def heir_sections(findings, branch="", ahead=None):
     """What a ceiling-handover heir must read in its FIRST message besides the task: the open review findings (file:line and
     what, verbatim from the record) and the branch's state. Measured 2026-10-06: an heir that got neither asked twice "please give
     me the files", and the review brief reached it 2h33m later. "" when there is nothing to add."""
-    state = branch_state(branch, ahead) if branch else ""
+    state = branch_state_line(branch, ahead) if branch else ""
     return "\n\n".join(part for part in (_section("## Open review findings (fix these first)", finding_lines(findings), 2400), state) if part)
 
 
-def branch_state(branch, ahead=None):
+def branch_state_line(branch, ahead=None):
     """The one sentence of where a task branch stands against its base - an heir's brief and a continued dispatch's say it in these words."""
     said = ("" if ahead is None else ", the branch is missing in the project" if ahead < 0     # `branch_load`: -1 is "no such branch"
             else ", %d commit%s ahead of the base" % (ahead, "" if ahead == 1 else "s"))
@@ -195,7 +195,7 @@ def branch_holds(branch, work, findings=(), source=""):
         return ""
     work = work or {}
     parts = ["## The branch already holds part of this task (read this first)",
-             branch_state(branch, work.get("ahead") if work else None)]
+             branch_state_line(branch, work.get("ahead") if work else None)]
     subjects = [str(s) for s in work.get("subjects") or [] if str(s).strip()]
     if subjects:
         parts.append("Its commits, newest first:\n" + "\n".join("- " + s for s in subjects))

@@ -37,6 +37,7 @@ RESUME_LIMIT = 3                  # resumes of an errored or stuck room per wind
 ACTION_BUDGET_PERCENT = 90        # the rank, in percent, of the merged rooms the budget is read at: the actions the room at that rank needed (setting `ACTION_BUDGET_PERCENT` overrides)
 ACTION_BUDGET_FLOOR = 100         # the budget never falls below this many actions: a few quick merges must not cut an honest attempt on a larger task (setting `ACTION_BUDGET_FLOOR` overrides)
 ACTION_BUDGET_MIN_ROOMS = 8       # fewer merged rooms than this say nothing: the step limit (`config.TASK_ITERATIONS`, the budget's ceiling) stands (setting `ACTION_BUDGET_MIN_ROOMS` overrides)
+ACTION_BUDGET_MARGIN = 10        # percent added on top of that rank, so a room a few actions short of green is not cut (the owner, 2026-10-24: p90 + 10%; setting `ACTION_BUDGET_MARGIN` overrides)
 ACTION_BUDGET_DAYS = 14           # days of merged rooms the budget is read from (setting `ACTION_BUDGET_DAYS` overrides)
 
 # name -> (kind, value, reason). The test reads this: every entry has the kind "count" and a reason.
@@ -44,6 +45,7 @@ TABLE = {
     "ACTION_BUDGET_PERCENT": ("count", ACTION_BUDGET_PERCENT, "rank in percent of the merged rooms the action budget is read at"),
     "ACTION_BUDGET_FLOOR": ("count", ACTION_BUDGET_FLOOR, "the least actions the budget of a task room may be"),
     "ACTION_BUDGET_MIN_ROOMS": ("count", ACTION_BUDGET_MIN_ROOMS, "merged rooms needed before the action budget is derived from them"),
+    "ACTION_BUDGET_MARGIN": ("count", ACTION_BUDGET_MARGIN, "percent added on top of the rank of the merged rooms"),
     "ACTION_BUDGET_DAYS": ("count", ACTION_BUDGET_DAYS, "days of merged rooms the action budget is derived from"),
     "EMPTIES_PER_SIG": ("count", EMPTIES_PER_SIG, "rooms that left nothing per version of the task file, then the owner"),
     "ATTEMPTS_PER_SIG": ("count", ATTEMPTS_PER_SIG, "rooms opened per version of the task file"),

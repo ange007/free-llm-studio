@@ -191,3 +191,11 @@ def test_nudge_budget_stamps_the_actions_and_ends_the_room_the_handover_ends(mon
     assert stamped == {}, "finish calls are not actions"
     nudges.nudge_budget("room:r", "r", "chat", None, [action] * 400, role=nudges.ROLE_REVIEWER)
     assert "actions" not in stamped and ended == [100, 150], "a reviewer has its own budget"
+
+
+def test_the_budget_carries_the_owners_ten_percent_margin_over_the_rank():
+    import rigcore.common.actionbudget as ab
+    values = list(range(10, 210, 10))          # 20 merged rooms: 10 .. 200 actions; p90 = 180
+    assert ab.budget(values, 90, 100, 300, 8) == 180
+    assert ab.budget(values, 90, 100, 300, 8, margin=10) == 198      # p90 + 10% (the owner, 2026-10-24)
+    assert ab.budget(values, 90, 100, 190, 8, margin=10) == 190      # still never past the ceiling

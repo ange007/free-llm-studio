@@ -49,14 +49,15 @@ def rank(values, percent):
     return vals[min(len(vals), max(1, int(math.ceil(len(vals) * float(percent) / 100.0 - 1e-9)))) - 1]
 
 
-def budget(values, percent, floor, ceiling, minimum):
-    """The actions a task room may take: the `percent`-th rank of `values`, within [`floor`, `ceiling`]; the `ceiling` when fewer than `minimum`
-    values back it. A `ceiling` below the floor wins."""
+def budget(values, percent, floor, ceiling, minimum, margin=0):
+    """The actions a task room may take: the `percent`-th rank of `values` plus `margin` percent of it, within [`floor`, `ceiling`]; the
+    `ceiling` when fewer than `minimum` values back it. A `ceiling` below the floor wins."""
     ceiling = int(ceiling)
     counts = [v for v in values or [] if int(v) > 0]
     if len(counts) < int(minimum):
         return ceiling
-    return int(min(ceiling, max(int(floor), rank(counts, percent))))
+    with_margin = int(math.ceil(rank(counts, percent) * (100 + int(margin)) / 100.0))
+    return int(min(ceiling, max(int(floor), with_margin)))
 
 
 def over(steps, limit, ceiling):

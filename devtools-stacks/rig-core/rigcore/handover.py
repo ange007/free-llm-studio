@@ -805,7 +805,8 @@ def action_budget():
     `ACTION_BUDGET_DAYS` days, between `ACTION_BUDGET_FLOOR` and the step limit; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` say it. Re-read at most every ten minutes."""
     def derive():
         found = _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS)
-        return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, _config.ACTION_BUDGET_FLOOR, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS)
+        return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, _config.ACTION_BUDGET_FLOOR, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS,
+                              _config.ACTION_BUDGET_MARGIN)
     return _common.cached("action-budget", 600, derive)
 
 
