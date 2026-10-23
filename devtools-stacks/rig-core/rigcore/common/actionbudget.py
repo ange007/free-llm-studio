@@ -17,7 +17,7 @@ import rigcore.common.mergetruth as _mergetruth
 KEY = "actions"          # the goal record's stamp: the actions the room has taken
 
 
-def _created_epoch(stamp):
+def _goal_created_epoch(stamp):
     """Epoch seconds of a goal record's `created` (an ISO UTC stamp), 0.0 when it cannot be read."""
     try:
         return float(calendar.timegm(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S")))
@@ -36,7 +36,7 @@ def samples(goals, now, days):
         if row.get("review_of") or row.get("inherit_of") or cid in inherited or not _mergetruth.is_merged(row):
             continue
         actions = row.get(KEY)
-        if isinstance(actions, int) and not isinstance(actions, bool) and actions > 0 and _created_epoch(row.get("created")) >= since:
+        if isinstance(actions, int) and not isinstance(actions, bool) and actions > 0 and _goal_created_epoch(row.get("created")) >= since:
             out.append(actions)
     return out
 

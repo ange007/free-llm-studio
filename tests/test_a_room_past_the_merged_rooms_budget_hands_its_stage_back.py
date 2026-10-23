@@ -110,17 +110,17 @@ def _room(store, cid, **extra):
 
 def test_the_budget_is_read_from_the_merged_rooms_in_the_goal_store(world):
     H, store, notes, state = world
-    assert H.action_budget() == 90
+    assert H.action_budget() == 99, "the 90th percentile (90) plus the owner's 10% margin"
 
 
 def test_a_room_at_the_budget_with_no_green_run_is_ended_and_its_stage_goes_to_the_re_split(world):
     H, store, notes, state = world
     _room(store, "r1")
     assert H.end_over_action_budget("r1", store["r1"], 89) is False and "ladder_state" not in store["r1"], "one action under the budget: the room goes on"
-    assert H.end_over_action_budget("r1", store["r1"], 90) is True
+    assert H.end_over_action_budget("r1", store["r1"], 99) is True
     ladder = store["r1"]["ladder_state"]
     assert ladder["rung"] == "split" and ladder["by"] == "actions" and ladder["told"], "the dispatcher reads this rung and cuts the task: no new room opens on the same brief"
-    assert ladder["why"] == H._i18n.t("lanes.action_budget_why", steps=90, budget=90) and store["r1"]["ceiling_cut"] and store["r1"]["action_budget_cut"]["budget"] == 90
+    assert ladder["why"] == H._i18n.t("lanes.action_budget_why", steps=99, budget=99) and store["r1"]["ceiling_cut"] and store["r1"]["action_budget_cut"]["budget"] == 99
     pauses = [n for n in notes if n[0] == "pause"]
     assert pauses and pauses[0][2] == ladder["why"], "the reason the panel shows is the budget, not a handover"
     assert ("released", "r1") in notes and any(n[0] == "card" and ladder["why"] in n[2] for n in notes), "stopped, claims freed, the card says why"
