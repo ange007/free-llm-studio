@@ -2225,3 +2225,17 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   in rigcore and its translation to this host's path eight times (`workdir.replace("/workspace", PROJECTS_ROOT, 1)`), and `/mnt/mega/free-llm/devtools-stacks` was
   hard-coded where `KIT_DIR` and `LITELLM_MIRROR` already said the same.
 - Left (filed): `docs/TASKS/proposed/rig-host-2026-10-22-canvas-and-projects-root-literals-kept-by-hosts-without-rigcore.md`.
+
+### The app host's images: one table, one GC (2026-10-23)
+- Rule: every image a rig script runs a project's code on is named ONCE, in `devtools-stacks/app-host-scripts/rig-images.conf` (on VM 105: `/usr/local/lib/rig-images.conf`), and asked for through `rigimages.py`
+  (its one reader and the one builder: `base`, `tag`, `ref`, `ensure`, `keep`). There is ONE node image (`ROLE_NODE=node22`: `rig-node22:<md5 of images/node22/Dockerfile>`, for unit, build, typecheck AND the browser; Chromium
+  itself lives in the `sk_pw_browsers` volume) and ONE php image (`ROLE_PHP=php83`, with GD/FreeType, the stable tag `rig-php-demo:8.3` moved onto it). A new toolchain version is a `TOOLCHAIN_<name>=` line; a quoted image literal in
+  a script of `app-host-scripts/` fails `tests/test_apphost_disk_gc.py`. `images/<name>/Dockerfile` are not shipped by rig-ship: copy them to `/usr/local/lib/sk-images/<name>/`, then `python3 /usr/local/lib/rigimages.py ensure node` and
+  `... ensure php` build them under the lock sk-run uses.
+- The GC: `rig-apphost-gc` (hourly timer, the one owner of the app host's disk bound) also runs a DEEP pass when less than `DISK_GC_MIN_FREE_GB` (15) is free, or 7 days after the last (`DISK_GC_DEEP_DAYS`), or with `--deep`. It removes
+  containers/networks of a preview stack with no directory under /opt/stacks, every tag of an unused image that is not in the table, not a stack's (directory or compose file) and not in `KEEP_IMAGES` (the owner's: lampac, dockge,
+  rustdesk, proxmoxmcp, serverkit, traefik, postgres, mailpit, nginx, `kontrl-*`, `vicus-*` ...) and older than 2 days, and `nodedeps_*` volumes of a deleted package. Never another volume, never `-f`. `--dry-run` says what would go.
+  Under `DISK_GC_CRIT_FREE_GB` (5) free after a run: one critical notice. Slots stay `slotenv.gc`'s (one rule, not copied).
+- Apply: add an image to a role in the table, not in a script; an image the GC must keep goes in `KEEP_IMAGES` or in a stack under /opt/stacks. Canonical `node_modules` are never removed by the GC (consumers link them).
+- Why: on 2026-10-23 the root disk filled twice; 7.1 of 14.2 GB of images were used by no container (two Playwright images of 2.3 and 2.5 GB, node:22, five php images), each named by a different script
+  (`docs/research/2026-10-23-app-host-disk.md`).
