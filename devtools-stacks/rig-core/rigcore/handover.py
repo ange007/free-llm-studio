@@ -243,10 +243,6 @@ def resume_hopeless(cid):
     return False
 
 
-# When we last said about a finished task that it is waiting for a person — so as not to say it every minute.
-_DONE_TOLD = {}
-
-
 def waits_for_person(cid, row=None):
     """Whether no machine work is left for this task: green, the review approved, the merge was asked about.
 
@@ -258,11 +254,6 @@ def waits_for_person(cid, row=None):
         return False
     if not (row.get("merge_asked") and _parked.waits_for_merge(row)):       # the one reading of "ready to merge" (the gate's own answer)
         return False
-    now = time.time()
-    if now - float(_DONE_TOLD.get(str(cid)) or 0) > _config.DONE_QUIET:
-        _DONE_TOLD[str(cid)] = now
-        _common.log("готово:", "%s зелена, рев'ю схвалило, питання про злиття стоїть - чекаю людину"
-            % str(cid)[:8])
     return True
 
 
@@ -1342,4 +1333,4 @@ _hooks.set_clean_round(clean_round)
 
 WATCH_DEBOUNCE = float(os.environ.get("WATCH_DEBOUNCE", "45"))
 
-__all__ = ['BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_DONE_TOLD', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
+__all__ = ['BRANCH_TASK_RE', 'CARRY_KEYS', 'WATCH_DEBOUNCE', '_HOPELESS_TOLD', '_REFUSAL_MARKS', '_RELEASE_FAILED_TOLD', '_SECOND_CEILING_TOLD', '_WATCH_KICK', '_clear_refusal_guard', '_refusal_guard_state', '_save_refusal_guard', 'abandon_heir', 'backfill_task_from_branch', 'branch_task_id', 'build_clean_note', 'calls_budget', 'calls_ceiling', 'calls_ceiling_reached', 'clean_round', 'clean_round_reason', 'credit_out_of_steps', 'event_total', 'kick_watchdog', 'looks_like_refusal', 'maybe_auto_handover', 'open_findings', 'refusal_streak', 'refusal_streak_recover', 'release_task_worktree', 'resume_hopeless', 'second_ceiling_reached', 'tier_ladder', 'waits_for_person', 'wall_reached']
