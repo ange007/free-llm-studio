@@ -3,6 +3,9 @@ id: rig-apphost-2026-10-23-sk-run-tests-warns-on-a-dirty-canonical-tree
 project: free-llm
 source: review
 severity: major
+status: done
+resolved_on: 2026-10-23
+outcome: "sk-run tests|phpunit|unit|e2e print the commit and the uncommitted paths of the tree they run, and 'tested a dirty tree' before ---EXIT: (tree_report_head/foot in sk-run-tools.sh, called from run()); shown against the real vicus tree read-only: its 6 uncommitted paths listed; proj-test delegation passes the output through. The --commit/--branch clean-worktree alternative was not built (the warning meets the acceptance); 5 tests"
 depends_on: []
 evidence:
   - "The vicus review of 2026-10-23: `sk-run tests vicus` ran the canonical tree including another session's uncommitted edits (routes/api.php, app/Http/Kernel.php, a new middleware, a test, tmp-roles.php); 5 failures came from those edits, not from the commit under test, and nothing said so."

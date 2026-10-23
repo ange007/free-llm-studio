@@ -222,6 +222,32 @@ call_source() {
   if [ -n "${WT_DIR:-}" ] && is_component "$1"; then echo "$WT_DIR"; else app_source "$1"; fi
 }
 
+# A test result names what it tested (rig-apphost-2026-10-23-sk-run-tests-warns-on-a-dirty-canonical-tree). `sk-run tests vicus` runs the
+# canonical tree as it stands - another session's uncommitted edits included - and five failures came from those edits while nothing said
+# so. `tree_report_head <tree> <label>` prints, before the run, the commit and the uncommitted paths (modified, deleted, new and
+# untracked; ignored files are not dirt) and sets TREE_DIRTY; `tree_report_foot` repeats the verdict at the end, right before
+# ---EXIT:, where a reader of the tail of the output sees it. A clean tree gets one line, a dirty one the marker "tested a dirty tree".
+TREE_DIRTY=0; TREE_SHA=""
+tree_report_head() {
+  local tree="$1" label="$2" rows
+  TREE_DIRTY=0; TREE_SHA=""
+  git -c safe.directory='*' -C "$tree" rev-parse --git-dir >/dev/null 2>&1 || return 0     # not a git tree: nothing to say
+  TREE_SHA="$(git -c safe.directory='*' -C "$tree" rev-parse --short=9 HEAD 2>/dev/null)"
+  rows="$(timeout 30 git -c safe.directory='*' -C "$tree" status --porcelain --untracked-files=normal 2>/dev/null)"
+  TREE_DIRTY="$(printf '%s' "$rows" | grep -c . || true)"
+  if [ "$TREE_DIRTY" -eq 0 ]; then
+    echo "tested: $label $tree at commit $TREE_SHA, clean"
+    return 0
+  fi
+  echo "NOTE: tested a dirty tree - the $label $tree is at commit $TREE_SHA plus $TREE_DIRTY uncommitted path(s); a failure may come from them, not from the commit:"
+  printf '%s\n' "$rows" | head -n 12 | sed 's/^/    /'
+  [ "$TREE_DIRTY" -le 12 ] || echo "    ... and $((TREE_DIRTY - 12)) more"
+}
+tree_report_foot() {
+  [ "${TREE_DIRTY:-0}" -eq 0 ] || echo "NOTE: tested a dirty tree - this result is of commit $TREE_SHA plus $TREE_DIRTY uncommitted path(s) (listed at the top), not of the commit alone"
+  return 0
+}
+
 # Dependencies a room's tree borrows are only right when they were installed from the lock the tree names.
 # `lock_sha` is the one comparison (a hash of one file: milliseconds, nothing slowed when the locks agree).
 lock_sha() {

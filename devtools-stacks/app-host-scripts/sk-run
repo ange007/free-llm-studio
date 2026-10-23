@@ -430,8 +430,14 @@ TEST_ENV="-e APP_ENV=testing -e BACKUP_NOTIFICATION_EMAIL=tests@example.com \
 run() {
   log "app=$app verb=$verb arg=${arg:-} -> $*"
   cd "$dir" || deny "cannot enter $dir"
+  # A suite names what it tested: the commit, and the uncommitted paths of the tree when there are some (tree_report_head).
+  case "$verb" in
+    tests|phpunit|unit|e2e)
+      if [ -n "${WT_DIR:-}" ]; then tree_report_head "$WT_DIR" "room's tree"; else tree_report_head "$(app_source "$app")" "canonical tree"; fi ;;
+  esac
   timeout "$MAX_SECONDS" "$@" 2>&1
   rc=$?
+  tree_report_foot
   echo "---EXIT:$rc---"
   # rig-2026-09-30-test-slots: publish node_modules to the shared cache after a successful install a
   # verb opted into by setting NM_CACHE_PUBLISH_SRC - empty for every other call, so this is a no-op.
