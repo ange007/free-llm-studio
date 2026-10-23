@@ -8,6 +8,7 @@ import os
 import re
 
 from rigcore import outcome as _outcome
+import rigcore.common.codewhere as _codewhere
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.taskfile as _taskfile
@@ -26,7 +27,7 @@ BRIEF_SKILLS_CHARS = 4000
 WORKER_BRIEF = """TASK  %(task)s in %(project)s: %(title)s
 TASK FILE  %(taskfile)s%(boxes)s%(taskfile_note)s
 WORKDIR  %(workdir)s
-FILES you may change: %(files)s. Need another file? Write its path and why under `## Out of scope` in the task file. Leave that file alone.
+FILES you may change: %(files)s. Need another file? Write its path and why under `## Out of scope` in the task file. Leave that file alone.%(where)s
 %(done)s
 STEPS:
 %(steps)s
@@ -156,10 +157,19 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
         done += (_legacy_panel.NEWLINE + "PLAN (written for you by a stronger model before you started; follow it, and where the code shows it wrong, "
                  "say so in the task file and do what the code needs):" + _legacy_panel.NEWLINE + plan)
     steps = [WORKER_STEPS_FIRST] + (_brief_list(meta.get("steps")) or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
+    # WHERE: the lines where the names this brief and its task file talk about are defined in the room's own tree, asked of code-index
+    # once (`rigcore.common.codewhere`): a room searched for a name its brief had named in 1031 of 2113 searches (2026-10-23). The first
+    # message survives every condensation, so the room can go back to a range instead of searching again. "" when the tool is not there.
+    body = _taskfile.parse(_fs.read_text(task_path, 40000, None) or "")[1]
+    located = _codewhere.block(_config.canvas_to_host(here, _legacy_panel.PROJECTS_ROOT), files,
+                               [title, plan] + steps + ["; ".join(assumed), body],
+                               _codewhere.binary_for(_legacy_panel.PROJECTS_ROOT, _config.rig_setting("CODE_INDEX_BIN", "")),
+                               room_binary=_config.canvas_project_path() + "/.tools/code-index")
     brief = WORKER_BRIEF % {
         "task": task, "project": project, "title": title or task, "taskfile": taskfile, "boxes": boxes,
         "taskfile_note": taskfile_note, "workdir": where,
         "files": ", ".join("`%s`" % f for f in files) if files else "only those the task file names",
+        "where": (_legacy_panel.NEWLINE + located) if located else "",
         "done": done, "outcome": outcome,
         "steps": _legacy_panel.NEWLINE.join("  %d. %s" % (n, s) for n, s in enumerate(steps, 1))}
     profile_skills = [s for row in table.values() if row.get("canvas_profile") == profile_name

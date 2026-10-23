@@ -972,6 +972,99 @@ def cmd_like(args, root, index, how):
     return 0
 
 
+MAX_SPAN = 2000     # a definition longer than this is reported with its start line only
+
+
+def def_end(root, rel, line):
+    """The last line of the definition that starts at `line`, or None when it cannot be told.
+
+    Braced languages: the line where the brace depth opened on the definition closes again (a one-line `const X = 1;` or a type
+    alias ends on its own line). Python: the line before the next non-blank line indented no deeper than the `def`. The walk uses
+    the same string/comment cleaning as the extractor, so it is as good as the index and no better - callers say "about".
+    """
+    text = read_text(os.path.join(root, rel))
+    if text is None:
+        return None
+    lines = text.split(NL)
+    start = line - 1
+    if start < 0 or start >= len(lines):
+        return None
+    lang = lang_of(rel)
+    if lang == "py":
+        head = lines[start]
+        indent = len(head) - len(head.lstrip())
+        last = start
+        for j in range(start + 1, min(len(lines), start + MAX_SPAN)):
+            raw = lines[j]
+            if not raw.strip():
+                continue
+            if len(raw) - len(raw.lstrip()) <= indent:
+                return last + 1
+            last = j
+        return last + 1 if start + MAX_SPAN >= len(lines) else None
+    if lang not in ("php", "js", "ts", "vue", "blade"):
+        return None
+    depth, opened = 0, False
+    for j in range(start, min(len(lines), start + MAX_SPAN)):
+        cleaned = clean_for_depth(lines[j])
+        if is_comment(lines[j]) and j > start:
+            continue
+        opens, closes = cleaned.count("{"), cleaned.count("}")
+        depth += opens - closes
+        opened = opened or opens > 0
+        if opened and depth <= 0:
+            return j + 1
+        if not opened and depth == 0 and cleaned.rstrip().endswith(";"):
+            return j + 1
+    return None
+
+
+def cmd_locate(args, root, index, how):
+    """Where each of several names is defined, with the line its definition ends on - one call for a dispatcher that writes a brief.
+
+    `--in` names the files that matter (a task's FILES): a name defined there is answered from there only; a name defined only
+    elsewhere is answered from the whole tree. A name with more definitions than `--max-defs` is reported as `ambiguous` with its
+    count rather than as a list nobody can use. `--json` prints one object: {root, files: {path: lines}, found: [{name, path,
+    line, end, kind, scope}], ambiguous: {name: count}, missing: [name]}."""
+    wanted = []
+    for target in args.within or []:
+        for rel in resolve_file(index, target):
+            if rel not in wanted:
+                wanted.append(rel)
+    found, ambiguous, missing = [], {}, []
+    for name in dict.fromkeys(args.names):
+        defs = [d for d in find_defs(index, name) if d[1][2] not in MEMBER_KINDS or d[0] in wanted]
+        inside = [d for d in defs if d[0] in wanted]
+        pick = sorted(inside or defs, key=lambda d: (d[0], d[1][1]))
+        if not pick:
+            missing.append(name)
+            continue
+        if len(pick) > args.max_defs:
+            ambiguous[name] = len(pick)
+            continue
+        for rel, sym in pick:
+            found.append({"name": name, "path": rel, "line": sym[1], "end": def_end(root, rel, sym[1]),
+                          "kind": sym[2], "scope": sym[3] or ""})
+    files = {}
+    for rel in wanted:
+        text = read_text(os.path.join(root, rel))
+        files[rel] = text.count(NL) + (0 if text.endswith(NL) else 1) if text else 0
+    if args.json:
+        say(json.dumps({"root": root, "files": files, "found": found, "ambiguous": ambiguous, "missing": missing},
+                       sort_keys=True))
+        return 0
+    say(freshness(index, how, root))
+    for item in found:
+        span = "%d-%d" % (item["line"], item["end"]) if item["end"] and item["end"] > item["line"] else str(item["line"])
+        say("%s:%s  [%s] %s%s" % (item["path"], span, item["kind"], item["name"],
+                                  ("  in " + item["scope"]) if item["scope"] else ""))
+    for name, count in sorted(ambiguous.items()):
+        say("%s: %d definitions - `code-index where %s` lists them" % (name, count, name))
+    if missing:
+        say("not in the index: " + ", ".join(missing))
+    return 0
+
+
 def cmd_stat(args, root, index, how):
     say("code-index - what is indexed here")
     say(freshness(index, how, root))
@@ -1047,6 +1140,14 @@ def main(argv=None):
     p.add_argument("--regex", action="store_true")
     p.add_argument("--limit", type=int, default=60)
     p.set_defaults(run=cmd_like)
+
+    p = sub.add_parser("locate", help="where several names are defined, with the line each definition ends on")
+    p.add_argument("names", nargs="+")
+    p.add_argument("--in", dest="within", nargs="+", default=[],
+                   help="the files that matter: a name defined there is answered from there only")
+    p.add_argument("--max-defs", type=int, default=3)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(run=cmd_locate)
 
     p = sub.add_parser("stat", help="what is indexed and how well")
     p.set_defaults(run=cmd_stat)
