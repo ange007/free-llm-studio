@@ -139,8 +139,8 @@ def test_a_green_run_is_green_and_the_call_names_the_specs_the_tree_and_the_cap(
     m = _e2e()
     sk = Sk(run_e2e=E2E_OK)
     monkeypatch.setattr(m._serverkit, "sk_call", sk)
-    ok, line, excerpt, scope = m.run_planned("components/pie-js", "6fa7fc88", _plan(["packages/element/e2e/a.spec.ts", "packages/element/e2e/b.spec.ts"]))
-    assert ok is True and "464 passed" in line and scope == "повний" and excerpt == ""
+    ok, line, excerpt = m.run_planned("components/pie-js", "6fa7fc88", _plan(["packages/element/e2e/a.spec.ts", "packages/element/e2e/b.spec.ts"]))
+    assert ok is True and "464 passed" in line and excerpt == ""
     assert sk.calls == [("run_e2e", {"app": "pie-js", "spec": "packages/element/e2e/a.spec.ts,packages/element/e2e/b.spec.ts",
                                      "worktree": "6fa7fc88", "timeout": m.STEP_TIMEOUT_S})]
     assert m.run_planned("components/pie-js", "", _plan())[0] is None, "no tree of its own: the canonical directory would measure another branch"
@@ -154,15 +154,15 @@ def test_a_red_run_is_red_by_its_new_failures_and_forgiven_only_where_the_projec
     m = _e2e()
     monkeypatch.setattr(m._serverkit, "sk_call", Sk(run_e2e={"exit_code": 1, "output": _failing(BAR, PLUGIN, FRESH)}))
     known = {"packages/element/e2e/bar-budget.spec.ts", "packages/element/e2e/plugin.spec.ts"}
-    ok, line, excerpt, _s = m.run_planned("components/pie-js", "k", _plan(), known)
+    ok, line, excerpt = m.run_planned("components/pie-js", "k", _plan(), known)
     assert ok is False and "crop.spec.ts" in line and "crop.spec.ts" in excerpt and "bar-budget" not in excerpt
     monkeypatch.setattr(m._serverkit, "sk_call", Sk(run_e2e={"exit_code": 1, "output": _failing(BAR, PLUGIN)}))
-    ok, line, _e, _s = m.run_planned("components/pie-js", "k", _plan(), known)
+    ok, line, _e = m.run_planned("components/pie-js", "k", _plan(), known)
     assert ok is True and ".freellm/e2e-known-red" in line and "2" in line
-    ok, _line, _e, _s = m.run_planned("components/pie-js", "k", _plan(), set())
+    ok, _line, _e = m.run_planned("components/pie-js", "k", _plan(), set())
     assert ok is False, "with no known-red list every failure is new"
     monkeypatch.setattr(m._serverkit, "sk_call", Sk(run_e2e={"exit_code": 1, "output": "  4 failed\n  20 passed (1m)\n"}))
-    ok, line, _e, _s = m.run_planned("components/pie-js", "k", _plan(), {"a"})
+    ok, line, _e = m.run_planned("components/pie-js", "k", _plan(), {"a"})
     assert ok is False, "an unreadable report is red, never forgiven"
 
 

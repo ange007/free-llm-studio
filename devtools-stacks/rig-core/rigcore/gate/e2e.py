@@ -37,7 +37,6 @@ SMOKE_FILE = ".freellm/e2e-smoke"
 KNOWN_RED_FILE = ".freellm/e2e-known-red"
 MAX_SPECS = 30                  # what `sk-run-e2e.sh` takes in one call (E2E_MAX_SPECS)
 STEP_TIMEOUT_S = 1700           # serverkit caps a call at 1800 s; a whole desktop suite is ~8 min, a narrow set a few
-SCOPE = "повний"                # an addition to the full unit suite, not a narrowing of it: the run's scope stays full
 
 _SPEC_PATH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@-]*$")
 _IS_SPEC = re.compile(r"(?:^|/)e2e/(?:.+/)?[^/]+\.(?:spec|test)\.[cm]?[jt]sx?$")
@@ -125,39 +124,39 @@ def is_known_red(identity, known):
 
 
 def run_planned(project, key, plan_, known=frozenset()):
-    """(green|None, line, excerpt, scope) of the planned specs run in the room's tree `key`: serverkit `run_e2e`, the desktop projects of the
+    """(green|None, line, excerpt) of the planned specs run in the room's tree `key`: serverkit `run_e2e`, the desktop projects of the
     project's own Playwright config. None is "not measured" (serverkit refused or did not answer, no exit code, or no test reported): never green.
     A red run whose every failing test is in `known` is green and says how many it forgave."""
     if not key:
-        return None, _i18n.t("gate.tests.no_own_tree"), "", SCOPE
+        return None, _i18n.t("gate.tests.no_own_tree"), ""
     specs = plan_["specs"]
     args = {"app": _records.project_leaf(project), "spec": ",".join(specs), "worktree": key, "timeout": STEP_TIMEOUT_S}
     got = _result.interpret(_serverkit.sk_call("run_e2e", args, timeout=STEP_TIMEOUT_S + 100), "e2e", "run_e2e",
                             _i18n.t("gate.tests.serverkit_no_result"))
     if got["state"] in (_result.UNREACHABLE, _result.UNMEASURED):
-        return None, got["line"], "", SCOPE
+        return None, got["line"], ""
     said, code = got["said"], got["exit"]
     shaped = _result.shape(said, code)
     counts = shaped["counts"]
     what = _i18n.t("gate.e2e.set", n=len(specs), touched=plan_["touched"], smoke=plan_["smoke"]) if specs else _i18n.t("gate.e2e.whole")
     if not counts["reported"]:
         tail = [ln.strip() for ln in said.splitlines() if ln.strip()]
-        return None, _i18n.t("gate.e2e.no_report", what=what, code=code, tail=" / ".join(tail[-3:])[:160] or _i18n.t("gate.tests.no_output")), "", SCOPE
+        return None, _i18n.t("gate.e2e.no_report", what=what, code=code, tail=" / ".join(tail[-3:])[:160] or _i18n.t("gate.tests.no_output")), ""
     summary = " ".join(x for x in ("%s passed" % counts["passed"] if "passed" in counts else "",
                                    "%s failed" % counts["failed"] if "failed" in counts else "",
                                    "%s skipped" % counts["skipped"] if "skipped" in counts else "") if x) or shaped["line"]
     if int(code) == 0:
-        return True, _i18n.t("gate.e2e.green", what=what, summary=summary), "", SCOPE
+        return True, _i18n.t("gate.e2e.green", what=what, summary=summary), ""
     ids = playwright_failures(said)
     fresh = sorted(name for name in (ids or {}) if not is_known_red(name, known))
     if ids is not None and not fresh:
-        return True, _i18n.t("gate.e2e.known", what=what, summary=summary, n=len(ids)), "", SCOPE
+        return True, _i18n.t("gate.e2e.known", what=what, summary=summary, n=len(ids)), ""
     shown = "; ".join(fresh[:3]) + (" (+%d)" % (len(fresh) - 3) if len(fresh) > 3 else "") if fresh else _i18n.t("gate.e2e.unreadable")
-    return False, _i18n.t("gate.e2e.red", what=what, summary=summary, shown=shown), "\n".join(fresh[:10]) or shaped["excerpt"], SCOPE
+    return False, _i18n.t("gate.e2e.red", what=what, summary=summary, shown=shown), "\n".join(fresh[:10]) or shaped["excerpt"]
 
 
 def component_e2e_part(project, key, branch, changed, runners, report=None):
-    """The e2e part of a component's gate run - (green|None, line, excerpt, scope), or None when the branch earns none (`earned_specs`). The one entry
+    """The e2e part of a component's gate run - (green|None, line, excerpt), or None when the branch earns none (`earned_specs`). The one entry
     `gate.tests._component_gate_run` calls. A part that is not green takes `report["said"]` away: the unit run's output is what the base comparison
     forgives red by, and it must never forgive a red this part found."""
     wanted = earned_specs(project, branch, changed, runners)
