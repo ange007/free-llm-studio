@@ -388,9 +388,14 @@ def parent_in_done(tasks_dir, fields, task=""):
 
 def _first_commit(tasks_dir, path):
     """The oldest commit that ADDED `path` (relative to `tasks_dir`) in the repository holding it: its hash, "" when none (never
-    committed), None when git cannot say (no repository, git missing)."""
+    committed), None when git cannot say (no repository, git missing, the store the project's history is read from is missing). The history is read
+    at `history_rev` (HEAD until the project's history is read from the store)."""
+    root = os.path.dirname(os.path.dirname(os.path.normpath(str(tasks_dir))))
+    rev = history_rev(root, "HEAD")
+    if uses_store(rev) and not rev_resolves(root, rev):
+        return None
     try:
-        done = subprocess.run(["git", "-C", tasks_dir, "log", "--no-renames", "--diff-filter=A", "--format=%H", "--", path],
+        done = subprocess.run(["git", "-C", tasks_dir, "log", rev, "--no-renames", "--diff-filter=A", "--format=%H", "--", path],
                               capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None

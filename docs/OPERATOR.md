@@ -537,6 +537,13 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   GitHub gets the base branch only: `rig-publish setup` sets `remote.origin.push` to the base on every tree with an origin, `rig-publish <project>`
   prints what it would send and sends nothing without `--yes`, and refuses `--mirror/--all/--tags/--prune/--delete` and a `refs/rig/` ref. No
   client `pre-push` hook (yorkie owns those in kontrl and vicus). Never push a project to GitHub by hand.
+- History and the shadow (step 3): `rig-taskstore replay <project>` builds the store from `git rev-list --first-parent --reverse <base> -- docs/TASKS
+  docs/plans` (`rigcore.common.taskreplay`): one store commit per base commit that changed a store path, the original author, committer, dates and
+  subject plus a `base <sha12>` line, `index.json` left out, a room plan `docs/plans/PLAN-<task>*.md` stored as `docs/TASKS/plans/`. `--incremental`
+  continues after the last `base` line, `--force` replaces. `rig-taskstore shadow <project>` is the dry run: it builds the store in a scratch repository
+  that borrows the project's objects and compares every store commit with the base commit read another way; it writes nothing in the project.
+  Measured 2026-10-23 on a copy of components/vue-edit-form-inputs (main, 110 first-parent commits): 40 store commits, 0 mismatches, and
+  `taskfile.open_at_close` answers the same from the store and from the base for all 320 (done task, task) pairs. Nothing runs `replay` by itself yet.
 
 ### The core/rig split
 - Rule: `free-llm` (this repo) is the private rig; the publishable core (gateway, `providers.yaml`, catalogue,
