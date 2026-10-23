@@ -11,6 +11,7 @@ import plan_gate
 import provider_map
 from gateway_store import chain_row_absent, prune_chain_links
 
+from modelplan import answering as _answering
 from modelplan import eligibility as _eligibility
 from modelplan import lane_rules as _lane_rules
 from modelplan import limits as _limits
@@ -43,23 +44,27 @@ def adapt_main(now=None):
     import time as _time
     import yaml
     now = _time.time() if now is None else now
+    pol = _stores.load_policy()
+    rules = _answering.head_failing_rules(pol)                # what "a head that fails its calls" means: the one definition the demotion of `served` reads too
     try:
-        stats = lp.load_stats(now=now)
+        stats = lp.load_stats(now=now, window=rules["window"])
     except Exception as error:                                # noqa: BLE001 - no evidence, no change
         print("adapt: the spend log could not be read (%s) - the config is left as it is" % str(error)[:100])
         return 0
     cfg = _stores.load_yaml(gateway_store.CONFIG)
     before = copy.deepcopy(cfg)
-    pol = _stores.load_policy()
     tiers = {name: (rule or {}).get("timeout") for name, rule in (pol.get("tiers") or {}).items()
              if isinstance(rule, dict) and (rule or {}).get("timeout")}
     tiers[_settings.LEAD_LANE] = _marked.lead_tier(pol).get("timeout") or tiers.get(_settings.LEAD_LANE)
-    report = lp.adapt_cfg(cfg, stats, now, tier_timeouts=tiers)
+    report = lp.adapt_cfg(cfg, stats, now, tier_timeouts=tiers, fail_rules=rules)
     for group, model, old, new in report["timeouts"]:
         print("   adapt: %s %s timeout %d -> %d s" % (group, model, old, new))
     for model, slow in report["flags"]:
         print("   adapt: %s is %s" % (model, "slow - placed later among equally fit routes" if slow
                                       else "back to normal - returns to its quality position"))
+    for lane, model, failing in report.get("failing", []):
+        print("   adapt: %s is %s" % (model, "failing its recent calls on %s - it steps down from leading it (the lane's last live link excepted)" % lane if failing
+                                      else "answering again on %s - it may lead it" % lane))
     for model in report["held"]:
         print("   adapt: %s would change place but one latency-driven reorder per %d min is the limit"
               % (model, int(lp.REORDER_GAP // 60)))
@@ -71,13 +76,14 @@ def adapt_main(now=None):
     except gateway_store.Refused as refusal:
         print("adapt: refused to write (%s) - the config is left as it is" % "; ".join(refusal.args[0]))
         return 0
-    print("adapt: wrote %s in one step (%d timeout(s), %d flag(s))" % (gateway_store.CONFIG, len(report["timeouts"]),
-                                                                       len(report["flags"])))
-    if not report["flags"]:
+    print("adapt: wrote %s in one step (%d timeout(s), %d flag(s), %d failing mark(s))" % (gateway_store.CONFIG, len(report["timeouts"]),
+                                                                       len(report["flags"]), len(report.get("failing", []))))
+    if not report["flags"] and not report.get("failing"):
         return 0
     # Only the lanes holding a flagged row can change order: quota-replan plans those (`--lanes`), not all of them.
-    # Measured 2026-10-10: 7 whole-planner runs with live probes for one slow mark each.
-    print("%s%s" % (lp.ADAPT_LANES_LINE, ",".join(lanes_holding(cfg, {model for model, _slow in report["flags"]}))))
+    # Measured 2026-10-10: 7 whole-planner runs with live probes for one slow mark each. A failing mark is a lane's own: that lane only.
+    lanes = set(lanes_holding(cfg, {model for model, _slow in report["flags"]})) | {lane for lane, _model, _failing in report.get("failing", [])}
+    print("%s%s" % (lp.ADAPT_LANES_LINE, ",".join(sorted(lanes))))
     return lp.ADAPT_REPLAN
 def lanes_holding(cfg, routes):
     """The lanes (`code` for `code-fb3`, `lead` for a lead link) with a row whose `litellm_params.model` is in `routes`."""

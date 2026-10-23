@@ -27,7 +27,7 @@ nothing.
 | `model-watch.timer` | daily, 09:20 | nothing: it measures and writes a report |
 | `litellm-unpin.timer` | daily, 04:20 | lift a pin whose free window has closed |
 | `quota-watch.timer` | every 5 min | read every provider's allowance into one state; pause a spent free band, switch a paid purse off before it runs out |
-| `quota-replan.timer` | every 5 min | nothing in the policy: when a spent or paused provider is due back it runs `model-plan --apply --write` once; the same tick runs `model-plan --adapt` (each row's timeout and slow mark follow its last 30 minutes in the spend log) |
+| `quota-replan.timer` | every 5 min | nothing in the policy: when a spent or paused provider is due back it runs `model-plan --apply --write` once; the same tick runs `model-plan --adapt` (each row's timeout and slow mark follow its last 30 minutes in the spend log, and a deployment that fails most of its calls on a lane in the last hour is marked failing there and steps down from heading it: `docs/policy.md`) |
 | `last-chance-scrub.timer` | every 10 min | nothing itself: if a last-chance provider stands in another lane it asks the planner to take it out |
 | `litellm-reload-recheck.timer` | every 5 min | nothing while no restart is held; otherwise lets a held, lazy restart go once its limit has passed |
 | `litellm-memory-watch.service` | a loop, every 30 s | reloads the proxy, drained, at 70% of the unit's `MemoryMax`; with no `MemoryMax` it does nothing |

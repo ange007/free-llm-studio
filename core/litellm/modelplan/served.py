@@ -23,11 +23,11 @@ try:
 except ImportError:                    # the planner then plans without served-share evidence, as before, and says so
     lane_served = None
 
+from modelplan import answering as _answering
 from modelplan import eligibility as _eligibility
 from modelplan import lane_rules as _lane_rules
 from modelplan import ordering as _ordering
 from modelplan import scoring as _scoring
-from modelplan import settings as _settings
 from modelplan import state as _state
 
 
@@ -77,8 +77,9 @@ def demote_non_serving_head(name, picked, pol, served=None):
     row = (served or {}).get(name)
     if lane_served is None or not _scoring.is_loop(name, pol) or not picked or not row or int(row.get("ok") or 0) < lane_served.MIN_OK:
         return picked
+    rules = _answering.head_failing_rules(pol)            # the numbers the live failing mark of `--adapt` reads too: one definition of "a head that fails its calls"
     mine = (row.get("models") or {}).get(model_family(picked[0])) or {"ok": 0, "attempts": 0, "share": 0.0}
-    if float(mine.get("share") or 0.0) >= lane_served.MIN_SHARE or int(mine.get("attempts") or 0) < _settings.SERVED_MIN_ATTEMPTS:
+    if float(mine.get("share") or 0.0) >= lane_served.MIN_SHARE or int(mine.get("attempts") or 0) < rules["min_calls"]:
         return picked
     dom = row.get("dominant")
     said = ("head %s served %d%% of %d successful calls in 24 h (%d attempts, %d ok)"
@@ -87,7 +88,7 @@ def demote_non_serving_head(name, picked, pol, served=None):
     # A head that is live now gives way below SERVED_MIN_ANSWERED; one that is not (it was put behind another, or it is a challenger) must clear
     # the margin on top of it, so a ratio near the line does not flip the head from one run to the next.
     live = _ordering.previous_position(name, picked[0]) == 0
-    bar = _settings.SERVED_MIN_ANSWERED + (0.0 if live else _settings.SERVED_RESTORE_MARGIN)
+    bar = rules["answered_min"] + (0.0 if live else rules["restore_margin"])
     if answered >= bar:
         print("   %s: %s - it answers %d%% of its attempts, so its volume is what is limited (an allowance, a pace, a cooldown)%s; left as planned"
               % (name, said, round(100 * answered), "" if live else " (a head that is not live yet needs %d%%)" % round(100 * bar)))

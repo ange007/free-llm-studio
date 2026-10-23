@@ -1,0 +1,287 @@
+# -*- coding: utf-8 -*-
+"""A lane's head that fails its calls does not stay head: it is marked failing on that lane and steps down, and comes back when it answers again.
+
+Measured 2026-10-23 on one gateway: the head of a condensing lane timed out on 36 of its 37 calls (its fallback answered 116 of 116) and another lane's head on 27 of 28, and both stayed
+head all day: the planner's head rules read latency, a day's reliability and a served share of room lanes, and none of them reads "this deployment answered under half of its calls on this
+lane in the last hour". `model-plan --adapt` (`latency_plan`) marks a (lane, deployment) `failing`; the planner (`ordering.head_blocked`, `stability.step_off_failing_head`,
+`stability.head_failed`) reads the mark; the numbers are one reader (`answering.head_failing_rules`), the demotion of `served` reads them too. Plain assertions: `python3 tests/head-failing.py`.
+
+  1. the rules are data: the shipped defaults are the planner's demotion numbers, the policy's `head_failing:` overrides them, a bad value is ignored; `served` reads the same ones
+  2. the mark (`latency_plan`): 36 failures of 37 mark the lane's head, 2 of 37 do not, the failures of another lane do not, too few calls do not; the mark is per (lane, deployment)
+  3. hysteresis: it is not cleared before the dwell, nor between the two shares, is cleared after the dwell on a recovered share, and is let go when nothing can judge it; one reorder gap is shared with the slow flag
+  4. the numbers come from the rules handed in (a stricter policy marks what the default does not)
+  5. the planner: a marked route may not lead and does not head a lane (a room lane's contenders and a lane with none), it goes behind the links that work and stays in the chain, a lane
+     whose every link fails keeps its head (the last live link is never skipped), the mark is the lane's own, and a held head is not kept for it (`head_failed`)
+"""
+import importlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(HERE, "..", "lib"), os.path.join(HERE, "..", "litellm")]
+os.environ.setdefault("PROVIDER_REGISTRY", os.path.join(HERE, "..", "litellm", "providers-registry.json"))
+MODEL_PLAN_PATH = os.path.join(HERE, "..", "litellm", "model-plan")
+
+failed = []
+
+
+def check(claim, ok, detail=""):
+    if ok:
+        print("  ok    %s" % claim)
+    else:
+        failed.append(claim)
+        print("  FAIL  %s%s" % (claim, "  " + detail if detail else ""))
+
+
+def load_model_plan(scratch):
+    """A fresh `model-plan` module with every store path redirected under `scratch` (as tests/lane-needs-by-role.py does)."""
+    for loaded in [n for n in sys.modules if n == "modelplan" or n.startswith("modelplan.")]:
+        del sys.modules[loaded]
+    live = os.path.join(scratch, "not-etc-litellm")
+    shutil.rmtree(live, ignore_errors=True)
+    os.makedirs(live, exist_ok=True)
+    name = "model_plan_head_failing_%d" % id(scratch)
+    loader = importlib.machinery.SourceFileLoader(name, MODEL_PLAN_PATH)
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    with open(os.path.join(HERE, "..", "litellm", "modelplan", "moves.json"), encoding="utf-8") as fh:
+        owners = json.load(fh)
+
+    def put(attr, filename):
+        path = os.path.join(live, filename)
+        setattr(module, attr, path)
+        if attr in owners:
+            setattr(importlib.import_module("modelplan." + owners[attr]), attr, path)
+
+    for attr, filename in (("CATALOG", "model-catalog.json"), ("RELIABILITY", "reliability.json"), ("TOKENS", "tokens.json"),
+                           ("HEALTH_FILE", "health.json"), ("PROVIDER_STATE_FILE", "providers-state.json"), ("USAGE", "usage.json"),
+                           ("BIG_BENCH", "bench-big.json"), ("PROBE_STORE_FILE", "probe.json"), ("ENV_FILE", ".env"),
+                           ("STEPPED_OFF", "stepped-off.json"), ("QUALITY_INDEX", "quality-index.json"),
+                           ("OUTCOMES_FILE", "model-outcomes.json"), ("ROOM_WINDOW_FILE", "room-window.json")):
+        put(attr, filename)
+    module.plan_limits.FILE = os.path.join(live, "model-limits.json")
+    module.gateway_store.CONFIG = os.path.join(live, "config.yaml")
+    module.gateway_store.POLICY = os.path.join(live, "providers.yaml")
+    module.gateway_store.PLAN_LOCK = os.path.join(live, "model-plan.lock")
+    return module
+
+
+def model(provider, id_, overall, **extra):
+    row = {"provider": provider, "id": id_, "quality": overall, "context": 262144, "latency": 1000, "capacity": 1000, "free": True,
+           "tool_call": True, "categories": {"agentic": overall, "coding": overall, "reasoning": overall}, "bench": None, "checked": None,
+           "price_in": 0.0, "price_out": 0.0, "probe_slow": False}
+    row.update(extra)
+    return row
+
+
+def policy(**overrides):
+    pol = {"enabled": ["nim", "mistral", "groq", "openrouter-free", "ollama"], "paid": {}, "paid_tiers": [], "paid_fallback_only": [],
+           "require_tool_calls": [], "midchain_unsafe": [], "capacity": {"nim": 57600, "mistral": 2000, "groq": 1000, "openrouter-free": 1000},
+           "model_capacity": {}, "local_floor": "qwen3:4b", "chain_depth": 6, "deny": {}, "default_lanes": False, "primary_share": 0.6,
+           "tiers": {"code": {"want": "quality", "min_quality": 50}, "condense": {"want": "quality", "min_quality": 50}}}
+    pol.update(overrides)
+    return pol
+
+
+def plan(module, lane, rows, pol, marks=()):
+    """One lane planned the way a run plans it, with the live config's failing marks (`marks`: (lane, route)) set first. Returns the chain."""
+    lane_rules, state = importlib.import_module("modelplan.lane_rules"), importlib.import_module("modelplan.state")
+    state.reset()
+    for mark in marks:
+        state.ADAPT_FAILING[mark] = True
+    tiers = {name: dict(tier) for name, tier in pol["tiers"].items()}
+    lane_rules.resolve_lane_rules(rows, pol, tiers)
+    picked, _full = module.plan_lane(lane, tiers[lane], [dict(m) for m in rows], pol)
+    return picked
+
+
+def ids(chain):
+    return [m["id"] for m in chain]
+
+
+HEAD, FALLBACK, OTHER = "nvidia_nim/vendor/head", "openrouter/vendor/fallback", "mistral/vendor/other"
+NOW = 1_800_000_000.0
+
+
+def config(extra=None):
+    """The rows `adapt_cfg` reads: the head and its fallback on the `condense` lane, the head again on `strong`."""
+    rows = [{"model_name": "condense", "litellm_params": {"model": HEAD, "timeout": 120}, "model_info": {}},
+            {"model_name": "condense-fb1", "litellm_params": {"model": FALLBACK, "timeout": 120}, "model_info": {}},
+            {"model_name": "strong", "litellm_params": {"model": HEAD, "timeout": 120}, "model_info": {}},
+            {"model_name": "strong-fb1", "litellm_params": {"model": OTHER, "timeout": 120}, "model_info": {}}]
+    rows.extend(extra or [])
+    return {"model_list": rows}
+
+
+def spend(head_failed, head_ok, lane="condense", fallback_ok=116, at=NOW - 600, other_lane_ok=0):
+    """The spend log's rows [model, epoch, seconds or None (a timeout), lane] of the evidence: a head that timed out on `head_failed` calls, answered `head_ok`, and its fallback."""
+    rows = [[HEAD, at - i, None, lane] for i in range(head_failed)]
+    rows += [[HEAD, at - 100 - i, 3.0, lane] for i in range(head_ok)]
+    rows += [[FALLBACK, at - i, 3.0, lane] for i in range(fallback_ok)]
+    rows += [[HEAD, at - i, 3.0, "strong"] for i in range(other_lane_ok)]
+    return rows
+
+
+scratch = tempfile.mkdtemp(prefix="head-failing-")
+try:
+    lp = importlib.import_module("latency_plan")
+    module = load_model_plan(scratch)
+    settings = importlib.import_module("modelplan.settings")
+    answering = importlib.import_module("modelplan.answering")
+    served = importlib.import_module("modelplan.served")
+    state = importlib.import_module("modelplan.state")
+    RULES = answering.head_failing_rules(policy())
+
+    # ---- 1. the rules are data ----------------------------------------------------------------------------------------------------------
+    check("the shipped numbers are the planner's own: half of the calls must answer (`SERVED_MIN_ANSWERED`), at least `SERVED_MIN_ATTEMPTS` of them, a restore margin of `SERVED_RESTORE_MARGIN`, in the last hour",
+          (RULES["answered_min"], RULES["min_calls"], RULES["restore_margin"], RULES["window"])
+          == (settings.SERVED_MIN_ANSWERED, settings.SERVED_MIN_ATTEMPTS, settings.SERVED_RESTORE_MARGIN, 3600.0) and RULES["dwell"] == 7200.0 and RULES["max_age"] == 6 * 3600.0, str(RULES))
+    own = answering.head_failing_rules(policy(head_failing={"answered_min": 0.8, "min_calls": 3, "window_minutes": 30, "dwell_minutes": 10, "restore_margin": 0.05, "max_age_hours": 1}))
+    check("the policy's `head_failing:` overrides each of them",
+          (own["answered_min"], own["min_calls"], own["window"], own["dwell"], own["restore_margin"], own["max_age"]) == (0.8, 3, 1800.0, 600.0, 0.05, 3600.0), str(own))
+    bad = answering.head_failing_rules(policy(head_failing={"answered_min": "most", "min_calls": 0, "window_minutes": True, "dwell_minutes": -5, "restore_margin": 7}))
+    check("a value that is not a number in range is ignored, the default stands", bad == RULES, str(bad))
+    check("no policy at all gives the defaults", answering.head_failing_rules(None) == RULES)
+
+    # `served` demotes a live head that answers under the same share: its numbers are the rules' (a head at 60% answered stays under the default, goes under a stricter policy)
+    chain = [model("nim", "head", 80), model("mistral", "next", 78)]
+    ctx = {"code": {"ok": 120, "total": 130, "dominant": "next", "dominant_share": 0.9,
+                    "models": {served.model_family(chain[0]): {"ok": 7, "attempts": 10, "share": 0.05}, "next": {"ok": 100, "attempts": 100, "share": 0.9}}}}
+    state.reset()
+    pol = policy()
+    kept = served.demote_non_serving_head("code", [dict(chain[0]), dict(chain[1])], pol, served=ctx)
+    strict = served.demote_non_serving_head("code", [dict(chain[0]), dict(chain[1])], policy(head_failing={"answered_min": 0.8}), served=ctx)
+    check("the served-head demotion reads the same rules: a head that answered 7 of 10 stays at the default share (0.5 + the restore margin, as it is not live) and gives way at a policy share of 0.8",
+          ids(kept)[0] == "head" and ids(strict)[0] != "head", "%s %s" % (ids(kept), ids(strict)))
+
+    # ---- 2. the mark ----------------------------------------------------------------------------------------------------------------------
+    cfg = config()
+    report = lp.adapt_cfg(cfg, lp.build_stats(spend(36, 1), {}), NOW, fail_rules=RULES)
+    check("36 failures of 37 calls on a lane mark that lane's head failing, and only it", lp.failing(cfg) == {("condense", HEAD): True} and report["failing"] == [("condense", HEAD, True)],
+          "%s %s" % (lp.failing(cfg), report["failing"]))
+    check("the fallback that answered every call is not marked, and the same deployment on another lane (no failures there) is not either",
+          ("condense", FALLBACK) not in lp.failing(cfg) and ("strong", HEAD) not in lp.failing(cfg))
+    check("the mark is on the rows of the lane, with its time: the config row is the state", cfg["model_list"][0]["model_info"]["adapt"].get("failing") is True
+          and cfg["model_list"][0]["model_info"]["adapt"].get("failing_at") == NOW and "failing" not in (cfg["model_list"][2]["model_info"].get("adapt") or {}))
+    check("a run that marks something is a change the caller writes", report["changed"] is True)
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(2, 35), {}), NOW, fail_rules=RULES)
+    check("2 failures of 37 mark nothing", lp.failing(cfg) == {})
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(4, 0), {}), NOW, fail_rules=RULES)
+    check("fewer than `min_calls` calls are no evidence: 4 failures of 4 mark nothing", lp.failing(cfg) == {})
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(5, 0), {}), NOW, fail_rules=RULES)
+    check("5 failures of 5 are", lp.failing(cfg) == {("condense", HEAD): True})
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(3, 4), {}), NOW, fail_rules=RULES)
+    check("3 failures of 7 (under half) mark nothing", lp.failing(cfg) == {})
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(36, 1, at=NOW - 4000), {}), NOW, fail_rules=RULES)
+    check("failures older than the window are not counted: 36 of 37 an hour and six minutes ago mark nothing", lp.failing(cfg) == {})
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(36, 1), {}), NOW)
+    check("with no rules handed in nothing is marked (the caller that does not know them keeps what it did)", lp.failing(cfg) == {})
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(36, 1, lane="strong"), {}), NOW, fail_rules=RULES)
+    check("the failures of the same deployment on another lane mark that lane (`strong`), not `condense`", lp.failing(cfg) == {("strong", HEAD): True}, str(lp.failing(cfg)))
+
+    # ---- 3. hysteresis -------------------------------------------------------------------------------------------------------------------
+    marked = config()
+    lp.adapt_cfg(marked, lp.build_stats(spend(36, 1), {}), NOW, fail_rules=RULES)
+    later = NOW + 600                                                                       # ten minutes on: the head answers 20 of 20, the dwell (2 h) has not passed
+    quick = lp.adapt_cfg(marked, lp.build_stats(spend(0, 20, at=later - 60), {}), later, fail_rules=RULES)
+    check("a head that answers again is not cleared before the dwell", lp.failing(marked) == {("condense", HEAD): True} and quick["failing"] == [], str(quick["failing"]))
+    after = NOW + 3 * 3600
+    cleared = lp.adapt_cfg(marked, lp.build_stats(spend(0, 20, at=after - 60), {}), after, fail_rules=RULES)
+    check("it is cleared after the dwell, on a recovered share, and the planner is told", lp.failing(marked) == {} and cleared["failing"] == [("condense", HEAD, False)], str(cleared["failing"]))
+    marked = config()
+    lp.adapt_cfg(marked, lp.build_stats(spend(36, 1), {}), NOW, fail_rules=RULES)
+    lp.adapt_cfg(marked, lp.build_stats(spend(8, 12, at=after - 60), {}), after, fail_rules=RULES)      # 60% answered: over the entry share, under entry + margin
+    check("between the two shares it stays as it was (a share on the line does not flip a head each run)", lp.failing(marked) == {("condense", HEAD): True})
+    lp.adapt_cfg(marked, lp.build_stats(spend(9, 11, at=after - 60), {}), after, fail_rules=RULES)      # 55%
+    check("...and a share that falls back under half after a clear is marked again at once, with no dwell", lp.failing(marked) == {("condense", HEAD): True})
+    lp.adapt_cfg(marked, lp.build_stats([], {}), NOW + 2 * 3600, fail_rules=RULES)
+    check("with no calls to judge it by (a stepped-off head is asked less) the mark stands", lp.failing(marked) == {("condense", HEAD): True})
+    lp.adapt_cfg(marked, lp.build_stats([], {}), NOW + 7 * 3600, fail_rules=RULES)
+    check("...until it is `max_age` old, then it is let go for a fresh look", lp.failing(marked) == {})
+    # the reorder gap: a flag that changed place 10 minutes ago holds the next one back, and says so
+    held = config()
+    held["model_list"][3]["model_info"] = {"adapt": {"slow": True, "flag_at": NOW - 600, "base": 120, "at": NOW - 600}}
+    report = lp.adapt_cfg(held, lp.build_stats(spend(36, 1), {}), NOW, fail_rules=RULES)
+    check("one latency-driven reorder per gap: a slow flag that flipped 10 minutes ago holds the mark back", lp.failing(held) == {} and HEAD in report["held"], str(report["held"]))
+    check("...and the mark counts in the gap itself (`last_reorder`)", lp.last_reorder(marked) > 0 and lp.last_reorder(config()) == 0)
+
+    # ---- 4. the numbers come from the rules ----------------------------------------------------------------------------------------------
+    stricter = answering.head_failing_rules(policy(head_failing={"answered_min": 0.9}))
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(5, 32), {}), NOW, fail_rules=RULES)
+    check("5 failures of 37 (86% answered) mark nothing at the default share", lp.failing(cfg) == {})
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(5, 32), {}), NOW, fail_rules=stricter)
+    check("...and mark the head under a policy that wants 90% answered: the threshold is the policy's, not a literal", lp.failing(cfg) == {("condense", HEAD): True})
+    short = answering.head_failing_rules(policy(head_failing={"window_minutes": 5}))
+    cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(36, 1, at=NOW - 600), {}), NOW, fail_rules=short)
+    check("a window of 5 minutes does not see failures from ten minutes ago", lp.failing(cfg) == {})
+    check("`load_stats` asks the spend log for a window longer than the slow flag's evidence when the policy makes it so",
+          "%d seconds" % (int(max(lp.QUIET, 10 * 3600)) + 60) in lp.RECENT_SQL % {"seconds": int(max(lp.QUIET, 10 * 3600)) + 60, "classes": "'x'"})
+    seen = []
+    lp.load_stats(url="postgres://x", now=NOW, run=lambda url, sql: seen.append(sql) or [], window=10 * 3600)
+    check("...and it does", any("%d seconds" % (10 * 3600 + 60) in sql for sql in seen), str([s[:40] for s in seen]))
+
+    # ---- 5. the planner --------------------------------------------------------------------------------------------------------------------
+    rows = [model("nim", "alpha", 80), model("mistral", "bravo", 78), model("groq", "charlie", 76)]
+    route = importlib.import_module("provider_map").route_prefix
+    alpha_mark = ("code", route("nim") + "alpha")
+    free = plan(module, "code", rows, policy())
+    check("fixture: without a mark the best rated route leads the room lane", ids(free)[0] == "alpha", str(ids(free)))
+    marked_chain = plan(module, "code", rows, policy(), marks=[alpha_mark])
+    check("a route marked failing on a room lane does not lead it: the next contender does, and the marked one is still in the chain (a fallback, never removed)",
+          ids(marked_chain)[0] != "alpha" and "alpha" in ids(marked_chain), str(ids(marked_chain)))
+    other_lane = plan(module, "code", rows, policy(), marks=[("strong", route("nim") + "alpha")])
+    check("the mark is the lane's own: the same route marked on another lane still leads this one", ids(other_lane)[0] == "alpha", str(ids(other_lane)))
+    state.reset()
+    clean = module.head_blocked(dict(rows[0]), "code", policy())
+    state.ADAPT_FAILING[alpha_mark] = True
+    check("`head_blocked` says it (and `failing=False` reads it as a route that may still lead), and `head_order` leaves it out of the contenders",
+          clean is False and module.head_blocked(dict(rows[0]), "code", policy()) is True and module.head_blocked(dict(rows[0]), "code", policy(), failing=False) is False
+          and "alpha" not in [r["id"] for r in module.head_order("code", [dict(r) for r in rows], policy())])
+    state.reset()
+    state.ADAPT_FAILING.update({("code", route("nim") + "alpha"): True, ("code", route("mistral") + "bravo"): True, ("code", route("groq") + "charlie"): True})
+    check("a lane whose every link is marked still has contenders (`head_order`: the last live link may lead), and its head is not stepped off",
+          [r["id"] for r in module.head_order("code", [dict(r) for r in rows], policy())] != [] and ids(plan(module, "code", rows, policy(), marks=list(state.ADAPT_FAILING)))[0] == "alpha")
+    only = plan(module, "code", rows[:1], policy(), marks=[alpha_mark])
+    check("a lane with ONE link keeps it as head, marked or not (the last live link is never skipped)", ids(only)[:1] == ["alpha"], str(ids(only)))
+    free_c = plan(module, "condense", rows, policy())
+    head0 = ids(free_c)[0]
+    mark_c = ("condense", route(next(m["provider"] for m in rows if m["id"] == head0)) + head0)
+    stepped = plan(module, "condense", rows, policy(), marks=[mark_c])
+    check("a lane with no contenders (a condenser: not a room lane) steps its marked head down too: another link leads, the marked one stays in the chain behind the links that work",
+          ids(stepped)[0] != head0 and head0 in ids(stepped) and all(ids(stepped).index(head0) > ids(stepped).index(other) for other in ids(stepped) if other not in (head0,)), "%s -> %s" % (ids(free_c), ids(stepped)))
+    all_c = plan(module, "condense", rows, policy(), marks=[("condense", route(m["provider"]) + m["id"]) for m in rows])
+    check("...and when every link of it is marked the head stays", ids(all_c)[0] == head0, str(ids(all_c)))
+    state.reset()
+    state.ADAPT_FAILING[alpha_mark] = True
+    check("`head_failed` gives a marked live head up, and a clean one is kept",
+          "failing" in module.head_failed(dict(rows[0]), "code", policy(), 0.4) and module.head_failed(dict(rows[1]), "code", policy(), 0.4) == "")
+    state.reset()
+    state.ADAPT_FAILING[("condense", route("nim") + "alpha")] = True
+    check("...on a lane that is not a room lane as well", "failing" in module.head_failed(dict(rows[0]), "condense", policy(), 0.4))
+    check("the lead reasons name it (the report says why a route does not lead)", any("failing" in why for why in module.lead_reasons(dict(rows[0]), "condense", policy())))
+finally:
+    shutil.rmtree(scratch, ignore_errors=True)
+
+print("")
+if failed:
+    print("%d check(s) failed" % len(failed))
+    sys.exit(1)
+print("all head-failing checks hold")
+sys.exit(0)

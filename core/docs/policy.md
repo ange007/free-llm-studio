@@ -120,6 +120,24 @@ whatever the model's own catalogue entry claims - not on the claimed context alo
 `litellm/modelplan/local.py`; `litellm/local_window.py` makes the router's pre-call check read the same
 number). `local_floor` names the model every lane may fall back to.
 
+## A head that fails its calls steps down
+
+`model-plan --adapt` (every five minutes) marks a deployment **failing on a lane** (`model_info.adapt.failing` on that lane's rows) when it answered under half of at least five calls there in the
+last hour; a failure is a timeout that was not a chain-budget cap (a 429 or a 5xx is `model-health`'s rest). A failing route does not lead that lane (`head_blocked`, `head_failed`), and the head it
+sits on gives way to the first link that may lead and goes behind the links that work - in the chain, never removed. A lane whose every link is marked keeps its head: the last live link is
+never skipped. The mark is set at once, cleared after two hours once the route answers at least 65% of five or more calls, and let go after six hours with no calls to judge it by. The numbers are one
+block, and the planner's demotion of a head that did not serve a lane's calls reads the same ones; every key is optional:
+
+```yaml
+head_failing:
+  answered_min: 0.5      # the share of calls that must answer; a head under it fails
+  restore_margin: 0.15   # a mark is cleared only at answered_min + this
+  min_calls: 5           # calls in the window before the share counts
+  window_minutes: 60
+  dwell_minutes: 120     # a mark stands at least this long
+  max_age_hours: 6       # a mark with no calls to judge it by is let go after this
+```
+
 ## Capacity, and why it is per provider rather than per model
 
 A daily allowance is usually a **provider's**, not a model's: NVIDIA NIM serves most of a large catalogue on

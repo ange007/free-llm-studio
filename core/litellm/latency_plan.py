@@ -33,6 +33,14 @@ fixed timeout is wrong. These are the pure rules; `model-plan` calls them and ow
     then moves it later among equally fit routes. It returns to its quality position when its p90 is back under
     CLEAR_FACTOR x median with no timeout for QUIET. Never a removal: a flag is a tie-break, nothing here
     deletes a row or a link, and a lane's last live link is untouched by construction.
+  * a (lane, deployment) that answered under `answered_min` (half) of at least `min_calls` calls in the last `window` (60 minutes) is flagged `failing` on that lane
+    (`adapt.failing` and `failing_at` on the rows of the lane): the spend log's rows carry the lane of a failure as they do of a success, and what counts as a failure is
+    the same query's: a timeout that was not a chain-budget cap (a 429 or a 5xx is `model-health`'s rest, not this). Measured 2026-10-23: a lane's head timed out on 36 of 37 calls and
+    another's on 27 of 28 and both stayed head all day. The planner's `ordering.head_blocked` then does not let a failing route lead that lane, and `stability.step_off_failing_head` puts it
+    behind the links that work - unless it is the lane's last live link. Hysteresis and dwell like the slow flag, from the same rules the planner's demotion of a head that did not
+    serve reads (`modelplan.answering.head_failing_rules`; policy `head_failing:`; `adapt_cfg` takes them as `fail_rules=`, with none it marks nothing): the mark is set at once, cleared
+    only after `dwell` and at `answered_min + restore_margin` of at least `min_calls` calls, and let go after `max_age` with no calls to judge it by. It shares the 30-minute reorder gap
+    (`failing_at` counts in `last_reorder`) and never touches a timeout. Nothing is removed: a failing link stays in its chain, behind the ones that work.
 
 The config row is the state: `litellm_params.timeout` plus `model_info.adapt` {base, at, p90, slow,
 flag_at}. No state file, no second writer of lane order. A row is rewritten only when it changes MATERIALLY: a
@@ -206,6 +214,24 @@ def slow_verdict(was_slow, p90, samples, median, timeouts_recent, age=0.0, usual
     return not calm
 
 
+def failing_verdict(was_failing, answered, failed, rules, age=0.0):
+    """Failing on a lane or not, with hysteresis and only on evidence. `answered` / `failed`: the deployment's calls on that lane in the window (a failure: a timeout that
+    was not a chain cap); `rules`: `modelplan.answering.head_failing_rules`; `age`: seconds since the mark last flipped.
+
+    In: at least `min_calls` calls and a share that answered under `answered_min` - at once. Out: a mark that has stood `dwell`, with at least `min_calls` calls and
+    `answered_min + restore_margin` of them answered. With too few calls to judge (a stepped-off head is asked less) the mark stays until it is `max_age` old, then it is let
+    go so the deployment gets a fresh look; between the two shares it stays as it was, so a share on the line does not flap."""
+    calls = int(answered) + int(failed)
+    if calls >= rules["min_calls"]:
+        share = answered / float(calls)
+        if share < rules["answered_min"]:
+            return True
+        if not was_failing:
+            return False
+        return not (share >= rules["answered_min"] + rules["restore_margin"] and age >= rules["dwell"])
+    return bool(was_failing) and age < rules["max_age"]
+
+
 def adaptive_rows(cfg):
     """The rows this module may touch: a chain row with a numeric `timeout`, not a local model."""
     for row in (cfg or {}).get("model_list") or []:
@@ -235,9 +261,20 @@ def flags(cfg):
     return out
 
 
+def failing(cfg):
+    """{(lane, litellm model): True} for every deployment the config marks failing on a lane: the planner's input to `head_blocked` (`modelplan.answering.head_failing`)."""
+    return {(lane_of(row.get("model_name")), str(row["litellm_params"].get("model") or "")): True
+            for row in adaptive_rows(cfg) if _adapt(row).get("failing")}
+
+
+def lane_of(group):
+    """`code` for `code` and `code-fb3`."""
+    return LINK.sub("", str(group or ""))
+
+
 def last_reorder(cfg):
-    """Epoch of the last latency-driven flag change anywhere in the config (0 when none)."""
-    return max([float(_adapt(row).get("flag_at") or 0) for row in adaptive_rows(cfg)] or [0.0])
+    """Epoch of the last latency-driven flag change (a slow flag or a failing mark) anywhere in the config (0 when none)."""
+    return max([float(_adapt(row).get(field) or 0) for row in adaptive_rows(cfg) for field in ("flag_at", "failing_at")] or [0.0])
 
 
 def _set_adapt(row, **fields):
@@ -260,14 +297,38 @@ def _note_hang(row, hang):
         _set_adapt(row, hang=int(round(hang)))
 
 
-def adapt_cfg(cfg, stats, now, tier_timeouts=None):
+def failing_marks(rows, found, model, now, rules, gap_open, report):
+    """{lane: failing} for the lanes of one deployment's `rows` whose mark flips in this run (`failing_verdict` over the deployment's calls on that lane in
+    `rules["window"]`). A flip waits for the reorder gap like the slow flag's (`gap_open`; the lane is then listed in `report["held"]`); a flip made is
+    listed in `report["failing"]`."""
+    out = {}
+    for lane in sorted({lane_of(row.get("model_name")) for row in rows}):
+        info = (found.get("lanes") or {}).get(lane) or {}
+        answered = len([1 for t, _d in info.get("ok") or [] if now - rules["window"] <= t <= now])
+        failed = len([1 for t in info.get("fail") or [] if now - rules["window"] <= t <= now])
+        on = [row for row in rows if lane_of(row.get("model_name")) == lane]
+        was = any(_adapt(row).get("failing") for row in on)
+        age = now - max([float(_adapt(row).get("failing_at") or 0) for row in on])
+        verdict = failing_verdict(was, answered, failed, rules, age)
+        if verdict == was:
+            continue
+        if gap_open:
+            out[lane] = verdict
+            report["failing"].append((lane, model, verdict))
+        else:
+            report["held"].append(model)
+    return out
+
+
+def adapt_cfg(cfg, stats, now, tier_timeouts=None, fail_rules=None):
     """Apply one run to `cfg` in place. `stats[litellm model]` = {"ok": [(epoch, seconds)], "timeouts": [epoch],
     "median24": seconds or None, "n24": int, "p90_24": seconds, "lanes": {lane: {"ok": [(epoch, seconds)],
-    "n24": int, "p90_24": seconds}}} (`lanes`: the same deployment's successes per lane, for the hang timeout). Returns {"timeouts": [(group, model, old, new)], "flags":
-    [(model, slow)], "held": [model], "changed": bool}."""
+    "n24": int, "p90_24": seconds, "fail": [epoch]}}} (`lanes`: the same deployment's successes per lane, for the hang timeout, and its timeouts, for the failing mark).
+    `fail_rules`: `modelplan.answering.head_failing_rules` (None: no failing mark is set or cleared). Returns {"timeouts": [(group, model, old, new)], "flags":
+    [(model, slow)], "failing": [(lane, model, failing)], "held": [model], "changed": bool}."""
     tier_timeouts = tier_timeouts or {}
     chained = chained_heads(cfg)
-    report = {"timeouts": [], "flags": [], "held": [], "changed": False}
+    report = {"timeouts": [], "flags": [], "failing": [], "held": [], "changed": False}
     by_model = {}
     for row in adaptive_rows(cfg):
         by_model.setdefault(str(row["litellm_params"].get("model") or ""), []).append(row)
@@ -289,9 +350,13 @@ def adapt_cfg(cfg, stats, now, tier_timeouts=None):
             else:
                 slow = was_slow
                 report["held"].append(model)
+        marks = failing_marks(rows, found, model, now, fail_rules, gap_open, report) if fail_rules else {}
         for row in rows:
             params, state = row["litellm_params"], _adapt(row)
             group = str(row.get("model_name") or "")
+            if lane_of(group) in marks:
+                _set_adapt(row, failing=marks[lane_of(group)], failing_at=now)
+                report["changed"] = True
             prev = float(params["timeout"])
             base = float(state.get("base") or prev)
             since = max(float(state.get("at") or 0), now - WINDOW)
@@ -447,12 +512,15 @@ def build_stats(recent_rows, medians, lanes=None):
     for entry in recent_rows or []:
         model, epoch, seconds = entry[0], entry[1], entry[2]
         row = stats.setdefault(str(model), {"ok": [], "timeouts": [], "median24": None, "n24": 0})
+        info = row.setdefault("lanes", {}).setdefault(str(entry[3]), {"ok": [], "fail": []}) if len(entry) > 3 and entry[3] else None
         if seconds is None:
             row["timeouts"].append(float(epoch))
+            if info is not None:                     # the lane of a failure is kept too: the failing mark is per (lane, deployment)
+                info.setdefault("fail", []).append(float(epoch))
         else:
             row["ok"].append((float(epoch), float(seconds)))
-            if len(entry) > 3 and entry[3]:
-                row.setdefault("lanes", {}).setdefault(str(entry[3]), {"ok": []})["ok"].append((float(epoch), float(seconds)))
+            if info is not None:
+                info["ok"].append((float(epoch), float(seconds)))
     for model, by_lane in (lanes or {}).items():
         row = stats.setdefault(str(model), {"ok": [], "timeouts": [], "median24": None, "n24": 0})
         for lane, pair in (by_lane or {}).items():
@@ -466,12 +534,12 @@ def build_stats(recent_rows, medians, lanes=None):
     return stats
 
 
-def load_stats(url=None, now=None, run=_psql):
-    """The last WINDOW seconds and the 24 h medians from the spend log. Read-only; raises on any failure so the
+def load_stats(url=None, now=None, run=_psql, window=0):
+    """The last QUIET seconds (or `window`, when longer) and the 24 h medians from the spend log. Read-only; raises on any failure so the
     caller leaves the config exactly as it was."""
     url = url or database_url()
     if not url:
         raise RuntimeError("no DATABASE_URL in %s" % ENV_FILE)
     classes = ", ".join("'%s'" % name for name in TIMEOUT_CLASSES)
-    recent = run(url, RECENT_SQL % {"seconds": int(QUIET) + 60, "classes": classes})
+    recent = run(url, RECENT_SQL % {"seconds": int(max(QUIET, window)) + 60, "classes": classes})     # `window`: the failing mark's, when a policy makes it longer than the slow flag's evidence
     return build_stats(recent, run(url, MEDIAN_SQL), run(url, LANE_SQL))

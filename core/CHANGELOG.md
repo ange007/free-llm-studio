@@ -3,6 +3,18 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-23 (b) — a lane head that fails nearly every call steps down
+
+* **`latency_plan.failing_verdict`, `failing`, `failing_marks` (`model_info.adapt.failing`, `failing_at`); `modelplan/answering.py` (`head_failing_rules`, `head_failing`); `ordering.head_blocked(failing=)`; `stability.step_off_failing_head`, `head_failed`, `may_lead` (moved from `writer`); the `_step_off` pass of `chain.PASSES`; `served.demote_non_serving_head` and `write.adapt_main` read the rules; policy `head_failing:`.**
+  Measured 2026-10-23: a condensing lane's head timed out on 36 of 37 calls (its fallback answered 116 of 116) and another lane's head on 27 of 28, and both stayed head all day; every condensation waited
+  120 s on the dead head and many ran out of their 240 s chain. Three rules already asked whether a head answers (the demotion of a head that did not serve a room lane over 24 h, the reliability buckets
+  over whole days, the answer evidence of a route that is not leading yet) and none looks at the last hour of one lane. Now `--adapt` marks a (lane, deployment) failing when it answered under half of at
+  least five calls there in the hour (the failed rows keep their lane in `build_stats`); the mark is set at once and cleared after two hours at 65% answered, with the slow flag's reorder gap. A marked
+  route may not lead the lane (`head_blocked`), the head it sits on gives way to the first link that may lead on any lane, not only a room's (`step_off_failing_head`), and it goes behind the links that work,
+  kept in the chain. A lane whose every link is marked keeps its head. The numbers are one block (`head_failing:`; defaults are the planner's demotion numbers, 50%, five calls, margin 0.15), and the demotion
+  of `served` reads them too. What changes in a plan: only a lane that has a marked head; the marks reach the planner through the live config, so a gateway on an older `latency_plan.py` sets none.
+  `tests/head-failing.py` holds it.
+
 ## 2026-10-23 — a provider's day has one owner; an empty setting is an unset one
 
 * **`day_window.py` (`window_in(zone, now, at)`, `day_after`, `starts_at`, `arrived`, `next_reset`, `zone_known`, zone `rolling:<hours>`); readers folded: `model-guard.next_reset`, `model-daily-cap` (`owner_cap_pauses`, `check_pauses`, `day_after`/`tomorrow` deleted), `quota_gate` (`_paused`, `_next_midnight` deleted, `learn_429`), `modelplan.quota` (`paused_now`, `quota_pauses`), `modelplan.writer` (a pin's `until`), `policy-drift` (`still_paused`), `quota-watch` (`{day_start}`, the pace of a window, the money ceiling, a credit day), `quota_state` (`_day_bounds` deleted, `refill_bounds`), `plan_limits` (a provider's probes of the day), `tool_probe` (the probe ledger).**

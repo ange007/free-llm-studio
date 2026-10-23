@@ -21,6 +21,7 @@ from modelplan import quota as _quota
 from modelplan import rows as _rows
 from modelplan import scoring as _scoring
 from modelplan import settings as _settings
+from modelplan import stability as _stability
 from modelplan import state as _state
 from modelplan import stores as _stores
 
@@ -179,24 +180,12 @@ def twin_first(picked, models):
     print("   the same model through another provider is the first fallback: %s (%s)"
           % (str(twin.get("id"))[:44], twin.get("provider")))
     return [head, twin] + rest
-def may_lead(item, lane, pol):
-    """Can this candidate head `lane` at all: the same admission the ranking applies to a head.
-
-    Not blocked (`head_blocked`: fails at our size, spent window, no fresh answer, a day too small to carry a room), and
-    on the lane's floor - a room lane takes only a model rated at or above `min_quality` (`quality_class` 0), any other lane
-    one that clears the floor without the free relief (`clears_strict_floor`). Never decided by what stands behind it."""
-    tier = _lane_rules.lane_tier(lane, pol)
-    if _ordering.head_blocked(item, lane, pol):
-        return False
-    if _scoring.is_loop(lane, pol):
-        return _scoring.quality_class(item, lane, tier) == 0
-    return _lane_rules.clears_strict_floor(item, tier, pol, lane)
 def leading_deployments(picked, lane, pol):
     """The `deployment_key`s of the planned candidates `picked` that `may_lead` `lane` - the only free rows the
     paid-to-the-tail pass may put in front of a paid one. Asked right after the lane is planned: `head_blocked` reads flags
     that `chain_for` sets for one lane at a time."""
     return {(provider_map.route_prefix(m["provider"]) + m["id"], provider_map.base_of(m["provider"]) or "")
-            for m in picked if may_lead(m, lane, pol)}
+            for m in picked if _stability.may_lead(m, lane, pol, failing=False)}
 def lead_rank(entry, pol, paid, leaders):
     """`chain_rank`, except that a free deployment which may not lead (`leaders`, a set of `deployment_key`; None = every
     one may) is 3: it holds no place a paid deployment has to yield to."""
@@ -559,4 +548,4 @@ def alias_stale_links(cfg, plan):
     settings["model_group_alias"] = aliases
     return added, removed
 
-__all__ = ['_payload_of', '_put_payload', '_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'box_head', 'lead_rank', 'leading_deployments', 'load_stepped_off', 'may_lead', 'paid_fallback_violations', 'paid_to_the_tail', 'pin_admitted', 'pinned_head', 'resolve_pinned_candidate', 'route_missing', 'step_off_routes', 'stepped_off', 'twin_first', 'write_stepped_off']
+__all__ = ['_payload_of', '_put_payload', '_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'box_head', 'lead_rank', 'leading_deployments', 'load_stepped_off', 'paid_fallback_violations', 'paid_to_the_tail', 'pin_admitted', 'pinned_head', 'resolve_pinned_candidate', 'route_missing', 'step_off_routes', 'stepped_off', 'twin_first', 'write_stepped_off']

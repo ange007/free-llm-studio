@@ -60,9 +60,12 @@ def gather(run):
     # The slow marks `--adapt` left on the live rows reach `slow_tail`.
     lp = _stores.load_module("latency_plan", _stores.installed("latency_plan.py"))    # the latency rules; None: nothing latency-driven happens
     _state.ADAPT_SLOW.clear()
+    _state.ADAPT_FAILING.clear()
     if lp is not None and os.path.exists(gateway_store.CONFIG):
         try:
-            _state.ADAPT_SLOW.update(lp.flags(_stores.load_yaml(gateway_store.CONFIG)))
+            live = _stores.load_yaml(gateway_store.CONFIG)
+            _state.ADAPT_SLOW.update(lp.flags(live))
+            _state.ADAPT_FAILING.update(lp.failing(live))     # the lanes a deployment fails its recent calls on (`answering.head_failing`)
         except Exception:                                     # noqa: BLE001 - no marks: the p95 reading stands
             pass
     _state.ADAPT_SLOW.update(_evidence.late_routes())

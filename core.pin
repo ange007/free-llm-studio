@@ -1,3 +1,3 @@
-commit 6319a294f7d0557b92863096ecd529cb38bd3774
-tree 3ce6589b4a3ece1346cb450a496cfe4e8ded153c
-subject docs: rule 11 (one owner for a provider's day, one rule for an empty setting), the contract, the changelog
+commit f5c2d304aa2841637c1fa46b3aa38665fce3ec83
+tree 0c49e7dc941c21128f7a428a19ea57ac2311c8b9
+subject modelplan: FLOWS names step_off_failing_head; ordering is back to 800 lines

@@ -86,6 +86,7 @@ from modelplan.local import *  # noqa: F401,F403
 from modelplan.scoring import *  # noqa: F401,F403
 from modelplan.limits import *  # noqa: F401,F403
 from modelplan.rows import *  # noqa: F401,F403
+from modelplan.answering import *  # noqa: F401,F403
 from modelplan.evidence import *  # noqa: F401,F403
 from modelplan.quota import *  # noqa: F401,F403
 from modelplan.stores import *  # noqa: F401,F403

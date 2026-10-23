@@ -712,6 +712,12 @@ def _hold(lane, picked):
     return picked
 
 
+def _step_off(lane, picked):
+    """After the hold, so a held head cannot undo it, on every lane: a head marked failing on this lane (it answered under half of its recent calls here,
+    `model-plan --adapt`) gives way to the first link that may lead, unless it is the lane's last live link (`stability.step_off_failing_head`)."""
+    return _stability.step_off_failing_head(lane.name, lane.tier, picked, lane.pol, lane.heads_taken)
+
+
 def _serve(lane, picked):
     """After the hold, so a held head cannot undo it: a head that did not serve (under half of the lane's successful calls in 24 h) gives way to the
     model that did. A caller that measured the lane dead (`--urgent`) has already replaced its head: nothing is judged by a log of the dead one."""
@@ -733,7 +739,7 @@ def _audition(lane, picked):
     return picked
 
 
-PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _serve, _apart, _audition)
+PASSES = (_score_the_top, _cut_midchain, _reorder, _widen, _settle, _hold, _step_off, _serve, _apart, _audition)
 
 
 def _book(lane, picked, usage_now):

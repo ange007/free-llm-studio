@@ -1,5 +1,5 @@
 """`modelplan.stability` - what keeps a lane steady from one plan to the next: widening a lane that came out too short (`widen_lane`, `widen_blocker`,
-`widen_report`), settling ties, holding the live head and the live members until `plan_gate` says they may go (`hold_head`, `hold_members`), the urgent order of a caller that
+`widen_report`), settling ties, holding the live head and the live members until `plan_gate` says they may go (`hold_head`, `hold_members`), who may lead and the head that fails its calls giving way (`may_lead`, `step_off_failing_head`), the urgent order of a caller that
 measured a lane dead (`parse_urgent`, `urgent_order`). Level 7: it may import levels 0-6 and no module of its own level.
 """
 
@@ -8,8 +8,10 @@ import lane_policy
 import plan_gate
 import provider_map
 
+from modelplan import answering as _answering
 from modelplan import eligibility as _eligibility
 from modelplan import evidence as _evidence
+from modelplan import lane_rules as _lane_rules
 from modelplan import limits as _limits
 from modelplan import ordering as _ordering
 from modelplan import outcome_rank as _outcome_rank
@@ -211,8 +213,10 @@ def settle_ties(name, tier, picked, pol):
 
 
 def head_failed(item, name, pol, limit):
-    """Why this current head may no longer be kept, or "": unusable (`head_blocked`), resting under `model-health`,
-    or a recent failure share over `limit` backed by enough evidence to be believed."""
+    """Why this current head may no longer be kept, or "": marked failing on this lane (`answering.head_failing`, any lane), unusable
+    (`head_blocked`), resting under `model-health`, or a recent failure share over `limit` backed by enough evidence to be believed."""
+    if _answering.head_failing(item, name):
+        return "it is failing its recent calls on this lane"
     # the unfit / big-size rules are room-lane rules
     if _scoring.is_loop(name, pol) and _ordering.head_blocked(item, name, pol, evidence=False):
         return "it can no longer lead (spent, unusable or unfit)"
@@ -224,6 +228,52 @@ def head_failed(item, name, pol, limit):
     if value is not None and record.get("evidence", 0) >= _settings.RELIABILITY_MIN_EVIDENCE and (1.0 - value) > limit:
         return "its failure share is %.0f%% (limit %.0f%%)" % ((1.0 - value) * 100, limit * 100)
     return ""
+
+
+def may_lead(item, lane, pol, failing=True):
+    """Can this candidate head `lane` at all: the same admission the ranking applies to a head.
+
+    Not blocked (`head_blocked`: fails at our size, spent window, no fresh answer, a day too small to carry a room, failing its recent calls here -
+    `failing=False` leaves that one out), and on the lane's floor - a room lane takes only a model rated at or above `min_quality`
+    (`quality_class` 0), any other lane one that clears the floor without the free relief (`clears_strict_floor`). Never decided by what stands behind it."""
+    tier = _lane_rules.lane_tier(lane, pol)
+    if _ordering.head_blocked(item, lane, pol, failing=failing):
+        return False
+    if _scoring.is_loop(lane, pol):
+        return _scoring.quality_class(item, lane, tier) == 0
+    return _lane_rules.clears_strict_floor(item, tier, pol, lane)
+
+
+def step_off_failing_head(name, tier, picked, pol, heads_taken=None):
+    """The chain with a head that is marked failing on this lane (`answering.head_failing`: it answered under half of its recent calls here) behind it:
+    the first link that `may_lead` takes the head, and the failing one goes to the tail of the working links, ahead of the local floor - kept, never removed
+    (a provider that is `midchain_unsafe` may not sit behind a link, so there it leaves the chain, as `_cut_midchain` would have it). When no link may lead,
+    the failing head stays: the lane's last live link is never skipped. A room lane's contenders (`head_order`) already leave such a head out; this is the
+    same decision for a lane that has no contenders (a condenser, a lane of one completion per call) and for a head a hold put back."""
+    if len(picked) < 2 or pol is None or not _answering.head_failing(picked[0], name):
+        return picked
+    ready = next((r for r in picked[1:] if may_lead(r, name, pol)), None)
+    head = picked[0]
+    if ready is None:
+        print("   %s: %s is failing its recent calls, but no link may lead - it stays, the lane's last live link" % (name, str(head.get("id"))[:40]))
+        return picked
+    rest = [r for r in picked[1:] if r is not ready]
+    unsafe = set(pol.get("midchain_unsafe") or ()) if name not in _state.TOOLS_OPTIONAL_TIERS else set()
+    behind = [] if head.get("provider") in unsafe else [head]
+    cut = next((i for i, r in enumerate(rest) if provider_map.is_local(r.get("provider"))), len(rest))
+    out = _ordering.spread_providers(name, [ready] + rest[:cut] + behind + rest[cut:], pol)
+    print("   %s: %s leads - %s is failing its recent calls on this lane (answered under %.0f%% of them)%s"
+          % (name, str(ready.get("id"))[:40], str(head.get("id"))[:40], 100 * _answering.head_failing_rules(pol)["answered_min"],
+             "" if behind else " and may not stand behind a link"))
+    old, new = str(head.get("provider") or ""), str(ready.get("provider") or "")
+    if _scoring.is_loop(name, pol) and old != new:                # the head count the lanes are kept apart by follows the head (as `hold_head` and `keep_apart` do)
+        _state.HEAD_COUNT[old] = max(0, _state.HEAD_COUNT.get(old, 0) - 1)
+        _state.HEAD_COUNT[new] = _state.HEAD_COUNT.get(new, 0) + 1
+        if heads_taken is not None:
+            if not _state.HEAD_COUNT[old]:
+                heads_taken.discard(old)
+            heads_taken.add(new)
+    return out
 
 
 def clearly_better(challenger, head, name, tier, pol, margin):
@@ -380,4 +430,4 @@ def urgent_order(name, picked):
         return picked[1:] + picked[:1]
     return picked
 
-__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'member_dead', 'parse_urgent', 'rest_is_short', 'settle_ties', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report']
+__all__ = ['_widen_ok', 'clearly_better', 'clearly_faster', 'head_failed', 'hold_head', 'hold_members', 'may_lead', 'member_dead', 'parse_urgent', 'rest_is_short', 'settle_ties', 'step_off_failing_head', 'urgent_order', 'widen_blocker', 'widen_lane', 'widen_notice', 'widen_report']
