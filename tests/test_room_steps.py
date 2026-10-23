@@ -50,10 +50,13 @@ def test_re_reads_are_split_by_whether_the_copy_was_still_in_context():
     events += [{"kind": "Condensation", "forgotten_event_ids": ["a1", "oa1", "a2", "oa2"]}]
     events += _view("a3", "src/a.ts", [30, 50])            # covered, but every covering copy was dropped: dropped
     events += [{"kind": "ActionEvent", "id": "s1", "tool_name": "terminal", "action": {"command": "rg -n renderObject src"}}]
+    events += [{"kind": "ActionEvent", "id": "s2", "tool_name": "terminal",
+                "action": {"command": "/workspace/.tools/code-index show renderObject"}}]
     events += [{"kind": "ActionEvent", "id": "e1", "tool_name": "file_editor", "action": {"command": "str_replace", "path": "src/a.ts"}}]
     events += _view("a4", "src/a.ts", [30, 50])            # the file changed since: a fresh read
     got = rs.room_numbers(events)
-    assert got["actions"] == 6 and got["first_edit"] == 5 and got["reads"] == 4
+    assert got["actions"] == 7 and got["first_edit"] == 6 and got["reads"] == 4
     assert (got["reread_live"], got["reread_dropped"]) == (1, 1)
-    assert got["searches_named"] == 1 and got["condensations"] == 1 and got["where"] is True
-    assert got["cats"] == {"read": 4, "search": 1, "edit": 1}
+    assert got["searches_named"] == 2 and got["code_index"] == 1 and got["condensations"] == 1 and got["where"] is True
+    assert got["cats"] == {"read": 4, "search": 2, "edit": 1}
+    assert rs.summary([dict(got, merged=True)])["code_index_calls"] == 1

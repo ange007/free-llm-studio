@@ -129,7 +129,7 @@ def room_numbers(events):
     edited = collections.defaultdict(list)
     n = 0
     first_edit = None
-    live = dropped = condensations = searches_named = 0
+    live = dropped = condensations = searches_named = code_index = 0
     for e in events:
         if e.get("kind") == "Condensation":
             condensations += 1
@@ -148,6 +148,8 @@ def room_numbers(events):
                 edited[_norm(action.get("path"))].append(n)
         if kind == "search" and any(name in (action.get("command") or "") for name in names):
             searches_named += 1
+        if tool == "terminal" and "code-index" in (action.get("command") or ""):
+            code_index += 1
         target = read_target(tool, action) if kind == "read" else None
         if not target:
             continue
@@ -163,7 +165,7 @@ def room_numbers(events):
         reads.append((e.get("id"), ob.get("id"), path, lo, hi, n))
     return {"actions": n, "cats": dict(cats), "first_edit": first_edit, "reads": len(reads), "reread_live": live,
             "reread_dropped": dropped, "condensations": condensations, "searches_named": searches_named,
-            "brief_chars": len(brief), "where": "\nWHERE (" in brief}
+            "code_index": code_index, "brief_chars": len(brief), "where": "\nWHERE (" in brief}
 
 
 def load_events(cid):
@@ -191,6 +193,7 @@ def summary(rows):
             "reread_live_pct_of_reads": pct(sum(r["reread_live"] for r in rows), reads),
             "reread_dropped_pct_of_reads": pct(sum(r["reread_dropped"] for r in rows), reads),
             "searches_named_pct_of_searches": pct(sum(r["searches_named"] for r in rows), cats.get("search", 0)),
+            "code_index_calls": sum(r["code_index"] for r in rows),
             "actions_per_condensation": round(acts / max(1, sum(r["condensations"] for r in rows)), 1),
             "merged": sum(1 for r in rows if r.get("merged")), "max_steps": sum(1 for r in rows if r.get("fail") == "MaxIterationsReached"),
             "prompt_tokens_m": round(sum(r.get("prompt_tokens") or 0 for r in rows) / 1e6, 1)}
@@ -227,9 +230,9 @@ def main(argv=None):
             name, s["rooms"], s["actions"], s["mean_actions"], s["merged"], s["max_steps"], s["prompt_tokens_m"]))
         print("   share %%: %s" % ", ".join("%s %s" % kv for kv in s["share"].items()))
         print("   first edit at action %s (no edit: %d); re-reads of a range still in context %s%% of reads, after a condensation "
-              "dropped it %s%%; searches for a name the brief named %s%% of searches; %s actions per condensation" % (
-                  s["first_edit_median"], s["no_edit"], s["reread_live_pct_of_reads"], s["reread_dropped_pct_of_reads"],
-                  s["searches_named_pct_of_searches"], s["actions_per_condensation"]))
+              "dropped it %s%%; searches for a name the brief named %s%% of searches; %d code-index calls; %s actions per "
+              "condensation" % (s["first_edit_median"], s["no_edit"], s["reread_live_pct_of_reads"], s["reread_dropped_pct_of_reads"],
+                                s["searches_named_pct_of_searches"], s["code_index_calls"], s["actions_per_condensation"]))
     return 0
 
 
