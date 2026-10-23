@@ -1110,6 +1110,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`PLAN (written for you...)`, at most 4200 characters). After a failed rung (a rejection, a room out of steps) the next room's plan is made again once, given the findings and
   where the last room stopped (`plan_failed:` counts the rungs: `parked.failed_attempts`); a `## Plan` an author wrote (no `planned:` stamp) is never touched; when no lane
   answers the room starts without a plan and the dispatcher log says so (one model call per tick: a plan that must wait leaves the task for the next tick).
+- One time budget per tick (2026-10-23: 19 ticks in ~15 h were killed by the unit's 420 s mid scout, split or plan): `knobs.TICK_BUDGET_S` is the unit's own `TimeoutStartSec=`
+  (`knobs.unit_timeout_s` reads the installed unit file, then the shipped one; nothing copies the number) less `TICK_MARGIN_S` (20 s), counted from `scouting.begin_tick` in `main()`.
+  A scout, a split or a plan starts only when the budget left holds its own deadline (`SCOUT_DEADLINE_S` 240, `SPLIT_DEADLINE_S` 300, `PLAN_START_S` 300), else the log says
+  `left for the next tick` and nothing is written; a step that starts is given what is left (`gateway_complete(deadline=)`, the plan's `plan_deadline_s` cut to it). A base SUITE run
+  is not under this budget (one a tick, `onbase.SUITE_TIMEOUT_S`).
 - Why: pie-js-30-s3 (2026-10-20/21) had eight rooms, four ended at the 300-step limit, and every later room started on `code` again - only a review rejection moved the
   ladder; its stages 4 and 5 change a 1279-line `tool-panel.ts` and a 2918-line `pie-editor.ts` and add a jsdom test, work the `code` lane does not finish. Replay over 21 days
   of room records on CT 109 (all the file holds): `docs/TASKS/done/rig-dispatch-2026-10-21-the-ladder-climbs-on-out-of-steps-and-starts-by-size.md`.

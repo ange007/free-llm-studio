@@ -882,7 +882,7 @@ def read_key(path, name="LITELLM_KEY"):
 
 
 def gateway_complete(url, key, system, user, task="", lane=LANE, max_tokens=MAX_TOKENS, timeout=600, attempts=3,
-                     caller="rig-autodispatch-split", reasoning_ok=True):
+                     caller="rig-autodispatch-split", reasoning_ok=True, deadline=None):
     """ONE chat completion on `lane` through the gateway. Raises on any failure (the caller decides what that
     means); the key goes only into the Authorization header.
 
@@ -893,19 +893,25 @@ def gateway_complete(url, key, system, user, task="", lane=LANE, max_tokens=MAX_
     `reasoning_ok`: a model that answers with an empty `content` and only `reasoning_content` is taken for the JSON in its reasoning text (the splitter's and the
     scout's answers are JSON, which that text may hold); a caller that wants prose (the plan, `rigcore.roomplan`) passes False and gets an error instead of a
     thought process.
+    `deadline` (a `time.time()` value, or None): the wall time the whole call - every attempt and the fallback lane - must end by. An attempt's `timeout` is
+    cut to what is left, none starts with under `MIN_ATTEMPT_S` left, and `TimeoutError` is raised when the time is spent (the dispatcher's tick has one
+    budget under its unit's timeout: `rigcore.dispatcher.scouting`).
     """
     if not url or not key:
         raise RuntimeError("no gateway url/key configured")
     meta = json.dumps({"caller": caller, "task": task, "via": "header"}, sort_keys=True)
     try:
-        return _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta, reasoning_ok)
+        return _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta, reasoning_ok, deadline)
     except urllib.error.HTTPError as exc:
         if lane == LANE and lane != FALLBACK_LANE and exc.code in (400, 403, 404):
-            return _complete_once(url, key, system, user, FALLBACK_LANE, max_tokens, timeout, attempts, meta, reasoning_ok)
+            return _complete_once(url, key, system, user, FALLBACK_LANE, max_tokens, timeout, attempts, meta, reasoning_ok, deadline)
         raise
 
 
-def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta, reasoning_ok=True):
+MIN_ATTEMPT_S = 20          # under this many seconds left of a `deadline` no attempt starts: a lane cannot answer in less
+
+
+def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, meta, reasoning_ok=True, deadline=None):
     body = json.dumps({"model": lane, "temperature": 0, "max_tokens": max_tokens,
                        "messages": [{"role": "system", "content": system},
                                     {"role": "user", "content": user}]}).encode("utf-8")
@@ -913,12 +919,17 @@ def _complete_once(url, key, system, user, lane, max_tokens, timeout, attempts, 
     # and only `reasoning_content`. One more try, then the reasoning text if it holds the JSON, then a clear error.
     last = ""
     for _attempt in range(attempts):
+        wait = timeout
+        if deadline is not None:
+            wait = min(timeout, int(deadline - time.time()))
+            if wait < MIN_ATTEMPT_S:
+                raise TimeoutError("%s: the call's deadline is spent" % lane)
         request = urllib.request.Request(
             url.rstrip("/") + "/v1/chat/completions", data=body, method="POST",
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + key,
                      "x-litellm-spend-logs-metadata": meta})
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as answer:
+            with urllib.request.urlopen(request, timeout=wait) as answer:
                 data = json.loads(answer.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             # 408/429/5xx from a loaded reasoning lane is "try again", not "the lane is gone" (measured 2026-10-04:

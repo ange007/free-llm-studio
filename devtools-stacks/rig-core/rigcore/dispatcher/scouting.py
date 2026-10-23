@@ -18,20 +18,74 @@ import rigcore.dispatcher.panelio as _panelio
 import rigcore.dispatcher.taskstate as _taskstate
 
 
+# ------------------------------------------------------------------------------------------------ the tick's one time budget
+# A tick is one process under its unit's `TimeoutStartSec` (read from the unit file: `knobs.unit_timeout_s`). Its steps (a scout, a split, a plan) each have a
+# deadline of their own, and a tick can chain several: the sum passed the unit's timeout and systemd killed the tick mid-step 19 times in ~15 h (2026-10-23),
+# the lead's answer lost. So the tick has ONE budget (`knobs.TICK_BUDGET_S`, the timeout less a margin), counted from `begin_tick`: a step starts only when the
+# budget still holds its own deadline (else it is left for the next tick, said in one line), and a step that starts is given what is left, never more.
+
+_TICK = {"start": None}        # when the running tick began; None outside a tick (a dry-run command, a test), where nothing is bounded
+
+
+def begin_tick(now=None):
+    """Start counting the tick's budget (`rig-autodispatch` main, before `run`)."""
+    _TICK["start"] = time.time() if now is None else now
+
+
+def end_tick():
+    """Stop counting: a later call in the same process (a test) is not held to a tick that is over."""
+    _TICK["start"] = None
+
+
+def tick_left():
+    """The seconds of the tick's budget left, or None when no tick is being counted."""
+    if _TICK["start"] is None:
+        return None
+    return _knobs.TICK_BUDGET_S - (time.time() - _TICK["start"])
+
+
+def step_fits(what, own_s):
+    """Whether a step with `own_s` seconds of its own may start now: yes outside a tick, and when the budget left holds `own_s` (or the whole budget, if
+    `own_s` is more than a tick can ever give). Otherwise ONE said line, `left for the next tick`, and False: the caller starts nothing and leaves the step's state
+    as it is."""
+    left = tick_left()
+    need = min(float(own_s), float(_knobs.TICK_BUDGET_S))
+    if left is None or left >= need:
+        return True
+    _explain.say_line("  %s: %d s left of the tick's %d s budget, it needs up to %d s - left for the next tick"
+                      % (what, max(0, left), _knobs.TICK_BUDGET_S, need))
+    return False
+
+
+def step_deadline(own_s):
+    """The `time.time()` value a step starting now must end by: its own `own_s`, cut to what is left of the tick; None outside a tick."""
+    left = tick_left()
+    return None if left is None else time.time() + max(0.0, min(float(own_s), left))
+
+
+def _bounded(deadline):
+    """`gateway_complete`'s `deadline` argument as a dict: absent outside a tick, so a call there is exactly what it was."""
+    return {} if deadline is None else {"deadline": deadline}
+
+
 def split_complete_for(task):
-    """The `complete(system, user)` the splitter is given: one completion on the `strong` lane."""
+    """The `complete(system, user)` the splitter is given: one completion on the `strong` lane, held to the split step's deadline inside a tick."""
+    deadline = step_deadline(_knobs.SPLIT_DEADLINE_S)
+
     def complete(system, user):
         return _optional.rig_split.gateway_complete(_config.rig_setting("LITELLM_URL", ""), _optional.rig_split.read_key(_knobs.SPLIT_KEY_FILE),
-                                          system, user, task=task)
+                                          system, user, task=task, **_bounded(deadline))
     return complete
 
 
 def split_alt_complete_for(task):
     """The same ask on ANOTHER lane (`rigcore.split.FALLBACK_LANE`), for the splitter's last attempt after two unreadable
-    answers from the first lane."""
+    answers from the first lane. It shares the split step's one deadline."""
+    deadline = step_deadline(_knobs.SPLIT_DEADLINE_S)
+
     def complete(system, user):
         return _optional.rig_split.gateway_complete(_config.rig_setting("LITELLM_URL", ""), _optional.rig_split.read_key(_knobs.SPLIT_KEY_FILE),
-                                          system, user, task=task, lane=_optional.rig_split.FALLBACK_LANE)
+                                          system, user, task=task, lane=_optional.rig_split.FALLBACK_LANE, **_bounded(deadline))
     return complete
 
 
@@ -44,6 +98,7 @@ def scout_complete_for(task):
     """The `complete(system, user)` the scout is given: one completion on the `lead` lane, caller `lead-scout`. A lane
     set for the scout (`AUTODISPATCH_SCOUT_LANE`, or `lane` in the scout policy: a short-prompt fast lane once the
     gateway has one) is asked first; a gateway that does not know it (400/403/404) is asked again on the default."""
+    deadline = step_deadline(_knobs.SCOUT_DEADLINE_S)          # held to the scout step's deadline inside a tick
     def complete(system, user):
         url, key = _config.rig_setting("LITELLM_URL", ""), _optional.rig_split.read_key(_knobs.SPLIT_KEY_FILE)
         extra = {}
@@ -52,13 +107,13 @@ def scout_complete_for(task):
             extra["lane"] = lane
         try:
             return _optional.rig_split.gateway_complete(url, key, system, user, task=task, caller=_optional.rig_scout.SCOUT_CALLER,
-                                              max_tokens=4000, **extra)
+                                              max_tokens=4000, **extra, **_bounded(deadline))
         except urllib.error.HTTPError as exc:
             if not extra or exc.code not in (400, 403, 404):
                 raise
             _explain.say_line("  scout lane %s is not available (%s) - asking %s" % (extra["lane"], exc.code, _optional.rig_split.LANE))
             return _optional.rig_split.gateway_complete(url, key, system, user, task=task, caller=_optional.rig_scout.SCOUT_CALLER,
-                                              max_tokens=4000)
+                                              max_tokens=4000, **_bounded(deadline))
     return complete
 
 
@@ -77,7 +132,9 @@ def plan_complete_for(task, policy):
     the time of two lanes times two attempts. The answer must be the model's own text (`reasoning_ok=False`), never its reasoning. `complete.used` names
     the lane that answered."""
     lanes = _optional.rig_plan.plan_lanes_of(policy, lambda lane: _laneread.router_lane_is_free(lane)[0])
-    deadline = time.time() + int(policy["plan_deadline_s"])
+    deadline = step_deadline(int(policy["plan_deadline_s"]))                       # inside a tick: cut to what is left of its budget
+    if deadline is None:
+        deadline = time.time() + int(policy["plan_deadline_s"])
 
     def complete(system, user):
         failure = None
@@ -144,6 +201,8 @@ def before_room(project, task, root, state, live, called):
             elif wanted and called:
                 _explain.say_line("  %s/%s: its plan waits for the next tick (one model call per tick)" % (project, task))
                 return False, False
+            elif wanted and not step_fits("%s/%s: its plan" % (project, task), min(int(policy["plan_deadline_s"]), _knobs.PLAN_START_S)):
+                return False, False                                      # not enough of the tick left: its plan waits for the next one, nothing was changed
             elif wanted:
                 newest = _parked.newest_rejected(rows, project, task) if failed else None
                 findings = _parked.carried_findings(rows, project, task)[0] if failed else []
@@ -257,6 +316,8 @@ def scout_step(project, task, text, root, state, live, called, force_large=""):
     if called:
         _explain.say_line("  %s/%s: unscouted - its scout waits for the next tick (one planning call per tick)" % (project, task))
         return "skip", "", False
+    if not step_fits("%s/%s: its scout" % (project, task), _knobs.SCOUT_DEADLINE_S):
+        return "skip", "", False
     _explain.say_line("scouting %s/%s before dispatch" % (project, task))
     res = _optional.rig_scout.run_scout(root, project, task, scout_complete_for(task), _knobs.PROJECTS_ROOT, write=True, policy=policy,
                               force_large=force_large)
@@ -364,4 +425,4 @@ def triage_order(candidates, state, live):
     return ordered
 
 
-__all__ = ['_KIND', '_PROMOTED', 'before_room', 'kept_scout_why', 'plan_complete_for', 'scout_complete_for', 'scout_on', 'scout_reminders', 'scout_step', 'split_alt_complete_for', 'split_complete_for', 'stage_lane_fn', 'triage_order', 'triage_ready']
+__all__ = ['_KIND', '_PROMOTED', '_TICK', 'begin_tick', 'end_tick', 'step_deadline', 'step_fits', 'tick_left', 'before_room', 'kept_scout_why', 'plan_complete_for', 'scout_complete_for', 'scout_on', 'scout_reminders', 'scout_step', 'split_alt_complete_for', 'split_complete_for', 'stage_lane_fn', 'triage_order', 'triage_ready']

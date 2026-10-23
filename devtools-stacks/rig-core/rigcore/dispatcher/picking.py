@@ -148,6 +148,8 @@ def pick_after_split(candidates, state, live):
             _explain.say_line("  %s/%s: large (%s) - its split waits for the next tick (one model call per tick)"
                 % (project, task, why))
             continue
+        if not _scouting.step_fits("%s/%s: its split" % (project, task), _knobs.SPLIT_DEADLINE_S):
+            continue                                     # the tick's budget cannot hold it: nothing started, nothing written, the next tick splits it
         called = True
         _explain.say_line("splitting %s/%s before dispatch: %s" % (project, task, why))
         mine = (state.get("scout") or {}).get(task) or {} if forced else {}

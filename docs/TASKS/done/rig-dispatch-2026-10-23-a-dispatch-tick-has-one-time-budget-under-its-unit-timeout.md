@@ -3,6 +3,9 @@ id: rig-dispatch-2026-10-23-a-dispatch-tick-has-one-time-budget-under-its-unit-t
 project: free-llm
 source: measurement
 severity: moderate
+status: done
+resolved_on: 2026-10-23
+outcome: "TICK_BUDGET_S = the unit's TimeoutStartSec read from the unit file (knobs.unit_timeout_s) less 20 s, counted from begin_tick in main(); scout, split and plan start only if their deadline fits, else 'left for the next tick'; gateway_complete(deadline=) cuts each call to what is left. 4 tests added; narrow run green. Base suite runs are not under the budget. INSTALL PENDING (rigcore + rig-autodispatch)."
 depends_on: []
 evidence:
   - "devtools-stacks/systemd/rig-autodispatch.service:23 `TimeoutStartSec=420`: systemd kills a tick that runs longer"

@@ -336,3 +336,104 @@ def test_the_pool_is_ranked_by_priority_then_severity_source_and_age(tmp_path, m
             ("lo", {"severity": "major", "source": "measurement", "age": 1}), ("lo", {"severity": "major", "source": "measurement", "age": 7})]
     ranked = sorted(rows, key=lambda r: eligibility.rank(r[0], r[1]))
     assert ranked[0][0] == "hi" and ranked[1][1]["severity"] == "critical" and ranked[2][1]["age"] == 7 and ranked[3][1]["age"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ one time budget for a tick
+
+class _Clock:
+    now = 1000.0
+
+    def time(self):
+        return self.now
+
+
+def _tick_modules(monkeypatch, clock, ad=None, budget=400):
+    """The dispatcher modules a tick budget is read by (the ones the script's own functions hold, when it is given), on a fake clock."""
+    holder = ad.pick_after_split.__globals__ if ad is not None else None
+    scouting = holder["_scouting"] if holder else importlib.import_module("rigcore.dispatcher.scouting")
+    knobs = holder["_knobs"] if holder else importlib.import_module("rigcore.dispatcher.knobs")
+    monkeypatch.setattr(scouting, "time", clock)
+    monkeypatch.setattr(knobs, "TICK_BUDGET_S", budget)
+    monkeypatch.setattr(knobs, "SPLIT_DEADLINE_S", 300.0)
+    return scouting, knobs
+
+
+def test_a_tick_does_not_start_a_step_it_cannot_finish_before_its_budget(tmp_path, monkeypatch, capsys):
+    from test_task_split import BIG, _ad, _candidates, _repo
+    _repo(tmp_path, {"big-1": BIG})
+    ad = _ad(tmp_path)
+    clock = _Clock()
+    scouting, _knobs = _tick_modules(monkeypatch, clock, ad)
+    asked = []
+    ad.split_complete_for = lambda task: asked.append(task) or (lambda system, user: "nonsense")
+    state = {}
+    scouting.begin_tick(clock.now - 250)                      # 150 s of 400 left, a split's deadline is 300
+    try:
+        assert ad.pick_after_split(_candidates("big-1"), state, True) is None
+        assert asked == [] and not state.get("split"), "the split was not started and nothing was recorded"
+        assert "left for the next tick" in capsys.readouterr().out
+        scouting.begin_tick(clock.now - 90)                   # 310 s left: it starts
+        ad.pick_after_split(_candidates("big-1"), state, True)
+        assert asked == ["big-1"]
+    finally:
+        scouting.end_tick()
+
+
+def test_a_step_that_starts_is_given_the_time_left_and_a_call_outside_a_tick_is_unbounded(monkeypatch):
+    clock = _Clock()
+    scouting, _knobs = _tick_modules(monkeypatch, clock)
+    scouting.begin_tick(clock.now - 250)
+    try:
+        assert scouting.tick_left() == 150
+        assert scouting.step_deadline(300) == clock.now + 150 and scouting.step_deadline(100) == clock.now + 100
+        assert scouting.step_fits("x", 100) and not scouting.step_fits("x", 151)
+        assert not scouting.step_fits("x", 5000), "a step longer than the whole budget needs the whole budget, which is not what is left"
+        clock.now += 500
+        assert scouting.tick_left() < 0 and not scouting.step_fits("x", 30)
+    finally:
+        scouting.end_tick()
+    assert scouting.tick_left() is None and scouting.step_deadline(300) is None and scouting.step_fits("x", 5000)
+    assert scouting._bounded(None) == {} and scouting._bounded(5.0) == {"deadline": 5.0}
+
+
+def test_the_gateway_call_ends_by_its_deadline_and_cuts_each_attempt_to_what_is_left(monkeypatch):
+    import urllib.request
+    import pytest
+    split = importlib.import_module("rigcore.split")
+    clock = _Clock()
+    monkeypatch.setattr(split, "time", clock)
+    seen = []
+
+    class _Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}).encode()
+
+    def urlopen(request, timeout=None):
+        seen.append(timeout)
+        return _Reply()
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert split.gateway_complete("http://g", "k", "s", "u", deadline=clock.now + 100) == "{}" and seen == [100]
+    seen.clear()
+    with pytest.raises(TimeoutError):
+        split.gateway_complete("http://g", "k", "s", "u", deadline=clock.now + 10)
+    assert seen == [], "under MIN_ATTEMPT_S left no request is made"
+
+
+def test_the_unit_timeout_is_read_from_the_unit_file_and_the_budget_is_under_it(tmp_path):
+    _ad, mods = _load(tmp_path)
+    knobs = mods["knobs"]
+    unit = tmp_path / "x.service"
+    for text, want in (("[Service]\nTimeoutStartSec=420\n", 420), ("[Service]\n# TimeoutStartSec=1\nTimeoutStartSec=7min\n", 420), ("[Service]\nTimeoutSec=1h 30s\n", 3630),
+                       ("[Service]\nTimeoutStartSec=infinity\n", None), ("[Service]\nExecStart=/x\n", None)):
+        unit.write_text(text, encoding="utf-8")
+        assert knobs.unit_timeout_s([str(unit)]) == want, text
+    assert knobs.unit_timeout_s([str(tmp_path / "missing.service")]) is None
+    shipped = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "devtools-stacks", "systemd", "rig-autodispatch.service")
+    assert knobs.unit_timeout_s([shipped]) == 420, "the number comes out of the unit the rig ships, not out of a copy"
+    assert knobs.TICK_BUDGET_S == max(60.0, knobs.UNIT_TIMEOUT_S - knobs.TICK_MARGIN_S) and knobs.TICK_BUDGET_S < knobs.UNIT_TIMEOUT_S

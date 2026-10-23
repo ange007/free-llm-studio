@@ -9,6 +9,7 @@ bridge's Telegram dispatch and the dashboard obey too. With three or four rooms 
 is why its range stops at 4.
 """
 import os
+import re
 
 import rigcore.common.config as _config
 import rigcore.common.holds as _holds
@@ -206,4 +207,53 @@ GOAL_DIR = _config.goal_dir()                          # RIG_GOAL_DIR (the old A
 
 MEASURE_JOBS = os.environ.get("RIG_MEASURE_JOBS", "/var/lib/rig-autodispatch/measure-jobs")   # long base measurements (`rigcore.common.measurejob`)
 
-__all__ = ['ACTIONS_LOG', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'MIN_GAP_MIN', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_SAME_RUNG_MIN', 'TASK_REVIEW_WAIT_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']
+# One time budget for a tick, under its unit's timeout (2026-10-23: 19 ticks in ~15 h were killed by systemd at 420 s in the middle of a scout, a split or a
+# plan, the lead's answer lost). The number lives in ONE place - the unit's own `TimeoutStartSec=` (devtools-stacks/systemd/rig-autodispatch.service, installed
+# as /etc/systemd/system/rig-autodispatch.service) - and is read from the file, never copied here; a host without the file (a test, a bare checkout) reads the
+# unit next to the code, and with none at all the fallback is SHORTER than the unit's value, so a missing file never lets a tick run past it.
+UNIT_NAME = "rig-autodispatch.service"
+
+UNIT_FILES = tuple(p for p in (os.environ.get("RIG_AUTODISPATCH_UNIT", ""), "/etc/systemd/system/" + UNIT_NAME,
+                               os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "systemd", UNIT_NAME)) if p)
+
+UNIT_TIMEOUT_FALLBACK_S = 300.0
+
+TICK_MARGIN_S = float(os.environ.get("AUTODISPATCH_TICK_MARGIN_S", "20"))        # left for what follows the last step: the dispatch POST, the state write
+
+# What a step may take at most, and what a tick must still have to start it (a tick with less left leaves it for the next one). A scout is one `lead`
+# completion, a split one `strong` completion on two lanes at most; a plan's own `plan_deadline_s` (900 s in the policy) is cut to the tick's budget.
+SCOUT_DEADLINE_S = float(os.environ.get("AUTODISPATCH_SCOUT_DEADLINE_S", "240"))
+
+SPLIT_DEADLINE_S = float(os.environ.get("AUTODISPATCH_SPLIT_DEADLINE_S", "300"))
+
+PLAN_START_S = float(os.environ.get("AUTODISPATCH_PLAN_START_S", "300"))        # the least a tick must have left to start a plan (its own deadline, the policy's `plan_deadline_s`, is cut to what is left)
+
+
+def unit_timeout_s(paths=None):
+    """The seconds of `TimeoutStartSec=` (or `TimeoutSec=`) in the first readable unit file of `paths`, or None: a file that sets none, sets `infinity` or 0, or
+    cannot be read. The last assignment wins, as in systemd; a value is `420`, `7min`, `1h 30s` (the units systemd writes: us, ms, s, min, h, d)."""
+    units = {"us": 1e-6, "ms": 1e-3, "s": 1.0, "sec": 1.0, "m": 60.0, "min": 60.0, "h": 3600.0, "hr": 3600.0, "d": 86400.0}
+    for path in (paths if paths is not None else UNIT_FILES):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            continue
+        value = None
+        for line in lines:
+            key, _eq, rest = line.partition("=")
+            if key.strip() in ("TimeoutStartSec", "TimeoutSec"):
+                value = rest.strip()
+        parts = re.findall(r"(\d+(?:\.\d+)?)\s*([a-z]*)", (value or "").lower())
+        if not parts or any(unit and unit not in units for _n, unit in parts):
+            return None
+        seconds = sum(float(number) * units[unit or "s"] for number, unit in parts)
+        return seconds if seconds > 0 else None
+    return None
+
+
+UNIT_TIMEOUT_S = unit_timeout_s() or UNIT_TIMEOUT_FALLBACK_S
+
+TICK_BUDGET_S = float(os.environ.get("AUTODISPATCH_TICK_BUDGET_S", "0") or 0) or max(60.0, UNIT_TIMEOUT_S - TICK_MARGIN_S)
+
+__all__ = ['PLAN_START_S', 'SCOUT_DEADLINE_S', 'SPLIT_DEADLINE_S', 'TICK_BUDGET_S', 'TICK_MARGIN_S', 'UNIT_FILES', 'UNIT_NAME', 'UNIT_TIMEOUT_FALLBACK_S', 'UNIT_TIMEOUT_S', 'unit_timeout_s', 'ACTIONS_LOG', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'MIN_GAP_MIN', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_SAME_RUNG_MIN', 'TASK_REVIEW_WAIT_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']

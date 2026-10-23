@@ -745,11 +745,14 @@ def main():
             say_line("usage: rig-autodispatch --split-dry <project> <task>")
             return 2
         return split_dry_run(rest[0], rest[1])
+    begin_tick()                                                       # the tick's one time budget under the unit's TimeoutStartSec (rigcore.dispatcher.scouting)
     try:
         rc = run("--dry-run" in sys.argv)
     except Exception as error:                                         # noqa: BLE001 - a surprise here
         say_line("rig-autodispatch fell over: %r" % error)                  # must be loud, and must not
         rc = 1                                                         # leave a half-written state
+    finally:
+        end_tick()
     if "--dry-run" not in sys.argv:
         write_last(rc)
     return rc
