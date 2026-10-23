@@ -27,6 +27,10 @@
 .gauge .hl,.weather .hl{white-space:normal;overflow-wrap:anywhere;min-width:0}
 .rooms+details.fold,.rooms+.sub+details.fold{margin-top:var(--s-3)}
 .weather .whl{display:block}
+.weather .holds{margin-top:var(--s-1);font-size:var(--fs-sm);color:var(--dim);line-height:var(--lh)}   /* paused projects and taken tasks: one quiet line each */
+.weather .holds b{font-weight:600;color:var(--dim);margin-right:var(--s-1)}
+.weather .holds a{color:var(--ink);overflow-wrap:anywhere}
+.weather .holds .who{color:var(--dim)}
 .weather .whl:has(>a.hl){display:grid;grid-template-columns:fit-content(45%) minmax(0,1fr);gap:0 var(--s-2);align-items:baseline}   /* a held task and its sentence line up; a long slug wraps inside 45%, never past the screen */
 /* a link inside the sentence reads as text on a desk (it was a 44px box with 8px of empty padding); a thumb gets its 44px back */
 .weather a.hl{min-height:0;padding:0;font-size:inherit}
@@ -74,6 +78,7 @@ addDict({
     n_service: "службова", n_showAll: "показати всі службові · {n}", n_hideAll: "сховати службові · {n}",
     n_roomNote: "Рев'ю показане на картці своєї задачі (окремою карткою - якщо задачі в списку немає); інші службові кімнати (scout) - лише застряглі або з помилкою. Пороги: «тиша» після {q} хв, «застрягла» після {s} хв{lanes}.",
     n_laneNote: "; для lane {lane}: {q} і {s} хв",
+    n_pausedProjects: "На паузі:", n_takenTasks: "Взято вручну:", n_who_owner: "власник", n_who_operator: "оператор",
     n_weatherUp: "Rig працює.", n_weatherHeld: "Rig працює, але нові кімнати не відкриваються.",
     n_weatherOff: "Автозапуск вимкнено: нові кімнати не відкриваються.",
     n_weatherDown: "Автозапуск не відповідає.", n_weatherWorking: "Працюють: {n}", n_weatherReviews: " (з них рев'ю: {n})", n_weatherReviewWait: "чекають рев'ю: {n}", n_weatherAsks: "{n} чекають на тебе",
@@ -130,6 +135,7 @@ addDict({
     n_service: "rig-owned", n_showAll: "show all rig-owned · {n}", n_hideAll: "hide rig-owned · {n}",
     n_roomNote: "A review is a line on its task's card (a card of its own when the task is not listed); other rig-owned rooms (scouts) are shown only when stuck or errored. Thresholds: \"quiet\" after {q} min, \"stuck\" after {s} min{lanes}.",
     n_laneNote: "; lane {lane}: {q} and {s} min",
+    n_pausedProjects: "Paused:", n_takenTasks: "Taken by hand:", n_who_owner: "owner", n_who_operator: "operator",
     n_weatherUp: "The rig is working.", n_weatherHeld: "The rig is working, but no new rooms are being opened.",
     n_weatherOff: "Autodispatch is switched off: no new rooms are being opened.",
     n_weatherDown: "The dispatcher is not answering.", n_weatherWorking: "Working: {n}", n_weatherReviews: " (of them reviews: {n})", n_weatherReviewWait: "waiting for review: {n}", n_weatherAsks: "{n} wait for you",
@@ -251,9 +257,17 @@ function drawWeather(d){
   const sentence = (head + " " + bits.join(", ") + ".").replace(/: (?=\d)/g, ": ");
   // tasks somebody took by hand (`holds`, with the sentence already worded server-side): the rig opens no room on them until the hold ends
   // a hold on a whole project has the task `*`: its link is the project's row, not a task page
-  const taken = (d.holds || []).map(h => "<span class=whl><a class=hl href='" + (h.task === "*" ? "/projects#" + encodeURIComponent(h.project) :
-    "/task?project=" + encodeURIComponent(h.project) + "&task=" + encodeURIComponent(h.task)) + "'>" +
-    esc(h.task === "*" ? h.project : h.task) + "</a> " + esc(h.text) + "</span>").join("");
+  // Two short lines, not one row per hold: the paused projects, then the tasks taken by hand. Each is a link; the reason and the date are
+  // its tooltip (the owner, 2026-10-23: a row per hold with its whole sentence read as a wall of text).
+  const holds = d.holds || [];
+  const whoWord = who => t("n_who_" + who) !== "n_who_" + who ? t("n_who_" + who) : who;
+  const tip = h => esc([h.why || h.text, h.since ? new Date(h.since * 1000).toLocaleDateString() : ""].filter(Boolean).join(" · "));
+  const paused = holds.filter(h => h.task === "*").map(h => "<a href='/projects#" + encodeURIComponent(h.project) + "' title='" + tip(h) + "'>" +
+    esc(h.project) + "</a>");
+  const took = holds.filter(h => h.task !== "*").map(h => "<a class=tk href='/task?project=" + encodeURIComponent(h.project) + "&task=" +
+    encodeURIComponent(h.task) + "' title='" + tip(h) + "'>" + esc(h.task) + "</a> <span class=who>" + esc(whoWord(h.who || "")) + "</span>");
+  const taken = (paused.length ? "<span class='whl holds'><b>" + esc(t("n_pausedProjects")) + "</b> " + paused.join(" · ") + "</span>" : "") +
+    (took.length ? "<span class='whl holds'><b>" + esc(t("n_takenTasks")) + "</b> " + took.join(" · ") + "</span>" : "");
   $("weather").innerHTML = esc(sentence) + (stuck ? " " + stuck : "") + taken +
     (bad.length ? "<span class=whl>" + bad.map(h => "<span class='hl " + h.level + "'>" + esc(healthWord(h)) + "</span>").join(" ") + "</span>" : "");
 }
