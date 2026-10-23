@@ -41,7 +41,7 @@ def samples(goals, now, days):
     return out
 
 
-def rank(values, percent):
+def nearest_rank(values, percent):
     """The `percent`-th rank of `values` (nearest rank: the smallest value with at least that share of them at or below it), 0 for none."""
     vals = sorted(int(v) for v in values or [])
     if not vals:
@@ -56,7 +56,7 @@ def budget(values, percent, floor, ceiling, minimum, margin=0):
     counts = [v for v in values or [] if int(v) > 0]
     if len(counts) < int(minimum):
         return ceiling
-    with_margin = int(math.ceil(rank(counts, percent) * (100 + int(margin)) / 100.0))
+    with_margin = int(math.ceil(nearest_rank(counts, percent) * (100 + int(margin)) / 100.0))
     return int(min(ceiling, max(int(floor), with_margin)))
 
 

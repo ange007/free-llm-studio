@@ -31,9 +31,9 @@ def merged(actions, days_ago=1, **extra):
 
 # ------------------------------------------------------------------------------------------------------------- pure rules
 def test_the_rank_is_the_nearest_rank_the_owner_named():
-    assert A.rank([23, 35, 38, 40, 78, 82, 84, 101, 135, 159, 495], 90) == 159, "eleven rooms: the tenth is the 90th percentile"
-    assert A.rank(OWNERS_WINDOW, 90) == 341, "thirteen rooms with the heir-assisted ones: about 300, which is why they are left out"
-    assert A.rank([], 90) == 0 and A.rank([7], 90) == 7 and A.rank([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90) == 9
+    assert A.nearest_rank([23, 35, 38, 40, 78, 82, 84, 101, 135, 159, 495], 90) == 159, "eleven rooms: the tenth is the 90th percentile"
+    assert A.nearest_rank(OWNERS_WINDOW, 90) == 341, "thirteen rooms with the heir-assisted ones: about 300, which is why they are left out"
+    assert A.nearest_rank([], 90) == 0 and A.nearest_rank([7], 90) == 7 and A.nearest_rank([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90) == 9
 
 
 def test_the_budget_is_the_rank_within_the_floor_and_the_step_limit_and_the_step_limit_while_the_data_is_thin():
