@@ -754,7 +754,7 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None):
         parts.append(("phpunit", _php_suite(project, key, report)))
     if runners and runners.get("e2e") and not any(got is not None and got[0] is False for _name, got in parts):
         # the browser half (`gate.e2e`): only for a branch whose unit run is not red already - a red head is run again on the next one
-        parts.append(("e2e", _e2e.suite(project, key, branch, changed, runners, report)))
+        parts.append(("e2e", _e2e.component_e2e_part(project, key, branch, changed, runners, report)))
     parts = [(name, got) for name, got in parts if got is not None]
     if not parts:
         return None, _i18n.t("gate.tests.php_no_suite_ran"), "", "повний"

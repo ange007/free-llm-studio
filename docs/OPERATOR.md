@@ -2095,7 +2095,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   specs, is the project's whole desktop suite (slower, never a silent subset); a diff of documentation only earns none. A red unit run is not followed by a
   browser run (the next head is). The mobile project is never run by the gate (`sk-run` refuses it: an 8 MP fixture at 2.625 dpr has killed hosts): the
   operator runs `proj-test <p> e2e-mobile` narrowed, once per batch.
-- Owner: `rigcore.gate.e2e` (`suite` is the entry `gate.tests._component_gate_run` calls; `plan` what is earned, `run` how the answer is read). The decision "is
+- Owner: `rigcore.gate.e2e` (`component_e2e_part` is the entry `gate.tests._component_gate_run` calls; `earned_specs` what is earned, `run_planned` how the answer is read). The decision "is
   this red new" stays `onbase.red_only_where_base_is_red` for suites the base can run; a component's e2e cannot run on the base (sk-run runs it only in a tree:
   it builds into the tree it runs in), so its base failures are the project's `.freellm/e2e-known-red` (`<spec path> > <describe> › <title>` as Playwright prints
   it, without line and column; a bare spec path forgives the file). A report that names fewer failing tests than its own `failed` count is red, never forgiven.

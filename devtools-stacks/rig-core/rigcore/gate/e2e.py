@@ -45,7 +45,7 @@ _IS_SPEC = re.compile(r"(?:^|/)e2e/(?:.+/)?[^/]+\.(?:spec|test)\.[cm]?[jt]sx?$")
 _FAILING = re.compile(r"^(?:\d+\)\s+)?\[[^\]]+\]\s+›\s+(\S+?):\d+:\d+\s+›\s+(.+)$")
 
 
-def spec_paths(names):
+def e2e_spec_paths(names):
     """The e2e spec files among `names` (a diff), in order, once each: under an `e2e/` directory, named `*.spec.*` or `*.test.*`, never in a
     `__tests__` folder (those run under the unit runner) and only a path sk-run's argument check would take."""
     found = []
@@ -56,12 +56,12 @@ def spec_paths(names):
     return found
 
 
-def lines_of(text):
+def list_file_lines(text):
     """The entries of a `.freellm` list file: one a line, blanks and `#` comments dropped, each trimmed."""
     return [ln.strip() for ln in str(text or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
 
 
-def branch_file(project, branch, path):
+def read_branch_file(project, branch, path):
     """The text of `path` on `branch` of `project` (`git show`, read through the canvas's own bash like the manifests), "" when the branch has no
     such file, None when git did not answer at all. The marker keeps "no file" apart from "no answer"."""
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
@@ -79,32 +79,32 @@ def branch_file(project, branch, path):
     return said.split("@@@END", 1)[0]
 
 
-def smoke_specs(project, branch):
+def declared_smoke(project, branch):
     """The project's declared smoke set: the valid spec paths of `.freellm/e2e-smoke` on the branch (an unreadable or missing file is no smoke set)."""
-    return [p for p in lines_of(branch_file(project, branch, SMOKE_FILE)) if _SPEC_PATH.match(p) and ".." not in p][:MAX_SPECS]
+    return [p for p in list_file_lines(read_branch_file(project, branch, SMOKE_FILE)) if _SPEC_PATH.match(p) and ".." not in p][:MAX_SPECS]
 
 
-def known_red(project, branch):
+def declared_known_red(project, branch):
     """The failures the project says its base has: the entries of `.freellm/e2e-known-red`."""
-    return set(lines_of(branch_file(project, branch, KNOWN_RED_FILE)))
+    return set(list_file_lines(read_branch_file(project, branch, KNOWN_RED_FILE)))
 
 
-def plan(project, branch, changed, runners):
+def earned_specs(project, branch, changed, runners):
     """What the branch earns: `{"specs": [paths], "touched": n, "smoke": n}` (`specs` empty = the whole desktop suite), or None when no e2e
     gate applies - the project has no `test:e2e` script (`runners["e2e"]`; unreadable manifests are no suite), or the diff changes no code."""
     if not runners or not runners.get("e2e"):
         return None
     if not changed or not _runverdict.code_files(changed):
         return None
-    touched = spec_paths(changed)
-    smoke = smoke_specs(project, branch)
+    touched = e2e_spec_paths(changed)
+    smoke = declared_smoke(project, branch)
     specs = list(dict.fromkeys(touched + [s for s in smoke if s not in touched]))
     if not specs or len(specs) > MAX_SPECS:
         return {"specs": [], "touched": len(touched), "smoke": len(smoke)}
     return {"specs": specs, "touched": len(touched), "smoke": len(smoke)}
 
 
-def failing_tests(said):
+def playwright_failures(said):
     """`{identity: count}` of the failing tests a Playwright report names, the identity being `file > title` without the line and column (they move
     with every edit), or None when the report cannot account for the run: fewer names than its own `failed` count."""
     text = _result.shape(said)
@@ -119,12 +119,12 @@ def failing_tests(said):
     return ids
 
 
-def is_known(identity, known):
+def is_known_red(identity, known):
     """Whether a failing identity (`file > title`) is one the project declared red on the base: the whole identity or its spec file."""
     return identity in known or identity.split(" > ", 1)[0] in known
 
 
-def run(project, key, plan_, known=frozenset()):
+def run_planned(project, key, plan_, known=frozenset()):
     """(green|None, line, excerpt, scope) of the planned specs run in the room's tree `key`: serverkit `run_e2e`, the desktop projects of the
     project's own Playwright config. None is "not measured" (serverkit refused or did not answer, no exit code, or no test reported): never green.
     A red run whose every failing test is in `known` is green and says how many it forgave."""
@@ -148,26 +148,26 @@ def run(project, key, plan_, known=frozenset()):
                                    "%s skipped" % counts["skipped"] if "skipped" in counts else "") if x) or shaped["line"]
     if int(code) == 0:
         return True, _i18n.t("gate.e2e.green", what=what, summary=summary), "", SCOPE
-    ids = failing_tests(said)
-    fresh = sorted(name for name in (ids or {}) if not is_known(name, known))
+    ids = playwright_failures(said)
+    fresh = sorted(name for name in (ids or {}) if not is_known_red(name, known))
     if ids is not None and not fresh:
         return True, _i18n.t("gate.e2e.known", what=what, summary=summary, n=len(ids)), "", SCOPE
     shown = "; ".join(fresh[:3]) + (" (+%d)" % (len(fresh) - 3) if len(fresh) > 3 else "") if fresh else _i18n.t("gate.e2e.unreadable")
     return False, _i18n.t("gate.e2e.red", what=what, summary=summary, shown=shown), "\n".join(fresh[:10]) or shaped["excerpt"], SCOPE
 
 
-def suite(project, key, branch, changed, runners, report=None):
-    """The e2e part of a component's gate run - (green|None, line, excerpt, scope), or None when the branch earns none (`plan`). The one entry
+def component_e2e_part(project, key, branch, changed, runners, report=None):
+    """The e2e part of a component's gate run - (green|None, line, excerpt, scope), or None when the branch earns none (`earned_specs`). The one entry
     `gate.tests._component_gate_run` calls. A part that is not green takes `report["said"]` away: the unit run's output is what the base comparison
     forgives red by, and it must never forgive a red this part found."""
-    wanted = plan(project, branch, changed, runners)
+    wanted = earned_specs(project, branch, changed, runners)
     if not wanted:
         return None
-    got = run(project, key, wanted, known_red(project, branch))
+    got = run_planned(project, key, wanted, declared_known_red(project, branch))
     if got[0] is not True and report is not None:
         report.pop("said", None)
     return got
 
 
-__all__ = ['KNOWN_RED_FILE', 'MAX_SPECS', 'SMOKE_FILE', 'branch_file', 'failing_tests', 'is_known', 'known_red', 'lines_of', 'plan', 'run', 'smoke_specs',
-           'spec_paths', 'suite']
+__all__ = ['KNOWN_RED_FILE', 'MAX_SPECS', 'SMOKE_FILE', 'component_e2e_part', 'declared_known_red', 'declared_smoke', 'e2e_spec_paths', 'earned_specs',
+           'is_known_red', 'list_file_lines', 'playwright_failures', 'read_branch_file', 'run_planned']

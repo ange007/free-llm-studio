@@ -76,9 +76,9 @@ def test_the_specs_a_diff_touches_are_the_e2e_spec_files_only():
     changed = ["packages/element/e2e/crop.spec.ts", "packages/element/src/pie-editor.ts", "packages/element/e2e/helpers.ts",
                "packages/element/e2e/__tests__/pie-js-29-the-font-choice-test.spec.ts", "docs/TASKS/x.md",
                "packages/element/e2e/crop.spec.ts", "e2e/login.test.js", "packages/element/e2e/sub/deep.spec.ts", "../outside/e2e/x.spec.ts"]
-    assert m.spec_paths(changed) == ["packages/element/e2e/crop.spec.ts", "e2e/login.test.js", "packages/element/e2e/sub/deep.spec.ts"]
-    assert m.spec_paths(["e2e/has space.spec.ts", "-e2e/x.spec.ts"]) == []
-    assert m.lines_of("# the smoke set\n\n packages/element/e2e/a.spec.ts \nb.spec.ts # not a comment mark\n") == [
+    assert m.e2e_spec_paths(changed) == ["packages/element/e2e/crop.spec.ts", "e2e/login.test.js", "packages/element/e2e/sub/deep.spec.ts"]
+    assert m.e2e_spec_paths(["e2e/has space.spec.ts", "-e2e/x.spec.ts"]) == []
+    assert m.list_file_lines("# the smoke set\n\n packages/element/e2e/a.spec.ts \nb.spec.ts # not a comment mark\n") == [
         "packages/element/e2e/a.spec.ts", "b.spec.ts # not a comment mark"]
 
 
@@ -87,48 +87,48 @@ def test_a_branch_earns_its_touched_specs_plus_the_smoke_set_and_nothing_for_doc
     monkeypatch.setattr(m._canvas, "oh_post", Canvas({"e2e-smoke": "# smoke\npackages/element/e2e/a.spec.ts\npackages/element/e2e/b.spec.ts\n../x\n"}))
     runners = {"npm": True, "php": False, "e2e": True}
     code = ["packages/element/src/x.ts", "packages/element/e2e/b.spec.ts", "packages/element/e2e/c.spec.ts"]
-    got = m.plan("components/pie-js", "task/x", code, runners)
+    got = m.earned_specs("components/pie-js", "task/x", code, runners)
     assert got == {"specs": ["packages/element/e2e/b.spec.ts", "packages/element/e2e/c.spec.ts", "packages/element/e2e/a.spec.ts"], "touched": 2, "smoke": 2}
-    assert m.plan("components/pie-js", "task/x", ["docs/a.md", "README.md"], runners) is None, "a diff of documentation earns no run"
-    assert m.plan("components/pie-js", "task/x", [], runners) is None
-    assert m.plan("components/pie-js", "task/x", code, {"npm": True, "php": False, "e2e": False}) is None, "a project with no test:e2e has no browser gate"
-    assert m.plan("components/pie-js", "task/x", code, None) is None, "unreadable manifests are no suite"
+    assert m.earned_specs("components/pie-js", "task/x", ["docs/a.md", "README.md"], runners) is None, "a diff of documentation earns no run"
+    assert m.earned_specs("components/pie-js", "task/x", [], runners) is None
+    assert m.earned_specs("components/pie-js", "task/x", code, {"npm": True, "php": False, "e2e": False}) is None, "a project with no test:e2e has no browser gate"
+    assert m.earned_specs("components/pie-js", "task/x", code, None) is None, "unreadable manifests are no suite"
 
 
 def test_a_project_with_no_smoke_set_or_too_many_specs_runs_its_whole_desktop_suite(monkeypatch):
     m = _e2e()
     monkeypatch.setattr(m._canvas, "oh_post", Canvas())
     runners = {"npm": True, "php": False, "e2e": True}
-    assert m.plan("components/x", "t", ["src/a.ts"], runners) == {"specs": [], "touched": 0, "smoke": 0}
+    assert m.earned_specs("components/x", "t", ["src/a.ts"], runners) == {"specs": [], "touched": 0, "smoke": 0}
     many = ["e2e/s%02d.spec.ts" % i for i in range(m.MAX_SPECS + 1)]
-    assert m.plan("components/x", "t", many, runners)["specs"] == [], "more than one call takes: the whole suite, not a silent subset"
-    assert len(m.plan("components/x", "t", many[:m.MAX_SPECS], runners)["specs"]) == m.MAX_SPECS
+    assert m.earned_specs("components/x", "t", many, runners)["specs"] == [], "more than one call takes: the whole suite, not a silent subset"
+    assert len(m.earned_specs("components/x", "t", many[:m.MAX_SPECS], runners)["specs"]) == m.MAX_SPECS
 
 
 def test_the_branch_files_are_read_with_git_show_on_the_branch(monkeypatch):
     m = _e2e()
     canvas = Canvas({".freellm/e2e-known-red": "a.spec.ts\nb.spec.ts > title\n"})
     monkeypatch.setattr(m._canvas, "oh_post", canvas)
-    assert m.known_red("components/pie-js", "task/x") == {"a.spec.ts", "b.spec.ts > title"}
+    assert m.declared_known_red("components/pie-js", "task/x") == {"a.spec.ts", "b.spec.ts > title"}
     assert "show task/x:.freellm/e2e-known-red" in canvas.commands[0]
     monkeypatch.setattr(m._canvas, "oh_post", lambda path, body: {"stdout": "fatal: not a git repository"})
-    assert m.branch_file("components/pie-js", "task/x", m.SMOKE_FILE) is None, "no answer is not an empty file"
-    assert m.smoke_specs("components/pie-js", "task/x") == []
+    assert m.read_branch_file("components/pie-js", "task/x", m.SMOKE_FILE) is None, "no answer is not an empty file"
+    assert m.declared_smoke("components/pie-js", "task/x") == []
 
 
 # ----------------------------------------------------------------------------------------------------- what a run says
 
 def test_the_failing_tests_of_a_playwright_report_are_read_without_their_line_numbers():
     m = _e2e()
-    ids = m.failing_tests(_failing(BAR, PLUGIN))
+    ids = m.playwright_failures(_failing(BAR, PLUGIN))
     assert sorted(ids) == ["packages/element/e2e/bar-budget.spec.ts > what each button says and shows › the colour popover rings the colour",
                            "packages/element/e2e/plugin.spec.ts > a third-party plugin › the operation can be removed"]
     assert all(count == 2 for count in ids.values()), "the detail block and the summary list print each one"
-    assert m.failing_tests("  3 failed\n  10 passed (1m)\n") is None, "a report that names no test cannot be forgiven"
+    assert m.playwright_failures("  3 failed\n  10 passed (1m)\n") is None, "a report that names no test cannot be forgiven"
     short = "  1) [desktop] › a.spec.ts:1:1 › one\n  2 failed\n  5 passed (1m)\n"
-    assert m.failing_tests(short) is None, "fewer names than the runner's own failed count"
-    assert m.is_known("a.spec.ts > one", {"a.spec.ts"}) and m.is_known("a.spec.ts > one", {"a.spec.ts > one"})
-    assert not m.is_known("b.spec.ts > one", {"a.spec.ts"})
+    assert m.playwright_failures(short) is None, "fewer names than the runner's own failed count"
+    assert m.is_known_red("a.spec.ts > one", {"a.spec.ts"}) and m.is_known_red("a.spec.ts > one", {"a.spec.ts > one"})
+    assert not m.is_known_red("b.spec.ts > one", {"a.spec.ts"})
 
 
 def _plan(specs=("packages/element/e2e/a.spec.ts",)):
@@ -139,14 +139,14 @@ def test_a_green_run_is_green_and_the_call_names_the_specs_the_tree_and_the_cap(
     m = _e2e()
     sk = Sk(run_e2e=E2E_OK)
     monkeypatch.setattr(m._serverkit, "sk_call", sk)
-    ok, line, excerpt, scope = m.run("components/pie-js", "6fa7fc88", _plan(["packages/element/e2e/a.spec.ts", "packages/element/e2e/b.spec.ts"]))
+    ok, line, excerpt, scope = m.run_planned("components/pie-js", "6fa7fc88", _plan(["packages/element/e2e/a.spec.ts", "packages/element/e2e/b.spec.ts"]))
     assert ok is True and "464 passed" in line and scope == "повний" and excerpt == ""
     assert sk.calls == [("run_e2e", {"app": "pie-js", "spec": "packages/element/e2e/a.spec.ts,packages/element/e2e/b.spec.ts",
                                      "worktree": "6fa7fc88", "timeout": m.STEP_TIMEOUT_S})]
-    assert m.run("components/pie-js", "", _plan())[0] is None, "no tree of its own: the canonical directory would measure another branch"
+    assert m.run_planned("components/pie-js", "", _plan())[0] is None, "no tree of its own: the canonical directory would measure another branch"
     sk = Sk(run_e2e=E2E_OK)
     monkeypatch.setattr(m._serverkit, "sk_call", sk)
-    m.run("components/pie-js", "k", {"specs": [], "touched": 0, "smoke": 0})
+    m.run_planned("components/pie-js", "k", {"specs": [], "touched": 0, "smoke": 0})
     assert sk.calls[0][1]["spec"] == "", "the whole suite is no spec argument"
 
 
@@ -154,15 +154,15 @@ def test_a_red_run_is_red_by_its_new_failures_and_forgiven_only_where_the_projec
     m = _e2e()
     monkeypatch.setattr(m._serverkit, "sk_call", Sk(run_e2e={"exit_code": 1, "output": _failing(BAR, PLUGIN, FRESH)}))
     known = {"packages/element/e2e/bar-budget.spec.ts", "packages/element/e2e/plugin.spec.ts"}
-    ok, line, excerpt, _s = m.run("components/pie-js", "k", _plan(), known)
+    ok, line, excerpt, _s = m.run_planned("components/pie-js", "k", _plan(), known)
     assert ok is False and "crop.spec.ts" in line and "crop.spec.ts" in excerpt and "bar-budget" not in excerpt
     monkeypatch.setattr(m._serverkit, "sk_call", Sk(run_e2e={"exit_code": 1, "output": _failing(BAR, PLUGIN)}))
-    ok, line, _e, _s = m.run("components/pie-js", "k", _plan(), known)
+    ok, line, _e, _s = m.run_planned("components/pie-js", "k", _plan(), known)
     assert ok is True and ".freellm/e2e-known-red" in line and "2" in line
-    ok, _line, _e, _s = m.run("components/pie-js", "k", _plan(), set())
+    ok, _line, _e, _s = m.run_planned("components/pie-js", "k", _plan(), set())
     assert ok is False, "with no known-red list every failure is new"
     monkeypatch.setattr(m._serverkit, "sk_call", Sk(run_e2e={"exit_code": 1, "output": "  4 failed\n  20 passed (1m)\n"}))
-    ok, line, _e, _s = m.run("components/pie-js", "k", _plan(), {"a"})
+    ok, line, _e, _s = m.run_planned("components/pie-js", "k", _plan(), {"a"})
     assert ok is False, "an unreadable report is red, never forgiven"
 
 
@@ -174,9 +174,9 @@ def test_a_run_that_reported_no_test_or_never_answered_is_not_measured(monkeypat
                    {"output": "DENIED: bad spec path"},
                    {"error": "timed out after 960s", "output": ""}):
         monkeypatch.setattr(m._serverkit, "sk_call", Sk(run_e2e=answer))
-        assert m.run("components/pie-js", "k", _plan())[0] is None, answer
+        assert m.run_planned("components/pie-js", "k", _plan())[0] is None, answer
     monkeypatch.setattr(m._serverkit, "sk_call", lambda *a, **k: None)
-    assert m.run("components/pie-js", "k", _plan())[0] is None
+    assert m.run_planned("components/pie-js", "k", _plan())[0] is None
 
 
 # ----------------------------------------------------------------------------------------------- in the component's gate run
