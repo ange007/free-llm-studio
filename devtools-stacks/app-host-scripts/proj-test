@@ -56,6 +56,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
 import slotenv  # noqa: E402
+import nodedeps  # noqa: E402 - the volume name rule and the check of a neighbour's volume against its lock (also run by sk-run)
 
 PROJECTS = os.environ.get("PROJECTS_ROOT", "/opt/data/cloud/mega/Domains")
 
@@ -247,11 +248,6 @@ NEIGHBOUR_SKIP = {"work", "bin", "boot", "dev", "etc", "home", "lib", "lib64", "
                   "srv", "sys", "tmp", "usr", "var", "components", "libs"}      # a sibling must not land on one of these at the container's root
 
 
-def dep_volume(pkg):
-    """The docker volume sk-run keeps a component's node_modules in - the one name rule, `dep_volume` of sk-run-tools.sh."""
-    return "nodedeps__at_" + pkg[1:] if pkg.startswith("@") else "nodedeps_" + pkg
-
-
 def _docker_volumes():
     """{volume name: host mountpoint} of the docker volumes, {} when docker cannot say."""
     try:
@@ -270,7 +266,8 @@ def _dep_volume_mounts(own):
     """A component's dependencies are not in its folder: sk-run keeps them in a docker volume per package (`nodedeps_<name>`) and mounts it,
     read-only, over /<group>/<name>/node_modules (sk-run-tools.sh, tool_mounts) - the folder's own node_modules is empty. A neighbour's
     `npm run build:lib` (vue-block-builder's pretest builds ../vue-edit-form-inputs) finds no `vite` without it. The project under test is
-    skipped: the slot's own node_modules is its own. vite writes `.vite` below node_modules at start, so a volume that has one gets a tmpfs there."""
+    skipped: the slot's own node_modules is its own. vite writes `.vite` below node_modules at start, so a volume that has one gets a tmpfs there.
+    A volume that was not installed from its package's current lock is refreshed before it is mounted (`nodedeps.ensure`, the check sk-run makes too)."""
     volumes, args = _docker_volumes(), []
     if not volumes:
         return args
@@ -278,10 +275,13 @@ def _dep_volume_mounts(own):
         base = os.path.join(PROJECTS, group)
         for pkg in (sorted(os.listdir(base)) if os.path.isdir(base) else []):
             path = os.path.join(base, pkg)
-            vol = dep_volume(pkg)
+            vol = nodedeps.volume_name(pkg)
             if path == own or vol not in volumes or not os.path.exists(os.path.join(path, "package.json")) \
                     or not re.fullmatch(r"@?[A-Za-z0-9._-]+", pkg):
                 continue
+            _state, said = nodedeps.ensure(PROJECTS, group, pkg, _node_image, mountpoint=volumes[vol])
+            if said:
+                print(said, file=sys.stderr, flush=True)
             target = "/%s/%s/node_modules" % (group, pkg)
             args += ["-v", "%s:%s:ro" % (vol, target)]
             if os.path.isdir(os.path.join(volumes[vol], ".vite")):

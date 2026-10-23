@@ -361,6 +361,14 @@ nm_fallback_guard() {
   return 0
 }
 
+# $1 group, $2 package: the one check of a neighbour's `nodedeps_<name>` volume against that package's lock, and its refresh by `npm ci --ignore-scripts` in this
+# call's node image ($image, set by tool_mounts) - nodedeps.py, the same file proj-test imports. A hash compare when the volume is fresh; a failed refresh
+# says so in a NOTE and the call goes on with the volume it has. A host without the helper behaves as before.
+neighbour_deps_fresh() {
+  [ -r "$NODEDEPS" ] || return 0
+  python3 "$NODEDEPS" ensure "$1" "$2" --image "$image" --projects "$PROJECTS" || true
+}
+
 # One container for one call. The whole components directory is mounted because a package may depend on its
 # neighbour by path (`file:../<neighbour>`) and then imports the neighbour's source; `node_modules` lives in
 # a named volume per package, never in the source tree, which is synced to MEGA.
@@ -474,6 +482,9 @@ tool_mounts() {
         docker volume create "$vol" >/dev/null 2>&1
         mounts="$mounts -v $vol:/$root/$pkg/node_modules"
       elif docker volume inspect "$vol" >/dev/null 2>&1; then
+        # A neighbour's volume that was not installed from the lock the neighbour has now is rebuilt before it is mounted: this call may build the
+        # neighbour (a `pretest` that runs ../<neighbour>'s build), and a stale volume made vue-block-builder's base "broken" (2026-10-23).
+        neighbour_deps_fresh "$root" "$pkg"
         mounts="$mounts -v $vol:/$root/$pkg/node_modules:ro"
       fi
     done

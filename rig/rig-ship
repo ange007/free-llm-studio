@@ -275,7 +275,7 @@ TARGET_LISTS = {
         "105": """app-vendor-guard app-vendor-guard.service app-vendor-guard.timer
             proj-test project-dir-perms-guard project-dir-perms-guard.service project-dir-perms-guard.timer
             mirror-sync mirror-sync.conf mirror-sync.service mirror-sync.timer
-            projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
+            nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
             sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh

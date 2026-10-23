@@ -142,6 +142,7 @@ HEAVY_LOCK=/var/lock/sk-heavy.lock
 # proj-test/rig-test-env slots on the identical lockfile - docs/research/2026-09-30-test-slots.md. Both
 # are set only around the one branch that uses them; every other verb sees them empty, unchanged.
 SLOTENV=/usr/local/lib/slotenv.py
+NODEDEPS=/usr/local/lib/nodedeps.py     # a neighbour's dependency volume is checked against its lock before it is mounted (tool_mounts); proj-test imports the same file
 NM_CACHE_PUBLISH_SRC=""
 
 heavy_guard() {

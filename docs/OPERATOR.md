@@ -100,8 +100,14 @@ Where things are:
   neighbours, as the live app containers have them: `/components` and `/libs` (read-write, like sk-run's tool containers: a
   package's `pretest` builds its neighbour in place), each component's `nodedeps_<name>` volume read-only over its
   `node_modules`, and for a project inside `components/` or `libs/` its sibling folders at `/<name>` (`neighbour_mounts` in
-  proj-test; the volume name rule is `dep_volume` of `sk-run-tools.sh`). Measured on VM 105 2026-10-23: `proj-test kontrl typecheck`
+  proj-test; the volume name rule is `dep_volume` of `sk-run-tools.sh`, `nodedeps.volume_name` for python). Measured on VM 105 2026-10-23: `proj-test kontrl typecheck`
   PASS (3 false errors before), `proj-test kontrl unit` PASS (608 tests; "no ../components" before).
+- A neighbour's `nodedeps_<name>` volume is checked against that package's `package-lock.json` before either runner mounts it (`nodedeps.py`, installed
+  as `/usr/local/lib/nodedeps.py` on VM 105; sk-run's `tool_mounts` runs it, proj-test imports it): the volume's `.sk-lock-sha` record is the lock's sha256, or the
+  volume is rebuilt by `npm ci --ignore-scripts` in the call's node image (into a scratch volume, then copied over, so a failed install changes nothing), and a
+  `NOTE` says so. A volume with no record is rebuilt once. A failed rebuild is not retried for an hour (marks in `/var/lib/rig-nodedeps`) and never stops the call; retry
+  by hand: `python3 /usr/local/lib/nodedeps.py refresh components <pkg> --image <rig-node22 tag>`. Why: `nodedeps_vue-edit-form-inputs` (2026-09-06) lacked
+  `@vitejs/plugin-vue2`, and vue-block-builder was held as "base broken" for a day.
 - A suite result names what it tested: `sk-run tests|phpunit|unit|e2e` prints the commit and, when the tree has uncommitted paths
   (modified, deleted, new, untracked; ignored files do not count), `NOTE: tested a dirty tree` with the paths up top and again right
   before `---EXIT:`. The canonical tree is run as it stands, another session's edits included: read the note before blaming a commit.
