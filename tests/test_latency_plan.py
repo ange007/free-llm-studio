@@ -356,7 +356,7 @@ def _adapt_env(module, tmp_path, monkeypatch, stats, now=NOW):
     with open(module.gateway_store.POLICY, "w", encoding="utf-8") as handle:
         handle.write("tiers: {}\n")
     lp = module.load_module("latency_plan", module.installed("latency_plan.py"))
-    monkeypatch.setattr(lp, "load_stats", lambda url=None, now=None, run=None: stats)
+    monkeypatch.setattr(lp, "load_stats", lambda url=None, now=None, run=None, window=0: stats)
     conftest.fake_modules(monkeypatch, module, {"latency_plan": lp})
     return lp
 
@@ -387,7 +387,7 @@ def test_adapt_writes_nothing_when_nothing_moved_and_nothing_when_the_log_cannot
     stamp = os.stat(module.gateway_store.CONFIG).st_mtime_ns
     assert module.adapt_main(now=NOW) == 0 and os.stat(module.gateway_store.CONFIG).st_mtime_ns == stamp
 
-    def broken(url=None, now=None, run=None):
+    def broken(url=None, now=None, run=None, window=0):
         raise RuntimeError("psql failed (exit 2)")
 
     monkeypatch.setattr(lp, "load_stats", broken)

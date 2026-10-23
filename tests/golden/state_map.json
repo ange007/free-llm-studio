@@ -1,4 +1,12 @@
 {
+ "ADAPT_FAILING": {
+  "readers": [
+   "head_failing"
+  ],
+  "writers": [
+   "gather"
+  ]
+ },
  "ADAPT_SLOW": {
   "readers": [
    "slow_tail"
@@ -63,7 +71,8 @@
   "writers": [
    "hold_head",
    "keep_apart",
-   "one_head_per_provider"
+   "one_head_per_provider",
+   "step_off_failing_head"
   ]
  },
  "LANE_SUMMARY": {
@@ -214,6 +223,7 @@
    "local_window_fits",
    "member_dead",
    "select",
+   "step_off_failing_head",
    "why_not_in_lane",
    "wrong_modality"
   ],

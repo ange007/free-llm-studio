@@ -96,6 +96,7 @@ core/litellm/model-watch
 core/litellm/model-widen
 core/litellm/modelplan-install
 core/litellm/modelplan/__init__.py
+core/litellm/modelplan/answering.py
 core/litellm/modelplan/candidates.py
 core/litellm/modelplan/chain.py
 core/litellm/modelplan/cli.py
