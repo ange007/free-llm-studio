@@ -790,7 +790,10 @@ def _short(text):
     """`text` cut to SUBJECT_MAX at the last word that fits."""
     if len(text) <= SUBJECT_MAX:
         return text
-    cut = text[:SUBJECT_MAX + 1].rsplit(' ', 1)[0].rstrip(' ,.;:-')
+    head = text[:SUBJECT_MAX + 1]
+    if ' ' not in head:
+        return text[:SUBJECT_MAX]                           # one long word: no word boundary to cut at
+    cut = head.rsplit(' ', 1)[0].rstrip(' ,.;:-')
     return cut or text[:SUBJECT_MAX]
 
 
