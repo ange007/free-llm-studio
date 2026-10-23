@@ -27,10 +27,12 @@
 .gauge .hl,.weather .hl{white-space:normal;overflow-wrap:anywhere;min-width:0}
 .rooms+details.fold,.rooms+.sub+details.fold{margin-top:var(--s-3)}
 .weather .whl{display:block}
-.weather .holds{margin-top:var(--s-1);font-size:var(--fs-sm);color:var(--dim);line-height:var(--lh)}   /* paused projects and taken tasks: one quiet line each */
-.weather .holds b{font-weight:600;color:var(--dim);margin-right:var(--s-1)}
-.weather .holds a{color:var(--ink);overflow-wrap:anywhere}
+.weather .holds{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-1) var(--s-2);margin-top:var(--s-2);font-size:var(--fs-sm);color:var(--dim)}   /* paused projects and taken tasks: one row of pills each */
+.weather .holds b{font-weight:600;color:var(--dim)}
+.weather .holds a.pill.hp{color:var(--ink);text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.weather .holds a.pill.hp:hover{border-color:var(--border-ctl)}
 .weather .holds .who{color:var(--dim)}
+@media (pointer:coarse),(max-width:720px){.weather .holds a.pill.hp{display:inline-flex;align-items:center;min-height:44px}}
 .weather .whl:has(>a.hl){display:grid;grid-template-columns:fit-content(45%) minmax(0,1fr);gap:0 var(--s-2);align-items:baseline}   /* a held task and its sentence line up; a long slug wraps inside 45%, never past the screen */
 /* a link inside the sentence reads as text on a desk (it was a 44px box with 8px of empty padding); a thumb gets its 44px back */
 .weather a.hl{min-height:0;padding:0;font-size:inherit}
@@ -262,12 +264,12 @@ function drawWeather(d){
   const holds = d.holds || [];
   const whoWord = who => t("n_who_" + who) !== "n_who_" + who ? t("n_who_" + who) : who;
   const tip = h => esc([h.why || h.text, h.since ? new Date(h.since * 1000).toLocaleDateString() : ""].filter(Boolean).join(" · "));
-  const paused = holds.filter(h => h.task === "*").map(h => "<a href='/projects#" + encodeURIComponent(h.project) + "' title='" + tip(h) + "'>" +
-    esc(h.project) + "</a>");
-  const took = holds.filter(h => h.task !== "*").map(h => "<a class=tk href='/task?project=" + encodeURIComponent(h.project) + "&task=" +
-    encodeURIComponent(h.task) + "' title='" + tip(h) + "'>" + esc(h.task) + "</a> <span class=who>" + esc(whoWord(h.who || "")) + "</span>");
-  const taken = (paused.length ? "<span class='whl holds'><b>" + esc(t("n_pausedProjects")) + "</b> " + paused.join(" · ") + "</span>" : "") +
-    (took.length ? "<span class='whl holds'><b>" + esc(t("n_takenTasks")) + "</b> " + took.join(" · ") + "</span>" : "");
+  const paused = holds.filter(h => h.task === "*").map(h => "<a class='pill hp' href='/projects#" + encodeURIComponent(h.project) + "' title='" +
+    tip(h) + "'>" + esc(h.project) + "</a>");
+  const took = holds.filter(h => h.task !== "*").map(h => "<a class='pill hp' href='/task?project=" + encodeURIComponent(h.project) + "&task=" +
+    encodeURIComponent(h.task) + "' title='" + tip(h) + "'>" + esc(h.task) + " <span class=who>· " + esc(whoWord(h.who || "")) + "</span></a>");
+  const taken = (paused.length ? "<span class='whl holds'><b>" + esc(t("n_pausedProjects")) + "</b> " + paused.join(" ") + "</span>" : "") +
+    (took.length ? "<span class='whl holds'><b>" + esc(t("n_takenTasks")) + "</b> " + took.join(" ") + "</span>" : "");
   $("weather").innerHTML = esc(sentence) + (stuck ? " " + stuck : "") + taken +
     (bad.length ? "<span class=whl>" + bad.map(h => "<span class='hl " + h.level + "'>" + esc(healthWord(h)) + "</span>").join(" ") + "</span>" : "");
 }

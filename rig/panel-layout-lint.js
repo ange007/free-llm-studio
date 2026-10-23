@@ -147,7 +147,9 @@
       left: r.left - (pr.left + px(ps.borderLeftWidth)), right: (pr.right - px(ps.borderRightWidth)) - r.right,
       top: r.top - (pr.top + px(ps.borderTopWidth)), bottom: (pr.bottom - px(ps.borderBottomWidth)) - r.bottom,
     };
-    const touching = Object.keys(inset).filter(k => inset[k] < 2);
+    // inside a box that scrolls sideways, left/right are where the scroll puts the content, not a missing inset
+    const sideways = /^(auto|scroll)$/.test(ps.overflowX);
+    const touching = Object.keys(inset).filter(k => inset[k] < 2 && !(sideways && (k === "left" || k === "right")));
     if (touching.length) add(3, el, "same surface as " + sel(p) + ", border " + touching.join("/") + " touches its padding edge (inset " +
       touching.map(k => Math.round(inset[k] * 10) / 10).join("/") + "px)", p);
   });
