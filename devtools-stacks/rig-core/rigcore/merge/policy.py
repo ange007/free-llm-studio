@@ -783,6 +783,17 @@ def merge_failure_text(results, branch):
     return "%s\n\n%s" % (said, _i18n.t("merge.missing_note", branch=branch)) if missing else "%s Гілка `%s` лишилась." % (said, branch)
 
 
+SUBJECT_MAX = 72        # the owner's rule (2026-10-23): one short line with the essence; cut at a word, never mid-word
+
+
+def _short(text):
+    """`text` cut to SUBJECT_MAX at the last word that fits."""
+    if len(text) <= SUBJECT_MAX:
+        return text
+    cut = text[:SUBJECT_MAX + 1].rsplit(' ', 1)[0].rstrip(' ,.;:-')
+    return cut or text[:SUBJECT_MAX]
+
+
 def readable_subject(cid, branch, title):
     """A commit subject that can be read a month later.
 
@@ -795,21 +806,21 @@ def readable_subject(cid, branch, title):
     looks_like_id = bool(re.fullmatch(r'[0-9a-f]{6,40}', subject)) or subject == short
 
     if subject and not looks_like_id:
-        return subject[:110]
+        return _short(subject)
 
     try:
         for c in _canvas.sandbox_conversations():
             if c.get('id') == str(cid).replace('-', '') and c.get('title'):
                 got = ' '.join(str(c['title']).split())
                 if got and not re.fullmatch(r'[0-9a-f]{6,40}', got):
-                    return got[:110]
+                    return _short(got)
     except Exception:                                        # noqa: BLE001
         pass
 
     # The branch's slug: `task/spohad-pro-kontrl-45fae35b` -> `spohad pro kontrl`.
     slug = str(branch or '').split('/')[-1]
     slug = re.sub(r'-[0-9a-f]{6,}$', '', slug).replace('-', ' ').strip()
-    return (slug or 'робота задачі')[:110]
+    return _short(slug or 'робота задачі')
 
 
 def crlf_only_dirt(dirty_lines, unstaged_ignoring_cr_clean, staged_ignoring_cr_clean):
