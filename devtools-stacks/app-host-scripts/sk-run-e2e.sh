@@ -205,14 +205,20 @@ if not picked:
 PYEOF
 }
 
+E2E_MAX_SPECS=30
+
 component_e2e() {
   [ -n "${WT_DIR:-}" ] ||
     deny "e2e <component> runs in a room's own tree: pass --in=<tree id>. It builds and writes bundles into the tree it runs in, which the canonical checkout must never get"
   is_project_app "$app" || deny "e2e runs a project's own Playwright suite; '$app' is a stack sk-run created"
+  # One spec path, or several separated by commas (the merge gate runs the specs a branch touches plus the project's smoke set in one
+  # call, `rigcore.gate.e2e`): each is a relative path that cannot start a flag or leave the tree, at most E2E_MAX_SPECS of them.
   case "$arg" in
-    *..*|/*|-*|*[!a-zA-Z0-9._/@-]*) deny "e2e takes one relative spec path: e2e <project> [spec] --in=<tree id>" ;;
+    *..*|/*|-*|,*|*,|*,,*|*,/*|*,-*|*[!a-zA-Z0-9._/@,-]*) deny "e2e takes relative spec paths, comma separated: e2e <project> [spec[,spec...]] --in=<tree id>" ;;
   esac
-  [ -z "$arg2" ] || deny "e2e takes one spec path"
+  e2e_specs="$(printf '%s' "$arg" | tr ',' ' ')"
+  [ "$(printf '%s' "$arg" | tr ',' '\n' | grep -c .)" -le "$E2E_MAX_SPECS" ] || deny "e2e takes at most $E2E_MAX_SPECS spec paths in one call"
+  [ -z "$arg2" ] || deny "e2e takes its spec paths as one comma separated argument"
   e2e_cfg="$(cd "$WT_DIR" && find . -maxdepth 4 -name 'playwright.config.*' -not -path '*/node_modules/*' 2>/dev/null |
          sed 's|^\./||' | awk -F/ '{print NF" "$0}' | sort -n | sed -n '1s/^[0-9]* //p')"
   [ -n "$e2e_cfg" ] || deny "'$app' has no Playwright config (playwright.config.* within 3 directories of the tree's root), so there is no browser suite to run"
@@ -231,9 +237,9 @@ component_e2e() {
   trap 'docker rm -f "$e2e_name" >/dev/null 2>&1' EXIT
   trap 'exit 143' HUP INT TERM
   if [ "$e2e_how" = script ]; then
-    e2e_cmd="npm run test:e2e -- $e2e_projects --workers=2 ${arg:-}"
+    e2e_cmd="npm run test:e2e -- $e2e_projects --workers=2 ${e2e_specs:-}"
   else
-    e2e_cmd="npx --no-install playwright test --config $e2e_cfg $e2e_projects --workers=2 ${arg:-}"
+    e2e_cmd="npx --no-install playwright test --config $e2e_cfg $e2e_projects --workers=2 ${e2e_specs:-}"
   fi
   echo "e2e $app in $WT_DIR: config $e2e_cfg, desktop projects: ${e2e_projects:-the implicit one}; not run (mobile): ${e2e_skipped:-none}"
   log "e2e component=$app tree=${WT_KEY:-} cfg=$e2e_cfg via=$e2e_how projects=${e2e_projects:-implicit} skipped=${e2e_skipped:-none}"

@@ -2087,6 +2087,26 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   failures. `--spec` and `--grep` exist in `proj-test` (verified).
 - Apply: put it in the brief from the start.
 
+### A component's merge gate runs its desktop e2e (`rigcore.gate.e2e`, 2026-10-23)
+- Rule: a component whose own `package.json` has a `test:e2e` script is gated by its unit suite AND, once that is not red, by its desktop e2e in the
+  room's tree (`sk-run e2e <component> <spec,spec...> --in=<tree>`, serverkit `run_e2e`): one verdict, one line (`npm: ... | e2e: ...`), one record
+  (`test_green`, `test_line`, `test_history`), valid for one head like every run (`runverdict`). What a branch earns: the `*.spec.*` files it touches under an
+  `e2e/` directory plus the project's smoke set (`.freellm/e2e-smoke`, one spec path a line, `#` comments); no smoke set and no touched spec, or more than 30
+  specs, is the project's whole desktop suite (slower, never a silent subset); a diff of documentation only earns none. A red unit run is not followed by a
+  browser run (the next head is). The mobile project is never run by the gate (`sk-run` refuses it: an 8 MP fixture at 2.625 dpr has killed hosts): the
+  operator runs `proj-test <p> e2e-mobile` narrowed, once per batch.
+- Owner: `rigcore.gate.e2e` (`suite` is the entry `gate.tests._component_gate_run` calls; `plan` what is earned, `run` how the answer is read). The decision "is
+  this red new" stays `onbase.red_only_where_base_is_red` for suites the base can run; a component's e2e cannot run on the base (sk-run runs it only in a tree:
+  it builds into the tree it runs in), so its base failures are the project's `.freellm/e2e-known-red` (`<spec path> > <describe> › <title>` as Playwright prints
+  it, without line and column; a bare spec path forgives the file). A report that names fewer failing tests than its own `failed` count is red, never forgiven.
+- Why: pie-js's element has 444 Playwright tests and no real unit coverage; the rig could not run them, so every agent stage of October merged on jsdom only
+  and three "repair the merge" commits followed (task `pie-js-e2e-gate-before-merge`, review 2026-10-22). Measured 2026-10-23: the desktop suite on pie-js
+  is 464 passed and 6 known failures in about 8 minutes, inside the gate's step timeout.
+- Apply: narrow a project's gate by committing `.freellm/e2e-smoke`; list a base failure in `.freellm/e2e-known-red` in the commit that learns of it and delete
+  the line in the commit that fixes it. Install: `sk-run-e2e.sh` on VM 105 (`/usr/local/lib/sk-run-e2e.sh`; it now takes up to 30 comma-separated spec paths) before
+  the rigcore gate on CT 109 (rig-ship); serverkit-mcp's `run_e2e` docstring changes with the next image rebuild.
+- Check: `rig/slot-test <slot> tests/test_the_gate_runs_a_components_desktop_e2e.py`.
+
 ### Prompt cache before context trims
 - Rule: before building any context or prompt trim (masking, summaries, reordering), simulate uncached tokens per
   call against the measured cache share, not only total tokens.

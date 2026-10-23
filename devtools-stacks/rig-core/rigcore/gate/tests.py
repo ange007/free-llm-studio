@@ -16,6 +16,7 @@ import rigcore.actions.result as _result
 import rigcore.gate.validate as _validate
 import rigcore.gate.check as _check
 import rigcore.gate.refresh as _refresh
+import rigcore.gate.e2e as _e2e
 from rigcore import canvas as _canvas
 from rigcore import serverkit as _serverkit
 from rigcore import records as _records
@@ -751,6 +752,9 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None):
         parts.append(("npm", _npm_suite(project, key, branch, report, fallback=not php)))
     if php:
         parts.append(("phpunit", _php_suite(project, key, report)))
+    if runners and runners.get("e2e") and not any(got is not None and got[0] is False for _name, got in parts):
+        # the browser half (`gate.e2e`): only for a branch whose unit run is not red already - a red head is run again on the next one
+        parts.append(("e2e", _e2e.suite(project, key, branch, changed, runners, report)))
     parts = [(name, got) for name, got in parts if got is not None]
     if not parts:
         return None, _i18n.t("gate.tests.php_no_suite_ran"), "", "повний"
@@ -765,8 +769,9 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None):
 
 
 def project_runners(project, branch=None):
-    """`{"npm": bool, "php": bool}` from the project's manifests, or None when they cannot be read: npm when `package.json`
-    has a `test` script, php when `composer.json` has a `test` script or the project has a `phpunit.xml(.dist)`. Read from the
+    """`{"npm": bool, "php": bool, "e2e": bool}` from the project's manifests, or None when they cannot be read: npm when `package.json`
+    has a `test` script, php when `composer.json` has a `test` script or the project has a `phpunit.xml(.dist)`, e2e when `package.json`
+    has a `test:e2e` script (the browser suite `gate.e2e` runs). Read from the
     branch (`git show <branch>:<file>`) when there is one - the branch may add or remove a suite - else from the checkout."""
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
     src = 'git -C "%s" show "%s:$f" 2>/dev/null' % (root, branch) if branch else 'cat "%s/$f" 2>/dev/null' % root
@@ -792,7 +797,8 @@ def project_runners(project, branch=None):
         return (data.get("scripts") or {}) if isinstance(data, dict) and isinstance(data.get("scripts"), dict) else {}
     return {"npm": bool(str(scripts("package.json").get("test") or "").strip()),
             "php": bool(str(scripts("composer.json").get("test") or "").strip()
-                        or "phpunit.xml" in found or "phpunit.xml.dist" in found)}
+                        or "phpunit.xml" in found or "phpunit.xml.dist" in found),
+            "e2e": bool(str(scripts("package.json").get("test:e2e") or "").strip())}
 
 
 def _npm_suite(project, key, branch, report, fallback=True):
