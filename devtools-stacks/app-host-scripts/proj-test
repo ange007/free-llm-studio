@@ -12,7 +12,12 @@ on the narrow run; the full suites still run once before a merge.
 
 <project> is a components/* or libs/* node package (e.g. pie-js). A PHP application (kontrl, vicus,
 ...) is not reimplemented here: `proj-test <app> <suite> --slot <key>` delegates straight to
-`sk-run <suite> <app> --in=<key>` unchanged - one mechanism for the PHP side already exists.
+`sk-run <suite> <app> --in=<key>` unchanged - one mechanism for the PHP side already exists. An app that also has a
+package.json (kontrl, vicus) runs the node suites below here and any other suite name (`tests`, ...) through sk-run.
+
+Every node container also gets the project's canonical neighbours (`neighbour_mounts`): /components and /libs, and for a project inside
+components/ or libs/ its sibling folders at /<name> - so `../libs/...`, `file:../components/...` and `npm --prefix ../x` resolve as they do
+in the live app containers.
 
 Suites for a node project (host 105 has no npm/node of its own - measured 2026-09-30 - so every one of
 these runs in a docker container, never on the bare host). `unit` and `typecheck` (heavy: -s) and
@@ -96,9 +101,16 @@ def project_slug(project, pdir):
     return rel.replace("/", "__")
 
 
-def is_php_app(project):
+def is_php_app(project, suite=None):
+    """True when `<project> <suite>` is sk-run's to run: a composer.json app. An app that ALSO has a package.json (kontrl, vicus: Laravel
+    with a Vue front end) runs the node suites named in NODE_SUITES here and every other suite name - `tests`, `phpunit`, ... - through
+    sk-run; it used to be refused outright as "a node project", so its PHP suite never ran through proj-test (2026-10-23, kontrl review)."""
     d = os.path.join(PROJECTS, project)
-    return os.path.isdir(d) and os.path.exists(os.path.join(d, "composer.json")) and not os.path.exists(os.path.join(d, "package.json"))
+    if not (os.path.isdir(d) and os.path.exists(os.path.join(d, "composer.json"))):
+        return False
+    if not os.path.exists(os.path.join(d, "package.json")):
+        return True
+    return suite is not None and suite not in NODE_SUITES and suite not in REFUSED_SUITES
 
 
 def _typecheck_script(pkg):
@@ -174,14 +186,14 @@ def run_node_suite(project, suite, key, branch, in_worktree, json_out, narrow=No
         ticket = slotenv.heavy_acquire("proj-test:%s:%s" % (project, suite), mode=NODE_SUITES[suite]["heavy"])
         try:
             if suite == "unit":
-                rc, out = _docker_npm_run(real_slot, "test")
+                rc, out = _docker_npm_run(real_slot, "test", pdir)
             elif suite == "typecheck":
                 script = _typecheck_script(pkg)
                 if not script:
                     deny("%s declares neither 'typecheck' nor 'type-check' in package.json scripts" % project)
-                rc, out = _docker_npm_run(real_slot, script)
+                rc, out = _docker_npm_run(real_slot, script, pdir)
             elif suite == "build":
-                rc, out = _docker_npm_run(real_slot, "build")
+                rc, out = _docker_npm_run(real_slot, "build", pdir)
             elif suite in E2E_PROJECT:
                 rc, out = _run_e2e(real_slot, pdir, key, suite, narrow)
         finally:
@@ -230,8 +242,86 @@ def _node_image():
     return tag if check.returncode == 0 else DEFAULT_NODE_IMAGE
 
 
-def _docker_run(slot_dir, script_cmd, image=None, network=None):
-    cmd = ["docker", "run", "--rm", "-v", "%s:/work" % slot_dir, "-w", "/work"]
+NEIGHBOUR_GROUPS = ("components", "libs")          # the live app containers mount exactly these two, at /components and /libs
+NEIGHBOUR_SKIP = {"work", "bin", "boot", "dev", "etc", "home", "lib", "lib64", "media", "mnt", "opt", "proc", "root", "run", "sbin",
+                  "srv", "sys", "tmp", "usr", "var", "components", "libs"}      # a sibling must not land on one of these at the container's root
+
+
+def dep_volume(pkg):
+    """The docker volume sk-run keeps a component's node_modules in - the one name rule, `dep_volume` of sk-run-tools.sh."""
+    return "nodedeps__at_" + pkg[1:] if pkg.startswith("@") else "nodedeps_" + pkg
+
+
+def _docker_volumes():
+    """{volume name: host mountpoint} of the docker volumes, {} when docker cannot say."""
+    try:
+        names = subprocess.run(["docker", "volume", "ls", "--format", "{{.Name}}"], capture_output=True, text=True, timeout=30).stdout.split()
+        out = {}
+        for name in names:
+            if name.startswith("nodedeps_"):
+                got = subprocess.run(["docker", "volume", "inspect", "-f", "{{.Mountpoint}}", name], capture_output=True, text=True, timeout=30)
+                out[name] = got.stdout.strip()
+        return out
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
+
+def _dep_volume_mounts(own):
+    """A component's dependencies are not in its folder: sk-run keeps them in a docker volume per package (`nodedeps_<name>`) and mounts it,
+    read-only, over /<group>/<name>/node_modules (sk-run-tools.sh, tool_mounts) - the folder's own node_modules is empty. A neighbour's
+    `npm run build:lib` (vue-block-builder's pretest builds ../vue-edit-form-inputs) finds no `vite` without it. The project under test is
+    skipped: the slot's own node_modules is its own. vite writes `.vite` below node_modules at start, so a volume that has one gets a tmpfs there."""
+    volumes, args = _docker_volumes(), []
+    if not volumes:
+        return args
+    for group in NEIGHBOUR_GROUPS:
+        base = os.path.join(PROJECTS, group)
+        for pkg in (sorted(os.listdir(base)) if os.path.isdir(base) else []):
+            path = os.path.join(base, pkg)
+            vol = dep_volume(pkg)
+            if path == own or vol not in volumes or not os.path.exists(os.path.join(path, "package.json")) \
+                    or not re.fullmatch(r"@?[A-Za-z0-9._-]+", pkg):
+                continue
+            target = "/%s/%s/node_modules" % (group, pkg)
+            args += ["-v", "%s:%s:ro" % (vol, target)]
+            if os.path.isdir(os.path.join(volumes[vol], ".vite")):
+                args += ["--tmpfs", target + "/.vite"]
+    return args
+
+
+def neighbour_mounts(canonical_dir):
+    """`docker run` -v arguments that give a slot mounted at /work the folders its project has next to it in the canonical layout.
+
+    A project's package.json reaches its neighbours by relative path (`file:../components/vue-block-builder`, `../libs/@foundation/...`
+    in a tsconfig, `npm --prefix ../vue-edit-form-inputs`). The live app containers mount the tree at /app and the two groups at
+    /components and /libs, so `..` is `/`; the slot is at /work, so the same `..` is `/` here and the same mounts make the same paths
+    resolve (sk-run's tool_mounts does the same for its tool containers, read-write like them: a package's `pretest` builds its
+    neighbour in place, as it does on the canonical layout). A project that lives INSIDE components/ or libs/ also gets its sibling
+    folders at /<name>, because for it `..` is the group, not Domains. Without these a slot typechecked kontrl with 3 false errors
+    ("Cannot find module @foundation-types") and could not run its unit suite (no ../components)."""
+    args = []
+    for group in NEIGHBOUR_GROUPS:
+        path = os.path.join(PROJECTS, group)
+        if os.path.isdir(path):
+            args += ["-v", "%s:/%s" % (path, group)]
+    own = os.path.abspath(canonical_dir) if canonical_dir else None
+    args += _dep_volume_mounts(own)
+    if not canonical_dir:
+        return args
+    parent = os.path.dirname(os.path.abspath(canonical_dir))
+    if os.path.dirname(parent) == os.path.abspath(PROJECTS) and os.path.basename(parent) in NEIGHBOUR_GROUPS:
+        own = os.path.basename(os.path.abspath(canonical_dir))
+        for name in sorted(os.listdir(parent)):
+            path = os.path.join(parent, name)
+            if name == own or name.startswith(".") or name in NEIGHBOUR_SKIP or not os.path.isdir(path) \
+                    or not re.fullmatch(r"@?[A-Za-z0-9._-]+", name):
+                continue
+            args += ["-v", "%s:/%s" % (path, name)]
+    return args
+
+
+def _docker_run(slot_dir, script_cmd, image=None, network=None, canonical_dir=None):
+    cmd = ["docker", "run", "--rm", "-v", "%s:/work" % slot_dir, "-w", "/work"] + neighbour_mounts(canonical_dir)
     if network:
         cmd += ["--network", network]
     cmd += [image or _node_image(), "sh", "-c", script_cmd]
@@ -239,8 +329,8 @@ def _docker_run(slot_dir, script_cmd, image=None, network=None):
     return got.returncode, got.stdout
 
 
-def _docker_npm_run(slot_dir, script):
-    return _docker_run(slot_dir, "npm run --if-present %s" % script)
+def _docker_npm_run(slot_dir, script, canonical_dir=None):
+    return _docker_run(slot_dir, "npm run --if-present %s" % script, canonical_dir=canonical_dir)
 
 
 def _ensure_lockfile(slot_dir, canonical_dir):
@@ -274,7 +364,7 @@ def _sync_node_modules_in(slot_dir, canonical_dir):
         print("node_modules: shared cache hit (%s)" % os.path.basename(cached), file=sys.stderr)
         return
     print("node_modules: shared cache miss - npm ci", file=sys.stderr)
-    rc, out = _docker_run(slot_dir, "npm ci --no-audit --fund=false")
+    rc, out = _docker_run(slot_dir, "npm ci --no-audit --fund=false", canonical_dir=canonical_dir)
     if rc != 0 and "in sync" in out:
         # A lockfile borrowed from the canonical checkout (_ensure_lockfile) is only ever consistent
         # with whatever branch the canonical happens to have checked out; a slot on a different branch
@@ -285,7 +375,7 @@ def _sync_node_modules_in(slot_dir, canonical_dir):
         print("node_modules: the borrowed lockfile does not match this branch's package.json - "
               "npm install instead (this becomes the slot's own cache entry)", file=sys.stderr)
         os.remove(lockfile)
-        rc, out = _docker_run(slot_dir, "npm install --no-audit --fund=false")
+        rc, out = _docker_run(slot_dir, "npm install --no-audit --fund=false", canonical_dir=canonical_dir)
     if rc != 0:
         deny("could not seed node_modules for the slot:\n%s" % out[-2000:])
 
@@ -326,7 +416,7 @@ def _run_e2e(slot_dir, canonical_dir, key, suite, narrow=None):
             pw += " " + _narrow_args(narrow)
         mem = E2E_MEMORY[suite]
         limits = ["--memory", mem, "--memory-swap", mem] if mem else []
-        cmd = ["docker", "run", "--rm"] + limits + [
+        cmd = ["docker", "run", "--rm"] + limits + neighbour_mounts(canonical_dir) + [
                "-v", "%s:/work" % slot_dir, "-w", "/work",
                "--network", "host", "-e", "PIE_E2E_PORT=%s" % port,
                image, "sh", "-c",
@@ -354,7 +444,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     narrow = {"spec": a.spec, "grep": a.grep} if (a.spec or a.grep) else None
 
-    if is_php_app(a.project):
+    if is_php_app(a.project, a.suite):
         sys.exit(run_skrun_delegate(a.project, a.suite, a.key, []))
 
     sys.exit(run_node_suite(a.project, a.suite, a.key, a.branch, a.in_worktree, a.json, narrow))

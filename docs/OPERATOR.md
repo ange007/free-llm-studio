@@ -95,6 +95,17 @@ Where things are:
   run` enforces a host-wide semaphore (default 2), a memory cap and a timeout. After a session crash, check live
   md5 parity before resuming anyone. Check `du -sh /var/lib/rig-slots` after agent batches (unverified, from
   memory, 2026-10-07: the slot GC inside `rig-worktree-gc` was being built then).
+- A suite of an app with both `composer.json` and `package.json` (kontrl, vicus): `proj-test <app> unit|typecheck|build|e2e-*` runs
+  the node suite in a slot, anything else (`tests`, `phpunit`) is handed to `sk-run`. Every node container gets the canonical
+  neighbours, as the live app containers have them: `/components` and `/libs` (read-write, like sk-run's tool containers: a
+  package's `pretest` builds its neighbour in place), each component's `nodedeps_<name>` volume read-only over its
+  `node_modules`, and for a project inside `components/` or `libs/` its sibling folders at `/<name>` (`neighbour_mounts` in
+  proj-test; the volume name rule is `dep_volume` of `sk-run-tools.sh`). Measured on VM 105 2026-10-23: `proj-test kontrl typecheck`
+  PASS (3 false errors before), `proj-test kontrl unit` PASS (608 tests; "no ../components" before).
+- A suite result names what it tested: `sk-run tests|phpunit|unit|e2e` prints the commit and, when the tree has uncommitted paths
+  (modified, deleted, new, untracked; ignored files do not count), `NOTE: tested a dirty tree` with the paths up top and again right
+  before `---EXIT:`. The canonical tree is run as it stands, another session's edits included: read the note before blaming a commit.
+  A clean run of a commit is a room's tree (`--in=<key>`) or a `proj-test` slot, which is always the branch tip.
 
 ### Test runs for agents: rig/slot-test (2026-10-19)
 - Rule (put it in every agent brief): **iterate with `rig/slot-test <slot> <test files>`, finish with
