@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Where the steps of task rooms go. Read-only; runs on CT 109 (the canvas conversations and the panel are there).
+
+    ssh root@192.168.1.152 "pct exec 109 -- python3 - --since 2026-10-24" < rig/room-steps
+    ... [--until DATE] [--json]
+
+docs/research/2026-10-23-room-productivity.md is the first run of this (43 task rooms, 2026-10-18..23) and the baseline the changes it
+made are measured against. For every task room the panel lists (`/api/dash/rooms`) created in the window it reads the room's events and
+counts: actions by kind (read, search, edit, test, git, think, subagent, finish, other), the action of the first edit, condensations,
+re-reads of a range already read in an unchanged file - split into those whose earlier copy was still in the room's context and those a
+condensation had dropped (`forgotten_event_ids`) -, searches for a name the brief named in backticks, the brief's size and whether it
+carried a WHERE block (`rigcore.common.codewhere`). Then the same numbers per group: merged or not, per project, with or without WHERE.
+Nothing is written anywhere."""
+import argparse
+import collections
+import glob
+import json
+import os
+import re
+import shlex
+import statistics
+import sys
+import urllib.request
+
+CONV = "/root/.openhands-canvas/agent-canvas/conversations"
+PANEL = "http://127.0.0.1:8099/api/dash/rooms"
+READ_VERBS = {"cat", "head", "tail", "less", "nl", "wc", "awk", "bat", "od", "xxd", "strings"}
+SEARCH_VERBS = {"grep", "rg", "find", "ls", "tree", "fd", "egrep", "code-index", "project-map", "du", "file", "which", "stat"}
+TEST_WORDS = re.compile(r"\b(vitest|jest|phpunit|pytest|playwright|npm (run )?test|npx (vitest|jest|tsc|playwright)|tsc\b|eslint)")
+TEST_TOOLS = re.compile(r"^(run_unit_spec|run_tests|run_e2e_spec|run_npm_script|validate_code|proj_test|run_check|run_spec)", re.I)
+EDIT_SHELL = re.compile(r"sed\s+-i|perl\s+-pi|cat\s*<<|\btee\b|>\s*\S+\.(ts|js|vue|php|py|md|json|tsx|jsx|scss|css)\b")
+SED_RANGE = re.compile(r"sed -n\s+['\"]?(\d+)(?:,(\d+))?p['\"]?\s+(\S+)")
+BACKTICK_NAME = re.compile(r"`([A-Za-z_$][A-Za-z0-9_$]{3,})(?:\(\))?`")
+WHOLE = 10 ** 9
+
+
+def text_of(content):
+    return "\n".join(str(c.get("text") or "") for c in content or [] if isinstance(c, dict))
+
+
+def _verbs(cmd):
+    out = []
+    for part in re.split(r"&&|;|\|\||\n|\|", cmd):
+        try:
+            toks = shlex.split(part.strip())
+        except ValueError:
+            toks = part.split()
+        while toks and "=" in toks[0] and not toks[0].startswith("-"):
+            toks = toks[1:]
+        if toks and os.path.basename(toks[0]) not in ("cd", "echo", "true", "set", "export"):
+            out.append(toks)
+    return out
+
+
+def classify(tool, action):
+    """One action's kind: read, search, edit, test, git, think, subagent, finish, deps or other."""
+    tool = tool or ""
+    if tool == "file_editor":
+        return "read" if action.get("command") == "view" else "edit"
+    if tool == "terminal":
+        cmd = action.get("command") or ""
+        if TEST_WORDS.search(cmd):
+            return "test"
+        if EDIT_SHELL.search(cmd):
+            return "edit"
+        verbs = _verbs(cmd)
+        if not verbs:
+            return "other"
+        first = verbs[0]
+        name = os.path.basename(first[0])
+        if name == "sed":
+            return "read" if "-n" in first else "edit"
+        if name in READ_VERBS:
+            return "read"
+        if name in SEARCH_VERBS or name.endswith("code-index"):
+            return "search"
+        if name == "git":
+            return "search" if first[1:2] == ["grep"] else ("read" if first[1:2] == ["show"] else "git")
+        return "other"
+    if tool == "think":
+        return "think"
+    if tool.startswith("submit_task_outcome") or tool == "finish":
+        return "finish"
+    if tool in ("task", "task_tool_set", "delegate"):
+        return "subagent"
+    if TEST_TOOLS.match(tool):
+        return "test"
+    if tool == "install_deps":
+        return "deps"
+    return "other"
+
+
+def _norm(path):
+    path = str(path or "").strip("'\"")
+    path = re.sub(r"^/workspace/\.worktrees/[0-9a-f\-]+/[^/]+/", "", path)
+    return path.lstrip("./")
+
+
+def read_target(tool, action):
+    """(path, first line, last line) of a read, or None. A whole-file read covers every line."""
+    if tool == "file_editor" and action.get("command") == "view":
+        rng = action.get("view_range")
+        if rng and len(rng) == 2:
+            return _norm(action.get("path")), int(rng[0]), (WHOLE if int(rng[1]) == -1 else int(rng[1]))
+        return _norm(action.get("path")), 0, WHOLE
+    if tool == "terminal":
+        cmd = action.get("command") or ""
+        m = SED_RANGE.search(cmd)
+        if m:
+            return _norm(m.group(3)), int(m.group(1)), int(m.group(2) or m.group(1))
+        m = re.match(r"^\s*(?:cd \S+ && )?cat (\S+)\s*$", cmd)
+        if m:
+            return _norm(m.group(1)), 0, WHOLE
+    return None
+
+
+def room_numbers(events):
+    """The step numbers of one room from its events, in order."""
+    obs, forgotten, brief = {}, set(), None
+    for e in events:
+        if e.get("kind") == "ObservationEvent":
+            obs[e.get("action_id")] = e
+        elif e.get("kind") == "MessageEvent" and e.get("source") == "user" and brief is None:
+            brief = text_of((e.get("llm_message") or {}).get("content"))
+    brief = brief or ""
+    names = set(BACKTICK_NAME.findall(brief))
+    cats = collections.Counter()
+    reads = []                      # (action id, observation id, path, lo, hi, seq)
+    edited = collections.defaultdict(list)
+    n = 0
+    first_edit = None
+    live = dropped = condensations = searches_named = 0
+    for e in events:
+        if e.get("kind") == "Condensation":
+            condensations += 1
+            forgotten |= set(e.get("forgotten_event_ids") or [])
+            continue
+        if e.get("kind") != "ActionEvent":
+            continue
+        n += 1
+        tool, action = e.get("tool_name") or "", e.get("action") or {}
+        kind = classify(tool, action)
+        cats[kind] += 1
+        if kind == "edit":
+            if first_edit is None:
+                first_edit = n
+            if tool == "file_editor":
+                edited[_norm(action.get("path"))].append(n)
+        if kind == "search" and any(name in (action.get("command") or "") for name in names):
+            searches_named += 1
+        target = read_target(tool, action) if kind == "read" else None
+        if not target:
+            continue
+        path, lo, hi = target
+        ob = obs.get(e.get("id")) or {}
+        earlier = [r for r in reads if r[2] == path and r[3] <= lo and hi <= r[4]
+                   and not any(r[5] < s for s in edited.get(path, []))]
+        if earlier:
+            if any(r[0] not in forgotten and r[1] not in forgotten for r in earlier):
+                live += 1
+            else:
+                dropped += 1
+        reads.append((e.get("id"), ob.get("id"), path, lo, hi, n))
+    return {"actions": n, "cats": dict(cats), "first_edit": first_edit, "reads": len(reads), "reread_live": live,
+            "reread_dropped": dropped, "condensations": condensations, "searches_named": searches_named,
+            "brief_chars": len(brief), "where": "\nWHERE (" in brief}
+
+
+def load_events(cid):
+    out = []
+    for name in sorted(glob.glob(os.path.join(CONV, cid.replace("-", ""), "events", "*.json"))):
+        try:
+            with open(name, encoding="utf-8") as fh:
+                out.append(json.load(fh))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def summary(rows):
+    acts = sum(r["actions"] for r in rows)
+    cats = collections.Counter()
+    for r in rows:
+        cats.update(r["cats"])
+    edits = [r["first_edit"] for r in rows if r["first_edit"]]
+    reads = sum(r["reads"] for r in rows)
+    pct = lambda part, whole: round(100.0 * part / whole, 1) if whole else 0.0   # noqa: E731
+    return {"rooms": len(rows), "actions": acts, "mean_actions": round(acts / len(rows)) if rows else 0,
+            "share": {k: pct(v, acts) for k, v in cats.most_common()},
+            "first_edit_median": statistics.median(edits) if edits else None, "no_edit": sum(1 for r in rows if not r["first_edit"]),
+            "reread_live_pct_of_reads": pct(sum(r["reread_live"] for r in rows), reads),
+            "reread_dropped_pct_of_reads": pct(sum(r["reread_dropped"] for r in rows), reads),
+            "searches_named_pct_of_searches": pct(sum(r["searches_named"] for r in rows), cats.get("search", 0)),
+            "actions_per_condensation": round(acts / max(1, sum(r["condensations"] for r in rows)), 1),
+            "merged": sum(1 for r in rows if r.get("merged")), "max_steps": sum(1 for r in rows if r.get("fail") == "MaxIterationsReached"),
+            "prompt_tokens_m": round(sum(r.get("prompt_tokens") or 0 for r in rows) / 1e6, 1)}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="room-steps")
+    p.add_argument("--since", required=True, help="first creation date, YYYY-MM-DD")
+    p.add_argument("--until", default="9999", help="last creation date (exclusive), YYYY-MM-DD")
+    p.add_argument("--json", action="store_true")
+    args = p.parse_args(argv)
+    with urllib.request.urlopen(PANEL, timeout=180) as answer:
+        listed = json.loads(answer.read().decode("utf-8")).get("rows") or []
+    rows = []
+    for row in listed:
+        if row.get("kind") != "task" or not (args.since <= (row.get("created") or "")[:10] < args.until):
+            continue
+        numbers = room_numbers(load_events(row["cid"]))
+        if numbers["actions"] < 20:
+            continue
+        numbers.update(cid=row["cid"][:8], project=str(row.get("project") or "").rsplit("/", 1)[-1], merged=bool(row.get("merged")),
+                       fail=row.get("fail_code") or "", prompt_tokens=row.get("prompt_tokens") or 0, task=row.get("task") or "")
+        rows.append(numbers)
+    groups = {"all": rows, "merged": [r for r in rows if r["merged"]], "not merged": [r for r in rows if not r["merged"]],
+              "with WHERE": [r for r in rows if r["where"]], "without WHERE": [r for r in rows if not r["where"]]}
+    for project in sorted({r["project"] for r in rows}):
+        groups["project " + project] = [r for r in rows if r["project"] == project]
+    out = {name: summary(group) for name, group in groups.items() if group}
+    if args.json:
+        print(json.dumps({"rooms": rows, "groups": out}, sort_keys=True))
+        return 0
+    for name, s in out.items():
+        print("== %s: %d rooms, %d actions (mean %d), merged %d, step limit %d, %.1fM prompt tokens" % (
+            name, s["rooms"], s["actions"], s["mean_actions"], s["merged"], s["max_steps"], s["prompt_tokens_m"]))
+        print("   share %%: %s" % ", ".join("%s %s" % kv for kv in s["share"].items()))
+        print("   first edit at action %s (no edit: %d); re-reads of a range still in context %s%% of reads, after a condensation "
+              "dropped it %s%%; searches for a name the brief named %s%% of searches; %s actions per condensation" % (
+                  s["first_edit_median"], s["no_edit"], s["reread_live_pct_of_reads"], s["reread_dropped_pct_of_reads"],
+                  s["searches_named_pct_of_searches"], s["actions_per_condensation"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
