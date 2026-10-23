@@ -14,8 +14,6 @@ def _wire(bridge, rows, keys, conds=None):
         b.save_goal(cid, row)
     b.row_projects = lambda row: ["p"]
     b.project_policy = lambda projects: "auto-merge"
-    b.automerge_capped = lambda projects: False
-    b.automerge_bump = lambda projects: None
     b.card_note = lambda cid, text: calls["notes"].append((cid, text))
     b.ask_merge = lambda *a, **kw: None
 

@@ -5,7 +5,7 @@ of the day) and did not stop the first bad merge. Every automatic merge already 
 is left to watch is what it did to the base. `rigcore.merge.breaker`: after an automatic merge the base is measured (`onbase.failures_on_base`, the
 gate's own failing-test identities); new failures, or a revert of the merge from its card, trip the PROJECT's breaker - auto-merge there stops, every
 mergeable task of it is the owner's merge card with the reason (`policy.automerge_hold`, kind `breaker`), and ONE notice names the merge. The owner
-resets it, or it clears itself when the base is green on a later head. The count stays as an optional setting: 0 (the default) is no limit.
+resets it, or it clears itself when the base is green on a later head. The count itself (`AUTOMERGE_DAILY_CAP`, 0 = off) was removed 2026-10-23.
 """
 import importlib
 import os
@@ -41,8 +41,6 @@ def _wire(bridge):
     state = {"key": "h1:ok"}
     b.row_projects = lambda r: ["p"]
     b.project_policy = lambda projects: "auto-merge"
-    b.automerge_capped = lambda projects: False
-    b.automerge_bump = lambda projects: None
     b.card_note = lambda cid, text, keyboard=None: calls["notes"].append(text) or True
     b.ask_merge = lambda cid, projects, branch, title: calls["ask"].append(cid)
     b.merge_ask_key = lambda cid, projects, branch: state["key"]
@@ -321,26 +319,11 @@ def test_the_pass_resumes_a_lost_measurement_and_looks_at_a_tripped_base_again(b
     assert breaker.breaker_resume(folder, now=1000.0 + 5) == 0 and started == [], "a base looked at a minute ago is left alone"
     assert breaker.breaker_resume(folder, now=1000.0 + breaker.BREAKER_SETTLE_RETRY_S + 1) == 1 and started == [("t", "breaker_recheck")]
 
-
-# ---------------------------------------------------------------------------------------------- the count is optional
-def test_a_daily_cap_of_zero_is_no_limit_and_a_positive_cap_still_counts(bridge, monkeypatch):
+# ---------------------------------------------------------------------------------------------- the count is gone
+def test_there_is_no_daily_count_of_automatic_merges_any_more(bridge):
     policy, config = _m("merge.policy"), _m("common.config")
-    for _ in range(12):
-        policy.automerge_bump(["p"])
-    monkeypatch.setattr(config, "AUTOMERGE_DAILY_CAP", 0)
-    assert policy.automerge_daily_count("p") == 12, "the count is still kept, for display"
-    assert policy.automerge_capped(["p"]) is False, "0 is no count limit"
-    monkeypatch.setattr(config, "AUTOMERGE_DAILY_CAP", 12)
-    assert policy.automerge_capped(["p"]) is True and policy.automerge_capped(["other"]) is False
-    monkeypatch.setattr(config, "AUTOMERGE_DAILY_CAP", 13)
-    assert policy.automerge_capped(["p"]) is False
-    monkeypatch.setattr(config, "AUTOMERGE_DAILY_CAP", 3)
-    assert policy.automerge_capped(["p"]) is True, "cap N still works when an owner sets one"
-
-
-def test_the_default_of_the_daily_cap_is_no_limit():
-    with open(os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "common", "config.py"), encoding="utf-8") as handle:
-        assert re.search(r'^AUTOMERGE_DAILY_CAP = int\(_setting\("AUTOMERGE_DAILY_CAP", "0"\)\)$', handle.read(), re.M)
+    assert not hasattr(config, "AUTOMERGE_DAILY_CAP"), "the optional count was dead at 0 and is removed (waits inventory M05)"
+    assert not any(hasattr(policy, name) for name in ("automerge_capped", "automerge_daily_count", "automerge_daily_path", "automerge_bump"))
 
 
 # ---------------------------------------------------------------------------------------------- the owner's door

@@ -1212,7 +1212,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### A mergeable task always has a next actor: auto-merge merges it, or the owner is asked once, with the reason
 - Rule: on an auto-merge project the auto-merge pass never schedules a head it will not merge. When it will not act (the project's
-  breaker is tripped, the optional daily cap `AUTOMERGE_DAILY_CAP` is set and used, the due-time run refused it, git refused the merge, the
+  breaker is tripped, the due-time run refused it, git refused the merge, the
   owner pressed "stop") it writes
   `automerge_blocked` on the goal record (`rigcore.merge.policy.automerge_hold`: key = head + gate, `kind`, `why`), which
   `cause.gate_of` turns into the owner's merge card carrying the reason, and it asks the plain merge question once per head
@@ -1224,11 +1224,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   12 h, no merge, and the inbox called it the rig's (`mergeable`, next actor `rig`) while the dispatcher said "waits for the owner".
 - Apply: a task that sits in the inbox's `rig` list as `mergeable` for more than `AUTOMERGE_DELAY_MINUTES` plus a few minutes is a
   bug, not a wait: read `automerge_at`, `automerge_key`, `automerge_blocked` on its goal record and the `held=` count of the
-  `auto-merge: pass` log line. Daily counts: `run-snapshots/automerge-daily.json` (Europe/Kyiv day; kept for display).
+  `auto-merge: pass` log line.
 
 ### Auto-merge stops on a consequence, not on a count (the breaker, `rigcore.merge.breaker`)
-- Rule: there is no daily limit on automatic merges (`AUTOMERGE_DAILY_CAP` defaults to 0 = off; a positive number is still honoured per
-  project and Kyiv day). What stops auto-merge is the PROJECT's breaker. After an automatic merge lands, the base is measured
+- Rule: there is no daily limit on automatic merges (the optional `AUTOMERGE_DAILY_CAP`, 0 = off, was removed 2026-10-23: the
+  count and its `automerge-daily.json` are gone). What stops auto-merge is the PROJECT's breaker. After an automatic merge lands, the base is measured
   (`onbase.failures_on_base` at the base's head now: one full suite in the canonical checkout the merge fast-forwarded, the failing-test
   identities the gate uses for "red only where the base is red") and compared with the base's failures at the head the merge was made on
   (`base_before` on the merge's ledger line, read from `base-failures.json`; unknown means green, unless the gate itself accepted a

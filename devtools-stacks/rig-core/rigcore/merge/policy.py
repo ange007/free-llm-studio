@@ -8,7 +8,6 @@ import time
 
 from rigcore import common as _common
 import rigcore.common.config as _config
-import rigcore.common.counters as _counters
 import rigcore.common.i18n as _i18n
 import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
@@ -160,34 +159,6 @@ def automerge_key_shape_check(projects, branch):
     return True, "чисто"
 
 
-def automerge_daily_path():
-    return os.path.join(_config.SNAP_DIR, "automerge-daily.json")
-
-
-def automerge_daily_count(project, bump=False):
-    """How many automatic merges `project` already had today (Europe/Kyiv) - and, with `bump`, one more."""
-    path = automerge_daily_path()
-    if not bump:
-        return _counters.daily_count(path, project)
-    try:
-        return _counters.daily_bump(path, project)
-    except (OSError, TimeoutError) as e:
-        _common.log("автозлиття:", "лічильник не зберігся: %s" % str(e)[:100])
-        return _counters.daily_count(path, project)
-
-
-def automerge_capped(projects):
-    """True when a project of `projects` has used `AUTOMERGE_DAILY_CAP` automatic merges today. A cap of 0 (the default) or less is no
-    limit at all: the count is kept for display only, and what stops auto-merge is the breaker (`rigcore.merge.breaker`)."""
-    cap = _config.AUTOMERGE_DAILY_CAP
-    return cap > 0 and any(automerge_daily_count(p) >= cap for p in (projects or []))
-
-
-def automerge_bump(projects):
-    for p in (projects or []):
-        automerge_daily_count(p, bump=True)
-
-
 def automerge_conditions(cid):
     """Every condition an automatic merge needs, all of them - (ok, [(name, passed, detail), ...]).
 
@@ -278,8 +249,8 @@ def automerge_hold(row, key, kind, why, now=None):
     the row changed.
 
     It is the same `automerge_blocked` fact a standing condition refusal writes, so `cause.gate_of` turns it into the owner's merge
-    card with `why` on it, with no waiting period: the daily cap, a refusal at the moment of merging and a "stop" press are
-    decisions already taken. `kind`: `capped` (re-read every pass; it clears itself when the cap lifts or the head moves), `stopped`
+    card with `why` on it, with no waiting period: a refusal at the moment of merging and a "stop" press are
+    decisions already taken. `kind`: `breaker` (re-read every pass; it clears itself when the breaker is reset), `stopped`
     or `refused` (sticky: the pass does not schedule the same head again, `automerge_held_for`)."""
     now = time.time() if now is None else now
     held = row.get("automerge_blocked") or {}
@@ -1106,4 +1077,4 @@ AUTOMERGE_DENY_RE = re.compile(
 # edit worth blocking a merge over.
 _CRLF_ALLOWLISTED_UNTRACKED = ("PROJECT-MAP.md",)
 
-__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'JUNK_REFUSAL', 'MEASURE_RETRY_S', 'NO_GREEN_RUN', 'OVERLAP_UNMEASURED', 'REMEASURABLE_REFUSALS', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_bump', 'automerge_capped', 'automerge_clear_failure', 'automerge_conditions', 'automerge_daily_count', 'automerge_daily_path', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']
+__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'JUNK_REFUSAL', 'MEASURE_RETRY_S', 'NO_GREEN_RUN', 'OVERLAP_UNMEASURED', 'REMEASURABLE_REFUSALS', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']

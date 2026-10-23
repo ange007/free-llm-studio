@@ -25,8 +25,6 @@ def _wire(bridge, rows, heads, verdicts=None, fail=False):
         b.save_goal(cid, row)
     b.row_projects = lambda row: list(row.get("projects") or [])
     b.project_policy = lambda projects: "auto-merge"
-    b.automerge_capped = lambda projects: False
-    b.automerge_bump = lambda projects: None
     b.card_note = lambda cid, text: None
     b.ask_merge = lambda *a, **kw: None
     b.merge_allowed = lambda cid: (True, "")

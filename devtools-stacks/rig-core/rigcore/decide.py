@@ -111,10 +111,6 @@ def _automerge_hand_to_owner(cid, row, projects, branch, title, key, kind, why, 
     return fresh_hold
 
 
-def _automerge_cap_text(projects):
-    return {"cap": _config.AUTOMERGE_DAILY_CAP, "projects": ", ".join(projects or [])}
-
-
 def _automerge_breaker_hold(cid, row, projects, branch, title, key):
     """The project's breaker is tripped (`rigcore.merge.breaker`: its base went red after an automatic merge, or the owner reverted one):
     this task is the owner's, with the trip as the reason. No note per task - the breaker said ONE notice when it tripped. A hold of kind
@@ -136,11 +132,6 @@ def _automerge_run_due(cid, row, projects, branch, title):
         return
     if _breaker.breaker_settling(projects):
         return
-    if _policy.automerge_capped(projects):
-        vars_ = _automerge_cap_text(projects)
-        _automerge_hand_to_owner(cid, row, projects, branch, title, key, "capped", _i18n.t("automerge.hold.capped", **vars_),
-                                 _i18n.t("automerge.note.capped", **vars_))
-        return
     ok, checks = _policy.automerge_conditions(cid)
     if not ok:
         failed, detail = next(((n, d) for n, p, d in checks if not p), ("?", ""))
@@ -153,7 +144,6 @@ def _automerge_run_due(cid, row, projects, branch, title):
     fresh.pop("automerge_at", None)
     fresh.pop("automerge_key", None)
     if state == "merged":
-        _policy.automerge_bump(projects)
         fresh["automerge_did"] = True
         _records.save_goal(cid, fresh)
         _notify.card_note(cid, "Злито автоматично. Умови, які пройшли:" + _common.NL +
@@ -314,12 +304,6 @@ def _auto_merge_pass():
             held += 1
             continue
         if _automerge_breaker_hold(cid, row, projects, branch, title, key):   # the project's breaker is tripped: the owner's, with the trip's reason
-            held += 1
-            continue
-        if _policy.automerge_capped(projects):                    # no schedule is made that the day's limit would refuse half an hour on
-            vars_ = _automerge_cap_text(projects)
-            _automerge_hand_to_owner(cid, row, projects, branch, title, key, "capped", _i18n.t("automerge.hold.capped", **vars_),
-                                     _i18n.t("automerge.note.capped", **vars_))
             held += 1
             continue
         conds += 1
@@ -1026,4 +1010,4 @@ def maybe_offer_merge(key, cid, chat_id, thread):
     return True
 
 
-__all__ = ['AUTOMERGE_PASS_BUDGET', 'CARD_ACTIONS', 'CARD_KEEP', 'OWNER_OVERLAP_PREFIX', 'RERAISE_MERGE_AFTER_S', '_REVIEW_WAIT', '_auto_merge_pass', '_automerge_cursor', '_automerge_breaker_hold', '_automerge_cap_text', '_automerge_facts', '_automerge_hand_to_owner', '_automerge_needs_head', '_automerge_rows', '_automerge_run_due', 'ask_merge', 'auto_merge_pass', 'card_act', 'card_merge', 'maybe_offer_merge', 'maybe_reraise_merge_card', 'merge_ask_key', 'merge_unblock', 'take_reviews']
+__all__ = ['AUTOMERGE_PASS_BUDGET', 'CARD_ACTIONS', 'CARD_KEEP', 'OWNER_OVERLAP_PREFIX', 'RERAISE_MERGE_AFTER_S', '_REVIEW_WAIT', '_auto_merge_pass', '_automerge_cursor', '_automerge_breaker_hold', '_automerge_facts', '_automerge_hand_to_owner', '_automerge_needs_head', '_automerge_rows', '_automerge_run_due', 'ask_merge', 'auto_merge_pass', 'card_act', 'card_merge', 'maybe_offer_merge', 'maybe_reraise_merge_card', 'merge_ask_key', 'merge_unblock', 'take_reviews']

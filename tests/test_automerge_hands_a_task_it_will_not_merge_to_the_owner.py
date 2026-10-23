@@ -18,9 +18,9 @@ def _wire(bridge, row, keys, capped=False, conds=True, merged=True):
     b.save_goal("cid-x", row)
     b.row_projects = lambda r: ["p"]
     b.project_policy = lambda projects: "auto-merge"
-    b.automerge_capped = lambda projects: state["capped"]
-    b.AUTOMERGE_DAILY_CAP = 3                         # the optional count (0 is no limit): the hold text names it
-    b.automerge_bump = lambda projects: None
+    b.breaker_tripped = lambda projects, *rest: {"merges": 3} if state["capped"] else None      # the project's breaker: a hold that is re-read every pass
+    b.breaker_hold_text = lambda trip: "the breaker of p is tripped after %d merges" % trip["merges"]
+    b.breaker_settling = lambda projects, *rest: False
     b.card_note = lambda cid, text, keyboard=None: calls["notes"].append(text) or True
     b.ask_merge = lambda cid, projects, branch, title: calls["ask"].append(cid)
     b.merge_ask_key = lambda cid, projects, branch: state["key"]
@@ -51,17 +51,17 @@ def _stored(bridge):
     return bridge.module.recall_goal("cid-x")
 
 
-def test_a_capped_project_schedules_nothing_and_the_owner_is_asked_with_the_reason(bridge):
+def test_a_project_with_a_tripped_breaker_schedules_nothing_and_the_owner_is_asked_with_the_reason(bridge):
     calls, _state = _wire(bridge, _row(), "h1:ok", capped=True)
     for _ in range(3):
         bridge.module.auto_merge_pass()
     row = _stored(bridge)
-    assert calls["cards"] == [], "no automerge card: nothing the day's limit would refuse half an hour on"
+    assert calls["cards"] == [], "no automerge card: nothing a tripped breaker would refuse half an hour on"
     assert not row.get("automerge_at") and not row.get("automerge_key")
-    assert row["automerge_blocked"]["kind"] == "capped" and row["automerge_blocked"]["key"] == "h1:ok"
+    assert row["automerge_blocked"]["kind"] == "breaker" and row["automerge_blocked"]["key"] == "h1:ok"
     assert "3" in row["automerge_blocked"]["why"] and "p" in row["automerge_blocked"]["why"]
     assert calls["ask"] == [], "the merge card for this head was already asked once"
-    assert len(calls["notes"]) == 1, "said when the hold is new, not on every pass"
+    assert calls["notes"] == [], "the breaker said its one notice when it tripped: no note per task"
     assert cause.gate_of(row) == cause.MERGE_REFUSED_OTHER, "the inbox shows the owner a merge card with the reason"
 
 
@@ -72,7 +72,7 @@ def test_a_head_never_asked_about_gets_its_plain_merge_card_once(bridge):
     assert calls["ask"] == ["cid-x"] and _stored(bridge)["merge_asked_key"] == "h2:ok"
 
 
-def test_the_hold_clears_itself_when_the_cap_lifts_and_the_row_is_scheduled_once(bridge):
+def test_the_hold_clears_itself_when_the_breaker_is_reset_and_the_row_is_scheduled_once(bridge):
     calls, state = _wire(bridge, _row(), "h1:ok", capped=True)
     bridge.module.auto_merge_pass()
     state["capped"] = False
@@ -83,14 +83,14 @@ def test_the_hold_clears_itself_when_the_cap_lifts_and_the_row_is_scheduled_once
     assert calls["cards"] == ["automerge"], "one automerge card for one state change"
 
 
-def test_a_scheduled_row_that_meets_the_cap_at_its_due_time_is_not_scheduled_again(bridge):
+def test_a_scheduled_row_that_meets_a_tripped_breaker_at_its_due_time_is_not_scheduled_again(bridge):
     calls, state = _wire(bridge, _row(automerge_key="h1:ok", automerge_at=1.0), "h1:ok", capped=True)
     for _ in range(4):
         bridge.module.auto_merge_pass()
     row = _stored(bridge)
     assert calls["cards"] == [] and calls["merge"] == []
-    assert not row.get("automerge_at") and row["automerge_blocked"]["kind"] == "capped"
-    assert len(calls["notes"]) == 1 and calls["ask"] == []
+    assert not row.get("automerge_at") and row["automerge_blocked"]["kind"] == "breaker"
+    assert calls["notes"] == [] and calls["ask"] == []
 
 
 def test_a_condition_that_refuses_at_the_due_time_is_the_owners_until_the_head_moves(bridge):
@@ -134,10 +134,10 @@ def test_a_stop_press_holds_the_head_instead_of_being_undone_by_the_next_pass(br
 
 def test_the_hold_helpers_are_idempotent_and_keep_the_first_time():
     row = {}
-    assert policy.automerge_hold(row, "h:ok", "capped", "cap", now=10) is True
-    assert policy.automerge_hold(row, "h:ok", "capped", "cap", now=99) is False
+    assert policy.automerge_hold(row, "h:ok", "breaker", "trip", now=10) is True
+    assert policy.automerge_hold(row, "h:ok", "breaker", "trip", now=99) is False
     assert row["automerge_blocked"]["at"] == 10 and "sticky" not in row["automerge_blocked"]
-    assert policy.automerge_held_for(row, "h:ok") is None, "a cap is re-read every pass, not sticky"
+    assert policy.automerge_held_for(row, "h:ok") is None, "a breaker hold is re-read every pass, not sticky"
     assert policy.automerge_hold(row, "h:ok", "refused", "no", now=20) is True
     assert row["automerge_blocked"]["at"] == 20
     assert policy.automerge_held_for(row, "h:ok") and policy.automerge_held_for(row, "other:ok") is None
