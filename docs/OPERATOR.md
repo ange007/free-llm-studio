@@ -478,6 +478,15 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - `main` follows `installed`: the record step fast-forwards it to the shipped commit and pushes it; a `main` with commits the live
   line lacks is left where it is and said ("not moved").
 
+### Commit messages: the essence in one line, no trailers (owner, 2026-10-23)
+- Rule: in every repo under ~/Domains (this one and the projects it runs) and ~/Develop a commit subject is one short line with
+  the essence of what was done (`release 0.3.1`, `adapters: opt-in entries`); details go in the task file or a research doc. No
+  `Co-Authored-By:`, no "Generated with", no `@authored` or other attribution lines. Every agent brief says so.
+- Why: the owner read the vue-edit-form-inputs and vue-block-builder history before publishing them: 27 commits carried
+  Co-Authored-By trailers and many subjects were paragraphs.
+- Apply: briefs ask for a short subject and no trailer; the rig's own generated commits (task moves, scout, route, split,
+  project map) follow the same rule (the noise they add is a proposed task).
+
 ### Git mirrors
 - Rule: MEGA syncs project files but excludes `.git` (`-dnG:.git` in `.megaignore`), so git history travels only
   through the bare mirrors on the app host, `/srv/git/<project>.git`.
