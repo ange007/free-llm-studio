@@ -1636,7 +1636,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 ### A task enters the queue only through the readiness check (2026-10-23)
 - Rule: `rigcore.common.taskready.check_ready` is the ONE door of the queue; every writer of a task and every road into the queue asks it and keeps no rule
   of its own. Agents file tasks with the rig-ops MCP `task_propose` (dry run first, `task_check` later), never by writing `docs/TASKS/**` and
-  committing; how to write one is `.claude/skills/rig-task-writing/SKILL.md` (rooms are pointed at it by `devtools-stacks/openhands/skills/task-writing`).
+  committing; how to write one is `.claude/skills/rig-task-writing/SKILL.md` (rooms are pointed at it by `devtools-stacks/openhands-canvas/skills/task-writing`).
 - Why: tasks are written by strong reviewers and carried out by free models that see one project's tree. 2026-10-22: 40 pie-js tasks from an
   independent review were queued with estimates of 16-24 h and evidence kept outside the project; nothing checked it until a room gave up.
 - Apply: the check refuses a move to the queue (`taskedit.apply`, `add_task_write` when queued or `strict`) with every reason in the panel's language

@@ -189,7 +189,7 @@ def test_a_camel_case_test_file_names_a_check_and_an_ordinary_word_does_not(tmp_
 # ---------------------------------------------------------------------------------------------------------------- the skill, the MCP and the pointer
 
 SKILL = os.path.join(conftest.REPO_ROOT, ".claude", "skills", "rig-task-writing", "SKILL.md")
-ROOM_SKILL = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "openhands", "skills", "task-writing", "SKILL.md")
+ROOM_SKILL = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "openhands-canvas", "skills", "task-writing", "SKILL.md")
 RIG_OPS = os.path.join(conftest.REPO_ROOT, "rig", "mcp", "rig_ops.py")
 
 

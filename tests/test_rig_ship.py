@@ -146,6 +146,13 @@ def test_unknown_files_are_refused_not_guessed():
     assert rs.resolve("rig/rig-ship").kind == "refuse"
 
 
+def test_a_canvas_room_skill_goes_where_oh_provision_puts_it_and_its_new_folder_is_made():
+    assert targets("openhands-canvas/skills/task-writing/SKILL.md") == [
+        ("109", "/root/.openhands-canvas/skills/task-writing/SKILL.md", "write")]
+    assert targets("openhands-canvas/skills/01-workspace.md") == [("109", "/root/.openhands-canvas/skills/01-workspace.md", "write")]
+    assert "/root/.openhands-canvas/skills/*) mkdir -p" in rs.script_write("0" * 40, [])
+
+
 def test_canvas_rig_tools_go_to_the_bind_mounted_directory_and_hint_the_canvas_restart():
     assert targets("canvas-workspace/rig-tools/canvas_ui_tool.py") == [
         ("109", "/root/canvas-workspace/rig-tools/canvas_ui_tool.py", "write")]
