@@ -1,499 +1,626 @@
-# The rig's bookkeeping leaves the project branches (design, 2026-10-23)
+# The rig's bookkeeping leaves the project branches (design v2, 2026-10-23)
+
+v1 was `5cca61f63`. v2 answers the independent review ("go with changes"): ten findings and a list of missed readers and
+writers. Section R maps each finding to the place that answers it. The owner's decisions after the review are recorded
+in G.
 
 ## Коротко для власника
 
-- **Що пропоную:** у кожному проєкті завдання, плани розвідки/маршруту/поділу, план кімнати і карта проєкту живуть
-  в окремому git-посиланні `refs/rig/tasks` того ж репозиторію (не гілка: GitHub і `git push --all` його не бачать).
-  Рушій пише туди комітом без робочої копії (як уже робить `rig-overseer`). На диску в канонічному дереві лишається
-  копія `docs/TASKS/` і `PROJECT-MAP.md` для читання. Git її ігнорує, її пише лише рушій, і MEGA її синхронізує як і зараз.
-- **Що лишається на `main`:** тільки код (кімнати, агенти, ти) з коротким заголовком. Перенесення завдань,
-  scout/route/split, «project map: regenerated», закриття після злиття, нотатки й плани кімнат на `main` більше не потрапляють.
-- **Чому так:** ~35 модулів, які читають файли з диска, працюють без змін. ~11 модулів, які читають git, міняють
-  тільки ревізію (`$BASE:` → `refs/rig/tasks:`). Історію кожного завдання видно в `git log refs/rig/tasks`. Перенесення
-  в чергу перестає будувати робоче дерево на 8-22 с.
-- **Масштаб:** з 2026-10-01 у 7 проєктах 924 звичайних коміти, з них 366 (40%) змінюють лише файли завдань або карту.
-  У vue-edit-form-inputs з 2026-10-22 таких 32 з 37.
-- **Кроки:** сховище → дзеркало → перенесення історії і тіньове порівняння → читачі → злиття прибирає файли завдань з
-  гілок кімнат → письменники → копії в деревах кімнат → перехід по одному проєкту → охорона від дрейфу → видалення
-  старого → переписування історії двох бібліотек.
-- **Рішення за тобою:** D1-D6 у розділі G.
+- **Де живуть завдання.** У кожному проєкті `docs/TASKS/**` (черга, proposed, done, rejected, докази, плани кімнат,
+  нотатки до карти) живе в git-посиланні `refs/rig/tasks` того ж репозиторію. Це не гілка, тож GitHub і `push --all`
+  його не бачать. Рушій пише туди комітом без робочої копії. На диску лишається копія `docs/TASKS/`, яку git ігнорує,
+  а MEGA синхронізує.
+- **Захист від втрати правок.** Кожен запис несе очікуваний вміст кожного файлу, тож застаріла копія не перезапише
+  новішу. Нотатки кімнати зливаються тристоронньо (`git merge-file`). Коли злиття не сходиться, лишається версія
+  сховища, а текст кімнати зберігається як доказ.
+- **Файли самої кімнати.** Свій файл завдання і план кімната тримає на СВОЇЙ гілці (`git add -f`, тільки ці шляхи), як
+  і сьогодні. Злиття прибирає їх з бази.
+- **Правки копії ззовні.** Спершу копія тільки для читання: правку ззовні відновлюємо, відкладаємо і один раз
+  повідомляємо. Імпорт буде окремим кроком пізніше.
+- **Переписування історії.** У всіх проєктах, разом з одним читачем таблиці «старий sha → новий sha» (`rigcore.common.shamap`),
+  яким користуються mergetruth, throughput і всі інші читачі sha. Є також процедура для клону на ПК.
+- **Що робимо першим.** Кроки 1-4: сховище, дзеркало, перенесення історії з тіньовим порівнянням, читачі. Вони не
+  змінюють поведінку.
+- **Рішення D1-D6** у розділі G.
 
 ---
 
 ## A. What the problem is, measured
 
-The rig writes its own bookkeeping as commits on the project's base branch, in every project it runs. Measured on the
-canonical trees of the app host (VM 105, `/opt/data/cloud/mega/Domains`), 2026-10-23:
+Measured on the canonical trees of VM 105 (`/opt/data/cloud/mega/Domains`), 2026-10-23. A commit is counted by the
+paths it touches (`git diff-tree`), not by its subject.
 
-| Project (base) | Non-merge commits since 10-01 | Touch ONLY `docs/TASKS/`, `PROJECT-MAP.md` or a room plan | Authors of bookkeeping |
-|---|---|---|---|
-| components/vue-edit-form-inputs (main) | 58 | 53 | owner 24 `task: ... moved proposed -> queue by the owner`, rig 22 `project map: regenerated`, rig-autodispatch 6 (scout, route, split) |
-| components/vue-block-builder (master) | 66 | 48 | rig 22 project map, owner 17 task moves, rig-autodispatch 6 |
-| components/pie-js (future) | 449 | 169 | owner 39, rig 22, rig-autodispatch scout/merge/file, agent `file: <task> merged, task moved to done/` |
-| kontrl (master) | 68 | 24 | agent `file: ... merged, task moved to done/`, operator `tasks:`, rig-autodispatch split |
-| vicus (master) | 54 | 25 | same kinds |
-| libs/@foundation (main) | 175 | 16 | same kinds |
-| libs/php-foundation (master) | 54 | 31 | rig 17 project map, rig-autodispatch, operator |
-| **total** | **924** | **366 (40%)** | |
+| Project (base) | Non-merge commits since 10-01 | Touching only `docs/TASKS/`, `PROJECT-MAP.md` or a room plan |
+|---|---|---|
+| components/vue-edit-form-inputs (main) | 58 | 53 |
+| components/vue-block-builder (master) | 66 | 48 |
+| components/pie-js (future) | 449 | 169 |
+| kontrl (master) | 68 | 24 |
+| vicus (master) | 54 | 25 |
+| libs/@foundation (main) | 175 | 16 |
+| libs/php-foundation (master) | 54 | 31 |
+| **total** | **924** | **366 (40%)** |
 
-vue-edit-form-inputs since 2026-10-22: 37 commits, 32 of which touch nothing but `docs/TASKS/` or `PROJECT-MAP.md` (path
-count via `git diff-tree`, not subject guessing). Over its whole life: 109 commits, 18 touch code, 16 trailers, 29
-subjects over 72 characters. vue-block-builder: 150 commits, 64 touch code, 52 trailers, 59 long subjects.
+vue-edit-form-inputs since 2026-10-22: 37 commits, 32 of them bookkeeping. Over its whole life: 109 commits, 18 touch code,
+16 trailers, 29 subjects longer than 72 characters. vue-block-builder: 150 commits, 64 code, 52 trailers, 59 long subjects.
+Room merges are `--no-ff` (`merge/finish.py:716`), so room WIP commits (`робота агента: ...`, `git.git_commit_task`) reach
+the history as second parents. pie-js has 65 merges.
 
-Room merges add a second kind of noise. Merges are `--no-ff` (`rigcore/merge/finish.py:716`), so every WIP commit of a
-room reaches the history: pie-js has 65 merge commits and 60+ commits titled `робота агента: wip: ...`
-(`rigcore.git.git_commit_task`). @foundation has 141 such commits for one task.
-
-### Every commit path that writes bookkeeping into a project branch (the "find every rule" step)
-
-| # | Writer | How it commits | Subject |
-|---|---|---|---|
-| W1 | `rigcore.split.commit_files` (`split.py:786`) | a scratch worktree (`.worktrees/_split-<key>`), commit, `merge --ff-only` into the canonical checkout | (the caller's) |
-| W1a | `panel.taskedit.apply` (`taskedit.py:241`) | W1, author `owner` | `task: <id> moved <a> -> <b> by the owner` / `edited` |
-| W1b | `panel.taskfile` (assumption, run whole, split again, cleared, decision, sent back) | W1 | `task: <id> ... by the owner` |
-| W1c | `panel.improvefile` (`improvefile.py:94`) | W1, author `owner` | `task: <id> proposed by the review of <task>` |
-| W1d | `scout` (`scout.py:897,912`) | W1, `rig=True` | `scout: plan <id> as <route> (...)`, `scout: <id> needs a person` |
-| W1e | `dispatcher.scouting` (`scouting.py:182`): lane and `## Plan` | W1 | `route: <id> starts on ...; planned on strong` |
-| W1f | `split.run_split`, `unpark`, `close_measured` (`split.py:376,718,1054,1173`) | W1 | `split: <id> into N stages`, `... wants a split by a person`, `close: ...` |
-| W2 | `panel.taskwrite.add_task_write` (`taskwrite.py:176-187`) and through it the MCP `task_propose` | `git add` + `git commit` **directly in the canonical tree's index** | `task: <id>` |
-| W3 | `panel.taskclose.move_task_file_committed` (`taskclose.py:158`) | its own scratch worktree, `git mv`, commit, ff-only | (caller's) |
-| W4 | `merge.finish._task_close_move_commands` (`finish.py:226`), used by `git_finish_branch` and `merge.conflicts` | shell in the merge's integration worktree, a commit after the merge, advanced together | `file: <id> merged, task moved to done/` |
-| W5 | `host-scripts/project-map` `commit_map` (`project-map:448`) | `git commit` in the canonical tree, daily timer | `project map: regenerated` |
-| W6 | `common.newproject` | first commit holds `docs/TASKS/.gitkeep` | `project: <name>` |
-| W7 | rooms: their task file (the brief says "after each slice, write the command and its output into the task file", `panel/brief.py:44`), `docs/plans/PLAN-<task>.md` (`common/prompts.py:14` `PLAN_DIR`), notes under `PROJECT-MAP.md`'s hand-written mark (`i18n.py:82` `project_notes`) | committed on the room branch by `git_commit_task`, merged with the code | `робота агента: ...` |
-| W8 | operators by hand (`tasks: ...`, `docs: an independent review ... and 25 proposed tasks`) | `git commit` in the canonical tree | free text |
-| W9 | `host-scripts/task-forge`, `oh-provision` smoke project | write files; smoke commits once on a fresh rig | - |
-
-Rules that decide the same question (where a task lives, or which paths are the rig's): `taskfile.place_of / task_place /
-PLACE_FOLDERS` (the owner after audit F7), `taskdone.task_probe_script` (the same rule in shell, on the base), `taskedit.FOLDER /
-where()` (a second folder map), `state.inputs._on_base / _reopened`, `prompts.PLAN_DIR`, `merge.finish.GENERATED_PATHS_DEFAULT`
-(`PROJECT-MAP.md`), `merge.policy._CRLF_ALLOWLISTED_UNTRACKED` and `git.HYGIENE_TASK_AWARE` (both `PROJECT-MAP.md`),
-`gate.rounds.own_doc` (task and plan file paths), and the canvas hooks that leave `docs/TASKS/` writable
-(`deny-canonical-tree-writes.py:226`, `deny-main-tree-writes.py:96`, `deny-shared-checkout-writes.py:264`). Section E folds them
-into one owner.
-
-Prior art already in this repo: `rig-overseer` writes its drafts as commits on a side ref with plumbing only. It uses a
-private index, `hash-object`, `write-tree`, `commit-tree` and one compare-and-swap `update-ref`, and never touches
-HEAD, the index or the working tree (`host-scripts/overseer_drafts.py:264-307`, OPERATOR "The overseer's drafts are
-commits on a branch"). `refs/rig/best/<cid>` (`gate/rounds.py:282`) already puts rig refs under `refs/rig/`.
+**Done since v1 (removed from this plan).**
+- `PROJECT-MAP.md` is untracked (in `.gitignore`, removed with `git rm --cached`) in vue-edit-form-inputs, vue-block-builder,
+  pie-js and php-foundation. It already was in kontrl, vicus and @foundation. So D6 is disk only, and the map is not in
+  the store.
+- Merge subjects are capped at 72 characters (`merge.policy.readable_subject`, shipped `4af334c4`).
 
 ---
 
-## B. Options (question 1)
+## B. Options (question 1) and the choice
 
-What has to keep working: a room reads its task (the brief) and opens the evidence the task cites, from its own worktree.
-The owner edits in the panel. A task's history can be read. The MEGA sync of trees, the `/srv/git` mirrors, the GitHub
-copies of pie-js, kontrl, vicus and vue-edit-form-inputs (`origin` = github.com/ange007/...), and the readiness check
-(`taskready`, which reads the project's tree) all keep working.
-
-| | (a) side branch/ref, read with `git show` | (b) store outside git (`/var/lib`, or the free-llm repo) | (c) files stay tracked on main, moves committed on a side ref and squashed in at merge | **(d) hybrid: (a) as the record + a git-ignored on-disk view** |
+| | (a) side ref, read with `git show` | (b) store outside git | (c) tracked on main, moves squashed into the next code commit | **(d) (a) + a git-ignored on-disk copy** |
 |---|---|---|---|---|
-| Rooms read the task and its evidence | needs files on disk anyway (a room has a shell, not a ref reader) | yes if mounted | yes | yes: the view in the canonical tree and copied into each room worktree |
-| Owner edits in the panel | yes | yes | edits sit uncommitted in the tree: `commit_files` refuses a dirty file, the merge gate refuses a dirty tree | yes |
-| History / audit of a task | full git history | lost, unless the store is itself a repo | split between the side ref and code commits | full git history in the same repo |
-| ~35 filesystem readers | all rewritten | all re-pathed | unchanged | **unchanged** |
-| ~11 git readers (`$BASE:docs/TASKS/...`) | revision changed | rewritten to a new API | unchanged | revision changed |
-| MEGA | nothing on disk, the PC loses the tasks | nothing in the tree | as today | as today (the view syncs; `.git` does not) |
-| Mirrors | one line in mirror-sync | a new backup path | as today | one line in mirror-sync |
-| GitHub publication | not pushed unless `--mirror` | never | tasks stay in the public tree | not pushed unless `--mirror` (a guard refuses that) |
-| Readiness check | must read the ref | must read the store | as today | as today (it reads the tree; the view is in it) |
-| Unrelated task moves still need a code commit | no | no | yes: 24 queue moves land in some code commit | no |
+| Rooms read the task and the evidence | needs files on disk anyway | if mounted | yes | yes: a copy in the canonical tree, seeded into each room tree |
+| Owner edits in the panel | yes | yes | edits sit uncommitted; `commit_files` and the merge gate refuse a dirty tree | yes, through the store |
+| History of a task | git | lost, or a second repository | split | git, same repository |
+| ~35 filesystem readers | all rewritten | all re-pathed | unchanged | unchanged |
+| ~12 git readers | revision changed | rewritten | unchanged | revision changed, through one function |
+| MEGA | the PC loses the tasks | nothing in the tree | as today | as today (the copy syncs, `.git` does not) |
+| GitHub | not pushed unless explicit | never | tasks in the public tree | not pushed unless explicit |
+| An unrelated task move still needs a code commit | no | no | yes | no |
 
-Rejected:
-- **(b)** loses the git history that `taskfile.open_at_close` (follow-up versus obsolete stage) and `state.inputs._reopened` (when
-  the task re-entered the queue) depend on. Putting the store in the free-llm repo moves the noise into the rig's own line,
-  which the owner squashed on 2026-10-20 because of 183 task-filing commits.
-- **(c)** keeps a dirty tree, which already blocks merges, and keeps tasks in the published tree. A move the owner made
-  would land inside an unrelated room's code commit.
-- **(a) alone** costs ~35 reader rewrites and still needs files on disk for rooms and evidence.
-
-**Recommendation: (d).** It is (a), plus a view that is a disposable cache of the ref.
+- **(b) is rejected.** It loses the history that `taskfile.open_at_close` and `state.inputs._reopened` need. Putting the
+  store in free-llm brings back the 183 task-filing commits the owner squashed on 2026-10-20.
+- **(c) is rejected.** It keeps a dirty tree, which blocks merges, and keeps tasks in the published tree.
+- **(a) alone is rejected.** It rewrites ~35 readers and rooms still need files.
+- **Choice: (d).**
 
 ---
 
 ## C. The design
 
-### C1. The store: `refs/rig/tasks` in each project repository
+### C1. The store: `refs/rig/tasks` per project repository
 
-- **What it is.** A ref outside `refs/heads` and `refs/tags`, in the project's own repository. The rig owns the
-  `refs/rig/` namespace. Because it is not a branch, `git clone`, `git push --all` and `git branch` do not see it.
-  `git log refs/rig/tasks -- docs/TASKS/<id>.md` is the task's history.
-- **Its tree** holds the project-relative paths the rig owns (`taskfile.STORE_PATHS`):
+- **The ref.** A ref under the rig's namespace `refs/rig/` (as `refs/rig/best/<cid>` is today, `gate/rounds.py:282`). It
+  is not a branch, so `clone`, `push --all` and `branch` do not see it. It holds:
   - `docs/TASKS/**`: the queue, `proposed/`, `done/`, `rejected/`, `evidence/` (the readiness messages already name it,
-    `i18n/en.json:477`) and `plans/` (room plans, moved from `docs/plans/PLAN-<task>.md`);
-  - `PROJECT-MAP.md`.
+    `i18n/en.json:477`), `plans/` (room plans, moved from `docs/plans/PLAN-<task>.md`), `notes/map.md` (the map's
+    hand-written notes, C7) and `outside/` (set-aside outside edits, C3).
+  - `rig/shamap/<date>-<project>.txt`: the old-to-new commit maps of history rewrites (C8). Never put on disk.
 
-  Every path string a reader holds today (`docs/TASKS/<id>.md`) stays valid, both in the view and as
-  `refs/rig/tasks:docs/TASKS/<id>.md`.
-- **History.** The ref's history is linear and is pure bookkeeping. Its commit subjects follow the one-line rule but may be
-  as chatty as they are today. Nobody publishes it.
-- **One writer: `rigcore.common.taskstore`** (new, stdlib, about 250 lines). A commit:
-  1. reads the tip (`rev-parse refs/rig/tasks`);
-  2. uses a private `GIT_INDEX_FILE`: `read-tree <tip>`, `hash-object -w`, `update-index --add --cacheinfo` or `--force-remove`;
-  3. runs `write-tree` and `commit-tree -p <tip>`;
-  4. runs `update-ref refs/rig/tasks <new> <tip>` (compare-and-swap).
+  Every path string a reader holds (`docs/TASKS/<id>.md`) stays valid on disk and as `refs/rig/tasks:docs/TASKS/<id>.md`.
+  Subfolders are never task files: `_fs.names(tasks_dir, ".md")` lists the top level only.
+- **Derived files are not stored.** `docs/TASKS/index.json` is tracked today in 5 projects. It is written by
+  `libs/@foundation/tools/tasks-index.cjs:85` and `host-scripts/task-forge:382`, and read by the project-side tools
+  `tasks-check.cjs` and `task-proof.cjs`. It is listed as derived (`taskfile.DERIVED`): it stays on disk, those tools
+  read and write it as now, and the drift check ignores it.
+- **One writer: `rigcore.common.taskstore`** (new, stdlib, about 300 lines). It uses plumbing only, as `rig-overseer`
+  does today (`host-scripts/overseer_drafts.py:264-307`): a private `GIT_INDEX_FILE`, `read-tree <tip>`, `hash-object -w`,
+  `update-index`, `write-tree`, `commit-tree -p <tip>`, and one compare-and-swap `update-ref refs/rig/tasks <new> <tip>`.
+  HEAD, the index and the working tree are never touched. There is no scratch worktree: today one costs 8-22 s per
+  task move (`panel/roomsweeps.py:144`).
+- **Every write names the blob it expects for every path it touches** (finding 4):
 
-  If the swap is lost, `taskstore.update(root, fn, message, author)` reads again and recomputes, up to 3 times. A writer
-  that changed the same path loses with "changed meanwhile", like a stale edit today. A `refs/rig/tasks.lock` older
-  than 30 minutes is removed, the same rule as `split._clear_stale_index_lock`: the checkout is shared over NFS by several
-  hosts. No worktree is built, no checkout is advanced, and no "has uncommitted edits" or "advance refused" can happen.
-  Today every owner click builds a worktree: a healthy `git worktree add` takes 8-22 s (`panel/roomsweeps.py:144`,
-  measured 2026-09-21), and kontrl's split failed every 6 h for a week on a stale `index.lock` (`split.py:857`).
-- **Two forms, as in `common.taskdone`.** The Python form (`commit`, `update`) is for processes that see the tree:
-  review-server and the dispatcher on CT 109 over NFS, the project-map timer. A script form (`commit_script` plus
-  `parse_said`) is for the bridge, which reaches projects only through the canvas shell (`_canvas.oh_post`). Contents go in
-  base64, as `finish.py:236-243` already does for the outcome text.
-- **Where the rule lives.** `rigcore.common.taskfile` stays the one owner of "where a task lives" (audit F7) and gains
-  `TASKS_REF`, `STORE_PATHS`, `in_store(rel)` and `tasks_rev(root)`. During migration `tasks_rev` returns
-  `refs/rig/tasks` for a cut-over project and the base for the others, so every git reader asks one function. After
-  migration it returns `TASKS_REF` and the base fallback is deleted.
+  ```
+  commit(root, changes: {rel: (expected_blob | NEW | ANY, text | None)}, message, author, rig=False) -> (sha, why)
+  update(root, fn(read) -> changes, message, author, rig=False)          # re-reads and recomputes on a lost swap, 3 tries
+  ```
 
-### C2. The view: `docs/TASKS/` and `PROJECT-MAP.md` on disk, written only by the store
+  - A path whose tip blob is not the expected one is refused with "`<rel>` changed meanwhile". The CAS on the tip
+    is not relied on for content.
+  - `NEW` means the path must not exist. `ANY` is allowed only for the rig's own appends that cannot lose text: the
+    harvest's evidence files and set-aside copies.
+  - Writers read the store, never the disk copy (`taskstore.read(root, rel) -> (blob, text)`). The panel edit form gets
+    the blob in `read_form` and sends it back with `apply`, so an edit made on a stale form is refused, not applied.
+  - `rig=True` calls `editsig.note_rig_write` for the resulting brief hash, as `split.commit_files` does today
+    (`split.py:772-783`).
+- **The lock.** `refs/rig/tasks.lock` is held for milliseconds. One older than 120 s is a dead writer's and is removed
+  (finding 9). The checkout is shared over NFS by three hosts, so a process list cannot prove it dead. Its age can.
+- **Two forms, as in `common.taskdone`.**
+  - The Python form is for processes that see the tree: review-server and the dispatcher on CT 109 over NFS, and the
+    app-host timers.
+  - The script form (`commit_script` / `parse_said`) is for the bridge, which reaches projects only through the canvas
+    shell. Contents go in files, not arguments: each file is appended in chunks of 64 KB or less
+    (`printf %s <b64> | base64 -d >> .git/rig-tasks-in/<n>`), then `hash-object -w <file>`. A single argument is
+    capped at 128 KB (finding 9).
+- **The one owner of "where a task lives"** stays `rigcore.common.taskfile` (audit F7). It gains `TASKS_REF`,
+  `STORE_PATHS = ("docs/TASKS/",)`, `DERIVED`, `in_store(rel)`, and two functions:
+  - `place_rev(root)`: the revision a reader asks "where is the task NOW". It is the base until the project is cut over,
+    then `TASKS_REF`. A project is cut over when it is in the settings list `tasks.store_projects`, which is data, not
+    a rule.
+  - `history_rev(root)`: the revision a reader asks "when did the file move". It is `TASKS_REF` from the moment the
+    replay exists (step 3), for every project, whether or not it is cut over. History therefore never depends on a
+    rollback (finding 7).
+- **Missing ref, missing base.** Each git reader treats a missing ref as UNKNOWN, never OPEN or DONE (finding 5). See C6.
 
-- **Ignored by git.** The cut-over commit adds two lines to the project's `.gitignore`: `/docs/TASKS/` and `/PROJECT-MAP.md`.
-  `.gitignore` rather than `.git/info/exclude`, because the owner's PC copy (files via MEGA, its own `.git`) and any
-  GitHub clone must ignore them too. The lines reveal nothing.
-- **Written after each commit.** `taskstore.commit` writes the paths it changed into the canonical tree (`filestore.atomic_write`,
-  removed paths deleted). It stamps `.git/rig-tasks-view.json` with the tree sha and per-file blob ids it laid down.
-- **`taskstore.sync(root)`** runs on each `rig-state` build and dispatcher pass, and costs one `rev-parse` when the stamp
-  matches. It repairs a view that is missing or behind: after a crash between the ref update and the write, after a
-  `git clean -x`, or after MEGA emptied a file in an unclean stop (memory: crash truncation). A file that differs from the
-  stamp and was not written by the store is an **outside edit**; D2 below decides what happens to it.
-- **What reads the view.** Pages, listings, the readiness check (`taskready.tree.exists` is a filesystem check), the
-  dispatcher's file reads, and rooms through the canonical path. Gates that must be right read the ref: the start and
-  resume gates through `taskdone`, the merge gate, and the state model's "task on base". This is the same split as today,
-  where pages read the working tree and gates read the base branch.
+### C2. The disk copy
 
-### C3. Rooms
+- **Ignored by git.** The cut-over commit adds `/docs/TASKS/` to the project's `.gitignore`. It uses `.gitignore`, not
+  `.git/info/exclude`, so that the owner's PC copy (files via MEGA, its own `.git`) and any clone ignore it too.
+- **Written only by `taskstore`.** After each commit it writes the changed paths (`filestore.atomic_write`, removals
+  deleted). It stamps `.git/rig-tasks-view.json` with the tip and the blob it laid down per path.
+- **`taskstore.sync(root)`** runs on each `rig-state` build. It is one `rev-parse` when the stamp matches the tip. It
+  writes paths that are missing or behind. A file whose bytes hash to the tip's blob is in sync, whatever the stamp says
+  (finding 4).
+- **Pages read the disk copy, gates read the ref.** Pages, listings, the dispatcher's file reads and `taskready` read
+  the copy. The start and resume gates, the merge gate and the state model's "task on base" read the ref.
 
-- **At room start**, after the canvas cut the worktree (`panel/dispatching.py:282-291`, where `worktree_fix_pointer` runs),
-  `taskstore.materialise(root, worktree)` writes the store paths into the room's worktree. They are ignored there too.
-  The brief (`panel/brief.py:103`) keeps pointing at `<workdir>/docs/TASKS/<task>.md`. Evidence paths
-  (`docs/TASKS/evidence/...`) resolve inside the worktree. Until materialise has run, the brief's existing fallback reads
-  the canonical view (`brief.py:110-114`).
-- **The room's own writes** (its task file notes, `docs/TASKS/plans/PLAN-<task>.md`, map notes) stay uncommitted in its
-  worktree: ignored paths are not staged by `git_commit_task`'s `git add -A`.
-- **`taskstore.harvest(root, worktree, task)`** collects them:
-  - at the merge, into the close commit;
-  - when a room ends without merging (the outcome step), as `task: <id> notes of room <cid8>`, so an heir with a new tree
-    still has the plan.
+### C3. A change to the disk copy that the store did not make (finding 3, decision D2)
 
-  The task file is taken as the room left it (what lands on main today), plus `## Outcome`. Plans are copied. Map notes:
-  lines under the hand-written mark that the store copy lacks are appended.
-- **`PLAN_DIR` moves** to `docs/TASKS/plans` (`common/prompts.py:14`). The texts naming it change with it:
-  - `i18n.py:88,97`
-  - `canvas-workspace/dedupe-reads.py:309`
-  - `openhands-canvas/skills/01-workspace.md:44`
-  - `gate/rounds.own_doc`
-  - `gate/hygiene.py:218`
-  - `review/fixround.py:105`
+**Phase 1, shipped with the cut-over: read-only.** A copy file that is not the tip's blob and not the stamped blob was
+changed from outside. That covers a PC edit through MEGA, an operator's `cp`, MEGA re-sending an older copy, or an
+emptied file after an unclean stop.
+- The file is restored from the tip.
+- Its text is set aside as `docs/TASKS/outside/<utc>/<rel>`, an `ANY` write that loses nothing.
+- One notice is sent naming the file and where the text went. This is a real loss of the owner's typing, so it
+  qualifies under "Telegram only what needs me".
+- A deleted file is restored. Deleting a file is not how a task is closed.
 
-  The owner's own plans in `docs/plans/` (kontrl `PLAN-comprehensive.md`, ...) stay project docs.
-- **Hooks.** The canvas hooks stop leaving the canonical `docs/TASKS/` writable for rooms (the three deny-* lines above). A
-  room files a task through `task_propose`, which the room skill `task-writing` already prescribes. A room's write to the
-  view would otherwise be an outside edit.
+Nothing is imported. The store keeps one write channel.
 
-### C4. Merging a room
+**Watching the copy.** `shared-checkout-write-watch` reads `git status --porcelain`, and would not see ignored files
+(`shared-checkout-write-watch:18-22`). It adds `git status --porcelain --ignored=matching -- docs/TASKS` for the rooms it
+already checks, so a room that writes the canonical copy is still named. The deny hooks close that copy to rooms anyway
+(C4).
 
-- **Stripping store paths.** In the integration worktree, after `merge --no-ff`, `finish.py` removes every store path the
-  merge brought (`git rm -r -q --cached --ignore-unmatch docs/TASKS PROJECT-MAP.md`, then the room's tracked
-  `docs/plans/PLAN-<task>*.md`) and amends the merge. A modify/delete conflict on a store path, from a branch cut before
-  the cut-over that edited its task file, resolves the same way. It joins the generated-path rule (`finish.py:722-745`):
-  a conflict only on store or generated paths resolves silently, a mixed one still goes to a resolver room. The room's
-  version of those files is first read off the branch for the harvest.
-- **Close order.** First the base ref advances (ff-only or update-ref, unchanged). Then one store commit moves the task
-  to `done/` with its `## Outcome`, its stages and the parents it completes. That logic moves out of the shell
-  (`finish.py:226-284`) and `taskclose.py:158-330` into `taskstore`, shared by the panel close and the merge. The commit
-  is `file: <id> merged (<sha12>), task moved to done/`, so `throughput`'s grep and `mergetruth`'s `MERGED:task` keep
-  matching, and the sha lets the probe check `merge-base --is-ancestor <sha12> $BASE` instead of trusting the store alone.
-- **Not atomic, and that is covered.** Merge and close are two ref updates now. If the store commit fails, the state
-  model's holder rule (a) already reads the task as `merged` while its file is not in `done/`. Its act phase runs
-  `close_task_on_verdict` once per (cid, task), and the merge ledger (`merges.jsonl`) still has the line. A shadow
-  counter makes this visible: merged and not closed for over 10 minutes.
+**Phase 2, later and separate (step 13):** a guarded import. An outside edit is imported only when the stamp's blob for
+that path still equals the tip's blob, which means it was edited from the current version. The import goes through
+`taskstore.commit` with that blob as the expected one. A file aimed at the queue folder passes `taskready`, the queue's
+one door; if refused, it goes into `proposed/`. Anything else stays set aside. Until phase 2, operators file a batch with
+`rig-taskstore put` (C5).
 
-### C5. Everything else that commits
+### C4. Room trees (finding 2)
 
-| Writer | Becomes |
-|---|---|
-| W1 `split.commit_files` | `taskstore.commit` with the same `(files, message, author, rig)`. `editsig.note_rig_write` stays. The dirt-ledger note for the canonical checkout (`split.py:840`) goes: nothing writes the checkout's tracked files any more. Its scratch-worktree body is deleted (step 10). |
-| W2 `taskwrite.add_task_write` | `taskstore.commit` (it no longer touches the canonical index) |
-| W3, W4 closes | `taskstore.close` (C4) |
-| W5 project-map | the generator writes through `taskstore.commit(root, {"PROJECT-MAP.md": body}, "project map: regenerated", rig)` when the generated part changed. The `/mnt/mega/.tools/project-map` copy for rooms writes the ignored file in the worktree. |
-| W6 newproject | first commit holds `.gitignore` with the two lines. `taskstore.init` makes an empty `refs/rig/tasks` with `docs/TASKS/.gitkeep`. |
-| W8 operators | a batch (an independent review's report and 25 proposals) is `rig-taskstore put <project> <dir> -m "<one line>"`: one store commit, every file to `proposed/` through the readiness door for anything aimed at the queue. Or, with D2 = import, copy the files into the view. |
-| W9 task-forge | writes into the view's `proposed/`, so D2 applies |
+**What a room has today and keeps.** A room's own task file and its plan are committed on the room's branch on every
+`git_commit_task`. They are visible to heirs, fix rounds, reviewers and `git.restore_tree_script` (`git.py:1393`, which
+re-adds a lost tree from the branch).
 
-### C6. Mirrors, backup and publication
+**Rule 1: the room's own files stay on its branch.**
+- The room's own task file, `docs/TASKS/<task>.md` (wherever it sits: queue, proposed or a stage file of the same task),
+  and its plan, `docs/TASKS/plans/PLAN-<task>*.md`, are force-added on the room's branch.
+- `git_commit_task` runs `git add -f -- <those two paths>` after its `git add -A`. These paths only: other store paths in
+  the tree stay ignored.
+- An heir, a fix round, a reviewer and a restored tree therefore get them from the branch, exactly as now.
 
-- **mirror-sync** carries `refs/rig/tasks`. Its hook filter (`mirror-sync:50`, `refs/(heads|tags)/`) and its
-  `for-each-ref` list (`mirror-sync:89`) gain that one ref, as data next to `/etc/mirror-sync.conf`. The `/srv/git` mirror
-  is then the store's backup. The "tree wins, overwritten tip kept under `refs/overwritten/`" rule applies unchanged.
-- **A `pre-push` hook** that mirror-sync installs beside its reference-transaction hook refuses to push `refs/rig/*` to
-  any remote except `mirror`. This guards against a `git push --mirror origin` that would publish tasks to GitHub.
-- **free-llm itself** is not one of these projects. Its `docs/TASKS/` is the operator's record and follows the line's own
-  rule: one commit per change or per batch. Out of scope.
+**Rule 2: one function builds a task tree, and it seeds the tree.**
+- `rigcore.git.ensure_task_tree` and its shell, `restore_tree_script`, become the one owner of "a room's tree exists".
+- The canvas-cut path (`panel/dispatching.py:282-291`, after `worktree_fix_pointer`) calls the same seed step.
+- Seeding writes every store path the tree does not track: other tasks, the evidence the task cites, `plans/` of the
+  stages before it. It also copies the canonical `PROJECT-MAP.md` (untracked now, so no room tree has it today, although
+  the brief says to read it, `panel/brief.py:41-42`).
+- **The seed commit.** When the branch does not yet track the room's own task file, the seed writes it from the store
+  and commits it on the branch with `git add -f` as `task: <id> seeded (<tip12>)`, authored `rig` (the rig commits, never
+  the room). That commit's blob is the base of the merge-back (C5).
+- **Trees that are not room trees** get no seed, and the ratchet test lists them by name, each with its reason:
+  - `gate/base.py:55`, the scratch tree of a fail-to-pass check: it overlays the files it tests.
+  - `app-host-scripts/sk-worktree:699` and `slotenv.py:866`: test slots that run suites, which never read `docs/TASKS`.
+  - The merge's integration tree.
+  - The `slot-test` snapshot.
 
----
+**Rule 3: rooms never write the canonical copy or move task files.** The deny hooks stop leaving the canonical
+`docs/TASKS/` writable for rooms:
+- `deny-canonical-tree-writes.py:226`
+- `deny-main-tree-writes.py:96`
+- `deny-shared-checkout-writes.py:264`
+- `hooks-dispatch.py:81`
 
-## D. Which commits stay on the project branch (questions 2 and 3)
+`ws-grounding/SKILL.md:83` (both copies, `openhands/` and `openhands-canvas/`) tells a room to move its file to `done/`.
+It is rewritten: the rig closes a task, and the room reports through its outcome tool. A room files a new task with
+`task_propose` (the `task-writing` skill).
+
+### C5. Merging a room, and closing a task (finding 1)
+
+**In the integration tree**, after `merge --no-ff` (`finish.py:716`): `git rm -r -q --cached --ignore-unmatch docs/TASKS`,
+plus any tracked `docs/plans/PLAN-<task>*.md` of a branch cut before the cut-over, then amend the merge.
+- A conflict whose paths are all store paths (or the existing generated paths) resolves this way silently.
+- A mixed conflict still goes to a resolver room (`finish.py:722-745`).
+- The room's versions of those files are read off the branch head first, for the merge-back.
+
+**The base advances** as today: ff-only, or update-ref.
+
+**One store commit then closes the task** (`taskstore.close`, which replaces `finish._task_close_move_commands`
+`finish.py:226-284`, the git half of `taskclose.move_task_file_committed` `taskclose.py:158-330`, and the copy in
+`merge.conflicts`). For the room's task file and its plan:
+1. **Three versions.** *base* is the blob of the room's seed commit, or for a branch cut before the cut-over the path's
+   blob at `merge-base(branch, base)`. One function, `taskstore.seed_blob`. *ours* is the store tip. *theirs* is the
+   branch head.
+2. **Merge.** `git merge-file -p --diff3 <theirs> <base> <ours>`, run in a temporary directory.
+   - A clean merge is the new text.
+   - On a conflict the store's text is kept and the room's whole text is added as evidence,
+     `docs/TASKS/evidence/<task>/room-<cid8>-task.md` (or `-plan.md`). The Outcome section says "the room's notes are in
+     evidence: they conflicted with an edit made while it worked".
+3. **The rest of the close.** The file moves to `done/` with `## Outcome` (it keeps its `rooms: <cid8>` line, which
+   `mergetruth`'s `closed()` reads, `mergetruth.py:105-111`). Its open stages move too, and so do the parents it
+   completes.
+4. **One expected-blob commit.** The commit is `file: <id> merged (<sha12>), task moved to done/`. It is written as
+   `rig=True`, so `editsig.note_rig_write` registers the brief hash the merge produced. Harvested notes are never read as
+   an owner's edit (`editsig.py:1-10`).
+
+**A room that ends without a merge** (its outcome recorded, or its tree swept) needs no harvest. Its files are on its
+branch (C4 rule 1), and that is where an heir reads them.
+
+**Merge and close are two ref updates.** If the close fails, the state model's holder rule (a) reads the task as
+`merged`. The act phase runs `close_task_on_verdict` once per (cid, task), and `merges.jsonl` has the line. A shadow
+counter reports a task that has been merged and not closed for more than 10 minutes.
+
+### C6. Readers that ask git, and what they answer when the store is missing (finding 5)
+
+Each reader below gets the revision from `taskfile.place_rev` or `history_rev`. Each prints UNKNOWN when that revision
+does not resolve: `rev-parse --verify --quiet refs/rig/tasks` replaces `taskdone.py:48`'s `refs/heads/$BASE` test for the
+task part.
+
+- **One runtime rule in `taskdone`.** The base lost the file (`gone`) while the store has it open: UNKNOWN, plus one notice
+  naming the project. This is the transition's failure mode, where a reader still asks the base after the cut-over.
+  UNKNOWN stops nothing and closes nothing.
+- **One semantic test, `tests/test_task_store_readers.py`.** Every reader in the G2 list (E) runs against a fixture
+  repository whose base has no `docs/TASKS` and whose store holds one open task, one done task, one rejected task and
+  one re-opened task. Each reader must give OPEN, DONE, REJECTED and OPEN for them. With the store ref removed, each must
+  give UNKNOWN and none DONE.
+
+  This replaces v1's text-grep ratchet. A grep cannot see `:(glob)` pathspecs, `ls-tree <sha> -- docs/TASKS/`
+  (`state/inputs.py:384,406`), a `git log` of HEAD (`taskfile.py:389`) or a `%(t)s` template (`merge/policy.py:640`).
+- **The grep stays as a cheap second net,** for new code that calls `git commit` or `git mv` on a store path outside
+  `taskstore`.
+
+### C7. The project map's hand-written notes
+
+- **Where notes go.** The generated map is disk only (D6, done). The notes rooms add under its hand-written mark
+  (`i18n.py:82` `project_notes`, `supervise/nudges.nudge_project_notes`) now go in `docs/TASKS/notes/map.md`.
+  - A room edits the seeded copy in its tree, and it is force-added like its plan (C4 rule 1).
+  - The close merges it back three-way (C5).
+  - `host-scripts/project-map` writes the stored notes below the mark when it regenerates the disk map.
+- **Readers that follow.** `project-notes-publish:78-80` and `records.map_notes_state` (`records.py:261`) hash
+  `notes/map.md` from the store instead of the map's tail. `host-scripts/project-brief:36,86` keeps reading the disk map.
+
+### C8. History rewrite and the one sha reader (finding 6, owner decision: rewrite everywhere)
+
+**`rigcore.common.shamap`** is the one owner of "which commit is this sha now".
+- **Data.** One file per rewrite in the store, `rig/shamap/<date>-<project>.txt`, with lines `<old40> <new40|->`. Files
+  chain in date order. A commit the rewrite dropped maps to the rewritten commit that first contains its change:
+  - a pruned bookkeeping commit maps to its nearest kept first-parent descendant;
+  - a flattened room WIP commit maps to the new commit of its merge.
+
+  Therefore "is X in the base" keeps its answer.
+- **API.** `resolve(root, sha) -> sha` accepts 7-40 hex characters. A prefix matches only when it is unique in the map.
+  An unknown sha is returned unchanged. `resolve_many(root, shas)` is one read, cached by the store tip.
+- **Who calls it.** Every reader of a stored sha, before it asks git:
+  - `common/mergetruth`: `row_heads` (`HEAD_KEYS`), and the shas the probe script gets for `landed`, `inbase` and
+    `closed` (`mergetruth.py:97,103,111`). Python resolves them before building the script, so the shell needs no map.
+  - `panel/throughput.in_base` (`throughput.py:161`) and the `(<sha12>)` in the store's close messages.
+  - `merge-crosscheck` (`merges.jsonl` lines) and `merge.heirok` (approved heads).
+  - The `refs/rig/best/*` and `attempt/*` tag targets: `filter-repo` rewrites those refs itself. The map covers the
+    records that name them.
+  - `taskstore.replay`'s `base <sha12>` lines.
+  - Task evidence that cites a sha: the panel's task page shows the resolved one next to it.
+- **Ratchet.** A test lists the modules that read a sha out of a record or a stored text (the list is the set above) and
+  fails if one of them calls `merge-base --is-ancestor`, `rev-parse` or `cat-file` on such a sha without `shamap.resolve`.
+
+**The rewrite procedure for one project** is section H. The PC clone resync is H.4.
+
+### C9. Mirrors, backup and publication (finding 8)
+
+- **To the mirror.** mirror-sync carries `refs/rig/tasks` (and `refs/rig/best/*`, 31-146 refs per tree) to `/srv/git` from
+  its **timer only**.
+  - The reference-transaction hook stays limited to `refs/(heads|tags)/` (`mirror-sync:50`). It runs synchronously
+    with `timeout 120` (`mirror-sync:52`), so a store write on the app host must not wait for a push.
+  - The timer's `for-each-ref` list (`mirror-sync:89`) gains `refs/rig/tasks`, as data.
+- **Backup.** `/srv/git` is on the same disk as the trees. The real backup is restic, `rig-backup.d/app-host.toml:11`
+  (`path = "/srv/git"`), so carrying the ref to the mirror is what puts it in the backup.
+- **GitHub: no `pre-push` hook.** kontrl and vicus already have a `pre-push` hook (yorkie), an `npm install` rewrites it,
+  and `--no-verify` bypasses it.
+  - Each canonical tree with an `origin` gets `remote.origin.push = refs/heads/<base>:refs/heads/<base>`, so a bare
+    `git push origin` sends only the base.
+  - Publishing is a script, `rig-publish <project>`, that pushes the base and the release tags with explicit refspecs and
+    refuses `--mirror` and `--all`.
+  - OPERATOR.md says "never push a project to GitHub by hand". That cannot be enforced against `--mirror`. It is a rule,
+    and the nightly audit compares GitHub's refs with the allowed set (`git ls-remote origin`).
+- **shadow-snap** honours `.gitignore` (`git add -A`, `shadow-snap:112`), so task texts would drop out of shadow copies.
+  It adds `git add -f -- docs/TASKS` for trees that have a store.
+
+### C10. What stays on the project branch (questions 2 and 3)
 
 | Kind | Where | Subject |
 |---|---|---|
-| A room's merge (code) | base branch | the task's title, one line, ≤72 chars (`merge.policy.readable_subject` now cuts at 110), no trailer, no task id (the close commit in the store names the merge sha; the ledger names both) |
-| An owner's or an agent's code change | base branch | one short line, no trailer (OPERATOR "Commit messages") |
-| A task's "done" mark | store only (`file: <id> merged (<sha>), task moved to done/`) | - |
-| Task create, edit, move, reject, assumptions, run whole | store | `task: ...` as today |
-| scout plan, route/lane, `## Plan`, split stages, person marks, unpark, measured close | store (they are edits of task files) | `scout:`, `route:`, `split:` as today |
-| Project map | store (`PROJECT-MAP.md`), view on disk and in each room tree | `project map: regenerated` |
-| Room plans and notes | store, harvested (C3) | `task: <id> notes of room <cid8>` |
-| Reviews the rig or an operator writes about the project for its tasks, and the evidence they cite (screenshots, measurements) | store, `docs/TASKS/evidence/<date>-<name>/` (D3) | one line |
-| Documentation of the code for its users or maintainers (README, MIGRATION, an architecture decision the owner wants published) | base branch | one line |
+| A room's merge (code) | base | the task title, ≤72 characters (shipped), no trailer |
+| An owner's or an agent's code change | base | one short line, no trailer |
+| A task's "done" mark | store: `file: <id> merged (<sha12>), task moved to done/` | - |
+| Task create, edit, move, reject, assumptions, run whole, unpark | store | `task: ...` |
+| scout plan, route/lane, `## Plan`, split stages, person marks, measured close | store | `scout:`, `route:`, `split:` |
+| Room task notes, room plans, map notes | room branch while it works, then the store at merge | - |
+| Reviews written for the rig's tasks, and their evidence | store, `docs/TASKS/evidence/<date>-<name>/` | - |
+| Documentation of the code (README, MIGRATION, a published decision) | base | one line |
+| The project map (generated) | disk only (done) | - |
 
-The test for a document: is it about the code, for whoever uses or maintains it (it goes on the branch), or is it about
-the rig's work on the code (it goes in the store)? Today kontrl's `docs/research/2026-10-23-review-shots/` is task
-evidence. Some of its other 70 research files are older project analysis. Moving existing files is D3.
-
-Room WIP commits (`робота агента: ...`) are the second parent of a `--no-ff` merge. The merge subject becomes short (C4),
-but the WIP subjects stay in the full history. Squash merges would remove them. That is D4, with its own design, because
-`taskdone`'s `BRANCH:merged` (OWN), `merge.heirok` and attempt tags rely on ancestry. `mergetruth` already finds a squash
-by patch id (`MERGED:same`), and by the close commit's sha once C4 is in.
+The test for a document: is it about the code, for whoever uses or maintains it (base)? Or is it about the rig's work on
+the code (store)?
 
 ---
 
-## E. Migration (question 4): every reader, and the one owner
+## D. Every commit path that wrote bookkeeping, and what it becomes
 
-`taskfile` owns `TASKS_REF`, `STORE_PATHS`, `in_store`, `tasks_rev` and the place rules. `taskstore` is the only writer.
-Below, each reader is placed in one of four groups. Counts are of live code files; `rig/.*` patch scripts are history and
-are not counted.
+| # | Writer today | Becomes |
+|---|---|---|
+| W1 | `split.commit_files` (`split.py:786`): scratch worktree, commit, ff-only | `taskstore.commit` with expected blobs. Its callers read the store: `taskedit.apply` `:241`, `panel/taskfile.py:105`, `improvefile.py:94`, `scout.py:897,912`, `dispatcher/scouting.py:182`, and `split.py:376,718,1054,1173`. |
+| W2 | `taskwrite.add_task_write` (`taskwrite.py:176-187`): `git add` + `commit` in the canonical index; the MCP `task_propose` goes through it | `taskstore.commit` with `NEW` |
+| W3 | `taskclose.move_task_file_committed` | `taskstore.close` |
+| W4 | `finish._task_close_move_commands`, `merge.conflicts` | `taskstore.close` (C5) |
+| W5 | `project-map` commit | done: the map is disk only. Map notes per C7. |
+| W6 | `newproject` (`docs/TASKS/.gitkeep` in the first commit) | `.gitignore` holds `/docs/TASKS/`, and `taskstore.init` makes the ref |
+| W7 | rooms (task notes, plan, map notes) committed on the room branch | the same paths, force-added (C4); merged back three-way (C5) |
+| W8 | operators by hand | `rig-taskstore put <project> <dir> -m "<one line>"`: one store commit, every file `NEW` into `proposed/`, unless it is aimed at the queue and passes `taskready` |
+| W9 | `task-forge` (files, `index.json`), `@foundation/tools/tasks-index.cjs` (`index.json`), `oh-provision` smoke | task-forge writes through `rig-taskstore put`. `index.json` is derived (C1). The smoke project gets the ref at provision. |
 
-**G2 - read task files through git on the base: change the revision to `taskfile.tasks_rev(root)` (11 files).**
-1. `common/taskdone.task_probe_script`: `has`, `closes` and the `gone` log. `BRANCH:merged` still reads `$BASE`. Every
-   start, resume, heir and fix-round gate goes through `git.task_done_state`.
-2. `common/mergetruth` `MERGED:task`: the close commit, now in the store, plus the ancestor check on the named sha.
-3. `common/taskfile._first_commit / open_at_close`: `git log` of the store.
-4. `state/inputs._on_base / _reopened`: `ls-tree` and `log` of the store tip, memo keyed by the store sha.
-5. `gate/check._task_file_body`: `git show`.
-6. `review/static._bundle_task_file_text`: `git show`.
-7. `merge/policy._carry_names / _carry_probe`: `git grep` / `cat-file`.
-8. `panel/throughput`: the `--grep "task moved to done/"` read covers `--all`, which includes `refs/rig/`. `in_base` becomes
-   "the named merge sha is in the base".
-9. `audit/taskfacts`: "did the branch change its task file". This becomes "did the room's tree change it": the view copy in
-   the worktree against the store.
-10. `merge/leftovers` (`merge-crosscheck --leftovers`): through `taskdone`.
-11. `host-scripts/overseer_facts.py:129,166`: "task file commits" become `git log` of `refs/rig/tasks` per project.
+---
 
-**G3 - write: route through `taskstore` (13 files).** W1-W9 above:
-- `split.py`, `scout.py`
-- `dispatcher/scouting.py`
-- `panel/taskedit.py`, `panel/taskfile.py`, `panel/improvefile.py`, `panel/taskwrite.py`, `panel/taskclose.py`
-- `merge/finish.py`, `merge/conflicts.py`
-- `common/newproject.py`
-- `host-scripts/project-map`
-- `host-scripts/task-forge`
+## E. Every reader (question 4)
 
-**G1 - read the files on disk: unchanged, because the view keeps the paths (about 35 files).**
-- `common/taskfile.task_place`, `parent_in_done`, `evidence_paths`, `open_stages_of`, `umbrella_stages`
+`taskfile` owns the place and revision rules. `taskstore` is the one writer and `shamap` the one sha reader. Counts are of
+live code files; `rig/.*` patch scripts are history and are not counted.
+
+**G2 - read tasks through git: revision from `place_rev` / `history_rev`, UNKNOWN on a missing ref, covered by the
+semantic test (12):**
+1. `common/taskdone.task_probe_script` (`has`, `closes`, `gone`; `BRANCH:merged` still on `$BASE`)
+2. `common/mergetruth` (`closed()` reads the store's close commits; all heads go through `shamap`)
+3. `common/taskfile._first_commit / open_at_close` (`history_rev`; today it runs `git log` of HEAD, `taskfile.py:389`)
+4. `state/inputs._on_base / _reopened` (`state/inputs.py:384,406`; `ls-tree` and `:(glob)` log on the store tip)
+5. `gate/check._task_file_body`
+6. `review/static._bundle_task_file_text`
+7. `merge/policy._carry_names / _carry_probe` (`merge/policy.py:620,640`)
+8. `panel/throughput` (its `--all --grep` covers `refs/rig/`; `in_base` checks the resolved sha of the close message)
+9. `audit/taskfacts` ("did the room change its task file": its branch against `seed_blob`)
+10. `merge/leftovers` and `merge-crosscheck --leftovers` (through `taskdone`)
+11. `host-scripts/overseer_facts.py:129,166` (`git log refs/rig/tasks` per project)
+12. `state/inputs` and `review-server` project discovery: today a project counts when `docs/TASKS` exists on disk
+    (`state/inputs.py:298-300`, `review-server:1458`). During the PC-pull window the copy is missing and projects would
+    vanish from the lists (finding 9). One predicate, `taskfile.is_task_project(root)`, answers "the ref exists or the
+    folder exists".
+
+**G3 - writers: the D table (13 code files).** `split.py`, `scout.py`, `dispatcher/scouting.py`, `panel/{taskedit,taskfile,
+improvefile,taskwrite,taskclose}.py`, `merge/{finish,conflicts}.py`, `common/newproject.py`, `host-scripts/task-forge`,
+`git.git_commit_task` (force-add, C4).
+
+**G1 - read the disk copy, unchanged (about 35).**
+- `common/taskfile.task_place` and its family
 - `admission`, `handover`, `roomplan`
 - `panel/`: `brief`, `dash_tables`, `dispatching`, `pageactions`, `proposed`, `rungates`, `roomadmission`, `taskdetail`,
-  `taskedit.read_form/where`, `taskrelations`, `worktrees`
+  `taskrelations`, `worktrees`
 - `dispatcher/`: `branches`, `eligibility`, `laneread`, `picking`, `rooms`, `taskstate`
 - `common/`: `cause`, `dispatchnudge`, `editsig`, `parked`, `parkclose`, `places`, `stageclose`, `taskready`
 - `audit/`: `finished`, `migrate`, `stranded`
-- `state/inputs._project_entry`
 - `host-scripts/`: `rig-autodispatch`, `model-outcomes`, `rig-stale-holds`
-- `rig/mcp/rig_ops.py`, which goes through the panel for projects; its `_PROPOSAL_DIRS` is the rig repo's own and is out of scope
+- `rig/mcp/rig_ops.py` (projects go through the panel)
+- the project-side `@foundation/tools/tasks-check.cjs` and `task-proof.cjs`
 
-They read the view. Their one assumption, that the folder is the truth for pages, is the same as today's working tree.
+The one exception is `taskedit.read_form / apply`, which reads the store (C1).
 
-**Path rules and prompts that name store paths: fold into `taskfile.STORE_PATHS` / `PLAN_DIR` (about 12 places).**
-- `merge/finish.GENERATED_PATHS_DEFAULT`, `merge/policy._CRLF_ALLOWLISTED_UNTRACKED`, `git.HYGIENE_TASK_AWARE`
-  (all `PROJECT-MAP.md`; with the file ignored they are no longer needed, and are deleted in step 10)
-- `gate/rounds.own_doc`, `gate/hygiene` plan file
-- `common/prompts.PLAN_DIR` and its i18n texts and skills
-- the three canvas deny-* hooks and `hooks-dispatch.py:81`
-- `panel/worktrees` preflight ("has no docs/TASKS/")
-- `taskedit.FOLDER` (a second copy of `PLACE_FOLDERS`, an F7 leftover, folded)
+**Tree builders (C4).**
+- Seed: `git.ensure_task_tree` / `restore_tree_script` (`git.py:1393,1470`) and `panel/dispatching.py:282`.
+- Named as not room trees: `gate/base.py:55`, `sk-worktree:699`, `slotenv.py:866`, the merge's integration tree, `slot-test`.
 
-**Tests:** 101 files under `tests/` mention `docs/TASKS`. Fixtures that build a tree on disk keep working. Fixtures that
-commit task files to a fixture repo's HEAD and expect a commit there change with their writer (step 6). A new ratchet test,
-`tests/test_task_store_owner.py`, fails when a file outside `taskfile` and `taskstore` uses one of these:
-- `$BASE:docs/TASKS`, `"$BASE":docs/TASKS`, `ls-tree ... docs/TASKS`;
-- `git commit`, `merge --ff-only` or `git mv` with a `docs/TASKS` or `PROJECT-MAP.md` path.
+**Map notes (C7).** `project-notes-publish:78-80`, `records.map_notes_state`, `supervise/nudges.nudge_project_notes`,
+`host-scripts/project-map`.
 
-The existing data in each project:
-- **Replay.** `rig-taskstore replay <project>` builds the ref from
-  `git rev-list --first-parent --reverse <base> -- docs/TASKS PROJECT-MAP.md docs/plans` (plus room plans matched to task ids).
-  For each commit it builds a tree of the store paths with `mktree`, from the commit's own subtrees, and writes
-  `commit-tree` with the original author, dates and subject and a body line `base <sha12>`.
-- **Why the history is kept.** First-parent history keeps "when did this file reach the base" exact, and that is what
-  `open_at_close` and `_reopened` ask.
-- **Why one import commit is not enough.** It would put every file in the same commit. `open_at_close` would then answer
-  True for every follow-up, and `parent_in_done` would hold every open "Improvements after <task>" task as obsolete.
-- **Check.** The tree of the store tip equals `<base>:docs/TASKS`, compared by sha, for every project.
+**Path rules and copies to delete or fold (step 10).**
+- `merge/policy._CRLF_ALLOWLISTED_UNTRACKED` (`policy.py:1089`) and its second copy `review-server:1305`.
+- `git.HYGIENE_TASK_AWARE` and `merge/finish.GENERATED_PATHS_DEFAULT`. The map is untracked everywhere, so all four
+  are dead.
+- `shared-checkout-write-watch:82` (`NOISE_SUFFIXES` map entry).
+- `taskedit.FOLDER` (a second copy of `PLACE_FOLDERS`).
+- `prompts.PLAN_DIR` moves to `docs/TASKS/plans`, together with `gate/rounds.own_doc`, `gate/hygiene.py:218`,
+  `review/fixround.py:105`, `canvas-workspace/dedupe-reads.py:309` and `i18n.py:88,97`.
+
+**Prompts and skills that name the paths.**
+- Room side:
+  - `oh-skills/01-workspace.md.tmpl:12,44`
+  - `openhands/skills/01-workspace.md` and `openhands-canvas/skills/01-workspace.md` (plan path; the map is now seeded)
+  - `ws-grounding/SKILL.md:83` (both copies)
+  - `ws-search/SKILL.md:31`
+- Operator side:
+  - `.claude/skills/rig-proposals` (`git mv` at lines 56 and 63: becomes the panel or `rig-taskstore`)
+  - `rig-change:169-170`
+  - `rig-architecture:82` (where tasks are)
+  - `claude-commands/rig-scan.md:20`
+
+**Tests.** 101 files mention `docs/TASKS`. Fixtures that build a tree on disk keep working. Fixtures that expect a
+commit on the project's HEAD change with their writer (step 7). New:
+- `tests/test_taskstore.py` (step 1)
+- `tests/test_task_store_readers.py` (semantic, step 4)
+- `tests/test_task_trees.py` (seed and force-add, step 5)
+- `tests/test_task_merge_back.py` (three-way, step 6)
+- `tests/test_shamap.py` (step 11)
 
 ---
 
-## F. Steps (question 6): each small, shippable, tested
+## F. Steps (question 6)
 
-Tests run on CT 109 slots (`rig/slot-test`), never locally. Each step is one commit on the line.
+Each step is one commit on the line. Tests run on CT 109 slots, never locally. **Steps 1-4 come first (owner) and do
+not change behaviour.**
 
-1. **The store module, inert.**
-   - What: `common/taskstore.py` (commit, update with CAS retry, read, materialise, sync, harvest, script forms) and
-     `taskfile.TASKS_REF/STORE_PATHS/in_store/tasks_rev`. The CLI `rig-taskstore {init,replay,status,log,put,sync,cutover}`.
-     Nothing calls any of it yet.
-   - Tests (`tests/test_taskstore.py`, against a temporary repo):
-     - a commit leaves HEAD, the index and the working tree byte-equal;
-     - two writers race and one retries;
-     - the same-path loser is refused;
-     - a stale lock is cleared by age;
-     - materialise and sync restore a deleted and an emptied view file;
-     - the script form gives the same tree as the Python form.
-2. **Mirror and publication guard.**
-   - What: mirror-sync pushes `refs/rig/tasks`; a pre-push hook refuses `refs/rig/*` to anything but `mirror`.
-   - Tests: the existing mirror-sync tests plus one ref outside heads and tags. A `push --mirror` to a fake origin is refused.
+1. **Store module, inert.**
+   - What: `taskstore` (commit and update with expected blobs; read, materialise, sync, `seed_blob`, close; script form
+     via files) and the `taskfile` additions. CLI: `rig-taskstore {init,replay,status,log,put,sync,cutover,rollback}`.
+   - Tests:
+     - HEAD, the index and the working tree are byte-equal after a commit;
+     - two writers race and one recomputes;
+     - a stale expected blob is refused even when the tip moved for another path;
+     - a 120 s lock is cleared;
+     - a 300 KB file goes through the script form;
+     - sync restores a deleted and an emptied file, and leaves a file equal to the tip blob alone.
+2. **Mirror, backup, publication.**
+   - What: the mirror-sync timer carries `refs/rig/tasks` and `refs/rig/best/*` (not the hook);
+     `remote.origin.push = refs/heads/<base>` on each tree with an origin; `rig-publish`; shadow-snap force-adds
+     `docs/TASKS`.
+   - Tests: a store write on the app host returns without waiting for a push; `git push origin` sends only the base.
 3. **Replay and shadow.**
-   - What: replay all 7 projects (dry run first, it prints the commit count and the final tree sha). Then
-     `rig-taskstore replay --incremental` runs on each `rig-state` build until cut-over, appending what the base gained,
-     and the shadow log records the tree comparison (`shadow: store != base` lines).
-   - Tests: `open_at_close` gives the same answer from the store and from the base for every open task with a `parent:`,
-     on a fixture with a follow-up made after its parent closed.
-   - Live proof: one day of equal trees.
-4. **Readers through `tasks_rev` (G2, 11 files).**
-   - What: behaviour does not change while no project is cut over, because `tasks_rev` gives the base. The
-     `tests/test_task_store_owner.py` ratchet goes in here.
-   - Tests: each G2 reader against a fixture where the store and the base differ, so it is proven to read the one
-     `tasks_rev` names.
-5. **The merge strips store paths and harvests.**
-   - What: C4's strip and conflict rule, the harvest, `PLAN_DIR` to `docs/TASKS/plans` with its texts. Active only for
-     a cut-over project (`tasks_rev` says so).
-   - Tests (tier 2): a branch cut before the cut-over that edited its task file merges without conflict, its edit is in
-     the store, and the base has no `docs/TASKS`.
-6. **Writers through the store (G3).**
-   - What: `commit_files`, `taskwrite`, the closes, project-map and newproject call `taskstore`, which picks the store
-     for cut-over projects and the old path otherwise. The panel's "has uncommitted edits" refusal becomes "changed
-     meanwhile".
+   - What: `rig-taskstore replay <project>` walks
+     `git rev-list --first-parent --reverse <base> -- docs/TASKS docs/plans`. For each commit it builds a tree of the
+     store paths from that commit's own subtrees (`mktree`) and writes `commit-tree` with the original author, dates
+     and subject, plus a body line `base <sha12>`. Room plans are matched to task ids. First parent keeps "when it reached
+     the base" exact. A single import commit would make `open_at_close` call every follow-up obsolete.
+   - Until a project is cut over, `--incremental` runs on each `rig-state` build. The shadow log records "store tip
+     tree != `<base>:docs/TASKS`" and "merged, not closed".
+   - Tests: `open_at_close` and `_reopened` answer the same from the store and from the base for every open task, on a
+     fixture with a follow-up made after its parent closed.
+   - Live: one day of equal trees in all 7 projects.
+4. **Git readers through `place_rev` / `history_rev`, UNKNOWN on a missing ref, the `gone`-while-open notice, and the
+   semantic test (C6).**
+   - Behaviour does not change: until a cut-over, `place_rev` is the base. `history_rev` is the store, whose history
+     equals the base's (step 3).
+5. **Room trees.**
+   - What: the seed in `ensure_task_tree` and `dispatching.py:282`; `git_commit_task` force-adds the room's own task and
+     plan paths; `PLAN_DIR` moves with its texts and skills; the deny hooks; `ws-grounding` and the other room skills.
+     Active only in a cut-over project.
+   - Tests (tier 2):
+     - a dispatched room's tree has its task, the cited evidence and the map, and `git status` is clean;
+     - a tree removed and restored by `restore_tree_script` gets its task file and plan back from the branch;
+     - the ratchet lists every `worktree add` site as seeded or named.
+6. **Merge strip and merge-back (C5)** for cut-over projects.
+   - Tests:
+     - a branch cut before the cut-over that edited its task file merges cleanly, and the base has no `docs/TASKS`;
+     - the owner edited the acceptance and the room added notes: both survive;
+     - an edit to the same line keeps the store's text and the room text lands in evidence;
+     - `editsig` reads no owner edit after a merge-back.
+7. **Writers through the store (D table)**, with expected blobs. The panel form carries the blob.
    - Tests: the panel controls tests (`tests/test_panel_project_task_controls_2026_10_19.py`,
-     `tests/tier2/test_panel_controls_api.py`, `tests/tier2/test_proposed_api.py`) run against a cut-over fixture
-     project: a queue move is one store commit, and the base's head does not move.
-7. **Room trees and hooks.**
-   - What: materialise at room start (C3), the outcome-step harvest, the deny-* hooks closing the canonical view to rooms.
-   - Tests: the hook tests, and a dispatch tier-2 test where the room's tree has the task file and the evidence, and
-     `git status` is clean.
-8. **Cut-over, one project at a time.** Pilot: vue-edit-form-inputs (4 task branches open on 2026-10-23 must merge or end first, or ride on step 5).
-   Then vue-block-builder, php-foundation, @foundation, vicus, kontrl, and pie-js last (152 task files, base `future`).
-   For each:
-   - pause the project (indefinite hold);
-   - run the last incremental replay;
-   - commit in the canonical tree: `git rm -r -q --cached` the store paths and `.gitignore` +2 lines, one commit
-     `tasks leave the branch`. The files stay on disk as the view;
-   - `tasks_rev` switches by data (`tasks.store_projects`, a list in the settings registry);
-   - `sync`, then a dispatcher dry pass with an unchanged verdict map (`last.json` `verdicts` before and after);
+     `tests/tier2/test_panel_controls_api.py`, `tests/tier2/test_proposed_api.py`) run against a cut-over fixture: a
+     queue move is one store commit; the base head does not move; a stale form is refused by name.
+8. **The disk copy is read-only (C3 phase 1),** the watch's `--ignored` question, and `is_task_project`.
+   - Tests: a MEGA re-send of an older blob is restored and set aside, and one notice is sent; an emptied file is
+     restored; a file equal to the tip passes.
+9. **Cut-over, one project at a time.** Order: vue-edit-form-inputs, vue-block-builder, php-foundation, @foundation,
+   vicus, kontrl, and pie-js last. For each project:
+   - pause it (indefinite hold);
+   - its task rooms merge or end, or carry on: step 6 handles their branches;
+   - a last incremental replay;
+   - in the canonical tree: `git rm -r -q --cached docs/TASKS docs/plans/PLAN-<task ids>*` and `.gitignore` +1 line, one
+     commit, `tasks leave the branch`. The files stay on disk as the copy;
+   - add it to `tasks.store_projects`;
+   - sync;
+   - a dispatcher dry pass whose verdict map (`last.json` `verdicts`) equals the one before;
    - release the pause.
-
-   On the owner's PC: `git rm -r -q --cached docs/TASKS PROJECT-MAP.md` before pulling. Otherwise the pull deletes the PC
-   copies, MEGA deletes the view on the server, and sync restores it within a pass. That is harmless but noisy.
-9. **Drift guard and audit.**
-   - What: the outside-edit policy (D2). A nightly `rig-taskstore audit` lists commits on each base since its cut-over
-     that touch a store path or carry an attribution trailer. Exit 1 is a failed unit that tells the owner once
-     (`rig-failed-units`).
-   - Tests: a MEGA revert of an older blob is restored, not imported (its blob is in the path's history); an emptied file
-     is restored.
-10. **Delete what was replaced.**
-    - What:
-      - the scratch-worktree and ff-only body of `commit_files`;
-      - `taskclose.move_task_file_committed`'s git half and `finish._task_close_move_commands`;
-      - the `PROJECT-MAP.md` allow-lists;
-      - the dirt-ledger notes for task writes;
-      - the base fallback in `tasks_rev` and `--incremental` replay.
-    - Docs: OPERATOR.md gets the rule (where tasks live, how an operator files a batch) in the same turn; the
-      `rig-task-writing` skill says the same in one line.
-11. **Rewrite vue-edit-form-inputs and vue-block-builder** (section H).
-
-Steps 1-4 change no behaviour, and 1-7 change nothing for a project that has not been cut over. Step 8 is reversible until
-step 10: revert the cut-over commit, take the project out of `tasks.store_projects`, and replay the store's tip tree back
-into `docs/TASKS` as one commit.
+   - **On the owner's PC**, before pulling: `git rm -r -q --cached docs/TASKS`. Otherwise the pull deletes the PC copy,
+     MEGA deletes the server's, sync restores it, and `is_task_project` keeps the project listed meanwhile.
+   - **Rollback** (`rig-taskstore rollback <project>`, finding 7): take the project out of `tasks.store_projects`, then
+     one base commit re-adds `docs/TASKS` from the store tip. `history_rev` stays on the store, and `--incremental`
+     replay resumes from the base. No history is lost and nothing reads the base's history.
+10. **Delete what was replaced** (E's list).
+    - The scratch-worktree body of `commit_files`, `taskclose`'s git half, `_task_close_move_commands`.
+    - The four dead `PROJECT-MAP.md` allow-lists, including `review-server:1305`.
+    - `taskedit.FOLDER`, the dirt-ledger notes for task writes, and `--incremental` replay once every project is cut
+      over.
+    - OPERATOR.md and the operator skills in the same turn.
+11. **`shamap`** and its ratchet (C8). It ships before any rewrite.
+    - Tests: `resolve` with a chain of two rewrites, unique and ambiguous prefixes, an unknown sha.
+    - Tests: `mergetruth` answers merged for a room whose head was flattened away.
+12. **Rewrite every project** (H), one at a time, the two libraries first.
+13. **Later and separate:** the guarded import (C3 phase 2, D2b); squash merges (D4, own design).
 
 ---
 
-## G. Owner decisions
+## G. Owner decisions (final, 2026-10-23)
 
-- **D1. The ref's name.** Recommended: `refs/rig/tasks`, not a branch, so GitHub and `push --all` never see it.
-  Alternative: `refs/heads/rig/tasks`, which is browsable as a branch but is published by `push --all`.
-- **D2. An edit of the view made outside the rig** (the PC via MEGA, an operator's `cp`, a stray write).
-  - Recommended: **import through the store's door, with guards.** An empty, unparsable or deleted file is restored. A
-    file whose blob is an older version of the same path is a MEGA revert and is restored. A new or changed file outside
-    the queue folder is committed as author `outside`. A file that lands in the queue folder must pass `taskready`; if it
-    is refused, it is committed into `proposed/` instead. Each import is logged once.
-  - Alternative: a read-only view. Every outside edit is restored and set aside, and edits go only through the panel or
-    the MCP.
-- **D3. Rig-written reviews and evidence.** Recommended: in the store under `docs/TASKS/evidence/<date>-<name>/` from the
-  cut-over on. Existing `docs/research` in projects stays unless the rewrite moves it; that is per project.
-- **D4. Squash room merges** (one commit per task on the base). Recommended later, with its own design, after step 10.
-- **D5. Rewrite scope.** These two repos now. Should the rewrite also flatten room merges to their first parent, so the
-  WIP commits go (R2 below)?
-- **D6. The project map.** Recommended: in the store, as above. Alternative: not kept at all, generated on disk only, with
-  rooms' map notes dropped.
+- **D1.** The store ref is `refs/rig/tasks`, not a branch.
+- **D2.** The disk copy is read-only: restore, set aside, one notice. A guarded import comes later as step 13.
+- **D3.** Reviews and evidence the rig writes for its tasks go in the store, `docs/TASKS/evidence/<date>-<name>/`.
+  Existing `docs/research` in projects is reviewed per project at its rewrite: task evidence moves into the store,
+  project documentation stays.
+- **D4.** Room merges stay `--no-ff` for now (subject capped, shipped). Squash comes later with its own design. It would
+  rely on `mergetruth`'s `same` and on the close commit's sha, and `taskdone`'s `BRANCH:merged` and `merge.heirok` need
+  a decision first.
+- **D5.** Rewrite every project with `shamap`. The rewrite flattens room merges to their first parent, which drops the
+  WIP commits; `shamap` maps them to their merge's new commit.
+- **D6.** The project map is disk only (done). Its hand-written notes live in the store, `docs/TASKS/notes/map.md` (C7).
 
 ---
 
 ## H. The history rewrite (question 5)
 
-**What must exist first, so the noise does not return.**
-- Steps 1-10 are done for the project, so nothing writes a store path to the base.
-- The step-9 audit has been clean for 7 days.
-- The project has no room in flight (paused, all task branches merged or ended). A room branch cut from the old history
-  has no common ancestor with the new one.
+**H.1 Preconditions for a project.**
+- Steps 1-11 are done for it.
+- The step-10 audit (bookkeeping paths on the base, trailers) has been clean for 7 days.
+- No room in flight: the project is paused and every task branch is merged or ended. A branch of the old history has no
+  common ancestor with the new one.
+- `git -C <tree> status` is clean.
 
-**How, on a clone on VM 105.**
-1. Tag the old tip `archive/pre-rewrite` in the mirror (as free-llm's `archive/pre-squash`).
-2. Run `git filter-repo --invert-paths --path docs/TASKS --path PROJECT-MAP.md --path-glob 'docs/plans/PLAN-<task ids>*'
-   --prune-empty always`. Pruning empties drops 53/58 since 10-01 in vue-edit-form-inputs.
-3. Rewrite the messages from `subjects.tsv`: old sha, new one-line subject. An agent drafts it, the owner approves it. It
-   covers 18 code commits in vue-edit-form-inputs and 64 in vue-block-builder. All `Co-Authored-By:` and "Generated
-   with" lines are removed by rule; nothing is shortened by guess.
-4. **R2 option (D5).** Rebuild along first parents with `commit-tree`, so each room merge is one commit with the merge's
-   tree and subject.
-5. Save filter-repo's `commit-map` to the store as `docs/TASKS/evidence/<date>-history-rewrite/commit-map.txt`, so old
-   shas cited in tasks, the ledger and goal records can be resolved.
+**H.2 Rewrite**, on a clone on VM 105 (not in the canonical tree).
+- **Tag** the old tip `archive/pre-rewrite/<date>` in the mirror.
+- **Refs.** `git filter-repo` runs with explicit `--refs` for the base, the release tags, `attempt/*` and `refs/rig/best/*`.
+  It **never touches `refs/rig/tasks`**: inverting `docs/TASKS` on the store would empty it.
+- **Paths.** `--invert-paths --path docs/TASKS --path-glob 'docs/plans/PLAN-<task ids>*'`, plus `--path PROJECT-MAP.md`
+  for the old history. Add D3's evidence paths per project.
+- **Pruning.** `--prune-empty always`.
+- **Flattening.** Each merge on the base's first parent becomes one commit with the merge's tree, the merge's author and
+  date, and its subject. This is a `commit-tree` pass along the first parents, as free-llm's per-component squash did.
+- **Messages** come from `subjects.tsv` (old sha, new one-line subject), drafted by an agent and approved by the owner.
+  `Co-Authored-By:` and "Generated with" lines are removed by rule. Nothing is shortened by guess.
+- **The map.** filter-repo's `commit-map` is extended by the flatten pass, every dropped commit mapping to its containing
+  commit. It is written to the store as `rig/shamap/<date>-<project>.txt` in one `taskstore.commit`.
 
-**Landing.**
-- In the canonical tree: `git fetch <clone> main`, `git update-ref refs/heads/main <new> <old>`, `git reset -q --mixed`.
-  The working tree is unchanged except that it no longer tracks what is now the view.
-- `mirror-sync` pushes: the tree wins, and the old tip is kept as `refs/overwritten/...`.
-- GitHub (vue-edit-form-inputs only; vue-block-builder has no `origin`): `git push --force-with-lease origin main` is the
-  owner's step.
-- The store is untouched: its history was replayed from the old base in step 3 and does not depend on it.
+**H.3 Land.**
+- **Canonical tree:** `git fetch <clone>`, then `git update-ref refs/heads/<base> <new> <old>`, then `git reset -q --mixed`.
+  The working files are unchanged. The rewritten tags and refs are taken from the clone the same way.
+- **Mirror:** the next mirror-sync run pushes the rewrite. The tree wins, and every old tip is kept under
+  `refs/overwritten/` (the mirror and restic hold it).
+- **GitHub:** `rig-publish <project> --force-with-lease`. Only vue-edit-form-inputs, pie-js, kontrl and vicus have an `origin`.
+- **The rig's records keep their old shas.** `shamap` answers for them.
 
-**After.**
-- `attempt/*` tags and `refs/rig/best/*` keep old commits alive in the repo and mirror. They are never pushed to GitHub.
-  Delete the ones of done tasks if the size matters.
-- `mergetruth` for old rooms answers by their task's place in the store (done), which every gate reads first.
+**H.4 The owner's PC clone**, per project. The PC's working files come from MEGA and its `.git` is local.
+- `rig-taskstore pc-resync <project>` prints the commands and checks each one. Run on the PC:
+  1. `git fetch mirror`
+  2. `git branch pc-before-rewrite` (keeps the old history and any local commit)
+  3. `git log --format=%H mirror/<base>@{1}..pc-before-rewrite`: commits the PC has that the server never had. Usually
+     none.
+  4. `git update-ref refs/heads/<base> mirror/<base>`
+  5. `git reset -q --mixed`
+  6. cherry-pick the commits from step 3 onto the new base, if there are any
+- The working files do not change, because MEGA already carries the server's files.
+- **Order:** do this before the PC's next pull of that project. A pull of a rewritten base without it merges two
+  unrelated histories, which the OPERATOR rule forbids.
 
 ---
 
 ## Risks
 
-- **R1. A G2 reader missed at cut-over reads `$BASE:docs/TASKS` and finds the file gone.** `taskdone` would answer
-  `TASKFILE:gone`, that is DONE, and stop every room of the project as "already done". This is the most dangerous failure.
-  Guards: step 4 completes before any step 8, the ratchet test fails on a new base read, and the cut-over's dispatcher dry
-  pass must give an unchanged verdict map.
-- **R2. The store's history differs from the base's.** `open_at_close` and the re-open time would change answers. Guards:
-  first-parent replay, and the step-3 equality and `open_at_close` comparison before any cut-over.
-- **R3. Merge and close are no longer one advance.** C4: the holder rule (a) and the act phase already handle "merged,
-  not closed". The shadow counter makes it visible.
-- **R4. Branches cut before the cut-over that edited their task file.** The strip and conflict rule (step 5) ships
-  before any cut-over and is tested on such a branch.
-- **R5. MEGA.** The PC pull deletes the view once (step 8's PC note), and the store restores it. An old copy re-uploaded by
-  MEGA is restored, not imported (D2's blob-history guard). The view gives MEGA nothing it does not already sync.
-- **R6. The view and the ref disagree** (a crash between the two writes). The stamp and `sync` on every build repair it.
-  Gates read the ref, so a stale view can mislead a page for one build at most, never a gate.
-- **R7. NFS.** The lock of `update-ref` is a plain exclusive-create file. A dead writer's lock is cleared by age (30 min),
-  as `index.lock` is today.
-- **R8. Publication.** `refs/rig/*` goes out only with an explicit refspec or `--mirror`, and the pre-push hook refuses
-  both for any remote but `mirror`.
-- **R9. Habit.** Operators and agents used to `git commit` task files in the canonical tree. `.gitignore` makes
-  `git add docs/TASKS` a no-op (it needs `-f`), and the nightly audit reports a forced one.
-- **R10. Reviewers no longer see the task-file and plan diff in the room's change.** This is intended: it was noise. The
-  review packet reads the task from the store, as `review/static` already reads it off the base.
-- **R11. Cost.** A plumbing commit is a few git calls, without the 8-22 s worktree add per task move. The store adds one
-  ref per project, and its objects are task texts (vue-edit-form-inputs `docs/TASKS` is 216 KB).
+- **R1 (the worst).** A git reader still asks the base after a cut-over. It reads `gone`, which means DONE, and every room
+  of the project is stopped. Guards:
+  - the semantic test on a base with no `docs/TASKS` (step 4);
+  - `gone` while the store has the file open answers UNKNOWN and sends a notice;
+  - a missing ref answers UNKNOWN;
+  - the cut-over's verdict map must be unchanged.
+- **R2.** A lost edit. Guards: expected blobs on every write; the panel reads the store; a three-way merge-back that
+  keeps the store's text on conflict and saves the room's as evidence; a read-only disk copy.
+- **R3.** Room files less durable than today. Guard: they stay on the room branch (force-added), seeded by the one tree
+  builder.
+- **R4.** Merge and close are two updates. Guards: holder rule (a), the act phase, the shadow counter.
+- **R5.** The store's history differs from the base's. Guards: first-parent replay, step 3's equality checks, and a
+  rollback that keeps the history in the store.
+- **R6.** A filter-repo run touches `refs/rig/tasks`. Guard: explicit `--refs`, and a step-12 check that the store tip is
+  the same before and after.
+- **R7.** A sha reader forgets `shamap`. Guards: the ratchet (C8), and `mergetruth` resolves before it builds its script.
+- **R8.** MEGA. Guards: the PC procedure before pulls; sync restores a missing copy; `is_task_project` keeps the lists
+  stable.
+- **R9.** Publication. Guards: the push refspec, `rig-publish`, and the nightly `ls-remote` check. A hand `--mirror`
+  stays a rule, not a lock.
+- **R10.** Habit: an operator runs `git add` on a task path. Guard: `.gitignore` makes it a no-op without `-f`, and the
+  audit reports a forced one.
+- **R11.** Cost.
+  - A store write is a handful of git calls, against the 8-22 s worktree add of today.
+  - The seed copies at most a few hundred KB per room tree (vue-edit-form-inputs `docs/TASKS` is 216 KB).
+  - The timer, not the hook, carries the store to the mirror, so it lags up to a minute.
+
+---
+
+## R. Review findings and where they are answered
+
+| # | Finding | Answer |
+|---|---|---|
+| 1 | The harvest overwrites edits made meanwhile, and harvested notes read as an owner edit | C5: three-way `merge-file` against the seed blob; on conflict the store's text is kept and the room's goes to evidence; `rig=True` calls `note_rig_write` |
+| 2 | Room notes and plans less durable; materialise only at one start path | C4: force-added on the room branch as today; one tree builder seeds (`ensure_task_tree`, `restore_tree_script`, `dispatching.py:282`); other builders named |
+| 3 | D2 import is a second write channel that loses edits; the watch goes blind | C3: read-only first (restore, set aside, one notice); import later only when the stamped blob equals the tip blob; the watch asks `--ignored=matching` |
+| 4 | "Changed meanwhile" protects only the tip | C1: an expected blob per path on every write; the panel reads the store; tip-equal counts as in sync |
+| 5 | R1 guard too weak | C6: semantic fixture test for every G2 reader; `gone`-while-open and a missing ref answer UNKNOWN |
+| 6 | The rewrite breaks sha references | C8 `shamap`, the one owner, and its callers; H.4 PC resync |
+| 7 | Rollback loses data | C1 `history_rev` stays on the store; F step 9 rollback |
+| 8 | Hooks, mirror and backup | C9: no pre-push; `remote.origin.push`; `rig-publish`; timer, not hook; restic through `/srv/git`; shadow-snap `-f` |
+| 9 | Lock age, argument size, projects vanishing | C1 (120 s; files in chunks), E item 12 `is_task_project` |
+| 10 | One owner; the second allow-list | C3 phase 1 has one write channel; `review-server:1305` is in step 10 |
+| missed | Readers and writers the review listed | E (tree builders, map notes, skills, `index.json`, project-side tools), D (W9) |
+| done | Map untracked, merge subject cap | A "Done since v1", D6 |
