@@ -151,7 +151,8 @@ def test_a_canvas_room_skill_goes_where_oh_provision_puts_it_and_its_new_folder_
         ("109", "/root/.openhands-canvas/skills/task-writing/SKILL.md", "write")]
     assert targets("openhands-canvas/skills/ws-plans/SKILL.md") == [("109", "/root/.openhands-canvas/skills/ws-plans/SKILL.md", "write")]
     assert rs.resolve(DS + "openhands-canvas/skills/01-workspace.md").kind == "skip", "the rendered one keeps its own row"
-    assert "/root/.openhands-canvas/skills/*) mkdir -p" in rs.script_write("0" * 40, [])
+    assert "/root/.openhands-canvas/skills/*|/usr/local/lib/sk-images/*) mkdir -p" in rs.script_write("0" * 40, [])
+    assert targets("app-host-scripts/images/node22/Dockerfile") == [("105", "/usr/local/lib/sk-images/node22/Dockerfile", "write")]
 
 
 def test_canvas_rig_tools_go_to_the_bind_mounted_directory_and_hint_the_canvas_restart():

@@ -166,6 +166,7 @@ PANEL_STATIC = "/usr/local/share/review-panel"
 PANEL_PAGES = PANEL_STATIC + "/pages"
 # agent-canvas bind-mounts this directory at /opt/rig-tools; its modules are read when the canvas starts.
 CANVAS_RIG_TOOLS = "/root/canvas-workspace/rig-tools"
+SK_IMAGES = "/usr/local/lib/sk-images"   # the app host's image contexts (rigimages.py builds from here)
 CANVAS_SKILLS = "/root/.openhands-canvas/skills"   # the rooms' skills: oh-provision copies openhands-canvas/skills here last, so this tree wins
 BRIDGE_LIVE = "/opt/stacks/oh-telegram/bridge.py"
 TOOLS_LIVE = "/opt/stacks/oh-telegram/data/tools"
@@ -713,6 +714,10 @@ def resolve(path):
         return Res("files", [Target("109", PANEL_PAGES + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
     if rel.startswith("canvas-workspace/rig-tools/") and rel.count("/") == 2:
         return Res("files", [Target("109", CANVAS_RIG_TOOLS + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
+    if rel.startswith("app-host-scripts/images/") and rel.count("/") == 3:
+        # An image context goes where rigimages.py builds from; the image is rebuilt by `rigimages.py ensure <role>` (its tag is the
+        # Dockerfile's md5, so a changed context is a new image and the old one is left for the disk GC).
+        return Res("files", [Target("105", SK_IMAGES + "/" + rel[len("app-host-scripts/images/"):], "write")], (), "")
     if rel.startswith("openhands-canvas/skills/") and rel.endswith(".md"):
         # A room skill goes where oh-provision puts it (step 4 copies this tree over the legacy one). A skill change no longer needs a hand-done record.
         return Res("files", [Target("109", CANVAS_SKILLS + "/" + rel[len("openhands-canvas/skills/"):], "write")], (), "")
@@ -1229,7 +1234,7 @@ def script_write(sha, writes):
         "  src=\"$S/$1\"; dst=\"$2\"; mode=\"$3\"\n"
         "  [ -f \"$src\" ] || { echo \"NOSRC $src\"; return 1; }\n"
         "  [ -d \"$(dirname \"$dst\")\" ] || case \"$dst\" in\n"
-        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
+        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-images/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
         "    *) echo \"NODIR $dst\"; return 1 ;;\n"
         "  esac\n"
         "  if [ -e \"$dst\" ]; then cp -p -- \"$dst\" \"$dst.bak-$D-$K\" || return 1; fi\n"
