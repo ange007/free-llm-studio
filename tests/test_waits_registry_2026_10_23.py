@@ -253,7 +253,6 @@ ALLOWED = (
     ("rigcore/common/config.py", "V04", "fold", "REVIEWER_STUCK_GRACE_MINUTES"),
     ("rigcore/common/config.py", "V05", "keep", "REVIEW_MIN_SECONDS"),
     ("rigcore/common/config.py", "V03", "fold", "REVIEW_STALE_MINUTES"),
-    ("rigcore/common/config.py", "F12", "delete", "SECOND_CEILING_HOURS"),
     ("rigcore/common/config.py", "F03", "fold", "STALE_CHANGES_SWEEP_SECONDS"),
     ("rigcore/common/config.py", "F27", "keep", "STALL_ERROR_SECONDS STALL_PROOF_SECONDS STALL_SETTLE_SECONDS STALL_SILENT_SECONDS STALL_TOOL_SECONDS"),
     ("rigcore/common/config.py", "U06", "keep", "STREAM_EDIT_SECONDS STREAM_STALE_SECONDS TG_PER_MIN THINK_EDIT_SECONDS TOOL_EDIT_SECONDS"),

@@ -302,9 +302,8 @@ def test_second_ceiling_reached_says_which_ceiling_fired(world, monkeypatch):
     reason, kind = H.second_ceiling_reached("r1", store["r1"])
     assert kind == "calls" and reason
     ok["r1"] = 1
-    monkeypatch.setattr(H, "_age_ceiling_reached", lambda cid, row: "30 год з останнього коміту")
-    assert H.second_ceiling_reached("r1", store["r1"]) == ("30 год з останнього коміту", "age")
-    assert _handover(H, "r1") == "heir-1" and made[0]["lane"] is None, "an age stop does not move the ladder"
+    assert H.second_ceiling_reached("r1", store["r1"]) == ("", ""), "back under the calls ceiling nothing fires"
+    assert not hasattr(H, "_age_ceiling_reached"), "the 24 h since the last commit bound is gone (waits F12)"
 
 
 def test_an_empty_canvas_answer_is_not_a_stopped_room(world, monkeypatch):

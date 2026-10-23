@@ -309,35 +309,11 @@ def calls_ceiling_reached(cid, row):
 
 
 def second_ceiling_reached(cid, row):
-    """A `running` room already given more steps once that kept going past a second, independent
-    bound. Returns `(reason, kind)`: the reason says which bound it was (for the log and the notice), `kind` is `calls` or `age`
-    - the one that fired, decided here once, never re-derived by a second call. `("", "")` when neither did."""
+    """A `running` room already given more steps once that kept going past the second ceiling (the calls of its chain, `calls_ceiling_reached`).
+    Returns `(reason, kind)`: the reason (for the log and the notice), `kind` is `calls`. `("", "")` when it did not. (A second bound, 24 h since the
+    branch's last commit, was never measured and was removed 2026-10-23: the calls ceiling and the no-commit rungs cover the same case.)"""
     reason = calls_ceiling_reached(cid, row)
-    if reason:
-        return reason, "calls"
-    reason = _age_ceiling_reached(cid, row)
-    return (reason, "age") if reason else ("", "")
-
-
-def _age_ceiling_reached(cid, row):
-    branch = row.get("branch")
-    projects = row.get("projects") or []
-    if not (branch and projects):
-        return None
-    home = _git.task_home(cid, row) or ("%s/%s" % (_config.CANVAS_PROJECT_ROOT, projects[0]))
-    try:
-        out = _canvas.oh_post("/bash/execute_bash_command",
-                      {"command": "git -C %s log -1 --format=%%ct %s 2>/dev/null || echo 0"
-                                  % (home, branch), "timeout": 60}) or {}
-        last = int((str(out.get("stdout") or "0").split() or ["0"])[0] or 0)
-    except Exception:                                            # noqa: BLE001
-        last = 0
-    if not last:
-        return None
-    age_h = (time.time() - last) / 3600.0
-    if age_h >= _config.SECOND_CEILING_HOURS:
-        return "%.1f год з останнього коміту гілки (>= %.0f)" % (age_h, _config.SECOND_CEILING_HOURS)
-    return None
+    return (reason, "calls") if reason else ("", "")
 
 
 # rig-bridge-2026-09-27-a-ceiling-handover-cuts-a-fresh-branch

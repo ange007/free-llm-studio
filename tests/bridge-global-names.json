@@ -232,7 +232,6 @@
 "SDK_LLM_RETRY_MULTIPLIER": "value",
 "SDK_LLM_TIMEOUT": "value",
 "SECOND_CEILING_CALLS": "value",
-"SECOND_CEILING_HOURS": "value",
 "SECRET_SHAPES": "value",
 "SECURITY_ANALYZER": "value",
 "SEEN_KEEP": "value",

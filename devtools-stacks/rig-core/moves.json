@@ -295,7 +295,6 @@
   "SCOUT_POLICY_FILE": "dispatcher.knobs",
   "SCOUT_WHY": "dispatcher.optional",
   "SECOND_CEILING_CALLS": "common.config",
-  "SECOND_CEILING_HOURS": "common.config",
   "SECRET_SHAPES": "git",
   "SECURITY_ANALYZER": "dispatch",
   "SERVERKIT_KEY": "panel.roomsweeps",
