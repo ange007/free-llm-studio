@@ -689,8 +689,7 @@ def run_unit_spec(app: str, spec: str, worktree: str = "", timeout: int = 0) -> 
 def run_e2e(app: str, spec: str = "", worktree: str = "", timeout: int = 0) -> dict:
     """Run Playwright against the real dev server, starting the stack if it is idle.
 
-    `spec` narrows it to one file; for a library it may be up to 30 relative paths separated by commas (the merge gate
-    runs a branch's touched specs and the project's smoke set in one call). This is the only way to run a browser suite here: the sandbox has no
+    `spec` narrows it to one file. This is the only way to run a browser suite here: the sandbox has no
     browsers, so `npx playwright test` inside it fails at `browserType.launch`. For a library with its own
     Playwright config it runs the DESKTOP projects only, in the room's own tree (needs `worktree`).
     `timeout` is seconds for the whole run (60..1800); 0 means the default 960.

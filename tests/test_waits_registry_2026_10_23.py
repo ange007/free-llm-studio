@@ -242,6 +242,7 @@ ALLOWED = (
     ("rigcore/common/backoff.py", "F14", "fold", "BASE_SECONDS CAP_SECONDS"),
     ("rigcore/common/cause.py", "D07", "keep", "UNREAD_PARK_S"),
     ("rigcore/common/taskstore.py", "plumbing", "keep", "LOCK_STALE_S LOCK_WAIT_S"),   # the task store's ref lock: a stale lock is taken over, a writer waits this long; decides no work
+    ("rigcore/gate/e2e.py", "plumbing", "keep", "STEP_TIMEOUT_S"),   # a timeout of one e2e gate call under serverkit's 1800 s cap; decides no work
     ("rigcore/common/config.py", "P19", "keep", "BUDGET_CHECK_SECONDS"),
     ("rigcore/common/config.py", "M13", "keep", "CARD_PREVIEW_MINUTES"),
     ("rigcore/common/config.py", "P12", "keep", "CHECKPOINT_SECONDS"),
