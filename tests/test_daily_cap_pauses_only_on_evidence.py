@@ -40,11 +40,19 @@ def _load_lane_policy():
     return conftest._load_module_from_path(os.path.join(LITELLM, "lane_policy.py"), "lane_policy_for_cap", {})
 
 
+def _load_day_window():
+    """The real `day_window`: `owner_cap_pauses` ends a pause at the next date of the provider's own day, not of the UTC one."""
+    return conftest._load_module_from_path(os.path.join(LITELLM, "day_window.py"), "day_window", {})
+
+
+NOW = 1791114000.0                                                         # 2026-10-04 11:40 UTC: the date the pause is written on
+
+
 def _cap(attempts):
     return conftest.load_symbols_from_script(
-        DAILY_CAP, ["owner_cap_reason", "day_limit_reached", "learned_day_limits", "owner_cap_pauses", "tomorrow"],
+        DAILY_CAP, ["owner_cap_reason", "day_limit_reached", "learned_day_limits", "owner_cap_pauses"],
         extra_globals={"io": _FakeIO(), "provider_map": _Map, "outcomes_today": lambda: attempts,
-                       "lane_policy": _load_lane_policy()})
+                       "lane_policy": _load_lane_policy(), "day_window": _load_day_window()})
 
 
 MISTRAL_DAY = {"mistral/codestral-latest": (2909, 137)}                   # the measured 3046 attempts, 2909 answered
@@ -53,7 +61,7 @@ FREE_POLICY = "paid: {}\ncapacity:\n  mistral: 2000\nmodel_capacity:\n  codestra
 
 def test_a_declared_capacity_never_pauses_a_free_provider():
     ns = _cap(MISTRAL_DAY)
-    text, notes = ns["owner_cap_pauses"](FREE_POLICY, "2026-10-04")
+    text, notes = ns["owner_cap_pauses"](FREE_POLICY, NOW)
     assert (text, notes) == (FREE_POLICY, [])
     assert ns["owner_cap_reason"]("mistral", 3046, 2909, yaml.safe_load(FREE_POLICY)) == ""
 
@@ -66,7 +74,7 @@ def test_a_declared_capacity_never_pauses_even_a_paid_band_without_an_owner_cap(
 def test_an_owner_cap_on_a_paid_band_pauses_when_reached():
     ns = _cap(MISTRAL_DAY)
     policy = "paid: {mistral: true}\npaid_daily_cap: {mistral: 3000}\ncapacity: {mistral: 99999}\npaused:\n  other:\n    reason: x\n"
-    text, notes = ns["owner_cap_pauses"](policy, "2026-10-04")
+    text, notes = ns["owner_cap_pauses"](policy, NOW)
     assert len(notes) == 1 and "owner's daily cap" in notes[0]
     entry = yaml.safe_load(text)["paused"]["mistral"]
     assert str(entry["retry_after"]) == "2026-10-05" and "cap 3000" in entry["reason"]
@@ -76,9 +84,9 @@ def test_an_owner_cap_on_a_paid_band_pauses_when_reached():
 def test_an_owner_cap_not_yet_reached_or_set_on_a_free_provider_pauses_nothing():
     ns = _cap(MISTRAL_DAY)
     below = "paid: {mistral: true}\npaid_daily_cap: {mistral: 5000}\n"
-    assert ns["owner_cap_pauses"](below, "2026-10-04") == (below, [])
+    assert ns["owner_cap_pauses"](below, NOW) == (below, [])
     free = "paid: {mistral: false}\npaid_daily_cap: {mistral: 100}\n"          # a cap on a band that is not paid for is not a setting
-    assert ns["owner_cap_pauses"](free, "2026-10-04") == (free, [])
+    assert ns["owner_cap_pauses"](free, NOW) == (free, [])
 
 
 @pytest.fixture

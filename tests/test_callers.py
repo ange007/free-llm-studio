@@ -26,8 +26,10 @@ def test_a_setting_comes_from_the_environment_then_hooks_env_then_the_default(mo
     monkeypatch.setenv("X_CALLERS", "e, f")
     assert m.patterns("X_CALLERS", "a") == ("e", "f"), "the environment wins"
     monkeypatch.setenv("X_CALLERS", "")
-    assert m.patterns("X_CALLERS", "a") == (), "an empty setting is a setting: nobody"
-
+    # core rule 11 (2026-10-23, `env.first_set`): an empty value is an unset one - it falls through to hooks.env, then to the default
+    assert m.patterns("X_CALLERS", "a") == ("c-*", "d"), "an empty environment value is unset: hooks.env answers"
+    (etc / "hooks.env").write_text("X_CALLERS=\n")
+    assert m.patterns("X_CALLERS", "a") == ("a",), "an empty hooks.env line is unset too: the default stands"
 
 def test_a_pattern_is_a_shell_glob_over_the_whole_alias_and_case_sensitive():
     m = _callers()

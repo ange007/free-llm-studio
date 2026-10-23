@@ -70,8 +70,11 @@ def test_the_environment_beats_hooks_env_and_an_empty_value_switches_the_meter_o
     (budget.etc / "hooks.env").write_text("FREE_LLM_CONTEXT_METER=%s\n" % a, encoding="utf-8")
     monkeypatch.setenv("FREE_LLM_CONTEXT_METER", str(b))
     assert budget.measured_input() == 2000
+    # core rule 11 (2026-10-23, `env.first_set`): an empty value is an unset one, so it falls through to hooks.env (it used to switch the meter off)
     monkeypatch.setenv("FREE_LLM_CONTEXT_METER", "")
-    assert budget.measured_input() == 21304       # "" is a path that does not exist: the built-in size
+    assert budget.measured_input() == 1000
+    (budget.etc / "hooks.env").write_text("FREE_LLM_CONTEXT_METER=\n", encoding="utf-8")
+    assert budget.measured_input() == 21304       # unset everywhere: the built-in size (to switch the meter off, name a file that does not exist)
 
 
 def test_this_rigs_hooks_env_keeps_the_value_the_tool_used_to_hardcode():
