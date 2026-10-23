@@ -597,3 +597,13 @@ dialog.ask .gate b{color:var(--ink)}
 /* A row whose action is with the server (taskctl.wire): dimmed, a progress cursor, no second click. */
 [aria-busy=true]{opacity:.6;cursor:progress}
 [aria-busy=true] *{pointer-events:none}
+/* A wide table in a group scrolls inside its card on a desk, with the .scrollx edge shadow, instead of pushing the page past the viewport
+   (a 1514px rooms table on a 1440px screen, 2026-10-23). On a phone a table is cards already. */
+@media (min-width:721px){
+  details.grp>table.rt{display:block;overflow-x:auto;max-width:100%;--cover:var(--panel);background-color:var(--cover);
+    background-image:linear-gradient(to right,var(--cover),var(--cover)),linear-gradient(to left,var(--cover),var(--cover)),
+      linear-gradient(to right,var(--edge),transparent),linear-gradient(to left,var(--edge),transparent);
+    background-repeat:no-repeat;background-position:left center,right center,left center,right center;
+    background-size:var(--s-4) 100%,var(--s-4) 100%,var(--s-3) 100%,var(--s-3) 100%;
+    background-attachment:local,local,scroll,scroll}
+}
