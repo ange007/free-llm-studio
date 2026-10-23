@@ -786,7 +786,7 @@ def merge_failure_text(results, branch):
 SUBJECT_MAX = 72        # the owner's rule (2026-10-23): one short line with the essence; cut at a word, never mid-word
 
 
-def _short(text):
+def _cut_subject(text):
     """`text` cut to SUBJECT_MAX at the last word that fits."""
     if len(text) <= SUBJECT_MAX:
         return text
@@ -809,21 +809,21 @@ def readable_subject(cid, branch, title):
     looks_like_id = bool(re.fullmatch(r'[0-9a-f]{6,40}', subject)) or subject == short
 
     if subject and not looks_like_id:
-        return _short(subject)
+        return _cut_subject(subject)
 
     try:
         for c in _canvas.sandbox_conversations():
             if c.get('id') == str(cid).replace('-', '') and c.get('title'):
                 got = ' '.join(str(c['title']).split())
                 if got and not re.fullmatch(r'[0-9a-f]{6,40}', got):
-                    return _short(got)
+                    return _cut_subject(got)
     except Exception:                                        # noqa: BLE001
         pass
 
     # The branch's slug: `task/spohad-pro-kontrl-45fae35b` -> `spohad pro kontrl`.
     slug = str(branch or '').split('/')[-1]
     slug = re.sub(r'-[0-9a-f]{6,}$', '', slug).replace('-', ' ').strip()
-    return _short(slug or 'робота задачі')
+    return _cut_subject(slug or 'робота задачі')
 
 
 def crlf_only_dirt(dirty_lines, unstaged_ignoring_cr_clean, staged_ignoring_cr_clean):
