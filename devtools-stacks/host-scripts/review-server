@@ -1255,8 +1255,9 @@ def lane_pause():
 # held, actively-retried room identically to one that is simply abandoned. Read straight from
 # room-outcome-audit's own state rather than recomputed here: this file has no opinion of its own
 # about which lane is usable, only about showing what the audit already decided.
-HOLD_LIMIT_DISPLAY = 20        # room-outcome-audit's own HOLD_LIMIT - verified live 2026-09-16
-HOLD_MAX_AGE_H_DISPLAY = 6     # room-outcome-audit's own HOLD_MAX_AGE // 3600 - verified live 2026-09-16
+import rigcore.audit.hold as _audit_hold            # room-outcome-audit's own bounds: read, never copied (waits inventory U15)
+HOLD_LIMIT_DISPLAY = _audit_hold.HOLD_LIMIT
+HOLD_MAX_AGE_H_DISPLAY = _audit_hold.HOLD_MAX_AGE // 3600
 
 
 def _epoch_iso(ts):
