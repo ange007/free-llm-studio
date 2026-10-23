@@ -106,7 +106,7 @@ Where things are:
   as `/usr/local/lib/nodedeps.py` on VM 105; sk-run's `tool_mounts` runs it, proj-test imports it): the volume's `.sk-lock-sha` record is the lock's sha256, or the
   volume is rebuilt by `npm ci --ignore-scripts` in the call's node image (into a scratch volume, then copied over, so a failed install changes nothing), and a
   `NOTE` says so. A volume with no record is rebuilt once. A failed rebuild is not retried for an hour (marks in `/var/lib/rig-nodedeps`) and never stops the call; retry
-  by hand: `python3 /usr/local/lib/nodedeps.py refresh components <pkg> --image <rig-node22 tag>`. Why: `nodedeps_vue-edit-form-inputs` (2026-09-06) lacked
+  by hand: `python3 /usr/local/lib/nodedeps.py refresh components <pkg> --image <rig-node22 tag> --projects <Domains dir>`. Why: `nodedeps_vue-edit-form-inputs` (2026-09-06) lacked
   `@vitejs/plugin-vue2`, and vue-block-builder was held as "base broken" for a day.
 - A suite result names what it tested: `sk-run tests|phpunit|unit|e2e` prints the commit and, when the tree has uncommitted paths
   (modified, deleted, new, untracked; ignored files do not count), `NOTE: tested a dirty tree` with the paths up top and again right

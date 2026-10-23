@@ -13,8 +13,8 @@ into a scratch volume and copied over, so a failed install leaves the volume as 
 (`sk-run install` is how a volume is first made). A refresh that failed is not tried again for RETRY_S unless forced, and never stops the call: the run goes
 on with the volume it has and a NOTE names the neighbour and the command that retries.
 
-    nodedeps.py ensure  <group> <package> --image IMAGE [--projects DIR]
-    nodedeps.py refresh <group> <package> --image IMAGE [--projects DIR]       (ensure, ignoring an earlier failure)
+    nodedeps.py ensure  <group> <package> --image IMAGE --projects DIR
+    nodedeps.py refresh <group> <package> --image IMAGE --projects DIR       (ensure, ignoring an earlier failure)
 
 Stdlib only: proj-test imports it and sk-run runs it, on VM 105 (installed beside slotenv.py as /usr/local/lib/nodedeps.py).
 """
@@ -27,7 +27,6 @@ import subprocess
 import sys
 import time
 
-PROJECTS = os.environ.get("PROJECTS_ROOT", "/opt/data/cloud/mega/Domains")
 STATE = os.environ.get("NODEDEPS_STATE", "/var/lib/rig-nodedeps")       # a lock per volume, and the mark of a refresh that failed
 STAMP = ".sk-lock-sha"
 RETRY_S = 3600
@@ -131,7 +130,7 @@ def ensure(projects, group, pkg, image, mountpoint=None, force=False, run=subpro
         if recorded(mountpoint) == want:                    # another call refreshed it while this one waited
             return "fresh", ""
         image = image() if callable(image) else image                  # the image is only looked for when a volume is to be rebuilt
-        retry = "python3 /usr/local/lib/nodedeps.py refresh %s %s --image %s" % (group, pkg, image)
+        retry = "python3 /usr/local/lib/nodedeps.py refresh %s %s --image %s --projects %s" % (group, pkg, image, projects)
         if not force and _failed_recently(volume, want, now()):
             return "failed", "NOTE: %s/%s's volume %s was not installed from its package-lock.json and a refresh failed a moment ago - mounted as it is; retry: %s" % (group, pkg, volume, retry)
         had = recorded(mountpoint)
@@ -152,7 +151,7 @@ def main(argv=None):
     parser.add_argument("group", choices=["components", "libs"])
     parser.add_argument("package")
     parser.add_argument("--image", required=True)
-    parser.add_argument("--projects", default=PROJECTS)
+    parser.add_argument("--projects", required=True)
     args = parser.parse_args(argv)
     state, said = ensure(args.projects, args.group, args.package, args.image, force=args.action == "refresh")
     if said:
