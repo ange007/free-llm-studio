@@ -3,6 +3,9 @@ id: rig-apphost-2026-10-23-a-neighbours-dependency-volume-goes-stale-when-its-pa
 project: free-llm
 source: measurement
 severity: major
+status: done
+resolved_on: 2026-10-23
+outcome: "nodedeps.py (app-host-scripts): one helper, ensure/refresh, that sk-run tool_mounts and proj-test _dep_volume_mounts both call before mounting a neighbour volume. The volume's .sk-lock-sha is compared with the lock's hash; stale or unrecorded means npm ci --ignore-scripts into a scratch volume, then copied over; a failure gives a NOTE, a 1 h backoff and never blocks the call. tests/test_neighbour_dep_volume_freshness.py (8) green. INSTALL PENDING: rig-ship app-host-scripts to VM 105 (nodedeps.py is new)."
 depends_on: []
 evidence:
   - "devtools-stacks/app-host-scripts/sk-run-tools.sh:476 mounts every neighbour package's nodedeps volume read-only (`-v $vol:/$root/$pkg/node_modules:ro`) with no check that the volume was installed from that neighbour's current lock file; the same holds for devtools-stacks/app-host-scripts/proj-test:269 (`_dep_volume_mounts`)"
