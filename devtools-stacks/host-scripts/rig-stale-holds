@@ -109,6 +109,7 @@ def _env(name, default):
 # gateway (104)
 PROVIDERS_YAML = _env("RIG_STALE_HOLDS_PROVIDERS_YAML", "/etc/litellm/providers.yaml")
 LITELLM_ENV = _env("RIG_STALE_HOLDS_LITELLM_ENV", "/etc/litellm/.env")
+LITELLM_DIR = _env("RIG_STALE_HOLDS_LITELLM_DIR", "/etc/litellm")          # where `day_window.py` and `provider_map.py` sit on 104
 COOLDOWNS_JSON = _env("RIG_COOLDOWN_SNAPSHOT", "/run/litellm/cooldowns.json")
 MODEL_REPAIR_STATE = _env("RIG_STALE_HOLDS_MODEL_REPAIR_STATE", "/var/lib/model-repair/state.json")
 MODEL_DAILY_CAP_BIN = _env("RIG_STALE_HOLDS_MODEL_DAILY_CAP_BIN", "/usr/local/bin/model-daily-cap")
@@ -202,6 +203,33 @@ def date_overdue(value, now, grace_hours):
     return now > deadline.timestamp(), day
 
 
+def _day_window():
+    """The core's `day_window` (a provider's own day, its registry `adapter.day_zone`), or None where this host does not carry it (109 has no
+    gateway files; a paused entry exists only on 104, where it sits beside `provider_map` in /etc/litellm)."""
+    try:
+        if LITELLM_DIR not in sys.path:
+            sys.path.append(LITELLM_DIR)
+        import day_window
+        return day_window
+    except ImportError:
+        return None
+
+
+def paused_overdue(provider, value, now, grace_hours):
+    """`date_overdue` for a `paused:` entry: its `retry_after` date is a date of the PROVIDER's calendar (core rule 11, 2026-10-23: `model-daily-cap`
+    lifts it when `day_window.arrived`), so the bound is the instant that date begins in the provider's own zone - 07:00 or 08:00 UTC for a Pacific
+    one - not 00:00 UTC. Where `day_window` is not here, or says nothing for the date, the UTC bound of `date_overdue` stands (the zone-less rule)."""
+    overdue, day = date_overdue(value, now, grace_hours)
+    window = _day_window()
+    if day is None or window is None:
+        return overdue, day
+    try:
+        begins = window.starts_at(provider, day.isoformat())
+    except Exception:                                             # noqa: BLE001 - an unreadable registry: the UTC bound
+        return overdue, day
+    return now > begins + grace_hours * 3600.0, day
+
+
 def stamp_iso(text):
     """An ISO-ish timestamp (`2026-09-27T12:00:00Z` or without the `Z`) as epoch seconds, local time -
     the same reading `review-server`'s own `stamp()` gives a room's `updated` field, so a fixture and the
@@ -236,7 +264,7 @@ def check_paused(now, grace_hours=DEFAULT_GRACE_H, policy_path=PROVIDERS_YAML):
     for name, rule in sorted((policy.get("paused") or {}).items()):
         if not isinstance(rule, dict):
             continue
-        overdue, day = date_overdue(rule.get("retry_after"), now, grace_hours)
+        overdue, day = paused_overdue(name, rule.get("retry_after"), now, grace_hours)
         probe = rule.get("probe") or ""
         detail = "retry_after=%s%s" % (day, " probe=%s" % probe if probe else " (no probe - date alone lifts it)")
         holds.append(Hold("104", "paused", name, overdue, detail, liftable=True,

@@ -753,6 +753,7 @@ def load_stale_holds(tmp_path, env=None):
     full_env = {
         "RIG_STALE_HOLDS_PROVIDERS_YAML": str(tmp_path / "providers.yaml"),
         "RIG_STALE_HOLDS_LITELLM_ENV": str(tmp_path / "litellm.env"),
+        "RIG_STALE_HOLDS_LITELLM_DIR": GATEWAY_DIR,                  # the core's day_window.py, where 104 has it in /etc/litellm
         "RIG_COOLDOWN_SNAPSHOT": str(tmp_path / "cooldowns.json"),
         "RIG_STALE_HOLDS_MODEL_REPAIR_STATE": str(tmp_path / "model-repair-state.json"),
         "RIG_STALE_HOLDS_BRIDGE_STATE": str(tmp_path / "bridge-state.json"),

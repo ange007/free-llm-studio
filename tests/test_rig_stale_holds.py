@@ -16,6 +16,7 @@ Three kinds of hold appear here:
     review-server): `lane_wait`, `refusal_guard`, recovery, `project_backoff`, `breaker`, `dispatched`,
     paused rooms.
 """
+import datetime
 import json
 import os
 import time
@@ -60,6 +61,22 @@ def test_paused_past_retry_after_with_no_probe_is_stale(stale_holds):
     assert hold["stale"] is True
     assert hold["liftable"] is True
     assert hold["lift_tool"] == "model-daily-cap"
+
+
+def test_a_pause_on_a_zoned_provider_is_overdue_from_its_own_midnight_not_from_00_utc(stale_holds):
+    """Core rule 11 (`day_window`, 2026-10-23): `model-daily-cap` lifts a pause when the PROVIDER's calendar reaches `retry_after`. `google` keeps
+    the Pacific day (PDT, UTC-7, in September): 2026-09-25 begins at 07:00 UTC, so with the 1 h grace the pause is stale only after 08:00 UTC -
+    not after 01:00 UTC, which would call a pause the tool is still right to hold a failure of the tool."""
+    module = stale_holds
+    _write(module.PROVIDERS_YAML, "enabled: {}\ntiers: {}\ndeny:\npaused:\n  google:\n    retry_after: 2026-09-25\n    reason: spent\n")
+
+    def at(hour, minute):
+        return datetime.datetime(2026, 9, 25, hour, minute, tzinfo=datetime.timezone.utc).timestamp()
+    assert module.check_paused(at(7, 30), 1.0)[0]["stale"] is False        # the provider's day began 30 min ago; the grace is 1 h
+    assert module.check_paused(at(8, 30), 1.0)[0]["stale"] is True
+    zoneless = "enabled: {}\ntiers: {}\ndeny:\npaused:\n  cline_pass:\n    retry_after: 2026-09-25\n    reason: spent\n"
+    _write(module.PROVIDERS_YAML, zoneless)
+    assert module.check_paused(at(1, 30), 1.0)[0]["stale"] is True         # no zone: 00:00 UTC, as before
 
 
 def test_paused_with_a_probe_field_is_still_flagged_and_still_liftable(stale_holds):
