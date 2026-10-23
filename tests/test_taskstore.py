@@ -83,6 +83,18 @@ def test_no_store_means_no_write_until_init(repo):
     assert ts.init(str(repo)) == (first, "")
 
 
+def test_a_rig_write_registers_the_brief_hash_it_produces_and_an_owner_write_does_not(store, tmp_path, monkeypatch):
+    import rigcore.common.config as config
+    import rigcore.common.editsig as editsig
+    snap = str(tmp_path / "snap")
+    monkeypatch.setattr(config, "SNAP_DIR", snap)
+    assert put(store, "docs/TASKS/owner-1.md", TASK)[0]
+    assert editsig.read_sig_store(snap) == {}, "an owner's write registers nothing"
+    sha, why = ts.commit(str(store), {"docs/TASKS/demo-1.md": (ts.NEW, TASK)}, "scout: plan demo-1", rig=True, project="proj")
+    assert sha and not why, why
+    assert tf.brief_sig(TASK) in editsig.read_sig_store(snap)["proj/demo-1"]["known"]
+
+
 def test_an_unchanged_write_is_no_commit(store):
     put(store, "docs/TASKS/demo-1.md", TASK)
     before = ts.tip(str(store))
