@@ -2243,7 +2243,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### The action budget of a task room, and the brief of a room on a branch that holds work (2026-10-24)
 - Rule: a task room that has taken more actions than the budget with no green run of its head is ended, and its stage goes to the re-split (a stage, which is not split again, to the owner), never to another room
-  on the same brief. The budget is read from data, never written: the `ACTION_BUDGET_PERCENT`-th (90) rank of the actions of the merged rooms of the last `ACTION_BUDGET_DAYS` (14) days, heir-assisted merges left out
+  on the same brief. The budget is read from data, never written: the `ACTION_BUDGET_PERCENT`-th (90) rank of the actions of the merged rooms of the last `ACTION_BUDGET_DAYS` (14) days, heir-assisted merges left out, plus `ACTION_BUDGET_MARGIN` (10) percent of that rank so a room a few actions short of green is not cut (owner, 2026-10-24)
   (a room that continues another's branch, or another continues its own), between `ACTION_BUDGET_FLOOR` (100) and the step limit `TASK_ITERATIONS` (its ceiling, no second literal); fewer than `ACTION_BUDGET_MIN_ROOMS`
   (8) merged rooms say nothing, and the step limit stands. One owner of the number: `common.actionbudget` (pure) read by `handover.action_budget()`; the cut is `handover.end_over_action_budget` (the ending of a room over the calls
   ceiling: stopped, committed, claims freed, `ladder_state` rung `split`/`park` with `by: actions`, `ceiling_cut` set so it counts as a failed attempt). `supervise.nudges.nudge_budget` counts the room's actions, stamps them on its goal
