@@ -149,7 +149,8 @@ def test_unknown_files_are_refused_not_guessed():
 def test_a_canvas_room_skill_goes_where_oh_provision_puts_it_and_its_new_folder_is_made():
     assert targets("openhands-canvas/skills/task-writing/SKILL.md") == [
         ("109", "/root/.openhands-canvas/skills/task-writing/SKILL.md", "write")]
-    assert targets("openhands-canvas/skills/01-workspace.md") == [("109", "/root/.openhands-canvas/skills/01-workspace.md", "write")]
+    assert targets("openhands-canvas/skills/ws-plans/SKILL.md") == [("109", "/root/.openhands-canvas/skills/ws-plans/SKILL.md", "write")]
+    assert rs.resolve(DS + "openhands-canvas/skills/01-workspace.md").kind == "skip", "the rendered one keeps its own row"
     assert "/root/.openhands-canvas/skills/*) mkdir -p" in rs.script_write("0" * 40, [])
 
 
@@ -920,7 +921,7 @@ def test_a_new_row_whose_live_file_is_already_the_base_blob_is_judged_against_th
 def test_the_rendered_workspace_skill_is_a_record_of_its_template():
     res = rs.resolve(DS + "openhands-canvas/skills/01-workspace.md")
     assert res.kind == "skip" and "oh-workspace-skill" in res.reason
-    assert rs.resolve(DS + "openhands-canvas/skills/other.md").kind == "refuse"
+    assert rs.resolve(DS + "openhands-canvas/skills/other.md").kind == "files"     # any other room skill ships (2026-10-23)
 
 
 def test_the_move_tool_library_and_the_shared_copy_list_do_not_run_the_rigcore_installer():
