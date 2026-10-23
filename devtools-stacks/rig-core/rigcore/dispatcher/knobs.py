@@ -93,17 +93,8 @@ USER_AGENT = "rig-autodispatch/1 (+scheduled dispatch; free-llm)"
 # unbounded.
 MAX_PER_DAY = int(os.environ.get("AUTODISPATCH_MAX_PER_DAY", "200"))
 
-# The least time since the last dispatch *by anybody*, person or machine - 0 now, same owner decision,
-# 2026-09-27: a fixed 45-minute gap made sense when a handful of dispatches a day was the whole budget,
-# not when tasks are tiny and plentiful and `rooms.max_running` already stops two rooms competing for the same
-# lanes before either has proved itself. What this rule still keeps: "at most one dispatch per tick"
-# (run() always picks candidates[0] and returns - it never loops the pool), and the guard against *this
-# scheduler's own* failure looping, which is FAILURE_RETRY_COOLOFF_MIN below, not this constant - a
-# refused or failed attempt still waits before trying again; a plain gap between good dispatches does not.
-MIN_GAP_MIN = float(os.environ.get("AUTODISPATCH_MIN_GAP_MIN", "0"))
-
 # How long a refused or failed dispatch attempt keeps this scheduler from trying again on the next tick -
-# the one gap item 2 keeps once MIN_GAP_MIN is 0. A successful dispatch clears state["last_attempt"] at
+# the only gap between dispatches (a plain gap between good ones was removed 2026-09-27, owner). A successful dispatch clears state["last_attempt"] at
 # once (see run()), so this only ever fires after a refusal, an exception in dispatch(), or this process
 # dying mid-call (the mark is written *before* the POST, not after, on purpose - see the comment at that
 # write): a failure cannot loop every tick, however short the tick is.
@@ -256,4 +247,4 @@ UNIT_TIMEOUT_S = unit_timeout_s() or UNIT_TIMEOUT_FALLBACK_S
 
 TICK_BUDGET_S = float(os.environ.get("AUTODISPATCH_TICK_BUDGET_S", "0") or 0) or max(60.0, UNIT_TIMEOUT_S - TICK_MARGIN_S)
 
-__all__ = ['PLAN_START_S', 'SCOUT_DEADLINE_S', 'SPLIT_DEADLINE_S', 'TICK_BUDGET_S', 'TICK_MARGIN_S', 'UNIT_FILES', 'UNIT_NAME', 'UNIT_TIMEOUT_FALLBACK_S', 'UNIT_TIMEOUT_S', 'unit_timeout_s', 'ACTIONS_LOG', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'MIN_GAP_MIN', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_SAME_RUNG_MIN', 'TASK_REVIEW_WAIT_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']
+__all__ = ['PLAN_START_S', 'SCOUT_DEADLINE_S', 'SPLIT_DEADLINE_S', 'TICK_BUDGET_S', 'TICK_MARGIN_S', 'UNIT_FILES', 'UNIT_NAME', 'UNIT_TIMEOUT_FALLBACK_S', 'UNIT_TIMEOUT_S', 'unit_timeout_s', 'ACTIONS_LOG', 'BREAKER_PROBE_H', 'BUSY_STATES', 'DENY_PROJECTS', 'FAILURE_MIN_CALLS', 'FAILURE_RETRY_COOLOFF_MIN', 'GOAL_DIR', 'LANE_GATE_TRIES', 'LANE_OVERRIDE', 'LANE_PAUSE', 'MAX_PER_DAY', 'MAX_WORDS', 'MEASURE_JOBS', 'NOTIFY', 'PANEL', 'PANEL_STATE', 'PILOT_CANARY_PROJECTS', 'PILOT_ROOM_FLAG_BIN', 'PLAN_RECORDS_DIR', 'PREFER_DIRECT', 'PROJECTS_ROOT', 'PROJECT_BACKOFF_CAP_H', 'PROJECT_BACKOFF_STEPS_MIN', 'PURSE_MAX_PCT', 'ROOM_AUDIT', 'ROOM_FAILURES', 'ROUTER_CONFIG', 'SCOUT_MODE', 'SCOUT_POLICY_FILE', 'SHORT_HOLD_S', 'SNAPSHOT_MAX_MIN', 'SPLIT_KEY_FILE', 'SPLIT_MODE', 'SPLIT_RETRY_H', 'TASK_COOLOFF_SAME_RUNG_MIN', 'TASK_REVIEW_WAIT_H', 'TROUBLED_STATES', 'USAGE_MIRROR', 'USER_AGENT']

@@ -281,7 +281,6 @@ ALLOWED = (
     ("rigcore/dispatcher/explain.py", "U07", "keep", "SKIP_TABLE_EVERY_S"),
     ("rigcore/dispatcher/knobs.py", "D18", "keep", "BREAKER_PROBE_H"),
     ("rigcore/dispatcher/knobs.py", "D13", "keep", "FAILURE_RETRY_COOLOFF_MIN"),
-    ("rigcore/dispatcher/knobs.py", "D16", "delete", "MIN_GAP_MIN"),
     ("rigcore/dispatcher/knobs.py", "D14", "keep", "PROJECT_BACKOFF_CAP_H PROJECT_BACKOFF_STEPS_MIN"),
     ("rigcore/dispatcher/knobs.py", "D23", "keep", "SHORT_HOLD_S SNAPSHOT_MAX_MIN"),
     ("rigcore/dispatcher/knobs.py", "D19", "fold", "SPLIT_RETRY_H"),

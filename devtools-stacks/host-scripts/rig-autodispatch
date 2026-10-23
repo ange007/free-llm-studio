@@ -54,10 +54,10 @@ value dates it). Every run also prints how big the eligible pool is and what is 
 (held / audit-excluded / other), which is the count that filed task asked for and this never had before.
 
 What throttled it and what bounds it now, owner decision 2026-09-27. Tasks on this rig can be tiny and
-number in the tens or hundreds; a fixed `MAX_PER_DAY` of 4 and a fixed 45-minute `MIN_GAP_MIN` between
+number in the tens or hundreds; a fixed `MAX_PER_DAY` of 4 and a fixed 45-minute gap between
 dispatches were never a safety limit on a runaway, they were a brake on real work, now that `rooms.max_running`,
 the project lock and TASK_COOLOFF_SAME_RUNG_MIN already bound one axis of it. `MAX_PER_DAY` is now 200 - an absurdity
-ceiling, not a throttle - and `MIN_GAP_MIN` is 0 - no gap between dispatches by anybody. What replaces the
+ceiling, not a throttle - and there is no gap between dispatches by anybody. What replaces the
 cap for the thing it was actually defending against - a scheduler that keeps opening rooms that produce
 nothing - is the failure breaker: if the last 3 TASKS *this scheduler* opened a room for all ended badly (a task's newest
 room: `error`, or `finished` with 0 commits on the branch, or under `FAILURE_MIN_CALLS` calls with no commit; a task that merged
@@ -332,15 +332,12 @@ def run(force_dry):
         return 0
 
     gap = last_dispatch_age_min()
-    if gap is not None and gap < MIN_GAP_MIN:
-        say_line("refusing: something was dispatched %.0f min ago, the gap is %.0f min" % (gap, MIN_GAP_MIN))
-        return 0
     # The rig's own log is the first answer, but it only records what reached the dispatch handler: a POST
     # the panel rejects at the door (a wrong token, a panel that is up but not serving) never appears
     # there at all, and without this the scheduler would re-try it every single tick. Its own attempts are
     # therefore counted too - but only while the *last* one failed (see FAILURE_RETRY_COOLOFF_MIN above
     # and the state.pop() at a successful dispatch, below): a success needs no cool-off of its own now
-    # that MIN_GAP_MIN is 0.
+    # that there is no gap between good dispatches.
     mine = (time.time() - float(state.get("last_attempt") or 0)) / 60.0
     if state.get("last_attempt") and mine < FAILURE_RETRY_COOLOFF_MIN:
         say_line("refusing: this scheduler's last attempt failed %.0f min ago, the failure cool-off is %.0f min"

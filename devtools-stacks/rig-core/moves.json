@@ -168,7 +168,6 @@
   "MEASURE_JOBS": "dispatcher.knobs",
   "MEDIA_MAX_BYTES": "telegram.transport",
   "MERGE_SECTIONS": "common.state",
-  "MIN_GAP_MIN": "dispatcher.knobs",
   "MSG_EN": "common.i18n",
   "MSG_UK": "common.i18n",
   "McpSession": "canvas",

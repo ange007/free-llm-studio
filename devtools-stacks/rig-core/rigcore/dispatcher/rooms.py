@@ -260,7 +260,7 @@ def stuck_still_calling(cid, calls, updated, watch):
     a second room on top of one still running; overcounting merely costs one refused tick, the mistake
     this whole change exists to stop being made forever rather than occasionally. Only once a *later* run
     finds the same `calls` and the same `updated` as the run before does this stop counting it - proof,
-    across a full tick (`AUTODISPATCH_MIN_GAP_MIN`-ish, in practice the 20 minute timer), that nothing
+    across a full tick (in practice the 3 minute timer), that nothing
     happened in between.
     """
     seen = watch.get(cid)
