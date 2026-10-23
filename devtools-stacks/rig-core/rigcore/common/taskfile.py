@@ -586,8 +586,7 @@ def with_plan(text, plan):
 # reference `refs/rig/tasks` of its own repository (`rigcore.common.taskstore` is the one writer) instead of on the base branch. THIS module
 # owns "which revision does a reader ask": `place_rev` (where is the task NOW) and `history_rev` (when did the file move). Every reader that
 # asks git for a task file takes the revision from here, so the cut-over of one project changes one function, not a dozen readers.
-
-TASKS_REF = "refs/rig/tasks"                          # the store: not a branch, so clone, `push --all` and `branch` never see it
+TASKS_REF ="refs/rig/tasks"                          # the store: not a branch, so clone, `push --all` and `branch` never see it
 STORE_PATHS = ("docs/TASKS/",)                        # the paths the store holds (its `rig/shamap/` part never goes on disk)
 DERIVED = ("docs/TASKS/index.json",)                  # written by the project's own tools from the task files: stays on disk, never stored
 STORE_PROJECTS_KEY = "RIG_TASKS_STORE_PROJECTS"       # the projects whose tasks are READ from the store: data (names, comma or space), not a rule

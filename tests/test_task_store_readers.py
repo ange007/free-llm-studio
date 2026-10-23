@@ -38,7 +38,7 @@ def bash(script):
 
 def move(root, old, new, text=None):
     """One store commit that moves `old` to `new` (its text, or `text`); a move into done/ is the rig's close commit, with the rig's subject."""
-    blob, body = ts.read(root, old)
+    blob, body = ts.store_read(root, old)
     slug = os.path.basename(new)[:-3]
     message = "file: %s merged, task moved to done/" % slug if "/done/" in new else "task: move %s" % old
     return ts.commit(root, {old: (blob, None), new: (ts.NEW, body if text is None else text)}, message)[0]
@@ -65,7 +65,7 @@ class Fixture:
         move(self.root, "docs/TASKS/rej-1.md", "docs/TASKS/rejected/rej-1.md")
         move(self.root, "docs/TASKS/reopen-1.md", "docs/TASKS/done/reopen-1.md")
         assert ts.commit(self.root, {"docs/TASKS/reopen-1.md": (ts.NEW, task("reopen-1"))}, "task: reopen-1 reopened")[0]
-        blob = ts.read(self.root, "docs/TASKS/deleted-1.md")[0]
+        blob = ts.store_read(self.root, "docs/TASKS/deleted-1.md")[0]
         assert ts.commit(self.root, {"docs/TASKS/deleted-1.md": (blob, None)}, "task: deleted-1 dropped")[0]
         assert ts.commit(self.root, {"docs/TASKS/followup-1.md": (ts.NEW, task("followup-1"))}, "task: filed after the close")[0]
         ts.sync(self.root)                                              # the on-disk copy, which git ignores
@@ -279,7 +279,7 @@ def test_throughput_counts_the_store_close_commits_and_finds_the_merge_they_name
     ts.init(root)
     ts.commit(root, {"docs/TASKS/t-1.md": (ts.NEW, "x\n"), "docs/TASKS/t-2.md": (ts.NEW, "y\n")}, "task: filed")
     for slug, named in (("t-1", merged[:12]), ("t-2", "f" * 12)):
-        blob = ts.read(root, "docs/TASKS/%s.md" % slug)[0]
+        blob = ts.store_read(root, "docs/TASKS/%s.md" % slug)[0]
         assert ts.commit(root, {"docs/TASKS/%s.md" % slug: (blob, None), "docs/TASKS/done/%s.md" % slug: (ts.NEW, "z\n")},
                          "file: %s merged (%s), task moved to done/" % (slug, named))[0]
     found = {item["slug"]: item["in_base"] for item in (rs.throughput_done_commits(30) or [])}
@@ -312,7 +312,7 @@ def test_the_audit_compares_a_rooms_task_file_with_the_stores_not_the_bases(fx, 
     os.makedirs(os.path.join(fx.root, "docs", "TASKS"), exist_ok=True)
     path = os.path.join(fx.root, "docs", "TASKS", "open-1.md")
     with open(path, "w") as handle:
-        handle.write(ts.read(fx.root, "docs/TASKS/open-1.md")[1])
+        handle.write(ts.store_read(fx.root, "docs/TASKS/open-1.md")[1])
     git(fx.root, "add", "-f", "docs/TASKS/open-1.md")
     git(fx.root, "commit", "-q", "-m", "the room's copy, as seeded")
     assert facts.branch_touched_task_file("proj", "task/x", "docs/TASKS/open-1.md") is False, "the room left its file as the store has it"

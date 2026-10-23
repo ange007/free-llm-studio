@@ -101,7 +101,7 @@ def test_the_store_holds_docs_tasks_without_the_derived_index_and_only_a_tasks_o
     assert "docs/TASKS/index.json" not in held and "docs/TASKS/parent.md" in held and "docs/TASKS/child.md" in held
     assert "docs/TASKS/plans/PLAN-parent.md" in held, "a room plan is stored under docs/TASKS/plans/, matched to its task"
     assert "docs/TASKS/plans/PLAN-other.md" not in held and not [p for p in held if p.startswith("docs/plans")], "a plan that is no task's is documentation"
-    assert ts.read(repo.root, "docs/TASKS/plans/PLAN-parent.md")[1] == "plan of parent\n"
+    assert ts.store_read(repo.root, "docs/TASKS/plans/PLAN-parent.md")[1] == "plan of parent\n"
     assert not [p for p in held if not p.startswith("docs/TASKS/")]
 
 

@@ -16,7 +16,7 @@ plumbing `host-scripts/overseer_drafts.py` already uses). There is no scratch wo
         what protects content: when the tip moved for ANOTHER path the commit is simply made again on the new tip.
     update(root, fn, message, ...) -> (sha, why)        `fn(view)` reads the store and returns {rel: text}; re-read and recomputed when a
         path it read changed meanwhile (3 tries). The blob each path was read at becomes its expected blob.
-    read / paths / tip / blob_at, materialise / sync (the on-disk copy), seed_blob / merge_text (the three-way merge-back of step 6)
+    store_read / paths / tip / blobs_at, sync (the on-disk copy), seed_blob / merge_text (the three-way merge-back of step 6)
 
 Two forms, as in `common.taskdone`: the Python form above (a process that sees the tree) and the SCRIPT form (`commit_steps` and
 `parse_said`) for the bridge, which reaches projects only through the canvas shell. In the script form the contents go in FILES, never in
@@ -75,14 +75,14 @@ def git(root, *args, data=None, env=None, timeout=60):
     return done.returncode, done.stdout, done.stderr.decode("utf-8", "replace")
 
 
-def _text(out):
+def _stdout_text(out):
     return out.decode("utf-8", "replace").strip()
 
 
 def git_dir(root):
     """The absolute common git directory of the repository at `root` ("" when it is none): the same for a project's own tree and any worktree of it."""
     code, out, _err = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    return _text(out) if code == 0 else ""
+    return _stdout_text(out) if code == 0 else ""
 
 
 def blob_id(data):
@@ -94,7 +94,7 @@ def blob_id(data):
 def tip(root, ref=REF):
     """The commit `ref` names, "" when it does not exist."""
     code, out, _err = git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
-    return _text(out) if code == 0 else ""
+    return _stdout_text(out) if code == 0 else ""
 
 
 def paths(root, prefix="", rev=None):
@@ -135,7 +135,7 @@ def _cat(root, blob):
     return out if code == 0 else None
 
 
-def read(root, rel, rev=None):
+def store_read(root, rel, rev=None):
     """`(blob id, text)` of `rel` in the store, `("", None)` when the store or the path is missing. Writers read THIS, never the on-disk copy."""
     rev = rev or tip(root)
     blob = blobs_at(root, rev, {rel}).get(rel, "")
@@ -158,7 +158,7 @@ def valid_rel(rel):
 
 
 @contextlib.contextmanager
-def _locked(common, wait=None):
+def _store_locked(common, wait=None):
     path = os.path.join(common, "rig-tasks.lock")
     deadline = time.time() + (LOCK_WAIT_S if wait is None else wait)
     while True:
@@ -171,8 +171,7 @@ def _locked(common, wait=None):
                 continue                                   # it was released between the two calls
             if age > LOCK_STALE_S:
                 try:
-                    os.replace(path, "%s.stale-%d" % (path, os.getpid()))        # one remover wins the rename; the loser sees no file
-                    os.remove("%s.stale-%d" % (path, os.getpid()))
+                    os.remove(path)                        # two removers may both succeed: the compare-and-swap, not this lock, protects the content
                 except OSError:
                     pass
                 continue
@@ -219,13 +218,13 @@ def _ident(author, committer=None):
     return env
 
 
-def commit_tree(root, tree, parents, message, author=None, committer=None):
+def make_commit(root, tree, parents, message, author=None, committer=None):
     """`(commit id, why)` of a commit object of `tree` (`taskreplay` builds the history of the store with it)."""
     args = ["commit-tree", tree]
     for parent in parents:
         args += ["-p", parent]
     code, out, err = git(root, *args + ["-F", "-"], data=str(message).encode("utf-8"), env=_ident(author, committer))
-    return (_text(out), "") if code == 0 else ("", "commit-tree: " + err.strip()[:120])
+    return (_stdout_text(out), "") if code == 0 else ("", "commit-tree: " + err.strip()[:120])
 
 
 def _check_expected(changes, have):
@@ -261,7 +260,7 @@ def _normalise(changes):
     return out, ("" if out else "nothing to write")
 
 
-def _note_rig_writes(root, changes, have, project=""):
+def _note_rig_edits(root, changes, have, project=""):
     """`editsig.note_rig_write` for each task file a rig write changes (the brief hash it produces is not an owner edit). Best effort."""
     try:
         import rigcore.common.config as _config
@@ -291,7 +290,7 @@ def _try_commit(root, common, changes, message, author, rig, project, create):
     if why:
         return "", why, False
     if rig:
-        _note_rig_writes(root, changes, have, project)
+        _note_rig_edits(root, changes, have, project)
     scratch = tempfile.mkdtemp(prefix="rig-tasks-", dir=common)
     env = {"GIT_INDEX_FILE": os.path.join(scratch, "index")}
     try:
@@ -310,7 +309,7 @@ def _try_commit(root, common, changes, message, author, rig, project, create):
             code, out, err = git(root, "hash-object", "-w", "--stdin", data=data)
             if code != 0:
                 return "", "hash-object: " + err.strip()[:120], False
-            rows.append("100644 %s\t%s\n" % (_text(out), rel))
+            rows.append("100644 %s\t%s\n" % (_stdout_text(out), rel))
             touched += 1
         if not touched:
             return "", "", False
@@ -320,10 +319,10 @@ def _try_commit(root, common, changes, message, author, rig, project, create):
         code, out, err = git(root, "write-tree", env=env)
         if code != 0:
             return "", "write-tree: " + err.strip()[:120], False
-        tree = _text(out)
-        if head and tree == _text(git(root, "rev-parse", head + "^{tree}")[1]):
+        tree = _stdout_text(out)
+        if head and tree == _stdout_text(git(root, "rev-parse", head + "^{tree}")[1]):
             return "", "", False
-        sha, why = commit_tree(root, tree, [head] if head else [], message, author)
+        sha, why = make_commit(root, tree, [head] if head else [], message, author)
         if not sha:
             return "", why, False
         code, _out, err = git(root, "update-ref", "-m", "task store: " + str(message).splitlines()[0][:80], REF, sha, head or ZERO)
@@ -345,7 +344,7 @@ def commit(root, changes, message, author=None, rig=False, project="", create=Fa
     if not common:
         return "", "not a git repository"
     try:
-        with _locked(common):
+        with _store_locked(common):
             why = "the tip moved meanwhile"
             for _attempt in range(CAS_TRIES):
                 sha, why, lost = _try_commit(root, common, changes, message, author, rig, project, create)
@@ -369,7 +368,7 @@ class View:
 
     def __call__(self, rel):
         """The text of `rel`, None when the store has no such file."""
-        blob, text = read(self.root, rel, self.rev)
+        blob, text = store_read(self.root, rel, self.rev)
         self.seen[rel] = blob or NEW
         return text
 
@@ -404,7 +403,7 @@ def init(root, author=None):
     code, out, err = git(root, "mktree", data=b"")
     if code != 0:
         return "", "mktree: " + err.strip()[:120]
-    sha, why = commit_tree(root, _text(out), [], "task store", author)
+    sha, why = make_commit(root, _stdout_text(out), [], "task store", author)
     if not sha:
         return "", why
     code, _out, err = git(root, "update-ref", "-m", "task store: init", REF, sha, ZERO)
@@ -436,8 +435,7 @@ def merge_text(ours, base, theirs):
         names = []
         for label, text in (("ours", ours), ("base", base), ("theirs", theirs)):
             path = os.path.join(scratch, label)
-            with open(path, "wb") as handle:
-                handle.write(str(text or "").encode("utf-8"))
+            _fs.atomic_write(path, str(text or "").encode("utf-8"))
             names.append(path)
         done = subprocess.run(["git", "merge-file", "-p"] + names, capture_output=True, timeout=30)
         return done.stdout.decode("utf-8", "replace"), done.returncode == 0
@@ -451,12 +449,12 @@ def seed_blob(root, branch, base, rel):
     """The blob a room's branch started from at `rel` - the BASE of the three-way merge-back: the blob of the rig's seed commit on the branch
     (`task: <id> seeded (<tip12>)`), or, for a branch cut before the cut-over, the path's blob at `merge-base(branch, base)`. "" when neither."""
     code, out, _err = git(root, "log", "--reverse", "--format=%H", "--fixed-strings", "--grep=seeded (", "%s..%s" % (base, branch), "--", rel)
-    for sha in (_text(out).split() if code == 0 else []):
+    for sha in (_stdout_text(out).split() if code == 0 else []):
         blob = blobs_at(root, sha, {rel}).get(rel, "")
         if blob:
             return blob
     code, out, _err = git(root, "merge-base", base, branch)
-    return blobs_at(root, _text(out), {rel}).get(rel, "") if code == 0 and _text(out) else ""
+    return blobs_at(root, _stdout_text(out), {rel}).get(rel, "") if code == 0 and _stdout_text(out) else ""
 
 
 # ------------------------------------------------------------------------------------------------------ the script form
@@ -635,19 +633,19 @@ def status(root):
     head = tip(root)
     code, out, _err = git(root, "rev-list", "--count", head) if head else (1, b"", "")
     return {"tip": head, "files": len([p for p in paths(root, "docs/TASKS/", head) if on_disk(p)]) if head else 0,
-            "commits": int(_text(out)) if code == 0 and _text(out).isdigit() else 0, "lock_age_s": lock_age(root),
+            "commits": int(_stdout_text(out)) if code == 0 and _stdout_text(out).isdigit() else 0, "lock_age_s": lock_age(root),
             "copy_tip": read_stamp(root).get("tip", "")}
 
 
-def log(root, limit=20):
+def store_log(root, limit=20):
     """The newest `limit` store commits as `<sha12> <date> <subject>` lines."""
     head = tip(root)
     if not head:
         return []
     code, out, _err = git(root, "log", "-n", str(int(limit)), "--format=%h %cs %s", head)
-    return _text(out).splitlines() if code == 0 else []
+    return _stdout_text(out).splitlines() if code == 0 else []
 
 
-__all__ = ["ANY", "CHUNK", "LOCK_STALE_S", "NEW", "REF", "View", "blob_id", "blobs_at", "commit", "commit_steps", "commit_tree", "git", "git_dir",
-           "init", "lock_age", "log", "merge_text", "on_disk", "parse_said", "paths", "put", "read", "read_stamp", "seed_blob", "status", "sync",
+__all__ = ["ANY", "CHUNK", "LOCK_STALE_S", "NEW", "REF", "View", "blob_id", "blobs_at", "commit", "commit_steps", "git", "git_dir", "init", "lock_age",
+           "make_commit", "merge_text", "on_disk", "parse_said", "paths", "put", "read_stamp", "seed_blob", "status", "store_log", "store_read", "sync",
            "tip", "update", "valid_rel"]

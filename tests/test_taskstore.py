@@ -69,7 +69,7 @@ def test_a_commit_leaves_head_the_index_and_the_work_tree_byte_equal(store):
     sha, why = put(store, "docs/TASKS/demo-1.md", TASK)
     assert sha and not why, why
     assert snapshot(store) == before
-    assert ts.read(str(store), "docs/TASKS/demo-1.md")[1] == TASK
+    assert ts.store_read(str(store), "docs/TASKS/demo-1.md")[1] == TASK
     assert sh(store, "rev-parse", ts.REF) == sha
     assert "refs/rig/tasks" not in sh(store, "for-each-ref", "refs/heads"), "the store is a reference, not a branch"
     assert sh(store, "branch", "--list").split() == ["*", "master"]
@@ -86,7 +86,7 @@ def test_no_store_means_no_write_until_init(repo):
 def test_an_unchanged_write_is_no_commit(store):
     put(store, "docs/TASKS/demo-1.md", TASK)
     before = ts.tip(str(store))
-    blob = ts.read(str(store), "docs/TASKS/demo-1.md")[0]
+    blob = ts.store_read(str(store), "docs/TASKS/demo-1.md")[0]
     assert ts.commit(str(store), {"docs/TASKS/demo-1.md": (blob, TASK)}, "same") == ("", "")
     assert ts.tip(str(store)) == before
 
@@ -94,21 +94,21 @@ def test_an_unchanged_write_is_no_commit(store):
 def test_a_stale_expected_blob_is_refused_even_when_the_tip_moved_for_another_path(store):
     put(store, "docs/TASKS/a.md", "one\n")
     put(store, "docs/TASKS/b.md", "b\n")
-    stale = ts.read(str(store), "docs/TASKS/a.md")[0]
+    stale = ts.store_read(str(store), "docs/TASKS/a.md")[0]
     sha, why = ts.commit(str(store), {"docs/TASKS/a.md": (stale, "two\n")}, "owner edit")
     assert sha, why
     sha, why = ts.commit(str(store), {"docs/TASKS/a.md": (stale, "three\n")}, "edit on a stale form")
     assert not sha and "docs/TASKS/a.md changed meanwhile" in why
-    assert ts.read(str(store), "docs/TASKS/a.md")[1] == "two\n"
+    assert ts.store_read(str(store), "docs/TASKS/a.md")[1] == "two\n"
 
 
 def test_a_tip_that_moved_for_another_path_does_not_refuse_a_write_whose_blobs_are_current(store):
     put(store, "docs/TASKS/a.md", "a\n")
-    seen = ts.read(str(store), "docs/TASKS/a.md")[0]
+    seen = ts.store_read(str(store), "docs/TASKS/a.md")[0]
     put(store, "docs/TASKS/other.md", "other\n")                       # the tip moved, `a.md` did not
     sha, why = ts.commit(str(store), {"docs/TASKS/a.md": (seen, "a2\n")}, "edit a")
     assert sha, why
-    assert ts.read(str(store), "docs/TASKS/other.md")[1] == "other\n"
+    assert ts.store_read(str(store), "docs/TASKS/other.md")[1] == "other\n"
 
 
 def test_new_refuses_an_existing_path_and_any_allows_an_append(store):
@@ -121,11 +121,11 @@ def test_new_refuses_an_existing_path_and_any_allows_an_append(store):
 
 def test_removal_needs_the_blob_it_saw(store):
     put(store, "docs/TASKS/a.md", "a\n")
-    blob = ts.read(str(store), "docs/TASKS/a.md")[0]
+    blob = ts.store_read(str(store), "docs/TASKS/a.md")[0]
     assert ts.commit(str(store), {"docs/TASKS/a.md": (ts.NEW, None)}, "x")[1]
     sha, why = ts.commit(str(store), {"docs/TASKS/a.md": (blob, None)}, "close")
     assert sha and not why
-    assert ts.read(str(store), "docs/TASKS/a.md") == ("", None)
+    assert ts.store_read(str(store), "docs/TASKS/a.md") == ("", None)
 
 
 def test_two_writers_race_and_the_one_that_read_a_stale_blob_recomputes(store):
@@ -136,13 +136,13 @@ def test_two_writers_race_and_the_one_that_read_a_stale_blob_recomputes(store):
         text = view("docs/TASKS/a.md")
         calls.append(text)
         if len(calls) == 1:                                            # the other writer lands between this read and this write
-            assert ts.commit(str(store), {"docs/TASKS/a.md": (ts.read(str(store), "docs/TASKS/a.md")[0], text + "rival\n")}, "rival")[0]
+            assert ts.commit(str(store), {"docs/TASKS/a.md": (ts.store_read(str(store), "docs/TASKS/a.md")[0], text + "rival\n")}, "rival")[0]
         return {"docs/TASKS/a.md": text + "mine\n"}
 
     sha, why = ts.update(str(store), writer, "task: mine")
     assert sha and not why, why
     assert len(calls) == 2, "the first attempt was refused and the writer read again"
-    assert ts.read(str(store), "docs/TASKS/a.md")[1] == "start\nrival\nmine\n"
+    assert ts.store_read(str(store), "docs/TASKS/a.md")[1] == "start\nrival\nmine\n"
 
 
 def test_update_gives_up_after_its_tries(store):
@@ -150,7 +150,7 @@ def test_update_gives_up_after_its_tries(store):
 
     def always_stale(view):
         text = view("docs/TASKS/a.md")
-        ts.commit(str(store), {"docs/TASKS/a.md": (ts.read(str(store), "docs/TASKS/a.md")[0], text + "x")}, "rival")
+        ts.commit(str(store), {"docs/TASKS/a.md": (ts.store_read(str(store), "docs/TASKS/a.md")[0], text + "x")}, "rival")
         return {"docs/TASKS/a.md": "mine\n"}
 
     sha, why = ts.update(str(store), always_stale, "task: mine", tries=2)
@@ -203,8 +203,8 @@ def test_put_files_a_folder_as_new_proposals(store, tmp_path):
     (folder / "evidence" / "x" / "log.txt").write_text("log\n", encoding="utf-8")
     sha, why = ts.put(str(store), str(folder), "task: a batch")
     assert sha and not why, why
-    assert ts.read(str(store), "docs/TASKS/proposed/one.md")[1] == "one\n"
-    assert ts.read(str(store), "docs/TASKS/evidence/x/log.txt")[1] == "log\n"
+    assert ts.store_read(str(store), "docs/TASKS/proposed/one.md")[1] == "one\n"
+    assert ts.store_read(str(store), "docs/TASKS/evidence/x/log.txt")[1] == "log\n"
     assert ts.put(str(store), str(folder), "again")[1], "a batch never overwrites"
 
 
@@ -228,7 +228,7 @@ def test_a_300_kb_file_goes_through_the_script_form_in_chunks_under_64_kb(store)
     assert max(len(step) for step in steps) < 64 * 1024, "no command carries a payload past 64 KB"
     sha, why = ts.parse_said(run_steps(store, steps))
     assert sha and not why, why
-    blob, text = ts.read(str(store), "docs/TASKS/big.md")
+    blob, text = ts.store_read(str(store), "docs/TASKS/big.md")
     assert text.encode("utf-8") == body and blob == ts.blob_id(body)
     assert not os.path.exists(os.path.join(ts.git_dir(str(store)), "rig-tasks-in", "abc123")), "the staging directory is removed"
     assert sh(store, "log", "-1", "--format=%s", ts.REF) == "task: big"
@@ -236,17 +236,17 @@ def test_a_300_kb_file_goes_through_the_script_form_in_chunks_under_64_kb(store)
 
 def test_the_script_form_checks_the_same_expected_blobs(store):
     put(store, "docs/TASKS/a.md", "a\n")
-    stale = ts.read(str(store), "docs/TASKS/a.md")[0]
+    stale = ts.store_read(str(store), "docs/TASKS/a.md")[0]
     put(store, "docs/TASKS/a.md", "a2\n", expected=stale)
     steps, _ = ts.commit_steps(str(store), {"docs/TASKS/a.md": (stale, "a3\n"), "docs/TASKS/n.md": (ts.NEW, "n\n")}, "task: stale")
     sha, why = ts.parse_said(run_steps(store, steps))
     assert not sha and "docs/TASKS/a.md changed meanwhile" in why
-    assert ts.read(str(store), "docs/TASKS/n.md")[1] is None, "a refused write wrote nothing"
-    current = ts.read(str(store), "docs/TASKS/a.md")[0]
+    assert ts.store_read(str(store), "docs/TASKS/n.md")[1] is None, "a refused write wrote nothing"
+    current = ts.store_read(str(store), "docs/TASKS/a.md")[0]
     steps, _ = ts.commit_steps(str(store), {"docs/TASKS/a.md": (current, None), "docs/TASKS/n.md": (ts.NEW, "n\n")}, "task: both")
     sha, why = ts.parse_said(run_steps(store, steps))
     assert sha and not why, why
-    assert ts.read(str(store), "docs/TASKS/a.md") == ("", None) and ts.read(str(store), "docs/TASKS/n.md")[1] == "n\n"
+    assert ts.store_read(str(store), "docs/TASKS/a.md") == ("", None) and ts.store_read(str(store), "docs/TASKS/n.md")[1] == "n\n"
 
 
 def test_the_script_form_leaves_head_and_the_work_tree_alone(store):
@@ -294,14 +294,14 @@ def test_sync_sets_aside_an_outside_edit_and_restores_the_store_version(store):
     assert report["restored"] == ["docs/TASKS/a.md"]
     assert path.read_text(encoding="utf-8") == "alpha\n"
     assert len(report["outside"]) == 1 and report["outside"][0].startswith("docs/TASKS/outside/")
-    assert ts.read(str(store), report["outside"][0])[1] == "alpha, edited on the PC\n"
+    assert ts.store_read(str(store), report["outside"][0])[1] == "alpha, edited on the PC\n"
     assert not (store / "docs" / "TASKS" / "outside").exists(), "set-aside texts stay in the store"
 
 
 def test_sync_lays_down_what_the_store_moved_on_to_without_calling_it_outside(store):
     put(store, "docs/TASKS/a.md", "v1\n")
     ts.sync(str(store))
-    blob = ts.read(str(store), "docs/TASKS/a.md")[0]
+    blob = ts.store_read(str(store), "docs/TASKS/a.md")[0]
     ts.commit(str(store), {"docs/TASKS/a.md": (blob, "v2\n")}, "task: v2")
     report = ts.sync(str(store))
     assert report["written"] == ["docs/TASKS/a.md"] and not report["restored"] and not report["outside"]
@@ -324,7 +324,7 @@ def test_sync_removes_a_file_the_store_dropped_only_when_it_is_the_one_it_laid_d
     ts.sync(str(store))
     (store / "docs" / "TASKS" / "b.md").write_text("b edited\n", encoding="utf-8")
     for rel in ("docs/TASKS/a.md", "docs/TASKS/b.md"):
-        ts.commit(str(store), {rel: (ts.read(str(store), rel)[0], None)}, "task: drop")
+        ts.commit(str(store), {rel: (ts.store_read(str(store), rel)[0], None)}, "task: drop")
     ts.sync(str(store))
     assert not (store / "docs" / "TASKS" / "a.md").exists()
     assert (store / "docs" / "TASKS" / "b.md").exists(), "an edited copy is not deleted behind its owner's back"
@@ -334,7 +334,7 @@ def test_status_and_log(store):
     put(store, "docs/TASKS/a.md", "a\n")
     state = ts.status(str(store))
     assert state["tip"] == ts.tip(str(store)) and state["files"] == 1 and state["commits"] == 2 and state["lock_age_s"] is None
-    assert ts.log(str(store))[0].endswith("task: docs/TASKS/a.md")
+    assert ts.store_log(str(store))[0].endswith("task: docs/TASKS/a.md")
 
 
 # ------------------------------------------------------------------------------------------------------ merge-back helpers

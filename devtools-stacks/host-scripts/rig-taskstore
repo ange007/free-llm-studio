@@ -53,7 +53,7 @@ def cmd_status(root, args):
 
 
 def cmd_log(root, args):
-    rows = _store.log(root, args.n)
+    rows = _store.store_log(root, args.n)
     for row in rows:
         say(row)
     return 0 if rows else 1

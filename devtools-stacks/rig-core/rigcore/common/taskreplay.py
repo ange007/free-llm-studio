@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 
 import rigcore.common.basebranch as _basebranch
+import rigcore.common.filestore as _fs
 import rigcore.common.taskfile as _taskfile
 import rigcore.common.taskstore as _store
 
@@ -28,7 +29,7 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 SHOWN = 12                                     # mismatches named per run in `shadow_lines`
 
 
-def _text(out):
+def _cleaned(out):
     return out.decode("utf-8", "replace").strip()
 
 
@@ -48,14 +49,14 @@ def _ls(src, tree, recursive=False, paths=()):
 def _mktree(dst, rows):
     data = "".join("%s %s %s\t%s\0" % row for row in rows).encode("utf-8")
     code, out, err = _store.git(dst, "mktree", "-z", data=data)
-    return (_text(out), "") if code == 0 else ("", "mktree: " + err.strip()[:120])
+    return (_cleaned(out), "") if code == 0 else ("", "mktree: " + err.strip()[:120])
 
 
 def _task_ids(task_paths):
     return sorted({os.path.basename(path)[:-3] for path in task_paths if path.endswith(".md")}, key=len, reverse=True)
 
 
-def plan_names(plan_names_in, ids):
+def room_plan_names(plan_names_in, ids):
     """The `PLAN-*.md` files among `plan_names_in` that are a task's room plan: `PLAN-<id>*.md` for an id of a task file of the same commit."""
     out = []
     for name in plan_names_in:
@@ -76,7 +77,7 @@ def store_tree(src, dst, commit):
     plans = found.get("docs/plans", ("", ""))
     if plans[0] == "tree" and ids:
         rows = [row for row in _ls(src, plans[1]) if row[1] == "blob"]
-        wanted = set(plan_names([row[3] for row in rows], ids))
+        wanted = set(room_plan_names([row[3] for row in rows], ids))
         kept = [row for row in rows if row[3] in wanted]
         if kept:
             sub, why = _mktree(dst, kept)
@@ -96,7 +97,7 @@ def store_tree(src, dst, commit):
 
 def _who(src, commit):
     code, out, _err = _store.git(src, "show", "-s", "--date=raw", "--format=%an%x00%ae%x00%ad%x00%cn%x00%ce%x00%cd%x00%s", commit)
-    parts = _text(out).split("\0") if code == 0 else []
+    parts = _cleaned(out).split("\0") if code == 0 else []
     return parts if len(parts) == 7 else None
 
 
@@ -106,14 +107,14 @@ def _last_base(root, ref):
     if not head:
         return ""
     code, out, _err = _store.git(root, "log", "-1", "--format=%B", head)
-    found = BASE_LINE.findall(_text(out)) if code == 0 else []
+    found = BASE_LINE.findall(_cleaned(out)) if code == 0 else []
     if not found:
         return ""
     code, full, _err = _store.git(root, "rev-parse", "--verify", "--quiet", found[-1] + "^{commit}")
-    return _text(full) if code == 0 else ""
+    return _cleaned(full) if code == 0 else ""
 
 
-def base_of(root, base=""):
+def replay_base(root, base=""):
     """The base branch to replay: the argument, else the project's (`basebranch.working_base`)."""
     return base or _basebranch.working_base(_basebranch.subprocess_runner(str(root)))
 
@@ -125,12 +126,12 @@ def replay(src, base="", dst=None, ref=_store.REF, incremental=False, force=Fals
     `base <sha12>` it names) or `force` (start again; the old tip is the compare-and-swap's expected value, so a store that moved is refused)."""
     dst = dst or src
     result = {"commits": 0, "skipped": 0, "tip": "", "base": "", "why": ""}
-    name = base_of(src, base)
+    name = replay_base(src, base)
     code, head, _err = _store.git(src, "rev-parse", "--verify", "--quiet", "refs/heads/%s^{commit}" % name)
     if not name or code != 0:
         result["why"] = "the base branch %r does not resolve" % name
         return result
-    head = _text(head)
+    head = _cleaned(head)
     result["base"] = head
     old = _store.tip(dst, ref)
     since = ""
@@ -154,10 +155,10 @@ def replay(src, base="", dst=None, ref=_store.REF, incremental=False, force=Fals
         result["why"] = "rev-list: " + err.strip()[:120]
         return result
     parent = old if incremental and old else ""
-    previous = _text(_store.git(dst, "rev-parse", parent + "^{tree}")[1]) if parent else ""
+    previous = _cleaned(_store.git(dst, "rev-parse", parent + "^{tree}")[1]) if parent else ""
     try:
-        with _store._locked(common):
-            for commit in _text(out).split():
+        with _store._store_locked(common):
+            for commit in _cleaned(out).split():
                 who = _who(src, commit)
                 tree, why = store_tree(src, dst, commit)
                 if not who or not tree:
@@ -166,7 +167,7 @@ def replay(src, base="", dst=None, ref=_store.REF, incremental=False, force=Fals
                 if tree == previous or (not previous and tree == EMPTY_TREE):
                     result["skipped"] += 1
                     continue
-                sha, why = _store.commit_tree(dst, tree, [parent] if parent else [], "%s\n\nbase %s\n" % (who[6], commit[:12]),
+                sha, why = _store.make_commit(dst, tree, [parent] if parent else [], "%s\n\nbase %s\n" % (who[6], commit[:12]),
                                               author=(who[0], who[1], who[2]), committer=(who[3], who[4], who[5]))
                 if not sha:
                     result["why"] = "%s: %s" % (commit[:12], why)
@@ -189,7 +190,7 @@ def expected_files(src, commit):
     tasks = {name: sha for _m, kind, sha, name in rows if kind == "blob" and name.startswith("docs/TASKS/") and name not in _taskfile.DERIVED}
     ids = _task_ids(tasks)
     plans = {name[len("docs/plans/"):]: sha for _m, kind, sha, name in rows if kind == "blob" and name.startswith("docs/plans/") and "/" not in name[len("docs/plans/"):]}
-    for name in plan_names(list(plans), ids):
+    for name in room_plan_names(list(plans), ids):
         tasks["docs/TASKS/%s/%s" % (PLANS, name)] = plans[name]
     return tasks
 
@@ -220,8 +221,7 @@ def shadow(src, base="", limit=0):
         if _store.git(scratch, "init", "--bare", "-q")[0] != 0:
             report["why"] = "could not make the scratch repository"
             return report
-        with open(os.path.join(scratch, "objects", "info", "alternates"), "w", encoding="utf-8") as handle:
-            handle.write(os.path.join(common, "objects") + "\n")
+        _fs.atomic_write(os.path.join(scratch, "objects", "info", "alternates"), os.path.join(common, "objects") + "\n")
         done = replay(src, base, dst=scratch)
         report.update({key: done[key] for key in ("commits", "skipped", "tip")})
         report["base"] = done["base"]
@@ -265,4 +265,4 @@ def shadow_lines(report):
     return lines
 
 
-__all__ = ["BASE_LINE", "base_of", "expected_files", "plan_names", "replay", "shadow", "shadow_lines", "store_tree"]
+__all__ = ["BASE_LINE", "expected_files", "replay", "replay_base", "room_plan_names", "shadow", "shadow_lines", "store_tree"]
