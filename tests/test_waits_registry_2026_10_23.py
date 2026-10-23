@@ -227,7 +227,6 @@ ALLOWED = (
     ("host-scripts/rig-mirror-drift", "plumbing", "keep", "STALE_HOURS"),
     ("host-scripts/rig-overseer", "U17", "keep", "WINDOW_HOURS"),
     ("host-scripts/rig-stale-holds", "H17", "keep", "DEFAULT_GRACE_H DENY_RECHECK_GRACE_H"),
-    ("host-scripts/rig-stale-holds", "H17", "delete", "LANE_WAIT_MAX_S PAUSED_HOLD_H"),
     ("host-scripts/rig-stale-holds", "U03", "keep", "NOTIFY_REPEAT_S"),
     ("host-scripts/rig-vhost-nfs-guard", "plumbing", "keep", "RENOTIFY_SECONDS"),
     ("host-scripts/rig-worktree-gc", "plumbing", "keep", "BASH_EVENTS_EVERY_S RESTORED_GRACE_S"),

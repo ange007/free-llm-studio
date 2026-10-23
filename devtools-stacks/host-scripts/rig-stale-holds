@@ -37,7 +37,7 @@ invented:
       `project_backoff` lifts itself on the project's next successful dispatch; `breaker` is never lifted from here (rig-autodispatch itself re-judges it
       every tick and lets a probe pass through every AUTODISPATCH_BREAKER_PROBE_H hours; a person or a mode flip clears it too). `rig-autodispatch` is off limits
       to this task, and inventing a lift for either would contradict what the tool's own author decided.
-    - panel-side paused rooms past `PAUSED_HOLD_H` - read-only, via the panel's own read API
+    - panel-side paused rooms past `rigcore.common.places.HOLD_SILENT_MIN` - read-only, via the panel's own read API
       (`/api/dash/rooms`), asking `rigcore.common.places.stale`. The
       release itself already happens inside `rig-autodispatch`'s own pass; this only notices if it stops
       happening.
@@ -134,8 +134,6 @@ RIG_NOTIFY_BIN = _env("RIG_STALE_HOLDS_NOTIFY_BIN", "/usr/local/bin/rig-notify")
 DEFAULT_GRACE_H = float(_env("RIG_STALE_HOLDS_GRACE_H", "1"))
 DENY_RECHECK_GRACE_H = float(_env("RIG_STALE_HOLDS_DENY_RECHECK_GRACE_H", "30"))   # nightly, 03:50 + slack
 PIN_DAYS = float(_env("RIG_STALE_HOLDS_PIN_DAYS", "1"))                            # model-repair's own PIN_DAYS
-PAUSED_HOLD_H = float(_env("AUTODISPATCH_PAUSED_HOLD_H", "6"))                     # shared with rig-autodispatch
-LANE_WAIT_MAX_S = float(_env("LANE_WAIT_MAX_SECONDS", "3600"))                     # shared with bridge.py
 NOTIFY_REPEAT_S = float(_env("RIG_STALE_HOLDS_NOTIFY_REPEAT_H", "24")) * 3600
 
 HOSTNAME = os.uname().nodename if hasattr(os, "uname") else os.environ.get("COMPUTERNAME", "?")
@@ -372,10 +370,15 @@ def check_cooldowns(now, grace_hours=DEFAULT_GRACE_H, snapshot_path=COOLDOWNS_JS
 
 # ------------------------------------------------------------------------------------------------ devtools (109)
 
-def check_lane_wait(now, grace_seconds=0.0, state_path=BRIDGE_STATE, lane_wait_max=LANE_WAIT_MAX_S):
+def check_lane_wait(now, grace_seconds=0.0, state_path=BRIDGE_STATE, lane_wait_max=None):
     """bridge.py's `lane_wait` rows - read-only. `reap_stale_lane_waits()` already clears one of these
     every event-loop tick; a row still here past its own bound says that loop is not running, which is
-    worth a notice, not a write this task is barred from making."""
+    worth a notice, not a write this task is barred from making. The bound is the bridge's own (`rigcore.common.config.LANE_WAIT_MAX`), never a copy
+    of it here; a host with no rigcore (104) carries no bridge state to check."""
+    if lane_wait_max is None:
+        if _config is None:
+            return []
+        lane_wait_max = _config.LANE_WAIT_MAX
     state = _read_json(state_path)
     if state is None:
         return []
@@ -512,7 +515,7 @@ def _panel_get(path, token, base_url=PANEL_URL, timeout=15):
 
 def check_paused_rooms(now, grace_hours=DEFAULT_GRACE_H, base_url=PANEL_URL,
                        token_path=PANEL_TOKEN_FILE, goal_dir=GOAL_SNAP_DIR,
-                       paused_hold_h=PAUSED_HOLD_H, rooms=None):
+                       rooms=None):
     """Panel-side paused rooms that `rigcore.common.places.stale` (the dispatcher's own rule: no activity for HOLD_SILENT_MIN,
     an heir's one hour, a rig step in flight) still holds `grace_hours` after it would release them, read
     through the panel's own read API rather than a second copy of its file layout. The release itself

@@ -326,7 +326,7 @@ def test_lane_wait_past_lane_wait_max_is_stale_report_only(stale_holds):
     module = stale_holds
     now = time.time()
     _write_json(module.BRIDGE_STATE, {"lane_wait": {
-        "56a1145e-1e55-4487-b270-396050d79084": {"since": now - (module.LANE_WAIT_MAX_S + 5 * DAY)}}})
+        "56a1145e-1e55-4487-b270-396050d79084": {"since": now - (module._config.LANE_WAIT_MAX + 5 * DAY)}}})
     holds = module.check_lane_wait(now)
     assert holds[0]["stale"] is True
     assert holds[0]["liftable"] is False, "bridge.py is off limits - read-only by design"
