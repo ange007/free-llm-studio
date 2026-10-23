@@ -262,9 +262,9 @@ def test_an_unlisted_caller_the_master_key_and_a_request_with_its_own_fallbacks_
     assert room_sticky._PINS == {}, "no alias, no pin"
     assert run(router, fallbacks=[{"lane": ["lane-fb2"]}]) == "lane-fb2"
     assert room_sticky._PINS == {}, "a request that names its own fallbacks is its caller's"
-    monkeypatch.setenv("AGENT_CALLERS", "")
+    monkeypatch.setenv("AGENT_CALLERS", "no-such-alias")                    # an empty value is an unset one (core rule 11, 2026-10-23): name a pattern no alias has
     assert run(router) == "lane-fb1"
-    assert room_sticky._PINS == {}, "an empty setting switches it off"
+    assert room_sticky._PINS == {}, "an agent class no alias fits switches it off"
 
 
 def test_a_pin_idle_past_the_cache_life_is_dropped(stub, clock):

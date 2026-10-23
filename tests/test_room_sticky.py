@@ -81,8 +81,8 @@ def test_who_is_pinned_and_who_is_passed_through(rs, monkeypatch):
     assert ask(rs, router, T0) is None, "a chain that reaches another lane is not this lane's own links"
     monkeypatch.setenv("AGENT_CALLERS", "*")
     assert ask(rs, Router(), T0, alias="open-webui-chat") is not None, "a host whose agent class is every key pins every key with an alias"
-    monkeypatch.setenv("AGENT_CALLERS", "")
-    assert ask(rs, Router(), T0) is None, "an empty agent class pins nothing: no other class is sticky until a client key exists"
+    monkeypatch.setenv("AGENT_CALLERS", "no-such-alias")                    # an empty value is an unset one (core rule 11, 2026-10-23): name a pattern no alias has
+    assert ask(rs, Router(), T0) is None, "an agent class no alias fits pins nothing: no other class is sticky until a client key exists"
 
 
 def test_the_head_answering_pins_the_head_and_the_lane_is_asked_as_before(rs, capsys):

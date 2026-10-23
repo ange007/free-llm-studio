@@ -305,8 +305,9 @@ def test_the_probe_ledger_the_probe_store_and_the_bench_store_have_one_writer_ea
     tp.record_probe_spend("alpha", 30)
     tp.record_probe_spend("beta", 5)
     tp.record_probe_spend("beta", 0)
-    assert tp.probe_spend_today(time.strftime("%Y-%m-%d", time.gmtime())) == {"alpha": 150, "beta": 5}
-    assert tp.probe_spend_today("1999-01-01") == {}, "another day's ledger says nothing about today"
+    # core rule 11 (2026-10-23): the ledger row carries the date of the provider's own day, and the reader takes an instant (epoch), not a date
+    assert tp.probe_spend_today(time.time()) == {"alpha": 150, "beta": 5}
+    assert tp.probe_spend_today(915148800.0) == {}, "another day's ledger (1999-01-01) says nothing about today"
     (tmp_path / "bench-big.json").write_text(json.dumps({"a|m": {"tools_ok": True}}))
     assert tp.update_store(lambda store: store.setdefault("b|n", {}).update(tools_ok=False) or "done") == "done"
     assert tp.load_store() == {"a|m": {"tools_ok": True}, "b|n": {"tools_ok": False}}

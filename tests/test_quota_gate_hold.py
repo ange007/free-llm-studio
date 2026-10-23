@@ -202,7 +202,7 @@ def test_a_gemini_per_day_quota_holds_until_the_reset_not_for_a_minute(tmp_path,
     assert module.hold_hint("gemini", PER_DAY.replace("39082s", "900000s"), {}, NOW) == NOW + module.HOLD_DAY_MAX
     assert module.hold_hint("gemini", PER_DAY_NO_DELAY, {}, PACIFIC_MIDNIGHT - 1) == PACIFIC_MIDNIGHT
     assert module.hold_hint("gemini", PER_DAY_NO_DELAY, {}, PACIFIC_MIDNIGHT) == PACIFIC_MIDNIGHT + 86400
-    assert module._next_midnight(NOW) == 1791072000, "other providers' day is UTC"
+    assert module.day_window.window_in(None, NOW)[1] == 1791072000, "a provider with no zone: its day is the UTC day"
 
 
 def test_a_zone_without_a_tz_database_is_the_utc_day_never_a_crash_and_never_a_zone_of_the_gates_own(tmp_path, monkeypatch):
@@ -210,7 +210,7 @@ def test_a_zone_without_a_tz_database_is_the_utc_day_never_a_crash_and_never_a_z
     and a zone it cannot read is the UTC day (core 29e98c7: the gate names no provider's zone)."""
     module = _gate(tmp_path, monkeypatch)
     monkeypatch.setitem(__import__("sys").modules, "zoneinfo", None)         # `import zoneinfo` now fails
-    assert module._next_midnight(NOW, "America/Los_Angeles") == module._next_midnight(NOW) == 1791072000
+    assert module.day_window.window_in("America/Los_Angeles", NOW)[1] == module.day_window.window_in(None, NOW)[1] == 1791072000
     assert not hasattr(module, "PACIFIC_FALLBACK")
 
 

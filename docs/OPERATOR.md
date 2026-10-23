@@ -549,6 +549,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   the live `providers.yaml` keeps the master key, every key no class claims and the client keys from waiting, as the narrowed `LANE_WAIT_CALLERS` did; delete `client: {wait: 0}` to give a client its 20 s), `LEAD_CALLERS` and `LAST_CHANCE_CALLERS` (key aliases that may call those lanes; core defaults are
   the lane names). Values are shell patterns, read at each decision by `callers.py`. A change to a core name
   (`room-*`, `oh-telegram-*`, `rig-lead`, `rung-last-chance`) is a change to this file, shipped BEFORE the code that reads it.
+  An EMPTY value is an unset one in every core setting (core `lib/env.py` `first_set`, rule 11 of 2026-10-23): `NAME=` in the environment, a unit's `Environment=` or hooks.env falls through to the next source and
+  the default. So `FREE_LLM_NOTIFY=` does not switch the hook off (name a hook that does nothing: `FREE_LLM_NOTIFY=/bin/true`), and an empty `*_CALLERS` gives the default, not "no caller" (name a pattern no alias has).
+  A provider's day (what a pause, a per-day hold and a daily counter end at) is the core's `day_window`: the provider's own midnight, 00:00 UTC for a provider with no `adapter.day_zone`;
+  `rig-stale-holds` reads a `paused:` `retry_after` through it.
   A provider added on a host goes in `/etc/litellm/providers-registry.local.json`, which `provider_map` lays over the
   shipped registry; never edit the shipped file on a host, an install replaces it. The proxy's executable is
   `LITELLM_BIN` (unit default `/root/.local/bin/litellm`, override in `/etc/default/litellm`); the core ships a default

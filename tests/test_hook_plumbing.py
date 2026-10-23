@@ -56,13 +56,17 @@ def test_a_setting_is_the_environment_then_hooks_env_then_the_default(etc, monke
     assert env.setting("WIDGET", "dflt") == "from-env"
 
 
-def test_an_empty_value_still_wins_so_a_hook_can_be_switched_off(etc, monkeypatch):
+def test_an_empty_value_is_an_unset_one_in_the_environment_and_in_hooks_env(etc, monkeypatch):
+    """Core rule 11 (2026-10-23, `env.first_set`): `NAME=` never beats the next source or the default with "" (a hook is switched off by naming
+    one that does nothing, `/bin/true`, not by an empty value)."""
     (etc / "hooks.env").write_text("WIDGET=from-file\n")
     monkeypatch.setenv("WIDGET", "")
-    assert env.setting("WIDGET", "dflt") == ""
+    assert env.setting("WIDGET", "dflt") == "from-file"
     monkeypatch.delenv("WIDGET")
     (etc / "hooks.env").write_text("WIDGET=\n")
-    assert env.setting("WIDGET", "dflt") == ""
+    assert env.setting("WIDGET", "dflt") == "dflt"
+    assert env.setting("WIDGET") is None
+    assert env.first_set(None, "", "x", "y") == "x" and env.first_set("", None) is None
 
 
 def test_hooks_env_syntax_comments_export_quotes_and_the_last_line_win(etc):
@@ -149,12 +153,15 @@ def test_with_no_hook_nothing_is_run_and_the_notice_is_recorded_locally(etc, tmp
     assert "hook_error" not in row
 
 
-def test_an_empty_hook_in_the_environment_switches_the_hook_off(etc, tmp_path, monkeypatch):
-    (etc / "hooks.env").write_text("FREE_LLM_NOTIFY=%s\n" % _hook(tmp_path))
+def test_an_empty_hook_in_the_environment_is_unset_so_hooks_env_names_the_hook(etc, tmp_path, monkeypatch):
+    """Core rule 11 (2026-10-23): `FREE_LLM_NOTIFY= tool` no longer switches the hook off for one call; it falls through to hooks.env. To
+    switch it off, name a hook that does nothing (`FREE_LLM_NOTIFY=/bin/true`)."""
+    hook = _hook(tmp_path)
+    (etc / "hooks.env").write_text("FREE_LLM_NOTIFY=%s\n" % hook)
     monkeypatch.setenv("FREE_LLM_NOTIFY", "")
     calls = _spy(monkeypatch)
     assert notify.notify("t", "s") is True
-    assert calls == [] and len(_notices(tmp_path)) == 1
+    assert [c[0][0] for c in calls] == [hook] and _notices(tmp_path) == []
 
 
 def test_a_hook_that_does_not_exist_or_is_not_executable_is_recorded_with_the_reason(etc, tmp_path, monkeypatch):

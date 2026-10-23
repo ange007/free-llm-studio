@@ -61,7 +61,7 @@ def _daily_cap_notices(monkeypatch, tmp_path):
     policy.write_text("enabled: {}\ntiers: {}\n")
     monkeypatch.setattr(mod, "POLICY", str(policy))
     monkeypatch.setattr(sys, "argv", ["model-daily-cap", "--recheck"])
-    monkeypatch.setattr(mod, "check_pauses", lambda text, day, dry_run=False: (text, []))
+    monkeypatch.setattr(mod, "check_pauses", lambda text, day, dry_run=False, now=None: (text, []))
     monkeypatch.setattr(mod, "check_relapse", lambda text, day, dry_run=False: (text, ["[!!] relapse a/b", "DENY RESTORED a/b"]))
     monkeypatch.setattr(mod, "recheck_denies", lambda text, day, dry_run=False, limit=3, tools_limit=2: (text, ["[!!] recheck c/d"]))
     for name in ("probe_primaries", "refusal_storms", "owner_cap_pauses"):
