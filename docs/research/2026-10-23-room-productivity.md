@@ -132,9 +132,9 @@ Extending the whole-file re-read refusal (`dedupe-reads.py`) to ranges would tou
 
 ## Changes made
 
-All on branch `room-productivity-2026-10-23`, cut from `installed` (5ea02cff).
+All on branch `room-productivity-2026-10-23`, on top of `installed` 898f01eb (rebased; first measured and tested on 5ea02cff, no shared file changed between the two).
 
-1. **73ac2d8b - the WHERE block.** `code-index locate <names> --in <task files> --json` (new verb): where each name is defined and the line
+1. **80797a57 - the WHERE block.** `code-index locate <names> --in <task files> --json` (new verb): where each name is defined and the line
    its definition ends on (brace depth for PHP/JS/TS/Vue, indentation for Python), a name defined in the task's FILES answered from
    there only, a name with more than 3 homes reported as ambiguous. `rigcore.common.codewhere` takes the code names a brief writes in
    backticks (plan, steps, assumptions, the task file's body), asks `locate` once on the room's own tree at dispatch (20 s timeout, the
@@ -151,14 +151,17 @@ All on branch `room-productivity-2026-10-23`, cut from `installed` (5ea02cff).
    (a dry run on the live pie-js-30-s4 task file; on kontrl-api-41 it resolves `normalize 29-45, canonicalOrRaw 53-56` in
    `WorkTagFormat.php`; cold index of a tree from the host 0.1-8.7 s.) `panel/brief.py` `worker_brief` places it right after FILES. The
    first user message is among the events the condenser keeps (`keep_first` 6), so the locations survive every condensation.
-2. **94e4322d - `code-index show <name>`**: the text of one definition with line numbers (`--file` picks one of several homes, `--limit`
+2. **b69c006e - `code-index show <name>`**: the text of one definition with line numbers (`--file` picks one of several homes, `--limit`
    cuts a long one and says the `view_range` of the rest). Rule 7 of `01-workspace.md` (and its template) and the WHERE header name it.
-3. **60398d94, b8cd6d17 - `rig/room-steps`**: this measurement, repeatable, with a `with WHERE / without WHERE` split and a count of
+3. **08f2ab7e, 51044824 - `rig/room-steps`**: this measurement, repeatable, with a `with WHERE / without WHERE` split and a count of
    `code-index` calls.
 
 Tests: `tests/test_code_index_locate.py` (spans in TS, PHP, Python, `--in`, ambiguous/missing, `show`), `tests/test_brief_says_where_the_code_is.py`
 (names, filtering, failure gives no block, the brief carries the block after FILES and stays byte-stable), `tests/test_room_steps.py`.
-Narrow runs on CT 109 green (24 + 2); the `--affected` run is reported at the end of this note.
+Narrow runs on CT 109 green. `rig/slot-test rooms --affected` (338 modules): 8 920 passed, 8 failed, 6 of them in the
+baseline; the two new ones (`test_one_place_per_path_2026_10_22` - a `/workspace` literal in `codewhere.py`; `test_rigcore_layers` -
+`render` and `_span` already defined in other rigcore modules) are fixed in 708c433a, and those two files with the brief and
+code-index tests pass narrowly (41 passed).
 
 Universal by construction: no project, provider or model is named; the names come from the task's own text and the index of the room's
 own tree. One owner: "where is X" stays `code-index`'s answer; the brief only asks it.
