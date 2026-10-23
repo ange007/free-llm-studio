@@ -28,6 +28,10 @@ A DEEP run, when free space is under DISK_GC_MIN_FREE_GB (default 15) or DISK_GC
   5. volumes      a `nodedeps_*` volume no container uses whose package is gone from components/ and libs/ - the dependency volume of a
                   deleted project. Never another volume, and never one of a package that still exists (an empty one costs the next test an
                   install, so only the orphan is removed; an idle-but-live one is for the operator).
+Whenever a real run frees space (a deep run, or at least 1 GB more free than before), it runs `fstrim -v /` in the guest: the disk is discard=on, so
+the blocks the GC freed go back to serv1's thin pool pve/data now, not at the daily 02:30 `rig-guest-trim` (2026-10-23: VM 105 held about 12 GB the
+guest had freed and the pool went 73 -> 78% until a manual fstrim). rig-guest-trim stays the scheduled owner of trimming every guest; this is only
+the call that follows a big removal.
 It prints one line per thing removed and the free space before and after. When less than DISK_GC_CRIT_FREE_GB (default 5) is free after
 the GC, one critical rig-notify says so (once an hour per incident key).
 
@@ -66,6 +70,7 @@ DEFAULT_MIN_FREE_GB = 15
 DEFAULT_CRIT_FREE_GB = 5
 DEFAULT_DEEP_DAYS = 7
 DEFAULT_IMAGE_AGE_DAYS = 2
+TRIM_AFTER_GB = 1.0           # a run that freed this much hands it back to the thin pool at once (see main)
 STACKS = os.environ.get("STACKS_ROOT", "/opt/stacks")
 STATE = os.environ.get("RIG_APPHOST_GC_STATE", "/var/lib/rig-apphost-gc/last-deep")
 RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
@@ -371,6 +376,8 @@ def main(argv=None):
             if not opts.dry_run:
                 record_deep()
     after = free_gb()
+    if not opts.dry_run and shutil.which("fstrim") and (deep_ran or after - before >= TRIM_AFTER_GB):
+        run(["fstrim", "-v", "/"])      # a failed trim is not a failed GC: the daily rig-guest-trim on serv1 still returns the blocks
     print("rig-apphost-gc: free %.1f GB before, %.1f GB after%s" % (before, after, " (dry run: nothing was removed)" if opts.dry_run else ""))
     floor = conf_int("DISK_GC_CRIT_FREE_GB", DEFAULT_CRIT_FREE_GB)
     if after < floor and not opts.dry_run:

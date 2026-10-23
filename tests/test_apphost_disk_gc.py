@@ -341,7 +341,7 @@ def test_a_failed_removal_is_reported_and_the_rest_still_run(tmp_path, monkeypat
 
 # --- main ---------------------------------------------------------------------------------------------------------------------
 
-def _main(mod, monkeypatch, tmp_path, free, deep_why="", notices=None):
+def _main(mod, monkeypatch, tmp_path, free, deep_why="", notices=None):   # which() is true for every tool: docker and fstrim
     calls = []
     monkeypatch.setattr(mod, "gc_slots", lambda dry_run=False: [])
     monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/docker")
@@ -407,3 +407,17 @@ def test_the_units_and_the_ship_know_the_new_files():
     ship = open(REPO + "/rig/rig-ship", encoding="utf-8").read()
     assert "rig-images.conf rigimages.py" in ship and '("app-host-scripts", "105", "rig-images.conf"): "/usr/local/lib"' in ship
     assert "rig-apphost-gc.timer" in ship and "OnCalendar=hourly" in open(APP_HOST + "/rig-apphost-gc.timer", encoding="utf-8").read()
+
+
+def test_a_run_that_freed_space_hands_it_back_to_the_thin_pool_at_once(tmp_path, monkeypatch):
+    """2026-10-23: the guest had freed ~12 GB the pool still held (73 -> 78%) until a manual fstrim; the daily rig-guest-trim is the schedule, this follows a big removal."""
+    _conf(monkeypatch, tmp_path)
+    mod = _gc()
+    calls = _main(mod, monkeypatch, tmp_path, [30.0])
+    assert mod.main([]) == 0 and ("fstrim", "-v", "/") not in calls                       # nothing freed, nothing deep
+    calls = _main(mod, monkeypatch, tmp_path, [30.0, 30.0, 33.0])
+    assert mod.main([]) == 0 and ("fstrim", "-v", "/") in calls                           # the hourly prune freed 3 GB
+    calls = _main(mod, monkeypatch, tmp_path, [30.0, 30.0, 30.2], deep_why="weekly")
+    assert mod.main([]) == 0 and calls.index(("deep", False)) < calls.index(("fstrim", "-v", "/"))
+    calls = _main(mod, monkeypatch, tmp_path, [10.0, 10.0, 30.0], deep_why="short")
+    assert mod.main(["--dry-run"]) == 0 and ("fstrim", "-v", "/") not in calls

@@ -2235,7 +2235,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - The GC: `rig-apphost-gc` (hourly timer, the one owner of the app host's disk bound) also runs a DEEP pass when less than `DISK_GC_MIN_FREE_GB` (15) is free, or 7 days after the last (`DISK_GC_DEEP_DAYS`), or with `--deep`. It removes
   containers/networks of a preview stack with no directory under /opt/stacks, every tag of an unused image that is not in the table, not a stack's (directory or compose file) and not in `KEEP_IMAGES` (the owner's: lampac, dockge,
   rustdesk, proxmoxmcp, serverkit, traefik, postgres, mailpit, nginx, `kontrl-*`, `vicus-*` ...) and older than 2 days, and `nodedeps_*` volumes of a deleted package. Never another volume, never `-f`. `--dry-run` says what would go.
-  Under `DISK_GC_CRIT_FREE_GB` (5) free after a run: one critical notice. Slots stay `slotenv.gc`'s (one rule, not copied).
+  Under `DISK_GC_CRIT_FREE_GB` (5) free after a run: one critical notice. A run that freed space (a deep run, or 1 GB more free) then runs `fstrim -v /` in the guest, so serv1's thin pool gets the blocks
+  back at once (`rig-guest-trim` on serv1 stays the daily owner of trimming every guest). Slots stay `slotenv.gc`'s (one rule, not copied).
 - Apply: add an image to a role in the table, not in a script; an image the GC must keep goes in `KEEP_IMAGES` or in a stack under /opt/stacks. Canonical `node_modules` are never removed by the GC (consumers link them).
 - Why: on 2026-10-23 the root disk filled twice; 7.1 of 14.2 GB of images were used by no container (two Playwright images of 2.3 and 2.5 GB, node:22, five php images), each named by a different script
   (`docs/research/2026-10-23-app-host-disk.md`).
