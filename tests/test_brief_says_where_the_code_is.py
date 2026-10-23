@@ -36,14 +36,14 @@ def test_only_useful_definitions_reach_the_block():
                         {"name": "width", "path": "src/panel.ts", "line": 590, "end": 590, "kind": "property"},
                         {"name": "commit", "path": "src/small.ts", "line": 12, "end": 30, "kind": "method"}],
               "ambiguous": {"clear": 16}, "missing": ["objectTool"]}
-    text = codewhere.render(answer, ["src/panel.ts", "src/small.ts"], room_binary="/workspace/.tools/code-index")
+    text = codewhere.render_block(answer, ["src/panel.ts", "src/small.ts"], room_binary="/workspace/.tools/code-index")
     lines = text.splitlines()
     assert lines[0].startswith("WHERE (") and "`/workspace/.tools/code-index show <name>`" in lines[0]
     assert lines[1:] == ["  src/panel.ts (1300 lines): renderObject 394-422",       # a field called `width` is prose, not code
                          "  src/small.ts (40 lines): commit 12-30",
                          "  src/shared.ts: sharedProps 61-70"]                       # a test fixture and a name with two homes: out
-    assert codewhere.render({"files": {}, "found": []}) == "" and codewhere.render(None) == ""
-    assert len(codewhere.render(dict(answer, found=[dict(answer["found"][0], line=n, end=n + 1) for n in range(500)]),
+    assert codewhere.render_block({"files": {}, "found": []}) == "" and codewhere.render_block(None) == ""
+    assert len(codewhere.render_block(dict(answer, found=[dict(answer["found"][0], line=n, end=n + 1) for n in range(500)]),
                                 ["src/panel.ts"])) <= codewhere.MAX_CHARS
 
 

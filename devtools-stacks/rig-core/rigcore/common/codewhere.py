@@ -15,7 +15,7 @@ import os
 import re
 import subprocess
 
-ROOM_BINARY = "/workspace/.tools/code-index"       # the same file as the room sees it (01-workspace rule 7)
+ROOM_BINARY = "code-index"       # the name a room is told when the caller passes no path (the brief passes the canvas path)
 MAX_NAMES = 16
 MAX_CHARS = 1400
 BIG_FILE_LINES = 300                               # a FILES entry this long is listed with its length even when no name is in it
@@ -103,12 +103,12 @@ def useful(answer, files=()):
     return out
 
 
-def _span(item):
+def _def_span(item):
     line, end = item.get("line"), item.get("end")
     return "%s-%s" % (line, end) if isinstance(end, int) and isinstance(line, int) and end > line else str(line)
 
 
-def render(answer, files=(), room_binary=ROOM_BINARY, max_chars=MAX_CHARS):
+def render_block(answer, files=(), room_binary=ROOM_BINARY, max_chars=MAX_CHARS):
     """The WHERE block for a `locate` answer, "" when it says nothing a room can use. One line per file: FILES first, in their order,
     then the other files in the order their names were found; a FILES entry of BIG_FILE_LINES or more lines is listed with its length
     even when none of the names is in it (it is read by range, never whole)."""
@@ -117,7 +117,7 @@ def render(answer, files=(), room_binary=ROOM_BINARY, max_chars=MAX_CHARS):
     lengths = answer.get("files") or {}
     by_file = {}
     for item in sorted(useful(answer, files), key=lambda i: (i["path"], i.get("line") or 0)):
-        by_file.setdefault(item["path"], []).append("%s %s" % (item["name"], _span(item)))
+        by_file.setdefault(item["path"], []).append("%s %s" % (item["name"], _def_span(item)))
     order = [rel for rel in lengths if rel in by_file or (lengths.get(rel) or 0) >= BIG_FILE_LINES]
     order += [rel for rel in by_file if rel not in order]
     if not order:
@@ -140,7 +140,7 @@ def block(tree, files, texts, binary, room_binary=ROOM_BINARY, run=subprocess.ru
     names = names_in(texts)
     if not names and not files:
         return ""
-    return render(locate(tree, files, names, binary, run=run), files, room_binary=room_binary)
+    return render_block(locate(tree, files, names, binary, run=run), files, room_binary=room_binary)
 
 
 def binary_for(projects_root, setting=""):
@@ -149,4 +149,4 @@ def binary_for(projects_root, setting=""):
     return setting or os.path.join(str(projects_root or ""), ".tools", "code-index")
 
 
-__all__ = ["BIG_FILE_LINES", "MAX_CHARS", "MAX_NAMES", "ROOM_BINARY", "binary_for", "block", "locate", "names_in", "render"]
+__all__ = ["BIG_FILE_LINES", "MAX_CHARS", "MAX_NAMES", "ROOM_BINARY", "binary_for", "block", "locate", "names_in", "render_block"]
