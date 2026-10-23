@@ -48,6 +48,8 @@ class Room:
         monkeypatch.setattr(nudges._room, "inject", self._inject)
         monkeypatch.setattr(nudges._notify, "say", lambda chat, text, **kw: self.said.append(text))
         monkeypatch.setattr(nudges._config, "BUDGET_RUNGS", rungs)
+        monkeypatch.setattr(nudges._records, "update_goal", lambda cid, fn, light=False: None)      # the action count is stamped on the goal record; its own test is tests/test_a_room_past_the_merged_rooms_budget_hands_its_stage_back.py
+        monkeypatch.setattr(nudges._handover, "end_over_action_budget", lambda cid, row, steps: False)
         self.limit = limit
 
     def _details(self, cid):
@@ -127,7 +129,7 @@ def test_finish_calls_are_not_steps_and_a_room_off_the_setting_hears_nothing(mon
     room = Room(monkeypatch)
     assert room.steps(400, tool="finish") is False and room.stage.get("budget_steps", 0) == 0
     off = Room(monkeypatch, rungs="off")
-    assert off.steps(400) is False and off.sent == [] and "budget_steps" not in off.stage
+    assert off.steps(400) is False and off.sent == [], "no rungs: no warning (the action budget is another decision, `common.actionbudget`)"
 
 
 def test_the_calls_a_room_is_told_are_the_ones_the_ceiling_compares(monkeypatch):

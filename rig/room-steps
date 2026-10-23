@@ -208,13 +208,15 @@ def main(argv=None):
     with urllib.request.urlopen(PANEL, timeout=180) as answer:
         listed = json.loads(answer.read().decode("utf-8")).get("rows") or []
     rows = []
+    heirs = {str(row.get("parent")) for row in listed if row.get("parent")}      # a panel row's `parent` is the room it continues (`inherit_of`)
     for row in listed:
         if row.get("kind") != "task" or not (args.since <= (row.get("created") or "")[:10] < args.until):
             continue
         numbers = room_numbers(load_events(row["cid"]))
         if numbers["actions"] < 20:
             continue
-        numbers.update(cid=row["cid"][:8], project=str(row.get("project") or "").rsplit("/", 1)[-1], merged=bool(row.get("merged")),
+        # heir-assisted: the room continues another's branch or another continues its own; `rigcore.common.actionbudget` leaves such merges out of the action budget
+        numbers.update(heir=bool(row.get("parent")) or row["cid"] in heirs, cid=row["cid"][:8], project=str(row.get("project") or "").rsplit("/", 1)[-1], merged=bool(row.get("merged")),
                        fail=row.get("fail_code") or "", prompt_tokens=row.get("prompt_tokens") or 0, task=row.get("task") or "")
         rows.append(numbers)
     groups = {"all": rows, "merged": [r for r in rows if r["merged"]], "not merged": [r for r in rows if not r["merged"]],

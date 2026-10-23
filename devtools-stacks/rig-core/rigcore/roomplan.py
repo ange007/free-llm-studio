@@ -80,6 +80,9 @@ def failure_text(prior, findings, limit=1800):
         if prior.get("steps_out"):
             mark = prior["steps_out"] if isinstance(prior["steps_out"], dict) else {}
             rows.append("The previous room ran out of its steps without a result (lane %s)." % (mark.get("lane") or "?"))
+        elif prior.get("action_budget_cut"):
+            cut = prior["action_budget_cut"] if isinstance(prior["action_budget_cut"], dict) else {}
+            rows.append("The previous room was ended at %s actions, over the %s that merged rooms needed, with no green run: the task is too big for one room." % (cut.get("steps") or "?", cut.get("budget") or "?"))
         elif prior.get("ceiling_cut"):
             rows.append("The previous room was cut by the calls ceiling before it finished.")
         else:

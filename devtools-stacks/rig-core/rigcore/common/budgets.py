@@ -33,8 +33,18 @@ RESUME_ITERATION_LIMIT = 3        # resumes of a room whose branch still holds n
 # ---------------------------------------------------------------------------------------------------- resumes of an errored room (F17, F19)
 RESUME_LIMIT = 3                  # resumes of an errored or stuck room per window before it is noticed (`audit.resume`, `common.stale.TRANSIENT_RESUMES`)
 
+# ---------------------------------------------------------------------------------------------------- the action budget of a task room (`common.actionbudget`, `handover.end_over_action_budget`)
+ACTION_BUDGET_PERCENT = 90        # the rank, in percent, of the merged rooms the budget is read at: the actions the room at that rank needed (setting `ACTION_BUDGET_PERCENT` overrides)
+ACTION_BUDGET_FLOOR = 100         # the budget never falls below this many actions: a few quick merges must not cut an honest attempt on a larger task (setting `ACTION_BUDGET_FLOOR` overrides)
+ACTION_BUDGET_MIN_ROOMS = 8       # fewer merged rooms than this say nothing: the step limit (`config.TASK_ITERATIONS`, the budget's ceiling) stands (setting `ACTION_BUDGET_MIN_ROOMS` overrides)
+ACTION_BUDGET_DAYS = 14           # days of merged rooms the budget is read from (setting `ACTION_BUDGET_DAYS` overrides)
+
 # name -> (kind, value, reason). The test reads this: every entry has the kind "count" and a reason.
 TABLE = {
+    "ACTION_BUDGET_PERCENT": ("count", ACTION_BUDGET_PERCENT, "rank in percent of the merged rooms the action budget is read at"),
+    "ACTION_BUDGET_FLOOR": ("count", ACTION_BUDGET_FLOOR, "the least actions the budget of a task room may be"),
+    "ACTION_BUDGET_MIN_ROOMS": ("count", ACTION_BUDGET_MIN_ROOMS, "merged rooms needed before the action budget is derived from them"),
+    "ACTION_BUDGET_DAYS": ("count", ACTION_BUDGET_DAYS, "days of merged rooms the action budget is derived from"),
     "EMPTIES_PER_SIG": ("count", EMPTIES_PER_SIG, "rooms that left nothing per version of the task file, then the owner"),
     "ATTEMPTS_PER_SIG": ("count", ATTEMPTS_PER_SIG, "rooms opened per version of the task file"),
     "ATTEMPTS_PER_DAY": ("count", ATTEMPTS_PER_DAY, "rooms opened per task per day"),

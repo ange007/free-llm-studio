@@ -11,6 +11,7 @@ import requests
 
 from rigcore import canvas as _canvas
 from rigcore import common as _common
+import rigcore.common.actionbudget as _actions
 import rigcore.common.backend as _backend
 import rigcore.common.budget as _budget
 import rigcore.common.calltext as _calltext
@@ -623,15 +624,20 @@ def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
     observation). Steps are the room's own action events, counted here as they arrive and kept in the stage; the share used is the larger
     of steps/limit and calls/ceiling, so a successor in a long chain hears it too. A rung that could not speak (cool-down) is tried again
     on the next cycle; a room that is already past several rungs hears only the highest."""
-    rungs = _budget.parse_rungs(_config.BUDGET_RUNGS)
-    if not rungs:
-        return False
+    rungs = _budget.parse_rungs(_config.BUDGET_RUNGS)          # no rungs (`off`) switches the warnings off, not the action budget below
     reviewer = role == ROLE_REVIEWER
     stage = stage_of(key, cid, role)
     steps = int(stage.get("budget_steps") or 0) + sum(
         1 for e in (fresh or []) if e.get("kind") == "ActionEvent" and not (e.get("tool_name") or "").startswith("finish"))
     if steps != int(stage.get("budget_steps") or 0):
         stage_set(key, cid, role, budget_steps=steps)
+        if not reviewer:
+            # The actions are stamped on the goal record (`common.actionbudget` reads them from the merged rooms), and a room past the budget
+            # merged rooms needed, with no green run of its head, is ended and its stage handed back to the re-split instead of running to the step limit.
+            _records.update_goal(cid, lambda row: row.update({_actions.KEY: steps}) or row, light=True)
+            if _handover.end_over_action_budget(cid, _records.recall_goal(cid) or {}, steps):
+                _common.log("budget:", "%s ended at %d actions, over the action budget" % (str(cid)[:8], steps))
+                return True
     limit = int(stage.get("budget_limit") or 0)
     if not limit and steps >= BUDGET_PROBE_STEPS:
         limit = _step_limit(cid) or (_config.REVIEW_ITERATIONS if reviewer else 0)

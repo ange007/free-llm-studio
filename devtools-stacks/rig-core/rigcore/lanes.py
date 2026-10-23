@@ -606,11 +606,12 @@ def end_ladder(cid, row, status):
         fresh["task_parked"] = "ladder"
     _records.save_goal(cid, fresh)
     why = str(state.get("why") or "")
+    cut = state.get("by") == "actions"                           # the room was ended by the action budget (`handover.end_over_action_budget`), not by a rejection
     if status == _ladder.RUNG_PARK:
         _parked.park(_config.SNAP_DIR, project, task, "ladder", why, cid, branch)
-        text = _i18n.t("lanes.ladder_exhausted", why=why, branch=branch or "?")
+        text = _i18n.t("lanes.action_budget_park" if cut else "lanes.ladder_exhausted", why=why, branch=branch or "?")
     else:
-        text = _i18n.t("lanes.ladder_split", why=why)
+        text = _i18n.t("lanes.action_budget_split" if cut else "lanes.ladder_split", why=why)
     try:
         _notify.card_note(cid, text)
     except Exception as e:                                        # noqa: BLE001 - the state stands whether or not it was told

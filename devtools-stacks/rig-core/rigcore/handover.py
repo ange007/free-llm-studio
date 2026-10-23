@@ -12,6 +12,7 @@ from rigcore import common as _common
 import rigcore.common.waits as _waits
 import rigcore.common.backend as _backend
 import rigcore.common.backoff as _backoff
+import rigcore.common.actionbudget as _actions
 import rigcore.common.callceiling as _ceiling
 import rigcore.common.config as _config
 import rigcore.common.due as _due
@@ -40,6 +41,7 @@ from rigcore import git as _git
 from rigcore import lanes as _lanes
 from rigcore import needtools as _needtools
 from rigcore import notify as _notify
+from rigcore import outcome as _outcome
 from rigcore import records as _records
 from rigcore import room as _room
 import rigcore.review.independence as _independence
@@ -778,12 +780,12 @@ def _stopped(cid, tries=3):
     return False
 
 
-def _end_over_ceiling(cid, row, projects, branch, rung, why):
+def _end_over_ceiling(cid, row, projects, branch, rung, why, stop_why=None):
     """The ladder ended for a room over the calls ceiling (`split`, or `park` for a stage): the room is stopped and the stop is checked
     before anything is released - a room still running keeps its claims and the next pass asks again (the ladder is already recorded and
     is told once). Then its work is committed, its claims freed, and `lanes.end_ladder` says what happens next (the dispatcher reads the
     `ladder_state` and cuts or parks the task: no new room opens on it)."""
-    _stop_and_pause(cid)
+    _stop_and_pause(cid, **({"why": stop_why} if stop_why else {}))
     if not _stopped(cid):
         _common.log("передача:", "%s: стеля викликів - кімната не зупинилась, claim не звільняю" % str(cid)[:8])
         return False
@@ -796,6 +798,41 @@ def _end_over_ceiling(cid, row, projects, branch, rung, why):
     _lanes.end_ladder(cid, row, rung)
     _common.log("передача:", "%s: стеля викликів (%s) - драбина закінчилась: %s" % (str(cid)[:8], why, rung))
     return True
+
+
+def action_budget():
+    """The actions a task room may take (`common.actionbudget`): the rank `ACTION_BUDGET_PERCENT` of the merged, not heir-assisted rooms of the last
+    `ACTION_BUDGET_DAYS` days, between `ACTION_BUDGET_FLOOR` and the step limit; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` say it. Re-read at most every ten minutes."""
+    def derive():
+        found = _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS)
+        return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, _config.ACTION_BUDGET_FLOOR, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS)
+    return _common.cached("action-budget", 600, derive)
+
+
+def end_over_action_budget(cid, row, steps):
+    """A task room that has taken `steps` actions, past `action_budget()` with no green run of its own head, is ended and its stage handed back to the
+    re-split (`ladder_state` rung `split`, or `park` for a stage, which is not split again: the same ending as a ladder that ran out). A room with a green run
+    is reporting and is left to finish. True when it ended the room now, False when it did nothing or the room did not stop yet (asked again on its next step).
+    Not for a room the review approved, one waiting for a merge or merged, one in a fix round (its own budget), or one already ended this way."""
+    state = (row or {}).get("ladder_state") or {}
+    if _ceiling.skip(row) or _parked.waits_for_merge(row) or row.get("fix_rounds_history") or (state.get("by") == _actions.KEY and state.get("told")):
+        return False
+    limit = action_budget()
+    if not _actions.over(steps, limit, _config.TASK_ITERATIONS):
+        return False
+    if _outcome.gate_green(row, _git.row_head(cid, row)):
+        return False                                             # a green run on its head: it is reporting, not exploring
+    why = _i18n.t("lanes.action_budget_why", steps=steps, budget=limit)
+    rung = _ladder.RUNG_PARK if _ladder.is_stage(row.get("task")) else _ladder.RUNG_SPLIT
+
+    def mark(fresh):
+        fresh["ceiling_cut"] = True                              # a room the rig cut before any review of its own: a failed attempt (`attempts.cut_short`), stopped on purpose (`places`)
+        fresh.setdefault("action_budget_cut", {"steps": int(steps), "budget": int(limit), "at": time.time()})
+        fresh["ladder_state"] = dict(_ladder.state_record({"rung": rung, "lane": "", "why": why}, (fresh.get("ladder_state") or {}).get("rejections") or 0, time.time()), by=_actions.KEY)
+        return fresh
+    row = _records.update_goal(cid, mark) or row
+    projects = row.get("projects") or []
+    return _end_over_ceiling(cid, row, projects, task_branch_of(cid, row, projects), rung, why, stop_why=why)
 
 
 def _park_task(cid, row, projects, branch, kind, why):
