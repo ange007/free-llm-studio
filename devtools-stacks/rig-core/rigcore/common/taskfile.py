@@ -304,21 +304,25 @@ def write_task(path, text):
     _fs.atomic_write(path, text)
 
 
-# A path a task file names: backtick-quoted and with a slash - the convention every task file here writes paths in.
-# Everything else in a file is prose, not a claim about which files the task touches.
-EVIDENCE_PATH_RE = re.compile(r"`([^`\s][^`]*?/[^`]*?)`")
+def _named_paths(texts, tasks_dir):
+    """The paths `texts` name, read by the one path reader of the readiness check (`taskready.named_paths`: backticked or plain,
+    `:line` dropped, no glob, fraction or URL); a directory without an extension counts when the project (the parent of
+    `<root>/docs/TASKS`) has it. Imported at call time: `taskready` imports this module."""
+    import rigcore.common.taskready as _ready
+    root = os.path.dirname(os.path.dirname(os.path.abspath(str(tasks_dir))))
+    return _ready.named_paths(texts, _ready.project_tree(root))
 
 
 def evidence_paths(tasks_dir, task, _seen=()):
     """The files a task claims to touch, for the parallel-room overlap check - [] means "unknown", which the caller must
-    count as an overlap. Its own `evidence:` and title (backticked paths), plus its `files:` list. A split stage names
+    count as an overlap. Its own `evidence:` and title (paths as the readiness check reads them), plus its `files:` list. A split stage names
     its own `files:` (or none, for a stage that only adds tests), so a task with nothing of its own inherits its
     `parent:`'s paths: one reader for hand-made and generated stages alike, nothing copied into the stage files."""
     meta, text = read_flat("%s/%s.md" % (str(tasks_dir).rstrip("/"), task))
     if meta is None:
         return []
     title = (re.search(r"^#\s+(.+)$", split(text)[1] or "", re.M) or [None, ""])[1]
-    out = [m.group(1).strip() for m in EVIDENCE_PATH_RE.finditer(meta.get("evidence", "") + " " + title)]
+    out = _named_paths([meta.get("evidence", ""), title], tasks_dir)
     out += [p.strip("`'\"") for p in re.split(r"[,\s]+", meta.get("files", "")) if "/" in p or "." in p]
     out = list(dict.fromkeys(p for p in out if p))
     parent = meta.get("parent", "").strip()

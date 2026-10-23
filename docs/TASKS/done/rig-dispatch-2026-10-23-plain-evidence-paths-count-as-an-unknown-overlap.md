@@ -3,6 +3,9 @@ id: rig-dispatch-2026-10-23-plain-evidence-paths-count-as-an-unknown-overlap
 project: free-llm
 source: measurement
 severity: major
+status: done
+resolved_on: 2026-10-23
+outcome: "evidence_paths reads task paths with taskready.named_paths (plain path:line and backticked); EVIDENCE_PATH_RE deleted; 3 tests added, narrow run 42 passed. SHIP PENDING."
 depends_on: []
 evidence:
   - "devtools-stacks/rig-core/rigcore/common/taskfile.py:309 `EVIDENCE_PATH_RE` finds only paths written in backticks; `evidence_paths` (taskfile.py:312) adds the `files:` list and nothing else"

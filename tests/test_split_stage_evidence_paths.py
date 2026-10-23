@@ -47,3 +47,22 @@ def test_nothing_anywhere_stays_unknown(tmp_path):
 def test_a_parent_loop_does_not_recurse_forever(tmp_path):
     d = _tasks(tmp_path, a="---\nid: a\nparent: b\n---\n# a\n", b="---\nid: b\nparent: a\n---\n# b\n")
     assert taskfile.evidence_paths(d, "a") == []
+
+
+def _own_evidence(tmp_path, evidence, title="# t"):
+    return _tasks(tmp_path, t="---\nid: t\nproject: demo\nevidence:\n  - \"%s\"\n---\n\n%s\n" % (evidence, title))
+
+
+def test_plain_path_with_line_in_evidence_is_named(tmp_path):
+    d = _own_evidence(tmp_path, "src/a/b.ts:24-26 sets x")
+    assert taskfile.evidence_paths(d, "t") == ["src/a/b.ts"]
+
+
+def test_prose_that_looks_like_a_path_is_not_named(tmp_path):
+    for text in ("0.5 of 3/4", "see https://example.com/a/b.html for it", "and/or so", "model openai/Qwen3.8-27B answers"):
+        assert taskfile.evidence_paths(_own_evidence(tmp_path, text), "t") == [], text
+
+
+def test_a_backticked_path_still_counts(tmp_path):
+    d = _own_evidence(tmp_path, "`src/a/b.ts` and plain src/c/d.vue:3")
+    assert taskfile.evidence_paths(d, "t") == ["src/a/b.ts", "src/c/d.vue"]
