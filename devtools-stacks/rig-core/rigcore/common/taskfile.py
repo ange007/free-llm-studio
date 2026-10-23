@@ -575,6 +575,101 @@ def with_plan(text, plan):
     return text.rstrip("\n") + "\n\n" + block
 
 
+# --------------------------------------------------------------------------------------------------- where the store is
+#
+# The bookkeeping design (docs/research/2026-10-23-rig-bookkeeping-off-project-branches-design.md): a project's task files may live in the git
+# reference `refs/rig/tasks` of its own repository (`rigcore.common.taskstore` is the one writer) instead of on the base branch. THIS module
+# owns "which revision does a reader ask": `place_rev` (where is the task NOW) and `history_rev` (when did the file move). Every reader that
+# asks git for a task file takes the revision from here, so the cut-over of one project changes one function, not a dozen readers.
+
+TASKS_REF = "refs/rig/tasks"                          # the store: not a branch, so clone, `push --all` and `branch` never see it
+STORE_PATHS = ("docs/TASKS/",)                        # the paths the store holds (its `rig/shamap/` part never goes on disk)
+DERIVED = ("docs/TASKS/index.json",)                  # written by the project's own tools from the task files: stays on disk, never stored
+STORE_PROJECTS_KEY = "RIG_TASKS_STORE_PROJECTS"       # the projects whose tasks are READ from the store: data (names, comma or space), not a rule
+HISTORY_PROJECTS_KEY = "RIG_TASKS_HISTORY_PROJECTS"   # the projects whose history is READ from the store (once its replay equals the base's)
+
+
+def in_store(rel):
+    """Whether the repository path `rel` is one the store holds (a derived file is not)."""
+    rel = str(rel or "").lstrip("/")
+    return rel.startswith(STORE_PATHS) and rel not in DERIVED
+
+
+def _listed(key, root):
+    """Whether the project at `root` is named in the data list `key` (the environment, then /etc/rig.conf, the one resolver of every
+    rig setting). A name matches the project's path under the projects root (`components/vue-edit-form-inputs`) or its last segment's tail."""
+    try:
+        import rigcore.common.config as _config
+        raw = _config.rig_setting(key) or ""
+    except Exception:                                                        # noqa: BLE001 - a setting that cannot be read lists nobody
+        return False
+    names = [name.strip("/") for name in re.split(r"[\s,]+", str(raw)) if name.strip("/")]
+    if not names or not root:
+        return False
+    here = os.path.normpath(str(root)).replace(os.sep, "/").rstrip("/")
+    try:
+        import rigcore.common.dirtledger as _ledger
+        project = _ledger.project_of(root)
+    except Exception:                                                        # noqa: BLE001
+        project = ""
+    return any(name == project or here == name or here.endswith("/" + name) for name in names)
+
+
+def cut_over(root):
+    """True when the project at `root` reads its tasks from the store (it is listed in `RIG_TASKS_STORE_PROJECTS`). Nobody is, until step 9."""
+    return _listed(STORE_PROJECTS_KEY, root)
+
+
+def place_rev(root, base="$BASE"):
+    """The revision a reader asks "where is the task NOW": `base` (the project's base branch: the shell word `$BASE` for a script, a branch name
+    or sha for Python) until the project is cut over, then `TASKS_REF`. A reader that prints UNKNOWN when the revision does not resolve
+    asks `rev_resolves` / `REV_OK_SH` first: a missing store is never "open" and never "done"."""
+    return TASKS_REF if cut_over(root) else base
+
+
+def history_rev(root, base="HEAD"):
+    """The revision a reader asks "when did the file move" (`git log` of a task path): `base` until the project's history is read from the
+    store (listed in `RIG_TASKS_HISTORY_PROJECTS`, after its replay equals the base's), then `TASKS_REF`. A cut-over project always reads
+    its history from the store, so a rollback never leaves a reader on a history that stopped."""
+    return TASKS_REF if (cut_over(root) or _listed(HISTORY_PROJECTS_KEY, root)) else base
+
+
+def uses_store(rev):
+    """Whether a revision a `place_rev` / `history_rev` call returned is the store's."""
+    return str(rev or "") == TASKS_REF
+
+
+def rev_resolves(root, rev, timeout=30):
+    """Whether `rev` names a commit in the repository at `root` (the Python twin of `REV_OK_SH`): False for an empty rev and for a missing ref."""
+    if not rev:
+        return False
+    try:
+        done = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(root), "rev-parse", "--verify", "--quiet", str(rev) + "^{commit}"],
+                              capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and bool(done.stdout.strip())
+
+
+def rev_sh(root, var="TREV", kind="place", base_var="BASE"):
+    """The shell lines that put the revision a script reads task files at into `$<var>`, and say whether it resolves in `$<var>_OK`
+    (`1` or empty). `kind` is `place` or `history`. Not cut over: `refs/heads/$BASE` (the old test of `taskdone`, so a base that is not a local
+    branch is still UNKNOWN). Cut over: the store ref. A script that sets `R` (the repository) first can then print UNKNOWN on `$<var>_OK` empty."""
+    rev = (place_rev if kind == "place" else history_rev)(root, "")
+    pick = "%s=%s; " % (var, rev) if rev else '%s=; [ -n "$%s" ] && %s="refs/heads/$%s"; ' % (var, base_var, var, base_var)
+    return pick + '%s_OK=; [ -n "$%s" ] && git -C "$R" rev-parse --verify --quiet "$%s^{commit}" >/dev/null 2>&1 && %s_OK=1; ' % (var, var, var, var)
+
+
+def is_task_project(root):
+    """Whether the project at `root` keeps tasks: its store ref exists or its `docs/TASKS` folder does (the ref alone answers while the PC
+    copy is missing, the folder alone before the store exists). THE one predicate of project discovery."""
+    if os.path.isdir(os.path.join(str(root), "docs", "TASKS")):
+        return True
+    return rev_resolves(root, TASKS_REF)
+
+
 __all__ = ["BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
-           "stage_label", "umbrella_stages", "with_closed_note", "write_task"]
+           "stage_label", "umbrella_stages", "with_closed_note", "write_task",
+           "DERIVED", "HISTORY_PROJECTS_KEY", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",
+           "is_task_project", "place_rev", "rev_resolves", "rev_sh", "uses_store"]

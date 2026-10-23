@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""rig-taskstore - the operator's door to the task store (`refs/rig/tasks` of a project's repository).
+
+Design: docs/research/2026-10-23-rig-bookkeeping-off-project-branches-design.md. The store is inert until a project is cut over (step 9):
+until then these commands only build, fill and read the store; nothing else in the rig reads or writes it.
+
+  rig-taskstore init <project>                       make the store (an empty root commit) when the project has none
+  rig-taskstore status <project>                     tip, files, commits, the lock's age, the tip the on-disk copy was laid down from
+  rig-taskstore log <project> [-n 20]                the newest store commits
+  rig-taskstore put <project> <dir> -m "<one line>"  file every file of <dir> as NEW (a top-level *.md into proposed/): ONE store commit
+  rig-taskstore sync <project>                       bring the on-disk copy (docs/TASKS/) level with the store; names what was restored
+  rig-taskstore replay <project> [--incremental]     build the store from the first-parent history of the base branch (step 3)
+  rig-taskstore shadow <project>                     dry run of replay in a scratch repository, compared with the base commit by commit
+  rig-taskstore cutover | rollback <project>         not before step 9: refuse
+
+<project> is a name under the canonical projects root (`components/vue-edit-form-inputs`) or a path. Commit subjects are one short line.
+"""
+import argparse
+import os
+import sys
+
+if "/usr/local/lib/free-llm" not in sys.path:
+    sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
+import rigcore.common.taskstore as _store  # noqa: E402
+
+
+def project_root(name):
+    """The repository of `name`: a path that is a directory, else the name under the canonical projects root."""
+    if os.path.isdir(name):
+        return os.path.abspath(name)
+    import rigcore.common.config as _config
+    return os.path.join(_config.CANON_ROOT, name)
+
+
+def say(text=""):
+    print(text)
+
+
+def cmd_init(root, args):
+    sha, why = _store.init(root)
+    say("task store at %s" % sha[:12] if sha else "refused: %s" % why)
+    return 0 if sha else 1
+
+
+def cmd_status(root, args):
+    state = _store.status(root)
+    if not state["tip"]:
+        say("no task store here")
+        return 1
+    for key in ("tip", "files", "commits", "lock_age_s", "copy_tip"):
+        say("%-11s %s" % (key, state[key]))
+    return 0
+
+
+def cmd_log(root, args):
+    rows = _store.log(root, args.n)
+    for row in rows:
+        say(row)
+    return 0 if rows else 1
+
+
+def cmd_put(root, args):
+    if not os.path.isdir(args.dir):
+        say("not a folder: %s" % args.dir)
+        return 2
+    sha, why = _store.put(root, args.dir, args.message)
+    say("filed in %s" % sha[:12] if sha else ("nothing to file" if not why else "refused: %s" % why))
+    return 0 if sha or not why else 1
+
+
+def cmd_sync(root, args):
+    report = _store.sync(root)
+    for key in ("written", "restored", "outside", "extra"):
+        for rel in report[key]:
+            say("%-9s %s" % (key, rel))
+    if report["restored"]:
+        say("%d file(s) of the copy were changed outside the store: restored; the text of an edited one is set aside under docs/TASKS/outside/" % len(report["restored"]))
+    return 0
+
+
+def cmd_replay(root, args):
+    try:
+        import rigcore.common.taskreplay as _replay
+    except ImportError:
+        say("replay is not installed here")
+        return 2
+    result = _replay.replay(root, base=args.base, incremental=args.incremental, force=args.force)
+    say("%(commits)d commit(s) replayed, %(skipped)d without a change of the store, store tip %(tip)s" % dict(result, tip=result["tip"][:12] or "-"))
+    if result.get("why"):
+        say("refused: %s" % result["why"])
+    return 1 if result.get("why") else 0
+
+
+def cmd_shadow(root, args):
+    try:
+        import rigcore.common.taskreplay as _replay
+    except ImportError:
+        say("shadow is not installed here")
+        return 2
+    report = _replay.shadow(root, base=args.base, limit=args.limit)
+    for line in _replay.shadow_lines(report):
+        say(line)
+    return 0 if not report["mismatches"] and not report.get("why") else 1
+
+
+def cmd_later(root, args):
+    say("%s is not available before the cut-over step: nothing reads the store yet" % args.cmd)
+    return 2
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="rig-taskstore", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name, fn in (("init", cmd_init), ("status", cmd_status), ("sync", cmd_sync), ("cutover", cmd_later), ("rollback", cmd_later)):
+        sub.add_parser(name).add_argument("project")
+        sub.choices[name].set_defaults(fn=fn)
+    one = sub.add_parser("log")
+    one.add_argument("project")
+    one.add_argument("-n", type=int, default=20)
+    one.set_defaults(fn=cmd_log)
+    one = sub.add_parser("put")
+    one.add_argument("project")
+    one.add_argument("dir")
+    one.add_argument("-m", "--message", required=True)
+    one.set_defaults(fn=cmd_put)
+    one = sub.add_parser("replay")
+    one.add_argument("project")
+    one.add_argument("--base", default="")
+    one.add_argument("--incremental", action="store_true")
+    one.add_argument("--force", action="store_true", help="replace a store that already exists")
+    one.set_defaults(fn=cmd_replay)
+    one = sub.add_parser("shadow")
+    one.add_argument("project")
+    one.add_argument("--base", default="")
+    one.add_argument("--limit", type=int, default=0, help="only the newest N commits")
+    one.set_defaults(fn=cmd_shadow)
+    args = parser.parse_args(argv)
+    return args.fn(project_root(args.project), args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
