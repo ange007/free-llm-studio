@@ -3,6 +3,9 @@ id: rig-dispatch-2026-10-23-a-room-past-the-action-count-merged-rooms-need-hands
 project: free-llm
 source: measurement
 severity: major
+status: done
+resolved_on: 2026-10-24
+outcome: "a task room past the budget (90th rank of the actions of the last 14 days of merged, not heir-assisted rooms, within 100 and the step limit; 141 on the data of 2026-10-24) with no green run of its head is stopped with the reason on the panel and its stage goes to the re-split (a stage to the owner); a room with a green run finishes; the number is read from the goal records' `actions`, so it takes effect when 8 merged rooms carry the stamp"
 parent: rig-dispatch-2026-10-21-a-stage-that-burns-rooms-is-split-again-not-reopened
 depends_on: []
 evidence:

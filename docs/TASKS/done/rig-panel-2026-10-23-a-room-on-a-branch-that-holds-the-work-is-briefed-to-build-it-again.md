@@ -3,6 +3,9 @@ id: rig-panel-2026-10-23-a-room-on-a-branch-that-holds-the-work-is-briefed-to-bu
 project: free-llm
 source: measurement
 severity: moderate
+status: done
+resolved_on: 2026-10-24
+outcome: "a dispatch that continues a branch with commits briefs the room first, right after WORKDIR, on the branch state, its newest commits, at most 8 changed files and the open findings; the PLAN and STEPS are those of the whole task already partly on the branch; findings are cut at a word; the branch state sentence has one owner (handover_note.branch_state); a fresh branch's brief is unchanged"
 depends_on: []
 evidence:
   - "Room 3059ae98 (pie-js-30-s4, 2026-10-22 22:12) continued branch task/components-pie-js-pie-js-30-a-mixed-selection--d92c2ac7, which already held three commits of earlier rooms (35ee886, 842a9f1, 5b28229, its own first `git log`). Its brief (11 638 characters) was the full first-attempt brief - the PLAN and STEPS 'Create shared-tool-panel.test.ts first', 'move the field loop into one private method' - with '## Open review findings of the earlier room d92c2ac7 on this branch (fix these first)' appended at its very end."

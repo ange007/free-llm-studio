@@ -2240,3 +2240,18 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Apply: add an image to a role in the table, not in a script; an image the GC must keep goes in `KEEP_IMAGES` or in a stack under /opt/stacks. Canonical `node_modules` are never removed by the GC (consumers link them).
 - Why: on 2026-10-23 the root disk filled twice; 7.1 of 14.2 GB of images were used by no container (two Playwright images of 2.3 and 2.5 GB, node:22, five php images), each named by a different script
   (`docs/research/2026-10-23-app-host-disk.md`).
+
+### The action budget of a task room, and the brief of a room on a branch that holds work (2026-10-24)
+- Rule: a task room that has taken more actions than the budget with no green run of its head is ended, and its stage goes to the re-split (a stage, which is not split again, to the owner), never to another room
+  on the same brief. The budget is read from data, never written: the `ACTION_BUDGET_PERCENT`-th (90) rank of the actions of the merged rooms of the last `ACTION_BUDGET_DAYS` (14) days, heir-assisted merges left out
+  (a room that continues another's branch, or another continues its own), between `ACTION_BUDGET_FLOOR` (100) and the step limit `TASK_ITERATIONS` (its ceiling, no second literal); fewer than `ACTION_BUDGET_MIN_ROOMS`
+  (8) merged rooms say nothing, and the step limit stands. One owner of the number: `common.actionbudget` (pure) read by `handover.action_budget()`; the cut is `handover.end_over_action_budget` (the ending of a room over the calls
+  ceiling: stopped, committed, claims freed, `ladder_state` rung `split`/`park` with `by: actions`, `ceiling_cut` set so it counts as a failed attempt). `supervise.nudges.nudge_budget` counts the room's actions, stamps them on its goal
+  record as `actions` and asks. A room with a green run of its head, an approved one, one waiting for a merge and a fix round are left alone. The knobs are settings registered in `common/budgets.py`.
+- Why: rooms over 200 actions were 81% of the prompt tokens of 2026-10-18..23 and 3 of 23 merged (two through an heir); 46% of all prompt tokens were spent after action 150; rooms told "wrap up now" at 150 ran on to 300.
+- Apply: a room's actions are stamped from its next step on, so the budget takes effect when 8 merged rooms carry the stamp. Read the budget on CT 109 as the `actions` of merged goal records; `rig/room-steps --json` shows each room's `heir` flag
+  and the series to compare with.
+- Rule: a dispatch that continues a branch which already holds commits briefs the room on that first, right after WORKDIR (`handover_note.branch_holds`: the branch state sentence, the newest commits, at most 8 changed files,
+  the open findings of the earlier room, what is left), and its PLAN and STEPS are introduced as those of the whole task, part of which the branch already has. The branch state sentence has one owner
+  (`handover_note.branch_state`, also the heir's); the commits and files come from `basebranch.branch_work`; a finding is cut at a word (`cut_words`). A fresh branch's brief is byte for byte what it was (the prefix a room caches).
+- Why: room 3059ae98 continued a branch with three commits, read the brief of an empty one with the review at its very end, and ran 281 actions with no edit.
