@@ -87,7 +87,7 @@ def finding_lines(findings, limit=12, width=300):
     out = []
     for f in (findings or [])[:limit]:
         where = str((f or {}).get("where") or "").strip()
-        what = " ".join(str((f or {}).get("what") or "").split())[:width]
+        what = cut_words((f or {}).get("what"), width)
         if what:
             out.append((where + " - " if where else "") + what)
     return out
@@ -144,7 +144,7 @@ def _section(title, lines, budget):
         room = budget - used - 3
         if room < 20:
             break
-        line = line[:room]
+        line = cut_words(line, room) if len(line) > room else line
         out.append("- " + line)
         used += len(line) + 3
     return "\n".join(out) if len(out) > 1 else ""
@@ -175,12 +175,51 @@ def heir_sections(findings, branch="", ahead=None):
     """What a ceiling-handover heir must read in its FIRST message besides the task: the open review findings (file:line and
     what, verbatim from the record) and the branch's state. Measured 2026-10-06: an heir that got neither asked twice "please give
     me the files", and the review brief reached it 2h33m later. "" when there is nothing to add."""
-    state = ""
-    if branch:
-        said = ("" if ahead is None else ", the branch is missing in the project" if ahead < 0     # `branch_load`: -1 is "no such branch"
-                else ", %d commit%s ahead of the base" % (ahead, "" if ahead == 1 else "s"))
-        state = "Branch state: `%s`%s." % (branch, said)
+    state = branch_state(branch, ahead) if branch else ""
     return "\n\n".join(part for part in (_section("## Open review findings (fix these first)", finding_lines(findings), 2400), state) if part)
+
+
+def branch_state(branch, ahead=None):
+    """The one sentence of where a task branch stands against its base - an heir's brief and a continued dispatch's say it in these words."""
+    said = ("" if ahead is None else ", the branch is missing in the project" if ahead < 0     # `branch_load`: -1 is "no such branch"
+            else ", %d commit%s ahead of the base" % (ahead, "" if ahead == 1 else "s"))
+    return "Branch state: `%s`%s." % (branch, said)
+
+
+def branch_holds(branch, work, findings=(), source=""):
+    """What a room that continues a branch with work on it reads first: where the branch stands (`branch_state`), what its commits and
+    changed files are (`work`: `basebranch.branch_work`'s answer, None when git could not say), what the review asked (the open `findings` of the
+    earlier room `source`) and what is left. Measured 2026-10-22: room 3059ae98 read a brief for an empty branch, with the findings at its very end,
+    and spent 281 actions on reading with no edit. "" when `branch` is empty."""
+    if not branch:
+        return ""
+    work = work or {}
+    parts = ["## The branch already holds part of this task (read this first)",
+             branch_state(branch, work.get("ahead") if work else None)]
+    subjects = [str(s) for s in work.get("subjects") or [] if str(s).strip()]
+    if subjects:
+        parts.append("Its commits, newest first:\n" + "\n".join("- " + s for s in subjects))
+    names = [str(n) for n in work.get("files") or [] if str(n).strip()]
+    if names:
+        more = int(work.get("more") or 0)
+        parts.append("Files its commits change: " + ", ".join("`%s`" % n for n in names) + (" and %d more" % more if more > 0 else "") + ".")
+    asked = _section("## What the review of the earlier room %s asked (open, fix these first)" % str(source)[:8], finding_lines(findings), 2400) if findings else ""
+    if asked:
+        parts.append(asked)
+    parts.append("What is left is the task minus this: check each step of the plan below against these files before you do it, and do only what the branch does not have."
+                 if not asked else "Everything else of the plan below is on the branch already unless the findings say otherwise: check a step against these files before you do it.")
+    return "\n\n".join(parts)
+
+
+def cut_words(text, width):
+    """`text` on one line, at most `width` characters, cut at a word boundary with an ellipsis (never inside a word)."""
+    text = " ".join(str(text or "").split())
+    if len(text) <= width:
+        return text
+    head = text[:max(width - 1, 0)]
+    if width > 0 and not text[width - 1].isspace() and " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return head.rstrip(" ,;:-") + "…"
 
 
 def attempt_sections(findings, source="", continued=False):
@@ -201,6 +240,6 @@ def rule_note(row, findings, branch="", checkpoint=""):
     return render_note(row, findings, tried=round_lines(row), do_not=(), branch=branch, checkpoint=checkpoint)
 
 
-__all__ = ["CHARS_PER_TOKEN", "FILE_EXTS", "NOTE_CHARS", "NOTE_TOKENS", "STANDING_DO_NOT", "attempt_sections", "build_prompt",
+__all__ = ["CHARS_PER_TOKEN", "FILE_EXTS", "NOTE_CHARS", "NOTE_TOKENS", "STANDING_DO_NOT", "attempt_sections", "branch_holds", "branch_state", "build_prompt", "cut_words",
            "clean_lines", "est_tokens", "file_mentions", "finding_lines", "parse_reply", "regression_lines",
            "heir_sections", "render_note", "round_lines", "rule_note", "verify_lines"]

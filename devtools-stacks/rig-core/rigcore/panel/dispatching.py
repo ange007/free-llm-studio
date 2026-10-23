@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 
 from rigcore import outcome as _outcome
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.config as _dispatch_config
 import rigcore.common.filestore as _fs
 import rigcore.common.handover_note as _handover_note
@@ -406,9 +407,6 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     # facts it was missing - this room's own working directory and the branch in it - are only known
     # once the canvas has answered and the rename above has run. Nothing else moves with it: the brief
     # was never in the create body (see the comment there) and is not sent until the statement below.
-    brief = _brief.worker_brief(task, project, workdir, branch, task_path, profile_name, boxes) + _brief.brief_language()
-    if base_line:
-        brief += "\n\n" + base_line
     # The task's findings go to every room of it, not only to an heir of the same branch: the review's open findings on the task's
     # last rejected room, verbatim (`parked.carried_findings`). A fresh attempt that was told none of them repeated them (2026-10-10).
     try:
@@ -416,11 +414,25 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     except Exception as error:                                     # noqa: BLE001 - the brief goes either way
         carried, source = [], None
         _legacy_panel.note_action("room brief: earlier findings NOT read", cid[:8], str(error)[:160])
-    if carried:
-        own = bool(continued_branch) and str(source.get("branch") or "") == continued_branch
+    own = bool(carried) and bool(continued_branch) and str(source.get("branch") or "") == continued_branch
+    # A room on a branch that already holds work (an heir, a fix round, a resumed task) is told so FIRST, right after WORKDIR: the branch's
+    # commits and files, what the review asked and what is left - not the brief of an empty branch with the findings at its very end
+    # (room 3059ae98, 2026-10-22: 281 actions, 0 edits). An empty branch has nothing to say: the brief is the same as ever.
+    held = ""
+    if continued_branch:
+        work = _basebranch.branch_work(_basebranch.subprocess_runner(host_dir))
+        if work is None or work["ahead"]:
+            held = _handover_note.branch_holds(continued_branch, work, carried if own else (), (source or {}).get("_cid") or "")
+    brief = _brief.worker_brief(task, project, workdir, branch, task_path, profile_name, boxes, carried=held) + _brief.brief_language()
+    if base_line:
+        brief += "\n\n" + base_line
+    if carried and not (own and held):
         brief += "\n\n" + _handover_note.attempt_sections(carried, source.get("_cid") or "", continued=own)
+    if carried:
         _legacy_panel.note_action("room brief carries earlier findings", cid[:8],
                     "%d from %s%s" % (len(carried), str(source.get("_cid") or "?")[:8], " (same branch)" if own else ""))
+    if held:
+        _legacy_panel.note_action("room brief says what the branch holds", cid[:8], "branch %s" % continued_branch)
     # A goal record, so the bridge's goal watch redrives this room when it stops with an open plan - the way it does every room the bridge
     # makes and every heir of this panel's rooms (a panel room was never redriven: it had a brief and no goal). The record is made from the
     # room's own tags first (`recall_goal` persists them when no file exists), so the objective is added to a record that already knows its

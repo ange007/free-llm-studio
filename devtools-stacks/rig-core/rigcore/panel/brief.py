@@ -26,10 +26,10 @@ BRIEF_SKILLS_CHARS = 4000
 # dispatched as a new task).
 WORKER_BRIEF = """TASK  %(task)s in %(project)s: %(title)s
 TASK FILE  %(taskfile)s%(boxes)s%(taskfile_note)s
-WORKDIR  %(workdir)s
+WORKDIR  %(workdir)s%(carried)s
 FILES you may change: %(files)s. Need another file? Write its path and why under `## Out of scope` in the task file. Leave that file alone.%(where)s
 %(done)s
-STEPS:
+%(steps_title)s
 %(steps)s
 RULES
   - First code change within 30 steps, or write `## Need more information` in the task file (what, why, next) and take at most 40 more steps.
@@ -94,9 +94,10 @@ def _brief_list(value):
     return [part.strip() for part in str(value or "").split(",") if part.strip()]
 
 
-def worker_brief(task, project, workdir, branch, task_path, profile_name="", boxes=""):
+def worker_brief(task, project, workdir, branch, task_path, profile_name="", boxes="", carried=""):
     """The first message of a dispatched room. Everything it says is read from the task file, the room's
     own tree and worker-tool-profiles.json, so the same inputs always give the same text."""
+    carried = str(carried or "").strip()                   # what the branch already holds (`handover_note.branch_holds`), "" on an empty branch
     meta, title = task_front(task_path)
     shared = _config.canvas_project_path(project)
     leaf = str(project or "").rstrip("/").rsplit("/", 1)[-1]
@@ -154,8 +155,11 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
     found = re.search(r"^## Plan[ \t]*\n(.*?)(?=^## |\Z)", _fs.read_text(task_path, 40000, None) or "", re.M | re.S)
     plan = found.group(1).strip()[:4200] if found else ""
     if plan:
-        done += (_legacy_panel.NEWLINE + "PLAN (written for you by a stronger model before you started; follow it, and where the code shows it wrong, "
-                 "say so in the task file and do what the code needs):" + _legacy_panel.NEWLINE + plan)
+        done += (_legacy_panel.NEWLINE + ("PLAN OF THE WHOLE TASK (written by a stronger model before the first room; the branch already holds part of it, "
+                                           "see above: do what it does not have, and where the code shows the plan wrong, say so in the task file and do what the code needs):"
+                                           if carried else
+                                           "PLAN (written for you by a stronger model before you started; follow it, and where the code shows it wrong, "
+                                           "say so in the task file and do what the code needs):") + _legacy_panel.NEWLINE + plan)
     steps = [WORKER_STEPS_FIRST] + (_brief_list(meta.get("steps")) or list(WORKER_STEPS_DEFAULT)) + [WORKER_STEPS_LAST]
     # WHERE: the lines where the names this brief and its task file talk about are defined in the room's own tree, asked of code-index
     # once (`rigcore.common.codewhere`): a room searched for a name its brief had named in 1031 of 2113 searches (2026-10-23). The first
@@ -168,6 +172,9 @@ def worker_brief(task, project, workdir, branch, task_path, profile_name="", box
     brief = WORKER_BRIEF % {
         "task": task, "project": project, "title": title or task, "taskfile": taskfile, "boxes": boxes,
         "taskfile_note": taskfile_note, "workdir": where,
+        "carried": (_legacy_panel.NEWLINE + carried) if carried else "",
+        "steps_title": ("STEPS OF THE WHOLE TASK (the branch already holds part of them: check a step against the branch before you do it):"
+                        if carried else "STEPS:"),
         "files": ", ".join("`%s`" % f for f in files) if files else "only those the task file names",
         "where": (_legacy_panel.NEWLINE + located) if located else "",
         "done": done, "outcome": outcome,

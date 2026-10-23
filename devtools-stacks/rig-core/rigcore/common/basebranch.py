@@ -86,3 +86,28 @@ def working_base(run):
             code, out = run(["rev-parse", "--abbrev-ref", "HEAD"])
             base = out.strip() if code == 0 else ""
     return base
+
+
+def branch_work(run, files_max=8, subjects_max=5):
+    """What the branch checked out in the tree `run` asks about holds beyond the working base: `{"base", "ahead", "subjects", "files", "more"}`
+    (`ahead` commits, the newest `subjects_max` of them as a short sha and a subject, at most `files_max` of the files they change and how many more
+    there are), or None when the base or the count cannot be read. A branch on the base itself holds nothing: `ahead` 0. The brief of a room that
+    continues a branch with work on it says this first (`handover_note.branch_holds`)."""
+    base = working_base(run)
+    if not base:
+        return None
+    code, out = run(["rev-list", "--count", "%s..HEAD" % base])
+    try:
+        ahead = int(out.strip()) if code == 0 else None
+    except ValueError:
+        ahead = None
+    if ahead is None:
+        return None
+    work = {"base": base, "ahead": ahead, "subjects": [], "files": [], "more": 0}
+    if ahead:
+        code, out = run(["log", "--format=%h %s", "-n", str(subjects_max), "%s..HEAD" % base])
+        work["subjects"] = [line.strip() for line in out.splitlines() if line.strip()] if code == 0 else []
+        code, out = run(["diff", "--name-only", "%s...HEAD" % base])
+        names = [line.strip() for line in out.splitlines() if line.strip()] if code == 0 else []
+        work["files"], work["more"] = names[:files_max], max(len(names) - files_max, 0)
+    return work
