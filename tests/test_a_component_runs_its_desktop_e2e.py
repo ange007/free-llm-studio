@@ -126,7 +126,7 @@ def test_the_e2e_runs_on_the_one_node_image_which_has_the_browser_libraries():
     sk = _src()
     assert "TOOL_VARIANT" not in sk and "TOOL_VARIANT" not in skrun_src.lib("e2e") and "TOOL_IMAGE_NAME" not in sk
     images = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "images")
-    assert not os.path.exists(os.path.join(images, "node22-e2e"))
+    assert "node22-e2e" not in open(os.path.join(os.path.dirname(images), "rig-images.conf"), encoding="utf-8").read()   # a dead context may linger until rig-ship removes deleted files
     with open(os.path.join(images, "node22", "Dockerfile"), encoding="utf-8") as fh:
         text = fh.read()
     assert "libnss3" in text and "libgbm1" in text and "fonts-dejavu-core" in text

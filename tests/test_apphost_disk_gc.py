@@ -63,7 +63,8 @@ def test_the_dockerfiles_are_built_from_the_images_the_table_names():
         text = open("%s/images/%s/Dockerfile" % (APP_HOST, tool), encoding="utf-8").read()
         assert re.search(r"^FROM %s@sha256:" % re.escape(tab["TOOLCHAIN_" + tool]), text, re.M), tool
     assert "COPY --from=%s " % tab["IMAGE_COMPOSER"] in open(APP_HOST + "/images/php83/Dockerfile", encoding="utf-8").read()
-    assert not os.path.exists(APP_HOST + "/images/node22-e2e")                 # one node image: the browser's libraries are in node22
+    # node22-e2e lingers as a dead file until rig-ship removes deleted files (rig-ship-2026-10-24-a-deleted-file-is-removed-from-its-hosts): the table never names it
+    assert "node22-e2e" not in open(APP_HOST + "/rig-images.conf", encoding="utf-8").read()
 
 
 def test_the_one_php_image_draws_text_and_keeps_the_stable_name_the_demo_stacks_name():
