@@ -156,7 +156,69 @@ def test_refs_only_the_mirror_has_stay_and_a_foreign_hook_is_left_alone(tmp_path
 
 
 def test_the_shipped_list_names_each_tree_once_with_its_own_mirror():
-    rows = [line.split() for line in open(SHIPPED_CONF) if line.split("#")[0].strip()]
+    rows = [line.split() for line in open(SHIPPED_CONF) if line.split("#")[0].strip() and not line.startswith("@carry")]
+    assert "refs/rig/tasks" in open(SHIPPED_CONF).read(), "the timer carries the task store"
     assert all(len(row) == 2 for row in rows)
     assert len({r[0] for r in rows}) == len(rows) and len({r[1] for r in rows}) == len(rows)
     assert {"libs/@foundation", "components/vue-edit-form-inputs"} <= {r[0] for r in rows}
+
+
+# ------------------------------------------------------------------------------------------------ the rig's own refs (bookkeeping design, step 2)
+
+
+def _store_ref(rig, ref="refs/rig/tasks"):
+    tree = rig.git("rev-parse", "HEAD^{tree}")
+    sha = rig.git("commit-tree", tree, "-m", "store")
+    rig.git("update-ref", ref, sha)
+    return sha
+
+
+def test_the_timer_carries_the_task_store_and_the_best_pins_but_the_hook_does_not(rig):
+    store = _store_ref(rig)
+    best = _store_ref(rig, "refs/rig/best/abc12345")
+    assert rig.mirror_ref("refs/rig/tasks") == "" and rig.mirror_ref("refs/rig/best/abc12345") == "", "a store write pushed nothing"
+    git_dir = os.path.join(rig.tree, ".git")
+    assert rig.sync("--git-dir", git_dir)[0] == 0
+    assert rig.mirror_ref("refs/rig/tasks") == "", "the hook's call is for branches and tags only"
+    code, out = rig.sync("check")
+    assert code == 1 and "BEHIND rig/tasks" in out, out
+    assert rig.sync()[0] == 0
+    assert rig.mirror_ref("refs/rig/tasks") == store and rig.mirror_ref("refs/rig/best/abc12345") == best
+    assert rig.sync("check") == (0, "mirrors: all in step\n")
+
+
+def test_a_store_write_does_not_wait_for_a_push(tmp_path):
+    """The hook is limited to branches and tags: updating `refs/rig/tasks` returns at once even when a push would take seconds."""
+    slow = tmp_path / "slow-mirror-sync"
+    marker = tmp_path / "called"
+    slow.write_text("#!/bin/sh\ntouch %s\nsleep 8\n" % marker)
+    slow.chmod(0o755)
+    r = Rig(tmp_path)
+    r.env["MIRROR_SYNC_BIN"] = str(slow)
+    assert r.sync()[0] == 0                                  # installs the hook that calls `slow`
+    started = __import__("time").time()
+    _store_ref(r)
+    assert __import__("time").time() - started < 4
+    assert not marker.exists(), "the hook ignored a refs/rig/ update"
+
+
+def test_the_list_of_carried_refs_is_data(tmp_path):
+    r = Rig(tmp_path)
+    with open(r.conf, "a") as fh:
+        fh.write("@carry refs/rig/tasks\n")
+    assert r.sync()[0] == 0
+    store, best = _store_ref(r), _store_ref(r, "refs/rig/best/x")
+    assert r.sync()[0] == 0
+    assert r.mirror_ref("refs/rig/tasks") == store and r.mirror_ref("refs/rig/best/x") == ""
+    assert best
+
+
+def test_a_rewritten_store_overwrites_the_mirror_and_keeps_the_old_tip(rig):
+    first = _store_ref(rig)
+    assert rig.sync()[0] == 0 and rig.mirror_ref("refs/rig/tasks") == first
+    tree = rig.git("rev-parse", "HEAD^{tree}")
+    second = rig.git("commit-tree", tree, "-m", "other root")
+    rig.git("update-ref", "refs/rig/tasks", second)
+    assert rig.sync()[0] == 0 and rig.mirror_ref("refs/rig/tasks") == second
+    kept = rig.git("for-each-ref", "--format=%(objectname)", "refs/overwritten", tree=os.path.join(rig.mirrors, "shop.git"))
+    assert kept == first

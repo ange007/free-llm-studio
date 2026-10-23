@@ -108,6 +108,10 @@ for wt in $(leaves); do
   # the path may still be recorded in the old format — update it
   git --git-dir="$gd" config shadow.worktree "$wt"
   git --git-dir="$gd" --work-tree="$wt" add -A 2>/dev/null || true
+  # A tree with a task store (refs/rig/tasks) ignores its docs/TASKS copy in git; the shadow copy keeps the task texts all the same.
+  if [ -d "$wt/docs/TASKS" ] && git -C "$wt" rev-parse --verify --quiet refs/rig/tasks >/dev/null 2>&1; then
+    git --git-dir="$gd" --work-tree="$wt" add -f -- docs/TASKS 2>/dev/null || true
+  fi
   if git --git-dir="$gd" --work-tree="$wt" diff --cached --quiet 2>/dev/null; then
     [ "$LABEL" = auto ] || echo "  $name: no changes"
   else

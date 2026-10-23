@@ -17,6 +17,9 @@ Rules:
   * the canonical tree wins. A branch or tag the mirror holds at another commit is moved to the tree's. The tip it overwrote is
     kept in the mirror as refs/overwritten/<utc time>/<ref> (an operator commit pushed only to the mirror is recoverable, never lost);
   * a branch or tag only the mirror has is left alone; nothing is ever deleted from a mirror;
+  * the rig's own refs (`refs/rig/tasks`, the task store, and `refs/rig/best/*`; the conf's `@carry` line, data) are carried by the TIMER and
+    by a plain run only, never by the hook (`--git-dir`): a store write runs on CT 109 over NFS and on this host, and must not wait for a
+    push. The mirror is what restic backs up (/srv/git), so carrying them is what puts them in the backup;
   * the list of trees and mirror names is DATA (/etc/mirror-sync.conf, `<tree relative to the projects root> <mirror name>` per line);
     a listed tree without a mirror gets one (git init --bare, remote `mirror` added), so a new line is all a new project takes.
 
@@ -42,6 +45,8 @@ HOOK = "reference-transaction"
 LINES = 8                                          # refs named per tree in the output; the rest is counted
 MARK = "# mirror-sync hook"                       # first-line marker: a hook that carries it is ours to rewrite
 OLD_POST_COMMIT = "git push --quiet mirror --all"  # the hand-written hook this replaces (same text in every tree)
+CARRY_KEY = "@carry"                               # the conf line that lists the rig's own refs the timer carries: `@carry refs/rig/tasks,refs/rig/best`
+CARRY_DEFAULT = ("refs/rig/tasks", "refs/rig/best")
 
 HOOK_TEXT = """#!/bin/sh
 %s - installed by mirror-sync, rewritten by it: do not edit.
@@ -73,20 +78,34 @@ def read_list(path=None):
         with open(path or CONF, encoding="utf-8") as fh:
             for line in fh:
                 line = line.split("#", 1)[0].split()
-                if len(line) == 2:
+                if len(line) == 2 and line[0] != CARRY_KEY:
                     rows.append((os.path.join(ROOT, line[0]), line[1]))
     except OSError:
         pass
     return rows
 
 
+def read_carry(path=None):
+    """The ref prefixes the TIMER carries to a mirror besides branches and tags (the rig's own `refs/rig/tasks` store and its
+    `refs/rig/best/*` pins), from the conf's `@carry a,b` line; the default when it has none. Data, not a rule: a new rig ref is a word here."""
+    try:
+        with open(path or CONF, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.split("#", 1)[0].split()
+                if len(line) == 2 and line[0] == CARRY_KEY:
+                    return tuple(part for part in line[1].split(",") if part.startswith("refs/rig/"))
+    except OSError:
+        pass
+    return CARRY_DEFAULT
+
+
 def mirror_path(name):
     return os.path.join(MIRRORS, name + ".git")
 
 
-def refs(repo):
-    """{refname: sha} of the branches and tags of `repo` (a tree or a bare mirror); {} when it is not one."""
-    code, out, _ = git("for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags", cwd=repo)
+def refs(repo, extra=()):
+    """{refname: sha} of the branches and tags of `repo` (a tree or a bare mirror), plus the `extra` ref prefixes; {} when it is not one."""
+    code, out, _ = git("for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags", *extra, cwd=repo)
     if code != 0:
         return {}
     return {row.split(" ", 1)[1]: row.split(" ", 1)[0] for row in out.splitlines() if " " in row}
@@ -96,9 +115,9 @@ def is_tree(tree):
     return os.path.isdir(os.path.join(tree, ".git"))
 
 
-def plan(tree, name):
+def plan(tree, name, extra=()):
     """What the mirror lacks: [(ref, new sha, old sha or '', fast_forward)] - the tree's refs the mirror has not got at the same commit."""
-    ours, theirs = refs(tree), refs(mirror_path(name))
+    ours, theirs = refs(tree, extra), refs(mirror_path(name), extra)
     rows = []
     for ref in sorted(ours):
         old = theirs.get(ref, "")
@@ -160,9 +179,9 @@ def install_hook(tree, say):
         say("%s: hook not installed: %s" % (tree, err))
 
 
-def sync(tree, name, say):
+def sync(tree, name, say, extra=()):
     """Push what the mirror lacks, forced where the tree rewrote history; the overwritten tips are kept. Returns the number of refs moved."""
-    rows = plan(tree, name)
+    rows = plan(tree, name, extra)
     if not rows:
         return 0
     path, stamp = mirror_path(name), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
@@ -203,6 +222,7 @@ class Lock:
 def main(argv):
     say = lambda line: print(line, flush=True)     # noqa: E731
     rows = read_list()
+    carry = read_carry()
     if argv[:1] == ["check"]:
         behind = 0
         for tree, name in rows:
@@ -212,7 +232,7 @@ def main(argv):
                 say("%s: NO MIRROR (%s)" % (name, mirror_path(name)))
                 behind += 1
                 continue
-            lacking = plan(tree, name)
+            lacking = plan(tree, name, carry)
             for ref, new, old, _ff in lacking[:LINES]:
                 say("%s: BEHIND %s: mirror %s, tree %s" % (name, ref[len("refs/"):], old[:9] or "(none)", new[:9]))
             if len(lacking) > LINES:
@@ -234,7 +254,7 @@ def main(argv):
                 ensure_mirror(tree, name, say)
                 install_hook(tree, say)
             if os.path.isdir(mirror_path(name)):
-                sync(tree, name, say)
+                sync(tree, name, say, () if only else carry)       # the hook (--git-dir) never pushes the rig's refs: a store write must not wait for a push
     return 0
 
 

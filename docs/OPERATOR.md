@@ -523,6 +523,21 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   operator runs `systemctl enable --now mirror-sync.timer` once and `mirror-sync` once by hand (first sync of pie-js' room
   branches is large). A tree that must not mirror every room branch is not supported: the old hooks pushed `--all` too.
 
+### The task store `refs/rig/tasks` (bookkeeping design 2026-10-23, steps 1-4: built, INERT)
+- Rule: a project's task files may live in the git reference `refs/rig/tasks` of its own repository (not a branch: clone, `push --all` and
+  `branch` never see it), written ONLY by `rigcore.common.taskstore` (private index, `commit-tree`, one compare-and-swap `update-ref`; every
+  write names the blob it expects per path, a stale one is refused "<rel> changed meanwhile"; the lock is `<git dir>/rig-tasks.lock`, stale
+  after 120 s; the bridge's script form puts payloads through files in chunks of at most 64 KB, never in arguments). Operator door:
+  `rig-taskstore {init,status,log,put,sync,replay,shadow}` (CT 109); `cutover` and `rollback` refuse until step 9.
+- Which revision a reader asks is decided in ONE place, `taskfile.place_rev` (where is the task now) and `taskfile.history_rev` (when did the file
+  move). Until a project is listed in `RIG_TASKS_STORE_PROJECTS` (env or /etc/rig.conf, data) both are the base branch / HEAD: nothing reads the
+  store yet. A reader whose revision does not resolve says UNKNOWN, never open or done (`taskfile.rev_sh` / `rev_resolves`).
+- Mirror and publication (step 2): `mirror-sync`'s TIMER (and a plain run) carries `refs/rig/tasks` and `refs/rig/best/*` to `/srv/git`, which is
+  what restic backs up; the `reference-transaction` hook does not (a store write must not wait for a push); the list is the conf's `@carry` line.
+  GitHub gets the base branch only: `rig-publish setup` sets `remote.origin.push` to the base on every tree with an origin, `rig-publish <project>`
+  prints what it would send and sends nothing without `--yes`, and refuses `--mirror/--all/--tags/--prune/--delete` and a `refs/rig/` ref. No
+  client `pre-push` hook (yorkie owns those in kontrl and vicus). Never push a project to GitHub by hand.
+
 ### The core/rig split
 - Rule: `free-llm` (this repo) is the private rig; the publishable core (gateway, `providers.yaml`, catalogue,
   `model-*` tools) is `free-llm-core`. The seam is `docs/contract.md` (version 1). The core measures and writes;

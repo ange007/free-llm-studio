@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# rig-publish - the ONE door by which a canonical project tree is published to its GitHub `origin`.
+#
+# Why (bookkeeping design 2026-10-23, C9): the rig keeps its own refs in the project repositories (`refs/rig/tasks`, `refs/rig/best/*`).
+# They are not branches, so `git push` and `git clone` never carry them - but `git push --mirror` and a refspec of `refs/*` do. Nothing
+# can LOCK that (a client pre-push hook is owned by yorkie in kontrl and vicus, an `npm install` rewrites it, `--no-verify` skips it), so
+# the rule is a way of working that the tools make the easy one:
+#   * `setup` gives every listed tree that has an origin `remote.origin.push = refs/heads/<base>:refs/heads/<base>`, so a bare
+#     `git push origin` sends the base branch and nothing else;
+#   * a publish names its refspecs: the base branch, never `--mirror`, `--all`, `--tags`, `--prune`, `--delete` or a `refs/rig/` ref.
+# The base is the ONE rule `freellm_base_branch` of sk-run-base.sh. Nothing is pushed without `--yes`: the default says what it would send.
+#
+#   rig-publish setup [<project> ...]             set remote.origin.push on each project (default: every tree of mirror-sync.conf with an origin)
+#   rig-publish check                             print each tree's origin push setting; exit 1 when one is not the base alone
+#   rig-publish <project> [--yes] [--force-with-lease]   push the base to origin (without --yes: print the command only)
+#
+# <project> is a name under the canonical projects root or a path. Environment: RIG_PUBLISH_ROOT (/opt/data/cloud/mega/Domains),
+# MIRROR_SYNC_CONF (/etc/mirror-sync.conf), SK_LIB (/usr/local/lib, where sk-run-base.sh is).
+ROOT=${RIG_PUBLISH_ROOT:-/opt/data/cloud/mega/Domains}
+CONF=${MIRROR_SYNC_CONF:-/etc/mirror-sync.conf}
+SK_LIB=${SK_LIB:-/usr/local/lib}
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+
+die() { echo "rig-publish: $*" >&2; exit "${2:-2}"; }
+# shellcheck source=/dev/null
+. "$SK_LIB/sk-run-base.sh" 2>/dev/null || die "sk-run-base.sh is not installed in $SK_LIB (the one base-branch rule)" 3
+
+tree_of() { if [ -d "$1/.git" ]; then printf '%s\n' "$1"; else printf '%s\n' "$ROOT/$1"; fi; }
+listed() { sed -e 's/#.*//' "$CONF" 2>/dev/null | awk 'NF==2 && $1 != "@carry" {print $1}'; }
+want_of() { local b; b=$(freellm_base_branch "$1"); [ -n "$b" ] && printf 'refs/heads/%s:refs/heads/%s\n' "$b" "$b"; }
+has_origin() { git -C "$1" remote get-url origin >/dev/null 2>&1; }
+
+setup_one() {
+  local tree want have
+  tree=$(tree_of "$1"); [ -d "$tree/.git" ] || { echo "$1: not a tree"; return 1; }
+  has_origin "$tree" || { echo "$1: no origin, nothing to set"; return 0; }
+  want=$(want_of "$tree"); [ -n "$want" ] || { echo "$1: the base branch cannot be told"; return 1; }
+  have=$(git -C "$tree" config --get-all remote.origin.push)
+  if [ "$have" = "$want" ]; then echo "$1: origin push is already $want"; return 0; fi
+  git -C "$tree" config --replace-all remote.origin.push "$want" && echo "$1: origin push set to $want (was: ${have:-unset})"
+}
+
+check_one() {
+  local tree want have
+  tree=$(tree_of "$1"); [ -d "$tree/.git" ] || return 0
+  has_origin "$tree" || return 0
+  want=$(want_of "$tree"); have=$(git -C "$tree" config --get-all remote.origin.push)
+  if [ "$have" = "$want" ]; then echo "$1: ok ($want)"; else echo "$1: NOT SET (have: ${have:-unset}, want: $want)"; return 1; fi
+}
+
+each() { # each <function> [project ...]: the named projects, else every listed tree
+  local fn=$1 rc=0 p; shift
+  if [ $# -eq 0 ]; then set -- $(listed); fi
+  for p in "$@"; do "$fn" "$p" || rc=1; done
+  return $rc
+}
+
+publish() {
+  local project=$1 yes= lease= tree base spec arg; shift
+  for arg in "$@"; do
+    case "$arg" in
+      --yes) yes=1;;
+      --force-with-lease) lease=--force-with-lease;;
+      --mirror|--all|--tags|--prune|--delete|--force|-f|--follow-tags) die "$arg is refused: a publish sends the base branch only";;
+      *refs/rig/*|*refs/\**|--*) die "refused: $arg";;
+      *) die "unknown argument: $arg";;
+    esac
+  done
+  tree=$(tree_of "$project"); [ -d "$tree/.git" ] || die "not a tree: $project"
+  has_origin "$tree" || die "$project has no origin"
+  base=$(freellm_base_branch "$tree"); [ -n "$base" ] || die "the base branch of $project cannot be told"
+  spec="refs/heads/$base:refs/heads/$base"
+  if [ -z "$yes" ]; then
+    echo "would run: git -C $tree push ${lease:+$lease }origin $spec   (add --yes to push)"
+    return 0
+  fi
+  git -C "$tree" push $lease origin "$spec"
+}
+
+case "${1:-}" in
+  setup) shift; each setup_one "$@";;
+  check) shift; each check_one "$@";;
+  -h|--help) sed -n 2,19p "$0" | sed 's/^# \{0,1\}//';;
+  "") sed -n 2,19p "$0" | sed 's/^# \{0,1\}//'; exit 2;;
+  *) project=$1; shift; publish "$project" "$@";;
+esac

@@ -272,7 +272,7 @@ TARGET_LISTS = {
     },
     "app-host-scripts": {
         "109": "rig-test-env sk-run-base.sh slotenv.py",
-        "105": """app-vendor-guard app-vendor-guard.service app-vendor-guard.timer
+        "105": """app-vendor-guard app-vendor-guard.service app-vendor-guard.timer rig-publish
             proj-test project-dir-perms-guard project-dir-perms-guard.service project-dir-perms-guard.timer
             mirror-sync mirror-sync.conf mirror-sync.service mirror-sync.timer
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
