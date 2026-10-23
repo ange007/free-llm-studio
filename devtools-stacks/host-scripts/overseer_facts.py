@@ -20,6 +20,21 @@ import re
 import subprocess
 import time
 
+try:                                                   # beside rigcore on a host; a bare copy of this file still counts from HEAD
+    import rigcore.common.taskfile as _taskfile
+except ImportError:                                    # pragma: no cover
+    _taskfile = None
+
+
+def _is_task_project(path):
+    """`taskfile.is_task_project`: a `docs/TASKS` folder, or the task store's ref while the copy is missing."""
+    return _taskfile.is_task_project(path) if _taskfile else os.path.isdir(os.path.join(path, "docs", "TASKS"))
+
+
+def _history_rev(path):
+    """`taskfile.history_rev`: HEAD until the project's history is read from the task store."""
+    return _taskfile.history_rev(path, "HEAD") if _taskfile else "HEAD"
+
 
 def lane_names(guard):
     """Every name a lane goes by in guard.json: its verdict rows, its floors, the lanes it calls usable or recommended."""
@@ -90,7 +105,7 @@ def task_repos(rig_root, projects_root):
 
     def add(path, name):
         real = os.path.realpath(path)
-        if real in seen or not os.path.isdir(os.path.join(path, ".git")) or not os.path.isdir(os.path.join(path, "docs", "TASKS")):
+        if real in seen or not os.path.isdir(os.path.join(path, ".git")) or not _is_task_project(path):
             return False
         seen.add(real)
         found.append((name, path))
@@ -121,13 +136,15 @@ def task_repos(rig_root, projects_root):
 
 def task_commits(repos, since):
     """{name: {"commits", "drafted", "queued", "closed", "rejected"}} for the repos with any commit to docs/TASKS since the
-    epoch second `since`. Counted from the HEAD of each checkout; a file is counted once however often it was touched."""
+    epoch second `since`. Counted from the HEAD of each checkout - or from the task store (`refs/rig/tasks`) once the project's history is read
+    from it (`taskfile.history_rev`); a file is counted once however often it was touched."""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S +0000", time.gmtime(since))
     out = {}
     for name, path in repos:
+        rev = _history_rev(path)
         try:
             done = subprocess.run(["git", "-c", "safe.directory=" + path, "-C", path, "log", "--since=" + stamp,
-                                   "--name-status", "--format=@%H", "HEAD", "--", "docs/TASKS"],
+                                   "--name-status", "--format=@%H", rev, "--", "docs/TASKS"],
                                   capture_output=True, text=True, timeout=60)
         except Exception:                                           # noqa: BLE001 - a repo that will not answer is a gap, not a crash
             continue

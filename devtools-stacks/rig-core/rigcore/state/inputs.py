@@ -295,9 +295,10 @@ def _fix_coming(row):
 
 
 def _project_dirs(env):
-    """The projects with a `docs/TASKS` folder (`panel.stores.project_dirs`: under the root, `libs/` and `components/`)."""
+    """The projects that keep tasks (`panel.stores.project_dirs`: under the root, `libs/` and `components/`): a `docs/TASKS` folder, or the store's
+    ref while the copy is missing (`taskfile.is_task_project`, the one predicate)."""
     names = _projectlist.list_projects(env.root, with_containers=True)           # the one definition of a project directory
-    return [p for p in names if os.path.isdir(os.path.join(env.root, p, "docs", "TASKS"))]
+    return [p for p in names if _taskfile.is_task_project(os.path.join(env.root, p))]
 
 
 def _task_row(project, name, path, ids, burn):
@@ -376,8 +377,21 @@ def _refs(env, root, base):
     return heads, ahead, attempts
 
 
+def _rev_commit(env, root, rev):
+    """The commit a revision `taskfile.place_rev` / `history_rev` named is at: `rev` itself when it is the base's sha the caller holds, the store's
+    tip when it is the store. A store that does not resolve raises: this project's task facts are unknown (never "no tasks")."""
+    if not _taskfile.uses_store(rev):
+        return rev
+    code, out = _ask_vcs(env, root, ["rev-parse", "--verify", "--quiet", rev + "^{commit}"])
+    if code != 0 or not str(out).strip():
+        raise RuntimeError("the task store %s is missing in %s" % (rev, os.path.basename(root)))
+    return str(out).strip()
+
+
 def _on_base(env, cache, root, base, sha):
-    """The task files the base commit holds, `{"open": [...], "done": [...], "rejected": [...]}` (`git ls-tree`, kept per base sha)."""
+    """The task files the base commit holds (the store's tip once the project is cut over: `taskfile.place_rev`), `{"open": [...], "done": [...],
+    "rejected": [...]}` (`git ls-tree`, kept per revision)."""
+    sha = _rev_commit(env, root, _taskfile.place_rev(root, sha))
     key = (root, sha)
     memo = cache.setdefault("ls_tree", {})
     if key not in memo:
@@ -399,7 +413,9 @@ def _on_base(env, cache, root, base, sha):
 
 
 def _reopened(env, cache, root, sha):
-    """`{task: epoch}`: when each task file last entered the open folder of the base (added, or moved back from `done/`)."""
+    """`{task: epoch}`: when each task file last entered the open folder of the base (added, or moved back from `done/`), read from the history
+    at `taskfile.history_rev` (the base's own until the project's history is read from the store)."""
+    sha = _rev_commit(env, root, _taskfile.history_rev(root, sha))
     key = (root, sha)
     memo = cache.setdefault("reopen", {})
     if key not in memo:

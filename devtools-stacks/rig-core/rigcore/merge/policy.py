@@ -14,6 +14,7 @@ import rigcore.common.mergecode as _code
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.runverdict as _runverdict
+import rigcore.common.taskfile as _taskfile
 import rigcore.gate.check as _check
 import rigcore.gate.hygiene as _hygiene
 import rigcore.gate.tests as _tests
@@ -617,8 +618,9 @@ def _carry_names(project):
     if hit and time.time() - hit[0] < CARRY_NAMES_TTL_S:
         return hit[1]
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
-    said = _canvas_say(_git.base_branch_cmd(root) + 'git -C "%s" grep -h -E "^carried_from:" "$BASE" -- ":(glob)docs/TASKS/*.md" 2>/dev/null; '
-                       'echo CARRY_READ_OK' % root)
+    # read at `taskfile.place_rev` (`$TREV`); a revision that does not resolve prints no CARRY_READ_OK: unread, which is never "carries nothing"
+    said = _canvas_say(_git.base_branch_cmd(root) + 'R="%s"; ' % root + _taskfile.rev_sh(root)
+                       + '[ -n "$TREV_OK" ] && { git -C "$R" grep -h -E "^carried_from:" "$TREV" -- ":(glob)docs/TASKS/*.md" 2>/dev/null; echo CARRY_READ_OK; }')
     if said is None or "CARRY_READ_OK" not in said:
         return None
     names = _parked.carried_from_names(said)
@@ -636,8 +638,10 @@ def _carry_probe(project, stage0, sha, branch):
     held = ('if git -C "%(r)s" cat-file -e %(s)s^{commit} 2>/dev/null; then '
             'git -C "%(r)s" merge-base --is-ancestor %(s)s %(b)s 2>/dev/null && echo CARRY_IN:1 || echo CARRY_IN:0; else echo CARRY_IN:gone; fi'
             if sha else "echo CARRY_IN:-")
+    # stage 0's file is read at `taskfile.place_rev`; a revision that does not resolve says no CARRY_OPEN line: None, "could not be asked"
     said = _canvas_say(_git.base_branch_cmd(root) + (
-        'git -C "%(r)s" cat-file -e "$BASE:docs/TASKS/%(t)s.md" 2>/dev/null && echo CARRY_OPEN:1 || echo CARRY_OPEN:0; ' + held)
+        'R="%(r)s"; ' + _taskfile.rev_sh(root)
+        + '[ -n "$TREV_OK" ] && { git -C "$R" cat-file -e "$TREV:docs/TASKS/%(t)s.md" 2>/dev/null && echo CARRY_OPEN:1 || echo CARRY_OPEN:0; }; ' + held)
         % {"r": root, "t": stage0, "s": sha, "b": branch})
     found = dict(re.findall(r"^CARRY_(OPEN|IN):(\S+)$", said or "", re.M))
     return {"open": found.get("OPEN") == "1", "in": found.get("IN", "").strip("-")} if "OPEN" in found else None

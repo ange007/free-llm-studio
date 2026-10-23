@@ -37,6 +37,7 @@ import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
 import rigcore.common.runverdict as _runverdict
+import rigcore.common.taskfile as _taskfile
 from rigcore import basebroken as _basebroken
 from rigcore import canvas as _canvas
 from rigcore import git as _git
@@ -59,7 +60,7 @@ def _project_of(row):
 def _task_file_body(cid, project, slug):
     """The task file `docs/TASKS/<slug>.md` on the project's working branch; "" when empty, None on a failed read."""
     root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
-    script = _git.base_branch_cmd(root) + 'git -C "%s" show "$BASE":docs/TASKS/%s.md 2>/dev/null' % (root, slug)
+    script = _taskfile.show_script(_git.base_branch_cmd(root), root, slug + ".md")
     try:
         out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 60}) or {}
     except Exception as e:                                        # noqa: BLE001

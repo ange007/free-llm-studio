@@ -667,14 +667,31 @@ def rev_sh(root, var="TREV", kind="place", base_var="BASE"):
 
 def is_task_project(root):
     """Whether the project at `root` keeps tasks: its store ref exists or its `docs/TASKS` folder does (the ref alone answers while the PC
-    copy is missing, the folder alone before the store exists). THE one predicate of project discovery."""
-    if os.path.isdir(os.path.join(str(root), "docs", "TASKS")):
+    copy is missing, the folder alone before the store exists). THE one predicate of project discovery. It reads the files git keeps, not git:
+    the state model asks it of every directory of the projects root on each build."""
+    root = str(root)
+    if os.path.isdir(os.path.join(root, "docs", "TASKS")):
         return True
-    return rev_resolves(root, TASKS_REF)
+    git_dir = os.path.join(root, ".git")
+    if os.path.isfile(os.path.join(git_dir, *TASKS_REF.split("/"))):
+        return True
+    try:
+        with io.open(os.path.join(git_dir, "packed-refs"), encoding="utf-8", errors="replace") as handle:
+            return any(line.rstrip("\n").endswith(" " + TASKS_REF) for line in handle)
+    except OSError:
+        return False
+
+
+def show_script(base_cmd, root, rel):
+    """The shell script that prints the task file `docs/TASKS/<rel>` as the project's `place_rev` holds it (the base branch until the project is
+    cut over, then the store), and prints NOTHING when the revision does not resolve or the file is not there: a reader of this treats empty as "not
+    known", never as "no such task". `base_cmd` is `git.base_branch_cmd(root)`. THE one script of the readers that show one task file through git."""
+    import shlex
+    return "%sR=%s; %s[ -n \"$TREV_OK\" ] && git -C \"$R\" show \"$TREV:docs/TASKS/%s\" 2>/dev/null" % (base_cmd, shlex.quote(str(root)), rev_sh(root), rel)
 
 
 __all__ = ["BOTH", "BRIEF_KEYS", "CLOSING_STATUSES", "DONE", "GONE", "OPEN", "PLACES", "PLACE_FOLDERS", "PLAN_HEADING", "PROPOSED", "REJECTED", "TASK_ID_RE", "brief_sig", "closing_status", "depends_ids", "is_task_id", "place_of", "rejected_deps", "task_place", "plan_section", "with_plan", "strip_outcome_section", "task_in_done", "SEVERITIES", "SEVERITY_ALIAS", "SOURCE_RANK", "STATUSES", "STAGE_CLOSED_NOTE", "WANTS_A_PERSON", "evidence_paths", "field", "flat", "lines", "open_stages_of", "parent_in_done", "parent_of", "open_at_close", "parse", "parse_head",
            "person_hold", "quote", "read_flat", "read_task", "render_task", "set_fields", "severity", "severity_rank", "split",
            "stage_label", "umbrella_stages", "with_closed_note", "write_task",
            "DERIVED", "HISTORY_PROJECTS_KEY", "STORE_PATHS", "STORE_PROJECTS_KEY", "TASKS_REF", "cut_over", "history_rev", "in_store",
-           "is_task_project", "place_rev", "rev_resolves", "rev_sh", "uses_store"]
+           "is_task_project", "place_rev", "rev_resolves", "rev_sh", "show_script", "uses_store"]

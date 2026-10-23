@@ -8,6 +8,7 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 import rigcore.common.config as _config
 import rigcore.common.i18n as _i18n
+import rigcore.common.taskfile as _taskfile
 from rigcore import findings as _findings
 import rigcore.gate.hygiene as _hygiene
 from rigcore import gateway as _gateway
@@ -243,7 +244,7 @@ def _bundle_task_file_text(cid, projects):
         if not slug:
             continue
         root = "%s/%s" % (_config.CANVAS_PROJECT_ROOT, project)
-        script = _git.base_branch_cmd(root) + 'git -C "%s" show "$BASE":docs/TASKS/%s.md 2>/dev/null' % (root, slug)
+        script = _taskfile.show_script(_git.base_branch_cmd(root), root, slug + ".md")
         try:
             out = _canvas.oh_post("/bash/execute_bash_command", {"command": script, "timeout": 60}) or {}
         except Exception as e:                                    # noqa: BLE001

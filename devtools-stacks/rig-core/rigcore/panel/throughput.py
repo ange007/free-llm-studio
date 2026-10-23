@@ -13,6 +13,7 @@ import time
 
 import rigcore.common.filestore as _fs
 import rigcore.common.settings as rig_settings
+import rigcore.common.taskfile as _taskfile
 import rigcore.panel.stores as _stores
 from rigcore import _legacy_panel
 import rigcore.panel.dash_rooms as _dash_rooms
@@ -37,7 +38,7 @@ _TP_JOURNAL_TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})")
 _TP_DISPATCHED_RE = re.compile(r"dispatched: room (\S+) on (\S+)")
 _TP_LANES_RE = re.compile(r"^lanes in use: (\d+) of (\d+)")
 _TP_ELIGIBLE_RE = re.compile(r"^eligible \((\d+)\), best first:")
-_TP_DONE_COMMIT_RE = re.compile(r"^file: (.+?) merged(?: at [0-9a-f]{7,40})?, task moved to done/$")
+_TP_DONE_COMMIT_RE = re.compile(r"^file: (.+?) merged(?: (?:at |\()([0-9a-f]{7,40})\)?)?, task moved to done/$")   # group 2: the merge it names
 _TP_ACTIONS_DISPATCH_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) dispatch (\S+) ->")
 
 
@@ -141,7 +142,11 @@ def throughput_done_commits(days=30):
     out = []
     for project in projects:
         root = os.path.join(_legacy_panel.PROJECTS_ROOT, project)
-        text = _legacy_panel.git_in(root, "log", "--all", "--since=%d days ago" % (days + 1),
+        # Which history: every ref but the task store (a replay of the base's closes would count each of them twice), or - once the project's
+        # history is read from the store (`taskfile.history_rev`) - the store alone.
+        history = _taskfile.history_rev(root, "")
+        revs = [history] if _taskfile.uses_store(history) else ["--exclude=" + _taskfile.TASKS_REF, "--all"]
+        text = _legacy_panel.git_in(root, "log", *revs, "--since=%d days ago" % (days + 1),
                       "--grep=task moved to done/", "--format=%H%x01%ct%x01%s", timeout=20)
         base = _legacy_panel.base_branch(project)
         for line in text.splitlines():
@@ -156,9 +161,13 @@ def throughput_done_commits(days=30):
             match = _TP_DONE_COMMIT_RE.match(subject.strip())
             # `in_base`: a closing commit that is not contained in the base branch is a close nobody merged
             # (rig-review-2026-10-12) - reported by whoever reads this list, never reverted here.
+            reached = bool(base) and _legacy_panel.git_ok_in(root, "merge-base", "--is-ancestor", sha, base)
+            if not reached and base and match and match.group(2) and _taskfile.uses_store(history):
+                # a close commit of the STORE is not on the base: the merge it names is (`file: <slug> merged (<sha12>), task moved to done/`)
+                reached = _legacy_panel.git_ok_in(root, "merge-base", "--is-ancestor", match.group(2), base)
             out.append({"project": project, "at": at, "sha": sha,
                        "slug": match.group(1) if match else "",
-                       "in_base": bool(base) and _legacy_panel.git_ok_in(root, "merge-base", "--is-ancestor", sha, base)})
+                       "in_base": reached})
     return out
 
 

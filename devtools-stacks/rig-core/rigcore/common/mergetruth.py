@@ -22,6 +22,7 @@ import time
 
 import rigcore.common.filestore as _fs
 import rigcore.common.taskdone as _taskdone
+import rigcore.common.taskfile as _taskfile
 
 # The heads a goal record measured, newest evidence first: a room's branch is deleted once merged, its recorded heads stay.
 HEAD_KEYS = ("merged_head", "review_head", "test_head", "validate_head", "check_head")
@@ -105,10 +106,11 @@ _INBASE_FN = (
     'git -C "$R" merge-base --is-ancestor "$H" "$BASE" 2>/dev/null || return 1; '
     '[ "$(git -C "$R" log -1 --format=%ct "$H" 2>/dev/null || echo 0)" -ge @CREATED@ ]; }')
 _CLOSE_FN = (
-    # closed ID8 TEXT: the base carries a commit whose subject has TEXT (`file: <slug> merged`), made after the room was created,
+    # closed ID8 TEXT: the history of the task files (`$HREV`, `taskfile.history_rev`: the base until the project's history is read from the task
+    # store) carries a commit whose subject has TEXT (`file: <slug> merged`), made after the room was created,
     # whose task-file diff names this room in its `rooms:` line. The slug alone is not a room: a task is worked by several rooms
     # over days, and an earlier room's close commit says nothing about this one.
-    'closed() { for C in $(git -C "$R" log "$BASE" --format=%H --fixed-strings --grep="$2" 2>/dev/null); do '
+    'closed() { for C in $(git -C "$R" log "$HREV" --format=%H --fixed-strings --grep="$2" 2>/dev/null); do '
     '[ "$(git -C "$R" log -1 --format=%ct "$C" 2>/dev/null || echo 0)" -ge @CREATED@ ] || continue; '
     'git -C "$R" show --format= "$C" 2>/dev/null | grep -E "^[+].*rooms:.*$1" >/dev/null && return 0; done; return 1; }')
 
@@ -157,8 +159,10 @@ def probe_script(base_cmd, root, row, slug="", cid="", gone=False):
         lines.append("elif %s; then echo MERGED:same" % " || ".join("same %s" % shlex.quote(r) for r in ([branch] if has_branch else []) + heads))
     short = str(cid or "")[:8].lower()
     if _taskdone.is_task_slug(slug) and re.match(r"^[0-9a-f]{8}$", short):
-        lines.insert(4, _CLOSE_FN.replace("@CREATED@", str(created)))
-        lines.append("elif closed %s %s; then echo MERGED:task" % (short, shlex.quote("file: %s merged" % slug)))
+        lines.insert(4, _taskfile.rev_sh(root, "HREV", "history") + _CLOSE_FN.replace("@CREATED@", str(created)))
+        lines.append('elif [ -n "$HREV_OK" ] && closed %s %s; then echo MERGED:task' % (short, shlex.quote("file: %s merged" % slug)))
+        # a history that does not resolve (the store the project's history is read from is missing) cannot say "no": that is UNKNOWN
+        lines.append('elif [ -z "$HREV_OK" ]; then echo MERGED:unknown')
     lines.append("else echo MERGED:no; fi")
     return "\n".join(lines) + "\n"
 

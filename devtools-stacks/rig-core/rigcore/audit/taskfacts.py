@@ -11,6 +11,7 @@ import subprocess
 import rigcore.audit.config as _config
 import rigcore.audit.deps as _deps
 import rigcore.common.basebranch as _basebranch
+import rigcore.common.taskfile as _taskfile
 
 _endfacts = _deps._endfacts
 
@@ -125,7 +126,10 @@ def branch_touched_task_file(project, branch, rel_path):
     base = _base_of(run)
     if base is None:
         return None
-    diff = run(["diff", "--quiet", base, branch, "--", rel_path])
+    rev = _taskfile.place_rev(root, base)                  # the base until the project is cut over, then the store (the file as the owner left it)
+    if _taskfile.uses_store(rev) and not _taskfile.rev_resolves(root, rev):
+        return None                                        # no store to compare with: unread, never "not touched"
+    diff = run(["diff", "--quiet", rev, branch, "--", rel_path])
     if diff is None or diff.returncode not in (0, 1):
         return None             # 2+ is a git error (bad path, ...), not an answer either way
     return diff.returncode == 1

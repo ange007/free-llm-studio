@@ -544,6 +544,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   that borrows the project's objects and compares every store commit with the base commit read another way; it writes nothing in the project.
   Measured 2026-10-23 on a copy of components/vue-edit-form-inputs (main, 110 first-parent commits): 40 store commits, 0 mismatches, and
   `taskfile.open_at_close` answers the same from the store and from the base for all 320 (done task, task) pairs. Nothing runs `replay` by itself yet.
+- Readers (step 4): every git reader of a task place takes its revision from `taskfile.place_rev` / `history_rev` (shell: `rev_sh`, `show_script`):
+  `taskdone.task_probe_script` (and through it leftovers, passfacts, `git.task_done_check`), `mergetruth.closed`, `taskfile._first_commit` /
+  `open_at_close`, `state.inputs._on_base` / `_reopened` / `_project_dirs` (`taskfile.is_task_project`), `gate.check._task_file_body`,
+  `review.static._bundle_task_file_text`, `merge.policy._carry_names` / `_carry_probe`, `panel.throughput`, `audit.taskfacts`, `overseer_facts`.
+  A revision that does not resolve is UNKNOWN (`None`, "unread", an empty answer the caller reads as not known), never open and never done; `gone`
+  from the base while the store holds the file open is UNKNOWN plus one notice (`taskdone.gone_notice`). Until a project is listed nothing changes.
+  `tests/test_task_store_readers.py` holds the proof (a fixture whose base has no `docs/TASKS`) and the ratchet: a new line that names `docs/TASKS`
+  to git (`show`, `ls-tree`, `log`, `:(glob)`, `$BASE:docs/TASKS`) outside the owner fails it. A new reader goes through `rev_sh` / `show_script`.
 
 ### The core/rig split
 - Rule: `free-llm` (this repo) is the private rig; the publishable core (gateway, `providers.yaml`, catalogue,

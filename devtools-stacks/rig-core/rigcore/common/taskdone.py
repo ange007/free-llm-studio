@@ -39,25 +39,35 @@ def is_task_slug(task):
 
 def task_probe_script(base_cmd, root, slug, branch=""):
     """The shell script that prints `TASKFILE:done|rejected|both|gone|open|unknown` (and `BRANCH:merged` for a `branch` the base
-    contains). `base_cmd` is `git.base_branch_cmd(root)`: it leaves the base branch in `$BASE`."""
+    contains). `base_cmd` is `git.base_branch_cmd(root)`: it leaves the base branch in `$BASE`. The task files are read at `taskfile.place_rev`
+    (`$TREV`: the base until the project is cut over, then the store) and their history at `taskfile.history_rev` (`$HREV`); a revision that does
+    not resolve is UNKNOWN, never open and never done. `gone` while the STORE holds the file open is UNKNOWN plus `NOTICE:gone-while-open`: a reader
+    that still asks the base after the cut-over (the transition's failure mode), which stops nothing and closes nothing."""
     r, s = shlex.quote(str(root)), shlex.quote(str(slug))
-    lines = [base_cmd, "R=%s; S=%s" % (r, s),
-             'has() { git -C "$R" cat-file -e "$BASE:docs/TASKS/$1" 2>/dev/null; }',
-             'closes() { git -C "$R" show "$BASE:docs/TASKS/$1" 2>/dev/null | ' + _STATUS_CLOSES + '; }',
+    lines = [base_cmd, "R=%s; S=%s" % (r, s), _taskfile.rev_sh(root, "TREV", "place") + _taskfile.rev_sh(root, "HREV", "history"),
+             'has() { git -C "$R" cat-file -e "$TREV:docs/TASKS/$1" 2>/dev/null; }',
+             'closes() { git -C "$R" show "$TREV:docs/TASKS/$1" 2>/dev/null | ' + _STATUS_CLOSES + '; }',
+             'in_store() { git -C "$R" cat-file -e "%s:docs/TASKS/$1" 2>/dev/null; }' % _taskfile.TASKS_REF,
              # no `exit`: the canvas may run this in a shell that must stay open
-             'if [ -z "$BASE" ] || ! git -C "$R" rev-parse --verify --quiet "refs/heads/$BASE" >/dev/null 2>&1; '
-             'then echo TASKFILE:unknown',
+             'if [ -z "$TREV_OK" ]; then echo TASKFILE:unknown',
              'elif has "$S.md" && { has "done/$S.md" || has "rejected/$S.md"; }; then echo TASKFILE:both',
              'elif has "$S.md"; then if closes "$S.md"; then echo TASKFILE:rejected; else echo TASKFILE:open; fi',
              'elif has "done/$S.md"; then if closes "done/$S.md"; then echo TASKFILE:rejected; else echo TASKFILE:done; fi',
              'elif has "rejected/$S.md"; then echo TASKFILE:rejected',
              'elif has "proposed/$S.md"; then if closes "proposed/$S.md"; then echo TASKFILE:rejected; else echo TASKFILE:open; fi',
-             'elif [ -n "$(git -C "$R" log "$BASE" -1 --format=%H -- "docs/TASKS/$S.md" "docs/TASKS/proposed/$S.md" 2>/dev/null)" ]; '
-             'then echo TASKFILE:gone',
+             'elif [ -z "$HREV_OK" ]; then echo TASKFILE:unknown',
+             'elif [ -n "$(git -C "$R" log "$HREV" -1 --format=%H -- "docs/TASKS/$S.md" "docs/TASKS/proposed/$S.md" 2>/dev/null)" ]; '
+             'then if [ "$TREV" != "' + _taskfile.TASKS_REF + '" ] && { in_store "$S.md" || in_store "proposed/$S.md"; }; '
+             'then echo TASKFILE:unknown; echo NOTICE:gone-while-open; else echo TASKFILE:gone; fi',
              'else echo TASKFILE:open; fi']
     if branch and _BRANCH_OK.match(str(branch)):
         lines.append('git -C "$R" merge-base --is-ancestor %s "$BASE" 2>/dev/null && echo BRANCH:merged' % shlex.quote(str(branch)))
     return "\n".join(lines) + "\n"
+
+
+def gone_while_open(out):
+    """True when a probe's output says the base lost a task file the store still holds open (`NOTICE:gone-while-open`)."""
+    return "NOTICE:gone-while-open" in str(out or "")
 
 
 def task_verdict(out):
@@ -79,13 +89,30 @@ def task_verdict(out):
     return state, why
 
 
-def task_done_state(root, slug, run, base_cmd, branch=""):
+_NOTED = set()                    # the projects a gone-while-open notice was already said for, in this process
+
+
+def gone_notice(root, slug):
+    """The one notice for a task file the base lost while the store holds it open: once per project and process, on stderr until a notifier is
+    wired at the cut-over (step 9). It names the project; it stops nothing."""
+    if root not in _NOTED:
+        _NOTED.add(root)
+        import sys
+        print("taskdone: the base branch of %s has lost task %s that the task store holds open: a reader still asks the base (UNKNOWN, nothing is stopped)"
+              % (root, slug), file=sys.stderr)
+
+
+def task_done_state(root, slug, run, base_cmd, branch="", notice=None):
     """`(state, why)` for task `slug` in the repository at `root`. `run(script)` returns the script's stdout, or None
-    when it could not be run. A name that is not a task slug, or a probe that failed, is UNKNOWN."""
+    when it could not be run. A name that is not a task slug, or a probe that failed, is UNKNOWN. `notice(root, slug)` (default `gone_notice`)
+    is called when the base lost the file while the store holds it open."""
     if not is_task_slug(slug) or not root:
         return UNKNOWN, ""
     try:
-        return task_verdict(run(task_probe_script(base_cmd, root, slug, branch)))
+        said = run(task_probe_script(base_cmd, root, slug, branch))
+        if gone_while_open(said):
+            (notice or gone_notice)(str(root), slug)
+        return task_verdict(said)
     except Exception:                                            # noqa: BLE001 - a probe that fails stops nothing
         return UNKNOWN, ""
 
@@ -97,4 +124,4 @@ def task_sentence(project, task, why, state=DONE):
     return "task %s is already done on the base branch of %s (%s): no room is started or continued on it" % (task, project, why)
 
 
-__all__ = ["CLOSED", "DONE", "OPEN", "OWN", "REJECTED", "UNKNOWN", "is_task_slug", "task_probe_script", "task_sentence", "task_done_state", "task_verdict"]
+__all__ = ["CLOSED", "DONE", "OPEN", "OWN", "REJECTED", "UNKNOWN", "gone_notice", "gone_while_open", "is_task_slug", "task_probe_script", "task_sentence", "task_done_state", "task_verdict"]
