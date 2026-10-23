@@ -1,5 +1,5 @@
 [Unit]
-Description=Bound the app host root disk: idle test slots and docker build cache (docs/TASKS/proposed/rig-host-2026-10-11-the-app-host-root-disk-is-full.md)
+Description=Bound the app host root disk: idle test slots, docker build cache, and (when space is short or weekly) previews of removed stacks and images the image table does not name (docs/research/2026-10-23-app-host-disk.md)
 
 [Service]
 Type=oneshot

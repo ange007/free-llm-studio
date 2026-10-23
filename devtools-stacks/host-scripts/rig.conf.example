@@ -106,6 +106,13 @@ CANVAS_LANES="reasoning code review plan fast bulk strong"
 #E2E_SEATS=2
 # Docker build cache kept on the app host, GB. Images in use and volumes are never pruned; dangling images are.
 #DOCKER_BUILD_CACHE_GB=3
+# App host, rig-apphost-gc's deep run (previews of removed stacks, images the image table rig-images.conf does not name, orphan
+# nodedeps_* volumes): when less than MIN_FREE_GB is free on the root disk, or DEEP_DAYS days after the last one. After a run with
+# less than CRIT_FREE_GB free there is one critical notice. An image tagged more than IMAGE_MIN_AGE_DAYS ago is a candidate.
+#DISK_GC_MIN_FREE_GB=15
+#DISK_GC_DEEP_DAYS=7
+#DISK_GC_CRIT_FREE_GB=5
+#DISK_GC_IMAGE_MIN_AGE_DAYS=2
 
 # App host, app-vendor-guard (every 5 minutes): a container of an application stack whose restart count rises by this many
 # within the window is one critical notice (container name + its last fatal log line, secrets scrubbed), once per incident.

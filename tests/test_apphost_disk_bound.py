@@ -86,6 +86,8 @@ def test_main_runs_the_slot_gc_and_every_docker_step_even_when_one_fails(tmp_pat
     mod = _gc()
     ran = []
     monkeypatch.setattr(mod, "gc_slots", lambda: ran.append("slots") or [("pie-js__a", "idle 30h")])
+    monkeypatch.setattr(mod, "deep_reason", lambda *a, **k: "")                   # the deep run has its own tests (test_apphost_disk_gc.py)
+    monkeypatch.setattr(mod, "free_gb", lambda path="/": 50.0)
     monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/docker")
     monkeypatch.setattr(mod, "run", lambda cmd: ran.append(cmd[:3]) or (1 if cmd[1] == "builder" else 0))
     assert mod.main([]) == 1

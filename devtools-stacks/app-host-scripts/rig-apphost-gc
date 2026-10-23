@@ -1,41 +1,80 @@
 #!/usr/bin/env python3
-"""rig-apphost-gc - keep the app host's root disk from filling, hourly (rig-apphost-gc.timer, VM 105).
+"""rig-apphost-gc - keep the app host's root disk from filling (rig-apphost-gc.timer, hourly, VM 105).
 
-WHY: 2026-10-11 VM 105's root disk reached 100% (0 bytes free) and every build, install and e2e run on it failed
-as if it were that room's own fault. Two things grew without a bound: 21 finished agent test slots under
-/var/lib/rig-slots (~8 GB; nothing on 105 ever ran the sweep that rig-test-env runs on 109) and docker's build
-cache (7 GB). This is the bound, as one timer, for every project (nothing here names one).
+WHY: 2026-10-11 and again twice on 2026-10-23 VM 105's root disk reached 100% (0 bytes free) and every build, install and e2e run on it
+failed as if it were that room's own fault. Things grew without a bound: finished agent test slots under /var/lib/rig-slots, docker's build
+cache, and images - 7 GB of the 14 GB were used by no container (two Playwright images of 2.3 and 2.5 GB, node:22, five php images,
+room previews). This is the bound, as one timer, for every project (nothing here names one). Which images the host RUNS on is the image
+table (rig-images.conf, `rigimages.py`); this script removes what the table does not name.
 
-  1. test slots   slotenv.gc(): a slot idle longer than SLOT_IDLE_HOURS is deleted (with its git registration and
-                  port), then the least recently used until the rest fit in SLOTS_MAX_GB. A slot a run holds
-                  (its flock is taken) is never touched; a slot is only ever a directory under SLOTENV_ROOT, so
-                  the canonical project trees and room worktrees are out of reach by construction.
-  2. docker       `docker builder prune -f --keep-storage <DOCKER_BUILD_CACHE_GB>GB` (least recently used cache
-                  out first, the cap stays) and `docker image prune -f` (dangling images only; docker itself
-                  keeps any image a container, running or stopped, uses). Never a volume, never `-a`, never
-                  `system prune`: tagged images are what a stack restart or an sk-run build needs.
+Every run (hourly), as before:
+  1. test slots   slotenv.gc(): a slot idle longer than SLOT_IDLE_HOURS is deleted (with its git registration and port), then the least
+                  recently used until the rest fit in SLOTS_MAX_GB, and the keyed dependency caches by their own cap. A slot a run holds
+                  (its flock is taken) is never touched; a slot is only ever a directory under SLOTENV_ROOT, so the canonical project
+                  trees and room worktrees are out of reach by construction. The one owner of that rule is slotenv: this calls it.
+  2. docker       `docker builder prune -f --keep-storage <DOCKER_BUILD_CACHE_GB>GB` (least recently used cache out first, the cap stays)
+                  and `docker image prune -f` (dangling images only; docker itself keeps any image a container uses).
+
+A DEEP run, when free space is under DISK_GC_MIN_FREE_GB (default 15) or DISK_GC_DEEP_DAYS (default 7) days have passed since the last one
+(`--deep` forces one):
+  3. previews     a preview stack (`<leaf>-pv-<8 chars of the room>`, rigcore.previewgc) with no directory under /opt/stacks is an orphan - its
+                  room's stack was removed and the removal left something behind (measured 2026-10-11: containers up for days, docker out of
+                  address pools; 2026-10-22: 40 images): its containers and networks go. A preview that HAS a stack directory is the
+                  stack's own business (sk-serve-expire, remove-app) and is left alone.
+  4. images       every tag of an image no container uses, that the image table does not name, that is not an image of a stack under
+                  /opt/stacks (its directory exists, or a stack file names it), that matches no KEEP_IMAGES glob of the table (the owner's
+                  stacks: lampac, dockge, rustdesk, proxmoxmcp, serverkit, traefik, postgres, mailpit, nginx ...) and that was tagged on
+                  this host more than DISK_GC_IMAGE_MIN_AGE_DAYS (default 2) days ago. `docker rmi` without -f: docker refuses what is in use.
+  5. volumes      a `nodedeps_*` volume no container uses whose package is gone from components/ and libs/ - the dependency volume of a
+                  deleted project. Never another volume, and never one of a package that still exists (an empty one costs the next test an
+                  install, so only the orphan is removed; an idle-but-live one is for the operator).
+It prints one line per thing removed and the free space before and after. When less than DISK_GC_CRIT_FREE_GB (default 5) is free after
+the GC, one critical rig-notify says so (once an hour per incident key).
 
 Settings (/etc/rig.conf, environment wins; documented in rig.conf.example):
-  slot idle hours / all slots together in GB   `slotenv.slot_limits()` owns them: the registry's tests.slot_ttl_hours (default 2) and
-                              tests.slots_max_gb (8) when present, else rig.conf's SLOT_IDLE_HOURS / SLOTS_MAX_GB, else those defaults
-  DOCKER_BUILD_CACHE_GB=3     build cache kept
+  slot idle hours / all slots together in GB   `slotenv.slot_limits()` owns them
+  DOCKER_BUILD_CACHE_GB=3        build cache kept
+  DISK_GC_MIN_FREE_GB=15         a deep run when less is free
+  DISK_GC_DEEP_DAYS=7            ... and at least this often
+  DISK_GC_CRIT_FREE_GB=5         critical notice when less is free after the run
+  DISK_GC_IMAGE_MIN_AGE_DAYS=2   an image tagged more recently than this is not removed
 
-    rig-apphost-gc [--dry-run]
+    rig-apphost-gc [--dry-run] [--deep]
 
-Exit: 0 everything ran; 1 a step failed (the rest still ran). Prints one line per thing it removed.
+--dry-run says what would go (slots, previews, images, volumes) and removes nothing, runs no docker prune, writes no state, sends no notice.
+Exit: 0 everything ran; 1 a step failed (the rest still ran).
 """
 import argparse
+import calendar
+import fnmatch
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
 
 import rigconf  # noqa: E402 - /etc/rig.conf, the rig's one settings file (environment first)
+import rigimages  # noqa: E402 - the image table: what the host runs on
 
 DEFAULT_CACHE_GB = 3
+DEFAULT_MIN_FREE_GB = 15
+DEFAULT_CRIT_FREE_GB = 5
+DEFAULT_DEEP_DAYS = 7
+DEFAULT_IMAGE_AGE_DAYS = 2
+STACKS = os.environ.get("STACKS_ROOT", "/opt/stacks")
+STATE = os.environ.get("RIG_APPHOST_GC_STATE", "/var/lib/rig-apphost-gc/last-deep")
+RIG_NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
+PROJECT_LABEL = "com.docker.compose.project"
+# A preview stack's name: <leaf>-pv-<8 chars of the room's id> - rigcore.previewgc.MARK and its _NAME (tests/test_apphost_disk_gc.py holds them equal;
+# rigcore is not installed on this host).
+PREVIEW = re.compile(r"^[a-z][a-z0-9-]*-pv-[a-z0-9]{8}$")
+COMPOSE_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+IMAGE_LINE = re.compile(r"^\s*image:\s*['\"]?([^\s'\"#]+)", re.M)
 
 
 def conf_int(name, default):
@@ -49,7 +88,7 @@ def conf_int(name, default):
 
 
 def docker_commands(dry_run=False):
-    """The docker steps, as argv lists. Bounded and narrow on purpose (see the module docstring)."""
+    """The always-on docker steps, as argv lists. Bounded and narrow on purpose (see the module docstring)."""
     if dry_run:
         return []
     cap = conf_int("DOCKER_BUILD_CACHE_GB", DEFAULT_CACHE_GB)
@@ -65,6 +104,20 @@ def run(cmd):
         return 1
 
 
+def docker(*args):
+    """Stdout of `docker <args>`, or None when docker cannot answer (absent, daemon down, an error): a plan made from "nothing" would
+    remove everything, so None means "do nothing"."""
+    try:
+        done = subprocess.run(["docker"] + list(args), capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def free_gb(path="/"):
+    return shutil.disk_usage(path).free / 1e9
+
+
 def gc_slots(dry_run=False):
     """The limits are not read here: `slotenv.slot_limits()` is their one owner (the settings registry, then rig.conf's SLOT_IDLE_HOURS and SLOTS_MAX_GB, then the
     constants), the same answer `rig-test-env` sweeps with. This used to read rig.conf first and pass it in, so rig.conf beat the registry (24 h against 2 h)."""
@@ -72,20 +125,256 @@ def gc_slots(dry_run=False):
     return slotenv.gc(dry_run=dry_run)
 
 
+# ---- when a deep run is due ------------------------------------------------------------------------------------------------
+
+def last_deep(path=None):
+    try:
+        with open(path or STATE) as handle:
+            return float(handle.read().strip())
+    except (OSError, ValueError):
+        return 0.0
+
+
+def deep_reason(free, now=None, path=None):
+    """Why a deep run is due now, "" when it is not: little space left, or the last one is a week old (or there never was one)."""
+    now = time.time() if now is None else now
+    floor = conf_int("DISK_GC_MIN_FREE_GB", DEFAULT_MIN_FREE_GB)
+    if free < floor:
+        return "%.1f GB free is under %d GB" % (free, floor)
+    days = conf_int("DISK_GC_DEEP_DAYS", DEFAULT_DEEP_DAYS)
+    if now - last_deep(path) >= days * 86400:
+        return "the last deep run is %d days old or there was none" % days
+    return ""
+
+
+def record_deep(now=None, path=None):
+    path = path or STATE
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as handle:
+            handle.write("%d\n" % (time.time() if now is None else now))
+    except OSError as error:
+        print("rig-apphost-gc: cannot record the deep run: %s" % error, file=sys.stderr)
+
+
+# ---- what docker holds ------------------------------------------------------------------------------------------------------
+
+def _epoch(stamp):
+    """Seconds since the epoch of a docker RFC 3339 time ("2026-10-23T08:43:36.579807306Z"), 0 when unreadable."""
+    try:
+        return calendar.timegm(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return 0
+
+
+def _inspect(kind, ids):
+    """The JSON of `docker <kind> inspect <ids>`, [] when there is nothing or docker cannot say."""
+    if not ids:
+        return []
+    out = docker(*([kind, "inspect"] + list(ids)))
+    try:
+        return json.loads(out) if out else []
+    except ValueError:
+        return []
+
+
+def images():
+    """[{"id", "tags", "tagged", "size", "project"}] of every image, or None when docker cannot list them."""
+    ids = docker("image", "ls", "-q", "--no-trunc")
+    if ids is None:
+        return None
+    rows = []
+    for item in _inspect("image", sorted(set(ids.split()))):
+        rows.append({"id": item.get("Id", ""), "tags": [t for t in item.get("RepoTags") or [] if t != "<none>:<none>"],
+                     "tagged": _epoch((item.get("Metadata") or {}).get("LastTagTime")), "size": item.get("Size") or 0,
+                     "project": ((item.get("Config") or {}).get("Labels") or {}).get(PROJECT_LABEL, "")})
+    return rows
+
+
+def containers():
+    """[{"id", "image", "project", "name", "state"}] of every container (running or not), or None when docker cannot list them."""
+    ids = docker("ps", "-aq", "--no-trunc")
+    if ids is None:
+        return None
+    return [{"id": item.get("Id", ""), "image": item.get("Image", ""), "name": (item.get("Name") or "").lstrip("/"),
+             "state": (item.get("State") or {}).get("Status", ""),
+             "project": ((item.get("Config") or {}).get("Labels") or {}).get(PROJECT_LABEL, "")}
+            for item in _inspect("container", ids.split())]
+
+
+def networks():
+    """[(id, compose project)] of the networks compose made, [] when there are none or docker cannot say."""
+    out = docker("network", "ls", "--filter", "label=" + PROJECT_LABEL, "--format", '{{.ID}} {{.Label "%s"}}' % PROJECT_LABEL)
+    return [tuple(line.split(None, 1)) for line in (out or "").splitlines() if len(line.split(None, 1)) == 2]
+
+
+def stack_dirs(root=None):
+    root = root or STACKS
+    try:
+        return {name for name in os.listdir(root) if os.path.isdir(os.path.join(root, name))}
+    except OSError:
+        return set()
+
+
+def stack_refs(root=None):
+    """The image names the compose files of /opt/stacks/<stack>/ spell out (`image: nginx:alpine`): a stack that names an image owns it."""
+    root = root or STACKS
+    refs = set()
+    for name in stack_dirs(root):
+        for file in COMPOSE_FILES:
+            try:
+                with open(os.path.join(root, name, file), encoding="utf-8") as handle:
+                    refs.update(IMAGE_LINE.findall(handle.read()))
+            except OSError:
+                continue
+    return refs
+
+
+# ---- the plans: pure, so that every rule is a test ---------------------------------------------------------------------------
+
+def plan_orphan_previews(box, nets, stacks):
+    """([container], [(network id, project)]) of preview stacks that have no stack directory: what a failed removal left behind."""
+    orphans = [c for c in box if PREVIEW.match(c["project"]) and c["project"] not in stacks]
+    return orphans, [(i, p) for i, p in nets if PREVIEW.match(p) and p not in stacks]
+
+
+def _named_by(ref, patterns):
+    """True when `ref` (repository[:tag]) matches a glob of `patterns` as spelled, or by its repository, or by the last part of it."""
+    repo = ref.rsplit(":", 1)[0] if ":" in ref.rsplit("/", 1)[-1] else ref
+    return any(fnmatch.fnmatchcase(candidate, pattern) for pattern in patterns
+               for candidate in (ref, repo, repo.rsplit("/", 1)[-1]))
+
+
+def protected_by(tag, project, keep_exact, keep_globs, stacks, refs):
+    """Why this tag of an image must stay, "" when nothing says so."""
+    repo = tag.rsplit(":", 1)[0] if ":" in tag.rsplit("/", 1)[-1] else tag
+    if tag in keep_exact:
+        return "the image table"
+    if _named_by(tag, keep_globs):
+        return "an owner image (KEEP_IMAGES)"
+    if project and project in stacks:
+        return "the stack %s is installed" % project
+    if tag in refs or (tag.endswith(":latest") and repo in refs):          # `image: traefik` means traefik:latest
+        return "a stack file names it"
+    return ""
+
+
+def plan_images(rows, box, keep_exact, keep_globs, stacks, refs, now, min_age_s):
+    """[(tag, size)] to remove: every tag of an image no container uses, that nothing protects and that was tagged long enough ago."""
+    used = {c["image"] for c in box}
+    out = []
+    for row in rows:
+        if row["id"] in used or not row["tags"]:
+            continue
+        orphan_preview = bool(PREVIEW.match(row["project"])) and row["project"] not in stacks      # nothing will ever start it: no grace
+        if row["tagged"] and now - row["tagged"] < min_age_s and not orphan_preview:
+            continue
+        out += [(tag, row["size"]) for tag in row["tags"] if not protected_by(tag, row["project"], keep_exact, keep_globs, stacks, refs)]
+    return out
+
+
+def volume_package(name):
+    """The package a `nodedeps_*` volume belongs to (`nodedeps_pie-js` -> `pie-js`, `nodedeps__at_foundation` -> `@foundation`), "" for any other volume."""
+    if name.startswith("nodedeps__at_"):
+        return "@" + name[len("nodedeps__at_"):]
+    return name[len("nodedeps_"):] if name.startswith("nodedeps_") else ""
+
+
+def plan_volumes(unused, projects):
+    """[volume] of the unused `nodedeps_*` volumes whose package is in neither components/ nor libs/ of the projects root."""
+    out = []
+    for name in unused:
+        package = volume_package(name)
+        if package and not any(os.path.isdir(os.path.join(projects, group, package)) for group in ("components", "libs")):
+            out.append(name)
+    return out
+
+
+def projects_root():
+    return os.environ.get("SK_CANON") or rigconf.get("PROJECTS_ROOT") or "/opt/data/cloud/mega/Domains"
+
+
+# ---- the deep run ----------------------------------------------------------------------------------------------------------
+
+def deep(dry_run=False, now=None):
+    """Steps 3-5. Returns True when one of them failed. Each step plans from what docker says NOW and does nothing when docker cannot say."""
+    now = time.time() if now is None else now
+    verb = "would remove" if dry_run else "removed"
+    failed = False
+    stacks = stack_dirs()
+    box, nets = containers(), networks()
+    if box is None:
+        print("rig-apphost-gc: docker cannot list the containers; no deep step runs", file=sys.stderr)
+        return True
+    gone, orphan_nets = plan_orphan_previews(box, nets, stacks)
+    for c in gone:
+        print("rig-apphost-gc: %s container %s of the preview %s (no stack directory)" % (verb, c["name"], c["project"]))
+        failed = (not dry_run and run(["docker", "rm", "-f", c["id"]]) != 0) or failed
+    for net, project in orphan_nets:
+        print("rig-apphost-gc: %s network of the preview %s (no stack directory)" % (verb, project))
+        failed = (not dry_run and run(["docker", "network", "rm", net]) != 0) or failed
+    rows = images()
+    if rows is None:
+        return True
+    if not dry_run:
+        box = containers() or []                      # the containers just removed no longer hold their images
+    else:
+        dead = {c["id"] for c in gone}
+        box = [c for c in box if c["id"] not in dead]
+    exact, globs = rigimages.keep()
+    for tag, size in plan_images(rows, box, exact, globs, stacks, stack_refs(), now,
+                                 conf_int("DISK_GC_IMAGE_MIN_AGE_DAYS", DEFAULT_IMAGE_AGE_DAYS) * 86400):
+        print("rig-apphost-gc: %s image %s (%.0f MB, unused and not in the image table)" % (verb, tag, size / 1e6))
+        failed = (not dry_run and run(["docker", "rmi", tag]) != 0) or failed
+    unused = (docker("volume", "ls", "-q", "--filter", "dangling=true") or "").split()
+    for name in plan_volumes(unused, projects_root()):
+        print("rig-apphost-gc: %s volume %s (its package is gone)" % (verb, name))
+        failed = (not dry_run and run(["docker", "volume", "rm", name]) != 0) or failed
+    return failed
+
+
+def notify_low(free, floor, deep_ran):
+    """One critical notice: the disk is still nearly full after the GC. rig-notify folds a repeat of the same kind to once an hour."""
+    text = ("The app host's root disk has %.1f GB free after rig-apphost-gc%s (alarm under %d GB). Nothing it may remove is left: "
+            "look at `docker system df -v`, /var/lib/rig-slots and the canonical trees' node_modules."
+            % (free, " (a deep run)" if deep_ran else "", floor))
+    try:
+        return subprocess.run([sys.executable, RIG_NOTIFY, "--severity", "critical", "--category", "infra", "--source", "rig-apphost-gc",
+                               "--kind", "apphost-disk-low", text], timeout=120).returncode
+    except (OSError, subprocess.SubprocessError) as error:
+        print("rig-apphost-gc: cannot send the notice: %s" % error, file=sys.stderr)
+        return 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--dry-run", action="store_true", help="say which slots would go; run no docker prune")
+    ap.add_argument("--dry-run", action="store_true", help="say what would go (slots, previews, images, volumes); remove nothing, notify nobody")
+    ap.add_argument("--deep", action="store_true", help="run the deep steps now, whatever the free space and the last run say")
     opts = ap.parse_args(argv)
     failed = False
+    before = free_gb()
     try:
         for name, why in gc_slots(dry_run=opts.dry_run) if opts.dry_run else gc_slots():
             print("rig-apphost-gc: %s slot %s (%s)" % ("would remove" if opts.dry_run else "removed", name, why))
     except Exception as error:  # noqa: BLE001 - the docker steps must still run
         print("rig-apphost-gc: slot gc failed: %s" % error, file=sys.stderr)
         failed = True
+    deep_ran, why_deep = False, ""
     if shutil.which("docker"):
         for cmd in docker_commands(opts.dry_run):
             failed = run(cmd) != 0 or failed
+        why_deep = "asked for (--deep)" if opts.deep else deep_reason(free_gb())
+        if why_deep:
+            print("rig-apphost-gc: deep run: %s" % why_deep)
+            failed = deep(opts.dry_run) or failed
+            deep_ran = True
+            if not opts.dry_run:
+                record_deep()
+    after = free_gb()
+    print("rig-apphost-gc: free %.1f GB before, %.1f GB after%s" % (before, after, " (dry run: nothing was removed)" if opts.dry_run else ""))
+    floor = conf_int("DISK_GC_CRIT_FREE_GB", DEFAULT_CRIT_FREE_GB)
+    if after < floor and not opts.dry_run:
+        failed = notify_low(after, floor, deep_ran) != 0 or failed
     return 1 if failed else 0
 
 
