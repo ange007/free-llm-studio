@@ -61,14 +61,16 @@ verb_validate() {
     else
       vkind=application; image=""; mounts=""; workdir=""
     fi
-    php_image=php:8.3-cli
-    docker image inspect rig-php-demo:8.3 >/dev/null 2>&1 && php_image=rig-php-demo:8.3
+    # The lint/validate containers run on the node and php images of the image table (rig-images.conf), as they are on this host now:
+    # `ref` builds nothing (the validate step has 330 s): the build when this host has it, else the toolchain's base image.
+    php_image="$(python3 "$RIG_IMAGES_PY" ref php 2>/dev/null)"
+    node_image="$(python3 "$RIG_IMAGES_PY" ref node 2>/dev/null)"
     vtree=""
     [ -n "${WT_DIR:-}" ] && vtree="$(basename "$(dirname "$WT_DIR")")"
     dir="$vroot"
     MAX_SECONDS=330
     run env SKV_PROJECT="$app" SKV_KIND="$vkind" SKV_ROOT="$vroot" SKV_CANON="$canon" SKV_TREE="$vtree" \
-      SKV_WORKDIR="$workdir" SKV_MOUNTS="$mounts" SKV_TOOL_IMAGE="$image" SKV_PHP_IMAGE="$php_image" \
+      SKV_WORKDIR="$workdir" SKV_MOUNTS="$mounts" SKV_TOOL_IMAGE="$image" SKV_PHP_IMAGE="$php_image" SKV_NODE_IMAGE="$node_image" \
       SKV_COMPOSE="$COMPOSE_FILES" SKV_MODE="$verb" python3 /usr/local/lib/sk-validate.py $VALIDATE_PATHS
 }
 

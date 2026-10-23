@@ -28,7 +28,6 @@ CLI (also used as `python3 slotenv.py <subcommand> ...` from bash, e.g. sk-run):
   slotenv.py port release <project> <key>
   slotenv.py cache nm-get <lockfile>                 # prints a cache dir path, or nothing (miss)
   slotenv.py cache nm-put <node_modules_dir> <lockfile>
-  slotenv.py cache playwright-image <project_dir>    # prints the image tag to use, pulling if needed
   slotenv.py deps get <kind> <lockfile> [toolchain]            # a verified keyed entry (node_modules | composer), or nothing
   slotenv.py deps begin <kind> <lockfile> [toolchain]          # room made (free space + LRU cap), prints a temp dir to fill
   slotenv.py deps commit <kind> <lockfile> <toolchain|-> <tmp> # first writer wins, atomic; prints the entry
@@ -672,92 +671,12 @@ def _cp_reflink(src, dst, skip=frozenset()):
 
 
 # --------------------------------------------------------------------------------------------------
-# Playwright: one shared docker image per @playwright/test version, one shared browsers cache for any
-# invocation that runs outside docker (uv/pip playwright, e.g. rig-test-env's tier 3).
+# Playwright: one shared browsers cache for any invocation that runs outside docker (uv/pip playwright, e.g. rig-test-env's tier 3).
 
 def playwright_browsers_path():
     d = os.path.join(cache_root(), "playwright-browsers")
     _ensure_dir(d, 0o755)
     return d
-
-
-def _playwright_version_from_lockfile(lockfile_path):
-    """The resolved version, not the semver range: `^1.48.0` is not a docker tag. npm v3 lockfiles
-    (lockfileVersion 2/3) key packages by path; older ones (v1) nest a `dependencies` tree."""
-    with open(lockfile_path) as fh:
-        lock = json.load(fh)
-    packages = lock.get("packages")
-    if isinstance(packages, dict):
-        for path, entry in packages.items():
-            if path.endswith("node_modules/@playwright/test") and isinstance(entry, dict) and entry.get("version"):
-                return entry["version"]
-    deps = lock.get("dependencies")
-    if isinstance(deps, dict):
-        stack = list(deps.items())
-        while stack:
-            name, entry = stack.pop()
-            if name == "@playwright/test" and isinstance(entry, dict) and entry.get("version"):
-                return entry["version"]
-            for child_name, child in (entry.get("dependencies") or {}).items():
-                stack.append((child_name, child))
-    return None
-
-
-def _playwright_version_from_package_json(package_json_path):
-    with open(package_json_path) as fh:
-        pj = json.load(fh)
-    for field in ("devDependencies", "dependencies"):
-        v = (pj.get(field) or {}).get("@playwright/test")
-        if v:
-            return re.sub(r"^[^0-9]*", "", v)
-    return None
-
-
-def playwright_image_for(project_dir_or_package_json):
-    """Accepts either a project directory (preferred: reads the lockfile for the resolved version) or
-    a direct package.json path (falls back to the declared range, for a tree with no lockfile yet)."""
-    if os.path.isdir(project_dir_or_package_json):
-        project_dir = project_dir_or_package_json
-        package_json_path = os.path.join(project_dir, "package.json")
-    else:
-        package_json_path = project_dir_or_package_json
-        project_dir = os.path.dirname(package_json_path)
-    version = None
-    for lockname in ("package-lock.json", "npm-shrinkwrap.json"):
-        lockfile_path = os.path.join(project_dir, lockname)
-        if os.path.exists(lockfile_path):
-            version = _playwright_version_from_lockfile(lockfile_path)
-            if version:
-                break
-    if not version:
-        version = _playwright_version_from_package_json(package_json_path)
-    if not version:
-        raise RuntimeError("%s declares no @playwright/test dependency" % package_json_path)
-    return "mcr.microsoft.com/playwright:v%s-jammy" % version
-
-
-def ensure_playwright_image(project_dir_or_package_json, log=lambda s: None):
-    tag = playwright_image_for(project_dir_or_package_json)
-    check = subprocess.run(["docker", "image", "inspect", tag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if check.returncode == 0:
-        return tag
-    lockdir = os.path.join(cache_root(), ".locks")
-    _ensure_dir(lockdir)
-    lock_path = os.path.join(lockdir, "playwright-image-pull.lock")
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        check = subprocess.run(["docker", "image", "inspect", tag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if check.returncode == 0:
-            return tag
-        log("pulling %s (first use)" % tag)
-        pulled = subprocess.run(["docker", "pull", tag], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        if pulled.returncode != 0:
-            raise RuntimeError("docker pull %s failed: %s" % (tag, pulled.stdout.decode(errors="replace")[-2000:]))
-    finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
-    return tag
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1448,8 +1367,6 @@ def _cmd_cache(a):
     elif a.action == "nm-put":
         node_modules_dir, lockfile = a.arg, a.arg2
         print(nm_cache_put(node_modules_dir, lockfile))
-    elif a.action == "playwright-image":
-        print(ensure_playwright_image(a.arg, log=lambda s: print(s, file=sys.stderr)))
 
 
 def _cmd_deps(a):
@@ -1530,7 +1447,7 @@ def main(argv=None):
     s = sub.add_parser("port"); s.add_argument("action", choices=["alloc", "release"])
     s.add_argument("project"); s.add_argument("key"); s.set_defaults(fn=_cmd_port)
 
-    s = sub.add_parser("cache"); s.add_argument("action", choices=["nm-get", "nm-put", "playwright-image"])
+    s = sub.add_parser("cache"); s.add_argument("action", choices=["nm-get", "nm-put"])
     s.add_argument("arg"); s.add_argument("arg2", nargs="?"); s.set_defaults(fn=_cmd_cache)
 
     s = sub.add_parser("deps"); s.add_argument("action", choices=["get", "begin", "commit", "abort", "gc"])

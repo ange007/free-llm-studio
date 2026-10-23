@@ -503,52 +503,6 @@ class TestFreeSpaceGuard(SlotenvTestCase):
         self.assertFalse(os.path.exists(slotenv.slot_dir(rte.PROJECT, "refused")))
 
 
-class TestPlaywrightImageResolution(SlotenvTestCase):
-    """Mocks the heavy download: only the version-resolution and the pull-skip-when-present path are
-    exercised, never a real `docker pull`."""
-
-    def _project_with_lockfile(self, version):
-        d = os.path.join(self.tmp, "proj-%s" % version)
-        os.makedirs(d)
-        with open(os.path.join(d, "package.json"), "w") as fh:
-            json.dump({"devDependencies": {"@playwright/test": "^1.40.0"}}, fh)
-        with open(os.path.join(d, "package-lock.json"), "w") as fh:
-            json.dump({"lockfileVersion": 3, "packages": {
-                "node_modules/@playwright/test": {"version": version}}}, fh)
-        return d
-
-    def test_resolves_the_concrete_lockfile_version_not_the_semver_range(self):
-        d = self._project_with_lockfile("1.63.0")
-        self.assertEqual(slotenv.playwright_image_for(d), "mcr.microsoft.com/playwright:v1.63.0-jammy")
-
-    def test_falls_back_to_package_json_range_with_no_lockfile(self):
-        d = os.path.join(self.tmp, "proj-no-lock")
-        os.makedirs(d)
-        with open(os.path.join(d, "package.json"), "w") as fh:
-            json.dump({"devDependencies": {"@playwright/test": "1.55.2"}}, fh)
-        self.assertEqual(slotenv.playwright_image_for(d), "mcr.microsoft.com/playwright:v1.55.2-jammy")
-
-    def test_ensure_image_skips_pull_when_already_present(self):
-        d = self._project_with_lockfile("1.63.0")
-        calls = []
-
-        def fake_run(cmd, **kwargs):
-            calls.append(cmd)
-            class R:
-                returncode = 0
-            return R()
-
-        real_run = subprocess.run
-        subprocess.run = fake_run
-        try:
-            tag = slotenv.ensure_playwright_image(d)
-        finally:
-            subprocess.run = real_run
-        self.assertEqual(tag, "mcr.microsoft.com/playwright:v1.63.0-jammy")
-        self.assertTrue(any(c[:2] == ["docker", "image"] for c in calls))
-        self.assertFalse(any(c[:2] == ["docker", "pull"] for c in calls), "already-present image must not be pulled again")
-
-
 class TestLifecycleVerbs(SlotenvTestCase):
     """The verbs both front-ends (`proj-test`, `rig-test-env`) expose, shared in slotenv.lifecycle_main."""
 

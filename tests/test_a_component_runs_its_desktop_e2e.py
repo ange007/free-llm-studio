@@ -121,15 +121,14 @@ def test_sk_run_takes_e2e_for_a_component_only_in_a_room_s_tree_and_under_the_he
     assert case.index('if is_component "$app"; then component_e2e; fi') < case.index("e2e_lease_take")
 
 
-def test_the_e2e_toolchain_image_is_built_by_the_same_rule_and_has_the_browser_libraries():
+def test_the_e2e_runs_on_the_one_node_image_which_has_the_browser_libraries():
+    """2026-10-23: one node image for unit, build and the browser (rig-images.conf ROLE_NODE) - no variant image of its own, no second Dockerfile."""
     sk = _src()
-    assert 'TOOL_IMAGE_NAME="$name-$TOOL_VARIANT"' in sk and 'tib_name="${TOOL_IMAGE_NAME:-$name}"' in sk
-    docker = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "images", "node22-e2e", "Dockerfile")
-    with open(docker, encoding="utf-8") as fh:
+    assert "TOOL_VARIANT" not in sk and "TOOL_VARIANT" not in skrun_src.lib("e2e") and "TOOL_IMAGE_NAME" not in sk
+    images = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "images")
+    assert not os.path.exists(os.path.join(images, "node22-e2e"))
+    with open(os.path.join(images, "node22", "Dockerfile"), encoding="utf-8") as fh:
         text = fh.read()
-    base = [line for line in text.splitlines() if line.startswith("FROM ")]
-    with open(os.path.join(os.path.dirname(docker), "..", "node22", "Dockerfile"), encoding="utf-8") as fh:
-        assert base == [line for line in fh.read().splitlines() if line.startswith("FROM ")]
     assert "libnss3" in text and "libgbm1" in text and "fonts-dejavu-core" in text
 
 

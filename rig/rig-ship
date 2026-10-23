@@ -278,7 +278,7 @@ TARGET_LISTS = {
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
-            sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
+            rig-images.conf rigimages.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
             sk-worktree sk_wsprep.py slotenv.py""",
     },
@@ -305,6 +305,7 @@ LIVE_DIR_OVERRIDE = {
     ("host-scripts", "104", "envfile.py"): "/etc/litellm",
     ("host-scripts", "104", "rigconf.py"): "/etc/litellm",
     ("app-host-scripts", "105", "mirror-sync.conf"): "/etc",
+    ("app-host-scripts", "105", "rig-images.conf"): "/usr/local/lib",      # beside rigimages.py, its one reader
     ("host-scripts", "105", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "105", "rigconf.py"): "/usr/local/lib",
     ("litellm", "109", "provider_map.py"): "/usr/local/lib/free-llm",

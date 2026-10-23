@@ -21,14 +21,14 @@ in the live app containers.
 
 Suites for a node project (host 105 has no npm/node of its own - measured 2026-09-30 - so every one of
 these runs in a docker container, never on the bare host). `unit` and `typecheck` (heavy: -s) and
-`build` (heavy: -x) all run in the same image sk-run's own tool_of()/tool_image() default to for any
-package.json (node22, `rig-node22:<hash>` if sk-run has already built its own pinned-DejaVu-font variant
-- pie-js's canvas-backed text tests need it, a-component-gate-can-go-green 2026-09-24 - plain
-node:22-slim otherwise). This is a *second* invocation of the same image sk-run uses, not the same
+`build` (heavy: -x) all run on THE node image of the host's image table (rig-images.conf ROLE_NODE:
+`rig-node22:<hash>`, node:22-slim plus the pinned DejaVu fonts - pie-js's canvas-backed text tests need
+them, a-component-gate-can-go-green 2026-09-24 - plus Chromium's system libraries), the image sk-run uses.
+This is a *second* invocation of the same image sk-run uses, not the same
 mounts or worktree layout - sk-run's own `--in=<key>` is tied to a room's `.worktrees/<cid>/<project>`,
 which a `proj-test` slot (an operator/gate ad-hoc tree, not a room) has no reason to live inside.
-  e2e-desktop   playwright test --project=desktop, in the mcr.microsoft.com/playwright image that
-                matches this project's own @playwright/test version (heavy: -x)
+  e2e-desktop   playwright test --project=desktop, on the same image (heavy: -x); the browser is the one this
+                project's own @playwright/test pins, downloaded once per version into the sk_pw_browsers volume
 
   e2e-mobile    playwright test --project=mobile (Pixel 5, 2.625 dpr), same image and container path,
                 but under `--memory 3g --memory-swap 3g` (PROJ_TEST_MOBILE_MEMORY) and --workers=2, heavy -x.
@@ -43,7 +43,6 @@ matches an existing entry gets a copy in seconds; a slot whose lockfile differs 
 publishes its own entry.
 """
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -57,6 +56,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
 import slotenv  # noqa: E402
 import nodedeps  # noqa: E402 - the volume name rule and the check of a neighbour's volume against its lock (also run by sk-run)
+import rigimages  # noqa: E402 - the one image table (rig-images.conf)
 
 PROJECTS = os.environ.get("PROJECTS_ROOT", "/opt/data/cloud/mega/Domains")
 
@@ -72,6 +72,7 @@ NODE_SUITES = {
 E2E_PROJECT = {"e2e-desktop": "desktop", "e2e-mobile": "mobile"}
 E2E_MEMORY = {"e2e-desktop": None, "e2e-mobile": os.environ.get("PROJ_TEST_MOBILE_MEMORY", "3g")}
 E2E_WORKERS = {"e2e-mobile": "2"}
+PW_BROWSERS_VOLUME, PW_BROWSERS_PATH = "sk_pw_browsers", "/pw-browsers"      # sk-run's e2e names the same two
 # Other spellings of the mobile suite are not aliases: one name, one cap.
 REFUSED_SUITES = {"e2e:mobile", "mobile", "test:e2e:mobile"}
 
@@ -222,25 +223,15 @@ def run_node_suite(project, suite, key, branch, in_worktree, json_out, narrow=No
     return rc
 
 
-DEFAULT_NODE_IMAGE = "node:22-slim"  # engines.node >=20 across components/libs today; matches sk-run's
-# tool_of() default for any package.json with no `.freellm/toolchain` override.
-SK_IMAGES = "/usr/local/lib/sk-images"
-
-
 def _node_image():
-    """The exact image sk-run's own `tool_image_built()` would use, without going through sk-run: only
-    vitest's canvas-backed text tests need the pinned DejaVu font (a-component-gate-can-go-green,
-    2026-09-24), but using the identical tag everywhere this runs means `unit` gets it and there is only
-    ever one image tag to reason about. Falls back to the plain upstream image if sk-run has not built
-    its own yet (same fallback sk-run itself has: no Dockerfile, no tag)."""
-    dockerfile = os.path.join(SK_IMAGES, "node22", "Dockerfile")
-    if not os.path.exists(dockerfile):
-        return DEFAULT_NODE_IMAGE
-    with open(dockerfile, "rb") as fh:
-        digest = hashlib.md5(fh.read()).hexdigest()[:12]
-    tag = "rig-node22:%s" % digest
-    check = subprocess.run(["docker", "image", "inspect", tag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return tag if check.returncode == 0 else DEFAULT_NODE_IMAGE
+    """THE node image of this host (rig-images.conf, ROLE_NODE; `rigimages` is its one reader and builder): unit, typecheck, build
+    AND the e2e suites run on it - the pinned DejaVu fonts vitest's canvas text tests measure with
+    (a-component-gate-can-go-green, 2026-09-24) and the system libraries Chromium needs are in it. Built here on first use, under the
+    same lock sk-run takes, so a host that sk-run has not touched yet still has it."""
+    try:
+        return rigimages.ensure("node", log=lambda text: print("proj-test: " + text, file=sys.stderr))
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        deny("the node image cannot be had: %s" % error)
 
 
 NEIGHBOUR_GROUPS = ("components", "libs")          # the live app containers mount exactly these two, at /components and /libs
@@ -402,8 +393,7 @@ def _narrow_args(narrow):
 
 
 def _run_e2e(slot_dir, canonical_dir, key, suite, narrow=None):
-    image = slotenv.ensure_playwright_image(slot_dir if os.path.exists(os.path.join(slot_dir, "package-lock.json")) else canonical_dir,
-                                             log=lambda s: print(s, file=sys.stderr))
+    image = _node_image()
     port = slotenv.port_alloc("pie-js-e2e", key)
     try:
         # Each suite names its one project at the Playwright CLI level (--project=desktop|mobile), not by
@@ -416,11 +406,15 @@ def _run_e2e(slot_dir, canonical_dir, key, suite, narrow=None):
             pw += " " + _narrow_args(narrow)
         mem = E2E_MEMORY[suite]
         limits = ["--memory", mem, "--memory-swap", mem] if mem else []
-        cmd = ["docker", "run", "--rm"] + limits + neighbour_mounts(canonical_dir) + [
+        # The browser is the one this tree's own @playwright/test pins: `playwright install chromium` fetches it into the shared
+        # sk_pw_browsers volume once per version (the volume sk-run's e2e uses), so the image carries only Chromium's libraries.
+        # /dev/shm is 64 MB by default and Chromium crashes on it.
+        cmd = ["docker", "run", "--rm", "--shm-size", "512m"] + limits + neighbour_mounts(canonical_dir) + [
                "-v", "%s:/work" % slot_dir, "-w", "/work",
+               "-v", "%s:%s" % (PW_BROWSERS_VOLUME, PW_BROWSERS_PATH), "-e", "PLAYWRIGHT_BROWSERS_PATH=" + PW_BROWSERS_PATH,
                "--network", "host", "-e", "PIE_E2E_PORT=%s" % port,
                image, "sh", "-c",
-               "npm run build --if-present && node packages/element/e2e/prepare.mjs && " + pw]
+               "npx --no-install playwright install chromium && npm run build --if-present && node packages/element/e2e/prepare.mjs && " + pw]
         got = subprocess.run(cmd, cwd=slot_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         return got.returncode, got.stdout
     finally:

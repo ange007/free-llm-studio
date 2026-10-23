@@ -48,6 +48,9 @@ import secrets
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import rigimages  # noqa: E402 - the host's image table, beside this file
+
 PROJECTS = "/opt/data/cloud/mega/Domains"
 STACKS = "/opt/stacks"
 DEMO_FILE = "compose.demo.yaml"
@@ -400,11 +403,20 @@ def cmd_render(stack, project, port, compose_dir=None):
 # -------------------------------------------------------------------------------------------- init
 
 # The images a draft may name, with the version each tag floats to.
-IMAGES = {
-    "node": [((20, 99), "node:20-slim"), ((22, 99), "node:22-slim"), ((24, 99), "node:24-slim")],
-    "php": [((8, 2), "php:8.2-cli"), ((8, 3), "php:8.3-cli"), ((8, 4), "php:8.4-cli")],
-}
-DEFAULT = {"node": "node:22-slim", "php": "php:8.3-cli"}
+# They are the toolchains of the host's image table (rig-images.conf, read by rigimages.py): `node22` is (22, 99), `php83` is (8, 3). The
+# default of a family is the base image of its role's toolchain (ROLE_NODE, ROLE_PHP), the one the rest of the host runs on.
+def _images_from_the_table():
+    images = {"node": [], "php": []}
+    for key, image in sorted(rigimages.table().items()):
+        found = re.match(r"^TOOLCHAIN_(node|php)(\d+)$", key)
+        if found:
+            digits = found.group(2)
+            images[found.group(1)].append(((int(digits), 99) if found.group(1) == "node" else (int(digits[0]), int(digits[1:] or 0)), image))
+    return images
+
+
+IMAGES = _images_from_the_table()
+DEFAULT = {family: rigimages.base(rigimages.toolchain_of(family)) for family in IMAGES}
 EXCLUDES = ["**/node_modules", ".git", "**/.git", "coverage", ".openhands", ".scratch", ".freellm", ".rig"]
 
 
@@ -551,7 +563,7 @@ def cmd_init(project):
         why.append("serve: php -S with %s as the document root%s" % (
             docroot, " (from %s serve:)" % served_from if docroot == served else ""))
         if packages or has("composer.lock"):
-            df += ["FROM composer:2 AS vendor", "WORKDIR /src",
+            df += ["FROM %s AS vendor" % rigimages.table()["IMAGE_COMPOSER"], "WORKDIR /src",
                    "COPY %s . ." % " ".join("--exclude=%s" % e for e in excludes + ["vendor"]),
                    "RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs"]
             why.append("install: composer install --no-dev")

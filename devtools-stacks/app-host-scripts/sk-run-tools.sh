@@ -10,18 +10,13 @@ dep_volume() {
   case "$1" in @*) echo "nodedeps__at_${1#@}" ;; *) echo "nodedeps_$1" ;; esac
 }
 
-# The toolchains a project may ask for, by short name. Adding a version is one line here; asking for
-# anything not on this list is refused, because the image is the one thing a caller could otherwise use to
-# run arbitrary code as root on this host.
+# The toolchains a project may ask for, by short name. Adding a version is one line in the image table
+# (rig-images.conf, TOOLCHAIN_<name>, read by rigimages.py - the one reader, beside this file); asking for
+# anything not on that list is refused, because the image is the one thing a caller could otherwise use to
+# run arbitrary code as root on this host. A name that is not letters and digits never reaches the table.
+RIG_IMAGES_PY="${RIG_IMAGES_PY:-$(dirname "${BASH_SOURCE[0]}")/rigimages.py}"
 tool_image() {
-  case "$1" in
-    node20) echo "node:20-slim" ;;
-    node22) echo "node:22-slim" ;;
-    node24) echo "node:24-slim" ;;
-    php82)  echo "php:8.2-cli" ;;
-    php83)  echo "php:8.3-cli" ;;
-    *) echo "" ;;
-  esac
+  python3 "$RIG_IMAGES_PY" base "$1" 2>/dev/null || echo ""
 }
 
 # a-component-gate-can-go-green: a toolchain may be an image the rig builds. With a Dockerfile in
@@ -30,22 +25,15 @@ tool_image() {
 # is. Measured 2026-09-24: node:22-slim has no font, `canvas` then measures `100px sans-serif` as wide as
 # `10px`, and four pie-js text tests fail on `future` itself - the node22 Dockerfile adds pinned DejaVu,
 # the four pass and the other 439 do not change. No Dockerfile: the plain image, exactly as before.
-SK_IMAGES=/usr/local/lib/sk-images
-
+# 2026-10-23: rigimages.py builds it (one builder for this script and for proj-test, which runs the same image) and
+# moves the toolchain's stable names (rig-images.conf ALIAS_<name>) onto the build. The browser's libraries are in the
+# one node image, so `e2e` no longer asks for a variant of its own.
 tool_image_built() {
-  tib_name="${TOOL_IMAGE_NAME:-$name}"
-  tib_dir="$SK_IMAGES/$tib_name"
-  [ -r "$tib_dir/Dockerfile" ] || return 0
-  tib_tag="rig-$tib_name:$(md5sum < "$tib_dir/Dockerfile" | cut -c1-12)"
-  if ! docker image inspect "$tib_tag" >/dev/null 2>&1; then
-    # fd 7: heavy_guard holds 9 for the whole run and the e2e lease takes 8.
-    tib_out="$( { flock -w 600 7 || exit 1
-                  docker image inspect "$tib_tag" >/dev/null 2>&1 ||
-                    timeout 900 docker build -q -t "$tib_tag" "$tib_dir"; } 7>"/var/lock/sk-image-$tib_name.lock" 2>&1 )" ||
-      deny "the $tib_name toolchain image $tib_tag could not be built from $tib_dir/Dockerfile: $(printf '%s' "$tib_out" | tail -n 2 | tr '\n' ' ')"
-    log "built $tib_tag from $tib_dir/Dockerfile"
-  fi
-  image="$tib_tag"
+  tib_out="$(timeout 1000 python3 "$RIG_IMAGES_PY" ensure "$name" 2>&1)" ||
+    deny "the $name toolchain image could not be built: $(printf '%s' "$tib_out" | tail -n 2 | tr '\n' ' ')"
+  image="$(printf '%s\n' "$tib_out" | tail -n 1)"
+  [ "$(printf '%s\n' "$tib_out" | wc -l)" -gt 1 ] && log "$(printf '%s\n' "$tib_out" | head -n 1)"
+  return 0
 }
 
 # A read-only dependency volume still has one directory a suite writes on startup: vite-plugin-svelte
@@ -379,12 +367,6 @@ tool_mounts() {
   [ -n "$name" ] || deny "'$target' declares no toolchain and has neither package.json nor composer.json (looked in $src, which holds: $(ls -A "$src" 2>/dev/null | head -n 6 | tr '\n' ' '))"
   image="$(tool_image "$name")"
   [ -n "$image" ] || deny "toolchain '$name' is not on the allowlist"
-  # A verb may ask for the toolchain's variant image (`e2e`: the same node plus the browser's system libraries), built by the same rule.
-  TOOL_IMAGE_NAME="$name"
-  if [ -n "${TOOL_VARIANT:-}" ]; then
-    [ -r "$SK_IMAGES/$name-$TOOL_VARIANT/Dockerfile" ] || deny "toolchain '$name' has no $TOOL_VARIANT image ($SK_IMAGES/$name-$TOOL_VARIANT/Dockerfile): this host cannot run it"
-    TOOL_IMAGE_NAME="$name-$TOOL_VARIANT"
-  fi
   tool_image_built
 
   # Set only when this call runs in a room's own tree; every decision below reads it rather than asking

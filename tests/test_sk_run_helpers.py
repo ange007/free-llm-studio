@@ -36,7 +36,7 @@ def test_a_scoped_package_gets_a_volume_name_docker_accepts(tmp_path):
 
 
 @pytest.mark.parametrize("name,image", [("node20", "node:20-slim"), ("node22", "node:22-slim"), ("node24", "node:24-slim"),
-                                         ("php82", "php:8.2-cli"), ("php83", "php:8.3-cli"),
+                                         ("php82", "php:8.2-cli"), ("php83", "php:8.3-cli"), ("php84", "php:8.4-cli"),
                                          ("node18", ""), ("php83; id", ""), ("", ""), ("ubuntu", "")])
 def test_only_the_allowlisted_toolchains_name_an_image(tmp_path, name, image):
     assert sh(tmp_path, "tool_image '%s'" % name)[1] == image + "\n"

@@ -228,8 +228,8 @@ component_e2e() {
   e2e_projects="$(printf '%s\n' "$e2e_sel" | sed -n 's/^project /--project=/p' | tr '\n' ' ')"
   e2e_skipped="$(printf '%s\n' "$e2e_sel" | sed -n 's/^skip //p' | tr '\n' ' ')"
   heavy_guard -x
-  # `unit` and `npm` already borrow the node_modules a component's toolchain installs; so does this, in the tree's own variant of the image.
-  TOOL_VARIANT=e2e
+  # `unit` and `npm` already borrow the node_modules a component's toolchain installs; so does this, on the same one node image
+  # (rig-images.conf): it carries the browser's system libraries, the browser itself is in the sk_pw_browsers volume.
   tool_mounts "$app"
   dir="$src"
   e2e_name="sk-e2e-$app-$$"

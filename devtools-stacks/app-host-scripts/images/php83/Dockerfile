@@ -9,10 +9,16 @@
 # The key of the installed-vendor cache is the toolchain's NAME (`php83`), never this image's tag: an edit here
 # is a new image (sk-run tags it with the hash of this file) and does not invalidate a vendor/ already made.
 # The base is the digest this host already ran (php 8.3, Debian); the packages are the distribution's current ones.
+#
+# 2026-10-23: this is also the demo image. `rig-php-demo:8.3` (php:8.3-cli plus GD with FreeType, images/php-demo, 542 MB) was a second php
+# image beside this one; GD is now configured with FreeType and JPEG too (a demo that calls imagettftext needs them), the dev packages stay
+# installed on purpose (an earlier demo image purged them and apt took libpng16 along), and the stable tag rig-php-demo:8.3 that the demo
+# stacks name is moved onto this build by rigimages.py (rig-images.conf: ALIAS_php83).
 FROM php:8.3-cli@sha256:83024befab01665378619a348cee57009de2a4fa5e8513179e440369c2c036ab
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends git unzip libpq-dev libzip-dev libpng-dev libicu-dev; \
+    apt-get install -y --no-install-recommends git unzip libpq-dev libzip-dev libpng-dev libicu-dev libfreetype6-dev libjpeg62-turbo-dev; \
+    docker-php-ext-configure gd --with-freetype --with-jpeg; \
     docker-php-ext-install pdo_pgsql pgsql zip gd bcmath intl pcntl; \
     rm -rf /var/lib/apt/lists/*
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer

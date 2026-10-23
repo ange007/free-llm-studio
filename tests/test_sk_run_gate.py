@@ -22,7 +22,9 @@ pytestmark = pytest.mark.skipif(sys.platform.startswith("win"), reason="runs sk-
 
 STUBS = {
     "docker": 'echo "docker ${PWD##*/} $*" >> "$STUB_LOG"\nexit 0\n',
-    "python3": 'echo "python3 $* [$SKV_PROJECT $SKV_MODE $SKV_KIND]" >> "$STUB_LOG"\necho "stub python3 ran"\nexit 0\n',
+    # rigimages.py (the image table's one reader) is real: it answers which image a toolchain runs on, and builds nothing here (no Dockerfile dir).
+    "python3": 'case "$1" in */rigimages.py) exec /usr/bin/python3 "$@" ;; esac\n'
+               'echo "python3 $* [$SKV_PROJECT $SKV_MODE $SKV_KIND]" >> "$STUB_LOG"\necho "stub python3 ran"\nexit 0\n',
     "systemctl": 'echo "systemctl $*" >> "$STUB_LOG"\nexit 0\n',
     "logger": "exit 0\n",
     "getent": "exit 2\n",
@@ -54,6 +56,8 @@ def host(tmp_path):
             text = _rewrite(fh.read(), root)
         with open(dst, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
+    for name in ("rigimages.py", "rig-images.conf"):                 # the image table, beside sk-run-tools.sh as on the host
+        shutil.copy(os.path.join(APP_HOST, name), os.path.join(root, "lib", name))
     for name, body in STUBS.items():
         path = os.path.join(root, "bin", name)
         with open(path, "w", encoding="utf-8") as fh:
@@ -84,7 +88,7 @@ def sk(host, command, **env):
     """Run the rewritten sk-run as the forced command would. Returns (rc, stdout, stderr)."""
     root = str(host)
     environ = {"PATH": root + "/bin:/usr/bin:/bin", "HOME": root, "HEAVY_FLOOR_MB": "1", "STUB_LOG": root + "/stub.log",
-               "SSH_ORIGINAL_COMMAND": command, "LC_ALL": "C.UTF-8"}
+               "SSH_ORIGINAL_COMMAND": command, "LC_ALL": "C.UTF-8", "SK_IMAGES": root + "/lib/sk-images", "SK_IMAGE_LOCKDIR": root + "/lock"}
     environ.update(env)
     r = subprocess.run(["bash", root + "/bin/sk-run"], cwd=root + "/cwd", env=environ, capture_output=True, text=True,
                        timeout=60)
