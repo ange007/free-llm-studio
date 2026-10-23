@@ -1360,6 +1360,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   approval is STRONG and says whose it is: `review_strength_info.clause` and the history row's `strength_clause` are `same_model_fresh`, and `same_model` is on the round.
   The card says so ("no other model reaches the bar, so a second review was asked on the author's own model, in a fresh room"). A weak model is weak whoever it is; a reviewer
   room that was answered by another model than the one picked (a lane that fell to a link) is judged by the model that answered, and `same_model` is read again for it.
+- A reader that is only away is waited for (2026-10-23: 3 of 3 approvals of the day went to the owner because the review head answered 429 and no head reached the bar in the second
+  the second review asked). When neither read reaches the bar (another model, then the author's own, fresh), `second_review` asks `independence.bar_reachable(need)`: does ANY route of a
+  review-pool lane (head or `-fbN` link, free, not a model that gave no verdict) carry a reader rated at or over the bar? Yes: the record stays `pending` (no card, the gate says it is the rig's
+  wait), `sweep_second_review` asks again every `SECOND_RETRY_S`, the author's own model comes first again on each ask, and the only give-up is the existing `SECOND_PENDING_MAX_S` (no new clock; the
+  gateway's own lane wait and replan are what bring a head back). No: `none` and the card at once, as before. The gateway or the ratings not answering reads as "yes" (not knowing is not a verdict).
 - Refusals carded under the old rule are judged once more (`start.rejudge_refusal`, from `sweep_second_review`, i.e. the goal-watch pass after the install). A weak approval whose
   second review is `none` for the current head and that has not been re-judged (`review_rejudged_head` != `review_ok_head`, written first: each head ONCE) is assessed again from
   its recorded rating, floor and author rating with the tolerance in force. Passes: `review_strength` becomes `strong` (`review_strength_info.rejudged` = when, the second

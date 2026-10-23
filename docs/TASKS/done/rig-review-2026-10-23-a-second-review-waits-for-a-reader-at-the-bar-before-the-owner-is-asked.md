@@ -10,6 +10,9 @@ evidence:
   - "In 47b80640 and 3059ae98 review_second_since equals review_second_tried_at: the second review was decided `none` in the same second it was asked, with no retry"
   - "Gateway day of 2026-10-23: the review lane's head gemini/gemini-3.8-flash served 19 calls with 4 failures and 14 HTTP 429 lines in the litellm journal, while openai/Qwen3.8-27B served 71 review calls through review-fb5 - the head that reaches the bar was away for minutes, not for the day"
   - "Merged on 2026-10-23 by the rig: 0; the two refused rooms wait for the owner (next_actor owner on /api/now)"
+status: done
+resolved_on: 2026-10-23
+outcome: "second_review keeps a pending ask while a route of a review lane carries a reader at the bar (independence.bar_reachable), asked again every SECOND_RETRY_S until SECOND_PENDING_MAX_S; none and the card at once only when no route carries one; narrow suite 66 passed on CT 109 (4 new tests); not shipped yet"
 acceptance: "tests/test_weak_reviewer_approves_alone_2026_10_21.py::test_a_second_review_with_no_reader_at_the_bar_stays_pending_until_the_wait_runs_out fails before the change and passes after it (no reader reaching the bar now -> state `pending`, asked again by sweep_second_review every SECOND_RETRY_S; `none` and the owner's card only after SECOND_PENDING_MAX_S), and the rest of that test file stays green."
 check: "python3 -m pytest -q tests/test_weak_reviewer_approves_alone_2026_10_21.py"
 generated_by: agent

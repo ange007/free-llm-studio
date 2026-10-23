@@ -185,6 +185,7 @@ def asked(mods, monkeypatch):
     out = {"started": [], "notes": []}
     monkeypatch.setattr(start, "start_reviewer", lambda *a, **k: out["started"].append(a) or "rev2")
     monkeypatch.setattr(start._notify, "card_note", lambda cid, text: out["notes"].append(text) or True)
+    monkeypatch.setattr(start._independence, "bar_reachable", lambda need, exclude=(): False)       # by default no route of the gateway carries a reader at the bar
     out["start"] = start
     return out
 
@@ -446,6 +447,71 @@ def test_a_second_review_that_never_starts_becomes_the_owners_after_the_limit(br
     start.sweep_second_review("lw2", m.recall_goal("lw2"), now=1000.0 + start.SECOND_PENDING_MAX_S + 10)
     saved = m.recall_goal("lw2")
     assert saved["review_second"] == "none" and "review_min_rating" not in saved and any("decision" in n for n in asked["notes"])
+
+
+def test_the_readers_at_the_bar_are_the_routes_of_the_review_lanes_whatever_heads_them_now(mods):
+    ind, _stg, _start = mods
+    tiers = TIERS + [route("review-fb5", "z/alpha-large"), route("plan-fb2", "x/delta-tiny", paid=True), route("strong-fb1", "x/epsilon-mid")]
+    assert ind.readers_at_bar(tiers, INDEX, 72.0) == ["alphalarge"]                  # one model on two lanes counts once; `image` is no review lane
+    assert ind.readers_at_bar(tiers, INDEX, 60.0) == ["alphalarge", "betamedium", "epsilonmid"]
+    assert ind.readers_at_bar(tiers, INDEX, 72.0, exclude=("x/alpha-large",)) == []     # a model that gave no verdict is no reader
+    assert ind.readers_at_bar(tiers, INDEX, 90.0) == [] and ind.readers_at_bar([], INDEX, 1.0) == []
+    assert ind.readers_at_bar([route("review-fb1", "p/alpha-large", paid=True)], INDEX, 70.0) == []     # a paid route reads no review
+
+
+def test_a_second_review_with_no_reader_at_the_bar_stays_pending_until_the_wait_runs_out(bridge, monkeypatch, asked):
+    """pie-js-30-s4 / 47b80640 / 522f75d0, 2026-10-23: the review head answered 429, no head reached the bar at that second, and the owner's card went at once
+    with no retry. A reader at the bar that is only away is waited for (`pending`, asked again by the sweep); the card comes after `SECOND_PENDING_MAX_S`."""
+    start, m = asked["start"], bridge.module
+    monkeypatch.setattr(start._independence, "bar_reachable", lambda need, exclude=(): True)       # a route of a review lane carries one
+    far = pick_of("x/low-model", 61.0, floor=57.0, lane="review", author_overall=77.0)
+    near = pick_of("x/next-model", 75.0, floor=57.0, lane="plan", author_overall=77.0)
+    now_pick = {"pick": far}
+    monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: now_pick["pick"])        # under the bar for the first read and for the own-model read
+    row = _weak_ok_row(m, review_strength_info=dict(WEAK_INFO, model="x/low-model", rating=61.0, floor=57.0, author_rating=77.0, clause="below_author"))
+    assert start.second_review("lw2", row, now=1000.0) is None
+    saved = m.recall_goal("lw2")
+    assert saved["review_second"] == "pending" and saved["review_min_rating"] == 72.0 and "review_second_same" not in saved
+    assert asked["started"] == [] and asked["notes"] == []                                         # no reviewer, and no card to the owner
+    assert start.sweep_second_review("lw2", saved, now=1100.0) == 0                                # not yet
+    assert start.sweep_second_review("lw2", saved, now=1000.0 + start.SECOND_RETRY_S + 1) == 1       # asked again: still nobody
+    saved = m.recall_goal("lw2")
+    assert saved["review_second"] == "pending" and saved["review_second_since"] == 1000.0 and asked["notes"] == []
+    now_pick["pick"] = near                                                                       # the head is back
+    assert start.sweep_second_review("lw2", saved, now=1000.0 + 2 * start.SECOND_RETRY_S + 2) == 1
+    saved = m.recall_goal("lw2")
+    assert saved["review_second"] == "asked" and saved["review_cid"] == "rev2" and len(asked["started"]) == 1
+    assert any("second review" in n for n in asked["notes"]), asked["notes"]
+
+
+def test_a_reader_that_is_only_away_is_waited_for_no_longer_than_the_pending_limit(bridge, monkeypatch, asked):
+    start, m = asked["start"], bridge.module
+    monkeypatch.setattr(start._independence, "bar_reachable", lambda need, exclude=(): True)
+    far = pick_of("x/low-model", 61.0, floor=57.0, lane="review", author_overall=77.0)
+    monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: far)
+    row = _weak_ok_row(m, review_strength_info=dict(WEAK_INFO, model="x/low-model", rating=61.0, floor=57.0, author_rating=77.0, clause="below_author"))
+    start.second_review("lw2", row, now=1000.0)
+    assert m.recall_goal("lw2")["review_second"] == "pending" and asked["notes"] == []
+    start.sweep_second_review("lw2", m.recall_goal("lw2"), now=1000.0 + start.SECOND_PENDING_MAX_S + 10)
+    saved = m.recall_goal("lw2")
+    assert saved["review_second"] == "none" and "review_min_rating" not in saved and asked["started"] == []
+    assert any("decision" in n for n in asked["notes"]), asked["notes"]
+
+
+def test_the_authors_own_model_is_asked_on_a_retry_when_it_heads_a_lane_by_then(bridge, monkeypatch, asked):
+    start, m = asked["start"], bridge.module
+    monkeypatch.setattr(start._independence, "bar_reachable", lambda need, exclude=(): True)
+    far = pick_of("x/low-model", 61.0, floor=57.0, lane="review", author_overall=77.0)
+    near = pick_of("x/top-model", 77.0, floor=57.0, lane="strong", author_overall=77.0, same_model=True, reason="same-model review")
+    state = {"pick": _own_model_only_when_allowed(far, far)}
+    monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: state["pick"](cid, row))
+    row = _weak_ok_row(m, review_strength_info=dict(WEAK_INFO, model="x/low-model", rating=61.0, floor=57.0, author_rating=77.0, clause="below_author"))
+    start.second_review("lw2", row, now=1000.0)
+    assert m.recall_goal("lw2")["review_second"] == "pending" and "review_second_same" not in m.recall_goal("lw2")      # nothing says the author's own model reads
+    state["pick"] = _own_model_only_when_allowed(far, near)
+    assert start.sweep_second_review("lw2", m.recall_goal("lw2"), now=1000.0 + start.SECOND_RETRY_S + 1) == 1
+    saved = m.recall_goal("lw2")
+    assert saved["review_second"] == "asked" and saved["review_second_same"] is True and len(asked["started"]) == 1
 
 
 def test_no_lane_answering_at_all_is_not_a_decision_about_the_lanes(bridge, monkeypatch, asked):

@@ -435,7 +435,8 @@ def second_review(cid, prow, now=None, retry=False, rejudge=False):
     The record says only what is true. `pending`: the ask is made and no reviewer runs yet (a refusal that passes - no place, a reviewer still due, a
     tree not ready - or an error): nothing is decided, `sweep_second_review` asks again, and the gate says it is the rig's wait. `asked`: a reviewer
     STARTED (`review_cid`; `review_second_same` says it is the author's own model). `none`: no lane's head reaches the bar, the author's own model heads no lane
-    either, or `SECOND_PENDING_MAX_S` passed without one starting: the merge gate's refusal is the owner's card and names the clause. `done`: a round landed (a
+    either AND no route of a review lane carries a reader at the bar (`independence.bar_reachable`; when one does, only away - 429, a spent allowance, a head
+    replanned - it stays `pending`, the author's own model is asked first again at each retry), or `SECOND_PENDING_MAX_S` passed without one starting: the merge gate's refusal is the owner's card and names the clause. `done`: a round landed (a
     static review lands inside `start_reviewer`). Returns the new reviewer's id, or None."""
     head = str(prow.get("review_ok_head") or "")
     if not head or not prow.get("branch"):
@@ -487,11 +488,18 @@ def second_review(cid, prow, now=None, retry=False, rejudge=False):
         mark("pending", need, same=True)
         pick, same = pick_now(True), True
         if pick is not None and pick.get("model") and not reaches(pick, True):
-            mark("none")                                          # (3) neither: the owner decides, the card names the clause
-            if not rejudge:
-                tell("review.reviewer.weak_none")                 # (a re-judge of a refusal the owner already holds says nothing new)
-            return None
-        if pick is not None and pick.get("model") and not pick.get("same_model"):
+            if _independence.bar_reachable(need, (_records.recall_goal(cid) or prow).get("review_void_models") or ()):
+                # a reader at the bar is a route of a review lane that heads none just now (its provider answered 429, a spent allowance, a lane that was
+                # replanned): a wait, not a decision. Pending, asked again every `SECOND_RETRY_S` (the gateway's own lane wait and replan bring the head back);
+                # the one place that gives up is the `SECOND_PENDING_MAX_S` check below. The author's own model, fresh, is asked first by the next ask.
+                mark("pending", need)
+                pick = None
+            else:
+                mark("none")                                      # (3) neither, and no route of the gateway carries one: the owner decides, the card names the clause
+                if not rejudge:
+                    tell("review.reviewer.weak_none")             # (a re-judge of a refusal the owner already holds says nothing new)
+                return None
+        elif pick is not None and pick.get("model") and not pick.get("same_model"):
             same = False                                          # the gateway moved between the two reads and another model now reaches the bar: say so
             mark("pending", need)
     if pick is not None and pick.get("model"):

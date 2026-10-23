@@ -624,6 +624,34 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     return pick
 
 
-__all__ = ["REVIEW_POOL", "AGENT_POOL", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "author_tolerance", "load_guard", "guard_paths",
+def readers_at_bar(tiers, index, need, exclude=()):
+    """The models the gateway has a route for on a review-pool lane - the head or any `-fbN` link, so one that does not head a lane NOW - rated
+    `overall` at or over `need`, best first (canonical keys; a paid route is no reader but `lead`'s, a model in `exclude` is out). Pure: no I/O.
+    A reader that is only away (its provider answered 429, a spent allowance with a return time) is still a route of its lane, and the lane's head comes back
+    to it; a model no route of the gateway carries is not coming back."""
+    barred = {canonical(m, index) for m in (exclude or ()) if m}
+    found = {}
+    for row in (tiers or []):
+        model, lane = str(row.get("model") or ""), _ladder.base_lane(str(row.get("alias") or ""))
+        if not model or lane not in REVIEW_POOL or (row.get("paid") and lane != LEAD_LANE):
+            continue
+        overall = rating_of(model, index, ("overall",))
+        key = canonical(model, index)
+        if overall is not None and overall >= float(need) and key not in barred:
+            found[key] = overall
+    return sorted(found, key=lambda k: -found[k])
+
+
+def bar_reachable(need, exclude=()):
+    """Whether a reader at or over `need` may still come: a route of the gateway on a review-pool lane carries one (`readers_at_bar`). True too when the
+    gateway or the ratings did not answer: not knowing is not a verdict about the lanes, and the second review is asked again."""
+    try:
+        tiers = _gateway.litellm_tiers()
+        return not tiers or bool(readers_at_bar(tiers, load_ratings(), need, exclude))
+    except Exception:                                           # noqa: BLE001
+        return True
+
+
+__all__ = ["REVIEW_POOL", "AGENT_POOL", "readers_at_bar", "bar_reachable", "LEAD_LANE", "SAME_MODEL", "INDEPENDENT", "model_key", "load_ratings", "canonical", "rating_of", "review_floor", "published_floor", "author_tolerance", "load_guard", "guard_paths",
            "lane_head", "choose_reviewer_lane", "dominant_model", "served_counts", "shares_of", "spend_epoch", "last_round_at",
            "fetch_spend_rows", "fetch_spend_rows_via_panel", "room_served_answer", "room_served_rows", "spend_rows_for", "room_alias", "author_served", "author_model", "pick_for_task", "WORK_LANES", "work_rows", "reviewer_served", "judged_pick"]
