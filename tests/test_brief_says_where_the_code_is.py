@@ -38,7 +38,7 @@ def test_only_useful_definitions_reach_the_block():
               "ambiguous": {"clear": 16}, "missing": ["objectTool"]}
     text = codewhere.render(answer, ["src/panel.ts", "src/small.ts"], room_binary="/workspace/.tools/code-index")
     lines = text.splitlines()
-    assert lines[0].startswith("WHERE (") and "`/workspace/.tools/code-index where <name>`" in lines[0]
+    assert lines[0].startswith("WHERE (") and "`/workspace/.tools/code-index show <name>`" in lines[0]
     assert lines[1:] == ["  src/panel.ts (1300 lines): renderObject 394-422",       # a field called `width` is prose, not code
                          "  src/small.ts (40 lines): commit 12-30",
                          "  src/shared.ts: sharedProps 61-70"]                       # a test fixture and a name with two homes: out
@@ -109,6 +109,6 @@ def test_the_worker_brief_carries_the_block_after_files(tmp_path, monkeypatch):
     files_at = brief.index("FILES you may change")
     where = brief[brief.index("WHERE ("):]
     assert files_at < brief.index("WHERE (") < brief.index("DONE WHEN")
-    assert "`/workspace/.tools/code-index where <name>`" in where
+    assert "`/workspace/.tools/code-index show <name>`" in where
     assert "\n  src/tool-panel.ts (9 lines): ToolPanel 1-9, renderObject 6-8\n" in where
     assert brief == ns["worker_brief"](task, "components/pie-js", workdir, "b", path, "worker-lib", "")   # byte-stable

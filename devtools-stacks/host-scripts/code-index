@@ -61,7 +61,10 @@ VERBS
   code-index file     <path>     what that file defines, without reading it
   code-index like     <pattern>  prefix / substring / glob / regex over symbol names, for when the
                                  room knows `handleTariff...` but not the exact name
-  code-index build               force a cold rebuild and report what it cost
+  code-index show     <name>     the text of the definition, with line numbers (`--file` picks one)
+  code-index locate   <names>    for a dispatcher: where several names are defined and where each
+                                 definition ends, `--in` the task's files first, `--json`
+  code-index build              force a cold rebuild and report what it cost
   code-index stat                what is indexed, how old it is, what it parses well
 
 STALENESS - the decision and the reason
@@ -1065,6 +1068,43 @@ def cmd_locate(args, root, index, how):
     return 0
 
 
+def cmd_show(args, root, index, how):
+    """The text of one definition, with its line numbers: the read that follows a `where`, without guessing a range.
+
+    Measured 2026-10-23: 44% of a room's actions were reads, the ranged ones a median 77 lines wide, and 41% of the reads with a path
+    re-read a range the room had read before. A room that knows the name reads exactly its definition, once."""
+    defs = find_defs(index, args.name)
+    if args.file:
+        wanted = set(resolve_file(index, args.file))
+        defs = [d for d in defs if d[0] in wanted]
+    defs = [d for d in defs if d[1][2] not in MEMBER_KINDS] or defs
+    if not defs:
+        return not_found(index, args.name)
+    defs.sort(key=lambda d: (d[0], d[1][1]))
+    if len(defs) > args.max_defs:
+        say("%s: %d definitions - name the file: `code-index show %s --file <path>`" % (args.name, len(defs), args.name))
+        for rel, sym in defs[:20]:
+            say("  %s:%d  [%s]%s" % (rel, sym[1], sym[2], ("  in " + sym[3]) if sym[3] else ""))
+        return 1
+    for rel, sym in defs:
+        text = read_text(os.path.join(root, rel))
+        if text is None:
+            say("%s: unreadable" % rel)
+            continue
+        lines = text.split(NL)
+        start = sym[1]
+        end = def_end(root, rel, start) or min(len(lines), start + args.limit - 1)
+        last = min(end, start + args.limit - 1)
+        say("%s:%s  [%s] %s%s" % (rel, ("%d-%d" % (start, end)) if end > start else str(start), sym[2], sym[0],
+                                  ("  in " + sym[3]) if sym[3] else ""))
+        for no in range(start, last + 1):
+            say("%6d\t%s" % (no, lines[no - 1] if no - 1 < len(lines) else ""))
+        if last < end:
+            say("... %d more line(s): `view_range` [%d, %d]" % (end - last, last + 1, end))
+        say("")
+    return 0
+
+
 def cmd_stat(args, root, index, how):
     say("code-index - what is indexed here")
     say(freshness(index, how, root))
@@ -1140,6 +1180,13 @@ def main(argv=None):
     p.add_argument("--regex", action="store_true")
     p.add_argument("--limit", type=int, default=60)
     p.set_defaults(run=cmd_like)
+
+    p = sub.add_parser("show", help="the text of a definition, with line numbers")
+    p.add_argument("name")
+    p.add_argument("--file", default="", help="only the definition in this file (a path, a path tail or a basename)")
+    p.add_argument("--limit", type=int, default=160, help="lines printed per definition")
+    p.add_argument("--max-defs", type=int, default=2)
+    p.set_defaults(run=cmd_show)
 
     p = sub.add_parser("locate", help="where several names are defined, with the line each definition ends on")
     p.add_argument("names", nargs="+")

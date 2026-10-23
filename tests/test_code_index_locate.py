@@ -132,3 +132,29 @@ def test_the_plain_answer_is_one_line_per_definition(tmp_path):
     assert done.returncode == 0
     assert "src/tool-panel.ts:12-15  [method] renderObject  in ToolPanel" in done.stdout
     assert "not in the index: nothing" in done.stdout
+
+
+def _run(tmp_path, root, *args):
+    env = dict(os.environ, CODE_INDEX_CACHE=str(tmp_path / "cache"), CODE_INDEX_CTAGS=str(tmp_path / "no-ctags"))
+    return subprocess.run([sys.executable, TOOL, "--path", str(root)] + list(args), capture_output=True, text=True, timeout=60, env=env)
+
+
+def test_show_prints_exactly_the_definition_with_its_line_numbers(tmp_path):
+    root = _tree(tmp_path)
+    done = _run(tmp_path, root, "show", "renderObject")
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.splitlines()
+    assert lines[0] == "src/tool-panel.ts:12-15  [method] renderObject  in ToolPanel"
+    assert lines[1] == "    12\t  private renderObject(panel: HTMLElement): void {"
+    assert lines[4] == "    15\t  }" and lines[5] == ""
+
+
+def test_show_asks_for_the_file_when_a_name_has_several_homes_and_cuts_a_long_one(tmp_path):
+    root = _tree(tmp_path)
+    many = _run(tmp_path, root, "show", "sharedProps", "--max-defs", "1")
+    assert many.returncode == 1 and "2 definitions - name the file" in many.stdout
+    one = _run(tmp_path, root, "show", "sharedProps", "--file", "lib/other.ts")
+    assert one.returncode == 0 and one.stdout.startswith("lib/other.ts:1  [function] sharedProps")
+    cut = _run(tmp_path, root, "show", "sharedProps", "--file", "src/tool-panel.ts", "--limit", "2")
+    assert "    19\t" in cut.stdout and "    20\t" not in cut.stdout
+    assert "... 3 more line(s): `view_range` [20, 22]" in cut.stdout

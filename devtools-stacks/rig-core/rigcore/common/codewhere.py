@@ -122,8 +122,8 @@ def render(answer, files=(), room_binary=ROOM_BINARY, max_chars=MAX_CHARS):
     order += [rel for rel in by_file if rel not in order]
     if not order:
         return ""
-    head = ("WHERE (the code index of your tree when you started; lines move once you edit - `%s where <name>` answers again in "
-            "seconds; read these ranges with `view_range`, do not search for them):" % room_binary)
+    head = ("WHERE (the code index of your tree when you started; do not search for these. `%s show <name>` prints one with its "
+            "line numbers, `where <name>` finds it again after an edit moved it):" % room_binary)
     out, used = [head], len(head)
     for rel in order:
         size = lengths.get(rel)

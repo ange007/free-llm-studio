@@ -16,7 +16,7 @@ description: Always-on workspace rules for every room.
 ## Reading and searching
 
 6. Search text with `rg -n "<text>" <dir>` and file names with `rg --files -g "<glob>" <dir>`. Never `grep -r` from a project root.
-7. For a class or function name, run `/workspace/.tools/code-index where <name>` (also `callers <name>`, `file <path>`) before `rg`.
+7. For a class or function name, run `/workspace/.tools/code-index where <name>` (also `show <name>` for its text with line numbers, `callers <name>`, `file <path>`) before `rg`.
 8. Never open generated or vendored files: `_ide_helper*.php`, `.phpstorm.meta.php`, `*.min.js`, `*.min.css`, anything under `dist/`, `build/`, `vendor/` or `node_modules/`.
 9. Read several small files in one call (`for f in a b; do cat "$f"; done`): every call resends the whole conversation.
 
