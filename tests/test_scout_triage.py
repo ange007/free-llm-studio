@@ -19,8 +19,10 @@ LONG = ts._task("long-1", "src/a.ts", CHECK).replace('acceptance: "it works"', '
 STAGE = ts._task("parent-1-s1-the-first-part", "src/a.ts", CHECK)
 BYPASS = ts._task("bypass-1", "src/a.ts", "scout: skip\n")
 NOSUCHRUNNER = ts._task("badcheck-1", "src/a.ts", "check: make all\n")
+OVERESTIMATE = ts._task("estimate-1", "src/a.ts", CHECK + "estimate_h: 24\n")        # the readiness check's `needs_split` (taskready): the scout plans it first
+SMALLESTIMATE = ts._task("estimate-2", "src/a.ts", CHECK + "estimate_h: 2\n")
 ALL = {"direct-1": DIRECT, "nocheck-1": NOCHECK, "bigchecked-1": BIGCHECKED, "sized-1": SIZED, "long-1": LONG,
-       "parent-1-s1-the-first-part": STAGE, "bypass-1": BYPASS, "badcheck-1": NOSUCHRUNNER}
+       "parent-1-s1-the-first-part": STAGE, "bypass-1": BYPASS, "badcheck-1": NOSUCHRUNNER, "estimate-1": OVERESTIMATE, "estimate-2": SMALLESTIMATE}
 
 
 def _kind(tmp_path, root, name, **kw):
@@ -33,8 +35,8 @@ def test_triage_sends_direct_only_what_is_already_small_and_measurable(tmp_path)
     root = ts._repo(tmp_path, ALL)
     assert _kind(tmp_path, root, "direct-1") == "direct"
     assert _kind(tmp_path, root, "parent-1-s1-the-first-part") == "staged"
-    assert _kind(tmp_path, root, "bypass-1") == "bypass"
-    for name in ("nocheck-1", "bigchecked-1", "sized-1", "long-1", "badcheck-1"):
+    assert _kind(tmp_path, root, "bypass-1") == "bypass" and _kind(tmp_path, root, "estimate-2") == "direct"
+    for name in ("nocheck-1", "bigchecked-1", "sized-1", "long-1", "badcheck-1", "estimate-1"):
         assert _kind(tmp_path, root, name) == "scout", name
 
 
