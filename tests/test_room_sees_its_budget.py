@@ -148,4 +148,6 @@ def test_the_loop_tells_only_a_running_work_room_with_fresh_events():
     import inspect
     import rigcore.loop as loop
     src = inspect.getsource(loop._watch_run).replace("\r\n", "\n")
-    assert 'if fresh and status == "running" and p.room:\n        _guard("budget:", 140, _nudges.nudge_budget, *p.ids, fresh)' in src
+    # a work room: one the bridge supervises, or a task room a topic watches (2026-10-24, `actionbudget.works_a_task`)
+    assert ('if fresh and status == "running" and (p.room or _actions.works_a_task(_records.peek_goal(p.cid))):\n'
+            '        _guard("budget:", 140, _nudges.nudge_budget, *p.ids, fresh)') in src
