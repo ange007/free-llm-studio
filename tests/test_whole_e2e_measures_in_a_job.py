@@ -144,11 +144,12 @@ def test_the_dispatcher_hands_its_jobs_dir_to_the_verdict_and_words_the_hold(aut
     ad = autodispatch
     seen = {}
 
-    def verdict(project, root, text, cache, run, jobs=None, launch=None):
-        seen["jobs"] = jobs
+    def verdict(project, root, text, cache, run, jobs=None, launch=None, base=""):
+        seen["jobs"], seen["base"] = jobs, base
         return "check_measuring_on_base", "its measurement is running on the base (started 2 min ago, `e2e kontrl`): the task waits for the result, no room is opened", ""
     ad.rig_onbase = type("O", (), {"dispatch_verdict": staticmethod(verdict)})
     code, why, _mark = ad.check_verdict("kontrl", "---\ncheck: e2e kontrl\n---\n", {}, True)
+    assert seen["base"] == "", "no task named: today's checkout"
     assert seen["jobs"] == ad.MEASURE_JOBS and code == "check_measuring_on_base" and ad.hold_code(why) == "check_measuring_on_base"
     holds = _mod("rigcore.panel.holds")
     assert holds.line("check_measuring_on_base", why) and "check_measuring_on_base" in holds.UNBLOCK

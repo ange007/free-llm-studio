@@ -203,14 +203,19 @@ def judge_task(project, row, audit, recent, state, holding=None):
 
 def check_verdict(project, text, state, run, task="?"):
     """(code, sentence, mark) from rigcore.onbase for a task file's text: "" code when nothing holds it. `mark` is
-    `regression` for a bare suite or build, which is green on the base by nature and shown as regression only."""
+    `regression` for a bare suite or build, which is green on the base by nature and shown as regression only. A task a room was already cut
+    for is classified on that room's base (`parked.dispatch_base`): whether its test file existed when the work started, not today."""
     if _optional.rig_onbase is None or not text:
         return "", "", ""
+    try:
+        base = _parked.dispatch_base(_taskstate.run_read("rows") or [], project, task) if task != "?" else ""
+    except Exception:                                                  # noqa: BLE001 - rooms that cannot be read: today's checkout, as before
+        base = ""
     try:
         # a whole e2e measurement takes 10-16 min and this unit ends at 420 s: it runs as a job (`rigcore.common.measurejob`), the task is held
         # as "measuring on base" until a later tick reads the result
         got = _optional.rig_onbase.dispatch_verdict(project, os.path.join(_knobs.PROJECTS_ROOT, project), text,
-                                          state.setdefault("check_base", {}), run, jobs=_knobs.MEASURE_JOBS)
+                                          state.setdefault("check_base", {}), run, jobs=_knobs.MEASURE_JOBS, base=base)
         if got[0] == "check_base_unrunnable":
             _parked.note_base_red(_knobs.GOAL_DIR, project, got[1])           # the bridge reads it: that red line is the base's, not a room's
         return got

@@ -300,7 +300,14 @@ def run_job(key, jobs=None):
     return "%s: %s (holds: %s)" % (key, seen["line"], seen["holds"])
 
 
-def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launch=None):
+def _tracked_at(root, base):
+    """The files git tracks at commit `base` of the checkout `root` (`git ls-tree`), or None when `base` is not given or not a commit there."""
+    if not base:
+        return None
+    return _git_out(root, "ls-tree", "-r", "--name-only", base)
+
+
+def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launch=None, base=""):
     """`(code, why, mark)` for the task file `text` of `project` (checkout `root`): `code` is "" when the task may go,
     else one of `check_no_runner`, `check_verb_refused`, `check_runner_absent` (the line cannot be measured),
     `check_green_on_base` (the test exists and already passes), `check_base_unmeasured` (it ran on the base and proved
@@ -308,7 +315,13 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
     `existing` for a check whose test exists and was seen red on base, `creates` for one that makes its own test, else "".
     `run` False (a dry run) asks no ServerKit run: a check that would need one answers mark `existing`.
     `jobs` (a directory): a whole-e2e measurement runs as a job outside the caller's tick (`measure_on_base`); until its result is there the
-    answer is `check_measuring_on_base` (the task is held, nothing is spent)."""
+    answer is `check_measuring_on_base` (the task is held, nothing is spent).
+
+    `base`: the commit a room of this task was already dispatched from (`parked.dispatch_base`). Whether the check names a test that EXISTS is
+    read there, not on today's checkout: a task whose test file did not exist when its room was cut creates that test, and a file of the same
+    path that another commit landed since does not make it "green before any work". Room 47b80640 (vbb-history-undo-orphans-selected-element,
+    2026-10-23) was cut from 03bef1f6, where `history-state.spec.ts` did not exist; an outside commit then landed a spec of that path with none of
+    the task's tests, the dispatcher ran it green on master and parked the task - while the room's reviewed fix sat on its branch."""
     cmd = _plan.field(text, "check")
     if not cmd:
         return "", "", ""
@@ -333,7 +346,8 @@ def dispatch_verdict(project, root, text, cache=None, run=True, jobs=None, launc
             return "check_holds_on_base", "its measurement already holds on the base before any work (%s)" % line[:140], ""
     if expect or measures:
         return "", "", "creates"
-    tracked = _git_out(root, "ls-files")
+    tracked = _tracked_at(root, base)
+    tracked = _git_out(root, "ls-files") if tracked is None else tracked
     have = set((tracked or "").splitlines())
     kind = _measure.base_class(cmd, _plan.file_list(_plan.field(text, "files")), lambda path: path in have)
     if kind in (_measure.CLASS_CREATES, _measure.CLASS_UNKNOWN):

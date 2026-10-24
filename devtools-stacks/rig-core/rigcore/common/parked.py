@@ -166,6 +166,27 @@ def task_rooms(rows, project, task):
     return sorted(mine, key=lambda r: _parks_epoch(r.get("created")) or 0.0)
 
 
+def dispatch_base(rows, project, task):
+    """The commit the task's newest room that names one was cut from (`start_head`), "" when no room of the task has one: the base the rig
+    last judged the task dispatchable on. `onbase.dispatch_verdict` reads which test files existed THERE, so a same-path file another commit
+    landed since is not taken for the task's own test already passing (47b80640, 2026-10-23)."""
+    for row in reversed(task_rooms(rows, project, task)):
+        if re.fullmatch(r"[0-9a-f]{7,40}", str(row.get("start_head") or "")):
+            return str(row["start_head"])
+    return ""
+
+
+def approved_room(rows, project, task):
+    """The newest room of `task` whose OWN review approved its branch and that is still live work - not merged, superseded, parked or handed over
+    - else None. Its branch holds real commits the owner decides on (a merge, an overrule): a verdict about opening a NEW room on the task
+    (`CHECK_GREEN`) is not that task's state."""
+    for row in reversed(task_rooms(rows, project, task)):
+        if (row.get("branch") and has_own_review(row) and str(row.get("review_verdict") or "") == "ok" and not _mergetruth.is_merged(row)
+                and not (row.get("superseded_by") or row.get("parked") or row.get("handed_over"))):
+            return row
+    return None
+
+
 def rejected_by_review(row):
     """True when the room's OWN review (not findings carried to it) rejected its work."""
     return has_own_review(row) and str(row.get("review_verdict") or "") in REJECTED_VERDICTS
@@ -691,6 +712,11 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         now_sig = task_sig(root, project, task) if root else ""
         if (now_sig and now_sig != park.get("sig")) or (not now_sig and lifted(park, cleared)):
             park = None
+        elif park["kind"] == CHECK_GREEN and (continuing or approved_room(rows, project, task)):
+            # "green on the base before any work" is about opening a NEW room. A room being continued (its heir, its fix round) carries its own
+            # work and its own check result, and a branch its review approved is the owner's merge decision, not "nothing to do": 47b80640's
+            # heir was refused by this park, the room marked `task_parked`, and its reviewed fix showed as a given-up task (2026-10-23)
+            park = None
         elif park["kind"] == CHECK_GREEN:
             return CHECK_GREEN, "%s: not dispatched again until the task file changes" % (park.get("why") or "its check is green on the base before any work")
         else:
@@ -771,6 +797,6 @@ def umbrella_wait(task, blocked, fields, stages):
     return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
-__all__ = ["approved_after", "attempt_decision", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+__all__ = ["approved_after", "approved_room", "dispatch_base", "attempt_decision", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "is_base_red", "lifted", "load_rows", "newest_rejected", "note_base_red", "park", "read_base_red", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]
