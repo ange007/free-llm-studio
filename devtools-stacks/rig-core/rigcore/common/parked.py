@@ -259,9 +259,10 @@ def failed_attempts(rows, project, task, since=None):
 
 def cut_state(root, project, task):
     """Whether the splitter can cut `task`, read from its file under `root`: `yes`; `done` (it is already split: `blocked_on`, stage files open or
-    done - its rooms were rejected by design); `no` (a stage, no file, `run_whole`, a `carried_from:` or a stage-0 check - `check_expect: runs` -
-    whose cut would break the stage-0 carry, the splitter switched off with `AUTODISPATCH_SPLIT=off`)."""
-    if not root or not _attempts.can_split(task) or os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower() == "off":
+    done - its rooms were rejected by design); `no` (a stage of a stage - `ladder.cuttable`, the bound of the re-split -, no file, `run_whole`, a
+    `carried_from:` or a stage-0 check - `check_expect: runs` - whose cut would break the stage-0 carry, the splitter switched off with
+    `AUTODISPATCH_SPLIT=off`). A stage whose rooms burned is cut once more (owner, 2026-10-24)."""
+    if not root or not _ladder.cuttable(task) or os.environ.get("AUTODISPATCH_SPLIT", "on").strip().lower() == "off":
         return "no"
     tasks_dir = os.path.join(root, project, "docs", "TASKS")
     try:
@@ -292,6 +293,15 @@ def cleared_since(folder, root, project, task):
     return _editsig.cleared_used(folder, project, task, value, write=False)
 
 
+def brief_since(folder, project, task):
+    """The epoch the owner last edited what the task's room is briefed with (`editsig`: a brief hash no rig writer registered), or None: the rooms a
+    BURN decision reads - the ladder's end (`ladder_end`), the rooms' evidence (`attempt_decision`), the rejected count - are the rooms made since.
+    A `cleared_on:` is not that edit (the brief hash leaves it out): it lifts a park, but the same brief its rooms burned is not opened again by it
+    (owner, 2026-10-24: pie-js-30-s3, parked at 14:20, `cleared_on` at 22:13, three more rooms on the same brief). Edit the brief, or cut it."""
+    at = float((_editsig.read_sig_store(folder).get(_editsig.sig_key(project, task)) or {}).get("owner_edit_at") or 0) if folder else 0.0
+    return at or None
+
+
 def attempt_decision(rows, project, task, since=None, after=None, root=""):
     """`attempts.decide_attempts` for the task's rooms its own review rejected since the last approval (and since `since`, the owner's `cleared_on`
     as an epoch): what the rooms have in common decides escalate, split or park once `rooms.decide_after` of them failed (`rigcore.common.attempts`).
@@ -311,19 +321,21 @@ def approved_after(rows, project, task, epoch):
 
 
 def ladder_end(rows, project, task, since=None, decision=None):
-    """`(rung, why)` when the newest room of `task` that has a ladder ended it - `split` (every lane of the ladder rejected the task: it is
-    cut into stages) or `park` (the same for a stage: the owner decides) - and no later approval or `since` (the owner's `cleared_on` as an
-    epoch) supersedes it; else `("", "")`. The room's `ladder_state` is written by `lanes.rotate_worker` and kept for its heirs as `ladder_history`; `ladder.state_of` reads the task's view of it (and an older record the same way).
+    """`(rung, why)` when the newest room of `task` that has a ladder ended it - `split` (every lane of the ladder rejected the task, or a stage whose
+    rooms burned: it is cut into smaller stages) or `park` (the same for a stage of a stage: the owner decides) - and no later approval or `since`
+    (the epoch the brief last changed: `brief_since`) supersedes it; else `("", "")`. The room's `ladder_state` is written by `lanes.rotate_worker` (or a
+    room ending of `handover`) and kept for its heirs as `ladder_history`; `ladder.state_of` reads the task's view of it (and an older record the same
+    way). Which of the two ends it is, is the CURRENT rule's (`ladder.end_rung`): a stage parked before a stage could be cut again is cut now.
 
-    The rooms' evidence (`attempt_decision`, or the one the caller already has) speaks too: findings spread over many files are a `split` even when
-    the ladder did not end, and a stage parked by the ladder says WHICH findings repeated instead of "every rung rejected"."""
+    The rooms' evidence (`attempt_decision`, or the one the caller already has) speaks too: findings spread over many files, or a finding that
+    survived the stronger lane, are a `split` even when the ladder did not end, and a park says WHICH findings repeated instead of "every rung rejected"."""
     ended = ("", "")
     for row in reversed(_since_last_approval(task_rooms(rows, project, task))):
         state = _ladder.state_of(row)               # a record from before `ladder_state` is read under the current rules
         if not state:
             continue
         if state["rung"] in ("split", "park") and (since is None or float(state.get("at") or 0) > since):
-            ended = (state["rung"], str(state.get("why") or ""))
+            ended = (_ladder.end_rung(task), str(state.get("why") or ""))
         break
     decision = decision or attempt_decision(rows, project, task, since)
     if decision["action"] == _attempts.SPLIT and ended[0] != "split":
@@ -688,8 +700,10 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
     `rows` are the goal records (`load_rows`), `parks` the park store (`read_parks`), `cleared` the epoch the task file's `cleared_on` FIRST reached the rig
     (`editsig.cleared_used`: a value is used once), `root` the projects root (the stage-0 carry, the file's brief hash) and `folder` the goal-records
     folder, which holds the stores of the file's version and the rooms ledger (`sig`: the brief hash when the caller has the text but not the file).
-    Causes: a park (lifted by a once-used `cleared_on`; the kinds tied to the file's version also by an owner edit), the caps, a ladder that ended in
-    `park`, `MAX_REJECTED` rooms rejected by their own review since the last approval, a stage-0 branch carried to the last stage, and a branch that is
+    Causes: a park (lifted by a once-used `cleared_on`; the kinds tied to the file's version also by an owner edit, a `ladder`/`rejected` one by an edit
+    too), the caps, a ladder that ended in `park` (or in `split` for a stage the splitter cannot cut), `MAX_REJECTED` rooms rejected by their own review
+    since the last approval - these burn decisions count the rooms since the brief last changed (`brief_since`), so a `cleared_on` alone never reopens
+    a brief its rooms burned -, a stage-0 branch carried to the last stage, and a branch that is
     green, approved and unmerged; before all of them, a hold by a person or an agent that took the task by hand (`common.holds`, kind `held`)."""
     now = time.time() if now is None else now
     key = "%s/%s" % (project, task)
@@ -725,6 +739,11 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         park = None                                             # the brief was edited by the owner since: the park is of the old version
     if park and park.get("kind") in ("ladder", "rejected") and approved_after(rows, project, task, park.get("at")):
         park = None                                             # made on the ladder's counts (carried ones too): a room's own review approved since
+    edited = float(entry.get("owner_edit_at") or 0) if entry else 0.0
+    if park and park.get("kind") in ("ladder", "rejected") and edited > float(park.get("at") or 0):
+        park = None                                             # the owner rewrote the brief its rooms burned: the burn decisions below read the new one
+    if park and park.get("kind") == "ladder" and root and cut_state(root, project, task) == "yes":
+        park = None                                             # a stage parked before a stage could be cut again: the decisions below cut it now
     if park and not lifted(park, cleared):
         return str(park.get("kind") or "parked"), "parked for the owner (%s, room %s, %s): %s" % (
             park.get("kind") or "?", park.get("cid") or "?", park.get("branch") or "no branch", park.get("why") or "")
@@ -732,17 +751,22 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
         capped = _cap_hold(entry, project, task, cleared, folder, now, continuing)
         if capped[0]:
             return capped
-    decision = attempt_decision(rows, project, task, since=cleared, root=root)
-    ended, ended_why = ladder_end(rows, project, task, since=cleared, decision=decision)
-    if ended == "park":                  # a STAGE every rung of the ladder rejected: it is not split again (rigcore.common.ladder)
+    # the burn decisions read the rooms made since the brief last changed (`brief_since`), never since a `cleared_on`: clearing a park does not
+    # reopen the brief its rooms burned (owner, 2026-10-24)
+    burned = edited or None              # `brief_since`, from the entry this reading already has
+    decision = attempt_decision(rows, project, task, since=burned, root=root)
+    ended, ended_why = ladder_end(rows, project, task, since=burned, decision=decision)
+    if ended == "park":                  # a stage of a stage every rung of the ladder rejected: it is not cut again (`ladder.end_rung`)
         return "ladder", "parked for the owner (ladder): %s" % ended_why
     if ended == "split" and root and cut_state(root, project, task) == "no":
-        ended = ""                       # the cut cannot happen (run_whole, already split, splitter off, a stage-0 task): the plain count still guards
+        if _ladder.is_stage(task):       # a stage whose file cannot be cut (a stage-0 carry, run_whole, the splitter off): the owner, never another room on it
+            return "ladder", "parked for the owner (ladder): %s; %s" % (ended_why, _i18n.t("lanes.stage_not_cut"))
+        ended = ""                       # a whole task the splitter cannot cut (run_whole, already split, splitter off): the plain count still guards
     # a task whose ladder ended in `split` is cut into stages by pick_after_split, not held: its rooms were rejected by design
     rejected = None
     if ended != "split":
         # what the rejected rooms have in common says whether another room can help (`rigcore.common.attempts`); the plain count stays as the backstop
-        rejected = ("rejected", decision["why"]) if decision["action"] == _attempts.PARK else rejected_hold(rows, project, task, since=cleared)
+        rejected = ("rejected", decision["why"]) if decision["action"] == _attempts.PARK else rejected_hold(rows, project, task, since=burned)
     if rejected:
         return "rejected", "parked for the owner (%s): %s" % rejected
     carried = carried_room(rows, project, task, root or None)
@@ -797,6 +821,6 @@ def umbrella_wait(task, blocked, fields, stages):
     return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
-__all__ = ["approved_after", "approved_room", "dispatch_base", "attempt_decision", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+__all__ = ["approved_after", "approved_room", "dispatch_base", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "is_base_red", "lifted", "load_rows", "newest_rejected", "note_base_red", "park", "read_base_red", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]

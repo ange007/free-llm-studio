@@ -61,8 +61,8 @@ def attempt_lane(project, task, task_path):
             return retry, retry_why
         records = _parked.load_rows(_legacy_panel.SNAP_DIR)
         prior = _parked.newest_rejected(records, project, task)
-        # what the rejected rooms have in common (`rigcore.common.attempts`), over the rooms made since the owner's `cleared_on`
-        found = _parked.attempt_decision(records, project, task, since=_parked.cleared_since(_legacy_panel.SNAP_DIR, _legacy_panel.PROJECTS_ROOT, project, task), root=_legacy_panel.PROJECTS_ROOT)
+        # what the rejected rooms have in common (`rigcore.common.attempts`), over the rooms made since the brief last changed (`parked.brief_since`)
+        found = _parked.attempt_decision(records, project, task, since=_parked.brief_since(_legacy_panel.SNAP_DIR, project, task), root=_legacy_panel.PROJECTS_ROOT)
         rows = _gateway.litellm_tiers(_legacy_panel.LITELLM, _legacy_panel.litellm_key()) if prior else []
         usable = {str(r.get("alias") or "") for r in rows if not r.get("paid") and str(r.get("alias") or "") != _legacy_panel._ladder.LAST_CHANCE_LANE
                   and str(r.get("state") or "ok").lower() in ("ok", "slow", "")}

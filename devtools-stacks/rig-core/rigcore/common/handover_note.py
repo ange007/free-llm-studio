@@ -186,6 +186,19 @@ def branch_state_line(branch, ahead=None):
     return "Branch state: `%s`%s." % (branch, said)
 
 
+def _work_lines(work):
+    """The commits (newest first) and the changed files of `work` (`basebranch.branch_work`), as the brief's lines; [] for none."""
+    out = []
+    subjects = [str(s) for s in (work or {}).get("subjects") or [] if str(s).strip()]
+    if subjects:
+        out.append("Its commits, newest first:\n" + "\n".join("- " + s for s in subjects))
+    names = [str(n) for n in (work or {}).get("files") or [] if str(n).strip()]
+    if names:
+        more = int((work or {}).get("more") or 0)
+        out.append("Files its commits change: " + ", ".join("`%s`" % n for n in names) + (" and %d more" % more if more > 0 else "") + ".")
+    return out
+
+
 def branch_holds(branch, work, findings=(), source=""):
     """What a room that continues a branch with work on it reads first: where the branch stands (`branch_state`), what its commits and
     changed files are (`work`: `basebranch.branch_work`'s answer, None when git could not say), what the review asked (the open `findings` of the
@@ -195,19 +208,32 @@ def branch_holds(branch, work, findings=(), source=""):
         return ""
     work = work or {}
     parts = ["## The branch already holds part of this task (read this first)",
-             branch_state_line(branch, work.get("ahead") if work else None)]
-    subjects = [str(s) for s in work.get("subjects") or [] if str(s).strip()]
-    if subjects:
-        parts.append("Its commits, newest first:\n" + "\n".join("- " + s for s in subjects))
-    names = [str(n) for n in work.get("files") or [] if str(n).strip()]
-    if names:
-        more = int(work.get("more") or 0)
-        parts.append("Files its commits change: " + ", ".join("`%s`" % n for n in names) + (" and %d more" % more if more > 0 else "") + ".")
+             branch_state_line(branch, work.get("ahead") if work else None)] + _work_lines(work)
     asked = _section("## What the review of the earlier room %s asked (open, fix these first)" % str(source)[:8], finding_lines(findings), 2400) if findings else ""
     if asked:
         parts.append(asked)
     parts.append("What is left is the task minus this: check each step of the plan below against these files before you do it, and do only what the branch does not have."
                  if not asked else "Everything else of the plan below is on the branch already unless the findings say otherwise: check a step against these files before you do it.")
+    return "\n\n".join(parts)
+
+
+def burned_sections(task, branch, work, findings=(), source=""):
+    """What every stage cut from `task` after its rooms burned (owner, 2026-10-24) carries in its body, so its room does not start blind: the
+    branch those rooms left (`branch_state_line`; its commits and files from `work`, `basebranch.branch_work` of that branch) and the open findings
+    of the newest rejected room `source`. The branch is not merged and the stage starts from the base: it is there to read and take from. ""
+    when the rooms left neither a branch nor a finding."""
+    asked = _section("## What the review of room %s asked (the cut task's last rejection: do not repeat it)" % str(source)[:8],
+                     finding_lines(findings), 2400) if findings else ""
+    if not branch and not asked:
+        return ""
+    parts = ["## What the rooms of %s left before this cut" % task]
+    if branch:
+        work = work or {}
+        parts.append(branch_state_line(branch, work.get("ahead") if work else None)
+                     + " It is not merged: this stage starts from the base - read the branch (`git log`, `git show`) and take what fits this stage.")
+        parts += _work_lines(work)
+    if asked:
+        parts.append(asked)
     return "\n\n".join(parts)
 
 
@@ -240,6 +266,6 @@ def rule_note(row, findings, branch="", checkpoint=""):
     return render_note(row, findings, tried=round_lines(row), do_not=(), branch=branch, checkpoint=checkpoint)
 
 
-__all__ = ["CHARS_PER_TOKEN", "FILE_EXTS", "NOTE_CHARS", "NOTE_TOKENS", "STANDING_DO_NOT", "attempt_sections", "branch_holds", "branch_state", "build_prompt", "cut_words",
+__all__ = ["CHARS_PER_TOKEN", "FILE_EXTS", "NOTE_CHARS", "NOTE_TOKENS", "STANDING_DO_NOT", "attempt_sections", "branch_holds", "burned_sections", "branch_state", "build_prompt", "cut_words",
            "clean_lines", "est_tokens", "file_mentions", "finding_lines", "parse_reply", "regression_lines",
            "heir_sections", "render_note", "round_lines", "rule_note", "verify_lines"]

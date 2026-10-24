@@ -1011,8 +1011,11 @@ def save_plan_record(directory, record):
 
 def run_split(root, project, task, complete, scratch_base, write=False, records=None, date="", now=None,
               force=False, min_stages=MIN_STAGES, extra="", role="split", first_stage=None, assumptions=None,
-              complete_alt=None, stage_lane=None):
+              complete_alt=None, stage_lane=None, burned=""):
     """Decide, and when `write`, perform, the split of one task. Never raises for a model/IO problem.
+
+    `burned` is what the task's burned rooms left (`handover_note.burned_sections`: their branch and the review's findings), written into the
+    body of EVERY stage, so each stage's room starts from it (a task or a stage cut after its ladder ended, owner 2026-10-24).
 
     `force` plans a task the size rules call small (a scout plans every task; `min_stages=1` lets it answer with one
     stage); `extra` is more context a scout gathered; `role` is only recorded in the plan record.
@@ -1162,6 +1165,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     for number, stage in enumerate(ordered, first_number):
         sid = stage_id(task, number, stage)
         stage_note = ((first_stage.get("note") or stage0_note) if (first_stage and number == 0) else (note if number == 1 else ""))
+        stage_note = "\n\n".join(part for part in (stage_note, str(burned or "").strip()) if part)
         files["docs/TASKS/%s.md" % sid] = render_stage(task, project, severity, number, stage, previous,
                                                        est["reasons"], date, stage_note, assumptions,
                                                        carried=carried if number == last_number else None,

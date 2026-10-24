@@ -781,7 +781,7 @@ def _stopped(cid, tries=3):
 
 
 def _end_over_ceiling(cid, row, projects, branch, rung, why, stop_why=None):
-    """The ladder ended for a room over the calls ceiling (`split`, or `park` for a stage): the room is stopped and the stop is checked
+    """The ladder ended for a room over the calls ceiling (`split`, or `park` for a stage of a stage): the room is stopped and the stop is checked
     before anything is released - a room still running keeps its claims and the next pass asks again (the ladder is already recorded and
     is told once). Then its work is committed, its claims freed, and `lanes.end_ladder` says what happens next (the dispatcher reads the
     `ladder_state` and cuts or parks the task: no new room opens on it)."""
@@ -811,10 +811,10 @@ def action_budget():
 
 
 def end_over_action_budget(cid, row, steps):
-    """A task room that has taken `steps` actions, past `action_budget()` with no green run of its own head, is ended and its stage handed back to the
-    re-split (`ladder_state` rung `split`, or `park` for a stage, which is not split again: the same ending as a ladder that ran out). A room with a green run
-    is reporting and is left to finish. True when it ended the room now, False when it did nothing or the room did not stop yet (asked again on its next step).
-    Not for a room the review approved, one waiting for a merge or merged, one in a fix round (its own budget), or one already ended this way."""
+    """A task room that has taken `steps` actions, past `action_budget()` with no green run of its own head, is ended and its task or stage handed back to the
+    re-split (`_end_burned`: the same ending as a ladder that ran out). A room with a green run is reporting and is left to finish. True when it ended the room
+    now, False when it did nothing or the room did not stop yet (asked again on its next step). Not for a room the review approved, one waiting for a merge or
+    merged, one in a fix round (its own budget), or one already ended this way."""
     state = (row or {}).get("ladder_state") or {}
     if _ceiling.skip(row) or _parked.waits_for_merge(row) or row.get("fix_rounds_history") or (state.get("by") == _actions.KEY and state.get("told")):
         return False
@@ -824,12 +824,25 @@ def end_over_action_budget(cid, row, steps):
     if _outcome.gate_green(row, _git.row_head(cid, row)):
         return False                                             # a green run on its head: it is reporting, not exploring
     why = _i18n.t("lanes.action_budget_why", steps=steps, budget=limit)
-    rung = _ladder.RUNG_PARK if _ladder.is_stage(row.get("task")) else _ladder.RUNG_SPLIT
+    return _end_burned(cid, row, why, _actions.KEY, action_budget_cut={"steps": int(steps), "budget": int(limit), "at": time.time()})
+
+
+def _end_burned(cid, row, why, by, **stamps):
+    """End a task room whose attempt burned (`by`: the action budget, or `ladder.ENDED_BY_REPEAT` - the same failure as the room before it) and hand its
+    task back the way a ladder that ran out does: `ladder_state` rung `ladder.end_rung` - `split`, the task or the stage is cut into smaller stages by the
+    dispatcher, or `park` for a stage of a stage -, `ceiling_cut` so it counts as a failed attempt (`attempts.cut_short`) and as stopped on purpose
+    (`places`), then stopped, committed and its claims freed (`_end_over_ceiling`). `stamps` are kept on the record once (`action_budget_cut`). True when
+    the room ended now, False when it did not stop yet (asked again) or it was already ended this way (told once)."""
+    state = (row or {}).get("ladder_state") or {}
+    if state.get("by") == by and state.get("told"):
+        return False
+    rung = _ladder.end_rung(row.get("task"))
 
     def mark(fresh):
-        fresh["ceiling_cut"] = True                              # a room the rig cut before any review of its own: a failed attempt (`attempts.cut_short`), stopped on purpose (`places`)
-        fresh.setdefault("action_budget_cut", {"steps": int(steps), "budget": int(limit), "at": time.time()})
-        fresh["ladder_state"] = dict(_ladder.state_record({"rung": rung, "lane": "", "why": why}, (fresh.get("ladder_state") or {}).get("rejections") or 0, time.time()), by=_actions.KEY)
+        fresh["ceiling_cut"] = True
+        for key, value in stamps.items():
+            fresh.setdefault(key, value)
+        fresh["ladder_state"] = dict(_ladder.state_record({"rung": rung, "lane": "", "why": why}, (fresh.get("ladder_state") or {}).get("rejections") or 0, time.time()), by=by)
         return fresh
     row = _records.update_goal(cid, mark) or row
     projects = row.get("projects") or []
@@ -864,11 +877,16 @@ def _hand_over(key, cid, chat_id, thread, row, projects, branch, text, notice, c
     merged into the heir's goal record; `heir_lane` is switched to (and verified) before the heir starts; `agent_profile` names the canvas
     profile the heir is built on when it is not its predecessor's (a room that asked for a tool set, `supervise.needtools`).
     Returns the heir's id, None when the handover was refused or undone."""
-    # A failing branch is not handed on (pie-js-24-s15: 11 heirs, one red line, nothing restored): the owner's turn.
+    # A failing branch is not handed on (pie-js-24-s15: 11 heirs, one red line, nothing restored): the brief burned its rooms. While the task (or the
+    # stage) can be cut, it is cut into smaller stages like a ladder that ran out (owner, 2026-10-24); a task the splitter cannot cut is the owner's turn.
     base_red = _parked.read_base_red(_config.SNAP_DIR, str((projects or [""])[0]))
     verdict = _parked.should_park(_parked.chain_of(row.get("inherit_of"), _records.recall_goal) + [row], base_red)
     if verdict:
-        _park_task(cid, row, projects, branch, *verdict)
+        project = str((projects or [row.get("project") or ""])[0])
+        if row.get("task") and _parked.cut_possible(_config.CANVAS_PROJECT_ROOT, project, str(row["task"])):
+            _end_burned(cid, row, verdict[1], _ladder.ENDED_BY_REPEAT)
+        else:
+            _park_task(cid, row, projects, branch, *verdict)
         return None
     _git.release_claims(cid)
     try:

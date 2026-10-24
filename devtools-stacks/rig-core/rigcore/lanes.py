@@ -454,7 +454,7 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     the room's first attempt was a failed round too, so `rounds + 1` rounds have been rejected. The rung is `ladder.next_step`'s call
     (own lane -> `strong` -> split -> park); a lane that failed the task once is never chosen again. Status: `stay` (already on it, or the
     rung's lane is not usable now), `switched` (confirmed by `switch_and_verify`), `switch_failed`, `split` (every lane rejected the task:
-    it is cut into stages - `end_ladder`), `park` (the same for a stage: the owner decides). Failures are credited to the lane the room
+    it is cut into stages - `end_ladder`), `park` (the same for a stage of a stage, `ladder.end_rung`: the owner decides). Failures are credited to the lane the room
     was on, and land in the goal record as `model_ladder`, `model_failures`, `model_switches` and `ladder_state` (rung, lane, why).
 
     An heir decides on its OWN rejections: the rounds its predecessors' ladders already answered for (`ladder_history`) are not counted, its
@@ -551,13 +551,14 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     switches = list(row.get("model_switches") or [])
     if not took and target == _ladder.LAST_CHANCE_LANE:
         # the gateway's own gate (the key's daily cap, the purse's pacing) or a missing rung key refused the switch: the stage is NOT sent on
-        # the lane that already failed it - it is parked, and the card says why
-        parked = {"rung": _ladder.RUNG_PARK, "lane": "", "why": "the last-chance lane refused the stage's one money attempt today (daily ceiling, "
-                                                              "purse pacing or no rung key): parked, not split again"}
+        # the lane that already failed it - its ladder ends (`ladder.end_rung`: cut once more, or the owner), and the card says why
+        end = _ladder.end_rung(row.get("task"))
+        ended = {"rung": end, "lane": "", "why": "the last-chance lane refused the stage's one money attempt today (daily ceiling, purse pacing or no "
+                                                 "rung key): %s" % ("it is cut into smaller stages" if end == _ladder.RUNG_SPLIT else "parked, not split again")}
         switches.append({"at": time.time(), "failed_rounds": failed, "from": current, "to": target, "model_after": "", "why": why, "failed": True})
-        state.update(ladder_state=_ladder.state_record(parked, failed, time.time()), model_switches=switches[-10:])
+        state.update(ladder_state=_ladder.state_record(ended, failed, time.time()), model_switches=switches[-10:])
         _save_rotation(cid, row, **state)
-        return _ladder.RUNG_PARK, ""
+        return end, ""
     if not took:
         # Recorded, so the card shows it; `failed` keeps it from counting as "the room moved onto `target`".
         switches.append({"at": time.time(), "failed_rounds": failed, "from": current, "to": target,
@@ -578,10 +579,11 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
 def end_ladder(cid, row, status):
     """Act once on the end of a rejected task's ladder (`rotate_worker` answered `split` or `park`): the card says what happens next.
 
-    `split`: the goal record already carries `ladder_state` rung `split`; rig-autodispatch reads it (`parked.ladder_end`) and cuts the task
-    into stages before any new room opens on it. `park`: the task is a stage - it goes to the owner through the one park store
-    (`parked.park`, kind `ladder`), the record says `task_parked`, and no round follows. Returns True the first time, False when this room
-    already said it."""
+    `split`: the goal record already carries `ladder_state` rung `split`; rig-autodispatch reads it (`parked.ladder_end`) and cuts the task - or the
+    stage whose rooms burned, once more (`ladder.end_rung`) - into smaller stages before any new room opens on it. A STAGE whose file the splitter
+    cannot cut (`parked.cut_state` "no": a stage-0 carry, `run_whole`, the splitter off) is the owner's instead, said here so the card does not promise a
+    cut. `park`: a stage of a stage - it goes to the owner through the one park store (`parked.park`, kind `ladder`) with what the rooms repeated
+    (`common.attempts`), the record says `task_parked`, and no round follows. Returns True the first time, False when this room already said it."""
     fresh = _records.recall_goal(cid) or row or {}
     state = dict(fresh.get("ladder_state") or {})
     if state.get("told"):
@@ -590,28 +592,28 @@ def end_ladder(cid, row, status):
     fresh["ladder_state"] = state
     project = str((_records.row_projects(fresh) or [fresh.get("project") or ""])[0])
     task, branch = str(fresh.get("task") or ""), str(fresh.get("branch") or "")
-    if status == _ladder.RUNG_PARK:
-        # the rooms' evidence (`common.attempts`): findings over many files make a STAGE one more cut; else the park says what repeated
-        try:
-            root = _config.CANVAS_PROJECT_ROOT
-            found = _parked.attempt_decision(_parked.load_rows(_config.SNAP_DIR), project, task,
-                                             since=_parked.cleared_since(_config.SNAP_DIR, root, project, task), root=root)
+    root = _config.CANVAS_PROJECT_ROOT
+    if status == _ladder.RUNG_SPLIT and _ladder.is_stage(task) and _parked.cut_state(root, project, task) == "no":
+        status, state["rung"] = _ladder.RUNG_PARK, _ladder.RUNG_PARK
+        state["why"] = "%s; %s" % (state.get("why") or "", _i18n.t("lanes.stage_not_cut"))
+    elif status == _ladder.RUNG_PARK:
+        try:                                                      # the park says what repeated (`common.attempts`), not only "every rung rejected"
+            found = _parked.attempt_decision(_parked.load_rows(_config.SNAP_DIR), project, task, since=_parked.brief_since(_config.SNAP_DIR, project, task), root=root)
         except Exception:                                         # noqa: BLE001 - the ladder's own reason stands
             found = None
-        if found and found["action"] == _attempts.SPLIT:
-            status, state["rung"] = _ladder.RUNG_SPLIT, _ladder.RUNG_SPLIT
-        if found and found["action"] in (_attempts.SPLIT, _attempts.PARK):
+        if found and found["action"] == _attempts.PARK:
             state["why"] = found["why"]
     if status == _ladder.RUNG_PARK:
         fresh["task_parked"] = "ladder"
     _records.save_goal(cid, fresh)
     why = str(state.get("why") or "")
-    cut = state.get("by") == "actions"                           # the room was ended by the action budget (`handover.end_over_action_budget`), not by a rejection
+    # what ended the room when it was not a rejection (`handover._end_burned`): the action budget (`actions`), the same failure in two rooms (`repeat`)
+    by = str(state.get("by") or "")
     if status == _ladder.RUNG_PARK:
         _parked.park(_config.SNAP_DIR, project, task, "ladder", why, cid, branch)
-        text = _i18n.t("lanes.action_budget_park" if cut else "lanes.ladder_exhausted", why=why, branch=branch or "?")
+        text = _i18n.t("lanes.action_budget_park" if by == "actions" else "lanes.ladder_exhausted", why=why, branch=branch or "?")
     else:
-        text = _i18n.t("lanes.action_budget_split" if cut else "lanes.ladder_split", why=why)
+        text = _i18n.t({"actions": "lanes.action_budget_split", _ladder.ENDED_BY_REPEAT: "lanes.repeat_split"}.get(by, "lanes.ladder_split"), why=why)
     try:
         _notify.card_note(cid, text)
     except Exception as e:                                        # noqa: BLE001 - the state stands whether or not it was told

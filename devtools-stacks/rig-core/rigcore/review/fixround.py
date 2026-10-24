@@ -250,7 +250,7 @@ def auto_fix_round(parent, prow=None, spoken=None, conflict=""):
         return False
     status, target = _lanes.rotate_worker(parent, prow, rounds)
     if status in (_ladder.RUNG_SPLIT, _ladder.RUNG_PARK):
-        # every rung of the ladder rejected the task: no round goes out, the task is split into stages (or, for a stage, parked)
+        # every rung of the ladder rejected the task: no round goes out, the task is split into stages (a stage once more; a stage of a stage is parked)
         _lanes.end_ladder(parent, prow, status)
         _common.log("fixes:", "%s: round not sent - the ladder is exhausted (%s)" % (str(parent)[:8], status))
         return False

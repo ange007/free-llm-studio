@@ -2,8 +2,9 @@
 (live 2026-10-18: pie-js-42 "6 rooms were opened ... edit the task file", pie-js-32-s2 burned rooms until every rung rejected it; a room is ~68 M tokens).
 
 escalate  the same finding came back and no room ran above its own lane: the next room starts on the strong lane, once;
-split     the findings sit in many files and the splitter CAN cut the task (a whole task, not run_whole, not split, no stage-0 carry);
-park      the same finding survived the strong lane, or the backstop count of rooms failed: the owner is told which findings repeated and what was tried;
+split     the findings sit in many files and the splitter CAN cut the task (a task or a stage, not a stage of a stage, not run_whole, not split, no
+          stage-0 carry); since 2026-10-24 also the same finding after the strong lane, or the backstop count, while the task can be cut;
+park      the same, for a task that cannot be cut: the owner is told which findings repeated and what was tried;
 and only rooms that WORKED count (a reviewer, a duplicate, a room the rig removed before it ran are no attempt), and an heir's carried review,
 findings and lanes are its predecessor's evidence, never a second room raising them.
 """
@@ -106,12 +107,17 @@ def test_a_task_that_cannot_be_cut_is_never_told_to_split_and_the_backstop_parks
     assert decide_rows(rows, root=repo(tmp_path / "ok"))["action"] == "split"
 
 
-def test_a_stage_is_never_cut_again(tmp_path):
+def test_a_stage_is_cut_once_more_and_a_stage_of_a_stage_never(tmp_path):
     stage = "t-1-s2-the-step"
     rows = [dict(r, task=stage) for r in two_spread()]
     root = repo(tmp_path, task=stage)
-    assert decide_rows(rows, task=stage, root=root)["action"] == "continue"
-    assert parked.cut_possible(root, "libs/x", stage) is False
+    assert decide_rows(rows, task=stage, root=root)["action"] == "split", "owner, 2026-10-24: a stage whose rooms burned is cut smaller"
+    assert parked.cut_possible(root, "libs/x", stage) is True
+    deeper = stage + "-s1-a-part"
+    rows = [dict(r, task=deeper) for r in two_spread()]
+    root = repo(tmp_path / "deep", task=deeper)
+    assert decide_rows(rows, task=deeper, root=root)["action"] == "continue"
+    assert parked.cut_possible(root, "libs/x", deeper) is False, "the bound: a stage of a stage is never cut again"
 
 
 def test_the_owner_hold_keeps_the_backstop_when_the_ladder_says_split_but_the_cut_cannot_happen(tmp_path):
@@ -321,13 +327,16 @@ def test_owner_hold_does_not_hold_an_escalation_and_ladder_end_says_split_for_sp
 
 def test_a_stage_the_ladder_parked_says_what_repeated_instead_of_every_rung_rejected(tmp_path):
     state = {"rung": "park", "lane": "", "why": "every rung rejected this stage", "at": LATER, "rejections": 3}
-    stage = "t-1-s2-the-step"
+    stage = "t-1-s2-the-step-s1-a-part"
     rows = [room("a", "2026-10-01T00:00:00Z", [KEY], task=stage), room("b", "2026-10-02T00:00:00Z", [KEY2], task=stage, lane="strong", ladder_state=state)]
     rung, why = parked.ladder_end(rows, "libs/x", stage)
     assert rung == "park" and "src/doc.ts" in why and "every rung" not in why
     spread = [room("a", "2026-10-01T00:00:00Z", SPREAD[:2], task=stage), room("b", "2026-10-02T00:00:00Z", SPREAD[2:], task=stage, ladder_state=state)]
     assert parked.ladder_end(spread, "libs/x", stage, decision=parked.attempt_decision(spread, "libs/x", stage, root=repo(tmp_path, task=stage)))[0] == "park", \
-        "a stage is never cut: the ladder's park stands"
+        "a stage of a stage is never cut: the ladder's park stands"
+    once = "t-1-s2-the-step"
+    old = [dict(r, task=once) for r in rows]
+    assert parked.ladder_end(old, "libs/x", once)[0] == "split", "a stage parked before the re-split existed is read under today's rule: cut once more"
 
 
 def test_the_setting_is_registered_and_read(monkeypatch):
@@ -366,15 +375,17 @@ def test_the_dispatcher_starts_the_new_room_one_lane_up_when_the_evidence_says_s
     assert lane == "strong" and "src/doc.ts" in why, "two rooms on code raised the same finding: the next one is on strong"
 
 
-def test_a_whole_task_the_ladder_ends_is_cut_when_its_findings_are_spread_and_a_stage_is_parked_with_its_findings(tmp_path, monkeypatch):
+def test_a_stage_whose_ladder_ends_is_cut_again_and_a_stage_of_a_stage_is_parked_with_what_repeated(tmp_path, monkeypatch):
     conftest.load_bridge(tmp_path)
     import rigcore.lanes as L
-    monkeypatch.setattr(L._config, "CANVAS_PROJECT_ROOT", repo(tmp_path / "proj"))
-    for task, rung, cut in (("t-1", "park", True), ("t-1-s2-the-step", "park", False)):
-        rows = [dict(r, task=task, project="libs/x", projects=["libs/x"], branch="task/b") for r in two_spread()]
-        if not cut:
-            monkeypatch.setattr(L._config, "CANVAS_PROJECT_ROOT", repo(tmp_path / "stage", task=task))
-        store = {"row": dict(rows[1], ladder_state={"rung": rung, "lane": "", "why": "every rung rejected this stage", "rejections": 3, "at": 1.0})}
+    carried = WHOLE.replace("acceptance: x", "acceptance: x\ncarried_from: t-1-s0-make-the-check")
+    cases = (("t-1-s2-the-step", "split", WHOLE, ""), ("t-1-s2-the-step-s1-a-part", "park", WHOLE, "src/doc.ts"),
+             ("t-1-s3-the-last", "split", carried, L._i18n.t("lanes.stage_not_cut")))
+    for task, status, text, said in cases:
+        rows = [dict(r, task=task, project="libs/x", projects=["libs/x"], branch="task/b")
+                for r in (room("a", "2026-10-01T00:00:00Z", [KEY]), room("b", "2026-10-02T00:00:00Z", [KEY2], lane="strong"))]
+        monkeypatch.setattr(L._config, "CANVAS_PROJECT_ROOT", repo(tmp_path / task, text, task=task))
+        store = {"row": dict(rows[1], ladder_state={"rung": status, "lane": "", "why": "every rung rejected this stage", "rejections": 3, "at": 1.0})}
         folder = tmp_path / ("snap-" + task)
         folder.mkdir()
         monkeypatch.setattr(L._config, "SNAP_DIR", str(folder))
@@ -382,9 +393,10 @@ def test_a_whole_task_the_ladder_ends_is_cut_when_its_findings_are_spread_and_a_
         monkeypatch.setattr(L._records, "save_goal", lambda cid, r, store=store: store.__setitem__("row", r))
         monkeypatch.setattr(L._notify, "card_note", lambda cid, text: None)
         monkeypatch.setattr(L._parked, "load_rows", lambda f, rows=rows: rows)
-        assert L.end_ladder("cid", dict(store["row"]), "park") is True
-        if cut:
-            assert store["row"]["ladder_state"]["rung"] == "split" and "task_parked" not in store["row"]
+        assert L.end_ladder("cid", dict(store["row"]), status) is True
+        if not said:
+            assert store["row"]["ladder_state"]["rung"] == "split" and "task_parked" not in store["row"], "a stage whose rooms burned is cut once more"
             assert L._parked.read_parks(str(folder)) == {}, "cut, not parked"
         else:
-            assert store["row"]["task_parked"] == "ladder" and L._parked.read_parks(str(folder))["libs/x/%s" % task]["kind"] == "ladder"
+            assert store["row"]["task_parked"] == "ladder" and L._parked.read_parks(str(folder))["libs/x/%s" % task]["kind"] == "ladder", task
+            assert store["row"]["ladder_state"]["rung"] == "park" and said in store["row"]["ladder_state"]["why"], task

@@ -1109,8 +1109,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 ### Rejected rooms are decided by evidence after two, not counted to six
 - Rule: after `rooms.decide_after` (2) rooms of a task whose own review rejected them, `rigcore.common.attempts` reads them together: the same
   finding again and no room above its own lane yet - one escalation to `strong` with those findings in the brief; findings over 4+ files - the
-  existing splitter cuts the task, only a whole task the splitter can cut (`parked.cut_state`: not a stage, not `run_whole`, not already split, no `carried_from:`, no stage-0 check); the same finding after the strong lane, or three failed rooms -
-  park with the repeating findings and the lanes tried (the plain count of rooms, `max(3, decide_after+1)`, stays as the backstop). An heir's carried verdict, findings and lanes are its predecessor's: only its own review counts, a ladder park lifts when a room's own review is ok after it, and the lane ladder is not carried either: an heir starts with an empty `model_ladder`/`model_failures`/`ladder_state` and decides on its own rejections; the chain's are kept as `ladder_history` (shown, never added; read only so a lane or a model that already failed the task is not taken again; a record made before this change is read the same way, no migration). A new room is never opened on the failed room's lane with nothing new.
+  existing splitter cuts the task, only a task the splitter can cut (`parked.cut_state`: a task or a stage, not a stage of a stage, not `run_whole`, not already split, no `carried_from:`, no stage-0 check); the same finding after the strong lane, or three failed rooms -
+  the same cut while the task can be cut (2026-10-24), else park with the repeating findings and the lanes tried (the plain count of rooms, `max(3, decide_after+1)`, stays as the backstop). An heir's carried verdict, findings and lanes are its predecessor's: only its own review counts, a ladder park lifts when a room's own review is ok after it, and the lane ladder is not carried either: an heir starts with an empty `model_ladder`/`model_failures`/`ladder_state` and decides on its own rejections; the chain's are kept as `ladder_history` (shown, never added; read only so a lane or a model that already failed the task is not taken again; a record made before this change is read the same way, no migration). A new room is never opened on the failed room's lane with nothing new.
   Only rooms that worked count (not a reviewer, a duplicate, or a heir the rig removed before it ran: `editsig.unnote_room`).
   The escalation lane is `strong`, the ladder's own second rung: its chain may end in the flat-rate subscription purse (`opencode-go`,
   `free: strong_last` in providers.yaml), so an escalated room can draw steps from it as the last link - the same as any rejected round already did.
@@ -2252,7 +2252,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`docs/research/2026-10-23-app-host-disk.md`).
 
 ### The action budget of a task room, and the brief of a room on a branch that holds work (2026-10-24)
-- Rule: a task room that has taken more actions than the budget with no green run of its head is ended, and its stage goes to the re-split (a stage, which is not split again, to the owner), never to another room
+- Rule: a task room that has taken more actions than the budget with no green run of its head is ended, and its task or stage goes to the re-split (a stage of a stage, past the bound of the cut, to the owner: see "A stage that burns rooms is cut once more" below), never to another room
   on the same brief. The budget is read from data, never written: the `ACTION_BUDGET_PERCENT`-th (90) rank of the actions of the merged rooms of the last `ACTION_BUDGET_DAYS` (14) days, heir-assisted merges left out, plus `ACTION_BUDGET_MARGIN` (10) percent of that rank so a room a few actions short of green is not cut (owner, 2026-10-24)
   (a room that continues another's branch, or another continues its own), between `ACTION_BUDGET_FLOOR` (100) and the step limit `TASK_ITERATIONS` (its ceiling, no second literal); fewer than `ACTION_BUDGET_MIN_ROOMS`
   (8) merged rooms say nothing, and the step limit stands. One owner of the number: `common.actionbudget` (pure) read by `handover.action_budget()`; the cut is `handover.end_over_action_budget` (the ending of a room over the calls
@@ -2289,3 +2289,28 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `unstarted`, never `pending`.
 - Why: 2e79ccc0 (overruled, approved) conflicted with the base; the resolver did not start ("a reviewer without a tree of its own"), the entry stayed `pending` and every merge press said
   "the resolver is still working" for nobody.
+### A stage that burns rooms is cut once more, not reopened, and not handed to the owner (owner, 2026-10-24)
+- Rule: a stage whose rooms burned is cut into smaller stages by the rig, each with its own check, like a whole task whose ladder ended - never another room
+  on the same brief and not the owner's card. Burned means its ladder ended (every rung rejected, out of steps on the last rung, no money for the one
+  last-chance attempt), the action budget ended a room (`handover.end_over_action_budget`), two rooms failed the same way (`parked.should_park`: the same
+  red line on the same head, the same review blocker, the heir cap - `ladder_state.by: repeat`), or the rooms' evidence says so (`attempts.decide_attempts`:
+  the same finding after the strong lane, or the backstop count of failed rooms, now `split` while the task can be cut). One answer to "split or park" at the
+  end of a ladder: `ladder.end_rung` (the id) refined by `parked.cut_state` (the file). The bound: `ladder.CUT_DEPTH_MAX` = 2 cuts - a task is cut, a stage
+  once more, a stage of a stage (`<task>-sN-<slug>-sM-<slug>`) never: its end is the owner's card with the findings that repeated (`lanes.end_ladder`, park kind
+  `ladder`). A stage the splitter cannot cut (`carried_from:` - the last stage of a stage-0 split -, `check_expect: runs`, `run_whole`, `AUTODISPATCH_SPLIT=off`)
+  is the owner's too (`lanes.stage_not_cut`). The money rung is unchanged: a stage still gets its one last-chance attempt before the cut.
+- Every new stage carries what the burned rooms left: `handover_note.burned_sections` in its body (the burned branch by name, its newest commits and changed files
+  from `basebranch.branch_work(head=<branch>)`, not merged - the stage starts from the base and may take from it - and the open findings of the newest rejected
+  room); the splitter's prompt gets the same (`taskstate.ladder_split_extra` -> `split.run_split(burned=)`). A stage's sub-stages name it as `parent:`; it says
+  `blocked_on: split into ...` and closes when they merge (`stageclose`, which repeats upward), and the stages after it wait on it as before.
+- Clearing a park does not reopen a burned brief: every burn decision (`parked.ladder_end`, `attempt_decision`, the rejected count) counts the rooms since the
+  owner last EDITED the brief (`parked.brief_since`, `editsig.owner_edit_at`; the brief hash leaves `cleared_on` out), never since a `cleared_on`. The owner's
+  levers on a burned stage are an edit of the brief, "let the lead split again" (`resplit`), "run it whole", or "from scratch"; a `cleared_on` still lifts the
+  other parks and the caps. A stored `ladder`/`rejected` park also lifts on an edit; a `ladder` park of a stage the rules now cut (parked before this) lifts by
+  itself and the stage is cut.
+- Why: pie-js-30-s3 burned 8 rooms (~1400 calls) on one brief; its park was cleared and cost three more; the operator then cut s3 into s3-s5 by hand. 96ad2c31
+  (efi-a11y-combobox-...-s2) was ended by the action budget at 322 of 258 and parked for the owner. 30 days of goal records (CT 109, 2026-09-29..10-24, 179
+  records, 90 tasks, 156 task rooms): 12 tasks had two or more failed rooms (3 stages); they cost 43 rooms, 9932 successful calls; 13 of those rooms (2975 calls)
+  were opened after the second failure; 2 of the 12 merged.
+- Apply: nothing to migrate - a record that says `park` for a stage is read under the current rule. To watch it: the dispatcher log says `splitting <project>/<stage>
+  before dispatch: its ladder ended: ...`; the new stage files are `<stage>-s<N>-<slug>.md`.

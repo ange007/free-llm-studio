@@ -8,10 +8,12 @@ answers, after `rooms.decide_after` (default 2) rooms the task's own reviews rej
 
     escalate  the same finding came back in more than one room and no room ran above its own lane yet: the next room starts on the stronger
               lane with those findings in its brief - once;
-    split     the findings are spread over many files (the task is too big for one room): it is cut into stages by the existing splitter
-              (`rigcore.split`, run by rig-autodispatch), a stage once more at most;
-    park      the same finding survived the stronger lane, or `MAX_FAILED` rooms were rejected: the owner is asked, with the findings that
-              repeat and the lanes that were tried - never the bare "edit the task file";
+    split     the findings are spread over many files (the task is too big for one room), or - while the task can still be cut - the same
+              finding survived the stronger lane or `MAX_FAILED` rooms were rejected (owner, 2026-10-24: a task or stage that burns rooms is cut
+              smaller, not reopened): it is cut into stages by the existing splitter (`rigcore.split`, run by rig-autodispatch), a stage once more
+              at most (`ladder.cuttable`, `parked.cut_state`);
+    park      the same, for a task that cannot be cut any more: the owner is asked, with the findings that repeat and the lanes that were tried -
+              never the bare "edit the task file";
     continue  not enough evidence yet: the next room opens (with the last findings in its brief, one lane up - `decision["lane"]`).
 
 Callers hand over `facts(row, own_rounds)` of each failed room (a goal record read down to what is compared); `decide_attempts` never touches a record.
@@ -32,7 +34,6 @@ MAX_FAILED = _budgets.MAX_FAILED               # failed rooms with no way left: 
 SPREAD_FILES = 4             # findings over this many files: the task is bigger than one room
 SHARED_WORDS = 3             # two findings on one file are one issue when they share this many content words...
 SAME_SHARE = 0.5             # ...or this share of all the words either uses (Jaccard)
-NESTED_STAGES = 1            # only a whole task is cut: a stage is never cut again (the stage-0 carry would break)
 MINOR = ("minor", "nit", "info", "style")
 CONTINUE, ESCALATE, SPLIT, PARK = "continue", "escalate", "split", "park"
 RANK_WORK, RANK_STRONG, RANK_MONEY = 0, 1, 2
@@ -179,15 +180,6 @@ def spread(failed):
     return sorted({g["file"] for f in failed for g in f["findings"] if g["file"]})
 
 
-def stage_depth(task):
-    """How many stage cuts a task id carries (`<task>-s2-<slug>-s1-<slug>` is two)."""
-    return len(re.findall(r"-s\d+(?:-|$)", str(task or "")))
-
-
-def can_split(task):
-    return stage_depth(task) < NESTED_STAGES
-
-
 def _lanes_tried(failed):
     names = []
     for f in failed:
@@ -211,8 +203,10 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
 
     Fewer than `after` failed rooms: `continue` (the ladder alone decides). Then: the same finding returned and no failed room ran above its own
     lane yet - `escalate` (once: it is offered only for the room right after the decision point); findings over `SPREAD_FILES` files and a task
-    that CAN be cut (`can_cut`, a bool or a callable the caller answers from the task file: `parked.cut_possible`) - `split`; the same finding returned after the stronger lane, or `backstop()` failed rooms - `park` with the findings
-    and lanes in the sentence; anything else - `continue`, the next room one lane up with the last findings in its brief."""
+    that CAN be cut (`can_cut`, a bool or a callable the caller answers from the task file: `parked.cut_possible`) - `split`; the same finding
+    returned after the stronger lane, or `backstop()` failed rooms - `split` too while the task can be cut (the rooms burned on this brief: a
+    smaller one, never the same again), else `park` with the findings and lanes in the sentence; anything else - `continue`, the next room one
+    lane up with the last findings in its brief."""
     after = decide_after() if after is None else max(2, int(after))
     n = len(failed)
     if n < after:
@@ -225,8 +219,13 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
     if again and not escalated:
         what = "; ".join(_finding_brief(f, 70) for f, _rooms in again[:2])
         return _attempt_answer(ESCALATE, _i18n.t("common.attempts.escalate", n=n, what=what, lane=strong), strong, [f for f, _r in again])
-    if len(files) >= SPREAD_FILES and (can_cut() if callable(can_cut) else can_cut):
-        return _attempt_answer(SPLIT, _i18n.t("common.attempts.split", n=n, files=len(files), names=", ".join(files[:4])), "", failed[-1]["findings"])
+    spent = bool(again) or n >= backstop(after)
+    if (len(files) >= SPREAD_FILES or spent) and (can_cut() if callable(can_cut) else can_cut):
+        if len(files) >= SPREAD_FILES:
+            return _attempt_answer(SPLIT, _i18n.t("common.attempts.split", n=n, files=len(files), names=", ".join(files[:4])), "", failed[-1]["findings"])
+        what = "; ".join(_finding_brief(f, 70) for f, _rooms in again[:2]) or "; ".join(_finding_brief(f, 70) for f in failed[-1]["findings"][:2]) or "?"
+        return _attempt_answer(SPLIT, _i18n.t("common.attempts.split_burned", n=n, what=what, lanes=_lanes_tried(failed)), "",
+                               [f for f, _r in again] or failed[-1]["findings"])
     if again:
         what = "; ".join(_finding_brief(f, 70) for f, _rooms in again[:2])
         return _attempt_answer(PARK, _i18n.t("common.attempts.park_repeat", n=n, what=what, lanes=_lanes_tried(failed), cids=", ".join(again[0][1])),
@@ -237,5 +236,5 @@ def decide_attempts(failed, after=None, can_cut=False, strong=_ladder.STRONG_LAN
     return _attempt_answer(CONTINUE, _i18n.t("common.attempts.again", n=n, lane=lift or "its own"), lift, failed[-1]["findings"])
 
 
-__all__ = ["CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "NESTED_STAGES", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "can_split", "cut_short", "decide_after", "decide_attempts",
-           "facts", "lane_rank", "lanes_run", "repeated", "same_issue", "spread", "stage_depth", "worked"]
+__all__ = ["CONTINUE", "DECIDE_AFTER", "ESCALATE", "MAX_FAILED", "backstop", "PARK", "SPLIT", "SPREAD_FILES", "cut_short", "decide_after", "decide_attempts",
+           "facts", "lane_rank", "lanes_run", "repeated", "same_issue", "spread", "worked"]

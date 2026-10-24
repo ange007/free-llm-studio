@@ -68,7 +68,7 @@ def test_a_room_cut_at_its_step_limit_or_by_the_calls_ceiling_releases_the_task_
 
 def test_the_next_rung_goes_at_once_after_a_strong_attempt_of_a_stage_too(autodispatch, tmp_path, monkeypatch):
     """A stage that started on `strong` has its second free strong-class attempt next (`ladder.build_ladder`): no 24 h before it."""
-    stage = "t-s1-the-stage"
+    stage = "t-s1-the-stage-s1-a-part"          # a stage of a stage: its ended ladder is the owner's (a stage is cut once more instead)
     rooms = [room(task=stage, steps_out={"lane": "strong", "at": 1.0}, ladder_state={"rung": "strong", "lane": "reasoning", "why": "1 counted rejection(s)", "at": 1.0})]
     ad, _path = world(autodispatch, tmp_path, monkeypatch, rooms, task=stage)
     assert ad.same_task_cooloff(PROJECT, stage, 0.5, {}) == ""
@@ -161,7 +161,7 @@ def test_the_panel_has_a_line_and_an_action_for_each_new_code_in_both_languages(
 # ---------------------------------------------------------------------------- 5. a runaway is still stopped
 
 def test_the_end_of_a_stages_ladder_still_stops_it_whatever_the_clock_says(autodispatch, tmp_path, monkeypatch):
-    stage = "t-s1-the-stage"
+    stage = "t-s1-the-stage-s1-a-part"          # a stage of a stage: its ended ladder is the owner's (a stage is cut once more instead)
     ended = {"rung": "park", "lane": "", "why": "every rung rejected this stage (code=1, strong=1, last-chance=1): a stage is not split again", "at": 5.0}
     rooms = [room(task=stage, steps_out={"lane": "last-chance", "at": 5.0}, ladder_state=ended)]
     ad, _path = world(autodispatch, tmp_path, monkeypatch, rooms, task=stage)

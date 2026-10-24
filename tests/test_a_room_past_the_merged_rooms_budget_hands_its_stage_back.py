@@ -134,11 +134,23 @@ def test_a_room_with_a_green_run_of_its_head_past_the_budget_is_left_to_finish(w
     assert H.end_over_action_budget("r2", store["r2"], 250) is True, "a green run of another head is not a green run of this one"
 
 
-def test_a_stage_is_not_split_again_it_goes_to_the_owner(world):
+def test_a_stage_is_cut_once_more_and_a_stage_of_a_stage_goes_to_the_owner(world, tmp_path, monkeypatch):
+    """Live 2026-10-24: 96ad2c31 (efi-a11y-combobox-label-and-focus-s2-combobox-trigger-aria) was parked for the owner at 322 actions of 258; the owner
+    wants such a stage cut smaller by the rig. A stage of a stage is the bound: it goes to the owner."""
     H, store, notes, state = world
-    _room(store, "r1", task="pie-js-30-s3-a-slug")
+    stage, deeper = "pie-js-30-s3-a-slug", "pie-js-30-s3-a-slug-s1-a-part"
+    tasks = tmp_path / "canvas" / "demo" / "docs" / "TASKS"
+    tasks.mkdir(parents=True)
+    for task in (stage, deeper):
+        (tasks / (task + ".md")).write_text("---\nid: %s\ncheck: npx vitest run a.test.ts\n---\n# x\n" % task, encoding="utf-8")
+    monkeypatch.setattr(H._config, "CANVAS_PROJECT_ROOT", str(tmp_path / "canvas"))
+    _room(store, "r1", task=stage)
     assert H.end_over_action_budget("r1", store["r1"], 120) is True
-    assert store["r1"]["ladder_state"]["rung"] == "park" and store["r1"].get("task_parked") == "ladder"
+    assert store["r1"]["ladder_state"]["rung"] == "split" and not store["r1"].get("task_parked"), "the dispatcher cuts the stage smaller"
+    assert any(n[0] == "card" and H._i18n.t("lanes.action_budget_split", why=store["r1"]["ladder_state"]["why"]) == n[2] for n in notes)
+    _room(store, "r2", task=deeper)
+    assert H.end_over_action_budget("r2", store["r2"], 120) is True
+    assert store["r2"]["ladder_state"]["rung"] == "park" and store["r2"].get("task_parked") == "ladder"
 
 
 def test_a_room_that_did_not_stop_keeps_its_claims_and_is_asked_again(world):

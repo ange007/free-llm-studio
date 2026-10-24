@@ -191,7 +191,8 @@ def test_the_newest_room_whose_ladder_ended_says_split_or_park_and_the_owners_da
     rows = [_room("t1", SPLIT)]
     assert parked.ladder_end(rows, T.PROJECT, "t1")[0] == "split"
     assert parked.ladder_end(rows, T.PROJECT, "other")[0] == ""
-    assert parked.ladder_end([_room("t1", dict(SPLIT, rung="park"))], T.PROJECT, "t1")[0] == "park"
+    assert parked.ladder_end([_room("t1-s1-a-s1-b", dict(SPLIT, rung="park"))], T.PROJECT, "t1-s1-a-s1-b")[0] == "park"
+    assert parked.ladder_end([_room("t1", dict(SPLIT, rung="park"))], T.PROJECT, "t1")[0] == "split", "read under the current rule: it can be cut"
     assert parked.ladder_end(rows, T.PROJECT, "t1", since=SPLIT["at"] + 1) == ("", "")          # cleared_on after it
     assert parked.ladder_end([_room("t1", dict(SPLIT, rung="strong", lane="strong"))], T.PROJECT, "t1") == ("", "")
     approved = [_room("t1", SPLIT), _room("t1", {}, review_verdict="ok", created="2026-10-12T08:00:00Z",
@@ -199,20 +200,26 @@ def test_the_newest_room_whose_ladder_ended_says_split_or_park_and_the_owners_da
     assert parked.ladder_end(approved, T.PROJECT, "t1") == ("", "")                              # a later approval supersedes
 
 
-def test_a_task_whose_ladder_ended_in_split_is_not_held_for_the_owner_and_a_stage_is(tmp_path):
-    T._repo(tmp_path, {"small-1": T.SMALL, "small-1-s2-the-step": T.SMALL.replace("small-1", "small-1-s2-the-step")})
-    ad = T._ad(tmp_path)
+def test_a_task_whose_ladder_ended_in_split_is_not_held_for_the_owner_nor_a_stage_and_a_stage_of_a_stage_is(tmp_path):
+    deep = "small-1-s2-the-step-s1-a-part"
+    T._repo(tmp_path, {"small-1": T.SMALL, "small-1-s2-the-step": T.SMALL.replace("small-1", "small-1-s2-the-step"), deep: T.SMALL.replace("small-1", deep)})
+    (tmp_path / "goals").mkdir()
+    ad = T._ad(tmp_path, env={"RIG_GOAL_DIR": str(tmp_path / "goals")})
     three = [_room("small-1", SPLIT, _cid=c) for c in ("a1", "b2", "c3")]       # MAX_REJECTED rooms: the old rule parked it
     ad.run_read = lambda what: {} if what == "parks" else three
     assert ad.task_owner_hold(T.PROJECT, "small-1", {}) == ""
     stage = [_room("small-1-s2-the-step", dict(SPLIT, rung="park", why="every rung rejected this stage"))]
     ad.run_read = lambda what: {} if what == "parks" else stage
-    assert ad.task_owner_hold(T.PROJECT, "small-1-s2-the-step", {}).startswith("parked for the owner (ladder)")
+    assert ad.task_owner_hold(T.PROJECT, "small-1-s2-the-step", {}) == "", "owner, 2026-10-24: a stage whose rooms burned is cut once more"
+    stage = [_room(deep, dict(SPLIT, rung="park", why="every rung rejected this stage"))]
+    ad.run_read = lambda what: {} if what == "parks" else stage
+    assert ad.task_owner_hold(T.PROJECT, deep, {}).startswith("parked for the owner (ladder)")
 
 
 def test_the_dispatcher_cuts_a_task_whose_ladder_ended_into_stages_with_the_rejected_findings(tmp_path):
     root = T._repo(tmp_path, {"small-1": T.SMALL})
-    ad = T._ad(tmp_path)
+    (tmp_path / "goals").mkdir()
+    ad = T._ad(tmp_path, env={"RIG_GOAL_DIR": str(tmp_path / "goals")})     # its own goal folder: no other test's brief hashes read as an owner edit
     ad.run_read = lambda what: {} if what == "parks" else [_room("small-1", SPLIT)]
     scout_model, split_model = T._model(T.SMALL_PLAN), T._model(T.STAGES)
     ad.scout_complete_for = lambda task: scout_model
@@ -231,7 +238,8 @@ def test_the_dispatcher_cuts_a_task_whose_ladder_ended_into_stages_with_the_reje
 
 def test_a_cached_small_plan_does_not_save_a_task_whose_ladder_ended(tmp_path):
     T._repo(tmp_path, {"small-1": T.SMALL})
-    ad = T._ad(tmp_path)
+    (tmp_path / "goals").mkdir()
+    ad = T._ad(tmp_path, env={"RIG_GOAL_DIR": str(tmp_path / "goals")})
     scout_model = T._model(T.SMALL_PLAN)
     ad.scout_complete_for = lambda task: scout_model
     state = {}
@@ -257,7 +265,9 @@ def test_a_record_from_before_the_state_is_read_under_the_new_rules_without_a_sc
     spent = dict(OLD_PF04, model_failures={"plan": 2, "strong": 1}, model_attributed=3)
     assert ladder.state_of(spent)["rung"] == "split"
     assert ladder.state_of(dict(spent, task="pf-04-s2-the-step"))["rung"] == "last-chance"          # a stage has the one money attempt left
-    assert ladder.state_of(dict(spent, task="pf-04-s2-the-step", model_failures={"plan": 2, "strong": 1, "last-chance": 1}, model_attributed=4))["rung"] == "park"
+    spent_all = dict(spent, model_failures={"plan": 2, "strong": 1, "last-chance": 1}, model_attributed=4)
+    assert ladder.state_of(dict(spent_all, task="pf-04-s2-the-step"))["rung"] == "split", "a stage whose ladder ended is cut once more"
+    assert ladder.state_of(dict(spent_all, task="pf-04-s2-the-step-s1-a"))["rung"] == "park", "a stage of a stage goes to the owner"
     strong_first = {"task": "i18n-15", "model_ladder": {"own": "strong", "lanes": ["strong", "last-chance"]}, "model_failures": {"strong": 1},
                     "model_attributed": 1}
     assert ladder.state_of(strong_first)["rung"] == "split"                                  # foundation-i18n-15's shape
@@ -303,7 +313,7 @@ def test_the_end_of_the_ladder_is_told_once_and_a_park_reaches_the_park_store(tm
     conftest.load_bridge(tmp_path)
     import rigcore.lanes as L
     import rigcore.common.parked as parked
-    row = {"task": "t-s1-x", "branch": "task/b", "projects": ["demo"], "ladder_state": dict(SPLIT, rung="park")}
+    row = {"task": "t-s1-x-s1-y", "branch": "task/b", "projects": ["demo"], "ladder_state": dict(SPLIT, rung="park")}
     store = {"row": row}
     notes = []
     monkeypatch.setattr(L._config, "SNAP_DIR", str(tmp_path))
@@ -312,7 +322,7 @@ def test_the_end_of_the_ladder_is_told_once_and_a_park_reaches_the_park_store(tm
     monkeypatch.setattr(L._notify, "card_note", lambda cid, text: notes.append(text))
     assert L.end_ladder("cid", dict(row), "park") is True and L.end_ladder("cid", dict(row), "park") is False
     assert len(notes) == 1 and "етап" in notes[0] and store["row"]["task_parked"] == "ladder"
-    assert parked.read_parks(str(tmp_path))["demo/t-s1-x"]["kind"] == "ladder"
+    assert parked.read_parks(str(tmp_path))["demo/t-s1-x-s1-y"]["kind"] == "ladder"
     split = {"task": "t", "branch": "b", "projects": ["demo"], "ladder_state": SPLIT}
     store["row"] = split
     assert L.end_ladder("cid", dict(split), "split") is True and "розбито на етапи" in notes[-1]
@@ -585,7 +595,7 @@ def test_the_review_unsettle_script_dry_runs_applies_and_a_second_run_changes_no
 
 MONEY_ROWS = [{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "paid": True, "budget": 1.0},
               {"alias": "last-chance-fb1", "paid": True, "budget": 1.0}]
-STAGE_ROW = {"task": "pf-03-s2-the-step", "branch": "task/x", "projects": ["demo"]}
+STAGE_ROW = {"task": "pf-03-s2-the-step-s1-a-part", "branch": "task/x", "projects": ["demo"]}
 
 
 @pytest.fixture
@@ -639,7 +649,7 @@ def test_a_stage_goes_to_last_chance_after_code_and_strong_when_money_allows_and
 
 def test_a_stage_parks_at_once_with_the_reason_when_there_is_no_money_today():
     lad = ["code", "strong", "last-chance"]
-    got = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, {"code", "strong"}, "t-s1-x", money_why="the daily USD ceiling of the last-chance lane is spent (1.00 of 1.00)")
+    got = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, {"code", "strong"}, "t-s1-x-s1-y", money_why="the daily USD ceiling of the last-chance lane is spent (1.00 of 1.00)")
     assert got["rung"] == "park" and "no money" in got["why"] and "daily USD ceiling" in got["why"]
     # strong not yet tried and down: still a wait, never a money question
     assert ladder.next_step(lad, {"code": 1}, 1, {"code"}, "t-s1-x", money_why="x")["rung"] == "strong"
@@ -647,7 +657,7 @@ def test_a_stage_parks_at_once_with_the_reason_when_there_is_no_money_today():
 
 def test_a_stage_never_gets_the_money_lane_twice_and_a_rejected_attempt_parks():
     lad = ["code", "strong", "last-chance"]
-    got = ladder.next_step(lad, {"code": 1, "strong": 1, "last-chance": 1}, 3, set(lad), "t-s1-x")
+    got = ladder.next_step(lad, {"code": 1, "strong": 1, "last-chance": 1}, 3, set(lad), "t-s1-x-s1-y")
     assert got["rung"] == "park" and "not split again" in got["why"]
 
 

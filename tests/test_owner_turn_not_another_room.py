@@ -131,14 +131,19 @@ def test_parks_written_at_once_are_all_kept(tmp_path):
 
 # ------------------------------------------------------------------ rules 1 and 2: the bridge does not hand a failing branch on
 
-def _handover(tmp_path, chain, **row_extra):
+def _handover(tmp_path, chain, whole=False, **row_extra):
     """The real `maybe_auto_handover` for the newest room of `chain` (oldest first: each row's `inherit_of` is the one before).
-    Returns (module, newest cid, scratch, the texts start_conversation was asked for)."""
+    Returns (module, newest cid, scratch, the texts start_conversation was asked for). `whole`: the task file says `run_whole`, so the
+    splitter cannot cut it (the owner's turn, as before 2026-10-24); otherwise the room stops when asked (the canvas says `paused`)."""
     scratch = _scratch(tmp_path)
     module, router = conftest.load_bridge(tmp_path, env=_env(scratch))
     cids = ["room-%d" % i for i in range(len(chain))]
     cid = cids[-1]
     _wire_common(module, router, scratch, cid, "heir-1")
+    router.routes["oh_get:/conversations/%s" % cid] = dict(router.routes["oh_get:/conversations/%s" % cid], execution_status="paused")
+    if whole:
+        task_file = scratch["canvas_root"] / scratch["project"] / "docs" / "TASKS" / "fix-thing.md"
+        task_file.write_text("---\nid: fix-thing\nrun_whole: 2026-10-24 by owner\n---\n# a task\n", encoding="utf-8")
     asked = []
 
     def start(text, **kw):
@@ -158,18 +163,32 @@ def _handover(tmp_path, chain, **row_extra):
     return module, cid, scratch, asked
 
 
-def test_two_rooms_ending_on_the_same_red_line_are_not_followed_by_a_third(tmp_path):
+def test_two_rooms_ending_on_the_same_red_line_are_not_followed_by_a_third_the_task_is_cut_smaller(tmp_path):
     module, cid, scratch, asked = _handover(tmp_path, [{"test_line": RED_A}, {"test_line": RED_B}])
     released = []
     module.release_claims = lambda c: released.append(c) or []
     assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") is None
     assert asked == [], "an heir was created on a branch that fails the same way"
-    assert released == [cid], "the parked room lets go of its project claim"
+    assert released == [cid], "the ended room lets go of its project claim"
+    row = module.recall_goal(cid)
+    state = row["ladder_state"]
+    assert (state["rung"], state["by"]) == ("split", "repeat") and state.get("told"), "the dispatcher cuts it smaller: the owner is not asked"
+    assert not row.get("task_parked") and not row.get("handed_over") and row.get("ceiling_cut"), "a failed attempt, not a park"
+    assert parked.read_parks(module.SNAP_DIR) == {}
+    # and the next pass does not try again
+    assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") is None and asked == []
+
+
+def test_two_rooms_ending_on_the_same_red_line_of_a_task_the_splitter_cannot_cut_park_it_for_the_owner(tmp_path):
+    module, cid, scratch, asked = _handover(tmp_path, [{"test_line": RED_A}, {"test_line": RED_B}], whole=True)
+    released = []
+    module.release_claims = lambda c: released.append(c) or []
+    assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") is None
+    assert asked == [] and released == [cid]
     row = module.recall_goal(cid)
     assert row["task_parked"] == "same_red" and not row.get("handed_over")
     entry = parked.read_parks(module.SNAP_DIR)["%s/fix-thing" % scratch["project"]]
     assert entry["kind"] == "same_red" and entry["branch"] == scratch["branch"] and entry["cid"] == cid[:8]
-    # and the next pass does not try again
     assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") is None and asked == []
 
 
@@ -188,14 +207,18 @@ def test_two_reviews_naming_the_same_blocker_park_the_task_whatever_the_red_line
                     # a landed verdict always writes its round: an heir's own review is a round made after the heir (a bare verdict is the predecessor's)
                     "review_rounds_history": [{"round": 1, "at": 4102444800.0, "verdict": "changes"}]}])
     assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") is None
-    assert asked == [] and module.recall_goal(cid)["task_parked"] == "same_blocker"
+    row = module.recall_goal(cid)
+    assert asked == [] and row["ladder_state"]["rung"] == "split" and "src/sticker-object.ts" in row["ladder_state"]["why"] and not row.get("task_parked")
 
 
 def test_a_task_that_already_had_three_handovers_gets_no_fourth(tmp_path):
     chain = [{"test_line": "Tests %d failed" % (n + 1)} for n in range(4)]
-    module, cid, scratch, asked = _handover(tmp_path, chain)
+    module, cid, scratch, asked = _handover(tmp_path, chain, whole=True)
     assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") is None
     assert asked == [] and module.recall_goal(cid)["task_parked"] == "heir_cap"
+    module, cid, scratch, asked = _handover(tmp_path / "cut", chain)
+    assert module.maybe_auto_handover(key="", cid=cid, chat_id=None, thread=None, status="running") is None
+    assert asked == [] and module.recall_goal(cid)["ladder_state"]["rung"] == "split", "a task that can be cut is cut smaller instead"
 
 
 def test_a_failing_branch_that_changes_between_rooms_still_gets_its_heir(tmp_path):

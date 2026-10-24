@@ -14,7 +14,7 @@ import pytest
 import rigcore.common.attempts as attempts
 import rigcore.common.ladder as ladder
 
-STAGE = "pf-03-s2-the-step"
+STAGE = "pf-03-s2-the-step-s1-a-part"          # a stage of a stage: its ladder ends with the owner (a stage is cut once more, 2026-10-24)
 WHOLE = "pf-03-the-whole-task"
 TIERS = [{"alias": "code"}, {"alias": "strong"}, {"alias": "last-chance", "paid": True}]
 LADDER_KEYS = ("model_ladder", "model_failures", "model_attributed", "ladder_state", "model_failed_families")

@@ -5,9 +5,11 @@ ladder that ended in a split. `_DRY` is set by the tick: a dry run reads, it nev
 import os
 import time
 
+import rigcore.common.basebranch as _basebranch
 import rigcore.common.cause as _cause
 import rigcore.common.editsig as _editsig
 import rigcore.common.fixbudget as _fixbudget
+import rigcore.common.handover_note as _handover_note
 import rigcore.common.ladder as _ladder
 import rigcore.common.parked as _parked
 import rigcore.common.roomburn as _roomburn
@@ -41,10 +43,11 @@ def task_owner_hold(project, task, row):
 
 def ladder_split_why(project, task, row=None):
     """The sentence when `task` is to be cut into stages because its ladder ended (the code lane and the strong lane both had their
-    rooms rejected - `rigcore.common.ladder`), else "". Not once its stages exist."""
+    rooms rejected, or a stage burned its rooms - `rigcore.common.ladder`), else "". Not once its stages exist. The rooms read are those since
+    the brief last changed (`parked.brief_since`): a `cleared_on` does not turn a cut back into another room on the same brief. (`row` is kept
+    for the callers; the file is the record.)"""
     try:
-        cleared = cleared_used_of(project, task, row or {})
-        ended, why = _parked.ladder_end(run_read("rows"), project, task, since=cleared)
+        ended, why = _parked.ladder_end(run_read("rows"), project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task))
         if ended != "split" or _optional.rig_split is None or _optional.rig_split.has_stages(os.path.join(_knobs.PROJECTS_ROOT, project, "docs", "TASKS"), task):
             return ""
         return "its ladder ended: %s" % why
@@ -54,16 +57,26 @@ def ladder_split_why(project, task, row=None):
 
 
 def ladder_split_extra(project, task):
-    """What the splitter is told about a task whose ladder ended: the findings the review rejected it with, so the stages are cut along them."""
-    found, _row = _parked.carried_findings(run_read("rows"), project, task)
-    lines = ["- %s: %s" % (f.get("where") or "?", str(f.get("what") or "")[:240]) for f in found[:6]]
+    """`(extra, left)` for the split of a task whose ladder ended. `extra` is what the splitter is told: why (the rooms' own evidence when it
+    says so), the findings the review rejected it with and what the burned rooms' branch holds, so the stages are cut along them. `left` is
+    what every new stage file carries in its body (`split.run_split(burned=)`), so the stage's room starts from what was done and found
+    (`handover_note.burned_sections`) - "" when the rooms left nothing to say."""
+    rows = run_read("rows")
+    found, source = _parked.carried_findings(rows, project, task)
+    last = source or _parked.newest_rejected(rows, project, task) or {}
+    branch = str(last.get("branch") or "")
+    work = None
+    if branch:
+        root = os.path.join(_knobs.PROJECTS_ROOT, project)
+        work = _basebranch.branch_work(_basebranch.subprocess_runner(root), head=branch)
+    left = _handover_note.burned_sections(task, branch, work, found, last.get("_cid") or "")
     head = "The review rejected this task on the code lane and again on the strong lane, so it is too big for one room."
-    decided = _parked.attempt_decision(run_read("rows"), project, task, since=cleared_used_of(project, task, {}), root=_knobs.PROJECTS_ROOT)
-    if decided["action"] == "split":                      # the rooms' own evidence (`rigcore.common.attempts`): findings spread over many files
+    decided = _parked.attempt_decision(rows, project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task), root=_knobs.PROJECTS_ROOT)
+    if decided["action"] == "split":                      # the rooms' own evidence (`rigcore.common.attempts`): spread findings, or rooms burned on one
         head = "%s It is too big for one room." % decided["why"]
-    if not lines:
-        return head
-    return head + " Cut it so that each stage is one thing a room can finish; the rejected findings were:\n" + "\n".join(lines)
+    head += (" Cut it so that each stage is one thing a room can finish. The burned rooms' branch below is not merged: every stage starts from the"
+             " base and may take from that branch what it can use.")
+    return (head + "\n\n" + left if left else head), left
 
 
 def owner_edit_at(project, task):

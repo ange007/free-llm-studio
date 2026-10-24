@@ -88,15 +88,16 @@ def working_base(run):
     return base
 
 
-def branch_work(run, files_max=8, subjects_max=5):
-    """What the branch checked out in the tree `run` asks about holds beyond the working base: `{"base", "ahead", "subjects", "files", "more"}`
-    (`ahead` commits, the newest `subjects_max` of them as a short sha and a subject, at most `files_max` of the files they change and how many more
-    there are), or None when the base or the count cannot be read. A branch on the base itself holds nothing: `ahead` 0. The brief of a room that
-    continues a branch with work on it says this first (`handover_note.branch_holds`)."""
+def branch_work(run, files_max=8, subjects_max=5, head="HEAD"):
+    """What the branch checked out in the tree `run` asks about (or the branch `head` names) holds beyond the working base: `{"base", "ahead",
+    "subjects", "files", "more"}` (`ahead` commits, the newest `subjects_max` of them as a short sha and a subject, at most `files_max` of the files
+    they change and how many more there are), or None when the base or the count cannot be read. A branch on the base itself holds nothing:
+    `ahead` 0. The brief of a room that continues a branch with work on it says this first (`handover_note.branch_holds`); the stages cut from a
+    task whose rooms burned say it of those rooms' branch (`handover_note.burned_sections`)."""
     base = working_base(run)
-    if not base:
+    if not base or str(head).startswith("-"):
         return None
-    code, out = run(["rev-list", "--count", "%s..HEAD" % base])
+    code, out = run(["rev-list", "--count", "%s..%s" % (base, head)])
     try:
         ahead = int(out.strip()) if code == 0 else None
     except ValueError:
@@ -105,9 +106,9 @@ def branch_work(run, files_max=8, subjects_max=5):
         return None
     work = {"base": base, "ahead": ahead, "subjects": [], "files": [], "more": 0}
     if ahead:
-        code, out = run(["log", "--format=%h %s", "-n", str(subjects_max), "%s..HEAD" % base])
+        code, out = run(["log", "--format=%h %s", "-n", str(subjects_max), "%s..%s" % (base, head)])
         work["subjects"] = [line.strip() for line in out.splitlines() if line.strip()] if code == 0 else []
-        code, out = run(["diff", "--name-only", "%s...HEAD" % base])
+        code, out = run(["diff", "--name-only", "%s...%s" % (base, head)])
         names = [line.strip() for line in out.splitlines() if line.strip()] if code == 0 else []
         work["files"], work["more"] = names[:files_max], max(len(names) - files_max, 0)
     return work

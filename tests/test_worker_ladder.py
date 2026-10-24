@@ -53,14 +53,14 @@ def test_a_lane_that_failed_the_task_once_is_never_picked_again():
     assert ladder.pick_lane(lad, {"strong": 1}, 3, set(lad)) == "code"          # strong spent, code never failed: back down
 
 
-def test_next_step_names_the_rung_and_ends_in_split_for_a_task_and_park_for_a_stage():
+def test_next_step_names_the_rung_and_ends_in_split_for_a_task_and_park_for_a_stage_of_a_stage():
     lad = ["code", "strong"]
     first = ladder.next_step(lad, {"code": 1}, 1, set(lad), "t1")
     assert (first["rung"], first["lane"]) == ("strong", "strong") and "1 counted rejection" in first["why"]
     assert ladder.next_step(lad, {}, 0, set(lad), "t1")["rung"] == "code"
     done = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, set(lad), "t1")
     assert (done["rung"], done["lane"]) == ("split", "") and "code=1, strong=1" in done["why"]
-    stage = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, set(lad), "t1-s2-the-step")
+    stage = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, set(lad), "t1-s2-the-step-s1-a-part")
     assert (stage["rung"], stage["lane"]) == ("park", "") and "not split again" in stage["why"]
     assert ladder.is_stage("pf-03-s0-make-the-check") and not ladder.is_stage("pf-04-stripe-gets-a-json-title")
     assert ladder.next_step(["strong"], {"strong": 1}, 1, {"strong"}, "t1")["rung"] == "split"     # started on strong: one rejection
@@ -118,9 +118,9 @@ def test_replaying_a_room_moves_it_to_strong_at_once_and_splits_after_the_strong
     assert row["ladder_state"]["rung"] == "split" and row["ladder_state"]["lane"] == ""
 
 
-def test_a_stage_whose_ladder_is_spent_is_parked_not_split(rot):
+def test_a_stage_of_a_stage_whose_ladder_is_spent_is_parked_not_split(rot):
     L, store = rot
-    store["row"]["task"] = "pf-03-s1-the-first-step"
+    store["row"]["task"] = "pf-03-s1-the-first-step-s1-a-part"
     assert step(L, store, 0) == ("switched", "strong")
     assert step(L, store, 1) == ("park", "")
     assert store["row"]["ladder_state"]["rung"] == "park"
@@ -221,7 +221,7 @@ def test_auto_fix_round_is_refused_when_the_ladder_is_spent(bridge, monkeypatch)
     assert b.recall_goal(cid)["ladder_state"]["rung"] == "split"
 
 
-def test_a_stage_that_is_spent_is_parked_with_the_owner_and_the_park_store_says_so(bridge, monkeypatch, tmp_path):
+def test_a_stage_of_a_stage_that_is_spent_is_parked_with_the_owner_and_the_park_store_says_so(bridge, monkeypatch, tmp_path):
     b = bridge.module
     b.project_policy = lambda projects: "auto-review"
     b.deliver_review = lambda cid, branch, note, projects=None: True
@@ -232,13 +232,13 @@ def test_a_stage_that_is_spent_is_parked_with_the_owner_and_the_park_store_says_
     monkeypatch.setattr(L._gateway, "litellm_tiers", lambda: TIERS[:2])
     monkeypatch.setattr(L._room, "conversation_model", lambda cid: "strong")
     cid = "room-stage"
-    b.save_goal(cid, {"branch": "task/x", "projects": ["demo"], "task": "t1-s2-the-step", "auto_fix_rounds": 1, "rounds_split": 1,
+    b.save_goal(cid, {"branch": "task/x", "projects": ["demo"], "task": "t1-s2-the-step-s1-a-part", "auto_fix_rounds": 1, "rounds_split": 1,
                       "review_findings": [{"text": "x"}],
                       "model_ladder": {"own": "code", "lanes": ["code", "strong"]},
                       "model_failures": {"code": 1, "strong": 1}, "model_attributed": 2})
     assert b.auto_fix_round(cid) is False
     assert b.recall_goal(cid)["task_parked"] == "ladder"
-    park = parked.read_parks(str(tmp_path))["demo/t1-s2-the-step"]
+    park = parked.read_parks(str(tmp_path))["demo/t1-s2-the-step-s1-a-part"]
     assert park["kind"] == "ladder" and "not split again" in park["why"]
 
 

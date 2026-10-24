@@ -74,7 +74,7 @@ def pick_after_split(candidates, state, live):
             if _eligibility.check_on_base(entry, state, live):
                 return entry
             continue
-        forced, extra, used = False, "", False
+        forced, extra, used, left = False, "", False, ""
         asked = _scouting._KIND.get((project, task), "")
         ladder = _taskstate.ladder_split_why(project, task, row)
         if _scouting.triage_ready() and _optional.rig_scout.is_bypass(text):
@@ -118,7 +118,8 @@ def pick_after_split(candidates, state, live):
             forced = action == "split"
         if ladder:
             forced = True                                        # also when the scout is off or could not answer: the ladder says split
-            extra = (extra + "\n\n" if extra else "") + _taskstate.ladder_split_extra(project, task)
+            told, left = _taskstate.ladder_split_extra(project, task)     # `left`: what the burned rooms left, written into every new stage
+            extra = (extra + "\n\n" if extra else "") + told
         if records is None:
             records = _panelio.read_room_failures()
         est = _optional.rig_split.estimate(text, records, task,
@@ -159,7 +160,7 @@ def pick_after_split(candidates, state, live):
                                      records=records, force=forced, extra=extra,
                                      role="scout" if forced else "split", first_stage=stage0,
                                      min_stages=1 if stage0 else _optional.rig_split.MIN_STAGES,
-                                     assumptions=mine.get("assumptions") or None, stage_lane=_scouting.stage_lane_fn(root))
+                                     assumptions=mine.get("assumptions") or None, stage_lane=_scouting.stage_lane_fn(root), burned=left)
         status = result["status"]
         kept[task] = {"status": status, "at": time.time(), "why": str(result.get("why") or "")[:300],
                       "stages": result.get("stages") or [], "gap": result.get("gap") or None}
