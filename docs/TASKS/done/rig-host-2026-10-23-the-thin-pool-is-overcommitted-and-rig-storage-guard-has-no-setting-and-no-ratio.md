@@ -31,3 +31,26 @@ proposed_on: 2026-10-23
 
 ## Out of scope
 A new timer or a second script, reading the pool in rig-health-daily or rigguests.py, shrinking or moving any volume, the guests' own filesystems (their limits exist), and any automatic action on a full pool.
+
+## Outcome
+
+`rig-storage-guard`: the pool limits are settings read by the existing `_conf_percent` (`POOL_DATA_WARN_PCT` 80, `POOL_DATA_CRIT_PCT`
+90 - an inverted pair falls back to the defaults through the same `_conf_pair` the guest-root pair now uses - and
+`POOL_META_WARN_PCT` 60). `pool_overcommit(pool)` sums the `lvs` sizes of the pool's thin volumes; with the pool over its warning
+limit the pool sentence (warning or critical notice, the guard's existing `notify` path: CT 104 rig-notify, serv1's own as the
+fallback) ends with `thin volumes promise 535 GB on a 338 GB pool (158%)`; the sentence alone is a warning only above
+`POOL_OVERCOMMIT_WARN_PCT`. Its default is 160, not the 150 written above: with 150 the evidence's own 158% would warn at 72% and
+the acceptance's "a pool at 72% with the default limits gives no problem" could not hold. 160 is just above the highest ratio
+measured (152% 2026-09-30, 158% 2026-10-23), so growing a disk past what the rig has lived with is said and the state it lives in is
+not. `rig.conf.example` documents the four.
+
+Tests (tests/test_apphost_disk_bound.py): `test_the_pool_limits_are_settings_and_the_overcommit_is_one_line` (fails before: no
+`OVERCOMMIT_LIMIT`, constants not settings) and `test_an_unreadable_volume_list_costs_the_pool_sentence_nothing`; the file is
+green (28 passed with tests/test_rigcore_layers.py).
+
+Measured 2026-10-25 00:30 EEST on serv1 (read-only `lvs --units g`, `vgs`): pool pve/data 337.86 GB at 71.64% data, 2.95% metadata;
+the thin volumes now add up to 433 GB (backup 150, vm-105-disk-0 72, vm-109 70, vm-104-disk-1 40, vm-110-disk-1 40, vm-100 32,
+vm-101 25, vm-106 4, three volumes of 4 MB) = 128% of the pool - vm-104 and vm-110 are 40 GB each now (80 on 2026-10-23) and
+vm-102, vm-103, vm-107 are gone. VG pve 16 GB free. The guard last ran 00:00:09 (hourly timer). With the defaults it says nothing
+today. Not run live after install (it would send a notice with a lowered limit): `RIG_CONF=/tmp/x rig-storage-guard` with
+`POOL_DATA_WARN_PCT=70` is the operator's check.

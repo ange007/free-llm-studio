@@ -2288,6 +2288,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   rustdesk, proxmoxmcp, serverkit, traefik, postgres, mailpit, nginx, `kontrl-*`, `vicus-*` ...) and older than 2 days, and `nodedeps_*` volumes of a deleted package. Never another volume, never `-f`. `--dry-run` says what would go.
   Under `DISK_GC_CRIT_FREE_GB` (5) free after a run: one critical notice. A run that freed space (a deep run, or 1 GB more free) then runs `fstrim -v /` in the guest, so serv1's thin pool gets the blocks
   back at once (`rig-guest-trim` on serv1 stays the daily owner of trimming every guest). Slots stay `slotenv.gc`'s (one rule, not copied).
+- serv1's thin pool `pve/data` has one watcher, `rig-storage-guard` (hourly on serv1): its limits are `/etc/rig.conf` settings (`POOL_DATA_WARN_PCT` 80,
+  `POOL_DATA_CRIT_PCT` 90, `POOL_META_WARN_PCT` 60, beside `GUEST_ROOT_*`), never an edit of the script; with data over the warning limit the notice also says
+  what the thin volumes promise against the pool, and that alone warns above `POOL_OVERCOMMIT_WARN_PCT` (160: the pool runs at 128-158% by design). Before
+  growing a guest's disk (`qm resize`) read `lvs --units g` for that ratio.
 - Apply: add an image to a role in the table, not in a script; an image the GC must keep goes in `KEEP_IMAGES` or in a stack under /opt/stacks. Canonical `node_modules` are never removed by the GC (consumers link them).
 - Why: on 2026-10-23 the root disk filled twice; 7.1 of 14.2 GB of images were used by no container (two Playwright images of 2.3 and 2.5 GB, node:22, five php images), each named by a different script
   (`docs/research/2026-10-23-app-host-disk.md`).

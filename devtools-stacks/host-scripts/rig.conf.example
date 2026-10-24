@@ -96,6 +96,14 @@ CANVAS_LANES="reasoning code review plan fast bulk strong"
 # not above WARN, is ignored (the defaults stay).
 #GUEST_ROOT_WARN_PCT=85
 #GUEST_ROOT_CRIT_PCT=95
+# The thin pool every guest shares (--pool, pve/data): data over WARN is a warning, at CRIT a critical notice; metadata over
+# META_WARN a warning. With data over WARN the notice also says what the thin volumes promise against the pool ("thin volumes
+# promise 535 GB on a 338 GB pool (158%)"), and that sentence alone is a warning when the promise is over OVERCOMMIT_WARN percent
+# (1 to 1000). The pool runs overcommitted by design (128-158% measured); the default is just above the highest of those.
+#POOL_DATA_WARN_PCT=80
+#POOL_DATA_CRIT_PCT=90
+#POOL_META_WARN_PCT=60
+#POOL_OVERCOMMIT_WARN_PCT=160
 # App host, rig-apphost-gc (hourly): a test slot idle longer than this many hours is deleted, then the least recently
 # used until all slots fit the cap; a slot a run holds is never touched. A host with the settings registry
 # (tests.slot_ttl_hours, tests.slots_max_gb) uses those instead; these two are for a host without it (VM 105), and the defaults

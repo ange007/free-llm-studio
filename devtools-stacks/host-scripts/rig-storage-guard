@@ -14,7 +14,8 @@ is watched here too, not only individual filesystems.
 
 WHAT IT CHECKS (runs on the hypervisor; `lvs`, `df`, `pct`, `qm` - the same tools an operator would run
 by hand)
-  thin pool (--pool, default pve/data)       data% > 80, or metadata% > 60
+  thin pool (--pool, default pve/data)       data% > 80, or metadata% > 60; with data over its limit the notice also says what
+                                              the thin volumes promise against the pool, and alone when that is > 160%
   serv1 itself                                root filesystem (`/`) > 85%
   the backup storage (--backup-mount, default /mnt/backup)  > 85%
   each guest in --guests (default 104,105,109,110 - the guests rig-nightly actually backs up; a
@@ -39,7 +40,8 @@ exit 1 on every over-limit run, so for six days (2026-10-05 to 10-11, guest 105 
 and the one line that mattered was buried in them.
 
 The limits are settings: GUEST_ROOT_WARN_PCT (default 85) and GUEST_ROOT_CRIT_PCT (default 95) in /etc/rig.conf,
-documented in rig.conf.example; they apply to serv1's root, the backup storage and every guest's root.
+documented in rig.conf.example; they apply to serv1's root, the backup storage and every guest's root. The pool's are
+POOL_DATA_WARN_PCT (80), POOL_DATA_CRIT_PCT (90), POOL_META_WARN_PCT (60) and POOL_OVERCOMMIT_WARN_PCT (160).
 """
 import argparse
 import json
@@ -58,25 +60,29 @@ RIG_NOTIFY = "/usr/local/bin/rig-notify"
 GATEWAY_CT = rigguests.guest("gateway")
 SOURCE = "rig-storage-guard"
 
-DATA_LIMIT = 80.0
-META_LIMIT = 60.0
-DATA_CRIT = 90.0          # pool data at or above this, or a root filesystem at FS_CRIT, is critical
-
-
-def _conf_percent(name, default):
+def _conf_percent(name, default, top=100):
     """A percentage from the environment or /etc/rig.conf (the rig's one settings file), else `default`.
-    A value that is not a number between 1 and 100 is ignored: a typo must not silence the guard."""
+    A value that is not a number between 1 and `top` is ignored: a typo must not silence the guard."""
     try:
         value = float(rigconf.get(name) if rigconf else os.environ.get(name, ""))
     except ValueError:
         return default
-    return value if 1 <= value <= 100 else default
+    return value if 1 <= value <= top else default
 
 
-FS_LIMIT = _conf_percent("GUEST_ROOT_WARN_PCT", 85.0)
-FS_CRIT = _conf_percent("GUEST_ROOT_CRIT_PCT", 95.0)
-if FS_CRIT <= FS_LIMIT:                  # an inverted pair would make every warning a critical
-    FS_LIMIT, FS_CRIT = 85.0, 95.0
+def _conf_pair(warn_name, crit_name, warn, crit):
+    """(warn, crit) settings; an inverted pair would make every warning a critical, so it is the defaults."""
+    w, c = _conf_percent(warn_name, warn), _conf_percent(crit_name, crit)
+    return (w, c) if c > w else (warn, crit)
+
+
+FS_LIMIT, FS_CRIT = _conf_pair("GUEST_ROOT_WARN_PCT", "GUEST_ROOT_CRIT_PCT", 85.0, 95.0)
+DATA_LIMIT, DATA_CRIT = _conf_pair("POOL_DATA_WARN_PCT", "POOL_DATA_CRIT_PCT", 80.0, 90.0)   # pool data at CRIT is critical
+META_LIMIT = _conf_percent("POOL_META_WARN_PCT", 60.0)
+# The thin volumes' sizes over the pool's: said with a pool over DATA_LIMIT, alone only above this. The pool runs overcommitted by
+# design (152% 2026-09-30, 158% 2026-10-23, 128% 2026-10-25), so the default is just above the highest ratio ever measured: a disk
+# grown past what the rig has already lived with is said, the state it lives in is not.
+OVERCOMMIT_LIMIT = _conf_percent("POOL_OVERCOMMIT_WARN_PCT", 160.0, top=1000)
 SLOT_GUEST = rigguests.guest("devtools")        # the guest whose test slots (rig-test-env, slotenv) are capped
 SLOT_TOOL = "/usr/local/bin/rig-test-env"
 
@@ -131,6 +137,27 @@ def thin_pool_percent(pool):
                 return None, None, "could not parse lvs output for %s: %r" % (pool, line)
             return data, meta, ""
     return None, None, "lv %s not found in vg %s" % (lv, vg)
+
+
+def pool_overcommit(pool):
+    """(GB the pool's thin volumes promise, GB of the pool) from `lvs`; (None, None) when it cannot be read."""
+    vg, lv = pool.split("/", 1) if "/" in pool else (pool, "")
+    rc, out, _err = run(["lvs", "--noheadings", "--units", "g", "-o", "lv_name,lv_size,pool_lv", vg])
+    promised, size = 0.0, None
+    for parts in (line.split() for line in out.splitlines()):
+        try:
+            gb = float(parts[1].rstrip("gG"))
+        except (IndexError, ValueError):
+            continue
+        if parts[0] == lv:
+            size = gb
+        elif parts[2:3] == [lv]:
+            promised += gb
+    return (promised, size) if not rc and size else (None, None)
+
+
+def overcommit_line(promised, size):
+    return "thin volumes promise %.0f GB on a %.0f GB pool (%.0f%%)" % (promised, size, 100 * promised / size)
 
 
 def _parse_df_percent(text, where):
@@ -219,6 +246,12 @@ def collect(guest_ids, pool, backup_mount):
     else:
         if data_pct is not None:
             over(problems, "thin pool %s data %%.1f%%%%" % pool, data_pct, DATA_LIMIT, DATA_CRIT, "pool")
+        promised, size = pool_overcommit(pool)
+        if size and data_pct is not None and data_pct > DATA_LIMIT:
+            text, key = problems[-1]
+            problems[-1] = ("%s; %s" % (text, overcommit_line(promised, size)), key)
+        elif size and 100 * promised / size > OVERCOMMIT_LIMIT:
+            problems.append(("%s (limit %.0f%%)" % (overcommit_line(promised, size), OVERCOMMIT_LIMIT), ""))
         if meta_pct is not None and meta_pct > META_LIMIT:
             problems.append(("thin pool %s metadata %.1f%% (limit %.0f%%)" % (pool, meta_pct, META_LIMIT), ""))
     root_pct, err = df_percent("/")

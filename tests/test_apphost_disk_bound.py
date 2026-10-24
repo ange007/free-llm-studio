@@ -159,6 +159,60 @@ def test_a_guest_root_at_85_is_ok_above_it_warns_and_at_95_is_critical(tmp_path,
     assert [key for _text, key in problems] == ["", "guest-105"]
 
 
+# serv1's `lvs --units g` of 2026-10-23 (the task's evidence 1): 535 GB of thin volumes on a 337.86 GB pool.
+LVS_SIZES = """  backup           150.00g data
+  data             337.86g
+  root              96.00g
+  swap               8.00g
+  vm-100-disk-0     32.00g data
+  vm-101-disk-0     25.00g data
+  vm-102-disk-0      8.00g data
+  vm-103-disk-0      4.00g data
+  vm-104-disk-1     80.00g data
+  vm-105-cloudinit   0.00g data
+  vm-105-disk-0     72.00g data
+  vm-106-disk-0      4.00g data
+  vm-107-disk-0     10.00g data
+  vm-109-disk-0     70.00g data
+  vm-110-disk-1     80.00g data
+"""
+
+
+def _pool_at(monkeypatch, mod, data_pct):
+    def run(cmd, timeout=30):
+        if cmd[0] == "lvs" and "lv_name,lv_size,pool_lv" in cmd:
+            return 0, LVS_SIZES, ""
+        if cmd[0] == "lvs":
+            return 0, "  data   %.2f  3.03\n  root\n" % data_pct, ""
+        return 0, "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100 50 50 50% /\n", ""
+    monkeypatch.setattr(mod, "run", run)
+    monkeypatch.setattr(mod, "slot_usage", lambda: "")
+    return [text for text, _key in mod.collect([], "pve/data", "/mnt/backup")]
+
+
+def test_the_pool_limits_are_settings_and_the_overcommit_is_one_line(tmp_path, monkeypatch):
+    _conf(monkeypatch, tmp_path)
+    mod = _guard()
+    assert (mod.DATA_LIMIT, mod.DATA_CRIT, mod.META_LIMIT, mod.OVERCOMMIT_LIMIT) == (80.0, 90.0, 60.0, 160.0)
+    assert _pool_at(monkeypatch, mod, 72.63) == []                   # 72% with the default limits: no problem
+    assert _pool_at(monkeypatch, mod, 91.0) == ["thin pool pve/data data 91.0% (critical from 90%); "
+                                                "thin volumes promise 535 GB on a 338 GB pool (158%)"]
+    _conf(monkeypatch, tmp_path, "POOL_DATA_WARN_PCT=70\nPOOL_DATA_CRIT_PCT=85\nPOOL_META_WARN_PCT=50\nPOOL_OVERCOMMIT_WARN_PCT=150\n")
+    mod = _guard()
+    assert (mod.DATA_LIMIT, mod.DATA_CRIT, mod.META_LIMIT, mod.OVERCOMMIT_LIMIT) == (70.0, 85.0, 50.0, 150.0)
+    assert _pool_at(monkeypatch, mod, 72.63) == ["thin pool pve/data data 72.6% (limit 70%); thin volumes promise 535 GB on a 338 GB pool (158%)"]
+    assert _pool_at(monkeypatch, mod, 69.0) == ["thin volumes promise 535 GB on a 338 GB pool (158%) (limit 150%)"]
+    _conf(monkeypatch, tmp_path, "POOL_DATA_WARN_PCT=95\nPOOL_DATA_CRIT_PCT=90\n")   # an inverted pair is the defaults
+    assert (_guard().DATA_LIMIT, _guard().DATA_CRIT) == (80.0, 90.0)
+
+
+def test_an_unreadable_volume_list_costs_the_pool_sentence_nothing(tmp_path, monkeypatch):
+    _conf(monkeypatch, tmp_path)
+    mod = _guard()
+    monkeypatch.setattr(mod, "run", lambda cmd, timeout=30: (5, "", "no lvs"))
+    assert mod.pool_overcommit("pve/data") == (None, None)
+
+
 # --- rig-backup-notify --check-stale ------------------------------------------------------------------------------
 
 def test_check_stale_finds_a_fresh_archive_in_the_backup_storage_not_only_in_vz_dump(tmp_path, monkeypatch):
