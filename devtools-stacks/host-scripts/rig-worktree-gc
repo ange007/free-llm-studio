@@ -17,10 +17,11 @@ salvaged before a branch it once held can move again) and clutter the MEGA tree 
 For every `.worktrees/<cid>/<project>` directory this finds:
 
   1. SKIP, always, and touch nothing:
-     - `<cid>` starts with `_merge-` or `_cfapply-` - the scratch integration worktree
-       `git_finish_branch()`/`apply_conflict_patch()` build a room's merge in (rig-bridge-writeup-
-       2026-09-28, rig-bridge-2026-09-28) and prune themselves on every exit, success or failure;
-       one still present could be a merge running *right now*, and there is no reliable way from
+     - `<cid>` starts with `_` - the rig's own scratch trees: `_merge-`/`_cfapply-`, the integration
+       worktree `git_finish_branch()`/`apply_conflict_patch()` build a room's merge in (rig-bridge-writeup-
+       2026-09-28, rig-bridge-2026-09-28), and `_<cid7>`, the merge gate's tree of a branch merged with
+       its target (`rigcore.gate.landing`, 2026-10-24); each is removed by the pass that made it;
+       one still present could be a merge or a gate run going *right now*, and there is no reliable way from
        outside that process to tell "mid-flight" from "crashed before its own cleanup ran" - so
        every one is left alone, unconditionally, the same way a locked worktree is;
      - the canvas still answers for `<cid>` with a "working or holding" `execution_status`
@@ -110,8 +111,9 @@ SKIP_STATES = {"running", "idle", "paused", "stuck", "waiting_for_confirmation",
 
 EXCLUDE_DIRS = ("node_modules", "vendor")
 
-# The two integration-worktree families that must never be touched here (module docstring, clause 1).
-MERGE_PREFIXES = ("_merge-", "_cfapply-")
+# The rig's own scratch trees start with `_` and are never touched here (module docstring, clause 1); `panel.roomstops._room_of_tree`,
+# `rig-tree-skeletons` and `sk-worktree gc` read the same mark.
+SCRATCH_PREFIX = "_"
 
 # The canvas's terminal log: <YYYYMMDDHHMMSSffffff>_BashCommand_<id> and
 # <ts>_BashOutput_<command id>_<id>, one small JSON file each, in one flat directory.
@@ -527,9 +529,9 @@ def judge(cid, leaf, dir_path, registry, apply_):
     that on its own, so the same code path produces the dry-run report and the real one."""
     row = {"cid": cid, "project": leaf, "path": dir_path}
 
-    if cid.startswith(MERGE_PREFIXES):
+    if cid.startswith(SCRATCH_PREFIX):
         row["decision"] = "skip"
-        row["why"] = "integration worktree of a merge/apply - never touched"
+        row["why"] = "the rig's own scratch tree (a merge, an apply, the gate's merged tree) - never touched"
         return row
 
     entry = registry.get(worktree_key(dir_path))

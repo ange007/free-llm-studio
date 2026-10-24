@@ -1214,17 +1214,38 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   The same step runs before a red-gate fix round and a resume when the branch is more than `BASE_REFRESH_BEHIND` (default 25) commits
   behind. The verdict is on the record as `base_refresh`; one attempt per (base head, branch head).
 - A base that still holds the defect is not this: `gate.basered` parks the task for the owner.
-- The same holds for the FULL SUITE run (`gate.tests.gate_run`; measured on room a1fa90f1, kontrl-api-41: 27 `MassAssignmentException` failures in
-  eight tariff test files the room never touched, which the base repaired in 4372920 after the branch was cut). When a red run's failing tests are
-  all in files the branch did not change, the base at its current head has none of them (green, or red on other tests) and the base holds commits
-  the branch lacks (`refresh.stale_run`), the base is merged in as above and the whole run is measured once more on the new head (one pass: a red
-  that survives the merge is the room's). While the merge cannot land (room working, tree with edits, conflict) the run is recorded as NOT
-  measured, never red: `test_green` is dropped, `test_line` carries no `N failed` (the "more red tests" reset reads it), `test_base_broken` is set
-  (fix-round refund, no ladder rejection), the `done` is not refused, no red-gate round is sent for those tests, and the bridge does not tell the
-  room "red". The merge stays closed (no measured run). The verdict is `test_stale_base`, cached per (branch head, base head); a waiting merge is
-  asked again after 5 min by the next `gate_run`, a conflict goes to the room as a `base` item. The reader is `result.all_failing_ids` (no
-  `FAILURES_CAP`: a Pest log prints each failure two or three times, so 27 failures are 62 lines). Deploy = the `rigcore` install only (gate/refresh, gate/tests,
-  actions/result, common/cause, i18n en+uk), see "rigcore installer".
+- The FULL SUITE run is not refreshed this way: it is measured as the branch would land (next section). The old path that merged the base into the
+  branch after a red run (`refresh.stale_run`, `test_stale_base`, kontrl-api-41 2026-10-18) is gone with it.
+
+### The gate judges a branch as it would land (`rigcore.gate.landing`, 2026-10-24)
+- Rule: every suite run of `gate.tests.gate_run` (an application's `run_tests`; a component's or library's `npm test`, per-package `npm test`, `phpunit`,
+  desktop e2e, and the build/syntax fallback of a package with no suite) runs on the task branch MERGED WITH ITS CURRENT MERGE TARGET (the base rule,
+  `git.base_branch_cmd`): `git merge-tree --write-tree` + `git commit-tree` make an unnamed merge commit and a detached worktree of it stands at
+  `<CANON_ROOT>/.worktrees/_<cid7>/<leaf>` (sk-run key `_<cid7>`: 8 characters, so an application's test database `<app>_test__<cid7>` is the room's own).
+  The project's manifests (`project_runners`) and `.freellm/e2e-smoke` / `.freellm/e2e-known-red` are read from that commit; the branch's changed
+  files stay its own diff. The tree is removed after the runs (`git worktree remove`, then sk-run `tree-rm`). Nothing moves: no ref names the commit, the
+  room's branch and tree and the canonical checkout are untouched.
+- A branch that already holds the target head is measured in the room's own tree, as before (no cost). A branch that does not merge into the target is
+  NOT measured (`test_unmeasured`, merge closed): the conflict is recorded the way the merge records one (`conflicts[project]`, key `<branch short>:<target
+  short>`, state `unstarted` unless the merge already holds that very conflict), so `cause.open_merge_conflicts` (which now also reads `test_unmeasured_head`)
+  gives the room its reconcile round. When git cannot build the tree (`failed`, `skipped`, or a scratch tree younger than 2 h: another pass measures in it)
+  the room's own tree is measured as before and the log says why.
+- Cost: the scratch tree gets no node_modules - sk-run mounts the package's shared volume read-only, as for a room tree that links to it. Only when sk-run
+  refuses because the tree's lock is not the one that volume was installed from ("Run install_deps") is `install_deps` run in the scratch tree, once
+  (`landing.run_in_tree`; sk-run seeds it from its lock-keyed cache when it can). One merge-tree and one checkout per gate pass of a stale branch.
+- A red verdict carries the target head it was measured against (`test_target`) and is measured again once the target moves (`landing.target_moved`); a
+  green one stands for its head as every run does.
+- A tree whose key starts with `_` is the rig's own scratch tree (`_merge-`, `_cfapply-`, `_<cid7>`): `rig-worktree-gc`, `rig-tree-skeletons` and
+  `sk-worktree gc` never judge, link or remove it (`panel.roomstops._room_of_tree` reads the same mark).
+- Why: rooms 413ca6a2 and c6cffa54 (pie-js-document-source-by-reference-s1) were refused "said done, but the run is red: e2e 464 passed 12 failed": 6 were the
+  project's known-red, 6 the `[wrappers]` playground tests, because the branch was cut before `packages/playground` was restored on `future`. And the record
+  said "the report does not name every failing test" of a log that named all twelve: `rigcore.serverkit.sk_parse` read the MCP event stream as Latin-1
+  (`text/event-stream` has no charset), so every `›` came back as three characters. The body is now read as UTF-8 (`common.text.utf8_body`, also for
+  `canvas.McpSession`).
+- Not on the merged tree: the task's own check (`check_gate_run`, the room iterates against it in its tree; its stale-file refresh above stays), validate and lint.
+- Install: rigcore (gate/landing, gate/tests, gate/e2e, gate/base, gate/refresh, actions/result, common/cause, common/text, serverkit, canvas, i18n en+uk) on
+  CT 109; `rig-worktree-gc` and `rig-tree-skeletons` on CT 109; `sk-worktree` on VM 105 (rig-ship). Check: `rig/slot-test <slot>
+  tests/test_the_gate_judges_the_branch_as_it_would_land_2026_10_24.py tests/test_the_gate_runs_a_components_desktop_e2e.py`.
 
 ### A mergeable task always has a next actor: auto-merge merges it, or the owner is asked once, with the reason
 - Rule: on an auto-merge project the auto-merge pass never schedules a head it will not merge. When it will not act (the project's
@@ -2099,7 +2120,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ### A component's merge gate runs its desktop e2e (`rigcore.gate.e2e`, 2026-10-23)
 - Rule: a component whose own `package.json` has a `test:e2e` script is gated by its unit suite AND, once that is not red, by its desktop e2e in the
-  room's tree (`sk-run e2e <component> <spec,spec...> --in=<tree>`, serverkit `run_e2e`): one verdict, one line (`npm: ... | e2e: ...`), one record
+  tree the gate measures - the branch as it would land, `gate.landing` (`sk-run e2e <component> <spec,spec...> --in=<tree>`, serverkit `run_e2e`): one verdict, one line (`npm: ... | e2e: ...`), one record
   (`test_green`, `test_line`, `test_history`), valid for one head like every run (`runverdict`). What a branch earns: the `*.spec.*` files it touches under an
   `e2e/` directory plus the project's smoke set (`.freellm/e2e-smoke`, one spec path a line, `#` comments); no smoke set and no touched spec, or more than 30
   specs, is the project's whole desktop suite (slower, never a silent subset); a diff of documentation only earns none. A red unit run is not followed by a

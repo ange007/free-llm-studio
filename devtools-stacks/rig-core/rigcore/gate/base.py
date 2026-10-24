@@ -56,9 +56,9 @@ def _build_script(repo, tree, base, head, overlay):
             "%secho RIG_F2P:built\n" % (q(repo), q(tree), q(base), copy))
 
 
-def _remove_tree(repo, tree, app, key):
-    """Take the scratch tree away: git's registration first, then sk-run's `tree-rm` (it also clears what a test run
-    created as root, and refuses a tree that is still registered). True when no registration is left."""
+def remove_scratch_tree(repo, tree, app, key):
+    """Take a scratch tree away (this module's fail-to-pass tree, the gate's merged tree `gate.landing`): git's registration first, then sk-run's
+    `tree-rm` (it also clears what a test run created as root, and refuses a tree that is still registered). True when no registration is left."""
     q = shlex.quote
     _bash("git -C %s worktree remove --force %s 2>&1 || true" % (q(repo), q(tree)))
     _serverkit.sk_call("remove_room_tree", {"app": app, "worktree": key}, timeout=300)
@@ -104,7 +104,7 @@ def fail_to_pass(cid, row, cmd, files, head):
                 return UNMEASURED, _i18n.t("gate.base.deps_not_installed")
         state, line, said = _onbase.run_steps(only_tests, app, key)
     finally:
-        _remove_tree(repo, tree, app, key)
+        remove_scratch_tree(repo, tree, app, key)
     names = ", ".join(new[:3])
     if state == GREEN:
         return PASSES, _i18n.t("gate.base.passes_on_base", names=names)
@@ -113,4 +113,4 @@ def fail_to_pass(cid, row, cmd, files, head):
     return UNMEASURED, _i18n.t("gate.base.no_report_on_base", names=names, line=line)[:300]
 
 
-__all__ = ['GREEN', 'PASSES', 'RED', 'UNMEASURED', 'fail_to_pass']
+__all__ = ['GREEN', 'PASSES', 'RED', 'UNMEASURED', 'fail_to_pass', 'remove_scratch_tree']

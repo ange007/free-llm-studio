@@ -30,7 +30,7 @@ import rigcore.common.i18n as _i18n
 import rigcore.common.runverdict as _runverdict
 from rigcore import canvas as _canvas
 from rigcore import common as _common
-from rigcore import serverkit as _serverkit
+import rigcore.gate.landing as _landing
 from rigcore import records as _records
 
 SMOKE_FILE = ".freellm/e2e-smoke"
@@ -124,14 +124,14 @@ def is_known_red(identity, known):
 
 
 def run_planned(project, key, plan_, known=frozenset()):
-    """(green|None, line, excerpt) of the planned specs run in the room's tree `key`: serverkit `run_e2e`, the desktop projects of the
-    project's own Playwright config. None is "not measured" (serverkit refused or did not answer, no exit code, or no test reported): never green.
+    """(green|None, line, excerpt) of the planned specs run in the tree `key` (the room's, or its branch as it would land: `gate.landing`): serverkit
+    `run_e2e`, the desktop projects of the project's own Playwright config. None is "not measured" (serverkit refused or did not answer, no exit code, or no test reported): never green.
     A red run whose every failing test is in `known` is green and says how many it forgave."""
     if not key:
         return None, _i18n.t("gate.tests.no_own_tree"), ""
     specs = plan_["specs"]
     args = {"app": _records.project_leaf(project), "spec": ",".join(specs), "worktree": key, "timeout": STEP_TIMEOUT_S}
-    got = _result.interpret(_serverkit.sk_call("run_e2e", args, timeout=STEP_TIMEOUT_S + 100), "e2e", "run_e2e",
+    got = _result.interpret(_landing.run_in_tree("run_e2e", args, timeout=STEP_TIMEOUT_S + 100), "e2e", "run_e2e",
                             _i18n.t("gate.tests.serverkit_no_result"))
     if got["state"] in (_result.UNREACHABLE, _result.UNMEASURED):
         return None, got["line"], ""

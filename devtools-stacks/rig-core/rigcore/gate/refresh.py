@@ -12,11 +12,9 @@ Two entries, one effect (`refresh_branch`): the current base head is MERGED into
  - `before_round`: before a red-gate fix round or a resume of a room whose branch is more than `BASE_REFRESH_BEHIND` commits behind the base and whose
    red check died in a file outside its FILES (the failure a room cannot fix; the head then moves, the check is measured again by the next gate pass).
 
-A third entry, for the FULL SUITE run (`gate.tests.gate_run`, measured 2026-10-18, room a1fa90f1 kontrl-api-41): the run failed 27 tests, all in files the
-branch never touched, with one exception the base repaired in 4372920 after the branch was cut; the room said done, was refused, and was reset for
-"more red tests". `stale_run` names that case (every failing test is in an unchanged file, the base head has none of them, the base has commits
-the branch lacks), `refresh_branch(what="run")` merges, and the run is measured again on the new head. Until it merges (the room is working, the
-tree has edits, a conflict) the run is NOT recorded as red: see `gate.tests._park_stale_run`.
+The FULL SUITE run is not refreshed here: it judges the branch as it would land, merged with the target in a scratch tree (`gate.landing`), so what
+the base repaired after the branch was cut is never charged to it and the room's branch is not touched for the run's sake (2026-10-24; this module's
+`stale_run` path, which merged the base into the branch after a red run, is gone with it).
 
 Only a clean merge lands: `git merge-tree` names the conflicts without touching the tree, and a merge that still fails is aborted - never a half-merge.
 A conflict is told once (card note) and carried into the next fix round's brief (`cause.red_gate_reason`, source `base`), naming the files. Never for a
@@ -37,7 +35,6 @@ from rigcore import canvas as _canvas
 from rigcore import common as _common
 from rigcore import git as _git
 from rigcore import notify as _notify
-from rigcore import onbase as _onbase
 from rigcore import records as _records
 
 RETRY_S = _waits.REFRESH_RETRY_S                                  # a refresh that waited (the room was working, the tree had edits) is asked again after this
@@ -94,34 +91,6 @@ def stale_site(project, said, files, branch):
     return site if _basered.same_on_base(project, branch, base_head, site["file"]) is False else None
 
 
-def gone_from_base(said, base):
-    """The failing identities of the red test run `said` when the base does not have a single one of them (`base`: `onbase.failures_on_base` at the
-    current base head - green, or red with other failures), else None: an unreadable report on either side, an unmeasured base, or a base that fails
-    any of the same tests is not "the base repaired it"."""
-    mine = _result.all_failing_ids(said)
-    if not mine or not isinstance(base, dict):
-        return None
-    if base.get("state") == _onbase.GREEN:
-        return mine
-    if base.get("state") == _onbase.RED and isinstance(base.get("ids"), dict) and not any(base["ids"].get(name) for name in mine):
-        return mine
-    return None
-
-
-def stale_run(project, branch, said, base, unchanged):
-    """`{base_head, failing, files}` when a red full run of `project` is the stale branch's: every failing test sits in a file the branch did not change
-    (`unchanged`), the base at its current head has none of them (`gone_from_base`) and that head holds commits the branch lacks. The merge is the proof:
-    the run is measured again on the merged head, so a red that was the room's own stays red there. Else None."""
-    mine = gone_from_base(said, base) if unchanged else None
-    if not mine:
-        return None
-    base_head = _git.branch_head(None, project) or ""
-    if not behind(project, branch, base_head):
-        return None
-    files = _result.failing_files(said)
-    failed = int(_result.shape(said)["counts"].get("failed") or 0)               # the runner's own count: a log prints each failure two or three times
-    return {"base_head": base_head, "failing": failed or sum(mine.values()), "files": files[:20]}
-
 
 def behind(project, branch, base_head):
     """How many commits the base head has that `branch` lacks; None when git could not answer."""
@@ -162,11 +131,10 @@ def _told(prior, mark):
     return isinstance(prior, dict) and (prior.get("state"), prior.get("base_head")) == (mark["state"], mark["base_head"])
 
 
-def refresh_branch(cid, row, site=None, own=(), what="check", failing=0):
+def refresh_branch(cid, row, site=None, own=()):
     """Merge the current base head into the room's branch. Returns the verdict record `{state, base_head, head, files, file, why, at}` - `state` is
     `merged`, `conflict`, `current` (the base is already in), `busy`/`dirty` (not now), `failed` or `skipped`; "" when there is nothing to do it with.
-    `site`: the file the check died in (named in the notes), `own`: rig-step kinds on the record that belong to the caller. `what` is "check"
-    (a task check that died in a file) or "run" (the full suite failed `failing` tests the base no longer has): it only picks the card's text."""
+    `site`: the file the check died in (named in the notes), `own`: rig-step kinds on the record that belong to the caller."""
     row = row or {}
     project, branch = (_records.row_projects(row) or [""])[0], str(row.get("branch") or "")
     base_head = _git.branch_head(None, project) or ""
@@ -194,20 +162,20 @@ def refresh_branch(cid, row, site=None, own=(), what="check", failing=0):
         mark["head"] = detail                                     # the branch head now: the merge's own commit
     if state not in ("current", "skipped"):
         _keep(cid, mark)
-    _tell(cid, prior, mark, site, what, failing)
+    _tell(cid, prior, mark, site)
     _common.log("base:", "%s: the base %s into the branch: %s%s" % (str(cid)[:8], base_head[:12], mark["state"],
                                                                     " (%s)" % ", ".join(files[:5]) if files else ""))
     return mark
 
 
-def _tell(cid, prior, mark, site, what="check", failing=0):
+def _tell(cid, prior, mark, site):
     """One card note per verdict that changes something: the merge landed, or it conflicts (never twice for the same base head)."""
     if mark["state"] not in ("merged", "conflict") or _told(prior, mark):
         return
     where = mark.get("file") or (site or {}).get("file") or "-"
-    key = "gate.refresh.%s%s" % ("run_" if what == "run" else "", "merged" if mark["state"] == "merged" else "conflict")
+    key = "gate.refresh.merged" if mark["state"] == "merged" else "gate.refresh.conflict"
     try:
-        _notify.card_note(cid, _i18n.t(key, file=where, base=str(mark["base_head"])[:12], files=", ".join(mark["files"])[:300], n=failing))
+        _notify.card_note(cid, _i18n.t(key, file=where, base=str(mark["base_head"])[:12], files=", ".join(mark["files"])[:300]))
     except Exception:                                             # noqa: BLE001
         pass
 
@@ -231,4 +199,4 @@ def before_round(cid, row):
 _hooks.set_before_resume(before_round)             # `room.resume_or_push` (a lower layer) asks it through the hook
 
 
-__all__ = ["before_round", "behind", "gone_from_base", "refresh_due", "read_verdict", "refresh_branch", "refresh_script", "stale_run", "stale_site", "working_now"]
+__all__ = ["before_round", "behind", "refresh_due", "read_verdict", "refresh_branch", "refresh_script", "stale_site", "working_now"]

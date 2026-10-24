@@ -389,30 +389,6 @@ def failing_ids(said):
     return ids
 
 
-def all_failing_ids(said):
-    """`failing_ids` without the `FAILURES_CAP` stop: every failing line of the output, however many. A Pest run prints each failing test two or three
-    times (the progress line, `FAILED`, the file's `FAIL`), so 27 failures are 62 lines and the capped reader gives up on exactly the big runs
-    (room a1fa90f1, 2026-10-18). Still None for an unreadable report: no test summary, no failing line, or fewer failing lines than the runner's own
-    `failed` count (the output itself was cut)."""
-    said = _text.strip_ansi(str(said or ""))
-    counts = shape(said)["counts"]
-    ids = {}
-    for raw in said.splitlines():
-        flat = " ".join(raw.split())
-        if _is_fail_line(flat):
-            key = failure_identity(flat[:200])
-            ids[key] = ids.get(key, 0) + 1
-    if not counts["reported"] or not ids or sum(ids.values()) < int(counts.get("failed") or 0):
-        return None
-    return ids
-
-
-def failing_files(said):
-    """The test files a run named as failed (`FAIL <path>` lines, every one: not capped), in the order printed."""
-    found = (_FAILED_FILE.match(" ".join(raw.split())) for raw in _text.strip_ansi(str(said or "")).splitlines())
-    return list(dict.fromkeys(m.group(1) for m in found if m))
-
-
 def interpret(got, label="", tool="", unreachable=""):
     """One `sk_call` answer as `{state, exit, line, excerpt, counts, said, why}` (`why`: "" when it ran, else
     `unreachable`, `denied`, `error` or `no_exit`).
@@ -459,5 +435,5 @@ def red_in_line(line):
 
 
 __all__ = ['DENIED', 'FAILURES_CAP', 'GREEN', 'RED', 'UNMEASURED', 'UNREACHABLE', 'denied', 'denied_lines', 'excerpt',
-           'all_failing_ids', 'failing_files', 'failing_ids', 'failure_identity', 'interpret', 'load_failure', 'load_error', 'load_site', 'load_storm',
+           'failing_ids', 'failure_identity', 'interpret', 'load_failure', 'load_error', 'load_site', 'load_storm',
            'not_collected', 'crashed', 'red_in_line', 'shape']

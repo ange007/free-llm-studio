@@ -803,6 +803,10 @@ case "$cmd" in
       # 2. Trees whose branch is gone (merged and deleted).
       for wt in "$ROOT"/*/"$app"; do
         [ -d "$wt" ] || continue
+        # The rig's own scratch trees (a key that starts with `_`: a merge's `_merge-`, an apply's `_cfapply-`, the merge gate's `_<cid7>` of a
+        # branch merged with its target) are made and removed by the pass that uses them, often while this sweep runs: never judged, linked
+        # or repaired here (rig-worktree-gc and rig-tree-skeletons read the same mark).
+        case "$(basename "$(dirname "$wt")")" in _*) continue ;; esac
         # rig-host-2026-09-14: fix the admin link, both ways, before anything below asks git about
         # this tree - a foreign or stale pointer must not make the `prune` at the end of this function
         # mistake a live room for a gone one, which is exactly what one `gc` run did to three of them.

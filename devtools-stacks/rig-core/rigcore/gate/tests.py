@@ -15,7 +15,7 @@ import rigcore.common.waits as _waits
 import rigcore.actions.result as _result
 import rigcore.gate.validate as _validate
 import rigcore.gate.check as _check
-import rigcore.gate.refresh as _refresh
+import rigcore.gate.landing as _landing
 import rigcore.gate.e2e as _e2e
 from rigcore import canvas as _canvas
 from rigcore import serverkit as _serverkit
@@ -77,65 +77,6 @@ def prep_brief(cid, projects, home=None):
     return True
 
 
-def _stale_cached(row, head_now, base_head):
-    """True when the record holds a stale-branch verdict (`_park_stale_run`) for this very branch head and base head: the run is not measured again."""
-    stale = row.get("test_stale_base")
-    return isinstance(stale, dict) and stale.get("head") == head_now and stale.get("base_head") == base_head and row.get("test_head") == head_now
-
-
-def _park_stale_run(cid, head, summary, found, state):
-    """A red run that is the stale branch's, while the base cannot be merged yet (`state`: `busy`, `dirty`, `conflict`): recorded as NOT measured - never
-    red - so nothing charges the room for it: no `done` refusal, no fix round for the failing tests, no "more red tests" reset (the failing count is
-    left out of `test_line` on purpose: `rounds.failed_count` reads it), no rejection in the ladder (`test_base_broken`). The merge stays closed (a
-    run with no verdict). `run_told` keeps the bridge from telling the room "red". Returns the line."""
-    failing = sum(f["failing"] for f in found)
-    base_head = found[0]["base_head"]
-    text = _i18n.t("gate.tests.stale_base", n=failing, base=base_head[:12], state=state)
-    files = list(dict.fromkeys(p for f in found for p in f["files"]))[:20]
-
-    def put(fresh):
-        for gone in ("test_green", "test_fail_excerpt", "test_vs_base"):
-            fresh.pop(gone, None)
-        fresh["test_line"], fresh["test_unmeasured"], fresh["test_unmeasured_head"], fresh["test_unmeasured_ts"] = text, text, head or "", time.time()
-        fresh["test_base_broken"], fresh["test_base_broken_head"] = text, head or ""
-        fresh["test_stale_base"] = {"head": head, "base_head": base_head, "failing": failing, "files": files, "state": state, "line": str(summary)[:200],
-                                    "at": time.time()}
-        fresh["test_at"], fresh["test_head"], fresh["test_by"] = datetime.utcnow().isoformat(), head, MEASURED_BY
-        fresh["test_rules"], fresh["run_told"] = _config.GATE_RULES, head or ""
-        return fresh
-    _records.update_goal(cid, put)
-    _common.log("run:", "%s: %s" % (str(cid)[:8], text[:160]))
-    return text
-
-
-def _stale_run_verdict(cid, reds, changed, head_now, summary, apps):
-    """"merged" when the red full run is the stale branch's and the base was merged into it (the caller measures again), the line of the unmeasured
-    record when the merge has to wait or conflicts (`_park_stale_run`), "" when the red is the room's to answer (one project, every red app's failing
-    tests in files the branch did not change and gone from the base head - `refresh.stale_run`)."""
-    row = _records.recall_goal(cid) or {}
-    branch = str(row.get("branch") or "")
-    if not (reds and branch and row.get("worktree") and len(apps) == 1 and set(reds) == set(apps)):
-        return ""
-    found = []
-    for app, said in reds.items():
-        head = _git.branch_head(None, app) if _result.all_failing_ids(said) else None
-        if not head or not failures_in_unchanged_files(said, changed, whole=True):
-            return ""                       # a failure in a file the branch changed is the room's: no base run is spent on it
-        try:
-            one = _refresh.stale_run(app, branch, said, base_for_run(app, head, said, changed), True)
-        except Exception as e:                                        # noqa: BLE001
-            _common.log("run:", "%s: stale-branch check did not answer: %s" % (app, str(e)[:100]))
-            return ""
-        if not one:
-            return ""
-        found.append(one)
-    failing = sum(f["failing"] for f in found)
-    state = str(_refresh.refresh_branch(cid, row, what="run", failing=failing).get("state") or "")
-    if state == "merged":
-        return "merged"
-    return _park_stale_run(cid, head_now, summary, found, state) if state in ("busy", "dirty", "conflict") else ""
-
-
 def _suite_run(tool, args, label="", timeout=None):
     """`result.interpret` of one suite run of the gate through serverkit - and, when that run is a load storm (`result.load_storm`: no test
     failed, most test files died before their first test), of ONE more run of the same suite, whose answer is the one that counts.
@@ -145,7 +86,7 @@ def _suite_run(tool, args, label="", timeout=None):
     tree that every concurrent run of the package reads. A storm that repeats is what the room is told, with the reason the excerpt now keeps.
     Base runs (`onbase`) are not measured twice: they run inside the dispatcher's 420 s tick."""
     def once():
-        got = _serverkit.sk_call(tool, args, timeout=timeout) if timeout else _serverkit.sk_call(tool, args)
+        got = _landing.run_in_tree(tool, args, timeout=timeout or 1000)
         return _result.interpret(got, label, tool, _i18n.t("gate.tests.serverkit_no_result"))
     got = once()
     if got["state"] != _result.RED or not _result.load_storm(got["said"]):
@@ -156,7 +97,7 @@ def _suite_run(tool, args, label="", timeout=None):
     return got if again["state"] == _result.UNREACHABLE else again
 
 
-def gate_run(cid, project=None, _refreshed=False):
+def gate_run(cid, project=None):
     """Measure a full run in the task's tree ourselves. Returns (green|None, the line).
 
     None is not "red" but "not measured": without an exit code we know nothing, and the gate stays shut. We
@@ -167,27 +108,21 @@ def gate_run(cid, project=None, _refreshed=False):
     consumers: the dependency goes down, the proof goes up. It used to take `projects[0]`, so a shared edit showed
     green for kontrl while vicus was not run at all.
 
-    A red run whose failures the base repaired after the branch was cut (`refresh.stale_run`) is not the room's: the base is merged into the
-    branch (`refresh.refresh_branch`, `_refreshed` bounds it to one pass) and the run is measured again; until the merge can land the run is
-    kept unmeasured, not red (`_park_stale_run`).
+    Each project is measured as its branch would land (`gate.landing`): when the merge target has moved on since the branch was cut, the runs
+    go to a scratch tree of the branch merged with the target, so a failure the target no longer has is not charged to the branch (413ca6a2,
+    2026-10-24); a branch that already holds the target is measured in the room's own tree, and one that does not merge into it is not measured
+    (its conflict goes to the room's reconcile round). A red verdict is measured again once the target moves (`landing.target_moved`).
     """
     row = _records.recall_goal(cid) or {}
     apps = [project] if project else _records.row_projects(row)
     if not apps:
         return None, _i18n.t("gate.tests.no_project")
     key = str(cid)[:8]
-    stale = row.get("test_stale_base") if isinstance(row.get("test_stale_base"), dict) else None
-    if stale and not _refreshed and _refresh.refresh_due(row):
-        # an earlier refresh waited (the room was working, its tree had edits): asked again before the parked verdict is trusted
-        if _refresh.refresh_branch(cid, row, what="run", failing=int(stale.get("failing") or 0)).get("state") == "merged":
-            row = _records.recall_goal(cid) or row
     head_now = _git.branch_head(cid, apps[0])
     # a red verdict judged under older gate rules is not trusted from the cache: it is measured again, once
     old_red = not row.get("test_green") and row.get("test_rules") != _config.GATE_RULES
     if head_now and row.get("test_head") == head_now and row.get("test_by") == MEASURED_BY and not old_red:
-        if _stale_cached(row, head_now, _git.branch_head(None, apps[0]) or ""):
-            return None, str(row.get("test_unmeasured") or row.get("test_line") or "")
-        if not (stale and row.get("test_green") is None):
+        if row.get("test_green") is not False or not _landing.target_moved(row, apps[0]):
             return bool(row.get("test_green")), str(row.get("test_line") or "")
     # rig-bridge-2026-10-03: a room whose own tree is gone (or is a git-init skeleton) is not measured at all -
     # sk-run would only refuse ("worktree does not exist" / "declares no toolchain") and the refusal used to be
@@ -204,7 +139,7 @@ def gate_run(cid, project=None, _refreshed=False):
             _records.update_goal(cid, mark)
             _common.log("run:", "%s: %s" % (key, retired[:120]))
         return None, retired
-    lines, verdicts, excerpts, scopes, reds, notes, broke = [], [], [], [], {}, [], {}
+    lines, verdicts, excerpts, scopes, reds, notes, broke, made, target = [], [], [], [], {}, [], {}, [], ""
     # a-room-ends-with-a-card-the-owner-can-open: a package's "not measured" is kept per head for an
     # hour, so a tree whose runner cannot start is not re-run on every goal-watch pass.
     if (head_now and all(_records.is_library_project(a) for a in apps)
@@ -214,57 +149,72 @@ def gate_run(cid, project=None, _refreshed=False):
     # the full suite is the heaviest step the rig runs (up to 1500 s a step, several steps an app): the room carries the stamp
     # `places.step_in_flight` reads, bounded by the steps' own timeouts, not a fixed hour
     with _records.stepping(cid, "gate", len(apps) * 4 * 1600 + 300):
-        for app in apps:
-            _common.log("run:", "measuring myself: %s in tree %s" % (app, key))
-            if _records.is_library_project(app):
-                # a-project-without-a-test-suite-can-never-merge
-                report = {}
-                ok, said_line, excerpt, scope = component_gate_run(
-                    app, key if row.get("worktree") else "", cid=cid, branch=row.get("branch"), report=report)
-                scopes.append(scope)
+        try:
+            for app in apps:
+                land = _landing.build_landing(cid, row, app)
+                target = target or (land.get("target") if land.get("state") in ("current", "made") else "")
+                if land["state"] == "conflict":
+                    verdicts.append(None)
+                    lines.append("%s: %s" % (app, _landing.note_landing_conflict(cid, app, land)))
+                    _common.log("run:", "%s/%s: does not merge into %s (%s) - not measured" % (key, app, land.get("target_name") or "?",
+                                                                                               ", ".join(land["files"][:5])))
+                    continue
+                if land["state"] == "made":
+                    made.append(app)
+                tree = land["key"] if row.get("worktree") else ""
+                _common.log("run:", "measuring myself: %s in tree %s%s" % (app, tree or "-", " (the branch merged with %s)" % land.get("target_name")
+                                                                          if land["state"] == "made" else ""))
+                if _records.is_library_project(app):
+                    # a-project-without-a-test-suite-can-never-merge
+                    report = {}
+                    ok, said_line, excerpt, scope = component_gate_run(app, tree, cid=cid, branch=row.get("branch"), report=report, ref=land["ref"])
+                    scopes.append(scope)
+                    verdicts.append(ok)
+                    if report.get("vs_base"):
+                        notes.append(report["vs_base"])
+                    if report.get("base_broken"):
+                        broke[app] = report["base_broken"]
+                    lines.append("%s: %s" % (app, said_line))
+                    if ok is False:
+                        excerpts.append("%s%s%s" % (app, _common.NL, excerpt))
+                        reds[app] = report.get("said") or ""
+                    _common.log("run:", "%s/%s: %s" % (key, app, said_line[:120]))
+                    continue
+                args = {"app": app}
+                if tree:
+                    args["worktree"] = tree
+                got = _suite_run("run_tests", args, "run_tests")
+                scopes.append("повний")                     # a-project-without-a-test-suite-can-never-merge
+                if got["state"] == _result.UNREACHABLE:
+                    verdicts.append(None)
+                    lines.append("%s: %s" % (app, got["line"]))
+                    continue
+                code = got["exit"]
+                said = got["said"]
+                line = _result.shape(said, code)["line"]
+                has_summary = ("Tests:" in said) or ("OK (" in said) or ("assertions" in said)
+                if got["state"] == _result.UNMEASURED or not has_summary:
+                    verdicts.append(None)
+                    # a run that died before its first test (exit 255, a parse error) is never green; when the BASE dies of the very same
+                    # failure it is not the room's either - said so, and the base is announced once (`basebroken`)
+                    broken = _basebroken.for_crashed_run(app, said) if _result.crashed(said, code) else ""
+                    if broken:
+                        broke[app] = broken
+                    lines.append("%s: %s" % (app, _i18n.t("gate.tests.base_broken", why=broken[:200]) if broken
+                                              else got["line"] if got["state"] == _result.UNMEASURED
+                                              else _i18n.t("gate.tests.run_not_started", line=line[:80])))
+                    _common.log("run:", "%s: the suite did not start - treating as unknown" % app)
+                    continue
+                ok = (got["state"] == _result.GREEN)
                 verdicts.append(ok)
-                if report.get("vs_base"):
-                    notes.append(report["vs_base"])
-                if report.get("base_broken"):
-                    broke[app] = report["base_broken"]
-                lines.append("%s: %s" % (app, said_line))
-                if ok is False:
-                    excerpts.append("%s%s%s" % (app, _common.NL, excerpt))
-                    reds[app] = report.get("said") or ""
-                _common.log("run:", "%s/%s: %s" % (key, app, said_line[:120]))
-                continue
-            args = {"app": app}
-            if row.get("worktree"):
-                args["worktree"] = key
-            got = _suite_run("run_tests", args, "run_tests")
-            scopes.append("повний")                     # a-project-without-a-test-suite-can-never-merge
-            if got["state"] == _result.UNREACHABLE:
-                verdicts.append(None)
-                lines.append("%s: %s" % (app, got["line"]))
-                continue
-            code = got["exit"]
-            said = got["said"]
-            line = _result.shape(said, code)["line"]
-            has_summary = ("Tests:" in said) or ("OK (" in said) or ("assertions" in said)
-            if got["state"] == _result.UNMEASURED or not has_summary:
-                verdicts.append(None)
-                # a run that died before its first test (exit 255, a parse error) is never green; when the BASE dies of the very same
-                # failure it is not the room's either - said so, and the base is announced once (`basebroken`)
-                broken = _basebroken.for_crashed_run(app, said) if _result.crashed(said, code) else ""
-                if broken:
-                    broke[app] = broken
-                lines.append("%s: %s" % (app, _i18n.t("gate.tests.base_broken", why=broken[:200]) if broken
-                                          else got["line"] if got["state"] == _result.UNMEASURED
-                                          else _i18n.t("gate.tests.run_not_started", line=line[:80])))
-                _common.log("run:", "%s: the suite did not start - treating as unknown" % app)
-                continue
-            ok = (got["state"] == _result.GREEN)
-            verdicts.append(ok)
-            lines.append("%s: %s" % (app, line))
-            if not ok:
-                excerpts.append("%s%s%s" % (app, _common.NL, got["excerpt"]))
-                reds[app] = said
-            _common.log("run:", "%s/%s: exit %s, %s" % (key, app, code, line[:100]))
+                lines.append("%s: %s" % (app, line))
+                if not ok:
+                    excerpts.append("%s%s%s" % (app, _common.NL, got["excerpt"]))
+                    reds[app] = said
+                _common.log("run:", "%s/%s: exit %s, %s" % (key, app, code, line[:100]))
+        finally:
+            for app in made:
+                _landing.release_landing(cid, app)
     summary = " | ".join(lines)[:300]
     if any(v is None for v in verdicts):
         # a-room-ends-with-a-card-the-owner-can-open: why it was not measured, for the card to say.
@@ -288,23 +238,20 @@ def gate_run(cid, project=None, _refreshed=False):
     # `test_vs_base` says so for the card, the panel and the merge text. Stage 0 ("make the check") keeps its own rule.
     # Measured before the record is re-read: a base run can take minutes.
     vs_base = "; ".join(notes)                 # workspace packages forgiven one by one (`component_gate_run`)
-    changed = []
     if not green and row.get("check_expect") != _check.EXPECT_RUNS:
         changed = sorted({p for app in reds for p in _validate.changed_file_paths(app, row.get("branch"))})
         whole = base_red_line(reds, changed)
         vs_base = "; ".join(x for x in (vs_base, whole) if x) if whole else ""
         green = bool(whole)
     green = green or bool(vs_base)
-    if not green and not _refreshed and row.get("check_expect") != _check.EXPECT_RUNS:
-        verdict = _stale_run_verdict(cid, reds, changed, head_now, summary, apps)
-        if verdict == "merged":
-            return gate_run(cid, project, _refreshed=True)         # the head moved: the whole run is measured once more on it
-        if verdict:
-            return None, verdict
     row = _records.recall_goal(cid) or {}
     row["test_green"] = green
     row["test_rules"] = _config.GATE_RULES
     row["test_line"] = summary
+    if target:
+        row["test_target"] = target              # the merge target head the run was measured against: a red one is measured again when it moves
+    else:
+        row.pop("test_target", None)
     if vs_base:
         row["test_vs_base"] = vs_base
         _common.log("run:", "%s: %s" % (key, vs_base[:160]))
@@ -323,7 +270,7 @@ def gate_run(cid, project=None, _refreshed=False):
         "повний" if not distinct_scopes else "мішаний: " + ", ".join(distinct_scopes))
     row["test_by"] = MEASURED_BY
     row["test_apps"] = ",".join(apps)
-    for stale in ("test_unmeasured", "test_unmeasured_head", "test_unmeasured_ts", "test_base_broken", "test_base_broken_head", "test_stale_base"):
+    for stale in ("test_unmeasured", "test_unmeasured_head", "test_unmeasured_ts", "test_base_broken", "test_base_broken_head"):
         row.pop(stale, None)
     row["test_head"] = head_now or _git.branch_head(cid, apps[0])
     hist = row.get("test_history") or []
@@ -332,6 +279,8 @@ def gate_run(cid, project=None, _refreshed=False):
                      "by": MEASURED_BY, "apps": ",".join(apps)})
         if vs_base:
             hist[-1]["vs_base"] = vs_base[:300]
+        if made:
+            hist[-1]["merged_with"] = target[:12]
         row["test_history"] = hist[-12:]
     _records.save_goal(cid, row)
     return green, ("%s - %s" % (summary, vs_base) if vs_base else summary)
@@ -349,10 +298,10 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-def failures_in_unchanged_files(said, changed, whole=False):
+def failures_in_unchanged_files(said, changed):
     """True when every failing test the run `said` names lives in a file the branch did not change: no changed path
-    (or its file stem, 4+ characters) appears in any failing identity. An unreadable report is False. `whole`: read a report past the `FAILURES_CAP` too (`result.all_failing_ids`)."""
-    ids = _result.all_failing_ids(said) if whole else _result.failing_ids(said)
+    (or its file stem, 4+ characters) appears in any failing identity. An unreadable report is False."""
+    ids = _result.failing_ids(said)
     if not ids:
         return False
     marks = []
@@ -664,7 +613,7 @@ def component_gate_fallback(project, key, branch):
     this is the other case - a project with no suite to be partial about, measured with what it does
     have. Returns (green|None, line, excerpt, scope).
     """
-    built = _result.interpret(_serverkit.sk_call("run_npm_script", {"app": _records.project_leaf(project), "script": "build",
+    built = _result.interpret(_landing.run_in_tree("run_npm_script", {"app": _records.project_leaf(project), "script": "build",
                                                                      "worktree": key, "timeout": 900}, timeout=1000), "build", "run_npm_script")
     if built["state"] in (_result.GREEN, _result.RED) and not NPM_MISSING_SCRIPT_RE.search(built["said"]):
         green = built["state"] == _result.GREEN
@@ -700,14 +649,14 @@ def component_gate_fallback(project, key, branch):
             excerpt, "лише синтаксис")
 
 
-def component_gate_run(project, key, cid=None, branch=None, report=None):
+def component_gate_run(project, key, cid=None, branch=None, report=None, ref=None):
     """`_component_gate_run` (read it for the rules), with the room carrying a `component` stamp while the suite runs
     (`places.step_in_flight`; up to 1500 s a step). No `cid`, no stamp."""
     with _records.stepping(cid, "component", 4 * 1600 + 300):
-        return _component_gate_run(project, key, cid, branch, report)
+        return _component_gate_run(project, key, cid, branch, report, ref)
 
 
-def _component_gate_run(project, key, cid=None, branch=None, report=None):
+def _component_gate_run(project, key, cid=None, branch=None, report=None, ref=None):
     """A component's or library's own suite, in the room's tree: sk-run `npm <leaf> test --in=<key>`.
 
     ServerKit refuses a component for `tests` - it has no compose stack to run against - and the name
@@ -720,7 +669,9 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None):
     log line) but `branch` matters - a project whose `npm test` says "Missing script" has no suite at
     all, and `component_gate_fallback()` needs the branch to know which files to check instead. Returns
     (green|None, line, excerpt, scope) - `scope` is "повний" on the ordinary path. `report`, a dict, gets the
-    run's whole output (`said`) on the single-package path - the only one the gate compares with the base.
+    run's whole output (`said`) on the single-package path - the only one the gate compares with the base. `ref` is the commit the project's
+    manifests and `.freellm` lists are read from: the merged tree's commit when `key` is the branch as it would land (`gate.landing`), else the
+    branch; the branch's own changes (`changed`) stay its diff against its base either way.
 
     rig-bridge-2026-09-27: `project` can be a *workspace* of packages instead of one - `package_roots()`
     finding two or more is the signal (an ordinary component has none). The branch's changed files are
@@ -762,7 +713,7 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None):
     # The runner comes from the project's own manifests, not from a guess: a package.json `test` script runs `npm test`, a composer
     # `test` script or a phpunit.xml runs phpunit, a project with both runs both. Only a project with neither (or whose manifests
     # cannot be read) keeps the old path - `npm test`, and the build/syntax fallback when it says "Missing script".
-    runners = project_runners(project, branch)
+    runners = project_runners(project, ref or branch)
     php = bool(runners and runners["php"])
     parts = []
     if not php or runners["npm"]:
@@ -772,7 +723,7 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None):
     if runners and runners.get("e2e") and not any(got is not None and got[0] is False for _name, got in parts):
         # the browser half (`gate.e2e`): only for a branch whose unit run is not red already - a red head is run again on the next one
         scope = next((got[3] for _name, got in parts if got is not None), "")        # an addition to the unit suite, not a narrowing of it: its scope
-        e2e = _e2e.component_e2e_part(project, key, branch, changed, runners, report)
+        e2e = _e2e.component_e2e_part(project, key, ref or branch, changed, runners, report)
         parts.append(("e2e", e2e and e2e + (scope,)))
     parts = [(name, got) for name, got in parts if got is not None]
     if not parts:
@@ -845,7 +796,7 @@ def _php_suite(project, key, report):
     """The library's own `vendor/bin/phpunit` in the room's tree (serverkit `run_phpunit`): (green|None, line, excerpt, scope).
     The exit code decides once phpunit has reported a test; a run that reported none (a parse error, a fatal, `No tests executed`)
     is not measured - never green, and never red for a failure it did not have."""
-    got = _result.interpret(_serverkit.sk_call("run_phpunit", {"app": _records.project_leaf(project), "worktree": key,
+    got = _result.interpret(_landing.run_in_tree("run_phpunit", {"app": _records.project_leaf(project), "worktree": key,
                                                                 "timeout": 1500}, timeout=1600),
                             "", "run_phpunit", _i18n.t("gate.tests.serverkit_no_result"))
     said, code = got["said"], got["exit"]

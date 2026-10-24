@@ -245,7 +245,7 @@ def test_the_full_suite_is_stamped_with_a_bound_from_its_own_timeouts(stamps, mo
 def test_the_component_suite_is_stamped(stamps, monkeypatch):
     import rigcore.gate.tests as tests_gate
     monkeypatch.setattr(tests_gate, "_component_gate_run",
-                        lambda project, key, cid=None, branch=None, report=None: (True, "ok", "", "full"))
+                        lambda project, key, cid=None, branch=None, report=None, ref=None: (True, "ok", "", "full"))
     assert tests_gate.component_gate_run("components/x", "k", cid="c1") == (True, "ok", "", "full")
     assert [e[:3] for e in stamps] == [("mark", "c1", "component"), ("end", "c1", "component")] and stamps[0][3] >= 1500
 

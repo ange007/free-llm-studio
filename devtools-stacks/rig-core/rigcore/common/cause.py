@@ -209,13 +209,14 @@ def conflict_in_hand(entry):
 
 
 def open_merge_conflicts(row):
-    """`[(project, entry)]`: the merge conflicts on the record that belong to the branch head the gate measured last (`check_head`, else `test_head`)
-    and that nobody has in hand (`conflict_in_hand`) - what a reconcile round answers. Keyed `<branch short head>:<base short head>`."""
-    head = str(row.get("check_head") or row.get("test_head") or "")
+    """`[(project, entry)]`: the merge conflicts on the record that belong to a branch head the gate measured last (`check_head`, `test_head`, or
+    `test_unmeasured_head` - the full run is not measured on a branch that does not merge into its target, `gate.landing`) and that nobody has in
+    hand (`conflict_in_hand`) - what a reconcile round answers. Keyed `<branch short head>:<base short head>`."""
+    heads = [str(row.get(k) or "") for k in ("check_head", "test_head", "test_unmeasured_head") if row.get(k)]
     out = []
     for project, entry in sorted((row.get("conflicts") or {}).items()) if isinstance(row.get("conflicts"), dict) else []:
         short = str((entry or {}).get("key") or "").split(":")[0]
-        if head and len(short) >= 7 and head.startswith(short) and (entry or {}).get("files") and not conflict_in_hand(entry):
+        if len(short) >= 7 and any(h.startswith(short) for h in heads) and (entry or {}).get("files") and not conflict_in_hand(entry):
             out.append((project, entry))
     return out
 
@@ -247,14 +248,6 @@ def red_gate_reason(goal_row):
     elif (not row.get("check_cmd") and row.get("test_green") is False and not row.get("test_base_broken")
           and expect not in EXPECT_NO_MEASURE):
         out.append(("run", str(row.get("test_line") or ""), str(row.get("test_fail_excerpt") or "")))
-    stale = row.get("test_stale_base") if isinstance(row.get("test_stale_base"), dict) else {}
-    refresh = row.get("base_refresh") if isinstance(row.get("base_refresh"), dict) else {}
-    if stale and refresh.get("state") == "conflict" and refresh.get("files") and refresh.get("head") == stale.get("head") and not any(o[0] == "base" for o in out):
-        # the full run failed tests the base has repaired since the branch was cut (`gate.tests`: kept unmeasured, not red, so no "run" item above);
-        # the base does not merge into the branch: the room reconciles the files, nothing else is asked of it
-        out.append(("base", "the base %s does not merge into your branch, it conflicts in: %s" % (str(refresh.get("base_head") or "")[:12],
-                                                                                             ", ".join(refresh["files"])[:300]),
-                    "\n".join(refresh["files"])))
     for project, entry in open_merge_conflicts(row):
         if any(o[0] == "base" for o in out):
             break

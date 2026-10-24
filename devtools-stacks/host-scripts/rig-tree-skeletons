@@ -16,7 +16,7 @@ A directory is listed only when ALL of these hold, so nothing with work in it is
   - `.git` holds no object, no ref, no packed-refs, no index, no reflog entry, and HEAD is a
     `ref: refs/heads/...` line;
   - the only other entry in `<leaf>` is a `node_modules` symlink (or nothing);
-  - `_merge-*` and `_cfapply-*` scratch trees are never looked at.
+  - the rig's own scratch trees (a `<cid>` that starts with `_`: `_merge-*`, `_cfapply-*`, the gate's `_<cid7>`) are never looked at.
 
 Default is a dry run: it prints what it would remove. `--apply` removes exactly the listed things
 (the `.git` directory, the `node_modules` symlink, the then-empty leaf, the then-empty `<cid>`
@@ -31,7 +31,7 @@ import subprocess
 import sys
 
 DEFAULT_ROOT = "/opt/data/cloud/mega/Domains" if os.path.isdir("/opt/data/cloud/mega/Domains") else "/mnt/mega"
-SCRATCH_PREFIXES = ("_merge-", "_cfapply-")
+SCRATCH_PREFIX = "_"                 # the rig's own scratch trees (`_merge-`, `_cfapply-`, the gate's `_<cid7>`): the mark rig-worktree-gc reads too
 SKIP_WALK = {"node_modules", "vendor", ".worktrees"}
 
 
@@ -125,7 +125,7 @@ def scan(root):
     if not os.path.isdir(wt):
         return found, skipped
     for cid in sorted(os.listdir(wt)):
-        if cid.startswith(SCRATCH_PREFIXES):
+        if cid.startswith(SCRATCH_PREFIX):
             continue
         cid_path = os.path.join(wt, cid)
         if not os.path.isdir(cid_path) or os.path.islink(cid_path):
