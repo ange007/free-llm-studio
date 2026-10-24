@@ -1601,6 +1601,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   to make the folder (the bridge cannot write `/workspace` and an agent may not `git init` there), so only the panel door commits. Not done: the guard hooks
   (`oh-hooks-apply`), the test suite, the VM 105 stack (`sk-run`), and the project's automation, which stays `off` until Settings says otherwise. The
   bridge's project list is cached for 5 minutes, so Telegram sees the new project after that.
+- An EXISTING folder is taken in, never set up by hand (toolchain packs s0, 2026-10-25): the same form, given a name that is a folder already, offers
+  `adopt-preview` / `adopt` (`rigcore.common.newproject.adopt`). It adds only what is missing - `git init -b main` and a first commit when there is
+  no repository; the directories the project's tools regenerate (`newproject.GENERATED`, by manifest: `pubspec.yaml` -> `.dart_tool`, `build`) in
+  `.gitignore` and `.megaignore` - as ONE commit of those two files only (the owner's other changes stay as they are), never a push. On a project
+  that has it all (kontrl-mobile) it changes nothing. The mirror is still one data line in `mirror-sync.conf`.
 - Run now: `GET /api/dash/run-options?project=&task=` lists what `dispatch_task` asks (`paused`, `task`, `hold`, `ticked`, `check`, `room`, `preflight`),
   which of them refuse now, the lanes a room may be started on (`CANVAS_LANES` the gateway lists, never a paid one) and the default. `POST
   /api/dash/task` `dispatch` takes `lane` and `override`; every gate is still asked by `dispatch_task` and refuses with its `gate`. "Start anyway" exists

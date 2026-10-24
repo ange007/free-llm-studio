@@ -7,6 +7,11 @@ job: `plan` says what would be made (nothing is written), `create` makes it - th
 repository and a first commit (a room needs a commit to cut its worktree from). Nothing is ever cloned, pushed or made outside the root, and
 an existing name is refused, never merged into.
 
+An EXISTING folder is taken in by the third door, `adopt_plan` / `adopt` (2026-10-25: kontrl-mobile came in by hand the day before - `git init`,
+`.dart_tool` in `.megaignore` - and the owner's rule is that no such step is ever done by hand). What adopt adds is only what is missing: a git
+repository with a first commit when there is none, and the directories its tools regenerate (`GENERATED`) in `.gitignore` and `.megaignore`, as
+one commit of those two files. On a folder that has all of it, adopt changes nothing.
+
 Stdlib and `filestore` only; host-safe.
 """
 import hashlib
@@ -21,9 +26,15 @@ import rigcore.common.filestore as _fs
 NAME_RE = re.compile(r"^[a-z][a-z0-9._@-]{1,40}$")
 RESERVED = frozenset({"libs", "components", "project", "docs", "node_modules", "vendor"})   # the containers and what a tool puts at the top
 INVALID, RESERVED_NAME, EXISTS, NO_ROOT, STALE, FAILED = "invalid", "reserved", "exists", "no_root", "stale", "failed"
+MISSING = "missing"
 BRANCH = "main"
 AUTHOR = ("owner", "owner@panel")
 GITIGNORE = "node_modules/\nvendor/\n.env\n.env.*\n!.env.example\n*.log\n.DS_Store\n"
+# The directories a project's tools regenerate, by the manifest that says which tools: never source, so out of git and out of MEGA's sync
+# (a synced `.dart_tool` of 0.5 GB is every Flutter build pushed to the cloud). One data row per manifest; the toolchain packs' `[deps]
+# overlay` lists take this over when the rig side reads the packs (docs/design/2026-10-25-toolchain-packs.md, s5).
+GENERATED = {"pubspec.yaml": (".dart_tool", "build")}
+IGNORE_FILES = (".gitignore", ".megaignore")
 
 
 def normalize(name):
@@ -123,5 +134,129 @@ def create(root, name, confirm, known=()):
     return {"name": shown["name"], "path": path, "branch": BRANCH, "commit": sha[:12], "files": [item["path"] for item in shown["files"]]}, ""
 
 
-__all__ = ["AUTHOR", "BRANCH", "EXISTS", "FAILED", "GITIGNORE", "INVALID", "NAME_RE", "NO_ROOT", "RESERVED", "RESERVED_NAME", "STALE", "create",
-           "layout", "normalize", "plan", "refusal", "valid_name"]
+# ---- adopt: an existing folder -----------------------------------------------------------------------------------------------------
+
+def generated_dirs(path):
+    """The directories the tools of the project at `path` regenerate, by the manifests at its root (`GENERATED`), in a stable order."""
+    out = []
+    for manifest, dirs in sorted(GENERATED.items()):
+        if os.path.isfile(os.path.join(path, manifest)):
+            out += [d for d in dirs if d not in out]
+    return out
+
+
+def _ignores(kind, text, entry):
+    """True when the ignore file `kind` (`.gitignore` / `.megaignore`) already keeps the directory `entry` out. Spellings that mean the
+    root directory or any directory of that name count (`build`, `build/`, `/build/`, `**/build`; MEGA's `-dnG:build`, `-:build`); a
+    negation or a comment does not."""
+    for raw in text.replace(chr(0xFEFF), "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "!")):
+            continue
+        if kind == ".megaignore":
+            found = re.match(r"^-[A-Za-z]*:(.+)$", line)
+            if found and found.group(1).strip().strip("/") == entry:
+                return True
+        else:
+            bare = line.strip("/")
+            if (bare[3:] if bare.startswith("**/") else bare).strip("/") == entry:
+                return True
+    return False
+
+
+def _ignore_line(kind, entry):
+    return "-dnG:%s" % entry if kind == ".megaignore" else "%s/" % entry
+
+
+def adopt_refusal(root, name):
+    """`""` when `name` is an existing folder directly under `root` that adopt may work in, else `INVALID`, `RESERVED_NAME`, `NO_ROOT` or
+    `MISSING` (no such folder, or a link: adopt never follows one out of the root)."""
+    if not valid_name(name):
+        return INVALID
+    if name in RESERVED:
+        return RESERVED_NAME
+    if not root or not os.path.isdir(root):
+        return NO_ROOT
+    path = os.path.join(root, name)
+    if os.path.islink(path) or not os.path.isdir(path) or not _is_child(root, path):
+        return MISSING
+    return ""
+
+
+def adopt_plan(root, name, known=()):
+    """What adopting the folder `name` under `root` would do, written nowhere: `{name, path, branch, git, add, nothing, refused, digest}`.
+    `git` is "init" (no repository: `git init` and a first commit of the whole folder) or "present"; `add` is `{ignore file: [lines]}`
+    of what is missing; `nothing` is true when there is nothing to do. `known` is accepted for the panel's one call shape."""
+    name = normalize(name)
+    why = adopt_refusal(root, name)
+    path = os.path.join(root or "", name)
+    add, git = {}, "present"
+    if not why:
+        git = "present" if os.path.lexists(os.path.join(path, ".git")) else "init"
+        for kind in IGNORE_FILES:
+            text = _fs.read_text(os.path.join(path, kind))
+            lines = [_ignore_line(kind, d) for d in generated_dirs(path) if not _ignores(kind, text, d)]
+            if lines:
+                add[kind] = lines
+    nothing = not why and git == "present" and not add
+    return {"name": name, "path": path, "branch": BRANCH, "git": git, "add": add, "nothing": nothing, "refused": why,
+            "digest": _digest(name, path, [git, sorted(add.items())])}
+
+
+def _append(path, lines):
+    """Append `lines` to the text file at `path` (made when absent), in the file's own line ending, its first byte (a BOM) kept. Returns the
+    bytes it had (None: there was no file), for an undo."""
+    old = _fs.read_bytes(path)
+    text = (old or b"").decode("utf-8", "surrogateescape")
+    eol = "\r\n" if "\r\n" in text else "\n"
+    if text and not text.endswith(("\n", "\r")):
+        text += eol
+    _fs.atomic_write(path, (text + eol.join(lines) + eol).encode("utf-8", "surrogateescape"))
+    return old
+
+
+def adopt(root, name, confirm, known=()):
+    """Do what `adopt_plan` showed. `(result, "")` on success (`{name, path, branch, git, added, commit}`, `commit` "" when there was nothing
+    to do), else `(None, code)`: a refusal, `STALE` (not the plan the owner saw) or `FAILED` (a step broke; the ignore files are put back and
+    a repository this call made is removed). With a repository already there, the commit holds the two ignore files ONLY (`git commit --
+    <files>`): whatever else the owner has staged or changed stays as it was. Never pushes."""
+    shown = adopt_plan(root, name, known)
+    if shown["refused"]:
+        return None, shown["refused"]
+    if str(confirm or "") != shown["digest"]:
+        return None, STALE
+    path, made = shown["path"], dict(name=shown["name"], path=shown["path"], branch=BRANCH, git=shown["git"], added=shown["add"])
+    if shown["nothing"]:
+        return dict(made, commit=""), ""
+    before = {}
+    try:
+        for kind, lines in sorted(shown["add"].items()):
+            before[kind] = _append(os.path.join(path, kind), lines)
+        files = sorted(before)
+        if shown["git"] == "init":
+            steps = [("init", "-q", "-b", BRANCH), ("add", "-A"), ("commit", "-q", "-m", "project: adopt %s" % shown["name"])]
+        else:
+            steps = [("add", "--") + tuple(files),
+                     ("commit", "-q", "-m", "project: %s keeps what its tools regenerate out of git and MEGA" % shown["name"], "--") + tuple(files)]
+        for step in steps:
+            code, out = _run_git(path, *step)
+            if code != 0:
+                raise OSError("git %s: %s" % (step[0], out[:160]))
+        sha = _run_git(path, "rev-parse", "HEAD")[1]
+    except OSError:
+        for kind, old in before.items():
+            target = os.path.join(path, kind)
+            if old is None:
+                if os.path.isfile(target):
+                    os.unlink(target)
+            else:
+                _fs.atomic_write(target, old)
+        if shown["git"] == "init" and _is_child(root, path):
+            shutil.rmtree(os.path.join(path, ".git"), ignore_errors=True)      # only the repository this call made
+        return None, FAILED
+    return dict(made, commit=sha[:12]), ""
+
+
+__all__ = ["AUTHOR", "BRANCH", "EXISTS", "FAILED", "GENERATED", "GITIGNORE", "IGNORE_FILES", "INVALID", "MISSING", "NAME_RE", "NO_ROOT",
+           "RESERVED", "RESERVED_NAME", "STALE", "adopt", "adopt_plan", "adopt_refusal", "create", "generated_dirs", "layout", "normalize",
+           "plan", "refusal", "valid_name"]

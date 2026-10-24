@@ -1,5 +1,6 @@
 // taskctl.js - the owner's controls on the project list and its task rows: run a task now (with a lane, and "start anyway" where the dispatcher
-// has an owner override), edit or move a task file, queue or reject a proposal (`/proposed`), pause and resume a task or a project, and make a new project. Needs panel.js (esc, t, addDict,
+// has an owner override), edit or move a task file, queue or reject a proposal (`/proposed`), pause and resume a task or a project, and make a new
+// project or take in (adopt) a folder that is already there - the new-project form offers it for a name that exists. Needs panel.js (esc, t, addDict,
 // get, post, ask, toast, foreign). A page asks for the buttons (`TaskCtl.taskButtons`, `TaskCtl.projectButtons`), wires its root once
 // (`TaskCtl.wire(root, {reload})`) and `TaskCtl.newProject({reload})` opens the form behind its own button. Every write is a POST with the panel
 // token to the endpoints the server already guards: this file decides nothing a gate decides, it shows which gate said no.
@@ -39,6 +40,10 @@ addDict({
     tc_np_git: "git init, гілка {branch}, перший коміт; нічого не відправляється.", tc_np_auto: "Автоматизація проєкту вимкнена, поки її не ввімкнено в налаштуваннях проєкту.",
     tc_np_later: "Тут не робиться, потрібне окремо:", tc_np_nd_hooks: "охоронні хуки кімнат (oh-hooks-apply)", tc_np_nd_suite: "набір тестів проєкту",
     tc_np_nd_stack: "стек на VM 105 (sk-run)", tc_np_nd_automation: "рівень автоматизації (поки вимкнено)", tc_np_done: "Проєкт {name} створено.",
+    tc_ad_exists: "Тека {name} уже є. Її можна взяти в rig як є: додається лише те, чого бракує.", tc_ad_git_init: "git init, гілка {branch}, перший коміт усієї теки; нічого не відправляється.",
+    tc_ad_git_present: "git уже є: один коміт лише файлів ігнорування, решта змін лишається як є.", tc_ad_add: "{file}: додати {lines}",
+    tc_ad_nothing: "Тут уже є все потрібне: нічого не зміниться.", tc_ad_go: "взяти в rig", tc_ad_done: "{name}: узято.", tc_ad_same: "{name}: нічого не змінено.",
+    tc_c_missing: "Теки {name} у корені проєктів немає.",
     tc_c_bad_action: "Невідома дія.", tc_c_invalid: "Назва — одне слово з маленьких літер, цифр і . _ @ - , з літери, 2-41 символ, наприклад shop-api.",
     tc_c_reserved: "{name} не може бути назвою проєкту: це контейнер або службова тека.", tc_c_exists: "{name} уже є: поверх нічого не створюю.",
     tc_c_no_root: "Корінь проєктів на цьому хості недоступний.", tc_c_stale: "Те, що буде створено, змінилося після перегляду: переглянь ще раз.",
@@ -86,6 +91,10 @@ addDict({
     tc_np_git: "git init, branch {branch}, a first commit; nothing is pushed.", tc_np_auto: "The project's automation is off until it is switched on in the project's settings.",
     tc_np_later: "Not done here, needed separately:", tc_np_nd_hooks: "the rooms' guard hooks (oh-hooks-apply)", tc_np_nd_suite: "the project's test suite",
     tc_np_nd_stack: "the stack on VM 105 (sk-run)", tc_np_nd_automation: "the automation level (off for now)", tc_np_done: "Project {name} created.",
+    tc_ad_exists: "The folder {name} exists. It can be taken in as it is: only what is missing is added.", tc_ad_git_init: "git init, branch {branch}, a first commit of the whole folder; nothing is pushed.",
+    tc_ad_git_present: "git is there: one commit of the ignore files only, every other change stays as it is.", tc_ad_add: "{file}: add {lines}",
+    tc_ad_nothing: "Everything needed is already here: nothing will change.", tc_ad_go: "take in", tc_ad_done: "{name}: taken in.", tc_ad_same: "{name}: nothing changed.",
+    tc_c_missing: "There is no folder {name} in the projects root.",
     tc_c_bad_action: "Unknown action.", tc_c_invalid: "A name is one word of lower-case letters, digits and . _ @ - starting with a letter, 2-41 characters, for example shop-api.",
     tc_c_reserved: "{name} cannot be a project name: it is a container or a tool folder.", tc_c_exists: "{name} already exists: nothing is created over it.",
     tc_c_no_root: "The projects root is not available on this host.", tc_c_stale: "What would be created has changed since the preview: preview again.",
@@ -321,9 +330,26 @@ const TaskCtl = (() => {
       try{ return await post("/api/dash/new-project", Object.assign({action, name: name.value.trim()}, extra || {})); }
       catch(error){ return {ok: false, error: t("tc_load_fail")}; }
     }
+    // A name that is a folder already: the same form takes it in (adopt) - only what is missing is added, as one commit, never a push.
+    async function adopt(){
+      const reply = await call("adopt-preview");
+      if(!reply.ok) return box.say(said(reply));
+      const plan = reply.plan, adds = Object.keys(plan.add).map(f => "<li>" + esc(t("tc_ad_add", {file: f, lines: plan.add[f].join(" ")})) + "</li>").join("");
+      slot.innerHTML = "<p class=what>" + esc(t("tc_ad_exists", {name: plan.name})) + " <span class=target>" + esc(plan.path) + "</span></p><ul class=plan>" +
+        (plan.nothing ? "<li>" + esc(t("tc_ad_nothing")) + "</li>" : "<li>" + esc(t(plan.git === "init" ? "tc_ad_git_init" : "tc_ad_git_present", {branch: plan.branch})) + "</li>" + adds) + "</ul>";
+      box.say("", true);
+      box.acts([{label: t("tc_cancel"), run: box.close}].concat(plan.nothing ? [] : [{label: t("tc_ad_go"), cls: "go", run: async () => {
+        box.say(esc(t("tc_loading")), true);
+        const made = await call("adopt", {confirm: plan.digest});
+        if(!made.ok) return box.say(said(made));
+        box.close();
+        done(opts, t(made.commit ? "tc_ad_done" : "tc_ad_same", {name: made.name}));
+      }}]));
+    }
     async function preview(){
       box.say(esc(t("tc_loading")), true);
       const reply = await call("preview");
+      if(!reply.ok && reply.code === "exists") return adopt();
       if(!reply.ok) return box.say(said(reply));
       const plan = reply.plan;
       slot.innerHTML = "<p class=what>" + esc(t("tc_np_path")) + ": <span class=target>" + esc(plan.path) + "</span></p><ul class=plan>" +
