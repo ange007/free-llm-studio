@@ -61,7 +61,7 @@ def test_a_spent_rung_by_model_is_not_waited_for_the_task_goes_on_to_split_or_pa
     assert ladder.next_step(lanes, {"code": 1}, 1, set(lanes), "t1")["lane"] == "strong"
     # a stage whose strong rung is the same model goes straight to the one money attempt
     stage = ["code", "strong", "last-chance"]
-    got = ladder.next_step(stage, {"code": 1}, 1, set(stage), "t1-s1-x", served={"code": "m", "strong": "m", "last-chance": "n"}, current="code")
+    got = ladder.next_step(stage, {"code": 1}, 1, set(stage), "t1-s1-x-s1-y", served={"code": "m", "strong": "m", "last-chance": "n"}, current="code")
     assert got["lane"] == "last-chance"
 
 
@@ -104,7 +104,7 @@ def test_a_room_failing_on_a_model_is_not_escalated_to_a_lane_that_model_also_se
 
 def test_a_stage_in_that_case_takes_its_one_money_attempt(rot):
     L, store = rot
-    store["row"]["task"] = "pf-03-s1-the-first-step"
+    store["row"]["task"] = "pf-03-s1-the-first-step-s1-a"
     store["served"] = {"code": "model-a", "strong": "model-a", "last-chance": "model-b"}
     assert step(L, store, 0) == ("switched", "last-chance")
     switch = store["row"]["model_switches"][-1]

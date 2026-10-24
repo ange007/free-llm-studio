@@ -2298,7 +2298,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   end of a ladder: `ladder.end_rung` (the id) refined by `parked.cut_state` (the file). The bound: `ladder.CUT_DEPTH_MAX` = 2 cuts - a task is cut, a stage
   once more, a stage of a stage (`<task>-sN-<slug>-sM-<slug>`) never: its end is the owner's card with the findings that repeated (`lanes.end_ladder`, park kind
   `ladder`). A stage the splitter cannot cut (`carried_from:` - the last stage of a stage-0 split -, `check_expect: runs`, `run_whole`, `AUTODISPATCH_SPLIT=off`)
-  is the owner's too (`lanes.stage_not_cut`). The money rung is unchanged: a stage still gets its one last-chance attempt before the cut.
+  is the owner's too (`lanes.stage_not_cut`). The money rung waits for the last cut (owner, 2026-10-24, "спершу перерозбиття"): only a stage of a stage (`ladder.money_rung`) gets the one last-chance attempt; a stage that can still be cut is cut first, and an older ladder that holds `last-chance` for such a stage has it dropped by `next_step`.
 - Every new stage carries what the burned rooms left: `handover_note.burned_sections` in its body (the burned branch by name, its newest commits and changed files
   from `basebranch.branch_work(head=<branch>)`, not merged - the stage starts from the base and may take from it - and the open findings of the newest rejected
   room); the splitter's prompt gets the same (`taskstate.ladder_split_extra` -> `split.run_split(burned=)`). A stage's sub-stages name it as `parent:`; it says

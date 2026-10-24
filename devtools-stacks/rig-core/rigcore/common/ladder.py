@@ -87,6 +87,13 @@ def cuttable(task):
     return cut_depth(task) < CUT_DEPTH_MAX
 
 
+def money_rung(task):
+    """Whether a task's ladder holds the one `last-chance` (money) attempt: only a stage the splitter can no longer cut. A stage that can still
+    be cut is cut first - a task its rooms could not do is mostly too big, and the money attempt burned on it too (owner, 2026-10-24: "re-split first
+    "). The one answer `build_ladder`'s callers, `free_lanes` and `next_step` read."""
+    return is_stage(task) and not cuttable(task)
+
+
 def end_rung(task):
     """The rung a task's ladder ends on: `split` while its id allows a cut (`cuttable`: a task, or a stage whose rooms burned - owner 2026-10-24),
     `park` (the owner) past that. The one answer `next_step` and the room endings of `handover` give."""
@@ -173,9 +180,10 @@ def lane_is_free(rows, lane):
     return bool(own) and all(row_class(r) == FREE for r in own)
 
 
-def build_ladder(own, strong=STRONG_LANE, stage=False, peers=()):
-    """The lanes a task's worker moves along: its own (first) lane, then `strong`; for a STAGE (`stage`, `is_stage(task)`) then `last-chance`,
-    the one money attempt (owner, 2026-10-12). A whole task never has it: what follows `strong` for a task is the split, then the owner.
+def build_ladder(own, strong=STRONG_LANE, stage=False, peers=(), money=None):
+    """The lanes a task's worker moves along: its own (first) lane, then `strong`; when `money` (`money_rung(task)`: a stage the splitter can no
+    longer cut; `None` reads `stage`) then `last-chance`, the one money attempt (owner, 2026-10-12; only past the last cut since 2026-10-24). A
+    whole task, and a stage that can still be cut, never has it: what follows `strong` there is the split, then the owner.
 
     A STAGE whose first rung is already the strong rung (the size or the complexity of its work routed it there, owner 2026-10-21/22) has no `code`
     rung under it, so it gets a second FREE attempt before the money one: the other strong-class lanes in `peers` (the caller passes the ones the gateway
@@ -187,12 +195,12 @@ def build_ladder(own, strong=STRONG_LANE, stage=False, peers=()):
     lanes = [own] if own == strong or not strong else [lane for lane in (own, strong) if lane]
     if stage and own == strong:
         lanes += [base_lane(p) for p in peers if base_lane(p) in STRONG_CLASS and base_lane(p) not in lanes]
-    return lanes + [LAST_CHANCE_LANE] if stage else lanes
+    return lanes + [LAST_CHANCE_LANE] if (stage if money is None else money) else lanes
 
 
 def free_lanes(lanes, task=""):
-    """`lanes` of an old or a new record without the pay-as-you-go ones - except `last-chance` on a STAGE's ladder, where it is a rung."""
-    keep_last = is_stage(task)
+    """`lanes` of an old or a new record without the pay-as-you-go ones - except `last-chance` where it is a rung (`money_rung`)."""
+    keep_last = money_rung(task)
     return [l for l in lanes or [] if l not in (PAID_LANE, LAST_CHANCE_LANE) or (keep_last and l == LAST_CHANCE_LANE)]
 
 
@@ -499,6 +507,8 @@ def next_step(ladder, failures, failed_total, usable, task="", money_why="", ser
     now (down, cooling off) is not a failure of the task: the answer is that rung with `lane` "" - wait, do not escalate past a lane that was never
     tried. The one exception is the money rung of a stage: when the only lane left is `last-chance` and it is not usable, the money rules said no
     today (`money_why`): the ladder ends at once, with that reason."""
+    if task and not money_rung(task):
+        ladder = [l for l in ladder or [] if l != LAST_CHANCE_LANE]     # a ladder written before the money attempt waited for the last cut
     lane = pick_lane(ladder, failures, failed_total, usable, served, current, avoid)
     if lane:
         return {"rung": rung_of(lane, ladder), "lane": lane,
@@ -507,7 +517,7 @@ def next_step(ladder, failures, failed_total, usable, task="", money_why="", ser
     left = [l for l in ladder or [] if int((failures or {}).get(l, 0)) < MODEL_FAIL_LIMIT and l not in same]
     end = end_rung(task)
     after = "it is cut into smaller stages" if end == RUNG_SPLIT else "parked: a stage of a stage is not split again"
-    if left == [LAST_CHANCE_LANE] and is_stage(task):
+    if left == [LAST_CHANCE_LANE] and money_rung(task):
         return {"rung": end, "lane": "",
                 "why": "no money for the stage's one last-chance attempt today (%s): %s" % (money_why or "the lane is not usable", after)}
     if left:

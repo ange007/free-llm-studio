@@ -474,9 +474,10 @@ def rotate_worker(cid, row, rounds, tiers=None, record_only=False):
     stage = _ladder.is_stage(row.get("task"))
     # the free strong-class lanes the gateway lists: a stage that starts on the strong rung gets one of them as its second free attempt (`build_ladder`)
     peers = [lane for lane in _ladder.STRONG_CLASS if _ladder.lane_is_free(rows, lane)]          # every deployment free: money is never a second free attempt
-    if not own or current not in _ladder.build_ladder(own, strong, stage, peers):
+    money = _ladder.money_rung(row.get("task"))          # the money attempt only past the last cut (`ladder.money_rung`)
+    if not own or current not in _ladder.build_ladder(own, strong, stage, peers, money):
         own = current
-    ladder = _ladder.build_ladder(own, strong, stage, peers)
+    ladder = _ladder.build_ladder(own, strong, stage, peers, money)
     # a review that raised an earlier round's finding again says this rung cannot fix it: each such round moves the ladder a rung (`common.ladder`)
     counted = _ladder.failed_with_repeats(int(rounds) + 1, row.get("repeat_escalations"))
     before = int(history.get("model_attributed") or 0)                  # rounds the predecessors' ladders already answered for

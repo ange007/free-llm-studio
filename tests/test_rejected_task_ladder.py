@@ -264,7 +264,8 @@ def test_a_record_from_before_the_state_is_read_under_the_new_rules_without_a_sc
     assert state["at"] == 1791787213.0
     spent = dict(OLD_PF04, model_failures={"plan": 2, "strong": 1}, model_attributed=3)
     assert ladder.state_of(spent)["rung"] == "split"
-    assert ladder.state_of(dict(spent, task="pf-04-s2-the-step"))["rung"] == "last-chance"          # a stage has the one money attempt left
+    assert ladder.state_of(dict(spent, task="pf-04-s2-the-step"))["rung"] == "split"                # a stage that can be cut is cut before any money
+    assert ladder.state_of(dict(spent, task="pf-04-s2-the-step-s1-a"))["rung"] == "last-chance"     # past the last cut: the one money attempt
     spent_all = dict(spent, model_failures={"plan": 2, "strong": 1, "last-chance": 1}, model_attributed=4)
     assert ladder.state_of(dict(spent_all, task="pf-04-s2-the-step"))["rung"] == "split", "a stage whose ladder ended is cut once more"
     assert ladder.state_of(dict(spent_all, task="pf-04-s2-the-step-s1-a"))["rung"] == "park", "a stage of a stage goes to the owner"
@@ -631,20 +632,23 @@ def test_only_a_stage_has_the_last_chance_rung_on_its_ladder():
     assert ladder.build_ladder("code", "strong") == ["code", "strong"]
     assert ladder.build_ladder("last-chance", "strong", stage=True) == ["last-chance"]
     lanes = ["code", "strong", "last-chance"]
-    assert ladder.free_lanes(lanes, "pf-03-s2-x") == lanes and ladder.free_lanes(lanes, "pf-03") == ["code", "strong"]
+    assert ladder.free_lanes(lanes, "pf-03-s2-x-s1-y") == lanes and ladder.free_lanes(lanes, "pf-03-s2-x") == ["code", "strong"]
+    assert ladder.free_lanes(lanes, "pf-03") == ["code", "strong"]
     assert ladder.rung_label(lanes, "last-chance") == "code>strong>last-chance"
 
 
 def test_a_stage_goes_to_last_chance_after_code_and_strong_when_money_allows_and_a_task_never_does():
     lad = ["code", "strong", "last-chance"]
-    stage = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, set(lad), "t-s1-x")
+    stage = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, set(lad), "t-s1-x-s1-y")
+    assert ladder.next_step(lad, {"code": 1, "strong": 1}, 2, set(lad), "t-s1-x")["rung"] == "split"     # owner 2026-10-24: cut first
     assert (stage["rung"], stage["lane"]) == ("last-chance", "last-chance")
     assert ladder.rung_of("last-chance", lad) == ladder.RUNG_LAST
     whole = ladder.next_step(["code", "strong"], {"code": 1, "strong": 1}, 2, {"code", "strong"}, "t1")
     assert whole["rung"] == "split" and whole["lane"] == ""
     old = {"model_ladder": {"own": "code", "lanes": lad}, "model_failures": {"code": 1, "strong": 1}, "model_attributed": 2}
     assert ladder.state_of(dict(old, task="t1"))["rung"] == "split"
-    assert ladder.state_of(dict(old, task="t-s1-x"))["rung"] == "last-chance"
+    assert ladder.state_of(dict(old, task="t-s1-x"))["rung"] == "split"
+    assert ladder.state_of(dict(old, task="t-s1-x-s1-y"))["rung"] == "last-chance"
 
 
 def test_a_stage_parks_at_once_with_the_reason_when_there_is_no_money_today():

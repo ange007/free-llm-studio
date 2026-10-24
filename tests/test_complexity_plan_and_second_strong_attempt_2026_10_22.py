@@ -16,8 +16,8 @@ import test_scout as ts
 from test_a_room_out_of_steps_fails_its_lane_2026_10_21 import rig, room                  # noqa: F401 - the `rig` fixture and the goal-record helper
 
 CHECK = "check: npx vitest run src/__tests__/t.test.ts\n"
-STAGE = "parent-1-s1-the-first-part"
-STAGE_ROW = "pf-03-s2-the-step"
+STAGE = "parent-1-s1-the-first-part-s1-a"      # past the last cut: the money attempt is its (owner 2026-10-24)
+STAGE_ROW = "pf-03-s2-the-step-s1-a"
 TIERS_RS = [{"alias": "code", "free": True}, {"alias": "strong", "free": True}, {"alias": "reasoning", "free": True}, {"alias": "last-chance", "paid": True}]
 
 

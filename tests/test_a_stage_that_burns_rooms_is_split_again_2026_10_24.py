@@ -49,7 +49,9 @@ def test_a_stage_whose_every_rung_failed_is_cut_once_more_and_a_stage_of_a_stage
     assert (once["rung"], once["lane"]) == ("split", "") and "smaller stages" in once["why"]
     assert ladder.next_step(lad, spent, 3, set(lad), DEEPER)["rung"] == "park"
     broke = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, {"code", "strong"}, STAGE, money_why="the daily USD ceiling is spent")
-    assert broke["rung"] == "split" and "no money" in broke["why"], "no money for the one paid attempt: cut smaller, not handed to the owner"
+    assert broke["rung"] == "split" and "smaller stages" in broke["why"], "a stage that can be cut is cut before any money question"
+    broke = ladder.next_step(lad, {"code": 1, "strong": 1}, 2, {"code", "strong"}, DEEPER, money_why="the daily USD ceiling is spent")
+    assert broke["rung"] == "park" and "no money" in broke["why"], "past the last cut, no money for the one paid attempt: the owner"
 
 
 # ---------------------------------------------------------------------------------------------------- the same finding twice
@@ -159,3 +161,15 @@ def test_the_dispatcher_cuts_a_stage_whose_ladder_ended_and_every_new_stage_carr
         assert "## What the rooms of %s left before this cut" % stage in text and "task/burned" in text and "renderThing ignores the zoom" in text
     assert "blocked_on" in (tasks / (stage + ".md")).read_text(encoding="utf-8")
     assert ad.ladder_split_why(T.PROJECT, stage, {}) == "", "its stages exist: not cut a second time"
+
+
+def test_the_money_attempt_waits_for_the_last_cut():
+    """Owner 2026-10-24, "спершу перерозбиття": a stage that can still be cut is cut before the paid last-chance attempt; only a stage of a stage
+    (no cut left) gets it, and a whole task never does."""
+    assert not ladder.money_rung("t") and not ladder.money_rung("t-s2-a")
+    assert ladder.money_rung("t-s2-a-s1-b")
+    assert ladder.build_ladder("code", "strong", True, (), ladder.money_rung("t-s2-a")) == ["code", "strong"]
+    assert ladder.build_ladder("code", "strong", True, (), ladder.money_rung("t-s2-a-s1-b")) == ["code", "strong", "last-chance"]
+    assert ladder.free_lanes(["code", "strong", "last-chance"], "t-s2-a") == ["code", "strong"]
+    assert ladder.free_lanes(["code", "strong", "last-chance"], "t-s2-a-s1-b") == ["code", "strong", "last-chance"]
+    assert ladder.next_step(["code", "strong"], {"code": 9, "strong": 9}, 18, set(), "t-s2-a")["rung"] == ladder.RUNG_SPLIT
