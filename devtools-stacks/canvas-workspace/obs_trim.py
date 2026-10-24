@@ -47,6 +47,20 @@ SUMMARY_RE = re.compile(
     r"|\b\d+\s+(?:passed|failed|skipped|errors?)\b",
     re.IGNORECASE,
 )
+# The lines the rig's result parsers read, by parser (toolchain packs design 2026-10-25): a pack's suite names its parser in its first line,
+# `---SUITE ... parser=<name>---`, and the rig reads the run with it. Their owner is `rigcore.actions.parsers` (each KEEP_LINE); this file
+# has no rigcore (the serverkit container mounts it alone), so the patterns are kept here as data and tests/test_result_parsers.py holds
+# them equal to `parsers.keep_patterns()`. Never cut, whatever runner printed them.
+PARSER_KEEP = {
+    "build": r"^\s*\S+\.(?:dart|go|ts|tsx|js|vue):\d+(?::\d+)?: |^\s*Error: |Compilation failed|^\s*error:|^\s*# \S+",
+    "dart-analyze": r"^\s*(?:error|warning|info)\s+[•-] |issues? found|No issues found",
+    "dart-format": r"^\s*Changed \S|^\s*Formatted \d+ files?",
+    "flutter-test": r"\[E\]\s*$|^\s*\d+:\d+ \+\d+.*: (?:Some tests failed|All tests passed)|Failed to load \"|^\s*(?:Expected|Actual):"
+                    r"|\.dart \d+:\d+|\.dart:\d+:\d+: Error|^No tests ran|Test directory \"[^\"]+\" not found",
+    "go-test": r"\"Action\":\"(?:fail|build-fail)\"|--- FAIL:|^FAIL\b|\.go:\d+:|\[build failed\]|\[setup failed\]|^panic:|rig: no test files",
+    "go-vet": r"^\s*(?:vet: )?\S+\.go:\d+:\d+: |^# \S+",
+}
+PARSER_KEEP_RE = re.compile(r"^---SUITE |" + "|".join("(?:%s)" % pattern for _name, pattern in sorted(PARSER_KEEP.items())))
 WARNING_RE = re.compile(r"\bWARN(?:ING)?\b|\bdeprecat", re.IGNORECASE)
 GITIGNORE = "*\n!.gitignore\n"
 
@@ -81,7 +95,7 @@ def _keep_indices(lines):
     keep = set(range(min(HEAD_LINES, n)))
     keep.update(range(max(0, n - TAIL_LINES), n))
     for i, line in enumerate(lines):
-        if FAILURE_RE.search(line) or SUMMARY_RE.search(line):
+        if FAILURE_RE.search(line) or SUMMARY_RE.search(line) or PARSER_KEEP_RE.search(line):
             keep.update(range(max(0, i - FAILURE_CONTEXT_LINES), min(n, i + FAILURE_CONTEXT_LINES + 1)))
     return keep
 

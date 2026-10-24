@@ -13,9 +13,15 @@ out of it and six more read its summary. Now:
 
 The verdict is the EXIT CODE and nothing here turns red into green: a parser adds evidence, or the answer is
 `unmeasured` ("0 tests", no report, no exit code, refused, errored). Host-safe: depends on nothing of bridge.py's, no network.
+
+A run that names its parser (the `---SUITE ... parser=<name>---` header every toolchain pack's suite prints) is read by THAT parser
+(`rigcore.actions.parsers`): `shape`, `failing_ids`, `load_site`, `load_error`, `not_collected` and `load_storm` dispatch on it. A run
+without a header keeps the chain below (node and php until they move onto packs, design 2026-10-25 s6/s7).
 """
+import os
 import re
 
+import rigcore.actions.parsers as _parsers
 import rigcore.common.i18n as _i18n
 import rigcore.common.text as _text
 
@@ -158,6 +164,37 @@ def _app_line(said):
     return " ".join(said[-200:].split())
 
 
+RAW_LOG_LIMIT = 8_000_000             # the most of a saved raw log a parser reads
+
+
+def _by_parser(said, raw_log_path=""):
+    """(parser module, the text it reads) for a run whose header names a parser, else (None, None). The parser reads the untouched raw
+    log when serverkit saved one (obs_trim cuts the middle of a long run), else the text it was handed."""
+    text = _text.strip_ansi(str(said or ""))
+    parser = _parsers.of(text)
+    if parser is None:
+        return None, None
+    if raw_log_path and os.path.isfile(raw_log_path):
+        try:
+            with open(raw_log_path, encoding="utf-8", errors="replace") as handle:
+                text = _text.strip_ansi(handle.read(RAW_LOG_LIMIT))
+        except OSError:
+            pass
+    return parser, text
+
+
+def _shape_by_parser(parser, text, exit_code, raw_log_path):
+    counts = dict(parser.summary(text))
+    found, _complete = parser.failing(text)
+    failures = [{"name": item["id"], "file": item["file"], "line": item["line"], "message": item["message"]} for item in found]
+    failures += [{"name": "did not load: %s" % site["file"], "file": site["file"], "line": site["line"], "message": site["why"]}
+                 for site in parser.load_site(text)]
+    return {"ok": None if exit_code is None else int(exit_code) == 0, "exit": exit_code, "counts": counts,
+            "failures": failures[:FAILURES_CAP], "first_error": failures[0]["name"] if failures else "",
+            "raw_log_path": raw_log_path, "truncated": False, "line": parser.line(counts), "excerpt": parser.excerpt(text),
+            "parser": parser.NAME}
+
+
 def shape(said, exit_code=None, style="app", raw_log_path=""):
     """The result schema of a run's output: `{ok, exit, counts, failures, first_error, raw_log_path, truncated}`, plus
     `line` (the summary for a person), `excerpt` (what failed) and nothing else.
@@ -165,7 +202,10 @@ def shape(said, exit_code=None, style="app", raw_log_path=""):
     `style` is "app" (phpunit-shaped marks; the tail when there are none) or "package" (a package's own runner;
     "" when it printed no summary). `ok` is the exit code's verdict - None without one - never the parser's.
     `counts` holds `reported` (the runner reported at least one test), `files_failed`, and `passed`/`failed`/`skipped`
-    from the runner's `Tests` line when it has them."""
+    from the runner's `Tests` line when it has them. A run whose header names a parser is that parser's to read (plus `parser`)."""
+    parser, text = _by_parser(said, raw_log_path)
+    if parser is not None:
+        return _shape_by_parser(parser, text, exit_code, raw_log_path)
     said = _text.strip_ansi(str(said or ""))
     flat_lines = [" ".join(raw.split()) for raw in said.splitlines()]
     counts = {"reported": bool(_TESTS_COUNT.search(said)) and not _TESTS_NONE.search(said),
@@ -262,6 +302,10 @@ def load_error(said):
     with no failed test is a file that never loaded. A run that REPORTS a failed test has loaded - Playwright's `Error: expect(...)`
     and vitest's `TypeError: x is not a function` are failed assertions of a test that is red on purpose - so it gives "" unless the
     runner also says a file failed to collect. The bare JS error line is read only from a run that reported no test at all."""
+    parser, named = _by_parser(said)
+    if parser is not None:
+        site = next(iter(parser.load_site(named)), None)
+        return ("%s:%d %s" % (site["file"], site["line"], site["why"]))[:160] if site else ""
     text = _text.strip_ansi(str(said or ""))
     counts = shape(text)["counts"]
     if counts.get("failed"):
@@ -285,6 +329,8 @@ def load_storm(said):
     the same tree loaded every file and passed under proj-test an hour later (room 46942525, vue-block-builder, 2026-10-24: 66 of 83 files,
     285 tests passed, none failed) - so the gate measures it once more before the room is told it is red (`gate.tests`). A run with a failing
     test, or without the runner's file count, is never one."""
+    if _by_parser(said)[0] is not None:
+        return False                                  # a pack's suite: its parser says what did not load (load_site), never a storm
     text = _text.strip_ansi(str(said or ""))
     counts = shape(text)["counts"]
     if counts.get("failed") or not counts["files_failed"]:
@@ -313,6 +359,13 @@ def load_site(said):
     `collect` (the runner's own `ERROR collecting`), `syntax` True for `parse`. Reads PHP (parse/fatal error `in <file>:<line>`), pytest
     (`ERROR collecting <file>`), vitest/jest (`FAIL <file>` for a file that never loaded, a `file:line` next to the error). A run that
     loaded and failed an assertion is None: this is about the suite not loading, never about a failing test."""
+    parser, named = _by_parser(said)
+    if parser is not None:
+        site = next(iter(parser.load_site(named)), None)
+        if not site:
+            return None
+        parse = bool(_SYNTAX_WORDS.search(site["why"]) or re.search(r"(?i)\bexpected\b|\bunexpected\b", site["why"]))
+        return {"file": site["file"], "line": site["line"], "kind": "parse" if parse else "import", "syntax": parse, "message": site["why"][:160]}
     text = _text.strip_ansi(str(said or ""))
     found = _LOAD_PHP.search(text)
     if found:
@@ -349,6 +402,9 @@ def not_collected(said):
     """The runner's own sentence when the run selected no test at all (`No test files found`, `No tests executed`, `no tests ran`), else "".
     Only a run that reported no test says it: the file named was never collected - a task-side fault (the path or the runner's include
     rule), not a red test."""
+    parser, named = _by_parser(said)
+    if parser is not None:
+        return parser.not_collected(named) or parser.missing(named)
     text = _text.strip_ansi(str(said or ""))
     if shape(text)["counts"]["reported"]:
         return ""
@@ -375,7 +431,17 @@ def failure_identity(name):
 def failing_ids(said):
     """{identity: how many times the run printed it} for a red run, or None when the report cannot account for the
     run: no test report, no failing line at all, the `shape()` cap reached (more may be hidden), or fewer failing
-    lines than the runner's own `failed` count. An unreadable report is None, never a smaller set."""
+    lines than the runner's own `failed` count. An unreadable report is None, never a smaller set. A run whose header names a parser:
+    that parser's failing ids, None when it says they are incomplete."""
+    parser, named = _by_parser(said)
+    if parser is not None:
+        found, complete = parser.failing(named)
+        if not parser.summary(named)["reported"] or not found or not complete:
+            return None
+        ids = {}
+        for item in found:
+            ids[item["id"]] = ids.get(item["id"], 0) + 1
+        return ids
     shaped = shape(said)
     names = [f["name"] for f in shaped["failures"]]
     if not shaped["counts"]["reported"] or not names or len(names) >= FAILURES_CAP:

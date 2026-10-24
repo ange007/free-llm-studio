@@ -949,8 +949,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: on 2026-10-11 serverkit-mcp was "installed" by file copy; the container kept the old `server.py`, two
   features stayed dead for a day, and a matching host md5 proved nothing.
 - Apply: read the compose file first (bind mount or COPY). `devtools-stacks/host-scripts/baked-files` classifies
-  and rebuilds, `stack-update.sh` runs it, and `deploy_parity` has container rows. Per the closing note of the done
-  task, that change was "install pending" on 2026-10-12; whether it is installed is unverified.
+  and rebuilds, `stack-update.sh` runs it, and `deploy_parity` has container rows.
+- rig-ship installs a baked file itself (toolchain packs G1, 2026-10-25): a changed file that `baked-files check` lists
+  as baked is written into the stack's build context on CT 109 (`/opt/stacks/<stack>/<file>`, backed up like any
+  write), then `baked-files sync --stack <stack>` rebuilds the service, and VERIFY reads the container's md5. A failed
+  sync fails the ship. The stack's Dockerfile or compose file is still refused (`docker compose up -d --build`).
 
 ### Client tools are versioned by name
 - Rule: when a canvas client tool's parameter schema changes in `bridge.py`, bump the version in its name

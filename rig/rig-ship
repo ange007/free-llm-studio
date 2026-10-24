@@ -16,10 +16,10 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
               the ONE table below (TARGET_LISTS and friends). A file the table does not know is REFUSED, with a
               list - it never guesses a destination. A live-owned state file, a baked image file and the like
               are refused with the procedure that does own them. Exception: a file COPY'd into a compose stack's
-              image (a BAKED row of MANUAL_PREFIXES) is judged by `baked-files check` on CT 109, read-only: when the
-              stack's build-context md5 and the running container's md5 both equal the new blob the operator already
-              did the procedure by hand, so the file is planned as "installed by hand - verify only" (never written,
-              re-checked at VERIFY) and the rest of the commit ships; otherwise the refusal names the exact steps.
+              image (a BAKED row of MANUAL_PREFIXES, a file `baked-files check` on CT 109 lists as baked) is installed
+              by the ship: written into the stack's build context, then `baked-files sync --stack <stack>` rebuilds the
+              service, and VERIFY reads the container's md5 (design 2026-10-25, G1). When the context and the container
+              already hold the new blob it is verify only. A Dockerfile or compose file of such a stack stays refused.
   2 check     for every target, the live md5 must equal the file at <base> (else: live drift, refused, listed). A
               target that is NEW in this change - a row this very commit adds to the table below, even for a repo
               file that has long existed (filestore.py newly shipped to 104) - is judged against the table as it
@@ -346,16 +346,16 @@ NOT_LIVE = """systemd/litellm.service.d/10-memory-max.conf host-scripts/oh-pendi
 NOT_LIVE_REASON = "no live copy on serv1/109/104/105 (retired or never installed, scan 2026-10-18)"
 
 # Known and refused: a procedure other than "copy the file" owns these. path prefix (under devtools-stacks/) -> why.
-# A row marked BAKED names a compose stack under /opt/stacks on CT 109 whose files are COPY'd into its image: the operator copies the
-# file and runs `baked-files sync`, and rig-ship then PROVES it with `baked-files check` (build-context md5 and the running container's
-# md5 both equal the new blob) - such a file is "installed by hand", verified and never written; anything less keeps the refusal.
-# The other rows (the sandbox image's /usr/local/lib/rig, Dockerfiles, compose files) have no such check, so they stay refused.
+# A row marked BAKED names a compose stack under /opt/stacks on CT 109 whose files are COPY'd into its image: a file `baked-files check`
+# lists as baked is installed BY THE SHIP (G1, 2026-10-25) - written into the build context, `baked-files sync` rebuilds the service, and
+# `baked-files check` proves the container holds the new blob. The reason below is what is left refused: a file of the stack that is not
+# baked (its Dockerfile, its compose file). The other rows (the sandbox image's /usr/local/lib/rig, ...) have no such check at all.
 BAKED = "baked"
 MANUAL_PREFIXES = (
-    ("serverkit-mcp/", "a stack whose server.py is COPY'd into its image: copy it, then `baked-files sync` on CT 109", BAKED),
-    ("conversation-mcp/", "a stack whose server.py is COPY'd into its image: copy it, then `baked-files sync` on CT 109", BAKED),
-    ("websearch-mcp/", "a stack whose server.py is COPY'd into its image: copy it, then `baked-files sync` on CT 109", BAKED),
-    ("snippet-mcp/", "a stack whose code is COPY'd into its image: copy it, then `baked-files sync` on CT 109", BAKED),
+    ("serverkit-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
+    ("conversation-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
+    ("websearch-mcp/", "a file of a stack whose server.py is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
+    ("snippet-mcp/", "a file of a stack whose code is COPY'd into its image, and not a baked one: `docker compose up -d --build` on CT 109", BAKED),
     ("oh-telegram/Dockerfile", "the oh-telegram image: `docker compose up -d --build` on CT 109"),
     ("oh-telegram/compose.yaml", "the oh-telegram stack: `docker compose up -d` on CT 109"),
     ("oh-telegram/data/", "runtime state of the bridge, not code"),
@@ -946,7 +946,9 @@ def classify(item, live_md5, base_md5, new_md5):
 
 # ---- pure: files baked into an image -----------------------------------------------------------------
 
-BakedDone = namedtuple("BakedDone", "path stack file service container_path md5")
+# sync: False = the build context and the container already hold the new file (verify only); True = rig-ship writes the file into the
+# stack's build context on CT 109 and runs `baked-files sync --stack <stack>` (the rebuild), then verifies both md5s (design 2026-10-25, G1).
+BakedDone = namedtuple("BakedDone", "path stack file service container_path md5 sync", defaults=(False,))
 BAKED_STACKS_DIR = "/opt/stacks"                           # the build contexts on CT 109 (baked-files' own default --stacks)
 BAKED_FILES = BIN_DIR + "/baked-files"
 
@@ -977,24 +979,13 @@ def parse_baked_check(text):
     return None
 
 
-def baked_steps(stack, file, entry, new_md5):
-    """The refusal text for a baked file that is not yet installed by hand: what differs and the exact steps. Pure."""
-    ctx, ctr = entry.get("context_md5"), entry.get("container_md5")
-    return ("baked into the image of stack %s (service %s): build context %s, container %s, new %s - not both equal to the new file.\n"
-            "      Do by hand, then run rig-ship again (it will see the file as installed by hand):\n"
-            "        1. copy the file to CT 109 %s/%s/%s\n"
-            "        2. on CT 109: baked-files sync --stack %s\n"
-            "        3. check the container's copy: docker exec %s md5sum %s   (must be %s)"
-            % (stack, entry.get("service") or stack, short(ctx), short(ctr), short(new_md5),
-               BAKED_STACKS_DIR, stack, file, stack, entry.get("service") or stack, entry.get("container_path") or "<path in the image>", new_md5))
-
-
 def settle_baked(refusals, statuses, new_md5, facts):
-    """Take the baked files out of the refusals when `baked-files check` proves them installed by hand. refusals [(path, why)];
+    """Take the baked files out of the refusals: `baked-files check` names them as COPY'd into their stack's image. refusals [(path, why)];
     statuses path -> git status letter; new_md5(path) -> md5 of the new blob; facts stack -> the parsed check list, or a str (why it
-    could not be read). A file is DONE when its entry has the build-context md5 AND the container md5 equal to the new blob (never a
-    deleted file); otherwise it stays refused, with the steps (or, when baked-files does not list the file as a baked one, the table's
-    own reason). -> ([BakedDone], [refusal]). Pure."""
+    could not be read). A file whose entry has the build-context md5 AND the container md5 equal to the new blob is installed already
+    (verify only); any other listed one is installed BY THE SHIP (sync=True: written into the build context, then `baked-files sync`). A
+    deleted file, a file baked-files does not list as baked (a Dockerfile, a compose file) and an unread stack stay refused.
+    -> ([BakedDone], [refusal]). Pure."""
     done, kept = [], []
     for path, why in refusals:
         row = baked_row(path)
@@ -1011,10 +1002,11 @@ def settle_baked(refusals, statuses, new_md5, facts):
         if entry is None:
             kept.append((path, "%s\n      (baked-files lists no baked file %s in stack %s: a Dockerfile, a compose file or a file the image does "
                                "not COPY - rig-ship cannot prove it, do it by hand)" % (why, file, stack)))
-        elif want and entry.get("context_md5") == want and entry.get("container_md5") == want:
-            done.append(BakedDone(path, stack, file, entry.get("service") or stack, entry.get("container_path") or "?", want))
+        elif not want:
+            kept.append((path, why))
         else:
-            kept.append((path, baked_steps(stack, file, entry, want)))
+            installed = entry.get("context_md5") == want and entry.get("container_md5") == want
+            done.append(BakedDone(path, stack, file, entry.get("service") or stack, entry.get("container_path") or "?", want, not installed))
     return done, kept
 
 
@@ -1867,11 +1859,14 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     for host, live, paths in conflicts(plan.items, lambda p: md5_of(new_blob[p])):
         refusals.append((", ".join(paths), "two sources, different content, one live file: %s:%s" % (host, live)))
 
-    # A file COPY'd into a stack's image is refused unless the operator already did the procedure by hand: `baked-files check` (read-only)
-    # must show the build-context md5 and the running container's md5 both equal to the new blob. Asked only when such a file changed.
+    # A file COPY'd into a stack's image (`baked-files check`, read-only, names it): installed by the ship - written into the stack's build
+    # context on CT 109, then `baked-files sync` rebuilds the service - unless the context and the container already hold it (verify only).
+    # Asked only when such a file changed.
     baked_wanted = {baked_row(p)[0] for p, _why in refusals if baked_row(p)}
     baked_facts = live_baked(tr, baked_wanted) if baked_wanted else {}
     baked, refusals = settle_baked(refusals, {p: st for st, p in changes}, lambda p: md5_of(new_blob[p]), baked_facts)
+    status_of = {p: st for st, p in changes}
+    items += [Item(b.path, status_of.get(b.path, "M"), "109", "%s/%s/%s" % (BAKED_STACKS_DIR, b.stack, b.file), "write") for b in baked if b.sync]
     # A rollback (`--from <failed sha>`): what that ship CREATED is a deletion in the rollback commit, which rig-ship never does. The journal
     # names those files; one that is gone from every host is accepted below, one still there is refused with the list.
     # With no journal at all (an older failed ship, another machine) the rollback commit itself says it: its tree is installed's, so every file it
@@ -1950,9 +1945,10 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
             it.path[len(ROOT_PREFIX):] if it.path.startswith(ROOT_PREFIX) else it.path, it.host, it.live, what,
             short(live[(it.host, it.live)]), short(base_md5[(it.host, it.live)]), short(md5_of(new_blob[it.path]))))
     for b in baked:
-        say("  %-58s -> %-4s %-52s %s [context %s container %s new %s]" % (
+        say("  %-58s -> %-4s %-52s %s" % (
             b.path[len(ROOT_PREFIX):], "109", "%s/%s/%s" % (BAKED_STACKS_DIR, b.stack, b.file),
-            "installed by hand - verify only (never written)", short(b.md5), short(b.md5), short(b.md5)))
+            "then baked-files sync --stack %s (rebuilds %s), verified in the container" % (b.stack, b.service) if b.sync
+            else "already in the context and the container (%s) - verify only" % short(b.md5)))
     if plan.core_pin:
         say("  %-58s -> %-4s %-52s %s" % (CORE_PIN_FILE, "104", CORE_PIN_LIVE,
             "already live (nothing to do)" if pin_live == plan.core_pin else "write core commit %s (live %s)" % (
@@ -2341,6 +2337,16 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                     failed = True
                     break
             jlog("host_end", host=host, outcome="ok", wrote=wrote, stamp=stamp)
+        for stack in sorted({b.stack for b in baked if b.sync}) if not failed else []:
+            # G1: the build context holds the new file now; the rebuild of the service that COPYs it is the install (baked-files quiesces
+            # goal-watch itself and exits 2 when the container still differs).
+            rearm("baked-files sync %s" % stack)
+            rc, out = tr.run("109", "%s sync --stack %s" % (BAKED_FILES, shlex.quote(stack)), timeout=900)
+            say("  109 baked-files sync --stack %s: rc=%d%s" % (stack, rc, "\n" + indent(out[-600:]) if out.strip() else ""))
+            jlog("baked_sync", stack=stack, rc=rc)
+            if rc != 0:
+                failed = True
+                break
         if not failed and plan.core_pin and pin_live != plan.core_pin:
             jlog("core_pin", commit=plan.core_pin)
             rc, out = tr.run("104", script_core_pin_write(plan.core_pin), timeout=60)
@@ -2411,7 +2417,7 @@ def verify_and_record(g, tr, sha, base, plan, items, state, live, new_blob, t0, 
         bad += 0 if ok else 1
         say("  %-4s %-60s %-8s -> %-8s %-8s %s" % (it.host, it.live, short(old), short(new), short(src), "OK" if ok else "MISMATCH"))
     if baked:
-        # Installed by hand, never written by us: only re-read what `baked-files check` says now.
+        # The context file is verified above like any write; the CONTAINER's copy only `baked-files check` can read.
         facts = live_baked(tr, {b.stack for b in baked})
         for b in baked:
             entries = facts.get(b.stack)
@@ -2419,8 +2425,8 @@ def verify_and_record(g, tr, sha, base, plan, items, state, live, new_blob, t0, 
             ok = entry.get("context_md5") == b.md5 and entry.get("container_md5") == b.md5
             bad += 0 if ok else 1
             say("  %-4s %-60s %-8s -> %-8s %-8s %s" % ("109", "%s %s (container %s)" % (b.stack, b.file, b.container_path),
-                                                       "by hand", short(entry.get("container_md5")), short(b.md5),
-                                                       "OK (installed by hand, verified)" if ok else "MISMATCH"))
+                                                       "synced" if b.sync else "present", short(entry.get("container_md5")), short(b.md5),
+                                                       "OK (in the container)" if ok else "MISMATCH"))
     rc, out = tr.run("109", script_verify_109(t0), timeout=180)
     v = dict(l.split(" ", 1) for l in out.splitlines() if " " in l)
     rc2, out2 = tr.run("104", script_verify_104(), timeout=330)

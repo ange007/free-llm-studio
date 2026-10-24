@@ -850,3 +850,45 @@ def test_a_file_the_ship_created_has_no_backup_and_is_removed_but_an_existing_on
     rc, out = _bash(rs.script_rollback(SHA, [("a", str(made), "755"), ("b", str(kept), "755")], "20200101", created={str(made)}), os.environ)
     assert not made.exists() and kept.exists() and "REMOVED %s" % made in out and "NOBACKUP %s" % kept in out
     assert _bash(rs.script_rollback(SHA, [], "tomorrow"), os.environ)[0] == 1                      # a date that is not a date refuses
+
+
+# ---- G1 (toolchain packs design 2026-10-25): a baked file is installed by the ship -----------------------------------------------------
+
+SK, SK_LIVE = DS + "serverkit-mcp/server.py", "/opt/stacks/serverkit-mcp/server.py"
+
+
+class BakedTr(ScriptedTr):
+    """ScriptedTr plus CT 109's `baked-files sync` (`fail` key `sync`: its return code)."""
+
+    def run(self, host, script, stdin=None, timeout=0):
+        if "baked-files sync" in script:
+            self.ran.append((host, script))
+            return self.fail.get("sync", 0), "rebuilt serverkit-mcp\n"
+        return ScriptedTr.run(self, host, script, stdin, timeout)
+
+
+def _baked(context, container):
+    return [{"stack": "serverkit-mcp", "service": "serverkit-mcp", "file": "server.py", "container_path": "/app/server.py",
+             "context_md5": rs.md5_of(context), "container_md5": rs.md5_of(container)}]
+
+
+def _baked_ship(monkeypatch, tmp_path, tr, checks):
+    git = ShipGit([("M", SK)], {(BASE_SHA, SK): OLD, (NEW_SHA, SK): NEW})
+    return ship(monkeypatch, tmp_path, tr=tr, git=git, baked=lambda tr_, stacks: {s: next(checks) for s in stacks})
+
+
+def test_the_ship_writes_a_baked_file_into_its_build_context_then_syncs_and_verifies_the_container(monkeypatch, capsys, tmp_path):
+    rc, tr = _baked_ship(monkeypatch, tmp_path, BakedTr(), iter([_baked(OLD, OLD), _baked(NEW, NEW)]))
+    out = capsys.readouterr().out
+    scripts = [s for _h, s in tr.ran]
+    write = next(i for i, s in enumerate(scripts) if "w() {" in s)
+    sync = next(i for i, s in enumerate(scripts) if "baked-files sync --stack serverkit-mcp" in s)
+    assert rc == 0 and write < sync, out
+    assert SK_LIVE in scripts[write] and ("109", scripts[sync]) in tr.ran
+    assert "OK (in the container)" in out and "MISMATCH" not in out
+
+
+def test_a_baked_sync_that_fails_fails_the_ship(monkeypatch, capsys, tmp_path):
+    rc, tr = _baked_ship(monkeypatch, tmp_path, BakedTr(sync=2), iter([_baked(OLD, OLD)]))
+    out = capsys.readouterr().out
+    assert rc == j.WRITE_FAILED and "baked-files sync --stack serverkit-mcp: rc=2" in out and "SHIP FAILED" in out

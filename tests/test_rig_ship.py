@@ -205,7 +205,7 @@ def test_state_baked_and_manual_files_are_refused_with_the_owning_procedure():
     assert state.kind == "refuse" and "state" in state.reason
     assert rs.resolve(DS + "litellm/health.json").kind == "refuse"
     baked = rs.resolve(DS + "serverkit-mcp/server.py")
-    assert baked.kind == "refuse" and "baked-files sync" in baked.reason
+    assert baked.kind == "refuse" and "up -d --build" in baked.reason      # left refused only when baked-files does not list it as baked
     assert rs.resolve(DS + "oh-subagents/planner.md").kind == "refuse"
     assert rs.resolve(DS + "oh-telegram/Dockerfile").kind == "refuse"
     assert rs.resolve(DS + "host-scripts/rig.conf").kind == "refuse"
@@ -1201,7 +1201,7 @@ def test_a_new_script_or_program_file_is_created_executable_whatever_git_says():
     assert rs.new_file_mode("/usr/local/lib/x", None, "755") == "755"
 
 
-# ---- a file COPY'd into a stack's image: installed by hand, proved by `baked-files check` ---------------
+# ---- a file COPY'd into a stack's image: installed by the ship (G1), proved by `baked-files check` ---------------
 
 SK = DS + "serverkit-mcp/server.py"
 SCRIPT = DS + "host-scripts/review-server"            # an ordinary 109 write, to show the rest of the commit still ships
@@ -1244,7 +1244,10 @@ def test_parse_baked_check_reads_the_list_through_noise_and_none_when_there_is_n
     assert rs.parse_baked_check("[]") == []
 
 
-def test_settle_baked_takes_a_file_out_of_the_refusals_only_when_both_md5s_equal_the_new_blob():
+
+def test_settle_baked_installs_every_listed_baked_file_and_verifies_only_when_both_md5s_are_new():
+    """G1 (design 2026-10-25): a file `baked-files check` lists as baked is the SHIP's to install - written into the build context, then
+    `baked-files sync` - unless the context and the container already hold the new blob (verify only)."""
     new = rs.md5_of(NEW_SK)
     old = rs.md5_of(OLD_SK)
     refusals = [(SK, rs.resolve(SK).reason)]
@@ -1253,20 +1256,11 @@ def test_settle_baked_takes_a_file_out_of_the_refusals_only_when_both_md5s_equal
         return rs.settle_baked(refusals, {SK: "M"}, lambda p: new, {"serverkit-mcp": entries})
 
     done, kept = settle([baked_entry(context=new, container=new)])
-    assert kept == [] and [(d.path, d.stack, d.file, d.container_path, d.md5) for d in done] == [(SK, "serverkit-mcp", "server.py", "/app/server.py", new)]
-    # both differ: refused, with the three steps and the md5s
-    done, kept = settle([baked_entry(context=old, container=old)])
-    assert done == [] and kept[0][0] == SK
-    text = kept[0][1]
-    assert "/opt/stacks/serverkit-mcp/server.py" in text and "baked-files sync --stack serverkit-mcp" in text
-    assert "docker exec serverkit-mcp md5sum /app/server.py" in text and new in text
-    # the context was updated, the container was not rebuilt: still refused
-    done, kept = settle([baked_entry(context=new, container=old)])
-    assert done == [] and "baked-files sync --stack serverkit-mcp" in kept[0][1]
-    # the container matches but the context does not: refused too
-    assert settle([baked_entry(context=old, container=new)])[0] == []
-    # no container at all (not running)
-    assert settle([baked_entry(context=new, container=None)])[0] == []
+    assert kept == [] and [(d.path, d.stack, d.file, d.container_path, d.md5, d.sync) for d in done] == [
+        (SK, "serverkit-mcp", "server.py", "/app/server.py", new, False)]
+    for context, container in ((old, old), (new, old), (old, new), (new, None)):
+        done, kept = settle([baked_entry(context=context, container=container)])
+        assert kept == [] and [d.sync for d in done] == [True], (context, container)
 
 
 def test_settle_baked_keeps_a_file_baked_files_does_not_list_and_a_check_that_could_not_be_read():
@@ -1287,60 +1281,31 @@ def test_settle_baked_never_clears_a_deletion_nor_a_refusal_it_does_not_own():
     assert rs.settle_baked([other, (SK, "some other reason")], {SK: "M"}, lambda p: new, good) == ([], [other, (SK, "some other reason")])
 
 
-def test_a_baked_file_is_refused_when_both_md5s_differ_with_the_steps(monkeypatch, capsys):
+def test_a_changed_baked_file_is_planned_as_a_write_into_the_build_context_then_a_sync(monkeypatch, capsys):
     old = rs.md5_of(OLD_SK)
-    rc = run_main(monkeypatch, baked_git(), ["NEW", "--dry-run"], baked=baked_says([baked_entry(context=old, container=old)]))
-    out = capsys.readouterr().out
-    assert rc == 2 and "REFUSED" in out and "baked-files sync --stack serverkit-mcp" in out and "verify only" not in out
-
-
-def test_a_baked_file_whose_context_matches_but_container_does_not_is_still_refused(monkeypatch, capsys):
-    new, old = rs.md5_of(NEW_SK), rs.md5_of(OLD_SK)
-    rc = run_main(monkeypatch, baked_git(), ["NEW", "--dry-run"], baked=baked_says([baked_entry(context=new, container=old)]))
-    out = capsys.readouterr().out
-    assert rc == 2 and "REFUSED" in out and "docker exec serverkit-mcp md5sum /app/server.py" in out
-
-
-def test_a_baked_file_installed_by_hand_is_a_verify_only_item_and_the_rest_of_the_commit_is_planned(monkeypatch, capsys):
-    new = rs.md5_of(NEW_SK)
     asked = []
-    live = lambda tr, items, tolerant=False: {(i.host, i.live): rs.md5_of(b"old\n") for i in items}   # noqa: E731
-    git = baked_git([("M", SK), ("M", SCRIPT)])
-    rc = run_main(monkeypatch, git, ["NEW", "--dry-run"], live=live, baked=baked_says([baked_entry(context=new, container=new)], asked))
+    live = lambda tr, items, tolerant=False: {(i.host, i.live): old if i.live.startswith("/opt/stacks/") else rs.md5_of(b"old\n") for i in items}   # noqa: E731
+    rc = run_main(monkeypatch, baked_git([("M", SK), ("M", SCRIPT)]), ["NEW", "--dry-run"], live=live,
+                  baked=baked_says([baked_entry(context=old, container=old)], asked))
     out = capsys.readouterr().out
-    assert rc == 0 and "REFUSED" not in out and "DRIFT" not in out
-    assert asked == [["serverkit-mcp"]]
-    line = next(ln for ln in out.splitlines() if ln.lstrip().startswith("serverkit-mcp/server.py"))
-    assert "installed by hand - verify only (never written)" in line and "/opt/stacks/serverkit-mcp/server.py" in line
-    assert any("host-scripts/review-server" in ln and "write" in ln for ln in out.splitlines())      # the ordinary file still ships
+    assert rc == 0 and "REFUSED" not in out and "DRIFT" not in out and asked == [["serverkit-mcp"]]
+    rows = [ln for ln in out.splitlines() if ln.lstrip().startswith("serverkit-mcp/server.py")]
+    assert any("/opt/stacks/serverkit-mcp/server.py" in ln and " write " in ln for ln in rows)
+    assert any("then baked-files sync --stack serverkit-mcp" in ln for ln in rows)
+    assert any("host-scripts/review-server" in ln and "write" in ln for ln in out.splitlines())      # the rest of the commit ships too
 
 
-def test_a_commit_of_only_a_baked_file_installed_by_hand_writes_nothing_and_verify_reports_it_ok(monkeypatch, capsys):
+def test_a_baked_file_already_in_context_and_container_is_verify_only(monkeypatch, capsys):
     new = rs.md5_of(NEW_SK)
-    ran, recorded = [], []
-
-    class Tr:
-        def run(self, host, script, stdin=None, timeout=0):
-            ran.append((host, script))
-            if script == "date +%s":
-                return 0, "1700000000\n"
-            if "NOW-HTTP" in script:
-                return 0, "TB-oh-telegram 0\nTB-review-server 0\nNOW-HTTP 200\nRIGCORE x\n"
-            return 0, "GATEWAY-HTTP 200\nMODELPLAN x\n"
-
-        def pipe(self, *a, **k):
-            pytest.fail("something was staged")
-
-    monkeypatch.setattr(rs, "Transport", Tr)
-    rc = run_main(monkeypatch, baked_git(), ["NEW", "--yes"], live=lambda *a, **k: {}, baked=baked_says([baked_entry(context=new, container=new)]),
-                  record=lambda *a, **k: recorded.append(a[1]))
+    live = lambda tr, items, tolerant=False: {(i.host, i.live): rs.md5_of(b"old\n") for i in items}   # noqa: E731
+    rc = run_main(monkeypatch, baked_git([("M", SK), ("M", SCRIPT)]), ["NEW", "--dry-run"], live=live,
+                  baked=baked_says([baked_entry(context=new, container=new)]))
     out = capsys.readouterr().out
-    assert rc == 0 and recorded == [NEW_SHA]
-    assert not [s for _h, s in ran if "mktemp" in s]                                       # nothing was written
-    assert "serverkit-mcp server.py (container /app/server.py)" in out and "OK (installed by hand, verified)" in out
+    line = next(ln for ln in out.splitlines() if ln.lstrip().startswith("serverkit-mcp/server.py"))
+    assert rc == 0 and "already in the context and the container" in line and "verify only" in line
 
 
-def test_verify_fails_and_nothing_is_recorded_when_the_hand_installed_file_changed_underneath(monkeypatch, capsys):
+def test_verify_fails_and_nothing_is_recorded_when_the_container_does_not_hold_the_new_file(monkeypatch, capsys):
     new, old = rs.md5_of(NEW_SK), rs.md5_of(OLD_SK)
     answers = iter([[baked_entry(context=new, container=new)], [baked_entry(context=new, container=old)]])
 

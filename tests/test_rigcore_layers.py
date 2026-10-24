@@ -172,6 +172,11 @@ def test_every_name_defined_once_across_bridge_and_rigcore():
         if rel in ("__init__.py", "_legacy.py", "_legacy_panel.py", "_legacy_dispatcher.py"):
             continue
         seen_here = audit_seen if rel.startswith("audit/") else seen
+        # A result parser (`actions/parsers/<name>.py`, toolchain packs design 2026-10-25) implements ONE interface - `summary`, `failing`,
+        # `load_site`, ... - and is reached only through the registry (`parsers.get(name).summary`), never by a bare name: each module is a
+        # namespace of its own. It may still not define a name bridge.py defines.
+        if rel.startswith("actions/parsers/"):
+            seen_here = {}
         tree = ast.parse(_read(path), filename=path)
         for node in tree.body:
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
