@@ -329,7 +329,8 @@ fi
 managed=no
 [ -f "$dir/.sk-managed" ] && managed=yes
 
-if [ -n "$arg" ]; then
+# a component's e2e checks its own argument (component_e2e: comma-separated spec paths, @scope dirs) - this general check refused the gate's spec lists
+if [ -n "$arg" ] && ! { [ "$verb" = e2e ] && is_component "$app"; }; then
   case "$arg" in
     *[!A-Za-z0-9_./:-]*) deny "bad argument '$arg'" ;;
   esac

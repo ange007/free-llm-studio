@@ -122,6 +122,7 @@ REFUSED = [
     ("tests kontrl --in=zzzz", "room retired: worktree"),
     ("tests kontrl --in=dead0000", "git-init skeleton"),
     ("tests kontrl a,b", "bad argument 'a,b'"),
+    ("e2e pie-js a.spec.ts,@x/b.spec.ts", "e2e <component> runs in a room's own tree"),     # the spec list passes the general check (gate.e2e joins with commas)
     ("tests pie-js", "is a component: it has no compose stack"),
     ("validate kontrl", "at least one path"),
     ("validate kontrl a*", "no wildcards"),
