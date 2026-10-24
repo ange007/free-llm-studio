@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Stamp `actions` on the goal records of task rooms that have none, counted from each room's own canvas events. Runs on CT 109 (the records and the
+conversations are there); dry-run unless `--apply`.
+
+    ssh root@192.168.1.152 "pct exec 109 -- env PYTHONPATH=/usr/local/lib/free-llm python3 - [--days 14] [--apply]" < rig/action-stamp-backfill
+
+rig-budget-2026-10-24-the-action-budget-is-inert. The action budget (`rigcore.common.actionbudget`, `handover.action_budget`) is read from the `actions`
+stamp of the merged task rooms of the last `ACTION_BUDGET_DAYS` days; on 2026-10-24 3 of 138 records carried one (the stamp came with the install of
+2026-10-23 evening, and a task room a Telegram topic watched was never stamped), so the budget stood at its ceiling. This stamps the records from before:
+every task room (`actionbudget.works_a_task`) created in the last `--days` days (default `ACTION_BUDGET_DAYS`) whose record has no stamp
+(`actionbudget.unstamped`), its actions counted from `<conversations>/<cid without dashes>/events/*.json` by THE counting rule of the stamp
+(`actionbudget.counted_actions`, the one `supervise.nudges.nudge_budget` uses). Prints one line per room: cid, task, counted actions, merged or not, and
+what it did. `--apply` writes through `records.update_goal` (light: no canvas call), only onto a record that still has no stamp - idempotent, an existing
+stamp is never overwritten; a room whose events are gone or hold no action is left unstamped. Then it prints the budget the stamps give
+(`actionbudget.samples` / `budget`, as `handover.action_budget` derives it). rigcore is the one on PYTHONPATH (the installed one, or a test slot's tree)."""
+import argparse
+import glob
+import json
+import os
+import sys
+import time
+
+from rigcore import records
+import rigcore.common.actionbudget as actionbudget
+import rigcore.common.config as config
+import rigcore.common.mergetruth as mergetruth
+
+CONVERSATIONS = "/root/.openhands-canvas/agent-canvas/conversations"
+
+
+def room_events(conversations, cid):
+    """The room's canvas events from its own event files, in file order; None when the room has no events directory (the conversation is gone)."""
+    folder = os.path.join(conversations, str(cid).replace("-", ""), "events")
+    if not os.path.isdir(folder):
+        return None
+    out = []
+    for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                out.append(json.load(fh))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def stamp_if_missing(count):
+    """A `records.update_goal` function: the stamp `count`, onto a record that has none (an existing stamp stands, an empty record is left empty)."""
+    def apply(row):
+        if row and actionbudget.KEY not in row:
+            row[actionbudget.KEY] = int(count)
+        return row
+    return apply
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--days", type=float, default=float(config.ACTION_BUDGET_DAYS), help="task rooms created in the last DAYS days (default %(default)s)")
+    ap.add_argument("--apply", action="store_true", help="write the stamps (default: only say what would be written)")
+    ap.add_argument("--conversations", default=CONVERSATIONS, help="the canvas conversations directory (default %(default)s)")
+    args = ap.parse_args(argv)
+    now = time.time()
+    goals = list(records.iter_goals())
+    todo = actionbudget.unstamped(goals, now, args.days)
+    print("%d goal records, %d task rooms of the last %g days with no stamp%s" % (len(goals), len(todo), args.days, "" if args.apply else " (dry run)"))
+    written, counts = 0, {}
+    for cid, row in todo:
+        events = room_events(args.conversations, cid)
+        count = actionbudget.counted_actions(events) if events is not None else None
+        merged = mergetruth.is_merged(row)
+        counts[cid] = count or 0
+        if count is None:
+            did = "no events - left"
+        elif count <= 0:
+            did = "no action - left"
+        elif not args.apply:
+            did = "would stamp"
+        elif not os.path.exists(records.goal_path(cid)):
+            did = "record gone - left"
+        else:
+            got = records.update_goal(cid, stamp_if_missing(count), light=True)
+            ok = isinstance(got, dict) and got.get(actionbudget.KEY) == count
+            written += 1 if ok else 0
+            did = "stamped" if ok else "not written (%s)" % ((got or {}).get(actionbudget.KEY, "write failed"),)
+        print("%s  %-60s  actions=%-5s merged=%-5s %s" % (cid[:8], str(row.get("task") or "-")[:60], "-" if count is None else count, "yes" if merged else "no", did))
+    if args.apply:
+        print("%d stamped" % written)
+        goals = list(records.iter_goals())
+    else:
+        goals = [(cid, dict(row, **{actionbudget.KEY: counts[cid]}) if counts.get(cid) else row) for cid, row in goals]     # what `--apply` would make of them
+    found = actionbudget.samples(goals, now, config.ACTION_BUDGET_DAYS)
+    limit = actionbudget.budget(found, config.ACTION_BUDGET_PERCENT, config.ACTION_BUDGET_FLOOR, int(config.TASK_ITERATIONS), config.ACTION_BUDGET_MIN_ROOMS,
+                                config.ACTION_BUDGET_MARGIN)
+    print("samples (merged, not heir-assisted, last %d days)%s: %d %s -> budget %d (ceiling %d, %d needed)" % (
+        config.ACTION_BUDGET_DAYS, "" if args.apply else " with the stamps above", len(found), sorted(found), limit, int(config.TASK_ITERATIONS), config.ACTION_BUDGET_MIN_ROOMS))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

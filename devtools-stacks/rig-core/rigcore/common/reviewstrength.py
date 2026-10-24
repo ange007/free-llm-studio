@@ -21,6 +21,15 @@ button, the command, auto-merge and the watchdog alike), and `start.second_revie
 `needed_rating` (the larger of the floor and the author's rating less the tolerance); with none to ask, the refusal is what the owner reads - the reviewer's model, its
 rating against the bar that failed and the findings still open. The owner's overrule (`review_overruled`) is as it always was. A round whose pick
 carries no `overall` at all was chosen before this was installed: it is not judged (the record is as one from before, `note_strength`).
+
+rig-review-2026-10-24-a-reviewer-answered-by-a-fallback. A reviewer room is sent to a LANE; the pick is judged by the lane's head, the landed round by the
+model that answered (`independence.judged_pick`), and a lane's chain falls through to weaker `-fbN` links when its head does not answer. 2026-10-23: three rooms
+(pie-js-30 s4, efi-a11y-combobox s1, pie-js-text-styles s1) were sent to heads rated 74.7 and 77 against a bar of 72; every call of those heads failed and a 70.7
+link of the same chain answered - the first round AND the second review, both weak, the card the owner's. No lane's chain holds only models at the bar (every one
+ends in a weaker or unrated link), so the cure is not at the pick but at the landing: a weak round whose answering model is not the one asked while the asked one
+would have cleared the bar (`answered_under_ask`) is not the reviewer's word on the head. The asked model is remembered as one that did not answer the head
+(`review_unanswered`, `unanswered_models`: the next pick and `bar_reachable` leave it out) and a second review that landed that way is asked again (`reask_second`),
+at most `REASK_MAX` times per head - each time on another model, since each leaves one more out - and only then is it `done` and the owner's.
 Pure functions over a record: no I/O."""
 import rigcore.common.i18n as _i18n
 
@@ -29,6 +38,7 @@ BELOW_FLOOR, BELOW_AUTHOR, UNKNOWN = "below_floor", "below_author", "unknown"
 SAME_FRESH = "same_model_fresh"     # not a weakness: the clause of a strong approval whose reader is the author's own model, in a room that holds none of the author's context
 AUTHOR_TOLERANCE = 5.0    # `overall` points a reviewer may stand under the author's and still count (`tolerance_of`); data: the planner's `lane_floors` entry or RIG_AUTHOR_TOLERANCE override it (`independence.author_tolerance`)
 OPEN_SHOWN = 3            # findings the refusal names
+REASK_MAX = 2             # times one head's second review is asked again because the model asked did not answer it (`reask_second`)
 REJECTED_VERDICTS = ("changes", "diagnosis")    # `parked.REJECTED_VERDICTS`; not imported from there (parked imports cause, cause imports refusal, refusal imports this)
 
 
@@ -52,7 +62,7 @@ def assess(pick):
     tol = tolerance_of(pick)
     out = {"model": str(pick.get("model") or ""), "rating": rating, "floor": floor, "floor_source": str(pick.get("floor_source") or ""),
            "author_rating": author, "author_tolerance": tol, "source": str(pick.get("reviewer_source") or "lane head"),
-           "picked_model": str(pick.get("picked_model") or "")}
+           "picked_model": str(pick.get("picked_model") or ""), "picked_rating": pick.get("picked_overall")}
     if rating is None:
         return dict(out, strength=WEAK, clause=UNKNOWN, why="the reviewer's rating is unknown" if out["model"] else "the round names no reviewer model")
     if floor is not None and float(rating) < float(floor):
@@ -69,6 +79,48 @@ def needed_rating(info):
     info = info or {}
     author = info.get("author_rating")
     return max(float(info.get("floor") or 0.0), float(author) - tolerance_of(info) if author is not None else 0.0)
+
+
+def answered_under_ask(info):
+    """True when a weak round is weak only because another model answered it than the one it was asked of: `model` (who answered the reviewer room,
+    `independence.judged_pick`) is not `picked_model` (the lane head the room was sent to) and the asked one, rated `picked_rating`, would have cleared the bar
+    (`needed_rating`). Such a round is not the reviewer's word on the head: the review did not happen on the asked model (`reask_second`). A round judged by
+    its head (a static review, a round with no call known) or one whose asked model was under the bar too is weak as it is."""
+    info = info or {}
+    asked, rating = str(info.get("picked_model") or ""), info.get("picked_rating")
+    if info.get("strength") != WEAK or not asked or asked == str(info.get("model") or "") or rating is None:
+        return False
+    return float(rating) >= needed_rating(info)
+
+
+def unanswered_models(row):
+    """The models a reviewer room of the standing approval's head was sent to and that did not answer it (`review_unanswered`, written by `reask_second`), or []
+    when there are none or they belong to another head. The next pick (`independence.pick_for_task`) and the wait for a reader (`bar_reachable`) leave them out,
+    so the head is not sent to the same failing lane head again."""
+    row = row or {}
+    got = row.get("review_unanswered") if isinstance(row.get("review_unanswered"), dict) else {}
+    head = str(row.get("review_ok_head") or "")
+    return [str(m) for m in (got.get("models") or []) if m] if head and str(got.get("head") or "") == head else []
+
+
+def reask_second(row, head, info, second, now):
+    """In place, on a goal record: a weak `ok` of `head` was answered by another model than the one asked (`answered_under_ask` of its `info`). The asked model is
+    remembered as one that did not answer this head (`review_unanswered`: head, models, asks), and when the round was itself a second review (`second`) and fewer than
+    `REASK_MAX` were asked again for this head, the second review is `pending` again - its wait starts anew (`review_second_since`) - instead of `done`:
+    `start.second_review` asks once more, the unanswered models left out. Returns True when it is to be asked again; past the bound the state is left as it is
+    (`done`: the refusal is the owner's)."""
+    got = row.get("review_unanswered") if isinstance(row.get("review_unanswered"), dict) else {}
+    got = got if str(got.get("head") or "") == str(head) else {}
+    models = [str(m) for m in (got.get("models") or []) if m]
+    asked = str(info.get("picked_model") or "")
+    if asked and asked not in models:
+        models.append(asked)
+    asks = int(got.get("asks") or 0)
+    again = bool(second) and asks < REASK_MAX
+    row["review_unanswered"] = {"head": str(head), "models": models, "asks": asks + (1 if again else 0)}
+    if again:
+        row["review_second"], row["review_second_head"], row["review_second_since"] = "pending", str(head), now
+    return again
 
 
 def bar_text(info):
@@ -171,7 +223,7 @@ def lift_refusal(row, head, got, rejudged_at):
     row["review_strength"] = STRONG
     row["review_strength_info"] = dict(row.get("review_strength_info") or {}, strength=STRONG, clause=got.get("clause") or "", why=got.get("why") or "",
                                        author_tolerance=got.get("author_tolerance"), rejudged=rejudged_at)
-    for key in ("review_second", "review_second_head", "review_second_since", "review_second_tried_at", "review_second_same", "review_min_rating"):
+    for key in ("review_second", "review_second_head", "review_second_since", "review_second_tried_at", "review_second_same", "review_min_rating", "review_unanswered"):
         row.pop(key, None)
     return row
 
@@ -184,5 +236,6 @@ def waiting_for_second(row):
                 and second_state(row) in ("asked", "pending"))
 
 
-__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "assess", "bar_text", "give_up_second", "lift_refusal", "needed_rating", "next_key", "note_strength", "second_state", "still_open",
-           "tolerance_of", "waiting_for_second", "weak_refusal"]
+__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "REASK_MAX", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "answered_under_ask", "assess", "bar_text",
+           "give_up_second", "lift_refusal", "needed_rating", "next_key", "note_strength", "reask_second", "second_state", "still_open",
+           "tolerance_of", "unanswered_models", "waiting_for_second", "weak_refusal"]

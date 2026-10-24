@@ -569,7 +569,8 @@ def judged_pick(rcid, pick, index=None, rows_fn=None):
     """`pick` as `common.reviewstrength` should judge it: by the model(s) that actually answered the reviewer room, not the lane head it was sent to - a lane
     that fell to a weak `-fbN` link is judged by that link. Every model with a real share (AUTHOR_SHARE_MIN) of the reviewer's calls counts and the WEAKEST
     decides (an unrated one makes the rating unknown). With no call known, or a pick that carries no `overall` (chosen before this existed) or none at
-    all, the pick stands. The answer says where it was read (`reviewer_source`: "spend") and what the lane head was (`picked_model`)."""
+    all, the pick stands. The answer says where it was read (`reviewer_source`: "spend") and what the lane head was and how it is rated (`picked_model`,
+    `picked_overall`: a weak round whose asked head would have cleared the bar is asked again, `reviewstrength.answered_under_ask`)."""
     if not isinstance(pick, dict) or "overall" not in pick or not rcid:
         return pick
     index = index if index is not None else load_ratings()
@@ -580,7 +581,7 @@ def judged_pick(rcid, pick, index=None, rows_fn=None):
     rated = [(rating_of(m, index, ("overall",)), m) for m in real]
     unrated = [m for r, m in rated if r is None]
     overall, model = (None, unrated[0]) if unrated else min(rated)
-    out = dict(pick, model=model, overall=overall, reviewer_source="spend", reviewer_shares=shares, picked_model=pick.get("model"))
+    out = dict(pick, model=model, overall=overall, reviewer_source="spend", reviewer_shares=shares, picked_model=pick.get("model"), picked_overall=pick.get("overall"))
     if pick.get("model") and canonical(model, index) != canonical(pick["model"], index):
         # another model answered than the one picked (a lane that fell to a link): whether it is the author's own is read again, not carried over
         out["same_model"] = bool(pick.get("author_model")) and canonical(model, index) == canonical(pick["author_model"], index)
@@ -611,7 +612,8 @@ def pick_for_task(cid, row, tiers=None, index=None, rows_fn=None, pool=REVIEW_PO
     pick = choose_reviewer_lane(model, tiers, index, used=used, pool=pool,
                                 last=str(history[-1].get("model") or "") if history else "",
                                 rotate=bool((row or {}).get("review_rotate")),
-                                exclude=(row or {}).get("review_void_models") or (), also_authors=also,
+                                # a model that gave no verdict, and one a reviewer room of this head was sent to and that did not answer it (`reviewstrength.unanswered_models`)
+                                exclude=list((row or {}).get("review_void_models") or ()) + _strength.unanswered_models(row), also_authors=also,
                                 min_rating=(row or {}).get("review_min_rating"), floor=floor, bar_models=bar_models, tolerance=tolerance,
                                 # a second review's last resort only (`start.second_review` sets both while it asks): never the first pick of a head
                                 allow_same=bool((row or {}).get("review_second_same") and (row or {}).get("review_min_rating") is not None

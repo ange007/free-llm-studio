@@ -286,6 +286,7 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
     if any(f.get("demoted") for f in findings):
         entry["demoted"] = [f["demoted"] for f in findings if f.get("demoted")][:1]
     same = None
+    strength, second_landed = None, False
     if isinstance(pick, dict):
         same = bool(pick.get("same_model"))
         entry.update(author_model=pick.get("author_model") or "", reviewer_model=pick.get("model") or "",
@@ -306,9 +307,10 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         except Exception as e:                                    # noqa: BLE001
             _common.log("review:", "%s: the reviewer's own spend could not be read, the lane head stands: %s" % (str(cid)[:8], str(e)[:80]))
             judged = pick
-        _strength.note_strength(prow, entry, judged)
+        strength = _strength.note_strength(prow, entry, judged)
         if prow.get("review_second") in ("asked", "pending"):
-            prow["review_second"] = "done"                      # the second review that was asked has landed; the gate reads its strength
+            second_landed = True
+            prow["review_second"] = "done"                      # the second review that was asked has landed; the gate reads its strength (unless `reask_second` below)
     if filter_counts:
         entry["filter"] = {k: v for k, v in filter_counts.items() if v and k != "anchor_checked"}
         entry["anchor_checked"] = bool(filter_counts.get("anchor_checked"))
@@ -367,6 +369,14 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
         prow["review_ok_head"] = judged
     else:
         prow.pop("review_ok_head", None)
+    reasked = False
+    if prow["review_ok"] and judged and _strength.answered_under_ask(strength):
+        # rig-review-2026-10-24: the lane fell to a link under the bar while the head it was sent to would have cleared it - the review did not happen on the
+        # asked model. The head is remembered as one that did not answer, and a second review that landed so is asked again (bounded, `reask_second`)
+        reasked = _strength.reask_second(prow, judged, strength, second_landed, time.time())
+        _common.log("review:", "%s: answered by %s, not by %s that was asked (rated %s, the bar %g)%s" % (
+            str(cid)[:8], strength.get("model") or "?", strength.get("picked_model") or "?", strength.get("picked_rating"), _strength.needed_rating(strength),
+            " - the second review is asked again" if reasked else ""))
     _records.save_goal(cid, prow)
     try:
         _policy.publish_merge_gate(cid)
@@ -375,8 +385,8 @@ def land_review_round(cid, model_used, verdict_model, findings, spoken, rcid=Non
     if verdict == _findings.VERDICT_OK and prow.get("review_strength") == _strength.WEAK:
         # asked BEFORE the card below, so what the card and the gate say is already true (a second review running, or nobody left to ask)
         try:
-            _revstart.second_review(cid, prow)
-            _policy.publish_merge_gate(cid)                       # the gate's sentence now says whether a second review is running
+            _revstart.second_review(cid, prow, retry=reasked)       # (`reasked`: `pending` again for this head, so the ask is a retry of it)
+            _policy.publish_merge_gate(cid)                      # the gate's sentence now says whether a second review is running
         except Exception as e:                                    # noqa: BLE001 - the landed round stands regardless; the gate holds the merge
             _common.log("review:", "%s: the second review after a weak approval did not go: %s" % (str(cid)[:8], str(e)[:100]))
     auto_ran = False
