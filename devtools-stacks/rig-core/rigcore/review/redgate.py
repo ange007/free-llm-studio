@@ -48,8 +48,11 @@ def red_gate_note(reasons):
 
 
 def red_gate_key(prow):
-    """The measured state a red-gate round answers: the heads the failing validate and check were measured on. The same key is never sent twice."""
-    return "v:%s|c:%s" % (prow.get("validate_head") or "", prow.get("check_head") or "")
+    """The measured state a red-gate round answers: the heads the failing validate and check were measured on, and the merge conflict (its
+    `<branch>:<base>` key) when the merge found one nobody has in hand. The same key is never sent twice."""
+    key = "v:%s|c:%s" % (prow.get("validate_head") or "", prow.get("check_head") or "")
+    merged = sorted(str(entry.get("key") or "") for _project, entry in _cause.open_merge_conflicts(prow))
+    return key + ("|m:%s" % ",".join(merged) if merged else "")
 
 
 RED_GATE_SAME_VERDICTS = 2                                       # the second identical red verdict is not answered with another round: it blocks the room

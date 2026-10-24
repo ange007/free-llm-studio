@@ -199,11 +199,32 @@ def decide_end(kind, gate, ledger, now=0.0):
     return step
 
 
+def conflict_in_hand(entry):
+    """True when a merge conflict the merge recorded (`conflicts[project]`, `merge.finish`) is somebody's now: a resolver room works on it (`pending`
+    WITH its `rcid`) or its proposed patch waits for the owner's apply (`proposed`). A `pending` entry with no resolver is not: the resolver never
+    started (2e79ccc0, 2026-10-24: "a reviewer without a tree of its own" - the entry stayed `pending` and every merge press answered "the resolver
+    is still working", for nobody); nor is `unstarted`, `blocked` (the resolver gave up) or `rejected` (the owner refused its patch)."""
+    entry = entry if isinstance(entry, dict) else {}
+    return entry.get("state") == "proposed" or (entry.get("state") == "pending" and bool(entry.get("rcid")))
+
+
+def open_merge_conflicts(row):
+    """`[(project, entry)]`: the merge conflicts on the record that belong to the branch head the gate measured last (`check_head`, else `test_head`)
+    and that nobody has in hand (`conflict_in_hand`) - what a reconcile round answers. Keyed `<branch short head>:<base short head>`."""
+    head = str(row.get("check_head") or row.get("test_head") or "")
+    out = []
+    for project, entry in sorted((row.get("conflicts") or {}).items()) if isinstance(row.get("conflicts"), dict) else []:
+        short = str((entry or {}).get("key") or "").split(":")[0]
+        if head and len(short) >= 7 and head.startswith(short) and (entry or {}).get("files") and not conflict_in_hand(entry):
+            out.append((project, entry))
+    return out
+
+
 def red_gate_reason(goal_row):
     """The room's own red gate while its review is ok or absent, as `[(source, line, excerpt), ...]` - empty when there is nothing to fix.
 
-    `source` is `validate` (the pre-merge validate_code FAIL on the room's files), `check` (the task's own check is red) or `run` (the last
-    test run is red). Read from the goal record's fields, as `gate_of` and `refusal_gate` read them. Never listed: a review that asks for
+    `source` is `validate` (the pre-merge validate_code FAIL on the room's files), `check` (the task's own check is red), `run` (the last
+    test run is red) or `base` (the base does not merge into the branch: a refresh, or the merge itself, found the conflict - `open_merge_conflicts`). Read from the goal record's fields, as `gate_of` and `refusal_gate` read them. Never listed: a review that asks for
     changes (the review's own fix round), a check the rig could not measure (`RIG_UNMEASURED`, `NAMED_TEST_MISSING`: a notice and the task file's
     own rule), a base that does not load or is red (not the room's fault) and a stage-0 check (`EXPECT_NO_MEASURE`: red by design until the
     later stages land) - except a stage-0 check whose test does not load (`LOAD_ERROR`), which is a real defect."""
@@ -234,10 +255,19 @@ def red_gate_reason(goal_row):
         out.append(("base", "the base %s does not merge into your branch, it conflicts in: %s" % (str(refresh.get("base_head") or "")[:12],
                                                                                              ", ".join(refresh["files"])[:300]),
                     "\n".join(refresh["files"])))
+    for project, entry in open_merge_conflicts(row):
+        if any(o[0] == "base" for o in out):
+            break
+        # the MERGE found the conflict (an approved branch, an overruled review: no red check above): the same reconcile round as any conflicting
+        # branch, bounded by the same budget - else nobody acts while the resolver is missing (2e79ccc0)
+        files = [str(f) for f in entry["files"]]
+        out.append(("base", "%s: the branch does not merge into the base %s, it conflicts in: %s" % (project, str(entry.get("key") or "").partition(":")[2][:12],
+                                                                                                ", ".join(files)[:300]), "\n".join(files)))
     return out
 
 
 __all__ = ["AGENT_AUTHOR","ATTEMPTS_PER_DAY", "ATTEMPTS_PER_SIG", "COMMITTED", "DEFERRED", "EMPTIES_PER_SIG", "EMPTY", "FIX_ROUND", "GATE_FIX",
            "LOAD_ERROR", "LOOK_GRACE_S", "MERGE_REFUSED_OTHER", "NAMED_TEST_MISSING", "NEXT_RUNG", "NO_GATE", "NONE", "NOTICE", "OK", "OWNER", "REREVIEW", "SECOND_REVIEW", "PARK_ATTEMPTS",
            "PARK_ATTEMPTS_DAY", "PARK_BASE_RED", "BASE_RED", "PARK_CHECK_UNMEASURABLE", "PARK_EMPTY", "PARK_RED_GATE_SAME", "PARK_UNREAD", "RED", "REREAD", "RETRY_RUNG", "REVIEW_CHANGES", "REVIEW_STALE",
-           "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "decide_end", "empty_reason", "gate_of", "is_work_commit", "red_gate_reason"]
+           "RIG_UNMEASURED", "SUPERSEDED", "UNKNOWN", "UNREAD_PARK_S", "WAIT_LOOK", "classify_end", "conflict_in_hand", "open_merge_conflicts", "decide_end", "empty_reason", "gate_of",
+           "is_work_commit", "red_gate_reason"]

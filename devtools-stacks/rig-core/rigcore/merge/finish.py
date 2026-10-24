@@ -10,6 +10,7 @@ import threading
 import time
 
 from rigcore import common as _common
+import rigcore.common.cause as _cause
 import rigcore.common.config as _config
 import rigcore.common.dispatchnudge as _dispatchnudge
 import rigcore.common.mergecode as _code
@@ -781,7 +782,10 @@ def git_finish_branch(cid, projects, branch, title, source=""):
             fresh_row = _records.recall_goal(cid) or {}
             conflicts = dict(fresh_row.get("conflicts") or {})
             entry = dict(conflicts.get(project) or {})
-            if entry.get("key") == key and entry.get("state") in ("pending", "proposed", "rejected"):
+            # a `pending` entry with no resolver room is NOT "still working": the resolver never started, and that entry used to answer every
+            # later merge press for nobody (2e79ccc0, 2026-10-24) - it is asked again, and meanwhile the room gets the reconcile round
+            # (`cause.open_merge_conflicts`)
+            if entry.get("key") == key and (_cause.conflict_in_hand(entry) or entry.get("state") == "rejected"):
                 state_word = {"pending": "розв'язувач ще працює", "proposed": "пропозиція вже чекає",
                              "rejected": "пропозицію вже відхилено"}[entry["state"]]
                 results.append((project, _code.CONFLICT,
@@ -808,8 +812,14 @@ def git_finish_branch(cid, projects, branch, title, source=""):
                 _common.log("merge:", "%s конфлікт у %s - розв'язувач %s поставлений"
                     % (project, bconf, str(rcid)[:8]))
             else:
+                fresh_row = _records.recall_goal(cid) or {}
+                conflicts = dict(fresh_row.get("conflicts") or {})
+                conflicts[project] = dict(conflicts.get(project) or {}, state="unstarted")      # nobody has it: the room's reconcile round does
+                fresh_row["conflicts"] = conflicts
+                _records.save_goal(cid, fresh_row)
                 results.append((project, _code.CONFLICT, "розійшлись: %s" % bconf))
-                _common.log("merge:", "%s конфлікт у %s, гілку лишаю" % (project, bconf))
+                _common.log("merge:", "%s: conflict in %s, the resolver did not start - the branch stays, the room gets a reconcile round"
+                            % (project, bconf))
             _prune_merge_worktree()
             continue
         if not bhead:
