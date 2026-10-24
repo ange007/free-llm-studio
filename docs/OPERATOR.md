@@ -1428,6 +1428,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   review's state dropped), the gate is published again, a card note says the refusal is lifted, and the merge goes through the normal gate (button, command, auto-merge,
   watchdog) - nothing is merged by the sweep. Still weak: `second_review(rejudge=True)` runs the whole order above (a non-author model at the new bar, else the author's own in
   a fresh room); `pending` -> `asked` when one starts, and with neither it stays `none` and says nothing (the owner holds that card). Read it: `review_rejudged_head` on the record.
+- A round answered by another model than the one asked is not the reviewer's word on the head (2026-10-24, `reviewstrength.answered_under_ask` / `reask_second`). Live: pie-js-30 s4,
+  efi-a11y-combobox s1 and pie-js-text-styles s1 were sent to `review`/`strong` heads rated 74.7 and 77 against a bar of 72; every call of those heads failed and a 70.7 `-fbN` link of the
+  same chain answered the first round AND the second review, so both were weak, `review_second: done`, and the card was the owner's. No lane's chain holds only models at the bar (each ends in
+  a weaker or unrated link), so sending a reviewer only to such a chain would make every second review the owner's. Instead: `judged_pick` also carries the asked head's rating
+  (`picked_overall` -> `review_strength_info.picked_rating`); a weak `ok` whose answering model is not `picked_model` while `picked_rating` reaches `needed_rating` was answered under the ask.
+  Its asked model goes on `review_unanswered` (`{head, models, asks}`, bound to `review_ok_head`): the next pick of that head (`pick_for_task`, beside `review_void_models`) and the wait for a reader
+  (`bar_reachable`) leave it out. A SECOND review that landed so is `pending` again (its wait starts anew) and is asked again on another model, at most `REASK_MAX` (2) times per head; past that it
+  is `done` and the owner's card as before. A first round that landed so only records the model (the second review is asked as always, without it). Records from before: `start.reask_done`
+  (from `sweep_second_review`) judges a `done` weak approval once per head, the asked model's rating read from the ratings in force, and asks again when it was answered under the ask; an
+  overruled one is left alone. A static review keeps the lane head (no key of its own; the completion's served model is not read).
 
 ### The review lane is ranked by `overall` alone and its head is not `strong`'s head where an equally rated model can lead (core `lane_roles` `weights` / `apart_from`, 2026-10-21)
 - Rule: a review is judged by the reviewer's `overall` rating against the author's, so the planner ranks the `review` lane's routes by that rating and by nothing else
@@ -2251,6 +2261,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: rooms over 200 actions were 81% of the prompt tokens of 2026-10-18..23 and 3 of 23 merged (two through an heir); 46% of all prompt tokens were spent after action 150; rooms told "wrap up now" at 150 ran on to 300.
 - Apply: a room's actions are stamped from its next step on, so the budget takes effect when 8 merged rooms carry the stamp. Read the budget on CT 109 as the `actions` of merged goal records; `rig/room-steps --json` shows each room's `heir` flag
   and the series to compare with.
+- Every task room is stamped (2026-10-24: 3 of 138 records were). One counting rule, `actionbudget.counted_actions` (an `ActionEvent` whose tool is not `finish`), used by `nudge_budget`; one
+  predicate of the rooms it is for, `actionbudget.works_a_task` (names a task or stands on a `task/` branch, reviews nothing). The loop ran `nudge_budget` only for rooms supervised under a room key,
+  so a task room a Telegram topic watched (2e79ccc0, ae9e1bc3) was never stamped, told its budget or cut by it; it now runs for those too. Records from before: `rig/action-stamp-backfill` on CT 109
+  (`ssh root@192.168.1.152 "pct exec 109 -- env PYTHONPATH=/usr/local/lib/free-llm python3 - [--apply]" < rig/action-stamp-backfill`): task rooms of the last `ACTION_BUDGET_DAYS` days with no
+  stamp, counted from `<conversations>/<cid>/events` by the same rule; dry run by default, `--apply` writes through `records.update_goal` (light) only onto a record with no stamp; it prints the budget the
+  stamps give. A room whose conversation is gone keeps no stamp (nothing to count).
 - Rule: a dispatch that continues a branch which already holds commits briefs the room on that first, right after WORKDIR (`handover_note.branch_holds`: the branch state sentence, the newest commits, at most 8 changed files,
   the open findings of the earlier room, what is left), and its PLAN and STEPS are introduced as those of the whole task, part of which the branch already has. The branch state sentence has one owner
   (`handover_note.branch_state`, also the heir's); the commits and files come from `basebranch.branch_work`; a finding is cut at a word (`cut_words`). A fresh branch's brief is byte for byte what it was (the prefix a room caches).
