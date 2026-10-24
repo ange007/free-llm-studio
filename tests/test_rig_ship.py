@@ -348,6 +348,27 @@ def test_verify_scripts_never_print_the_panel_token():
     assert "echo \"$T\"" not in s and "echo $T" not in s
 
 
+def _verify_109_with_a_panel_that_answers_at(tmp_path, answer_at):
+    """Run the CT 109 verify script with curl answering 000 until call `answer_at` (0 = never) -> (NOW-HTTP, curl calls, sleeps)."""
+    stubs = ("docker() { :; }; journalctl() { :; }; sleep() { echo s >> %s/sleeps; }\n"
+             "curl() { n=$(( $(cat %s/calls 2>/dev/null || echo 0) + 1 )); echo $n > %s/calls; "
+             "if [ %d -gt 0 ] && [ $n -ge %d ]; then printf 200; else printf 000; fi; }\n") % ((tmp_path,) * 3 + (answer_at, answer_at))
+    done = subprocess.run(conftest.bash_argv(stubs + rs.script_verify_109(1700000000)), capture_output=True, timeout=60)
+    now = [ln.split(" ", 1)[1] for ln in done.stdout.decode().splitlines() if ln.startswith("NOW-HTTP ")]
+    count = lambda name: len((tmp_path / name).read_text().split()) if (tmp_path / name).exists() else 0
+    return now, int((tmp_path / "calls").read_text()), count("sleeps")
+
+
+def test_the_panel_probe_waits_for_a_panel_that_is_still_starting(tmp_path):
+    assert _verify_109_with_a_panel_that_answers_at(tmp_path, 3) == (["200"], 3, 2)
+
+
+def test_a_panel_that_stays_down_still_fails_the_probe_within_its_bound(tmp_path):
+    now, calls, sleeps = _verify_109_with_a_panel_that_answers_at(tmp_path, 0)
+    assert now == ["000"] and calls == rs.PANEL_PROBE_TRIES and sleeps == rs.PANEL_PROBE_TRIES - 1
+    assert rs.PANEL_PROBE_TRIES * (10 + rs.PANEL_PROBE_PAUSE) <= 90      # the bound stays inside the verify's 180 s ssh timeout
+
+
 def test_commands_reach_a_container_through_pct_with_a_full_path_and_the_app_host_directly():
     tr = rs.Transport()
     tr.on_hv = False

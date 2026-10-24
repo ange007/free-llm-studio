@@ -690,6 +690,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
     while the lock is free is a dead ship (a kill, a WSL crash): the next ship prints `PREVIOUS SHIP DID NOT END`, deals with the dispatch
     timer (see "A dead ship's timer" below) and closes the entry (`exit: interrupted`). A torn last line of the journal does not cost the
     next entry. `--json` also gives the lock refusal (exit 5) and the recovery refusal (exit 4) a result line. SIGHUP and SIGTERM run the `finally` blocks, so a closed terminal still restarts the timer and ends the journal.
+  - **VERIFY's panel probe** waits for a panel the ship restarted: `/api/now` up to 6 tries of 10 s with 5 s between (90 s; one cold
+    start of ~20 took ~45 s, 2026-10-24), then a panel still down fails the verify. Tracebacks are counted before the probe.
   - **Exit codes** say how far a ship got: 0 shipped, verified, recorded; 1 written but VERIFY failed (or the hosts could not be read back),
     `installed` not moved; 2 refused, nothing touched; 3 live drift, nothing touched; 4 usage, an unreadable host before any write, a declined
     prompt; 5 another ship holds the lock; 6 failed while staging (no live file written; the dead-man timer could not be armed counts here);
