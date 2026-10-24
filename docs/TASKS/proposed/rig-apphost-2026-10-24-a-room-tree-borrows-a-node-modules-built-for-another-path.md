@@ -20,3 +20,28 @@ proposed_on: 2026-10-24
 Two shared-state hazards in how a package's suite runs on the app host, found while looking for why vue-block-builder rooms got
 "66 test files failed to load" from the gate while the same tree passed under proj-test. The gate now keeps the reason and measures such a
 run once more (`gate.tests._suite_run`); this task removes the hazards themselves.
+
+## Status 2026-10-25 (part 1 done in code; parts 2 and 3 wait on the project and the operator)
+
+1. `devtools-stacks/app-host-scripts/slotenv.py`: `dep_cache_commit` (the one publisher behind `nm_cache_put`, proj-test and sk-run's
+   `cache nm-put`) refuses a node_modules holding an absolute symlink (`RuntimeError: not cached: pinia3/node_modules/vue ->
+   /work/node_modules/vue3 is an absolute link ...`; proj-test prints it as "cache publish skipped", sk-run drops it), and
+   `dep_cache_get` (behind `nm_cache_get` and `cache nm-get`) treats an entry with one as a miss and removes it. Relative links stay.
+   Only node_modules is checked (`COPIED_KINDS`): a composer vendor is mounted where it was installed. A committed entry carries
+   `no-absolute-links` as its marker's 4th line, so a get walks only the entries from before (a scandir walk: 1.0-2.6 s on the
+   largest entries on VM 105). Tests in tests/test_slotenv.py (`TestNodeModulesCache`): refused publish, relative links published,
+   an old bad entry is a miss and removed while an old clean one hits, a composer vendor not checked.
+   Measured read-only on VM 105 2026-10-25: 9 node_modules entries, 2 with absolute links (`dadaafce...`, last used 2026-10-24 20:56,
+   and `b8b1c342...`, 20:22; each `pinia3/node_modules/vue` and `vuedraggable3/node_modules/vue -> /work/node_modules/vue3`);
+   4 composer entries, none. After install, the next `nm-get`/proj-test for those two locks removes them and installs afresh; nobody
+   deleted them by hand. Until vbb's script is fixed (2a) vue-block-builder is never cached: each install runs npm ci.
+2. Both remaining hazards are the project's own scripts; two vue-block-builder tasks were written and passed the panel's readiness
+   check as a dry run (`/api/dash/add-task`, `strict`, `dry_run`: ready, no findings) but were NOT submitted - a real submission
+   commits into the project's canonical tree, which this pass could not change. The request bodies are in
+   `docs/TASKS/evidence/rig-apphost-2026-10-24-a-room-tree-borrows-a-node-modules-built-for-another-path/` (set `dry_run` false and post them):
+   a. `vbb-task-relative-vue-links.json`: `scripts/setup-dual-vue.mjs` links pinia3/vuedraggable3's `vue` by a relative path and
+      replaces a dangling link (today `fs.existsSync` is false for one, so a re-run throws EEXIST).
+   b. `vbb-task-efi-build-out-of-the-shared-dist.json`: `scripts/efi-sibling.mjs` builds the sibling into a directory of vbb
+      instead of running the sibling's `build:lib` (whose vue3 pass empties the whole shared `dist/`), and the vitest alias reads it.
+   The measurement of acceptance (2) - two concurrent vbb `npm test` runs on VM 105, both loading every file - follows 2b.
+3. Still the operator's: the next gate run that reports most files not loading, its `test_fail_excerpt` reason recorded here.

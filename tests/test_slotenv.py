@@ -251,6 +251,52 @@ class TestNodeModulesCache(SlotenvTestCase):
         with open(os.path.join(cached, "some-pkg", "index.js")) as fh:
             self.assertIn("marker=v1", fh.read(), "the cache entry must be unaffected by the slot's own writes")
 
+    def _link(self, nm, rel, target):
+        os.makedirs(os.path.dirname(os.path.join(nm, rel)), exist_ok=True)
+        os.symlink(target, os.path.join(nm, rel))
+
+    def test_a_node_modules_with_an_absolute_link_is_not_published(self):
+        """2026-10-24: a postinstall in a proj-test slot (at /work) linked pinia3's vue to /work/node_modules/vue3; the
+        entry was then copied into room trees mounted elsewhere, where the link dangles and 65 of 66 test files failed."""
+        lock = self._make_lockfile('{"a":1}')
+        nm = self._make_node_modules("abs")
+        self._link(nm, "pinia3/node_modules/vue", "/work/node_modules/vue3")
+        with self.assertRaises(RuntimeError) as got:
+            slotenv.nm_cache_put(nm, lock)
+        self.assertIn("pinia3/node_modules/vue -> /work/node_modules/vue3", str(got.exception))
+        self.assertIsNone(slotenv.nm_cache_get(lock))
+        self.assertEqual(os.listdir(os.path.join(slotenv.cache_root(), "node_modules")), [], "no entry, no temp directory")
+
+    def test_relative_links_are_published(self):
+        lock = self._make_lockfile('{"a":1}')
+        nm = self._make_node_modules("rel")
+        self._link(nm, ".bin/tool", "../some-pkg/index.js")
+        self._link(nm, "sibling", "../../sibling")                  # a link out of the tree is relative too: it follows the tree
+        self.assertIsNotNone(slotenv.nm_cache_put(nm, lock))
+        self.assertIsNotNone(slotenv.nm_cache_get(lock))
+
+    def test_an_entry_from_before_the_check_with_an_absolute_link_is_a_miss_and_is_removed(self):
+        lock_bad, lock_good = self._make_lockfile('{"a":1}'), self._make_lockfile('{"a":2}')
+        entries = {}
+        for lock, target in ((lock_bad, "/work/node_modules/vue3"), (lock_good, "../vue3")):
+            sha, key = slotenv.dep_key("node_modules", lock)
+            d = slotenv._dep_dir("node_modules", key)
+            shutil.copytree(self._make_node_modules(key[:6]), d)
+            self._link(d, "pinia3/node_modules/vue", target)
+            with open(os.path.join(d, ".complete"), "w") as fh:
+                fh.write("%s\n100\n1700000000\n" % sha)                 # the marker as it was written before: no 4th line
+            entries[lock] = d
+        self.assertIsNone(slotenv.nm_cache_get(lock_bad))
+        self.assertFalse(os.path.exists(entries[lock_bad]), "a bad entry must not be served to the next install either")
+        self.assertEqual(slotenv.nm_cache_get(lock_good), entries[lock_good])
+
+    def test_a_composer_vendor_is_mounted_where_it_was_installed_and_is_not_checked(self):
+        lock = self._make_lockfile('{"c":1}')
+        tmp = slotenv.dep_cache_begin("composer", lock, "php83")
+        self._link(tmp, "acme/lib", "/app/libs/lib")
+        self.assertTrue(slotenv.dep_cache_commit("composer", lock, "php83", tmp))
+        self.assertIsNotNone(slotenv.dep_cache_get("composer", lock, "php83"))
+
     def test_publish_does_not_overwrite_an_existing_entry(self):
         lock = self._make_lockfile('{"a":1}')
         slotenv.nm_cache_put(self._make_node_modules("first"), lock)

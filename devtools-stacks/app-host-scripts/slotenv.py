@@ -523,12 +523,36 @@ def _dep_complete(d, kind, sha):
     return kind == "node_modules" and first.isdigit()
 
 
+LINKS_CHECKED = "no-absolute-links"     # the marker's 4th line: the commit walked the tree, a get need not walk it again
+COPIED_KINDS = ("node_modules",)        # copied into trees mounted elsewhere; a composer vendor is mounted where it was installed
+
+
+def _absolute_link(kind, top):
+    """The first symlink under `top` whose target is an absolute path, or "". Such a link names the place the tree was
+    installed at (2026-10-24: `pinia3/node_modules/vue -> /work/node_modules/vue3`, written by a project's postinstall in a
+    proj-test slot) and dangles wherever the entry is copied next. Relative links stay: they follow the tree."""
+    stack = [top] if kind in COPIED_KINDS else []
+    while stack:
+        with os.scandir(stack.pop()) as it:
+            for e in it:
+                if e.is_symlink():
+                    if os.readlink(e.path).startswith("/"):
+                        return e.path
+                elif e.is_dir(follow_symlinks=False):
+                    stack.append(e.path)
+    return ""
+
+
 def dep_cache_get(kind, lockfile, toolchain=""):
-    """The entry's directory, or None on a miss (absent, half-written, or recorded for another lock). A hit is
+    """The entry's directory, or None on a miss (absent, half-written, recorded for another lock, or a node_modules holding
+    an absolute link - an entry from before the commit refused those: it is removed so nobody is served it). A hit is
     stamped as used now: that is what the LRU cap reads."""
     sha, key = dep_key(kind, lockfile, toolchain)
     d = _dep_dir(kind, key)
     if not (os.path.isdir(d) and _dep_complete(d, kind, sha)):
+        return None
+    if LINKS_CHECKED not in (_marker(d) or []) and _absolute_link(kind, d):
+        shutil.rmtree(d, ignore_errors=True)
         return None
     with contextlib.suppress(OSError):
         os.utime(os.path.join(d, ".complete"))
@@ -559,8 +583,14 @@ def dep_cache_commit(kind, lockfile, toolchain, tmp):
     if _dep_complete(d, kind, sha):
         shutil.rmtree(tmp, ignore_errors=True)
         return d
+    bad = _absolute_link(kind, tmp)
+    if bad:
+        why = "not cached: %s -> %s is an absolute link, so the tree only works where it was installed" % (
+            os.path.relpath(bad, tmp), os.readlink(bad))
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError(why)
     with open(os.path.join(tmp, ".complete"), "w") as fh:
-        fh.write("%s\n%d\n%d\n" % (sha, _dir_size(tmp), _now()))
+        fh.write("%s\n%d\n%d\n%s\n" % (sha, _dir_size(tmp), _now(), LINKS_CHECKED))
     for _attempt in (1, 2):
         try:
             os.rename(tmp, d)

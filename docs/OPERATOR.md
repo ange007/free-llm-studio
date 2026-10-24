@@ -2319,6 +2319,11 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: 46942525 and 3d026c6b (vue-block-builder) were red with "285 passed · 65/66 test files failed to load" and only FAIL lines kept; the same tree passed under proj-test. The cause was not
   found (the output was not kept); two shared-state hazards were: vbb's `pretest:vue2` rebuilds the sibling `vue-edit-form-inputs/dist` (emptyOutDir) in the SHARED canonical tree every run
   reads, and a room tree's `node_modules` seeded from the slotenv cache carries `/work/...` absolute links baked by a proj-test install (dangling under sk-run).
+- Rule: a node_modules cache entry (`/var/lib/rig-cache/node_modules`, slotenv `dep_cache_commit` / `dep_cache_get`, `COPIED_KINDS`) never holds an ABSOLUTE symlink: it is copied
+  into trees mounted elsewhere. The commit refuses such a tree (`not cached: <link> -> <target> is an absolute link`; proj-test prints it, sk-run's nm-put drops it), and a get treats
+  an older entry with one as a miss and removes it. Relative links stay (workspaces, siblings: they follow the tree); a composer vendor is mounted where it was installed and is not
+  checked. An entry the commit checked says so in its marker's 4th line (`no-absolute-links`), so only entries from before are walked on a get. A project whose install writes
+  absolute links is therefore never cached: fix the project's script (vue-block-builder's `setup-dual-vue.mjs`), not the cache.
 - Rule: whether a task's check names a test that already exists is read on the commit the task's newest room was cut from (`parked.dispatch_base`, `onbase.dispatch_verdict(base=)`), not on
   today's checkout. A `check_green_on_base` park holds no room being continued (heir, fix round) and no task whose room's own review approved a live branch (`parked.approved_room`).
 - Why: 47b80640 was cut from 03bef1f6 without `history-state.spec.ts`; an outside commit landed a spec of that path, the dispatcher ran it green on master and parked the task; the park refused
