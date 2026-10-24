@@ -940,8 +940,24 @@ def c_verify(p):
         check("forced failure (--force-fail verify)", False, "requested, to prove the rollback")
     result(ok=all(c["ok"] for c in checks), checks=checks)
 
+def post_install(paths):
+    """Run the --post-install scripts the host pushed, in order, with the system python3, stopping at the first that fails
+    -> (ok, [step]). The upgrade runs them before its restart, the rollback before its start: one place for both."""
+    steps = []
+    for path in paths or []:
+        done = run(["python3", path], timeout=600)
+        steps.append("post-install %s -> rc %s %s" % (os.path.basename(path), done.returncode, tail(done.stdout + done.stderr, 2)[-200:]))
+        if done.returncode:
+            return False, steps
+    return True, steps
+
+def c_post_install(p):
+    ok, steps = post_install(p.get("paths"))
+    result(ok=ok, steps=steps, error="" if ok else steps[-1])
+
 def c_rollback(p):
-    """Put back the tool environment, and the database if the update changed it, then start the proxy."""
+    """Put back the tool environment, and the database if the update changed it, run the --post-install scripts, then
+    start the proxy."""
     where = p["dir"]
     t0 = time.time()
     steps = []
@@ -978,6 +994,12 @@ def c_rollback(p):
         prisma(["generate", "--schema", proxy_schema() if os.path.exists(proxy_schema()) else extras()[0]])
         version, _ = dist("litellm")
         steps.append("reinstalled from PyPI: litellm %s" % version)
+    # A PyPI wheel has none of the local fixes (the hard-linked copy keeps them, and there the scripts are a no-op): put them
+    # back before the proxy starts, or the old version comes back with the crash they fix.
+    fixed, ran = post_install(p.get("post_install"))
+    steps += ran
+    if not fixed:
+        steps.append("[!!] the local fixes could not be put back: litellm %s starts without them" % version)
     shutil.rmtree(T + ".rig-update-failed", ignore_errors=True)
     for name, target in (("config.yaml", "config.yaml"), ("env", ".env"), ("providers.yaml", "providers.yaml")):
         src, dst = os.path.join(where, name), os.path.join(ETC, target)
@@ -994,7 +1016,7 @@ def c_rollback(p):
         if code == 200:
             break
     steps.append("readiness %s as %s after %ds" % (code, body.get("litellm_version"), time.time() - t1))
-    result(ok=code == 200 and version == p.get("expect"), version=version, steps=steps, seconds=int(time.time() - t0))
+    result(ok=code == 200 and version == p.get("expect") and fixed, version=version, steps=steps, seconds=int(time.time() - t0))
 
 COMMANDS = {n[2:]: f for n, f in list(globals().items()) if n.startswith("c_")}
 if __name__ == "__main__":
@@ -1855,8 +1877,9 @@ def cmd_litellm(args, hosts):
              "systemctl restart litellm, wait for /health/readiness to name %s" % target,
              "verify: readiness + db, a key written and deleted through Prisma, a real completion on %r%s"
              % (args.probe_model, ", llm-verify" if info.get("has_llm_verify") and not args.no_llm_verify else ""),
-             "on any failure after the backup: stop, restore the database (if migrate ran) and the environment, "
-             "start, verify, rig-notify"]
+             "on any failure after the backup: stop, restore the database (if migrate ran) and the environment"
+             + (", run %s again" % ", ".join(os.path.basename(s) for s in args.post_install) if args.post_install else "")
+             + ", start, verify, rig-notify"]
     if args.dry_run:
         log("   ledger now: %s" % ("exists (%s applied, %d pending)" % (led.get("applied"), len(info.get("pending") or []))
                                    if led.get("exists") else "missing, %s tables" % led.get("tables")))
@@ -1893,7 +1916,18 @@ def cmd_litellm(args, hosts):
         need(gw.agent(GATEWAY, "hold", {"seconds": 7200}, timeout=120, stream=False), "hold the reload lock")
         backup = None
         db_changed = False
+        inside = []
         try:
+            # The local fixes the RECORD check found go in once, before anything changes: the install runs them before the
+            # new version ever starts (both were still needed in 1.102.1, measured on the throwaway 2026-09-23), and a
+            # rollback runs them again before the old one starts (a PyPI reinstall has none). LOCAL_FIXES is the one
+            # script that carries them; it is a no-op where upstream has fixed one.
+            for i, script in enumerate(args.post_install or []):
+                inside.append("/tmp/rig-update-post-%d-%s" % (i, os.path.basename(script)))
+                pushed = subprocess.run(["pct", "push", gw.ident, script, inside[-1]], capture_output=True, text=True)
+                if pushed.returncode:
+                    raise Refuse("the post-install script %s could not be copied into %s: %s"
+                                 % (script, gw.label, (pushed.stderr or pushed.stdout).strip()[-300:]))
             backup = need(gw.agent(GATEWAY, "backup", {"stamp": stamp()}, timeout=3600), "backup")
             log("   backup %s (db %s MB, env %s)" % (backup["dir"], backup.get("db_mb"), backup["version"]))
             try:
@@ -1901,17 +1935,10 @@ def cmd_litellm(args, hosts):
                     raise Failed("forced failure at install (--force-fail install)")
                 inst = need(gw.agent(GATEWAY, "install", payload, timeout=2400), "install")
                 log("   installed %s in %ds" % (inst["version"], inst["seconds"]))
-                for i, script in enumerate(args.post_install or []):
-                    # The local fixes the RECORD check found, put back before the new version ever runs:
-                    # both were still needed in 1.102.1 (measured on the throwaway, 2026-09-23). LOCAL_FIXES
-                    # is the one script that carries them; it is a no-op where upstream has fixed one.
-                    inside = "/tmp/rig-update-post-%d.py" % i
-                    pushed = subprocess.run(["pct", "push", gw.ident, script, inside], capture_output=True, text=True)
-                    rc, out, err = gw.run(["python3", inside], timeout=600) if pushed.returncode == 0 else (1, "", pushed.stderr)
-                    gw.run(["rm", "-f", inside], timeout=30)
-                    log("   post-install %s -> rc %s %s" % (os.path.basename(script), rc, (out or err).strip()[-200:]))
-                    if rc:
-                        raise Failed("post-install %s failed (rc %s): %s" % (script, rc, (err or out).strip()[-300:]))
+                if inside:
+                    post = need(gw.agent(GATEWAY, "post_install", {"paths": inside}, timeout=600 * len(inside) + 60), "post-install")
+                    for s in post["steps"]:
+                        log("   " + s)
                 if has_db:
                     db_changed = True
                     mig = need(gw.agent(GATEWAY, "migrate", timeout=2400), "migrate deploy")
@@ -1929,25 +1956,24 @@ def cmd_litellm(args, hosts):
             except Failed as exc:
                 log("   [!!] %s - rolling back to %s" % (exc, backup["dir"]))
                 rb = gw.agent(GATEWAY, "rollback", {"dir": backup["dir"], "db_changed": db_changed, "expect": have,
-                                                    "with": withs, "python": payload["python"],
-                                                    "timeout": args.boot_wait}, timeout=args.boot_wait + 3600)
+                                                    "with": withs, "python": payload["python"], "post_install": inside,
+                                                    "timeout": args.boot_wait}, timeout=args.boot_wait + 3600 + 600 * len(inside))
                 for s in rb.get("steps") or []:
                     log("     " + s)
-                if args.post_install and any(s.startswith("reinstalled from PyPI") for s in rb.get("steps") or []):
-                    # The hard-linked backup carried the fixes; a fresh wheel does not.
-                    log("   [!!] the rollback reinstalled %s from PyPI, WITHOUT the local fixes: run %s inside the "
-                        "gateway, then litellm-reload --force" % (have, " and ".join(args.post_install)))
-                ver = gw.agent(GATEWAY, "verify", {"expect": have, "probe_model": args.probe_model}, timeout=900)
+                ver =gw.agent(GATEWAY, "verify", {"expect": have, "probe_model": args.probe_model}, timeout=900)
                 ok = rb.get("ok") and ver.get("ok")
                 history("litellm", gw.label, have, target, "rolled back: %s" % exc)
                 notify(hosts, args, "rig-update: litellm %s -> %s on %s FAILED and was rolled back%s.\n"
                        "Why: %s\nBackup: %s\n%s" % (have, target, gw.label, "" if ok else " - THE ROLLBACK DID NOT VERIFY",
                                                   str(exc)[:500], backup["dir"],
-                                                  "; ".join("%s %s" % ("ok" if c["ok"] else "FAIL", c["check"])
-                                                            for c in ver.get("checks") or [])))
+                                                  "; ".join(["%s %s" % ("ok" if c["ok"] else "FAIL", c["check"])
+                                                             for c in ver.get("checks") or []]
+                                                            + [s for s in rb.get("steps") or [] if s.startswith("[!!]")])))
                 log("   rollback %s" % ("verified: %s is back" % have if ok else "DID NOT VERIFY - look now"))
                 return 1
         finally:
+            if inside:
+                gw.run(["rm", "-f"] + inside, timeout=30)
             gw.agent(GATEWAY, "release", timeout=60, stream=False)
         history("litellm", gw.label, have, target, "ok in %ds" % (time.time() - t0))
         notify(hosts, args, "rig-update: litellm %s -> %s on %s, verified. Backup kept at %s"

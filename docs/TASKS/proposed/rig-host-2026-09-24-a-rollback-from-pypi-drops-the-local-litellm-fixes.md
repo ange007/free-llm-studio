@@ -30,3 +30,19 @@ that loses them, and it only runs when something has already gone wrong. The fix
 same `--post-install` scripts inside the rollback, before its `systemctl start`. That means the agent's
 rollback has to either receive the scripts' content in its payload, or be split so the host can run them
 between the reinstall and the start.
+
+## Status 2026-10-25 (code done, the live proof of the acceptance is not)
+
+`rig-update` (litellm): the `--post-install` scripts are pushed into the gateway once, before the backup (a push that fails
+refuses, nothing changed), as `/tmp/rig-update-post-<i>-<name>`, and removed in the `finally`. One agent function, `post_install`,
+runs them for both: the upgrade calls it as the `post_install` agent command before migrate/restart, the rollback (`c_rollback`)
+after the tool environment is back (hard-linked copy or PyPI reinstall) and before `systemctl start`. On the hard-linked path the
+scripts are a no-op (litellm-local-fixes writes through os.replace, so the backup's inodes are never touched). Scripts that fail
+make the rollback `ok: false` with `[!!] the local fixes could not be put back: litellm <v> starts without them` in its steps
+and in the owner's notice ("THE ROLLBACK DID NOT VERIFY"); the proxy is still started. The old `[!!] ... WITHOUT the local
+fixes: run ...` warning that asked a person to do it is gone. Tests: tests/test_rig_update_litellm_rollback.py (the agent's
+real `c_rollback` with host calls stubbed: PyPI path order install -> post-install -> start; hard-link path; failing script).
+
+Left for the acceptance: the throwaway run `rig-update litellm <v> --post-install <script> --force-fail verify` with the
+hard-linked backup made unusable, then `litellm-local-fixes --check` rc 0 inside it. It needs a throwaway gateway guest and was
+not run here (no host may be changed by this pass).
