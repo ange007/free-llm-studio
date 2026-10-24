@@ -7,7 +7,12 @@ heir-assisted rooms left out, between a floor and the step limit. Read from the 
 
 A room's actions are stamped on its goal record as `actions` (`supervise.nudges.nudge_budget`, which counts them). A merged room is HEIR-ASSISTED when it
 continues another room's branch (`inherit_of`) or another room continues its own: its count is not what one room needed. Fewer than MIN_ROOMS samples
-say nothing: the ceiling stands. A floor above the ceiling loses to it (the owner set the step limit lower on purpose). No constant here names a provider or a model."""
+say nothing: the ceiling stands. A floor above the ceiling loses to it (the owner set the step limit lower on purpose). No constant here names a provider or a model.
+
+What counts as an action is one rule (`counted_actions`), and which rooms carry the stamp is one predicate (`works_a_task`). 2026-10-24: 3 of 138 records
+carried a stamp. The stamp came with the install of 2026-10-23 evening, and it was written only for rooms the bridge supervises under a room key - a task room
+a Telegram topic watches (2e79ccc0, ae9e1bc3) was never stamped, never told its budget and never cut by it. Records from before are stamped from their
+conversation's own events by `rig/action-stamp-backfill` (`unstamped` picks them), with the same rule."""
 import calendar
 import math
 import time
@@ -23,6 +28,27 @@ def _goal_created_epoch(stamp):
         return float(calendar.timegm(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S")))
     except ValueError:
         return 0.0
+
+
+def counted_actions(events):
+    """The actions among `events` (canvas events, as the API hands them or as the conversation's own event files hold them): an `ActionEvent` whose tool is not
+    the agent's `finish`. THE counting rule of the stamp: `supervise.nudges.nudge_budget` adds each cycle's fresh events with it, the backfill a whole room's."""
+    return sum(1 for e in (events or []) if isinstance(e, dict) and e.get("kind") == "ActionEvent" and not str(e.get("tool_name") or "").startswith("finish"))
+
+
+def works_a_task(row):
+    """True for the goal record of a room that works a task - it names one, or it stands on a task branch (an heir may carry no `task`) - and reviews nothing:
+    the rooms whose actions are stamped and held to the budget, whether the bridge supervises them under a room key or a topic watches them."""
+    row = row if isinstance(row, dict) else {}
+    return not row.get("review_of") and bool(row.get("task") or str(row.get("branch") or "").startswith("task/"))
+
+
+def unstamped(goals, now, days):
+    """`(cid, row)` of every task room (`works_a_task`) created in the last `days` days whose record carries no stamp at all (any `KEY` on it stands: a backfill
+    never overwrites one), in the order given. `goals` is `(cid, row)` pairs."""
+    since = float(now) - float(days) * 86400.0
+    return [(str(cid), row) for cid, row in goals
+            if works_a_task(row) and KEY not in row and _goal_created_epoch(row.get("created")) >= since]
 
 
 def samples(goals, now, days):

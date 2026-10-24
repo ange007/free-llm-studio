@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 from rigcore import canvas as _canvas
 from rigcore import cards as _cards
 from rigcore import common as _common
+import rigcore.common.actionbudget as _actions
 import rigcore.common.backend as _backend
 import rigcore.common.config as _config
 import rigcore.common.dispatchnudge as _dispatchnudge
@@ -755,8 +756,9 @@ def _watch_run(p):
     if fresh and status == "running":
         _guard("commit guard:", 140, lambda: _stall.commit_progress_recover(*p.ids, fresh, _projects(p)))
     # A room cannot see its step limit or call ceiling (rig-canvas-2026-09-22): tell it where it stands, once per rung of
-    # `BUDGET_RUNGS`. Counts the fresh action events, so it runs on every cycle that has any; a work room only.
-    if fresh and status == "running" and p.room:
+    # `BUDGET_RUNGS`. Counts the fresh action events, so it runs on every cycle that has any; a work room only - one the bridge supervises, or a
+    # task room a topic watches (2026-10-24: 2e79ccc0 and ae9e1bc3 were watched by topics and never stamped, told or held to the action budget).
+    if fresh and status == "running" and (p.room or _actions.works_a_task(_records.peek_goal(p.cid))):
         _guard("budget:", 140, _nudges.nudge_budget, *p.ids, fresh)
     # A refusal streak on one model burns calls without progress and without an error event
     # to hang a retry off of - rig-bridge-2026-09-27: move to another lane before it costs

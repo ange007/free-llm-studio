@@ -627,8 +627,7 @@ def nudge_budget(key, cid, chat_id, thread, fresh, role=None):
     rungs = _budget.parse_rungs(_config.BUDGET_RUNGS)          # no rungs (`off`) switches the warnings off, not the action budget below
     reviewer = role == ROLE_REVIEWER
     stage = stage_of(key, cid, role)
-    steps = int(stage.get("budget_steps") or 0) + sum(
-        1 for e in (fresh or []) if e.get("kind") == "ActionEvent" and not (e.get("tool_name") or "").startswith("finish"))
+    steps = int(stage.get("budget_steps") or 0) + _actions.counted_actions(fresh)
     if steps != int(stage.get("budget_steps") or 0):
         stage_set(key, cid, role, budget_steps=steps)
         if not reviewer:
