@@ -1862,8 +1862,9 @@ AUTODISPATCH_STATE = os.environ.get("AUTODISPATCH_STATE", "/var/lib/rig-autodisp
 
 def working_refusal(path, action, project="", task="", cid=""):
     """`(body, 409)` when this changing action is refused because a room is working on the task (`rigcore.panel.working`), else `None`.
-    Stop and abandon (the brake), answers to the room's own question and the reads pass. Asked before the endpoint does anything."""
-    if _rigcore_working is None or _rigcore_working.working_action_kind(path, action) != _rigcore_working.KIND_MUTATE:
+    Stop and abandon (the brake), answers to the room's own question and the reads pass; the merge waits only for a room that can still change
+    the branch, never for a reviewer (`rigcore.panel.working.KIND_LAND`). Asked before the endpoint does anything."""
+    if _rigcore_working is None or _rigcore_working.working_action_kind(path, action) not in (_rigcore_working.KIND_MUTATE, _rigcore_working.KIND_LAND):
         return None
     try:
         rows = working_rows()
@@ -1871,7 +1872,8 @@ def working_refusal(path, action, project="", task="", cid=""):
         return None
     if cid and not (project and task):
         project, task = _rigcore_working.working_room_task(rows, cid) or (project, task)
-    if not _rigcore_working.task_working(rows, project, task):
+    if not _rigcore_working.working_refusal(path, action, _rigcore_working.task_working(rows, project, task),
+                                            _rigcore_working.task_working(rows, project, task, writers_only=True)):
         return None
     note_action("%s %s REFUSED: working" % (path, action or "-"), "%s/%s" % (project, task), _rigcore_working.WORKING_WHY)
     return {"ok": False, "error": _rigcore_working.WORKING_WHY, "code": _rigcore_working.WORKING_OFF}, 409

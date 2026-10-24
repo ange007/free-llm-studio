@@ -149,7 +149,7 @@ def _actions(kind, card, gates):
         entries.append(MARK_MERGED)
     for key, style, needs in entries:
         off, why = _off(needs, card, gates)
-        if off is None and _working.working_key_off(key, card.get("working")):      # a room is working on the task: only a look, an answer or the brake
+        if off is None and _working.working_key_off(key, card.get("working"), card.get("writing")):      # a room is working on the task: only a look, an answer or the brake (the merge: a room that can change the branch)
             off, why = _working.WORKING_OFF, _working.WORKING_WHY
         out.append({"key": key, "style": style, "on": off is None, "off": off, "why": why})
     return out
@@ -181,13 +181,13 @@ def _tried(rooms):
                                           "note": _scrub.plain(r.get("outcome_note") or r.get("merge_why") or "", 160)} for r in rows[:TRIED_SHOWN]]}
 
 
-def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False, tried=None):
+def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gates=None, task_open=True, working=False, tried=None, writing=None):
     card = {"id": "%s:%s/%s" % (kind, project, row.get("id") or room.get("room_id") or ""), "kind": kind,
             "group": group, "state": answer["state"], "reason": answer["reason"], "project": project,
             "task": row.get("id") or "", "room": str(room.get("room_id") or ""),
             "room_status": str(room.get("status") or "").lower(), "waiting_min": _waiting_min(row, room, now),
             "why": _why(room), "blocked_on": _scrub.scrub(row.get("blocked_on"), WHY_LIMIT), "task_open": task_open,
-            "working": bool(working), "merge_missing": str(room.get("merge_missing") or "")}
+            "working": bool(working), "writing": bool(working if writing is None else writing), "merge_missing": str(room.get("merge_missing") or "")}
     last = last or room                   # the task's newest room: how the last attempt ended is its fact, not the file's mark
     if last.get("fail_detail") or room.get("fail_detail"):
         card["error"] = _scrub.error(last.get("fail_detail") or room["fail_detail"])
@@ -283,6 +283,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     cards, info, rig, stopped, closed = [], [], [], [], []
     live = _states.speaking_rooms_by_task(rooms)
     busy = _working.working_tasks(rooms)                   # tasks a room works on now: their changing actions are off
+    writing = _working.working_tasks(rooms, writers_only=True)       # ... and the merge, while a room that can change the branch does
     newest = _states.latest_rooms_by_task(rooms)
     tried = {}                                             # {(project, task): its rooms}: what a given-up card says was tried
     for r in rooms or []:
@@ -316,6 +317,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
                     answer["reason"]["code"], ("merge", "merge"))
                 cards.append(_card(kind, group, row, room, project, answer, now, ask, newest.get((project, row.get("id"))), gates,
                               working=(project, row.get("id") or "") in busy or _working.room_active(room),
+                              writing=(project, row.get("id") or "") in writing or _working.room_writes(room),
                               tried=tried.get((project, row.get("id")))))
             else:
                 line = _line(project, row, answer, cid, parent_of, stages_of)
@@ -339,7 +341,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
             continue
         answer = {"state": "needs", "next_actor": "owner", "reason": {"code": "ask", "vars": {}}}
         cards.append(_card("ask", "ask", {"id": task}, {"room_id": cid, "status": status_of.get(cid, "")}, project, answer, now, ask,
-                           gates=gates, task_open=False, working=(project, task) in busy))
+                           gates=gates, task_open=False, working=(project, task) in busy, writing=(project, task) in writing))
     cards.sort(key=lambda c: (GROUPS.index(c["group"]), -c["waiting_min"], c["id"]))
     groups = {name: sum(1 for c in cards if c["group"] == name) for name in GROUPS}
     return dict({"cards": cards, "info": info, "rig": rig, "stopped": stopped, "closed": closed, "groups": groups}, **counts(cards, rig + stopped))

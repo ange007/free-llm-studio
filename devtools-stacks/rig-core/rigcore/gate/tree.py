@@ -22,6 +22,7 @@ import rigcore.common.waits as _waits
 import rigcore.common.hooks as _hooks
 import rigcore.common.places as _places
 import rigcore.common.i18n as _i18n
+import rigcore.common.reviewstrength as _strength
 from rigcore import git as _git
 from rigcore import notify as _notify
 from rigcore import records as _records
@@ -55,6 +56,54 @@ def subject_over_why_now(subject, local_dir=None):
     return _places.subject_over_why(held, exists, gone)
 
 
+REVIEWED_HEAD_FIELDS = ("review_ok_head", "review_second_head", "review_head", "test_head", "check_head")     # the head a record's review is about, in order
+
+
+def superseded_review_why(cid, row=None, goals=None):
+    """"" unless a review of room `cid` is moot, else why: a NEWER record on the same branch (created after it, not a reviewer) holds a STRONG
+    approval (`review_ok`, `reviewstrength.STRONG`) of the head this record's review is about (`REVIEWED_HEAD_FIELDS`, the first it has) or of a
+    later head of the branch (`git.head_contains`). `goals` (`{cid: record}`) saves the walk over the records. What cannot be read - no head, no
+    creation time, git not answering - is not moot: the review goes on.
+
+    2026-10-24, efi-a11y-aria-on-wrapper-div-s2: three records on one branch; 549ef54e was strongly approved on f36d053 at 13:03, and at 19:28 the
+    rig still started a reviewer (def453d8) for 45ef214d's weak approval of aff30e2 - whose running reviewer then refused the panel's merge of
+    549ef54e as "a room is working on this task"."""
+    row = row if row is not None else (_records.recall_goal(cid) or {})
+    branch, born = str(row.get("branch") or ""), _places.epoch(row.get("created"))
+    mine = next((str(row[k]) for k in REVIEWED_HEAD_FIELDS if row.get(k)), "")
+    project = (_records.row_projects(row) or [""])[0]
+    if not branch or born is None or not mine or not project or row.get("review_of"):
+        return ""
+    for other, held in (goals.items() if goals is not None else _records.iter_goals()):
+        held = held or {}
+        if str(other) == str(cid) or held.get("review_of") or str(held.get("branch") or "") != branch:
+            continue
+        later = _places.epoch(held.get("created"))
+        approved = str(held.get("review_ok_head") or "")
+        if later is None or later <= born or not held.get("review_ok") or held.get("review_strength") != _strength.STRONG or not approved:
+            continue
+        if _git.head_contains(project, mine, approved):
+            return "superseded on its branch by %s: a strong approval of %s, which holds %s" % (str(other)[:8], approved[:12], mine[:12])
+    return ""
+
+
+def end_superseded_reviewer(cid, why):
+    """End the running reviewer `cid` of a record whose review is moot (`superseded_review_why`), quietly: the canvas's stop, read back, and an
+    operator-stop mark so nothing automatic wakes it; a line in the panel's notices, nothing on Telegram (it is no failure and asks nothing of the
+    owner). True when the canvas confirms the stop."""
+    stopped = _canvas.stop_before_removal(cid, children=False, who="superseded review")
+    try:
+        _records.mark_operator_stop(cid, "superseded review: %s" % why[:120])
+    except Exception:                                             # noqa: BLE001
+        pass
+    _common.log("review:", "%s: the reviewer is %s - %s" % (str(cid)[:8], "ended" if stopped else "NOT stopped", why[:160]))
+    try:
+        _notify.room_notice(cid, _i18n.t("review.reviewer.superseded_ended", room=str(cid)[:8], why=why[:300]), "panel", "a moot review - panel only")
+    except Exception as e:                                        # noqa: BLE001
+        _common.log("review:", "notice not recorded: %s" % str(e)[:80])
+    return stopped
+
+
 def room_may_run(cid, row=None, tags=None, operator=False, local_dir=None):
     """(ok, why): THE one question every resume, continue and run asks - may this room work now?
 
@@ -70,7 +119,7 @@ def room_may_run(cid, row=None, tags=None, operator=False, local_dir=None):
         return False, why
     subject = str(row.get("review_of") or (tags or {}).get("reviewof") or "")
     if subject:                                                                   # a reviewer reads another room's branch: no tree of its own, but its subject must be alive
-        why = "" if operator else subject_over_why_now(subject, local_dir)
+        why = "" if operator else (subject_over_why_now(subject, local_dir) or superseded_review_why(subject))
         if why:
             _common.log("tree:", "%s: not resumed - %s" % (str(cid)[:8], why))
             return False, why
@@ -253,7 +302,8 @@ def fail_closed_child(cid, subject, running=True):
     """`fail_closed` for a CHILD room the bridge does not supervise (a reviewer: `reviewof` names `subject`). It is stopped when its
     subject is over (`subject_over_why_now`: abandoned, merged, closed, retired, tree gone) or when its own working directory is
     confirmed gone, one probe per `WORKING_DIR_EVERY_S`. 2026-10-14: an abandoned room's reviewer ran 40 minutes on, its tree gone,
-    in the canonical checkout. True when it acted."""
+    in the canonical checkout. A reviewer whose review is moot (`superseded_review_why`: a newer record on the branch holds a strong approval of
+    its head or a later one) is ended quietly instead (`end_superseded_reviewer`). True when it acted."""
     cid = str(cid or "")
     if not cid or not running or not subject:
         return False
@@ -261,11 +311,15 @@ def fail_closed_child(cid, subject, running=True):
         return False
     _CHILD_CHECKED[cid] = time.time()
     why = subject_over_why_now(str(subject))
+    if not why:
+        moot = superseded_review_why(str(subject))      # a newer record on the branch already holds a strong approval: ended quietly, not failed closed
+        if moot:
+            return end_superseded_reviewer(cid, moot)
     return fail_closed(cid, None, True, why=("It may not run: %s." % why) if why else "")
 
 
 _hooks.set_room_gate(room_may_run)                # `admission.may_resume` (a lower layer) asks this one predicate through the hook
 
 
-__all__ = ["FAILED_CLOSED_AGAIN_S", "HOOK_NOT_STARTED", "RETRY_SECONDS", "WORKING_DIR_EVERY_S", "fail_closed", "fail_closed_child", "hook_start_failure", "room_may_run", "subject_over_why_now",
-           "room_tree_ready", "working_dir_gone"]
+__all__ = ["FAILED_CLOSED_AGAIN_S", "HOOK_NOT_STARTED", "RETRY_SECONDS", "REVIEWED_HEAD_FIELDS", "WORKING_DIR_EVERY_S", "end_superseded_reviewer", "fail_closed",
+           "fail_closed_child", "hook_start_failure", "room_may_run", "subject_over_why_now", "room_tree_ready", "superseded_review_why", "working_dir_gone"]

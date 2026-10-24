@@ -100,9 +100,15 @@ def _merge_card(working_rooms):
 
 def test_the_inbox_card_of_a_working_task_has_every_changing_action_off_with_the_reason():
     card = _merge_card([{"cid": REVIEWER, "project": "demo", "task": "demo-1", "review_of": CID, "status": "running"}])
-    assert card["working"] is True and card["actions"], card
+    assert card["working"] is True and card["writing"] is False and card["actions"], card
     for action in card["actions"]:
+        if action["key"] == "merge":                 # a running reviewer only reads the branch: the merge stays on (2026-10-24)
+            assert action["on"] is True and action["off"] is None, action
+            continue
         assert (action["on"], action["off"], action["why"]) == (False, "working", wk.WORKING_WHY), action
+    assert [a["key"] for a in card["actions"]] == ["merge", "park", "reviewer"]
+    held = dict(card, writing=True)                  # a room that can change the branch holds the merge too
+    assert all(not a["on"] for a in ib._actions(card["kind"], held, {})), held
 
 
 def test_the_same_card_without_a_working_room_is_as_it_was():
@@ -212,7 +218,7 @@ def test_every_changing_endpoint_answers_409_working_for_a_task_a_room_works_on(
     walked = []
     for path, actions in wk.ACTION_INVENTORY.items():
         for action, kind in actions.items():
-            if kind != wk.KIND_MUTATE:
+            if kind not in (wk.KIND_MUTATE, wk.KIND_LAND):           # a running task room (it can change the branch) holds the merge too
                 continue
             status, body = _post(server, path, _requests(path, action), token)
             walked.append((path, action))
@@ -228,8 +234,10 @@ def test_a_review_round_in_progress_refuses_too_and_the_refusal_is_logged(live_s
     rs.canvas = lambda path, timeout=60: {"items": items} if path.startswith("/api/conversations/search") else items[0]
     noted = []
     rs.note_action = lambda *a, **k: noted.append(a)
-    status, body = _post(server, "/api/decide", {"cid": CID, "action": "merge"}, rs.panel_token())
+    status, body = _post(server, "/api/decide", {"cid": CID, "action": "fix"}, rs.panel_token())
     assert (status, body["code"]) == (409, "working") and any("REFUSED" in str(a[0]) for a in noted)
+    # the reviewer only reads the branch: the merge is not refused as `working` (2026-10-24, def453d8 held 549ef54e's merge)
+    assert rs.working_refusal("/api/decide", "merge", cid=CID) is None
 
 
 def test_the_brake_and_the_reads_are_not_refused_for_a_working_task(live_server):
@@ -237,7 +245,7 @@ def test_the_brake_and_the_reads_are_not_refused_for_a_working_task(live_server)
     rs.canvas = _canvas([(CID, "running")])
     for path, actions in wk.ACTION_INVENTORY.items():
         for action, kind in actions.items():
-            if kind != wk.KIND_MUTATE:
+            if kind not in (wk.KIND_MUTATE, wk.KIND_LAND):
                 assert rs.working_refusal(path, action, "demo", "demo-1", CID) is None, (path, action)
 
 

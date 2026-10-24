@@ -17,6 +17,7 @@ import rigcore.common.places as _places
 from rigcore import dispatch as _dispatch
 import rigcore.common.checkplan as _plan
 import rigcore.gate.check as _check
+import rigcore.gate.tree as _gtree
 import rigcore.gate.hygiene as _hygiene
 import rigcore.gate.validate as _validate
 from rigcore import git as _git
@@ -164,8 +165,10 @@ def drop_review_if_subject_over(cid):
     every way a review is queued (goal-watch's ending, the panel's `.reviewer.json`, the `review` action, a button) asks before a
     conversation is created: `places.subject_over_why` over the record (merged, closed, retired, abandoned). 2026-10-15: three
     reviewers, one after another, were started for the abandoned pie-js-39 and each was stopped only after it began. A room whose
-    conversation is merely gone is not over here: goal-watch still owes its unmerged work a review."""
-    why = _places.subject_over_why(_records.recall_goal(cid) or {})
+    conversation is merely gone is not over here: goal-watch still owes its unmerged work a review. Nor is a review started for a record a
+    newer one on its branch has superseded with a strong approval of its head or a later one (`gate.tree.superseded_review_why`, 2026-10-24)."""
+    row = _records.recall_goal(cid) or {}
+    why = _places.subject_over_why(row) or _gtree.superseded_review_why(cid, row)
     if not why:
         return ""
     dropped = _mailbox.drop_review_requests(_config.REVIEW_DIR, cid)
@@ -444,6 +447,11 @@ def second_review(cid, prow, now=None, retry=False, rejudge=False):
     state = _strength.second_state(prow)
     if not rejudge and (state in ("none", "done") or (state and not retry)):
         return None                                               # decided for this head: one ask per approved head (`rejudge`: the one pass that asks again, `rejudge_refusal`)
+    moot = _gtree.superseded_review_why(cid, prow)
+    if moot:                                                      # a newer record on the branch holds a strong approval of this head or a later one
+        _common.log("review:", "%s: no second review - %s" % (str(cid)[:8], moot))
+        _records.update_goal(cid, lambda r: r.__setitem__("review_second_tried_at", time.time() if now is None else now) or r)    # the sweep's retry clock
+        return None
     now = time.time() if now is None else now
     info = prow.get("review_strength_info") or {}
     rounds = int(prow.get("review_rounds") or 0)
@@ -557,7 +565,9 @@ def sweep_second_review(cid, row, now=None):
     """The retry of `second_review`, for the one pass that walks the goal records (`landing.collect_reviewer_verdicts`): a weak approval whose second
     review is `pending` (could not start) is asked again every `SECOND_RETRY_S`; one `asked` whose reader is gone (no reviewer alive or due, `REVIEW_RESTART_S`
     since it started) is asked again too; one with no state at all (the ask was never made - the landing died first) is asked now; one that was carded as `none`
-    is judged once more by the rule in force (`rejudge_refusal`, each head once). Returns 1 when it asked or judged."""
+    is judged once more by the rule in force (`rejudge_refusal`, each head once). A record a newer one on its branch superseded with a strong
+    approval is asked nothing (`second_review` reads `gate.tree.superseded_review_why` before it marks anything): its state stays as it is and the
+    owner is not carded. Returns 1 when it asked or judged."""
     if row.get("review_of") or _mergetruth.is_merged(row) or not row.get("review_ok") or row.get("review_overruled") or row.get("review_strength") != _strength.WEAK:
         return 0
     now = time.time() if now is None else now

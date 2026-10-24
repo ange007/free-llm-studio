@@ -229,11 +229,13 @@ def task_page_answer(query):
     ids = {r.get("room_id") for r in rooms} | {current}
     goals = {i: _stores.goal(i) for i in ids if i}
     card = _stores.card(current) if current else {}
+    live = (_dash_rooms.dash_rooms() or {}).get("rows")
     page = _legacy_panel._rigcore_taskpage.task_page(
         project, task, row, rooms, goals, card, rows, [d.get("id") for d in entry.get("done_recent") or []],
         project in (automerging_now() if _legacy_panel._rigcore_inbox else ()), bridge_asks(), current,
         _taskrows.load_draft(current) if current else {}, _legacy_panel._rigcore_decisions.pending(_legacy_panel.REVIEW_DIR, current) if current else None, reviewer,
-        inbox_gates(), _legacy_panel._rigcore_working.task_working((_dash_rooms.dash_rooms() or {}).get("rows"), project, task), limits=room_limits_now())
+        inbox_gates(), _legacy_panel._rigcore_working.task_working(live, project, task), limits=room_limits_now(),
+        writing=_legacy_panel._rigcore_working.task_working(live, project, task, writers_only=True))
     page["held"] = hold_of(project, task)
     return page, 200
 

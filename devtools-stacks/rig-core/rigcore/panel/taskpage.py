@@ -287,7 +287,7 @@ def merge_line_of(umbrella, stages, answer, has_room, line):
     return {"code": code, "vars": {"boxes": answer["reason"]["vars"].get("boxes", 0)}, "need": []}
 
 
-def card_of(card, working=False):
+def card_of(card, working=False, writing=None):
     """What the room's card record adds to the page: the extra actions it offers (reviewer, minors, a separate task,
     stop auto-merge, preview ...), the preview, the outcome and the merge check's lines - the card's, as they are."""
     card = card or {}
@@ -297,7 +297,7 @@ def card_of(card, working=False):
     if working:                       # the brake is on offer while the room works: stop it, or give the task up
         actions += [a for a in ("stop", "abandon") if a not in actions]
     return {"actions": actions,
-            "off": {k: _working.WORKING_OFF for k in _working.PANEL_KEY_ACTION if _working.working_key_off(k, working)},     # every changing key, whichever menu draws it
+            "off": {k: _working.WORKING_OFF for k in _working.PANEL_KEY_ACTION if _working.working_key_off(k, working, writing)},     # every changing key, whichever menu draws it
             "preview": {k: pv.get(k) for k in ("state", "urls", "expires", "errors", "reason", "stack")} if pv.get("state") else None,
             "outcome": {k: outcome.get(k) for k in ("state", "at", "source", "text")} if outcome else None,
             "merge_check": [str(x)[:300] for x in card.get("merge_check") or []][:8],
@@ -305,31 +305,39 @@ def card_of(card, working=False):
                       for n in card.get("notes") or [] if isinstance(n, dict)][-6:]}
 
 
-def decide_of(has_room, gate, deciding=None, working=False):
+def decide_of(has_room, gate, deciding=None, working=False, writing=None):
     """The four decisions and whether each can be used now, `{key: {on, off}}`. A disabled merge sends nothing: its `off`
     says why (the gate's own words are in `review.gate.why`) and the page draws a real `disabled` button. While a decision
-    is being carried out (`deciding`) none can be used: a second click would be a second decision."""
+    is being carried out (`deciding`) none can be used: a second click would be a second decision. While a room works on the
+    task (`working`) its work is not decided on - the merge only while a room that can change the branch does (`writing`,
+    `panel.working.working_key_off`): a running reviewer does not hold it."""
     if not has_room:
         return {k: {"on": False, "off": "no_room"} for k in DECISIONS}
     if deciding:
         return {k: {"on": False, "off": "deciding"} for k in DECISIONS}
-    if working:                                       # a room is working on the task: its work is not decided on
-        return {k: {"on": False, "off": _working.WORKING_OFF} for k in DECISIONS}
     shut = not gate["open"]
-    return {"merge": {"on": not shut, "off": "gate" if shut else None}, "fix": {"on": True, "off": None},
-            "overrule": {"on": shut, "off": None if shut else "gate_open"}, "park": {"on": True, "off": None}}
+    out = {"merge": {"on": not shut, "off": "gate" if shut else None}, "fix": {"on": True, "off": None},
+           "overrule": {"on": shut, "off": None if shut else "gate_open"}, "park": {"on": True, "off": None}}
+    for key in DECISIONS:
+        if _working.working_key_off(key, working, writing):
+            out[key] = {"on": False, "off": _working.WORKING_OFF}
+    return out
 
 
 def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), automerge=False, asks=None, current="",
-              draft=None, deciding=None, reviewer="", gates=None, working=None, limits=None):
+              draft=None, deciding=None, reviewer="", gates=None, working=None, limits=None, writing=None):
     """The whole answer. `row` is the open task's `/api/dash/tasks` row (`{}` for a task already closed), `rooms` the task's
     rooms (`/api/dash/rooms` rows), `goals` `{room id: goal record}`, `card` the current room's card record (`/api/card`),
     `siblings` the project's open rows (stages, dependencies), `closed` the ids closed lately, `asks` the bridge's open
     questions (`inbox.asks_from_state`), `current` the room the page is about, `draft` the owner's unsent comments, `deciding` the owner's decision the rig is
     carrying out for `current` (`decisions.pending`), `reviewer` the reviewer's room the link came from (`roomref`), `gates` the host's questions the card's actions
-    obey (`inbox` module text)."""
+    obey (`inbox` module text). `working`/`writing`: a room of the task is active / one that can change the branch is (`panel.working`), read
+    from `rooms` when not given."""
     row, card, draft, goals, asks = row or {}, card or {}, draft or {}, goals or {}, asks or {}
-    working = any(_working.room_active(r) for r in rooms or []) if working is None else bool(working)
+    if working is None:
+        working, writing = any(_working.room_active(r) for r in rooms or []), any(_working.room_writes(r) for r in rooms or [])
+    working = bool(working)
+    writing = working if writing is None else bool(writing)
     rooms = sorted((r for r in rooms or [] if not r.get("review_of")), key=lambda r: str(r.get("created") or ""), reverse=True)
     by_id = {str(r.get("room_id") or ""): r for r in rooms}
     current = current or str((row.get("room") or {}).get("room_id") or "") or (str(rooms[0].get("room_id")) if rooms else "")
@@ -383,6 +391,6 @@ def task_page(project, task, row, rooms, goals, card, siblings=(), closed=(), au
                    "verdict": verdict_of(goal, room),
                    "overruled": bool(goal.get("review_overruled")), "rounds": rounds, "rounds_shown": ROUNDS_SHOWN,
                    "same_model": sum(1 for r in rounds if r["same_model"]), "findings": findings,
-                   "gate": checks["gate"], "decide": decide_of(has_room and not umbrella, checks["gate"], deciding, working), "pending": deciding, "card": card_of(card, working),
+                   "gate": checks["gate"], "decide": decide_of(has_room and not umbrella, checks["gate"], deciding, working, writing), "pending": deciding, "card": card_of(card, working, writing),
                    "comments": len(draft.get("comments") or []), "note": str(draft.get("note") or "")},
     }

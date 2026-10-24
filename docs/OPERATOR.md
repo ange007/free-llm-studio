@@ -1460,6 +1460,24 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   this are not judged again (the three that showed it were overruled by the owner); an
   overruled one is left alone. A static review keeps the lane head (no key of its own; the completion's served model is not read).
 
+### A record superseded on its branch gets no review, and a reviewer never holds the merge (2026-10-24)
+- Rule: a review of a record is moot when a NEWER record on the same branch (created after it, not a reviewer) holds a STRONG approval (`review_ok`,
+  `review_strength: strong`) of the head this record's review is about (the first of `review_ok_head`, `review_second_head`, `review_head`, `test_head`,
+  `check_head`) or of a later head of the branch (`git merge-base --is-ancestor`, `git.head_contains`). The one reading is
+  `gate.tree.superseded_review_why`; unknown (no head, no creation time, git silent) is not moot. Who asks it: the review door
+  (`review.start.drop_review_if_subject_over`, so `start_reviewer`, goal-watch's ending pass, the panel's `.reviewer.json`, `retry_void_round`), the second
+  review (`second_review`: nothing is asked, the state stays, only the retry clock moves - never the owner's `none` card), the running-reviewer watch
+  (`gate.tree.fail_closed_child`: the reviewer is stopped and marked operator-stopped QUIETLY, a panel notice only - `end_superseded_reviewer`) and a
+  reviewer's resume (`room_may_run`).
+- Rule: the panel's merge (`/api/decide` `merge`, `panel.working.KIND_LAND`) is refused as `working` only while a room that can still change the branch
+  is active (`room_writes`: any active room but a reviewer, `task_working(..., writers_only=True)`); every other changing action still waits for any
+  active room, a reviewer included. The page draws the same (`inbox` card `writing`, `taskpage.decide_of`/`card_of`), the endpoint is review-server's
+  `working_refusal`. The merge itself stops the task's rooms before it lands.
+- Why: efi-a11y-aria-on-wrapper-div-s2 - 549ef54e was strongly approved on f36d053 at 13:03; at 19:28 the rig started reviewer def453d8 for the older
+  45ef214d's weak approval (aff30e2, an ancestor), and the panel's merge of 549ef54e was refused "a room is working on this task" until the operator stopped it.
+- Install: rigcore (gate/tree, review/start, git, panel/working, panel/inbox, panel/taskpage, panel/pageactions, i18n en+uk) and `review-server` on CT 109.
+  Check: `rig/slot-test <slot> tests/test_a_superseded_record_keeps_no_reviewer_2026_10_24.py tests/test_panel_no_actions_while_a_room_works_2026_10_15.py`.
+
 ### The review lane is ranked by `overall` alone and its head is not `strong`'s head where an equally rated model can lead (core `lane_roles` `weights` / `apart_from`, 2026-10-21)
 - Rule: a review is judged by the reviewer's `overall` rating against the author's, so the planner ranks the `review` lane's routes by that rating and by nothing else
   (role field `weights: RATING_ONLY`; the hard checks still decide who may lead and sit), and the lane's head and first links are not the model that heads `strong`
