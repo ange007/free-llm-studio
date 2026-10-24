@@ -47,6 +47,16 @@ def latinize(text):
     return "".join(_i18n.CYR.get(ch, ch) for ch in (text or "").lower())
 
 
+def utf8_body(resp):
+    """The body of an HTTP answer (`requests.Response`) as UTF-8 text. An MCP server answers `text/event-stream` with no charset, and `requests`
+    then reads the body as ISO-8859-1: every `›` of a Playwright report came back as three Latin-1 characters, so the e2e gate read "the report
+    does not name every failing test" of a log that named all twelve (413ca6a2, 2026-10-24), and every Cyrillic line of a run came back as rubbish."""
+    raw = getattr(resp, "content", None)
+    if isinstance(raw, (bytes, bytearray)):
+        return bytes(raw).decode("utf-8", "replace")
+    return str(getattr(resp, "text", "") or "")
+
+
 def strip_ansi(text):
     """The text without colour escape sequences — so that searching for the markers works."""
     out, i, body = [], 0, str(text or "")
@@ -122,4 +132,4 @@ def _dashed(text):
 
 FENCE = chr(96) * 3             # used by the rendering helpers below
 
-__all__ = ['FENCE', '_dashed', '_hhmm', '_parse_frontmatter', '_split_frontmatter', '_trim_note', 'bkey', 'clean_title', 'latinize', 'local_hm', 'split_bkey', 'strip_ansi', 'summary_head', 'trim_words']
+__all__ = ['FENCE', '_dashed', '_hhmm', '_parse_frontmatter', '_split_frontmatter', '_trim_note', 'bkey', 'clean_title', 'latinize', 'local_hm', 'split_bkey', 'strip_ansi', 'summary_head', 'trim_words', 'utf8_body']

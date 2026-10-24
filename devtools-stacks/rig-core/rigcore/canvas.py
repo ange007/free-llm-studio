@@ -954,7 +954,7 @@ class McpSession:
             "jsonrpc": "2.0", "id": self._next_id, "method": "tools/call",
             "params": {"name": tool, "arguments": arguments}})
         payload = None
-        for line in r.text.splitlines():
+        for line in _text.utf8_body(r).splitlines():
             line = line[6:] if line.startswith("data: ") else line
             if line.strip().startswith("{"):
                 payload = json.loads(line)

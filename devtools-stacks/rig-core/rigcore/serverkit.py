@@ -6,6 +6,7 @@ import requests
 
 from rigcore import common as _common
 import rigcore.common.config as _config
+import rigcore.common.text as _text
 
 
 def sk_parse(resp):
@@ -15,7 +16,7 @@ def sk_parse(resp):
     the check "the body starts with event:" did not fire on it — and then the result of a run looked like silence
     from serverkit.
     """
-    text = resp.text or ""
+    text = _text.utf8_body(resp)
     best = {}
     for line in text.replace(chr(13), "").split(_common.NL):
         if not line.startswith("data:"):
