@@ -569,13 +569,15 @@ def register(provider, item):
 
 
 def discover(provider):
-    """Ask the provider what it serves and write the basket. Returns a line for the result file."""
+    """Ask the provider what it serves and merge it into its basket (`--merge`: blanks filled, models added, a row already there and its
+    measurements kept). Returns a line for the result file. A `--write` here replaced the basket: on a host whose catalogue held 11 rows of a
+    free-tier provider, a listing that priced 8 of them (measured 2026-09-22) left the 3 others, and every lane was planned from those."""
     result = subprocess.run(["bash", "-c",
                              # Spelled out: the shell here inherits a service PATH without /usr/local/bin, and a bare name
                              # answered "command not found" - so discovery never ran for a provider added
                              # from the panel.
                              "set -a; . /etc/litellm/.env; set +a; "
-                             "/usr/local/bin/provider-discover %s --write"
+                             "/usr/local/bin/provider-discover %s --merge"
                              % provider.replace("'", "")],
                             capture_output=True, text=True, timeout=600)
     lines = [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]

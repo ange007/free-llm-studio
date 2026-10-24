@@ -3,6 +3,32 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-25 (c) — every row of the config carries its price class
+
+* **`modelplan.writer.stamp_price_class`, called by `write.assemble` on the config it writes.**
+  Measured 2026-10-22 on one gateway: `model_info.price_class` was on 77 of 123 deployments and missing on 46 - a hand-written lane (7 rows), another (6), the pay-as-you-go queue (8)
+  and two dozen single-row aliases - and a reader that finds none reads `unknown`, which is money. The rows the planner did not generate (hand-written aliases, a pin's copy of one, a row
+  an older planner wrote) are now stamped by the rule `as_entry` stamps its own rows with (`quota.price_class_of`, `identity.price_class`): from the catalogue row of the same deployment
+  when the run planned from one, else from the account; the row's own cost fields are not read (a hand-written zero is nobody's price, and the queue written at cost 0 is `unknown` or
+  `priced`, never free). A row that has a class keeps it. `docs/contract.md`'s "every row carries `price_class`" now holds for every row. `tests/price-class-every-row.py` holds it.
+
+## 2026-10-25 (b) — a listing's price does not empty a free account's basket; a provider added from a panel is merged
+
+* **`provider-discover`: `host_policy`, `free_account` (asks `identity.price_class`), `reachable_rows(free=)`; `provider-apply.discover` and `install.sh` run `--merge`.**
+  Measured 2026-09-22 on a clean container with one free-tier key: the provider's listing had started to carry `pricing` (its paid tier's list price) and discovery kept 3 of 11 models (two
+  speech models and a 4k one) while three of the dropped ones answered 200 on that key in the same minute; `--write` then replaced the 11-row basket `model-catalog` had built, and every lane was
+  planned from the 3. A price on the listing of an account `identity.price_class` calls free for an unpriced model (in `free_providers` and not metered, a dollar budget, a local runtime) is
+  no longer a gate; a `usage_based_only: true` row is still dropped, and a metered account still drops what it prices. `provider-apply` (a provider added from a panel) and `install.sh` merge
+  into the basket, as `model-refresh` already did. `tests/discover-free-account-price.py` holds it.
+
+## 2026-10-25 — a head asked seldom on a lane is judged by its last calls
+
+* **`latency_plan.failing_verdict(outcomes=)`, `failing_marks`; `answering.head_failing_rules` (`streak`); `settings.HEAD_FAILING_STREAK`; policy `head_failing.streak`.**
+  Measured 2026-10-24: a review lane's head failed 2 calls of 2 in one reviewer while two links answered 28 and 27, and it stayed head of `review` and `plan`. The mark needed five calls in the hour, and a
+  room pins the link that answered after a few falls (`room_sticky`), so a failing head gets two or three calls an hour from rooms and never reached it. Now, with fewer than `min_calls` calls on the
+  lane, the route's last `streak` (2) calls all failing, with under half of the hour answered, mark it; its last `streak` answering, at the restore share and after the dwell, clear it. A lane with
+  `min_calls` calls is judged by its share as before, so two failures in a row on a busy lane flip nothing. `tests/head-failing.py` holds it.
+
 ## 2026-10-23 (b) — a lane head that fails nearly every call steps down
 
 * **`latency_plan.failing_verdict`, `failing`, `failing_marks` (`model_info.adapt.failing`, `failing_at`); `modelplan/answering.py` (`head_failing_rules`, `head_failing`); `ordering.head_blocked(failing=)`; `stability.step_off_failing_head`, `head_failed`, `may_lead` (moved from `writer`); the `_step_off` pass of `chain.PASSES`; `served.demote_non_serving_head` and `write.adapt_main` read the rules; policy `head_failing:`.**

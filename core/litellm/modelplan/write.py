@@ -350,6 +350,10 @@ def assemble(run):
         return 1
 
     cfg["model_list"] = entries
+    # Every row says what a call on it may cost: the generated ones were stamped by `as_entry`, the rest (hand-written aliases, a pin's copy) by the same rule here.
+    unstamped = _writer.stamp_price_class(cfg, models, pol)
+    if unstamped:
+        print("   %d row(s) not generated here given their price class: %s" % (len(unstamped), ", ".join(sorted(set(unstamped))[:8]) + (" ..." if len(set(unstamped)) > 8 else "")))
     # Regenerated lane rows get the timeout and slow mark their previous
     # version had (the row is the state); a fresh row's own timeout is its base.
     if lp is not None and latency_before:

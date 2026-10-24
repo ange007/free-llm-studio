@@ -362,8 +362,10 @@ fi
 # we hold a key for about its own models - which on a clean host is the only way a basket appears at all.
 # One GET each; measured on a container holding a single LLM7 key, this is the difference between six lanes
 # and "no config was produced".
+# `--merge`, as `model-refresh` does: a `--write` replaced each basket `model-catalog` had just built with what the listing alone allowed
+# (measured 2026-09-22: 11 rows of a free-tier provider became the 3 its listing did not price).
 if [ -x "$PREFIX/bin/provider-discover" ]; then
-    "$PREFIX/bin/provider-discover" --all --write 2>&1 | grep -vE "^$" | tail -8 | sed 's/^/   /'
+    "$PREFIX/bin/provider-discover" --all --merge 2>&1 | grep -vE "^$" | tail -8 | sed 's/^/   /'
 fi
 
 step "the routes"

@@ -7,9 +7,11 @@ lane in the last hour". `model-plan --adapt` (`latency_plan`) marks a (lane, dep
 `stability.head_failed`) reads the mark; the numbers are one reader (`answering.head_failing_rules`), the demotion of `served` reads them too. Plain assertions: `python3 tests/head-failing.py`.
 
   1. the rules are data: the shipped defaults are the planner's demotion numbers, the policy's `head_failing:` overrides them, a bad value is ignored; `served` reads the same ones
-  2. the mark (`latency_plan`): 36 failures of 37 mark the lane's head, 2 of 37 do not, the failures of another lane do not, too few calls do not; the mark is per (lane, deployment)
+  2. the mark (`latency_plan`): 36 failures of 37 mark the lane's head, 2 of 37 do not, the failures of another lane do not, one failure alone does not; the mark is per (lane, deployment)
   3. hysteresis: it is not cleared before the dwell, nor between the two shares, is cleared after the dwell on a recovered share, and is let go when nothing can judge it; one reorder gap is shared with the slow flag
   4. the numbers come from the rules handed in (a stricter policy marks what the default does not)
+  4b. a lane the route is asked seldom on: under `min_calls` calls, its last `streak` calls failing mark it and as many answering clear it (the evidence of 2026-10-24: a review
+     head failed 2 calls of 2 while two links answered 28 and 27); a busy lane is judged by its share alone, so two failures in a row there flip nothing
   5. the planner: a marked route may not lead and does not head a lane (a room lane's contenders and a lane with none), it goes behind the links that work and stays in the chain, a lane
      whose every link fails keeps its head (the last live link is never skipped), the mark is the lane's own, and a held head is not kept for it (`head_failed`)
 """
@@ -142,11 +144,12 @@ try:
     # ---- 1. the rules are data ----------------------------------------------------------------------------------------------------------
     check("the shipped numbers are the planner's own: half of the calls must answer (`SERVED_MIN_ANSWERED`), at least `SERVED_MIN_ATTEMPTS` of them, a restore margin of `SERVED_RESTORE_MARGIN`, in the last hour",
           (RULES["answered_min"], RULES["min_calls"], RULES["restore_margin"], RULES["window"])
-          == (settings.SERVED_MIN_ANSWERED, settings.SERVED_MIN_ATTEMPTS, settings.SERVED_RESTORE_MARGIN, 3600.0) and RULES["dwell"] == 7200.0 and RULES["max_age"] == 6 * 3600.0, str(RULES))
-    own = answering.head_failing_rules(policy(head_failing={"answered_min": 0.8, "min_calls": 3, "window_minutes": 30, "dwell_minutes": 10, "restore_margin": 0.05, "max_age_hours": 1}))
+          == (settings.SERVED_MIN_ANSWERED, settings.SERVED_MIN_ATTEMPTS, settings.SERVED_RESTORE_MARGIN, 3600.0) and RULES["dwell"] == 7200.0 and RULES["max_age"] == 6 * 3600.0
+          and RULES["streak"] == settings.HEAD_FAILING_STREAK == 2, str(RULES))
+    own = answering.head_failing_rules(policy(head_failing={"answered_min": 0.8, "min_calls": 3, "window_minutes": 30, "dwell_minutes": 10, "restore_margin": 0.05, "max_age_hours": 1, "streak": 3}))
     check("the policy's `head_failing:` overrides each of them",
-          (own["answered_min"], own["min_calls"], own["window"], own["dwell"], own["restore_margin"], own["max_age"]) == (0.8, 3, 1800.0, 600.0, 0.05, 3600.0), str(own))
-    bad = answering.head_failing_rules(policy(head_failing={"answered_min": "most", "min_calls": 0, "window_minutes": True, "dwell_minutes": -5, "restore_margin": 7}))
+          (own["answered_min"], own["min_calls"], own["window"], own["dwell"], own["restore_margin"], own["max_age"], own["streak"]) == (0.8, 3, 1800.0, 600.0, 0.05, 3600.0, 3), str(own))
+    bad = answering.head_failing_rules(policy(head_failing={"answered_min": "most", "min_calls": 0, "window_minutes": True, "dwell_minutes": -5, "restore_margin": 7, "streak": 0}))
     check("a value that is not a number in range is ignored, the default stands", bad == RULES, str(bad))
     check("no policy at all gives the defaults", answering.head_failing_rules(None) == RULES)
 
@@ -175,8 +178,11 @@ try:
     lp.adapt_cfg(cfg, lp.build_stats(spend(2, 35), {}), NOW, fail_rules=RULES)
     check("2 failures of 37 mark nothing", lp.failing(cfg) == {})
     cfg = config()
+    lp.adapt_cfg(cfg, lp.build_stats(spend(1, 0, fallback_ok=0), {}), NOW, fail_rules=RULES)
+    check("one failure alone is no evidence (fewer than `min_calls` calls and fewer than `streak`): 1 of 1 marks nothing", lp.failing(cfg) == {})
+    cfg = config()
     lp.adapt_cfg(cfg, lp.build_stats(spend(4, 0), {}), NOW, fail_rules=RULES)
-    check("fewer than `min_calls` calls are no evidence: 4 failures of 4 mark nothing", lp.failing(cfg) == {})
+    check("4 failures of 4 are (under `min_calls`, the last `streak` of them failed)", lp.failing(cfg) == {("condense", HEAD): True})
     cfg = config()
     lp.adapt_cfg(cfg, lp.build_stats(spend(5, 0), {}), NOW, fail_rules=RULES)
     check("5 failures of 5 are", lp.failing(cfg) == {("condense", HEAD): True})
@@ -236,6 +242,51 @@ try:
     seen = []
     lp.load_stats(url="postgres://x", now=NOW, run=lambda url, sql: seen.append(sql) or [], window=10 * 3600)
     check("...and it does", any("%d seconds" % (10 * 3600 + 60) in sql for sql in seen), str([s[:40] for s in seen]))
+
+    # ---- 4b. a lane the route is asked seldom on -------------------------------------------------------------------------------------------
+    def review_config():
+        """The evidence's lane: the head, and two links (`-fb3`, `-fb6`) that answered the reviewer's calls."""
+        return {"model_list": [{"model_name": "review", "litellm_params": {"model": HEAD, "timeout": 300}, "model_info": {}},
+                               {"model_name": "review-fb3", "litellm_params": {"model": OTHER, "timeout": 120}, "model_info": {}},
+                               {"model_name": "review-fb6", "litellm_params": {"model": FALLBACK, "timeout": 120}, "model_info": {}}]}
+
+    def calls(outcomes, at=NOW - 60, step=120, lane="review", model=HEAD):
+        """The spend log's rows of one deployment on one lane, `outcomes` oldest first ("f" a timeout, "o" an answer), `step` seconds apart, the newest at `at`."""
+        rows = []
+        for i, mark in enumerate(reversed(outcomes)):
+            rows.append([model, at - i * step, None if mark == "f" else 30.0, lane])
+        return rows
+
+    links = calls("o" * 27, model=OTHER, step=40) + calls("o" * 28, model=FALLBACK, step=40)
+    cfg = review_config()
+    report = lp.adapt_cfg(cfg, lp.build_stats(calls("ff") + links, {}), NOW, fail_rules=RULES)
+    check("the evidence: a review head that failed 2 calls of 2 while two links answered 27 and 28 is marked failing on that lane, and the links are not",
+          lp.failing(cfg) == {("review", HEAD): True} and report["failing"] == [("review", HEAD, True)], "%s %s" % (lp.failing(cfg), report["failing"]))
+    for seq, why in (("ffo", "its last call answered"), ("off", None), ("offf", None), ("ooff", "half of the window answered"), ("fof", "its last two did not both fail")):
+        cfg = review_config()
+        lp.adapt_cfg(cfg, lp.build_stats(calls(seq) + links, {}), NOW, fail_rules=RULES)
+        if why:
+            check("%s: not marked (%s)" % (seq, why), lp.failing(cfg) == {}, str(lp.failing(cfg)))
+        else:
+            check("%s: marked (the last two failed, under half answered)" % seq, lp.failing(cfg) == {("review", HEAD): True}, str(lp.failing(cfg)))
+    cfg = review_config()
+    lp.adapt_cfg(cfg, lp.build_stats(calls("o" * 16 + "ff", step=60), {}), NOW, fail_rules=RULES)
+    check("a busy lane is judged by its share alone: two failures in a row after 16 answers in the hour flip nothing", lp.failing(cfg) == {}, str(lp.failing(cfg)))
+    cfg = review_config()
+    lp.adapt_cfg(cfg, lp.build_stats(calls("fff"), {}), NOW, fail_rules=answering.head_failing_rules(policy(head_failing={"streak": 4})))
+    check("the streak is the policy's: 3 failures in a row mark nothing when it asks for 4", lp.failing(cfg) == {})
+    marked = review_config()
+    lp.adapt_cfg(marked, lp.build_stats(calls("ff"), {}), NOW, fail_rules=RULES)
+    soon = NOW + 1800
+    lp.adapt_cfg(marked, lp.build_stats(calls("oo", at=soon - 60), {}), soon, fail_rules=RULES)
+    check("a seldom-asked head that answers its next two calls is not cleared before the dwell", lp.failing(marked) == {("review", HEAD): True})
+    after = NOW + 3 * 3600
+    lp.adapt_cfg(marked, lp.build_stats(calls("fo", at=after - 60), {}), after, fail_rules=RULES)
+    check("...nor after it on one answer of two", lp.failing(marked) == {("review", HEAD): True})
+    back = lp.adapt_cfg(marked, lp.build_stats(calls("oo", at=after - 60), {}), after, fail_rules=RULES)
+    check("...and is cleared after it when its last two calls answered", lp.failing(marked) == {} and back["failing"] == [("review", HEAD, False)], str(back["failing"]))
+    check("`failing_verdict` with no call order (an older caller) keeps the share rule alone: 2 failures of 2 are no evidence",
+          lp.failing_verdict(False, 0, 2, RULES) is False and lp.failing_verdict(False, 0, 2, RULES, outcomes=[False, False]) is True)
 
     # ---- 5. the planner --------------------------------------------------------------------------------------------------------------------
     rows = [model("nim", "alpha", 80), model("mistral", "bravo", 78), model("groq", "charlie", 76)]

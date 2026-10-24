@@ -1,4 +1,4 @@
-"""`modelplan.writer` - what is done to the planned lanes before they are written into a config: the stepped-off subscriptions (`stepped_off`, `step_off_routes`, the `stepped-off.json` store), the twin of a deployment (`twin_first`), the pinned head (`pinned_head`, `pin_admitted`), the one `model_list` entry of a route (`as_entry`, `route_missing`), standbys and repaired alias links (`add_standbys`, `alias_stale_links`), and the rule that paid money sits at the tail (`paid_to_the_tail`, `paid_fallback_violations`). Level 8: it may import levels 0-7 and not `chain`, the other module of its level.
+"""`modelplan.writer` - what is done to the planned lanes before they are written into a config: the stepped-off subscriptions (`stepped_off`, `step_off_routes`, the `stepped-off.json` store), the twin of a deployment (`twin_first`), the pinned head (`pinned_head`, `pin_admitted`), the one `model_list` entry of a route (`as_entry`, `route_missing`), the price class of every row it did not generate (`stamp_price_class`), standbys and repaired alias links (`add_standbys`, `alias_stale_links`), and the rule that paid money sits at the tail (`paid_to_the_tail`, `paid_fallback_violations`). Level 8: it may import levels 0-7 and not `chain`, the other module of its level.
 """
 
 import copy
@@ -10,6 +10,7 @@ import lane_policy
 import lane_roles
 import plan_gate
 import provider_map
+import identity                        # provider_map has put its directory on the path (what a call on a row costs)
 from gateway_store import lane_chain
 
 from modelplan import eligibility as _eligibility
@@ -458,6 +459,31 @@ def as_entry(alias, item, link=False):
         entry.setdefault("model_info", {})["measured_pass"] = {"lane": _marked.last_chance().base_lane(alias) if _marked.last_chance() is not None
                                                                 else str(alias), "until": int(item["_measured_until"])}
     return entry
+def stamp_price_class(cfg, models, pol):
+    """`model_info.price_class` on every row of `cfg` that carries none - a hand-written alias, a pin's copy of one, a row an older planner wrote - by the
+    rule `as_entry` stamps a generated row with (`quota.price_class_of`, which is `identity.price_class`), so every row the gateway lists says what a call
+    on it may cost. The facts are the catalogue row of the same deployment this run planned from (the same provider and product, `identity.model_key`),
+    else the account alone; the row's own cost fields are not read, because a hand-written zero is nobody's price. Measured 2026-10-22: 46 of 123 live
+    rows had no class and read as money, and the zero-cost rule before the class read a pay-as-you-go queue written at cost 0 as free. A row nothing
+    can judge is `unknown`, which every reader counts as money. A row that has a class keeps it. Returns the names stamped."""
+    reg = provider_map.load().registry
+    planned = {}
+    for item in models or []:
+        who = identity.of_row(reg, item)
+        if who.sure:
+            planned.setdefault((who.entry["id"], identity.model_key(item.get("id"), who, reg).product), item)
+    stamped = []
+    for entry in (cfg or {}).get("model_list") or []:
+        info = entry.get("model_info") if isinstance(entry.get("model_info"), dict) else {}
+        if info.get("price_class"):
+            continue
+        params = {key: value for key, value in (entry.get("litellm_params") or {}).items() if key not in ("input_cost_per_token", "output_cost_per_token")}
+        who = identity.of_params(reg, params)
+        item = planned.get((who.entry["id"], identity.model_key(params.get("model"), who, reg).product)) if who.sure else None
+        info["price_class"] = _quota.price_class_of(item or {"provider": identity.account_of(who)}, params, pol)
+        entry["model_info"] = info
+        stamped.append(str(entry.get("model_name")))
+    return stamped
 def box_head(entry, lane, item, pol):
     """The lane's head row `entry` (`as_entry`) cut at the route's time-box, when the lane leads it by one (`ordering.boxed_in`): its `timeout` is the box and
     `model_info.adapt` says so (`base` and `box` the box, `cut` the share of its calls over it), which is what `latency_plan` holds the row to - it
@@ -548,4 +574,4 @@ def alias_stale_links(cfg, plan):
     settings["model_group_alias"] = aliases
     return added, removed
 
-__all__ = ['_payload_of', '_put_payload', '_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'box_head', 'lead_rank', 'leading_deployments', 'load_stepped_off', 'paid_fallback_violations', 'paid_to_the_tail', 'pin_admitted', 'pinned_head', 'resolve_pinned_candidate', 'route_missing', 'step_off_routes', 'stepped_off', 'twin_first', 'write_stepped_off']
+__all__ = ['_payload_of', '_put_payload', '_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'box_head', 'lead_rank', 'leading_deployments', 'load_stepped_off', 'paid_fallback_violations', 'paid_to_the_tail', 'pin_admitted', 'pinned_head', 'resolve_pinned_candidate', 'route_missing', 'stamp_price_class', 'step_off_routes', 'stepped_off', 'twin_first', 'write_stepped_off']

@@ -46,6 +46,7 @@ for _base in ("/etc/litellm", "/usr/local/lib/free-llm", os.path.dirname(os.path
         sys.path.insert(0, _base)
 import lane_policy                                              # noqa: E402  (`paid:` may be implied by `lanes:`)
 import provider_map                                            # noqa: E402  (the one reader of the provider registry, the host overlay included)
+import identity                                                # noqa: E402  (what a model costs: the one rule the planner reads too)
 import gateway_store                                            # noqa: E402  (the one door to every JSON store: read, lock, atomic write)
 try:
     import rating_match                                        # noqa: E402
@@ -392,22 +393,43 @@ def stated_free(row):
         return False
 
 
-def paid_is_on(item):
-    """Does the policy have paid requests switched on for this provider?"""
-    basket = item.get("allowance") or item["id"]
+def host_policy():
+    """The host's policy (`providers.yaml`, normalised), or {} when it cannot be read: then no paid switch is on and no account is free."""
     try:
         import yaml
-        data = lane_policy.normalise(yaml.safe_load(io.open("/etc/litellm/providers.yaml", encoding="utf-8").read()) or {})
-        return bool((data.get("paid") or {}).get(basket))
-    except Exception:                                             # noqa: BLE001 - assume not
+        return lane_policy.normalise(yaml.safe_load(io.open(gateway_store.POLICY, encoding="utf-8").read()) or {})
+    except Exception:                                             # noqa: BLE001 - assume nothing
+        return {}
+
+
+def paid_is_on(item, pol=None):
+    """Does the policy have paid requests switched on for this provider?"""
+    basket = item.get("allowance") or item["id"]
+    return bool(((host_policy() if pol is None else pol).get("paid") or {}).get(basket))
+
+
+def free_account(item, pol=None):
+    """Does a model of this provider cost nothing when nothing priced it? The identity layer's answer (`identity.price_class` of an unpriced row:
+    the owner lists the account in `free_providers` and the registry does not call it metered, or a dollar budget, or a local runtime), so the
+    planner and discovery read one rule. On such an account a listing's price is the list price of the paid tier the same key is not on."""
+    try:
+        who = identity.of_row(provider_map.load().registry, {"provider": item["id"]})
+        free = {str(name) for name in ((host_policy() if pol is None else pol).get("free_providers") or ())}
+        return identity.price_class("", who, {}, free_accounts=free)[0] == identity.FREE
+    except Exception:                                             # noqa: BLE001 - an account that cannot be judged is not a free one
         return False
 
 
-def reachable_rows(rows, item, paid_on):
+def reachable_rows(rows, item, paid_on, free=False):
     """Only what can actually answer: a usage-based or priced model needs paid requests switched on.
 
     Enrolling what cannot answer is worse than not having the provider: the planner counts it, the guard
     measures a route that will always 402, and the dashboard shows capacity that does not exist.
+
+    `free`: the account is a free one (`free_account`). Its listing's price is then no gate: measured 2026-09-22, a free-tier key's
+    listing started carrying `pricing` (the paid tier's list price) and 8 of 11 models were dropped as "need paid requests" while three of
+    them answered 200 on that key in the same minute; a `--write` then replaced the basket with the 3 left (two speech models and a 4k one).
+    A row the provider itself marks `usage_based_only: true` is still dropped: that is the 402 in one field, free account or not.
     """
     if paid_on:
         return rows, 0, "paid requests are on, so everything it lists is a candidate"
@@ -423,12 +445,11 @@ def reachable_rows(rows, item, paid_on):
             paid = any(float(value) > 0 for value in numbers if value not in (None, ""))
         except (TypeError, ValueError):
             paid = False
-        if paid and not row.get("usage_based_only") is False:
+        if paid and row.get("usage_based_only") is None and not free:
             # LLM7 prices its free-tier models too (0.01 per 1M) - the marker that decides is
-            # `usage_based_only`, so a price alone only excludes when there is no marker at all.
-            if row.get("usage_based_only") is None:
-                dropped += 1
-                continue
+            # `usage_based_only`, so a price alone only excludes when there is no marker at all and the account is not a free one.
+            dropped += 1
+            continue
         keep.append(row)
     note = ("%d of %d are reachable without paid requests" % (len(keep), len(rows))) if dropped else ""
     return keep, dropped, note
@@ -585,8 +606,8 @@ def discover(item, classes, write, write_all=False, merge=False):
             row.setdefault("free", True)
 
     if not write_all:
-        paid_on = paid_is_on(item)
-        rows, dropped, note = reachable_rows(rows, item, paid_on)
+        pol = host_policy()
+        rows, dropped, note = reachable_rows(rows, item, paid_is_on(item, pol), free_account(item, pol))
         if dropped:
             # Name the tiers too: at LLM7 two of the five `turbo` models need a balance, and a reader
             # who only sees a count will assume the tier decides access. It does not.
