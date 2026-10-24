@@ -2306,7 +2306,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Clearing a park does not reopen a burned brief: every burn decision (`parked.ladder_end`, `attempt_decision`, the rejected count) counts the rooms since the
   owner last EDITED the brief (`parked.brief_since`, `editsig.owner_edit_at`; the brief hash leaves `cleared_on` out), never since a `cleared_on`. The owner's
   levers on a burned stage are an edit of the brief, "let the lead split again" (`resplit`), "run it whole", or "from scratch"; a `cleared_on` still lifts the
-  other parks and the caps. A stored `ladder`/`rejected` park also lifts on an edit; a `ladder` park of a stage the rules now cut (parked before this) lifts by
+  other parks and the caps. A stored `ladder` park also lifts on an edit; a `ladder` park of a stage the rules now cut (parked before this) lifts by
   itself and the stage is cut.
 - Why: pie-js-30-s3 burned 8 rooms (~1400 calls) on one brief; its park was cleared and cost three more; the operator then cut s3 into s3-s5 by hand. 96ad2c31
   (efi-a11y-combobox-...-s2) was ended by the action budget at 322 of 258 and parked for the owner. 30 days of goal records (CT 109, 2026-09-29..10-24, 179

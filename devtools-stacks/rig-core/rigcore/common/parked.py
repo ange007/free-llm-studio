@@ -700,7 +700,7 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
     `rows` are the goal records (`load_rows`), `parks` the park store (`read_parks`), `cleared` the epoch the task file's `cleared_on` FIRST reached the rig
     (`editsig.cleared_used`: a value is used once), `root` the projects root (the stage-0 carry, the file's brief hash) and `folder` the goal-records
     folder, which holds the stores of the file's version and the rooms ledger (`sig`: the brief hash when the caller has the text but not the file).
-    Causes: a park (lifted by a once-used `cleared_on`; the kinds tied to the file's version also by an owner edit, a `ladder`/`rejected` one by an edit
+    Causes: a park (lifted by a once-used `cleared_on`; the kinds tied to the file's version also by an owner edit, a `ladder` one by an edit
     too), the caps, a ladder that ended in `park` (or in `split` for a stage the splitter cannot cut), `MAX_REJECTED` rooms rejected by their own review
     since the last approval - these burn decisions count the rooms since the brief last changed (`brief_since`), so a `cleared_on` alone never reopens
     a brief its rooms burned -, a stage-0 branch carried to the last stage, and a branch that is
@@ -740,7 +740,7 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
     if park and park.get("kind") in ("ladder", "rejected") and approved_after(rows, project, task, park.get("at")):
         park = None                                             # made on the ladder's counts (carried ones too): a room's own review approved since
     edited = float(entry.get("owner_edit_at") or 0) if entry else 0.0
-    if park and park.get("kind") in ("ladder", "rejected") and edited > float(park.get("at") or 0):
+    if park and park.get("kind") == "ladder" and edited > float(park.get("at") or 0):
         park = None                                             # the owner rewrote the brief its rooms burned: the burn decisions below read the new one
     if park and park.get("kind") == "ladder" and root and cut_state(root, project, task) == "yes":
         park = None                                             # a stage parked before a stage could be cut again: the decisions below cut it now
