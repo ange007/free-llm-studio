@@ -553,51 +553,17 @@ def rejudge_refusal(cid, row, now=None):
     return 1
 
 
-def reask_done(cid, row, now=None):
-    """Judge once more a weak approval whose second review is `done` by a round that landed before the landing compared who answered the reviewer room with who
-    was asked (rig-review-2026-10-24: pie-js-30 s4, efi-a11y-combobox s1 and pie-js-text-styles s1 were `done` on a 70.7 link of a chain whose 74.7 and 77 heads
-    never answered). Bounded: each approved head once (`review_unanswered` is written for the head whatever comes of it). Such a record names the asked model
-    (`picked_model`) but not its rating, which is read from the ratings in force. Answered under the ask (`reviewstrength.answered_under_ask`): the second review
-    is asked again as the landing now asks it (`reviewstrength.reask_second`, then `second_review`, the unanswered model left out); else nothing changes and the
-    refusal stays the owner's. Returns 1 when it asked."""
-    now = time.time() if now is None else now
-    head = str(row.get("review_ok_head") or "")
-    info = dict(row.get("review_strength_info") or {})
-    if info.get("picked_rating") is None and info.get("picked_model") and info.get("picked_model") != info.get("model"):
-        info["picked_rating"] = _independence.rating_of(info["picked_model"], _independence.load_ratings(), ("overall",))
-    under = _strength.answered_under_ask(info)
-    again = []
-
-    def apply(fresh):
-        if under:
-            again.append(_strength.reask_second(fresh, head, info, True, now))
-        else:
-            fresh["review_unanswered"] = {"head": head, "models": [], "asks": 0}      # judged: not again for this head
-        return fresh
-    _records.update_goal(cid, apply)
-    if not any(again):
-        return 0
-    _common.log("review:", "%s: the second review of %s was answered by %s, not by %s that was asked - asked again" % (
-        str(cid)[:8], head[:8], info.get("model") or "?", info.get("picked_model") or "?"))
-    second_review(cid, _records.recall_goal(cid) or row, now, retry=True)
-    return 1
-
-
 def sweep_second_review(cid, row, now=None):
     """The retry of `second_review`, for the one pass that walks the goal records (`landing.collect_reviewer_verdicts`): a weak approval whose second
     review is `pending` (could not start) is asked again every `SECOND_RETRY_S`; one `asked` whose reader is gone (no reviewer alive or due, `REVIEW_RESTART_S`
     since it started) is asked again too; one with no state at all (the ask was never made - the landing died first) is asked now; one that was carded as `none`
-    is judged once more by the rule in force (`rejudge_refusal`, each head once); one `done` by a round answered by another model than the one asked, landed before
-    the landing read that (`reask_done`), is asked again once. Returns 1 when it asked or judged."""
+    is judged once more by the rule in force (`rejudge_refusal`, each head once). Returns 1 when it asked or judged."""
     if row.get("review_of") or _mergetruth.is_merged(row) or not row.get("review_ok") or row.get("review_overruled") or row.get("review_strength") != _strength.WEAK:
         return 0
     now = time.time() if now is None else now
     state = _strength.second_state(row)
     if state == "none" and str(row.get("review_rejudged_head") or "") != str(row.get("review_ok_head") or ""):
         return rejudge_refusal(cid, row, now)
-    unanswered = row.get("review_unanswered") if isinstance(row.get("review_unanswered"), dict) else {}
-    if state == "done" and str(unanswered.get("head") or "") != str(row.get("review_ok_head") or ""):
-        return reask_done(cid, row, now)
     if state in ("none", "done") or now - float(row.get("review_second_tried_at") or 0) < SECOND_RETRY_S:
         return 0
     if state == "asked" and (now - float(row.get("review_second_tried_at") or 0) < REVIEW_RESTART_S or reviewer_alive(cid)
@@ -607,4 +573,4 @@ def sweep_second_review(cid, row, now=None):
     return 1
 
 
-__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'reask_done', 'rejudge_refusal', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']
+__all__ = ['REVIEW_RESTART_S', 'drop_review_if_subject_over', 'is_main_tree', 'pending_reviewer', 'rejudge_refusal', 'retry_void_round', 'review_refused', 'reviewer_alive', 'reviewers_of', 'second_review', 'sweep_second_review', 'SECOND_RETRY_S', 'SECOND_PENDING_MAX_S', 'start_reviewer', 'task_scope']

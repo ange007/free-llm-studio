@@ -5,8 +5,8 @@
 every call of those heads failed and a 70.7 link of the same chain answered - the first round and the second review alike, both judged weak by
 the model that answered (`independence.judged_pick`, right), `review_second: done`, the owner's. A round answered by another model than the one
 asked, while the asked one would have cleared the bar, is now not the reviewer's word on the head: the asked model is left out of the next pick
-and a second review that landed that way is asked again, at most `reviewstrength.REASK_MAX` times per head; a record from before is judged so
-once by the sweep. Tier 1, no network; the ratings are the evidence's, the model names are not the point."""
+and a second review that landed that way is asked again, at most `reviewstrength.REASK_MAX` times per head.
+Tier 1, no network; the ratings are the evidence's, the model names are not the point."""
 import time
 
 import conftest  # noqa: F401
@@ -126,35 +126,6 @@ def test_the_wait_for_a_reader_does_not_count_a_head_that_did_not_answer(bridge,
                        review_void_models=["v/void-one"])
     start.second_review("lw2", row, now=1000.0)
     assert excluded == [["v/void-one", "g/head-flash"]] and m.recall_goal("lw2")["review_second"] == "none"
-
-
-# ---------------------------------------------------------------------------------------------------- a record from before: judged once by the sweep
-def test_a_second_review_done_on_a_link_before_this_is_asked_again_once(bridge, monkeypatch, asked):
-    _ind, _stg, start = mods_of(asked)
-    m = bridge.module
-    loads = []
-    monkeypatch.setattr(start._independence, "load_ratings", lambda *a, **k: loads.append(1) or INDEX)
-    monkeypatch.setattr(start._independence, "pick_for_task", lambda cid, row, **kw: AT_BAR)
-    _weak_ok_row(m, review_strength_info=OLD_DONE, review_second="done", review_second_head=HEAD, review_second_since=10.0, review_second_tried_at=10.0)
-    assert start.sweep_second_review("lw2", m.recall_goal("lw2"), now=5000.0) == 1
-    saved = m.recall_goal("lw2")
-    assert saved["review_second"] == "asked" and saved["review_cid"] == "rev2" and saved["review_second_since"] == 5000.0
-    assert saved["review_unanswered"] == {"head": HEAD, "models": ["g/head-flash"], "asks": 1} and len(loads) == 1
-    m.update_goal("lw2", lambda r: dict(r, review_second="done"))                                  # its round lands done again: not re-judged
-    assert start.sweep_second_review("lw2", m.recall_goal("lw2"), now=9000.0) == 0 and len(asked["started"]) == 1 and len(loads) == 1
-
-
-def test_a_done_second_review_whose_asked_model_was_weak_too_is_judged_once_and_left_alone(bridge, monkeypatch, asked):
-    _ind, _stg, start = mods_of(asked)
-    m = bridge.module
-    loads = []
-    monkeypatch.setattr(start._independence, "load_ratings", lambda *a, **k: loads.append(1) or INDEX)
-    boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing to ask"))                  # noqa: E731
-    monkeypatch.setattr(start._independence, "pick_for_task", boom)
-    _weak_ok_row(m, review_strength_info=dict(OLD_DONE, picked_model="q2/link-mid"), review_second="done", review_second_head=HEAD)
-    assert start.sweep_second_review("lw2", m.recall_goal("lw2"), now=5000.0) == 0
-    assert m.recall_goal("lw2")["review_unanswered"] == {"head": HEAD, "models": [], "asks": 0} and m.recall_goal("lw2")["review_second"] == "done"
-    assert start.sweep_second_review("lw2", m.recall_goal("lw2"), now=9000.0) == 0 and len(loads) == 1
 
 
 def test_the_three_rooms_the_owner_overruled_are_left_alone(bridge, monkeypatch, asked):

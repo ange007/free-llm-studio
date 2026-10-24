@@ -1435,8 +1435,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`picked_overall` -> `review_strength_info.picked_rating`); a weak `ok` whose answering model is not `picked_model` while `picked_rating` reaches `needed_rating` was answered under the ask.
   Its asked model goes on `review_unanswered` (`{head, models, asks}`, bound to `review_ok_head`): the next pick of that head (`pick_for_task`, beside `review_void_models`) and the wait for a reader
   (`bar_reachable`) leave it out. A SECOND review that landed so is `pending` again (its wait starts anew) and is asked again on another model, at most `REASK_MAX` (2) times per head; past that it
-  is `done` and the owner's card as before. A first round that landed so only records the model (the second review is asked as always, without it). Records from before: `start.reask_done`
-  (from `sweep_second_review`) judges a `done` weak approval once per head, the asked model's rating read from the ratings in force, and asks again when it was answered under the ask; an
+  is `done` and the owner's card as before. A first round that landed so only records the model (the second review is asked as always, without it). Records that landed before
+  this are not judged again (the three that showed it were overruled by the owner); an
   overruled one is left alone. A static review keeps the lane head (no key of its own; the completion's served model is not read).
 
 ### The review lane is ranked by `overall` alone and its head is not `strong`'s head where an equally rated model can lead (core `lane_roles` `weights` / `apart_from`, 2026-10-21)
