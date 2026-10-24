@@ -109,12 +109,12 @@ verb_new_app() {
       { rm -rf "$STACKS/$name"; deny "$demo_file_dir/compose.demo.yaml was not accepted (the reason is above)"; }
   else
   if [ "$kind" = "php" ]; then
-    # The demo runs on THE php image of the image table (rig-images.conf ROLE_PHP: php:8.3-cli plus composer, the applications'
+    # The demo runs on THE php image (the php family's default pack, php83: php:8.3-cli plus composer, the applications'
     # extensions and GD with FreeType - a demo that draws text on an image dies with "Call to undefined function imagettftext"
     # on a plain php image, measured on poster-gen), by its stable name: the compose file names it once and cannot follow a hash.
     # Built here on first use.
-    php_out="$(timeout 1000 python3 "$RIG_IMAGES_PY" ensure php --stable 2>&1)" ||
-      deny "the php image of the image table could not be built: $(printf '%s' "$php_out" | tail -n 2 | tr '\n' ' ')"
+    php_out="$(timeout 1000 python3 "$RIG_PACKS_PY" ensure php --stable 2>&1)" ||
+      deny "the php pack's image could not be built: $(printf '%s' "$php_out" | tail -n 2 | tr '\n' ' ')"
     image="$(printf '%s\n' "$php_out" | tail -n 1)"
     command_line='command: php -S 0.0.0.0:80 -t /app'
     mount="$src:/app"

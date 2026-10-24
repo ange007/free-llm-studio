@@ -109,6 +109,23 @@ def load_source_tree(args):
     return tmp, rigcore_dir, moves_json, bridge_path, goal_watch_path
 
 
+def add_pack_manifests(tmp, rigcore_dir):
+    """The toolchain packs' manifests as package data of the release, `rigcore/packs/<name>/pack.toml` (design 2026-10-25): the rig side
+    reads the very pack.toml the app host runs, through `rigcore.common.packspec`, wherever rigcore runs (CT 109, the oh-telegram
+    container). rig-ship stages `devtools-stacks/app-host-scripts/toolchains` beside rig-core for this; a source without it adds nothing.
+    Returns the pack names laid in."""
+    source = os.path.join(tmp, "devtools-stacks", "app-host-scripts", "toolchains")
+    laid = []
+    for name in sorted(os.listdir(source)) if os.path.isdir(source) else []:
+        manifest = os.path.join(source, name, "pack.toml")
+        if name.startswith(("_", ".")) or not os.path.isfile(manifest):
+            continue
+        os.makedirs(os.path.join(rigcore_dir, "packs", name), exist_ok=True)
+        shutil.copyfile(manifest, os.path.join(rigcore_dir, "packs", name, "pack.toml"))
+        laid.append(name)
+    return laid
+
+
 def load_host_safe(release_dir):
     """`HOST_SAFE` from the *staged* release's own `rigcore/__init__.py` - never a copy hardcoded into
     this installer, which would drift the moment the design's set changes."""
@@ -201,6 +218,7 @@ def do_install(args):
 
     tmp, rigcore_dir, moves_json_src, bridge_src, goal_watch_src = load_source_tree(args)
     try:
+        add_pack_manifests(tmp, rigcore_dir)
         new_manifest = manifest_of(rigcore_dir, args.ref)
         current_manifest = read_current_manifest(live_link)
 

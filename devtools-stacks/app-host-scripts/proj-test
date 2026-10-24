@@ -21,7 +21,7 @@ in the live app containers.
 
 Suites for a node project (host 105 has no npm/node of its own - measured 2026-09-30 - so every one of
 these runs in a docker container, never on the bare host). `unit` and `typecheck` (heavy: -s) and
-`build` (heavy: -x) all run on THE node image of the host's image table (rig-images.conf ROLE_NODE:
+`build` (heavy: -x) all run on THE node image of the host (the node family's default pack, node22:
 `rig-node22:<hash>`, node:22-slim plus the pinned DejaVu fonts - pie-js's canvas-backed text tests need
 them, a-component-gate-can-go-green 2026-09-24 - plus Chromium's system libraries), the image sk-run uses.
 This is a *second* invocation of the same image sk-run uses, not the same
@@ -56,7 +56,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
 import slotenv  # noqa: E402
 import nodedeps  # noqa: E402 - the volume name rule and the check of a neighbour's volume against its lock (also run by sk-run)
-import rigimages  # noqa: E402 - the one image table (rig-images.conf)
+import rigpacks  # noqa: E402 - the toolchain packs: which image a suite runs on, and its one builder
 
 PROJECTS = os.environ.get("PROJECTS_ROOT", "/opt/data/cloud/mega/Domains")
 
@@ -224,12 +224,12 @@ def run_node_suite(project, suite, key, branch, in_worktree, json_out, narrow=No
 
 
 def _node_image():
-    """THE node image of this host (rig-images.conf, ROLE_NODE; `rigimages` is its one reader and builder): unit, typecheck, build
+    """THE node image of this host (the node family's default pack, node22; `rigpacks` is its one reader and builder): unit, typecheck, build
     AND the e2e suites run on it - the pinned DejaVu fonts vitest's canvas text tests measure with
     (a-component-gate-can-go-green, 2026-09-24) and the system libraries Chromium needs are in it. Built here on first use, under the
     same lock sk-run takes, so a host that sk-run has not touched yet still has it."""
     try:
-        return rigimages.ensure("node", log=lambda text: print("proj-test: " + text, file=sys.stderr))
+        return rigpacks.ensure("node", log=lambda text: print("proj-test: " + text, file=sys.stderr))
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         deny("the node image cannot be had: %s" % error)
 

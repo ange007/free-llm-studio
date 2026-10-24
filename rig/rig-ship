@@ -166,7 +166,11 @@ PANEL_STATIC = "/usr/local/share/review-panel"
 PANEL_PAGES = PANEL_STATIC + "/pages"
 # agent-canvas bind-mounts this directory at /opt/rig-tools; its modules are read when the canvas starts.
 CANVAS_RIG_TOOLS = "/root/canvas-workspace/rig-tools"
-SK_IMAGES = "/usr/local/lib/sk-images"   # the app host's image contexts (rigimages.py builds from here)
+SK_TOOLCHAINS = "/usr/local/lib/sk-toolchains"   # the app host's toolchain packs (rigpacks.py reads and builds from here; design 2026-10-25)
+TOOLCHAINS_PREFIX = "app-host-scripts/toolchains/"
+TOOLCHAINS_SOURCE = "devtools-stacks/" + TOOLCHAINS_PREFIX.rstrip("/")   # staged beside rig-core for the rigcore installer (package data)
+PACK_MANIFEST = "pack.toml"
+RETIRED_LIST = "devtools-stacks/app-host-scripts/rig-retired.conf"      # what the shipped code moves away on a host (G5)
 CANVAS_SKILLS = "/root/.openhands-canvas/skills"   # the rooms' skills: oh-provision copies openhands-canvas/skills here last, so this tree wins
 BRIDGE_LIVE = "/opt/stacks/oh-telegram/bridge.py"
 TOOLS_LIVE = "/opt/stacks/oh-telegram/data/tools"
@@ -279,7 +283,7 @@ TARGET_LISTS = {
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
-            rig-images.conf rigimages.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
+            rig-images.conf rig-retired.conf rigimages.py rigpacks.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
             sk-worktree sk_wsprep.py slotenv.py""",
     },
@@ -306,7 +310,8 @@ LIVE_DIR_OVERRIDE = {
     ("host-scripts", "104", "envfile.py"): "/etc/litellm",
     ("host-scripts", "104", "rigconf.py"): "/etc/litellm",
     ("app-host-scripts", "105", "mirror-sync.conf"): "/etc",
-    ("app-host-scripts", "105", "rig-images.conf"): "/usr/local/lib",      # beside rigimages.py, its one reader
+    ("app-host-scripts", "105", "rig-images.conf"): "/usr/local/lib",      # beside rigpacks.py, its one reader (KEEP_IMAGES)
+    ("app-host-scripts", "105", "rig-retired.conf"): "/usr/local/lib",     # beside rig-apphost-gc's libraries, its one applier
     ("host-scripts", "105", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "105", "rigconf.py"): "/usr/local/lib",
     ("litellm", "109", "provider_map.py"): "/usr/local/lib/free-llm",
@@ -370,7 +375,6 @@ MANUAL_PREFIXES = (
     ("litellm/ollama-watchdog", "lives on local-model CT 110, outside rig-ship"),
     ("systemd/ollama", "lives on local-model CT 110, outside rig-ship"),
     ("app-stacks/", "compose stacks on VM 105: `docker compose` there"),
-    ("app-host-scripts/images/", "docker image contexts on VM 105: rebuild the image"),
     ("agent-canvas/", "a compose stack: `docker compose` on CT 109"),
     ("openhands/", "a compose stack: `docker compose` on CT 109"),
     ("openhands-canvas/", "canvas skills, installed by oh-provision"),
@@ -431,6 +435,13 @@ NEVER_RESTART_UNITS = ("litellm.service",)
 
 # A restart that a changed file implies. (host, live path) -> unit. Everything else runs fresh from a timer or a call.
 RESTART_ON_WRITE = {("109", "/usr/local/bin/review-server"): "review-server"}
+# A job that a changed file implies, started DETACHED on its host after the writes (`systemd-run --no-block`: its own transient unit, its log in
+# the journal, its failure its own notice) - never a step the ship waits on. (host, live path regex, unit name, command); \1.. fill both.
+# rig-apphost-gc: the new rules apply now, not at the next weekly deep run (toolchain packs s1: build cache 3 -> 1 GB, the images no pack
+# names, rig-retired.conf, fstrim).
+RUN_ON_WRITE = (
+    ("105", re.compile(r"^/usr/local/bin/rig-apphost-gc$"), "rig-apphost-gc-deep", "/usr/local/bin/rig-apphost-gc --deep"),
+)
 # The proxy restarts only through litellm-reload, and only for a module the proxy imports.
 LITELLM_MODULE_DIR = "/etc/litellm"
 LITELLM_LIB_DIR = "/usr/local/lib/free-llm"
@@ -550,6 +561,9 @@ EXACT[ROOT_PREFIX + "rig-core/rigcore/common/secretmask.py"] = Res("files", [
     Target("104", "/etc/litellm/secretmask.py", "write"), Target("104", LITELLM_LIB_DIR + "/secretmask.py", "write"),
     Target("105", "/usr/local/lib/secretmask.py", "write"), Target("109", "/usr/local/lib/secretmask.py", "write"),
     Target("serv1", "/usr/local/lib/secretmask.py", "write")], ("rigcore",), "")
+# The one reader of a toolchain pack's manifest (rigcore/common/packspec.py, stdlib only), placed byte for byte beside the app host's rigpacks.py,
+# which imports it by bare name; rigcore imports the source itself. The two hosts read a pack through the same file (design 2026-10-25).
+EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packspec.py"] = Res("files", [Target("105", "/usr/local/lib/packspec.py", "write")], ("rigcore",), "")
 EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
 EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")
@@ -714,10 +728,13 @@ def resolve(path):
         return Res("files", [Target("109", PANEL_PAGES + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
     if rel.startswith("canvas-workspace/rig-tools/") and rel.count("/") == 2:
         return Res("files", [Target("109", CANVAS_RIG_TOOLS + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
-    if rel.startswith("app-host-scripts/images/") and rel.count("/") == 3:
-        # An image context goes where rigimages.py builds from; the image is rebuilt by `rigimages.py ensure <role>` (its tag is the
-        # Dockerfile's md5, so a changed context is a new image and the old one is left for the disk GC).
-        return Res("files", [Target("105", SK_IMAGES + "/" + rel[len("app-host-scripts/images/"):], "write")], (), "")
+    if rel.startswith(TOOLCHAINS_PREFIX) and rel.count("/") >= 3:
+        # A toolchain pack's file goes where rigpacks.py reads and builds from; its image is rebuilt by `rigpacks.py ensure <pack>` (the tag
+        # is the md5 of what the image is built from, so a change is a new image and the old one is left for the disk GC). A manifest is
+        # also rigcore package data (the rigcore installer lays it in the release): the rig side reads the same pack.toml as the app host.
+        inner = rel[len(TOOLCHAINS_PREFIX):]
+        is_manifest = inner.count("/") == 1 and inner.endswith("/" + PACK_MANIFEST) and not inner.startswith("_")
+        return Res("files", [Target("105", SK_TOOLCHAINS + "/" + inner, "write")], ("rigcore",) if is_manifest else (), "")
     if rel.startswith("openhands-canvas/skills/") and rel.endswith(".md"):
         # A room skill goes where oh-provision puts it (step 4 copies this tree over the legacy one). A skill change no longer needs a hand-done record.
         return Res("files", [Target("109", CANVAS_SKILLS + "/" + rel[len("openhands-canvas/skills/"):], "write")], (), "")
@@ -1129,7 +1146,51 @@ def post_actions(changed, proxy_mods, restarted=()):
             restarts.append((host, unit))
         if host == "104" and d in (LITELLM_MODULE_DIR, LITELLM_LIB_DIR) and name.endswith(".py") and name[:-3] in proxy_mods:
             litellm = True
-    return {"reload": reload_hosts, "restart": restarts, "litellm": litellm, "hints": hints, "units": units}
+    return {"reload": reload_hosts, "restart": restarts, "litellm": litellm, "hints": hints, "units": units, "runs": post_runs(changed)}
+
+
+def post_runs(changed):
+    """changed: [(host, live, is_new)] -> [(host, unit, command)] of RUN_ON_WRITE, once per (host, unit), in table order. Pure."""
+    out, seen = [], set()
+    for host_want, pattern, unit, command in RUN_ON_WRITE:
+        for host, live, _new in changed:
+            found = pattern.match(live) if host == host_want else None
+            if found and (host, found.expand(unit)) not in seen:
+                seen.add((host, found.expand(unit)))
+                out.append((host, found.expand(unit), found.expand(command)))
+    return out
+
+
+def script_run_detached(unit, command):
+    """Start `command` as the transient unit `unit` and return at once; a unit of that name still running is said, not doubled."""
+    return ("if systemctl is-active --quiet %s.service; then echo \"RUNNING %s\"; exit 0; fi\n"
+            "systemd-run --unit=%s --no-block --collect --quiet -- %s && echo \"STARTED %s\"\n") % (
+        shlex.quote(unit), unit, shlex.quote(unit), command, unit)
+
+
+def retired_rows(text):
+    """rig-retired.conf (`<host> <absolute path> <why>`, `#` comments) -> [(host, path)]. Pure."""
+    rows = []
+    for raw in (text or "").splitlines():
+        parts = raw.split("#", 1)[0].split()
+        if len(parts) >= 2 and parts[1].startswith("/"):
+            rows.append((parts[0], parts[1].rstrip("/")))
+    return rows
+
+
+def settle_retired(refusals, statuses, old_targets, rows):
+    """A deleted repo file whose every write target (at the base) is covered by a row of rig-retired.conf - that path, or a directory above
+    it, on the same host - is not a refusal: the shipped applier on that host moves it away with a backup (G5; rig-ship itself still never
+    removes a live file). old_targets(path) -> [(host, live)]. -> (skips, refusals). Pure."""
+    skips, kept = [], []
+    for path, why in refusals:
+        targets = old_targets(path) if statuses.get(path) == "D" else []
+        covered = [(h, live) for h, live in targets if any(h == rh and (live == rp or live.startswith(rp + "/")) for rh, rp in rows)]
+        if targets and len(covered) == len(targets):
+            skips.append((path, "retired: rig-retired.conf moves %s away on its host" % ", ".join("%s:%s" % t for t in targets)))
+        else:
+            kept.append((path, why))
+    return skips, kept
 
 
 def parse_unit_states(text):
@@ -1200,6 +1261,7 @@ def script_syntax(sha, rels):
         "  case \"$f\" in\n"
         "    *.py) python3 -c 'import sys; compile(open(sys.argv[1],\"rb\").read(), sys.argv[1], \"exec\")' \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
         "    *.json) python3 -c 'import json,sys; json.load(open(sys.argv[1]))' \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
+        "    *.toml) python3 -c 'import tomllib,sys; tomllib.load(open(sys.argv[1],\"rb\"))' \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
         "    *.sh) bash -n \"$f\" || { echo \"SYNTAX $f\"; bad=1; } ;;\n"
         "    *.service|*.timer|*.path) grep -q '^\\[' \"$f\" || { echo \"SYNTAX $f (no section)\"; bad=1; } ;;\n"
         "    *) case \"$first\" in\n"
@@ -1234,7 +1296,7 @@ def script_write(sha, writes):
         "  src=\"$S/$1\"; dst=\"$2\"; mode=\"$3\"\n"
         "  [ -f \"$src\" ] || { echo \"NOSRC $src\"; return 1; }\n"
         "  [ -d \"$(dirname \"$dst\")\" ] || case \"$dst\" in\n"
-        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-images/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
+        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
         "    *) echo \"NODIR $dst\"; return 1 ;;\n"
         "  esac\n"
         "  if [ -e \"$dst\" ]; then cp -p -- \"$dst\" \"$dst.bak-$D-$K\" || return 1; fi\n"
@@ -1818,6 +1880,15 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     for path, targets in rollback_removals(g, sha, installed, refusals, base_resolve).items():
         created.setdefault(path, targets)
     removal, refusals = settle_created(refusals, {p: st for st, p in changes}, created)
+
+    def old_targets(path):
+        try:
+            return [(t.host, t.live) for t in (base_resolve or resolve)(path).targets if t.role == "write"]
+        except Exception:                    # an older table that cannot answer: the deletion stays refused
+            return []
+    retired, refusals = settle_retired(refusals, {p: st for st, p in changes}, old_targets,
+                                       retired_rows((g.blob(sha, RETIRED_LIST) or b"").decode("utf-8", "replace")))
+    plan = plan._replace(skips=list(plan.skips) + retired)
     removal_items = [Item(path, "D", host, live_path, "check") for path, targets in removal for host, live_path in targets]
     # The files of a failed ship (journal): also drift-checked, whatever this commit changes - an unrecorded file must not ride along.
     pending = j.pending_ships(entries)
@@ -2145,6 +2216,8 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
         extra, core_tree = [], None
         if host == "109" and "rigcore" in plan.installers:
             extra = [ROOT_PREFIX + "rig-core", ROOT_PREFIX + "oh-telegram/bridge.py", ROOT_PREFIX + "oh-telegram/goal-watch.py"]
+            if g.tree(sha, TOOLCHAINS_SOURCE) is not None:
+                extra.append(TOOLCHAINS_SOURCE)            # the packs' manifests: package data of the release (rig-core/install)
         if host == "104" and "modelplan" in plan.installers:
             extra, core_tree = modelplan_sources(g.tree(sha, "core") is not None)
         rc, out = tr.run(host, script_stage_reset(sha), timeout=60)
@@ -2292,6 +2365,11 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                 restarted, bad_restart = restart_changed_units(tr, act, t0)
                 failed = failed or bad_restart
                 act = post_actions(written, proxy_mods, restarted)       # the hints no longer name what was restarted
+            for host, unit, command in act["runs"] if not failed else []:
+                rc, out = tr.run(host, script_run_detached(unit, command), timeout=60)
+                said = out.strip().splitlines()[-1:] if out.strip() else []
+                say("  %s: %s %s" % (host, said[0] if rc == 0 and said else "NOT STARTED (rc=%d %s) - the job:" % (rc, out.strip()[-120:]), command)
+                    + ("; its log: journalctl -u %s" % unit if rc == 0 else ""))
     finally:
         if stopped:
             rc, out = tr.run("109", j.script_timer_start(AUTODISPATCH_TIMER, deadman), timeout=60)

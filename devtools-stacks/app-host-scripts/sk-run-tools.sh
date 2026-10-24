@@ -10,26 +10,26 @@ dep_volume() {
   case "$1" in @*) echo "nodedeps__at_${1#@}" ;; *) echo "nodedeps_$1" ;; esac
 }
 
-# The toolchains a project may ask for, by short name. Adding a version is one line in the image table
-# (rig-images.conf, TOOLCHAIN_<name>, read by rigimages.py - the one reader, beside this file); asking for
-# anything not on that list is refused, because the image is the one thing a caller could otherwise use to
-# run arbitrary code as root on this host. A name that is not letters and digits never reaches the table.
-RIG_IMAGES_PY="${RIG_IMAGES_PY:-$(dirname "${BASH_SOURCE[0]}")/rigimages.py}"
+# The toolchains a project may ask for, by short name: the installed toolchain packs (sk-toolchains/<name>/pack.toml,
+# read by rigpacks.py - the one owner, beside this file; the image table before 2026-10-25); asking for anything that
+# is not a pack is refused, because the image is the one thing a caller could otherwise use to run arbitrary code as
+# root on this host. A name that is not the pack-name shape never reaches the file system.
+RIG_PACKS_PY="${RIG_PACKS_PY:-$(dirname "${BASH_SOURCE[0]}")/rigpacks.py}"
 tool_image() {
-  python3 "$RIG_IMAGES_PY" base "$1" 2>/dev/null || echo ""
+  python3 "$RIG_PACKS_PY" base "$1" 2>/dev/null || echo ""
 }
 
-# a-component-gate-can-go-green: a toolchain may be an image the rig builds. With a Dockerfile in
-# $SK_IMAGES/<name>/ the call runs on `rig-<name>:<first 12 of that file's md5>`, built here on first use,
+# a-component-gate-can-go-green: a toolchain may be an image the rig builds. With a Dockerfile in its
+# pack the call runs on `rig-<name>:<first 12 of that file's md5>`, built here on first use,
 # under a lock so that two calls do not build it twice; an edit to the file is a new tag and nothing else
 # is. Measured 2026-09-24: node:22-slim has no font, `canvas` then measures `100px sans-serif` as wide as
 # `10px`, and four pie-js text tests fail on `future` itself - the node22 Dockerfile adds pinned DejaVu,
 # the four pass and the other 439 do not change. No Dockerfile: the plain image, exactly as before.
-# 2026-10-23: rigimages.py builds it (one builder for this script and for proj-test, which runs the same image) and
-# moves the toolchain's stable names (rig-images.conf ALIAS_<name>) onto the build. The browser's libraries are in the
+# 2026-10-23: one builder for this script and for proj-test, which runs the same image (rigpacks.py since
+# 2026-10-25), and it moves the pack's stable names (image.aliases) onto the build. The browser's libraries are in the
 # one node image, so `e2e` no longer asks for a variant of its own.
 tool_image_built() {
-  tib_out="$(timeout 1000 python3 "$RIG_IMAGES_PY" ensure "$name" 2>&1)" ||
+  tib_out="$(timeout 1000 python3 "$RIG_PACKS_PY" ensure "$name" 2>&1)" ||
     deny "the $name toolchain image could not be built: $(printf '%s' "$tib_out" | tail -n 2 | tr '\n' ' ')"
   image="$(printf '%s\n' "$tib_out" | tail -n 1)"
   [ "$(printf '%s\n' "$tib_out" | wc -l)" -gt 1 ] && log "$(printf '%s\n' "$tib_out" | head -n 1)"

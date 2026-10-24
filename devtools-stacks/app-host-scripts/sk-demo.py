@@ -49,7 +49,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import rigimages  # noqa: E402 - the host's image table, beside this file
+import rigpacks  # noqa: E402 - the host's toolchain packs, beside this file
 
 PROJECTS = "/opt/data/cloud/mega/Domains"
 STACKS = "/opt/stacks"
@@ -403,20 +403,21 @@ def cmd_render(stack, project, port, compose_dir=None):
 # -------------------------------------------------------------------------------------------- init
 
 # The images a draft may name, with the version each tag floats to.
-# They are the toolchains of the host's image table (rig-images.conf, read by rigimages.py): `node22` is (22, 99), `php83` is (8, 3). The
-# default of a family is the base image of its role's toolchain (ROLE_NODE, ROLE_PHP), the one the rest of the host runs on.
-def _images_from_the_table():
+# They are the host's node and php toolchain packs (sk-toolchains/<name>/pack.toml, read by rigpacks.py): `node22` is (22, 99), `php83` is
+# (8, 3). The default of a family is the base image of its default pack (node22, php83), the one the rest of the host runs on.
+def _images_from_the_packs():
     images = {"node": [], "php": []}
-    for key, image in sorted(rigimages.table().items()):
-        found = re.match(r"^TOOLCHAIN_(node|php)(\d+)$", key)
-        if found:
+    for name, pack in sorted(rigpacks.packspec.installed().items()):
+        found = re.match(r"^(node|php)(\d+)$", name)
+        if found and not pack.get("broken") and pack["family"] == found.group(1):
             digits = found.group(2)
-            images[found.group(1)].append(((int(digits), 99) if found.group(1) == "node" else (int(digits[0]), int(digits[1:] or 0)), image))
+            images[found.group(1)].append(((int(digits), 99) if found.group(1) == "node" else (int(digits[0]), int(digits[1:] or 0)),
+                                           pack["image"]["base"]))
     return images
 
 
-IMAGES = _images_from_the_table()
-DEFAULT = {family: rigimages.base(rigimages.toolchain_of(family)) for family in IMAGES}
+IMAGES = _images_from_the_packs()
+DEFAULT = {family: rigpacks.base(family) for family in IMAGES}
 EXCLUDES = ["**/node_modules", ".git", "**/.git", "coverage", ".openhands", ".scratch", ".freellm", ".rig"]
 
 
@@ -563,7 +564,7 @@ def cmd_init(project):
         why.append("serve: php -S with %s as the document root%s" % (
             docroot, " (from %s serve:)" % served_from if docroot == served else ""))
         if packages or has("composer.lock"):
-            df += ["FROM %s AS vendor" % rigimages.table()["IMAGE_COMPOSER"], "WORKDIR /src",
+            df += ["FROM %s AS vendor" % rigpacks.build_stage("composer"), "WORKDIR /src",
                    "COPY %s . ." % " ".join("--exclude=%s" % e for e in excludes + ["vendor"]),
                    "RUN composer install --no-dev --no-interaction --no-progress --ignore-platform-reqs"]
             why.append("install: composer install --no-dev")

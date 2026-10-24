@@ -1,0 +1,428 @@
+"""`rigcore.common.packspec` - what a toolchain pack IS: its manifest read and checked, which packs a project resolves to, the image tag a pack
+runs on (docs/design/2026-10-25-toolchain-packs.md, sections 2-4).
+
+A pack is a folder `devtools-stacks/app-host-scripts/toolchains/<name>/` with a `pack.toml` (and a Dockerfile, fixtures). The app host runs
+them (`rigpacks.py` there builds and runs; this file is installed beside it as /usr/local/lib/packspec.py) and the rig side reads the same
+manifests (the rigcore installer lays them in the release as `rigcore/packs/<name>/pack.toml`): ONE reader of the schema for both, so the two
+can never disagree about what a pack says. Every run names `pack@<md5-8 of pack.toml>`; a run whose md5 is not this host's copy is unmeasured.
+
+Two kinds: a BUILT-IN pack (`runner = "builtin:node" | "builtin:php"`) is an image and detection only - its suites are the rig's own runners;
+a DECLARATIVE pack (no runner) says its suites as commands run inside its image (`[suite.<name>]`). Stdlib only (tomllib: Python 3.11+, 3.12
+in the oh-telegram container, 3.13 on the hosts); host-safe.
+"""
+import hashlib
+import os
+import re
+import tomllib
+
+SCHEMA = 1
+NAME = re.compile(r"^[a-z][a-z0-9]{1,15}$")
+DIR_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}(/[a-z0-9][a-z0-9_-]{0,31}){0,2}$")
+KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+PARAM_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+PLACEHOLDER = re.compile(r"@([a-z][a-z0-9_]*)@")
+DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+RUNNERS = ("", "builtin:node", "builtin:php")
+SUITE_NAMES = ("deps", "prepare", "analyze", "typecheck", "lint", "unit", "build")     # a declarative pack's generic names (`typecheck` = analyze)
+NETWORKS = ("none", "bridge")
+HEAVY = ("s", "x")
+MAX_MEMORY_MB, MAX_CPUS, MAX_TIMEOUT_S = 4096, 3, 1800
+CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID")                      # what a package manager may be given back, nothing else
+DECL_DIRS = (".freellm", ".rig")
+# A Dockerfile line that pulls an image without a digest, allowed by name until its step pins it (design P1: s7 pins composer:2).
+UNPINNED_OK = {("php83", "composer:2"): "P1: pinned with the php83 move (s7)"}
+SUITE_DEFAULTS = {"cmd": "", "arg": None, "after": [], "inputs": [], "writes": False, "parser": "", "heavy": "s", "timeout_s": 900,
+                  "gate": False, "rooms": True, "advisory": False, "network": "", "limits": {}, "env": {}, "check": []}
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def packs_dir():
+    """Where this host's packs are: `RIG_TOOLCHAINS`, else beside this file (`sk-toolchains/` on the app host, `../packs/` in a rigcore
+    release), else the repository's own folder (a checkout, the tests)."""
+    env = os.environ.get("RIG_TOOLCHAINS")
+    if env:
+        return env
+    for path in (os.path.join(HERE, "sk-toolchains"), os.path.join(HERE, "..", "packs"),
+                 os.path.join(HERE, "..", "..", "..", "app-host-scripts", "toolchains")):
+        if os.path.isdir(path):
+            return os.path.normpath(path)
+    return os.path.join(HERE, "sk-toolchains")
+
+
+def _md5(data):
+    return hashlib.md5(data).hexdigest()
+
+
+def _size_limits(raw):
+    """`{memory, swap, cpus, pids}` with memory and swap in MB (a docker size string `2g`/`512m` read), the rest as given."""
+    out = dict(raw or {})
+    for key in ("memory", "swap"):
+        if key in out:
+            found = re.fullmatch(r"(\d+)([mg])", str(out[key]).lower())
+            out[key] = int(found.group(1)) * (1024 if found.group(2) == "g" else 1) if found else -1
+    return out
+
+
+def read_pack(path):
+    """The pack in the folder `path`, normalised (every default filled in), or None when it has no readable pack.toml. A manifest that does
+    not parse is returned as `{"broken": why}` so that lint can say it."""
+    try:
+        with open(os.path.join(path, "pack.toml"), "rb") as handle:
+            raw = handle.read()
+        data = tomllib.loads(raw.decode("utf-8"))
+    except OSError:
+        return None
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        return {"broken": str(error), "dir": path, "name": os.path.basename(path)}
+    head, image, run = data.get("pack") or {}, data.get("image") or {}, data.get("run") or {}
+    pack = {"schema": data.get("schema"), "dir": path, "md5": _md5(raw)[:8], "raw": data,
+            "name": head.get("name", ""), "family": head.get("family", ""), "default": head.get("default") is True,
+            "runner": head.get("runner", ""), "summary": head.get("summary", ""), "budget_mb": head.get("budget_mb"),
+            "suites": list(head.get("suites") or []),
+            "detect": data.get("detect") or {},
+            "image": {"base": image.get("base", ""), "dockerfile": image.get("dockerfile", ""), "args": dict(image.get("args") or {}),
+                      "build_timeout_s": image.get("build_timeout_s", 900), "aliases": list(image.get("aliases") or []),
+                      "build_stages": list(image.get("build_stages") or [])},
+            "run": {"network": run.get("network", "none"), "limits": _size_limits(run.get("limits")), "env": dict(run.get("env") or {}),
+                    "params": dict(run.get("params") or {}), "cap_add": list(run.get("cap_add") or [])},
+            "deps": data.get("deps") or {}, "validate": data.get("validate") or {}, "suite": {}}
+    for name, raw_suite in (data.get("suite") or {}).items():
+        suite = dict(SUITE_DEFAULTS, **(raw_suite if isinstance(raw_suite, dict) else {}))
+        suite["limits"] = _size_limits(suite.get("limits"))
+        pack["suite"][name] = suite
+    if not pack["runner"]:
+        pack["suites"] = list(pack["suite"])
+    return pack
+
+
+def installed(root=None):
+    """{name: pack} of every pack folder under `root` (default `packs_dir()`). A folder starting with `_` is a template, not a pack."""
+    root = root or packs_dir()
+    out = {}
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return out
+    for name in names:
+        path = os.path.join(root, name)
+        if name.startswith((".", "_")) or not os.path.isdir(path):
+            continue
+        pack = read_pack(path)
+        if pack is not None:
+            out[name] = pack
+    return out
+
+
+def pack_named(name, root=None):
+    """The pack called `name`, or None (a name that is not the pack-name shape never reaches the file system)."""
+    if not NAME.fullmatch(name or ""):
+        return None
+    pack = read_pack(os.path.join(root or packs_dir(), name))
+    return pack if pack and not pack.get("broken") else None
+
+
+def default_of(family, packs=None):
+    """The default pack of a family (`node` -> node22): the one whose manifest says `default = true`, or None."""
+    packs = installed() if packs is None else packs
+    return next((p for _n, p in sorted(packs.items()) if p.get("family") == family and p.get("default")), None)
+
+
+def pack_of(name, packs=None):
+    """A pack by its own name, or a family by its default (`node`, `php`): what callers that used to name a ROLE ask for."""
+    packs = installed() if packs is None else packs
+    if not NAME.fullmatch(name or ""):
+        return None
+    pack = packs.get(name)
+    return pack if pack and not pack.get("broken") else default_of(name, packs)
+
+
+# ---- the image ----------------------------------------------------------------------------------------------------------------
+
+def dockerfile(pack):
+    path = os.path.join(pack["dir"], pack["image"]["dockerfile"]) if pack["image"]["dockerfile"] else ""
+    return path if path and os.access(path, os.R_OK) else ""
+
+
+def context_files(pack):
+    """[(relative path, full path)] of the pack's build context beyond its Dockerfile: the files under `context/`, sorted."""
+    base, out = os.path.join(pack["dir"], "context"), []
+    for folder, _dirs, files in os.walk(base):
+        for name in files:
+            full = os.path.join(folder, name)
+            out.append((os.path.relpath(full, base).replace(os.sep, "/"), full))
+    return sorted(out)
+
+
+def tag(pack):
+    """The image a pack runs on: `rig-<name>:<md5-12>` when it has a Dockerfile, else its base image. The md5 is over the Dockerfile's bytes
+    alone when the pack has no build args and no context files (so the tags the image table made, rig-node22:52b90476ef42 and
+    rig-php83:763c3c052138, are unchanged), else over the Dockerfile, the sorted args and every context file (path and bytes)."""
+    path = dockerfile(pack)
+    if not path:
+        return pack["image"]["base"]
+    with open(path, "rb") as handle:
+        data = handle.read()
+    args, extra = pack["image"]["args"], context_files(pack)
+    if args or extra:
+        parts = [data] + ["%s=%s" % (k, args[k]) for k in sorted(args)]
+        for rel, full in extra:
+            with open(full, "rb") as handle:
+                parts += [rel, handle.read()]
+        data = b"\0".join(p if isinstance(p, bytes) else p.encode("utf-8") for p in parts)
+    return "rig-%s:%s" % (pack["name"], _md5(data)[:12])
+
+
+def keep_refs(packs=None):
+    """The image refs no GC may remove while these packs are installed: each pack's current tag, its base (and the base's tag without a
+    digest), its stable names and its build stages."""
+    packs = installed() if packs is None else packs
+    out = set()
+    for pack in packs.values():
+        if pack.get("broken"):
+            continue
+        image = pack["image"]
+        base = image["base"]
+        out.update(filter(None, [tag(pack), base, base.split("@", 1)[0]] + image["aliases"] + image["build_stages"]))
+    return out
+
+
+# ---- lint: what a pack must be before it may run ---------------------------------------------------------------------------------
+
+def _dockerfile_problems(pack):
+    path = dockerfile(pack)
+    if not path:
+        return ["the Dockerfile %r is not in the pack" % pack["image"]["dockerfile"]]
+    with open(path, encoding="utf-8") as handle:
+        lines = [line.strip() for line in handle.read().replace("\\\n", " ").splitlines() if line.strip() and not line.strip().startswith("#")]
+    out, stages, first = [], set(), True
+    for line in lines:
+        words = line.split()
+        verb = words[0].upper()
+        if verb == "FROM":
+            ref = words[1]
+            if len(words) >= 4 and words[2].upper() == "AS":
+                stages.add(words[3].lower())
+            if first and ref.split("@", 1)[0] != pack["image"]["base"].split("@", 1)[0]:
+                out.append("the first FROM %s is not the pack's base %s" % (ref, pack["image"]["base"]))
+            first = False
+            if not DIGEST.search(ref) and (pack["name"], ref) not in UNPINNED_OK and ref.lower() not in stages:
+                out.append("FROM %s names no digest (@sha256:...)" % ref)
+        for word in words:
+            if word.startswith("--from="):
+                ref = word[len("--from="):]
+                if ref.lower() not in stages and not DIGEST.search(ref) and (pack["name"], ref) not in UNPINNED_OK:
+                    out.append("COPY --from=%s names no digest" % ref)
+        if verb == "RUN":
+            if re.search(r"\b(curl|wget)\b", line) and "sha256sum" not in line:
+                out.append("a RUN downloads with curl/wget and checks no sha256: %s" % line[:80])
+            if re.search(r"\bgit clone\b", line) and "rev-parse" not in line:
+                out.append("a RUN clones with git and checks no commit (rev-parse): %s" % line[:80])
+    return out
+
+
+def _limit_problems(where, limits):
+    out = []
+    if limits.get("memory", 0) > MAX_MEMORY_MB or limits.get("memory", 0) < 0:
+        out.append("%s: memory must be a size up to 4g" % where)
+    if "memory" in limits and limits.get("swap") != limits["memory"]:
+        out.append("%s: swap must equal memory (no swap escape)" % where)
+    if not isinstance(limits.get("cpus", 1), (int, float)) or not 0 < limits.get("cpus", 1) <= MAX_CPUS:
+        out.append("%s: cpus must be between 0 and 3" % where)
+    if not isinstance(limits.get("pids", 1), int) or limits.get("pids", 1) <= 0:
+        out.append("%s: pids must be a positive number" % where)
+    return out
+
+
+def _suite_problems(pack, name, suite, parsers):
+    where = "suite.%s" % name
+    out = [] if name in SUITE_NAMES or name.startswith("e2e") else ["%s: not a generic suite name (%s)" % (where, ", ".join(SUITE_NAMES))]
+    if not suite["cmd"].strip():
+        out.append("%s: no cmd" % where)
+    arg = suite["arg"] or {}
+    if arg and (not PARAM_RE.fullmatch(arg.get("name", "")) or not arg.get("pattern")):
+        out.append("%s: arg needs a name and a pattern" % where)
+    known = set(pack["run"]["params"]) | ({arg.get("name")} if arg else set())
+    out += ["%s: @%s@ is neither a param nor the suite's arg" % (where, p) for p in PLACEHOLDER.findall(suite["cmd"]) if p not in known]
+    out += ["%s: after %s is not a suite of this pack" % (where, a) for a in suite["after"] if a not in pack["suite"] or a == name]
+    if suite["network"] not in ("",) + NETWORKS:
+        out.append("%s: network must be none or bridge" % where)
+    if (suite["network"] or pack["run"]["network"]) == "bridge" and name != "deps":
+        out.append("%s: only deps may reach the network" % where)
+    if suite["heavy"] not in HEAVY:
+        out.append("%s: heavy must be s or x" % where)
+    if not isinstance(suite["timeout_s"], int) or not 0 < suite["timeout_s"] <= MAX_TIMEOUT_S:
+        out.append("%s: timeout_s must be 1..1800" % where)
+    if suite["gate"] not in (False, True, "fallback"):
+        out.append("%s: gate must be true, false or \"fallback\"" % where)
+    if not isinstance(suite["writes"], bool):
+        out.append("%s: writes must be true or false" % where)
+    if parsers is not None and suite["parser"] and suite["parser"] not in parsers:
+        out.append("%s: parser %r is not in the registry" % (where, suite["parser"]))
+    out += ["%s: env key %r" % (where, k) for k in suite["env"] if not KEY_RE.fullmatch(k)]
+    out += _limit_problems(where, dict(pack["run"]["limits"], **suite["limits"]))
+    for form in suite["check"]:
+        if not isinstance(form, dict) or not str(form.get("form", "")).strip():
+            out.append("%s: a check needs its form" % where)
+        elif form.get("arg") and any(a not in known for a in str(form["arg"]).split("|")):
+            out.append("%s: check %r names an arg the suite does not take" % (where, form["form"]))
+    return out
+
+
+def lint(pack, parsers=None):
+    """[problem] of a pack: empty when it may be installed. Pure on the pack folder. `parsers`: the names of the result parsers (the rig
+    side's registry); None skips that check (the app host has no registry)."""
+    if pack is None:
+        return ["no pack.toml"]
+    if pack.get("broken"):
+        return ["pack.toml does not parse: %s" % pack["broken"]]
+    out = []
+    if pack["schema"] != SCHEMA:
+        out.append("schema must be %d" % SCHEMA)
+    if not NAME.fullmatch(pack["name"]) or pack["name"] != os.path.basename(os.path.normpath(pack["dir"])):
+        out.append("name %r: ^[a-z][a-z0-9]{1,15}$ and the folder's own name" % pack["name"])
+    if not NAME.fullmatch(pack["family"] or ""):
+        out.append("family %r is not a name" % pack["family"])
+    if pack["runner"] not in RUNNERS:
+        out.append("runner %r: builtin:node, builtin:php, or none (a declarative pack)" % pack["runner"])
+    if not isinstance(pack["budget_mb"], int) or pack["budget_mb"] <= 0:
+        out.append("budget_mb must be set (the image's size limit in MB)")
+    files = pack["detect"].get("files") or []
+    if not files or any("/" in f or f.startswith(".") for f in files):
+        out.append("detect.files must name the root files that say a project is this pack's")
+    if not pack["image"]["base"] or re.search(r"\s", pack["image"]["base"]):
+        out.append("image.base is not an image name")
+    if pack["image"]["dockerfile"]:
+        out += _dockerfile_problems(pack)
+    if pack["runner"]:
+        if pack["suite"]:
+            out.append("a built-in pack declares no [suite.*]: its suites are the rig's runners")
+        if not pack["suites"]:
+            out.append("a built-in pack lists its suite names (pack.suites)")
+    else:
+        if not pack["suite"]:
+            out.append("a declarative pack declares at least one [suite.<name>]")
+        if not pack["image"]["dockerfile"]:
+            out.append("a declarative pack builds its own image (image.dockerfile)")
+        if pack["run"]["network"] != "none":
+            out.append("run.network must be none: only the deps suite may say bridge")
+        out += _limit_problems("run", pack["run"]["limits"])
+        out += ["run: cap_add %r is not one a package manager needs (%s)" % (c, ", ".join(CAPS)) for c in pack["run"]["cap_add"] if c not in CAPS]
+        out += ["run: env key %r" % k for k in pack["run"]["env"] if not KEY_RE.fullmatch(k)]
+        for key, spec in pack["run"]["params"].items():
+            if not PARAM_RE.fullmatch(key) or not isinstance(spec, dict) or not spec.get("pattern"):
+                out.append("run.params.%s needs a name and a pattern" % key)
+        for name, suite in sorted(pack["suite"].items()):
+            out += _suite_problems(pack, name, suite, parsers)
+        for ext, spec in pack["validate"].items():
+            if not re.fullmatch(r"\.[a-z0-9]{1,8}", ext) or not isinstance(spec, dict) or spec.get("suite") not in pack["suite"]:
+                out.append("validate.%s must name a suite of this pack" % ext)
+    return out
+
+
+# ---- which packs a project resolves to (2.7) -------------------------------------------------------------------------------------
+
+def parse_toolchain(text):
+    """`.freellm/toolchain` -> [(pack, dir)]: one `<pack>[@<dir>]` per line, `#` comments. Raises ValueError naming the bad line."""
+    out = []
+    for raw in (text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        name, _at, folder = line.partition("@")
+        if not NAME.fullmatch(name) or (_at and not DIR_RE.fullmatch(folder)):
+            raise ValueError("bad toolchain line %r: <pack>[@<dir>]" % line)
+        out.append((name, folder))
+    return out
+
+
+def declaration(decl_root, what="toolchain"):
+    """The text of `.freellm/<what>` (`.rig/<what>` before it) under `decl_root`, or None when there is none."""
+    for folder in DECL_DIRS:
+        path = os.path.join(decl_root, folder, what)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                return handle.read()
+    return None
+
+
+def _version_tuple(text):
+    return tuple(int(p) for p in re.findall(r"\d+", text)[:3])
+
+
+def allows(constraint, version):
+    """True when a pub/semver-style constraint (`>=3.27.0`, `>=3.6.0 <4.0.0`, `^3.5.0`, `3.44.6`, `any`) admits `version`."""
+    want = _version_tuple(version)
+    for op, num in re.findall(r"(\^|>=|<=|>|<|=)?\s*(\d+(?:\.\d+){0,2})", constraint or ""):
+        have = _version_tuple(num)
+        if op == "^":
+            ok = want >= have and want[:1] == have[:1]
+        else:
+            ok = {">=": want >= have, "<=": want <= have, ">": want > have, "<": want < have}.get(op, want[:len(have)] == have)
+        if not ok:
+            return False
+    return True
+
+
+def detect(pack, tree):
+    """"" when the pack's `detect` holds at the root of `tree`, else why not ("" also needs every file it names)."""
+    rules = pack["detect"]
+    for name in rules.get("files") or []:
+        if not os.path.isfile(os.path.join(tree, name)):
+            return "no %s" % name
+    for name, pattern in (rules.get("contains") or {}).items():
+        try:
+            with open(os.path.join(tree, name), encoding="utf-8", errors="replace") as handle:
+                if not re.search(pattern, handle.read()):
+                    return "%s does not say %s" % (name, pattern)
+        except OSError:
+            return "no %s" % name
+    version = rules.get("version")
+    if version:
+        try:
+            with open(os.path.join(tree, version["file"]), encoding="utf-8", errors="replace") as handle:
+                found = re.search(version["regex"], handle.read())
+        except OSError:
+            found = None
+        said = found.group(1).strip() if found else ""
+        if said and version.get("must_allow") and not allows(said, version["must_allow"]):
+            return "the project asks %s, which excludes %s" % (said, version["must_allow"])
+        if said and version.get("at_most") and _version_tuple(said) > _version_tuple(version["at_most"]):
+            return "the project asks %s, above %s" % (said, version["at_most"])
+    return ""
+
+
+def resolve_project(tree, decl_root=None, packs=None):
+    """(resolved [(pack name, dir)], refused [(pack name, why)]) for the project whose files are at `tree`. The declaration is read from
+    `decl_root` (the base the rig trusts, never a room's own tree - a room must not choose its own gate's container), default `tree`:
+    `.freellm/toolchain` lines when it has one, else every DEFAULT pack whose `detect` holds at the root. A declared `@dir` must be a real
+    directory inside the tree (no link out of it)."""
+    packs = installed() if packs is None else packs
+    text = declaration(decl_root or tree)
+    resolved, refused = [], []
+    if text is None:
+        for name, pack in sorted(packs.items()):
+            if pack.get("broken") or not pack["default"]:
+                continue
+            why = detect(pack, tree)
+            if not why:
+                resolved.append((name, ""))
+            elif pack["detect"].get("version") and not why.startswith("no "):
+                refused.append((name, why))
+        return resolved, refused
+    for name, folder in parse_toolchain(text):
+        if name not in packs or packs[name].get("broken"):
+            refused.append((name, "not an installed pack"))
+            continue
+        if folder:
+            path = os.path.join(tree, folder)
+            real, root = os.path.realpath(path), os.path.realpath(tree)
+            if os.path.islink(path) or not os.path.isdir(path) or not real.startswith(root + os.sep):
+                refused.append((name, "@%s is not a directory of the project" % folder))
+                continue
+        resolved.append((name, folder))
+    return resolved, refused
+
+
+__all__ = ["CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "UNPINNED_OK", "allows", "context_files", "declaration",
+           "default_of", "detect", "dockerfile", "installed", "keep_refs", "lint", "pack_named", "pack_of", "packs_dir", "parse_toolchain", "read_pack",
+           "resolve_project", "tag"]

@@ -1,0 +1,22 @@
+# The php83 pack: THE php image of the app host (install, tests, lint AND the demo stacks: composer, the applications' extensions, GD with
+# FreeType). Its suites are the rig's own php runner (sk-run). The Dockerfile moved here byte for byte from images/php83 (2026-10-25), so its
+# tag is still rig-php83:763c3c052138.
+schema = 1
+
+[pack]
+name = "php83"
+family = "php"
+default = true                # was ROLE_PHP of the image table
+runner = "builtin:php"
+summary = "PHP 8.3 CLI with composer and the applications' extensions: install, tests (artisan), phpunit, lint, demo stacks"
+budget_mb = 900               # measured 703 MB
+suites = ["deps", "tests", "phpunit", "lint"]   # `tests` (php artisan test, in the stack) and `phpunit` (vendor/bin/phpunit) stay two
+
+[detect]
+files = ["composer.json"]
+
+[image]
+base = "php:8.3-cli"
+dockerfile = "Dockerfile"
+aliases = ["rig-php-demo:8.3"]          # a compose file names an image once and cannot follow a hash: moved onto every build
+build_stages = ["composer:2"]           # COPY --from in the Dockerfile and FROM ... AS vendor in a generated demo; kept so a rebuild pulls nothing

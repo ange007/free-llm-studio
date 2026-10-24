@@ -1,0 +1,20 @@
+# The node22 pack: THE node image of the app host (unit, build, typecheck, npm scripts AND the browser's system libraries). Its suites are
+# the rig's own node runner (sk-run, proj-test). The Dockerfile moved here byte for byte from images/node22 (2026-10-25), so its tag is
+# still rig-node22:52b90476ef42; its comments name the image table it came from - an edit to it is a new image, so they stay as they are.
+schema = 1
+
+[pack]
+name = "node22"
+family = "node"
+default = true                # was ROLE_NODE of the image table
+runner = "builtin:node"
+summary = "Node 22 (slim) with DejaVu fonts and Chromium's libraries: unit, typecheck, build, npm scripts, Playwright e2e"
+budget_mb = 400               # measured 272 MB
+suites = ["deps", "unit", "typecheck", "build", "lint", "script", "e2e-desktop", "e2e-mobile"]
+
+[detect]
+files = ["package.json"]
+
+[image]
+base = "node:22-slim"         # the Dockerfile's FROM pins the digest; lint holds the two together
+dockerfile = "Dockerfile"

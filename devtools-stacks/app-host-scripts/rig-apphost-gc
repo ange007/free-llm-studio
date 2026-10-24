@@ -4,28 +4,32 @@
 WHY: 2026-10-11 and again twice on 2026-10-23 VM 105's root disk reached 100% (0 bytes free) and every build, install and e2e run on it
 failed as if it were that room's own fault. Things grew without a bound: finished agent test slots under /var/lib/rig-slots, docker's build
 cache, and images - 7 GB of the 14 GB were used by no container (two Playwright images of 2.3 and 2.5 GB, node:22, five php images,
-room previews). This is the bound, as one timer, for every project (nothing here names one). Which images the host RUNS on is the image
-table (rig-images.conf, `rigimages.py`); this script removes what the table does not name.
+room previews). This is the bound, as one timer, for every project (nothing here names one). Which images the host RUNS on are the
+toolchain packs' (`rigpacks.py keep`, with the owner's KEEP_IMAGES of rig-images.conf); this script removes what they do not name.
 
 Every run (hourly), as before:
   1. test slots   slotenv.gc(): a slot idle longer than SLOT_IDLE_HOURS is deleted (with its git registration and port), then the least
                   recently used until the rest fit in SLOTS_MAX_GB, and the keyed dependency caches by their own cap. A slot a run holds
                   (its flock is taken) is never touched; a slot is only ever a directory under SLOTENV_ROOT, so the canonical project
                   trees and room worktrees are out of reach by construction. The one owner of that rule is slotenv: this calls it.
-  2. docker       `docker builder prune -f --keep-storage <DOCKER_BUILD_CACHE_GB>GB` (least recently used cache out first, the cap stays)
+  2. docker       `docker builder prune -f --keep-storage <DOCKER_BUILD_CACHE_GB>GB` (least recently used cache out first, the cap stays;
+                  1 GB since 2026-10-25: 3.3 of the 3.5 GB it held were reclaimable, and a toolchain pack's image needs the disk)
                   and `docker image prune -f` (dangling images only; docker itself keeps any image a container uses).
+  3. retired      the paths of rig-retired.conf (beside the libraries) for this host that are still there: rig-ship never removes a live file,
+                  so a file a change replaced is named in that repo list and moved here to /var/backups/rig-retired/<date>/<path> (a copy
+                  to put back by hand). Only under /usr/local/lib and /usr/local/bin, never a link out of them.
 
 A DEEP run, when free space is under DISK_GC_MIN_FREE_GB (default 15) or DISK_GC_DEEP_DAYS (default 7) days have passed since the last one
 (`--deep` forces one):
-  3. previews     a preview stack (`<leaf>-pv-<8 chars of the room>`, rigcore.previewgc) with no directory under /opt/stacks is an orphan - its
+  4. previews     a preview stack (`<leaf>-pv-<8 chars of the room>`, rigcore.previewgc) with no directory under /opt/stacks is an orphan - its
                   room's stack was removed and the removal left something behind (measured 2026-10-11: containers up for days, docker out of
                   address pools; 2026-10-22: 40 images): its containers and networks go. A preview that HAS a stack directory is the
                   stack's own business (sk-serve-expire, remove-app) and is left alone.
-  4. images       every tag of an image no container uses, that the image table does not name, that is not an image of a stack under
-                  /opt/stacks (its directory exists, or a stack file names it), that matches no KEEP_IMAGES glob of the table (the owner's
+  5. images       every tag of an image no container uses, that no installed pack names, that is not an image of a stack under
+                  /opt/stacks (its directory exists, or a stack file names it), that matches no KEEP_IMAGES glob (the owner's
                   stacks: lampac, dockge, rustdesk, proxmoxmcp, serverkit, traefik, postgres, mailpit, nginx ...) and that was tagged on
                   this host more than DISK_GC_IMAGE_MIN_AGE_DAYS (default 2) days ago. `docker rmi` without -f: docker refuses what is in use.
-  5. volumes      a `nodedeps_*` volume no container uses whose package is gone from components/ and libs/ - the dependency volume of a
+  6. volumes      a `nodedeps_*` volume no container uses whose package is gone from components/ and libs/ - the dependency volume of a
                   deleted project. Never another volume, and never one of a package that still exists (an empty one costs the next test an
                   install, so only the orphan is removed; an idle-but-live one is for the operator).
 Whenever a real run frees space (a deep run, or at least 1 GB more free than before), it runs `fstrim -v /` in the guest: the disk is discard=on, so
@@ -37,7 +41,7 @@ the GC, one critical rig-notify says so (once an hour per incident key).
 
 Settings (/etc/rig.conf, environment wins; documented in rig.conf.example):
   slot idle hours / all slots together in GB   `slotenv.slot_limits()` owns them
-  DOCKER_BUILD_CACHE_GB=3        build cache kept
+  DOCKER_BUILD_CACHE_GB=1        build cache kept
   DISK_GC_MIN_FREE_GB=15         a deep run when less is free
   DISK_GC_DEEP_DAYS=7            ... and at least this often
   DISK_GC_CRIT_FREE_GB=5         critical notice when less is free after the run
@@ -63,9 +67,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
 
 import rigconf  # noqa: E402 - /etc/rig.conf, the rig's one settings file (environment first)
-import rigimages  # noqa: E402 - the image table: what the host runs on
+import rigpacks  # noqa: E402 - the toolchain packs: what the host runs on
 
-DEFAULT_CACHE_GB = 3
+DEFAULT_CACHE_GB = 1
 DEFAULT_MIN_FREE_GB = 15
 DEFAULT_CRIT_FREE_GB = 5
 DEFAULT_DEEP_DAYS = 7
@@ -80,6 +84,10 @@ PROJECT_LABEL = "com.docker.compose.project"
 PREVIEW = re.compile(r"^[a-z][a-z0-9-]*-pv-[a-z0-9]{8}$")
 COMPOSE_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
 IMAGE_LINE = re.compile(r"^\s*image:\s*['\"]?([^\s'\"#]+)", re.M)
+HOST = "105"                                                    # the host column of rig-retired.conf this script applies
+RETIRED = os.environ.get("RIG_RETIRED", os.path.join(os.environ.get("SLOTENV_LIB", "/usr/local/lib"), "rig-retired.conf"))
+RETIRED_BACKUP = os.environ.get("RIG_RETIRED_BACKUP", "/var/backups/rig-retired")
+RETIRED_ROOTS = ("/usr/local/lib/", "/usr/local/bin/")
 
 
 def conf_int(name, default):
@@ -254,7 +262,7 @@ def protected_by(tag, project, keep_exact, keep_globs, stacks, refs):
     """Why this tag of an image must stay, "" when nothing says so."""
     repo = tag.rsplit(":", 1)[0] if ":" in tag.rsplit("/", 1)[-1] else tag
     if tag in keep_exact:
-        return "the image table"
+        return "an installed pack"
     if _named_by(tag, keep_globs):
         return "an owner image (KEEP_IMAGES)"
     if project and project in stacks:
@@ -299,10 +307,55 @@ def projects_root():
     return os.environ.get("SK_CANON") or rigconf.get("PROJECTS_ROOT") or "/opt/data/cloud/mega/Domains"
 
 
+# ---- retired files (design 2026-10-25, G5) ------------------------------------------------------------------------------------------
+
+def retired_rows(text):
+    """`<host> <absolute path> <why...>` lines of rig-retired.conf (`#` comments) -> [(host, path, why)]. A malformed line is skipped."""
+    out = []
+    for raw in (text or "").splitlines():
+        parts = raw.split("#", 1)[0].split(None, 2)
+        if len(parts) >= 2:
+            out.append((parts[0], parts[1], parts[2].strip() if len(parts) > 2 else ""))
+    return out
+
+
+def retired_ok(path):
+    """True when `path` is a path this script may move away: absolute, normalised, strictly below one of RETIRED_ROOTS, with no `..`."""
+    return (path == os.path.normpath(path) and ".." not in path.split("/")
+            and any(path.startswith(root) and len(path) > len(root) for root in RETIRED_ROOTS))
+
+
+def plan_retired(rows, exists=os.path.lexists):
+    """[(path, why)] of this host's rows whose path is still there and may be moved."""
+    return [(path, why) for host, path, why in rows if host == HOST and retired_ok(path) and exists(path)]
+
+
+def apply_retired(dry_run=False, now=None):
+    """Move what rig-retired.conf retires to RETIRED_BACKUP/<date>/<path>. Returns True when a move failed."""
+    try:
+        with open(RETIRED, encoding="utf-8") as handle:
+            rows = retired_rows(handle.read())
+    except OSError:
+        return False
+    failed, stamp = False, time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
+    for path, why in plan_retired(rows):
+        print("rig-apphost-gc: %s %s (retired: %s)" % ("would move away" if dry_run else "moved away", path, why))
+        if dry_run:
+            continue
+        target = os.path.join(RETIRED_BACKUP, stamp, path.lstrip("/"))
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.move(path, target)
+        except OSError as error:
+            print("rig-apphost-gc: cannot move %s away: %s" % (path, error), file=sys.stderr)
+            failed = True
+    return failed
+
+
 # ---- the deep run ----------------------------------------------------------------------------------------------------------
 
 def deep(dry_run=False, now=None):
-    """Steps 3-5. Returns True when one of them failed. Each step plans from what docker says NOW and does nothing when docker cannot say."""
+    """Steps 4-6. Returns True when one of them failed. Each step plans from what docker says NOW and does nothing when docker cannot say."""
     now = time.time() if now is None else now
     verb = "would remove" if dry_run else "removed"
     failed = False
@@ -326,10 +379,10 @@ def deep(dry_run=False, now=None):
     else:
         dead = {c["id"] for c in gone}
         box = [c for c in box if c["id"] not in dead]
-    exact, globs = rigimages.keep()
+    exact, globs = rigpacks.keep()
     for tag, size in plan_images(rows, box, exact, globs, stacks, stack_refs(), now,
                                  conf_int("DISK_GC_IMAGE_MIN_AGE_DAYS", DEFAULT_IMAGE_AGE_DAYS) * 86400):
-        print("rig-apphost-gc: %s image %s (%.0f MB, unused and not in the image table)" % (verb, tag, size / 1e6))
+        print("rig-apphost-gc: %s image %s (%.0f MB, unused and named by no pack)" % (verb, tag, size / 1e6))
         failed = (not dry_run and run(["docker", "rmi", tag]) != 0) or failed
     unused = (docker("volume", "ls", "-q", "--filter", "dangling=true") or "").split()
     for name in plan_volumes(unused, projects_root()):
@@ -364,6 +417,7 @@ def main(argv=None):
     except Exception as error:  # noqa: BLE001 - the docker steps must still run
         print("rig-apphost-gc: slot gc failed: %s" % error, file=sys.stderr)
         failed = True
+    failed = apply_retired(opts.dry_run) or failed
     deep_ran, why_deep = False, ""
     if shutil.which("docker"):
         for cmd in docker_commands(opts.dry_run):

@@ -2282,14 +2282,21 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   hard-coded where `KIT_DIR` and `LITELLM_MIRROR` already said the same.
 - Left (filed): `docs/TASKS/proposed/rig-host-2026-10-22-canvas-and-projects-root-literals-kept-by-hosts-without-rigcore.md`.
 
-### The app host's images: one table, one GC (2026-10-23)
-- Rule: every image a rig script runs a project's code on is named ONCE, in `devtools-stacks/app-host-scripts/rig-images.conf` (on VM 105: `/usr/local/lib/rig-images.conf`), and asked for through `rigimages.py`
-  (its one reader and the one builder: `base`, `tag`, `ref`, `ensure`, `keep`). There is ONE node image (`ROLE_NODE=node22`: `rig-node22:<md5 of images/node22/Dockerfile>`, for unit, build, typecheck AND the browser; Chromium
-  itself lives in the `sk_pw_browsers` volume) and ONE php image (`ROLE_PHP=php83`, with GD/FreeType, the stable tag `rig-php-demo:8.3` moved onto it). A new toolchain version is a `TOOLCHAIN_<name>=` line; a quoted image literal in
-  a script of `app-host-scripts/` fails `tests/test_apphost_disk_gc.py`. `images/<name>/Dockerfile` are not shipped by rig-ship: copy them to `/usr/local/lib/sk-images/<name>/`, then `python3 /usr/local/lib/rigimages.py ensure node` and
-  `... ensure php` build them under the lock sk-run uses.
+### The app host's images: toolchain packs, one GC (2026-10-23; packs 2026-10-25)
+- Rule: every image a rig script runs a project's code on is named ONCE, by a toolchain pack: `devtools-stacks/app-host-scripts/toolchains/<name>/pack.toml` (+ its
+  Dockerfile), shipped by rig-ship to `/usr/local/lib/sk-toolchains/<name>/` on VM 105 and, as rigcore package data, into the rigcore release (`rigcore/packs/`).
+  One reader of a manifest for both hosts: `rigcore.common.packspec` (on 105 `/usr/local/lib/packspec.py`); on 105 `rigpacks.py` is the one builder and the
+  CLI (`resolve`, `lint`, `base`, `tag`, `ref`, `ensure`, `keep`; `rigimages.py` is a one-release shim over it). A family's default pack is its image
+  (`node` -> node22: `rig-node22:<md5 of its Dockerfile>`, unit, build, typecheck AND the browser, Chromium itself in the `sk_pw_browsers` volume; `php` ->
+  php83 with GD/FreeType, the stable tag `rig-php-demo:8.3` moved onto it). A pack's `[image] base` is the image tag and its Dockerfile's FROM pins the
+  digest: `rigpacks.py lint` holds the two together. A quoted image literal in a script of `app-host-scripts/` fails `tests/test_apphost_disk_gc.py`.
+  `rig-images.conf` holds only the owner's `KEEP_IMAGES` globs. A changed Dockerfile is a new tag, built on first use under the lock sk-run uses.
+- Removed files: rig-ship never removes a live file; a change that replaces one names it in `app-host-scripts/rig-retired.conf` (`<host> <path> <why>`), and
+  the host's applier (105: `rig-apphost-gc`, every run) moves it to `/var/backups/rig-retired/<date>/<path>`. rig-ship accepts the repo deletion then.
+- A changed `rig-apphost-gc` starts its deep run DETACHED after the ship (`RUN_ON_WRITE` in rig-ship: `systemd-run --unit=rig-apphost-gc-deep`; its log is
+  `journalctl -u rig-apphost-gc-deep`): new GC rules apply at install, not a week later. The build cache is held to `DOCKER_BUILD_CACHE_GB` 1 (was 3).
 - The GC: `rig-apphost-gc` (hourly timer, the one owner of the app host's disk bound) also runs a DEEP pass when less than `DISK_GC_MIN_FREE_GB` (15) is free, or 7 days after the last (`DISK_GC_DEEP_DAYS`), or with `--deep`. It removes
-  containers/networks of a preview stack with no directory under /opt/stacks, every tag of an unused image that is not in the table, not a stack's (directory or compose file) and not in `KEEP_IMAGES` (the owner's: lampac, dockge,
+  containers/networks of a preview stack with no directory under /opt/stacks, every tag of an unused image that no installed pack names, not a stack's (directory or compose file) and not in `KEEP_IMAGES` (the owner's: lampac, dockge,
   rustdesk, proxmoxmcp, serverkit, traefik, postgres, mailpit, nginx, `kontrl-*`, `vicus-*` ...) and older than 2 days, and `nodedeps_*` volumes of a deleted package. Never another volume, never `-f`. `--dry-run` says what would go.
   Under `DISK_GC_CRIT_FREE_GB` (5) free after a run: one critical notice. A run that freed space (a deep run, or 1 GB more free) then runs `fstrim -v /` in the guest, so serv1's thin pool gets the blocks
   back at once (`rig-guest-trim` on serv1 stays the daily owner of trimming every guest). Slots stay `slotenv.gc`'s (one rule, not copied).
@@ -2297,7 +2304,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `POOL_DATA_CRIT_PCT` 90, `POOL_META_WARN_PCT` 60, beside `GUEST_ROOT_*`), never an edit of the script; with data over the warning limit the notice also says
   what the thin volumes promise against the pool, and that alone warns above `POOL_OVERCOMMIT_WARN_PCT` (160: the pool runs at 128-158% by design). Before
   growing a guest's disk (`qm resize`) read `lvs --units g` for that ratio.
-- Apply: add an image to a role in the table, not in a script; an image the GC must keep goes in `KEEP_IMAGES` or in a stack under /opt/stacks. Canonical `node_modules` are never removed by the GC (consumers link them).
+- Apply: a new image is a pack (or a version of one), never a literal in a script; an image the GC must keep goes in `KEEP_IMAGES` or in a stack under /opt/stacks. Canonical `node_modules` are never removed by the GC (consumers link them).
 - Why: on 2026-10-23 the root disk filled twice; 7.1 of 14.2 GB of images were used by no container (two Playwright images of 2.3 and 2.5 GB, node:22, five php images), each named by a different script
   (`docs/research/2026-10-23-app-host-disk.md`).
 

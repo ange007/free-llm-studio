@@ -1,9 +1,10 @@
 """2026-10-23: VM 105's root disk filled twice in one day. These pin the two things that keep it from happening again.
 
- - ONE image table (rig-images.conf, read and built by rigimages.py): one node image for unit, build, typecheck AND the browser, one php image
-   for PHP suites and the demo stacks. A literal image in a script is a bug (the ratchet below), because two Playwright images of 2.3 and 2.5 GB,
+ - ONE owner of which image a script runs on: the toolchain packs (2026-10-25: `toolchains/<name>/pack.toml`, read by packspec, built by
+   rigpacks.py; the image table rig-images.conf before): one node image for unit, build, typecheck AND the browser, one php image for PHP
+   suites and the demo stacks. A literal image in a script is a bug (the ratchet below), because two Playwright images of 2.3 and 2.5 GB,
    node:22, five php images and seven node ones sat beside each other, each named by a different script.
- - rig-apphost-gc's deep run: when space is short or weekly it removes what the table does not name - orphan previews, unused images, the
+ - rig-apphost-gc's deep run: when space is short or weekly it removes what no pack names - orphan previews, unused images, the
    dependency volume of a deleted package - and nothing else; the owner's images and every stack's images are untouched.
 """
 import os
@@ -15,11 +16,12 @@ import pytest
 
 REPO = conftest.REPO_ROOT
 APP_HOST = REPO + "/devtools-stacks/app-host-scripts"
+PACKS = APP_HOST + "/toolchains"
 GC = APP_HOST + "/rig-apphost-gc"
 sys.path.insert(0, APP_HOST)
 sys.path.insert(0, REPO + "/devtools-stacks/host-scripts")
 import rigconf  # noqa: E402
-import rigimages  # noqa: E402
+import rigpacks  # noqa: E402
 
 NOW = 1_800_000_000.0
 DAY = 86400
@@ -31,61 +33,58 @@ def _gc():
 
 @pytest.fixture(autouse=True)
 def _table(monkeypatch, tmp_path):
-    """The checkout's own table and Dockerfile directories; no host path is read."""
+    """The checkout's own packs and keep list; no host path is read."""
     monkeypatch.setenv("RIG_IMAGES_CONF", APP_HOST + "/rig-images.conf")
-    monkeypatch.setenv("SK_IMAGES", APP_HOST + "/images")
+    monkeypatch.setenv("RIG_TOOLCHAINS", PACKS)
     monkeypatch.setenv("SK_IMAGE_LOCKDIR", str(tmp_path))
+    monkeypatch.setenv("RIG_RETIRED", str(tmp_path / "no-retired.conf"))
     monkeypatch.setattr(rigconf, "CONF", str(tmp_path / "no-rig.conf"))
 
 
-# --- the image table ---------------------------------------------------------------------------------------------------
+# --- the packs: which image a script runs on ------------------------------------------------------------------------------------
 
-def test_the_table_names_one_node_and_one_php_image_and_the_allowlist():
-    tab = rigimages.table()
-    assert rigimages.toolchain_of("node", tab) == "node22" and rigimages.toolchain_of("php", tab) == "php83"
-    assert rigimages.base("node22", tab) == "node:22-slim" and rigimages.base("php83", tab) == "php:8.3-cli"
-    for bad in ("", "node18", "php83; id", "../x", "NODE22", "node22 "):
-        assert rigimages.base(bad, tab) == "", bad
-    assert rigimages.toolchain_of("ubuntu", tab) == "" and rigimages.tag("ubuntu", tab) == ""
-
-
-def test_a_built_toolchain_runs_on_the_hash_of_its_dockerfile_and_a_plain_one_on_its_base():
-    import hashlib
-    with open(APP_HOST + "/images/node22/Dockerfile", "rb") as handle:
-        digest = hashlib.md5(handle.read()).hexdigest()[:12]
-    assert rigimages.tag("node") == rigimages.tag("node22") == "rig-node22:" + digest
-    assert rigimages.tag("node24") == "node:24-slim"                       # no Dockerfile: the base, exactly as before
+def test_one_node_and_one_php_pack_are_the_defaults_and_nothing_else_is_an_image():
+    assert rigpacks.pack_of("node")["name"] == "node22" and rigpacks.pack_of("php")["name"] == "php83"
+    assert rigpacks.base("node22") == rigpacks.base("node") == "node:22-slim" and rigpacks.base("php83") == "php:8.3-cli"
+    for bad in ("", "node18", "php83; id", "../x", "NODE22", "node22 ", "_templates"):
+        assert rigpacks.base(bad) == "", bad
+    assert rigpacks.pack_of("ubuntu") is None and rigpacks.tag("ubuntu") == ""
 
 
-def test_the_dockerfiles_are_built_from_the_images_the_table_names():
-    tab = rigimages.table()
+def test_the_tags_the_image_table_made_are_unchanged():
+    """The Dockerfiles moved byte for byte into their packs: the images on the host are the ones the packs name (design s1's proof)."""
+    assert rigpacks.tag("node") == rigpacks.tag("node22") == "rig-node22:52b90476ef42"
+    assert rigpacks.tag("php") == "rig-php83:763c3c052138"
+    assert rigpacks.tag("node24") == "node:24-slim"                        # no Dockerfile: the base, exactly as before
+
+
+def test_the_dockerfiles_are_built_from_the_bases_their_packs_name():
     for tool in ("node22", "php83"):
-        text = open("%s/images/%s/Dockerfile" % (APP_HOST, tool), encoding="utf-8").read()
-        assert re.search(r"^FROM %s@sha256:" % re.escape(tab["TOOLCHAIN_" + tool]), text, re.M), tool
-    assert "COPY --from=%s " % tab["IMAGE_COMPOSER"] in open(APP_HOST + "/images/php83/Dockerfile", encoding="utf-8").read()
-    # node22-e2e lingers as a dead file until rig-ship removes deleted files (rig-ship-2026-10-24-a-deleted-file-is-removed-from-its-hosts): the table never names it
-    assert "node22-e2e" not in open(APP_HOST + "/rig-images.conf", encoding="utf-8").read()
+        text = open("%s/%s/Dockerfile" % (PACKS, tool), encoding="utf-8").read()
+        assert re.search(r"^FROM %s@sha256:" % re.escape(rigpacks.base(tool)), text, re.M), tool
+    assert "COPY --from=%s " % rigpacks.build_stage("composer") in open(PACKS + "/php83/Dockerfile", encoding="utf-8").read()
+    assert not os.path.exists(APP_HOST + "/images"), "the image contexts live in their packs; rig-retired.conf moves the old folder away"
 
 
 def test_the_one_php_image_draws_text_and_keeps_the_stable_name_the_demo_stacks_name():
-    text = open(APP_HOST + "/images/php83/Dockerfile", encoding="utf-8").read()
+    text = open(PACKS + "/php83/Dockerfile", encoding="utf-8").read()
     assert "docker-php-ext-configure gd --with-freetype --with-jpeg" in text and "libfreetype6-dev" in text
-    assert rigimages.aliases("php") == ["rig-php-demo:8.3"] and rigimages.aliases("node") == []
+    assert rigpacks.aliases("php") == ["rig-php-demo:8.3"] and rigpacks.aliases("node") == []
 
 
 def test_ref_is_the_build_when_the_host_has_it_else_the_base(monkeypatch):
-    monkeypatch.setattr(rigimages, "has_image", lambda ref: False)
-    assert rigimages.ref("node") == "node:22-slim" and rigimages.ref("php") == "php:8.3-cli"
-    monkeypatch.setattr(rigimages, "has_image", lambda ref: True)
-    assert rigimages.ref("node") == rigimages.tag("node")
+    monkeypatch.setattr(rigpacks, "has_image", lambda ref: False)
+    assert rigpacks.ref("node") == "node:22-slim" and rigpacks.ref("php") == "php:8.3-cli"
+    monkeypatch.setattr(rigpacks, "has_image", lambda ref: True)
+    assert rigpacks.ref("node") == rigpacks.tag("node")
 
 
 class _Docker:
-    """Records the docker calls of rigimages.ensure; `have` is what the host holds, `fail` makes the build fail."""
+    """Records the docker calls of rigpacks.ensure; `have` is what the host holds, `fail` makes the build fail."""
 
     def __init__(self, monkeypatch, have=(), fail=False):
         self.calls, self.have, self.fail = [], set(have), fail
-        monkeypatch.setattr(rigimages.subprocess, "run", self.run)
+        monkeypatch.setattr(rigpacks.subprocess, "run", self.run)
 
     def run(self, cmd, **kwargs):
         self.calls.append(cmd)
@@ -99,54 +98,61 @@ class _Docker:
         return done
 
 
-def test_ensure_builds_a_missing_toolchain_once_and_moves_the_stable_name_onto_it(monkeypatch):
+def test_ensure_builds_a_missing_image_once_from_its_dockerfile_alone_and_moves_the_stable_name_onto_it(monkeypatch):
     docker = _Docker(monkeypatch)
-    ref = rigimages.ensure("php", stable=True)
+    ref = rigpacks.ensure("php", stable=True)
     assert ref == "rig-php-demo:8.3"
     built = [c for c in docker.calls if c[:2] == ["docker", "build"]]
-    assert len(built) == 1 and built[0][built[0].index("-t") + 1] == rigimages.tag("php83")
-    assert ["docker", "tag", rigimages.tag("php83"), "rig-php-demo:8.3"] in docker.calls
+    assert len(built) == 1 and built[0][built[0].index("-t") + 1] == rigpacks.tag("php83")
+    assert built[0][built[0].index("-f") + 1] == os.path.join(PACKS, "php83", "Dockerfile")
+    assert not os.path.exists(os.path.join(built[0][-1], "pack.toml")), "the build context is never the pack folder (manifest, fixtures)"
+    assert ["docker", "tag", rigpacks.tag("php83"), "rig-php-demo:8.3"] in docker.calls
     docker.calls.clear()
-    assert rigimages.ensure("php") == rigimages.tag("php83")               # the second call builds nothing
+    assert rigpacks.ensure("php") == rigpacks.tag("php83")                 # the second call builds nothing
     assert not [c for c in docker.calls if c[:2] == ["docker", "build"]]
 
 
-def test_ensure_of_a_plain_toolchain_builds_and_tags_nothing(monkeypatch):
+def test_ensure_of_a_plain_pack_builds_and_tags_nothing(monkeypatch):
     docker = _Docker(monkeypatch)
-    assert rigimages.ensure("node24") == "node:24-slim"
+    assert rigpacks.ensure("node24") == "node:24-slim"
     assert docker.calls == []
 
 
 def test_a_build_that_fails_says_why_and_never_names_an_image_that_is_not_there(monkeypatch):
     _Docker(monkeypatch, fail=True)
     with pytest.raises(RuntimeError, match="no space left on device"):
-        rigimages.ensure("node")
+        rigpacks.ensure("node")
 
 
-def test_the_cli_answers_for_bash(monkeypatch, capsys):
-    assert rigimages.main(["base", "node22"]) == 0 and capsys.readouterr().out == "node:22-slim\n"
-    assert rigimages.main(["base", "x;id"]) == 0 and capsys.readouterr().out == "\n"
-    assert rigimages.main(["tag"]) == 2
-    assert rigimages.main(["keep"]) == 0 and "composer:2" in capsys.readouterr().out
+def test_the_cli_answers_for_bash_and_the_shim_answers_the_same(monkeypatch, capsys):
+    import rigimages
+    assert rigpacks.main(["base", "node22"]) == 0 and capsys.readouterr().out == "node:22-slim\n"
+    assert rigpacks.main(["base", "x;id"]) == 0 and capsys.readouterr().out == "\n"
+    assert rigpacks.main(["tag"]) == 2
+    assert rigpacks.main(["keep"]) == 0 and "composer:2" in capsys.readouterr().out
+    assert rigimages.main(["tag", "node"]) == 0 and capsys.readouterr().out == "rig-node22:52b90476ef42\n"
+    assert rigpacks.main(["lint"]) == 0 and "php83: ok" in capsys.readouterr().out
     _Docker(monkeypatch, fail=True)
-    assert rigimages.main(["ensure", "node"]) == 1
+    assert rigpacks.main(["ensure", "node"]) == 1
 
 
-def test_the_keep_set_names_the_roles_their_bases_the_stable_names_and_the_owners_images():
-    exact, globs = rigimages.keep()
-    assert {rigimages.tag("node"), rigimages.tag("php"), "node:22-slim", "php:8.3-cli", "rig-php-demo:8.3", "composer:2"} <= exact
-    assert "node:20-slim" not in exact and "mcr.microsoft.com/playwright:v1.63.0-jammy" not in exact
+def test_the_keep_set_is_a_superset_of_the_image_tables():
+    exact, globs = rigpacks.keep()
+    table_kept = {"rig-node22:52b90476ef42", "rig-php83:763c3c052138", "node:22-slim", "php:8.3-cli", "rig-php-demo:8.3", "composer:2"}
+    assert table_kept <= exact
+    assert "mcr.microsoft.com/playwright:v1.63.0-jammy" not in exact
     for owner in ("lampac*", "louislam/dockge*", "rustdesk/*", "ghcr.io/rekklesna/*", "jhd3197/serverkit*", "traefik*", "postgres*", "axllent/mailpit*", "nginx*",
                   "kontrl-*", "vicus-*", "server-mcp-*"):
         assert owner in globs, owner
+    assert "php-foundation-*" not in " ".join(globs), "the owner let php-foundation-dev:latest go (2026-10-25): no glob keeps it"
 
 
-# The ratchet: no script names an image; the table does.
+# The ratchet: no script names an image; the packs do.
 LITERAL = re.compile(r"""["'](?:node:\d[^"']*|php:\d[^"']*|rig-php-demo:[^"']*|rig-node22[^"']*|mcr\.microsoft\.com/playwright[^"']*|composer:\d[^"']*)["']""")
-NOT_SCRIPTS = ("rig-images.conf", "rigimages.py", "images", "__pycache__")
+NOT_SCRIPTS = ("rig-images.conf", "rig-retired.conf", "rigimages.py", "rigpacks.py", "toolchains", "__pycache__")
 
 
-def test_no_script_of_the_app_host_names_an_image_the_table_owns():
+def test_no_script_of_the_app_host_names_an_image_a_pack_owns():
     found = []
     for name in sorted(os.listdir(APP_HOST)):
         path = os.path.join(APP_HOST, name)
@@ -155,8 +161,58 @@ def test_no_script_of_the_app_host_names_an_image_the_table_owns():
         for number, line in enumerate(open(path, encoding="utf-8").read().splitlines(), 1):
             if not line.lstrip().startswith("#") and LITERAL.search(line):
                 found.append("%s:%d %s" % (name, number, line.strip()[:100]))
-    assert not found, "a literal image in a script - name it in rig-images.conf and ask rigimages.py:\n" + "\n".join(found)
+    assert not found, "a literal image in a script - name it in a pack and ask rigpacks.py:\n" + "\n".join(found)
 
+
+# --- the build cache and the retired list (toolchain packs s1: the disk prep before the flutter pack) -----------------------------
+
+def test_the_build_cache_is_held_to_one_gigabyte_unless_rig_conf_says_otherwise(tmp_path, monkeypatch):
+    mod = _gc()
+    assert mod.docker_commands()[0] == ["docker", "builder", "prune", "-f", "--keep-storage", "1GB"]
+    (tmp_path / "rig.conf").write_text("DOCKER_BUILD_CACHE_GB=4\n")
+    monkeypatch.setattr(rigconf, "CONF", str(tmp_path / "rig.conf"))
+    assert mod.docker_commands()[0][-1] == "4GB"
+
+
+def test_the_retired_list_moves_this_hosts_paths_away_with_a_backup_and_nothing_else(tmp_path, monkeypatch, capsys):
+    mod = _gc()
+    rows = mod.retired_rows("# host path why\n105 /usr/local/lib/sk-images  moved to packs\n109 /usr/local/lib/x  other host\n"
+                            "105 /etc/passwd  outside the roots\n105 /usr/local/lib/../bin/sk-run  climbs\n105 /usr/local/lib/  the root itself\nbad\n")
+    assert rows[0] == ("105", "/usr/local/lib/sk-images", "moved to packs") and len(rows) == 5
+    assert mod.plan_retired(rows, exists=lambda p: True) == [("/usr/local/lib/sk-images", "moved to packs")]
+    assert mod.plan_retired(rows, exists=lambda p: False) == []
+    # the real move, on a tree under tmp_path that stands for /usr/local/lib
+    lib = tmp_path / "usr" / "local" / "lib"
+    (lib / "sk-images" / "node22").mkdir(parents=True)
+    (lib / "sk-images" / "node22" / "Dockerfile").write_text("FROM x\n")
+    conf = tmp_path / "rig-retired.conf"
+    conf.write_text("105 %s/sk-images  moved to packs\n" % lib)
+    monkeypatch.setattr(mod, "RETIRED", str(conf))
+    monkeypatch.setattr(mod, "RETIRED_BACKUP", str(tmp_path / "backups"))
+    monkeypatch.setattr(mod, "RETIRED_ROOTS", (str(lib) + "/",))
+    assert mod.apply_retired(dry_run=True) is False and (lib / "sk-images").exists()
+    assert mod.apply_retired(now=NOW) is False and not (lib / "sk-images").exists()
+    kept = list((tmp_path / "backups").glob("*/" + str(lib).lstrip("/") + "/sk-images/node22/Dockerfile"))
+    assert len(kept) == 1 and kept[0].read_text() == "FROM x\n"
+    assert "moved away %s/sk-images (retired: moved to packs)" % lib in capsys.readouterr().out
+    assert mod.apply_retired(now=NOW) is False, "a second run has nothing left to move"
+
+
+def test_the_repo_retired_list_names_only_hosts_with_an_applier_and_paths_no_table_installs():
+    mod = _gc()
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("rig_ship_for_retired", REPO + "/rig/rig-ship")
+    spec = importlib.util.spec_from_loader("rig_ship_for_retired", loader)
+    ship = importlib.util.module_from_spec(spec)
+    loader.exec_module(ship)
+    rows = mod.retired_rows(open(APP_HOST + "/rig-retired.conf", encoding="utf-8").read())
+    assert rows and {host for host, _p, _w in rows} == {mod.HOST}, "only VM 105 has an applier (rig-apphost-gc)"
+    live = {t.live for targets in ship.NAME_INDEX.values() for t in targets} | {t.live for res in ship.EXACT.values() for t in res.targets}
+    live.add(ship.resolve("devtools-stacks/app-host-scripts/toolchains/node22/Dockerfile").targets[0].live)
+    for _host, path, why in rows:
+        assert mod.retired_ok(path) and why, path
+        assert not [p for p in live if p == path or p.startswith(path + "/")], "%s is retired but a table still installs there" % path
 
 # --- when a deep run is due ---------------------------------------------------------------------------------------------------
 
@@ -215,16 +271,16 @@ def _row(tag, id_="x", age_days=30, size=1e9, project=""):
 
 def _plan(rows, box=(), stacks=(), refs=(), age_days=2):
     mod = _gc()
-    exact, globs = rigimages.keep()
+    exact, globs = rigpacks.keep()
     return [tag for tag, _ in mod.plan_images(rows, list(box), exact, globs, set(stacks), set(refs), NOW, age_days * DAY)]
 
 
 def test_unused_images_the_table_does_not_name_go_and_nothing_else():
     rows = [_row("mcr.microsoft.com/playwright:v1.63.0-jammy", "a"), _row("mcr.microsoft.com/playwright:v1.63.0-noble", "b"),
             _row("node:22", "c"), _row("node:20-slim", "d"), _row("rig-node22-e2e:1381d55d5e89", "e"), _row("rig-php83:5212451381ce", "f"),
-            _row(rigimages.tag("node"), "g"), _row(rigimages.tag("php"), "h"), _row("rig-php-demo:8.3", "i"), _row("composer:2", "j"),
+            _row(rigpacks.tag("node"), "g"), _row(rigpacks.tag("php"), "h"), _row("rig-php-demo:8.3", "i"), _row("composer:2", "j"),
             _row("node:22-slim", "k"), _row("php:8.3-cli", "l")]
-    assert _plan(rows) == ["mcr.microsoft.com/playwright:v1.63.0-jammy", "mcr.microsoft.com/playwright:v1.63.0-noble", "node:22", "node:20-slim",
+    assert _plan(rows) == ["mcr.microsoft.com/playwright:v1.63.0-jammy", "mcr.microsoft.com/playwright:v1.63.0-noble", "node:22",
                            "rig-node22-e2e:1381d55d5e89", "rig-php83:5212451381ce"]
 
 
@@ -406,7 +462,7 @@ def test_the_notice_is_one_critical_rig_notify_with_a_stable_incident_key(monkey
 
 def test_the_units_and_the_ship_know_the_new_files():
     ship = open(REPO + "/rig/rig-ship", encoding="utf-8").read()
-    assert "rig-images.conf rigimages.py" in ship and '("app-host-scripts", "105", "rig-images.conf"): "/usr/local/lib"' in ship
+    assert "rig-images.conf rig-retired.conf rigimages.py rigpacks.py" in ship and '("app-host-scripts", "105", "rig-images.conf"): "/usr/local/lib"' in ship
     assert "rig-apphost-gc.timer" in ship and "OnCalendar=hourly" in open(APP_HOST + "/rig-apphost-gc.timer", encoding="utf-8").read()
 
 

@@ -1,0 +1,190 @@
+"""Toolchain packs (docs/design/2026-10-25-toolchain-packs.md): what a pack is, which packs a project resolves to, and what may be installed.
+
+ONE reader of the manifest (`rigcore.common.packspec`) for the app host's rigpacks.py and the rig side; the image table's six toolchains are
+six built-in packs whose images and tags are what the table made (step s1); a declarative pack is checked by lint before it may run.
+"""
+import os
+import shutil
+
+import conftest
+import pytest
+import rigcore.common.packspec as packspec
+
+PACKS = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "toolchains")
+INSTALL = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "rig-core", "install")
+
+
+@pytest.fixture(autouse=True)
+def _packs(monkeypatch):
+    monkeypatch.setenv("RIG_TOOLCHAINS", PACKS)
+
+
+def _pack(tmp_path, name="demo", toml="", dockerfile=None):
+    folder = tmp_path / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "pack.toml").write_text(toml)
+    if dockerfile is not None:
+        (folder / "Dockerfile").write_text(dockerfile)
+    return packspec.read_pack(str(folder))
+
+
+DECLARATIVE = """schema = 1
+[pack]
+name = "demo"
+family = "demo"
+default = true
+budget_mb = 100
+[detect]
+files = ["demo.txt"]
+[image]
+base = "debian:bookworm-slim"
+dockerfile = "Dockerfile"
+args = { V = "1" }
+[run]
+network = "none"
+limits = { memory = "2g", swap = "2g", cpus = 2, pids = 512 }
+params = { target = { pattern = '^(a|b)$', default = "a" } }
+[suite.deps]
+cmd = "fetch"
+network = "bridge"
+writes = true
+[suite.unit]
+cmd = "run-tests @target@ @spec@"
+arg = { name = "spec", pattern = '^t/[a-z_]+$' }
+after = ["deps"]
+gate = true
+check = [ { form = "demo test", arg = "spec" } ]
+[validate]
+".demo" = { suite = "unit", files = true }
+"""
+GOOD_DOCKERFILE = "FROM debian:bookworm-slim@sha256:" + "a" * 64 + "\nRUN curl -fsSL https://x/y.tgz -o /y.tgz && echo 'abc  /y.tgz' | sha256sum -c -\n"
+
+
+def test_every_pack_of_the_repository_lints_clean_and_one_default_per_family():
+    packs = packspec.installed()
+    assert set(packs) >= {"node20", "node22", "node24", "php82", "php83", "php84"}
+    for name, pack in packs.items():
+        assert packspec.lint(pack) == [], name
+    defaults = {}
+    for name, pack in packs.items():
+        if pack["default"]:
+            assert pack["family"] not in defaults, "two defaults of %s" % pack["family"]
+            defaults[pack["family"]] = name
+    assert defaults["node"] == "node22" and defaults["php"] == "php83"
+    assert packspec.pack_named("_templates") is None and packspec.pack_named("../x") is None
+
+
+def test_the_tag_is_the_dockerfile_md5_alone_without_args_and_context_else_everything_built_from(tmp_path):
+    pack = _pack(tmp_path, toml=DECLARATIVE, dockerfile=GOOD_DOCKERFILE)
+    first = packspec.tag(pack)
+    assert first.startswith("rig-demo:") and len(first.split(":")[1]) == 12
+    (tmp_path / "demo" / "context").mkdir()
+    (tmp_path / "demo" / "context" / "x.sh").write_text("echo\n")
+    assert packspec.tag(packspec.read_pack(str(tmp_path / "demo"))) != first, "a context file is part of what the image is built from"
+    (tmp_path / "demo" / "pack.toml").write_text(DECLARATIVE.replace('V = "1"', 'V = "2"'))
+    assert packspec.tag(packspec.read_pack(str(tmp_path / "demo"))) not in (first,)
+    assert packspec.tag(packspec.pack_named("node22")) == "rig-node22:52b90476ef42" and packspec.tag(packspec.pack_named("php83")) == "rig-php83:763c3c052138"
+
+
+def test_a_good_declarative_pack_lints_clean_and_every_rule_catches_its_own_fault(tmp_path):
+    assert packspec.lint(_pack(tmp_path, toml=DECLARATIVE, dockerfile=GOOD_DOCKERFILE), parsers={"flutter-test"}) == []
+    cases = {
+        "names no digest": (DECLARATIVE, "FROM debian:bookworm-slim\n"),
+        "is not the pack's base": (DECLARATIVE, "FROM alpine:3@sha256:" + "a" * 64 + "\n"),
+        "checks no sha256": (DECLARATIVE, GOOD_DOCKERFILE.replace(" && echo 'abc  /y.tgz' | sha256sum -c -", "")),
+        "checks no commit": (DECLARATIVE, GOOD_DOCKERFILE + "RUN git clone https://x/y.git /y\n"),
+        "COPY --from=composer:2 names no digest": (DECLARATIVE, GOOD_DOCKERFILE + "COPY --from=composer:2 /a /b\n"),
+        "only deps may reach the network": (DECLARATIVE.replace('cmd = "run-tests', 'network = "bridge"\ncmd = "run-tests'), GOOD_DOCKERFILE),
+        "memory must be a size up to 4g": (DECLARATIVE.replace('memory = "2g", swap = "2g"', 'memory = "8g", swap = "8g"'), GOOD_DOCKERFILE),
+        "swap must equal memory": (DECLARATIVE.replace('swap = "2g"', 'swap = "4g"'), GOOD_DOCKERFILE),
+        "@nope@ is neither a param": (DECLARATIVE.replace("@target@", "@nope@"), GOOD_DOCKERFILE),
+        "after build is not a suite": (DECLARATIVE.replace('after = ["deps"]', 'after = ["build"]'), GOOD_DOCKERFILE),
+        "is not in the registry": (DECLARATIVE.replace("gate = true", 'gate = true\nparser = "nope"'), GOOD_DOCKERFILE),
+        "names an arg the suite does not take": (DECLARATIVE.replace('arg = "spec" }', 'arg = "run" }'), GOOD_DOCKERFILE),
+        "budget_mb must be set": (DECLARATIVE.replace("budget_mb = 100\n", ""), GOOD_DOCKERFILE),
+        "not one a package manager needs": (DECLARATIVE.replace('network = "none"\n', 'network = "none"\ncap_add = ["SYS_ADMIN"]\n'), GOOD_DOCKERFILE),
+        "timeout_s must be 1..1800": (DECLARATIVE.replace("gate = true", "gate = true\ntimeout_s = 7200"), GOOD_DOCKERFILE),
+        "validate..demo must name a suite": (DECLARATIVE.replace('suite = "unit", files', 'suite = "lint", files'), GOOD_DOCKERFILE),
+        "does not parse": ("schema = [", GOOD_DOCKERFILE),
+    }
+    for want, (toml, dockerfile) in cases.items():
+        problems = packspec.lint(_pack(tmp_path, toml=toml, dockerfile=dockerfile), parsers={"flutter-test"})
+        assert any(want in p for p in problems), (want, problems)
+    renamed = _pack(tmp_path, name="other", toml=DECLARATIVE, dockerfile=GOOD_DOCKERFILE)
+    assert any("the folder's own name" in p for p in packspec.lint(renamed))
+    php = packspec.pack_named("php83")
+    assert packspec.lint(php) == [] and ("php83", "composer:2") in packspec.UNPINNED_OK, "P1 is a named exception until s7"
+
+
+def test_a_built_in_pack_is_an_image_and_detection_only():
+    toml = open(os.path.join(PACKS, "node22", "pack.toml"), encoding="utf-8").read()
+    pack = packspec.pack_named("node22")
+    assert pack["runner"] == "builtin:node" and pack["suite"] == {} and "e2e-desktop" in pack["suites"]
+    assert "[suite." not in toml
+
+
+def test_the_toolchain_file_is_parsed_and_a_bad_line_is_refused():
+    assert packspec.parse_toolchain("node22\n") == [("node22", "")]
+    assert packspec.parse_toolchain("# a Wails app\nnode22@frontend   # its vue\ngo127\n") == [("node22", "frontend"), ("go127", "")]
+    for bad in ("node22@../x", "node22@/abs", "Node22", "node22 php83", "node22@a/b/c/d"):
+        with pytest.raises(ValueError):
+            packspec.parse_toolchain(bad)
+
+
+def test_a_project_resolves_by_detection_or_by_its_declaration_read_from_the_base(tmp_path):
+    tree, base = tmp_path / "tree", tmp_path / "base"
+    tree.mkdir()
+    base.mkdir()
+    (tree / "package.json").write_text("{}")
+    (tree / "composer.json").write_text("{}")
+    assert packspec.resolve_project(str(tree)) == ([("node22", ""), ("php83", "")], []), "kontrl: php83 and node22, both defaults"
+    (tree / ".freellm").mkdir()
+    (tree / ".freellm" / "toolchain").write_text("php84\n")
+    assert packspec.resolve_project(str(tree), decl_root=str(base))[0] == [("node22", ""), ("php83", "")], "a tree's own declaration is not read"
+    (base / ".freellm").mkdir()
+    (base / ".freellm" / "toolchain").write_text("node22@frontend\nnope99\nnode24@missing\n")
+    (tree / "frontend").mkdir()
+    resolved, refused = packspec.resolve_project(str(tree), decl_root=str(base))
+    assert resolved == [("node22", "frontend")] and [n for n, _w in refused] == ["nope99", "node24"]
+    os.rmdir(str(tree / "frontend"))
+    os.symlink(str(tmp_path), str(tree / "frontend"))
+    assert packspec.resolve_project(str(tree), decl_root=str(base))[0] == [], "a link out of the tree is never a pack's directory"
+
+
+def test_a_versioned_detection_refuses_a_project_whose_own_constraint_excludes_the_pack(tmp_path):
+    pack = _pack(tmp_path, toml=DECLARATIVE.replace('files = ["demo.txt"]', 'files = ["pubspec.yaml"]\ncontains = { "pubspec.yaml" = \'sdk:\\s*flutter\' }\n'
+                 'version = { file = "pubspec.yaml", regex = \'(?m)^[ \\t]+flutter:[ \\t]*"?([<>=^0-9][^"\\n#]*)\', must_allow = "3.44.6" }'),
+                 dockerfile=GOOD_DOCKERFILE)
+    project = tmp_path / "app"
+    project.mkdir()
+    kontrl_mobile = 'environment:\n  sdk: ">=3.6.0 <4.0.0"\n  flutter: ">=3.27.0"   # Color.withValues\ndependencies:\n  flutter:\n    sdk: flutter\n'
+    (project / "pubspec.yaml").write_text(kontrl_mobile)
+    assert packspec.detect(pack, str(project)) == ""
+    (project / "pubspec.yaml").write_text(kontrl_mobile.replace('">=3.27.0"', '">=3.27.0 <3.40.0"'))
+    assert "excludes 3.44.6" in packspec.detect(pack, str(project))
+    (project / "pubspec.yaml").write_text("name: x\ndependencies:\n  path: any\n")
+    assert "does not say" in packspec.detect(pack, str(project)), "a Dart package that is not a Flutter app"
+    for constraint, version, ok in ((">=3.27.0", "3.44.6", True), ("^3.5.0", "3.44.6", True), ("^3.5.0", "4.0.0", False), ("3.44.6", "3.44.6", True),
+                                    ("3.44.5", "3.44.6", False), (">=3.6.0 <4.0.0", "3.12.2", True), ("any", "1.0.0", True), ("<1.20", "1.27", False)):
+        assert packspec.allows(constraint, version) is ok, (constraint, version)
+
+
+def test_the_keep_set_holds_every_packs_tag_base_aliases_and_stages():
+    keep = packspec.keep_refs()
+    assert {"rig-node22:52b90476ef42", "node:22-slim", "rig-php83:763c3c052138", "php:8.3-cli", "rig-php-demo:8.3", "composer:2", "node:24-slim"} <= keep
+
+
+def test_the_rigcore_installer_lays_the_manifests_in_the_release_as_package_data(tmp_path):
+    install = conftest._load_module_from_path(INSTALL, "rigcore_install_packs", {})
+    src = tmp_path / "devtools-stacks"
+    shutil.copytree(PACKS, str(src / "app-host-scripts" / "toolchains"))
+    (src / "app-host-scripts" / "toolchains" / "_templates" / "blank").mkdir(parents=True)
+    (src / "app-host-scripts" / "toolchains" / "_templates" / "blank" / "pack.toml").write_text("schema = 1\n")
+    rigcore_dir = tmp_path / "rigcore"
+    (rigcore_dir / "common").mkdir(parents=True)
+    laid = install.add_pack_manifests(str(tmp_path), str(rigcore_dir))
+    assert "node22" in laid and "_templates" not in laid
+    assert (rigcore_dir / "packs" / "php83" / "pack.toml").read_bytes() == open(os.path.join(PACKS, "php83", "pack.toml"), "rb").read()
+    assert not (rigcore_dir / "packs" / "node22" / "Dockerfile").exists(), "manifests only: the images are the app host's"
+    assert install.add_pack_manifests(str(tmp_path / "nothing"), str(rigcore_dir / "x")) == []
+    assert os.path.normpath(packspec.packs_dir()) == os.path.normpath(PACKS)

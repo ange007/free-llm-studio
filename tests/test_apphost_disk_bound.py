@@ -78,7 +78,7 @@ def test_the_build_cache_cap_is_a_setting(tmp_path, monkeypatch):
 def test_a_nonsense_cap_is_the_default_not_zero(tmp_path, monkeypatch):
     _conf(monkeypatch, tmp_path, "DOCKER_BUILD_CACHE_GB=0\n")
     mod = _gc()
-    assert ["docker", "builder", "prune", "-f", "--keep-storage", "3GB"] in mod.docker_commands()
+    assert ["docker", "builder", "prune", "-f", "--keep-storage", "1GB"] in mod.docker_commands()
 
 
 def test_main_runs_the_slot_gc_and_every_docker_step_even_when_one_fails(tmp_path, monkeypatch):

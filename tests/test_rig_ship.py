@@ -151,8 +151,47 @@ def test_a_canvas_room_skill_goes_where_oh_provision_puts_it_and_its_new_folder_
         ("109", "/root/.openhands-canvas/skills/task-writing/SKILL.md", "write")]
     assert targets("openhands-canvas/skills/ws-plans/SKILL.md") == [("109", "/root/.openhands-canvas/skills/ws-plans/SKILL.md", "write")]
     assert rs.resolve(DS + "openhands-canvas/skills/01-workspace.md").kind == "skip", "the rendered one keeps its own row"
-    assert "/root/.openhands-canvas/skills/*|/usr/local/lib/sk-images/*) mkdir -p" in rs.script_write("0" * 40, [])
-    assert targets("app-host-scripts/images/node22/Dockerfile") == [("105", "/usr/local/lib/sk-images/node22/Dockerfile", "write")]
+    assert "/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*) mkdir -p" in rs.script_write("0" * 40, [])
+    assert targets("app-host-scripts/toolchains/node22/Dockerfile") == [("105", "/usr/local/lib/sk-toolchains/node22/Dockerfile", "write")]
+
+
+def test_a_toolchain_pack_goes_to_the_app_host_and_its_manifest_is_also_rigcore_package_data():
+    """Design 2026-10-25 s1: a pack's files land in /usr/local/lib/sk-toolchains/<pack>/ on 105 (nested folders too: fixtures); its pack.toml
+    also runs the rigcore installer, which lays it in the release, so the rig side reads the very manifest the app host runs."""
+    res = rs.resolve(DS + "app-host-scripts/toolchains/flutter344/pack.toml")
+    assert res.kind == "files" and res.installers == ("rigcore",)
+    assert [(t.host, t.live) for t in res.targets] == [("105", "/usr/local/lib/sk-toolchains/flutter344/pack.toml")]
+    deep = rs.resolve(DS + "app-host-scripts/toolchains/flutter344/fixture/test/widget_test.dart")
+    assert deep.installers == () and deep.targets[0].live == "/usr/local/lib/sk-toolchains/flutter344/fixture/test/widget_test.dart"
+    assert rs.resolve(DS + "app-host-scripts/toolchains/flutter344/fixture/pack.toml").installers == (), "only a pack's own manifest"
+    assert rs.resolve(DS + "app-host-scripts/toolchains/_templates/blank/pack.toml").installers == (), "a template is not a pack"
+    assert [(t.host, t.live) for t in rs.resolve(DS + "rig-core/rigcore/common/packspec.py").targets] == [("105", "/usr/local/lib/packspec.py")]
+    assert rs.resolve(DS + "rig-core/rigcore/common/packspec.py").installers == ("rigcore",)
+    assert targets("app-host-scripts/rigpacks.py") == [("105", "/usr/local/lib/rigpacks.py", "write")]
+    assert targets("app-host-scripts/rig-retired.conf") == [("105", "/usr/local/lib/rig-retired.conf", "write")]
+    assert rs.resolve(DS + "app-host-scripts/images/node22/Dockerfile").kind == "refuse", "the old image contexts are no destination now"
+
+
+def test_a_deleted_file_that_rig_retired_conf_covers_is_a_skip_and_any_other_stays_refused():
+    rows = rs.retired_rows("# x\n105 /usr/local/lib/sk-images  moved\n105 /usr/local/bin/gone\n")
+    assert rows == [("105", "/usr/local/lib/sk-images"), ("105", "/usr/local/bin/gone")]
+    old = {"a": [("105", "/usr/local/lib/sk-images/node22/Dockerfile")], "b": [("105", "/usr/local/bin/gone")],
+           "c": [("105", "/usr/local/lib/sk-images-x/Dockerfile")], "d": [("105", "/usr/local/bin/gone"), ("109", "/usr/local/bin/gone")],
+           "e": [("105", "/usr/local/lib/sk-images/node22/Dockerfile")]}
+    refusals = [(p, "why " + p) for p in "abcde"]
+    skips, kept = rs.settle_retired(refusals, {"a": "D", "b": "D", "c": "D", "d": "D", "e": "M"}, lambda p: old[p], rows)
+    assert [p for p, _w in skips] == ["a", "b"] and "retired" in skips[0][1]
+    assert kept == [("c", "why c"), ("d", "why d"), ("e", "why e")], "a near name, a host the list does not cover, a changed file stay refused"
+
+
+def test_a_changed_rig_apphost_gc_starts_its_deep_run_detached_after_the_writes():
+    changed = [("105", "/usr/local/bin/rig-apphost-gc", False), ("105", "/usr/local/bin/sk-run", False), ("109", "/usr/local/bin/rig-apphost-gc", False)]
+    assert rs.post_runs(changed) == [("105", "rig-apphost-gc-deep", "/usr/local/bin/rig-apphost-gc --deep")]
+    assert rs.post_actions(changed, set())["runs"] == rs.post_runs(changed)
+    assert rs.post_runs([("105", "/usr/local/bin/sk-run", False)]) == []
+    script = rs.script_run_detached("rig-apphost-gc-deep", "/usr/local/bin/rig-apphost-gc --deep")
+    assert "systemd-run --unit=rig-apphost-gc-deep --no-block --collect" in script and "is-active --quiet rig-apphost-gc-deep.service" in script
+    assert "*.toml) python3 -c 'import tomllib" in rs.script_syntax("0" * 40, ["x.toml"])
 
 
 def test_canvas_rig_tools_go_to_the_bind_mounted_directory_and_hint_the_canvas_restart():

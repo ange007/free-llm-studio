@@ -37,7 +37,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sk_wsprep  # noqa: E402  (workspace packages' build output; sits beside this script)
-import rigimages  # noqa: E402  (the image table; sits beside this script)
+import rigpacks  # noqa: E402  (the toolchain packs; sits beside this script)
 
 PROJECTS = "/opt/data/cloud/mega/Domains"
 TS_HELPER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "sk-validate-ts.cjs")   # installed: /usr/local/lib
@@ -380,10 +380,10 @@ if kind == "application":
 else:
     raw = parse_v(env.get("SKV_MOUNTS", ""))
     tool = env.get("SKV_TOOL_IMAGE", "")
-    # The node and php images are the ones of the image table (rig-images.conf), which sk-run hands over; a toolchain image of the
+    # The node and php images are the default packs' (rigpacks.py), which sk-run hands over; a toolchain image of the
     # project's own (`rig-node22:<hash>`, `php:8.2-cli`) is itself the one for its family.
-    php_image = tool if re.match(r"^(rig-)?php", tool) else env.get("SKV_PHP_IMAGE") or rigimages.ref("php")
-    node_image = tool if re.match(r"^(rig-)?node", tool) else env.get("SKV_NODE_IMAGE") or rigimages.ref("node")
+    php_image = tool if re.match(r"^(rig-)?php", tool) else env.get("SKV_PHP_IMAGE") or rigpacks.ref("php")
+    node_image = tool if re.match(r"^(rig-)?node", tool) else env.get("SKV_NODE_IMAGE") or rigpacks.ref("node")
 mount_args = None
 
 

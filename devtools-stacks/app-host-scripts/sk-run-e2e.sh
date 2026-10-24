@@ -229,7 +229,7 @@ component_e2e() {
   e2e_skipped="$(printf '%s\n' "$e2e_sel" | sed -n 's/^skip //p' | tr '\n' ' ')"
   heavy_guard -x
   # `unit` and `npm` already borrow the node_modules a component's toolchain installs; so does this, on the same one node image
-  # (rig-images.conf): it carries the browser's system libraries, the browser itself is in the sk_pw_browsers volume.
+  # (the node22 pack): it carries the browser's system libraries, the browser itself is in the sk_pw_browsers volume.
   tool_mounts "$app"
   dir="$src"
   e2e_name="sk-e2e-$app-$$"

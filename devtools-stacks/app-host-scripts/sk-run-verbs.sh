@@ -61,10 +61,10 @@ verb_validate() {
     else
       vkind=application; image=""; mounts=""; workdir=""
     fi
-    # The lint/validate containers run on the node and php images of the image table (rig-images.conf), as they are on this host now:
-    # `ref` builds nothing (the validate step has 330 s): the build when this host has it, else the toolchain's base image.
-    php_image="$(python3 "$RIG_IMAGES_PY" ref php 2>/dev/null)"
-    node_image="$(python3 "$RIG_IMAGES_PY" ref node 2>/dev/null)"
+    # The lint/validate containers run on the node and php packs' images (rigpacks.py: the default node and php packs), as they are now:
+    # `ref` builds nothing (the validate step has 330 s): the build when this host has it, else the pack's base image.
+    php_image="$(python3 "$RIG_PACKS_PY" ref php 2>/dev/null)"
+    node_image="$(python3 "$RIG_PACKS_PY" ref node 2>/dev/null)"
     vtree=""
     [ -n "${WT_DIR:-}" ] && vtree="$(basename "$(dirname "$WT_DIR")")"
     dir="$vroot"

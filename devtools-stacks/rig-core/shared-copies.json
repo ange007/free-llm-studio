@@ -30,6 +30,13 @@
       "serv1": ["/usr/local/lib/secretmask.py"]
     }
   },
+  "packspec.py": {
+    "source": "devtools-stacks/rig-core/rigcore/common/packspec.py",
+    "why": "the one reader of a toolchain pack's manifest (schema, lint, which packs a project resolves to, the image tag; design 2026-10-25); stdlib only, so the app host's rigpacks.py imports this same file by bare name and the rig side imports it as rigcore.common.packspec: the two hosts never disagree about what a pack says",
+    "copies": {
+      "105": ["/usr/local/lib/packspec.py"]
+    }
+  },
   "rigconf.py": {
     "source": "devtools-stacks/host-scripts/rigconf.py",
     "why": "the one reader and writer of /etc/rig.conf; imports envfile from the file beside it (an unguarded import in sk-traefik-route.py on 105, in most 109 host scripts and, since the private rig.conf parsers went, in model-score, oh-model-bench and rig-api on 104)",

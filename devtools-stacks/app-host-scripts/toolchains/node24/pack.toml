@@ -1,0 +1,18 @@
+# A base-image-only pack (no Dockerfile: the image runs as published), kept from the image table so that `.freellm/toolchain: node24` still
+# means what it meant. No project names it; the owner's decision (2026-10-25) drops it with the node move (design s6/s7).
+schema = 1
+
+[pack]
+name = "node24"
+family = "node"
+default = false
+runner = "builtin:node"
+summary = "Node 24 (the published image, no fonts or extensions of the rig's own)"
+budget_mb = 300
+suites = ["deps", "unit", "typecheck", "build", "lint", "script", "e2e-desktop", "e2e-mobile"]
+
+[detect]
+files = ["package.json"]
+
+[image]
+base = "node:24-slim"

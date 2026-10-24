@@ -241,7 +241,7 @@ def test_the_overlays_take_the_vendor_from_sk_run_and_name_no_canonical_one():
 
 
 def test_the_php83_toolchain_has_composer_and_its_cache_key_is_not_its_tag():
-    dockerfile = _src("devtools-stacks", "app-host-scripts", "images", "php83", "Dockerfile")
+    dockerfile = _src("devtools-stacks", "app-host-scripts", "toolchains", "php83", "Dockerfile")
     assert dockerfile.startswith("#") and "FROM php:8.3-cli@sha256:" in dockerfile
     assert "COPY --from=composer:" in dockerfile and "pdo_pgsql" in dockerfile and "zip" in dockerfile
     sk = skrun_src.text()
