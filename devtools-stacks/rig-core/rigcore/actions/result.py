@@ -56,16 +56,54 @@ def _is_fail_line(flat):
     return flat.startswith(_FAIL_MARKS) or " ⨯ " in flat or "error TS" in flat
 
 
+_LOAD_ERRORS_KEPT = 3                  # distinct "why the file did not load" lines one excerpt keeps
+_RULE_LINE = re.compile(r"^[\s⎯─━=*_\-]*(?:\[\d+/\d+\])?[\s⎯─━=*_\-]*$")      # vitest's `⎯⎯⎯[1/66]⎯` separator, a ruler
+_SUMMARY_HEADS = ("Test Files", "Tests", "Test Suites", "Snapshots", "Duration", "Start at", "Time:")
+
+
+def _file_level_fail(flat):
+    """True for a runner's line that a whole test FILE failed (vitest `FAIL  a.spec.ts [ a.spec.ts ]`, jest `FAIL a.test.js`), not one test of it
+    (`FAIL  a.spec.ts > suite > test`)."""
+    return bool(_FAILED_FILE.match(" ".join(flat.split()))) and " > " not in flat
+
+
 def excerpt(said, limit=12):
     """The failing lines of a run (a runner's FAIL/ERROR/×/✕/⨯ lines, a failed `Tests:` line, a tsc error), at most
-    `limit`, each cut at 200 characters and listed once; the last 800 characters when none is recognisable."""
-    picked = []
+    `limit`, each cut at 200 characters and listed once; the last 800 characters when none is recognisable.
+
+    A test file that failed to LOAD is printed as `FAIL <file> [ <file> ]` and the reason is the next line (`Error: Failed to resolve import ...`,
+    `Error: Cannot find module ...`, `EACCES ...`; vitest prints one reason under a group of files that died of the same error). Only the FAIL
+    lines used to be kept: a record of 66 files that did not load said nothing of why (room 46942525, 2026-10-24). The first reason of each such
+    group (up to `_LOAD_ERRORS_KEPT` distinct ones) is kept right after the group's first FAIL line, and always fits in `limit`."""
+    picked, reasons, block = [], [], None       # `block`: the index in `picked` of the first FAIL line of a group still waiting for its reason
     for raw in str(said or "").splitlines():
         flat = raw.strip()
+        if block is not None and flat.startswith(_SUMMARY_HEADS):
+            block = None                                          # the runner's summary came first: that group printed no reason
+        elif block is not None and flat and not _is_fail_line(flat) and not _RULE_LINE.match(flat) and not flat.startswith(("●", "❯")):
+            reason = flat[:200]
+            if reason not in reasons and len(reasons) < _LOAD_ERRORS_KEPT:
+                reasons.append(reason)
+                picked.insert(block + 1, reason)
+            block = None
+            continue
         if _is_fail_line(flat) or (flat.startswith("Tests:") and ("failed" in flat or "error" in flat)):
+            if _file_level_fail(flat):
+                if block is None and flat[:200] not in picked:
+                    block = len(picked)
+            else:
+                block = None
             if flat[:200] not in picked:
                 picked.append(flat[:200])
-    return "\n".join(picked[:limit]) or str(said or "")[-800:]
+    room = max(0, limit - len(reasons))
+    kept = []
+    for line in picked:
+        if line in reasons:
+            kept.append(line)
+        elif room:
+            kept.append(line)
+            room -= 1
+    return "\n".join(kept) or str(said or "")[-800:]
 
 
 def _failed_files(said):
@@ -237,6 +275,25 @@ def load_error(said):
     return _php_failure(text) or ("" if counts["reported"] else load_failure(text))
 
 
+# The runner's own count of test FILES: vitest `Test Files  66 failed | 17 passed (83)`, jest `Test Suites: 66 failed, 17 passed, 83 total`.
+_FILES_TOTAL = re.compile(r"(?im)^\s*Test (?:Files|Suites):?\s.*?(?:\((\d+)\)|(\d+) total)\s*$")
+
+
+def load_storm(said):
+    """True when a red run is MOSTLY test files that did not load: no test failed, and more than half of the files the runner counted died
+    before their first test (`FAIL <file>` lines against its `Test Files ... (N)` total). Such a run says nothing about the code under test -
+    the same tree loaded every file and passed under proj-test an hour later (room 46942525, vue-block-builder, 2026-10-24: 66 of 83 files,
+    285 tests passed, none failed) - so the gate measures it once more before the room is told it is red (`gate.tests`). A run with a failing
+    test, or without the runner's file count, is never one."""
+    text = _text.strip_ansi(str(said or ""))
+    counts = shape(text)["counts"]
+    if counts.get("failed") or not counts["files_failed"]:
+        return False
+    found = _FILES_TOTAL.search(text)
+    total = int(found.group(1) or found.group(2)) if found else 0
+    return bool(total) and counts["files_failed"] * 2 > total
+
+
 _SITE_PYTEST = re.compile(r"(?m)^[\s_=]*ERROR collecting (\S+)")
 _SITE_PYLINE = re.compile(r"(?m)^(\S+\.py):(\d+): ")
 _SITE_JSLINE = re.compile(r"(?m)^\s*(?:at |❯ )?([^\s(:]+\.(?:[mc]?[jt]sx?|vue)):(\d+)(?::\d+)?\b")
@@ -402,4 +459,5 @@ def red_in_line(line):
 
 
 __all__ = ['DENIED', 'FAILURES_CAP', 'GREEN', 'RED', 'UNMEASURED', 'UNREACHABLE', 'denied', 'denied_lines', 'excerpt',
-           'all_failing_ids', 'failing_files', 'failing_ids', 'failure_identity', 'interpret', 'load_failure', 'load_error', 'load_site', 'not_collected', 'crashed', 'red_in_line', 'shape']
+           'all_failing_ids', 'failing_files', 'failing_ids', 'failure_identity', 'interpret', 'load_failure', 'load_error', 'load_site', 'load_storm',
+           'not_collected', 'crashed', 'red_in_line', 'shape']

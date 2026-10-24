@@ -156,9 +156,14 @@ def test_the_failing_lines_are_what_the_old_pickers_gave_on_every_fixture():
         new = r.excerpt(text)
         # `check:`'s picker, exactly - the one picker adds only a failed `Tests:` line (gate_run's), never drops a line
         tests_line = any(ln.strip().startswith("Tests:") and ("failed" in ln or "error" in ln) for ln in text.splitlines())
+        old = old_excerpt_check(text).splitlines()
         if not tests_line:
-            assert new == old_excerpt_check(text), name
-        assert set(old_excerpt_check(text).splitlines()) <= set(new.splitlines()) or new == text[-800:], name
+            # 2026-10-24: the one addition is the REASON a test file did not load (the line vitest prints under `FAIL <file> [ <file> ]`), which
+            # takes a slot of the 12-line cap; every other line is the old picker's, in its order
+            same = [ln for ln in new.splitlines() if ln in old]
+            assert same == old[:len(same)] and len(same) >= min(len(old), 12 - r._LOAD_ERRORS_KEPT), name
+            assert not any(r._is_fail_line(ln) for ln in new.splitlines() if ln not in old), name
+        assert set(old[:12 - r._LOAD_ERRORS_KEPT]) <= set(new.splitlines()) or new == text[-800:], name
         # the other pickers (gate_run's, the package gate's) held lines the one picker keeps, unless the 12-line cap cut them
         for old in (old_excerpt_gate_run(text), old_excerpt_component(text)):
             if len(old.splitlines()) < 12 and len(new.splitlines()) < 12:

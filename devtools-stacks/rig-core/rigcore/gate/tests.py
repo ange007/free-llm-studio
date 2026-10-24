@@ -136,6 +136,26 @@ def _stale_run_verdict(cid, reds, changed, head_now, summary, apps):
     return _park_stale_run(cid, head_now, summary, found, state) if state in ("busy", "dirty", "conflict") else ""
 
 
+def _suite_run(tool, args, label="", timeout=None):
+    """`result.interpret` of one suite run of the gate through serverkit - and, when that run is a load storm (`result.load_storm`: no test
+    failed, most test files died before their first test), of ONE more run of the same suite, whose answer is the one that counts.
+
+    Bounded: one extra run, never a loop. A storm is not the room's code: the same tree loaded every file and passed under proj-test an hour
+    after the gate called it red (46942525, 2026-10-24), and vue-block-builder's `pretest` rebuilds the sibling package's `dist/` in the SHARED
+    tree that every concurrent run of the package reads. A storm that repeats is what the room is told, with the reason the excerpt now keeps.
+    Base runs (`onbase`) are not measured twice: they run inside the dispatcher's 420 s tick."""
+    def once():
+        got = _serverkit.sk_call(tool, args, timeout=timeout) if timeout else _serverkit.sk_call(tool, args)
+        return _result.interpret(got, label, tool, _i18n.t("gate.tests.serverkit_no_result"))
+    got = once()
+    if got["state"] != _result.RED or not _result.load_storm(got["said"]):
+        return got
+    _common.log("run:", "%s %s: most test files did not load and no test failed - measured once more before it counts (%s)"
+                % (tool, args.get("app") or "", _result.shape(got["said"], got["exit"], style="package")["line"][:120]))
+    again = once()
+    return got if again["state"] == _result.UNREACHABLE else again
+
+
 def gate_run(cid, project=None, _refreshed=False):
     """Measure a full run in the task's tree ourselves. Returns (green|None, the line).
 
@@ -216,7 +236,7 @@ def gate_run(cid, project=None, _refreshed=False):
             args = {"app": app}
             if row.get("worktree"):
                 args["worktree"] = key
-            got = _result.interpret(_serverkit.sk_call("run_tests", args), "run_tests", "run_tests", _i18n.t("gate.tests.serverkit_no_result"))
+            got = _suite_run("run_tests", args, "run_tests")
             scopes.append("повний")                     # a-project-without-a-test-suite-can-never-merge
             if got["state"] == _result.UNREACHABLE:
                 verdicts.append(None)
@@ -594,9 +614,8 @@ def verdict_for_each_package(project, key, touched, changed, report=None):
     head = _git.branch_head(None, project)
     lines, verdicts, excerpts, forgiven = [], [], [], []
     for pkg in touched:
-        got = _result.interpret(_serverkit.sk_call("run_npm_script", {"app": _records.project_leaf(project), "script": "test",
-                                                                       "worktree": key, "timeout": 1500, "package": pkg},
-                                                   timeout=1600), "", "run_npm_script", _i18n.t("gate.tests.serverkit_no_result"))
+        got = _suite_run("run_npm_script", {"app": _records.project_leaf(project), "script": "test", "worktree": key, "timeout": 1500,
+                                            "package": pkg}, timeout=1600)
         if not verdicts and (got["state"] in (_result.UNREACHABLE,) or got["why"] == "error"
                              or "too many arguments" in got["line"]):
             return None
@@ -734,9 +753,7 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None):
         if each is not None:
             return each
         # the runner does not take a package (an older sk-run / serverkit): the one combined run, read by its sections
-        got = _result.interpret(_serverkit.sk_call("run_npm_script", {"app": _records.project_leaf(project), "script": "test",
-                                                                       "worktree": key, "timeout": 1500}, timeout=1600),
-                                "", "run_npm_script", _i18n.t("gate.tests.serverkit_no_result"))
+        got = _suite_run("run_npm_script", {"app": _records.project_leaf(project), "script": "test", "worktree": key, "timeout": 1500}, timeout=1600)
         if got["state"] in (_result.UNREACHABLE, _result.UNMEASURED):
             return None, got["line"], "", ", ".join(touched)
         return verdict_for_touched_packages(got["exit"], touched, split_workspace_sections(got["said"]))
@@ -807,9 +824,7 @@ def _npm_suite(project, key, branch, report, fallback=True):
     """The package's own `npm test` in the room's tree: (green|None, line, excerpt, scope), or None when it has no `test` script
     and `fallback` is off (another runner is its suite). With `fallback`, "Missing script" is a project with no suite at all:
     `component_gate_fallback`."""
-    got = _result.interpret(_serverkit.sk_call("run_npm_script", {"app": _records.project_leaf(project), "script": "test",
-                                                                   "worktree": key, "timeout": 1500}, timeout=1600),
-                            "", "run_npm_script", _i18n.t("gate.tests.serverkit_no_result"))
+    got = _suite_run("run_npm_script", {"app": _records.project_leaf(project), "script": "test", "worktree": key, "timeout": 1500}, timeout=1600)
     said, code = got["said"], got["exit"]
     shaped = _result.shape(said, code, style="package")
     summary = shaped["line"]
