@@ -1901,7 +1901,9 @@ def ship_flow(g, tr, sha, base, args, run, entries=()):
     # The files of a failed ship (journal): also drift-checked, whatever this commit changes - an unrecorded file must not ride along.
     pending = j.pending_ships(entries)
     sha_resolve = base_table_resolver(g.blob(sha, "rig/rig-ship")) or resolve                 # the table of the commit being shipped
-    pend_items, pend_want = pending_check(g, j, base, pending, {(it.host, it.live) for it in items + removal_items},
+    # a baked file of this plan (G1) is judged by its own verify, not as an unrecorded file of a failed ship
+    taken = {(it.host, it.live) for it in items + removal_items} | {("109", "%s/%s/%s" % (BAKED_STACKS_DIR, b.stack, b.file)) for b in baked}
+    pend_items, pend_want = pending_check(g, j, base, pending, taken,
                                           lambda path, host, live: target_existed_at_base(sha_resolve, path, host, live))
 
     say("rig-ship %s..%s (%d changed file(s) under devtools-stacks and core%s)" % (
