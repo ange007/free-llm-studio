@@ -6,13 +6,17 @@ Every consumer reads the root from rig.conf through rigconf (s2), so the window 
 tool is that window, journaled, and the read-only check before it:
 
     rig/rig-layout check                       read-only, all hosts: who uses the root and what the window would change (exit 1: changes due)
-    rig/rig-layout quiesce   [--apply]         109: autodispatch off, then (no live room left) the tree's readers and stacks stopped + masked;
+    rig/rig-layout quiesce   [--apply]         109: autodispatch off, the rig-wide HOLD set (/var/lib/rig/quiesce-hold.json: the bridge, panel and
+                                               dispatcher start and resume no room of any kind while it stands), every live room paused through
+                                               the panel's own "stop" (resumable; ids journaled), then (no live room left) the tree's readers
+                                               and stacks stopped + masked - minutes, not "when the rooms end";
                                                serv1: its timers stopped + masked (B1), CT 109 shut down, the mount unit stopped + MASKED;
                                                105: its timers, the containers that bind the tree, MEGAcmd stopped + masked
     rig/rig-layout move      [--apply]         105, serv1, 109 in that order: rename, alias mounts, exports, fstab, mp0, rig.conf, envs,
                                                git worktree registrations; refuses unless every host is quiesced
     rig/rig-layout rollback  [--apply]         the move undone from each host's journal, in reverse (still quiesced)
-    rig/rig-layout unquiesce [--apply]         everything quiesce stopped is unmasked and started again (the old mount unit stays masked
+    rig/rig-layout unquiesce [--apply]         the hold is lifted first, then exactly the rooms quiesce paused get the panel's "continue";
+                                               everything quiesce stopped is unmasked and started again (the old mount unit stays masked
                                                after a move), the stacks recreated; the journal is closed; then every timer started again
                                                must have a next elapse - one with none gets its service started once (journaled)
     rig/rig-layout host ROLE VERB [--apply] [--prefix DIR] [--run FILE] [--hv JSON]   one host's part (what the verbs above pipe to it)
@@ -38,6 +42,9 @@ STACKS = "/opt/stacks"
 DEV_STACKS = ("agent-canvas", "oh-telegram", "code-server")          # the 109 stacks that bind the tree (8.3 step 1, step 4)
 DEV_SERVICES = ("review-server.service",)
 GUEST = "109"
+QUIESCE_HOLD = "/var/lib/rig/quiesce-hold.json"          # rigcore.common.quiescehold.QUIESCE_HOLD_FILE: the hold the bridge obeys (a test pins the two together)
+PANEL_TOKEN = "/var/lib/review-server/panel-token"
+PANEL_ROOM_URL = "http://127.0.0.1:8099/api/dash/room"
 
 
 # ---------------------------------------------------------------------------------------------------- one host's context
@@ -47,6 +54,7 @@ class Host:
 
     def __init__(self, prefix="", answers=None, apply=False):
         self.prefix, self.answers, self.apply, self.ran = prefix.rstrip("/"), answers, apply, []
+        self.paused = []                                             # a fixture's rooms the panel has stopped (`panel_room`)
 
     def p(self, path):
         return self.prefix + path if self.prefix else path
@@ -149,6 +157,14 @@ def act(host, action):
         if os.path.lexists(dst):
             raise RuntimeError("mv -T %s %s: the destination exists" % (action[1], action[2]))
         os.rename(src, dst)
+    elif kind == "room":                                              # ["room", cid, "stop" | "continue"]: the panel's own room action
+        code = panel_room(host, action[1], action[2])
+        if action[2] == "stop" and code == 409:                       # not running any more (it ended meanwhile): nothing was paused, nothing to continue
+            return False
+        if code != 200 and action[2] == "continue":                   # an undo must not stop the rest of unquiesce (a room deleted meanwhile): said loudly
+            print("  [!!] panel room %s continue: HTTP %s - continue it by hand" % (action[1][:8], code or "no answer"))
+        elif code != 200:
+            raise RuntimeError("panel room %s %s: HTTP %s" % (action[1][:8], action[2], code or "no answer"))
     elif kind == "mkdir":
         os.mkdir(host.p(action[1]))
     elif kind == "rmdir":
@@ -178,17 +194,21 @@ def run_steps(host, segment, steps):
         print("  %s %s" % ("do " if host.apply else "would", step["say"]))
         if not host.apply:
             continue
-        act(host, step["do"])
+        if act(host, step["do"]) is False:                            # a step that found nothing to do is not journaled: it has no undo to run
+            print("  skip  %s (nothing to do)" % step["say"])
+            continue
         done.append(step)
         journal_save(host, data)
     return len(steps)
 
 
-def undo_segment(host, segment, keep=lambda say: False):
-    """Undo a journaled segment in reverse; a step `keep(say)` answers True for stays done (its undo is skipped)."""
+def undo_segment(host, segment, keep=lambda say: False, first=lambda say: False):
+    """Undo a journaled segment in reverse; a step `keep(say)` answers True for stays done (its undo is skipped); the steps `first(say)` answers
+    True for are undone before the rest (the hold: a room cannot be continued while it stands)."""
     data = journal_load(host)
     steps = data["segments"].get(segment) or []
-    for step in reversed(list(steps)):
+    order = list(reversed(steps))
+    for step in [s for s in order if first(s["say"])] + [s for s in order if not first(s["say"])]:
         if keep(step["say"]):
             print("  keep  %s" % step["say"])
         else:
@@ -467,13 +487,67 @@ def plan_dev(host):
     return steps
 
 
+def hold_step(host):
+    """The rig-wide hold the bridge, the panel and the dispatcher obey (`rigcore.common.quiescehold`): one file, written here, removed by its undo.
+    Fixed text, so a second pass of quiesce finds it done."""
+    return write_step(host, QUIESCE_HOLD, json.dumps({"by": "rig-layout quiesce"}) + "\n", "hold: no room of any kind starts or resumes (%s)" % QUIESCE_HOLD)
+
+
+def pause_steps(host, cids):
+    """One step per live room: the panel's `stop` (resumable), its undo the panel's `continue`. Journaled, so unquiesce continues exactly these."""
+    return [{"say": "pause room %s (panel stop)" % cid, "do": ["room", cid, "stop"], "undo": ["room", cid, "continue"]} for cid in cids]
+
+
+def panel_room(host, cid, action):
+    """The panel's `/api/dash/room` `{cid, action}` as the operator's helper did it; the HTTP status (0: not reached). A fixture answers `panel-room <cid> <action>`."""
+    if host.answers is not None:
+        rc, said = host.run(["panel-room", cid, action])
+        code = int(said) if rc == 0 and said.strip().isdigit() else (200 if rc == 0 else 0)
+        if code == 200 or (code == 409 and action == "stop"):        # the fixture's canvas follows the panel: a stopped (or ended) room is no longer running
+            host.paused[:] = [c for c in host.paused if c != cid] + ([cid] if action == "stop" else [])
+        return code
+    import urllib.error
+    import urllib.request
+    host.ran.append(["panel-room", cid, action])
+    try:
+        token = open(host.p(PANEL_TOKEN), encoding="utf-8").read().strip()
+        request = urllib.request.Request(PANEL_ROOM_URL, data=json.dumps({"cid": cid, "action": action}).encode(), method="POST",
+                                         headers={"X-Panel-Token": token, "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=120) as answer:
+            return answer.status
+    except urllib.error.HTTPError as error:
+        return error.code
+    except (OSError, ValueError):
+        return 0
+
+
+def settle(host):
+    """Wait (up to ten seconds) for the canvas to stop calling the paused rooms running; the ids still running, or None when it cannot say."""
+    for _attempt in range(1 if host.answers is not None else 10):
+        ids = live_room_ids(host)
+        if not ids:
+            return ids
+        if host.answers is None:
+            time.sleep(1)
+    return ids
+
+
 def quiesce_steps(host, role):
     if role == "dev":
         steps = unit_steps(host, ["rig-autodispatch.timer"])
-        live = live_rooms(host)
-        if live != 0:
-            print("  wait  %s live room(s): autodispatch is off; run quiesce again when they have ended" % live)
+        steps.append(hold_step(host))                                # first: from here the bridge starts nothing new
+        ids = live_room_ids(host)
+        if ids is None:
+            print("  wait  the canvas cannot say which rooms are live: autodispatch is off and the hold is set; run quiesce again")
             return steps, False
+        steps += pause_steps(host, ids)
+        if host.apply:                                               # the hold and the pauses are done now; the count is read again
+            run_steps(host, "quiesce", steps)
+            steps = []
+            left = settle(host) if ids else ids
+            if left != []:
+                print("  wait  %s live room(s) still running after the pause: run quiesce again" % ("?" if left is None else len(left)))
+                return steps, False
         steps += unit_steps(host, [t for t in rig_timers(host) if t != "rig-autodispatch.timer"] + list(DEV_SERVICES))
         for stack in DEV_STACKS:
             if os.path.isdir(host.p("%s/%s" % (STACKS, stack))):
@@ -500,16 +574,29 @@ def quiesce_steps(host, role):
     return steps, True
 
 
-def live_rooms(host):
-    """Conversations the canvas reports `running` (every page), or None when it cannot say."""
-    if host.answers is not None:                                     # a fixture says how many
-        return host.answers.get("live_rooms", 0)
-    code = ("import json,sys;sys.path[:0]=['/usr/local/lib/free-llm','/usr/local/lib'];import room_keys;n,p=0,''\n"
+def live_room_ids(host):
+    """The ids of the conversations the canvas reports `running` (every page), or None when it cannot say."""
+    if host.answers is not None:                                     # a fixture says which (or how many) - minus the rooms the panel stopped
+        ids = host.answers.get("live_room_ids")
+        if ids is None:
+            ids = ["fixture-room-%d" % n for n in range(host.answers.get("live_rooms", 0))]
+        return [cid for cid in ids if cid not in host.paused]
+    code = ("import json,sys;sys.path[:0]=['/usr/local/lib/free-llm','/usr/local/lib'];import room_keys;ids,p=[],''\n"
             "for _ in range(40):\n q='/api/conversations/search?limit=100'+('&page_id='+p if p else '');s,b=room_keys._canvas(q)\n"
-            " d=json.loads(b or '{}');n+=sum(1 for i in d.get('items') or [] if i.get('execution_status')=='running');p=d.get('next_page_id') or ''\n"
-            " if not p: break\nprint(n)")
+            " d=json.loads(b or '{}');ids+=[i.get('conversation_id') or i.get('id') for i in d.get('items') or [] if i.get('execution_status')=='running'];p=d.get('next_page_id') or ''\n"
+            " if not p: break\nprint(json.dumps([i for i in ids if i]))")
     rc, out = host.run(["python3", "-c", code])
-    return int(out) if rc == 0 and out.strip().isdigit() else None
+    try:
+        ids = json.loads(out.splitlines()[-1]) if rc == 0 and out.strip() else None
+    except ValueError:
+        ids = None
+    return ids if isinstance(ids, list) else None
+
+
+def live_rooms(host):
+    """How many conversations the canvas reports `running`, or None when it cannot say."""
+    ids = live_room_ids(host)
+    return None if ids is None else len(ids)
 
 
 # ---------------------------------------------------------------------------------------------------- check (read-only)
@@ -672,7 +759,7 @@ def host_main(argv):
         keep = lambda say: moved and role == "hv" and say.startswith("stop+mask ") and ".mount " in say      # the old mount stays masked (s11)
         stopped = [m.group(1) for step in journal_load(host)["segments"].get("quiesce") or []
                    for m in [re.match(r"^stop\+mask (\S+\.timer) ", step["say"])] if m]
-        undo_segment(host, "quiesce", keep)
+        undo_segment(host, "quiesce", keep, first=lambda say: say.startswith("hold: "))      # the hold first: the panel refuses a continue while it stands
         if host.apply:
             data = journal_load(host)
             data.pop("quiesced", None)

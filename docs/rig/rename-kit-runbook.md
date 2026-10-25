@@ -37,7 +37,10 @@ Every piece installs through a script of this repository:
 ## The window
 
 6. Panel: `dispatch.mode` = off. Wait for no live room.
-7. `rig/rig-layout quiesce --apply`. Run it again until it no longer waits for live rooms.
+7. `rig/rig-layout quiesce --apply`. It sets the rig-wide hold (no room of any kind starts or resumes: dispatch, reviewer, fix round, resolver,
+   heir, clean round) and pauses every live room through the panel's "stop" (resumable, ids journaled), so it needs minutes, not "until the
+   rooms end". If it still reports a live room (one the canvas had not marked paused yet), run it again. Step 12's unquiesce lifts the hold and
+   continues exactly the rooms it paused. A dry run (no `--apply`) lists the rooms it would pause.
 8. The owner closes VS Code and Claude on `~/Domains/free-llm`. The MEGA client stays running.
    Its root sync (`~/Domains` <-> `/Domains`) turns the server's `mega-mv` into a local rename.
 9. From a WSL shell **outside** the checkout (`cd ~`):

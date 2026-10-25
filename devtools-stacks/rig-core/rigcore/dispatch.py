@@ -22,6 +22,7 @@ import rigcore.common.settings as _settings
 import rigcore.common.i18n as _i18n
 import rigcore.common.ladder as _ladder
 import rigcore.common.prompts as _prompts
+import rigcore.common.quiescehold as _quiesce
 import rigcore.common.state as _state
 import rigcore.common.text as _text
 from rigcore import gateway as _gateway
@@ -906,6 +907,9 @@ def create_room(spec, post=None, get=None, keys=None, settings=None, on_retry=No
     The caller keeps what is its own: the bridge its claims, topics and goal; the panel its admission, its worktree sweep (`on_retry`, run
     before each attempt), its guard read-back (`verify(cid)`: "" or why not -> `RoomRefused`), its branch and its brief. `post`/`get`
     are the canvas calls (default: this process's own client); `keys` is a `room_keys`-like object when the caller can mint."""
+    held_why = _quiesce.quiesce_hold_refusal()     # the one creation every room passes (force and the panel's dispatch skip the gate): the window's hold
+    if held_why:
+        raise RoomNotBuilt(held_why)
     post = post or _canvas.oh_post
     hooks = spec.hook_config or canvas_hooks()
     if not hooks:
@@ -1098,6 +1102,10 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
                                             operator=bool(owner or topic_by_caller))
     if hold_why:
         _common.log("gate:", "the room does not start: %s" % hold_why)
+        return None
+    held_why = _quiesce.quiesce_hold_refusal()     # the window's rig-wide hold: not even with `force`; a clean refusal here, `create_room` is the backstop
+    if held_why:
+        _common.log("gate:", "the room does not start: %s" % held_why)
         return None
     if not force:
         # The one gate (`rigcore.admission`, rule `common.places.admit`): the rig's lanes and the project's places. A heir

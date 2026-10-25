@@ -4,6 +4,9 @@ project: free-llm-studio
 source: operator
 severity: major
 depends_on: []
+status: done
+resolved_on: 2026-10-26
+outcome: "quiesce sets one rig-wide hold file (/var/lib/rig/quiesce-hold.json, read at admission.may_start and dispatch.create_room) and pauses live rooms through the panel stop; unquiesce lifts it first, then continues exactly the journaled rooms. INSTALL PENDING (not shipped)."
 evidence:
   - "2026-10-25 23:40-00:44, phase B window (~/rename-window.sh): rig/rig-layout quiesce --apply stopped and masked rig-autodispatch.timer, then reported 'wait N live room(s)' on every 5-min pass for an hour. N went 2, 2, 2, 2, 3, 3, 2, 2, 3, 3, 3, 3, 4: it rose with autodispatch off, because the bridge keeps starting reviewers, fix rounds and resolvers on its own. The window never reached zero, the owner reopened VS Code, the operator stopped the script and ran unquiesce (autodispatch restored)."
   - "rig-layout's quiesce contract (design 2026-10-25 project sources and sync, B1): autodispatch off, then wait for no live room. Nothing tells the bridge to start nothing new, and nothing pauses a live room."

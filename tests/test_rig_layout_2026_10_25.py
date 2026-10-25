@@ -145,6 +145,7 @@ def test_the_hypervisor_and_the_devtools_moves_roll_back_too_and_the_old_mount_s
     assert open(os.path.join(str(dev_root), "etc/fstab")).read() == "%s %s none bind 0 0\n%s %s none bind 0 0\n" % (NEW, VIEW, NEW, OLD)
     assert open(os.path.join(str(dev_root), "opt/stacks/agent-canvas/.env")).read() == "PROJECTS_ROOT=%s\nWORKSPACE_ROOT=%s\n" % (NEW, NEW)
     assert _run(mod, dev_root, answers, "dev", "rollback", "--apply") == 0
+    assert _run(mod, dev_root, answers, "dev", "unquiesce", "--apply") == 0        # lifts the rig-wide hold quiesce wrote (/var/lib/rig/quiesce-hold.json)
     assert _snapshot(dev_root) == before
 
 

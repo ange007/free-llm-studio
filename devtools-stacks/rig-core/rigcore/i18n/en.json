@@ -1,4 +1,5 @@
 {
+ "admission.quiesce_hold": "The rig is on a maintenance hold (rig-layout quiesce): no room of any kind starts or resumes until the window ends.",
  "admission.task_held": "No further room on this task: {why}. The task waits for the owner; a person's own run or a dated `cleared_on:` in the task file lifts it.",
  "actions.result.denied": "sk-run refused: {reason}",
  "actions.result.no_exit": "the run returned no exit code",

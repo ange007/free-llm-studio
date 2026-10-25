@@ -20,6 +20,7 @@ import rigcore.common.i18n as _i18n
 import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.places as _places
+import rigcore.common.quiescehold as _quiesce
 import rigcore.common.settings as _settings
 import rigcore.common.taskfile as _taskfile
 from rigcore import common as _common
@@ -332,6 +333,9 @@ def may_start(projects, task, replaces="", reviewer=False, owner=False, grant=Tr
     see empty lanes four times. `grant=False` is a read-only question. A list that cannot be read answers "no": busy
     is the safe side.
     """
+    held_why = _quiesce.quiesce_hold_refusal()                   # the window's rig-wide hold: no room of any kind, whoever asks (`common.quiescehold`)
+    if held_why:
+        return False, held_why
     wanted = [p for p in (projects or []) if p]
     done_why = task_done_refusal(wanted, task, replaces, reviewer)
     if done_why:

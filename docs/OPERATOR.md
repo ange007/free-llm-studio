@@ -591,6 +591,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   networks once no compose file and no container of it is left, credentials included (the old rclone stack, owner Q10).
 - Rule: the root rename is `rig/rig-layout` and nothing else (check / quiesce / move / rollback / unquiesce, each host journaled in
   `/var/lib/rig-layout/journal.json`); `rig/rig-layout check` is read-only and runs any time. `move --apply` refuses an unquiesced rig.
+- Rule: `quiesce --apply` does not wait for rooms to end. On 109 it sets ONE rig-wide hold, the file `/var/lib/rig/quiesce-hold.json`
+  (`rigcore.common.quiescehold`, read by `admission.may_start` and `dispatch.create_room`: no room of any kind starts or resumes, `force` and the
+  owner's own run included), and pauses every live room through the panel's `/api/dash/room` `stop` (resumable); both are journaled with their undo.
+  `unquiesce --apply` lifts the hold first, then sends `continue` to exactly the journaled rooms. The hold has no timer: only unquiesce lifts it,
+  so a window left open leaves the rig starting nothing (the file is the thing to look for).
+- Why: the 2026-10-25 window waited an hour for zero live rooms while the bridge kept starting reviewers, fix rounds and resolvers (2 -> 4 rooms).
 - Why: the rename touched ~500 lines in 199 files; with one reader it is a change of rig.conf on three hosts plus one `mv -T`, and a
   rollback is renames and restored files. The registry and the generated filters replace 15 hand-kept `.megaignore` files and the
   operator's hand steps (owner rule 2026-10-25: everything installs through the repo's scripts).
