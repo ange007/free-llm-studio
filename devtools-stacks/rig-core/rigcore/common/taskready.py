@@ -24,12 +24,12 @@ import os
 import re
 import subprocess
 
+import rigcore.common.config as _config
 import rigcore.common.taskfile as _taskfile
 
 RULES = ("evidence_missing", "no_check", "scratch", "other_repo", "outside_project", "needs_split")
 WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
-RIG_REPO = "free-llm"                                  # the rig's own project: its tree is another repository for every other project
 SCRATCH = ".scratch"
 CHECK_COMMANDS = ("proj-test", "slot-test", "pytest", "vitest", "phpunit", "jest", "playwright")      # a command that runs a project's tests (more: `npm test`, `go test`, `flutter test`...)
 HOST_ROOTS = ("home", "opt", "root", "tmp", "var", "etc", "usr", "mnt", "srv", "proc", "run", "media", "Users")
@@ -167,7 +167,8 @@ def _ready_reach(path, tree, project):
             return ""
         return "outside_project" if _DRIVE.match(path) or path.split("/")[1] in HOST_ROOTS else ""        # `/api/dash/x` is a route, not a host path
     first = path.split("/")[0]
-    if "/" in path and ((first == RIG_REPO and project != RIG_REPO and not tree.exists(first)) or tree.sibling_repo(first)):
+    rig = _config.kit_dir()                                # the rig's own project (KIT_DIR): its tree is another repository for every other project
+    if "/" in path and ((first == rig and project != rig and not tree.exists(first)) or tree.sibling_repo(first)):
         return "other_repo"
     return ""
 
@@ -284,5 +285,5 @@ def describe_findings(found, catalogue):
     return out
 
 
-__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "RIG_REPO", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_ready", "check_ready_text", "describe_findings",
+__all__ = ["BARE_EXTENSIONS", "CHECK_COMMANDS", "HOST_ROOTS", "RULES", "SCRATCH", "SETTING", "WARNINGS", "check_ready", "check_ready_text", "describe_findings",
            "estimate_hours", "named_paths", "names_a_check", "notes", "project_tree", "refusals", "split_above_hours", "too_big_note"]

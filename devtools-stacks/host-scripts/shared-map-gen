@@ -39,7 +39,7 @@ OUT = os.environ.get("SHARED_MAP_OUT",
                      os.path.join(ROOT, rigconf.get("KIT_DIR", "free-llm"), "shared-map.md"))
 SANDBOX_ROOT = rigconf.canvas_root()
 
-SKIP_TOP = {"free-llm", "shadow-git", "lost+found"}
+SKIP_TOP = {rigconf.get("KIT_DIR", "free-llm"), "shadow-git", "lost+found"}       # the rig's own repository is not a project of the map
 SKIP_ANY = {"node_modules", "vendor", "dist", "build", ".git", "storage"}
 CONFIGS = ("vite.config.js", "vite.config.ts", "vite.config.mjs", "webpack.mix.js",
            "nuxt.config.js", "nuxt.config.ts")
