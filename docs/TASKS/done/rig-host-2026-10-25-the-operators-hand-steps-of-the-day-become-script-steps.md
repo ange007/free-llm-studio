@@ -3,6 +3,9 @@ id: rig-host-2026-10-25-the-operators-hand-steps-of-the-day-become-script-steps
 project: free-llm
 source: operator
 severity: major
+status: done
+resolved_on: 2026-10-25
+outcome: "69027393 rig-projects ensure, 531d90ad registry + .dart_tool, 25e655c1 rclone stack retired, 51b81a39 secrets 0640; live 2026-10-25 21:5x: rig-projects ensure (dry) on VM 105 - 10 pairs, kontrl-mobile mirror and git ok, 0 changes planned"
 priority: P2
 estimate_h: 3
 depends_on: []
