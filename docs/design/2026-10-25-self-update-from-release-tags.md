@@ -486,6 +486,25 @@ surfaces. s11 releases.
 | Q7 | First version number | **v0.1.0 for both, after s8** / v1.0.0 | **v0.1.0** |
 | Q8 | GitHub releases from `rig-release publish` | **yes, after the repos are public** / tags only | **yes, after publication** |
 
+## 13. Owner answers (2026-10-25)
+
+- **serv1's read key:** it may fetch from the release mirrors, read-only (`git-upload-pack` on those repositories only). This reverses the
+  "never upload-pack" choice in `rig-hv-pull`'s docstring, which goes away at s0.
+- **One execution host:** yes. Every install runs on the rig's own updater (serv1 here).
+- **No thin client program.** The owner asked why a thin client exists at all and whether it works for every user and OS. Answer and decision:
+  - A user never needs one. A user updates from the panel's card, or with `rig-update studio` on the server. The panel is a browser page,
+    so the user side is the same on every OS.
+  - A developer's ship of an unreleased commit is two standard commands, available wherever git and ssh are (Linux, macOS, Windows):
+    `git push <mirror> HEAD:refs/rig/candidate` and `ssh <updater host> rig-update studio --candidate <sha40>`. The updater does the
+    verify, install, verify and rollback, and the record. A candidate install is the same flow as a release install, minus the signature
+    check (owner-only, console-only).
+  - So what section 5 calls the thin client shrinks to these two commands; `rig/rig-ship` on a workstation keeps only `--plan-only`
+    and `--dry-run` (read-only previews) plus the workstation's own refresh after a ship (`rig/rig-sync-local`).
+  - Nothing in the user path depends on WSL or on the operator's checkout.
+- **Signing:** one SSH ed25519 key, added to GitHub as a signing key.
+- **Core on a studio rig:** only together with studio (the release pins it). `free-llm update` is for core-only installs and belongs in the
+  core repository.
+
 ## Review 1 (2026-10-25) and answers
 
 The verdict was "revise". The core architecture stands: one engine on serv1, the tag's own rig-ship in host mode, signed tags, the mirror
