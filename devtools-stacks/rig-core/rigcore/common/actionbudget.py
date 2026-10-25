@@ -43,17 +43,17 @@ def works_a_task(row):
     return not row.get("review_of") and bool(row.get("task") or str(row.get("branch") or "").startswith("task/"))
 
 
-def unstamped(goals, now, days):
-    """`(cid, row)` of every task room (`works_a_task`) created in the last `days` days whose record carries no stamp at all (any `KEY` on it stands: a backfill
-    never overwrites one), in the order given. `goals` is `(cid, row)` pairs."""
+def unstamped(goals, now, days, key=KEY):
+    """`(cid, row)` of every task room (`works_a_task`) created in the last `days` days whose record carries no stamp `key` at all (any value on it stands: a
+    backfill never overwrites one), in the order given. `goals` is `(cid, row)` pairs."""
     since = float(now) - float(days) * 86400.0
     return [(str(cid), row) for cid, row in goals
-            if works_a_task(row) and KEY not in row and _goal_created_epoch(row.get("created")) >= since]
+            if works_a_task(row) and key not in row and _goal_created_epoch(row.get("created")) >= since]
 
 
-def samples(goals, now, days):
-    """The actions of each merged room created in the last `days` days that was not heir-assisted. `goals` is `(cid, row)` pairs; a reviewer's room
-    (`review_of`) is not a task room, and a room with no stamp or a zero count says nothing."""
+def samples(goals, now, days, key=KEY):
+    """The `key` stamp (the actions, or another count of the same shape: `common.teststretch.KEY`) of each merged room created in the last `days` days that was
+    not heir-assisted. `goals` is `(cid, row)` pairs; a reviewer's room (`review_of`) is not a task room, and a room with no stamp or a zero count says nothing."""
     goals = [(str(cid), row) for cid, row in goals if isinstance(row, dict)]
     inherited = {str(row.get("inherit_of")) for _cid, row in goals if row.get("inherit_of")}
     since = float(now) - float(days) * 86400.0
@@ -61,7 +61,7 @@ def samples(goals, now, days):
     for cid, row in goals:
         if row.get("review_of") or row.get("inherit_of") or cid in inherited or not _mergetruth.is_merged(row):
             continue
-        actions = row.get(KEY)
+        actions = row.get(key)
         if isinstance(actions, int) and not isinstance(actions, bool) and actions > 0 and _goal_created_epoch(row.get("created")) >= since:
             out.append(actions)
     return out

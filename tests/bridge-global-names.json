@@ -872,7 +872,6 @@
 "nudge_heavy_context": "function",
 "nudge_language": "function",
 "nudge_lost_call": "function",
-"nudge_missing_tests": "function",
 "nudge_project_notes": "function",
 "nudge_silent_finish": "function",
 "nudge_stale_build": "function",

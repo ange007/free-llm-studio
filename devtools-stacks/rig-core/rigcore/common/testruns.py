@@ -13,6 +13,8 @@ import json
 import re
 
 TEST_TOOLS = ("run_tests", "run_phpunit", "run_unit_spec", "run_suite")
+E2E_TOOLS = ("run_e2e",)
+SERVERKIT_PREFIX = "serverkit"
 _IGNORED_ARGS = frozenset({"timeout", "worktree", "in", "cwd"})
 _IN_WORD = re.compile(r"--in(?:=|\s+)\S+")
 _EDIT_TOOLS = ("file_editor", "str_replace")
@@ -47,6 +49,15 @@ def _is_action_event(event):
 
 def is_test_call(event):
     return _is_action_event(event) and str(event.get("tool_name") or "") in TEST_TOOLS
+
+
+def ran_a_check(event):
+    """Whether this action ran something that checks the work: a test tool (`TEST_TOOLS`), a browser suite (`run_e2e`) or any ServerKit tool (`SERVERKIT_PREFIX`) -
+    the reading the stretch stamp was measured with (`common.teststretch`), wider than `is_test_call`, which is the loop evidence's."""
+    if not _is_action_event(event):
+        return False
+    tool = str(event.get("tool_name") or "")
+    return tool in TEST_TOOLS or tool in E2E_TOOLS or tool.startswith(SERVERKIT_PREFIX)
 
 
 def is_edit(event):
@@ -152,4 +163,4 @@ def last_run(events):
     return None
 
 
-__all__ = ["LOOP_OUTPUT_CHARS", "OUTPUT_TAIL_CHARS", "TEST_TOOLS", "is_edit", "is_test_call", "last_run", "repeated_run", "signature"]
+__all__ = ["LOOP_OUTPUT_CHARS", "OUTPUT_TAIL_CHARS", "TEST_TOOLS", "is_edit", "is_test_call", "last_run", "ran_a_check", "repeated_run", "signature"]

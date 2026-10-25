@@ -12,7 +12,11 @@ every task room (`actionbudget.works_a_task`) created in the last `--days` days 
 (`actionbudget.counted_actions`, the one `supervise.nudges.nudge_budget` uses). Prints one line per room: cid, task, counted actions, merged or not, and
 what it did. `--apply` writes through `records.update_goal` (light: no canvas call), only onto a record that still has no stamp - idempotent, an existing
 stamp is never overwritten; a room whose events are gone or hold no action is left unstamped. Then it prints the budget the stamps give
-(`actionbudget.samples` / `budget`, as `handover.action_budget` derives it). rigcore is the one on PYTHONPATH (the installed one, or a test slot's tree)."""
+(`actionbudget.samples` / `budget`, as `handover.action_budget` derives it). rigcore is the one on PYTHONPATH (the installed one, or a test slot's tree).
+
+rig-supervise-2026-10-24-a-room-that-edits-without-testing-is-nudged-at-the-merged-rooms-rank: the same events also give each room's longest stretch of
+actions after an edit with no check run (`teststretch.longest_of`), stamped as `test_stretch` onto a record that has none - the limit
+`handover.stretch_limit` is read from it, and the summary prints it. A room whose `actions` stamp stands but that has no `test_stretch` is picked too."""
 import argparse
 import glob
 import json
@@ -24,6 +28,7 @@ from rigcore import records
 import rigcore.common.actionbudget as actionbudget
 import rigcore.common.config as config
 import rigcore.common.mergetruth as mergetruth
+import rigcore.common.teststretch as teststretch
 
 CONVERSATIONS = "/root/.openhands-canvas/agent-canvas/conversations"
 
@@ -43,13 +48,25 @@ def room_events(conversations, cid):
     return out
 
 
-def stamp_if_missing(count):
-    """A `records.update_goal` function: the stamp `count`, onto a record that has none (an existing stamp stands, an empty record is left empty)."""
+def stamp_if_missing(count, stretch=None):
+    """A `records.update_goal` function: the stamp `count` (and, when given, the room's longest stretch with no check run, `teststretch.KEY`), each onto a record
+    that has none (an existing stamp stands, an empty record is left empty)."""
     def apply(row):
         if row and actionbudget.KEY not in row:
             row[actionbudget.KEY] = int(count)
+        if row and stretch is not None and teststretch.KEY not in row:
+            row[teststretch.KEY] = int(stretch)
         return row
     return apply
+
+
+def with_stamps(row, count, stretch):
+    """`row` as `stamp_if_missing(count, stretch)` would leave it (a stamp the record already has stands), for the dry run's summary; `row` itself when there is nothing to stamp."""
+    if not count:
+        return row
+    made = {actionbudget.KEY: count, teststretch.KEY: stretch}
+    made.update(row)
+    return made
 
 
 def main(argv=None):
@@ -60,14 +77,15 @@ def main(argv=None):
     args = ap.parse_args(argv)
     now = time.time()
     goals = list(records.iter_goals())
-    todo = actionbudget.unstamped(goals, now, args.days)
+    todo = list({cid: row for cid, row in actionbudget.unstamped(goals, now, args.days) + actionbudget.unstamped(goals, now, args.days, teststretch.KEY)}.items())
     print("%d goal records, %d task rooms of the last %g days with no stamp%s" % (len(goals), len(todo), args.days, "" if args.apply else " (dry run)"))
-    written, counts = 0, {}
+    written, counts, stretches = 0, {}, {}
     for cid, row in todo:
         events = room_events(args.conversations, cid)
         count = actionbudget.counted_actions(events) if events is not None else None
+        stretch = teststretch.longest_of(events) if events is not None else None
         merged = mergetruth.is_merged(row)
-        counts[cid] = count or 0
+        counts[cid], stretches[cid] = count or 0, stretch
         if count is None:
             did = "no events - left"
         elif count <= 0:
@@ -77,21 +95,26 @@ def main(argv=None):
         elif not os.path.exists(records.goal_path(cid)):
             did = "record gone - left"
         else:
-            got = records.update_goal(cid, stamp_if_missing(count), light=True)
-            ok = isinstance(got, dict) and got.get(actionbudget.KEY) == count
+            got = records.update_goal(cid, stamp_if_missing(count, stretch), light=True)
+            ok = isinstance(got, dict) and actionbudget.KEY in got and teststretch.KEY in got
             written += 1 if ok else 0
             did = "stamped" if ok else "not written (%s)" % ((got or {}).get(actionbudget.KEY, "write failed"),)
-        print("%s  %-60s  actions=%-5s merged=%-5s %s" % (cid[:8], str(row.get("task") or "-")[:60], "-" if count is None else count, "yes" if merged else "no", did))
+        print("%s  %-60s  actions=%-5s stretch=%-5s merged=%-5s %s" % (cid[:8], str(row.get("task") or "-")[:60], "-" if count is None else count,
+                                                                    "-" if stretch is None else stretch, "yes" if merged else "no", did))
     if args.apply:
         print("%d stamped" % written)
         goals = list(records.iter_goals())
     else:
-        goals = [(cid, dict(row, **{actionbudget.KEY: counts[cid]}) if counts.get(cid) else row) for cid, row in goals]     # what `--apply` would make of them
+        goals = [(cid, with_stamps(row, counts.get(cid), stretches.get(cid))) for cid, row in goals]               # what `--apply` would make of them
     found = actionbudget.samples(goals, now, config.ACTION_BUDGET_DAYS)
     limit = actionbudget.budget(found, config.ACTION_BUDGET_PERCENT, config.ACTION_BUDGET_FLOOR, int(config.TASK_ITERATIONS), config.ACTION_BUDGET_MIN_ROOMS,
                                 config.ACTION_BUDGET_MARGIN)
     print("samples (merged, not heir-assisted, last %d days)%s: %d %s -> budget %d (ceiling %d, %d needed)" % (
         config.ACTION_BUDGET_DAYS, "" if args.apply else " with the stamps above", len(found), sorted(found), limit, int(config.TASK_ITERATIONS), config.ACTION_BUDGET_MIN_ROOMS))
+    long_found = actionbudget.samples(goals, now, config.ACTION_BUDGET_DAYS, teststretch.KEY)
+    long_limit = actionbudget.budget(long_found, config.ACTION_BUDGET_PERCENT, 0, int(config.TASK_ITERATIONS), config.ACTION_BUDGET_MIN_ROOMS)
+    print("stretches (the same rooms): %d %s -> a room is asked to run its check after %d actions with no check run (ceiling %d, %d needed)" % (
+        len(long_found), sorted(long_found), long_limit, int(config.TASK_ITERATIONS), config.ACTION_BUDGET_MIN_ROOMS))
     return 0
 
 

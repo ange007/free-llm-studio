@@ -773,6 +773,9 @@ def _watch_run(p):
     # task room a topic watches (2026-10-24: 2e79ccc0 and ae9e1bc3 were watched by topics and never stamped, told or held to the action budget).
     if fresh and status == "running" and (p.room or _actions.works_a_task(_records.peek_goal(p.cid))):
         _guard("budget:", 140, _nudges.nudge_budget, *p.ids, fresh)
+        # The same rooms are asked to run their check when they have edited and gone on for as many actions as merged rooms needed (`common.teststretch`): it
+        # counts the fresh actions too, and it replaced the finished-turn nudge for a room that changed code and ran no test.
+        _guard("test stretch:", 140, _nudges.nudge_test_stretch, *p.ids, fresh)
     # A refusal streak on one model burns calls without progress and without an error event
     # to hang a retry off of - rig-bridge-2026-09-27: move to another lane before it costs
     # double digits, the way `1e162f29` (113/570) and `decbf9ea` (64/228) did with nothing
@@ -851,11 +854,9 @@ def _push_finished_turn(p):
         acted = _guard("heavy context:", 120, _nudges.nudge_heavy_context, *p.ids)
     # a long task that learned the project and wrote none of it down makes the next one
     # start from exploration again
-    # the build and the tests are facts, and both rules had already been written in prose
+    # the build is a fact, and the rule had already been written in prose (the tests are asked for while the room runs: `nudge_test_stretch`)
     if not acted:
         acted = _guard("stale build:", 120, lambda: _nudges.nudge_stale_build(*p.ids, _projects(p), evs))
-    if not acted:
-        acted = _guard("missing tests:", 120, _nudges.nudge_missing_tests, *p.ids, evs)
     if not acted:
         _guard("map notes:", 120, lambda: _nudges.nudge_project_notes(*p.ids, _projects(p)))
 

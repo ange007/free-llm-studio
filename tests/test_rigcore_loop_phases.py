@@ -48,7 +48,7 @@ def loop(bridge, monkeypatch):
         use_backend fetch_events think_only render escalate_broken_tools nudge_language batching_hint tasks_apply progress_apply stream_apply
         collapse_tools find_conversation clean_title rename_topic stream_expire conversation_status track_run fail_closed nudge_announced
         handoff_ready relay_screenshots clear_retry _clear_lane_wait note_progress event_age tier_ladder push_unfinished nudge_silent_finish
-        nudge_heavy_context nudge_stale_build nudge_missing_tests nudge_project_notes offer_confirmation offer_answer report_sandbox
+        nudge_heavy_context nudge_stale_build nudge_project_notes offer_confirmation offer_answer report_sandbox
         last_agent_text nudge_lost_call maybe_auto_handover maybe_reraise_merge_card note_test_result kick_watchdog capture_outcome
         maybe_redrive_goal maybe_offer_merge log""").split()
     for name in names:
@@ -96,7 +96,7 @@ def test_one_finished_turn_walks_the_phases_in_order(loop):
         "escalate_broken_tools", "nudge_language", "batching_hint", "tasks_apply", "progress_apply", "stream_apply", "collapse_tools",
         "stream_expire", "conversation_status", "track_run", "fail_closed", "nudge_announced", "handoff_ready", "relay_screenshots",
         "clear_retry", "_clear_lane_wait", "note_progress", "event_age", "escalate_broken_tools", "tier_ladder", "push_unfinished",
-        "nudge_silent_finish", "nudge_heavy_context", "use_backend", "nudge_stale_build", "nudge_missing_tests", "use_backend",
+        "nudge_silent_finish", "nudge_heavy_context", "use_backend", "nudge_stale_build", "use_backend",
         "nudge_project_notes", "offer_confirmation", "offer_answer", "report_sandbox", "last_agent_text", "nudge_lost_call",
         "maybe_auto_handover", "maybe_reraise_merge_card", "note_test_result", "kick_watchdog", "capture_outcome", "maybe_redrive_goal"]
     assert loop.calls == fast + ["wait"] + slow + turn + fast + ["wait"]

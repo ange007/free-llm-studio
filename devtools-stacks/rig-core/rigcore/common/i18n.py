@@ -71,7 +71,7 @@ MSG_EN = {
     'budget_steps': '%d of %d steps used, %d left',
     'budget_calls': '%d of %d model calls used by this task',
     'stale_build': 'The front end is not rebuilt: in `%s`, %s is %d s newer than the build. Run run_npm_script(app="%s", script="build", worktree="%s").',
-    'missing_tests': 'You changed %d code files and ran no tests. Run run_tests(app="%s", worktree="%s"). Quote the passed and failed counts.',
+    'test_stretch': 'You have taken %d actions since your last test run and changed files in them. Run %s now and quote the passed and failed counts, then carry on.',
     'silent_finish': 'You stopped without an outcome. Call submit_task_outcome_v2 once: what you did, what is left.',
     # A room's need_tools_v1 call (rigcore.supervise.needtools): the heir's one line after the task block, and why a call got nothing. Wording fixed, only the names change.
     'needtools_heir': 'The room before you asked for the tool set `%s` (%s) and the rig started you with it. Its work is committed on this branch: continue the task from the DONE WHEN above. Do not ask for tools again.',
@@ -335,7 +335,7 @@ MSG_UK = {
 # and of the chat-room frames a person's own messages travel in (`context_prefix`, `new_task_announced`, ...).
 MODEL_KEYS = frozenset({
     "needtools_heir", "needtools_refused_unknown", "needtools_refused_used", "needtools_refused_have", "needtools_refused_unavailable",
-    "batch_hint", "budget_hint", "budget_hint_reviewer", "loop_tail_reviewer", "review_prior_test", "budget_steps", "budget_calls", "stale_build", "missing_tests", "silent_finish", "project_notes", "reread_item", "rereading_files",
+    "batch_hint", "budget_hint", "budget_hint_reviewer", "loop_tail_reviewer", "review_prior_test", "budget_steps", "budget_calls", "stale_build", "test_stretch", "silent_finish", "project_notes", "reread_item", "rereading_files",
     "condense_history_header", "condense_reminder", "condense_gaps", "interrupted_external", "reply_cut_off", "no_tool_call_stopped",
     "tools_rejected_schema", "ladder_to_code", "ladder_save_plan", "ladder_to_review", "unfinished_tracker",
     "loop_head_identical", "loop_head_alternating", "loop_head_variations", "loop_head_errors", "loop_head_default",

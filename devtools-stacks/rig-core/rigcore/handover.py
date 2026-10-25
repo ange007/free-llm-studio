@@ -13,6 +13,7 @@ import rigcore.common.waits as _waits
 import rigcore.common.backend as _backend
 import rigcore.common.backoff as _backoff
 import rigcore.common.actionbudget as _actions
+import rigcore.common.teststretch as _stretch
 import rigcore.common.callceiling as _ceiling
 import rigcore.common.config as _config
 import rigcore.common.due as _due
@@ -808,6 +809,16 @@ def action_budget():
         return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, _config.ACTION_BUDGET_FLOOR, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS,
                               _config.ACTION_BUDGET_MARGIN)
     return _common.cached("action-budget", 600, derive)
+
+
+def stretch_limit():
+    """The actions a task room may take after an edit before it is asked to run its check (`common.teststretch`): the same reading as `action_budget` - the
+    `ACTION_BUDGET_PERCENT`-th rank over the merged, not heir-assisted rooms of the last `ACTION_BUDGET_DAYS` days, of their longest such stretch (the goal
+    record's `test_stretch`) - with no floor and no margin; the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms say it, so a rig with no data nudges no one."""
+    def derive():
+        found = _actions.samples(list(_records.iter_goals()), time.time(), _config.ACTION_BUDGET_DAYS, _stretch.KEY)
+        return _actions.budget(found, _config.ACTION_BUDGET_PERCENT, 0, _config.TASK_ITERATIONS, _config.ACTION_BUDGET_MIN_ROOMS)
+    return _common.cached("test-stretch-limit", 600, derive)
 
 
 def end_over_action_budget(cid, row, steps):

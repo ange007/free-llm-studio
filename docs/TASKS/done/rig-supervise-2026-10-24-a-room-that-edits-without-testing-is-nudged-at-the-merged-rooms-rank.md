@@ -3,6 +3,9 @@ id: rig-supervise-2026-10-24-a-room-that-edits-without-testing-is-nudged-at-the-
 project: free-llm
 source: operator
 severity: major
+status: done
+resolved_on: 2026-10-25
+outcome: "nudge_test_stretch replaces nudge_missing_tests: a room whose stretch since its last check (with an edit) reaches the ACTION_BUDGET_PERCENT-th rank of merged rooms test_stretch stamps is told once naming its check tool, then after another N; backfilled by rig/action-stamp-backfill; the 14-day read of failed rooms stretch p50 is still to do"
 priority: P2
 estimate_h: 3
 depends_on: []

@@ -1173,7 +1173,6 @@
   "nudge_heavy_context": "supervise.nudges",
   "nudge_language": "supervise.nudges",
   "nudge_lost_call": "supervise.nudges",
-  "nudge_missing_tests": "supervise.nudges",
   "nudge_project_notes": "supervise.nudges",
   "nudge_silent_finish": "supervise.nudges",
   "nudge_stale_build": "supervise.nudges",

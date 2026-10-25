@@ -106,12 +106,15 @@ def test_the_backfill_dry_runs_then_stamps_once_and_never_over_a_stamp(bridge, t
     assert tool.main(["--conversations", str(conv)]) == 0
     out = capsys.readouterr().out
     assert "aaaaaaaa  demo-merged" in out and "actions=27" in out and "merged=yes" in out and "would stamp" in out, out
-    assert "actions=40" in out and "no events - left" in out and "no action - left" in out and "demo-stamped" not in out, out
-    assert all("actions" not in m.recall_goal(cid) for cid in rooms if cid[-1] != "3"), "a dry run writes nothing"
+    assert "actions=40" in out and "no events - left" in out and "no action - left" in out, out
+    assert "demo-stamped" in out, "its `actions` stamp stands, but it has no `test_stretch` yet"
+    assert all("actions" not in m.recall_goal(cid) for cid in rooms if cid[-1] != "3") and all("test_stretch" not in m.recall_goal(cid) for cid in rooms), "a dry run writes nothing"
     assert tool.main(["--conversations", str(conv), "--apply"]) == 0
-    assert "2 stamped" in capsys.readouterr().out
+    assert "3 stamped" in capsys.readouterr().out
     got = {cid[-1]: m.recall_goal(cid).get("actions") for cid in rooms}
     assert got == {"1": 27, "2": 40, "3": 77, "4": None, "5": None}, got
+    stretch = {cid[-1]: m.recall_goal(cid).get("test_stretch") for cid in rooms}
+    assert stretch == {"1": 25, "2": 0, "3": 0, "4": None, "5": None}, "18 reads, then 7 edits, then a test: the longest stretch with an edit is 25 actions"
     assert tool.main(["--conversations", str(conv), "--apply"]) == 0
     assert "0 stamped" in capsys.readouterr().out and {cid[-1]: m.recall_goal(cid).get("actions") for cid in rooms} == got, "idempotent"
 
@@ -121,3 +124,5 @@ def test_the_stamp_function_never_overwrites_and_never_fills_an_empty_record():
     assert tool.stamp_if_missing(9)({"task": "t"}) == {"task": "t", "actions": 9}
     assert tool.stamp_if_missing(9)({"task": "t", "actions": 3}) == {"task": "t", "actions": 3}
     assert tool.stamp_if_missing(9)({}) == {}
+    assert tool.stamp_if_missing(9, 4)({"task": "t", "actions": 3}) == {"task": "t", "actions": 3, "test_stretch": 4}, "each stamp is filled on its own"
+    assert tool.stamp_if_missing(9, 4)({"task": "t", "actions": 3, "test_stretch": 1}) == {"task": "t", "actions": 3, "test_stretch": 1}

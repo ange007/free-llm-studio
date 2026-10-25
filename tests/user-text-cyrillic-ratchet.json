@@ -42,7 +42,7 @@
 "devtools-stacks/rig-core/rigcore/review/anchors.py": 1,
 "devtools-stacks/rig-core/rigcore/review/verdict.py": 1,
 "devtools-stacks/rig-core/rigcore/split.py": 1,
-"devtools-stacks/rig-core/rigcore/supervise/nudges.py": 56,
+"devtools-stacks/rig-core/rigcore/supervise/nudges.py": 55,
 "devtools-stacks/rig-core/rigcore/supervise/stall.py": 62,
 "devtools-stacks/rig-core/rigcore/telegram/access.py": 1,
 "devtools-stacks/rig-core/rigcore/telegram/ask.py": 57,

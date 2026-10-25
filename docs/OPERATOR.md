@@ -2586,6 +2586,18 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   (`ssh root@192.168.1.152 "pct exec 109 -- env PYTHONPATH=/usr/local/lib/free-llm python3 - [--apply]" < rig/action-stamp-backfill`): task rooms of the last `ACTION_BUDGET_DAYS` days with no
   stamp, counted from `<conversations>/<cid>/events` by the same rule; dry run by default, `--apply` writes through `records.update_goal` (light) only onto a record with no stamp; it prints the budget the
   stamps give. A room whose conversation is gone keeps no stamp (nothing to count).
+- A room that edits without running its check is nudged at the stretch merged rooms needed (2026-10-25; replaces `nudge_missing_tests`, which was PHP-only, fired after two edits and spoke once).
+  The rules that already decided "when is a room nudged" were read first and none is repeated: the budget rungs (`BUDGET_RUNGS`, liveness), `testloop` (`REPEAT_TEST_AT`, the same test again with
+  nothing changed), the commit guard and `NUDGE_LIMIT` (stall rungs), the one door `room.inject` (one message per cool-down, a nudge it refuses is tried again next cycle) and the finished-turn
+  cascade; this one asks a different question - how long an editing room goes on without a check. A STRETCH is the actions since the room's last check (`testruns.ran_a_check`: a test tool, `run_e2e`,
+  any `serverkit*` tool) once a file was edited in it (`testruns.is_edit`). `supervise.nudges.nudge_test_stretch` runs beside `nudge_budget` for the same rooms (while the room runs), advances the
+  stretch from the fresh events (`common.teststretch.advance`, kept in the stage) and stamps the longest one on the goal record as `test_stretch`. The limit N is never written:
+  `handover.stretch_limit()` = the `ACTION_BUDGET_PERCENT`-th rank of that stamp over the merged, not heir-assisted rooms of the last `ACTION_BUDGET_DAYS` days (`actionbudget.samples(key=)` /
+  `budget`, no floor, no margin), the step limit while fewer than `ACTION_BUDGET_MIN_ROOMS` rooms say it - the same settings, no new knob. A room whose stretch reaches N is told once, naming the
+  test tool of its own check (`prompts.check_tools(check.declared_check)`; "the DONE WHEN calls" when the check names none), and again only after another N. Records from before:
+  `rig/action-stamp-backfill` also stamps `test_stretch` (onto a record that has none) and prints the limit it gives.
+  Why: 2026-10-24, CT 109, 30 days of task rooms: the longest run of actions after an edit with no test-tool call was p50 8 / p90 43 for 44 merged rooms and p50 46 / p90 252 for 46 failed ones
+  (10 of them with no test-tool call at all). Watch: after 14 days with the stamp, the failed rooms' stretch p50 against the 46 above (read from `test_stretch` of failed goal records).
 - Rule: a dispatch that continues a branch which already holds commits briefs the room on that first, right after WORKDIR (`handover_note.branch_holds`: the branch state sentence, the newest commits, at most 8 changed files,
   the open findings of the earlier room, what is left), and its PLAN and STEPS are introduced as those of the whole task, part of which the branch already has. The branch state sentence has one owner
   (`handover_note.branch_state`, also the heir's); the commits and files come from `basebranch.branch_work`; a finding is cut at a word (`cut_words`). A fresh branch's brief is byte for byte what it was (the prefix a room caches).

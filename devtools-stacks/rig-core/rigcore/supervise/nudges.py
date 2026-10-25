@@ -20,6 +20,7 @@ import rigcore.common.i18n as _i18n
 import rigcore.common.prompts as _prompts
 import rigcore.common.state as _state
 import rigcore.common.summarycheck as _summary
+import rigcore.common.teststretch as _stretch
 import rigcore.common.text as _text
 import rigcore.gate.check as _check
 import rigcore.review.brief as _revbrief
@@ -342,20 +343,30 @@ def nudge_stale_build(key, cid, chat_id, thread, projects, evs):
     return bool(_room.inject(key, cid, text))
 
 
-def nudge_missing_tests(key, cid, chat_id, thread, evs):
-    """Ask for tests when code changed and none were run. True when asked."""
-    stage = _records._stage(key)
-    if stage.get("tests_asked"):
+def nudge_test_stretch(key, cid, chat_id, thread, fresh):
+    """Ask a task room to run its check when it has edited and then taken as many actions without one as merged rooms needed (`common.teststretch`;
+    the limit is `handover.stretch_limit`, read from the goal records). It counts the fresh events into the room's stretch (kept in its stage), stamps the
+    longest stretch on the goal record (what the limit is read from), and when the current stretch reaches the limit says so once - naming the test tool of
+    the room's own check (`prompts.check_tools`) - then again only after another limit's worth of actions. True when it asked. A nudge that could not speak
+    (`room.inject`'s cool-down) is tried again on the next cycle."""
+    before = _records._stage(key).get("stretch")
+    state = _stretch.advance(before, fresh)
+    if state != before:
+        _records._set_stage(key, stretch=state)
+        if state["longest"] != int((before or {}).get("longest") or 0):
+            _records.update_goal(cid, lambda row: row.update({_stretch.KEY: state["longest"]}) or row, light=True)
+    if not _stretch.due(state, _handover.stretch_limit()):
         return False
-    code_edits = [p for p in _edited_paths(evs) if "/app/" in p or p.endswith(".php")]
-    if len(code_edits) < 2:
-        return False                                  # одна правка може бути коментарем або конфігом
-    if _called_tool(evs, "run_tests") or _called_tool(evs, "run_phpunit"):
+    try:
+        tools = _prompts.check_tools(_check.declared_check(cid))
+    except Exception:                                            # noqa: BLE001 - a check that cannot be read is named by its DONE WHEN, not guessed
+        tools = []
+    text = _i18n.tr("test_stretch", state["gap"], ", ".join("`%s`" % t for t in tools) or "the DONE WHEN calls")
+    if not _room.inject(key, cid, text):
         return False
-    _records._set_stage(key, tests_asked="1")
-    apps = _records.row_projects(_records.recall_goal(cid) or {})
-    text = _i18n.tr("missing_tests", len(code_edits), _records.project_leaf(apps[0]) if apps else "<app>", str(cid)[:8])
-    return bool(_room.inject(key, cid, text))
+    _records._set_stage(key, stretch=dict(state, told=state["told"] + 1))
+    _common.log("test stretch:", "%s told at %d actions with no check run" % (str(cid)[:8], state["gap"]))
+    return True
 
 
 def average_step(cid):
@@ -1184,4 +1195,4 @@ def revert_escalation(key, cid, chat_id, thread, status=None):
     return True
 
 
-__all__ = ['BUDGET_PROBE_STEPS', 'ROLE_REVIEWER', 'stage_of', 'stage_set', 'CALL_AS_TEXT', 'NEW_TASK_CONDENSE_AT', 'NOTES_MIN_CALLS', 'RE_READ_AT', 'USER_PROSE_KEPT', '_ANNOUNCED', '_CODEISH', '_CONTINUATION', '_READ_CMD', '_REPORTED', '_SCRIPTS', '_average_step_uncached', '_called_tool', '_edited_paths', '_lone_read', '_step_limit','announced_and_stopped', 'ask_agent', 'average_step', 'batching_hint', 'call_leaked', 'condense_for_new_task', 'escalate_broken_tools', 'event_age', 'foreign_to', 'goal_after_condense', 'handoff_ready', 'hint_due', 'hint_spent', 'interrupted_by_infra', 'last_user_instruction', 'letter_script', 'looks_like_new_task', 'note_progress', 'nudge_announced', 'nudge_budget','nudge_heavy_context', 'nudge_language', 'nudge_lost_call', 'nudge_missing_tests', 'nudge_project_notes', 'nudge_silent_finish', 'nudge_stale_build', 'own_prose', 'prose_script', 'push_unfinished', 'record_nudge', 'remember_instruction', 'remember_user_prose', 'repeated_action', 'rereading', 'revert_escalation', 'script_profile', 'stuck_nudges', 'tool_validation_errors', 'turn_tokens', 'user_prose_sample', 'user_script']
+__all__ = ['BUDGET_PROBE_STEPS', 'ROLE_REVIEWER', 'stage_of', 'stage_set', 'CALL_AS_TEXT', 'NEW_TASK_CONDENSE_AT', 'NOTES_MIN_CALLS', 'RE_READ_AT', 'USER_PROSE_KEPT', '_ANNOUNCED', '_CODEISH', '_CONTINUATION', '_READ_CMD', '_REPORTED', '_SCRIPTS', '_average_step_uncached', '_called_tool', '_edited_paths', '_lone_read', '_step_limit','announced_and_stopped', 'ask_agent', 'average_step', 'batching_hint', 'call_leaked', 'condense_for_new_task', 'escalate_broken_tools', 'event_age', 'foreign_to', 'goal_after_condense', 'handoff_ready', 'hint_due', 'hint_spent', 'interrupted_by_infra', 'last_user_instruction', 'letter_script', 'looks_like_new_task', 'note_progress', 'nudge_announced', 'nudge_budget','nudge_heavy_context', 'nudge_language', 'nudge_lost_call', 'nudge_test_stretch', 'nudge_project_notes', 'nudge_silent_finish', 'nudge_stale_build', 'own_prose', 'prose_script', 'push_unfinished', 'record_nudge', 'remember_instruction', 'remember_user_prose', 'repeated_action', 'rereading', 'revert_escalation', 'script_profile', 'stuck_nudges', 'tool_validation_errors', 'turn_tokens', 'user_prose_sample', 'user_script']
