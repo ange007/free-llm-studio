@@ -65,8 +65,10 @@ def _reading(mod, text):
 
 
 def test_every_saved_run_reads_the_same_through_the_old_chain_and_the_registry(tmp_path, request):
-    if not any("test_parser_corpus" in str(arg) for arg in request.config.args):
-        pytest.skip("an operator run (about 8 minutes over 300 runs): name this file - rig/slot-test <slot> tests/test_parser_corpus_2026_10_25.py")
+    named = [str(arg) for arg in request.config.args if str(arg).split("::")[0].endswith(".py")]
+    if not named or any("test_parser_corpus" not in arg for arg in named):
+        pytest.skip("an operator run (about 8 minutes over 300 runs): name this file ALONE - rig/slot-test <slot> tests/test_parser_corpus_2026_10_25.py "
+                    "(an --affected or --full run lists many modules and skips it)")
     files = sorted(glob.glob(os.path.join(CORPUS, "*.txt")))
     if not files:
         pytest.skip("no corpus at %s (it is CT 109's)" % CORPUS)

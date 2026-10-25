@@ -27,7 +27,7 @@ header. This is the rest of section 8: the old runners as registry modules, prov
   registry interface over it), with one KEEP_LINE (obs_trim's PARSER_KEEP holds it four times). `pytest` stays the python pack's own parser
   (s9); a headerless pytest text is read by the moved chain as before. A per-runner split was not made: it changes readings exactly where the
   corpus cannot prove it does not (it holds no jest and almost no phpunit run).
-- (2) Corpus replay on CT 109, `tests/test_parser_corpus_2026_10_25.py` (an operator run: name the file to rig/slot-test, about 8 minutes):
+- (2) Corpus replay on CT 109, `tests/test_parser_corpus_2026_10_25.py` (an operator run: name the file ALONE to rig/slot-test, about 8 minutes; with other modules, as in --affected, it skips):
   all 300 saved runs of /var/lib/rig/sk-raw (250 vitest, 20 Playwright, 2 with phpunit's words, the rest validate/lint answers) read by the
   old result.py (git 1716d297) and the new one, as saved and with today's header prepended: counts, failing ids, load error, load site,
   not-collected, load storm, excerpt, the app and package lines and `crashed` identical for every run. The state is `unmeasured` for all 300
