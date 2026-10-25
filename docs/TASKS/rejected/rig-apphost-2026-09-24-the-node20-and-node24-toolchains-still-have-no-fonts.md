@@ -25,3 +25,13 @@ triage: "`/usr/local/lib/sk-images/` holds only node22 and php83; repo `app-host
 
 The first project to switch its toolchain would see its canvas text tests fail the way pie-js's did, with
 nothing in the output saying that fonts are the reason.
+
+## Rejected 2026-10-25
+
+
+
+node20 and node24 are no packs any more: no project named them and the owner dropped them with the node move onto the pack runner
+
+(toolchain packs s6; `rig-retired.conf` removes their folders on VM 105). A new node version is made from the node template, which carries
+
+the fonts and Chromium's libraries (`toolchains/_templates/node`).

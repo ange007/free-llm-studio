@@ -45,3 +45,15 @@ run once more (`gate.tests._suite_run`); this task removes the hazards themselve
       instead of running the sibling's `build:lib` (whose vue3 pass empties the whole shared `dist/`), and the vitest alias reads it.
    The measurement of acceptance (2) - two concurrent vbb `npm test` runs on VM 105, both loading every file - follows 2b.
 3. Still the operator's: the next gate run that reports most files not loading, its `test_fail_excerpt` reason recorded here.
+
+## Status 2026-10-25 (toolchain packs s6, D6)
+
+
+
+proj-test no longer mounts a slot at /work: its node runner (`packnode.py`) puts the slot at the project's own path - /components/<name>,
+
+/libs/<name>, /app - the paths sk-run's containers use, so a node_modules either runner installs carries links that resolve in the other.
+
+Part 2 (a pretest that rebuilds the canonical sibling in place) is design question Q4: still open here, the owner keeps the read-write
+
+neighbour mounts until this task does it.
