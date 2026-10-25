@@ -9,7 +9,7 @@ an existing name is refused, never merged into.
 
 An EXISTING folder is taken in by the third door, `adopt_plan` / `adopt` (2026-10-25: kontrl-mobile came in by hand the day before - `git init`,
 `.dart_tool` in `.megaignore` - and the owner's rule is that no such step is ever done by hand). What adopt adds is only what is missing: a git
-repository with a first commit when there is none, and the directories its tools regenerate (`GENERATED`) in `.gitignore` and `.megaignore`, as
+repository with a first commit when there is none, and the directories its tools regenerate (its toolchain packs' `overlay`) in `.gitignore` and `.megaignore`, as
 one commit of those two files. On a folder that has all of it, adopt changes nothing.
 
 Stdlib and `filestore` only; host-safe.
@@ -22,6 +22,7 @@ import shutil
 import subprocess
 
 import rigcore.common.filestore as _fs
+import rigcore.common.packspec as _packspec
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9._@-]{1,40}$")
 RESERVED = frozenset({"libs", "components", "project", "docs", "node_modules", "vendor"})   # the containers and what a tool puts at the top
@@ -30,10 +31,6 @@ MISSING = "missing"
 BRANCH = "main"
 AUTHOR = ("owner", "owner@panel")
 GITIGNORE = "node_modules/\nvendor/\n.env\n.env.*\n!.env.example\n*.log\n.DS_Store\n"
-# The directories a project's tools regenerate, by the manifest that says which tools: never source, so out of git and out of MEGA's sync
-# (a synced `.dart_tool` of 0.5 GB is every Flutter build pushed to the cloud). One data row per manifest; the toolchain packs' `[deps]
-# overlay` lists take this over when the rig side reads the packs (docs/design/2026-10-25-toolchain-packs.md, s5).
-GENERATED = {"pubspec.yaml": (".dart_tool", "build")}
 IGNORE_FILES = (".gitignore", ".megaignore")
 
 
@@ -134,14 +131,19 @@ def create(root, name, confirm, known=()):
     return {"name": shown["name"], "path": path, "branch": BRANCH, "commit": sha[:12], "files": [item["path"] for item in shown["files"]]}, ""
 
 
-# ---- adopt: an existing folder -----------------------------------------------------------------------------------------------------
 
 def generated_dirs(path):
-    """The directories the tools of the project at `path` regenerate, by the manifests at its root (`GENERATED`), in a stable order."""
+    """The directories the tools of the project at `path` regenerate - never source, so out of git and out of MEGA's sync (a synced
+    `.dart_tool` of 0.5 GB is every Flutter build pushed to the cloud): the `[deps] overlay` of every toolchain pack the project resolves
+    to (`rigcore.common.packspec`, the one owner; flutter344 -> .dart_tool, build), in a stable order."""
+    try:
+        resolved, _refused = _packspec.resolve_project(path)
+    except ValueError:
+        return []
     out = []
-    for manifest, dirs in sorted(GENERATED.items()):
-        if os.path.isfile(os.path.join(path, manifest)):
-            out += [d for d in dirs if d not in out]
+    for name, _folder in resolved:
+        pack = _packspec.pack_named(name)
+        out += [d for d in ((pack or {}).get("deps") or {}).get("overlay") or [] if d not in out]
     return out
 
 
@@ -257,6 +259,6 @@ def adopt(root, name, confirm, known=()):
     return dict(made, commit=sha[:12]), ""
 
 
-__all__ = ["AUTHOR", "BRANCH", "EXISTS", "FAILED", "GENERATED", "GITIGNORE", "IGNORE_FILES", "INVALID", "MISSING", "NAME_RE", "NO_ROOT",
+__all__ = ["AUTHOR", "BRANCH", "EXISTS", "FAILED", "GITIGNORE", "IGNORE_FILES", "INVALID", "MISSING", "NAME_RE", "NO_ROOT",
            "RESERVED", "RESERVED_NAME", "STALE", "adopt", "adopt_plan", "adopt_refusal", "create", "generated_dirs", "layout", "normalize",
            "plan", "refusal", "valid_name"]

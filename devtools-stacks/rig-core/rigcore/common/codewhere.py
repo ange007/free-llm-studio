@@ -24,7 +24,7 @@ _NAME = re.compile(r"^(?:this\.)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*(?:
 _FILE_EXTS = {"json", "yaml", "yml", "md", "ts", "js", "mjs", "cjs", "vue", "php", "py", "html", "css", "scss", "lock", "txt", "xml",
               "tsx", "jsx", "sh", "sql", "env"}
 # Names a brief carries that are never a definition in the project: the room's own tools, outcome states, language words.
-_NOT_CODE = {"validate_code", "run_unit_spec", "run_tests", "run_e2e_spec", "run_npm_script", "install_deps", "submit_task_outcome_v2",
+_NOT_CODE = {"validate_code", "run_unit_spec", "run_suite", "list_suites", "run_tests", "run_e2e_spec", "run_npm_script", "install_deps", "submit_task_outcome_v2",
              "acceptance_quote", "view_range", "done", "partial", "blocked", "wrong-task", "true", "false", "null", "undefined", "this",
              "self", "return", "const", "function", "class", "async", "await", "import", "export", "default", "string", "number",
              "boolean", "object", "array", "void", "describe", "expect", "afterEach", "beforeEach", "document", "window", "console",

@@ -127,7 +127,8 @@ def path_is_junk(path, lines):
 # (never from the branch); a diff that touches them is also flagged, for the reviewer and the owner, as an advisory finding
 # (`ADVISORY_KINDS`): it never blocks the merge by itself and the room is never told to undo it - a person looks.
 ADVISORY_KINDS = ("gate_config", "big_file")
-GATE_CONFIG_NAMES = ("phpunit.xml*", "vitest.config.*", "vitest.workspace.*", "jest.config.*", "playwright.config.*")
+GATE_CONFIG_NAMES = ("phpunit.xml*", "vitest.config.*", "vitest.workspace.*", "jest.config.*", "playwright.config.*", "analysis_options.yaml",
+                     "dart_test.yaml")
 
 
 def split_findings(findings):
@@ -679,6 +680,7 @@ HYGIENE_MASS_DELETE_LINES = 2000                 # "or more than 2,000 lines ...
 # recognisable project config" and nothing else.
 HYGIENE_ROOT_CONFIG_ALLOW = (
     "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+    "pubspec.yaml", "pubspec.lock", "analysis_options.yaml", "l10n.yaml", "build.yaml", ".metadata", "go.mod", "go.sum",
     "tsconfig*.json", "jsconfig.json",
     ".gitignore", ".gitattributes", ".editorconfig", ".npmrc", ".nvmrc", ".python-version",
     ".eslintrc*", ".prettierrc*", ".babelrc*", ".travis.yml", ".gitlab-ci.yml",

@@ -12,7 +12,7 @@ Two calls are the same call when they name the same tool and the same arguments 
 import json
 import re
 
-TEST_TOOLS = ("run_tests", "run_phpunit", "run_unit_spec")
+TEST_TOOLS = ("run_tests", "run_phpunit", "run_unit_spec", "run_suite")
 _IGNORED_ARGS = frozenset({"timeout", "worktree", "in", "cwd"})
 _IN_WORD = re.compile(r"--in(?:=|\s+)\S+")
 _EDIT_TOOLS = ("file_editor", "str_replace")

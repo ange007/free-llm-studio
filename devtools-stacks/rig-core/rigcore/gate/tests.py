@@ -17,6 +17,8 @@ import rigcore.gate.validate as _validate
 import rigcore.gate.check as _check
 import rigcore.gate.landing as _landing
 import rigcore.gate.e2e as _e2e
+import rigcore.gate.packs as _packs
+import rigcore.common.projectkind as _projectkind
 from rigcore import canvas as _canvas
 from rigcore import serverkit as _serverkit
 from rigcore import records as _records
@@ -164,10 +166,17 @@ def gate_run(cid, project=None):
                 tree = land["key"] if row.get("worktree") else ""
                 _common.log("run:", "measuring myself: %s in tree %s%s" % (app, tree or "-", " (the branch merged with %s)" % land.get("target_name")
                                                                           if land["state"] == "made" else ""))
-                if _records.is_library_project(app):
-                    # a-project-without-a-test-suite-can-never-merge
+                standalone = _projectkind.is_standalone(app)
+                if standalone or _records.is_library_project(app):
+                    # a-project-without-a-test-suite-can-never-merge; a standalone project (no stack: kontrl-mobile) is gated by its
+                    # toolchain packs' gate suites (gate.packs), never by run_tests
                     report = {}
-                    ok, said_line, excerpt, scope = component_gate_run(app, tree, cid=cid, branch=row.get("branch"), report=report, ref=land["ref"])
+                    if standalone:
+                        with _records.stepping(cid, "component", 4 * 1600 + 300):
+                            ok, said_line, excerpt, scope = _packs.pack_gate_run(app, tree, report=report, full_scope=run_scope(""))
+                    else:
+                        ok, said_line, excerpt, scope = component_gate_run(app, tree, cid=cid, branch=row.get("branch"), report=report,
+                                                                           ref=land["ref"], target=land.get("target") or None)
                     scopes.append(scope)
                     verdicts.append(ok)
                     if report.get("vs_base"):
@@ -649,14 +658,14 @@ def component_gate_fallback(project, key, branch):
             excerpt, "лише синтаксис")
 
 
-def component_gate_run(project, key, cid=None, branch=None, report=None, ref=None):
+def component_gate_run(project, key, cid=None, branch=None, report=None, ref=None, target=None):
     """`_component_gate_run` (read it for the rules), with the room carrying a `component` stamp while the suite runs
     (`places.step_in_flight`; up to 1500 s a step). No `cid`, no stamp."""
     with _records.stepping(cid, "component", 4 * 1600 + 300):
-        return _component_gate_run(project, key, cid, branch, report, ref)
+        return _component_gate_run(project, key, cid, branch, report, ref, target)
 
 
-def _component_gate_run(project, key, cid=None, branch=None, report=None, ref=None):
+def _component_gate_run(project, key, cid=None, branch=None, report=None, ref=None, target=None):
     """A component's or library's own suite, in the room's tree: sk-run `npm <leaf> test --in=<key>`.
 
     ServerKit refuses a component for `tests` - it has no compose stack to run against - and the name
@@ -723,7 +732,8 @@ def _component_gate_run(project, key, cid=None, branch=None, report=None, ref=No
     if runners and runners.get("e2e") and not any(got is not None and got[0] is False for _name, got in parts):
         # the browser half (`gate.e2e`): only for a branch whose unit run is not red already - a red head is run again on the next one
         scope = next((got[3] for _name, got in parts if got is not None), "")        # an addition to the unit suite, not a narrowing of it: its scope
-        e2e = _e2e.component_e2e_part(project, key, ref or branch, changed, runners, report)
+        # the declared smoke set and known-red list: the merge target's head (`target`), never the branch's own edit of them
+        e2e = _e2e.component_e2e_part(project, key, ref or branch, changed, runners, report, decl=target)
         parts.append(("e2e", e2e and e2e + (scope,)))
     parts = [(name, got) for name, got in parts if got is not None]
     if not parts:
@@ -892,6 +902,6 @@ WORKSPACE_SECTION_RE = re.compile(r"^==\s*(\S+)\s*$", re.M)
 # The extensions in which code signs make sense. In markdown, quoted code is text rather than logic: a vicus
 # branch got "a condition removed (2)" from exactly that — a decisions file where code is given as an example. It answers "where do code
 # signs make sense" for `review.static` ONLY; whether a run still counts is `common.runverdict` (everything that is not documentation is code there).
-CODE_EXT = (".php", ".js", ".ts", ".vue", ".py", ".sh", ".sql", ".yml", ".yaml")
+CODE_EXT = (".php", ".js", ".ts", ".vue", ".py", ".sh", ".sql", ".yml", ".yaml", ".dart", ".go")
 
 __all__ = ['CODE_EXT', 'NARROW_MARKS', 'NPM_MISSING_SCRIPT_RE', 'TODO_MARK', 'VS_BASE_LEAD', 'WORKSPACE_SECTION_RE', 'base_for_run', 'base_red_line', 'component_gate_fallback', 'component_gate_run', 'failures_in_unchanged_files', 'gate_run', 'maybe_regate_stale_run', 'nearest_package_root', 'note_test_result', 'package_roots', 'prep_brief', 'project_runners', 'run_scope', 'run_still_valid', 'split_workspace_sections', 'verdict_for_each_package', 'verdict_for_touched_packages']

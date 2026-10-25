@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 
+import rigcore.common.packspec as _packspec
 import rigcore.common.taskfile as _taskfile
 
 # The npm scripts sk-run's `npm` verb accepts. A script outside it would come back DENIED, so it is refused here
@@ -91,6 +92,43 @@ def _whole_suite_steps(tokens):
     return None
 
 
+def pack_forms(packs=None):
+    """[(form tokens, pack, suite, arg spec or None)] of the declarative toolchain packs' `check` forms (`flutter test` -> flutter344
+    unit with its `spec` argument), longest form first. The pack manifests are the owner (rigcore.common.packspec)."""
+    packs = _packspec.installed() if packs is None else packs
+    out = []
+    for name, pack in sorted(packs.items()):
+        if pack.get("broken") or pack["runner"]:
+            continue
+        for suite, spec in sorted(pack["suite"].items()):
+            for form in spec["check"]:
+                arg = spec["arg"] if form.get("arg") else None
+                out.append((str(form.get("form", "")).split(), name, suite, arg))
+    return sorted(out, key=lambda item: -len(item[0]))
+
+
+def _pack_steps(tokens, packs=None):
+    """A check written in a pack's own words (`flutter test test/a_test.dart`, `flutter analyze`) -> its `run_suite` step, or None
+    when no pack's form starts the line; (None, why) when one does but its argument is not the suite's. `proj-test <p> <pack>:<suite>`
+    names a pack's suite outright."""
+    packs = _packspec.installed() if packs is None else packs
+    if len(tokens) == 3 and tokens[0] == "proj-test" and re.match(r"^[a-z][a-z0-9]{1,15}:[a-z0-9-]+$", tokens[2]) and _APP.match(tokens[1]):
+        pack, suite = tokens[2].split(":")
+        if pack in packs and not packs[pack].get("broken") and suite in packs[pack]["suite"]:
+            return [{"tool": "run_suite", "args": {"suite": tokens[2]}}], ""
+        return None, "no pack suite %s" % tokens[2]
+    for form, pack, suite, arg in pack_forms(packs):
+        if tokens[:len(form)] != form:
+            continue
+        rest = tokens[len(form):]
+        if not rest:
+            return [{"tool": "run_suite", "args": {"suite": "%s:%s" % (pack, suite)}}], ""
+        if not arg or len(rest) != 1 or not re.fullmatch(arg["pattern"], rest[0]) or ".." in rest[0]:
+            return None, "`%s` takes %s" % (" ".join(form), "no argument" if not arg else "one %s matching %s" % (arg["name"], arg["pattern"]))
+        return [{"tool": "run_suite", "args": {"suite": "%s:%s" % (pack, suite), "arg": rest[0]}}], ""
+    return None
+
+
 def _segment_steps(seg):
     try:
         tokens = shlex.split(seg)
@@ -102,6 +140,9 @@ def _segment_steps(seg):
     suite = _whole_suite_steps(tokens)
     if suite:
         return suite, ""
+    packed = _pack_steps(tokens)
+    if packed is not None:
+        return packed
     if tokens[:3] == ["php", "artisan", "test"]:
         return _php_steps(tokens[3:], "run_tests")
     if head in ("vendor/bin/phpunit", "./vendor/bin/phpunit"):

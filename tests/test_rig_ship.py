@@ -206,7 +206,7 @@ def test_state_baked_and_manual_files_are_refused_with_the_owning_procedure():
     assert rs.resolve(DS + "litellm/health.json").kind == "refuse"
     baked = rs.resolve(DS + "serverkit-mcp/server.py")
     assert baked.kind == "refuse" and "up -d --build" in baked.reason      # left refused only when baked-files does not list it as baked
-    assert rs.resolve(DS + "oh-subagents/planner.md").kind == "refuse"
+    assert [(t.host, t.live) for t in rs.resolve(DS + "oh-subagents/planner.md").targets] == [("109", "/root/oh-subagents/planner.md")]   # G3
     assert rs.resolve(DS + "oh-telegram/Dockerfile").kind == "refuse"
     assert rs.resolve(DS + "host-scripts/rig.conf").kind == "refuse"
 
@@ -1334,3 +1334,14 @@ def test_the_check_runs_baked_files_read_only_by_its_full_path():
     got = rs.live_baked(Tr(), ["serverkit-mcp", "serverkit-mcp"])
     assert got == {"serverkit-mcp": [{"file": "server.py", "context_md5": "a", "container_md5": "b"}]}
     assert seen == [("109", "/usr/local/bin/baked-files check --stack serverkit-mcp")]
+
+
+def test_g2_g3_the_room_profiles_subagents_and_guard_config_are_applied_after_the_ship():
+    """Toolchain packs design 2026-10-25, G2/G3: a changed worker-tool-profiles.json is rendered into the canvas's worker profiles, a
+    changed sub-agent or hooks.json is written where oh-hooks-apply reads it and applied - by the ship, detached, never by hand."""
+    assert targets("canvas-workspace/hooks.json") == [("109", "/root/canvas-workspace/hooks.json", "write")]
+    assert targets("oh-subagents/test_runner.md") == [("109", "/root/oh-subagents/test_runner.md", "write")]
+    changed = [("109", "/etc/openhands/worker-tool-profiles.json", False), ("109", "/root/oh-subagents/test_runner.md", False),
+               ("109", "/root/canvas-workspace/hooks.json", False)]
+    assert rs.post_runs(changed) == [("109", "canvas-worker-profiles-apply", "/usr/local/bin/canvas-worker-profiles"),
+                                     ("109", "oh-hooks-apply-run", "/usr/local/bin/oh-hooks-apply")]

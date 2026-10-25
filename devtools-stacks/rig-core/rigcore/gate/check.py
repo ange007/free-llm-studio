@@ -295,7 +295,7 @@ def _record(cid, cmd, head, state, line, excerpt="", cause=""):
 
 def _narrowed(step):
     """Whether a plan step names one test (a file, a spec or a filter) rather than a whole suite or a build."""
-    return step["tool"] in ("run_unit_spec", "run_e2e") or bool(step["args"].get("filter") or step["args"].get("spec"))
+    return step["tool"] in ("run_unit_spec", "run_e2e") or bool(step["args"].get("filter") or step["args"].get("spec") or step["args"].get("arg"))
 
 
 def _crash_unclassified(row, head):

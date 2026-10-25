@@ -233,7 +233,7 @@ case "$verb" in validate|lint|fix)
 esac
 # Four is only for `new-app <name> <kind> <subdir>`; everything else still takes at most three.
 [ $# -le 4 ] || deny "too many arguments"
-[ $# -le 3 ] || [ "$verb" = "new-app" ] || [ "$verb" = "npm" ] || [ "$verb" = "refresh-deps" ] || deny "too many arguments"
+[ $# -le 3 ] || [ "$verb" = "new-app" ] || [ "$verb" = "npm" ] || [ "$verb" = "refresh-deps" ] || [ "$verb" = "suite" ] || deny "too many arguments"
 # `npm <component> <script> <package>`: the script in ONE package of a workspace library (a directory directly under it), so a red
 # package elsewhere in the workspace cannot hide the one a diff touched (rigcore.gate.tests.component_gate_run).
 if [ "$verb" = "npm" ] && [ -n "$arg2" ]; then
@@ -332,7 +332,7 @@ APP_KIND="$(project_kind "$app")"
 # A component has no stack of its own: `tool_run` builds its container from the declared toolchain.
 if [ "$APP_KIND" = standalone ]; then
   case "$verb" in
-    suite|tree-rm) : ;;
+    suite|suites|tree-rm) : ;;
     *) deny "'$app' is a standalone project: no compose stack, its toolchain packs run it - it takes suite and tree-rm (sk-run suite $app <suite> [argument] --in=<tree id>; \`sk-run suites $app\` lists the suites)" ;;
   esac
 elif ! is_component "$app"; then
@@ -344,8 +344,8 @@ else
   # file that is not there, after `run` has tried to `cd /opt/stacks/<pkg>` — the caller saw
   # "DENIED: cannot enter /opt/stacks/pie-js", which reads like a broken host instead of a wrong request.
   case "$verb" in
-    npm|install|refresh-deps|unit|phpunit|e2e|init-demo|tree-rm|validate|lint|fix) : ;;
-    *) deny "'$app' is a component: it has no compose stack, so there is nothing for '$verb' to run against (components take: npm, install, refresh-deps, unit, phpunit (a PHP package's vendor/bin/phpunit), e2e (its own Playwright config, desktop projects, --in only), init-demo, validate, lint, fix; its demo is new-app <name>-demo)" ;;
+    npm|install|refresh-deps|unit|phpunit|e2e|init-demo|tree-rm|validate|lint|fix|suite|suites) : ;;
+    *) deny "'$app' is a component: it has no compose stack, so there is nothing for '$verb' to run against (components take: npm, install, refresh-deps, unit, suite and suites (a declarative toolchain pack's suites), phpunit (a PHP package's vendor/bin/phpunit), e2e (its own Playwright config, desktop projects, --in only), init-demo, validate, lint, fix; its demo is new-app <name>-demo)" ;;
   esac
 fi
 managed=no
@@ -456,7 +456,7 @@ run() {
   cd "$dir" || deny "cannot enter $dir"
   # A suite names what it tested: the commit, and the uncommitted paths of the tree when there are some (tree_report_head).
   case "$verb" in
-    tests|phpunit|unit|e2e)
+    tests|phpunit|unit|e2e|suite)
       if [ -n "${WT_DIR:-}" ]; then tree_report_head "$WT_DIR" "room's tree"; else tree_report_head "$(app_source "$app")" "canonical tree"; fi ;;
   esac
   timeout "$MAX_SECONDS" "$@" 2>&1
@@ -521,6 +521,8 @@ case "$verb" in
   npm) verb_npm ;;
   install) verb_install ;;
   unit) verb_unit ;;
+  suite) verb_suite ;;
+  suites) verb_suites ;;
   e2e) verb_e2e ;;
   up)
     # No restart policy on these services by design, so after the docker daemon restarts this is what
@@ -655,6 +657,6 @@ case "$verb" in
     run docker compose logs --tail 60
     ;;
   *)
-    deny "unknown verb '$verb' (allowed: tests phpunit unit e2e migrate migrate-status seed routes npm up restart status rebuild-demo follow-demos room-projects refresh-deps php-version new-app remove-app php-cli logs mem mem-free apps init-demo preview validate lint fix; new-app <project>-demo serves the project's compose.demo.yaml, or takes its kind and subdirectory from .freellm/deploy (.rig/deploy) when they are not given; preview <project> <worktree-id> serves a room's tree the same way for 60 minutes; new-app ... --for=20m makes a stack that removes itself; expire sweeps them; lint runs the project's own configured linter (warnings only), fix runs its own fixer in a room's own tree)"
+    deny "unknown verb '$verb' (allowed: tests phpunit unit e2e suite suites migrate migrate-status seed routes npm up restart status rebuild-demo follow-demos room-projects refresh-deps php-version new-app remove-app php-cli logs mem mem-free apps init-demo preview validate lint fix; new-app <project>-demo serves the project's compose.demo.yaml, or takes its kind and subdirectory from .freellm/deploy (.rig/deploy) when they are not given; preview <project> <worktree-id> serves a room's tree the same way for 60 minutes; new-app ... --for=20m makes a stack that removes itself; expire sweeps them; lint runs the project's own configured linter (warnings only), fix runs its own fixer in a room's own tree)"
     ;;
 esac

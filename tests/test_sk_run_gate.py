@@ -23,7 +23,8 @@ pytestmark = pytest.mark.skipif(sys.platform.startswith("win"), reason="runs sk-
 STUBS = {
     "docker": 'echo "docker ${PWD##*/} $*" >> "$STUB_LOG"\nexit 0\n',
     # rigpacks.py (the toolchain packs' one owner) is real: it answers which image a pack runs on, and builds nothing here (manifests only).
-    "python3": 'case "$1" in */rigpacks.py|*/rigimages.py) exec /usr/bin/python3 "$@" ;; esac\n'
+    # A pack's suite (`run`, `validate`) is the executor's own business (tests/test_packrun.py): recorded here, never run.
+    "python3": 'case "$1" in */rigpacks.py|*/rigimages.py) case "$2" in run|validate) ;; *) exec /usr/bin/python3 "$@" ;; esac ;; esac\n'
                'echo "python3 $* [$SKV_PROJECT $SKV_MODE $SKV_KIND]" >> "$STUB_LOG"\necho "stub python3 ran"\nexit 0\n',
     "systemctl": 'echo "systemctl $*" >> "$STUB_LOG"\nexit 0\n',
     "logger": "exit 0\n",

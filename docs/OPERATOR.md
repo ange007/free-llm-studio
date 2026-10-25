@@ -1606,7 +1606,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   bridge's project list is cached for 5 minutes, so Telegram sees the new project after that.
 - An EXISTING folder is taken in, never set up by hand (toolchain packs s0, 2026-10-25): the same form, given a name that is a folder already, offers
   `adopt-preview` / `adopt` (`rigcore.common.newproject.adopt`). It adds only what is missing - `git init -b main` and a first commit when there is
-  no repository; the directories the project's tools regenerate (`newproject.GENERATED`, by manifest: `pubspec.yaml` -> `.dart_tool`, `build`) in
+  no repository; the directories the project's tools regenerate (the `[deps] overlay` of the toolchain packs the folder resolves to: flutter344 -> `.dart_tool`, `build`) in
   `.gitignore` and `.megaignore` - as ONE commit of those two files only (the owner's other changes stay as they are), never a push. On a project
   that has it all (kontrl-mobile) it changes nothing. The mirror is still one data line in `mirror-sync.conf`.
 - Run now: `GET /api/dash/run-options?project=&task=` lists what `dispatch_task` asks (`paused`, `task`, `hold`, `ticked`, `check`, `room`, `preflight`),
@@ -2304,6 +2304,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - A STANDALONE project is a top-level directory with no stack whose files resolve to a declarative pack (kontrl-mobile). `sk-run apps`
   says `kind=standalone`; sk-run admits it for `suite` and `tree-rm` only. An operator measures it with `proj-test <project> <suite>
   [--arg A] --slot K` (`<pack>:<suite>` names the pack; the declaration is the canonical checkout's), the log in `/var/lib/rig-packs/logs/`.
+- A room runs a pack's suite with the serverkit tools `list_suites(app)` / `run_suite(app, suite, arg, worktree)` (sk-run `suites` /
+  `suite <project> <suite> [arg] --in=<key>`; in every worker profile; the lib guard refuses an `e2e*` suite like `run_e2e`). Which packs a
+  project has is read from the canonical checkout, never the room's tree. A check written in a pack's own words (`flutter test
+  test/x_test.dart`, `flutter analyze`) is a `run_suite` step (`checkplan.pack_forms`, from the manifests' `check` lists). The gate of a
+  standalone project is its packs' `gate=true` suites (`gate.packs`; `gate=fallback` when it has no unit suite), never `run_tests`; a run
+  whose pack md5 is not the rigcore release's copy is unmeasured. The kind is the app host's (`common.projectkind` reads `sk-run apps` as
+  project-shapes publishes it). `.freellm/e2e-smoke` and `e2e-known-red` are read from the merge TARGET's head, not the branch.
+- Installed by the ship, never by hand (G1-G3): a baked server.py (G1, above); `/etc/openhands/worker-tool-profiles.json` written ->
+  `canvas-worker-profiles` runs detached; `oh-subagents/*.md` (to `/root/oh-subagents`) and `canvas-workspace/hooks.json` -> `oh-hooks-apply`.
+  An agent-canvas restart (between rooms) is still what makes the canvas read a changed sub-agent definition.
 - A pack runs only when VALIDATED for its manifest md5 (`/var/lib/rig-packs/validated/<pack>.json`): lint, space (rig-apphost-gc --deep
   first when short; refused under `DISK_GC_MIN_FREE_GB` after its image and caps), the image within `budget_mb`, every suite green on
   `fixture/` as root and as uid 10001, the red suite red on `fixture-red/` naming the test the manifest says. rig-ship starts it detached

@@ -88,15 +88,17 @@ def declared_known_red(project, branch):
     return set(list_file_lines(read_branch_file(project, branch, KNOWN_RED_FILE)))
 
 
-def earned_specs(project, branch, changed, runners):
+def earned_specs(project, branch, changed, runners, decl=None):
     """What the branch earns: `{"specs": [paths], "touched": n, "smoke": n}` (`specs` empty = the whole desktop suite), or None when no e2e
-    gate applies - the project has no `test:e2e` script (`runners["e2e"]`; unreadable manifests are no suite), or the diff changes no code."""
+    gate applies - the project has no `test:e2e` script (`runners["e2e"]`; unreadable manifests are no suite), or the diff changes no code.
+    `decl`: where the project's declared smoke set is read - the merge target's head (toolchain packs design 2026-10-25, M1), never the
+    branch: a branch's own edit of `.freellm/e2e-smoke` must not choose its own gate. Without one, `branch` as before."""
     if not runners or not runners.get("e2e"):
         return None
     if not changed or not _runverdict.code_files(changed):
         return None
     touched = e2e_spec_paths(changed)
-    smoke = declared_smoke(project, branch)
+    smoke = declared_smoke(project, decl or branch)
     specs = list(dict.fromkeys(touched + [s for s in smoke if s not in touched]))
     if not specs or len(specs) > MAX_SPECS:
         return {"specs": [], "touched": len(touched), "smoke": len(smoke)}
@@ -155,14 +157,15 @@ def run_planned(project, key, plan_, known=frozenset()):
     return False, _i18n.t("gate.e2e.red", what=what, summary=summary, shown=shown), "\n".join(fresh[:10]) or shaped["excerpt"]
 
 
-def component_e2e_part(project, key, branch, changed, runners, report=None):
+def component_e2e_part(project, key, branch, changed, runners, report=None, decl=None):
     """The e2e part of a component's gate run - (green|None, line, excerpt), or None when the branch earns none (`earned_specs`). The one entry
     `gate.tests._component_gate_run` calls. A part that is not green takes `report["said"]` away: the unit run's output is what the base comparison
-    forgives red by, and it must never forgive a red this part found."""
-    wanted = earned_specs(project, branch, changed, runners)
+    forgives red by, and it must never forgive a red this part found. `decl`: the merge target's head, where `.freellm/e2e-smoke` and
+    `.freellm/e2e-known-red` are read (a branch's own edit of its known-red list does not count); without one, `branch`."""
+    wanted = earned_specs(project, branch, changed, runners, decl)
     if not wanted:
         return None
-    got = run_planned(project, key, wanted, declared_known_red(project, branch))
+    got = run_planned(project, key, wanted, declared_known_red(project, decl or branch))
     if got[0] is not True and report is not None:
         report.pop("said", None)
     return got

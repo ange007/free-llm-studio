@@ -31,7 +31,7 @@ WARNINGS = ("needs_split",)
 SETTING = "tasks.split_above_h"                        # the settings registry owns the number and its default (`rigcore.common.settings`)
 RIG_REPO = "free-llm"                                  # the rig's own project: its tree is another repository for every other project
 SCRATCH = ".scratch"
-CHECK_COMMANDS = ("proj-test", "slot-test", "pytest", "vitest", "phpunit", "jest", "playwright")      # a command that runs a project's tests (more: `npm test`, `go test`...)
+CHECK_COMMANDS = ("proj-test", "slot-test", "pytest", "vitest", "phpunit", "jest", "playwright")      # a command that runs a project's tests (more: `npm test`, `go test`, `flutter test`...)
 HOST_ROOTS = ("home", "opt", "root", "tmp", "var", "etc", "usr", "mnt", "srv", "proc", "run", "media", "Users")
 # A bare file name (no directory) is read as a path when it carries a line (`view.ts:12`) or one of these extensions (`Node.js` is a name, `shot.png` a file).
 BARE_EXTENSIONS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "pdf", "log", "txt", "csv", "json", "md", "yml", "yaml", "toml", "html", "sql", "xml", "ini", "conf")
@@ -47,7 +47,8 @@ _NAME = re.compile(r"^[A-Za-z0-9_@.+-]+$")
 _EXT = re.compile(r"\.([A-Za-z][A-Za-z0-9]{0,7})$")
 _SCRATCH = re.compile(r"(^|[/\\])" + re.escape(SCRATCH) + r"([/\\]|$)")
 _CHECK_COMMAND = re.compile(r"(?i)(?<![\w-])(?:" + "|".join(re.escape(word) for word in CHECK_COMMANDS) + r"|npm\s+(?:run\s+)?test\S*|npx\s+(?:vitest|jest|playwright)|"
-                            r"go\s+test|cargo\s+test|composer\s+(?:run\s+)?test|make\s+test)(?![\w-])")
+                            r"go\s+(?:test|vet)|cargo\s+test|composer\s+(?:run\s+)?test|make\s+test|flutter\s+(?:test|analyze)|dart\s+(?:test|analyze))"
+                            r"(?![\w-])")
 _CHECK_FILE = re.compile(r"(?i)(?<![\w-])(?:[\w.@-]+/)*(?:test_[\w.-]+\.\w+|[\w.-]+_test\.\w+|[\w.-]+\.(?:test|spec)\.\w+|(?-i:[A-Z]\w*Tests?\.\w+))(?![\w-])")
 _CHECK_NAME = re.compile(r"(?<![\w-])test_[a-z0-9_]{3,}")
 

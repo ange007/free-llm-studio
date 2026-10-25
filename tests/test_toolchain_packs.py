@@ -142,9 +142,13 @@ def test_a_project_resolves_by_detection_or_by_its_declaration_read_from_the_bas
     tree, base = tmp_path / "tree", tmp_path / "base"
     tree.mkdir()
     base.mkdir()
-    (tree / "package.json").write_text("{}")
-    (tree / "composer.json").write_text("{}")
+    for root in (tree, base):
+        (root / "package.json").write_text("{}")
+        (root / "composer.json").write_text("{}")
     assert packspec.resolve_project(str(tree)) == ([("node22", ""), ("php83", "")], []), "kontrl: php83 and node22, both defaults"
+    (tree / "pubspec.yaml").write_text("dependencies:\n  flutter:\n    sdk: flutter\n")
+    assert packspec.resolve_project(str(tree), decl_root=str(base))[0] == [("node22", ""), ("php83", "")], "the base's files detect, not the room's"
+    os.remove(str(tree / "pubspec.yaml"))
     (tree / ".freellm").mkdir()
     (tree / ".freellm" / "toolchain").write_text("php84\n")
     assert packspec.resolve_project(str(tree), decl_root=str(base))[0] == [("node22", ""), ("php83", "")], "a tree's own declaration is not read"

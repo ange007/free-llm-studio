@@ -47,6 +47,9 @@ RUNNERS = (
     ("php artisan test", r"^php\s+artisan\s+test\b", "artisan"),
     ("pytest", r"^(pytest|py\.test)\b|^python3?\s+-m\s+pytest\b", "none"),
     ("npm test", r"^(npm|pnpm|yarn)\s+(?:run(?:-script)?\s+)?test(?::[\w.:-]+)?(?:\s|$)", "npm_script"),
+    # A toolchain pack's own words (design 2026-10-25): this container has no Flutter at all; the pack's suite runs on the app host.
+    ("flutter test", r"^flutter\s+test\b", "flutter_unit"),
+    ("flutter analyze", r"^(flutter|dart)\s+analyze\b", "flutter_analyze"),
 )
 # Arguments a verb does not pass on: a command using them is not the verb's call, so it is not refused.
 UNPASSED = re.compile(r"(?:^|\s)(--config\b|-c\s|--project\b|--workspace\b|--root\b|--version|-v\b|--help|-h\b|--list)")
@@ -186,8 +189,19 @@ def r_phpunit(root, args, line):
     return None
 
 
+def r_flutter_unit(root, args, line):
+    specs = [a for a in args if re.match(r"^test/[A-Za-z0-9_./-]+_test\.dart$", a) and ".." not in a]
+    if has(root, "pubspec.yaml") and len(specs) <= 1:
+        return "run_suite", dict({"suite": "unit"}, **({"arg": specs[0]} if specs else {}))
+    return None
+
+
+def r_flutter_analyze(root, args, line):
+    return ("run_suite", {"suite": "analyze"}) if has(root, "pubspec.yaml") else None
+
+
 RESOLVERS = {"vitest": r_vitest, "npm_suite": r_npm_suite, "npm_script": r_npm_script, "e2e": r_e2e,
-             "artisan": r_artisan, "phpunit": r_phpunit}
+             "artisan": r_artisan, "phpunit": r_phpunit, "flutter_unit": r_flutter_unit, "flutter_analyze": r_flutter_analyze}
 
 
 def runner_call(tokens, root):

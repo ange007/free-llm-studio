@@ -13,7 +13,7 @@ import rigcore.audit.store as _store
 import rigcore.audit.taskfacts as _taskfacts
 
 
-TEST_TOOLS = ("run_tests", "run_npm_script", "run_unit_spec", "run_phpunit")
+TEST_TOOLS = ("run_tests", "run_npm_script", "run_unit_spec", "run_phpunit", "run_suite")
 FIRST_PAGES = 5                                                    # the first 500 events of a room: a tool it lacks is found out on its first attempts
 
 

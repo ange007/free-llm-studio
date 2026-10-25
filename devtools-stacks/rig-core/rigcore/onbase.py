@@ -26,6 +26,7 @@ import rigcore.common.waits as _waits
 import rigcore.common.checkplan as _plan
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
+import rigcore.common.projectkind as _projectkind
 import rigcore.common.measure as _measure
 import rigcore.common.measurement as _measurement
 import rigcore.common.measurejob as _job
@@ -106,6 +107,10 @@ def _suite_steps(project, package="", runner=""):
     """The suite the gate itself runs for `project` (`rigcore.gate.tests.gate_run`): a package's own `npm test` (or, for a
     library with `runner` php, its `vendor/bin/phpunit`), an application's `run_tests`. `package`: one package of a workspace
     library, run by itself."""
+    if _projectkind.is_standalone(project):
+        # a standalone project's tests are its toolchain pack's `unit` suite (sk-run picks the pack that has one); its other gate suites
+        # (analyze) are compared by their own runs, not on the base
+        return [{"tool": "run_suite", "args": {"suite": "unit"}, "text": "suite unit"}]
     if _plan.is_library(project) and runner == PHP:
         return [{"tool": "run_phpunit", "args": {}, "text": "phpunit"}]
     if _plan.is_library(project):

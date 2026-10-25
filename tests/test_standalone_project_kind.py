@@ -8,7 +8,7 @@ import os
 
 import conftest
 import pytest
-from test_sk_run_gate import host, sk  # noqa: F401 - the rewritten sk-run on a fake host
+from test_sk_run_gate import calls, host, sk  # noqa: F401 - the rewritten sk-run on a fake host
 
 PROJ_TEST = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "proj-test")
 PACKS = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "toolchains")
@@ -91,3 +91,26 @@ def test_sk_run_says_a_standalone_project_and_admits_only_its_suites(host):  # n
     assert rc == 2 and "standalone project" in err and "sk-run suite kontrl-mobile" in err
     rc, _out, err = sk(host, "tests notes")
     assert rc == 2 and "unknown app 'notes'" in err
+
+
+def test_sk_run_runs_a_suite_of_the_bases_pack_on_the_rooms_tree_through_the_executor(host):  # noqa: F811
+    _standalone(host)
+    canon = host / "projects" / "kontrl-mobile"
+    tree = host / "projects" / ".worktrees" / "abc12345-cccc" / "kontrl-mobile"
+    tree.mkdir(parents=True)
+    (tree / ".git").write_text("gitdir: elsewhere\n")
+    (tree / "pubspec.yaml").write_text("name: changed_by_the_room\n")          # the room's own files never choose its packs
+    rc, out, _ = sk(host, "suites kontrl-mobile")
+    assert rc == 0 and "flutter344 unit arg=spec gate=true advisory=no parser=flutter-test" in out
+    rc, out, err = sk(host, "suite kontrl-mobile unit test/core_test.dart --in=abc12345-cccc")
+    assert rc == 0, err
+    ran = [line for line in calls(host) if " run " in line]
+    lib = str(host / "lib")
+    assert ran == ["python3 %s/rigpacks.py run %s flutter344 unit --decl %s --arg test/core_test.dart --overlay-key abc12345 [  ]"
+                   % (lib, os.path.realpath(str(tree)), canon)]
+    rc, _out, err = sk(host, "suite kontrl-mobile flutter344:e2e")
+    assert rc == 2 and "has no suite 'flutter344:e2e'" in err and "flutter344:unit" in err
+    rc, _out, err = sk(host, "suite kontrl-mobile unit a;b")
+    assert rc == 2 and "metacharacters" in err
+    rc, _out, err = sk(host, "suite kontrl-mobile Unit")
+    assert rc == 2 and "bad suite name" in err

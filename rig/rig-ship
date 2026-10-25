@@ -170,6 +170,7 @@ SK_TOOLCHAINS = "/usr/local/lib/sk-toolchains"   # the app host's toolchain pack
 TOOLCHAINS_PREFIX = "app-host-scripts/toolchains/"
 TOOLCHAINS_SOURCE = "devtools-stacks/" + TOOLCHAINS_PREFIX.rstrip("/")   # staged beside rig-core for the rigcore installer (package data)
 PACK_MANIFEST = "pack.toml"
+SUBAGENTS_SOURCE = "/root/oh-subagents"     # oh-hooks-apply's SUBAGENTS_SRC: it renders the canvas's agents from here
 RETIRED_LIST = "devtools-stacks/app-host-scripts/rig-retired.conf"      # what the shipped code moves away on a host (G5)
 CANVAS_SKILLS = "/root/.openhands-canvas/skills"   # the rooms' skills: oh-provision copies openhands-canvas/skills here last, so this tree wins
 BRIDGE_LIVE = "/opt/stacks/oh-telegram/bridge.py"
@@ -359,8 +360,6 @@ MANUAL_PREFIXES = (
     ("oh-telegram/Dockerfile", "the oh-telegram image: `docker compose up -d --build` on CT 109"),
     ("oh-telegram/compose.yaml", "the oh-telegram stack: `docker compose up -d` on CT 109"),
     ("oh-telegram/data/", "runtime state of the bridge, not code"),
-    ("oh-subagents/", "rendered into /root/.openhands-canvas/agents by oh-provision / oh-hooks-apply, not copied"),
-    ("canvas-workspace/hooks.json", "rendered into the canvas hook config by oh-hooks-apply"),
     ("canvas-workspace/ai_command.py", "baked into the agent sandbox image (/usr/local/lib/rig)"),
     ("canvas-workspace/ai-tasks.json", "baked into the agent sandbox image (/usr/local/lib/rig)"),
     ("canvas-workspace/gen-image", "baked into the agent sandbox image"),
@@ -444,6 +443,9 @@ RUN_ON_WRITE = (
     ("105", re.compile(r"^/usr/local/bin/rig-apphost-gc$"), "rig-apphost-gc-deep", "/usr/local/bin/rig-apphost-gc --deep"),
     ("105", re.compile(r"^/usr/local/lib/sk-toolchains/([a-z][a-z0-9]{1,15})/"), r"rigpack-validate-\1",
      r"/usr/bin/python3 /usr/local/lib/rigpacks.py validate \1"),
+    # G2: the room tool profiles are rendered into the canvas's worker profiles; G3: the sub-agents and the guard config into the canvas.
+    ("109", re.compile(r"^/etc/openhands/worker-tool-profiles\.json$"), "canvas-worker-profiles-apply", "/usr/local/bin/canvas-worker-profiles"),
+    ("109", re.compile(r"^/root/oh-subagents/[^/]+\.md$|^/root/canvas-workspace/hooks\.json$"), "oh-hooks-apply-run", "/usr/local/bin/oh-hooks-apply"),
 )
 # The proxy restarts only through litellm-reload, and only for a module the proxy imports.
 LITELLM_MODULE_DIR = "/etc/litellm"
@@ -738,6 +740,14 @@ def resolve(path):
         inner = rel[len(TOOLCHAINS_PREFIX):]
         is_manifest = inner.count("/") == 1 and inner.endswith("/" + PACK_MANIFEST) and not inner.startswith("_")
         return Res("files", [Target("105", SK_TOOLCHAINS + "/" + inner, "write")], ("rigcore",) if is_manifest else (), "")
+    if rel.startswith("oh-subagents/") and rel.endswith(".md") and rel.count("/") == 1:
+        # A sub-agent definition goes where oh-hooks-apply renders the canvas's agents from (it adds the guard's `hooks:` line); the ship
+        # runs oh-hooks-apply after it (RUN_ON_WRITE, G3 of the toolchain packs design 2026-10-25).
+        return Res("files", [Target("109", SUBAGENTS_SOURCE + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
+    if rel.startswith("openhands/oh-subagents/") and rel.endswith(".md") and rel.count("/") == 2:
+        return Res("skip", [], (), "the twin of oh-subagents/ that oh-provision copies (tests hold the two equal); rig-ship installs oh-subagents/")
+    if rel == "canvas-workspace/hooks.json":
+        return Res("files", [Target("109", "/root/canvas-workspace/hooks.json", "write")], (), "")   # oh-hooks-apply's HOOKS_SOURCE
     if rel.startswith("openhands-canvas/skills/") and rel.endswith(".md"):
         # A room skill goes where oh-provision puts it (step 4 copies this tree over the legacy one). A skill change no longer needs a hand-done record.
         return Res("files", [Target("109", CANVAS_SKILLS + "/" + rel[len("openhands-canvas/skills/"):], "write")], (), "")

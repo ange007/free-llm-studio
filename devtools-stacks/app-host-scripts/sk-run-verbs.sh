@@ -19,6 +19,8 @@ verb_tree_rm() {
     fi
     size="$(du -sh "$WT_DIR" 2>/dev/null | cut -f1)"
     rm -rf "$WT_DIR"
+    # The tree's generated directories a toolchain pack kept in volumes (packrun: rigtree_<key>_<dir>) go with it.
+    for vol in $(docker volume ls -q --filter "name=^rigtree_${WT_KEY}_" 2>/dev/null); do docker volume rm "$vol" >/dev/null 2>&1; done
     parent="$(dirname "$WT_DIR")"
     rm -f "$parent"/.sk-worktree-* 2>/dev/null
     rmdir "$parent" 2>/dev/null
@@ -227,4 +229,33 @@ verb_unit() {
     else
       run docker compose $COMPOSE_FILES run --rm app npx --no-install vitest run "$arg"
     fi
+}
+
+# `suite <project> <suite> [argument] [--in=<tree id>]` (toolchain packs design 2026-10-25, section 3): a suite of a DECLARATIVE pack the
+# project resolves to, run by the one executor (rigpacks.py run -> packrun.py) in the pack's image, never in a compose stack. Which packs a
+# project has is read from the CANONICAL checkout (a room must not choose its own gate's container); the files run are the room's tree with
+# --in. `<pack>:<suite>` names the pack; the argument skips sk-run's generic filter and is checked against the suite's own pattern by
+# the executor (the metacharacter ban above still applies). A room tree's generated directories live in rigtree_<key>_* volumes.
+verb_suite() {
+  [ -n "$arg" ] || deny "suite takes <project> <suite> [argument] [--in=<tree id>] (sk-run suites $app lists the suites)"
+  case "$arg" in *[!a-z0-9:-]*|:*|*:) deny "bad suite name '$arg': <suite> or <pack>:<suite>" ;; esac
+  su_name="${arg##*:}"; su_pack=""
+  case "$arg" in *:*) su_pack="${arg%%:*}" ;; esac
+  su_canon="$(app_source "$app")"
+  su_tree="${WT_DIR:-$su_canon}"
+  su_line="$(python3 "$RIG_PACKS_PY" suites "$su_tree" "$su_canon" 2>&1)" || deny "the packs of '$app' cannot be read: $su_line"
+  su_found="$(printf '%s\n' "$su_line" | awk -v p="$su_pack" -v s="$su_name" '$2 == s && (p == "" || $1 == p || index($1, p "@") == 1) { print $1; exit }')"
+  [ -n "$su_found" ] || deny "'$app' has no suite '$arg' - its packs have: $(printf '%s\n' "$su_line" | awk '{print $1 ":" $2}' | tr '\n' ' ')"
+  set -- python3 "$RIG_PACKS_PY" run "$su_tree" "${su_found%%@*}" "$su_name" --decl "$su_canon"
+  [ -z "$arg2" ] || set -- "$@" --arg "$arg2"
+  case "$su_found" in *@*) set -- "$@" --dir "${su_found#*@}" ;; esac
+  [ -z "${WT_DIR:-}" ] || set -- "$@" --overlay-key "$WT_KEY"
+  dir="$su_tree"
+  run "$@"
+}
+
+# `suites <project>`: the declarative packs' suites the project has, one line each (`<pack>[@<dir>] <suite> arg= gate= advisory= parser=`).
+verb_suites() {
+  dir="$(app_source "$app")"
+  run python3 "$RIG_PACKS_PY" suites "$dir" "$dir"
 }

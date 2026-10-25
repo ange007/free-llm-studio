@@ -1,5 +1,5 @@
 {
- "_about": "Worker rooms' tools, by project stack. rig-canvas-2026-10-03-the-fixed-prefix-fills-the-condenser-window. review-server picks the key (lib: under components/ or libs/; app: a PHP application ServerKit serves; a task file's `tools:` overrides; anything else keeps the old `default` profile). canvas-worker-profiles writes one canvas agent profile and one serverkit MCP entry per key. task_tracker is left out: the plan file is the tracker the rig reads. Every runner a task's `check:` maps to (checkplan.plan_check) is in the profile. run_e2e is in lib too, for a library with its own Playwright config: sk-run runs its desktop projects only (never a mobile one) in the room's own tree, and the MCP lib guard refuses run_e2e on any project that is not the room's own. `roles` are the rooms the bridge creates that are not workers (rig-prompts-2026-10-04-bridge-made-rooms-skip-the-worker-and-reviewer-profiles): no skills, no worker suffix.",
+ "_about": "Worker rooms' tools, by project stack. rig-canvas-2026-10-03-the-fixed-prefix-fills-the-condenser-window. review-server picks the key (lib: under components/ or libs/; app: a PHP application ServerKit serves; a task file's `tools:` overrides; anything else keeps the old `default` profile). canvas-worker-profiles writes one canvas agent profile and one serverkit MCP entry per key. task_tracker is left out: the plan file is the tracker the rig reads. Every runner a task's `check:` maps to (checkplan.plan_check) is in the profile. run_e2e is in lib too, for a library with its own Playwright config: sk-run runs its desktop projects only (never a mobile one) in the room's own tree, and the MCP lib guard refuses run_e2e on any project that is not the room's own. `roles` are the rooms the bridge creates that are not workers (rig-prompts-2026-10-04-bridge-made-rooms-skip-the-worker-and-reviewer-profiles): no skills, no worker suffix. run_suite and list_suites (toolchain packs design 2026-10-25) are in every worker profile: a project of a declarative pack (Flutter, Go) is tested only through them, and the lib guard refuses run_suite of an e2e suite as it refuses run_e2e.",
  "_rooms": "`rooms` trims the rooms the bridge builds from the settings (rigcore.dispatch.TOOL_PROFILES, picked by pick_profile) per profile name; read by rigcore.dispatch.room_profile on every room start, nothing to run after an edit. drop_tools / drop_mcp leave a tool set or an MCP server out; `serverkit` is the only ServerKit tools the room is shown. Measured on 109 over 86 retained canvas conversations (2026-09-24 .. 2026-10-18, 58,050 events): 0 calls of `workflow`, websearch_*, context7_*, conversation_*; 4 of browser_*; ServerKit tools never called by a settings-built room are left out, kept are the ones called, the runners a task `check:` maps to (checkplan.plan_check) and the PHP/migration tools. terminal and file_editor are never dropped. `serverkit` is the list a room gets; `proxy_serverkit` is the SHORTER list it gets instead when the live serverkit-mcp lists find_tool (rigcore.dispatch.serverkit_proxy_listed asks it, cached 2 min, 3 s timeout): the tools left out sit behind find_tool(query) and call_tool(name, args) (the URL carries `proxy=1`; a room reaches every tool, the schema of a hidden one enters its context only when asked for). An older serverkit-mcp or rig-core keeps the long `serverkit` list, so the install order cannot strand a room without tools; delete `proxy_serverkit` to list them all again. Task rig-canvas-2026-10-06-tools-on-demand-a-room-asks-for-a-tool-set-and-rare-tools-sit-behind-one-proxy.",
  "_need_tools": "`need_tools` is the room-asks-for-a-tool-set door (rigcore.needtools, supervise.needtools): `sets` maps a set name, per offering canvas agent profile (the profile the asking room runs on), to the agent profile its heir runs on (a worker profile of `profiles` above, or `default`); a room is given the client tool need_tools_v1(set, why) when some set has an entry for its profile. A library room maps only to profiles whose `guard` is `lib` (`lib-site` = worker-lib plus the browser, answered by the lib guard): an upgrade is never a way out of it. One upgrade per task. No `need_tools` (or empty `sets`) turns it off; a new set name needs no schema change, a changed schema is need_tools_v2.",
  "keep_skills": ["01-workspace", "agents", "claude"],
@@ -9,7 +9,7 @@
    "canvas_profile": "worker-lib",
    "mcp_server": "serverkit-lib",
    "tools": ["terminal", "file_editor", "task_tool_set"],
-   "serverkit": ["run_npm_script", "run_unit_spec", "install_deps", "validate_code", "lint_code", "run_tests",
+   "serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "list_suites", "install_deps", "validate_code", "lint_code", "run_tests",
                  "run_phpunit", "run_e2e"],
    "skills": []
   },
@@ -18,7 +18,7 @@
    "mcp_server": "serverkit-lib-site",
    "guard": "lib",
    "tools": ["terminal", "file_editor", "task_tool_set", "browser_tool_set"],
-   "serverkit": ["run_npm_script", "run_unit_spec", "install_deps", "validate_code", "lint_code", "run_tests",
+   "serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "list_suites", "install_deps", "validate_code", "lint_code", "run_tests",
                  "run_phpunit", "run_e2e"],
    "skills": []
   },
@@ -26,7 +26,7 @@
    "canvas_profile": "worker-app",
    "mcp_server": "serverkit-app",
    "tools": ["terminal", "file_editor", "task_tool_set"],
-   "serverkit": ["run_npm_script", "run_unit_spec", "install_deps", "validate_code", "lint_code", "run_tests",
+   "serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "list_suites", "install_deps", "validate_code", "lint_code", "run_tests",
                  "run_phpunit", "run_php", "migration_status", "migrate_test", "run_e2e"],
    "skills": []
   },
@@ -34,7 +34,7 @@
    "canvas_profile": "worker-site",
    "mcp_server": "serverkit-site",
    "tools": ["terminal", "file_editor", "task_tool_set", "browser_tool_set"],
-   "serverkit": ["run_npm_script", "run_unit_spec", "install_deps", "validate_code", "lint_code", "run_tests",
+   "serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "list_suites", "install_deps", "validate_code", "lint_code", "run_tests",
                  "run_phpunit", "run_php", "migration_status", "migrate_test", "app_logs", "run_e2e",
                  "serve_for", "init_demo"],
    "skills": ["ws-sites", "ws-demo"]

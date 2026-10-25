@@ -31,7 +31,7 @@ from rigcore import outcome as _outcome
 from rigcore import records as _records
 from rigcore import room as _room
 
-LOCK_NAMES = ("composer.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock")
+LOCK_NAMES = ("composer.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "pubspec.lock", "go.sum")
 # manifest -> (lock files that must know its packages, sections whose keys are packages)
 MANIFESTS = {
     "composer.json": (("composer.lock",), ("require", "require-dev")),

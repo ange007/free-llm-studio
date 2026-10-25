@@ -85,5 +85,5 @@ def test_run_reports_before_the_suite_and_again_right_before_the_exit_marker_for
     body = text[text.index("\nrun() {"):text.index("\ncase \"$verb\" in\n  tree-rm)")]
     head, foot, exit_marker = body.index("tree_report_head"), body.index("tree_report_foot"), body.index('echo "---EXIT:$rc---"')
     assert body.index('timeout "$MAX_SECONDS"') > head and foot < exit_marker and foot > body.index('timeout "$MAX_SECONDS"')
-    assert re.search(r"case \"\$verb\" in\n\s+tests\|phpunit\|unit\|e2e\)", body), "only the verbs that run a suite report a tree"
+    assert re.search(r"case \"\$verb\" in\n\s+tests\|phpunit\|unit\|e2e\|suite\)", body), "only the verbs that run a suite report a tree"
     assert 'WT_DIR' in body and 'app_source "$app"' in body, "a room's tree or the canonical one: the tree the verb really runs"

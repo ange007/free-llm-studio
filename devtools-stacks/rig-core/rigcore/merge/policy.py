@@ -1072,7 +1072,7 @@ def diff_is_docs_only(projects, branch):
 AUTOMERGE_DENY_RE = re.compile(
     r"(^|/)migrations?/|(^|/)\.github/|(^|/)\.gitlab-ci|(^|/)Dockerfile|(^|/)docker-compose|"
     r"(^|/)deploy/|(^|/)\.freellm/|(^|/)compose\.demo\.yaml$|"
-    r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock)$", re.I)
+    r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|pubspec\.lock|go\.sum)$", re.I)
 # rig-apphost-2026-09-27: allow-listed regenerated files a room's own tooling drops into a
 # project root without ever being asked to - PROJECT-MAP.md is rebuilt on demand and carries no
 # edit worth blocking a merge over.

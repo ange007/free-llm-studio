@@ -145,7 +145,6 @@ def pack_of(name, packs=None):
     return pack if pack and not pack.get("broken") else default_of(name, packs)
 
 
-# ---- the image ----------------------------------------------------------------------------------------------------------------
 
 def dockerfile(pack):
     path = os.path.join(pack["dir"], pack["image"]["dockerfile"]) if pack["image"]["dockerfile"] else ""
@@ -195,7 +194,6 @@ def keep_refs(packs=None):
     return out
 
 
-# ---- lint: what a pack must be before it may run ---------------------------------------------------------------------------------
 
 def _dockerfile_problems(pack):
     path = dockerfile(pack)
@@ -362,7 +360,6 @@ def parse_suites(text, pack):
     return values, problems
 
 
-# ---- which packs a project resolves to (2.7) -------------------------------------------------------------------------------------
 
 def parse_toolchain(text):
     """`.freellm/toolchain` -> [(pack, dir)]: one `<pack>[@<dir>]` per line, `#` comments. Raises ValueError naming the bad line."""
@@ -437,7 +434,7 @@ def detect(pack, tree):
 def resolve_project(tree, decl_root=None, packs=None):
     """(resolved [(pack name, dir)], refused [(pack name, why)]) for the project whose files are at `tree`. The declaration is read from
     `decl_root` (the base the rig trusts, never a room's own tree - a room must not choose its own gate's container), default `tree`:
-    `.freellm/toolchain` lines when it has one, else every DEFAULT pack whose `detect` holds at the root. A declared `@dir` must be a real
+    `.freellm/toolchain` lines when it has one, else every DEFAULT pack whose `detect` holds at the root OF `decl_root` too. A declared `@dir` must be a real
     directory inside the tree (no link out of it)."""
     packs = installed() if packs is None else packs
     text = declaration(decl_root or tree)
@@ -446,7 +443,7 @@ def resolve_project(tree, decl_root=None, packs=None):
         for name, pack in sorted(packs.items()):
             if pack.get("broken") or not pack["default"]:
                 continue
-            why = detect(pack, tree)
+            why = detect(pack, decl_root or tree)
             if not why:
                 resolved.append((name, ""))
             elif pack["detect"].get("version") and not why.startswith("no "):

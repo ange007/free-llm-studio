@@ -41,6 +41,7 @@ reached through the serverkit MCP server:
 | `run_phpunit(app, filter="")` | `vendor/bin/phpunit` directly |
 | `migration_status(app)` | `php artisan migrate:status` |
 | `run_npm_script(app, script)` | an npm script in the app container: test, build, lint |
+| `list_suites(app)` / `run_suite(app, suite, arg="")` | a Flutter or Go project's suites (analyze, unit, build ...) in its toolchain pack's image; `arg` is one test file for `unit` |
 | `app_php_version(app)` | which PHP actually ran, when that matters |
 | `compose_status(app)` | which of the app's containers are up |
 

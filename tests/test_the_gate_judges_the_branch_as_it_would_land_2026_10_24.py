@@ -163,13 +163,13 @@ class Gate:
         return self.m.recall_goal(self.cid)
 
 
-def test_the_413ca6a2_run_on_the_merged_tree_is_known_red_and_its_lists_are_read_from_the_merge(bridge, monkeypatch):
+def test_the_413ca6a2_run_on_the_merged_tree_is_known_red_and_its_lists_are_read_from_the_targets_head(bridge, monkeypatch):
     sk = Sk(run_npm_script=UNIT_OK, run_e2e={"exit_code": 1, "output": _failing(*DESKTOP)})
     g = Gate(bridge, monkeypatch, "lnd-ok00", sk)
     green, line = g.m.gate_run("lnd-ok00")
     assert green is True and "e2e" in line, line
     assert [(t, a.get("worktree")) for t, a in sk.calls] == [("run_npm_script", "_lndok00"), ("run_e2e", "_lndok00")], "every run in the merged tree"
-    assert any("e2e-known-red" in c and "c0ffee" in c for c in g.canvas.commands), "the known-red list of the merge commit, not of the branch"
+    assert any("e2e-known-red" in c and "t1" * 20 in c for c in g.canvas.commands), "the known-red list of the merge TARGET's head (packs design M1), not the branch's"
     assert g.released == [("lnd-ok00", "components/pie-js")], "the scratch tree is taken away after the runs"
     row = g.row
     assert row["test_green"] is True and row["test_head"] == "h1" and row["test_target"] == "t1" * 20

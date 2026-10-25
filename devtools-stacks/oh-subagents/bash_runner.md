@@ -46,6 +46,8 @@ and `npm install`/`npm ci`/`yarn add`/`pnpm install` are refused there. Use:
 - `run_tests(app, filter, worktree)` / `run_phpunit(...)` for PHP suites
 - `run_npm_script(app, script, worktree)` for `test`, `build`, `lint`
 - `run_unit_spec(app, spec, worktree)` for one front-end spec, `run_e2e(app, spec, worktree)` for browsers
+- `list_suites(app)` then `run_suite(app, suite, arg, worktree)` for a Flutter or Go project (`flutter test`, `flutter analyze`
+  never run here: there is no Flutter in this container)
 
 `app` is the project's app name and `worktree` is the room's tree key (the first 8
 characters of the room's conversation id) — if the caller did not give you both,

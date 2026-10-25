@@ -22,14 +22,19 @@ import os
 import re
 
 import rigcore.common.checkplan as _plan
+import rigcore.common.packspec as _packspec
+import rigcore.common.projectkind as _projectkind
 
 # serverkit-mcp/server.py: the sk-run verb each runner tool is sent as (tests/test_stage_check_gate.py pins it).
 TOOL_VERB = {"run_unit_spec": "unit", "run_npm_script": "npm", "run_tests": "tests", "run_phpunit": "phpunit",
-             "run_e2e": "e2e"}
-# sk-run's own allow-list for a project kind with no compose stack (its `is_component` branch; pinned by the same test).
+             "run_e2e": "e2e", "run_suite": "suite", "list_suites": "suites"}
+# sk-run's own allow-list for a project kind with no compose stack (its `is_component` and standalone branches; pinned by the same test).
 # A kind not named here is given every verb.
 # `e2e` is for a component with its own Playwright config: sk-run runs its desktop projects only (`unmeasurable` below asks for the config).
-KIND_VERBS = {"component": ("npm", "install", "refresh-deps", "unit", "phpunit", "e2e", "init-demo", "tree-rm", "validate", "lint", "fix")}
+# A standalone project (no stack, a declarative toolchain pack: kontrl-mobile) is run only through its packs' suites.
+KIND_VERBS = {"component": ("npm", "install", "refresh-deps", "unit", "phpunit", "e2e", "init-demo", "tree-rm", "validate", "lint", "fix",
+                            "suite", "suites"),
+              "standalone": ("suite", "suites", "tree-rm")}
 
 CLASS_EXISTING, CLASS_CREATES, CLASS_REGRESSION, CLASS_UNKNOWN = "existing", "creates", "regression", "unknown"
 PW_CONFIG = re.compile(r"^playwright\.config\.[cm]?[jt]s$")
@@ -38,9 +43,10 @@ _VITEST_CONFIG = ("vitest.config.js", "vitest.config.ts", "vitest.config.mjs", "
 
 
 def kind_of(project):
-    """`component` for a package (components/*, libs/*: no compose stack of its own), else `application` - the split
-    sk-run's `apps` makes (`kind=component|application`) and its verb allow-list is keyed by."""
-    return "component" if _plan.is_library(project) else "application"
+    """`component` for a package (components/*, libs/*: no compose stack of its own), `standalone` for a top-level project the app host
+    runs through its toolchain packs only, else `application` - the split sk-run's `apps` makes (`kind=`; read through
+    `common.projectkind`, the one reader) and its verb allow-list is keyed by. Not known (the app host never said) is `application`."""
+    return _projectkind.kind_of_project(project) or "application"
 
 
 def _json(path):
@@ -71,11 +77,16 @@ def runner_facts(root):
     have = lambda name: os.path.isfile(os.path.join(root, name))                   # noqa: E731
     text = json.dumps(pkg)
     composer = json.dumps(_json(os.path.join(root, "composer.json")))             # the scout reads both the same way
+    try:
+        packs = [name for name, _dir in _packspec.resolve_project(root)[0]]
+    except ValueError:
+        packs = []
     return {"package": have("package.json"), "pw_config": _has_pw_config(root), "scripts": set((pkg.get("scripts") or {}).keys()),
             "vitest": "vitest" in text or any(have(n) for n in _VITEST_CONFIG),
             "playwright": "playwright" in text,
             "artisan": have("artisan"),
-            "phpunit": "phpunit" in composer or have("phpunit.xml") or have("phpunit.xml.dist")}
+            "phpunit": "phpunit" in composer or have("phpunit.xml") or have("phpunit.xml.dist"),
+            "packs": packs}
 
 
 def _absent(step, facts):
@@ -94,6 +105,8 @@ def _absent(step, facts):
         return "no artisan file"
     elif tool == "run_phpunit" and not facts["phpunit"]:
         return "phpunit is not a dependency of the project"
+    elif tool == "run_suite" and step["args"]["suite"].split(":")[0] not in facts.get("packs", ()):
+        return "the project does not resolve to the pack %s (its files or .freellm/toolchain)" % step["args"]["suite"].split(":")[0]
     return ""
 
 
@@ -172,6 +185,8 @@ def specs_of(cmd, files):
         args = step["args"]
         if step["tool"] in ("run_unit_spec", "run_e2e") and args.get("spec"):
             out.append(args["spec"])
+        elif step["tool"] == "run_suite" and args.get("arg") and "/" in args["arg"]:
+            out.append(args["arg"])                       # a pack suite's file argument (flutter344 unit: test/x_test.dart)
         elif args.get("filter"):
             out += [f for f in files if os.path.splitext(os.path.basename(f))[0] == args["filter"]]
     return list(dict.fromkeys(out))
@@ -186,7 +201,8 @@ def base_class(cmd, files, exists):
     if not steps:
         return CLASS_UNKNOWN
     named = specs_of(cmd, files)
-    wants_file = any(s["tool"] in ("run_unit_spec", "run_e2e") or s["args"].get("filter") for s in steps)
+    wants_file = any(s["tool"] in ("run_unit_spec", "run_e2e") or s["args"].get("filter") or (s["tool"] == "run_suite" and "/" in s["args"].get("arg", ""))
+                     for s in steps)
     if not wants_file:
         return CLASS_REGRESSION
     if any(not exists(p) for p in named):

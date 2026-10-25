@@ -263,16 +263,18 @@ _LEAVES_TIMEOUT_S = 15                  # a hung app host must not hang every gu
 _leaves = {}
 
 
-def lib_refusal(profile, tool, app, own):
+def lib_refusal(profile, tool, app, own, suite=""):
     """LIB_ANSWER for a library room's call that is not its to make, else None. `own` is the set of projects in the room's tree, or
-    None when it is not known (no tree key, or the host did not say): then only the tool decides. Pure."""
+    None when it is not known (no tree key, or the host did not say): then only the tool decides. A pack suite named e2e (`run_suite`,
+    `e2e-desktop`, `node22:e2e-mobile`) is an e2e run like run_e2e. Pure."""
     if profile != LIB_PROFILE:
         return None
+    e2e = tool == "run_e2e" or (tool == "run_suite" and str(suite or "").rsplit(":", 1)[-1].startswith("e2e"))
     if own is None:
-        return LIB_ANSWER if tool == "run_e2e" else None         # not known: e2e is refused (it cannot be told to be the room's own), the rest is the host's call
+        return LIB_ANSWER if e2e else None         # not known: e2e is refused (it cannot be told to be the room's own), the rest is the host's call
     if app and app.strip("/").rsplit("/", 1)[-1] not in own:        # `libs/x` and `x` name one project
         return LIB_ANSWER
-    if tool == "run_e2e" and not app:
+    if e2e and not app:
         return LIB_ANSWER
     return None
 
@@ -320,7 +322,7 @@ class _ProfiledServer(MCPServer):
                 tool = params.name[len(_PREFIX):] if params.name.startswith(_PREFIX) else params.name
                 app, tree = str(args.get("app") or ""), str(args.get("worktree") or "")
                 own = await asyncio.to_thread(_room_projects, tree) if tree else None
-                said = lib_refusal(profile, tool, app, own)
+                said = lib_refusal(profile, tool, app, own, str(args.get("suite") or ""))
                 if said:
                     return CallToolResult(content=[TextContent(type="text", text=said)], is_error=True)
             except Exception as exc:                                    # noqa: BLE001
@@ -447,7 +449,7 @@ EXIT_MARKER = "---EXIT:"
 
 # The verbs whose output is a test, lint or build log (p90 11-14k characters in a room's context).
 TRIMMED_VERBS = frozenset(("tests", "phpunit", "npm", "unit", "e2e", "install", "validate", "lint",
-                           "migrate-test", "rollback-test"))
+                           "migrate-test", "rollback-test", "suite"))
 # Where the untouched log goes. A bind mount shared read-only with the canvas, so a room can open the path
 # named in the result (`/var/lib/rig/sk-raw` on the host; see compose.yaml).
 RAW_DIR = os.environ.get("SK_RAW_DIR", "/sk-raw")
@@ -695,6 +697,27 @@ def run_e2e(app: str, spec: str = "", worktree: str = "", timeout: int = 0) -> d
     `timeout` is seconds for the whole run (60..1800); 0 means the default 960.
     """
     return _remote("e2e", app, spec, worktree, timeout)
+
+
+@mcp.tool()
+def run_suite(app: str, suite: str, arg: str = "", worktree: str = "", timeout: int = 0) -> dict:
+    """Run one suite of the project's toolchain pack in the pack's own image (a Flutter or Go project is tested only this way).
+
+    `suite` is a name list_suites gives (`analyze`, `unit`, `build`, `lint`, ...) or `<pack>:<suite>`. `arg` is the suite's one
+    argument when it takes one (flutter344 `unit`: one test file, `test/core/api_test.dart`), checked against the pack's own pattern.
+    `worktree` is the task tree's key, as for `run_tests`; the suites a suite needs first (fetching packages, code generation) run by
+    themselves when their inputs changed. The first line of the answer names the pack and the parser; the exit code is the verdict.
+    `timeout` is seconds for the whole run (60..1800); 0 means the default 960.
+    """
+    return _remote("suite", app, suite, worktree, timeout, extra=arg)
+
+
+@mcp.tool()
+def list_suites(app: str, worktree: str = "") -> dict:
+    """The suites of the project's toolchain packs, one line each: `<pack> <suite> arg=<what it takes> gate=<true|false|fallback>
+    advisory=<yes|no> parser=<name>`. The gate runs the `gate=true` ones; an advisory suite only warns. Empty for a project whose
+    packs are node or php: use run_npm_script / run_unit_spec / run_tests / run_phpunit there."""
+    return _remote("suites", app, "", worktree)
 
 
 @mcp.tool()
