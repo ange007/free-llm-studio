@@ -87,7 +87,7 @@ def run(loop):
 
 def test_one_finished_turn_walks_the_phases_in_order(loop):
     run(loop)
-    fast = ["refresh_state", "take_reviews", "follow_reviewers", "collect_reviewer_verdicts", "maybe_sweep_stale_changes_verdicts",
+    fast = ["refresh_state", "follow_reviewers", "collect_reviewer_verdicts", "maybe_sweep_stale_changes_verdicts",
             "maybe_sweep_unknown_dirt", "maybe_sweep_gave_up_early", "maybe_sweep_stale_runs", "maybe_sweep_parked_rooms",
             "reviewer_watchdog", "collect_conflict_resolutions", "drive_cards"]
     slow = ["announce_orphans", "sweep_gone_records", "reap_stale_lane_waits", "outbox_has_files", "drain_outbox", "drain_spool"]
@@ -104,9 +104,8 @@ def test_one_finished_turn_walks_the_phases_in_order(loop):
 
 
 def test_a_pass_that_raises_is_logged_under_its_label_and_the_cycle_goes_on(loop):
-    loop.raises.update({"take_reviews", "follow_reviewers", "drain_spool", "nudge_lost_call"})
+    loop.raises.update({"follow_reviewers", "drain_spool", "nudge_lost_call"})
     run(loop)
-    assert ("рев'ю:", "boom take_reviews") in loop.logs
     assert ("рев'ю:", "трансляція: boom follow_reviewers") in loop.logs
     assert ("spool:", "boom drain_spool") in loop.logs
     assert ("виклик текстом:", "boom nudge_lost_call") in loop.logs
