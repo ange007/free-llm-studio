@@ -281,6 +281,12 @@ def test_no_old_kit_literal_outside_history_once_the_window_has_run(monkeypatch,
     pytest.skip("before the window: %d live file(s) still name the kit `free-llm` (rig/rig-rename-kit repo lists them)" % len(plan))
 
 
+def test_the_pc_part_reads_without_apply_and_names_the_checkout(capsys, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))                                  # no Claude folder of the test host's own is read
+    _kit().pc_main([])
+    assert capsys.readouterr().out.startswith("== pc: checkout ")
+
+
 def test_the_tool_reads_the_root_through_rigconf_and_spells_no_root():
     text = open(KIT, encoding="utf-8").read()
     for old in (rigconf.APP_HOST_PROJECTS_ROOT_DEFAULT, rigconf.PROJECTS_ROOT_DEFAULT, ROOT):

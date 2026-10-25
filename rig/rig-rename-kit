@@ -619,7 +619,7 @@ def pc_main(argv):
         if apply and name == NEW and not busy:
             os.rename(folder, target)
         memory = os.path.join(target if apply and name == NEW and not busy else folder, "memory")
-        rx = re.compile(r"(?:Domains[/\\]|Domains-|/mnt/mega/|/opt/data/projects/|/workspace/)%s(?![-\w])|%s" % (re.escape(OLD), re.escape(MIRROR_OLD)))
+        rx = re.compile(r"%s|Domains(?:[/\\]|-)%s%s|%s" % (kit_rx().pattern, re.escape(OLD), B, re.escape(MIRROR_OLD)))
         for note in sorted(os.listdir(memory)) if os.path.isdir(memory) else []:
             try:
                 hits = len(rx.findall(open(os.path.join(memory, note), encoding="utf-8").read()))
