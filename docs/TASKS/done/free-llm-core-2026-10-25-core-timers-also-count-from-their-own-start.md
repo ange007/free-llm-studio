@@ -3,6 +3,9 @@ id: free-llm-core-2026-10-25-core-timers-also-count-from-their-own-start
 project: free-llm-core
 source: operator
 severity: major
+status: done
+resolved_on: 2026-10-25
+outcome: "core facb35e (pinned b0d1fbb1): ten core timers carry OnActiveSec; the rig ratchet CORE_PENDING is empty"
 depends_on: []
 evidence:
   - "2026-10-25: three rig timers sat elapsed with no next run for ~5 h after the root rename window restarted them mid-uptime (rig-gateway-watch, rig-hv-pull, mega-revert-watch). The rig's 38 timers now carry OnActiveSec (f6c516f4); tests/test_every_timer_schedules_after_a_restart.py keeps the core's 10 as a ratchet that can only shrink."

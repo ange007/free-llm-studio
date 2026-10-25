@@ -3,6 +3,9 @@ id: free-llm-core-2026-10-25-state-py-flows-misses-callback-rows-as-a-policy-cac
 project: free-llm-core
 source: operator
 severity: minor
+status: done
+resolved_on: 2026-10-25
+outcome: "core 10e33b1 / 5f9363c (pinned b0d1fbb1)"
 priority: P3
 estimate_h: 1
 depends_on: []

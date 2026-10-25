@@ -21,12 +21,7 @@ import conftest
 ROOT = conftest.REPO_ROOT
 RELATIVE = ("OnUnitActiveSec", "OnUnitInactiveSec")
 DEFAULT = 60.0
-CORE_PENDING = {                                    # pinned core timers that still lack OnActiveSec= (fixed in free-llm-core, then re-pinned)
-    "core/litellm/last-chance-scrub.timer", "core/litellm/litellm-reload-recheck.timer", "core/litellm/quota-replan.timer",
-    "core/systemd/model-daily-cap.timer", "core/systemd/model-guard.timer", "core/systemd/model-health.timer",
-    "core/systemd/model-refusals.timer", "core/systemd/model-repair.timer", "core/systemd/ollama-watchdog.timer",
-    "core/systemd/quota-watch.timer",
-}
+CORE_PENDING = set()
 # Rig copies of a core unit that rig-ship never installs (no row: the core manifest owns them, `no` = installed by hand). They follow the core fix.
 UNSHIPPED_COPIES = {"devtools-stacks/systemd/ollama-watchdog.timer"}
 UNITS = {"us": 1e-6, "usec": 1e-6, "ms": 1e-3, "msec": 1e-3, "s": 1.0, "sec": 1.0, "second": 1.0, "seconds": 1.0, "": 1.0,

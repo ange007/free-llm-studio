@@ -3,6 +3,9 @@ id: rig-model-2026-10-19-client-faults-name-the-window-they-count
 project: free-llm-core
 source: measurement
 severity: minor
+status: done
+resolved_on: 2026-10-25
+outcome: "core 10e33b1 / 5f9363c (pinned b0d1fbb1)"
 depends_on: []
 evidence:
   - "core/litellm/model-health:570-593: `client_faults.window` is the count of the last fast step that read ok (the widest of FAST_STEPS = 30, 120, 360 min), and `client_faults.day` is over SLOW_HOURS = 24. health.json states the first width nowhere: `windows.fast_minutes` is set at :657 to `window_used`, the widest window any ROUTE needed (a record's own `window_minutes`, :617), which is 30 on a quiet fleet while the client count covers 360."
