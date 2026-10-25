@@ -51,6 +51,7 @@ class Refused(ValueError):
 
 # ---------------------------------------------------------------------------------------------------- where the data is
 
+
 def data_dir():
     """`RIG_SYNC_DATA`, else beside this file (`rig-sync/` on the app host, `../sync/` in a rigcore release), else the repository's own folder."""
     named = os.environ.get("RIG_SYNC_DATA")
@@ -89,6 +90,7 @@ def global_lines():
 
 
 # ---------------------------------------------------------------------------------------------------- the line format
+
 
 def parse_line(line, section=("", "")):
     """One line of the list format -> a rule, or None for a blank or a comment line. Raises Refused."""
@@ -166,6 +168,7 @@ def format_list(rules):
 
 # ---------------------------------------------------------------------------------------------------- MEGAcmd
 
+
 def mega_rule(rule):
     """A rule -> its `.megaignore` line."""
     sign, shape, pattern, _section = rule
@@ -216,6 +219,7 @@ def meaning(rules):
 
 
 # ---------------------------------------------------------------------------------------------------- one unit's effective list
+
 
 def _when_holds(section, project_dir, exists):
     return any(exists(os.path.join(project_dir, name)) for name in section[1].split())
@@ -281,6 +285,7 @@ def render_rclone(rules):
 
 
 # ---------------------------------------------------------------------------------------------------- import and check (s4, no write)
+
 
 def megaignore_files(unit_dir, depth=3):
     """{relative dir: path} of every `.megaignore` in a unit, up to `depth` levels (the 2026-10-25 count: 15 files at depth <= 3)."""
@@ -377,7 +382,7 @@ def _root_arg(argv):
         import rigconf                                              # the app host: where the projects are (one reader)
         return rigconf.app_host_projects_root()
     except ImportError:
-        return os.environ.get("APP_HOST_PROJECTS_ROOT", "")
+        raise SystemExit("projectsource: no rigconf beside it - name the projects root with --root")
 
 
 def cli(argv):

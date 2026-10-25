@@ -93,7 +93,7 @@ def test_the_helpers_of_core_lib_have_the_targets_of_the_rig_copies_and_never_ru
     assert [(t.host, t.live) for t in rs.resolve("core/lib/filestore.py").targets] == [
         ("104", "/etc/litellm/filestore.py"), ("104", "/usr/local/lib/free-llm/filestore.py"),
         ("105", "/usr/local/lib/filestore.py"), ("109", "/usr/local/lib/filestore.py"), ("serv1", "/usr/local/lib/filestore.py")]
-    assert len(rs.resolve("core/lib/envfile.py").targets) == 4
+    assert len(rs.resolve("core/lib/envfile.py").targets) == 5          # serv1 has it beside rigconf since s2 (design 2026-10-25)
 
 
 def test_the_rest_of_core_lib_lands_where_the_gateway_modules_import_it_from():

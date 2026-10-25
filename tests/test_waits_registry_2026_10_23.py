@@ -226,6 +226,7 @@ ALLOWED = (
     ("host-scripts/oh-sandbox-reap", "plumbing", "keep", "MIN_IDLE_MIN"),
     ("host-scripts/rig-backup", "plumbing", "keep", "OFFSITE_STATUS_HOURS UPLOAD_GRACE_HOURS"),
     ("host-scripts/rig-idle-alarm", "U16", "keep", "QUIET_HOURS REMIND_HOURS"),
+    ("host-scripts/rig-mega-mount-guard", "plumbing", "keep", "RENOTIFY_SECONDS"),     # serv1's mount guard, captured into the repo as it ran (design 2026-10-25 s2)
     ("host-scripts/rig-mirror-drift", "plumbing", "keep", "STALE_HOURS"),
     ("host-scripts/rig-overseer", "U17", "keep", "WINDOW_HOURS"),
     ("host-scripts/rig-stale-holds", "H17", "keep", "DEFAULT_GRACE_H DENY_RECHECK_GRACE_H"),
