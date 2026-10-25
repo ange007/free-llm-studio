@@ -139,8 +139,10 @@ def test_a_new_project_is_previewed_then_confirmed_in_the_dialog(browser, review
     page.wait_for_selector(DIALOG + " ul.plan", state="detached")
     page.fill(DIALOG + " [data-f=name]", "demo")
     page.locator(DIALOG + " button.go").click()
-    page.wait_for_function("document.querySelector('dialog.ask[open] [data-said]').textContent.trim().length > 0")
-    assert page.locator(DIALOG + " ul.plan").count() == 0, "an existing name is said, not planned"
+    # An existing name is never created over: the form offers to take the folder in as it is (adopt, 2026-10-25). Waiting for the answer
+    # itself, not for the "reading" line that comes first (that wait raced the adopt view and passed only when the view came late).
+    page.wait_for_function("(document.querySelector('dialog.ask[open] [data-plan]') || {}).textContent.includes('demo')", timeout=10000)
+    assert "уже є" in page.locator(DIALOG + " [data-plan]").inner_text(), "an existing name is offered to be taken in, never created over"
     page.fill(DIALOG + " [data-f=name]", "shop-api")
     page.locator(DIALOG + " button.go").click()
     page.wait_for_selector(DIALOG + " ul.plan", timeout=10000)
