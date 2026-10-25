@@ -22,7 +22,7 @@ RUN set -eux; \
     dart --disable-analytics; \
     flutter precache --web --no-android --no-ios --no-linux --no-windows --no-macos --no-fuchsia; \
     flutter create --platforms=web /tmp/warm; \
-    cd /tmp/warm && flutter test && flutter analyze && flutter build web; \
+    (cd /tmp/warm && flutter test && flutter analyze && flutter build web); \
     rm -rf /tmp/warm /root/.pub-cache; \
     git config --system --add safe.directory '*'; \
     chmod -R a+rwX /opt/flutter
