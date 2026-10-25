@@ -27,6 +27,11 @@ Idempotent and a dry run unless --apply: each line says `ok`, `would` (dry run),
     rig-projects megacmd pause|enable UNIT
     rig-projects access apply|enable|disable|rotate|show|status [--if-enabled]
     rig-projects backup set|test|start|off|status     (`backup run`: the timer's unit only)
+    rig-projects storage providers|list|create|answer|delete NAME|test NAME|size|oauth-start|oauth-relay   (projstore.py: the Storages page)
+    rig-projects job start UNIT run|dry|resync|resync-dry | job stop UNIT | job status   (projjobs.py; `job exec UNIT OP`: the job's unit only)
+    rig-projects conflict UNIT keep-server|keep-far|keep-both      the owner's answer to a bisync conflict card
+    rig-projects sync apply                      rig-projsync.timer on while an rclone unit has a mode (`sync tick`: the timer's unit only)
+    rig-projects preflight                       a copy from a storage fits this disk (stdin: {"spec": "<storage>:<path>"})
     rig-projects status                          everything the panel's sync page shows, as JSON
     rig-projects serve                           the forced command (SSH_ORIGINAL_COMMAND; stdin: the panel's JSON); answers one JSON line
     rig-projects authorize                       the panel's public key (stdin) into root's authorized_keys with the forced command (rig-ship)
@@ -394,6 +399,8 @@ def megaignore_import(key):
 def status():
     import projaccess
     import projbackup
+    import projjobs
+    import projstore
     root, reg = rigconf.app_host_projects_root(), projectsource.registry()
     rows = mega_rows()
     held = (projlib.read_state(MEGAIGNORE_STATE).get("units") or {})
@@ -403,7 +410,7 @@ def status():
         units[key] = {"pair": row, "megaignore": megaignore_state(key, unit, root, held.get(key)) if unit.get("kind") == "megacmd" else "none"}
     last = projlib.read_state(MEGAIGNORE_STATE).get("rollout") or {}
     return {"ok": True, "root": root, "mega": rows is not None, "units": units, "rollout": last, "access": projaccess.status(),
-            "backup": projbackup.status(), "problems": []}
+            "backup": projbackup.status(), "jobs": projjobs.status(), "storages": projstore.records(), "problems": []}
 
 
 def listed():
@@ -413,7 +420,7 @@ def listed():
 
 def keep_copy(payload):
     """The panel's members, kept on this host (`projectsource.COPY`) when they differ from the copy held."""
-    members = {k: payload[k] for k in ("sync_units", "sync_projects", "sync_ignore", "listed") if k in payload}
+    members = {k: payload[k] for k in ("sync_units", "sync_projects", "sync_ignore", "listed", "zone") if k in payload}
     if not isinstance(members.get("sync_units"), dict):
         return
     try:
@@ -429,6 +436,8 @@ def handle(words, payload):
     """One verb of the door -> its JSON answer. Every argument is matched against a fixed shape; anything else is refused before it runs."""
     import projaccess
     import projbackup
+    import projjobs
+    import projstore
     verb, args = (words[0] if words else ""), words[1:]
     unit_arg = lambda i: args[i] if len(args) > i and NAME.match(args[i]) and ".." not in args[i] else None   # noqa: E731
     if verb == "status" and not args:
@@ -477,6 +486,22 @@ def handle(words, payload):
             rc, _out, err = run(["systemctl", "start", "--no-block", "rig-projects-backup.service"])
             return {"ok": rc == 0, "problems": [] if rc == 0 else [err[:200]]}
         return projbackup.test_storage() if args[0] == "test" else projbackup.off()
+    if verb == "storage" and args[:1] and args[0] in projstore.OPS and len(args) <= 2:
+        name = args[1] if len(args) == 2 else ""
+        used = sorted(k for k, u in projectsource.registry()["units"].items() if u.get("kind") == "rclone" and u.get("remote") == name)
+        return projstore.storage(args[0], name, payload, used_by=used)
+    if verb == "job" and len(args) == 3 and args[0] == "start" and unit_arg(1) and args[2] in ("run", "dry", "resync", "resync-dry"):
+        return projjobs.start(args[1], args[2])
+    if verb == "job" and len(args) == 2 and args[0] == "stop" and unit_arg(1):
+        return projjobs.stop(args[1])
+    if verb == "job" and args == ["status"]:
+        return {"ok": True, "jobs": projjobs.status(), "problems": []}
+    if verb == "conflict" and len(args) == 2 and unit_arg(0) and args[1] in ("keep-server", "keep-far", "keep-both"):
+        return projjobs.resolve(args[0], args[1])
+    if verb == "sync" and args == ["apply"]:
+        return projjobs.apply_timer()
+    if verb == "preflight" and not args:
+        return projjobs.preflight(str(payload.get("spec") or ""), lambda spec: projstore.storage("size", "", {"spec": spec}))
     return {"ok": False, "problems": ["refused: %s" % " ".join(words)[:120]], "refused": True}
 
 
@@ -533,7 +558,16 @@ def main(argv):
         return authorize(sys.stdin.read())
     if argv[:1] == ["check-ignore"]:
         return projectsource.cli(["check-ignore", "--root", rigconf.app_host_projects_root()])
-    if not argv or argv[0] not in ("ensure", "megaignore", "megacmd", "access", "backup", "status"):
+    if argv[:2] == ["job", "exec"] and len(argv) == 4:                 # the transient unit's ExecStart (never the door)
+        import projjobs
+        held = projjobs.execute(argv[2], argv[3])
+        print(json.dumps({k: held.get(k) for k in ("state", "error", "stats", "conflicts")}, ensure_ascii=False))
+        return 0 if held.get("state") not in ("failed", "blocked", "needs_resync") else 1
+    if argv == ["sync", "tick"]:                                       # rig-projsync.timer (never the door)
+        import projjobs
+        print("\n".join(projjobs.tick()) or "rig-projsync: nothing due")
+        return 0
+    if not argv or argv[0] not in ("ensure", "megaignore", "megacmd", "access", "backup", "status", "storage", "job", "conflict", "sync"):
         print(__doc__.split("\n\n")[-1])
         return 2
     if argv[0] == "ensure":

@@ -292,6 +292,7 @@ TARGET_LISTS = {
             proj-test project-dir-perms-guard project-dir-perms-guard.service project-dir-perms-guard.timer
             mirror-sync mirror-sync.conf mirror-sync.service mirror-sync.timer rig-projects
             projlib.py projaccess.py projbackup.py rig-projects-backup.service rig-projects-backup.timer
+            projstore.py projjobs.py projwebdav.py rig-projsync.service rig-projsync.timer
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
@@ -463,8 +464,9 @@ RUN_ON_WRITE = (
     ("109", re.compile(r"^/etc/openhands/worker-tool-profiles\.json$"), "canvas-worker-profiles-apply", "/usr/local/bin/canvas-worker-profiles"),
     ("109", re.compile(r"^/root/oh-subagents/[^/]+\.md$|^/root/canvas-workspace/hooks\.json$"), "oh-hooks-apply-run", "/usr/local/bin/oh-hooks-apply"),
     # The projects' SFTP access (design 2026-10-25, 6): a changed verb or access module re-applies the account, the mounts and the sshd drop-in
-    # when the owner has access on; with access off it changes nothing.
-    ("105", re.compile(r"^/usr/local/bin/rig-projects$|^/usr/local/lib/projaccess\.py$"), "rig-projects-access", "/usr/local/bin/rig-projects access apply --if-enabled"),
+    # when the owner has access on; with access off it changes nothing. WebDAV (projwebdav.py, v2 s10) is part of the same switch.
+    ("105", re.compile(r"^/usr/local/bin/rig-projects$|^/usr/local/lib/proj(access|webdav)\.py$"), "rig-projects-access",
+     "/usr/local/bin/rig-projects access apply --if-enabled"),
 )
 # A key a changed file implies (G4's piece for the projects verb, design 2026-10-25 4.1): made on one host when it is missing, its public half
 # authorized on another with a forced command. After the writes; idempotent (an existing key is kept, an authorized line replaced in place).

@@ -23,12 +23,7 @@ import projectsource
 import projlib
 import rigconf
 
-try:
-    import secretmask                                                       # the one table of secret shapes (shared copy beside this file)
-    SECRET_SHAPES = secretmask.FILE_SHAPES
-except ImportError:                                                         # a test without the copy: the same table, read from nowhere else
-    SECRET_SHAPES = (".env", ".env.*", "*.env", "*.key", "*.pem", "id_*", "keys.md")
-
+SECRET_SHAPES = projectsource.SYNC_SECRET_SHAPES                          # the one table of secret shapes (secretmask, through the registry)
 CONF = "backup.json"                                     # in projlib.STATE: {enabled, path, keep_days}; no secret
 CRED_REMOTE, CRED_KEY = "projects-backup-rclone", "projects-backup-key"
 REMOTE = "rigbackup"                                     # the remote's name inside the sealed rclone config (one remote, renamed to this)

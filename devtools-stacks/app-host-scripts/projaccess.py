@@ -1,4 +1,4 @@
-"""projaccess - SFTP access to the registered projects for people (design 2026-10-25 project sources and sync, 6; owner Q6-Q8: registered projects
+"""projaccess - SFTP (and, through projwebdav, WebDAV) access to the registered projects for people (design 2026-10-25 project sources and sync, 6; owner Q6-Q8: registered projects
 only, LAN only, the password shown only behind a panel password). Run by `rig-projects access ...` (the panel's Access section, and `--if-enabled`
 after a ship). Standard library only.
 
@@ -12,13 +12,15 @@ What "on" is, all of it made here and nothing by hand:
   * an sshd drop-in, `Match User projects` with this host's LAN as the only address: `internal-sftp` in the chroot, password only, no
     forwarding of any kind; from any other address the account has no way to log in. `sshd -t` checks it before the reload, and a drop-in it
     refuses is removed again, so a bad file never waits for the next sshd restart.
-"Off" stops and removes the mounts and the drop-in and locks the account; the password stays sealed for the next "on".
+  * WebDAV over the same chroot, account and password (projwebdav.py: the `files` stack, its LAN-only https route, its mDNS name).
+"Off" stops and removes the mounts, the drop-in and WebDAV and locks the account; the password stays sealed for the next "on".
 """
 import os
 import re
 import secrets
 
 import projlib
+import projwebdav
 import rigconf
 
 ACCOUNT = "projects"
@@ -35,17 +37,22 @@ NAME = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9._@-]*(/[A-Za-z0-9_@][A-Za-z0-9._@-]
 
 def lan(runner=projlib.run):
     """This host's LAN as a CIDR (the network of the interface the default route leaves by), or "" when it cannot be read."""
+    return lan_parts(runner)[0]
+
+
+def lan_parts(runner=projlib.run):
+    """(this host's LAN as a CIDR, this host's address on it); ("", "") when they cannot be read."""
     rc, out, _ = runner(["ip", "-o", "-4", "route", "show", "default"])
     dev = re.search(r"\bdev (\S+)", out or "") if rc == 0 else None
     if not dev:
-        return ""
+        return "", ""
     rc, out, _ = runner(["ip", "-o", "-4", "addr", "show", "dev", dev.group(1)])
     found = re.search(r"\binet (\d+)\.(\d+)\.(\d+)\.(\d+)/(\d+)", out or "") if rc == 0 else None
     if not found:
-        return ""
+        return "", ""
     octets, bits = [int(x) for x in found.groups()[:4]], int(found.group(5))
     value = (octets[0] << 24 | octets[1] << 16 | octets[2] << 8 | octets[3]) & ((0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF)
-    return "%d.%d.%d.%d/%d" % (value >> 24, (value >> 16) & 255, (value >> 8) & 255, value & 255, bits)
+    return ("%d.%d.%d.%d/%d" % (value >> 24, (value >> 16) & 255, (value >> 8) & 255, value & 255, bits), ".".join(found.groups()[:4]))
 
 
 def dropin_text(network):
@@ -199,6 +206,7 @@ def apply(enabled, projects, runner=projlib.run):
     root = rigconf.app_host_projects_root()
     problems = []
     if not enabled:
+        problems += projwebdav.apply(False, ACCOUNT, "", CHROOT, "", "", runner)
         problems += _mounts(root, [], runner)
         why = _sshd(None, runner)
         problems += [why] if why else []
@@ -207,7 +215,7 @@ def apply(enabled, projects, runner=projlib.run):
         projlib.write_state(STATE, {"enabled": False})
         return {"ok": not problems, "problems": problems, "exposed": []}
     exposed = wanted(projects, root)
-    network = lan(runner)
+    network, address = lan_parts(runner)
     if not network:
         return {"ok": False, "problems": ["this host's LAN could not be read (ip route): nothing was opened"], "exposed": []}
     for step in (_ensure_package, _ensure_account):
@@ -222,16 +230,19 @@ def apply(enabled, projects, runner=projlib.run):
     problems += _mounts(root, exposed, runner)
     why = _sshd(dropin_text(network), runner)
     problems += [why] if why else []
+    problems += projwebdav.apply(True, ACCOUNT, value, CHROOT, network, address, runner)
     projlib.write_state(STATE, {"enabled": True, "lan": network})
     return {"ok": not problems, "problems": problems, "exposed": exposed}
 
 
 def rotate(runner=projlib.run):
-    """A new password: sealed first, then set; the old one stops working at once."""
+    """A new password: sealed first, then set for SFTP and WebDAV; the old one stops working at once."""
     value = secrets.token_urlsafe(18)
     why = projlib.cred_put(CRED, value, runner)
     if not why and runner(["id", "-u", ACCOUNT])[0] == 0:
         why = _set_password(value, runner)
+    if not why and projlib.read_state(STATE).get("enabled"):
+        projwebdav.set_password(ACCOUNT, value, runner)
     return {"ok": not why, "problems": [why] if why else []}
 
 
@@ -242,9 +253,10 @@ def show(runner=projlib.run):
 
 
 def status(runner=projlib.run):
-    """{enabled, account, user, port, lan, mounts: [{project, mounted}]} - read only."""
+    """{enabled, account, user, port, lan, mounts: [{project, mounted}], webdav: {enabled, url, running}} - read only."""
     held = projlib.read_state(STATE)
     mounts = [{"project": project, "mounted": runner(["systemctl", "is-active", "--quiet", name])[0] == 0}
               for name, project in sorted(our_mounts().items())]
     return {"enabled": bool(held.get("enabled")), "account": runner(["id", "-u", ACCOUNT])[0] == 0, "user": ACCOUNT, "port": PORT,
-            "lan": held.get("lan", ""), "chroot": CHROOT, "password_stored": projlib.cred_has(CRED), "mounts": mounts}
+            "lan": held.get("lan", ""), "chroot": CHROOT, "password_stored": projlib.cred_has(CRED), "mounts": mounts,
+            "webdav": projwebdav.status(runner)}

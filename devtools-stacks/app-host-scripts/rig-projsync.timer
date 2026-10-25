@@ -1,0 +1,10 @@
+[Unit]
+Description=Every 5 minutes: the sync units' schedule; switched on by the panel while an rclone unit has a mode (rig-projects sync apply)
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

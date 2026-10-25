@@ -11,7 +11,9 @@ shape rig-host-29 already gave PROJECTS_ROOT. Read environment, then /etc/rig.co
 rig used before either was configurable, so an installation that has not added the two lines yet builds
 the same routes it always did.
 
-Usage: sk-traefik-route.py add <name> [<port> [<service>]] | remove <name>
+Usage: sk-traefik-route.py add <name> [<port> [<service>]] | secure <name> <port> <service> <cidr> | remove <name>
+
+`secure` is a rig service's route: https only, one network only (the projects' WebDAV, `rig-projects access`).
 
 A compose demo (`compose.demo.yaml`) names the service its route goes to and that service's port; every
 other stack is `app` on 80, which stays the default.
@@ -59,9 +61,32 @@ def save(data):
         os.fsync(handle.fileno())
 
 
+def secure(name, port, service, network):
+    """`<name>.$DEMO_DOMAIN` on the TLS entry point only (the homelab certificate), open to one network only (an ipAllowList middleware):
+    a rig service that takes a password (the projects' WebDAV, rig-projects access) never gets a plain-http route or a route from outside."""
+    held = lock()                          # noqa: F841 - released when the process exits
+    data = load()
+    http = data.setdefault("http", {})
+    key = name.replace("-", "_")
+    http.setdefault("middlewares", {})["%s-lan" % name] = {"ipAllowList": {"sourceRange": [network]}}
+    http.setdefault("routers", {})["%s_lan_tls" % key] = {"rule": "Host(`%s.%s`)" % (name, DEMO_DOMAIN), "entryPoints": ["websecure"],
+                                                         "service": name, "middlewares": ["%s-lan" % name], "tls": {}}
+    http.setdefault("services", {})[name] = {"loadBalancer": {"servers": [{"url": "http://%s-%s-1:%s" % (name, service, port)}]}}
+    save(data)
+    print("route added: https://%s.%s -> %s-%s-1:%s, from %s only" % (name, DEMO_DOMAIN, name, service, port, network))
+    return 0
+
+
 def main():
+    if len(sys.argv) == 6 and sys.argv[1] == "secure":
+        name, port, service, network = sys.argv[2:6]
+        if (not name.replace("-", "").isalnum() or not port.isdigit() or not service.replace("-", "").replace("_", "").isalnum()
+                or not all(part.isdigit() for part in network.replace("/", ".").split(".")) or network.count(".") != 3 or "/" not in network):
+            print("bad name, port, service or network")
+            return 2
+        return secure(name, port, service, network)
     if len(sys.argv) < 3 or sys.argv[1] not in ("add", "remove") or len(sys.argv) > (5 if sys.argv[1] == "add" else 3):
-        print("usage: sk-traefik-route.py add <name> [<port> [<service>]] | remove <name>")
+        print("usage: sk-traefik-route.py add <name> [<port> [<service>]] | secure <name> <port> <service> <cidr> | remove <name>")
         return 2
     action, name = sys.argv[1], sys.argv[2]
     if not name.replace("-", "").isalnum():
@@ -109,6 +134,8 @@ def main():
         return 0
 
     routers.pop(router, None)
+    routers.pop("%s_lan_tls" % name.replace("-", "_"), None)          # a `secure` route and its allow-list go with it
+    http.get("middlewares", {}).pop("%s-lan" % name, None)
     services.pop(name, None)
     save(data)
     print("route removed: %s and %s" % (local_name, dev_name))

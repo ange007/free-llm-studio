@@ -1,0 +1,8 @@
+[Unit]
+Description=The sync units' schedule: start the rclone jobs that are due, tell the owner what needs him (rig-projects sync tick; projjobs)
+# Each job runs in its own transient unit (rig-projsync-<unit>); this pass only starts them and reads their records.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-projects sync tick
+TimeoutStartSec=10min
