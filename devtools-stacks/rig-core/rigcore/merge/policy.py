@@ -928,6 +928,7 @@ def self_heal_refusal(cid, why, force=False, code=None):
     try:
         if kind == "run":
             _tests.gate_run(cid)
+            _check.check_gate_run(cid)        # the task's own `check:` is a run too (cached per head: no second run when it is fresh)
         else:
             _check.restore_retired_tree(cid, row, head)       # the clean-up works in the room's own tree
             _hygiene.hygiene_check(cid)

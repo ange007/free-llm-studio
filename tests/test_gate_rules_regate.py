@@ -129,6 +129,7 @@ def test_no_green_run_starts_the_measured_run_and_junk_starts_the_clean_up_then_
     policy = mods["rigcore.merge.policy"]
     calls = []
     monkeypatch.setattr(mods["rigcore.gate.tests"], "gate_run", lambda cid: calls.append("run") or (True, "ok"))
+    monkeypatch.setattr(mods["rigcore.gate.check"], "check_gate_run", lambda cid: calls.append("check") or (None, ""))
     monkeypatch.setattr(mods["rigcore.gate.hygiene"], "hygiene_check", lambda cid: calls.append("hyg") or ([], ""))
     monkeypatch.setattr(mods["rigcore.gate.check"], "restore_retired_tree", lambda cid, r, head: "")
     monkeypatch.setattr(mods["rigcore.records"], "update_goal", lambda cid, fn: fn(row))
@@ -137,12 +138,12 @@ def test_no_green_run_starts_the_measured_run_and_junk_starts_the_clean_up_then_
     monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
     row.update({"merge_ok": False, "merge_why": "зеленого прогону не зафіксовано - невідоме це не зелене"})
     assert policy.republish_remeasurable_refusal(CID) is True
-    assert calls == ["run"] and asked == [CID]
+    assert calls == ["run", "check"] and asked == [CID]
     assert policy.republish_remeasurable_refusal(CID) is True        # throttled: same head, just measured
-    assert calls == ["run"]
+    assert calls == ["run", "check"]
     row.update({"merge_why": "у гілці сміття (1): сміття/ігнороване: 1", "merge_heal_head": ""})
     assert policy.republish_remeasurable_refusal(CID) is True
-    assert calls == ["run", "hyg"] and row["hygiene_head"] == ""
+    assert calls == ["run", "check", "hyg"] and row["hygiene_head"] == ""
 
 
 def test_a_room_in_the_middle_of_a_turn_is_not_measured_behind_its_back(world, monkeypatch):
@@ -152,6 +153,7 @@ def test_a_room_in_the_middle_of_a_turn_is_not_measured_behind_its_back(world, m
     monkeypatch.setattr(mods["rigcore.canvas"], "conversation_status", lambda cid: "running")
     assert policy.self_heal_refusal(CID, "зеленого прогону не зафіксовано - x") is False
     monkeypatch.setattr(mods["rigcore.gate.tests"], "gate_run", lambda cid: (True, "ok"))
+    monkeypatch.setattr(mods["rigcore.gate.check"], "check_gate_run", lambda cid: (None, ""))
     monkeypatch.setattr(mods["rigcore.records"], "update_goal", lambda cid, fn: fn(row))
     assert policy.self_heal_refusal(CID, "зеленого прогону не зафіксовано - x", force=True) is True   # a pressed button
 
@@ -164,16 +166,17 @@ def test_every_no_run_refusal_starts_the_measured_run_whatever_its_words(world, 
     code = mods["rigcore.common.mergecode"]
     calls, asked = [], []
     monkeypatch.setattr(mods["rigcore.gate.tests"], "gate_run", lambda cid: calls.append("run") or (True, "ok"))
+    monkeypatch.setattr(mods["rigcore.gate.check"], "check_gate_run", lambda cid: calls.append("check") or (None, ""))
     monkeypatch.setattr(mods["rigcore.records"], "update_goal", lambda cid, fn: fn(row))
     monkeypatch.setattr(mods["rigcore.canvas"], "conversation_status", lambda cid: "finished")
     monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
     row.update({"merge_ok": False, "merge_why": "у записі немає голови, яку виміряв прогін", "merge_code": code.NO_RUN})
-    assert policy.republish_remeasurable_refusal(CID) is True and calls == ["run"] and asked == [CID]
+    assert policy.republish_remeasurable_refusal(CID) is True and calls == ["run", "check"] and asked == [CID]
     row.update({"merge_heal_head": ""})
     assert policy.self_heal_refusal(CID, code.GateWhy("перевірка задачі: невідомо, на якій голові", code.NO_RUN), force=True) is True
-    assert calls == ["run", "run"]
+    assert calls == ["run", "check", "run", "check"]
     row.update({"merge_why": "рев'ю не проходило", "merge_code": code.NEEDS_REVIEW, "merge_heal_head": ""})
-    assert policy.republish_remeasurable_refusal(CID) is False and calls == ["run", "run"]      # a verdict, not a gap
+    assert policy.republish_remeasurable_refusal(CID) is False and calls == ["run", "check", "run", "check"]      # a verdict, not a gap
 
 
 def test_an_open_gate_is_asked_again_at_start_unless_its_head_cannot_be_read(world, monkeypatch):
