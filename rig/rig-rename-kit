@@ -221,14 +221,8 @@ def conf_step(host):
 # ---------------------------------------------------------------------------------------------------- MEGAcmd (VM 105)
 
 def mega_state(host):
-    """("active" | "stopped" | "stray <pids>", the unit's main pid): a `mega-*` client may only run in the first case."""
-    _rc, active = host.run(["systemctl", "is-active", MEGA_UNIT])
-    _rc, main = host.run(["systemctl", "show", "-p", "MainPID", "--value", MEGA_UNIT])
-    _rc, pids = host.run(["pgrep", "-x", "mega-cmd-server"])
-    stray = [p for p in pids.split() if p != main.strip()]
-    if stray:
-        return "stray " + " ".join(stray)
-    return "active" if active.strip() == "active" else "stopped"
+    """rig-layout's guard: "active" | "stopped" | "stray <pids>"; a `mega-*` client may only run in the first case."""
+    return layout().mega_server(host)
 
 
 def pairs(host):

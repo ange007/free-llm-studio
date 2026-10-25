@@ -198,3 +198,28 @@ def test_a_check_after_a_finished_move_reports_no_change_on_the_hypervisor_and_t
     assert _run(mod, dev, str(loose), "dev", "check") == 1
     out = capsys.readouterr().out
     assert "mount -a (the alias binds: %s not mounted)" % VIEW in out and "umount" not in out
+
+
+def test_a_check_asks_megacmd_only_while_the_units_own_server_runs(host, capsys):
+    """A mega-* client that finds no server starts one outside systemd, and the unit then crash-loops beside it (VM 105, 2026-10-25,
+    578 restarts): the app check lists the pairs only when the unit is active and no other server runs."""
+    root, answers = host
+    _app_tree(root)
+    mod = _layout()
+    base = json.loads(open(answers).read())
+    listing = "mega-sync --path-display-size=1000 --col-separator=| --output-cols=LOCALPATH,REMOTEPATH,RUN_STATE,STATUS"
+    cases = {"stopped": {},
+             "stray 41": {"systemctl is-active mega-cmd.service": [0, "active"], "systemctl show -p MainPID --value mega-cmd.service": [0, "40"],
+                          "pgrep -x mega-cmd-server": [0, "40\n41\n"]},
+             "active": {"systemctl is-active mega-cmd.service": [0, "active"], "systemctl show -p MainPID --value mega-cmd.service": [0, "40"],
+                        "pgrep -x mega-cmd-server": [0, "40\n"], listing: [0, "%s/kontrl|/Domains/kontrl|Running|Synced\n" % OLD]}}
+    for state, said in cases.items():
+        with open(answers, "w") as fh:
+            json.dump(dict(base, **said), fh)
+        capsys.readouterr()
+        _run(mod, root, answers, "app", "check")
+        out = capsys.readouterr().out
+        if state == "active":
+            assert "megacmd  1 pairs; under the old root: 1" in out, out
+        else:
+            assert "megacmd  not asked: the server is %s" % state in out, out

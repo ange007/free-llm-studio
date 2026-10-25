@@ -209,6 +209,18 @@ def held(host, unit):
     return enabled == "masked" or (enabled in ("disabled", "static", "indirect") and host.run(["systemctl", "is-active", unit])[1].strip() != "active")
 
 
+def mega_server(host):
+    """"active" | "stopped" | "stray <pids>": a mega-* client may only run when the unit's own server answers. With none, a client starts
+    one outside systemd, and the unit then crash-loops beside it ("Another instance is running"), seen 2026-10-25."""
+    _rc, active = host.run(["systemctl", "is-active", "mega-cmd.service"])
+    _rc, main = host.run(["systemctl", "show", "-p", "MainPID", "--value", "mega-cmd.service"])
+    _rc, pids = host.run(["pgrep", "-x", "mega-cmd-server"])
+    stray = [p for p in pids.split() if p != main.strip()]
+    if stray:
+        return "stray " + " ".join(stray)
+    return "active" if active.strip() == "active" else "stopped"
+
+
 def unit_steps(host, units):
     """Stop + mask each unit that is not held yet; a unit whose file is in /etc/systemd/system cannot be masked, so it is stopped + disabled
     instead (undo: unmask, enable again when it was enabled, start again when it was active)."""
@@ -481,10 +493,14 @@ def check(host, role):
         same = os.path.isdir(dst) and os.path.isdir(src) and os.stat(dst).st_dev == os.stat(src).st_dev
         empty = os.path.isdir(dst) and not os.listdir(dst)
         print("  rename   %s -> %s: target %s, %s" % (old, target, "empty" if empty else "NOT EMPTY or missing", "same filesystem" if same else "OTHER filesystem"))
-        _rc, pairs = host.run(["mega-sync", "--path-display-size=1000", "--col-separator=|", "--output-cols=LOCALPATH,REMOTEPATH,RUN_STATE,STATUS"])
-        rows = [l for l in pairs.splitlines() if l.startswith("/")]
-        print("  megacmd  %d pairs; under the old root: %d (they keep running through the alias; re-pointed one by one later, 8.6)"
-              % (len(rows), sum(1 for l in rows if l.startswith(old + "/"))))
+        megacmd = mega_server(host)
+        if megacmd != "active":
+            print("  megacmd  not asked: the server is %s (a mega-* client would start one outside the unit)" % megacmd)
+        else:
+            _rc, pairs = host.run(["mega-sync", "--path-display-size=1000", "--col-separator=|", "--output-cols=LOCALPATH,REMOTEPATH,RUN_STATE,STATUS"])
+            rows = [l for l in pairs.splitlines() if l.startswith("/")]
+            print("  megacmd  %d pairs; under the old root: %d (they keep running through the alias; re-pointed one by one later, 8.6)"
+                  % (len(rows), sum(1 for l in rows if l.startswith(old + "/"))))
         _rc, ids = host.run(["docker", "ps", "-aq"])
         binding = []
         for cid in ids.split():

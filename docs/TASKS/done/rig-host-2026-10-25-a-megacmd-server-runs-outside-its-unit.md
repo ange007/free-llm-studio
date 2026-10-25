@@ -3,6 +3,9 @@ id: rig-host-2026-10-25-a-megacmd-server-runs-outside-its-unit
 project: free-llm
 source: operator
 severity: major
+status: done
+resolved_on: 2026-10-25
+outcome: "mega-quit on VM 105 at 17:22 UTC: the unit took over (MainPID 1774625 = the only mega-cmd-server), ten pairs Running; rig-layout check asks MEGAcmd only while the unit runs alone (mega_server, shared with rig-rename-kit), test added"
 depends_on: []
 evidence:
   - "VM 105, read 2026-10-25 16:22 UTC: `ps` shows pid 1418950 `mega-cmd-server --do-not-log-to-stdout`. Its ppid is 1 and it started Sun Oct 25 14:54:53 2026. That is a server a `mega-*` client spawned by itself, outside systemd."
