@@ -85,7 +85,7 @@ const DICT = {
     // "чекає" - four of the forty-nine on the morning this was measured.
     state_working: "працює", state_failing: "помилка", state_waiting: "чекає",
     state_not_added: "не додано", state_needs: "потребує тебе", state_gaveup: "не працює",
-    state_added_off: "додано, вимкнено",
+    state_added_off: "додано, вимкнено", state_unused: "не використовується",
     tags: "мітки", access: "доступ", clearChips: "зняти",
     cancel: "скасувати", ok: "далі", confirmTitle: "Підтвердь",
     none: "—", noData: "даних немає",
@@ -133,7 +133,7 @@ const DICT = {
     chipMore: "{n} more",
     state_working: "in use", state_failing: "failing", state_waiting: "waiting",
     state_not_added: "not added", state_needs: "needs you", state_gaveup: "not working",
-    state_added_off: "added, switched off",
+    state_added_off: "added, switched off", state_unused: "not in use",
     tags: "tags", access: "access", clearChips: "clear",
     cancel: "cancel", ok: "go ahead", confirmTitle: "Confirm",
     none: "—", noData: "no data",
@@ -1112,8 +1112,10 @@ const stateChip = (chip, title, word) => "<span class='st chip " + chip + "'" +
 // `row.note` (provider-state, review-server) says which of the two waits this is, so a reader does not
 // have to open the card to learn that the chip is not stuck.
 // "Not added" is only the reason `not_added`: a queued provider that has a key and is switched off says so.
+// A provider left out of every lane with no failure measured (reason `unused`) is neither: it is not in use, and nothing is broken.
 const providerPill = row => stateChip(providerChip(row), row.note,
-  providerChip(row) === "queued" && row.reason && row.reason.code !== "not_added" ? t("state_added_off") : "");
+  providerChip(row) !== "queued" || !row.reason || row.reason.code === "not_added" ? ""
+  : t(row.reason.code === "unused" ? "state_unused" : "state_added_off"));
 
 // ---------------------------------------------------------------- keeping the reader's place
 //

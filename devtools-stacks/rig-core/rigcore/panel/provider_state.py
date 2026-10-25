@@ -208,6 +208,15 @@ def excluded_of(plan, lanes):
     return {"code": str(why["code"]), "vars": why.get("vars") if isinstance(why.get("vars"), dict) else {}}
 
 
+def plan_outdated(excluded, row):
+    """True when what the present row says contradicts the reason the plan gave for leaving the provider out: the plan said `not_enabled` and the policy
+    now lists it, or it said `no_key` and a key is there. The plan was written before the change and has not been recomputed since (2026-10-20: Vercel
+    enabled at 23:20, a plan from before it said "not enabled" until the next replan). No clock is compared: the mirror's file times are the carry's, not
+    the policy's, so the plan is held against the facts it names."""
+    code = (excluded or {}).get("code")
+    return (code == "not_enabled" and bool(row.get("enabled"))) or (code == "no_key" and bool(row.get("key_present")))
+
+
 def quota_lines(row):
     """The provider's own quota reading as lines for the page to word: `plan` (name, per-day share), one `window` per reported
     window, `paid_until` when a window ends the paid period, and `spent` whenever the reading says the allowance is used up,
@@ -277,7 +286,12 @@ def provider_view(row, policy=None, now=None):
                                                        gateway's probe wrote it, and `providers-state.json` carries no time
                                                        per provider) is `probe_only`, waiting - unless a refused key says
                                                        otherwise; and a plan exclusion no allowance explains
-                                                       (`plan_excluded`) outranks a quota guess made from the error text
+                                                       (`plan_excluded`) outranks a quota guess made from the error text -
+                                                       but only with a MEASURED failure behind it (a share of its calls past the
+                                                       threshold, or the account's own refusal): with none the provider is left out of
+                                                       every lane and nothing is broken, `unused`, a neutral queued chip. A plan whose
+                                                       reason the row now contradicts (`not_enabled` for a provider the policy lists,
+                                                       `no_key` with a key) is an older plan's: `excluded.stale`, and no rule leans on it
       4. waiting: a sign-in code is open            -> needs  (authorise it)
       5. waiting: a key/login is there and no model is in the catalogue:
            off, paid or flat-rate, owner switch off -> queued, off_by_choice (the reason; the page words the chip
@@ -299,6 +313,9 @@ def provider_view(row, policy=None, now=None):
     plan = row.get("plan") if isinstance(row.get("plan"), dict) else None
     lanes = lane_counts(plan)
     excluded = excluded_of(plan, lanes)
+    outdated = plan_outdated(excluded, row)
+    if outdated:            # the plan's reason is an older plan's: the card says so (`excluded.stale`) and no rule below leans on it
+        excluded = dict(excluded, stale=True)
     paced = quota_paced(row)
     if paced and excluded and excluded["code"] == "quota_spent":        # out of the lanes for the day's pace, not for a spent allowance
         excluded = {"code": "quota_paced", "vars": {"until": excluded["vars"].get("until")}}
@@ -333,7 +350,9 @@ def provider_view(row, policy=None, now=None):
     # An allowance the gateway has no dated reading for, which the provider's own refusal still names ("Trial key, limited to 1000 API
     # calls / month"): the same state, with the reset estimated from the period the refusal names, else "unknown" - never "failing".
     # Not when the plan left it out for a reason no allowance explains (no model fit to route): that stays true after the reset.
-    unexplained = excluded if excluded and excluded["code"] not in QUOTA_EXPLAINED else None
+    unexplained = excluded if excluded and not outdated and excluded["code"] not in QUOTA_EXPLAINED else None
+    # A failure is MEASURED when calls behind it say so: a share of them past the threshold. One probe's error, or a model's 503 among ten, is not.
+    measured = share is not None and calls >= minimum and share >= threshold
     guess = None
     if (not spent_until and not unexplained and state != "not_added" and row.get("key_present") is not False and ALLOWANCE_TEXT.search(error_now)
             and (state == "failing" or (state == "working" and share is not None and calls >= minimum and share >= threshold))):
@@ -363,8 +382,11 @@ def provider_view(row, policy=None, now=None):
                           error=error_now[:120])
         else:
             out = _reason("waiting", "quota_spent_unknown", error=error_now[:120])
-    elif state == "failing" and unexplained and not other_fault:
+    elif state == "failing" and unexplained and not other_fault and (measured or unexplained["code"] == "refused_by_plan"):
         out = _reason("gaveup", "plan_excluded", ex_code=unexplained["code"], ex_vars=unexplained["vars"])
+    elif state == "failing" and unexplained and not other_fault:
+        # Left out of every lane and no failure measured behind it: nobody routes to it, so nothing is broken. A neutral chip, not "does not work".
+        out = _reason("queued", "unused", ex_code=unexplained["code"], ex_vars=unexplained["vars"], error=error_now[:120])
     elif state == "failing" and not calls and not other_fault and not row.get("signin") and row.get("klass") != "local":
         # `provider-state` marks a lane failing from one probe when nothing has called it, and the file carries no time per provider
         # (its `written` is rewritten every cycle, so it says nothing about the mark): measured 2026-10-05, a probe's HTTP 503 with

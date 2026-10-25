@@ -545,13 +545,49 @@ def test_a_plan_exclusion_no_allowance_explains_outranks_the_quota_guess_from_th
     row = dict(state="failing", key_present=True, in_catalogue=35, calls=0, failed=0, last_error=trial,
                plan={"lanes": {}, "why_none": why}, plan_written=NOW)
     got = ps.provider_view(row, now=NOW)
-    assert (got["chip"], got["reason"]["code"], got["needs_you"]) == ("gaveup", "plan_excluded", True)
-    assert got["reason"]["vars"] == {"ex_code": "no_eligible_model", "ex_vars": why["vars"]}
+    assert (got["chip"], got["reason"]["code"], got["needs_you"]) == ("queued", "unused", False), "no call behind the error: not in use, not broken"
+    assert got["reason"]["vars"] == {"ex_code": "no_eligible_model", "ex_vars": why["vars"], "error": trial[:120]}
+    failing = ps.provider_view(dict(row, calls=20, failed=10), now=NOW)
+    assert (failing["chip"], failing["reason"]["code"], failing["needs_you"]) == ("gaveup", "plan_excluded", True), "a measured failure stays one"
+    assert failing["reason"]["vars"] == {"ex_code": "no_eligible_model", "ex_vars": why["vars"]}
     explained = ps.provider_view(dict(row, plan={"lanes": {}, "why_none": {"code": "quota_spent", "vars": {}}}), now=NOW)
     assert explained["reason"]["code"] == "quota_spent_estimated", "an exclusion the quota explains keeps the quota words"
     assert ps.provider_view(dict(row, plan=None), now=NOW)["reason"]["code"] == "quota_spent_estimated", "no plan, no exclusion"
     refused = ps.provider_view(dict(row, last_error="HTTP 401", plan={"lanes": {}, "why_none": why}), now=NOW)
     assert refused["reason"]["code"] == "failing", "a refused key stays the owner's step"
+
+
+def test_a_provider_left_out_of_every_lane_with_no_measured_failure_reads_as_unused_not_as_broken():
+    """2026-10-20, the Vercel AI Gateway card: «не працює» for a provider the gateway answered with HTTP 200, left out of every lane
+    because no model was admitted. A neutral chip until calls say it fails; a refusal by the plan or a refused key stays a failure."""
+    why = {"code": "no_eligible_model", "vars": {"n": 10, "reason": "it fails the lane's rating, capacity or modality conditions"}}
+    row = dict(state="failing", key_present=True, in_catalogue=10, enabled=True, calls=0, failed=0, last_error="HTTP 503",
+               plan={"lanes": {}, "why_none": why}, plan_written=NOW)
+    got = ps.provider_view(row, now=NOW)
+    assert (got["chip"], got["reason"]["code"], got["needs_you"], got["rank"]) == ("queued", "unused", False, ps.CHIP_RANK["queued"])
+    assert got["reason"]["vars"]["ex_code"] == "no_eligible_model" and got["excluded"] == why
+    few = ps.provider_view(dict(row, calls=3, failed=3), now=NOW)
+    assert few["reason"]["code"] == "unused", "three calls say nothing about a rate"
+    assert ps.provider_view(dict(row, calls=20, failed=19), now=NOW)["reason"]["code"] == "plan_excluded"
+    refused = ps.provider_view(dict(row, plan={"lanes": {}, "why_none": {"code": "refused_by_plan", "vars": {}}}), now=NOW)
+    assert (refused["chip"], refused["reason"]["code"]) == ("gaveup", "plan_excluded"), "the plan's own refusal is a fact the owner must read"
+    assert ps.provider_view(dict(row, last_error="HTTP 401 unauthorized"), now=NOW)["reason"]["code"] == "failing", "a refused key stays the owner's step"
+
+
+def test_a_plan_older_than_the_change_that_contradicts_it_says_so_instead_of_giving_the_old_reason():
+    """2026-10-20: Vercel was enabled at 23:20, plan-membership.json was written before, and the card said «провайдера не ввімкнено»."""
+    old = NOW - 3600
+    base = dict(state="failing", key_present=True, in_catalogue=10, calls=0, failed=0, last_error="HTTP 503", plan_written=old)
+    enabled_since = ps.provider_view(dict(base, enabled=True, plan={"lanes": {}, "why_none": {"code": "not_enabled", "vars": {}}}), now=NOW)
+    assert enabled_since["excluded"] == {"code": "not_enabled", "vars": {}, "stale": True}
+    assert enabled_since["reason"]["code"] == "probe_only", "no rule leans on an older plan's reason"
+    keyed_since = ps.provider_view(dict(base, enabled=True, plan={"lanes": {}, "why_none": {"code": "no_key", "vars": {"env": "X"}}}), now=NOW)
+    assert keyed_since["excluded"]["stale"] is True
+    still = ps.provider_view(dict(base, enabled=False, plan={"lanes": {}, "why_none": {"code": "not_enabled", "vars": {}}}), now=NOW)
+    assert "stale" not in still["excluded"], "the plan and the policy agree: nothing outdated"
+    assert still["reason"]["code"] == "unused"
+    assert ps.plan_outdated(None, {"enabled": True}) is False
+    assert ps.plan_outdated({"code": "paused"}, {"enabled": True, "key_present": True}) is False
 
 
 def test_save_is_not_advised_once_discovery_has_already_listed_nothing():

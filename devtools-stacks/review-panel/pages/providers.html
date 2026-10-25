@@ -231,6 +231,8 @@ addDict({
     why_plan_refused: "не працює: акаунт відмовляє, це недоступно на його плані ({error})",
     why_probe_only: "чекає: лише проба шлюзу повернула помилку ({error}), реальних викликів не було — це ще не відмова",
     why_plan_excluded: "не маршрутизується: {text} — скидання квоти цього не змінить",
+    why_unused: "не використовується: {text}; збою не виміряно, нічого не зламано",
+    ex_plan_stale: "план від {when} ще не перераховано після зміни в налаштуваннях провайдера: старої причини вже немає, нова з'явиться з наступним планом",
     why_discovery_empty: "чекає: ключ і вхід є, але провайдер не повернув жодної моделі — «зберегти» тут нічого не додасть",
     why_signin_pending: "чекає: відкрий картку й авторизуй код входу",
     why_press_save: "чекає: увійшли, але моделі ще не додано — натисни «зберегти»",
@@ -259,6 +261,10 @@ addDict({
     ex_no_key: "ключа немає",
     ex_scarce_not_member: "мало квоти: лише останнє ланка lead / last-chance, якщо ви його там позначите",
     ex_no_eligible_model: "немає придатної моделі ({n}: {reason})",
+    exr_no_models: "каталог не містить жодної його моделі", exr_denied: "відомо, що провайдер цієї моделі не віддає (виміряно)", exr_lane_excludes: "політика лейна виключає цього провайдера",
+    exr_no_key: "ключа, який він читає, немає в середовищі", exr_no_tools: "модель не вміє викликати інструменти", exr_tools_unmeasured: "виклик інструментів лише успадковано, тут ще не підтверджено",
+    exr_context: "контекст менший за потрібний лейну", exr_request_cap: "ліміт запиту провайдера менший за потрібний лейну", exr_conditions: "модель не проходить за рейтингом, місткістю чи модальністю лейна",
+    exr_not_chosen: "кандидат, але ланцюг узяв інших",
     ex_refused_by_plan: "план відмовив",
     qPlan: "план {plan}, близько {perDay} на день",
     qPct: "{kind}: {pct} % використано", qLeft: "{kind}: {left} з {limit} {unit} лишилось",
@@ -407,6 +413,8 @@ addDict({
     why_plan_refused: "not working: the account refuses, this is not on its plan ({error})",
     why_probe_only: "waiting: only the gateway's probe returned an error ({error}), no real calls - this is not a failure yet",
     why_plan_excluded: "not routed: {text} - the quota reset will not change that",
+    why_unused: "not in use: {text}; no failure measured, nothing is broken",
+    ex_plan_stale: "the plan of {when} has not been recomputed since the change in the provider's settings: the old reason is gone, the new one comes with the next plan",
     why_discovery_empty: "waiting: the key and sign-in are there, but the provider returned no models - save has nothing to add",
     why_signin_pending: "waiting: open the card and authorise the sign-in code",
     why_press_save: "waiting: signed in, but no models added yet - press save",
@@ -435,6 +443,10 @@ addDict({
     ex_no_key: "no key",
     ex_scarce_not_member: "scarce quota: only the last-resort lane lead / last-chance, if you mark it there",
     ex_no_eligible_model: "no eligible model ({n}: {reason})",
+    exr_no_models: "the catalogue holds no model of it", exr_denied: "the provider is known not to serve this model (measured)", exr_lane_excludes: "the lane's policy excludes this provider",
+    exr_no_key: "the key it reads is not in the environment", exr_no_tools: "the model cannot call tools", exr_tools_unmeasured: "tool calling is only inherited, not yet confirmed here",
+    exr_context: "its context is under what the lane needs", exr_request_cap: "the provider's request cap is under what the lane needs", exr_conditions: "the model fails the lane's rating, capacity or modality conditions",
+    exr_not_chosen: "a candidate, but the chain took others",
     ex_refused_by_plan: "refused by the plan",
     qPlan: "plan {plan}, about {perDay} a day",
     qPct: "{kind}: {pct} % used", qLeft: "{kind}: {left} of {limit} {unit} left",
@@ -820,8 +832,8 @@ const pacedReason = v => {
   return t("why_quota_paced", Object.assign({}, v, dayFigures(v.unit, v.day_used || 0, v.day_budget), {month: v.used == null ? "" :
     t("why_quota_paced_month", {k: kind, p: month, in: v.reset ? span(Math.max(0, v.reset - Date.now() / 1000)) : "—"})}));
 };
-const reasonText = row => (row.reason && row.reason.code === "plan_excluded"
-  ? t("why_plan_excluded", {text: excludedText({code: row.reason.vars.ex_code, vars: row.reason.vars.ex_vars})})
+const reasonText = row => (row.reason && (row.reason.code === "plan_excluded" || row.reason.code === "unused")
+  ? t("why_" + row.reason.code, {text: excludedText({code: row.reason.vars.ex_code, vars: row.reason.vars.ex_vars})})
   : row.reason && row.reason.code === "quota_paced" ? pacedReason(row.reason.vars || {})
   : row.reason
   ? t("why_" + row.reason.code + ((row.reason.vars || {}).kind ? "_" + row.reason.vars.kind : ""), row.reason.vars)
@@ -846,9 +858,13 @@ const excludedText = e => {
   const v = Object.assign({}, e.vars || {});
   ["until"].forEach(k => { if(typeof v[k] === "number") v[k] = utcWhen(v[k]); });
   if(e.code === "quota_spent") v.why = v.why ? " (" + v.why + ")" : "";
+  // the planner's sub-reason as a code (`reason_code`): worded here in both languages; the English free text it also carries is the fallback
+  if(v.reason_code && t("exr_" + v.reason_code) !== "exr_" + v.reason_code) v.reason = t("exr_" + v.reason_code);
   return t("ex_" + e.code, v);
 };
-const excludedLine = row => (row.excluded ? excludedText(row.excluded) : "");
+// A plan older than the change that contradicts it (`excluded.stale`, `provider_state.plan_outdated`) says so, with the plan's time, in place of its reason.
+const excludedLine = row => (!row.excluded ? "" : row.excluded.stale
+  ? t("ex_plan_stale", {when: row.plan_written ? utcWhen(row.plan_written) : "?"}) : excludedText(row.excluded));
 
 // The provider's own quota, one line per window (`row.quota_lines`): used share, or what is left of what limit, the reset,
 // the provider's status word, and "estimate" when the reading is not the provider's own count.

@@ -21,15 +21,18 @@ def _world(tmp_path, paid_on):
         "lmstudio": {"state": "not_added", "key_present": True, "in_catalogue": 0},
         "cohere": {"state": "failing", "key_present": True, "in_catalogue": 35, "calls": 0, "failed": 0,
                    "last_error": "HTTP 429 - You are using a Trial key, which is limited to 1000 API calls / month."},
+        "vercel": {"state": "failing", "key_present": True, "in_catalogue": 10, "calls": 0, "failed": 0, "last_error": "HTTP 503"},
         "sambanova": {"state": "waiting", "key_present": True, "in_catalogue": 0}}}))
-    names = ["cohere", "sambanova"]
+    names = ["cohere", "sambanova", "vercel"]
     (mirror / "providers.yaml").write_text(json.dumps({"enabled": names, "free_providers": names, "paid": {"opencode-go": paid_on}}))
     (mirror / "model-catalog.json").write_text(json.dumps({"models": {
         "opencode-go": [{"id": "a", "free": True}, {"id": "b", "free": True}]}}))
     lanes = {"plan": ["plan"]} if paid_on else {}
     (mirror / "plan-membership.json").write_text(json.dumps({"written": now, "providers": {
         "opencode-go": {"lanes": lanes, "why_none": None if lanes else {"code": "not_enabled", "vars": {}}},
-        "cohere": {"lanes": {}, "why_none": {"code": "no_eligible_model", "vars": {"n": 35, "reason": "tool calling is not shown"}}}}}))
+        # Vercel was enabled after this plan was written: its reason is an older plan's
+        "vercel": {"lanes": {}, "why_none": {"code": "not_enabled", "vars": {}}},
+        "cohere": {"lanes": {}, "why_none": {"code": "no_eligible_model", "vars": {"n": 35, "reason": "tool calling is not shown", "reason_code": "no_tools"}}}}}))
     (tmp_path / "requests" / "sambanova-1.result.json").write_text(json.dumps({
         "action": "apply", "provider": "sambanova", "ok": True, "did": ["route check: HTTP 200", "discovery: the endpoint lists no models"]}))
 
@@ -79,10 +82,37 @@ def test_a_keyless_runtime_is_filed_where_its_head_says_it_is(browser, review_se
 def test_the_plans_exclusion_is_the_reason_and_save_is_not_advised_after_an_empty_discovery(browser, review_server_live):
     context, page = _open(browser, review_server_live, True)
     cohere = page.locator(".prov[data-id='cohere']")
-    assert "gaveup" in cohere.locator(".st.chip").get_attribute("class")
+    assert "queued" in cohere.locator(".st.chip").get_attribute("class") and "gaveup" not in cohere.locator(".st.chip").get_attribute("class")
     why = _text(cohere.locator(".why"))
-    assert "немає придатної моделі" in why and "скидання квоти цього не змінить" in why, why
+    assert "немає придатної моделі" in why and "збою не виміряно" in why, why
     samba = page.locator(".prov[data-id='sambanova']")
     assert "waiting" in samba.locator(".st.chip").get_attribute("class")
     assert "нічого не додасть" in _text(samba.locator(".why")) and "натисни" not in _text(samba.locator(".why"))
+    context.close()
+
+
+def test_an_unused_provider_is_neutral_and_never_says_it_does_not_work(browser, review_server_live):
+    """2026-10-20, Vercel: left out of every lane, answered HTTP 200, and the chip said «не працює»."""
+    context, page = _open(browser, review_server_live, True)
+    head = _text(page.locator(".prov[data-id='cohere'] .head"))
+    assert "не використовується" in head and "не працює" not in head, head
+    vercel = page.locator(".prov[data-id='vercel']")
+    assert "не працює" not in _text(vercel.locator(".head")), "one probe's 503 with no call behind it is not a failure"
+    assert "gaveup" not in vercel.locator(".st.chip").get_attribute("class")
+    context.close()
+
+
+def test_the_plans_sub_reason_is_worded_in_ukrainian_from_its_code_not_printed_in_english(browser, review_server_live):
+    context, page = _open(browser, review_server_live, True)
+    why = _text(page.locator(".prov[data-id='cohere'] .why"))
+    assert "модель не вміє викликати інструменти" in why and "tool calling is not shown" not in why, why
+    context.close()
+
+
+def test_a_plan_older_than_the_change_says_it_was_not_recomputed_with_its_time_and_not_the_old_reason(browser, review_server_live):
+    """2026-10-20: Vercel was enabled after the plan was written, and the card still said «провайдера не ввімкнено»."""
+    context, page = _open(browser, review_server_live, True)
+    truth = _text(page.locator(".prov[data-id='vercel'] [data-excluded]"))
+    assert "ще не перераховано" in truth and "UTC" in truth and "не ввімкнено" not in truth, truth
+    assert "не ввімкнено" not in _text(page.locator(".prov[data-id='vercel'] .why"))
     context.close()

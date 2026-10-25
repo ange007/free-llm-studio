@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-10-20-an-unused-provider-reads-as-broken
 project: free-llm
+status: done
+resolved_on: 2026-10-25
+outcome: "a provider left out of every lane with no measured failure reads «не використовується» (queued chip), a plan the row now contradicts says it was not recomputed with its time, and the sub-reason is worded from a code (core part filed: free-llm-core-2026-10-25-why-none-carries-a-code-for-its-sub-reason); unit and tier 3 tests green"
 source: owner
 severity: minor
 priority: P2
