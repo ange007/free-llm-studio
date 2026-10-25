@@ -595,6 +595,7 @@ EXACT[ROOT_PREFIX + "rig-core/rigcore/common/projectsource.py"] = Res("files", [
 # What rig-projects keeps on the app host for the panel (sealed credentials and the host key that opens them, the registry copy): its own backup
 # manifest, a new file of its own beside the hand-shipped app-host.toml, so a ship lays it (design 2026-10-25 project sources and sync, 3.5).
 EXACT[ROOT_PREFIX + "rig-backup.d/projects-secrets.toml"] = Res("files", [Target("105", "/etc/rig-backup.d/projects-secrets.toml", "write")], (), "")
+EXACT[ROOT_PREFIX + "rig-backup.d/panel.toml"] = Res("files", [Target("109", "/etc/rig-backup.d/panel.toml", "write")], (), "")   # the panel's secrets list: shipped like projects-secrets.toml (owner 2026-10-25: no hand step)
 EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
 EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")
