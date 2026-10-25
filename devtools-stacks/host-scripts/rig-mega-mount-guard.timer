@@ -1,5 +1,5 @@
 [Unit]
-Description=Check the projects tree mount every 60s (rig-host-32)
+Description=Check /mnt/pve/mega-domains every 60s (rig-host-32)
 
 [Timer]
 # VM 105 is only launched at boot+65s, so there is nothing to find before then.

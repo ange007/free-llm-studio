@@ -31,18 +31,15 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, "/usr/local/lib")
-import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects tree is mounted
-
-MOUNTPOINT = os.environ.get("RIG_MOUNTPOINT") or rigconf.projects_mount()
-UNIT = rigconf.mount_unit(MOUNTPOINT)
-SERVER = rigconf.get("APPHOST")
+MOUNTPOINT = os.environ.get("RIG_MOUNTPOINT", "/mnt/pve/mega-domains")
+UNIT = "mnt-pve-mega\\x2ddomains.mount"
+SERVER = "192.168.1.247"
 MOUNTINFO = os.environ.get("RIG_MOUNTINFO", "/proc/self/mountinfo")
 STATE_DIR = os.environ.get("RIG_MOUNT_STATE", "/var/lib/rig-mega-mount-guard")
 STATE = os.path.join(STATE_DIR, "state.json")
 
 BIND_CONTAINERS = ["101", "109"]     # the only guests with an `mp` for this export (measured 13.09)
-CONTAINER_PATH = rigconf.projects_root()      # the mp0 target inside the guests (rig.conf PROJECTS_ROOT names the devtools guest's view)
+CONTAINER_PATH = "/mnt/mega"
 
 IO_TIMEOUT = 15                      # a listing that takes longer than this is a hung mount
 ALERT_AFTER = 3                      # consecutive failed minutes before anyone is paged
