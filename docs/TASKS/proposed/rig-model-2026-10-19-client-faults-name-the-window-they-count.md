@@ -20,3 +20,11 @@ triage: "new 2026-10-19: found while fixing the overseer digest; a core change -
 Write `window_minutes` next to `day` and `window` in `client_faults` (the minutes of the step whose result `client_fast`
 holds, and `hours` for `day` is already `windows.slow_hours`). `rig-overseer` reads it when present and falls back to a
 labelled "width not recorded" line when not, so the change can land in either order.
+
+## Not done in the rig (2026-10-25)
+
+`core/litellm/model-health` in the rig is the read-only pinned copy (`core.pin`, tests/test_core_pin.py): an edit here breaks the pin. The change is
+core-side. In the core's `litellm/model-health` `main()`, the loop `for minutes in FAST_STEPS:` sets `client_fast = client` for each step that read ok;
+keep the step beside it (`client_minutes = minutes`, initial 0) and write it at the `client_faults` dict (core `model-health:594`):
+`"client_faults": {"day": ..., "window": ..., "window_minutes": client_minutes, ...}`. Test in the core for a run where the 360 step answered and
+one where only the 30 step did; then `rig/core-pin origin/main` (it now runs the planner goldens first).
