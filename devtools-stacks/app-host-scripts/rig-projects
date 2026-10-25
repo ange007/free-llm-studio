@@ -165,7 +165,7 @@ def plan(root, reg, names=()):
             steps.append(("!!", "pair %s" % key, [], "the far path must start with / (a folder of the MEGA account)"))
         else:
             todo = []
-            for where, text in projectsource.render_megaignore(projectsource.effective(key, unit, root)).items():
+            for where, text in projectsource.render_megaignore(projectsource.unit_rules(key, unit, root)).items():
                 target = os.path.join(local, where, ".megaignore")
                 if not os.path.exists(target):
                     todo.append(("write", target, text))
@@ -307,7 +307,7 @@ def disk_files(unit_dir):
 
 
 def generated(key, unit, root):
-    return projectsource.render_megaignore(projectsource.effective(key, unit, root))
+    return projectsource.render_megaignore(projectsource.unit_rules(key, unit, root))
 
 
 def megaignore_state(key, unit, root, record):

@@ -99,6 +99,44 @@ def test_a_changed_file_is_a_difference_and_a_when_section_is_anchored_per_child
     assert "DIFFERS" in verdicts                                                 # .git/ on disk, not in the list: never silently equal
 
 
+def _link_tree(tmp_path):
+    root = _tree(tmp_path, {"vicus/app.php": "", "libs/php-foundation/a.php": "", "vicus/libs/.keep": "",
+                            "vicus/node_modules/x/y.js": "", "vicus/vendor/p/q.php": ""})
+    os.symlink("../../libs/php-foundation", str(tmp_path / "vicus" / "libs" / "php-foundation"))      # a link to a directory
+    os.symlink("app.php", str(tmp_path / "vicus" / "alias.php"))                                       # a link to a file
+    os.symlink("../../x", str(tmp_path / "vicus" / "node_modules" / "x" / "inner-link"))              # under an excluded tree
+    os.symlink("../p", str(tmp_path / "vicus" / "vendor" / "p" / "vlink"))
+    return root
+
+
+def test_a_unit_with_symlinks_excludes_each_one_by_exact_path(tmp_path):
+    root = _link_tree(tmp_path)
+    unit = {"kind": "megacmd", "inherit": False, "ignore_add": ["node_modules/", "vendor/"], "ignore_remove": []}
+    base = ps.effective("vicus", unit, root)
+    links = ps.scan_symlinks(os.path.join(root, "vicus"), base)
+    assert sorted(links) == ["alias.php", "libs/php-foundation/"]                  # nothing found inside node_modules or vendor
+    text = ps.render_megaignore(ps.unit_rules("vicus", unit, root))[""]
+    assert "-pG:libs/php-foundation\n" in text and "-pG:alias.php\n" in text and "inner-link" not in text and "vlink" not in text
+    assert ("-", "path", "libs/php-foundation", ("", "")) in ps.effective("vicus", unit, root, links=links)
+
+
+def test_symlink_rules_skip_a_link_the_rules_already_exclude():
+    rules = ps.parse_list(["node_modules/", "storage/logs/", "*.log", "/build", "[in sub]", "cache/"])[0]
+    links = ["a/b", "node_modules/x/l", "deep/node_modules/l", "storage/logs/l", "storage/other/l", "x.log", "build/l", "sub/cache/l", "sub/keep/l",
+             "node_modules/", "d/"]
+    got = [r[2] for r in ps.symlink_rules(links, rules)]
+    assert got == ["a/b", "d", "storage/other/l", "sub/keep/l"]
+    assert all(r[:2] == ("-", "path") for r in ps.symlink_rules(links, rules)) and ps.symlink_rules([], rules) == []
+
+
+def test_a_unit_without_a_symlink_generates_the_same_file_as_before(tmp_path):
+    root = _tree(tmp_path, {"kontrl/app.php": "", "kontrl/node_modules/x": ""})
+    unit = {"kind": "megacmd", "inherit": False, "ignore_add": ["node_modules/"], "ignore_remove": []}
+    assert ps.scan_symlinks(os.path.join(root, "kontrl"), ps.effective("kontrl", unit, root)) == []
+    assert ps.unit_rules("kontrl", unit, root) == ps.effective("kontrl", unit, root)
+    assert ps.unit_rules("nowhere", unit, root) == ps.effective("nowhere", unit, root)
+
+
 def test_the_seed_is_todays_megacmd_pairs():
     reg = ps.registry(store=os.devnull)
     pairs = {key: unit["path"] for key, unit in reg["units"].items() if unit["kind"] == "megacmd"}

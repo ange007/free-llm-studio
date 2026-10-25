@@ -627,6 +627,12 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   "edited" and the page offers "adopt" (its rules become the unit's own list) or "overwrite". One unit at a time: another unit is not written
   while the last one written is not `Synced` (a day lifts it). An imported unit stays `inherit: false` until the owner switches it onto the
   global list on its page (the switch keeps what it excludes, `projectsource.on_global`). `.env` is a per-unit switch (today's exclusions kept).
+- Rule: a symlink inside a MEGA unit is a sync issue that never clears (MEGA does not sync links: `Detected symlink: 'php-foundation'`, the
+  vicus pair stuck at `Sync Issues (1)`, and a stuck pair cannot be re-pointed by `rig-mega-repoint`). So the generator excludes every
+  symlink of the unit as an exact path rule (`-pG:libs/php-foundation`): `rig-projects` finds them when it writes a unit's file
+  (`projectsource.unit_rules` = `effective` + `scan_symlinks`; the pure rule is `symlink_rules`), skipping the trees the rules already
+  exclude (`node_modules`, `vendor`, `.git`). No per-project list: a new link is covered the next time the file is written, and a link
+  made after the write shows as a sync issue until then. The linked files travel through their own pair (the libs layout: `libs`).
 - Rule: a new MEGA pair is a registry unit plus `rig-projects ensure --apply <unit>` (the page's "make the pair": the generated .megaignore
   first, then `mega-sync`). A pair is found under ANY spelling of the root (the pairs still carry `/opt/data/cloud/mega/Domains` after the
   rename): before 2026-10-25 `ensure` would have asked MEGAcmd for a second pair of the same folder.

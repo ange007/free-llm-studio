@@ -440,9 +440,10 @@ def _when_holds(section, project_dir, exists):
     return any(exists(os.path.join(project_dir, name)) for name in section[1].split())
 
 
-def effective(unit_key, unit, root, exists=os.path.exists, listdir=None, with_hard=True):
+def effective(unit_key, unit, root, exists=os.path.exists, listdir=None, with_hard=True, links=()):
     """The unit's rules after the precedence of 3.3: hard, the global list (unless `inherit` is false), minus `ignore_remove`, plus
-    `ignore_add`; a `[when]` section resolved against the files on disk (a container: per child project, anchored to the child)."""
+    `ignore_add`; a `[when]` section resolved against the files on disk (a container: per child project, anchored to the child).
+    `links`: the symlinks found in the unit (relative paths); each one the rules above leave in becomes an exact path exclusion (`symlink_rules`)."""
     listdir = listdir or (lambda path: sorted(os.listdir(path)) if os.path.isdir(path) else [])
     hard = []
     if with_hard:
@@ -473,7 +474,73 @@ def effective(unit_key, unit, root, exists=os.path.exists, listdir=None, with_ha
         if rule not in seen:
             seen.add(rule)
             unique.append(rule)
-    return unique
+    return unique + [r for r in symlink_rules(links, unique) if r not in seen]
+
+
+def excluded(rel, rules, is_dir=False):
+    """Does an exclusion rule of `rules` already keep the unit-relative path `rel` out of the sync? (Pure; an include `!` is not weighed: a
+    re-include inside an excluded tree is not something a symlink hunt chases.) `is_dir`: `rel` is a directory (or a link to one)."""
+    import fnmatch
+    for sign, shape, pattern, section in rules:
+        if sign != "-" or shape == "mega":
+            continue
+        sub = rel
+        if section[0] == "in":                                      # a nested file's rule is relative to its directory
+            base = section[1].strip("/")
+            if not rel.startswith(base + "/"):
+                continue
+            sub = rel[len(base) + 1:]
+        parts = sub.split("/")
+        if shape == "name":
+            hit = any(fnmatch.fnmatchcase(part, pattern) for part in parts)
+        elif shape == "dir":
+            hit = any(fnmatch.fnmatchcase(part, pattern) for part in (parts if is_dir else parts[:-1]))
+        else:                                                       # path / dirpath: from the root, the entry itself or anything under it
+            hit = any(fnmatch.fnmatchcase("/".join(parts[:i]), pattern) and (shape == "path" or i < len(parts) or is_dir)
+                      for i in range(1, len(parts) + 1))
+        if hit:
+            return True
+    return False
+
+
+def symlink_rules(links, rules):
+    """The symlinks of a unit -> one exact path exclusion each (MEGA does not sync a symlink and reports each as a sync issue that never
+    clears). `links`: unit-relative paths, a trailing `/` marking a link to a directory. A link under a tree `rules` already exclude gets none.
+    Pure: finding the links is `scan_symlinks`."""
+    out = []
+    for link in sorted(set(links or ())):
+        rel = link.strip("/")
+        rule = ("-", "path", rel, ("", ""))
+        if rel and rule not in out and not excluded(rel, rules, is_dir=link.endswith("/")):
+            out.append(rule)
+    return out
+
+
+def scan_symlinks(unit_dir, rules):
+    """Every symlink inside a unit, as `symlink_rules` takes them; the trees `rules` exclude are not entered (`node_modules`, `vendor`, `.git`).
+    A link to a directory is listed and never followed."""
+    found = []
+    for here, dirs, files in os.walk(unit_dir):
+        rel_here = os.path.relpath(here, unit_dir).replace(os.sep, "/")
+        rel_here = "" if rel_here == "." else rel_here + "/"
+        keep = []
+        for name in sorted(dirs):
+            rel = rel_here + name
+            if os.path.islink(os.path.join(here, name)):
+                found.append(rel + "/")
+            elif not excluded(rel, rules, is_dir=True):
+                keep.append(name)
+        dirs[:] = keep
+        found.extend(rel_here + name for name in files if os.path.islink(os.path.join(here, name)))
+    return found
+
+
+def unit_rules(unit_key, unit, root, with_hard=True):
+    """`effective` plus the unit's symlinks found on disk: the list the `.megaignore` files are generated from."""
+    base = effective(unit_key, unit, root)
+    unit_dir = os.path.join(root, unit_key)
+    links = scan_symlinks(unit_dir, base) if os.path.isdir(unit_dir) else []
+    return effective(unit_key, unit, root, with_hard=with_hard, links=links)
 
 
 def render_megaignore(rules):
@@ -559,9 +626,9 @@ def check_unit(unit_key, unit, root):
     if not os.path.isdir(unit_dir):
         return [(unit_key, "MISSING", "no directory %s" % unit_dir)]
     disk = megaignore_files(unit_dir)
-    soft = effective(unit_key, unit, root, with_hard=False)
+    soft = unit_rules(unit_key, unit, root, with_hard=False)
     generated = render_megaignore(soft)
-    pending = [format_rule(r) for r in effective(unit_key, unit, root) if r not in soft]
+    pending = [format_rule(r) for r in unit_rules(unit_key, unit, root) if r not in soft]
     top = parse_mega(_text_of(disk[""]))[0] if "" in disk else []
     names = dir_names(unit_dir, top)
 
@@ -624,7 +691,7 @@ def cli(argv):
         return 0
     if verb == "render":
         key = argv[1]
-        rules = effective(key, reg["units"][key], root)
+        rules = unit_rules(key, reg["units"][key], root)
         print(render_rclone(rules) if "--rclone" in argv else "".join("== %s\n%s" % (w or ".", t) for w, t in render_megaignore(rules).items()))
         return 0
     rc, equal, files = 0, 0, 0
