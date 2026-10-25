@@ -4,6 +4,7 @@ schema = 1
 
 [pack]
 name = "node24"
+version = "24"
 family = "node"
 default = false
 runner = "builtin:node"

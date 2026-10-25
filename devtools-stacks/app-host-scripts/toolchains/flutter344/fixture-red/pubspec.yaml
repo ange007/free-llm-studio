@@ -1,0 +1,16 @@
+name: rig_fixture
+description: "The flutter344 pack's validation fixture: its unit suite is red, the test named in pack.toml [fixture] fails."
+publish_to: "none"
+version: 1.0.0
+
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

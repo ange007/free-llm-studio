@@ -401,6 +401,7 @@ def test_a_failed_removal_is_reported_and_the_rest_still_run(tmp_path, monkeypat
 def _main(mod, monkeypatch, tmp_path, free, deep_why="", notices=None):   # which() is true for every tool: docker and fstrim
     calls = []
     monkeypatch.setattr(mod, "gc_slots", lambda dry_run=False: [])
+    monkeypatch.setattr(mod, "gc_pack_volumes", lambda dry_run=False: False)
     monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/docker")
     monkeypatch.setattr(mod, "free_gb", lambda path="/": free.pop(0) if len(free) > 1 else free[0])
     monkeypatch.setattr(mod, "deep_reason", lambda value, now=None, path=None: deep_why)
@@ -478,3 +479,18 @@ def test_a_run_that_freed_space_hands_it_back_to_the_thin_pool_at_once(tmp_path,
     assert mod.main([]) == 0 and calls.index(("deep", False)) < calls.index(("fstrim", "-v", "/"))
     calls = _main(mod, monkeypatch, tmp_path, [10.0, 10.0, 30.0], deep_why="short")
     assert mod.main(["--dry-run"]) == 0 and ("fstrim", "-v", "/") not in calls
+
+
+def test_the_packs_caches_keep_their_caps_and_the_room_overlays_fit_together_oldest_out_first():
+    mod = _gc()
+    caps = mod.pack_caps()
+    assert caps["rigcache_flutter344_pub"] == 600
+    unused = ["rigcache_flutter344_pub", "rigcache_flutter344_pub_u10001", "rigcache_gone_x", "rigtree_a_dart_tool", "rigtree_b_dart_tool",
+              "rigtree_c_build", "nodedeps_pie-js"]
+    sizes = {"rigcache_flutter344_pub": 650, "rigcache_flutter344_pub_u10001": 300, "rigtree_a_dart_tool": 900, "rigtree_b_dart_tool": 900,
+             "rigtree_c_build": 500}
+    ages = {"rigtree_a_dart_tool": 3, "rigtree_b_dart_tool": 1, "rigtree_c_build": 2}
+    plan = dict(mod.plan_pack_volumes(unused, sizes, ages, caps, 2048))
+    assert "over its cap of 600 MB" in plan["rigcache_flutter344_pub"] and "rigcache_flutter344_pub_u10001" not in plan
+    assert plan["rigcache_gone_x"] == "its pack is gone" and "nodedeps_pie-js" not in plan
+    assert [v for v in plan if v.startswith("rigtree_")] == ["rigtree_b_dart_tool"], "the oldest goes until 1400 MB fit in 2048"

@@ -4,6 +4,7 @@ schema = 1
 
 [pack]
 name = "php84"
+version = "8.4"
 family = "php"
 default = false
 runner = "builtin:php"

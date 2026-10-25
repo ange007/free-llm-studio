@@ -5,6 +5,7 @@ schema = 1
 
 [pack]
 name = "node22"
+version = "22"
 family = "node"
 default = true                # was ROLE_NODE of the image table
 runner = "builtin:node"

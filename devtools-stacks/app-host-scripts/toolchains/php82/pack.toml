@@ -4,6 +4,7 @@ schema = 1
 
 [pack]
 name = "php82"
+version = "8.2"
 family = "php"
 default = false
 runner = "builtin:php"

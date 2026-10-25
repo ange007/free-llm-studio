@@ -2296,6 +2296,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `rig-images.conf` holds only the owner's `KEEP_IMAGES` globs. A changed Dockerfile is a new tag, built on first use under the lock sk-run uses.
 - Removed files: rig-ship never removes a live file; a change that replaces one names it in `app-host-scripts/rig-retired.conf` (`<host> <path> <why>`), and
   the host's applier (105: `rig-apphost-gc`, every run) moves it to `/var/backups/rig-retired/<date>/<path>`. rig-ship accepts the repo deletion then.
+- A declarative pack (no `runner`: flutter344 first) runs its suites through ONE executor, `packrun.py` on 105 (`rigpacks.py run|validate|
+  validated`): each suite in a named container `rigsuite-<pack>-<suite>-<pid>` (removed on exit, signal and timeout), as the tree's owner,
+  `--cap-drop ALL` + `no-new-privileges`, the pack's memory = swap / cpus / pids, network none (bridge for `deps` only), the tree read-only
+  unless the suite writes, the pack's generated dirs writable on top, caches in `rigcache_<pack>_<name>[_u<uid>]` volumes. Its first line is
+  `---SUITE pack=<name>@<md5-8> suite=<s> parser=<p> tree=<sha>---`; the rig reads the run with that parser (`rigcore.actions.parsers`).
+- A pack runs only when VALIDATED for its manifest md5 (`/var/lib/rig-packs/validated/<pack>.json`): lint, space (rig-apphost-gc --deep
+  first when short; refused under `DISK_GC_MIN_FREE_GB` after its image and caps), the image within `budget_mb`, every suite green on
+  `fixture/` as root and as uid 10001, the red suite red on `fixture-red/` naming the test the manifest says. rig-ship starts it detached
+  after it writes a pack folder (`journalctl -u rigpack-validate-<pack>`); the first suite run does it when no record matches. A failure is
+  one rig-notify. The allowlist is said as (family, version) (`packspec.allowlist`), so several versions may later share an image.
 - A changed `rig-apphost-gc` starts its deep run DETACHED after the ship (`RUN_ON_WRITE` in rig-ship: `systemd-run --unit=rig-apphost-gc-deep`; its log is
   `journalctl -u rig-apphost-gc-deep`): new GC rules apply at install, not a week later. The build cache is held to `DOCKER_BUILD_CACHE_GB` 1 (was 3).
 - The GC: `rig-apphost-gc` (hourly timer, the one owner of the app host's disk bound) also runs a DEEP pass when less than `DISK_GC_MIN_FREE_GB` (15) is free, or 7 days after the last (`DISK_GC_DEEP_DAYS`), or with `--deep`. It removes

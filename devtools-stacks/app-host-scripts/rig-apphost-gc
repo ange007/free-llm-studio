@@ -18,6 +18,8 @@ Every run (hourly), as before:
   3. retired      the paths of rig-retired.conf (beside the libraries) for this host that are still there: rig-ship never removes a live file,
                   so a file a change replaced is named in that repo list and moved here to /var/backups/rig-retired/<date>/<path> (a copy
                   to put back by hand). Only under /usr/local/lib and /usr/local/bin, never a link out of them.
+     pack volumes the toolchain packs' volumes no container uses: a `rigcache_<pack>_<name>` over its pack's cap_mb (or of a pack
+                  that is gone), and the room-tree overlays `rigtree_*`, least recently used first, until they fit in OVERLAYS_MAX_GB.
 
 A DEEP run, when free space is under DISK_GC_MIN_FREE_GB (default 15) or DISK_GC_DEEP_DAYS (default 7) days have passed since the last one
 (`--deep` forces one):
@@ -46,6 +48,7 @@ Settings (/etc/rig.conf, environment wins; documented in rig.conf.example):
   DISK_GC_DEEP_DAYS=7            ... and at least this often
   DISK_GC_CRIT_FREE_GB=5         critical notice when less is free after the run
   DISK_GC_IMAGE_MIN_AGE_DAYS=2   an image tagged more recently than this is not removed
+  OVERLAYS_MAX_GB=2              the room-tree overlays of the toolchain packs, all together
 
     rig-apphost-gc [--dry-run] [--deep]
 
@@ -74,6 +77,7 @@ DEFAULT_MIN_FREE_GB = 15
 DEFAULT_CRIT_FREE_GB = 5
 DEFAULT_DEEP_DAYS = 7
 DEFAULT_IMAGE_AGE_DAYS = 2
+DEFAULT_OVERLAYS_GB = 2        # the room-tree overlays of the toolchain packs (rigtree_*), all together
 TRIM_AFTER_GB = 1.0           # a run that freed this much hands it back to the thin pool at once (see main)
 STACKS = os.environ.get("STACKS_ROOT", "/opt/stacks")
 STATE = os.environ.get("RIG_APPHOST_GC_STATE", "/var/lib/rig-apphost-gc/last-deep")
@@ -293,6 +297,64 @@ def volume_package(name):
     return name[len("nodedeps_"):] if name.startswith("nodedeps_") else ""
 
 
+def plan_pack_volumes(unused, sizes, ages, caps, overlays_max_mb):
+    """[(volume, why)] of the toolchain packs' volumes no container uses (design 2026-10-25, section 6): a `rigcache_<pack>_<name>[_u<uid>]`
+    over its pack's `cap_mb`, one whose pack is gone, and the `rigtree_*` overlays of room trees, least recently used first, until they fit
+    in `overlays_max_mb` together. sizes/ages: {volume: MB / mtime}; caps: {`rigcache_<pack>_<name>`: MB}. Pure."""
+    out = []
+    for name in sorted(v for v in unused if v.startswith("rigcache_")):
+        cap = caps.get(re.sub(r"_u\d+$", "", name))
+        if cap is None:
+            out.append((name, "its pack is gone"))
+        elif sizes.get(name, 0) > cap:
+            out.append((name, "%d MB, over its cap of %d MB" % (sizes[name], cap)))
+    trees = sorted((v for v in unused if v.startswith("rigtree_")), key=lambda v: ages.get(v, 0))
+    total = sum(sizes.get(v, 0) for v in trees)
+    for name in trees:
+        if total <= overlays_max_mb:
+            break
+        total -= sizes.get(name, 0)
+        out.append((name, "the room-tree overlays are over %d MB together (least recently used first)" % overlays_max_mb))
+    return out
+
+
+def pack_caps():
+    """{`rigcache_<pack>_<name>`: cap MB} of the installed packs."""
+    return {"rigcache_%s_%s" % (name, vol["name"]): int(vol.get("cap_mb", 0))
+            for name, pack in rigpacks.packspec.installed().items() if not pack.get("broken")
+            for vol in pack["deps"].get("volumes") or []}
+
+
+def volume_facts(names):
+    """({volume: MB}, {volume: mtime}) of docker volumes, read from their mountpoints (this script runs as root)."""
+    sizes, ages = {}, {}
+    for name in names:
+        out = docker("volume", "inspect", "-f", "{{.Mountpoint}}", name)
+        path = (out or "").strip()
+        if not path:
+            continue
+        try:
+            done = subprocess.run(["du", "-sm", path], capture_output=True, text=True, timeout=300)
+            sizes[name] = int(done.stdout.split()[0]) if done.returncode == 0 and done.stdout.split() else 0
+            ages[name] = os.path.getmtime(path)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            continue
+    return sizes, ages
+
+
+def gc_pack_volumes(dry_run=False):
+    """Every run: the packs' caches and the room-tree overlays held to their bounds. True when a removal failed."""
+    unused = [v for v in (docker("volume", "ls", "-q", "--filter", "dangling=true") or "").split() if v.startswith(("rigcache_", "rigtree_"))]
+    if not unused:
+        return False
+    sizes, ages = volume_facts(unused)
+    failed = False
+    for name, why in plan_pack_volumes(unused, sizes, ages, pack_caps(), conf_int("OVERLAYS_MAX_GB", DEFAULT_OVERLAYS_GB) * 1024):
+        print("rig-apphost-gc: %s volume %s (%s)" % ("would remove" if dry_run else "removed", name, why))
+        failed = (not dry_run and run(["docker", "volume", "rm", name]) != 0) or failed
+    return failed
+
+
 def plan_volumes(unused, projects):
     """[volume] of the unused `nodedeps_*` volumes whose package is in neither components/ nor libs/ of the projects root."""
     out = []
@@ -418,6 +480,8 @@ def main(argv=None):
         print("rig-apphost-gc: slot gc failed: %s" % error, file=sys.stderr)
         failed = True
     failed = apply_retired(opts.dry_run) or failed
+    if shutil.which("docker"):
+        failed = gc_pack_volumes(opts.dry_run) or failed
     deep_ran, why_deep = False, ""
     if shutil.which("docker"):
         for cmd in docker_commands(opts.dry_run):

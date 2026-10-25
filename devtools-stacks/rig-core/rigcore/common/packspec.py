@@ -76,7 +76,8 @@ def read_pack(path):
         return {"broken": str(error), "dir": path, "name": os.path.basename(path)}
     head, image, run = data.get("pack") or {}, data.get("image") or {}, data.get("run") or {}
     pack = {"schema": data.get("schema"), "dir": path, "md5": _md5(raw)[:8], "raw": data,
-            "name": head.get("name", ""), "family": head.get("family", ""), "default": head.get("default") is True,
+            "name": head.get("name", ""), "family": head.get("family", ""), "version": str(head.get("version", "")),
+            "default": head.get("default") is True,
             "runner": head.get("runner", ""), "summary": head.get("summary", ""), "budget_mb": head.get("budget_mb"),
             "suites": list(head.get("suites") or []),
             "detect": data.get("detect") or {},
@@ -85,7 +86,7 @@ def read_pack(path):
                       "build_stages": list(image.get("build_stages") or [])},
             "run": {"network": run.get("network", "none"), "limits": _size_limits(run.get("limits")), "env": dict(run.get("env") or {}),
                     "params": dict(run.get("params") or {}), "cap_add": list(run.get("cap_add") or [])},
-            "deps": data.get("deps") or {}, "validate": data.get("validate") or {}, "suite": {}}
+            "deps": data.get("deps") or {}, "validate": data.get("validate") or {}, "fixture": data.get("fixture") or {}, "suite": {}}
     for name, raw_suite in (data.get("suite") or {}).items():
         suite = dict(SUITE_DEFAULTS, **(raw_suite if isinstance(raw_suite, dict) else {}))
         suite["limits"] = _size_limits(suite.get("limits"))
@@ -125,6 +126,14 @@ def default_of(family, packs=None):
     """The default pack of a family (`node` -> node22): the one whose manifest says `default = true`, or None."""
     packs = installed() if packs is None else packs
     return next((p for _n, p in sorted(packs.items()) if p.get("family") == family and p.get("default")), None)
+
+
+def allowlist(packs=None):
+    """{(family, version): pack name} - what may run here, said as (tool, version) and not as an image (design section 13, 2026-10-25: one
+    image per pack today; a family image with several versions, or a family runtime plus an SDK store, would answer the same question).
+    A pack without a `version` is listed under its own name."""
+    packs = installed() if packs is None else packs
+    return {(p["family"], p["version"] or name): name for name, p in sorted(packs.items()) if not p.get("broken")}
 
 
 def pack_of(name, packs=None):
@@ -213,7 +222,7 @@ def _dockerfile_problems(pack):
                 if ref.lower() not in stages and not DIGEST.search(ref) and (pack["name"], ref) not in UNPINNED_OK:
                     out.append("COPY --from=%s names no digest" % ref)
         if verb == "RUN":
-            if re.search(r"\b(curl|wget)\b", line) and "sha256sum" not in line:
+            if re.search(r"\b(curl|wget)\b[^&|;]*https?://", line) and "sha256sum" not in line:
                 out.append("a RUN downloads with curl/wget and checks no sha256: %s" % line[:80])
             if re.search(r"\bgit clone\b", line) and "rev-parse" not in line:
                 out.append("a RUN clones with git and checks no commit (rev-parse): %s" % line[:80])
@@ -282,6 +291,8 @@ def lint(pack, parsers=None):
         out.append("name %r: ^[a-z][a-z0-9]{1,15}$ and the folder's own name" % pack["name"])
     if not NAME.fullmatch(pack["family"] or ""):
         out.append("family %r is not a name" % pack["family"])
+    if not re.fullmatch(r"\d+(\.\d+){0,2}", pack["version"]):
+        out.append("version %r: the family's version this pack runs (22, 8.3, 3.44.6) - the allowlist is (family, version)" % pack["version"])
     if pack["runner"] not in RUNNERS:
         out.append("runner %r: builtin:node, builtin:php, or none (a declarative pack)" % pack["runner"])
     if not isinstance(pack["budget_mb"], int) or pack["budget_mb"] <= 0:
@@ -316,7 +327,39 @@ def lint(pack, parsers=None):
         for ext, spec in pack["validate"].items():
             if not re.fullmatch(r"\.[a-z0-9]{1,8}", ext) or not isinstance(spec, dict) or spec.get("suite") not in pack["suite"]:
                 out.append("validate.%s must name a suite of this pack" % ext)
+        fixture = pack["fixture"]
+        if not all(os.path.isdir(os.path.join(pack["dir"], d)) for d in ("fixture", "fixture-red")):
+            out.append("a declarative pack carries fixture/ (every suite green) and fixture-red/ (its red suite red)")
+        if fixture.get("red_suite", "unit") not in pack["suite"] or not str(fixture.get("red_fails", "")).strip():
+            out.append("[fixture] names the red suite (red_suite, default unit) and the test it must fail (red_fails)")
     return out
+
+
+def parse_suites(text, pack):
+    """`.freellm/suites` -> ({param: value}, [problem]) for `pack`: `<pack>.<key>: <value>` lines, `#` comments, parsed and never sourced
+    (the `.freellm/deploy` rule). Only keys the pack declares in `run.params`, each value matched by its pattern; every other declared key
+    keeps its default. A value reaches the container's command line only, shell-quoted."""
+    params = pack["run"]["params"] if pack else {}
+    values = {key: str(spec.get("default", "")) for key, spec in params.items() if isinstance(spec, dict)}
+    problems = []
+    for raw in (text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        key, colon, value = line.partition(":")
+        name, dot, param = key.strip().partition(".")
+        value = value.strip()
+        if not colon or not dot:
+            problems.append("bad line %r: <pack>.<key>: <value>" % line[:60])
+        elif name != pack["name"]:
+            continue
+        elif param not in values:
+            problems.append("%s.%s is not a param of the pack" % (name, param))
+        elif value and not re.fullmatch(params[param]["pattern"], value):
+            problems.append("%s.%s: %r does not match %s" % (name, param, value[:40], params[param]["pattern"]))
+        else:
+            values[param] = value
+    return values, problems
 
 
 # ---- which packs a project resolves to (2.7) -------------------------------------------------------------------------------------
@@ -423,6 +466,6 @@ def resolve_project(tree, decl_root=None, packs=None):
     return resolved, refused
 
 
-__all__ = ["CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "UNPINNED_OK", "allows", "context_files", "declaration",
-           "default_of", "detect", "dockerfile", "installed", "keep_refs", "lint", "pack_named", "pack_of", "packs_dir", "parse_toolchain", "read_pack",
+__all__ = ["CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "UNPINNED_OK", "allowlist", "allows", "context_files", "declaration",
+           "default_of", "detect", "dockerfile", "installed", "keep_refs", "lint", "pack_named", "pack_of", "packs_dir", "parse_suites", "parse_toolchain", "read_pack",
            "resolve_project", "tag"]

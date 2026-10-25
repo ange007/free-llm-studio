@@ -283,7 +283,7 @@ TARGET_LISTS = {
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
-            rig-images.conf rig-retired.conf rigimages.py rigpacks.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
+            rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
             sk-worktree sk_wsprep.py slotenv.py""",
     },
@@ -439,8 +439,11 @@ RESTART_ON_WRITE = {("109", "/usr/local/bin/review-server"): "review-server"}
 # the journal, its failure its own notice) - never a step the ship waits on. (host, live path regex, unit name, command); \1.. fill both.
 # rig-apphost-gc: the new rules apply now, not at the next weekly deep run (toolchain packs s1: build cache 3 -> 1 GB, the images no pack
 # names, rig-retired.conf, fstrim).
+# A changed pack folder: validated now (lint, space, build within budget, its fixtures as root and as uid 10001), not at a room's first call.
 RUN_ON_WRITE = (
     ("105", re.compile(r"^/usr/local/bin/rig-apphost-gc$"), "rig-apphost-gc-deep", "/usr/local/bin/rig-apphost-gc --deep"),
+    ("105", re.compile(r"^/usr/local/lib/sk-toolchains/([a-z][a-z0-9]{1,15})/"), r"rigpack-validate-\1",
+     r"/usr/bin/python3 /usr/local/lib/rigpacks.py validate \1"),
 )
 # The proxy restarts only through litellm-reload, and only for a module the proxy imports.
 LITELLM_MODULE_DIR = "/etc/litellm"

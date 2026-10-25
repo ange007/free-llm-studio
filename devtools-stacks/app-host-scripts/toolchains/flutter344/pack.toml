@@ -1,0 +1,88 @@
+# The flutter344 pack: Flutter 3.44.6 / Dart 3.12.2, the version kontrl-mobile's GitHub CI pins (FLUTTER_VERSION). analyze, test and
+# build web on VM 105; no Android SDK, no iOS - the project's own CI keeps those (owner, 2026-10-25). The gate is analyze + unit; `build
+# web` runs when a project has no unit suite and on demand. A newer Flutter is a new pack, made from this one.
+schema = 1
+
+[pack]
+name = "flutter344"
+version = "3.44.6"
+family = "flutter"
+default = true
+summary = "Flutter 3.44.6 / Dart 3.12.2: analyze, test, build web; no Android SDK, no iOS"
+budget_mb = 2500
+
+[detect]
+files = ["pubspec.yaml"]
+contains = { "pubspec.yaml" = 'sdk:\s*flutter' }
+version = { file = "pubspec.yaml", regex = '(?m)^[ \t]+flutter:[ \t]*"?([<>=^0-9][^"\n#]*)', must_allow = "3.44.6" }
+
+[image]
+base = "debian:bookworm-slim"            # the Dockerfile's FROM pins the digest
+dockerfile = "Dockerfile"
+args = { FLUTTER_VERSION = "3.44.6", FLUTTER_COMMIT = "ee80f08bbf97172ec030b8751ceab557177a34a6" }   # releases_linux.json, 2026-07-09
+build_timeout_s = 1800
+
+[run]
+network = "none"
+limits = { memory = "2g", swap = "2g", cpus = 2, pids = 2048 }
+env = { PUB_CACHE = "/rigcache/pub", FLUTTER_SUPPRESS_ANALYTICS = "true", CI = "true", HOME = "/tmp" }
+
+[deps]
+lock = "pubspec.lock"
+volumes = [{ name = "pub", path = "/rigcache/pub", cap_mb = 600 }]
+overlay = [".dart_tool", "build"]
+
+[suite.deps]
+cmd = "if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi"
+inputs = ["pubspec.yaml", "pubspec.lock"]
+writes = true                             # .flutter-plugins-dependencies, .dart_tool
+network = "bridge"
+heavy = "x"
+timeout_s = 600
+
+[suite.prepare]                           # what the CI runs before analyze: build_runner (*.g.dart are not committed) and gen-l10n
+cmd = "if grep -Eq '^[[:space:]]+build_runner:' pubspec.yaml; then dart run build_runner build --delete-conflicting-outputs; fi; if [ -f l10n.yaml ]; then flutter gen-l10n; fi"
+after = ["deps"]
+inputs = ["pubspec.lock", "build.yaml", "l10n.yaml", "lib/**/*.dart", "lib/**/*.arb", "!lib/**/*.g.dart", "!lib/**/generated/**"]
+writes = true
+heavy = "x"
+timeout_s = 900
+
+[suite.analyze]
+cmd = "flutter analyze --no-pub"
+after = ["deps", "prepare"]
+parser = "dart-analyze"
+gate = true
+check = [ { form = "flutter analyze" }, { form = "dart analyze" } ]
+
+[suite.lint]
+cmd = "dart format --output=none --set-exit-if-changed lib test"
+parser = "dart-format"
+advisory = true
+check = [ { form = "dart format" } ]
+
+[suite.unit]
+cmd = "flutter test --no-pub --reporter expanded --concurrency=2 @spec@"
+arg = { name = "spec", pattern = '^test/[A-Za-z0-9_./-]+_test\.dart$' }
+after = ["deps", "prepare"]
+parser = "flutter-test"
+limits = { memory = "3g", swap = "3g" }
+gate = true
+check = [ { form = "flutter test", arg = "spec" } ]
+
+[suite.build]
+cmd = "flutter build web --no-pub --release"
+after = ["deps", "prepare"]
+parser = "build"
+limits = { memory = "3g", swap = "3g", cpus = 3 }
+heavy = "x"
+timeout_s = 1200
+gate = "fallback"
+check = [ { form = "flutter build web" } ]
+
+[validate]
+".dart" = { suite = "analyze", files = true }
+
+[fixture]
+red_suite = "unit"
+red_fails = "fixture red: adds wrongly"

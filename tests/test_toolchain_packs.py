@@ -23,6 +23,8 @@ def _pack(tmp_path, name="demo", toml="", dockerfile=None):
     folder = tmp_path / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "pack.toml").write_text(toml)
+    for fixture in ("fixture", "fixture-red"):
+        (folder / fixture).mkdir(exist_ok=True)
     if dockerfile is not None:
         (folder / "Dockerfile").write_text(dockerfile)
     return packspec.read_pack(str(folder))
@@ -32,6 +34,7 @@ DECLARATIVE = """schema = 1
 [pack]
 name = "demo"
 family = "demo"
+version = "1"
 default = true
 budget_mb = 100
 [detect]
@@ -56,6 +59,8 @@ gate = true
 check = [ { form = "demo test", arg = "spec" } ]
 [validate]
 ".demo" = { suite = "unit", files = true }
+[fixture]
+red_fails = "demo red"
 """
 GOOD_DOCKERFILE = "FROM debian:bookworm-slim@sha256:" + "a" * 64 + "\nRUN curl -fsSL https://x/y.tgz -o /y.tgz && echo 'abc  /y.tgz' | sha256sum -c -\n"
 
@@ -106,6 +111,8 @@ def test_a_good_declarative_pack_lints_clean_and_every_rule_catches_its_own_faul
         "timeout_s must be 1..1800": (DECLARATIVE.replace("gate = true", "gate = true\ntimeout_s = 7200"), GOOD_DOCKERFILE),
         "validate..demo must name a suite": (DECLARATIVE.replace('suite = "unit", files', 'suite = "lint", files'), GOOD_DOCKERFILE),
         "does not parse": ("schema = [", GOOD_DOCKERFILE),
+        "the allowlist is (family, version)": (DECLARATIVE.replace('version = "1"\n', ""), GOOD_DOCKERFILE),
+        "and the test it must fail (red_fails)": (DECLARATIVE.replace('red_fails = "demo red"', ""), GOOD_DOCKERFILE),
     }
     for want, (toml, dockerfile) in cases.items():
         problems = packspec.lint(_pack(tmp_path, toml=toml, dockerfile=dockerfile), parsers={"flutter-test"})
@@ -188,3 +195,20 @@ def test_the_rigcore_installer_lays_the_manifests_in_the_release_as_package_data
     assert not (rigcore_dir / "packs" / "node22" / "Dockerfile").exists(), "manifests only: the images are the app host's"
     assert install.add_pack_manifests(str(tmp_path / "nothing"), str(rigcore_dir / "x")) == []
     assert os.path.normpath(packspec.packs_dir()) == os.path.normpath(PACKS)
+
+
+def test_the_allowlist_is_family_and_version_one_pack_each():
+    """Design section 13 (2026-10-25): several versions of one tool may later share an image or an SDK store; what may run is already
+    said as (family, version), not as an image."""
+    allow = packspec.allowlist()
+    assert allow[("node", "22")] == "node22" and allow[("php", "8.3")] == "php83" and allow[("flutter", "3.44.6")] == "flutter344"
+    assert len(allow) == len(packspec.installed()), "two packs claim one (family, version)"
+    for name, pack in packspec.installed().items():
+        assert pack["version"] and name.startswith(pack["family"]), name
+
+
+def test_suites_params_are_parsed_never_sourced():
+    pack = packspec.read_pack(os.path.join(PACKS, "flutter344"))
+    assert packspec.parse_suites("", pack) == ({}, [])
+    _values, problems = packspec.parse_suites("flutter344.spec: x\ngo127.target_os: windows\n$(id)\n", pack)
+    assert problems == ["flutter344.spec is not a param of the pack", "bad line '$(id)': <pack>.<key>: <value>"]

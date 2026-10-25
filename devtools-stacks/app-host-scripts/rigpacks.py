@@ -12,6 +12,7 @@ packspec.py beside this file - the SAME reader the rig side uses, so a pack mean
     rigpacks.py ensure <pack|family> [--stable]             the tag, built first when this host lacks it; the last stdout line is the answer.
                                                             --stable: the pack's stable name (image.aliases) a compose file may name
     rigpacks.py keep                                        what rig-apphost-gc must not remove: exact refs, then the owner's globs
+    rigpacks.py run | validate | validated ...              a declarative pack's suite, and the validation that allows it (packrun.py)
 
 A family (`node`, `php`) means its default pack (`default = true`: node22, php83) - what the old ROLE lines said. Stdlib only. Environment:
 RIG_TOOLCHAINS (the packs), RIG_IMAGES_CONF (the owner's KEEP_IMAGES globs, rig-images.conf), SK_IMAGE_LOCKDIR (default /var/lock).
@@ -153,11 +154,14 @@ def keep(packs=None):
 
 
 def main(argv):
-    verbs = ("resolve", "lint", "base", "tag", "ref", "ensure", "keep")
+    verbs = ("resolve", "lint", "base", "tag", "ref", "ensure", "keep", "run", "validate", "validated")
     if not argv or argv[0] not in verbs or (argv[0] not in ("keep", "lint") and len(argv) < 2):
         print(__doc__, file=sys.stderr)
         return 2
     verb, rest = argv[0], argv[1:]
+    if verb in ("run", "validate", "validated"):
+        import packrun                                   # the executor and the validation, beside this file
+        return packrun.main(argv)
     if verb == "keep":
         exact, globs = keep()
         print("\n".join(sorted(exact) + sorted(globs)))
