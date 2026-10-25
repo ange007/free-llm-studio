@@ -140,7 +140,7 @@ def main(argv):
         return 2
     root = rigconf.app_host_projects_root()
     if argv[0] == "check-ignore":
-        return projectsource.main(["check-ignore", "--root", root])
+        return projectsource.cli(["check-ignore", "--root", root])
     apply = "--apply" in argv
     names = [a for a in argv[1:] if not a.startswith("--")]
     rc, changes = 0, 0

@@ -62,7 +62,7 @@ def data_dir():
     return os.path.join(HERE, "rig-sync")
 
 
-def _read(path):
+def _text_of(path):
     with open(path, encoding="utf-8-sig") as fh:                        # a BOM is not part of the first line
         return fh.read().replace("\r\n", "\n")
 
@@ -79,13 +79,13 @@ def registry(store=None):
             return {"units": held["sync_units"], "projects": held.get("sync_projects") or {}}
     except (OSError, ValueError):
         pass
-    seed = json.loads(_read(os.path.join(data_dir(), "units.json")))
+    seed = json.loads(_text_of(os.path.join(data_dir(), "units.json")))
     return {"units": seed.get("units") or {}, "projects": seed.get("projects") or {}}
 
 
 def global_lines():
     """The global list's lines (`ignore.default`; the panel's `sync_ignore` setting replaces it from s4's page on)."""
-    return _read(os.path.join(data_dir(), "ignore.default")).split("\n")
+    return _text_of(os.path.join(data_dir(), "ignore.default")).split("\n")
 
 
 # ---------------------------------------------------------------------------------------------------- the line format
@@ -312,7 +312,7 @@ def import_unit(unit_key, root):
     import fnmatch
     unit_dir = os.path.join(root, unit_key)
     files = megaignore_files(unit_dir)
-    top_rules = parse_mega(_read(files[""]))[0] if "" in files else []
+    top_rules = parse_mega(_text_of(files[""]))[0] if "" in files else []
     names = dir_names(unit_dir, top_rules)
 
     def exists(pattern):
@@ -321,7 +321,7 @@ def import_unit(unit_key, root):
     lines, widened, per_file = [], [], {}
     for where in sorted(files):
         section = ("in", where) if where else ("", "")
-        rules, wide = parse_mega(_read(files[where]), section, exists)
+        rules, wide = parse_mega(_text_of(files[where]), section, exists)
         per_file[where] = rules
         widened.extend(("%s/%s" % (where, w)).lstrip("/") for w in wide)
         unique = list(dict.fromkeys(rules))                         # a file that says a rule twice means it once
@@ -339,7 +339,7 @@ def check_unit(unit_key, unit, root):
     soft = effective(unit_key, unit, root, with_hard=False)
     generated = render_megaignore(soft)
     pending = [format_rule(r) for r in effective(unit_key, unit, root) if r not in soft]
-    top = parse_mega(_read(disk[""]))[0] if "" in disk else []
+    top = parse_mega(_text_of(disk[""]))[0] if "" in disk else []
     names = dir_names(unit_dir, top)
 
     def exists(pattern):
@@ -355,7 +355,7 @@ def check_unit(unit_key, unit, root):
             out.append((label, "NOT-GENERATED", "the unit's list has no [in %s] section" % where))
             continue
         section = ("in", where) if where else ("", "")
-        have, widened = parse_mega(_read(disk[where]), section, exists)
+        have, widened = parse_mega(_text_of(disk[where]), section, exists)
         want = parse_mega(generated[where], section, exists)[0]
         if meaning(have) == meaning(want):
             note = ("widened: %s" % ", ".join(widened)) if widened else ""
@@ -380,7 +380,7 @@ def _root_arg(argv):
         return os.environ.get("APP_HOST_PROJECTS_ROOT", "")
 
 
-def main(argv):
+def cli(argv):
     if not argv or argv[0] not in ("units", "import", "check-ignore", "render"):
         print(__doc__.split("CLI", 1)[1])
         return 2
@@ -417,4 +417,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(cli(sys.argv[1:]))
