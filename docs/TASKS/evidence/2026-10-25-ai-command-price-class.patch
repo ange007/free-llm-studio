@@ -1,0 +1,112 @@
+From 585a25396826c2bbfb6958006bc68dc362be038b Mon Sep 17 00:00:00 2001
+From: ange007 <ange305@gmail.com>
+Date: Sun, 25 Oct 2026 00:48:54 +0300
+Subject: [PATCH] ai_command: a lane is paid by the gateway price class; no
+ paid lane list
+
+---
+ .../canvas-workspace/ai-tasks.json            |  1 -
+ .../canvas-workspace/ai_command.py            | 16 +++++++-------
+ tests/test_ai_command.py                      | 22 +++++++++++++------
+ 3 files changed, 23 insertions(+), 16 deletions(-)
+
+diff --git a/devtools-stacks/canvas-workspace/ai-tasks.json b/devtools-stacks/canvas-workspace/ai-tasks.json
+index 0baa7ece..f4e04523 100644
+--- a/devtools-stacks/canvas-workspace/ai-tasks.json
++++ b/devtools-stacks/canvas-workspace/ai-tasks.json
+@@ -1,7 +1,6 @@
+ {
+   "_about": "ai_command tasks, as data (canvas-workspace/ai_command.py). Add a task with one entry and no code. A chat task names no model: it runs on `lane` (a gateway alias the planner fills). Change `lane` to the planner's own single-call lane once it exists.",
+   "lane": "fast",
+-  "paid_lanes": ["plan-paid", "review-paid", "reasoning-paid", "code-paid"],
+   "max_tokens": 800,
+   "timeout": 120,
+   "max_input_chars": 20000,
+diff --git a/devtools-stacks/canvas-workspace/ai_command.py b/devtools-stacks/canvas-workspace/ai_command.py
+index 2c7e79c0..92b4462b 100755
+--- a/devtools-stacks/canvas-workspace/ai_command.py
++++ b/devtools-stacks/canvas-workspace/ai_command.py
+@@ -135,12 +135,10 @@ def _get(url, headers, timeout=20):
+ 
+ 
+ def lane_is_priced(lane, defaults, base_url, key, fetch=None):
+-    """True when `lane` is paid: the data lists it, or EVERY deployment behind its alias reports a price.
+-
+-    A lane the gateway cannot describe is not called paid by this check; the data list is what states it.
++    """True when `lane` is paid: some deployment behind its alias is not free by the gateway's own `price_class` (the core stamps every row,
++    rig-model-2026-10-22-unstamped-gateway-rows-read-as-money). A row the core has not stamped yet is read by its cost fields, so a gateway
++    that predates the stamp keeps its old answer. A lane the gateway cannot describe is not called paid by this check.
+     """
+-    if lane in (defaults.get("paid_lanes") or []):
+-        return True
+     if not base_url or not key:
+         return False
+     try:
+@@ -151,10 +149,12 @@ def lane_is_priced(lane, defaults, base_url, key, fetch=None):
+     if not mine:
+         return False
+ 
+-    def priced(row):
++    def free(row):
+         info = row.get("model_info") or {}
+-        return float(info.get("input_cost_per_token") or 0) > 0 or float(info.get("output_cost_per_token") or 0) > 0
+-    return all(priced(row) for row in mine)
++        if info.get("price_class"):
++            return info["price_class"] == "free"
++        return not (float(info.get("input_cost_per_token") or 0) > 0 or float(info.get("output_cost_per_token") or 0) > 0)
++    return not all(free(row) for row in mine)
+ 
+ 
+ def _refuse(code, error, **more):
+diff --git a/tests/test_ai_command.py b/tests/test_ai_command.py
+index d0d18c30..75b55231 100644
+--- a/tests/test_ai_command.py
++++ b/tests/test_ai_command.py
+@@ -142,29 +142,37 @@ def test_the_count_resets_each_utc_day(env):
+ 
+ def test_a_lane_that_only_has_priced_models_is_refused_while_paid_use_is_off(env, tmp_path):
+     mine = tmp_path / "paid.json"
+-    mine.write_text(json.dumps({"lane": "dear", "paid_lanes": ["dear"], "tasks": {"t": {"system": "s"}}}))
++    mine.write_text(json.dumps({"lane": "dear", "tasks": {"t": {"system": "s"}}}))
+     gateway = Gateway()
++    rows = {"data": [{"model_name": "dear", "model_info": {"price_class": "priced"}}]}
+     kwargs = dict(room="r", base_url="http://gw", key="k", http=gateway, tasks_file=str(mine), usage_dir=str(tmp_path / "u"),
+-                  settings_files=[str(env.settings)])
++                  settings_files=[str(env.settings)], fetch=lambda url, headers: rows)
+     refused = ai.ai_command("t", "x", **kwargs)
+     assert refused["code"] == "paid_off" and refused["paid"] and "ai.allow_paid" in refused["error"] and not gateway.calls
+     env.write(**{"ai.allow_paid": True})
+     assert ai.ai_command("t", "x", **kwargs)["ok"] and len(gateway.calls) == 1
+ 
+ 
+-def test_a_lane_is_priced_when_every_deployment_behind_it_reports_a_price(env, tmp_path):
++def test_a_lane_is_priced_when_any_deployment_behind_it_is_not_free_by_its_price_class(env, tmp_path):
+     mine = tmp_path / "p.json"
+     mine.write_text(json.dumps({"lane": "ln", "tasks": {"t": {"system": "s"}}}))
+ 
+     def fetch(rows):
+         return lambda url, headers: {"data": rows}
+-    priced = {"model_name": "ln", "model_info": {"input_cost_per_token": 0.000001}}
+-    free = {"model_name": "ln", "model_info": {"input_cost_per_token": 0}}
+-    other = {"model_name": "elsewhere", "model_info": {"input_cost_per_token": 1}}
++    priced = {"model_name": "ln", "model_info": {"price_class": "priced"}}
++    free = {"model_name": "ln", "model_info": {"price_class": "free"}}
++    unknown = {"model_name": "ln", "model_info": {"price_class": "unknown"}}
++    other = {"model_name": "elsewhere", "model_info": {"price_class": "priced"}}
++    unstamped_free = {"model_name": "ln", "model_info": {"input_cost_per_token": 0}}
++    unstamped_priced = {"model_name": "ln", "model_info": {"input_cost_per_token": 0.000001}}
+     common = dict(room="r", base_url="http://gw", key="k", tasks_file=str(mine), usage_dir=str(tmp_path / "u"),
+                   settings_files=[str(env.settings)])
+     assert ai.ai_command("t", "x", http=Gateway(), fetch=fetch([priced, priced, other]), **common)["code"] == "paid_off"
+-    assert ai.ai_command("t", "x", http=Gateway(), fetch=fetch([priced, free]), **common)["ok"], "one free deployment: not paid-only"
++    assert ai.ai_command("t", "x", http=Gateway(), fetch=fetch([priced, free]), **common)["code"] == "paid_off", "one priced row may be served"
++    assert ai.ai_command("t", "x", http=Gateway(), fetch=fetch([unknown, free]), **common)["code"] == "paid_off", "unknown is not free"
++    assert ai.ai_command("t", "x", http=Gateway(), fetch=fetch([free, free, other]), **common)["ok"]
++    assert ai.ai_command("t", "x", http=Gateway(), fetch=fetch([unstamped_free]), **common)["ok"], "a row from before the stamp: its costs"
++    assert ai.ai_command("t", "x", http=Gateway(), fetch=fetch([unstamped_priced]), **common)["code"] == "paid_off"
+     assert ai.ai_command("t", "x", http=Gateway(), fetch=fetch([]), **common)["ok"], "cannot tell is not paid"
+ 
+ 
+-- 
+2.34.1
+

@@ -27,6 +27,19 @@ Where things are:
   wedge the hypervisor (section 6).
 - Apply: report what you found and what you already started; ask only about the destructive or costly step.
 
+### Everything installs through the repo's scripts (2026-10-25)
+- Rule: every service and setting the rig needs (rclone rcd, the SFTP account, WebDAV, toolchain pack images, MEGAcmd pairs, NFS exports
+  and mounts, settings) is installed and configured by this repo's scripts (rig-ship, rig-update, install), as everything before it. A user
+  never runs console commands or edits a server by hand; the panel drives what the user chooses.
+- Why: the owner, reading the project-sync design: "всі ці rclone і інші налаштування в нас мають встановлюватись через скрипти ...
+  Це не має робити користувач вручну". A fresh install must get the same rig with no manual host step.
+- Apply: every design and brief names the script that installs each piece and how a fresh install gets it; a manual host step in a
+  design is a defect. An operator's hand step on a host is captured in a script or data change the same day.
+
+### Questions through the tool (2026-10-24)
+- Rule: every question to the owner goes through the question tool, with reasoning per option and the recommended one first; a
+  non-blocking one is asked while work goes on, a blocking one only at the end of the turn, after everything else is done.
+
 ### No local runner (2026-10-19)
 - Rule: No local runner: tasks are worked by the rig's rooms; the owner runs an exceptional task in another agent by hand (owner, 2026-10-19).
 - Why: a scheduled runner on the owner's machine duplicated what the server rooms do and needed its own trust model.
