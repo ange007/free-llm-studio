@@ -1,511 +1,584 @@
-# free-llm and free-llm-studio update themselves from release tags (design, rev. 1, 2026-10-25)
+# free-llm and free-llm-studio update themselves from release tags (design, rev. 2, 2026-10-25)
 
-Status: DESIGN ONLY, read-only on code and hosts, awaiting the independent review the task's acceptance asks for. Task:
-`docs/TASKS/proposed/rig-repo-2026-10-25-free-llm-and-free-llm-studio-update-themselves-from-release-tags.md`. It waits for the rename
-(`rig-repo-2026-10-23-the-agent-repo-is-free-llm-studio-and-the-core-is-free-llm`). Names below are the new ones: **studio** is this
-repo (today `free-rig.git` / `~/Domains/free-llm`), **core** is the gateway repo (today `free-llm.git` / `~/Domains/free-llm-core`).
-Every path and mirror name comes from rig.conf keys, so the rename changes configuration and leaves this design alone.
+Status: DESIGN ONLY, read-only on code and hosts. Task:
+`docs/TASKS/proposed/rig-repo-2026-10-25-free-llm-and-free-llm-studio-update-themselves-from-release-tags.md`.
+
+- **Rev. 2** takes in the independent review's verdict, "revise; the core architecture stands". Every finding is answered in the last
+  section, "Review 1 (2026-10-25) and answers".
+- **The main change: ONE execution host.** Every install, the operator's and the updater's, runs on serv1 under one lock, one journal and
+  one record. WSL `rig-ship` becomes a thin client.
+- **The scope of v1 is cut.** What is deferred is listed in section 11.
+
+This design waits for the rename (`rig-repo-2026-10-23-the-agent-repo-is-free-llm-studio-and-the-core-is-free-llm`).
+- **studio** is this repo: today `free-rig.git` / `~/Domains/free-llm`.
+- **core** is the gateway repo: today `free-llm.git` / `~/Domains/free-llm-core`.
+- Paths and mirror names come from rig.conf keys.
 
 *Measured* means read on the hosts or in the code on 2026-10-25, at `installed` = `33b93331`. *Estimate* means the step that names it
 measures it.
 
 Owner answers that bind this design (2026-10-25):
 - **Source:** GitHub releases for everyone, plus the rig's own mirror in `/srv/git` on VM 105, so an update works offline.
-- **Default:** a card says "an update is ready". The rig fetches and verifies a new tag by itself. It installs only when the owner presses
+- **Default:** a card says "an update is ready". The rig fetches and verifies a new tag itself, and installs only when the owner presses
   the button, or in a window the owner set, with no live room.
 
 ## 0. What exists (measured)
 
-| piece | where | what it already does | what it lacks for self-update |
+| piece | where | what it already does | what it lacks |
 |---|---|---|---|
-| `rig/rig-ship` (2935 lines) | WSL checkout | It ships a **diff** `base..sha` of `devtools-stacks/` and `core/` to 4 hosts through one table, in 6 phases: plan, check, stage, write, verify, record. It has a journal, a lock, a dead-man for dispatch and `--rollback` | It runs only from a workstation (section 5.3). It has no notion of a version |
-| `rig-update` (2541 lines) | serv1 `/usr/local/bin`, daily `status` timer 09:10 | It updates litellm, images, ollama and the OS. Each update runs **backup, wait for idle, update, verify, automatic rollback, notify**. It has `Lock`, `wait_idle` (rooms gate, gateway drains), `history.tsv`, `--force-fail` to prove rollback, and reaches every guest through `Host` (pct exec, qemu guest agent) | It has no studio or core component |
-| `rig-hv-pull` | serv1, timer every 30 min | It pulls `installed` from the mirror with `git archive --remote` and installs **1 file** (`litellm-usage-push`) | It is a **second installer** of a target that rig-ship's table also owns for serv1 |
-| rigcore / modelplan installers | CT 109, LXC 104 | Each keeps release directories (5 kept) with an atomic symlink swap and `--rollback`. Measured: rigcore -> `f41f41d5cc60`, modelplan -> `97efbc51959c` | Nothing |
-| `rig/rig-layout` | WSL -> hosts | Keeps a per-host journal (`/var/lib/rig-layout/journal.json`) in which every applied step carries its exact undo. Has quiesce and unquiesce. Its `Host` takes a `--prefix` and `--run` answers for fixture tests | Nothing; its journal is the migration pattern |
-| `rig-backup` | every host, restic | `run [--component C]`, `restore --in-place`, manifests in `/etc/rig-backup.d/`. CT 109 has 7 manifests | It has no tag that marks a pre-update snapshot (small flag) |
-| `rig/state-backup*` | per-host installers | Self-contained installers with embedded md5s | Not part of the update path |
-| `rig-stack-env` | CT 109 kit checkout | Every ship runs it to make each stack's `.env` follow rig.conf | It runs from the **MEGA-synced** checkout |
-| `setup.sh` / `install.sh` | repo root | Fresh install: `setup.sh` detects and calls scripts; `install.sh` lays the gateway idempotently | Not part of the update path (a core-only `free-llm update` reuses `install.sh`, section 7.3) |
-| panel cards | `rigcore/panel/inbox.py` | `inbox_answer(..., extra=)` takes non-task cards (`pack_ready` from `packforms.pack_inbox_cards`, group `decide`) | Card kind `update` |
-| `dispatch.mode` | `rigcore/common/settings.py` | off / dry / on, read by rig-autodispatch on every tick | See 5.2: the update does not flip it |
+| `rig/rig-ship` (2935 lines) | WSL checkout | Ships a **diff** `base..sha` of `devtools-stacks/` and `core/` through one table to 4 hosts, in 6 phases: plan, check, stage, write, verify, record. Has a journal, a flock, a dead-man for dispatch, and `--rollback` (builds the commit; files it created are removed by hand) | It runs from a workstation and assumes a person reads its output (section 5.4). It has no versions |
+| `rig-update` (2541 lines) | serv1 | For litellm, images, ollama and the OS: backup, wait for idle, update, verify, automatic rollback, notify. Has `Lock` (`/run/rig-update.lock`), `wait_idle`, `history.tsv`, `--force-fail`, and `Host` (pct, qemu guest agent) | No studio or core component |
+| `rig-hv-pull` | serv1, every 30 min | Pulls `installed` with `git archive --remote`. Installs 1 file, `litellm-usage-push`, which rig-ship's serv1 table also owns | It is a second installer, retired first (s0) |
+| rigcore / modelplan installers | CT 109, LXC 104 | Release directories (5 kept), an atomic symlink, `--rollback`. Live: rigcore -> `f41f41d5cc60`, modelplan -> `97efbc51959c` | — |
+| `rig/rig-layout` | WSL -> hosts | Per-host journal of steps, each with its undo. `run_steps` **records after acting** (171-183). Quiesce and unquiesce | Must take the install lock (section 5.3) |
+| `rig-backup` | every host, restic | `run`, `restore --in-place`, manifests. `forget --group-by host,tags` (838, 1091); `stale_groups` (1003) flags a (host, tags) group older than 36 h | A fixed `pre-update` tag (finding 5) |
+| `rig-stack-env` | CT 109 kit checkout | Every ship runs it to make each stack's `.env` follow rig.conf. It **never recreates agent-canvas** | Runs from the MEGA-synced checkout |
+| panel cards | `rigcore/panel/inbox.py` | `inbox_answer(extra=)` takes non-task cards (`pack_ready`) | Card kinds `update_*` |
 
 **Hosts (measured, read-only):**
 
 | host | git | python | root free | RAM available | reaches |
 |---|---|---|---|---|---|
-| serv1 (hypervisor) | 2.47.3 | 3.13.5 | 71 GB (22% used) | 8 GB of 30 | 109, 104 by `pct exec`; 105 by the **qemu guest agent** (`qm guest exec 105 -- hostname` answered); 105 by ssh only with key `free-rig-pull`, forced to `git-upload-archive /srv/git/free-rig.git` |
-| CT 109 devtools | 2.47.3 | 3.13.5 | 24 GB (65%) | 9.5 GB of 12 | nothing it can install on |
-| LXC 104 gateway | 2.47.3 | 3.13.5 | 16 GB (59%) | 3.5 GB of 6 | nothing |
-| VM 105 app host | 2.47.3 | 3.13.5 | 17 GB (76%) | 7.8 GB of 10.6 | holds the mirrors: `free-rig.git` 150 MB (branches `installed`, `main`; 7 archive tags), `free-llm.git` 11 MB (**0 tags**) |
+| serv1 | 2.47.3 | 3.13.5 | 71 GB | 8 GB of 30 | 109 and 104 by `pct exec`; 105 by the qemu guest agent (`qm guest exec 105 -- hostname` answered). Its ssh key on 105, `free-rig-pull`, is forced to `git-upload-archive /srv/git/free-rig.git`. The operator reaches serv1 by ssh from WSL (used for this design's reads) |
+| CT 109 | 2.47.3 | 3.13.5 | 24 GB | 9.5 of 12 | nothing it can install on |
+| LXC 104 | 2.47.3 | 3.13.5 | 16 GB | 3.5 of 6 | nothing |
+| VM 105 | 2.47.3 | 3.13.5 | 17 GB | 7.8 of 10.6 | holds the mirrors: `free-rig.git` 150 MB (branches `installed`, `main`); `free-llm.git` 11 MB, 0 tags |
 
 Facts that shape the design:
-- **No repo has a version tag.** Locally there are only 8 `archive/*` and `pre-drift-sync-*` tags. Nothing on a host knows its version: the only
-  version-like records are `/etc/litellm/CORE_PIN` on 104 (`698dd978`) and the two release symlinks.
-- **serv1 is the only machine that reaches every guest.** `rig-update` already runs there for the same reason. 109, 104 and 105 cannot
-  install on each other.
-- **No inbound key to serv1** (owner decision, task rig-host-33). serv1 reaches *out*: pct, the guest agent, the pull key.
-- **CT 109's kit checkout is MEGA-synced and dirty.** Measured: 62 `git status --porcelain` lines at `33b93331`, so a host must never
-  install from it.
-- **The contract has no single version.** `docs/contract.md` versions each file separately (usage.json, guard.json, health.json, the
-  model-watch report). The rig's copy and the core's copy **disagree**: the rig says usage.json is v2, the core says v1. A compatibility
-  rule needs one number first (s0).
-- **rig-ship's table names about 490 live targets:** serv1 ~61, CT 109 ~188, LXC 104 ~162, VM 105 ~82. On top of these come ~60
-  OnFailure drop-ins, the panel assets, the two installer releases, the baked stacks and CORE_PIN. It has **32 remote call sites**. Only 3
-  of them carry bulk data: two `tar` pipes into the stage directory, and the git bundle to CT 109 in the record step. Every write reads
-  the staged copy on the target host (`script_write`).
+- **No version tags.** The repos have no version tag, and no host knows its version.
+- **serv1 is the only machine that reaches every guest.**
+- **Nothing installs from CT 109's kit checkout.** It is MEGA-synced and dirty (62 porcelain lines).
+- **The contract has no single version.** It is per file, and the rig's and the core's `docs/contract.md` disagree: usage.json is v2 in one
+  and v1 in the other.
+- **rig-ship's table names about 490 targets** (serv1 ~61, 109 ~188, 104 ~162, 105 ~82), plus about 60 drop-ins, the panel assets, two
+  installer releases, the baked stacks and CORE_PIN.
+- **Only 3 of rig-ship's 32 remote call sites carry bulk data:** two tar pipes into the stage directory, and the bundle to CT 109. Every
+  write reads the staged copy on the target host.
 
 ## 1. Versioning
 
-**Tags.** Each repo gets annotated, signed tags `vMAJOR.MINOR.PATCH`. A pre-release (the edge channel, section 8) is
-`vMAJOR.MINOR.PATCH-edge.N`. Tags are immutable: the fetch never force-updates a tag, and a tag that moved upstream is reported as an
-attack signal, never followed.
+**Tags.** Annotated, SSH-signed tags `vMAJOR.MINOR.PATCH`, one channel (stable).
+- **Resolved once.** A tag resolves **once** to one 40-hex commit. Every later step uses that sha, never the name.
+- **Immutable.** The fetch never force-updates a tag. A tag that moved upstream is reported as an attack signal.
 
 **What each part of the number means:**
-- **MAJOR:** the contract level changes (consumers must move), an irreversible migration (section 6), or a host role or topology change
-  (a new host, a moved root).
-- **MINOR:** features, new contract fields (additive), reversible migrations.
-- **PATCH:** fixes only. No migration, no contract change.
+- **MAJOR:** the contract level changes, or the topology changes.
+- **MINOR:** features and additive contract fields.
+- **PATCH:** fixes only.
+- v1 carries no migrations: `cut` refuses a release that has any (section 6).
 
-The window policy reads this. PATCH and MINOR may install in the owner's window. MAJOR always waits for a press.
-
-**A release manifest** sits at each repo root as `release.toml`, committed in the release commit:
+**Release manifest:** `release.toml` at each repo root, written in the release commit.
 
 ```toml
-product  = "free-llm-studio"          # or "free-llm"
+product  = "free-llm-studio"           # or "free-llm"
 version  = "0.4.0"
-contract = 1                           # core: the level it serves; studio: see `reads`
-reads    = [1, 1]                      # studio only: the contract levels it reads (min, max)
-core     = "v0.3.2"                    # studio only: the core tag core/ is pinned to (core.pin gains a `tag` line)
-migrations = ["0007-settings-split-window"]   # ids under migrations/, in order (section 6)
-irreversible = []                      # ids among them that cannot be undone
-from_min = "0.3.0"                     # oldest version this release can update from directly
-security = false                       # true: the card may ring (section 7.2)
+contract = 1                            # core: the level it serves; studio: the level of the core it pins (checked at cut)
+core     = "v0.3.2"                     # studio: the core tag core/ is pinned to (core.pin gains a `tag` line)
+engine   = { writes = 1, reads = [1] }  # host-mode journal/CLI schema this release's rig-ship writes and can read (finding 4)
+
+[[post]]                                # steps rig-ship only prints today; the updater runs them inside quiesce (finding 1)
+role = "devtools"; enable = "room-tool-audit.timer"
+[[post]]
+role = "devtools"; recreate = "agent-canvas"          # between rooms: quiesce guarantees none is live
+[[post]]
+role = "devtools"; restart = "some-daemon.service"
+
+side_effects = ["rig-apphost-gc-deep"]   # RUN_ON_WRITE / KEY_PAIRS jobs this release triggers, acknowledged (section 5.2, table)
 ```
 
-**Release notes** live in the annotated tag's message, so an offline mirror carries them. They are the section of `CHANGELOG.md` since the
-previous tag. The core already keeps `core/CHANGELOG.md` in dated sections. Studio gets a `CHANGELOG.md`, seeded from commit subjects since
-the last tag; the one-commit-per-change rule makes those readable. The GitHub release body is the same text.
+**Release notes:** the annotated tag's message, which is the `CHANGELOG.md` section since the previous tag. An offline mirror carries the
+notes. The core keeps `core/CHANGELOG.md`; studio gets one.
 
-**How a tag is cut: `rig/rig-release` in studio, `tools/release` in core, one shared module.** The tag, signing and verify code lives in
-**`core/lib/release.py`** (the core is the product, and the studio reads it through its pin; one place, like the identity layer).
+**Cutting a tag.** `rig/rig-release` in studio and `tools/release` in core. The shared code (semver, describe, verify, the version-file
+schema) lives in `core/lib/release.py`.
 
 ```
-rig-release cut [patch|minor|major] [--edge] [--dry-run]
+rig-release cut --candidate [patch|minor|major]      sign a tag on a suite-green, UNSHIPPED descendant of installed (or on installed)
+rig-release publish vX.Y.Z                           after the candidate was installed here through the updater: push to GitHub + release notes
+rig-release withdraw vX.Y.Z                          a candidate that failed: refs/rig/withdrawn/vX.Y.Z on the mirror; never offered; its number is skipped
 ```
-1. It refuses unless the worktree is clean, HEAD is `installed` (studio) or on `origin/main` (core), and the operator's last full suite for
-   this tree is green. For studio it also refuses unless `core.pin` names a commit that a **verified core tag** points at, and that core's
-   `contract` is inside `reads`.
-2. It computes the next version from the last tag and the argument. It refuses `patch` when `migrations/` gained a file, and `minor` when
-   the core's contract level changed.
-3. It writes `release.toml` and the CHANGELOG section, and commits `release 0.4.0`.
-4. `git tag -s v0.4.0 -F notes` (SSH-signed, section 4), then `git verify-tag` against the installed allowed-signers file.
-5. It pushes the tag to `origin` (the mirror). If `RELEASE_GITHUB_REMOTE` is set, it also pushes there and runs `gh release create
-   --notes-file`.
 
-Order for a release that touches both repos: core first, then `rig/core-pin v0.3.2` in studio, then the studio release.
+`cut --candidate` runs these checks and refuses on any one:
+1. **Tree and suite.** The tree is clean. HEAD is `installed` or a descendant of it. The operator's last full suite for this tree is green.
+2. **No migrations.** `migrations/` is empty, as v1 requires.
+3. **The plan (finding 1).**
+   - It runs `rig-ship --plan-only <candidate> --from <previous tag>`: a new pure mode with no host. It gives the plan's refusals, and the
+     `post_actions` hints with every planned write assumed done.
+   - Any refusal fails the cut. That covers a baked Dockerfile or compose file, an unknown file, a data file in bin, and a
+     `MANUAL_PREFIXES` row.
+   - Any hint fails the cut unless a `[[post]]` entry covers it: "enable this unit", "needs --restart-units", or "agent-canvas needs
+     `up -d --force-recreate`".
+   - Any `RUN_ON_WRITE` / `KEY_PAIRS` trigger fails the cut unless `side_effects` lists it.
+4. **Contract (studio only).** `core.pin` names the commit of a verified core tag, and that tag's `contract` equals the release's
+   `contract`.
+5. **Two versions (finding 11).** The two-version test passes (s4).
+6. **Engine.** `engine.writes` is in the previous tag's `engine.reads` (finding 4).
+
+Then it writes `release.toml` and the CHANGELOG, commits `release 0.4.0`, runs `git tag -s`, verifies the tag against the installed
+allowed-signers file, and pushes the tag to the mirror only. Order when both repos change: the core first, then `rig/core-pin v0.3.2`, then
+the studio.
+
+**The dogfood path (finding 2).** A candidate is installed on this rig **through the updater**: a real diff, not a record-only run. Only
+then is it published to GitHub. A failed candidate is withdrawn and its number is skipped. Users see only published tags, which have
+already been installed by this path once.
 
 ## 2. A version file on each host
 
-**Path:** `/var/lib/free-llm/version/<product>.json`. One file per product, so a core-only host has one and the two writers never share a
-file. The record step writes it on **every** host that product installs to, for every install path (rig-ship from WSL, the updater, the
-core's `install.sh`).
+**Where.**
+- **The truth is serv1's record:** `/var/lib/rig-release/installed.json`. It is written atomically by the one engine. Its fields:
+  - `commit`, the 40-hex sha;
+  - `tree`;
+  - `tag`, or null for an operator commit;
+  - `applied_as`, the rollback commit when one was shipped;
+  - `previous`;
+  - the engine;
+  - `pre_update_snapshots`.
+- **Guests get a copy for display:** `/var/lib/free-llm/version/<product>.json` on every host the product installs to. It holds the same
+  fields plus `role` and `installed_at`.
+- **A guest file is never an input to an install** (finding 6). The base of every ship comes from serv1's record, or from a verified tag.
 
-```json
-{"schema": 1, "product": "free-llm-studio", "version": "0.4.0", "describe": "v0.4.0", "tag": "v0.4.0",
- "commit": "<40>", "tree": "<40>", "channel": "stable", "contract_reads": [1, 1],
- "core": {"version": "0.3.2", "commit": "<40>", "contract": 1},
- "role": "devtools", "installed_at": "2026-11-02T03:12:09+02:00", "by": "rig-update studio (u-20261102-0312)",
- "previous": {"version": "0.3.9", "commit": "<40>"}, "migrations": ["0007-settings-split-window"],
- "rolled_back_from": null}
-```
+**How it relates to `installed`.** The record step does all of the following, and only after VERIFY:
+- writes serv1's record first;
+- writes the guests' version files;
+- moves the mirror's `installed`, and `main` (fast-forward only, as `record()` does today), over the guest agent:
+  `git update-ref refs/heads/installed <new> <old>`, which compares against the old value;
+- moves CT 109's kit checkout.
 
-An operator ship of an untagged commit writes `"version": "0.4.0+5.g1a2b3c4d"` (git describe) and `"channel": "operator"`. The updater
-treats such a host as ahead of stable and shows no card for an older tag.
+The record names the **tag's commit, or the old commit after a rollback** (tree-equal to `applied_as`), never the rollback commit itself.
+`--parity` compares **trees**: `record.tree == installed^{tree} == every version file's tree`.
 
-**How it relates to `installed`:**
-- The version files are what a host *knows*.
-- `installed` on the mirror is the rig's *record* of the same commit.
-- The record step moves both, and only after VERIFY:
-  - version files on every host;
-  - `installed` in the mirror;
-  - CT 109's kit checkout;
-  - from WSL only, the main checkout as today.
-- In host mode the updater moves `installed` in the 105 mirror over the guest agent: `git update-ref refs/heads/installed <new> <old>`.
-  This compares with the old value and needs no push key.
-- `rig-ship --parity` gains one check: every host's version file names the same commit, and that commit is `installed`. Any disagreement is
-  drift.
-- `/etc/litellm/CORE_PIN` stays as it is for v1, since VERIFY reads it. It is folded into the core's version file later.
+**An operator commit** records `describe` = `0.4.0+5.g1a2b3c4d`. The updater offers no tag older than the record's commit.
 
-**Bootstrap on this rig:** no host has a version file today. The first ship after s3 writes `0.0.0+N.g<sha>`. The first `v0.1.0` cut on
-`installed` then needs no install: the updater sees the same tree and runs the record step only.
+**Bootstrap.** There is no tag before s8 has proven the path. The first published tag is `v0.1.0`, cut after s8 (finding 4).
 
-## 3. Compatibility through the contract level
+## 3. Compatibility (v1: one number, checked at cut)
 
-**One number.** The core's `release.toml` gets `contract = N`. Its `docs/contract.md` gets a table, "level N = usage.json v?, guard.json
-v1, health.json v2, model-watch v2, these HTTP endpoints", fixed once by s0, which also fixes the rig/core disagreement over usage.json.
-The rules stay as the contract states them: an added field keeps N; a renamed or removed field, or a changed meaning, raises N.
-
-**The consumer refuses; the producer warns.** This follows the contract's own "a consumer must refuse rather than guess":
-
-| who | refuses what | when |
-|---|---|---|
-| `rig-release cut` (studio) | a studio release whose pinned core's `contract` is outside its `reads` | at tag time; the cheapest place |
-| the updater | a studio tag whose `reads` excludes the core level installed on a core host the studio does not carry (a core-only gateway elsewhere) | in preflight; the card shows "needs core >= level N first" |
-| `free-llm update` (core-only host) | a core tag whose level a registered consumer cannot read. A studio version file found on the same rig is the registration | in preflight. `--force` is the owner's override, never the window's |
-| studio readers at runtime | a core file whose `version` they do not know | already: `model-watch-notify`, `canvas-lane-follow`, `room-outcome-audit` |
-| the core | nothing | it states its level in its version file and in `health.json` (`contract`), which consumers read |
-
-On a studio rig the core comes from `core/` at the pin, so the first row prevents an incompatible pair from ever reaching a host. The
-other rows serve split installs, where the core runs alone and a studio elsewhere consumes it.
+- The core's `release.toml` carries `contract = N`.
+- `core/docs/contract.md` gets a table: "level N = usage.json v?, guard.json v1, health.json v2, model-watch v2, these endpoints". s1 fixes
+  this table once, which also settles the usage.json v1/v2 disagreement.
+- The studio's copy of `contract.md` becomes a pointer to `core/docs/contract.md`.
+- **Who refuses.** `rig-release cut` refuses a studio release whose pinned core has another level. That is the only check in v1. On a
+  studio rig the core arrives with the studio release that pins it (Q1). Runtime readers keep the per-file `version` checks they already
+  have.
+- **Deferred.** A `reads` range and consumer registration (for split installs) are deferred; see section 11.
 
 ## 4. Fetching and tag verification
 
-**Where tags come from:**
-
 ```
-GitHub (everyone) ──release-fetch (VM 105, timer)──> /srv/git/<repo>.git (the rig's mirror) ──git fetch (serv1)──> serv1 work clones
-                                                     ▲
-              the owner's rig: rig-release pushes tags here directly (offline); GitHub is downstream
+GitHub (published tags) ──release-fetch (VM 105)──> /srv/git/<repo>.git ──git fetch (serv1, read-only key)──> /var/lib/rig-release/src/*.git
+                                                    ▲
+                    this rig: rig-release pushes candidate tags here; the thin client pushes operator commits to refs/rig/candidate
 ```
 
-- **`release-fetch` on the mirror host.** It runs as a mirror-sync-like timer, every 6 h, plus on demand. It runs `git fetch upstream
-  'refs/tags/v*:refs/tags/v*'` with no `+` and **tags only**: the mirror's branches stay the operator's. The upstream is rig.conf
-  `RELEASE_UPSTREAM_<PRODUCT>`; empty means mirror-only, as on this rig until publication.
-- **A rig with no mirror** (one-machine quickstart) clones from GitHub straight into the engine's work clone.
-- **Offline:** the mirror holds tags, notes and objects, so everything after the fetch works with no network.
-- **serv1's work clones:** `/var/lib/rig-release/src/{studio,core}.git` (bare, ~160 MB, 71 GB free). Today serv1's key may only run
-  `git-upload-archive` on one repo. A fetch needs `git-upload-pack`, which is read-only. 105 gets a forced-command wrapper `rig-git-read` that
-  allows `git-upload-pack` / `git-upload-archive` for the listed release mirrors only, installed by the repo's scripts (open question Q4).
-  The alternative was git bundles over the guest agent: a VM-to-host file read through qga, with output and size caps (*estimate*). Rejected
-  as fragile.
+**`release-fetch` on VM 105.**
+- A timer with `OnActiveSec=` + `OnUnitActiveSec=6h` (finding 10), plus on demand.
+- It runs `git fetch upstream 'refs/tags/v*:refs/tags/v*'`: tags only, no `+`.
+- The upstream is rig.conf `RELEASE_UPSTREAM_<PRODUCT>`. Empty means mirror-only, which is this rig until publication.
+- Offline, everything after this works from the mirror.
 
-**Verification: SSH-signed tags plus an allowed-signers file (recommended).**
-- How it works:
-  - `git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile=/etc/free-llm/allowed_signers verify-tag vX`.
-  - git 2.47 runs on every host (measured; SSH signing needs git >= 2.34).
-  - No GPG keyring or agent; GitHub shows SSH-signed tags as Verified.
-- **The trust root is outside the repo.** `/etc/free-llm/allowed_signers` is laid by the installer (setup, or a state-backup-style host
-  installer) on serv1 and the mirror host. It is never read from the tree being verified: a signer added by the very tag it signs counts
-  for nothing.
-- **Rotation.** A release may carry `release/allowed_signers`. The updater adopts it only when the tag that carries it verifies under the
-  **current** file, and the card names the added and removed fingerprints.
-- **What counts as "verified":**
-  - the tag is signed by an allowed signer;
-  - it is annotated;
-  - its name matches `release.toml`'s version;
-  - for studio, `core.pin`'s commit equals the commit of a verified core tag named in `release.toml`.
-- **Anything unverified is never "latest":** it shows on the Updates page as "unverified tag vX (reason)".
+**serv1's work clones** are bare clones of studio and core, about 160 MB.
+- A fetch needs `git-upload-pack`.
+- 105 gets a forced-command wrapper, `rig-git-read`: read-only, `git-upload-pack` / `git-upload-archive`, for the listed release mirrors
+  only.
+- This **reverses the decision written in `rig-hv-pull`'s docstring**: "never `git-upload-pack` ... for no benefit over `archive`". The
+  benefit now exists: tag objects and their signatures, plus the history that the diff and the ancestry check need. It is still read-only
+  and still one key. This is open question Q2.
+
+**Verification.**
+- **The command:** `git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile=/etc/free-llm/allowed_signers verify-tag <tag>` on serv1.
+- **What it requires:**
+  - an annotated tag;
+  - the tag name equals `release.toml`'s version;
+  - the tag resolves to one 40-hex sha;
+  - for studio, `core.pin` is the commit of a verified core tag;
+  - the tag is not under `refs/rig/withdrawn/`.
+- **The trust root.** `/etc/free-llm/allowed_signers` is laid on serv1 by a host installer, never through rig-ship. rig-ship refuses any
+  table row that maps into `/etc/free-llm/` (finding 6), with the same kind of guard as `data_in_bin`.
+- **Key rotation** is deferred: the owner re-runs `rig-release trust add` by hand.
 
 **What the owner does once:**
-1. `ssh-keygen -t ed25519 -f ~/.ssh/free-llm-release -C "free-llm release"`, on the workstation, not on MEGA.
-2. Add the public key to GitHub as a *signing* key.
-3. Run `rig-release trust add ~/.ssh/free-llm-release.pub` once. It installs `allowed_signers` through the repo's script and prints the
-   fingerprint for the owner to confirm.
-4. Keep an offline copy of the private key. If it is lost, the next release needs a new key, and the owner adds it by hand once more.
+1. Create a signing key on the workstation (`ssh-keygen -t ed25519 -f ~/.ssh/free-llm-release`), not on MEGA.
+2. Add it to GitHub as a signing key.
+3. Run `rig-release trust add <pub>`, which lays allowed_signers on serv1 through the host installer and prints the fingerprint to
+   confirm.
+4. Keep an offline copy of the private key.
 
 ## 5. The update flow
 
-### 5.1 Where it runs, and the verbs
+### 5.1 One execution host
 
-The engine is **`rig-update studio [<tag>]`** and **`rig-update core [<tag>]`**: two new components of the existing `rig-update` on serv1. They
-inherit its `Lock`, `wait_idle`, `notify`, `history.tsv`, `--dry-run`, `--force-fail` and the read-only `status`. The 30-minute
-`rig-hv-pull` is retired in s12; its one file goes through the table like every other serv1 file.
+**Everything that installs runs on serv1 (finding 3):**
 
-On a studio rig, `rig-update core` installs nothing by itself: the core comes with the studio tag that pins it (Q1). It reports the core's
-state and says which studio release carries the next core.
+| who | how |
+|---|---|
+| updater | `rig-update studio <tag>` on serv1, from the panel request or by the operator over ssh |
+| operator ship | WSL `rig/rig-ship <sha>` is a **thin client**. (1) The local self-check, as today. (2) `git push origin <sha>:refs/rig/candidate`. (3) `ssh root@serv1 rig-ship-host <sha40> --from-record [--dry-run\|--yes] [--json]`: output streams back, the exit code passes through. (4) On 0 or 8, the workstation half: `git fetch`, the main checkout's `reset --mixed installed`, refresh and heal. These are the functions that exist today, moved into `rig/rig-sync-local` |
+| `rig-ship-host` (serv1, a table target) | Validates a 40-hex sha. Fetches `refs/rig/candidate` and checks that it **is** that sha. Adds a detached worktree at the sha in the work clone. Runs **that worktree's** `rig/rig-ship` in host mode under the one lock. This matches today's trust: WSL runs the shipped commit's own rig-ship with root reach. The operator's ssh key is the authentication |
+| rig-layout, rig-mega-repoint (when it lands), rig-update's other components | Take the same lock. A WSL tool holds it through `ssh root@serv1 rig-lock hold <who>`, which keeps an `flock` open for as long as the ssh session lives |
+
+**The lock.**
+- One file, `/run/rig-update.lock`: rig-update's existing `Lock`, now taken by rig-ship-host too.
+- `flock` dies with its holder. That is a natural lease: no TTL, no stale unit, no `--collect` problem. This **drops rev. 1's
+  `systemd-run` lock**.
+- `rig-lock status` names the holder: pid, who, and since when.
+
+**One journal:** `RIG_SHIP_STATE_DIR=/var/lib/rig-release/ship` on serv1. Pending files of a failed ship live there, and only there.
+
+**One base:** serv1's record (section 2). A WSL clone's local `installed` is a cache. The thin client fetches `origin` before and after,
+and refuses when its HEAD lacks `origin/installed`.
+
+### 5.2 Steps of `rig-update studio <tag>`
 
 ```
-check -> preflight -> quiesce -> backup -> pre-migrations -> install -> post-migrations -> verify + soak -> record
-                         │          │            │               │             │               │
-                         └──────────┴────────────┴───── on failure: undo in reverse, then ship the old tree, verify again
+check -> preflight -> quiesce -> backup -> install -> post list -> verify + scoped soak -> record
+                         │  (dead-man re-armed per phase)          │
+                         └──────── on failure after the first write: undo post list, ship the old tree (old engine), verify, record old
 ```
 
-### 5.2 Steps
-
-1. **check.** Fetch the work clones from the mirror and verify the tag (section 4). Ordering: the target is newer than the hosts' version,
-   unless it is a rollback; `from_min <= installed`, otherwise step through the intermediate tags one by one; contract (section 3);
-   the channel. Each check refuses with a reason the card shows.
-2. **preflight.** Read-only. Nothing is written before it passes:
-   - each host answers;
-   - free disk on `/`: 2 GB, or 3x the stage size, whichever is more. 105 is the tightest (17 GB free);
-   - serv1 memory pressure (`memory_pressure()`, which already exists);
-   - **rig-ship's check phase as a dry run** (live md5 == base blob, pending files of a failed ship). Live drift refuses and lists the
-     files. The card says "update blocked: live drift on N files";
-   - the rig-wide install lock is free (5.3 c).
+1. **check.**
+   - Fetch and verify the tag (section 4), and resolve it to its sha.
+   - The tag is newer than the record's version, and its commit descends from the record's commit.
+   - The engine rule: the record's `engine.reads` contains the tag's `engine.writes`.
+2. **preflight.** Read-only:
+   - every host answers;
+   - free disk on `/`: at least 2 GB, or 3x the stage size;
+   - serv1 memory pressure;
+   - `rig-ship --dry-run` from the record (live md5 == base blob, pending files): drift refuses with the list;
+   - the lock is free;
+   - **an unfinished record** from an exit 8 is completed first (record-only).
 3. **quiesce.**
-   - (a) New rooms stop the way rig-ship stops them today: `rig-autodispatch.timer` stopped behind the 30-minute dead-man on 109, which is
-     re-armed between hosts.
-   - (b) Plus a marker `/run/rig-update/installing` on 109, which the bridge and the panel read to refuse a room started by hand.
-     `/run` clears on reboot, and the marker carries a deadline.
-   - (c) Then `wait_idle`: no running room, then one gateway drain. In window mode the drain is bounded by `updates.drain_max` (default
-     60 min). Rooms still running at the end mean: dispatch restarted, the update postponed to the next window, the card says why, and
-     nothing rings.
-   - (d) Pressing "Install now" with live rooms waits the same way (Q6).
-   - **Why not flip `dispatch.mode`:** it is the owner's setting, and a crash would leave it off with nothing to turn it back on.
-     The dead-man exists for exactly this.
-4. **backup.**
-   - `rig-backup run --tag pre-update-<from>-<to>` on each host in the release's roles. The `--tag` flag is new; restic groups by tags, so
-     the guard's `--keep-daily 2` keeps the pre-update snapshots in their own group.
-   - The ship's per-file `.bak-<date>-<sha8>` and the installers' release directories come on top.
-   - The duration of one run per host is an *estimate*, measured in s8.
-5. **pre-migrations.** `phase = "pre"` steps: expand-only changes the old code tolerates (section 6), each journaled with its undo.
-6. **install.** The tag's own `rig-ship`, run in host mode (5.3): `rig-ship <tag commit> --from <hosts' commit> --yes --json`. Its
-   phases come back as JSON lines; the updater logs them and mirrors them to the Updates page.
-7. **post-migrations.** `phase = "post"` steps, which need the new code in place.
-8. **verify + soak.**
-   - rig-ship's VERIFY, unchanged: md5 read-back, baked containers, Tracebacks since the start, the panel's `/api/now`, gateway liveliness,
-     CORE_PIN, the release links.
+   - **Stop new rooms.** `rig-autodispatch.timer` is stopped behind the dispatch dead-man, as rig-ship does today.
+   - **Re-arm per phase (finding 7).** The updater re-arms the dead-man at the start of every phase, and every 10 min inside `wait_idle`,
+     with the helpers in `rigship_journal`.
+   - **Hand-started rooms.** A marker `/run/rig-update/installing` (with a deadline) on 109. The bridge's room start and the panel's start
+     endpoints refuse while it is present; that code is s8.
+   - **Wait for idle.** `wait_idle`: no running room, then one gateway drain, bounded by `--wait` (default 60 min). On timeout: dispatch
+     starts again, nothing is written, and the card says "waiting for N rooms" (Q4).
+   - **Why not `dispatch.mode`:** the owner's setting has no dead-man.
+4. **backup (finding 5).**
+   - `rig-backup run --tag pre-update` on each host in the release's roles. **One fixed tag**, so one (host, tags) group per host, kept by
+     the existing `--keep-daily 2`.
+   - `stale_groups` exempts `pre-update`.
+   - The snapshot ids go into `history.tsv` and serv1's record.
+5. **install.**
+   - The tag worktree's `rig-ship <sha> --from <record commit> --yes --json`, in host mode (5.4). Its phases are logged and copied to the
+     panel's status block.
+   - In-process, the rig-ship that runs is the tag's. **The updater itself** (`rig-update`, `rigguests.py`, serv1 targets) may be replaced
+     by the ship. The running process keeps its loaded code, and the rollback runs the old worktree's rig-ship (finding 8).
+6. **post list.** The tag's `[[post]]` entries run in order, inside quiesce. Each one is journaled with its undo:
+   - enable / disable;
+   - restart / restart;
+   - recreate / recreate.
+7. **verify.**
+   - rig-ship's VERIFY, unchanged: md5 read-back, baked containers, Tracebacks, the panel's `/api/now`, gateway liveliness, CORE_PIN, the
+     release links.
    - The version files are read back.
-   - `rig/panel-smoke`'s read-only checks.
-   - A **soak** of `updates.soak_min` (default 10): no new failed units (`rig-failed-units`), no new Tracebacks, panel and gateway still
-     200.
-   - A failure anywhere here triggers the automatic rollback.
-9. **record.** Version files, `installed` in the mirror, CT 109's kit checkout, `rig-stack-env --apply`. In host mode `rig-stack-env` is fed
-   from the verified clone over `pct exec` stdin, not read from the MEGA checkout. After that: dispatch on again, the marker removed, a
-   history row, the card resolved.
-   - Telegram stays silent on success; the daily summary says it.
+   - **`rig-update status --json` exits 0 and parses (finding 8).** It proves the updater still runs after it was replaced.
+8. **soak (finding 9).** `updates.soak_min` (default 10) watches:
+   - **only** the units whose files the ship wrote (from its `written` list), and those restarted by the post list;
+   - plus the panel `/api/now` and gateway readiness;
+   - no new failed state and no new Traceback in those units.
+   - It is **not** rig-wide: an unrelated failing unit neither blocks nor rolls back an update.
+9. **record** (section 2).
+   - Then dispatch starts again and the marker is removed. A history row is written, and the card is resolved silently; the daily summary
+     says it.
 
-**Automatic rollback.** It runs on any failure after the first write, through the end of the soak:
-1. **Undo the migrations** that ran, in reverse, from the per-host journals (section 6).
-2. **Ship the old tree:**
-   - `rig-ship --rollback` builds the commit (tree = the old version's, parent = the failed one), as today.
-   - The step it leaves to a person today is automated: removing the files the failed run *created*, which the journal lists per host. It
-     covers only those files.
-   - The rollback commit then ships `--from <failed>`.
-   - It runs **the old version's engine**: a broken new rig-ship cannot block its own rollback.
-3. **Verify again**, with the same VERIFY, no soak.
-4. **Record:**
-   - version files with `"rolled_back_from": "0.4.0"`;
-   - `installed` left at the old commit;
-   - history: `rolled back: <why>`;
-   - the card turns to "update to 0.4.0 failed and was rolled back (reason)", which rings once: a real failure.
-5. **If the rollback does not verify:** stop, keep dispatch off behind the dead-man, ring urgently, and give the restic snapshot ids and
-   `rig-backup restore --in-place` per component. The updater never improvises past this point.
+**Exit 8** (VERIFY passed, the record failed), as an explicit policy (finding 1):
+- **No rollback:** the code is proven.
+- **Retry:** the record is idempotent and is retried 3 times, 30 s apart.
+- **Still failing:**
+  - serv1's record already holds the new commit, because it is written first;
+  - the card `update_record_failed` names the failed steps (mirror `installed`, CT 109 checkout, stack-env, a version file) and rings once;
+  - the next updater run, or the next thin-client ship, finishes the record in preflight before anything else.
+- **Never "finish by hand".**
 
-A failure inside one host's writes is already rolled back for that host by `ship()` (`script_rollback`). The rollback ship covers the
-hosts written before it.
+### 5.3 Automatic rollback (finding 4)
+
+**Where `ship()` stops today (measured, `rig-ship` ~2363-2480).**
+- It rolls back by itself only a **write failure that printed a STAMP**, and only on that host (~2396-2410).
+- A write failure with no STAMP leaves the files written.
+- So does a failure of the modelplan or rigcore installer, `baked-files sync`, the CORE_PIN write, `daemon-reload`, a restart,
+  `litellm-reload`, a detached run, or a key pair: the files stay written, and the journal lists them.
+
+**The updater's rule:** any failure after the first write (ship exit 1 or 7, a post-list failure, verify, soak) runs these steps.
+
+1. **Undo the post list** in reverse, from its journal.
+2. **Build `rb`.** `rig-ship --rollback` builds `rb`: tree = the old commit's tree, parent = the failed sha. It runs in the **old** commit's
+   worktree.
+3. **Remove what the failed run created.** The updater removes, automatically, exactly the files the serv1 journal says the failed run
+   *created* (`host_begin.targets[].created`, only those that are on a host). This is the step rig-ship leaves to a person today.
+4. **Ship `rb --from <failed sha>`** with the **old engine**: the old commit's rig-ship, which has host mode, because tags exist only after
+   s8.
+   - Each target is either written (live == failed blob -> `ok`) or never reached (live == old == rb blob -> `already`). So a stop at any
+     point in `ship()` is covered by the same plan.
+   - The installers are re-laid at `rb` (content equal to old), CORE_PIN goes back to the old pin, and the baked context `.bak` is restored
+     and synced again.
+   - The restarts follow rig-ship's own rules.
+5. **Verify** with the same VERIFY, then a short soak of the same units.
+6. **Record the old commit, not `rb`.**
+   - serv1's record and the version files name the **old commit**, with `applied_as: rb` and `rolled_back_from: <tag>`.
+   - The mirror's `installed` was never moved.
+   - Parity compares trees, so `rb` and the old commit are equal.
+   - The rigcore and modelplan release links carry `rb`'s sha12. Their content is the old one, and the record lists the label.
+7. **Mark the tag.** It is marked failed on this rig; on the owner's rig it is withdrawn. The card is `update_failed` and rings once.
+8. **If the rollback's verify fails:** stop. Dispatch stays off behind the dead-man; the card is `update_stuck` and rings urgently. It gives
+   the `pre-update` snapshot ids and `rig-backup restore --in-place` per component, and nothing more is automatic.
+
+**The engine rule.** `engine.writes` / `engine.reads` in `release.toml`. An engine change is expand/contract:
+1. One release learns to read journal v2 while still writing v1.
+2. The next release writes v2.
+
+The updater refuses A -> B when A cannot read what B writes. `cut` refuses the same. The first tag is cut after s8, so every tag has host
+mode.
 
 **What cannot be rolled back, and how it is handled:**
 
 | state | why not | handling |
 |---|---|---|
-| LiteLLM's Postgres schema (104) | prisma migrations run forward only | Not part of studio or core tags: `rig-update litellm` owns it, with its own dump and restore. A tag that needs a new LiteLLM declares `requires_litellm`, and preflight refuses until it is met |
-| gateway policy files rewritten by the new planner (`config.yaml`, `providers.yaml`, live-owned, single writer `gateway_store`) | the new code writes them as it runs | **Expand/contract:** a release may only add fields the previous release ignores; removals ship one MINOR later. `rig-release cut` runs the previous version's readers on the new fixtures (a two-version test) |
-| settings store `/var/lib/rig/settings.json`, bridge `state.json`, task store `refs/rig/tasks` | written by running code | same expand/contract rule; the pre-update restic snapshot is the restore path |
-| contract files on 104 (`usage.json` ...) | a level bump is read by consumers immediately | a level bump is MAJOR and needs a press; studio is released first with `reads` covering both levels |
-| rebuilt baked images | the old image was replaced | rebuild from the old context file: the rollback ship restores the `.bak` context file and `baked-files sync` runs again. Slow but reversible |
-| a migration marked `irreversible` | by definition | the release is MAJOR. The card says "cannot be undone; restore point = snapshot X". It never runs in a window. Automatic rollback after that step **is** a restic restore of that component, offered on the card and not run alone |
+| LiteLLM's Postgres schema | prisma migrations run forward only | not in studio or core tags. `rig-update litellm` owns it, with its own dump and restore |
+| gateway policy files written by the new planner (`config.yaml`, `providers.yaml`) | the new code writes them as it runs | expand/contract, proven by the two-version test (s4); `pre-update` snapshot |
+| settings store, bridge `state.json`, task store refs | written by running code | same |
+| contract files on 104 | consumers read them at once | a level change is MAJOR; `cut` checks the pair |
+| rebuilt baked images | the old image is gone | the rollback ship restores the context `.bak` and runs `baked-files sync`: slow, but reversible |
+| `RUN_ON_WRITE` rig-apphost-gc `--deep` | it deleted caches, images and retired files on 105 | not undone; rebuilt on demand (time, not data). Must be listed in `side_effects`; the card names it |
+| `RUN_ON_WRITE` rigpack-validate | it built pack images | leftovers, collected by the next gc |
+| `RUN_ON_WRITE` canvas-worker-profiles, oh-hooks-apply | they regenerate canvas files from the trigger file | **undone by re-run**: the rollback ship writes the trigger file back, and the job runs again with the old input |
+| `RUN_ON_WRITE` rig-projects access apply | it applies the SFTP account, mounts and the sshd drop-in | re-run by the rollback with the old code. **Whatever the old code does not know** (a new mount, a new account) **stays**. Listed in `side_effects`; the card names it |
+| `KEY_PAIRS` (rig-projects key + `authorize`) | a key made on 109, a forced-command line on 105 | **stays**. The old code ignores an extra authorized line; the rollback removes nothing there. Listed in `side_effects` |
+| `[[post]]` recreate of agent-canvas | containers recreated | undone by a recreate with the old `.env`, inside quiesce |
+| migrations | — | none in v1: `cut` refuses them |
 
-### 5.3 rig-ship as a host-runnable installer (the hard part)
+### 5.4 rig-ship host mode (the hard part)
 
-**Recommendation: do not split rig-ship into a new installer program. Make the same script runnable on the hypervisor, and run the tag's
-own copy from a verified worktree.** One engine keeps one table, one drift check and one VERIFY. A second installer is exactly what produced
-`rig-hv-pull`'s overlap. rig-ship already half-supports this: `Transport.on_hv` runs serv1, 109 and 104 locally when `pct` is on PATH;
-`RIG_SHIP_STATE_DIR` moves the lock and journal; `CORE_PIN_REPO` / `CORE_PIN_MAIN` point the core check elsewhere; and
-`--allow-unmerged-core` mentions "a ship from serv1".
+**Run the tag's own rig-ship, from a verified worktree on serv1.** No new installer program. It already has:
+- `Transport.on_hv`, which runs serv1, 109 and 104 locally;
+- `RIG_SHIP_STATE_DIR`;
+- `CORE_PIN_REPO` / `CORE_PIN_MAIN`.
 
-What ties it to a workstation today, and the seam for each:
+**Seams:**
 
-| # | today (measured in the code) | host mode |
+| # | today (measured) | host mode |
 |---|---|---|
-| a | **source:** `repo_root()`, the checkout rig-ship sits in; `self_check` requires HEAD blobs and a non-MEGA tree | the updater makes a detached worktree of the **verified tag** in its work clone. The self-check passes as it is: the files are HEAD, and the tree is not MEGA |
-| b | **ancestry:** the local `installed` branch must be an ancestor | new `--installed-ref <commit>`: the commit the hosts' version files agree on. Release tags lie on one line, so the ancestry check stays as it is |
-| c | **lock:** an flock on the operator machine, so two machines would mean two locks | a **rig-wide install lock on CT 109**: a transient unit `systemd-run --unit=rig-install-lock -p RuntimeMaxSec=7200 sleep infinity`. A unit name is unique (an atomic mutex) and expires when its holder dies. Both modes take it, so a WSL ship and the serv1 updater can never interleave. The local flock stays for the journal |
-| d | **core check:** `core_repo_facts` reads `~/Domains/free-llm-core`'s `origin/main` | `CORE_PIN_REPO=` the verified core work clone, `CORE_PIN_MAIN=` the verified core tag. No code change beyond passing them |
-| e | **hosts:** `HOSTS` hardcodes `109`, `104`, `105`, `serv1` and two addresses | roles from rig.conf through `rigguests.ROLES` (already on serv1: gateway, devtools, local-model, apphost, hypervisor), each with a route: local, pct, qm (guest agent) or ssh. **This is also the universal-install fix:** a one-machine install maps every role to `local` |
-| f | **VM 105 route:** `ssh root@105` with the operator's key; serv1 has none | the guest agent for the short scripts (29 of the 32 call sites are scripts of a few KB, every one through `Transport.run`). **Staging on 105 reads its own mirror:** `git -C /srv/git/<repo>.git archive <sha> -- <paths> \| tar x -C $S`, so no bulk crosses qga. The stage md5 check against the git blob stays and proves the result |
-| g | **record:** branch move, `git push origin`, the main checkout's `reset --mixed`, refresh and heal, a git bundle to CT 109, `rig-stack-env` from the MEGA checkout | new `--record hosts`: version files on every host, `update-ref` of `installed` in the 105 mirror through qga, the bundle to CT 109 from the work clone (the pipe already exists), `rig-stack-env` fed from the worktree. The main checkout is the workstation's business: `rig/rig-sync-local` fetches and resets it when the operator next works (section 9) |
-| h | **confirmation:** `--yes`, interactive otherwise | the updater always passes `--yes --json` |
+| a | source: the checkout rig-ship sits in; `self_check` | a detached worktree of the verified sha in serv1's work clone; the self-check passes as it is |
+| b | base: the local `installed` branch | `--from-record`: serv1's record commit (finding 6: never a guest file). `base_table_resolver` (1065-1078) `exec`s **the base commit's rig-ship as root**. That base is now always a commit serv1 itself recorded after a VERIFY, or a verified tag, so it was already trusted to run as root |
+| c | lock and journal on the operator machine | serv1's `flock` and journal (5.1) |
+| d | core check against `~/Domains/free-llm-core` | `CORE_PIN_REPO` = the verified core work clone, `CORE_PIN_MAIN` = the verified core tag's sha |
+| e | `HOSTS` hardcodes 109, 104, 105 and serv1 | roles from rig.conf through `rigguests.ROLES`. The table has **no hypervisor role** today, so s5 adds one (`local`). Each role gets a route: local, pct, qm or ssh |
+| f | VM 105 by ssh with the operator's key | the guest agent for the short scripts (29 of the 32 call sites). **Staging on 105 reads its own mirror:** `git -C /srv/git/<repo>.git archive <sha> -- <paths> \| tar x -C $S`. The stage md5 check against the blob stays |
+| g | record: branch, push, `main`, the main checkout (`record_refusal`, which **refuses in a bare work clone**), bundle, stack-env from MEGA | `--record hosts`: serv1's record, the version files, `update-ref` of `installed` and `main` (fast-forward only) in the 105 mirror over the guest agent, the bundle to CT 109 from the work clone, `rig-stack-env` fed from the worktree. `record_refusal` and the main-checkout code are **not called** in host mode: they move to the thin client's local half |
+| h | `confirmed()` | the thin client asks locally, then passes `--yes`; the updater always passes `--yes --json` |
+| i | — | `--plan-only` (for `cut`): pure plan + hints, no host |
+| j | — | a guard that refuses any table row into `/etc/free-llm/` |
 
-Size: *estimate* ~300 changed lines in rig-ship, mostly in `Transport`, `record` and argument plumbing. The pure plan, check, stage and
-write logic is untouched. Proof of equality before any write: from serv1, `rig-ship <installed> --from <installed> --dry-run` and
-`--parity` must print the same as from WSL.
+Size: *estimate* ~350 changed lines in rig-ship; the plan, check, stage and write logic is untouched. The thin client and `rig-ship-host`
+are small new files.
 
-**Not chosen:**
-- Running on CT 109: it cannot reach 104 or 105 to install.
-- Running on VM 105: it has the mirrors but no route to the containers.
-- Per-host pull agents, each host installing itself from the mirror: four installers, four drift checks, no single VERIFY or rollback
-  across hosts, and the gateway and the panel would move at different moments.
+## 6. Migrations (v1: none)
 
-**Two-host truth:** after the switch an install can start from WSL or from serv1. Both use the same engine, the same 109 lock and the same
-record. The journal still lives on the machine that ran the ship. The updater's preflight reads the dead-man unit names on 109, and a live
-`rig-ship-deadman-*` means a ship is in flight.
+`cut` refuses a release whose `migrations/` holds a step. State changes in v1 must be **expand-only**: the new code reads old state, and the
+old code tolerates the new state. The two-version test (s4) enforces this.
 
-## 6. Migrations: journaled steps with undo (the rig-layout pattern)
+The journaled runner is deferred, along with the `rigjournal.py` extraction. When it comes it must **record before acting**. That is new
+behaviour: `rig-layout.run_steps` (171-183) acts, then records.
 
-**Files.** `migrations/NNNN-<slug>.py` in the repo that owns the state (studio or core), listed in `release.toml`. One step:
+## 7. Surfaces (v1)
 
-```python
-ID = "0007-settings-split-window"
-ROLE = "devtools"            # the host it runs on
-PHASE = "pre"                # pre: before the new code (expand only), post: after it
-REVERSIBLE = True
+**Console (serv1).**
+- `rig-update studio status|check|notes [vX]|update vX [--dry-run]|rollback`.
+- `rollback` goes to `previous` through the same flow. On the console only, `previous` may be an untagged operator commit.
 
-def due(h): ...              # read-only: is there anything to do here (idempotence)
-def apply(h, j): ...         # j.save(path) / j.mv(a, b) / j.run(argv, undo=argv) record the exact undo BEFORE each change
-def check(h): ...            # proves the step's result
-```
+**Panel: a card and a status block** (the full Updates page is deferred).
+- **Status block** on the Now page:
+  - installed, from serv1's record, plus per-host agreement;
+  - latest verified;
+  - the last run and its phase;
+  - **the watcher's heartbeat** (finding 10): stale after 5 min is shown red.
+- **Card:**
+  - `update_ready` (group `decide`, silent; actions `install_now`, `skip_version`, `later`), fed through `inbox_answer(extra=)` like
+    `pack_ready`;
+  - `update_failed` rings once;
+  - `update_stuck` rings urgently;
+  - `update_record_failed` rings once.
 
-**Runner.** It is `rig-layout`'s journal and `Host`, extracted into one shared module, `rigjournal.py`. rig-layout imports it; there is no
-second copy.
-- Journal: `/var/lib/rig-release/journal.json` per host, fsynced before each change, with the step id, the version pair and every undo
-  entry.
-- Undo is `mv -T`, a restore of a saved copy, or a recorded command. It is never a copy of data the step did not save.
-- `--prefix` and `--run <answers>` give the same fixture test rig-layout has.
-- The applied ids go into the version file.
+**Transport, with no inbound key.**
+- serv1 writes `/var/lib/review-server/updates.json` into 109 through `pct exec` stdin. It includes `watch_at` for the heartbeat.
+- The panel writes `/var/lib/review-server/update-request.json`.
+- `rig-update-watch.timer` on serv1 reads the request every minute. The timer uses `OnActiveSec=` + `OnUnitActiveSec=1min`, not
+  `OnCalendar` alone (finding 10).
 
-**Rules:**
-- (1) Idempotent through `due`.
-- (2) A `pre` step must leave the state readable by the **old** code (expand).
-- (3) A step that deletes or rewrites data in place is `REVERSIBLE = False`, which makes the release MAJOR (section 1). It runs right after
-  its own restic snapshot of the component it touches.
-- (4) Rollback undoes `post` steps in reverse, then the code, then `pre` steps in reverse.
-- (5) A migration that fails rolls the update back; its own partial undo comes first.
-- (6) Contract-style removals ship one release after the expand.
+**What a request may ask (finding 6):**
+- `check`;
+- `install <tag>`, only for a **verified, published, non-withdrawn tag newer than the record**;
+- `rollback`, only when `previous` is a **verified tag**. An untagged previous commit is never offered from the panel.
+- No downgrade, no force flag, no free arguments.
+- Each request carries a nonce, which serv1 keeps in `/var/lib/rig-release/nonces` and refuses to use twice. The panel's own auth guards
+  the endpoint that writes the file.
 
-## 7. Console verbs, the Updates page, the card
-
-### 7.1 Console
-
-Two thin wrappers, `free-llm-studio` and `free-llm`, are installed through the table: on 109 and serv1 for studio, on 104 and serv1 for
-core. On the engine host they call `rig-update <product> ...`. Elsewhere they write the same request the panel writes (7.2) and follow the
-status until it is done.
-
-```
-free-llm-studio status            installed per host (and agreement), latest stable/edge, verified?, age, compatibility, window, last run
-free-llm-studio check             fetch + verify now
-free-llm-studio notes [vX]        the tag message
-free-llm-studio update [vX] [--now | --in-window] [--dry-run]   --dry-run = check + preflight + rig-ship's plan, nothing written
-free-llm-studio rollback          to `previous`, through the same engine (refused past an irreversible migration: the snapshot is named instead)
-free-llm-studio channel stable|edge
-free-llm-studio window "Sat 02:00-05:00" | off
-```
-
-On a core-only host, `free-llm` has the same verbs, run locally by the core's own engine (7.3).
-
-### 7.2 Panel
-
-**Transport with no inbound key.**
-- serv1 writes `/var/lib/review-server/updates.json` (status, latest, notes, compatibility, the running step) into CT 109 through `pct
-  exec` stdin.
-- The panel writes `/var/lib/review-server/update-request.json`: `{action, tag, mode, by, at}` with a nonce.
-- A new `rig-update-watch.timer` on serv1 runs every minute, reads the request through `pct exec 109 cat`, acts, and clears it.
-- The latency is at most 1 minute. No key is added.
-
-**Updates page (`/updates`):**
-- One row per product: installed (per host; a mismatch is red), latest stable and edge, verified, release date, the compatibility verdict,
-  MAJOR / irreversible / security flags.
-- The notes, rendered from the tag message.
-- **"Install now"**. It is off with a reason code (`drift`, `incompatible`, `unverified`, `running`), on the same `on`/`off` pattern as
-  inbox actions. With live rooms it is labelled "Install when rooms finish".
-- **"Install in my window"**.
-- **Window editor:**
-  - `updates.window` (day ranges in the owner's TZ through `rigcore.common.clock`);
-  - `updates.auto`: `off` (cards only) or `window`;
-  - `updates.channel`: stable or edge;
-  - `updates.drain_max`, `updates.soak_min`.
-  - All of them are settings in `rigcore.common.settings`, the one store.
-- The last run's phase log, and history (studio and core rows of `history.tsv`).
-
-**Card:**
-- Kind `update`, group `decide`, reason `update_ready` (vars: product, from, to, flags, notes head), with actions `install_now`,
-  `in_window`, `skip_version` and `later`.
-- Fed through `inbox_answer(extra=)` like `pack_ready`.
-- One card per product and target, replaced when a newer tag arrives.
-- Kinds `update_failed` (rolled back) and `update_stuck` (the rollback did not verify) use the same route.
-
-**Telegram** follows the standing rule. `update_ready` is quiet: in the panel and the daily summary, ringing only when `security = true`.
-`update_failed` rings once; `update_stuck` rings urgently. A successful update is a line in the daily summary (Q7).
-
-### 7.3 `free-llm update` on a core-only host
-
-**Same check, preflight, backup, verify and rollback.** The install is the tag's own `install.sh --unattended` from a staged tree, plus
-`modelplan-install` (its release directory is the rollback). The version file is written by `install.sh` itself. It lives in the core repo,
-shares `core/lib/release.py`, and is out of this repo's code but in this design for the shared schema.
+**Owner window (kept, minimal; Q3).**
+- The setting `updates.window` (owner TZ through `rigcore.common.clock`).
+- The watcher runs the same `install` path when:
+  - it is inside the window;
+  - a card `update_ready` is pending;
+  - the version change is not MAJOR;
+  - **no room is live at that moment**.
+- There is no drain. A busy window is skipped silently.
 
 ## 8. Channels
 
-- **stable:** `vX.Y.Z` tags. The default.
-- **edge:** signed pre-release tags `vX.Y.Z-edge.N`, cut by `rig-release cut --edge`. The operator's flow may cut one per batch for free
-  (section 9).
-- A raw `main` head is **not** a channel: it carries no signature, so it is unverifiable (Q3).
-- Edge installs follow the same policy. A rig on edge also takes stable tags newer than its edge tag.
-- Switching from edge to stable never downgrades. The rig waits until stable passes the installed version.
+Stable only in v1. Edge, as signed pre-release tags, is deferred.
 
-## 9. The operator's own flow afterwards
+## 9. The operator's flow afterwards
 
-- **Iterate as today.** `rig-ship <sha>` from a WSL worktree keeps the fast loop the owner asked for. It now takes the 109 install lock and
-  writes version files (`0.4.0+N.g<sha>`, channel `operator`).
-- **Release:** `rig-release cut minor`. The hosts already run that commit, so the updater finds the same tree and only records the tag.
-  The operator gains release notes and a tag, not a slower ship.
-- **Dogfood the user path.** At least one stable release per week (or every MAJOR) is installed on this rig **through `rig-update studio`**
-  from the previous tag, not shipped, so the path users take is exercised where it is watched (Q5).
-- **rig-ship does not become "cut a tag + update" for every change.** Signing, the window and the soak would slow each fix by ~15 min with
-  no gain on a rig the operator watches live.
-- `rig/rig-sync-local` (new, small) does the workstation half of the record step after a host-mode install: `git fetch`, the main
-  checkout's `reset --mixed installed`, refresh and heal. All of these exist in rig-ship today (`refresh_checkout_files`,
-  `heal_empty_files`) and move into a function both call.
+- **Iterate.** `rig/rig-ship <sha>` from a WSL worktree, the same command and options. It is now a thin client to serv1, with the same
+  output and exit codes.
+- **Release.**
+  1. `rig-release cut --candidate minor` on a suite-green, unshipped descendant of `installed`.
+  2. `rig-update studio vX` on serv1. This exercises the real user path with a real diff.
+  3. `rig-release publish vX`.
+  4. On failure, the updater has already rolled back; then `rig-release withdraw vX`, fix, and cut the next number.
+- **rig-ship does not become "cut a tag + update" for every change.** That would add signing, the backup and the soak to every fix. The
+  owner asked for a faster loop.
 
-## 10. Implementation steps
+## 10. Implementation steps (v1)
 
-Proof budget: a cheap proof per step, one heavy live proof per batch (s8 is the heavy one).
+Proof budget: a cheap proof per step, heavy live proofs only in s6 and s8.
 
 | step | what | files | cheapest convincing proof | risks |
 |---|---|---|---|---|
-| s0 | Contract level: one number, one table, the usage.json disagreement settled | core: `docs/contract.md`, `release.toml`; studio: `docs/contract.md` becomes a pointer to `core/docs/contract.md` | a test reads `contract` from the core's `release.toml` and every producer's `version` matches the level table; the two copies no longer differ | settling usage.json v1/v2 may expose a reader that checks the wrong number |
-| s1 | `release.toml` + version-file schema + `core/lib/release.py` (describe, semver, verify) + `rig-release describe` | `core/lib/release.py`, `rig/rig-release`, `tests/test_release.py` | fixture repo: describe, ordering, a pre-release, a moved tag refused; `rig-release describe` on `installed` prints `0.0.0+N.g33b93331` | none on hosts |
-| s2 | Signing: `rig-release trust add`, `cut` signs and verifies, first tags `v0.1.0` (core, then studio) | `rig/rig-release`, `tools/release` (core), the allowed-signers installer | `git verify-tag v0.1.0` passes on serv1 and VM 105; an unsigned and a wrongly signed tag fail (fixture) | owner key handling; a lost key blocks releases |
-| s3 | rig-ship writes version files in its record step; `--parity` checks them | `rig/rig-ship`, `rig/rigship_journal.py`, `tests/test_rig_ship.py` | one docs-only ship writes 4 version files that agree with `installed`; `--parity` clean | the record step's existing refusals (main checkout) now also gate version files |
-| s4 | Read access for serv1: `rig-git-read` forced command on 105 (upload-pack and upload-archive, listed repos) | `app-host-scripts/rig-git-read`, its authorized_keys line through the 105 installer | from serv1: `git fetch` of tags works; `git push` and a shell are refused | widens serv1's key from archive to fetch (still read-only) |
-| s5 | `release-fetch` on the mirror host + `rig-update status` rows for studio and core (installed, latest verified, unverified tags) | `app-host-scripts/release-fetch` (+ timer), `host-scripts/rig-update` | `rig-update status --json` shows the rows; a planted unsigned tag in a scratch mirror shows "unverified" and never "latest" | GitHub not yet published: upstream empty means mirror-only |
-| s6 | **rig-ship host mode:** roles from rig.conf, `--installed-ref`, core facts from the work clone, 105 through qga plus local-mirror staging, `--record hosts`, the 109 install lock (also in WSL mode) | `rig/rig-ship`, `rig/rigship_journal.py`, `tests/test_rig_ship*.py` | from serv1, `--dry-run` and `--parity` print the same as from WSL; then **one real 1-file ship from serv1** (a serv1 host-script), verified and recorded | the biggest step: a wrong seam can half-ship. Mitigated by dry-run equality first and the existing journal |
-| s7 | `rigjournal.py` extracted from rig-layout + the migration runner + `migrations/` | `rig/rigjournal.py` (+ a host copy through the table), `rig/rig-layout`, `rig/rig-migrate` | fixture: apply, undo round trip with `--prefix`/`--run`; rig-layout's tests unchanged and green | regressing rig-layout. Mitigated: it only moves code, and its tests guard it |
-| s8 | `rig-update studio\|core`: check, preflight, quiesce, `rig-backup --tag`, engine, migrations, verify, soak, auto-rollback, record | `host-scripts/rig-update`, `host-scripts/rig-backup` (`--tag`) | **heavy, once:** on the live rig in a quiet hour, `v0.1.0 -> v0.1.1` (a trivial release); then `v0.1.1 -> v0.1.2 --force-fail verify` rolls back to `v0.1.1` and verifies | a live install by a new tool. Mitigated: a trivial release, a quiet hour, the operator watching |
-| s9 | Panel: `updates.json` push, request file, `rig-update-watch.timer`, `/updates`, card kinds, settings | `rigcore/panel/updates.py`, `pages/updates.html`, `inbox.py` (kinds), `settings.py`, `host-scripts/rig-update-watch.*` | panel-smoke on a fixture `updates.json`; a press writes the request; the watcher in `--dry-run` picks it up within 1 min | a request file is a control surface: the panel's auth guards it; the nonce stops replays |
-| s10 | Window auto-install and drain | `rig-update`, `rig-update-watch` | a window 5 min ahead with a pending trivial tag installs; with a room running it is skipped, postponed and silent | a long room blocks every window (by design, said on the card) |
-| s11 | Console wrappers `free-llm-studio` and `free-llm`; core-only `free-llm update` | `host-scripts/free-llm-studio`, core: `free-llm`, `install.sh` (version file) | `free-llm-studio status` on 109 equals the page; core-only on a throwaway CT from `install.sh`: `v0.1.0 -> v0.1.1`, then a forced rollback | the core-only path needs its own throwaway |
-| s12 | Retire `rig-hv-pull` (delete, its timer removed through the retired list) and the studio/core part of `rig-update status --notify` (cards replace it) | `host-scripts/rig-hv-pull*`, `rig-retired.conf`, `rig/rig-ship` table | `--parity` clean; no `rig-hv-pull` timer on serv1 | none once s8 is proven |
-| s13 | Docs: OPERATOR.md (release, version file, update, install lock), user setup page | `docs/OPERATOR.md`, `SETUP-*.md` | review | none |
+| s0 | **Retire `rig-hv-pull` now.** Its one file is already a serv1 row of rig-ship's table | `host-scripts/rig-hv-pull*`, `rig-retired.conf`, table | `--parity` clean; no `rig-hv-pull` timer on serv1; `litellm-usage-push` md5 == installed | none: the file's other installer exists |
+| s1 | One contract level + its table; the usage.json v1/v2 disagreement settled; the studio's copy becomes a pointer | core `docs/contract.md`, `release.toml`; studio `docs/contract.md` | a test: every producer's `version` matches the level table | a reader that checked the wrong number shows up |
+| s2 | `release.toml` + record/version schema + `core/lib/release.py` + `rig-release describe`; `rig-ship --plan-only` | `core/lib/release.py`, `rig/rig-release`, `rig/rig-ship`, tests | fixture repo: semver, describe, a moved tag refused; `--plan-only` on a commit that adds a unit prints the enable hint, and on a baked Dockerfile the refusal | none on hosts |
+| s3 | Signing: `trust add`, `cut --candidate` with every refusal of section 1, `withdraw`, `publish` (GitHub part inert until publication) | `rig/rig-release`, core `tools/release`, the allowed-signers host installer | fixture: each refusal fires (dirty, not a descendant, migrations, an uncovered hint, an unlisted side effect, contract mismatch, engine); a signed tag verifies on serv1, an unsigned one fails. **No real tag is cut** | the owner's key handling |
+| s4 | **The two-version test** (finding 11): the previous tag's state readers (settings store, bridge state, gateway policy files, contract files) run against fixtures the candidate wrote, and the candidate's readers against the previous fixtures | `tests/two-version/`, run in a 109 slot by `cut` | a planted field removal fails it; an additive field passes | the fixture coverage decides its worth |
+| s5 | serv1's read access (`rig-git-read` on 105), the work clones, a `hypervisor` role in `rigguests.ROLES`, `rig-ship-host`, `rig-lock` | `app-host-scripts/rig-git-read`, `host-scripts/rigguests.py`, `host-scripts/rig-ship-host`, `host-scripts/rig-lock` | from serv1, `git fetch` of the mirror works; push and shell are refused; `rig-lock hold` then a second hold is refused, and killing the ssh releases it | reverses rig-hv-pull's key decision (Q2) |
+| s6 | **rig-ship host mode + thin client** (seams a-j), the shared flock, the serv1 journal, `rig-sync-local`; rig-layout takes the lock | `rig/rig-ship`, `rig/rigship_journal.py`, `rig/rig-sync-local`, `rig/rig-layout`, tests | (1) from serv1, `--dry-run` and `--parity` equal WSL's. (2) **One real ship through the thin client** that writes on **105 over the guest agent with local-mirror staging**, plus **104** and **109**, with `--record hosts`: version files, the mirror's `installed` and `main`, CT 109's checkout. (3) A **forced write failure on 105**: its host rollback and the pending list on serv1 | the biggest step: a wrong seam half-ships. Dry-run equality comes first, and the journal names every file |
+| s7 | `rig-backup run --tag pre-update`, `stale_groups` exemption, snapshot ids returned | `host-scripts/rig-backup` | one tagged run per host; `forget` keeps one group; `stale_groups` silent for it | none |
+| s8 | `rig-update studio`: check, preflight (engine, drift, unfinished record), quiesce (per-phase re-arm, marker with bridge and panel code), backup, install, post list, verify (+ `rig-update status --json`), scoped soak, automatic rollback (`rb`, old engine, created-file removal, tree-equal record), exit-8 policy | `host-scripts/rig-update`, `oh-telegram/bridge.py` (marker), `rigcore/panel/...` (marker), `rigship_journal.py` | **heavy, once, on the live rig, with two proof tags that are withdrawn afterwards.** The release must be **non-trivial**: one modified file per host (serv1, 109, 104, 105), a created file, a **new unit** enabled by `[[post]]`, one **rigcore module**. Run 1: **force-fail at install after the second host** -> the rollback ships `rb`, the created file is gone, the parity trees are equal, the record names the old commit. Run 2: **force-fail at verify**, the same. Run 3: the clean install; the soak passes | a new tool installing live. Quiet hour, operator watching, proof tags never published |
+| s9 | Panel: `update_*` cards, the status block with the heartbeat, the request file with allowed actions and the nonce store, `rig-update-watch.timer` (OnActiveSec) | `rigcore/panel/updates.py`, `inbox.py`, the Now page, `host-scripts/rig-update-watch.*` | panel-smoke on a fixture `updates.json`; a press writes a request that the watcher picks up within 1 min; a replayed nonce and a downgrade request are refused; a stopped watcher shows red within 5 min | the request file is a control surface: the allowlist + nonce + panel auth |
+| s10 | The owner window (minimal) | `rig-update-watch`, `settings.py` | a window 5 min ahead with a pending proof tag installs; with a live room it is skipped and silent | — |
+| s11 | First published release: `v0.1.0` of the core, then studio, cut as candidates and installed through the updater; OPERATOR.md rules (release, record, one execution host, lock) | `docs/OPERATOR.md`, `CHANGELOG.md` | `rig-update studio status` shows `v0.1.0` agreed on every host; `--parity` clean | — |
 
-Order: s0-s3 are independent of hosts and can go first. s4-s6 make the engine. s7-s8 make the flow. s9-s11 add the surfaces. s12-s13
-clean up. s6 and s8 each get a dry-run proof before their single live proof.
+s0-s4 do not touch the engine and can go first. s5 and s6 make the one execution host. s7 and s8 make the flow. s9 and s10 add the
+surfaces. s11 releases.
 
-## 11. Open questions for the owner
+## 11. Deferred from v1 (the review's cut list, accepted)
+
+- The edge channel.
+- Key rotation.
+- The migrations runner and the `rigjournal.py` extraction (v1: `cut` refuses migrations).
+- `from_min`, `irreversible`, the security ring.
+- Window auto-install **with a drain**. The minimal window stays because the owner asked for a window explicitly; see Q3.
+- The core-only `free-llm update`: it belongs in the core repo, with a task there.
+- The console wrappers on 109.
+- The full Updates page.
+- The contract `reads` range and consumer registration.
+
+## 12. Open questions for the owner
 
 | # | question | options | recommendation |
 |---|---|---|---|
-| Q1 | On a studio rig, can the core update on its own? | **A** no: the core arrives with the studio release that pins it; `free-llm update` serves core-only installs. **B** yes, within the contract range: rig-ship then stops shipping `core/`, and a second engine owns the core on studio rigs | **A**: one engine, one drift check. A core fix reaches a studio rig with a studio PATCH cut in minutes |
-| Q2 | How are tags trusted? | **SSH-signed tags** + allowed-signers / GPG-signed / no signature (trust the mirror) | **SSH**: git 2.47 everywhere, no keyring, GitHub-verified. Once: create the key, add it to GitHub, confirm the fingerprint |
-| Q3 | What is edge? | **signed pre-release tags** / the raw `main` head / no edge for now | **signed pre-release tags**: `main` is unverifiable |
-| Q4 | May serv1's read key fetch (git-upload-pack) and not only archive? | **yes, read-only, the release mirrors only** / git bundles over the guest agent | **yes**: still read-only. The bundle route has size caps and fragile parsing |
-| Q5 | How does the operator install on this rig? | **rig-ship for iteration; every stable release (at least weekly) through the updater** / everything through tags / the updater only for other users | **the first**: fast fixes stay, and the user path is exercised where it is watched |
-| Q6 | "Install now" while rooms run? | **wait until they finish (bounded), the card says so** / pause the rooms and install / refuse | **wait**: never cut a live room; pausing is a separate explicit action |
-| Q7 | Telegram for "update ready"? | **quiet (panel + daily summary), ring only for security releases and failures** / ring for every release / never | **quiet**: it is a decision with no deadline |
-| Q8 | Default window? | **none until you set one (cards only)** / nightly 03:00-05:00 in your TZ | **none**: matches "installs only on press or in an owner-set window" |
-| Q9 | May an irreversible migration run in the window? | **never: always a press** / allowed in the window | **never** |
-| Q10 | First version number? | **v0.1.0 for both after the rename** / v1.0.0 | **v0.1.0**: the contract and the update path are new; 1.0 when they have held one cycle |
-| Q11 | Publish GitHub releases from `rig-release`? | **yes, once the repos are public** (`gh release create`, same notes) / tags only | **yes, after publication**; until then the mirror only |
+| Q1 | On a studio rig, does the core update only through studio releases? | **yes, studio pins the core** / the core updates by itself within the contract | **yes**: one engine and one drift check; a core fix reaches the rig as a studio PATCH within minutes |
+| Q2 | May serv1's read key fetch (`git-upload-pack`), not only archive? This reverses the "never upload-pack" choice in `rig-hv-pull`'s docstring | **yes, read-only, the release mirrors only** / bundles over the guest agent | **yes**: tag signatures and the history the diff needs come only through a fetch; still read-only, still one key |
+| Q3 | Does v1 keep the owner window? The review proposed cutting it, but your answer names it | **keep it minimal: a window, no drain, skipped when a room is live, never MAJOR** / press-only in v1 | **keep it minimal**: it is your stated default, and it costs one small step (s10) |
+| Q4 | "Install now" while rooms run? | **wait, bounded (60 min), then postpone with a card line** / pause the rooms and install / refuse | **wait**: never cut a live room |
+| Q5 | Every install, including the operator's, runs on serv1, reached from WSL over the operator's existing ssh. Is that route acceptable as the standing install path? | **yes, the operator's interactive key, no key stored on a rig host** / keep WSL as a second execution host behind a leased lock | **yes**: one lock, one journal, one base; the alternative needs leases, heartbeats and three-way ref checks |
+| Q6 | Signing key | **SSH ed25519, one key, on GitHub as a signing key** / GPG | **SSH**. Once: create the key, add it to GitHub, confirm the fingerprint |
+| Q7 | First version number | **v0.1.0 for both, after s8** / v1.0.0 | **v0.1.0** |
+| Q8 | GitHub releases from `rig-release publish` | **yes, after the repos are public** / tags only | **yes, after publication** |
+
+## Review 1 (2026-10-25) and answers
+
+The verdict was "revise". The core architecture stands: one engine on serv1, the tag's own rig-ship in host mode, signed tags, the mirror
+on VM 105. The operator checked the live facts.
+
+**HIGH**
+
+1. **rig-ship assumes a person reads its output.** Accepted.
+   - `cut --candidate` runs `rig-ship --plan-only` from the previous tag to the candidate. It refuses any refusal, and any human hint
+     (enable, `--restart-units`, recreate agent-canvas) that a `[[post]]` entry does not cover.
+   - The updater runs `[[post]]` inside quiesce, journaled with undo.
+   - `RUN_ON_WRITE` / `KEY_PAIRS` triggers must be listed in `side_effects`. Each one is in the "cannot be rolled back" table, with what
+     stays.
+   - Exit 8 has an explicit policy: no rollback, 3 retries, a card, and completion in the next preflight; never "by hand" (sections 1,
+     5.2, 5.3).
+2. **Tagging only `HEAD == installed` makes the updater do record-only runs.** Accepted.
+   - `cut --candidate` signs a suite-green, **unshipped** descendant of `installed`.
+   - Candidates are installed here through the updater, then published; a failed candidate is withdrawn and its number skipped.
+   - s8's proof release is non-trivial (a file per host, a created file, a new unit through `[[post]]`, a rigcore module). It force-fails
+     at install after the second host, and again at verify (sections 1, 9, s8).
+3. **Two installing machines share no journal or base.** Took the preferred fix: **one execution host.**
+   - WSL `rig-ship` becomes a thin client: push to `refs/rig/candidate`, `ssh serv1 rig-ship-host <sha40>`, then the local half.
+   - One `flock`. It dies with its holder, which replaces the `systemd-run` lock and its expiry and `--collect` problems.
+   - One journal on serv1, which holds the pending list. One base, serv1's record.
+   - rig-layout and rig-mega-repoint take the lock through `rig-lock hold` over ssh (section 5.1).
+4. **Rollback is under-specified.** Accepted.
+   - Measured where `ship()` stops: only a write failure with a STAMP rolls back, and only that host.
+   - The rollback is `rb --from failed` for any failure after the first write. The classify rule makes every stop point one plan.
+     Created files are removed from the journal; the installers, CORE_PIN and the baked context come back.
+   - The record names the old commit (tree-equal), never `rb`; parity compares trees.
+   - The old engine runs it. `engine = {writes, reads}` in `release.toml`, with expand/contract for engine changes; the updater and `cut`
+     refuse an unreadable pair.
+   - The first tag is cut after s8 (section 5.3).
+
+**MEDIUM**
+
+5. **A restic tag per update makes a group kept forever and a nightly stale notice.** Accepted. One fixed `pre-update` tag, exempt from
+   `stale_groups`, with the snapshot ids recorded in `history.tsv` and serv1's record (s7).
+6. **Trust gaps.** Accepted.
+   - The base comes only from serv1's record or a verified tag. `base_table_resolver`'s `exec` therefore runs only code serv1 itself
+     verified or recorded.
+   - The tag is resolved once to 40-hex.
+   - The request allowlist: a verified, published, newer tag, or a rollback to a tagged `previous`. No downgrade, no force, a used-nonce
+     store.
+   - A guard refuses any table row into `/etc/free-llm/`.
+   - An untagged rollback is console-only (sections 2, 4, 5.4, 7).
+7. **The dead-man is re-armed only inside `ship()`.** Accepted. The updater re-arms it at every phase, and every 10 min in `wait_idle`
+   (5.2 step 3).
+8. **The updater replaces itself.** Accepted. VERIFY runs `rig-update status --json`. The running process keeps its loaded code, and the
+   rollback uses the old worktree's rig-ship (5.2 steps 5, 7).
+9. **The soak must not be rig-wide.** Accepted. It watches only the units whose files were written, those the post list restarted, the
+   panel and the gateway (5.2 step 8).
+10. **Timer stall.** Accepted.
+    - Every new timer (`release-fetch`, `rig-update-watch`) uses `OnActiveSec=` + `OnUnitActiveSec=`. The separate fix in progress covers
+      the existing ones.
+    - The watcher writes a heartbeat, `watch_at`, that the panel shows red after 5 min (sections 4, 7).
+11. **The two-version test had no step.** Added as s4, run by `cut`.
+
+**LOW**
+
+- **No hypervisor role in `rigguests.ROLES`.** Added in s5 (seam e).
+- **rig-layout records after acting.** True. Rev. 1 described it wrongly. The migration runner is deferred; when it comes, recording before
+  acting is called out as new behaviour (section 6).
+- **`record_refusal` refuses in a bare work clone.** Host mode does not call it; it moves to the thin client's local half (seam g).
+- **`record()` also moves `main`.** Host mode fast-forwards `main` in the mirror too, through `update-ref` over the guest agent (section 2,
+  seam g).
+- **The marker needs bridge and panel code.** Named in s8, with its files.
+- **s6's proof.** It now covers 105 over the guest agent with local-mirror staging, 104, 109, `--record hosts`, and a forced write failure
+  on 105.
+- **Q4 reverses the owner decision in rig-hv-pull's docstring.** Said in section 4 and Q2.
+- **Retire rig-hv-pull now.** It is s0.
+
+**CUT FROM V1.** All accepted (section 11), except the owner window: it is kept minimal (no drain, no MAJOR, skipped when a room is live),
+because the owner's answer names it. Q3 asks the owner to confirm. The console verb stays as `rig-update studio` on serv1; the wrappers on
+109 are cut.
 
 ## Appendix: sources
 
-- `rig/rig-ship` (docstring 1-150; `TARGET_LISTS` 202-307; `Git` 1513; `Transport` 1587; `ship_flow` 1883; `ship` 2279;
-  `verify_and_record` 2491; `record` 2632).
-- `devtools-stacks/host-scripts/rig-update` (header 1-60; `Host` 129; `idle_now` / `wait_idle` 1549 / 1575; `cmd_status` 1749;
-  `cmd_litellm` 1820).
-- `devtools-stacks/host-scripts/rig-hv-pull` (`MANIFEST` 89; `REF = "installed"` 127).
-- `rig/rig-layout` (header, journal 100-120).
-- `devtools-stacks/host-scripts/rig-backup` (header).
-- `devtools-stacks/rig-core/install` (header).
-- `rigcore/panel/inbox.py` (`KIND_OF`, `inbox_answer(extra=)`); `rigcore/panel/packforms.py` (`pack_inbox_cards`);
-  `rigcore/common/settings.py` (`dispatch.mode`).
-- `docs/contract.md` and `core/docs/contract.md` (lines 1-13).
-- `docs/TASKS/done/rig-host-33-a-pull-based-updater-for-the-two-hypervisor-only-tools.md`.
+- `rig/rig-ship`: docstring 1-150; `TARGET_LISTS` 202-307; `RUN_ON_WRITE` / `KEY_PAIRS` 458-474; `classify` 985; `base_table_resolver`
+  1065; `Transport` 1587; `ship_flow` 1883; `confirmed` 2213; `ship` 2279 (write rollback 2396-2410); `verify_and_record` 2491; `record`
+  2632.
+- `host-scripts/rig-update`: `Host` 129, `Lock` 1522, `wait_idle` 1575, `cmd_status` 1749, `cmd_litellm` 1820.
+- `host-scripts/rig-backup`: 838, 1003, 1091.
+- `host-scripts/rig-hv-pull`: docstring, `REF` 127.
+- `host-scripts/rigguests.py`: `ROLES` 14-19.
+- `rig/rig-layout`: `run_steps` 171-183.
+- `rigcore/panel/inbox.py`, `packforms.py`; `rigcore/common/settings.py`.
+- `docs/contract.md` and `core/docs/contract.md`.
 - Hosts, read-only, 2026-10-25:
-  - git, python, `df`, `free` on serv1, 109, 104 and 105;
-  - `/srv/git` tags, branches and sizes;
+  - git, python, df and free on all four;
+  - the `/srv/git` refs and sizes;
   - 105 `authorized_keys` (comments and forced commands only);
-  - `qm guest exec 105 -- hostname`;
-  - release symlinks on 109 and 104; `CORE_PIN`;
-  - CT 109 kit checkout `git status`;
+  - `qm guest exec 105`;
+  - the release symlinks and CORE_PIN;
+  - CT 109 checkout status;
   - `rig-update` history and timers.
