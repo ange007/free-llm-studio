@@ -42,6 +42,7 @@ import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projec
 ROOT = os.environ.get("MIRROR_SYNC_ROOT") or rigconf.app_host_projects_root()
 MIRRORS = os.environ.get("MIRROR_SYNC_MIRRORS", "/srv/git")
 CONF = os.environ.get("MIRROR_SYNC_CONF", "/etc/mirror-sync.conf")
+CONF_DIR = os.environ.get("MIRROR_SYNC_CONF_DIR", "/etc/mirror-sync.d")
 BIN = os.environ.get("MIRROR_SYNC_BIN", "/usr/local/bin/mirror-sync")
 REMOTE = "mirror"
 HOOK = "reference-transaction"
@@ -74,17 +75,31 @@ def git(*args, cwd=None, hooks=True, timeout=120):
     return out.returncode, (out.stdout or "").strip(), (out.stderr or "").strip()
 
 
-def read_list(path=None):
-    """[(tree path, mirror name)] from the conf; a missing conf is an empty list."""
-    rows = []
+def conf_files(path=None):
+    """The conf and, unless a path is named, its drop-ins (`<CONF_DIR>/*.conf`: the panel's projects made from a git URL, written by
+    rig-projects from its registry); a tree listed twice keeps its first name."""
+    if path:
+        return [path]
     try:
-        with open(path or CONF, encoding="utf-8") as fh:
-            for line in fh:
-                line = line.split("#", 1)[0].split()
-                if len(line) == 2 and line[0] != CARRY_KEY:
-                    rows.append((os.path.join(ROOT, line[0]), line[1]))
+        extra = [os.path.join(CONF_DIR, n) for n in sorted(os.listdir(CONF_DIR)) if n.endswith(".conf")]
     except OSError:
-        pass
+        extra = []
+    return [CONF] + extra
+
+
+def read_list(path=None):
+    """[(tree path, mirror name)] from the conf and its drop-ins; a missing conf is an empty list."""
+    rows, seen = [], set()
+    for one in conf_files(path):
+        try:
+            with open(one, encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.split("#", 1)[0].split()
+                    if len(line) == 2 and line[0] != CARRY_KEY and line[0] not in seen:
+                        seen.add(line[0])
+                        rows.append((os.path.join(ROOT, line[0]), line[1]))
+        except OSError:
+            pass
     return rows
 
 

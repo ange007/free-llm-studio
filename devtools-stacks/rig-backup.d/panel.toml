@@ -7,11 +7,11 @@ description = "review-server, rig-autodispatch, overseer and watcher state, pane
 
 [[path]]
 path = "/var/lib/review-server"
-exclude = ["*.bak*", "*.lock", "*.corrupt-*", "settings.json.theme-reset-*", "panel-token", "rig-api-token", "room-keys-token", "ide-key", "panel-password.json", "panel-devices.json"]
+exclude = ["*.bak*", "*.lock", "*.corrupt-*", "settings.json.theme-reset-*", "panel-token", "rig-api-token", "room-keys-token", "ide-key", "panel-password.json", "panel-devices.json", "rig-projects-key", "rig-projects-key.pub"]
 
 [[path]]
 path = "/var/lib/review-server"
-include = ["panel-token", "rig-api-token", "room-keys-token", "ide-key", "panel-password.json", "panel-devices.json"]
+include = ["panel-token", "rig-api-token", "room-keys-token", "ide-key", "panel-password.json", "panel-devices.json", "rig-projects-key", "rig-projects-key.pub"]
 class = "secret"
 
 [[path]]

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily at 03:30: the projects' backup (owner 2026-10-25, Q11); switched on by the panel when a storage is set
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

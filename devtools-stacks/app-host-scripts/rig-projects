@@ -1,70 +1,144 @@
 #!/usr/bin/env python3
-"""rig-projects - the app host's verb for the projects tree (design 2026-10-25 project sources and sync, 4.1; s6 adds clone, upload, storages).
+"""rig-projects - the app host's verb for the projects tree (design 2026-10-25 project sources and sync, 4.1; v1 = the owner's answers, 12).
 
-What it does today is the operator's hand steps of 2026-10-24/25 as a script (rig-host-2026-10-25-the-operators-hand-steps-of-the-day-become-
-script-steps), driven by the sync-unit registry (`projectsource.registry()`, the one owner of units and projects) and by mirror-sync.conf (the
-one owner of which tree has which /srv/git mirror):
+It is the one door through which the panel (CT 109) changes anything here: a forced command on its own ssh key (`serve`, rig-ship pairs the key:
+`authorize`), separate from sk-run's. The panel sends, on stdin, a JSON object with what it decided - the sync-unit registry, the global ignore
+list, the list of projects (`listed`) - and, for a secret, the secret itself; never in an argument. This host keeps the panel's members in
+`projectsource.COPY`, so a timer here (the backup) and an operator's run read the same registry the panel last sent.
 
+From the registry (`projectsource.registry()`, the one owner of units and projects) and mirror-sync's conf (the one owner of which tree has which
+/srv/git mirror; the panel's lines live in its drop-in, written here):
   * every `megacmd` unit has its MEGAcmd pair: `<projects root>/<unit>` <-> the unit's far path (kontrl-mobile <- /Develop/Flatter/kontrl). A
     missing pair gets the unit's generated .megaignore FIRST (a sync root without its filter uploads everything once), then `mega-sync`. A
     local path paired with ANOTHER far path is reported, never re-pointed (`mega-sync` cannot change a pair; that is a window's step, 8.6);
-  * every project whose source is `git` from its mirror has the bare mirror (/srv/git/<name>.git, the name from mirror-sync.conf) and a
-    canonical tree that is a git repository: a tree without .git is initialised from the mirror's branch (`init`, remote `mirror`, `fetch`,
-    `reset --mixed`: the files the sync brought stay as they are, git learns what they are). After that mirror-sync keeps the mirror.
+  * a project whose source is a git URL is cloned when its directory is missing (a credential, when it has one, comes from the store through
+    GIT_ASKPASS: never in the URL, the clone's config or an argument), and its mirror line goes to mirror-sync's drop-in;
+  * a project whose source is `git` from its mirror has the bare mirror and a canonical tree that is a git repository (`init`, remote
+    `mirror`, `fetch`, `reset --mixed`: the files the sync brought stay as they are, git learns what they are).
+A unit's .megaignore is written only through `megaignore write`, under the last-written rule (M8): the rig writes a file only while it is the file
+the rig last wrote or accepted; a file edited elsewhere is left alone and the panel asks "adopt" or "overwrite". A change of the global list
+reaches the units one at a time: the next unit is written only after the last one is `Synced` (or a day passed).
 
 Idempotent and a dry run unless --apply: each line says `ok`, `would` (dry run), `did`, or `!!` (needs a person, with why).
 
     rig-projects ensure [--apply] [NAME ...]     NAME: a unit or a project (default: all)
     rig-projects check-ignore                    every unit's generated .megaignore against the one on disk, by meaning (read-only)
+    rig-projects megaignore write|accept|import UNIT [--force]
+    rig-projects megacmd pause|enable UNIT
+    rig-projects access apply|enable|disable|rotate|show|status [--if-enabled]
+    rig-projects backup set|test|start|off|status     (`backup run`: the timer's unit only)
+    rig-projects status                          everything the panel's sync page shows, as JSON
+    rig-projects serve                           the forced command (SSH_ORIGINAL_COMMAND; stdin: the panel's JSON); answers one JSON line
+    rig-projects authorize                       the panel's public key (stdin) into root's authorized_keys with the forced command (rig-ship)
 """
+import hashlib
+import json
 import os
-import subprocess
+import re
+import shlex
 import sys
+import time
 
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))      # the app host's libraries (a test names its own)
 import projectsource  # noqa: E402 - the registry and the ignore translators (rigcore/common/projectsource.py, a byte-equal copy)
+import projlib  # noqa: E402 - the command runner, the credential store, the state folder
 import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
 
 MEGA_SYNC = os.environ.get("RIG_MEGA_SYNC", "mega-sync")
 MIRRORS = os.environ.get("MIRROR_SYNC_MIRRORS", "/srv/git")
 MIRROR_CONF = os.environ.get("MIRROR_SYNC_CONF", "/etc/mirror-sync.conf")
+MIRROR_DROPIN = os.environ.get("MIRROR_SYNC_DROPIN", "/etc/mirror-sync.d/panel.conf")
+AUTHORIZED = os.environ.get("RIG_PROJECTS_AUTHORIZED", "/root/.ssh/authorized_keys")
+SELF = os.environ.get("RIG_PROJECTS_BIN", "/usr/local/bin/rig-projects")
+KEY_COMMENT = "rig-projects-panel"
 GIT = ["git", "-c", "safe.directory=*", "-c", "core.hooksPath=/dev/null"]
+MEGAIGNORE_STATE = "megaignore.json"                  # {units: {unit: {disk, want, at}}, rollout: {unit, at}}
+ROLLOUT_WAIT_S = 24 * 3600                            # a unit still not Synced a day after its write no longer holds the next one
+NAME = re.compile(r"^\.?[A-Za-z0-9_@][A-Za-z0-9._@-]*(/[A-Za-z0-9_@][A-Za-z0-9._@-]*)?$")
+CRED_NAME = re.compile(r"^git-[a-z0-9][a-z0-9.-]{0,80}-[A-Za-z0-9._-]{1,64}$")
 
 
-def run(argv, timeout=120):
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-    return done.returncode, (done.stdout or "").strip(), (done.stderr or "").strip()
+def run(argv, timeout=120, env=None):
+    rc, out, err = projlib.run(argv, timeout=timeout, env=env)
+    return rc, out, err
+
+
+# ---------------------------------------------------------------------------------------------------- MEGAcmd
+
+def mega_rows():
+    """[{id, local, remote, run_state, status, error}] of MEGAcmd's pairs, or None when MEGAcmd cannot say."""
+    rc, out, _err = run([MEGA_SYNC, "--path-display-size=1000", "--col-separator=|", "--output-cols=ID,LOCALPATH,REMOTEPATH,RUN_STATE,STATUS,ERROR"],
+                        timeout=90)
+    if rc != 0 and not out:
+        return None
+    rows, head = [], []
+    for line in out.splitlines():
+        cols = [c.strip() for c in line.split("|")]
+        if "LOCALPATH" in cols:                                     # the header names the columns (an older MEGAcmd prints fewer)
+            head = cols
+            continue
+        row = dict(zip(head, cols))
+        if row.get("LOCALPATH", "").startswith("/"):
+            rows.append({"id": row.get("ID", ""), "local": row["LOCALPATH"].rstrip("/"), "remote": row.get("REMOTEPATH", "").rstrip("/"),
+                         "run_state": row.get("RUN_STATE", ""), "status": row.get("STATUS", ""),
+                         "error": "" if row.get("ERROR", "NO") in ("NO", "") else row["ERROR"]})
+    return rows
 
 
 def mega_pairs():
     """{local path: far path} of MEGAcmd's pairs, or None when MEGAcmd cannot say (then no pair step is planned)."""
-    rc, out, _err = run([MEGA_SYNC, "--path-display-size=1000", "--col-separator=|", "--output-cols=LOCALPATH,REMOTEPATH"], timeout=90)
-    if rc != 0:
-        return None
-    pairs = {}
-    for line in out.splitlines():
-        cols = [c.strip() for c in line.split("|")]
-        if len(cols) >= 2 and cols[0].startswith("/"):
-            pairs[cols[0].rstrip("/")] = cols[1].rstrip("/")
-    return pairs
+    rows = mega_rows()
+    return None if rows is None else {r["local"]: r["remote"] for r in rows}
 
+
+def unit_row(rows, key):
+    """The pair of a unit: its local path is the unit under any spelling of the projects root (the pairs still carry the old one, 8.6)."""
+    for row in rows or ():
+        if any(row["local"] == os.path.join(root, key) for root in rigconf.view_roots()):
+            return row
+    return None
+
+
+# ---------------------------------------------------------------------------------------------------- mirrors
 
 def mirror_names(path=None):
-    """{tree relative to the projects root: mirror name} from mirror-sync.conf (its `@` lines are not trees)."""
+    """{tree relative to the projects root: mirror name} from mirror-sync.conf and its drop-ins (`@` lines are not trees)."""
     out = {}
-    try:
-        with open(path or MIRROR_CONF, encoding="utf-8") as fh:
-            for line in fh:
-                cols = line.split("#", 1)[0].split()
-                if len(cols) >= 2 and not cols[0].startswith("@"):
-                    out[cols[0].strip("/")] = cols[1]
-    except OSError:
-        pass
+    paths = [path or MIRROR_CONF] + ([] if path else _dropins())
+    for one in paths:
+        try:
+            with open(one, encoding="utf-8") as fh:
+                for line in fh:
+                    cols = line.split("#", 1)[0].split()
+                    if len(cols) >= 2 and not cols[0].startswith("@"):
+                        out.setdefault(cols[0].strip("/"), cols[1])
+        except OSError:
+            pass
     return out
 
 
+def _dropins():
+    folder = os.path.dirname(MIRROR_DROPIN)
+    try:
+        return [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.endswith(".conf")]
+    except OSError:
+        return []
+
+
+def dropin_text(reg):
+    """mirror-sync's drop-in from the registry: one line per project the panel made from a git URL that names a mirror."""
+    lines = ["# Written by rig-projects from the panel's registry: projects made from a git URL and their /srv/git mirror. Do not edit."]
+    for key, project in sorted(reg["projects"].items()):
+        source, name = project.get("source") or {}, str(project.get("mirror") or "")
+        if source.get("kind") == "git" and projectsource.git_url_ok(source.get("url")) and re.match(r"^[a-z0-9][a-z0-9._-]{0,60}$", name):
+            lines.append("%-36s %s" % (key, name))
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------------------------------- ensure
+
 def plan(root, reg, names=()):
-    """[(state, what, argv lists or a write, why)]: state `ok` | `do` | `!!`. Reads only."""
+    """[(state, what, actions, why)]: state `ok` | `do` | `!!`. Reads only."""
     steps = []
     wanted = set(names)
     pairs = None
@@ -73,14 +147,17 @@ def plan(root, reg, names=()):
             continue
         pairs = mega_pairs() if pairs is None else pairs
         local, far = os.path.join(root, key), unit.get("path", "").rstrip("/")
+        paired = {loc: rem for loc, rem in (pairs or {}).items() for view in rigconf.view_roots() if loc == os.path.join(view, key)}
         if pairs is None:
             steps.append(("!!", "pair %s" % key, [], "mega-sync did not answer: MEGAcmd down or logged out (the panel's MEGA login, G10)"))
-        elif pairs.get(local) == far:
+        elif far in paired.values():
             steps.append(("ok", "pair %s <-> %s" % (key, far), [], ""))
-        elif local in pairs:
-            steps.append(("!!", "pair %s" % key, [], "paired with %s, the registry says %s: re-pointing is a window step (8.6)" % (pairs[local], far)))
+        elif paired:
+            steps.append(("!!", "pair %s" % key, [], "paired with %s, the registry says %s: re-pointing is a window step (8.6)" % (list(paired.values())[0], far)))
         elif not os.path.isdir(local):
             steps.append(("!!", "pair %s" % key, [], "no directory %s (create the project first)" % local))
+        elif not far.startswith("/"):
+            steps.append(("!!", "pair %s" % key, [], "the far path must start with / (a folder of the MEGA account)"))
         else:
             todo = []
             for where, text in projectsource.render_megaignore(projectsource.effective(key, unit, root)).items():
@@ -88,13 +165,25 @@ def plan(root, reg, names=()):
                 if not os.path.exists(target):
                     todo.append(("write", target, text))
             todo.append([MEGA_SYNC, local, far])
+            todo.append(("accept", key))
             steps.append(("do", "pair %s <-> %s" % (key, far), todo, "the .megaignore first, then the pair"))
     mirrors = mirror_names()
+    dropin = dropin_text(reg)
+    have = open(MIRROR_DROPIN, encoding="utf-8").read() if os.path.exists(MIRROR_DROPIN) else None
+    if dropin.count("\n") > 1 or have is not None:
+        steps.append(("ok", "mirror lines %s" % MIRROR_DROPIN, [], "") if have == dropin else
+                     ("do", "mirror lines %s" % MIRROR_DROPIN, [("write!", MIRROR_DROPIN, dropin)], "mirror-sync makes each mirror on its next run"))
     for key, project in sorted(reg["projects"].items()):
         source = project.get("source") or {}
-        if (wanted and key not in wanted and project.get("unit") not in wanted) or source.get("kind") != "git" or source.get("from") != "mirror":
+        if (wanted and key not in wanted and project.get("unit") not in wanted) or source.get("kind") != "git":
             continue
-        name, branch, tree = mirrors.get(key), source.get("branch") or "main", os.path.join(root, key)
+        tree, branch = os.path.join(root, key), source.get("branch") or "main"
+        if source.get("url"):
+            steps.append(clone_step(tree, key, source))
+            continue
+        if source.get("from") != "mirror":
+            continue
+        name = mirrors.get(key)
         if not name:
             steps.append(("!!", "mirror of %s" % key, [], "no line for it in mirror-sync.conf (add `%s <name>`)" % key))
             continue
@@ -120,6 +209,21 @@ def plan(root, reg, names=()):
     return steps
 
 
+def clone_step(tree, key, source):
+    """The clone of a project made from a git URL: `ok` once its directory holds a repository, `!!` for a directory that is something else."""
+    url, branch, cred = str(source.get("url") or ""), str(source.get("branch") or ""), str(source.get("cred") or "")
+    if os.path.exists(os.path.join(tree, ".git")):
+        return ("ok", "clone %s" % key, [], "")
+    if os.path.lexists(tree):
+        return ("!!", "clone %s" % key, [], "%s exists and is not a git repository: nothing is cloned over it" % tree)
+    if not projectsource.git_url_ok(url) or not projectsource.branch_ok(branch):
+        return ("!!", "clone %s" % key, [], "the URL or branch is not one this verb clones (https:// with no user or password in it, ssh://, git@)")
+    if cred and (not CRED_NAME.match(cred) or not projlib.cred_has(cred)):
+        return ("!!", "clone %s" % key, [], "its credential %s is not in the store" % cred)
+    argv = GIT + ["clone", "-q"] + (["--branch", branch] if branch else []) + ["--", url, tree]
+    return ("do", "clone %s from %s%s" % (key, url, " " + branch if branch else ""), [("git", argv, cred)], "the credential, if any, through GIT_ASKPASS")
+
+
 def apply_step(todo):
     """Run one planned step's actions in order; the first failure stops it. Returns "" or why it failed."""
     for action in todo:
@@ -128,22 +232,30 @@ def apply_step(todo):
             with open(action[1], "x", encoding="utf-8") as fh:            # never over a file that appeared meanwhile
                 fh.write(action[2])
             continue
+        if isinstance(action, tuple) and action[0] == "write!":
+            projlib.write_atomic(action[1], action[2], 0o644)
+            continue
+        if isinstance(action, tuple) and action[0] == "accept":
+            megaignore_accept(action[1])                                  # the file it was paired with is the one the rig wrote
+            continue
+        if isinstance(action, tuple) and action[0] == "git":
+            env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new")
+            if action[2]:
+                env.update(GIT_ASKPASS=SELF, RIG_PROJECTS_ASKPASS=action[2])
+            rc, _out, err = run(action[1], timeout=1800, env=env)
+            if rc != 0:
+                return "git clone: %s" % err[-200:]
+            continue
         rc, _out, err = run(action, timeout=600)
         if rc != 0:
             return "%s: %s" % (" ".join(action[-3:]), err[:200])
     return ""
 
 
-def main(argv):
-    if not argv or argv[0] not in ("ensure", "check-ignore"):
-        print(__doc__.split("\n\n")[-1])
-        return 2
+def ensure(apply, names):
+    """[lines], rc of one ensure pass."""
     root = rigconf.app_host_projects_root()
-    if argv[0] == "check-ignore":
-        return projectsource.cli(["check-ignore", "--root", root])
-    apply = "--apply" in argv
-    names = [a for a in argv[1:] if not a.startswith("--")]
-    rc, changes = 0, 0
+    rc, changes, lines = 0, 0, []
     for state, what, todo, why in plan(root, projectsource.registry(), names):
         if state == "do" and apply:
             failed = apply_step(todo)
@@ -152,9 +264,289 @@ def main(argv):
             state = "would"
         changes += state in ("would", "did")
         rc = 1 if state == "!!" else rc
-        print("%-5s %s%s" % (state, what, ("  - " + why) if why else ""))
-    print("rig-projects: %d change(s) %s%s" % (changes, "made" if apply else "planned (dry run; --apply makes them)", "" if rc == 0 else ", see !!"))
-    return rc
+        lines.append("%-5s %s%s" % (state, what, ("  - " + why) if why else ""))
+    lines.append("rig-projects: %d change(s) %s%s" % (changes, "made" if apply else "planned (dry run; --apply makes them)", "" if rc == 0 else ", see !!"))
+    return lines, rc
+
+
+def askpass(prompt):
+    """GIT_ASKPASS: the user for a "Username" prompt (the credential's name ends with it), the sealed token for any other."""
+    cred = os.environ.get("RIG_PROJECTS_ASKPASS", "")
+    if not CRED_NAME.match(cred):
+        return 1
+    if prompt.lower().startswith("username"):
+        print(cred.rsplit("-", 1)[1])
+        return 0
+    value = projlib.cred_get(cred)
+    if not value:
+        return 1
+    print(value)
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- .megaignore (M8)
+
+def _digest(files):
+    """One hash of a unit's .megaignore files, normalised (BOM, CRLF, comments, order, duplicates): {relative dir: sorted rule lines}."""
+    norm = {where: sorted({l.strip() for l in text.lstrip(chr(0xFEFF)).replace("\r\n", "\n").split("\n") if l.strip() and not l.strip().startswith("#")})
+            for where, text in files.items()}
+    return hashlib.sha256(json.dumps(norm, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def disk_files(unit_dir):
+    out = {}
+    for where, path in projectsource.megaignore_files(unit_dir).items():
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            out[where] = fh.read()
+    return out
+
+
+def generated(key, unit, root):
+    return projectsource.render_megaignore(projectsource.effective(key, unit, root))
+
+
+def megaignore_state(key, unit, root, record):
+    """in_step | write_due | edited | unknown | no_dir: what the panel shows and what `write` allows (M8)."""
+    unit_dir = os.path.join(root, key)
+    if not os.path.isdir(unit_dir):
+        return "no_dir"
+    disk, want = _digest(disk_files(unit_dir)), _digest(generated(key, unit, root))
+    if disk == want:
+        return "in_step"
+    if not record:
+        return "unknown"
+    if record.get("disk") != disk:
+        return "edited"
+    return "write_due" if record.get("want") != want else "in_step"
+
+
+def _record(key, unit, root):
+    held = projlib.read_state(MEGAIGNORE_STATE)
+    units = held.setdefault("units", {})
+    units[key] = {"disk": _digest(disk_files(os.path.join(root, key))), "want": _digest(generated(key, unit, root)), "at": int(time.time())}
+    projlib.write_state(MEGAIGNORE_STATE, held)
+
+
+def megaignore_accept(key):
+    """The file on disk is taken as the rig's own when it means what the unit's list generates (by meaning: the one-time check of an imported
+    unit, or the last step of "adopt"). {ok, verdicts}."""
+    root, reg = rigconf.app_host_projects_root(), projectsource.registry()
+    unit = reg["units"].get(key)
+    if unit is None:
+        return {"ok": False, "problems": ["no unit %s" % key]}
+    verdicts = projectsource.check_unit(key, unit, root)
+    bad = [v for v in verdicts if v[1] in ("DIFFERS", "NOT-GENERATED", "MISSING")]
+    if bad:
+        return {"ok": False, "problems": ["%s %s: %s" % (label, verdict, detail[:200]) for label, verdict, detail in bad]}
+    _record(key, unit, root)
+    return {"ok": True, "problems": []}
+
+
+def rollout_wait(key, now=None):
+    """"" or the unit an earlier write still waits for: the last unit written must be Synced (MEGAcmd) before another unit is, or a day passed."""
+    last = projlib.read_state(MEGAIGNORE_STATE).get("rollout") or {}
+    if not last or last.get("unit") == key or (now or time.time()) - float(last.get("at") or 0) > ROLLOUT_WAIT_S:
+        return ""
+    row = unit_row(mega_rows(), last["unit"])
+    if row is None or (row["run_state"] == "Running" and row["status"] == "Synced"):
+        return ""
+    return last["unit"]
+
+
+def megaignore_write(key, force=False):
+    """Write a unit's generated .megaignore files under M8 and the rollout. {ok, state, problems}."""
+    root, reg = rigconf.app_host_projects_root(), projectsource.registry()
+    unit = reg["units"].get(key)
+    if unit is None or unit.get("rig_owned"):
+        return {"ok": False, "problems": ["%s is not a unit the panel writes (rig-owned or unknown)" % key]}
+    held = projlib.read_state(MEGAIGNORE_STATE)
+    state = megaignore_state(key, unit, root, (held.get("units") or {}).get(key))
+    if state == "no_dir":
+        return {"ok": False, "problems": ["no directory %s" % os.path.join(root, key)]}
+    if state in ("edited", "unknown") and not force:
+        return {"ok": False, "state": state, "problems": ["the file is not the one the rig last wrote: adopt it or overwrite it"]}
+    waiting = rollout_wait(key)
+    if waiting:
+        return {"ok": False, "state": state, "problems": ["the last unit written, %s, is not Synced yet: one unit at a time" % waiting]}
+    unit_dir = os.path.join(root, key)
+    files = generated(key, unit, root)
+    for where, text in files.items():
+        projlib.write_atomic(os.path.join(unit_dir, where, ".megaignore"), text, 0o644)
+    if unit.get("inherit", True):                                   # a unit on the global list: an imported nested file is gone with its first write
+        for where, path in projectsource.megaignore_files(unit_dir).items():
+            if where and where not in files:
+                os.remove(path)
+    _record(key, unit, root)
+    held = projlib.read_state(MEGAIGNORE_STATE)
+    held["rollout"] = {"unit": key, "at": int(time.time())}
+    projlib.write_state(MEGAIGNORE_STATE, held)
+    return {"ok": True, "state": "in_step", "problems": []}
+
+
+def megaignore_import(key):
+    """Today's files of the unit as its own list (`[in dir]` sections for nested ones): what "adopt" puts into the registry."""
+    lines, widened, _per = projectsource.import_unit(key, rigconf.app_host_projects_root())
+    return {"ok": True, "lines": lines, "widenings": widened, "problems": []}
+
+
+# ---------------------------------------------------------------------------------------------------- status and the door
+
+def status():
+    import projaccess
+    import projbackup
+    root, reg = rigconf.app_host_projects_root(), projectsource.registry()
+    rows = mega_rows()
+    held = (projlib.read_state(MEGAIGNORE_STATE).get("units") or {})
+    units = {}
+    for key, unit in sorted(reg["units"].items()):
+        row = unit_row(rows, key) if unit.get("kind") == "megacmd" else None
+        units[key] = {"pair": row, "megaignore": megaignore_state(key, unit, root, held.get(key)) if unit.get("kind") == "megacmd" else "none"}
+    last = projlib.read_state(MEGAIGNORE_STATE).get("rollout") or {}
+    return {"ok": True, "root": root, "mega": rows is not None, "units": units, "rollout": last, "access": projaccess.status(),
+            "backup": projbackup.status(), "problems": []}
+
+
+def listed():
+    """The projects the panel listed last (SFTP exposure and the backup): from the copy it sent."""
+    return [p for p in (projlib.read_json(projectsource.COPY).get("listed") or []) if isinstance(p, str)]
+
+
+def keep_copy(payload):
+    """The panel's members, kept on this host (`projectsource.COPY`) when they differ from the copy held."""
+    members = {k: payload[k] for k in ("sync_units", "sync_projects", "sync_ignore", "listed") if k in payload}
+    if not isinstance(members.get("sync_units"), dict):
+        return
+    try:
+        with open(projectsource.COPY, encoding="utf-8") as fh:
+            if json.load(fh) == members:
+                return
+    except (OSError, ValueError):
+        pass
+    projlib.write_atomic(projectsource.COPY, json.dumps(members, indent=1, sort_keys=True, ensure_ascii=False) + "\n", 0o644)
+
+
+def handle(words, payload):
+    """One verb of the door -> its JSON answer. Every argument is matched against a fixed shape; anything else is refused before it runs."""
+    import projaccess
+    import projbackup
+    verb, args = (words[0] if words else ""), words[1:]
+    unit_arg = lambda i: args[i] if len(args) > i and NAME.match(args[i]) and ".." not in args[i] else None   # noqa: E731
+    if verb == "status" and not args:
+        return status()
+    if verb == "ensure" and all(a == "--apply" or NAME.match(a) for a in args) and len(args) <= 2:
+        lines, rc = ensure("--apply" in args, [a for a in args if a != "--apply"])
+        return {"ok": rc == 0, "lines": lines, "problems": [l for l in lines if l.startswith("!!")]}
+    if verb == "megacmd" and len(args) == 2 and args[0] in ("pause", "enable") and unit_arg(1):
+        reg = projectsource.registry()
+        if (reg["units"].get(args[1]) or {}).get("rig_owned") or args[1] not in reg["units"]:
+            return {"ok": False, "problems": ["%s is not a unit the panel controls" % args[1]]}
+        row = unit_row(mega_rows(), args[1])
+        if row is None:
+            return {"ok": False, "problems": ["%s has no MEGAcmd pair" % args[1]]}
+        rc, _out, err = run([MEGA_SYNC, "--" + args[0], row["id"]], timeout=90)
+        return {"ok": rc == 0, "problems": [] if rc == 0 else [err[:200]]}
+    if verb == "megaignore" and len(args) in (2, 3) and args[0] in ("write", "accept", "import") and unit_arg(1) and args[2:] in ([], ["--force"]):
+        if args[0] == "write":
+            return megaignore_write(args[1], force=args[2:] == ["--force"])
+        return megaignore_accept(args[1]) if args[0] == "accept" else megaignore_import(args[1])
+    if verb == "secret-set" and len(args) == 1 and CRED_NAME.match(args[0]):
+        value = str(payload.get("secret") or "")
+        if not value or "\n" in value or len(value) > 4096:
+            return {"ok": False, "problems": ["a secret is one line, 1-4096 characters"]}
+        why = projlib.cred_put(args[0], value)
+        return {"ok": not why, "problems": [why] if why else []}
+    if verb == "access" and args[:1] and args[0] in ("apply", "enable", "disable", "rotate", "show", "status") and args[1:] in ([], ["--if-enabled"]):
+        if args[0] == "status":
+            return dict(projaccess.status(), ok=True, problems=[])
+        if args[0] == "show":
+            return projaccess.show()
+        if args[0] == "rotate":
+            return projaccess.rotate()
+        on = {"enable": True, "disable": False}.get(args[0], bool(projlib.read_state(projaccess.STATE).get("enabled")))
+        if args[1:] == ["--if-enabled"] and not on:
+            return {"ok": True, "problems": [], "exposed": []}
+        return projaccess.apply(on, listed())
+    if verb == "backup" and len(args) == 1 and args[0] in ("set", "test", "start", "off", "status"):
+        if args[0] == "set":
+            return projbackup.set_storage(payload.get("secret"), payload.get("path"), zone=str(payload.get("zone") or ""))
+        if args[0] == "status":
+            return dict(projbackup.status(), ok=True, problems=[])
+        if args[0] == "start":                                      # "run now": the timer's own unit, started and left to run
+            if not projbackup.conf()["enabled"]:
+                return {"ok": False, "problems": ["no storage is set: nothing runs"]}
+            rc, _out, err = run(["systemctl", "start", "--no-block", "rig-projects-backup.service"])
+            return {"ok": rc == 0, "problems": [] if rc == 0 else [err[:200]]}
+        return projbackup.test_storage() if args[0] == "test" else projbackup.off()
+    return {"ok": False, "problems": ["refused: %s" % " ".join(words)[:120]], "refused": True}
+
+
+def serve():
+    """The forced command: the verb from SSH_ORIGINAL_COMMAND, the panel's JSON from stdin; one JSON line out. A secret is never logged."""
+    try:
+        words = shlex.split(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
+    except ValueError:
+        words = []
+    raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+    try:
+        payload = json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        payload = {}
+    payload = payload if isinstance(payload, dict) else {}
+    keep_copy(payload)
+    run(["logger", "-t", "rig-projects", "serve: %s" % " ".join(words)[:160]], timeout=10)      # the verb's words only: a secret is on stdin
+    try:
+        answer = handle(words, payload)
+    except Exception as error:                                       # noqa: BLE001 - the panel gets a reason, never a trace with a value in it
+        answer = {"ok": False, "problems": ["%s: %s" % (type(error).__name__, str(error)[:200])]}
+    print(json.dumps(answer, ensure_ascii=False))
+    return 0
+
+
+def authorize(pub):
+    """The panel's public key into root's authorized_keys, restricted to `rig-projects serve` (rig-ship pairs it; one line, replaced in place)."""
+    pub = " ".join(pub.split()[:2])
+    if not re.match(r"^ssh-ed25519 [A-Za-z0-9+/=]{40,}$", pub):
+        print("rig-projects authorize: not an ed25519 public key", file=sys.stderr)
+        return 2
+    line = 'command="%s serve",restrict %s %s' % (SELF, pub, KEY_COMMENT)
+    try:
+        with open(AUTHORIZED, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        lines = []
+    kept = [l for l in lines if not l.rstrip().endswith(" " + KEY_COMMENT)]
+    if kept + [line] == lines:
+        print("rig-projects authorize: already in place")
+        return 0
+    os.makedirs(os.path.dirname(AUTHORIZED), mode=0o700, exist_ok=True)
+    projlib.write_atomic(AUTHORIZED, "\n".join(kept + [line]) + "\n", 0o600)
+    print("rig-projects authorize: the panel's key is in place (forced command: serve)")
+    return 0
+
+
+def main(argv):
+    if os.environ.get("RIG_PROJECTS_ASKPASS"):
+        return askpass(argv[0] if argv else "")
+    if argv[:1] == ["serve"]:
+        return serve()
+    if argv[:1] == ["authorize"]:
+        return authorize(sys.stdin.read())
+    if argv[:1] == ["check-ignore"]:
+        return projectsource.cli(["check-ignore", "--root", rigconf.app_host_projects_root()])
+    if not argv or argv[0] not in ("ensure", "megaignore", "megacmd", "access", "backup", "status"):
+        print(__doc__.split("\n\n")[-1])
+        return 2
+    if argv[0] == "ensure":
+        lines, rc = ensure("--apply" in argv, [a for a in argv[1:] if not a.startswith("--")])
+        print("\n".join(lines))
+        return rc
+    if argv == ["backup", "run"]:                                     # the timer's unit (never the door: "run now" starts this unit)
+        import projbackup
+        answer = projbackup.run(listed())
+    else:
+        answer = handle(argv, {})
+    print(json.dumps(answer, indent=1, ensure_ascii=False))
+    return 0 if answer.get("ok") else 1
 
 
 if __name__ == "__main__":

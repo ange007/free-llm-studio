@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up the listed projects into the restic repository on the storage set in the panel (rig-projects backup run; rigcore projbackup)
+# Nothing runs while no storage is set: the panel's "set" writes this file.
+ConditionPathExists=/var/lib/rig/projsync/backup.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-projects backup run
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h

@@ -346,6 +346,8 @@ COMMANDS
     offsite-watch                                is the folder a healthy sync, are its snapshots in the cloud, how much cloud space is
                                                  free? Writes .sync-status.json into the folder (no secret) for the store host to read.
                                                  Config: offsite_sync_local, offsite_sync_remote. Run by a timer, hourly.
+  a repository no store host prunes (the projects' backup on an rclone storage): `keep_within = "14d"` makes `run` forget older snapshots
+  itself after a clean run; `verify_days = 0` drops the restore-check deadline (default 40 days) for it
   store host config (besides repository settings): store_mount, offsite_path, offsite_status_file (the record above, as the store
   host sees the folder), offsite_budget_bytes (default 4 GiB), offsite_status_hours (3), upload_grace_hours (4)
 
@@ -1103,9 +1105,15 @@ def cmd_run(args):
         print("rig-backup: warning: secret files readable by any local user: " + listing, file=sys.stderr)
         notify(cfg, "%s: %d secret file(s) readable by any local user: %s; `chmod 600` them" % (cfg["host"], len(loose), listing[:300]),
                "secret-modes:" + cfg["host"])
-    late = verify_overdue(cfg["state_dir"])
+    late = verify_overdue(cfg["state_dir"], days=int(cfg.get("verify_days", 40))) if int(cfg.get("verify_days", 40)) > 0 else ""
     if late:
         notify(cfg, "%s: %s" % (cfg["host"], late), "backup-verify-overdue:" + cfg["host"])
+    if cfg.get("keep_within") and not failures:
+        # A repository this host owns alone (the projects' backup on an rclone storage, rigcore projbackup): no store host prunes it, so the
+        # run forgets what is older than `keep_within` itself, keeping each component's newest snapshot whatever its age.
+        got = restic(cfg, ["forget", "--group-by", "host,tags", "--keep-within", str(cfg["keep_within"]), "--keep-last", "1", "--prune"], check=False)
+        if got.returncode != 0:
+            failures.append(("forget", (got.stderr or b"").decode("utf-8", "replace").strip()[-200:]))
     for name, why in failures:
         print("rig-backup: %s FAILED: %s" % (name, why), file=sys.stderr)
         notify(cfg, "backup of %s on %s failed: %s" % (name, cfg["host"], why[:300]), "backup:%s:%s" % (cfg["host"], name))
@@ -2340,7 +2348,7 @@ check = [["pct", "list"]]
 CONTENT = {k: v[1:] for k, v in CONTENT.items()}
 CONTENT.update(GENERATED)
 TO_MD5 = {
-    "devtools-stacks/host-scripts/rig-backup": "1450f55080ce78152870b820da0397be",
+    "devtools-stacks/host-scripts/rig-backup": "4097e3ed7bf75868b0a78ca826547bf9",
     "devtools-stacks/host-scripts/rig-backup.service": "3119383962d72922ba2656f3484fcb91",
     "devtools-stacks/host-scripts/rig-backup.timer": "49aa0867927ad4ad0b7c953af3240d59",
     "devtools-stacks/host-scripts/rig-backup-verify.service": "081dc2426f042bae18763a7a7cf38972",

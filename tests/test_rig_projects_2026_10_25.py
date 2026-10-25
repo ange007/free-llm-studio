@@ -54,7 +54,8 @@ def _host(tmp_path):
     fake.chmod(0o755)
     env = dict(os.environ, SLOTENV_LIB=conftest.host_lib(tmp_path), RIG_SYNC_DATA=str(data), APP_HOST_PROJECTS_ROOT=str(root),
                MIRROR_SYNC_CONF=str(tmp_path / "mirror-sync.conf"), MIRROR_SYNC_MIRRORS=str(mirrors), RIG_MEGA_SYNC=str(fake),
-               PAIRS=str(tmp_path / "pairs"))
+               PAIRS=str(tmp_path / "pairs"), RIG_PROJECTS_STATE=str(tmp_path / "state"), RIG_CREDSTORE=str(tmp_path / "cred"),
+               MIRROR_SYNC_DROPIN=str(tmp_path / "mirror-sync.d" / "panel.conf"), RIG_SYNC_COPY=str(tmp_path / "copy.json"))
     return root, env
 
 

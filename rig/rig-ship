@@ -287,6 +287,7 @@ TARGET_LISTS = {
         "105": """app-vendor-guard app-vendor-guard.service app-vendor-guard.timer rig-publish
             proj-test project-dir-perms-guard project-dir-perms-guard.service project-dir-perms-guard.timer
             mirror-sync mirror-sync.conf mirror-sync.service mirror-sync.timer rig-projects
+            projlib.py projaccess.py projbackup.py rig-projects-backup.service rig-projects-backup.timer
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
@@ -454,6 +455,15 @@ RUN_ON_WRITE = (
     # G2: the room tool profiles are rendered into the canvas's worker profiles; G3: the sub-agents and the guard config into the canvas.
     ("109", re.compile(r"^/etc/openhands/worker-tool-profiles\.json$"), "canvas-worker-profiles-apply", "/usr/local/bin/canvas-worker-profiles"),
     ("109", re.compile(r"^/root/oh-subagents/[^/]+\.md$|^/root/canvas-workspace/hooks\.json$"), "oh-hooks-apply-run", "/usr/local/bin/oh-hooks-apply"),
+    # The projects' SFTP access (design 2026-10-25, 6): a changed verb or access module re-applies the account, the mounts and the sshd drop-in
+    # when the owner has access on; with access off it changes nothing.
+    ("105", re.compile(r"^/usr/local/bin/rig-projects$|^/usr/local/lib/projaccess\.py$"), "rig-projects-access", "/usr/local/bin/rig-projects access apply --if-enabled"),
+)
+# A key a changed file implies (G4's piece for the projects verb, design 2026-10-25 4.1): made on one host when it is missing, its public half
+# authorized on another with a forced command. After the writes; idempotent (an existing key is kept, an authorized line replaced in place).
+# (trigger host, trigger live path regex, key host, key path, authorizing host, the command that reads the public key on stdin)
+KEY_PAIRS = (
+    ("105", re.compile(r"^/usr/local/bin/rig-projects$"), "109", "/var/lib/review-server/rig-projects-key", "105", "/usr/local/bin/rig-projects authorize"),
 )
 # The proxy restarts only through litellm-reload, and only for a module the proxy imports.
 LITELLM_MODULE_DIR = "/etc/litellm"
@@ -582,6 +592,9 @@ EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packspec.py"] = Res("files", [Targe
 EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packtemplate.py"] = Res("files", [Target("105", "/usr/local/lib/packtemplate.py", "write")], ("rigcore",), "")
 # The sync registry's and the ignore list's one reader (rigcore/common/projectsource.py, stdlib only), beside the app host's rig-projects.
 EXACT[ROOT_PREFIX + "rig-core/rigcore/common/projectsource.py"] = Res("files", [Target("105", "/usr/local/lib/projectsource.py", "write")], ("rigcore",), "")
+# What rig-projects keeps on the app host for the panel (sealed credentials and the host key that opens them, the registry copy): its own backup
+# manifest, a new file of its own beside the hand-shipped app-host.toml, so a ship lays it (design 2026-10-25 project sources and sync, 3.5).
+EXACT[ROOT_PREFIX + "rig-backup.d/projects-secrets.toml"] = Res("files", [Target("105", "/etc/rig-backup.d/projects-secrets.toml", "write")], (), "")
 EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
 EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")
@@ -1187,6 +1200,36 @@ def script_run_detached(unit, command):
     return ("if systemctl is-active --quiet %s.service; then echo \"RUNNING %s\"; exit 0; fi\n"
             "systemd-run --unit=%s --no-block --collect --quiet -- %s && echo \"STARTED %s\"\n") % (
         shlex.quote(unit), unit, shlex.quote(unit), command, unit)
+
+
+def key_pairs(changed):
+    """changed: [(host, live, is_new)] -> [(key host, key path, authorizing host, command)] of KEY_PAIRS, once each, in table order. Pure."""
+    out = []
+    for host_want, pattern, key_host, key_path, auth_host, command in KEY_PAIRS:
+        if any(host == host_want and pattern.match(live) for host, live, _new in changed) and (key_host, key_path, auth_host, command) not in out:
+            out.append((key_host, key_path, auth_host, command))
+    return out
+
+
+def script_key_make(path):
+    """The ed25519 key at `path` made when it is missing (0600, its folder 0700), then its PUBLIC half printed on the last line."""
+    q = shlex.quote(path)
+    return ("set -e\nmkdir -p -m 0700 \"$(dirname %s)\"\n[ -f %s ] || ssh-keygen -q -t ed25519 -N '' -C rig-projects-panel -f %s\n"
+            "chmod 600 %s\necho \"PUB $(cut -d' ' -f1,2 %s.pub)\"\n") % (q, q, q, q, q)
+
+
+def pair_keys(tr, changed):
+    """Each key pair the written files imply: made where it lives, authorized where it is used. [(text, ok)] for the ship's log."""
+    out = []
+    for key_host, key_path, auth_host, command in key_pairs(changed):
+        rc, said = tr.run(key_host, script_key_make(key_path), timeout=60)
+        pub = next((l[4:].strip() for l in said.splitlines() if l.startswith("PUB ")), "") if rc == 0 else ""
+        if not pub:
+            out.append(("%s: key %s NOT made (rc=%d %s)" % (key_host, key_path, rc, said.strip()[-120:]), False))
+            continue
+        rc, said = tr.run(auth_host, command, stdin=(pub + "\n").encode("ascii"), timeout=60)
+        out.append(("%s: key %s; %s: %s" % (key_host, key_path, auth_host, said.strip().splitlines()[-1] if said.strip() else "rc=%d" % rc), rc == 0))
+    return out
 
 
 def retired_rows(text):
@@ -2409,6 +2452,9 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
                 said = out.strip().splitlines()[-1:] if out.strip() else []
                 say("  %s: %s %s" % (host, said[0] if rc == 0 and said else "NOT STARTED (rc=%d %s) - the job:" % (rc, out.strip()[-120:]), command)
                     + ("; its log: journalctl -u %s" % unit if rc == 0 else ""))
+            for text, ok in pair_keys(tr, written) if not failed else []:
+                say("  key pair: %s" % text)
+                failed = failed or not ok
     finally:
         if stopped:
             rc, out = tr.run("109", j.script_timer_start(AUTODISPATCH_TIMER, deadman), timeout=60)
