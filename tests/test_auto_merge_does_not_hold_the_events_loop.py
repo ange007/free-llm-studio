@@ -5,6 +5,7 @@ time - it asks each room's sandbox about its branch, up to 60 s a call. A panel 
 before the bridge read it, and no waiting room was ever answered by `auto_confirm`, which runs later in the same loop.
 """
 import inspect
+import sys
 import threading
 
 import conftest
@@ -24,7 +25,8 @@ def test_the_events_loop_does_not_run_the_merge_pass_and_its_own_thread_does(mon
 
     monkeypatch.setattr(threading, "Thread", _Thread)
     bridge.start_work_loops()
-    assert started == [bridge.events_loop, bridge.auto_merge_loop]
+    assert started == [bridge.events_loop, bridge.auto_merge_loop, bridge.decisions_loop]
+    assert "take_reviews(" not in inspect.getsource(sys.modules["rigcore.loop"]._fast_passes), "a pressed merge must not wait behind the gate runs"
 
 
 def test_the_merge_loop_survives_a_failing_pass_and_waits_between_passes(monkeypatch, tmp_path):

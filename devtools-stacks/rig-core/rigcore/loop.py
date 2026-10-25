@@ -389,9 +389,22 @@ def auto_merge_loop():
         time.sleep(AUTOMERGE_EVERY)
 
 
+DECISIONS_EVERY = 3                                               # seconds between two reads of what the panel left
+
+
+def decisions_loop():
+    """The owner's answers from the panel (merge, park, ask, confirm...): their own thread, not a step of `events_loop`. In the events loop a
+    pressed "merge" waited behind the slow passes' gate runs - 2026-10-25, two efi merges sat unread for over 8 minutes while the rig measured
+    other rooms' suites. A file is claimed atomically (`common.mailbox`), so this thread and an older caller never take the same one."""
+    while True:
+        _guard("рев'ю:", 120, _decide.take_reviews)
+        time.sleep(DECISIONS_EVERY)
+
+
 def start_work_loops():
     threading.Thread(target=events_loop, daemon=True).start()
     threading.Thread(target=auto_merge_loop, daemon=True).start()
+    threading.Thread(target=decisions_loop, daemon=True).start()
 
 
 def _guard(label, cut, call, *args, say="%s"):
@@ -447,7 +460,7 @@ def _fast_passes():
     # First pick up what others wrote: a topic created by the watchdog otherwise stays invisible, and
     # everything meant for it flies into the group's root.
     _guard("стан:", 100, _state.refresh_state)
-    _guard("рев'ю:", 120, _decide.take_reviews)
+    # The panel's decisions are read by `decisions_loop`, in their own thread.
     # The reviewers' work goes into their tasks' topics: otherwise a review looks like silence.
     _guard("рев'ю:", 100, _revwatch.follow_reviewers, say="трансляція: %s")
     # A reviewer has no topic, so the loop never walked it: it gets the budget rungs and the repeated-test advice of a work room here
@@ -1004,4 +1017,4 @@ def main():
     _poller.telegram_loop()
 
 
-__all__ = ['AUTOMERGE_EVERY', 'SETTLED_STATES', '_QUIET_SINCE', 'settled_gap', 'SPOOL', '_ACTIVE', '_HOOKED', '_HOOK_DROPPED', '_IN_FLIGHT', '_LAST_EVENT', '_ROOMS_BORN', '_ROOMS_DUE', '_STATUS_SEEN', '_WATCH_WOKE', '_room_age', '_room_ts', 'adopt_rooms', 'auto_merge_loop', 'events_loop', 'hook_server', 'hook_touch', 'main', 'poll_backoff', 'start_work_loops', 'supervised_rooms', 'wake_watcher']
+__all__ = ['AUTOMERGE_EVERY', 'DECISIONS_EVERY', 'SETTLED_STATES', '_QUIET_SINCE', 'settled_gap', 'SPOOL', '_ACTIVE', '_HOOKED', '_HOOK_DROPPED', '_IN_FLIGHT', '_LAST_EVENT', '_ROOMS_BORN', '_ROOMS_DUE', '_STATUS_SEEN', '_WATCH_WOKE', '_room_age', '_room_ts', 'adopt_rooms', 'auto_merge_loop', 'decisions_loop', 'events_loop', 'hook_server', 'hook_touch', 'main', 'poll_backoff', 'start_work_loops', 'supervised_rooms', 'wake_watcher']
