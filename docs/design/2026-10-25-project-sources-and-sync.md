@@ -1,8 +1,10 @@
 # Project sources and sync: `/opt/data/projects`, rclone + git, SFTP/WebDAV (design rev. 2, 2026-10-25)
 
 Status: v1 built 2026-10-25 (s1-s8 of section 9: the window, the panel's door `rig-projects serve`, git and upload sources, MEGA folders,
-the global ignore list, SFTP, the projects' backup; rules in `docs/OPERATOR.md`, "Project sources, MEGA folders, SFTP ..."); v2 (s9-s10) not
-started. Built within the owner's decisions of 2026-10-25: rename the server projects root;
+the global ignore list, SFTP, the projects' backup; rules in `docs/OPERATOR.md`, "Project sources, MEGA folders, SFTP ..."); v2 (s9-s10) built
+2026-10-25, not shipped (Storages page, OAuth through the app host, sources "from a storage", pull/push/backup/bisync jobs as transient units,
+the schedule on VM 105 and its notices, conflict cards, WebDAV, bisync limited to ONE canary unit for 7 clean days, `rig/rig-mega-repoint` for
+8.6 prepared and NOT applied; rules in `docs/OPERATOR.md`, "Storages, rclone jobs, bisync and WebDAV ..."). Built within the owner's decisions of 2026-10-25: rename the server projects root;
 project sources and optional sync on rclone + git from the panel; SFTP + WebDAV access; one global sync ignore list. Also built
 within the owner's rule "everything installs through the repo's scripts" (`docs/OPERATOR.md:30-37`): a manual host step here is a
 defect. Live facts were measured read-only on 2026-10-24/25.
@@ -466,8 +468,8 @@ run in the 109/105 slots only.
 | s6 | v1 | verb + key, credstore, `treelease` in all six writers, sources *git* and *upload*, MEGA folder, MEGA login | rig-ship, G4, rigcore | lease tests + grep test; secret-clear cases; one clone, one upload |
 | s7 | v1 | backup: `rig-backup` (restic) to a repository on an rclone remote, configured in the panel | rig-backup.d, rig-ship | one backup + restore-verify |
 | s8 | v1 | Access: SFTP (account, bindfs, chroot), Access page, rotate/show | rig-ship, `access-apply` | upload: the container reads the file; root/10001-owned file editable; dot-dirs invisible; client chmod ignored |
-| s9 | v2 | Storages page, OAuth (spike first), sources *from a storage*, pull/push/backup jobs, scheduler, Sync tab, notices | rigcore, rig-ship, G8 | form from a recorded providers JSON; no provider names; one Drive + one SFTP storage |
-| s10 | v2 | WebDAV stack + route; bisync on one canary unit (non-MEGA), then 7 clean days; MEGAcmd pairs to the new path (8.6) | G7, rig-ship | conflict -> card -> resolution; max-delete abort; per-pair zero transfers |
+| s9 | v2 | Storages page, OAuth (spike first), sources *from a storage*, pull/push/backup jobs, scheduler, Sync tab, notices | rigcore, rig-ship, G8 | form from a recorded providers JSON; no provider names; one Drive + one SFTP storage. **Built 2026-10-25** (`projstore.py`, `projjobs.py`, `rigcore.panel.storages`, `/storages`): tests on a recorded providers JSON; live on VM 105 with a scratch `local` storage only (encrypted config, rcd on a unix socket, one pull as a transient unit); Drive + SFTP left to the owner (task `rig-panel-2026-10-25-storages-live-proof-...`). Deviations: the scheduler is `rig-projsync.timer` on VM 105, not CT 109 (the jobs, the registry copy and the clock are there; no 5-minute ssh poll); its notices go through VM 105's rig-notify, so `noticerules.RULES` gets no key; the rcd is per verb call, not a 15-minute unit |
+| s10 | v2 | WebDAV stack + route; bisync on one canary unit (non-MEGA), then 7 clean days; MEGAcmd pairs to the new path (8.6) | G7, rig-ship | conflict -> card -> resolution; max-delete abort; per-pair zero transfers. **Built 2026-10-25**: WebDAV is written by `access apply` (`projwebdav.py`, no G7 needed), LAN allow-list on the TLS route; bisync with `BISYNC_CANARY = 1`; conflict -> card -> resolution and the max-delete abort proven by tests, one live resync dry run on the scratch storage; 8.6 is `rig/rig-mega-repoint` (`check` run live: 10 pairs, 9 to re-point, the kit's left to rig-rename-kit), NOT applied. The writers' side of the lease (4.3) is a task (`rig-core-2026-10-25-rig-writers-take-the-tree-lease`), required before a second bisync unit |
 | s11 | - | next release: drop aliases and old mount units; then the core rename window | G5, `rig-layout` | grep: zero old literals outside history |
 
 Each rule this introduces goes into `docs/OPERATOR.md` in the step that ships it: the lease, `.git` never synced, no secrets in the

@@ -645,6 +645,45 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Still by hand (existing gaps, not new steps): `rig-backup.d/app-host.toml` and `panel.toml` are hand-shipped (rig-ship refuses the prefix);
   the panel's key rows were added to `panel.toml` in the repo.
 
+### Storages, rclone jobs, bisync and WebDAV come from the panel too (design 2026-10-25 v2, s9-s10)
+- Rule: a storage is an rclone remote in ONE config on VM 105, `/etc/rig/rclone/rclone.conf` (0600 in a 0700 folder), encrypted by rclone with
+  a password sealed in the credential store (`rclone-config`). The Storages page (`/storages`, `rigcore.panel.storages`) draws rclone's own
+  form from `rclone config providers` and answers its state machine through `rig-projects storage ...` (`projstore.py`), which starts an
+  `rclone rcd` of its own per call on a unix socket in `/run/rig-projsync` (0700) and asks only a fixed method list. No provider and no type is
+  named in code (a test reads the recorded providers JSON and greps the modules). A secret travels only on :8100 and only on stdin. Nobody
+  edits the config by hand; the old `/root/.config/rclone` is not read.
+- Rule: OAuth (a Drive-type storage): the token question names `rclone authorize ...`; the owner either runs it on a PC with rclone and pastes
+  the token, or presses "sign in through the app host" and pastes the `127.0.0.1:53682` address the browser failed to open (`oauth-relay`
+  replays it on VM 105; the token never reaches the panel). rclone's shared Google client id is being retired in 2026: the owner makes his own
+  client id ("In production", or its refresh token expires after 7 days) and types it in the form.
+- Rule: an rclone unit belongs to a listed project that is NOT on MEGAcmd (itself or its container) and is never the rig's repository
+  (`projectsource.rclone_problems`, one rule for the panel and the verb). Modes: pull, push (`copy --update`, never delete), backup (`sync` with
+  `<far>/.versions/<date>`), bisync. A job is a transient unit `rig-projsync-<unit>` (`projjobs.py`): `ProtectSystem=strict`, only the unit's
+  folder and the sync state writable, the credential store and root's home inaccessible, the config's password by `LoadCredentialEncrypted=`;
+  every rclone path explicit (`--config`, `--cache-dir`, `--workdir`). A third-party storage never gets a secret-shaped file
+  (`secretmask.FILE_SHAPES`) unless the unit's red per-shape opt-in says so. A job holds the unit's lease (`<root>/.rig-leases/<unit>.json`,
+  `projectsource.lease_take`).
+- Rule: bisync is offered only for a storage whose test (`fsinfo`) showed modtimes or a hash shared with VM 105's disk; it runs with
+  `--check-access`, `--max-delete <unit %>` (10 by default: more deletes ABORT the run, state `blocked`), `--resilient --recover`,
+  `--resync-mode newer`, backup dirs on both sides (14 days) and `--conflict-resolve path1 --conflict-loser num`. The first run needs a resync:
+  run the dry resync first, read it, then the resync. A conflict is one inbox card per unit (keep the server's, the far side's, both; the
+  loser goes to `<root>/.rig-sync-backup/<unit>/`).
+- Rule: **bisync is a canary on ONE non-MEGA unit** (`projectsource.BISYNC_CANARY = 1`, the panel and the verb refuse a second). It stays a
+  canary for 7 clean days from its first good run (no `blocked`, no `needs_resync`, no failed run, conflicts answered); only then a commit
+  raises the number. MEGA units stay on MEGAcmd, and the rig's repository is never bisynced (serv1's pushers and rig-ship write it without a lease).
+- Rule: the schedule is `rig-projsync.timer` on VM 105 (5 min; `rig-projects sync apply` switches it on while any rclone unit has a mode, off
+  otherwise): `every` is manual, 15m, 1h, 6h or `daily HH:MM` in the owner's zone, two jobs at once. It tells the owner (rig-notify from
+  VM 105, which rings) only what needs him, once per incident: an abort on max-delete, a resync due, three failures in a row, a day without a good
+  run, new conflicts. A good run says nothing. (These notices come from VM 105, so `noticerules.RULES`, the bridge's table, has no key for them.)
+- Rule: WebDAV is part of the Access switch (`projwebdav.py`): the stack `files` (`/opt/stacks/files`, `rclone serve webdav` of the SFTP chroot,
+  image pinned by digest, no published port) behind traefik's TLS entry point only, with an IP allow-list of the LAN
+  (`sk-traefik-route.py secure`), `https://files.local/` published over mDNS; account `projects`, the same sealed password as SFTP (htpasswd
+  bcrypt, rotated with it). Written by `rig-projects access apply`, never by hand.
+- Rule: MEGAcmd pairs move to the root's own spelling (8.6) only through `rig/rig-mega-repoint` (`check` read-only; `apply` per pair, smallest
+  first, journaled in rig-layout's journal, stops at the first pair that transfers; `rollback [--only R]`), run by the operator with the owner.
+  The kit's pair is rig-rename-kit's.
+- Why: owner, 2026-10-25: v2 = Storages and rclone sources, WebDAV, bisync, all from the panel, installed by the repo's scripts.
+
 ### The task store `refs/rig/tasks` (bookkeeping design 2026-10-23, steps 1-4: built, INERT)
 - Rule: a project's task files may live in the git reference `refs/rig/tasks` of its own repository (not a branch: clone, `push --all` and
   `branch` never see it), written ONLY by `rigcore.common.taskstore` (private index, `commit-tree`, one compare-and-swap `update-ref`; every
