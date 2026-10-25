@@ -31,7 +31,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://192.168.1.232:8099"
-PAGES = ("/", "/inbox", "/projects", "/dash", "/dash?tab=routing", "/dash?tab=history", "/proposed", "/providers", "/settings")
+PAGES = ("/", "/inbox", "/projects", "/dash", "/dash?tab=routing", "/dash?tab=history", "/proposed", "/providers", "/settings", "/sync")
 RAW_I18N_KEY = re.compile(r"\b(?:p|bkt|a|k|o|c)_[A-Za-z][A-Za-z0-9_]*\b")
 VIEWPORTS = [(1440, 900), (390, 844)]
 # The layout lint (rig/panel-layout-lint.js: one function evaluated in the page; tier 3 runs the same file on fixtures): three rules, both themes.

@@ -1,6 +1,8 @@
 # Project sources and sync: `/opt/data/projects`, rclone + git, SFTP/WebDAV (design rev. 2, 2026-10-25)
 
-Status: design only, nothing implemented. Built within the owner's decisions of 2026-10-25: rename the server projects root;
+Status: v1 built 2026-10-25 (s1-s8 of section 9: the window, the panel's door `rig-projects serve`, git and upload sources, MEGA folders,
+the global ignore list, SFTP, the projects' backup; rules in `docs/OPERATOR.md`, "Project sources, MEGA folders, SFTP ..."); v2 (s9-s10) not
+started. Built within the owner's decisions of 2026-10-25: rename the server projects root;
 project sources and optional sync on rclone + git from the panel; SFTP + WebDAV access; one global sync ignore list. Also built
 within the owner's rule "everything installs through the repo's scripts" (`docs/OPERATOR.md:30-37`): a manual host step here is a
 defect. Live facts were measured read-only on 2026-10-24/25.

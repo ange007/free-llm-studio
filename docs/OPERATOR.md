@@ -169,7 +169,7 @@ Where things are:
     summary with "tier 3 ... NOT RUN" so a green full suite is never read as "the pages are fine". Run the whole of it before a panel ship.
   - `--panel-smoke [url]` (operator, **the post-ship step of every panel change**): this tree's `rig/panel-smoke` run on CT 109 by the
     venv's Python against the LIVE panel, `https://127.0.0.1:8100` (the TLS listener; `RIG_PANEL_URL` or the argument changes it).
-    Read-only by construction: it opens nine pages (home, inbox, projects, dash x3 tabs, proposed, providers, settings) at desk and phone width, toggles groups and filter chips, presses no action
+    Read-only by construction: it opens ten pages (home, inbox, projects, dash x3 tabs, proposed, providers, settings, sync) at desk and phone width, toggles groups and filter chips, presses no action
     button, and aborts and reports any request that is not GET/HEAD/OPTIONS. The panel's write token sits in the page and is
     never read or printed (findings mask long token-like strings). It checks no console error, no raw i18n key, no overflow, no `NaN`,
     no future date except a reset/pause/"until" date, and the layout lint (below). ~40 s; prints "N finding(s)" and exits 1 when there are any. It uses a
@@ -578,6 +578,45 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: the rename touched ~500 lines in 199 files; with one reader it is a change of rig.conf on three hosts plus one `mv -T`, and a
   rollback is renames and restored files. The registry and the generated filters replace 15 hand-kept `.megaignore` files and the
   operator's hand steps (owner rule 2026-10-25: everything installs through the repo's scripts).
+
+### Project sources, MEGA folders, SFTP and the projects' backup come from the panel (design 2026-10-25 v1, owner's answers 12)
+- Rule: the panel changes VM 105 through ONE door, `rig-projects serve`, a forced command on the panel's own key
+  (`/var/lib/review-server/rig-projects-key`, separate from serverkit's sk-run key). rig-ship makes the key on CT 109 and authorizes it on 105
+  (`KEY_PAIRS`: `rig-projects authorize`, one `command="... serve",restrict` line) whenever it writes `/usr/local/bin/rig-projects`; nobody adds
+  it by hand. The caller is `rigcore.panel.projsync.host_call` and nothing else; every call carries the panel's members on stdin, and a secret
+  (a git token, the backup storage) only on stdin - never in an argument, a log line or a file of the panel. A secret is typed only on :8100.
+- Rule: the panel owns the sync registry and the global ignore list: the settings store's members `sync_units`, `sync_projects`, `sync_ignore`
+  (`settings.put_members`), read by `projectsource.registry()` / `global_lines()` on both hosts. VM 105 keeps the copy the verb writes from each
+  call (`/var/lib/rig/sync-registry.json`), with `listed`: the rig's project list without the rig repository and the rig-owned units. That one
+  list is what SFTP exposes and what the projects' backup covers (`projsync.listed_projects`).
+- Rule: a `.megaignore` is written only by `rig-projects megaignore write <unit>` (the page's "write"), under the last-written rule (M8): it
+  writes only while the file is the one the rig last wrote or accepted (`/var/lib/rig/projsync/megaignore.json`); a file edited elsewhere is
+  "edited" and the page offers "adopt" (its rules become the unit's own list) or "overwrite". One unit at a time: another unit is not written
+  while the last one written is not `Synced` (a day lifts it). An imported unit stays `inherit: false` until the owner switches it onto the
+  global list on its page (the switch keeps what it excludes, `projectsource.on_global`). `.env` is a per-unit switch (today's exclusions kept).
+- Rule: a new MEGA pair is a registry unit plus `rig-projects ensure --apply <unit>` (the page's "make the pair": the generated .megaignore
+  first, then `mega-sync`). A pair is found under ANY spelling of the root (the pairs still carry `/opt/data/cloud/mega/Domains` after the
+  rename): before 2026-10-25 `ensure` would have asked MEGAcmd for a second pair of the same folder.
+- Rule: a project from git is the panel's "new project / from git": the URL has no user or password in it (`projectsource.git_url_ok`, one
+  rule for the form and the verb), a token goes to the store as `git-<host>-<user>` and reaches git only through GIT_ASKPASS; the app host
+  clones it (`ensure`) and writes its mirror line to `/etc/mirror-sync.d/panel.conf`, which mirror-sync reads beside its conf. "Upload" is the
+  empty project, filled over SFTP.
+- Rule: secrets of the verb (git tokens, the SFTP password, the backup storage and the repository key) are sealed in `/etc/credstore.encrypted`
+  with the host key (`systemd-creds`); the folder and `/var/lib/systemd/credential.secret` are both in `rig-backup.d/projects-secrets.toml`
+  (shipped by rig-ship). Names, presence and lengths only, ever.
+- Rule: SFTP (`projaccess.py`): account `projects`, chroot `/srv/files` (root 0755), one bindfs mount unit per listed project (every file seen
+  as the account's, new files root's, a client's chmod ignored), an sshd drop-in `Match User projects Address <this host's LAN>` with
+  `internal-sftp` and no forwarding; from any other address the account has no login method. The drop-in is checked with `sshd -t` and taken
+  back when refused. A ship of rig-projects re-applies it when access is on (`RUN_ON_WRITE`). "Show password" exists only with a panel
+  password and over https (owner Q8b); it is the one `/api/sync` answer the mask leaves alone.
+- Rule: the projects' backup is `rig-backup run` with its own config, written per run into `/run/rig-projbackup` (removed after): repository
+  `rclone:rigbackup:<path>` on a storage the owner pastes as ONE rclone config section (no provider name in code), `keep_within = "14d"`,
+  `verify_days = 0` (no store host prunes or restore-checks it), daily 03:30 in the owner's zone (the timer's drop-in from `clock.zone_name`).
+  Secret-shaped files are excluded unless the unit's red opt-in is on (owner Q5). No storage, no run: the timer is enabled by "set storage".
+- Why: owner, 2026-10-25: v1 = git and upload sources, MEGA folders, SFTP, the global ignore list and restic backup, all from the panel and
+  installed by the repo's scripts; v2 = Storages and rclone sources, WebDAV, bisync.
+- Still by hand (existing gaps, not new steps): `rig-backup.d/app-host.toml` and `panel.toml` are hand-shipped (rig-ship refuses the prefix);
+  the panel's key rows were added to `panel.toml` in the repo.
 
 ### The task store `refs/rig/tasks` (bookkeeping design 2026-10-23, steps 1-4: built, INERT)
 - Rule: a project's task files may live in the git reference `refs/rig/tasks` of its own repository (not a branch: clone, `push --all` and
