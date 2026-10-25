@@ -45,6 +45,7 @@ def rfu(tmp_path, monkeypatch):
     mod.rc = 0
     mod.props = {}                      # unit -> {property: value}
     mod.failing = []                    # what `systemctl --failed` lists
+    mod.timers = []                     # what `systemctl list-units --type=timer --state=active` lists
     mod.succeeded = set()               # units with a clean end logged since their notice
 
     def fake_say(argv):
@@ -52,6 +53,8 @@ def rfu(tmp_path, monkeypatch):
         return mod.rc
 
     def fake_run(argv, timeout=20):
+        if argv[:2] == ["systemctl", "list-units"]:
+            return 0, "".join("%s loaded active elapsed Some timer\n" % t for t in mod.timers)
         if argv[:2] == ["systemctl", "--failed"]:
             return 0, "".join("● %s loaded failed failed Some unit\n" % u for u in mod.failing)
         if argv[:2] == ["systemctl", "show"]:
@@ -242,6 +245,95 @@ def test_a_unit_that_stays_failed_keeps_its_row_so_it_is_not_reported_again(rfu)
     for step in range(1, 4):
         rfu.sweep(now=NOW + step * rfu.REMIND, mono=50000.0 + step * rfu.REMIND)
     assert len(rfu.said) == 1
+
+
+# ---- sweep: a timer that will never run again is a failed unit that told nobody -----------------------------------------
+# rig-host-2026-10-25-a-timer-restarted-mid-uptime-never-fires-again: restarted mid-uptime with only OnBootSec= + OnUnitActiveSec=, a timer
+# sits at SubState=elapsed with no next elapse for hours and nothing says so.
+
+def _timer(rfu, name, since=7200, mono=50000.0, enabled="enabled", sub="elapsed", realtime="", monotonic="infinity",
+           trigger="{ OnBootUSec=5min ; next_elapse=0 } { OnUnitActiveUSec=30min ; next_elapse=0 }"):
+    rfu.timers.append(name)
+    rfu.props[name] = {"UnitFileState": enabled, "SubState": sub, "NextElapseUSecRealtime": realtime,
+                       "NextElapseUSecMonotonic": monotonic, "TimersMonotonic": trigger,
+                       "StateChangeTimestampMonotonic": str(int((mono - since) * 1e6))}
+
+
+def test_an_enabled_active_timer_with_no_next_elapse_is_stalled(rfu):
+    _timer(rfu, "rig-hv-pull.timer")
+    assert rfu.stalled_timers() == ["rig-hv-pull.timer"]
+
+
+@pytest.mark.parametrize("change", [
+    {"realtime": "Sun 2026-10-25 21:51:23 EET"},                  # a calendar point is ahead
+    {"monotonic": "4d 4h 37min 20.373127s"},                      # a monotonic point is ahead
+    {"sub": "running"},                                           # its service is running now: the next point is set when it ends
+    {"enabled": "disabled"},                                      # nobody wants it to run
+    {"enabled": ""},                                              # a transient timer (systemd-run --on-active): a one-shot by design
+    {"trigger": "{ OnBootUSec=5min ; next_elapse=0 }"},           # a one-shot that has run is finished, not stalled
+], ids=["calendar-ahead", "monotonic-ahead", "running", "disabled", "transient", "one-shot-finished"])
+def test_a_timer_that_is_not_stuck_is_not_named(rfu, change):
+    _timer(rfu, "a.timer", **change)
+    assert rfu.stalled_timers() == []
+
+
+def test_a_timer_with_a_zero_or_missing_next_elapse_counts_as_having_none(rfu):
+    _timer(rfu, "a.timer", monotonic="0")
+    _timer(rfu, "b.timer", monotonic="")
+    _timer(rfu, "c.timer", monotonic="n/a")
+    assert rfu.stalled_timers() == ["a.timer", "b.timer", "c.timer"]
+
+
+def test_a_stalled_timer_is_reported_in_the_one_notice_with_the_failed_units_and_only_once(rfu):
+    _failed_for(rfu, "sk-mem.service", 900)
+    _timer(rfu, "rig-hv-pull.timer", since=18000)
+    assert rfu.sweep(now=NOW, mono=50000.0) == 0
+    assert len(rfu.said) == 1                                         # one notice, not one per kind
+    argv = rfu.said[0]
+    assert argv[:5] == [rfu.NOTIFY_BIN, "--source", "rig-failed-units", "--kind", "failed-unreported"]
+    text = argv[-1]
+    assert "2 unit(s)" in text and "failed or stalled" in text and "sk-mem.service" in text
+    assert "rig-hv-pull.timer (timer stalled: no next run, for 5.0 h)" in text
+    assert "systemctl start <its .service>" in text
+    assert rfu.load()["rig-hv-pull.timer"]["by"] == "sweep"
+    rfu.sweep(now=NOW + 600, mono=50600.0)
+    assert len(rfu.said) == 1                                         # still stalled, already told
+
+
+def test_a_stalled_timer_alone_is_reported_and_a_failed_unit_alone_keeps_its_old_text(rfu):
+    _timer(rfu, "rig-hv-pull.timer")
+    rfu.sweep(now=NOW, mono=50000.0)
+    assert len(rfu.said) == 1 and "1 unit(s)" in rfu.said[0][-1] and "stalled" in rfu.said[0][-1]
+    rfu.said.clear()
+    rfu.timers.clear()
+    _failed_for(rfu, "x.service", 3000)
+    rfu.sweep(now=NOW + 99999, mono=150000.0)
+    assert "are failed and sent no notice" in rfu.said[0][-1] and "stalled" not in rfu.said[0][-1]
+
+
+def test_a_timer_that_stalled_just_now_gets_the_grace_a_failed_unit_gets(rfu):
+    _timer(rfu, "a.timer", since=60)
+    rfu.sweep(now=NOW, mono=50000.0)
+    assert rfu.said == []
+
+
+def test_a_timer_that_recovers_and_stalls_again_is_reported_again(rfu):
+    _timer(rfu, "a.timer", since=7200)
+    rfu.sweep(now=NOW, mono=50000.0)
+    rfu.timers.clear()                                                # started by hand: it has a next elapse
+    rfu.succeeded.add("a.timer")
+    rfu.sweep(now=NOW + 600, mono=50600.0)
+    assert "a.timer" not in rfu.load()                                # the incident is over, forgotten
+    _timer(rfu, "a.timer", since=7200, mono=60000.0)
+    rfu.sweep(now=NOW + 10000, mono=60000.0)
+    assert len(rfu.said) == 2
+
+
+def test_the_sweep_counts_stalled_timers_in_its_first_line(rfu, capsys):
+    _timer(rfu, "a.timer")
+    rfu.sweep(dry=True, now=NOW, mono=50000.0)
+    assert "failed now: 0; stalled timers: 1; failed with no notice: 1" in capsys.readouterr().out
+    assert rfu.said == [] and rfu.load() == {}
 
 
 # ---- coverage and wire ------------------------------------------------------------------------------------------------

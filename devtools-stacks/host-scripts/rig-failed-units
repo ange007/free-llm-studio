@@ -3,7 +3,8 @@
 """A failed unit tells the owner once per incident, and a unit that failed without telling is found.
 
     rig-failed-units tell UNIT     what `rig-notify@UNIT.service` runs (the OnFailure= hook of every rig unit)
-    rig-failed-units sweep         what rig-failed-units.timer runs: units failed NOW that sent nothing
+    rig-failed-units sweep         what rig-failed-units.timer runs: units failed NOW that sent nothing, and enabled active timers
+                                   with no next elapse (they never run again; reported the same way, one notice)
     rig-failed-units coverage      read-only: which rig service files on this host carry no OnFailure= hook
     rig-failed-units wire          lay the hook on those (units no repo file describes); --dry-run first
 
@@ -212,6 +213,31 @@ def failed_units():
     return names
 
 
+NO_NEXT = ("", "0", "infinity", "n/a")      # what `systemctl show` prints for a next-elapse point that does not exist
+
+
+def stalled_timers():
+    """Names of the timers that are enabled and active and will never elapse again: no next elapse on either clock, not
+    waiting on a run of their service, and a unit-relative trigger (OnUnitActiveSec/OnUnitInactiveSec) among their triggers.
+    That is a timer restarted mid-uptime with only OnBootSec= + OnUnitActiveSec=: both bases are in the past, so it sits at
+    SubState=elapsed forever and its job silently stops (rig-host-2026-10-25-a-timer-restarted-mid-uptime-never-fires-again).
+    A one-shot timer that has run (OnBootSec=/OnActiveSec= only) is finished, not stalled, so it is not named."""
+    names = []
+    for line in run(["systemctl", "list-units", "--type=timer", "--state=active", "--plain", "--no-legend", "--no-pager"])[1].splitlines():
+        parts = line.replace("●", " ").split()
+        if parts and parts[0].endswith(".timer"):
+            names.append(parts[0])
+    found = []
+    for name in names:
+        props = show(name, "UnitFileState", "SubState", "NextElapseUSecRealtime", "NextElapseUSecMonotonic", "TimersMonotonic")
+        if (not props.get("UnitFileState", "").startswith("enabled") or props.get("SubState") == "running"
+                or props.get("NextElapseUSecRealtime", "") not in NO_NEXT or props.get("NextElapseUSecMonotonic", "") not in NO_NEXT):
+            continue
+        if "OnUnit" in props.get("TimersMonotonic", ""):
+            found.append(name)
+    return found
+
+
 def failed_since(unit, now, mono):
     """Epoch at which `unit` entered the failed state (StateChangeTimestampMonotonic is CLOCK_MONOTONIC microseconds)."""
     try:
@@ -244,19 +270,24 @@ def sweep(dry=False, now=None, mono=None):
     now = now or time.time()
     mono = time.monotonic() if mono is None else mono
     failed = failed_units()
+    stalled = stalled_timers()
+    bad = failed + [name for name in stalled if name not in failed]     # a stalled timer is told the way a failed unit is
     book = load()
-    rows = unreported(failed, book, now, mono)
-    print("failed now: %d; failed with no notice: %d" % (len(failed), len(rows)))
+    rows = unreported(bad, book, now, mono)
+    print("failed now: %d; stalled timers: %d; failed with no notice: %d" % (len(failed), len(stalled), len(rows)))
     rc = 0
     if rows:
         parts = []
         for unit, since in rows:
-            props = show(unit, "Result")
-            parts.append("%s (%s, %s)" % (unit, props.get("Result") or "failed",
-                                          "for " + ago(now - since) if since else "since before this boot"))
-        text = ("%d unit(s) on %s are failed and sent no notice: %s. Nothing told the owner when they failed - no OnFailure= "
+            state = "timer stalled: no next run" if unit in stalled else show(unit, "Result").get("Result") or "failed"
+            parts.append("%s (%s, %s)" % (unit, state, "for " + ago(now - since) if since else "since before this boot"))
+        text = ("%d unit(s) on %s are %s and sent no notice: %s. Nothing told the owner when they failed - no OnFailure= "
                 "hook on them, or it did not run. See `systemctl status <unit>`; `rig-failed-units coverage` lists the units "
-                "with no hook." % (len(rows), socket.gethostname(), "; ".join(parts)))
+                "with no hook." % (len(rows), socket.gethostname(),
+                                   "failed or stalled" if any(u in stalled for u, _s in rows) else "failed", "; ".join(parts)))
+        if any(u in stalled for u, _s in rows):
+            text += (" A stalled timer is enabled and active with no next run (restarted after its boot point passed, with no "
+                     "OnActiveSec=): `systemctl start <its .service>` makes it schedule again.")
         print(text)
         if not dry:
             rc = say([NOTIFY_BIN, "--source", "rig-failed-units", "--kind", "failed-unreported", redact(text)[:1500]])
@@ -269,7 +300,7 @@ def sweep(dry=False, now=None, mono=None):
                 rc = 0
     gone = []
     for unit, row in book.items():
-        if unit in failed:
+        if unit in bad:
             continue
         if now - float(row.get("last") or 0) >= REMIND or succeeded_since(unit, float(row.get("told") or 0)):
             gone.append(unit)
@@ -348,7 +379,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     one = sub.add_parser("tell", help="a unit failed: tell once per incident")
     one.add_argument("unit")
-    sw = sub.add_parser("sweep", help="report units failed now that sent nothing")
+    sw = sub.add_parser("sweep", help="report units failed now that sent nothing, and timers that will never run again")
     sw.add_argument("--dry-run", action="store_true")
     cov = sub.add_parser("coverage", help="service files with no OnFailure= hook")
     cov.add_argument("--strict", action="store_true", help="exit 1 when any has none")

@@ -1,5 +1,5 @@
 [Unit]
-Description=Report the units that are failed now and told nobody
+Description=Report the units that are failed now and told nobody, and the timers that will never run again
 After=network-online.target
 
 [Service]
