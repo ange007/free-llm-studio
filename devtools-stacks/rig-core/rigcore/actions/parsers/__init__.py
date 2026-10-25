@@ -14,7 +14,9 @@ runner's output instead of one blended chain. Every parser has the same interfac
     line(counts)                the sentence a person reads
     excerpt(text, limit=12)     the failing lines and why files did not load
 
-Output without a header (node and php today: their runners move onto packs in s6/s7) keeps the old chain of `result`. Pure, stdlib only.
+Output without a header, or naming no parser of the registry (`parser=-`: node's typecheck and build), is read by `testrunner` - the chain
+`result` held until the node and php runners moved onto packs (s6/s7); `vitest`, `jest`, `playwright` and `phpunit` are that same reader under
+the runner's name (their `READER`). Pure, stdlib only.
 """
 import re
 
@@ -25,10 +27,16 @@ import rigcore.actions.parsers.dart_format as _dart_format
 import rigcore.actions.parsers.flutter_test as _flutter_test
 import rigcore.actions.parsers.go_test as _go_test
 import rigcore.actions.parsers.go_vet as _go_vet
+import rigcore.actions.parsers.jest as _jest
+import rigcore.actions.parsers.phpunit as _phpunit
+import rigcore.actions.parsers.playwright as _playwright
 import rigcore.actions.parsers.py_test as _py_test
+import rigcore.actions.parsers.testrunner as TESTRUNNER
 import rigcore.actions.parsers.unittest_run as _unittest_run
+import rigcore.actions.parsers.vitest as _vitest
 
 REGISTRY = {module.NAME: module for module in (_flutter_test, _dart_analyze, _dart_format, _go_test, _go_vet, _build, _py_test, _unittest_run,
+                                               _vitest, _jest, _playwright, _phpunit,
                                                _cargo_test)}
 HEADER = re.compile(r"(?m)^---SUITE (?P<body>[^\n]*?)---\s*$")
 FIELD = re.compile(r"(\w+)=(\S+)")
@@ -65,4 +73,4 @@ def keep_patterns():
     return {name: module.KEEP_LINE.pattern for name, module in sorted(REGISTRY.items())}
 
 
-__all__ = ["HEADER", "REGISTRY", "get", "header", "keep_patterns", "names", "of"]
+__all__ = ["HEADER", "REGISTRY", "TESTRUNNER", "get", "header", "keep_patterns", "names", "of"]

@@ -26,3 +26,5 @@ with admit. Three pieces of the design's s9 row are not in it:
    prune the candidate's own build records after the check, or measure that the hourly bound is enough and say so in OPERATOR.md.
 2. **The new-project wizard's toolchain step** (design section 4): detected packs, `.freellm/toolchain` written by the wizard.
 3. **The old result chain** (`actions/result.py`'s blended parsers) deleted after the corpus test (design section 8).
+
+Update 2026-10-25 (s6/s7): item 3 is done - the chain moved into the registry as `parsers.testrunner` after the corpus replay (docs/TASKS/done/rig-core-2026-10-25-the-node-and-php-result-parsers-join-the-registry.md). Items 1 and 2 stay.

@@ -18,3 +18,19 @@ proposed_on: 2026-10-25
 
 Step s2 of the toolchain packs built the registry for what the new packs print and left today's chain as the reader of every run without a
 header. This is the rest of section 8: the old runners as registry modules, proved equal on the saved logs, then the chain removed.
+
+## Done 2026-10-25 (toolchain packs s6/s7)
+
+- (1) node22's and php83's runs print the suite header now (`parser=vitest|jest|playwright|phpunit|-`), and the registry has those four
+  names. They are ONE reader, `rigcore.actions.parsers.testrunner`: the chain of result.py moved there unchanged (vitest, jest, Playwright,
+  phpunit and headerless pytest text in one blended pass); each of the four is that reader under the runner's name (`READER`, and the
+  registry interface over it), with one KEEP_LINE (obs_trim's PARSER_KEEP holds it four times). `pytest` stays the python pack's own parser
+  (s9); a headerless pytest text is read by the moved chain as before. A per-runner split was not made: it changes readings exactly where the
+  corpus cannot prove it does not (it holds no jest and almost no phpunit run).
+- (2) Corpus replay on CT 109, `tests/test_parser_corpus_2026_10_25.py` (an operator run: name the file to rig/slot-test, about 8 minutes):
+  all 300 saved runs of /var/lib/rig/sk-raw (250 vitest, 20 Playwright, 2 with phpunit's words, the rest validate/lint answers) read by the
+  old result.py (git 1716d297) and the new one, as saved and with today's header prepended: counts, failing ids, load error, load site,
+  not-collected, load storm, excerpt, the app and package lines and `crashed` identical for every run. The state is `unmeasured` for all 300
+  on both sides: the raw logs carry no `---EXIT:` marker.
+- (3) result.py holds no parsing of its own: the dispatch, `interpret`, the refusal and `red_in_line`; tests/test_actions_result.py passes
+  unchanged (it reads `_is_fail_line` and `_LOAD_ERRORS_KEPT`, kept as names of the reader's).

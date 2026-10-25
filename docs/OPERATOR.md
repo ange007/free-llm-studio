@@ -2451,7 +2451,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   of the verb that really runs). `list_suites` shows them as `gate=builtin`. Which built-in pack a library runs on is `packspec.runner_pack`
   (sk-run's `tool_of`: the declaration's first root line, else the packs' own `[detect]`). Every run of the node/php runner prints the suite
   header first (`---SUITE pack=node22@<md5> suite=unit parser=vitest|jest|playwright|phpunit|- tree=<sha>---`), so the rig reads it with the
-  parser it names; `tests` (php artisan test, in the stack) and `phpunit` stay two suites. node20, node24, php82 and php84 are gone (no project
+  parser it names (vitest, jest, playwright and phpunit are ONE reader, `rigcore.actions.parsers.testrunner` - the chain result.py held until s6,
+  moved unchanged after the corpus replay `tests/test_parser_corpus_2026_10_25.py`, an operator run over CT 109's /var/lib/rig/sk-raw; a run
+  without a header is read by it too, and result.py parses nothing itself); `tests` (php artisan test, in the stack) and `phpunit` stay two suites. node20, node24, php82 and php84 are gone (no project
   named them; owner 2026-10-25); `rig-retired.conf` removes their folders. Every image a pack builds from is named by digest (P1, s7: php83's
   `COPY --from=composer:2@sha256:...`; `packspec.lint` has no exception list any more), and a pinned build stage keeps its plain tag in the GC's
   keep set.

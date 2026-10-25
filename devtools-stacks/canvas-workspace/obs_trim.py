@@ -66,6 +66,10 @@ PARSER_KEEP = {
     "unittest": r"^(?:FAIL|ERROR): |^Ran \d+ tests? |^(?:OK|FAILED)\b|\.\.\. (?:FAIL|ERROR)$|^\w*Error: |File \"[^\"]+\.py\", line \d+"
                 r"|rig: no test files",
 }
+# vitest, jest, Playwright and phpunit are one reader on the rig side (rigcore.actions.parsers.testrunner): one pattern, four names.
+_TESTRUNNER_KEEP = (r"^\s*(?:FAIL|FAILED|ERROR|×|✕|⨯)\s|\s⨯\s|error TS\d+|^\s*Tests?:?\s|^\s*Test (?:Files|Suites):?\s|^\s*\d+ (?:passed|failed|skipped|flaky)\b"
+                    r"|^OK \(\d+ tests?|FAILURES!|ERRORS!|No tests? (?:files )?(?:found|executed)|Missing script|Failed to load|Cannot find module")
+PARSER_KEEP.update({name: _TESTRUNNER_KEEP for name in ("jest", "phpunit", "playwright", "vitest")})
 PARSER_KEEP_RE = re.compile(r"^---SUITE |" + "|".join("(?:%s)" % pattern for _name, pattern in sorted(PARSER_KEEP.items())))
 WARNING_RE = re.compile(r"\bWARN(?:ING)?\b|\bdeprecat", re.IGNORECASE)
 GITIGNORE = "*\n!.gitignore\n"
