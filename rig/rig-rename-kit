@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""rig-rename-kit - phase B of the rename window: this repository's directory `free-llm` becomes `free-llm-agent` (task
-rig-repo-2026-10-23-the-agent-repo-is-free-llm-agent-and-the-core-is-free-llm, step 1; design 2026-10-25 project sources and sync, 8.1 and
+"""rig-rename-kit - phase B of the rename window: this repository's directory `free-llm` becomes `free-llm-studio` (task
+rig-repo-2026-10-23-the-agent-repo-is-free-llm-studio-and-the-core-is-free-llm, step 1; design 2026-10-25 project sources and sync, 8.1 and
 8.3 phase B). The core's rename to `free-llm` is a LATER window: until then nothing may call this repository `free-llm` by path.
 
     rig/rig-rename-kit check                  read-only: the repository's literals, the owner's PC, then each host (app, hv, dev, gw);
@@ -22,7 +22,7 @@ pull key, the host's config files and KIT_DIR in rig.conf follow. serv1 (hv): KI
 CT 109 (dev): KIT_DIR, the stacks' binds, the canvas's workspace list and settings, safe.directory. Installed code is not edited here:
 `repo --apply` rewrites it in the repository and rig-ship installs it (owner rule 2026-10-25: everything installs through the repo's scripts).
 
-No filesystem alias `free-llm -> free-llm-agent` is left in the projects root: every root scan (the project list, shared-map-gen, the backups)
+No filesystem alias `free-llm -> free-llm-studio` is left in the projects root: every root scan (the project list, shared-map-gen, the backups)
 would list the kit twice, and the core takes that name in the next window. The old names live on only as ALIASES below.
 
 A rename is renames, re-pointed links and restored files, never a copy of data; every applied step is journaled with its undo before the
@@ -38,7 +38,7 @@ import subprocess
 import sys
 
 OLD = "free-llm"                                     # this repository's directory today
-NEW = "free-llm-agent"                               # and after the window
+NEW = "free-llm-studio"                               # and after the window
 MIRRORS = "/srv/git"
 MIRROR_OLD, MIRROR_NEW = "free-rig.git", NEW + ".git"
 REMOTE_OLD, REMOTE_NEW = "/Domains/" + OLD, "/Domains/" + NEW
@@ -131,7 +131,7 @@ B = r"(?![-\w])"                                     # a name ends where no `-` 
 
 def kit_rx():
     """The kit's directory under any spelling of the projects root this host knows (rigconf.view_roots: this host's, the app host's, the
-    canvas's and every alias), as a path - never inside a longer name (`free-llm-core`, `free-llm-agent`)."""
+    canvas's and every alias), as a path - never inside a longer name (`free-llm-core`, `free-llm-studio`)."""
     import rigconf
     roots = sorted(set(rigconf.view_roots()) | set(rigconf.ROOT_ALIASES), key=len, reverse=True)
     return re.compile("(%s)/%s%s" % ("|".join(re.escape(r) for r in roots), re.escape(OLD), B))

@@ -578,7 +578,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: the rename touched ~500 lines in 199 files; with one reader it is a change of rig.conf on three hosts plus one `mv -T`, and a
   rollback is renames and restored files. The registry and the generated filters replace 15 hand-kept `.megaignore` files and the
   operator's hand steps (owner rule 2026-10-25: everything installs through the repo's scripts).
-- Rule: this repository's directory rename (`free-llm` -> `free-llm-agent`, phase B) is `rig/rig-rename-kit` and nothing else. Its verbs:
+- Rule: this repository's directory rename (`free-llm` -> `free-llm-studio`, phase B) is `rig/rig-rename-kit` and nothing else. Its verbs:
   - `check`: read-only, covering the repository, the owner's PC and four hosts;
   - `move`, `rollback`: journaled as the `kit` segment of rig-layout's journal, and refused unless rig-layout quiesced the rig;
   - `repo`: the live literals, as one commit;

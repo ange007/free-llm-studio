@@ -103,7 +103,7 @@ only, never a secret. Two members:
   `none` | `git` (URL without userinfo + branch) | `rclone` | `megacmd` | `upload`). No absolute path is stored: the directory is
   `projects_root()/<id>`.
 - `rig_owned` units are read-only in the panel. Their mode, filters and pair are those of today. The rig's own repository unit
-  (`free-llm`, later `free-llm-agent`) is `rig_owned` and **never bisync by rclone**: serv1's pushers and rig-ship write it without a lease.
+  (`free-llm`, later `free-llm-studio`) is `rig_owned` and **never bisync by rclone**: serv1's pushers and rig-ship write it without a lease.
 - Import (s4): every MEGAcmd pair becomes a unit, from the `mega-sync` list. Directories with a `.megaignore` but no pair (free-llm-core,
   `.stacks-devtools`) become units with `kind: none` and their imported list.
 
@@ -358,7 +358,7 @@ Each gap is a step shipped before the step that needs it.
 ## 8. The rename window (with the kit rename)
 
 ### 8.1 Together or apart
-Phase A (the root) and phase B (this repo `free-llm` -> `free-llm-agent`, step 1 of
+Phase A (the root) and phase B (this repo `free-llm` -> `free-llm-studio`, step 1 of
 `docs/TASKS/proposed/rig-repo-2026-10-23-...`) go in **one window**, with gate A between them. Both stop MEGAcmd, restart CT 109,
 regenerate `rig.conf` and recreate the canvas, so doing them together pays for that once. The core's rename (`free-llm-core` ->
 `free-llm`, step 2) is a **later window**: during the alias release `free-llm` still resolves to the agent repo (Q3).
@@ -414,8 +414,8 @@ Phase A:
 6. **Gate A** (8.4), then unmask and start everything stopped in step 1, from the journal.
 
 Phase B (its own task, same window): rename the kit directory and the MEGA remote folder. **The `free-llm` pair is re-pointed once**:
-`mega-sync --delete`, `mega-mv /Domains/free-llm /Domains/free-llm-agent`, then `mega-sync /opt/data/projects/free-llm-agent
-/Domains/free-llm-agent`, with the 8.6 proof. The root symlinks `AGENTS.md`, `PLAN-*.md` and `README-mega-sync.md` are re-pointed
+`mega-sync --delete`, `mega-mv /Domains/free-llm /Domains/free-llm-studio`, then `mega-sync /opt/data/projects/free-llm-studio
+/Domains/free-llm-studio`, with the 8.6 proof. The root symlinks `AGENTS.md`, `PLAN-*.md` and `README-mega-sync.md` are re-pointed
 (data in `rig-layout`). `KIT_DIR` is set everywhere. Gate B, then autodispatch on.
 
 ### 8.4 Gate A checklist
@@ -507,7 +507,7 @@ ignore list, the secret hard-exclude, and `rig_owned` units.
    - (a) Як вирішено: `/mnt/projects` + bind `/opt/data/projects`.
    - (b) Лише `/opt/data/projects` на обох хостах.
    **Рекомендую (b):** зникнуть дві назви, через які prune відкидав реєстрації. `/mnt/projects` можна лишити як зручний bind.
-3. **Одне вікно для кореня і `free-llm` -> `free-llm-agent`**, а ядро -> `free-llm` окремим пізнішим вікном. **Рекомендую так**
+3. **Одне вікно для кореня і `free-llm` -> `free-llm-studio`**, а ядро -> `free-llm` окремим пізнішим вікном. **Рекомендую так**
    (причина в 8.1).
 4. **`.env` у синхронізації з MEGA.**
    - (a) Нести всюди: `.env` з ПК перепише серверний.
@@ -543,7 +543,7 @@ ignore list, the secret hard-exclude, and `rig_owned` units.
 1. Scope: the smaller v1 (b) - the root rename, sources "from git" and "upload", MEGA folders from the panel, SFTP, the global ignore list, backup through
    restic into an rclone storage; v2 right after: rclone sources and Storages, WebDAV, bisync.
 2. One root name: `/opt/data/projects` on both hosts (b).
-3. One window for the root and `free-llm` -> `free-llm-agent`; the core -> `free-llm` in a later window.
+3. One window for the root and `free-llm` -> `free-llm-studio`; the core -> `free-llm` in a later window.
 4. `.env` with MEGA: today's exclusions stay, visible in the panel, switchable per unit (b).
 5. Secrets never go to third-party storages; a per-unit opt-in shown in red (a).
 6. SFTP/WebDAV expose registered projects only (b), LAN only (a); the "show password" button is off until a panel password is set (b).

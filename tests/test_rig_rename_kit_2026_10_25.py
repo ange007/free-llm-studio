@@ -137,30 +137,30 @@ def test_the_app_host_move_then_rollback_gives_the_same_tree_back(scratch, capsy
     _quiesce(mod, root, answers, "app")
     assert _run(mod, root, answers, "app", "move", "--apply", "--hv", HV_OK) == 0
     said = capsys.readouterr().out
-    order = [said.index(s) for s in ("start mega-cmd.service", "delete the pair", "mega-mv /Domains/free-llm /Domains/free-llm-agent",
+    order = [said.index(s) for s in ("start mega-cmd.service", "delete the pair", "mega-mv /Domains/free-llm /Domains/free-llm-studio",
                                      "mv -T %s/free-llm " % ROOT, "the pair again", "prove the pair")]
     assert order == sorted(order), "the pair goes before the directory moves and comes back after it, then it is proved"
-    kit = ROOT + "/free-llm-agent"
+    kit = ROOT + "/free-llm-studio"
     p = lambda rel: os.path.join(str(root), rel.lstrip("/"))         # noqa: E731
     assert not os.path.lexists(p(ROOT + "/free-llm")), "no filesystem alias is left in the root"
     assert _read(root, kit + "/rig/AGENTS.md") == "# agents\n" and _read(root, ROOT + "/free-llm-core/README.md") == "core\n"
-    assert "url = /srv/git/free-llm-agent.git" in _read(root, kit + "/.git/config")
+    assert "url = /srv/git/free-llm-studio.git" in _read(root, kit + "/.git/config")
     assert _read(root, kit + "/.git/worktrees/wt1/gitdir") == kit + "/.claude/worktrees/wt1/.git\n"
-    assert os.readlink(p(ROOT + "/AGENTS.md")) == "free-llm-agent/rig/AGENTS.md"
-    assert os.readlink(p(ROOT + "/PLAN-MASTER.md")) == "free-llm-agent/rig/PLAN-MASTER.md" and "(dangling already)" in said
+    assert os.readlink(p(ROOT + "/AGENTS.md")) == "free-llm-studio/rig/AGENTS.md"
+    assert os.readlink(p(ROOT + "/PLAN-MASTER.md")) == "free-llm-studio/rig/PLAN-MASTER.md" and "(dangling already)" in said
     assert os.readlink(p(ROOT + "/kontrl-link")) == "kontrl"
     assert _read(root, ROOT + "/.worktrees/abc/kontrl/.git") == "gitdir: %s/kontrl/.git/worktrees/x\n" % ROOT
-    assert _read(root, ROOT + "/.worktrees/def/free-llm/.git") == "gitdir: /opt/data/cloud/mega/Domains/free-llm-agent/.git/worktrees/def\n"
-    assert _read(root, "/srv/git/free-llm-agent.git/HEAD") and os.readlink(p("/srv/git/free-rig.git")) == "free-llm-agent.git"
+    assert _read(root, ROOT + "/.worktrees/def/free-llm/.git") == "gitdir: /opt/data/cloud/mega/Domains/free-llm-studio/.git/worktrees/def\n"
+    assert _read(root, "/srv/git/free-llm-studio.git/HEAD") and os.readlink(p("/srv/git/free-rig.git")) == "free-llm-studio.git"
     assert _read(root, "/srv/git/free-llm.git/HEAD")
     keys = _read(root, "/root/.ssh/authorized_keys")
-    assert 'command="git-upload-archive /srv/git/free-llm-agent.git"' in keys and keys.endswith("ssh-ed25519 AAAAtwo operator\n")
-    assert _read(root, "/etc/rig-notify.conf") == "METER=%s/free-llm-agent/measurements/m.tsv\nCORE=%s/free-llm-core\n" % (ROOT, ROOT)
-    assert "%s/free-llm-agent/devtools-stacks/x" % ROOT in _read(root, "/opt/stacks/kontrl/docker-compose.yml")
+    assert 'command="git-upload-archive /srv/git/free-llm-studio.git"' in keys and keys.endswith("ssh-ed25519 AAAAtwo operator\n")
+    assert _read(root, "/etc/rig-notify.conf") == "METER=%s/free-llm-studio/measurements/m.tsv\nCORE=%s/free-llm-core\n" % (ROOT, ROOT)
+    assert "%s/free-llm-studio/devtools-stacks/x" % ROOT in _read(root, "/opt/stacks/kontrl/docker-compose.yml")
     gitconfig = _read(root, "/root/.gitconfig")
-    assert "directory = %s/free-llm\n" % ROOT in gitconfig and "directory = %s/free-llm-agent\n" % ROOT in gitconfig
-    assert "KIT_DIR=free-llm-agent" in _read(root, "/etc/rig.conf")
-    assert "Domains/free-llm-agent/devtools-stacks/app-host-scripts" in _read(root, "/usr/local/bin/sk-backup-copies")
+    assert "directory = %s/free-llm\n" % ROOT in gitconfig and "directory = %s/free-llm-studio\n" % ROOT in gitconfig
+    assert "KIT_DIR=free-llm-studio" in _read(root, "/etc/rig.conf")
+    assert "Domains/free-llm-studio/devtools-stacks/app-host-scripts" in _read(root, "/usr/local/bin/sk-backup-copies")
     assert os.stat(p("/usr/local/bin/sk-backup-copies")).st_mode & 0o777 == 0o755, "a script keeps its mode"
     journal =_read(root, "/var/lib/rig-layout/journal.json")
     assert "AAAAtwo" not in journal and "<?php" not in journal, "the journal holds paths and names, never a file's text"
@@ -179,7 +179,7 @@ def test_a_resumed_app_move_has_nothing_left_to_do(scratch):
     up = dict(QUIESCED, **{"systemctl is-active mega-cmd.service": [0, "active"], "pgrep -x mega-cmd-server": [0, "77"],
                            "systemctl show -p MainPID --value mega-cmd.service": [0, "77"],
                            pairs: [0, "ID|LOCALPATH|REMOTEPATH|RUN_STATE|STATUS|FILES|DIRS\n"
-                                      "aB|%s/free-llm-agent|/Domains/free-llm-agent|Running|Synced|5048|338\n" % ROOT]})
+                                      "aB|%s/free-llm-studio|/Domains/free-llm-studio|Running|Synced|5048|338\n" % ROOT]})
     with open(answers, "w") as fh:
         json.dump(up, fh)
     host = mod.layout().Host(str(root), up, False)
@@ -193,7 +193,7 @@ def test_the_hypervisor_and_devtools_parts_roll_back_and_keep_no_secret_in_the_j
     before = _snapshot(root)
     _quiesce(mod, root, answers, "hv")
     assert _run(mod, root, answers, "hv", "move", "--apply", "--hv", HV_OK) == 0
-    assert _read(root, "/etc/rig.conf").endswith("KIT_DIR=free-llm-agent\n")
+    assert _read(root, "/etc/rig.conf").endswith("KIT_DIR=free-llm-studio\n")
     assert mod.status(mod.layout().Host(str(root), json.load(open(answers)), False), "hv")["kit_started_guest"] is True
     assert mod.refusal("app", {"quiesced": True, "timers_unmasked": [], "mega_cmd": "masked"},
                        {"quiesced": True, "timers_unmasked": [], "mount_masked": True, "guest": "running", "kit_started_guest": True}) == ""
@@ -209,12 +209,12 @@ def test_the_hypervisor_and_devtools_parts_roll_back_and_keep_no_secret_in_the_j
     _quiesce(mod, dev, answers, "dev")
     assert _run(mod, dev, answers, "dev", "move", "--apply") == 0
     conf = _read(dev, "/etc/rig.conf")
-    assert "KIT_DIR=free-llm-agent\n" in conf and conf.startswith("PROJECTS_ROOT=")
-    assert _read(dev, "/opt/stacks/oh-telegram/compose.yaml") == ("      - %s/free-llm-agent/devtools-stacks/litellm/usage.json:/usage.json:ro\n"
+    assert "KIT_DIR=free-llm-studio\n" in conf and conf.startswith("PROJECTS_ROOT=")
+    assert _read(dev, "/opt/stacks/oh-telegram/compose.yaml") == ("      - %s/free-llm-studio/devtools-stacks/litellm/usage.json:/usage.json:ro\n"
                                                                   "      - %s/free-llm-core/x:/y\n" % (ROOT, ROOT))
     settings = _read(dev, "/root/.openhands-canvas/settings.json")
-    assert "sk-test-secret" in settings and "/workspace/free-llm-agent/shared-map.md" in settings
-    assert '"path": "/workspace/free-llm-agent"' in _read(dev, "/root/.openhands-canvas/workspaces.json")
+    assert "sk-test-secret" in settings and "/workspace/free-llm-studio/shared-map.md" in settings
+    assert '"path": "/workspace/free-llm-studio"' in _read(dev, "/root/.openhands-canvas/workspaces.json")
     assert "sk-test-secret" not in _read(dev, "/var/lib/rig-layout/journal.json")
     assert _run(mod, dev, answers, "dev", "rollback", "--apply") == 0
     assert _snapshot(dev) == before
@@ -250,17 +250,17 @@ def test_repo_renames_the_live_literals_and_keeps_history_and_other_names(tmp_pa
     assert mod.repo_main(["--tree", str(tree)]) == 1, "a dry run says changes are due"
     assert all(_read(tree, rel) == text for rel, text in files.items()), "and writes nothing"
     assert mod.repo_main(["--tree", str(tree), "--apply"]) == 0
-    assert _read(tree, "devtools-stacks/host-scripts/x") == ("KIT=${KIT_DIR:-free-llm-agent}\nP=/mnt/mega/free-llm-agent/devtools-stacks\n"
+    assert _read(tree, "devtools-stacks/host-scripts/x") == ("KIT=${KIT_DIR:-free-llm-studio}\nP=/mnt/mega/free-llm-studio/devtools-stacks\n"
                                                              "C=/mnt/mega/free-llm-core\n")
     assert os.stat(os.path.join(str(tree), "devtools-stacks/host-scripts/x")).st_mode & 0o111, "the file keeps its mode"
-    assert _read(tree, "rig/tool.py") == ('K = get("KIT_DIR", "free-llm-agent")\nURL = "ssh://h/srv/git/free-llm-agent.git"\n'
+    assert _read(tree, "rig/tool.py") == ('K = get("KIT_DIR", "free-llm-studio")\nURL = "ssh://h/srv/git/free-llm-studio.git"\n'
                                           'CORE = "/srv/git/free-llm.git"\n')
-    assert "$HOME/Domains/free-llm-agent/rig/mcp/run.sh" in _read(tree, ".mcp.json")
-    assert _read(tree, "devtools-stacks/sync/units.json") == ('{"free-llm-agent": {"path": "/Domains/free-llm-agent"}, '
+    assert "$HOME/Domains/free-llm-studio/rig/mcp/run.sh" in _read(tree, ".mcp.json")
+    assert _read(tree, "devtools-stacks/sync/units.json") == ('{"free-llm-studio": {"path": "/Domains/free-llm-studio"}, '
                                                               '"free-llm-core": {"path": "/Domains/free-llm-core"}}\n')
-    assert _read(tree, "docs/OPERATOR.md") == ("the checkout `~/Domains/free-llm-agent`, the slug -wsl-Domains-free-llm-agent, "
-                                               "`/workspace/free-llm-agent/shared-map.md`\n")
-    assert _read(tree, "docs/TASKS/a.md") == "---\nproject: free-llm-agent\nevidence:\n  - \"/mnt/mega/free-llm/x measured 3\"\n---\n", \
+    assert _read(tree, "docs/OPERATOR.md") == ("the checkout `~/Domains/free-llm-studio`, the slug -wsl-Domains-free-llm-studio, "
+                                               "`/workspace/free-llm-studio/shared-map.md`\n")
+    assert _read(tree, "docs/TASKS/a.md") == "---\nproject: free-llm-studio\nevidence:\n  - \"/mnt/mega/free-llm/x measured 3\"\n---\n", \
         "an open task: its project line follows, its evidence is history"
     for rel in ("docs/TASKS/done/b.md", "log.md", "rig/.applied-patch.py", "README.md"):
         assert _read(tree, rel) == files[rel], rel
@@ -273,7 +273,7 @@ def test_no_old_kit_literal_outside_history_once_the_window_has_run(monkeypatch,
     monkeypatch.delenv("KIT_DIR", raising=False)
     monkeypatch.setattr(rigconf, "CONF", str(tmp_path / "rig.conf"))
     plan = _kit().repo_plan(conftest.REPO_ROOT)
-    if os.path.basename(rigconf.kit_path()) == "free-llm-agent":
+    if os.path.basename(rigconf.kit_path()) == "free-llm-studio":
         assert plan == {}, "old literals of the kit's name left: %s" % sorted(plan)
         return
     assert "devtools-stacks/host-scripts/rigconf.py" in plan and "devtools-stacks/rig-core/rigcore/common/config.py" in plan

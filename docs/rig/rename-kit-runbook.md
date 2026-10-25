@@ -1,6 +1,6 @@
-# Runbook: this repository `free-llm` becomes `free-llm-agent` (phase B of the rename window)
+# Runbook: this repository `free-llm` becomes `free-llm-studio` (phase B of the rename window)
 
-Task `docs/TASKS/proposed/rig-repo-2026-10-23-the-agent-repo-is-free-llm-agent-and-the-core-is-free-llm.md`, step 1. Design
+Task `docs/TASKS/proposed/rig-repo-2026-10-23-the-agent-repo-is-free-llm-studio-and-the-core-is-free-llm.md`, step 1. Design
 `docs/design/2026-10-25-project-sources-and-sync.md` 8.1 and 8.3 (phase B). Phase A (the root `/opt/data/projects`) is live. The core's
 rename to `free-llm` is a later window. Until that window, nothing may call this repository `free-llm` by path.
 
@@ -52,26 +52,26 @@ Every piece installs through a script of this repository:
      6. the links, the mirror, the key, the config and KIT_DIR;
      7. the pair again, with the proof (up to 20 min): Running/Synced, the remote file and folder counts as before, no transfer seen.
    - If the proof fails, **stop**. Look at `mega-transfers` and the debris before deciding anything. The rollback is below.
-10. The owner's PC: wait until `~/Domains/free-llm-agent` exists, `~/Domains/free-llm` is gone, and `~/Domains/free-llm-agent/.git` is there.
+10. The owner's PC: wait until `~/Domains/free-llm-studio` exists, `~/Domains/free-llm` is gone, and `~/Domains/free-llm-studio/.git` is there.
     `.git` is excluded from MEGA, but it moves with the folder.
-    If the MEGA client stalls on the rename: pause the sync, run `mv ~/Domains/free-llm ~/Domains/free-llm-agent` in WSL, then resume it.
-11. Close Claude, then run `~/Domains/free-llm-agent/rig/rig-rename-kit pc` and `pc --apply`. This does three things:
-    - the origin becomes `.../free-llm-agent.git`;
+    If the MEGA client stalls on the rename: pause the sync, run `mv ~/Domains/free-llm ~/Domains/free-llm-studio` in WSL, then resume it.
+11. Close Claude, then run `~/Domains/free-llm-studio/rig/rig-rename-kit pc` and `pc --apply`. This does three things:
+    - the origin becomes `.../free-llm-studio.git`;
     - `git worktree repair` runs for the WSL-made worktrees;
     - Claude's project folders are renamed.
     The Windows-made agent worktrees (`//wsl.localhost/...`) are repaired from Windows git, or removed.
     WSL git cannot resolve their links (memory note "worktree-agents-host-route").
 12. `rig/rig-layout unquiesce --apply`. It recreates agent-canvas, oh-telegram and code-server. oh-telegram picks up its new binds.
-13. Merge the rename branch, then `rig/rig-ship <sha>` from `~/Domains/free-llm-agent`. Its record step moves CT 109's checkout through
+13. Merge the rename branch, then `rig/rig-ship <sha>` from `~/Domains/free-llm-studio`. Its record step moves CT 109's checkout through
     KIT_DIR. Then `rig/pt-install.sh`.
 14. **Gate B**:
     - `rig/rig-rename-kit check`: 0 changes and no `literal` line on any host;
     - `rig/rig-layout check` clean;
-    - on VM 105, `mega-sync` (the whole list, never one ID) shows `/opt/data/projects/free-llm-agent <-> /Domains/free-llm-agent`
+    - on VM 105, `mega-sync` (the whole list, never one ID) shows `/opt/data/projects/free-llm-studio <-> /Domains/free-llm-studio`
       Running/Synced, `mega-transfers` is empty after 10 min, and `mega-sync-issues` is the baseline;
-    - both `/srv/git/free-llm-agent.git` and `/srv/git/free-rig.git` answer, and `rig-hv-pull` on serv1 passes once;
+    - both `/srv/git/free-llm-studio.git` and `/srv/git/free-rig.git` answer, and `rig-hv-pull` on serv1 passes once;
     - the panel lists every project, with no `free-llm` and no duplicate; `rig/slot-test x --panel-smoke` passes;
-    - `shared-map-gen` writes `/opt/data/projects/free-llm-agent/shared-map.md`;
+    - `shared-map-gen` writes `/opt/data/projects/free-llm-studio/shared-map.md`;
     - one room runs end to end on a small project;
     - `rig/slot-test kitrename --full` passes, and `test_no_old_kit_literal_outside_history_once_the_window_has_run` now runs instead of skipping.
 15. Panel: `dispatch.mode` back to the recorded value.
@@ -89,9 +89,9 @@ The owner's PC follows the remote move back. A `pc --apply` already run is undon
 
 ## What stays for one release, and what is left (s11)
 
-- `/srv/git/free-rig.git` stays as a symlink to `free-llm-agent.git` for one release. The old `safe.directory` entries stay too.
+- `/srv/git/free-rig.git` stays as a symlink to `free-llm-studio.git` for one release. The old `safe.directory` entries stay too.
   `rig-rename-kit`'s `ALIASES` lists both. s11 removes them, before the core window takes the name `free-llm`.
-- **No filesystem alias** `free-llm -> free-llm-agent` in the projects root. Every root scan (the project list, shared-map-gen, the backups)
+- **No filesystem alias** `free-llm -> free-llm-studio` in the projects root. Every root scan (the project list, shared-map-gen, the backups)
   would list the kit twice, and the next window needs the name for the core.
 - **Not changed:**
   - the product's name `free-llm`;
@@ -107,7 +107,7 @@ The owner's PC follows the remote move back. A `pc --apply` already run is undon
     VS Code on Windows);
   - `~/.claude/projects/-home-ange007-Domains-free-llm` (59 notes, Claude inside WSL).
 
-  `pc --apply` **renames** both, with the transcripts, to `...-Domains-free-llm-agent`. It renames rather than copies: in the core window
+  `pc --apply` **renames** both, with the transcripts, to `...-Domains-free-llm-studio`. It renames rather than copies: in the core window
   the old name would otherwise hand the rig's memory to the core. `~/.claude.json` (WSL) holds a project entry for
   `/home/ange007/Domains/free-llm`. Claude makes a new entry for the new path, so trust and MCP approvals are asked once again.
 - **Notes that name the old path** (2026-10-25):
@@ -124,4 +124,4 @@ The owner's PC follows the remote move back. A `pc --apply` already run is undon
   `MEMORY.md`'s line "free-llm=rig, free-llm-core=core" and `free-llm-core-rig-split.md`.
 - **CLAUDE.md.** This repository's `CLAUDE.md` names the repo (`# free-llm (the rig)`), not a path. The owner decides its title. The two
   global CLAUDE.md files name no path.
-- **VS Code.** The folder is reopened at `\\wsl.localhost\Ubuntu-24.04\home\ange007\Domains\free-llm-agent`. Recent-folder entries go stale.
+- **VS Code.** The folder is reopened at `\\wsl.localhost\Ubuntu-24.04\home\ange007\Domains\free-llm-studio`. Recent-folder entries go stale.
