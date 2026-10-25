@@ -167,3 +167,34 @@ def test_the_window_tool_names_no_old_root_and_reads_the_root_through_rigconf():
     for old in (OLD, VIEW, rigconf.PROJECTS_MOUNT_DEFAULT):
         assert old not in text, old
     assert NEW in rigconf.ROOT_ALIASES and "rigconf.app_host_projects_root()" in text
+
+
+def test_a_check_after_a_finished_move_reports_no_change_on_the_hypervisor_and_the_devtools_host(tmp_path, monkeypatch, capsys):
+    """The window's three last steps (hv: daemon-reload + start the mount + pct start; dev: umount the old bind, mount -a) are due only
+    while something is not in place: after a move a check reports 0, and an alias bind that is not mounted is the one change left."""
+    mod = _layout()
+    for name in ("APP_HOST_PROJECTS_ROOT", "SK_CANON", "CANON_ROOT", "PROJECTS_ROOT", "PROJECTS_MOUNT", "ROOM_AUDIT_PROJECTS"):
+        monkeypatch.delenv(name, raising=False)
+    hv = tmp_path / "hv"
+    _write(hv, "/etc/fstab", "192.0.2.7:%s /mnt/pve/projects nfs vers=3,soft,_netdev 0 0\n" % NEW)
+    _write(hv, "/etc/rig.conf", "PROJECTS_MOUNT=/mnt/pve/projects\nPROJECTS_ROOT=%s\nAPP_HOST_PROJECTS_ROOT=%s\n" % (NEW, NEW))
+    os.makedirs(os.path.join(str(hv), "mnt", "pve", "projects"))
+    answers = tmp_path / "answers.json"
+    answers.write_text(json.dumps({"pct config 109": [0, "mp0: /mnt/pve/projects,mp=%s\n" % NEW], "pct status 109": [0, "status: running"]}))
+    monkeypatch.setattr(rigconf, "CONF", str(hv / "etc" / "rig.conf"))
+    assert _run(mod, hv, str(answers), "hv", "check") == 0, capsys.readouterr().out
+    stopped = tmp_path / "stopped.json"
+    stopped.write_text(json.dumps({"pct config 109": [0, "mp0: /mnt/pve/projects,mp=%s\n" % NEW], "pct status 109": [0, "status: stopped"]}))
+    assert _run(mod, hv, str(stopped), "hv", "check") == 1                   # the guest is down: starting it is the change due
+    dev = tmp_path / "dev"
+    _write(dev, "/etc/fstab", "%s %s none bind 0 0\n%s %s none bind 0 0\n" % (NEW, VIEW, NEW, OLD))
+    _write(dev, "/etc/rig.conf", "PROJECTS_ROOT=%s\nWORKSPACE_ROOT=%s\nAPP_HOST_PROJECTS_ROOT=%s\n" % (NEW, NEW, NEW))
+    monkeypatch.setattr(rigconf, "CONF", str(dev / "etc" / "rig.conf"))
+    capsys.readouterr()
+    assert _run(mod, dev, str(answers), "dev", "check") == 0, capsys.readouterr().out
+    loose = tmp_path / "loose.json"
+    loose.write_text(json.dumps({"findmnt -n --mountpoint %s" % VIEW: [1, ""]}))
+    capsys.readouterr()
+    assert _run(mod, dev, str(loose), "dev", "check") == 1
+    out = capsys.readouterr().out
+    assert "mount -a (the alias binds: %s not mounted)" % VIEW in out and "umount" not in out

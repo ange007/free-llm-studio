@@ -362,10 +362,26 @@ def plan_hv(host):
                                                            "APP_HOST_PROJECTS_ROOT": target}), "rig.conf PROJECTS_MOUNT, PROJECTS_ROOT"))
     import rigconf
     unit = rigconf.mount_unit(target_mount)
+    # After a finished move nothing above changes: the mount is started and the guest started only when this run changed something or one
+    # of them is not up, so a check after the window reports 0 changes.
+    mounted = host.run(["systemctl", "is-active", "--quiet", unit])[0] == 0
+    running = "stopped" not in host.run(["pct", "status", GUEST])[1]
+    if not any(steps) and mounted and running:
+        return steps
     steps.append({"say": "daemon-reload; start %s; pct start %s" % (unit, GUEST),
                   "do": ["run", ["sh", "-c", "systemctl daemon-reload && systemctl start %s && pct start %s" % (shlex.quote(unit), GUEST)]],
                   "undo": ["run", ["sh", "-c", "pct shutdown %s; systemctl stop %s; systemctl daemon-reload" % (GUEST, shlex.quote(unit))]]})
     return steps
+
+
+def alias_binds(fstab_lines, target):
+    """The mount points fstab binds `target` onto (the old spellings, kept for one release)."""
+    out = []
+    for line in fstab_lines:
+        cols = line.split()
+        if len(cols) >= 4 and not cols[0].startswith("#") and cols[0] == target and cols[2] == "none" and "bind" in cols[3].split(","):
+            out.append(cols[1])
+    return out
 
 
 def plan_dev(host):
@@ -375,13 +391,19 @@ def plan_dev(host):
     fstab = host.read("/etc/fstab") or ""
     lines = [line for line in fstab.splitlines() if not re.match(r"^\s*%s\s+%s\s+none\s+bind" % (re.escape(old_view), re.escape(old)), line)]
     lines += [alias for alias in ("%s %s none bind 0 0" % (target, view) for view in (old_view, old) if view != target) if alias not in lines]
-    # the remount first, so its undo runs after the old fstab is back (an undo goes in reverse): the old bind comes back at the next boot
-    steps.append({"say": "umount the old bind %s (the aliases are mounted from the new fstab below)" % old,
-                  "do": ["run", ["sh", "-c", "umount %s 2>/dev/null; true" % shlex.quote(old)]],
-                  "undo": ["run", ["sh", "-c", "mount -a"]]})
-    steps.append(write_step(host, "/etc/fstab", "\n".join(lines) + "\n", "fstab: %s and %s become binds of %s (one release)" % (old_view, old, target)))
-    steps.append({"say": "mount -a (the two alias binds)", "do": ["run", ["mount", "-a"]],
-                  "undo": ["run", ["sh", "-c", "umount %s %s 2>/dev/null; true" % (shlex.quote(old), shlex.quote(old_view))]]})
+    fstab_step = write_step(host, "/etc/fstab", "\n".join(lines) + "\n", "fstab: %s and %s become binds of %s (one release)" % (old_view, old, target))
+    if fstab_step:
+        # the remount first, so its undo runs after the old fstab is back (an undo goes in reverse): the old bind comes back at the next boot
+        steps.append({"say": "umount the old bind %s (the aliases are mounted from the new fstab below)" % old,
+                      "do": ["run", ["sh", "-c", "umount %s 2>/dev/null; true" % shlex.quote(old)]],
+                      "undo": ["run", ["sh", "-c", "mount -a"]]})
+        steps.append(fstab_step)
+    # After a finished move the fstab is the new one already: `mount -a` is due only for an alias bind that is not mounted.
+    unmounted = [view for view in alias_binds(lines, target) if host.run(["findmnt", "-n", "--mountpoint", view])[0] != 0]
+    if fstab_step or unmounted:
+        steps.append({"say": "mount -a (the alias binds%s)" % ("" if fstab_step else ": %s not mounted" % " ".join(unmounted)),
+                      "do": ["run", ["mount", "-a"]],
+                      "undo": ["run", ["sh", "-c", "umount %s %s 2>/dev/null; true" % (shlex.quote(old), shlex.quote(old_view))]]})
     text = host.read(RIG_CONF) or ""
     steps.append(write_step(host, RIG_CONF, conf_set(text, {"PROJECTS_ROOT": target, "WORKSPACE_ROOT": target, "APP_HOST_PROJECTS_ROOT": target}),
                             "rig.conf PROJECTS_ROOT=WORKSPACE_ROOT=APP_HOST_PROJECTS_ROOT=%s" % target))
