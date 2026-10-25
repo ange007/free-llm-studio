@@ -125,6 +125,17 @@ def test_the_arbiter_and_the_repeat_counter_share_one_identity():
     assert not hasattr(__import__("rigcore.findings", fromlist=["x"]), "_finding_key")
 
 
+def test_the_arbiter_is_there_for_a_worker_whose_last_test_purged_rigcore():
+    """The 2026-10-19 failure that only a full run showed: a test that reads `sys.modules["rigcore.review.arbiter"]` without loading the bridge
+    got a KeyError on a worker whose previous test had purged rigcore (`old_rigcore` of test_reviewer_independence and
+    test_author_label_and_route_verdicts do, in their `finally`). The state is made here, so the outcome no longer depends on the order."""
+    conftest._purge_rigcore()
+    conftest._reassert_rigcore_path_priority()
+    assert "rigcore.review.arbiter" not in sys.modules
+    assert arbiter.finding_ids([{}, {}]) == ["F1", "F2"]
+    assert "rigcore.review.arbiter" in sys.modules
+
+
 def test_1e1a45d4_a_dismissed_finding_re_worded_stays_dismissed():
     asked = {"severity": "major", "where": "app/a.py:2", "what": "the test expects 404 but the endpoint gets 200 for a missing id"}
     record = arbiter.remember_dismissed([], arbiter.dismissed_findings([asked], [{"id": "F1", "upheld": False}]), "bbbbbbb2")

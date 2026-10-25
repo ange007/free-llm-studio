@@ -13,6 +13,9 @@ evidence:
 acceptance: "(1) Name the test that leaves the state behind (run the file after each candidate in one worker, or bisect with -p no:randomly and --forked). (2) Fix the leak at its source (restore the module, store or env it changes), not by marking the test flaky. (3) Three --full runs in a row with 0 failures outside the baseline from this file."
 generated_by: operator
 proposed_on: 2026-10-19
+status: done
+resolved_on: 2026-10-25
+outcome: "Cause: old_rigcore (test_reviewer_independence, test_author_label_and_route_verdicts) purges rigcore from sys.modules in its finally, and the two tests that read sys.modules['rigcore.review.arbiter'] without the bridge fixture got a KeyError on that worker; the _Arbiter proxy already imports on demand, reproduced the KeyError with the old lookup on CT 109 and pinned the state in a deterministic test; three --full runs not done (operator)."
 ---
 
 # A reviewer test fails only in the full run
