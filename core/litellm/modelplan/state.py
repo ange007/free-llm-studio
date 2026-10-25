@@ -166,7 +166,7 @@ FLOWS = {
     'NO_HEADROOM': {"writers": ['one_head_per_provider', 'plan_lane'], "readers": ['floor_reason']},
     'OUTCOME_MOVES': {"writers": ['quality_order'], "readers": ['lane_report']},
     'OUTCOME_RANK': {"writers": ['resolve_lane_rules'], "readers": ['build_pool', 'lane_report', 'outcome_applied', 'outcome_class', 'outcome_notes', 'outcome_signs', 'outcome_words']},
-    'POLICY_CACHE': {"writers": ['dry_run', 'gather'], "readers": ['_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'assemble', 'measures', 'pinned_head', 'role']},
+    'POLICY_CACHE': {"writers": ['dry_run', 'gather'], "readers": ['_twin_fits', 'add_standbys', 'alias_stale_links', 'as_entry', 'assemble', 'callback_rows', 'measures', 'pinned_head', 'role']},
     'PROBE_REGIME': {"writers": ['build_pool'], "readers": ['eligible']},
     'QUOTA_KINDS': {"writers": ['build_pool', 'price_class_of', 'settled_free'], "readers": []},
     'QUOTA_ROWS': {"writers": ['gather', 'quota_rows'], "readers": []},

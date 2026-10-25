@@ -3,6 +3,7 @@ Description=Every 10 minutes: keep last-chance providers out of every lane but l
 
 [Timer]
 OnBootSec=3min
+OnActiveSec=3min
 OnUnitActiveSec=10min
 AccuracySec=30s
 

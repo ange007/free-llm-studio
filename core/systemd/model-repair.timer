@@ -5,6 +5,7 @@ Description=Check the tiers every two hours and repair what is dead
 # Two hours is the reaction time we were missing: `model-autoroute --check` reports once a day and its
 # `--apply` runs weekly, so a provider that goes down in the morning was found by a person in the evening.
 OnBootSec=10min
+OnActiveSec=10min
 OnUnitActiveSec=2h
 AccuracySec=1min
 Persistent=true

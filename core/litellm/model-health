@@ -573,13 +573,13 @@ def main():
     # for the fleet by its busiest route left a route that fails slowly - each timeout takes minutes - with
     # a handful of attempts in a window sized for the busy ones: ~10 h at zero answers, ~230 timeouts, and
     # "too little to decide on" every tick.
-    windows, client_fast = [], {"count": 0, "reasons": {}}
+    windows, client_fast, client_minutes = [], {"count": 0, "reasons": {}}, 0
     for minutes in FAST_STEPS:
         routes, client, error = gather(minutes, by_base, by_prefix)
         if error:
             continue
         windows.append((minutes, routes))
-        client_fast = client
+        client_fast, client_minutes = client, minutes       # the client count is that of the last step that read ok; say which
     if not windows:
         windows = [(FAST_STEPS[0], {})]
     window_used = windows[0][0]
@@ -592,6 +592,7 @@ def main():
            "windows": {"fast_minutes": 0, "slow_hours": SLOW_HOURS,
                        "min_attempts": MIN_ATTEMPTS, "broken_floor": args.floor},
            "client_faults": {"day": client_slow["count"], "window": client_fast["count"],
+                             "window_minutes": client_minutes,
                              "reasons": client_slow["reasons"],
                              "note": "failures that never left the proxy: our own headers and keys, "
                                      "charged to nobody's health"},

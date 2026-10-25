@@ -3,6 +3,7 @@ Description=Take out routes that refuse our real requests, and put them back whe
 
 [Timer]
 OnBootSec=8min
+OnActiveSec=8min
 OnUnitActiveSec=10min
 AccuracySec=1min
 Unit=model-refusals.service

@@ -3,6 +3,28 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-25 (j) — health.json names the window its client-fault count covers
+
+* **`model-health`: `client_faults.window_minutes`, the fast step whose result `client_faults.window` holds (0 when no fast step read ok).**
+  Measured 2026-10-19 in an operator's digest: `window` is the count of the last fast step that read ok (the widest of 30, 120, 360 min) but health.json stated that width nowhere;
+  `windows.fast_minutes` is the widest window any route needed, 30 on a quiet fleet while the count covered 360, so the digest could only print "in the fast window (its width is
+  not in this health.json)". `tests/model-health-client-window.py` holds it for a run where the 360 step answered, one where only the 30 step did, and two between.
+
+## 2026-10-25 (i) — `modelplan.state.FLOWS` lists `callback_rows` as a POLICY_CACHE reader
+
+* **`FLOWS['POLICY_CACHE']['readers']` gains `callback_rows`, and `tests/state-flows-match-the-code.py` derives the table from the planner's source and fails on any difference.**
+  Measured 2026-10-25: `callback_rows` (`modelplan/write.py`, the `interactive` lane's room gate, 2afa97f) reads `POLICY_CACHE` and the table did not say so; no test compared it with
+  the code, so the core's suite stayed green while a consumer holding the same table as a golden file could not pass. Three singletons that are used and have never been in the
+  table (`AUDITIONED`, `MARKED_MODULES`, `SPENT_ROWS`) are named in the test as left out; a new singleton must go in FLOWS.
+
+## 2026-10-25 (h) — a timer restarted mid-uptime schedules its next run
+
+* **Ten timers that counted only from boot and from their own service also get `OnActiveSec=` (their `OnBootSec=`).**
+  Measured 2026-10-25 on the reference rig: three timers with `OnBootSec=` and `OnUnitActiveSec=` sat in SubState=elapsed with no next run for about five hours after a restart window
+  restarted them mid-uptime (the boot point is behind them and the service had not run since, so there is nothing to count from). `OnActiveSec=` counts from the timer's own start.
+  The ten: last-chance-scrub, litellm-reload-recheck, quota-replan, model-daily-cap, model-guard, model-health, model-refusals, model-repair, ollama-watchdog, quota-watch.
+  `tests/timers-count-from-their-own-start.py` holds it for every timer.
+
 ## 2026-10-25 (g) — the proxy's job stagger is off
 
 * **`modelplan.rows.proxy_general_settings`: `general_settings.scheduled_job_stagger: {enabled: false}` unless the operator wrote the key.**

@@ -6,6 +6,7 @@ Documentation=file:///usr/local/bin/model-health
 # Ten minutes: the rest window is thirty, so a broken route is caught inside a third of it, and the query
 # is two grouped selects over one day of the spend log.
 OnBootSec=6min
+OnActiveSec=6min
 OnUnitActiveSec=10min
 AccuracySec=1min
 Persistent=true

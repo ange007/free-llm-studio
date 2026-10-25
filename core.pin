@@ -1,3 +1,3 @@
-commit 698dd978a1d26f0c26e9538cd9589e1d06934922
-tree 5f422eb25c0a9a7a8ab6ec4c1ba8c30c941c9b37
-subject modelplan: the proxy's job stagger is off - it looped through the repeated DST hour
+commit 5f9363c9ccf5d6bf5ca1e036e8faf6b5ad75587a
+tree 03f25ea94d9c885fdb0977f1a5b0329cf40e05ce
+subject model-health: client_faults.window_minutes names the window the client-fault count covers

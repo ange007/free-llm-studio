@@ -3,6 +3,7 @@ Description=One agent lane per pass; a bad answer escalates to a full sweep
 
 [Timer]
 OnBootSec=10min
+OnActiveSec=10min
 OnUnitActiveSec=45min
 AccuracySec=1min
 

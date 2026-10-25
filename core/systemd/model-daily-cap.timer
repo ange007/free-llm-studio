@@ -3,6 +3,7 @@ Description=Daily spend counter per model, every 20 minutes
 
 [Timer]
 OnBootSec=8min
+OnActiveSec=8min
 OnUnitActiveSec=30min
 AccuracySec=1min
 
