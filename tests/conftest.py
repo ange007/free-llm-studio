@@ -1268,11 +1268,12 @@ def _the_registry_is_the_repos(monkeypatch):
 
 
 def host_lib(tmp_path):
-    """A stand-in for a host's /usr/local/lib with this checkout's rigconf, envfile, filestore and secretmask (the bare-name libraries a host
+    """A stand-in for a host's /usr/local/lib with this checkout's rigconf, envfile, filestore, secretmask and projectsource (the bare-name libraries a host
     script imports from there): a script run as a subprocess is pointed at it with SLOTENV_LIB, so it never loads a host's older install."""
     lib = os.path.join(str(tmp_path), "host-lib")
     os.makedirs(lib, exist_ok=True)
     for source in (os.path.join(REPO_ROOT, "devtools-stacks", "host-scripts", "rigconf.py"), os.path.join(GATEWAY_LIB, "envfile.py"),
-                   os.path.join(GATEWAY_LIB, "filestore.py"), os.path.join(RIGCORE_PKG_ROOT, "rigcore", "common", "secretmask.py")):
+                   os.path.join(GATEWAY_LIB, "filestore.py"), os.path.join(RIGCORE_PKG_ROOT, "rigcore", "common", "secretmask.py"),
+                   os.path.join(RIGCORE_PKG_ROOT, "rigcore", "common", "projectsource.py")):
         shutil.copyfile(source, os.path.join(lib, os.path.basename(source)))
     return lib

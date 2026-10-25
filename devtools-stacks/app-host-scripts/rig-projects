@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""rig-projects - the app host's verb for the projects tree (design 2026-10-25 project sources and sync, 4.1; s6 adds clone, upload, storages).
+
+What it does today is the operator's hand steps of 2026-10-24/25 as a script (rig-host-2026-10-25-the-operators-hand-steps-of-the-day-become-
+script-steps), driven by the sync-unit registry (`projectsource.registry()`, the one owner of units and projects) and by mirror-sync.conf (the
+one owner of which tree has which /srv/git mirror):
+
+  * every `megacmd` unit has its MEGAcmd pair: `<projects root>/<unit>` <-> the unit's far path (kontrl-mobile <- /Develop/Flatter/kontrl). A
+    missing pair gets the unit's generated .megaignore FIRST (a sync root without its filter uploads everything once), then `mega-sync`. A
+    local path paired with ANOTHER far path is reported, never re-pointed (`mega-sync` cannot change a pair; that is a window's step, 8.6);
+  * every project whose source is `git` from its mirror has the bare mirror (/srv/git/<name>.git, the name from mirror-sync.conf) and a
+    canonical tree that is a git repository: a tree without .git is initialised from the mirror's branch (`init`, remote `mirror`, `fetch`,
+    `reset --mixed`: the files the sync brought stay as they are, git learns what they are). After that mirror-sync keeps the mirror.
+
+Idempotent and a dry run unless --apply: each line says `ok`, `would` (dry run), `did`, or `!!` (needs a person, with why).
+
+    rig-projects ensure [--apply] [NAME ...]     NAME: a unit or a project (default: all)
+    rig-projects check-ignore                    every unit's generated .megaignore against the one on disk, by meaning (read-only)
+"""
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))      # the app host's libraries (a test names its own)
+import projectsource  # noqa: E402 - the registry and the ignore translators (rigcore/common/projectsource.py, a byte-equal copy)
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+
+MEGA_SYNC = os.environ.get("RIG_MEGA_SYNC", "mega-sync")
+MIRRORS = os.environ.get("MIRROR_SYNC_MIRRORS", "/srv/git")
+MIRROR_CONF = os.environ.get("MIRROR_SYNC_CONF", "/etc/mirror-sync.conf")
+GIT = ["git", "-c", "safe.directory=*", "-c", "core.hooksPath=/dev/null"]
+
+
+def run(argv, timeout=120):
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    return done.returncode, (done.stdout or "").strip(), (done.stderr or "").strip()
+
+
+def mega_pairs():
+    """{local path: far path} of MEGAcmd's pairs, or None when MEGAcmd cannot say (then no pair step is planned)."""
+    rc, out, _err = run([MEGA_SYNC, "--path-display-size=1000", "--col-separator=|", "--output-cols=LOCALPATH,REMOTEPATH"], timeout=90)
+    if rc != 0:
+        return None
+    pairs = {}
+    for line in out.splitlines():
+        cols = [c.strip() for c in line.split("|")]
+        if len(cols) >= 2 and cols[0].startswith("/"):
+            pairs[cols[0].rstrip("/")] = cols[1].rstrip("/")
+    return pairs
+
+
+def mirror_names(path=None):
+    """{tree relative to the projects root: mirror name} from mirror-sync.conf (its `@` lines are not trees)."""
+    out = {}
+    try:
+        with open(path or MIRROR_CONF, encoding="utf-8") as fh:
+            for line in fh:
+                cols = line.split("#", 1)[0].split()
+                if len(cols) >= 2 and not cols[0].startswith("@"):
+                    out[cols[0].strip("/")] = cols[1]
+    except OSError:
+        pass
+    return out
+
+
+def plan(root, reg, names=()):
+    """[(state, what, argv lists or a write, why)]: state `ok` | `do` | `!!`. Reads only."""
+    steps = []
+    wanted = set(names)
+    pairs = None
+    for key, unit in sorted(reg["units"].items()):
+        if unit.get("kind") != "megacmd" or (wanted and key not in wanted):
+            continue
+        pairs = mega_pairs() if pairs is None else pairs
+        local, far = os.path.join(root, key), unit.get("path", "").rstrip("/")
+        if pairs is None:
+            steps.append(("!!", "pair %s" % key, [], "mega-sync did not answer: MEGAcmd down or logged out (the panel's MEGA login, G10)"))
+        elif pairs.get(local) == far:
+            steps.append(("ok", "pair %s <-> %s" % (key, far), [], ""))
+        elif local in pairs:
+            steps.append(("!!", "pair %s" % key, [], "paired with %s, the registry says %s: re-pointing is a window step (8.6)" % (pairs[local], far)))
+        elif not os.path.isdir(local):
+            steps.append(("!!", "pair %s" % key, [], "no directory %s (create the project first)" % local))
+        else:
+            todo = []
+            for where, text in projectsource.render_megaignore(projectsource.effective(key, unit, root)).items():
+                target = os.path.join(local, where, ".megaignore")
+                if not os.path.exists(target):
+                    todo.append(("write", target, text))
+            todo.append([MEGA_SYNC, local, far])
+            steps.append(("do", "pair %s <-> %s" % (key, far), todo, "the .megaignore first, then the pair"))
+    mirrors = mirror_names()
+    for key, project in sorted(reg["projects"].items()):
+        source = project.get("source") or {}
+        if (wanted and key not in wanted and project.get("unit") not in wanted) or source.get("kind") != "git" or source.get("from") != "mirror":
+            continue
+        name, branch, tree = mirrors.get(key), source.get("branch") or "main", os.path.join(root, key)
+        if not name:
+            steps.append(("!!", "mirror of %s" % key, [], "no line for it in mirror-sync.conf (add `%s <name>`)" % key))
+            continue
+        bare = os.path.join(MIRRORS, name + ".git")
+        if os.path.isdir(bare):
+            steps.append(("ok", "mirror %s" % bare, [], ""))
+        else:
+            steps.append(("do", "mirror %s" % bare, [GIT + ["init", "-q", "--bare", bare]], "then push %s from the owner's clone" % branch))
+        if os.path.exists(os.path.join(tree, ".git")):
+            steps.append(("ok", "git in %s" % tree, [], ""))
+            continue
+        if not os.path.isdir(tree):
+            steps.append(("!!", "git in %s" % tree, [], "no directory (the MEGA pair brings it)"))
+            continue
+        has = os.path.isdir(bare) and run(GIT + ["--git-dir", bare, "rev-parse", "--verify", "-q", "refs/heads/" + branch])[0] == 0
+        if not has:
+            steps.append(("!!", "git in %s" % tree, [], "the mirror has no branch %s yet: push it from the owner's clone" % branch))
+            continue
+        steps.append(("do", "git in %s from %s %s" % (tree, name, branch), [
+            GIT + ["-C", tree, "init", "-q", "-b", branch], GIT + ["-C", tree, "remote", "add", "mirror", bare],
+            GIT + ["-C", tree, "fetch", "-q", "mirror"], GIT + ["-C", tree, "reset", "-q", "--mixed", "mirror/" + branch]],
+            "the synced files stay; git learns which commit they are"))
+    return steps
+
+
+def apply_step(todo):
+    """Run one planned step's actions in order; the first failure stops it. Returns "" or why it failed."""
+    for action in todo:
+        if isinstance(action, tuple) and action[0] == "write":
+            os.makedirs(os.path.dirname(action[1]), exist_ok=True)
+            with open(action[1], "x", encoding="utf-8") as fh:            # never over a file that appeared meanwhile
+                fh.write(action[2])
+            continue
+        rc, _out, err = run(action, timeout=600)
+        if rc != 0:
+            return "%s: %s" % (" ".join(action[-3:]), err[:200])
+    return ""
+
+
+def main(argv):
+    if not argv or argv[0] not in ("ensure", "check-ignore"):
+        print(__doc__.split("\n\n")[-1])
+        return 2
+    root = rigconf.app_host_projects_root()
+    if argv[0] == "check-ignore":
+        return projectsource.main(["check-ignore", "--root", root])
+    apply = "--apply" in argv
+    names = [a for a in argv[1:] if not a.startswith("--")]
+    rc, changes = 0, 0
+    for state, what, todo, why in plan(root, projectsource.registry(), names):
+        if state == "do" and apply:
+            failed = apply_step(todo)
+            state, why = ("!!", failed) if failed else ("did", why)
+        elif state == "do":
+            state = "would"
+        changes += state in ("would", "did")
+        rc = 1 if state == "!!" else rc
+        print("%-5s %s%s" % (state, what, ("  - " + why) if why else ""))
+    print("rig-projects: %d change(s) %s%s" % (changes, "made" if apply else "planned (dry run; --apply makes them)", "" if rc == 0 else ", see !!"))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

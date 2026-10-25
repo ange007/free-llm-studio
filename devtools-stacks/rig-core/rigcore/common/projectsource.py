@@ -68,8 +68,11 @@ def _read(path):
 
 
 def registry(store=None):
-    """{"units": {...}, "projects": {...}}: the settings store's `sync_units`/`sync_projects` when the panel has written them, else the seed."""
+    """{"units": {...}, "projects": {...}}: the settings store's `sync_units`/`sync_projects` when the panel has written them, else the seed.
+    A run that names its own data (`RIG_SYNC_DATA`: a test, a fixture tree) reads that seed and nothing else."""
     try:
+        if os.environ.get("RIG_SYNC_DATA") and store is None:
+            raise OSError("RIG_SYNC_DATA names the data")
         with open(store or STORE, encoding="utf-8") as fh:
             held = json.load(fh)
         if isinstance(held, dict) and isinstance(held.get("sync_units"), dict):
