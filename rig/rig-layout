@@ -1,0 +1,645 @@
+#!/usr/bin/env python3
+"""rig-layout - the projects tree's layout on the three hosts, and the window that renames it (design 2026-10-25 project sources and sync, 8;
+owner 2026-10-25: ONE name, /opt/data/projects, on both hosts; the old spellings stay as bind aliases for one release).
+
+Every consumer reads the root from rig.conf through rigconf (s2), so the window changes configuration and moves one directory; no code. This
+tool is that window, journaled, and the read-only check before it:
+
+    rig/rig-layout check                       read-only, all hosts: who uses the root and what the window would change (exit 1: changes due)
+    rig/rig-layout quiesce   [--apply]         109: autodispatch off, then (no live room left) the tree's readers and stacks stopped + masked;
+                                               serv1: its timers stopped + masked (B1), CT 109 shut down, the mount unit stopped + MASKED;
+                                               105: its timers, the containers that bind the tree, MEGAcmd stopped + masked
+    rig/rig-layout move      [--apply]         105, serv1, 109 in that order: rename, alias mounts, exports, fstab, mp0, rig.conf, envs,
+                                               git worktree registrations; refuses unless every host is quiesced
+    rig/rig-layout rollback  [--apply]         the move undone from each host's journal, in reverse (still quiesced)
+    rig/rig-layout unquiesce [--apply]         everything quiesce stopped is unmasked and started again (the old mount unit stays masked
+                                               after a move), the stacks recreated; the journal is closed
+    rig/rig-layout host ROLE VERB [--apply] [--prefix DIR] [--run FILE] [--hv JSON]   one host's part (what the verbs above pipe to it)
+
+A dry run (no --apply) prints each step it would take. Each applied step is written to the host's journal
+(/var/lib/rig-layout/journal.json) before the next starts, with its exact undo: a rollback is renames and restored files (`mv -T`, `rmdir`
+of the alias mount point, B2), never a copy of data. ROLE: hv (serv1), app (VM 105), dev (CT 109). `--prefix` maps every path under a
+directory and `--run` answers every command from a file (the fixture test runs apply then rollback on a scratch tree that way).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+TARGET_ROOT = "/opt/data/projects"           # the one name (owner 2026-10-25); rigconf.ROOT_ALIASES[0], checked at start
+TARGET_MOUNT_DIR = "/mnt/pve"                 # the hypervisor's mount of it: /mnt/pve/<basename of the root>
+JOURNAL = "/var/lib/rig-layout/journal.json"
+RIG_CONF = "/etc/rig.conf"
+STACKS = "/opt/stacks"
+DEV_STACKS = ("agent-canvas", "oh-telegram", "code-server")          # the 109 stacks that bind the tree (8.3 step 1, step 4)
+DEV_SERVICES = ("review-server.service",)
+GUEST = "109"
+
+
+# ---------------------------------------------------------------------------------------------------- one host's context
+
+class Host:
+    """Paths through `prefix` (a fixture tree), commands through `answers` (a fixture's recorded answers) or the real system."""
+
+    def __init__(self, prefix="", answers=None, apply=False):
+        self.prefix, self.answers, self.apply, self.ran = prefix.rstrip("/"), answers, apply, []
+
+    def p(self, path):
+        return self.prefix + path if self.prefix else path
+
+    def run(self, argv, check=False):
+        self.ran.append(argv)
+        if self.answers is not None:
+            said = self.answers.get(" ".join(argv), [0, ""])
+            return said[0], said[1]
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return 127, str(error)
+        if check and done.returncode != 0:
+            raise RuntimeError("%s: %s" % (" ".join(argv), (done.stderr or done.stdout).strip()[:300]))
+        return done.returncode, (done.stdout or "").strip()
+
+    def read(self, path):
+        try:
+            with open(self.p(path), encoding="utf-8") as fh:
+                return fh.read()
+        except (OSError, UnicodeDecodeError):
+            return None
+
+
+def conf_values(text):
+    """KEY=value lines of a rig.conf text (the last wins, quotes stripped), the way rigconf/envfile read it."""
+    out = {}
+    for line in (text or "").splitlines():
+        match = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
+        if match:
+            out[match.group(1)] = match.group(2).strip().strip('"').strip("'")
+    return out
+
+
+def conf_set(text, values):
+    """`text` with each KEY set to its value: the last assignment rewritten in place, a missing one appended."""
+    lines = (text or "").splitlines()
+    for key, value in values.items():
+        hits = [i for i, line in enumerate(lines) if re.match(r"^\s*(?:export\s+)?%s=" % re.escape(key), line)]
+        if hits:
+            lines[hits[-1]] = "%s=%s" % (key, value)
+        else:
+            lines.append("%s=%s" % (key, value))
+    return "\n".join(lines) + "\n"
+
+
+def roots(host):
+    """(old app-host root, old guest view, old hypervisor mount, target root, target mount) from this host's rig.conf through rigconf."""
+    import rigconf
+    if TARGET_ROOT not in getattr(rigconf, "ROOT_ALIASES", ()):
+        raise SystemExit("rig-layout: this host's rigconf does not know %s as an alias of the root (ship s2 first)" % TARGET_ROOT)
+    old_app, old_view, old_mount = rigconf.app_host_projects_root(), rigconf.projects_root(), rigconf.projects_mount()
+    return old_app, old_view, old_mount, TARGET_ROOT, TARGET_MOUNT_DIR + "/" + os.path.basename(TARGET_ROOT)
+
+
+# ---------------------------------------------------------------------------------------------------- the journal
+
+def journal_load(host):
+    text = host.read(JOURNAL)
+    return json.loads(text) if text else {"segments": {}}
+
+
+def journal_save(host, data):
+    path = host.p(JOURNAL)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+# A step: {"say": text, "do": action, "undo": action}; an action is ["run", argv] | ["write", path, text-or-None] | ["rename", src, dst] |
+# ["mkdir", path] | ["rmdir", path]. A `write` of None deletes the file. Undo of a write is the text the file had before it.
+
+def act(host, action):
+    kind = action[0]
+    if kind == "run":
+        host.run(action[1], check=True)
+    elif kind == "write":
+        path = host.p(action[1])
+        if action[2] is None:
+            if os.path.lexists(path):
+                os.remove(path)
+            for made in reversed(action[3] if len(action) > 3 else []):   # the folders the write made, deepest first
+                if os.path.isdir(host.p(made)) and not os.listdir(host.p(made)):   # another undo may still need one: the last one removes it
+                    os.rmdir(host.p(made))
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            mode = os.stat(path).st_mode & 0o7777 if os.path.exists(path) else 0o644
+            tmp = path + ".rig-layout-tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(action[2])
+            os.chmod(tmp, mode)
+            os.replace(tmp, path)
+    elif kind == "rename":                                            # mv -T: the destination must not exist (B2)
+        src, dst = host.p(action[1]), host.p(action[2])
+        if os.path.lexists(dst):
+            raise RuntimeError("mv -T %s %s: the destination exists" % (action[1], action[2]))
+        os.rename(src, dst)
+    elif kind == "mkdir":
+        os.mkdir(host.p(action[1]))
+    elif kind == "rmdir":
+        os.rmdir(host.p(action[1]))                                    # only an empty directory: never data
+    else:
+        raise RuntimeError("unknown action %r" % (action,))
+
+
+def write_step(host, path, new_text, say):
+    """A step that writes `path` with its undo (the old text, or None: it did not exist); None when nothing would change."""
+    old = host.read(path)
+    if old == new_text:
+        return None
+    made, parent = [], os.path.dirname(path)
+    while old is None and parent not in ("", "/") and not os.path.isdir(host.p(parent)):
+        made.insert(0, parent)
+        parent = os.path.dirname(parent)
+    return {"say": say, "do": ["write", path, new_text], "undo": ["write", path, old] + ([made] if made else [])}
+
+
+def run_steps(host, segment, steps):
+    """Print the steps (dry run) or do them, each journaled before the next starts. Returns the number of steps."""
+    steps = [s for s in steps if s]
+    data = journal_load(host)
+    done = data["segments"].setdefault(segment, [])
+    for step in steps:
+        print("  %s %s" % ("do " if host.apply else "would", step["say"]))
+        if not host.apply:
+            continue
+        act(host, step["do"])
+        done.append(step)
+        journal_save(host, data)
+    return len(steps)
+
+
+def undo_segment(host, segment, keep=lambda say: False):
+    """Undo a journaled segment in reverse; a step `keep(say)` answers True for stays done (its undo is skipped)."""
+    data = journal_load(host)
+    steps = data["segments"].get(segment) or []
+    for step in reversed(list(steps)):
+        if keep(step["say"]):
+            print("  keep  %s" % step["say"])
+        else:
+            print("  %s %s" % ("undo " if host.apply else "would undo", step["say"]))
+            if host.apply:
+                act(host, step["undo"])
+        if host.apply:
+            steps.remove(step)
+            journal_save(host, data)
+    if host.apply:
+        data["segments"].pop(segment, None)
+        journal_save(host, data)
+    return len(steps)
+
+
+def unit_steps(host, units):
+    """Stop + mask each unit that is not masked yet (undo: unmask, and start again when it was active)."""
+    steps = []
+    for unit in units:
+        _rc, enabled = host.run(["systemctl", "is-enabled", unit])
+        if enabled.strip() == "masked":
+            continue
+        _rc, active = host.run(["systemctl", "is-active", unit])
+        undo = ["run", ["sh", "-c", "systemctl unmask %s%s" % (shlex.quote(unit), " && systemctl start " + shlex.quote(unit)
+                                                              if active.strip() == "active" else "")]]
+        steps.append({"say": "stop+mask %s (was %s)" % (unit, active.strip() or "?"),
+                      "do": ["run", ["sh", "-c", "systemctl stop %s; systemctl mask %s" % (shlex.quote(unit), shlex.quote(unit))]],
+                      "undo": undo})
+    return steps
+
+
+def rig_timers(host):
+    """Every timer of the rig on this host: one whose service runs a program installed under /usr/local (what rig-ship and the rig's
+    installers put there); the operating system's timers run from /usr/bin, /usr/sbin or /usr/lib. Derived, not listed (design B1)."""
+    _rc, out = host.run(["systemctl", "list-unit-files", "--type=timer", "--no-legend", "--plain"])
+    found = []
+    for name in sorted(line.split()[0] for line in out.splitlines() if line.strip()):
+        if not name.endswith(".timer") or "@" in name:
+            continue
+        _rc, unit = host.run(["systemctl", "show", "-p", "Unit", "--value", name])
+        _rc, start = host.run(["systemctl", "show", "-p", "ExecStart", "--value", unit.strip() or name[:-6] + ".service"])
+        if "/usr/local/" in start:
+            found.append(name)
+    return found
+
+
+ROOT_END = r"(?=[/\"' :,\n\]})]|$)"       # a root ends where a path, a quote, a list, a ${...} or the line goes on
+
+
+def replace_root(text, old, new):
+    """`text` with the old root replaced as a path (ROOT_END) - never inside a longer name."""
+    return re.sub(re.escape(old) + ROOT_END, new, text or "")
+
+
+# ---------------------------------------------------------------------------------------------------- the three hosts
+
+def git_registration_steps(host, tree_root, spellings, new_root):
+    """Rewrites of every git worktree registration in the tree spelled under one of `spellings`: each repository's `.git/worktrees/*/gitdir`
+    and each worktree's `.git` file (8.3 step 5: what `git worktree repair` over the new spelling does, but journaled). The tree is read where
+    it is now (`tree_root`) and each step names the file where it will be when the step runs: under `new_root`, after the rename."""
+    steps = []
+    base = host.p(tree_root)
+    for here, dirs, files in os.walk(base):
+        rel = here[len(base):]
+        name = os.path.basename(here)
+        if name == ".git":                                            # a repository: only its worktree registrations
+            dirs[:] = [d for d in dirs if d == "worktrees"]
+            continue
+        candidates = []
+        if name == "worktrees" and here.endswith("/.git/worktrees"):
+            candidates = [os.path.join(here, d, "gitdir") for d in dirs]
+            dirs[:] = []
+        elif ".git" in files:
+            candidates = [os.path.join(here, ".git")]
+        if rel.count("/") >= 4 or name in ("node_modules", "vendor", ".shadow-git", ".debris"):
+            dirs[:] = []
+        for path in candidates:
+            now = path[len(host.prefix):] if host.prefix else path
+            text = host.read(now) or ""
+            new = text
+            for old in spellings:
+                new = replace_root(new, old, new_root)
+            if new != text:
+                later = new_root + now[len(tree_root):]
+                steps.append({"say": "git registration %s" % later, "do": ["write", later, new], "undo": ["write", later, text]})
+    return steps
+
+
+def plan_app(host):
+    """VM 105: the rename and everything on this host that names the root (8.3 step 2 and step 5)."""
+    old, old_view, _old_mount, target, _tm = roots(host)
+    steps = []
+    if old == target:
+        return steps
+    src, dst = host.p(old), host.p(target)
+    if os.path.isdir(dst) and os.listdir(dst):
+        raise SystemExit("rig-layout: %s is not empty - nothing is moved onto data" % target)
+    if os.path.isdir(dst) and os.stat(dst).st_dev != os.stat(src).st_dev:
+        raise SystemExit("rig-layout: %s is on another filesystem than %s - a rename would be a copy" % (target, old))
+    if os.path.isdir(dst):
+        steps.append({"say": "rmdir %s (empty)" % target, "do": ["rmdir", target], "undo": ["mkdir", target]})
+    steps.append({"say": "mv -T %s %s" % (old, target), "do": ["rename", old, target], "undo": ["rename", target, old]})
+    steps.append({"say": "mkdir %s (the alias mount point)" % old, "do": ["mkdir", old], "undo": ["rmdir", old]})
+    import rigconf
+    unit = rigconf.mount_unit(old)
+    steps.append(write_step(host, "/etc/systemd/system/" + unit, "[Unit]\nDescription=The projects tree under its old name (one release; design 2026-10-25)\n"
+                            "\n[Mount]\nWhat=%s\nWhere=%s\nType=none\nOptions=bind\n\n[Install]\nWantedBy=multi-user.target\n" % (target, old),
+                            "the alias mount unit %s (%s -> %s)" % (unit, target, old)))
+    steps.append(write_step(host, "/etc/systemd/system/mega-cmd.service.d/10-rig-root.conf",
+                            "[Unit]\n# MEGAcmd never starts against an empty alias directory (an empty sync root is how deletions spread).\n"
+                            "RequiresMountsFor=%s\n" % old, "mega-cmd waits for the alias mount"))
+    steps.append({"say": "systemctl daemon-reload; enable --now %s" % unit,
+                  "do": ["run", ["sh", "-c", "systemctl daemon-reload && systemctl enable --now %s" % shlex.quote(unit)]],
+                  "undo": ["run", ["sh", "-c", "systemctl disable --now %s; systemctl daemon-reload" % shlex.quote(unit)]]})
+    for path in ("/etc/exports", "/etc/rig-notify.conf", "/etc/rig-backup/config.toml", "/var/lib/rig/secret-files-are-narrow.json"):
+        text = host.read(path)
+        if text is None:
+            continue
+        new = replace_root(text, old, target)
+        if path.endswith("config.toml"):                               # the synced roots: the new root is one too
+            parent = os.path.dirname(old)
+            if '"%s", "%s"]' % (parent, target) not in new:
+                new = new.replace('"%s"]' % parent, '"%s", "%s"]' % (parent, target))
+        steps.append(write_step(host, path, new, "%s: %s -> %s" % (path, old, target)))
+    steps.append({"say": "exportfs -ra", "do": ["run", ["exportfs", "-ra"]], "undo": ["run", ["exportfs", "-ra"]]})
+    gitconfig = host.read("/root/.gitconfig") or ""
+    extra = "".join("\tdirectory = %s\n" % replace_root(line.split("=", 1)[1].strip(), old, target)
+                    for line in gitconfig.splitlines() if line.strip().startswith("directory") and old in line)
+    if extra and ("directory = " + target) not in gitconfig:
+        steps.append(write_step(host, "/root/.gitconfig", gitconfig.rstrip("\n") + "\n[safe]\n" + extra, "safe.directory for %s (old kept)" % target))
+    for stack in sorted(os.listdir(host.p(STACKS))) if os.path.isdir(host.p(STACKS)) else []:
+        for name in ("docker-compose.yml", "docker-compose.worktree.yml", "compose.yaml", "compose.yml", "docker-compose.yaml"):
+            path = "%s/%s/%s" % (STACKS, stack, name)
+            text = host.read(path)
+            if text and old in text:
+                steps.append(write_step(host, path, replace_root(text, old, target), "%s: binds %s -> %s" % (path, old, target)))
+    text = host.read(RIG_CONF) or ""
+    steps.append(write_step(host, RIG_CONF, conf_set(text, {"APP_HOST_PROJECTS_ROOT": target}), "rig.conf APP_HOST_PROJECTS_ROOT=%s" % target))
+    steps.extend(git_registration_steps(host, old, (old, old_view), target))     # read at the old place, written after the rename
+    return steps
+
+
+def plan_hv(host):
+    """serv1: the NFS mount of the export under its new names, mp0 of CT 109, rig.conf (8.3 step 3). The old mount unit stays masked."""
+    old, old_view, old_mount, target, target_mount = roots(host)
+    steps = []
+    fstab = host.read("/etc/fstab") or ""
+    new = "\n".join(re.sub(r"^(\S+:)%s(\s+)%s(\s)" % (re.escape(old), re.escape(old_mount)), r"\g<1>%s\g<2>%s\g<3>" % (target, target_mount), line)
+                    for line in fstab.split("\n"))
+    steps.append(write_step(host, "/etc/fstab", new, "fstab: %s -> %s at %s" % (old, target, target_mount)))
+    if not os.path.isdir(host.p(target_mount)):
+        steps.append({"say": "mkdir %s" % target_mount, "do": ["mkdir", target_mount], "undo": ["rmdir", target_mount]})
+    _rc, conf = host.run(["pct", "config", GUEST])
+    mp0 = next((line.split(":", 1)[1].strip() for line in conf.splitlines() if line.startswith("mp0:")), "")
+    want = "%s,mp=%s" % (target_mount, target)
+    if mp0 and mp0 != want:
+        steps.append({"say": "pct set %s -mp0 %s (was %s)" % (GUEST, want, mp0), "do": ["run", ["pct", "set", GUEST, "-mp0", want]],
+                      "undo": ["run", ["pct", "set", GUEST, "-mp0", mp0]]})
+    text = host.read(RIG_CONF) or ""
+    steps.append(write_step(host, RIG_CONF, conf_set(text, {"PROJECTS_MOUNT": target_mount, "PROJECTS_ROOT": target,
+                                                           "APP_HOST_PROJECTS_ROOT": target}), "rig.conf PROJECTS_MOUNT, PROJECTS_ROOT"))
+    import rigconf
+    unit = rigconf.mount_unit(target_mount)
+    steps.append({"say": "daemon-reload; start %s; pct start %s" % (unit, GUEST),
+                  "do": ["run", ["sh", "-c", "systemctl daemon-reload && systemctl start %s && pct start %s" % (shlex.quote(unit), GUEST)]],
+                  "undo": ["run", ["sh", "-c", "pct shutdown %s; systemctl stop %s; systemctl daemon-reload" % (GUEST, shlex.quote(unit))]]})
+    return steps
+
+
+def plan_dev(host):
+    """CT 109: the binds, rig.conf, the stacks' env and compose, the canvas gitconfig (8.3 step 4). One name: PROJECTS_ROOT = the target."""
+    old, old_view, _old_mount, target, _tm = roots(host)
+    steps = []
+    fstab = host.read("/etc/fstab") or ""
+    lines = [line for line in fstab.splitlines() if not re.match(r"^\s*%s\s+%s\s+none\s+bind" % (re.escape(old_view), re.escape(old)), line)]
+    lines += [alias for alias in ("%s %s none bind 0 0" % (target, view) for view in (old_view, old) if view != target) if alias not in lines]
+    # the remount first, so its undo runs after the old fstab is back (an undo goes in reverse): the old bind comes back at the next boot
+    steps.append({"say": "umount the old bind %s (the aliases are mounted from the new fstab below)" % old,
+                  "do": ["run", ["sh", "-c", "umount %s 2>/dev/null; true" % shlex.quote(old)]],
+                  "undo": ["run", ["sh", "-c", "mount -a"]]})
+    steps.append(write_step(host, "/etc/fstab", "\n".join(lines) + "\n", "fstab: %s and %s become binds of %s (one release)" % (old_view, old, target)))
+    steps.append({"say": "mount -a (the two alias binds)", "do": ["run", ["mount", "-a"]],
+                  "undo": ["run", ["sh", "-c", "umount %s %s 2>/dev/null; true" % (shlex.quote(old), shlex.quote(old_view))]]})
+    text = host.read(RIG_CONF) or ""
+    steps.append(write_step(host, RIG_CONF, conf_set(text, {"PROJECTS_ROOT": target, "WORKSPACE_ROOT": target, "APP_HOST_PROJECTS_ROOT": target}),
+                            "rig.conf PROJECTS_ROOT=WORKSPACE_ROOT=APP_HOST_PROJECTS_ROOT=%s" % target))
+    for stack in DEV_STACKS:
+        for name in (".env", "compose.yaml"):
+            path = "%s/%s/%s" % (STACKS, stack, name)
+            body = host.read(path)
+            if body is None:
+                continue
+            new = replace_root(replace_root(body, old, target), old_view, target)
+            steps.append(write_step(host, path, new, "%s: %s, %s -> %s" % (path, old, old_view, target)))
+    gitconfig = "/root/.openhands-canvas/gitconfig"
+    body = host.read(gitconfig) or ""
+    if body and ("directory = " + target) not in body:
+        extra = "".join("\tdirectory = %s\n" % replace_root(line.split("=", 1)[1].strip(), old, target)
+                        for line in body.splitlines() if line.strip().startswith("directory") and old in line)
+        steps.append(write_step(host, gitconfig, body.rstrip("\n") + "\n[safe]\n" + extra, "canvas gitconfig: safe.directory for %s" % target))
+    return steps
+
+
+def quiesce_steps(host, role):
+    if role == "dev":
+        steps = unit_steps(host, ["rig-autodispatch.timer"])
+        live = live_rooms(host)
+        if live != 0:
+            print("  wait  %s live room(s): autodispatch is off; run quiesce again when they have ended" % live)
+            return steps, False
+        steps += unit_steps(host, [t for t in rig_timers(host) if t != "rig-autodispatch.timer"] + list(DEV_SERVICES))
+        for stack in DEV_STACKS:
+            if os.path.isdir(host.p("%s/%s" % (STACKS, stack))):
+                steps.append({"say": "docker compose stop %s" % stack, "do": ["run", ["docker", "compose", "--project-directory", "%s/%s" % (STACKS, stack), "stop"]],
+                              "undo": ["run", ["docker", "compose", "--project-directory", "%s/%s" % (STACKS, stack), "up", "-d", "--force-recreate"]]})
+        return steps, True
+    if role == "hv":
+        steps = unit_steps(host, rig_timers(host))
+        _rc, status = host.run(["pct", "status", GUEST])
+        if "stopped" not in status:
+            steps.append({"say": "pct shutdown %s" % GUEST, "do": ["run", ["pct", "shutdown", GUEST]], "undo": ["run", ["pct", "start", GUEST]]})
+        import rigconf
+        steps += unit_steps(host, [rigconf.mount_unit(roots(host)[2])])
+        return steps, True
+    old = roots(host)[0]
+    steps = unit_steps(host, rig_timers(host))
+    _rc, out = host.run(["docker", "ps", "-q"])
+    for cid in out.split():
+        _rc, mounts = host.run(["docker", "inspect", "-f", "{{.Name}} {{range .Mounts}}{{.Source}} {{end}}", cid])
+        name, _, sources = mounts.partition(" ")
+        if any(s == old or s.startswith(old + "/") for s in sources.split()):
+            steps.append({"say": "docker stop %s" % name.lstrip("/"), "do": ["run", ["docker", "stop", cid]], "undo": ["run", ["docker", "start", cid]]})
+    steps += unit_steps(host, ["mega-cmd.service"])
+    return steps, True
+
+
+def live_rooms(host):
+    """Conversations the canvas reports `running` (every page), or None when it cannot say."""
+    if host.answers is not None:                                     # a fixture says how many
+        return host.answers.get("live_rooms", 0)
+    code = ("import json,sys;sys.path[:0]=['/usr/local/lib/free-llm','/usr/local/lib'];import room_keys;n,p=0,''\n"
+            "for _ in range(40):\n q='/api/conversations/search?limit=100'+('&page_id='+p if p else '');s,b=room_keys._canvas(q)\n"
+            " d=json.loads(b or '{}');n+=sum(1 for i in d.get('items') or [] if i.get('execution_status')=='running');p=d.get('next_page_id') or ''\n"
+            " if not p: break\nprint(n)")
+    rc, out = host.run(["python3", "-c", code])
+    return int(out) if rc == 0 and out.strip().isdigit() else None
+
+
+# ---------------------------------------------------------------------------------------------------- check (read-only)
+
+def check(host, role):
+    """Who uses the root on this host, and what the window would change. Reads only."""
+    old, old_view, old_mount, target, target_mount = roots(host)
+    print("== %s: root %s, view %s, mount %s -> %s (mount %s)" % (role, old, old_view, old_mount, target, target_mount))
+    changes = 0
+    if role == "app":
+        src, dst = host.p(old), host.p(target)
+        same = os.path.isdir(dst) and os.path.isdir(src) and os.stat(dst).st_dev == os.stat(src).st_dev
+        empty = os.path.isdir(dst) and not os.listdir(dst)
+        print("  rename   %s -> %s: target %s, %s" % (old, target, "empty" if empty else "NOT EMPTY or missing", "same filesystem" if same else "OTHER filesystem"))
+        _rc, pairs = host.run(["mega-sync", "--path-display-size=1000", "--col-separator=|", "--output-cols=LOCALPATH,REMOTEPATH,RUN_STATE,STATUS"])
+        rows = [l for l in pairs.splitlines() if l.startswith("/")]
+        print("  megacmd  %d pairs; under the old root: %d (they keep running through the alias; re-pointed one by one later, 8.6)"
+              % (len(rows), sum(1 for l in rows if l.startswith(old + "/"))))
+        _rc, ids = host.run(["docker", "ps", "-aq"])
+        binding = []
+        for cid in ids.split():
+            _rc, line = host.run(["docker", "inspect", "-f", "{{.Name}} {{.State.Status}} {{range .Mounts}}{{.Source}} {{end}}", cid])
+            parts = line.split()
+            if any(s.startswith(old + "/") or s == old for s in parts[2:]):
+                binding.append("%s(%s)" % (parts[0].lstrip("/"), parts[1]))
+        print("  docker   %d containers bind the old root, stopped for the window: %s" % (len(binding), " ".join(binding)))
+    timers = rig_timers(host)
+    print("  timers   %d rig timers stopped + masked for the window: %s" % (len(timers), " ".join(t[:-6] for t in timers)))
+    steps = {"app": plan_app, "hv": plan_hv, "dev": plan_dev}[role](host)
+    for step in [s for s in steps if s]:
+        print("  change   %s" % step["say"])
+        changes += 1
+    for path in literal_files(host, (old, old_view, old_mount)):
+        print("  literal  %s still spells an old root (installed by rig-ship before the window: s2)" % path)
+    print("  %d change(s) due on %s" % (changes, role))
+    return changes
+
+
+def literal_files(host, spellings):
+    """Installed scripts and units on this host that still spell an old root in code (not in a .bak copy)."""
+    found = []
+    for base in ("/usr/local/bin", "/usr/local/lib", "/etc/systemd/system"):
+        for here, dirs, files in os.walk(host.p(base)):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", "python3.13", "python3.12", "python3.11", "free-llm", "sk-toolchains", "retired")]
+            for name in files:
+                if ".bak" in name or name.endswith((".pyc", ".json")) or name == "rigconf.py":     # rigconf holds the alias list
+                    continue
+                path = os.path.join(here, name)
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        text = fh.read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                code = code_text(text, name)
+                if any(re.search(re.escape(s) + ROOT_END, code) for s in spellings if s):
+                    found.append(path[len(host.prefix):] if host.prefix else path)
+    return found
+
+
+def code_text(text, name):
+    """What of a file is code: a python file's strings outside its docstrings, any other file's lines that are not comments."""
+    if name.endswith(".py") or text.split("\n", 1)[0].startswith("#!") and "python" in text.split("\n", 1)[0]:
+        import ast
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            return text
+        docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+        return "\n".join(n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs)
+    return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+
+
+# ---------------------------------------------------------------------------------------------------- the host part
+
+def status(host, role):
+    """This host's quiesce facts, read-only: what `move --apply` asks of the hosts before it touches anything."""
+    import rigconf
+    unmasked = [t for t in rig_timers(host) if host.run(["systemctl", "is-enabled", t])[1].strip() != "masked"]
+    facts = {"role": role, "quiesced": bool(journal_load(host).get("quiesced")), "timers_unmasked": unmasked}
+    if role == "hv":
+        facts["mount_masked"] = host.run(["systemctl", "is-enabled", rigconf.mount_unit(roots(host)[2])])[1].strip() == "masked"
+        facts["guest"] = host.run(["pct", "status", GUEST])[1].replace("status:", "").strip()
+    if role == "app":
+        facts["mega_cmd"] = host.run(["systemctl", "is-enabled", "mega-cmd.service"])[1].strip()
+    return facts
+
+
+def refusal(role, facts, hv):
+    """Why `move --apply` may not run on this host ("" when it may): the rig quiesced (design B1; brief: autodispatch off, no live room, the
+    hypervisor's timers stopped + masked, the mount unit masked)."""
+    if not facts["quiesced"]:
+        return "this host is not quiesced (rig-layout quiesce --apply; on 109 it waits for zero live rooms)"
+    if facts["timers_unmasked"]:
+        return "timers still unmasked here: %s" % " ".join(facts["timers_unmasked"])
+    if role in ("app", "hv"):
+        if not hv or not hv.get("quiesced") or hv.get("timers_unmasked") or not hv.get("mount_masked"):
+            return "the hypervisor is not quiesced (its timers and the mount unit must be masked): %s" % json.dumps(hv)
+        if hv.get("guest") != "stopped":
+            return "CT 109 is %s, not stopped" % hv.get("guest")
+    if role == "app" and facts.get("mega_cmd") != "masked":
+        return "MEGAcmd is not stopped + masked"
+    return ""
+
+
+def host_main(argv):
+    role, verb = argv[0], argv[1]
+    opt = {k: argv[argv.index(k) + 1] for k in ("--prefix", "--run", "--hv") if k in argv}
+    answers = json.load(open(opt["--run"], encoding="utf-8")) if "--run" in opt else None
+    host = Host(opt.get("--prefix", ""), answers, "--apply" in argv)
+    if verb == "check":
+        return 1 if check(host, role) else 0
+    if verb == "status":
+        print(json.dumps(status(host, role)))
+        return 0
+    if verb == "quiesce":
+        steps, ready = quiesce_steps(host, role)
+        run_steps(host, "quiesce", steps)
+        if ready and host.apply:
+            data = journal_load(host)
+            data["quiesced"] = True
+            journal_save(host, data)
+        return 0 if ready else 3
+    if verb == "move":
+        why = refusal(role, status(host, role), json.loads(opt.get("--hv") or "{}")) if host.apply else ""
+        if why:
+            raise SystemExit("rig-layout: move refused on %s - %s" % (role, why))
+        run_steps(host, "move", {"app": plan_app, "hv": plan_hv, "dev": plan_dev}[role](host))
+        return 0
+    if verb == "rollback":
+        if host.apply and not journal_load(host).get("quiesced"):
+            raise SystemExit("rig-layout: rollback refused - quiesce first: a rollback runs on a stopped rig (8.5 step 1)")
+        undo_segment(host, "move")
+        return 0
+    if verb == "unquiesce":
+        moved = "move" in journal_load(host)["segments"]
+        keep = lambda say: moved and role == "hv" and say.startswith("stop+mask ") and ".mount " in say      # the old mount stays masked (s11)
+        undo_segment(host, "quiesce", keep)
+        if host.apply:
+            data = journal_load(host)
+            data.pop("quiesced", None)
+            journal_save(host, data)
+        return 0
+    raise SystemExit("rig-layout host: unknown verb %s" % verb)
+
+
+# ---------------------------------------------------------------------------------------------------- the driver (the operator's machine)
+
+def bundle(argv):
+    """This file plus this tree's rigconf, as one program a host runs from stdin (`python3 - ...`): the host part reads the root through
+    the very reader the window's rig.conf is written for, whatever the host has installed."""
+    import base64
+    here = os.path.dirname(os.path.abspath(__file__))
+    mods = [(name, open(os.path.join(here, "..", *rel), "rb").read()) for name, rel in (
+        ("filestore", ("core", "lib", "filestore.py")), ("envfile", ("core", "lib", "envfile.py")),
+        ("rigconf", ("devtools-stacks", "host-scripts", "rigconf.py")))]          # in import order: a host may lack all three (serv1 before s2)
+    lines = ["import base64,sys,types", "for n,b in %r:" % [(n, base64.b64encode(b).decode()) for n, b in mods],
+             " m=types.ModuleType(n);m.__file__='/usr/local/lib/%s.py'%n;sys.modules[n]=m;exec(compile(base64.b64decode(b),n+'.py','exec'),m.__dict__)",
+             "sys.argv=['rig-layout']+%r" % (argv,),
+             "exec(compile(base64.b64decode(%r),'rig-layout','exec'),{'__name__':'__main__','__file__':'rig-layout'})"
+             % base64.b64encode(open(os.path.abspath(__file__), "rb").read()).decode()]
+    return "\n".join(lines) + "\n"
+
+
+def on(name, argv):
+    """The host part on a host by name (ssh, or `pct exec` for the guest); (rc, output)."""
+    hv = os.environ.get("RIG_SHIP_HV", "")
+    app = os.environ.get("RIG_SHIP_APPHOST", "")
+    if not hv or not app:
+        raise SystemExit("rig-layout: set RIG_SHIP_HV and RIG_SHIP_APPHOST (the addresses rig-ship uses)")
+    cmd = {"hv": ["ssh", "root@" + hv, "python3 -"], "app": ["ssh", "root@" + app, "python3 -"],
+           "dev": ["ssh", "root@" + hv, "pct exec %s -- python3 -" % GUEST]}[name]
+    done = subprocess.run(cmd, input=bundle(argv), capture_output=True, text=True, timeout=1800)
+    return done.returncode, (done.stdout + done.stderr).rstrip()
+
+
+def driver(verb, apply):
+    """check | quiesce | move | rollback | unquiesce over the three hosts, in the order each needs; stops at the first host that refuses."""
+    flag = ["--apply"] if apply else []
+    orders = {"check": ("app", "hv", "dev"), "quiesce": ("dev", "hv", "app"), "move": ("app", "hv", "dev"),
+              "rollback": ("dev", "hv", "app"), "unquiesce": ("app", "hv", "dev")}
+    if verb not in orders:
+        print(__doc__)
+        return 2
+    worst = 0
+    for role in orders[verb]:
+        extra = []
+        if verb == "move" and apply and role != "dev":
+            rc, said = on("hv", ["host", "hv", "status"])
+            extra = ["--hv", said.splitlines()[-1] if rc == 0 and said else "{}"]
+        rc, out = on(role, ["host", role, verb] + flag + extra)
+        print("== %s %s\n%s" % (role, verb, out))
+        if rc != 0 and verb != "check":
+            return rc
+        worst = max(worst, rc)
+    return worst
+
+
+def main(argv):
+    if argv[:1] == ["host"]:
+        return host_main(argv[1:])
+    if not argv:
+        print(__doc__)
+        return 2
+    return driver(argv[0], "--apply" in argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

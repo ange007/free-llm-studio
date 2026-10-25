@@ -1,0 +1,169 @@
+"""rig/rig-layout: the root-rename window as a script (design 2026-10-25 project sources and sync, 8.3-8.5, B1, B2; owner: one name).
+
+Each host's part runs here on a scratch tree (`--prefix`) with every command answered from a file (`--run`): the move refuses an unquiesced
+rig, a dry run changes nothing, `move --apply` then `rollback --apply` gives back the exact tree and configuration (renames and restored files:
+`mv -T`, the alias mount point removed with `rmdir`), and an unquiesce closes the journal. The old mount unit stays masked after a move.
+"""
+import json
+import os
+
+import pytest
+
+import conftest
+import rigconf
+
+LAYOUT = os.path.join(conftest.REPO_ROOT, "rig", "rig-layout")
+OLD = rigconf.APP_HOST_PROJECTS_ROOT_DEFAULT
+VIEW = rigconf.PROJECTS_ROOT_DEFAULT
+NEW = "/opt/data/projects"
+HV_OK = json.dumps({"quiesced": True, "timers_unmasked": [], "mount_masked": True, "guest": "stopped"})
+
+
+def _layout():
+    return conftest._load_module_from_path(LAYOUT, "rig_layout", {})
+
+
+def _write(root, rel, text):
+    path = os.path.join(str(root), rel.lstrip("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+
+
+def _snapshot(root, skip="/var/lib/rig-layout"):
+    """Every directory and file under the scratch root, with contents and modes (the journal's own folder left out)."""
+    out = {}
+    base = str(root)
+    for here, dirs, files in os.walk(base):
+        rel = here[len(base):] or "/"
+        if rel.startswith(skip):
+            continue
+        out[rel + "/"] = oct(os.stat(here).st_mode & 0o7777)
+        for name in files:
+            with open(os.path.join(here, name), "rb") as fh:
+                out[os.path.join(rel, name)] = fh.read()
+    return out
+
+
+@pytest.fixture
+def host(tmp_path, monkeypatch):
+    root = tmp_path / "host"
+    os.makedirs(os.path.join(str(root), "var", "lib"))                        # a host has them; the journal goes below
+    monkeypatch.setattr(rigconf, "CONF", str(root / "etc" / "rig.conf"))
+    for name in ("APP_HOST_PROJECTS_ROOT", "SK_CANON", "CANON_ROOT", "PROJECTS_ROOT", "PROJECTS_MOUNT"):
+        monkeypatch.delenv(name, raising=False)
+    answers = tmp_path / "answers.json"
+    answers.write_text(json.dumps({"systemctl is-enabled mega-cmd.service": [0, "masked"],
+                                   "pct config 109": [0, "arch: amd64\nmp0: /mnt/pve/mega-domains,mp=%s\n" % VIEW]}))
+    return root, str(answers)
+
+
+def _run(mod, root, answers, role, verb, *flags):
+    return mod.host_main([role, verb, "--prefix", str(root), "--run", answers] + list(flags))
+
+
+def _app_tree(root):
+    _write(root, OLD + "/kontrl/.git/HEAD", "ref: refs/heads/master\n")
+    _write(root, OLD + "/kontrl/.git/worktrees/kontrl2/gitdir", OLD + "/.worktrees/abc/kontrl/.git\n")
+    _write(root, OLD + "/kontrl/.git/worktrees/kontrl3/gitdir", VIEW + "/.worktrees/def/kontrl/.git\n")
+    _write(root, OLD + "/kontrl/.git/worktrees/kontrl4/gitdir", "/var/lib/rig-slots/x/kontrl/.git\n")      # a slot: not the tree's
+    _write(root, OLD + "/.worktrees/abc/kontrl/.git", "gitdir: %s/kontrl/.git/worktrees/kontrl2\n" % OLD)
+    _write(root, OLD + "/kontrl/app.php", "<?php\n")
+    os.makedirs(os.path.join(str(root), NEW.lstrip("/")))
+    _write(root, "/etc/exports", "%s 192.0.2.1(rw,no_subtree_check,no_root_squash)\n" % OLD)
+    _write(root, "/etc/rig.conf", "SLOT_IDLE_HOURS=24\n")
+    _write(root, "/etc/rig-backup/config.toml", 'synced_roots = ["%s"]\noffsite = "%s/.rig-backup-offsite"\n' % (os.path.dirname(OLD), OLD))
+    _write(root, "/root/.gitconfig", "[safe]\n\tdirectory = %s/*\n" % OLD)
+    _write(root, "/opt/stacks/kontrl/docker-compose.yml", "    source: ${SRC:-%s/kontrl}\n    source: %s/libs\n" % (OLD, OLD))
+
+
+def test_a_move_refuses_an_unquiesced_rig_and_a_dry_run_changes_nothing(host):
+    root, answers = host
+    _app_tree(root)
+    mod = _layout()
+    before = _snapshot(root)
+    with pytest.raises(SystemExit, match="not quiesced"):
+        _run(mod, root, answers, "app", "move", "--apply", "--hv", HV_OK)
+    assert _run(mod, root, answers, "app", "move") == 0                     # a dry run: says, writes nothing
+    assert _snapshot(root) == before
+    _run(mod, root, answers, "app", "quiesce", "--apply")
+    with pytest.raises(SystemExit, match="hypervisor is not quiesced"):
+        _run(mod, root, answers, "app", "move", "--apply", "--hv", json.dumps({"quiesced": True, "mount_masked": False}))
+
+
+def test_the_app_host_move_then_rollback_gives_the_same_tree_back(host, capsys):
+    root, answers = host
+    _app_tree(root)
+    mod = _layout()
+    before = _snapshot(root)
+    assert _run(mod, root, answers, "app", "quiesce", "--apply") == 0
+    assert _run(mod, root, answers, "app", "move", "--apply", "--hv", HV_OK) == 0
+    p = lambda path: os.path.join(str(root), path.lstrip("/"))         # noqa: E731
+    assert os.path.isfile(p(NEW + "/kontrl/app.php")) and os.listdir(p(OLD)) == []      # renamed; the old name is the empty alias mount point
+    assert open(p(NEW + "/kontrl/.git/worktrees/kontrl2/gitdir")).read() == NEW + "/.worktrees/abc/kontrl/.git\n"
+    assert open(p(NEW + "/kontrl/.git/worktrees/kontrl3/gitdir")).read() == NEW + "/.worktrees/def/kontrl/.git\n"
+    assert open(p(NEW + "/kontrl/.git/worktrees/kontrl4/gitdir")).read() == "/var/lib/rig-slots/x/kontrl/.git\n"
+    assert open(p(NEW + "/.worktrees/abc/kontrl/.git")).read() == "gitdir: %s/kontrl/.git/worktrees/kontrl2\n" % NEW
+    assert open(p("/etc/exports")).read().startswith(NEW + " ")
+    assert "APP_HOST_PROJECTS_ROOT=%s" % NEW in open(p("/etc/rig.conf")).read()
+    assert '"%s", "%s"]' % (os.path.dirname(OLD), NEW) in open(p("/etc/rig-backup/config.toml")).read()
+    assert "directory = %s/*" % NEW in open(p("/root/.gitconfig")).read() and "directory = %s/*" % OLD in open(p("/root/.gitconfig")).read()
+    assert OLD not in open(p("/opt/stacks/kontrl/docker-compose.yml")).read()
+    unit = rigconf.mount_unit(OLD)
+    assert "What=%s\nWhere=%s" % (NEW, OLD) in open(p("/etc/systemd/system/" + unit)).read()
+    assert "RequiresMountsFor=%s" % OLD in open(p("/etc/systemd/system/mega-cmd.service.d/10-rig-root.conf")).read()
+    assert _run(mod, root, answers, "app", "rollback", "--apply") == 0
+    assert _snapshot(root) == before, "a rollback is renames and restored files: the same tree and configuration"
+    assert _run(mod, root, answers, "app", "unquiesce", "--apply") == 0
+    assert json.load(open(p("/var/lib/rig-layout/journal.json")))["segments"] == {}
+
+
+def test_the_hypervisor_and_the_devtools_moves_roll_back_too_and_the_old_mount_stays_masked(host):
+    root, answers = host
+    mod = _layout()
+    _write(root, "/etc/fstab", "proc /proc proc defaults 0 0\n192.0.2.7:%s %s nfs vers=3,soft,_netdev 0 0\n" % (OLD, rigconf.PROJECTS_MOUNT_DEFAULT))
+    _write(root, "/etc/rig.conf", "APPHOST=192.0.2.7\n")
+    os.makedirs(os.path.join(str(root), "mnt", "pve"))
+    before = _snapshot(root)
+    assert _run(mod, root, answers, "hv", "quiesce", "--apply") == 0
+    assert _run(mod, root, answers, "hv", "move", "--apply", "--hv", HV_OK) == 0
+    fstab = open(os.path.join(str(root), "etc/fstab")).read()
+    assert "192.0.2.7:%s /mnt/pve/projects nfs" % NEW in fstab
+    conf = open(os.path.join(str(root), "etc/rig.conf")).read()
+    assert "PROJECTS_MOUNT=/mnt/pve/projects" in conf and "PROJECTS_ROOT=%s" % NEW in conf
+    assert _run(mod, root, answers, "hv", "rollback", "--apply") == 0
+    assert _snapshot(root) == before
+    # dev: the binds of the one name, rig.conf, the canvas env
+    dev_root = root.parent / "dev"
+    os.makedirs(os.path.join(str(dev_root), "var", "lib"))
+    _write(dev_root, "/etc/fstab", "%s %s none bind 0 0\n" % (VIEW, OLD))
+    _write(dev_root, "/etc/rig.conf", "PROJECTS_ROOT=%s\nWORKSPACE_ROOT=%s\nAPP_HOST_PROJECTS_ROOT=%s\n" % (VIEW, VIEW, OLD))
+    _write(dev_root, "/opt/stacks/agent-canvas/.env", "PROJECTS_ROOT=%s\nWORKSPACE_ROOT=%s\n" % (OLD, VIEW))
+    before = _snapshot(dev_root)
+    assert _run(mod, dev_root, answers, "dev", "quiesce", "--apply") == 0
+    assert _run(mod, dev_root, answers, "dev", "move", "--apply") == 0
+    assert open(os.path.join(str(dev_root), "etc/fstab")).read() == "%s %s none bind 0 0\n%s %s none bind 0 0\n" % (NEW, VIEW, NEW, OLD)
+    assert open(os.path.join(str(dev_root), "opt/stacks/agent-canvas/.env")).read() == "PROJECTS_ROOT=%s\nWORKSPACE_ROOT=%s\n" % (NEW, NEW)
+    assert _run(mod, dev_root, answers, "dev", "rollback", "--apply") == 0
+    assert _snapshot(dev_root) == before
+
+
+def test_after_a_move_the_unquiesce_keeps_the_old_mount_unit_masked(host, capsys):
+    root, answers = host
+    mod = _layout()
+    _write(root, "/etc/fstab", "192.0.2.7:%s %s nfs vers=3 0 0\n" % (OLD, rigconf.PROJECTS_MOUNT_DEFAULT))
+    os.makedirs(os.path.join(str(root), "mnt", "pve"))
+    _run(mod, root, answers, "hv", "quiesce", "--apply")
+    _run(mod, root, answers, "hv", "move", "--apply", "--hv", HV_OK)
+    capsys.readouterr()
+    _run(mod, root, answers, "hv", "unquiesce", "--apply")
+    out = capsys.readouterr().out
+    assert "keep  stop+mask %s" % rigconf.mount_unit(rigconf.PROJECTS_MOUNT_DEFAULT) in out
+    assert "undo  pct shutdown 109" in out or "pct shutdown" not in out
+
+
+def test_the_window_tool_names_no_old_root_and_reads_the_root_through_rigconf():
+    text = open(LAYOUT, encoding="utf-8").read()
+    for old in (OLD, VIEW, rigconf.PROJECTS_MOUNT_DEFAULT):
+        assert old not in text, old
+    assert NEW in rigconf.ROOT_ALIASES and "rigconf.app_host_projects_root()" in text
