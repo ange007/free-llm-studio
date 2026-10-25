@@ -1,7 +1,7 @@
 """`rigcore.split` - a task too big for one room is cut into stages BEFORE it is dispatched.
 
 rig-bridge-2026-09-29-a-task-too-big-for-one-room-is-split-before-work-starts, parts 2-4 (un-deferred by the
-2026-10-03 independent review). One completion on the `strong` lane writes the stages (one redo if the rules refuse it); RULES decide whether to
+2026-10-03 independent review). One completion on the `strong` lane writes the stages (two redos if the rules refuse it); RULES decide whether to
 trust it. On any doubt the parent is marked `wants a split by a person` - nothing is guessed.
 
 Host-safe on purpose (it is called from `rig-autodispatch`, which runs on the host): no `requests`, no bridge globals,
@@ -51,6 +51,7 @@ MAX_STAGES = 8
 MIN_STAGES = 2
 LARGE_SOURCE_FILES = 3            # "more than 3 source files named"
 MAX_STEPS = 6
+REDOS = 2                         # a plan the rules refuse is asked again this many times, each with what is still wrong
 MAX_ITER_SHARE = 0.9              # a room that spent this share of its step budget "hit max iterations"
 MAX_ITER_CALLS = int(_config.TASK_ITERATIONS * MAX_ITER_SHARE + 1e-9)      # 270 at the 300-step default: derived, not a second literal
 BAD_CLASSES = ("context-exhausted", "big-file")
@@ -216,6 +217,11 @@ has_stages = _taskfile.has_stages      # the predicates live in `common.taskfile
 
 # ------------------------------------------------------------------------------------------- the prompt
 
+# The check forms of the runner, said to a planning model once (the scout's prompt uses them too): the script list is `checkplan.NPM_SCRIPTS` itself.
+NPM_FORMS = "`npm test`, `npm run <script>` with nothing after the script name (the scripts: %s)" % ", ".join(_plan.NPM_SCRIPTS)
+SPEC_FORMS = ("`npx vitest run <spec file>` or `npx playwright test <spec file>` (one spec) to run one spec - never `npm run <script> -- <spec>`, "
+              "the runner passes no npm arguments on")
+
 SYSTEM = (
     "You split ONE software task into small, independently mergeable stages for weak coding models. "
     "Answer with JSON only, no prose, exactly: "
@@ -230,8 +236,8 @@ SYSTEM = (
     "creates, in a directory that exists; after a stage alone the build, typecheck and tests are green and "
     "nothing that worked before breaks (an API not wired in yet is allowed only if additive and tested); "
     "every stage has its own `check`: ONE command that fails before the stage and passes after it, using only "
-    "`php artisan test <TestFile.php>`, `vendor/bin/phpunit <TestFile.php>`, `npm test`, `npm run <script>`, "
-    "`npx vitest run <spec file>` (several steps joined by &&), and only the runners named for this project "
+    "`php artisan test <TestFile.php>`, `vendor/bin/phpunit <TestFile.php>`, " + NPM_FORMS + ", " + SPEC_FORMS + " (several steps joined by &&), "
+    "and only the runners named for this project "
     "below; the check's spec file must be one of the stage's own files or new_files; only the LAST stage may use the whole task's check (the command the rig names for it), every earlier stage's check runs only that stage's own spec file and can go green after that stage alone; 1-%d steps per stage, each "
     "step one edit or one ServerKit run; never a step that commits, pushes, installs packages, or runs php or "
     "composer in a terminal: the rig does those; cover every file the task names."
@@ -242,10 +248,8 @@ _RIG_ONLY_STEP = re.compile(r"\b(git\s+(commit|push|add|merge|rebase|reset|check
                             r"yarn\s+add|pnpm\s+(add|install)|composer\s+(install|require|update)|php\s+artisan)\b",
                             re.I)
 CHECK_RUNNERS = {
-    "lib": ("`npm test`, `npm run <script>`, `npx vitest run <spec file>`; for a PHP package (composer.json + "
-            "phpunit.xml) `vendor/bin/phpunit <TestFile.php>`"),
-    "app": ("`php artisan test <TestFile.php>`, `vendor/bin/phpunit <TestFile.php>`, `npm test`, "
-            "`npm run <script>`, `npx vitest run <spec file>`"),
+    "lib": (NPM_FORMS + ", " + SPEC_FORMS + "; for a PHP package (composer.json + phpunit.xml) `vendor/bin/phpunit <TestFile.php>`"),
+    "app": ("`php artisan test <TestFile.php>`, `vendor/bin/phpunit <TestFile.php>`, " + NPM_FORMS + ", " + SPEC_FORMS),
 }
 
 
@@ -455,14 +459,19 @@ def earlier_specs(stage, before):
     return out
 
 
-def _repair_stage(stage, whole, project, exists, root=""):
-    """`stage` with the mechanical faults mended, no model: a test file listed as an existing file that is not there is a new file; a
-    stage that carries the whole task's check gets the check of its own spec (one derived from a source it names when it names no
-    spec: `derive_spec`); and every new test file gets a first step that writes it."""
+def _repair_stage(stage, whole, project, exists, root="", isdir=None, scripts=None):
+    """`stage` with the mechanical faults mended, no model: a test file listed as an existing file that is not there is a new file, and so
+    is any other absent file whose directory exists and that a step names (the model meant to create it); `npm run <script> -- <spec>` is
+    written as the runner's direct form (`scripts`: the package.json's); a stage that carries the whole task's check gets the check of its
+    own spec (one derived from a source it names when it names no spec: `derive_spec`); and every new test file gets a first step that
+    writes it."""
     files, new = list(stage["files"]), list(stage["new_files"])
-    for path in [p for p in files if _is_test(p) and not exists(p)]:
+    isdir = isdir or (lambda p: bool(root) and os.path.isdir(os.path.join(root, *p.split("/"))))
+    for path in [p for p in files if not exists(p) and (_is_test(p) or (isdir(os.path.dirname(p)) and any(os.path.basename(p) in str(s) for s in stage["steps"])))]:
         files.remove(path)
         new.append(path)
+    if scripts:
+        stage = dict(stage, check=_plan.direct_check(stage.get("check"), scripts))
     renames = {}
     for path in [p for p in new if root and _is_test(p)]:             # a new test the runner would not collect is named the way it does
         better = _collected.rename_to_collected(project, path, root)
@@ -485,20 +494,52 @@ def _repair_stage(stage, whole, project, exists, root=""):
     return dict(fixed, steps=steps)
 
 
-def repair_plan(plan, problems, project, exists, root=""):
-    """`plan` with the stages `problems` name mended by `_repair_stage` (the validator's own messages say what is wrong, and these are the
-    ones a rule can fix: a check that runs a spec no step writes, a spec not yet there, the whole task's check on an early stage)."""
+def _package_scripts(root):
+    """The `scripts` of the checkout's package.json ({} when there is none or it cannot be read). Read only: nothing in it is run."""
+    try:
+        got = json.loads(_read(os.path.join(root, "package.json")) or "")
+    except ValueError:
+        return {}
+    return got["scripts"] if isinstance(got, dict) and isinstance(got.get("scripts"), dict) else {}
+
+
+def _fix_slugs(stages, flagged):
+    """`stages` with the slug of each stage number in `flagged` made valid and unique: kebab case, cut to the length `_SLUG` allows (4-40),
+    a counter on a repeat."""
+    seen, out = set(), []
+    for number, stage in enumerate(stages, 1):
+        if isinstance(stage, dict) and number in flagged:
+            base = re.sub(r"[^a-z0-9]+", "-", str(stage.get("slug") or "").lower()).strip("-")[:40].strip("-")
+            base = base if len(base) >= 4 else "stage-%d" % number
+            slug, count = base, 1
+            while slug in seen:
+                count += 1
+                slug = base[:40 - len("-%d" % count)].strip("-") + "-%d" % count
+            stage = dict(stage, slug=slug)
+        if isinstance(stage, dict):
+            seen.add(str(stage.get("slug") or ""))
+        out.append(stage)
+    return out
+
+
+def repair_plan(plan, problems, project, exists, root="", isdir=None):
+    """`plan` with the stages `problems` name mended (the validator's own messages say what is wrong, and these are the ones a rule can fix:
+    `_repair_stage`'s - a check that runs a spec no step writes, a spec or another file not yet there that a step writes, `npm run <script>
+    -- <spec>`, the whole task's check on an early stage - and a slug that is too long or repeated, `_fix_slugs`). `isdir` answers for the
+    directories a new file may sit in (default: those under `root`); `root` also gives the package.json the npm mend reads."""
     mine = {}
     for problem in problems:
         for number in re.findall(r"^stage (\d+): ", problem):
             mine[int(number)] = mine.get(int(number), False) or "whole task" in problem
+    scripts = _package_scripts(root) if root else {}
     stages = []
     for number, stage in enumerate(plan.get("stages") or [], 1):
         if number in mine and isinstance(stage, dict) and all(isinstance(stage.get(k), list) for k in ("files", "new_files", "steps")) \
                 and all(isinstance(p, str) for k in ("files", "new_files") for p in stage[k]):
-            stage = _repair_stage(stage, mine[number], project, exists, root)
+            stage = _repair_stage(stage, mine[number], project, exists, root, isdir, scripts)
         stages.append(stage)
-    return dict(plan, stages=stages)
+    slugs = {int(n) for p in problems if "bad or repeated slug" in p for n in re.findall(r"^stage (\d+): ", p)}
+    return dict(plan, stages=_fix_slugs(stages, slugs) if slugs else stages)
 
 
 def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, min_stages=MIN_STAGES, known_specs=(),
@@ -563,7 +604,7 @@ def validate_plan(plan, project, named, exists, isdir, max_stages=MAX_STAGES, mi
         bad = _measure.unmeasurable(check, project, facts)
         if bad:
             problems.append("%s: check is not runnable (%s)" % (tag, bad[1]))
-            gap = _measure.gap_of(check, project) if _measure.is_rig_gap(bad[0]) else None
+            gap = _measure.gap_of(check, project) if _measure.is_rig_gap(bad[0]) else _measure.npm_gap(check, project) if bad[0] == "no_runner" else None
             if gaps is not None and gap:
                 gaps.append(gap)
         else:
@@ -1032,7 +1073,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     Returns a dict: `status` is one of
       `not-found`  - no task file;                `has-stages` - already split;   `small` - not large;
       `unavailable`- the model could not be asked (transient, nothing marked);
-      `rig_gap`    - every check the plan needs is one the rig cannot run for this project's kind: nothing is written;
+      `rig_gap`    - every refusal is the rig's limit: a check it cannot run for this project's kind, or an npm script or arguments outside the runner's list: nothing is written;
                      `res["gap"]`/`res["why"]` name it and the dispatcher holds the task, asking again every pass;
       `person`     - any doubt: the parent is marked `wants a split by a person` (when `write`);
       `split`      - stage files written (when `write`) or ready to be (`dry`);
@@ -1074,8 +1115,8 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     if mark_parent(text, "") is None:           # nothing could be written to the parent: no answer of the model would be kept
         return person("the parent already has a blocked_on line, or no front matter")
     system, user = build_messages(task, project, gather_context(root, text, est["files"], est["reasons"], extra))
-    # One completion; when the rules refuse it, ONE redo with the refusal handed back (the 2026-09-29 task: "the
-    # planner rejects and redoes a split that violates this"). Two bad answers in a row is doubt: a person.
+    # One completion; when the rules refuse it, REDOS redos with what is still wrong handed back (the 2026-09-29 task: "the
+    # planner rejects and redoes a split that violates this"). Still refused after them is doubt: a person (or the rig's gap).
     problems, plan, gaps = [], None, []
     # what stage 0 creates exists by the time a later stage runs: its files, and the directories above them
     made = set((first_stage or {}).get("new_files") or [])
@@ -1091,17 +1132,20 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
     def exists(path):
         return os.path.isfile(os.path.join(root, *path.split("/"))) or path in made
 
+    def isdir(path):
+        return os.path.isdir(os.path.join(root, *path.split("/"))) or path in made_dirs
+
     def check_plan(candidate):
         del gaps[:]
         return validate_plan(
-            candidate, project, est["files"], exists=exists,
-            isdir=lambda p: os.path.isdir(os.path.join(root, *p.split("/"))) or p in made_dirs,
+            candidate, project, est["files"], exists=exists, isdir=isdir,
             min_stages=min_stages, known_specs=(first_stage or {}).get("spec") and (first_stage["spec"],) or (),
             facts=None if first_stage else _measure.runner_facts(root), gaps=gaps, whole=whole, root=root)        # stage 0 builds the runner
 
-    for attempt in (1, 2, 3):
-        if attempt == 3 and not (unreadable and complete_alt):
-            break                                   # a refusal by the rules gets one redo; the other lane is for unreadable answers
+    for attempt in range(1, REDOS + 2):
+        if attempt == REDOS + 1 and unreadable and not complete_alt:
+            break                                   # a refusal by the rules gets REDOS redos; the other lane is for unreadable answers
+        alt = attempt == REDOS + 1 and unreadable
         if attempt == 1:
             ask = user
         elif unreadable:
@@ -1109,11 +1153,11 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         else:
             ask = (user + "\n\nYOUR PREVIOUS ANSWER WAS REFUSED BY THE RULES: " + "; ".join(problems[:6])
                    + ". Answer again with a corrected JSON plan.")
-        ask_with = complete_alt if attempt == 3 else complete
+        ask_with = complete_alt if alt else complete
         try:
             raw = ask_with(system, ask)
         except Exception as exc:                                   # noqa: BLE001
-            if attempt == 3:
+            if alt:
                 history.append((attempt, "the other lane did not answer: %s" % str(exc)[:80]))
                 break
             res["status"], res["why"] = "unavailable", "the %s lane did not answer: %s" % (LANE, str(exc)[:120])
@@ -1128,7 +1172,7 @@ def run_split(root, project, task, complete, scratch_base, write=False, records=
         res["plan"] = plan
         problems = check_plan(plan)
         for _pass in (1, 2):             # what a rule can mend is mended before the model is asked again; a mend can show the next fault
-            fixed = repair_plan(plan, problems, project, exists, root) if problems else plan
+            fixed = repair_plan(plan, problems, project, exists, root, isdir) if problems else plan
             if fixed == plan:
                 break
             plan = res["plan"] = fixed

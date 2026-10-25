@@ -170,8 +170,21 @@ def gap_of(cmd, project):
     return None
 
 
+def npm_gap(cmd, project):
+    """`{verb, kind, project, cmd}` when `cmd` is refused only for the runner's npm limit (`checkplan.npm_limit`: a script outside its
+    allowlist, or arguments it does not pass on), naming the script in `verb`; else None. `cmd` is kept so `gap_open` can ask again."""
+    limit = _plan.npm_limit(cmd)
+    if not limit:
+        return None
+    return {"verb": "npm %s%s" % (limit[0], " with arguments" if limit[1] else ""), "kind": kind_of(project), "project": project,
+            "cmd": " ".join(str(cmd).split())[:200]}
+
+
 def gap_open(gap):
-    """True while the gap still holds: the verb is still outside the kind's allow-list (asked again every pass, so a fixed rig clears it)."""
+    """True while the gap still holds: the verb is still outside the kind's allow-list, or an npm gap's line is still refused for the
+    runner's limit (asked again every pass, so a fixed rig clears it)."""
+    if gap.get("cmd"):
+        return _plan.npm_limit(gap["cmd"]) is not None
     allowed = KIND_VERBS.get(gap.get("kind"))
     return bool(allowed) and gap.get("verb") not in allowed
 
@@ -255,5 +268,5 @@ def base_class(cmd, files, exists):
     return CLASS_EXISTING if named else CLASS_UNKNOWN
 
 
-__all__ = ['RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
+__all__ = ['RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'npm_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
            'base_class', 'kind_of', 'runner_facts', 'specs_of', 'unmeasurable']

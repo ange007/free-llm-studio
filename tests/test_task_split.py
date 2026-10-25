@@ -451,12 +451,12 @@ def test_a_refused_plan_is_redone_once_with_the_refusal_handed_back(tmp_path):
     assert "REFUSED" not in asked[0]
 
 
-def test_two_refused_plans_in_a_row_are_doubt_and_go_to_a_person(tmp_path):
+def test_three_refused_plans_in_a_row_are_doubt_and_go_to_a_person(tmp_path):
     root = _repo(tmp_path, {"big-1": BIG})
     bad = _mut(lambda p: p["stages"][0]["files"].extend(["src/c.ts", "src/d.ts"]))
     model = _model(bad)
     res = _run(tmp_path, root, model, write=True)
-    assert res["status"] == "person" and res["attempts"] == 2 and len(model.calls) == 2
+    assert res["status"] == "person" and res["attempts"] == 3 and len(model.calls) == 3
     assert "touches 5 files" in res["why"]
 
 
@@ -730,13 +730,13 @@ def test_a_task_is_parked_only_after_the_attempts_and_the_mark_names_them(tmp_pa
     assert not _split().is_parse_park("wants a split by a person: no usable plan after 3 attempts (...)")
 
 
-def test_a_rule_refusal_still_gets_one_redo_and_never_the_other_lane(tmp_path):
+def test_a_rule_refusal_gets_two_redos_and_never_the_other_lane(tmp_path):
     root = _repo(tmp_path, {"big-1": BIG})
     bad = json.dumps(_mut(lambda p: p["stages"][0]["files"].extend(["src/c.ts", "src/d.ts"])))
-    first, other = _answers(bad, bad), _answers(PLAN_JSON)
+    first, other = _answers(bad, bad, bad), _answers(PLAN_JSON)
     res = _split().run_split(str(root), PROJECT, "big-1", first, str(tmp_path / "projects"), write=False,
                              date="2026-10-04", complete_alt=other)
-    assert res["status"] == "person" and res["attempts"] == 2 and other.asked == []
+    assert res["status"] == "person" and res["attempts"] == 3 and len(first.asked) == 3 and other.asked == []
 
 
 OLD_MARK = BIG.replace("generated_by: test\n", "generated_by: test\nblocked_on: \"wants a split by a person: the answer "

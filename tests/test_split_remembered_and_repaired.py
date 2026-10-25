@@ -114,13 +114,13 @@ def test_an_early_stage_with_the_whole_check_and_no_spec_gets_one_derived_from_i
     assert res["plan"]["stages"][-1]["check"] == "npx vitest run src/__tests__/e.test.ts && npm run typecheck"
 
 
-def test_nothing_to_derive_goes_to_the_model_once_more_and_then_to_a_person(tmp_path):
+def test_nothing_to_derive_goes_to_the_model_twice_more_and_then_to_a_person(tmp_path):
     root = _repo(tmp_path, {"big-1": _with_check("npm test")})
     (root / "docs" / "notes.md").write_text("n\n", encoding="utf-8")
     plan = _plan_with(_stage("notes-only", ["docs/notes.md"], [], "npm test", steps=["Edit notes"]))
     model = _model(plan)
     res = _run(tmp_path, root, model, write=False)
-    assert res["status"] == "person" and len(model.calls) == 2 and "whole task's check" in res["why"]
+    assert res["status"] == "person" and len(model.calls) == 3 and "whole task's check" in res["why"]
 
 
 # ------------------------------------------------------------------------------------------ 2c: an already-split parent

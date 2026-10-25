@@ -3,6 +3,9 @@ id: rig-dispatch-2026-10-25-a-mendable-plan-fault-sends-the-split-to-a-person
 project: free-llm
 source: operator
 severity: major
+status: done
+resolved_on: 2026-10-25
+outcome: "repair_plan mends an absent file a step creates, slugs and npm run script -- spec; an npm allowlist refusal is rig_gap naming the script; a rule refusal gets two redos; the prompt lists the check forms; fixture tests pass on CT 109 (five tasks not re-planned yet)"
 depends_on: []
 evidence:
   - "CT 109, 2026-10-25: five tasks carry `blocked_on: wants a split by a person` (panel: «розбито не надійно»): pie-js-export-scale-transparency-filename, pie-js-filter-and-retouch-expansion, pie-js-object-masks-and-circle-crop-export, vbb-dx-docs-drift-readme-projectmap-examples, vbb-editor-save-depends-on-host-showtoast."
@@ -29,3 +32,11 @@ What to change:
 - Class runner limits as `rig_gap`.
 - Give a rule refusal two redos.
 - Tell the model the allowed check forms up front.
+
+# What changed
+
+- `split.repair_plan` (`_repair_stage`, `_fix_slugs`): an absent file whose directory exists and that a step names moves to `new_files`; slugs are cut to 40 characters and de-duplicated; `checkplan.direct_check` writes `npm run <script> -- <spec>` as `npx vitest run` / `npx playwright test` when the package.json script is a plain runner command (read only).
+- `checkplan.npm_limit` / `measure.npm_gap`: a refusal that is only the runner's npm limit is `rig_gap` (`verb: npm <script>`), held by `gap_open`, which asks the line again.
+- `split.REDOS = 2`: a rule refusal is asked again twice, each time with what is still wrong; the other lane stays for unreadable answers.
+- `split.NPM_FORMS` / `SPEC_FORMS` (from `NPM_SCRIPTS`) are in the split and scout prompts.
+- Not done here: re-planning the five tasks (the operator does it after shipping).

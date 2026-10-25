@@ -141,6 +141,57 @@ def _pack_steps(tokens, packs=None):
     return None
 
 
+def npm_call(tokens):
+    """`(script, args)` of an `npm test` / `npm run <script> [args]` line, None for any other npm command."""
+    if tokens[1] in ("test", "t"):
+        return "test", tokens[2:]
+    if tokens[1] in ("run", "run-script") and len(tokens) >= 3:
+        return tokens[2], tokens[3:]
+    return None
+
+
+def npm_limit(cmd):
+    """`(script, args)` when the first step of `cmd` that cannot be planned is an `npm` one refused only for the runner's own limit (a script
+    outside NPM_SCRIPTS, or arguments it does not pass on), else None: that line is the rig's gap, not a fault of the plan."""
+    cmd = " ".join(str(cmd or "").split())
+    if not cmd or _BAD_SYNTAX.search(cmd):
+        return None
+    for seg in re.split(r"\s*&&\s*", cmd):
+        if _segment_steps(seg)[0] is not None:
+            continue
+        try:
+            tokens = shlex.split(seg)
+        except ValueError:
+            return None
+        call = npm_call(tokens) if tokens[:1] == ["npm"] and len(tokens) >= 2 else None
+        args = [t for t in call[1] if t != "--silent"] if call else []
+        return (call[0], args) if call and (args or call[0] not in NPM_SCRIPTS) else None
+    return None
+
+
+_PLAIN_RUNNER = re.compile(r"^(?:(vitest)(?: run)?|(playwright) test)$")
+
+
+def direct_check(cmd, scripts):
+    """`cmd` with every `npm run <script> -- <spec>` step written as the runner's direct form (`npx vitest run <spec>`,
+    `npx playwright test <spec>`) when `scripts` (a package.json's `scripts`) says <script> is a plain `vitest` / `playwright test` command
+    and the direct form can be planned; every other step is kept. Nothing is run: this only rewrites the line."""
+    out, segs = [], re.split(r"\s*&&\s*", " ".join(str(cmd or "").split()))
+    for seg in segs:
+        try:
+            tokens = shlex.split(seg)
+        except ValueError:
+            tokens = []
+        call = npm_call(tokens) if tokens[:1] == ["npm"] and len(tokens) >= 2 else None
+        args = [t for t in call[1] if t != "--silent"] if call else []
+        if args[:1] == ["--"]:
+            args = args[1:]
+        plain = _PLAIN_RUNNER.match(" ".join(str(scripts.get(call[0]) or "").split())) if call else None
+        direct = ("npx vitest run " if plain and plain.group(1) else "npx playwright test ") + " ".join(shlex.quote(a) for a in args) if plain and args else ""
+        out.append(direct if direct and plan_check(direct)[0] else seg)
+    return " && ".join(out) if out != segs else cmd
+
+
 def _segment_steps(seg):
     try:
         tokens = shlex.split(seg)
@@ -160,12 +211,10 @@ def _segment_steps(seg):
     if head in ("vendor/bin/phpunit", "./vendor/bin/phpunit"):
         return _php_steps(tokens[1:], "run_phpunit")
     if head == "npm" and len(tokens) >= 2:
-        if tokens[1] in ("test", "t"):
-            script, tail = "test", tokens[2:]
-        elif tokens[1] in ("run", "run-script") and len(tokens) >= 3:
-            script, tail = tokens[2], tokens[3:]
-        else:
+        call = npm_call(tokens)
+        if call is None:
             return None, "no runner for `%s`" % seg[:60]
+        script, tail = call
         if [t for t in tail if t != "--silent"]:
             return None, "npm arguments are not passed on (`%s`) - name a spec with `npx vitest run <file>`" % seg[:60]
         if script not in NPM_SCRIPTS:
