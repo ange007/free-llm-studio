@@ -44,25 +44,25 @@
   "full": {
    "drop_tools": ["workflow_tool_set"],
    "drop_mcp": ["websearch", "context7"],
-   "serverkit": ["run_npm_script", "run_unit_spec", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps",
+   "serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "list_suites", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps",
                  "list_apps", "compose_status", "compose_up", "compose_restart", "start_app", "stop_app", "run_phpunit",
                  "run_php", "migrate_test", "migration_status"],
-   "proxy_serverkit": ["run_npm_script", "run_unit_spec", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps", "run_phpunit"]
+   "proxy_serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps", "run_phpunit"]
   },
   "dev": {
    "drop_mcp": ["websearch"],
-   "serverkit": ["run_npm_script", "run_unit_spec", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps",
+   "serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "list_suites", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps",
                  "list_apps", "compose_status", "compose_up", "compose_restart", "start_app", "stop_app", "run_phpunit",
                  "run_php", "migrate_test", "migration_status"],
-   "proxy_serverkit": ["run_npm_script", "run_unit_spec", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps", "run_phpunit"]
+   "proxy_serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps", "run_phpunit"]
   },
   "dev+browser": {
    "drop_tools": ["workflow_tool_set"],
    "drop_mcp": ["websearch"],
-   "serverkit": ["run_npm_script", "run_unit_spec", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps",
+   "serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "list_suites", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps",
                  "list_apps", "compose_status", "compose_up", "compose_restart", "start_app", "stop_app", "run_phpunit",
                  "run_php", "migrate_test", "migration_status"],
-   "proxy_serverkit": ["run_npm_script", "run_unit_spec", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps", "run_phpunit"]
+   "proxy_serverkit": ["run_npm_script", "run_unit_spec", "run_suite", "run_tests", "run_e2e", "validate_code", "lint_code", "install_deps", "run_phpunit"]
   },
   "frontend": {
    "drop_tools": ["workflow_tool_set"],

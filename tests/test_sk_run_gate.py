@@ -24,7 +24,8 @@ STUBS = {
     "docker": 'echo "docker ${PWD##*/} $*" >> "$STUB_LOG"\nexit 0\n',
     # rigpacks.py (the toolchain packs' one owner) is real: it answers which image a pack runs on, and builds nothing here (manifests only).
     # A pack's suite (`run`, `validate`) is the executor's own business (tests/test_packrun.py): recorded here, never run.
-    "python3": 'case "$1" in */rigpacks.py|*/rigimages.py) case "$2" in run|validate) ;; *) exec /usr/bin/python3 "$@" ;; esac ;; esac\n'
+    "python3": 'case "$1" in */rigpacks.py|*/rigimages.py) case "$2" in run|validate) ;; *) exec /usr/bin/python3 "$@" ;; esac ;; '
+               '*/pwselect.py) exec /usr/bin/python3 "$@" ;; esac\n'
                'echo "python3 $* [$SKV_PROJECT $SKV_MODE $SKV_KIND]" >> "$STUB_LOG"\necho "stub python3 ran"\nexit 0\n',
     "systemctl": 'echo "systemctl $*" >> "$STUB_LOG"\nexit 0\n',
     "logger": "exit 0\n",
@@ -57,7 +58,7 @@ def host(tmp_path):
             text = _rewrite(fh.read(), root)
         with open(dst, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
-    for name in ("rigpacks.py", "rigimages.py", "rig-images.conf"):   # the toolchain packs' owner, beside sk-run-tools.sh as on the host
+    for name in ("rigpacks.py", "rigimages.py", "rig-images.conf", "pwselect.py"):   # the toolchain packs' owner, beside sk-run-tools.sh as on the host
         shutil.copy(os.path.join(APP_HOST, name), os.path.join(root, "lib", name))
     shutil.copy(os.path.join(REPO_ROOT, "devtools-stacks", "rig-core", "rigcore", "common", "packspec.py"), os.path.join(root, "lib", "packspec.py"))
     for manifest in glob.glob(os.path.join(APP_HOST, "toolchains", "*", "pack.toml")):   # manifests only: no Dockerfile, so nothing is built
@@ -226,6 +227,23 @@ def test_a_component_npm_runs_in_a_container_with_its_own_dependency_volume(host
     assert last.startswith("docker pie-js run --rm") or last.startswith("docker cwd run --rm"), last
     assert "-v nodedeps_pie-js:/components/pie-js/node_modules" in last
     assert "-w /components/pie-js" in last and last.endswith("node:22-slim npm run lint")
+
+
+def test_a_built_in_packs_suite_is_its_runners_own_verb_and_says_its_header_first(host):
+    """Toolchain packs s6/s7: `suite <project> <suite>` of node22 or php83 is the verb sk-run always ran for it (packspec.BUILTIN_SUITES),
+    and a run of the node/php runner prints the suite header the rig reads its output with."""
+    (host / "projects" / "components" / "pie-js" / "package.json").write_text('{"scripts": {"test": "vitest run"}}')
+    rc, out, _ = sk(host, "suite pie-js unit")
+    assert rc == 0 and out.splitlines()[0].startswith("---SUITE pack=node22@") and " suite=unit parser=vitest tree=" in out.splitlines()[0]
+    assert calls(host)[-1].endswith("node:22-slim npm run test") and "-e NODE_OPTIONS=--max-old-space-size=1024 -e CI=1" in calls(host)[-1]
+    (host / "projects" / "kontrl" / "composer.json").write_text("{}")
+    rc, out, _ = sk(host, "suite kontrl php83:tests SomeTest --in=ff00ff00")
+    assert rc == 0 and "-e DB_DATABASE=kontrl_test_ff00ff00 app php artisan test --filter SomeTest" in calls(host)[-1]
+    rc, _out, err = sk(host, "suite pie-js tests")
+    assert rc == 2 and "has no suite 'tests'" in err, "pie-js has no php pack: no built-in suite of that name"
+    rc, out, _ = sk(host, "suites pie-js")
+    assert rc == 0 and "node22 unit arg=- gate=builtin advisory=no parser=vitest" in out and "e2e-mobile" not in out
+    assert "node22 e2e-desktop arg=spec gate=builtin" in out
 
 
 def test_install_of_an_application_without_a_package_json_is_refused(host):

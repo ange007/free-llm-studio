@@ -38,23 +38,39 @@ def _src():
     return skrun_src.text()
 
 
+PWSELECT = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "pwselect.py")
+
+
 def _selector():
-    """The python heredoc of pw_select, as a script on disk."""
-    found = re.search(r"pw_select\(\) \{.*?<<'PYEOF'\n(.*?)\nPYEOF\n", _src(), re.S)
-    assert found, "sk-run no longer has pw_select in the shape this test reads"
-    return found.group(1)
+    """pwselect.py: the one reader of a Playwright config, sk-run's pw_select and proj-test's e2e suites (design D7)."""
+    with open(PWSELECT, encoding="utf-8") as fh:
+        return fh.read()
 
 
-def _select(tmp_path, config, package=None, name="packages/element/playwright.config.ts"):
+def _select(tmp_path, config, package=None, name="packages/element/playwright.config.ts", given=True):
     path = tmp_path / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config, encoding="utf-8")
     (tmp_path / "package.json").write_text(package or "{}", encoding="utf-8")
-    script = tmp_path / "select.py"
-    script.write_text(_selector(), encoding="utf-8")
-    out = subprocess.run([sys.executable, "-I", str(script), str(tmp_path), name], capture_output=True, text=True, timeout=30)
+    out = subprocess.run([sys.executable, "-I", PWSELECT, str(tmp_path)] + ([name] if given else []), capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
-    return out.stdout.splitlines()
+    lines = out.stdout.splitlines()
+    assert lines[0] == "cfg " + name, lines
+    return lines[1:]
+
+
+def test_the_config_is_found_shallowest_first_within_four_levels_outside_node_modules(tmp_path):
+    (tmp_path / "node_modules" / "x").mkdir(parents=True)
+    (tmp_path / "node_modules" / "x" / "playwright.config.ts").write_text("export default {};")
+    (tmp_path / "a" / "b" / "c" / "d").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "c" / "d" / "playwright.config.ts").write_text("export default {};")
+    got = subprocess.run([sys.executable, "-I", PWSELECT, str(tmp_path)], capture_output=True, text=True, timeout=30).stdout
+    assert got.startswith("error ") and "no Playwright config" in got, "five levels down and node_modules are not looked in"
+    assert _select(tmp_path, PIE_CONFIG, given=False)[0] == "config", "packages/element is found by itself"
+    (tmp_path / "e2e").mkdir()
+    (tmp_path / "e2e" / "playwright.config.js").write_text("export default {};")
+    shallow = subprocess.run([sys.executable, "-I", PWSELECT, str(tmp_path)], capture_output=True, text=True, timeout=30).stdout
+    assert shallow.splitlines()[0] == "cfg e2e/playwright.config.js"
 
 
 def test_the_desktop_projects_of_pie_js_are_picked_and_the_mobile_one_never(tmp_path):

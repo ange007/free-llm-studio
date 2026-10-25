@@ -114,95 +114,11 @@ e2e_lease_release() {
 # What runs is the component's own script when its root package.json has a `test:e2e` whose last step is `playwright test`
 # (pie-js: build, prepare the bundles, then Playwright - the extra arguments land on that last step), else
 # `playwright test --config <the config>`. The browser comes from the tree's own Playwright version, cached on a volume.
+# The reading is pwselect.py's (beside this file): the one reader for this verb and for proj-test's e2e suites (builtin:node, design D7).
+PWSELECT="${PWSELECT:-/usr/local/lib/pwselect.py}"
 pw_select() {
-  # $1 the tree, $2 the config path inside it. Prints `script|config`, then `project <name>` / `skip <name>` lines, or `error <why>`.
-  python3 - "$1" "$2" <<'PYEOF'
-import json, os, re, sys
-root, cfg = sys.argv[1], sys.argv[2]
-MOBILE_WORDS = re.compile(r"mobile|phone|tablet", re.I)
-def strip(text):
-    out, i, quote = [], 0, ""
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            out.append(ch)
-            if ch == "\\":
-                out.append(text[i + 1:i + 2]); i += 1
-            elif ch == quote:
-                quote = ""
-        elif ch in "'\"`":
-            quote = ch; out.append(ch)
-        elif text.startswith("//", i):
-            j = text.find("\n", i); i = len(text) if j < 0 else j - 1
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2); i = len(text) if j < 0 else j + 1
-        else:
-            out.append(ch)
-        i += 1
-    return "".join(out)
-def objects(text, start):
-    """The top-level {...} texts of the array that opens at text[start] == '['."""
-    objs, depth, cur, quote, i = [], 0, None, "", start
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            if ch == "\\":
-                i += 1
-            elif ch == quote:
-                quote = ""
-        elif ch in "'\"`":
-            quote = ch
-        elif ch in "[{(":
-            depth += 1
-            if ch == "{" and depth == 2:
-                cur = i
-        elif ch in "]})":
-            if ch == "}" and depth == 2 and cur is not None:
-                objs.append(text[cur:i + 1]); cur = None
-            depth -= 1
-            if depth == 0:
-                break
-        i += 1
-    return objs
-def mobile_marks(text):
-    if re.search(r"\b(?:isMobile|hasTouch)\s*:\s*true\b", text):
-        return True
-    return any(not d.startswith("Desktop") for _q, d in re.findall(r"devices\s*\[\s*(['\"])(.+?)\1\s*\]", text))
-try:
-    text = strip(open(os.path.join(root, cfg), encoding="utf-8", errors="replace").read())
-except OSError as exc:
-    print("error cannot read %s: %s" % (cfg, exc)); sys.exit(0)
-how = "config"
-try:
-    scripts = (json.load(open(os.path.join(root, "package.json"), encoding="utf-8")).get("scripts") or {})
-except (OSError, ValueError):
-    scripts = {}
-last = re.split(r"&&|;", str(scripts.get("test:e2e", "")))[-1].strip()
-if re.match(r"(npx\s+)?playwright\s+test\b", last):
-    how = "script"
-print(how)
-found = re.search(r"\bprojects\s*:\s*\[", text)
-if not found:
-    if mobile_marks(text):
-        print("error %s declares no projects and its settings are mobile ones" % cfg)
-    else:
-        print("implicit")
-    sys.exit(0)
-picked = 0
-for obj in objects(text, found.end() - 1):
-    name = re.search(r"\bname\s*:\s*(['\"`])([^'\"`]+)\1", obj)
-    if not name:
-        print("error a project of %s has no literal name, so it cannot be selected" % cfg); sys.exit(0)
-    name = name.group(2)
-    if MOBILE_WORDS.search(name) or mobile_marks(obj):
-        print("skip " + name)
-    elif not re.match(r"^[A-Za-z0-9._-]+$", name):
-        print("error project name '%s' cannot be passed safely" % name[:40]); sys.exit(0)
-    else:
-        print("project " + name); picked += 1
-if not picked:
-    print("error every project of %s is a mobile one (or none is declared): nothing desktop to run" % cfg)
-PYEOF
+  # $1 the tree. Prints `cfg <path>`, `script|config`, then `project <name>` / `skip <name>` lines, or `error <why>`.
+  python3 "$PWSELECT" "$1" 2>&1 || echo "error pwselect.py could not read the tree"
 }
 
 E2E_MAX_SPECS=30
@@ -219,12 +135,10 @@ component_e2e() {
   e2e_specs="$(printf '%s' "$arg" | tr ',' ' ')"
   [ "$(printf '%s' "$arg" | tr ',' '\n' | grep -c .)" -le "$E2E_MAX_SPECS" ] || deny "e2e takes at most $E2E_MAX_SPECS spec paths in one call"
   [ -z "$arg2" ] || deny "e2e takes its spec paths as one comma separated argument"
-  e2e_cfg="$(cd "$WT_DIR" && find . -maxdepth 4 -name 'playwright.config.*' -not -path '*/node_modules/*' 2>/dev/null |
-         sed 's|^\./||' | awk -F/ '{print NF" "$0}' | sort -n | sed -n '1s/^[0-9]* //p')"
-  [ -n "$e2e_cfg" ] || deny "'$app' has no Playwright config (playwright.config.* within 3 directories of the tree's root), so there is no browser suite to run"
-  e2e_sel="$(pw_select "$WT_DIR" "$e2e_cfg")"
-  case "$e2e_sel" in *"error "*) deny "$(printf '%s\n' "$e2e_sel" | sed -n 's/^error //p' | head -n 1)" ;; esac
-  e2e_how="$(printf '%s\n' "$e2e_sel" | sed -n 1p)"
+  e2e_sel="$(pw_select "$WT_DIR")"
+  case "$e2e_sel" in *"error "*) deny "'$app': $(printf '%s\n' "$e2e_sel" | sed -n 's/^error //p' | head -n 1)" ;; esac
+  e2e_cfg="$(printf '%s\n' "$e2e_sel" | sed -n 's/^cfg //p' | head -n 1)"
+  e2e_how="$(printf '%s\n' "$e2e_sel" | sed -n 2p)"
   e2e_projects="$(printf '%s\n' "$e2e_sel" | sed -n 's/^project /--project=/p' | tr '\n' ' ')"
   e2e_skipped="$(printf '%s\n' "$e2e_sel" | sed -n 's/^skip //p' | tr '\n' ' ')"
   heavy_guard -x
@@ -274,6 +188,7 @@ verb_e2e() {
     # JSON. So this wakes app as a real, persistent service (php-fpm keeps serving) and
     # runs the test process alongside it with exec, the same container playwright ends up
     # talking to through nginx.
+    SK_SUITE="node e2e-desktop playwright"
     if is_component "$app"; then component_e2e; fi
     app_deps_guard composer node
     heavy_guard -s

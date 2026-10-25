@@ -68,21 +68,31 @@ def _php_steps(tokens, tool):
     return steps, ""
 
 
-# `proj-test <project> <suite>`: the whole suites the rig can run for a project through ServerKit, each as its call.
-_PROJ_SUITES = {"unit": ("run_npm_script", {"script": "test"}), "typecheck": ("run_npm_script", {"script": "typecheck"}),
-                "build": ("run_npm_script", {"script": "build"}), "e2e-desktop": ("run_e2e", {})}
 _APP = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+def is_e2e_step(step):
+    """True for a browser-suite step: `run_e2e`, or a pack's `e2e*` suite through `run_suite` (`proj-test <app> e2e-desktop`)."""
+    return step["tool"] == "run_e2e" or (step["tool"] == "run_suite" and step["args"]["suite"].rpartition(":")[2].startswith("e2e"))
+
+
+def suite_names(packs=None):
+    """Every suite name a room can run through `run_suite`: the built-in runners' (packspec.BUILTIN_SUITES, without the slot-only ones:
+    e2e-mobile) and every installed declarative pack's. `proj-test <project> <suite>` names one of them."""
+    packs = _packspec.installed() if packs is None else packs
+    names = {s for table in _packspec.BUILTIN_SUITES.values() for s, spec in table.items() if spec["verb"]}
+    return names | {s for p in packs.values() if not p.get("broken") and not p["runner"] for s in p["suite"]}
 
 
 def _whole_suite_steps(tokens):
     """The whole-suite forms task files write in backticks: `[sk-run] e2e <app> [spec]`, `[sk-run] tests <app>` and
-    `proj-test <project> <suite>`. The runner adds the app itself (a task is measured in its own project), so the name given is
-    only checked for shape. None when `tokens` is none of them."""
+    `proj-test <project> <suite>` (a suite of the project's toolchain packs, `run_suite`: sk-run runs a built-in pack's as its own
+    verb - `unit` is `npm test` - and a declarative pack's in its image). The runner adds the app itself (a task is measured in its own
+    project), so the name given is only checked for shape. None when `tokens` is none of them."""
     if tokens[:1] == ["sk-run"]:
         tokens = tokens[1:]
-    if len(tokens) == 3 and tokens[0] == "proj-test" and tokens[2] in _PROJ_SUITES and _APP.match(tokens[1]):
-        tool, args = _PROJ_SUITES[tokens[2]]
-        return [{"tool": tool, "args": dict(args)}]
+    if len(tokens) == 3 and tokens[0] == "proj-test" and _APP.match(tokens[1]) and tokens[2] in suite_names():
+        return [{"tool": "run_suite", "args": {"suite": tokens[2]}}]
     if tokens[:1] == ["tests"] and len(tokens) == 2 and _APP.match(tokens[1]):
         return [{"tool": "run_tests", "args": {}}]
     if tokens[:1] == ["e2e"] and 2 <= len(tokens) <= 3 and _APP.match(tokens[1]):
@@ -114,7 +124,9 @@ def _pack_steps(tokens, packs=None):
     packs = _packspec.installed() if packs is None else packs
     if len(tokens) == 3 and tokens[0] == "proj-test" and re.match(r"^[a-z][a-z0-9]{1,15}:[a-z0-9-]+$", tokens[2]) and _APP.match(tokens[1]):
         pack, suite = tokens[2].split(":")
-        if pack in packs and not packs[pack].get("broken") and suite in packs[pack]["suite"]:
+        have = {} if pack not in packs or packs[pack].get("broken") else packs[pack]
+        runner = _packspec.BUILTIN_SUITES.get(have.get("runner", ""), {})
+        if suite in have.get("suite", {}) or (suite in have.get("suites", ()) and runner.get(suite, {}).get("verb")):
             return [{"tool": "run_suite", "args": {"suite": tokens[2]}}], ""
         return None, "no pack suite %s" % tokens[2]
     for form, pack, suite, arg in pack_forms(packs):

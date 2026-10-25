@@ -34,11 +34,12 @@ def pt(tmp_path, monkeypatch):
 
 def test_proj_test_finds_a_pack_suite_of_a_top_level_project_and_leaves_node_to_its_runner(pt):
     pdir = os.path.join(pt.root, "kontrl-mobile")
-    assert pt.pack_suite("kontrl-mobile", "unit") == (pdir, "flutter344", "unit", "")
-    assert pt.pack_suite("kontrl-mobile", "flutter344:analyze") == (pdir, "flutter344", "analyze", "")
-    assert pt.pack_suite("kontrl-mobile", "node22:unit") is None and pt.pack_suite("kontrl-mobile", "e2e-desktop") is None
-    assert pt.pack_suite("pie-js", "unit") is None, "a node package keeps proj-test's node suites"
-    assert pt.project_dir("kontrl-mobile") is None, "and the node path never takes a project without package.json"
+    assert pt.pick("kontrl-mobile", "unit") == (pdir, "flutter344", "", "unit", "")
+    assert pt.pick("kontrl-mobile", "flutter344:analyze") == (pdir, "flutter344", "", "analyze", "")
+    for suite in ("node22:unit", "e2e-desktop"):
+        with pytest.raises(SystemExit):
+            pt.pick("kontrl-mobile", suite)
+    assert pt.pick("pie-js", "unit")[1:3] == ("node22", "builtin:node"), "a node package's suites are the node runner's"
 
 
 def test_proj_test_runs_the_suite_in_a_slot_with_the_output_contract(pt, monkeypatch, capsys, tmp_path):

@@ -39,7 +39,6 @@ KIND_VERBS = {"component": ("npm", "install", "refresh-deps", "unit", "phpunit",
 CLASS_EXISTING, CLASS_CREATES, CLASS_REGRESSION, CLASS_UNKNOWN = "existing", "creates", "regression", "unknown"
 PW_CONFIG = re.compile(r"^playwright\.config\.[cm]?[jt]s$")
 _PW_DEPTH = 3                          # a monorepo keeps the config in a package (`packages/element/playwright.config.ts`)
-_VITEST_CONFIG = ("vitest.config.js", "vitest.config.ts", "vitest.config.mjs", "vitest.config.mts")
 
 
 def kind_of(project):
@@ -82,7 +81,7 @@ def runner_facts(root):
     except ValueError:
         packs = []
     return {"package": have("package.json"), "pw_config": _has_pw_config(root), "scripts": set((pkg.get("scripts") or {}).keys()),
-            "vitest": "vitest" in text or any(have(n) for n in _VITEST_CONFIG),
+            "vitest": _packspec.test_runner(root) == "vitest",
             "playwright": "playwright" in text,
             "artisan": have("artisan"),
             "phpunit": "phpunit" in composer or have("phpunit.xml") or have("phpunit.xml.dist"),
@@ -105,9 +104,48 @@ def _absent(step, facts):
         return "no artisan file"
     elif tool == "run_phpunit" and not facts["phpunit"]:
         return "phpunit is not a dependency of the project"
-    elif tool == "run_suite" and step["args"]["suite"].split(":")[0] not in facts.get("packs", ()):
-        return "the project does not resolve to the pack %s (its files or .freellm/toolchain)" % step["args"]["suite"].split(":")[0]
+    elif tool == "run_suite":
+        pack, _colon, suite = step["args"]["suite"].rpartition(":")
+        if pack and pack not in facts.get("packs", ()):
+            return "the project does not resolve to the pack %s (its files or .freellm/toolchain)" % pack
+        if not any(suite in _suites_of(name) for name in ([pack] if pack else facts.get("packs", ()))):
+            return "no toolchain pack of the project has the suite %s (it resolves to: %s)" % (suite, ", ".join(facts.get("packs", ())) or "none")
     return ""
+
+
+def _suites_of(name):
+    pack = _packspec.pack_named(name)
+    return set() if pack is None else set(pack["suite"]) | (set(pack["suites"]) if pack["runner"] else set())
+
+
+# The runner tool each verb of a built-in pack's suite is (the verbs of packspec.BUILTIN_SUITES): a `run_suite` of node22 or php83 is measured
+# as that call, because sk-run runs it as that verb (its `suite` rewrite).
+_VERB_TOOL = {"npm": "run_npm_script", "e2e": "run_e2e", "tests": "run_tests", "phpunit": "run_phpunit"}
+
+
+def as_runner_step(step, facts):
+    """`step` as the runner call sk-run makes of it: a `run_suite` of a BUILT-IN pack's suite the project resolves to (`facts["packs"]`,
+    a declarative pack of the same suite first, as sk-run picks) becomes `run_npm_script {script}` / `run_e2e {spec}` / `run_tests` /
+    `run_phpunit {filter}`, so the kind's verbs and the runner facts are asked of what really runs. Any other step is returned as it is."""
+    if step.get("tool") != "run_suite" or not facts:
+        return step
+    pack_name, _colon, suite = step["args"]["suite"].rpartition(":")
+    names = [pack_name] if pack_name else list(facts.get("packs", ()))
+    packs = [p for p in (_packspec.pack_named(n) for n in names) if p]
+    if any(not p["runner"] and suite in p["suite"] for p in packs):
+        return step
+    pack = next((p for p in packs if p["runner"] and suite in p["suites"]), None)
+    spec = _packspec.BUILTIN_SUITES.get((pack or {}).get("runner", ""), {}).get(suite, {})
+    tool = _VERB_TOOL.get(spec.get("verb", ""))
+    if not tool:
+        return step
+    arg = step["args"].get("arg", "")
+    if tool == "run_npm_script":
+        names = spec["arg"].split("|")
+        args = {"script": arg if spec["arg"].startswith("@") else next((n for n in names if n in facts.get("scripts", ())), names[0])}
+    else:
+        args = {{"run_e2e": "spec", "run_tests": "filter", "run_phpunit": "filter"}[tool]: arg} if arg else {}
+    return dict(step, tool=tool, args=args)
 
 
 # The codes of `unmeasurable` that are the RIG's gap (it cannot run what the project needs), not the task's (no check, a bad
@@ -155,6 +193,7 @@ def unmeasurable(cmd, project, facts=None, expect=""):
         return "no_runner", why
     kind = kind_of(project)
     allowed = KIND_VERBS.get(kind)
+    steps = [as_runner_step(step, facts) for step in steps] if kind != "standalone" else steps
     for step in steps:
         verb = TOOL_VERB.get(step["tool"], step["tool"])
         if kind == "component" and step["tool"] == "run_e2e":
@@ -210,5 +249,5 @@ def base_class(cmd, files, exists):
     return CLASS_EXISTING if named else CLASS_UNKNOWN
 
 
-__all__ = ['RIG_GAP_CODES', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
+__all__ = ['RIG_GAP_CODES', 'as_runner_step', 'gap_of', 'gap_open', 'gap_sentence', 'is_rig_gap', 'CLASS_CREATES', 'CLASS_EXISTING', 'CLASS_REGRESSION', 'CLASS_UNKNOWN', 'KIND_VERBS', 'TOOL_VERB',
            'base_class', 'kind_of', 'runner_facts', 'specs_of', 'unmeasurable']

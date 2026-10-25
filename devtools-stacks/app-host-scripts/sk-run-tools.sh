@@ -138,24 +138,28 @@ rig_decl_file() {
   return 0
 }
 
-# What the project says it needs, or what its files imply. A one-line `.freellm/toolchain` keeps the choice
-# in the repository, where the code that needs it lives.
+# What the project says it needs, or what its files imply: the built-in pack (node22, php83) the rig's own node/php runner runs it on.
+# A `.freellm/toolchain` keeps the choice in the repository, where the code that needs it lives; without one, the packs' own `[detect]`
+# decides (rigpacks.py runner-pack, packspec.runner_pack: the one rule, no file names here).
 #
 # `$2` is where the DECLARATION is read from: the canonical checkout (the base), never a room's own tree - a room
 # that writes its own `.freellm/toolchain` would choose the container its own gate runs in. The files that imply a
 # toolchain (package.json, composer.json) are still looked for in `$1`, the tree the call is about.
 tool_of() {
   src="$1"
-  tc_file="$(rig_decl_file "${2:-$1}" toolchain)"
-  if [ -n "$tc_file" ]; then
-    read -r name < "$tc_file"
-    case "$name" in *[!a-z0-9]*|"") deny "bad toolchain name in $tc_file" ;; esac
-    echo "$name"
-    return
-  fi
-  [ -f "$src/package.json" ] && { echo node22; return; }
-  [ -f "$src/composer.json" ] && { echo php83; return; }
-  echo ""
+  to_out="$(python3 "$RIG_PACKS_PY" runner-pack "$1" "${2:-$1}" 2>&1)" ||
+    deny "bad toolchain name in $(rig_decl_file "${2:-$1}" toolchain): $(printf '%s' "$to_out" | tail -n 1)"
+  echo "$to_out"
+}
+
+# The suite a run of the rig's own node/php runner is, said as its first line (`---SUITE pack=<name>@<md5> suite= parser= tree=---`):
+# the rig reads the output with the parser it names (rigcore.actions.parsers). A verb sets SK_SUITE="<family> <suite> <parser|auto>"
+# (`auto`: the pack's own for the suite - vitest or jest from the project's package.json for a unit run) and `run` prints the line for
+# the tree ($2); the pack is the one tool_mounts chose ($name) for a library, the family's default for an application's stack.
+SK_SUITE=""
+suite_header() {
+  set -- $1 "$2"
+  python3 "$RIG_PACKS_PY" header "${name:-$1}" "$2" "$3" "$4" 2>/dev/null || true
 }
 
 # The second member of `.rig/`, beside the toolchain above and for the same reason: what the project
@@ -487,6 +491,8 @@ tool_run() {
   dir="$src"
   # `npm <component> <script> <package>`: the same command, from inside that package's directory
   [ -z "${NPM_PACKAGE:-}" ] || set -- sh -c 'cd "$1" && shift && exec "$@"' sh "$NPM_PACKAGE" "$@"
-  run docker run --rm $mounts ${TOOL_DOCKER_ARGS:-} -w "$workdir" \
-    -e NODE_OPTIONS=--max-old-space-size=1024 -e CI=1 "$image" "$@"
+  # node's heap cap and CI mode are node's (design D8): a php container gets neither.
+  tr_env=""
+  [ "$(python3 "$RIG_PACKS_PY" runner "$name" 2>/dev/null)" = builtin:node ] && tr_env="-e NODE_OPTIONS=--max-old-space-size=1024 -e CI=1"
+  run docker run --rm $mounts ${TOOL_DOCKER_ARGS:-} -w "$workdir" $tr_env "$image" "$@"
 }

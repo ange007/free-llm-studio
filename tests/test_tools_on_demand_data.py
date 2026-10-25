@@ -11,7 +11,7 @@ import conftest
 from test_room_profile_trims import MCP, SERVER, _dispatch, _table
 
 SK = {"serverkit": {"url": "http://sk:8933/mcp", "transport": "http"}}
-SHORT = "tools=run_npm_script,run_unit_spec,run_tests,run_e2e,validate_code,lint_code,install_deps,run_phpunit&proxy=1"
+SHORT = "tools=run_npm_script,run_unit_spec,run_suite,run_tests,run_e2e,validate_code,lint_code,install_deps,run_phpunit&proxy=1"
 
 
 def test_every_runner_plan_check_can_name_stays_listed_in_every_list_of_every_trimmed_room(tmp_path):

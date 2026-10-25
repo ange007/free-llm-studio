@@ -234,14 +234,8 @@ def run_container(argv, container, timeout):
             signal.signal(sig, handler)
 
 
-def tree_sha(root):
-    got = subprocess.run(["git", "-c", "safe.directory=*", "-C", root, "rev-parse", "--short=9", "HEAD"], capture_output=True, text=True)
-    return got.stdout.strip() if got.returncode == 0 and got.stdout.strip() else "-"
-
-
 def header(pack, name, root):
-    return "---SUITE pack=%s@%s suite=%s parser=%s tree=%s---" % (pack["name"], pack["md5"], name, pack["suite"][name]["parser"] or "-",
-                                                                tree_sha(root))
+    return packspec.header_line(pack, name, pack["suite"][name]["parser"], rigpacks.tree_sha(root))
 
 
 def _one(pack, name, root, leaf, image, owner, cmd, overlay_key, subdir):

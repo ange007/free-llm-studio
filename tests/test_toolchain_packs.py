@@ -67,7 +67,7 @@ GOOD_DOCKERFILE = "FROM debian:bookworm-slim@sha256:" + "a" * 64 + "\nRUN curl -
 
 def test_every_pack_of_the_repository_lints_clean_and_one_default_per_family():
     packs = packspec.installed()
-    assert set(packs) >= {"node20", "node22", "node24", "php82", "php83", "php84"}
+    assert set(packs) >= {"node22", "php83", "flutter344"} and not set(packs) & {"node20", "node24"}, "node20/24 dropped (owner, s6)"
     for name, pack in packs.items():
         assert packspec.lint(pack) == [], name
     defaults = {}
@@ -182,7 +182,7 @@ def test_a_versioned_detection_refuses_a_project_whose_own_constraint_excludes_t
 
 def test_the_keep_set_holds_every_packs_tag_base_aliases_and_stages():
     keep = packspec.keep_refs()
-    assert {"rig-node22:52b90476ef42", "node:22-slim", "rig-php83:763c3c052138", "php:8.3-cli", "rig-php-demo:8.3", "composer:2", "node:24-slim"} <= keep
+    assert {"rig-node22:52b90476ef42", "node:22-slim", "rig-php83:763c3c052138", "php:8.3-cli", "rig-php-demo:8.3", "composer:2"} <= keep
 
 
 def test_the_rigcore_installer_lays_the_manifests_in_the_release_as_package_data(tmp_path):
@@ -216,3 +216,61 @@ def test_suites_params_are_parsed_never_sourced():
     assert packspec.parse_suites("", pack) == ({}, [])
     _values, problems = packspec.parse_suites("flutter344.spec: x\ngo127.target_os: windows\n$(id)\n", pack)
     assert problems == ["flutter344.spec is not a param of the pack", "bad line '$(id)': <pack>.<key>: <value>"]
+
+
+# --- built-in packs on the rig's own runners (design 2.2, s6/s7): one table both hosts read ----------------------------------------------
+
+def test_a_built_in_packs_suites_are_its_runners_table_and_lint_holds_them_equal(tmp_path):
+    for name in ("node22", "php83"):
+        pack = packspec.pack_named(name)
+        assert set(pack["suites"]) == set(packspec.BUILTIN_SUITES[pack["runner"]]), name
+    toml = open(os.path.join(PACKS, "node22", "pack.toml"), encoding="utf-8").read().replace('"e2e-mobile"]', '"e2e-mobile", "deploy"]')
+    folder = tmp_path / "node22"
+    folder.mkdir()
+    (folder / "pack.toml").write_text(toml)
+    shutil.copy(os.path.join(PACKS, "node22", "Dockerfile"), str(folder / "Dockerfile"))
+    assert any("'deploy' is not one the builtin:node runner has" in p for p in packspec.lint(packspec.read_pack(str(folder))))
+
+
+def test_a_built_in_suite_is_its_runners_verb_and_back(tmp_path):
+    node, php = packspec.pack_named("node22"), packspec.pack_named("php83")
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "vitest run", "type-check": "vue-tsc --noEmit"}}')
+    assert packspec.builtin_suite(node, "unit", str(tmp_path)) == ("npm", "test")
+    assert packspec.builtin_suite(node, "typecheck", str(tmp_path)) == ("npm", "type-check"), "the project's own spelling"
+    assert packspec.builtin_suite(node, "typecheck") == ("npm", "typecheck")
+    assert packspec.builtin_suite(node, "e2e-desktop", "", "e2e/a.spec.ts") == ("e2e", "e2e/a.spec.ts")
+    assert packspec.builtin_suite(php, "tests", "", "UserTest") == ("tests", "UserTest") and packspec.builtin_suite(php, "deps") == ("install", "")
+    for pack, suite, arg in ((node, "unit", "x"), (node, "tests", ""), (php, "unit", ""), (node, "nope", "")):
+        with pytest.raises(ValueError):
+            packspec.builtin_suite(pack, suite, str(tmp_path), arg)
+    for verb, arg, suite in (("npm", "test", "unit"), ("npm", "type-check", "typecheck"), ("npm", "build", "build"), ("npm", "lint:fix", "script"),
+                             ("e2e", "", "e2e-desktop"), ("install", "", "deps")):
+        assert packspec.builtin_suite_of("builtin:node", verb, arg) == suite, (verb, arg)
+    assert packspec.builtin_suite_of("builtin:php", "phpunit", "X") == "phpunit" and packspec.builtin_suite_of("builtin:node", "tests") == ""
+
+
+def test_the_parser_of_a_built_in_suite_and_the_one_header_line(tmp_path):
+    node = packspec.pack_named("node22")
+    (tmp_path / "package.json").write_text('{"devDependencies": {"jest": "^29"}}')
+    assert packspec.test_runner(str(tmp_path)) == "jest" and packspec.builtin_parser(node, "unit", str(tmp_path)) == "jest"
+    (tmp_path / "vitest.config.mts").write_text("export default {}")
+    assert packspec.test_runner(str(tmp_path)) == "vitest"
+    assert packspec.builtin_parser(node, "e2e-desktop") == "playwright" and packspec.builtin_parser(node, "build") == ""
+    assert packspec.builtin_parser(packspec.pack_named("php83"), "tests") == "phpunit"
+    assert packspec.header_line(node, "build", "", "") == "---SUITE pack=node22@%s suite=build parser=- tree=----" % node["md5"]
+
+
+def test_the_runner_pack_of_a_tree_is_its_declaration_or_the_detected_default(tmp_path):
+    tree, base = tmp_path / "tree", tmp_path / "base"
+    tree.mkdir()
+    base.mkdir()
+    assert packspec.runner_pack(str(tree), str(base)) == ""
+    (tree / "composer.json").write_text("{}")
+    assert packspec.runner_pack(str(tree), str(base)) == "php83"
+    (tree / "package.json").write_text("{}")
+    assert packspec.runner_pack(str(tree), str(base)) == "node22", "a package with both manifests is a node package"
+    (base / ".freellm").mkdir()
+    (base / ".freellm" / "toolchain").write_text("flutter344\nnode22@frontend\nphp83\n")
+    assert packspec.runner_pack(str(tree), str(base)) == "php83"
+    (base / ".freellm" / "toolchain").write_text("node20\n")
+    assert packspec.runner_pack(str(tree), str(base)) == "node20", "a name no pack has is said, for the allowlist to refuse by name"

@@ -31,6 +31,31 @@ CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID")                  
 DECL_DIRS = (".freellm", ".rig")
 # A Dockerfile line that pulls an image without a digest, allowed by name until its step pins it (design P1: s7 pins composer:2).
 UNPINNED_OK = {("php83", "composer:2"): "P1: pinned with the php83 move (s7)"}
+# What a BUILT-IN pack's suite is on the rig's own runner (design 2.2, s6/s7): the sk-run verb it becomes and that verb's argument, the parser
+# its output is read with and its heavy-lock mode. ONE table for both hosts: sk-run's `suite` verb and proj-test on the app host, checkplan's
+# `proj-test <p> <suite>` form and measure's runner facts on the rig. `arg`: "@<name>" the suite's own argument (a spec, a filter, a script), `a|b` the first npm script of the
+# project's package.json (the first when it has none: npm then says "Missing script", a suite the project does not have), "" none. `verb` ""
+# runs in a proj-test slot only (e2e-mobile: never a room's). `parser`: a registry name, `test-runner` the project's own unit runner
+# (`test_runner`: vitest or jest), "" none of the registry's own (the default reader). A built-in manifest's `pack.suites` are these keys.
+BUILTIN_SUITES = {
+    "builtin:node": {
+        "deps": {"verb": "install", "arg": "", "parser": "", "heavy": "x"},
+        "unit": {"verb": "npm", "arg": "test", "parser": "test-runner", "heavy": "s"},
+        "typecheck": {"verb": "npm", "arg": "typecheck|type-check", "parser": "", "heavy": "s"},
+        "build": {"verb": "npm", "arg": "build", "parser": "", "heavy": "x"},
+        "lint": {"verb": "npm", "arg": "lint", "parser": "", "heavy": "s"},
+        "script": {"verb": "npm", "arg": "@script", "parser": "", "heavy": "s"},
+        "e2e-desktop": {"verb": "e2e", "arg": "@spec", "parser": "playwright", "heavy": "x"},
+        "e2e-mobile": {"verb": "", "arg": "@spec", "parser": "playwright", "heavy": "x"},
+    },
+    "builtin:php": {
+        "deps": {"verb": "install", "arg": "", "parser": "", "heavy": "x"},
+        "tests": {"verb": "tests", "arg": "@filter", "parser": "phpunit", "heavy": "s"},
+        "phpunit": {"verb": "phpunit", "arg": "@filter", "parser": "phpunit", "heavy": "s"},
+        "lint": {"verb": "lint", "arg": "@path", "parser": "", "heavy": "s"},
+    },
+}
+VITEST_CONFIGS = tuple("vitest.config." + e for e in ("ts", "mts", "js", "mjs", "cts", "cjs"))   # collected.py and measure read these
 SUITE_DEFAULTS = {"cmd": "", "arg": None, "after": [], "inputs": [], "writes": False, "parser": "", "heavy": "s", "timeout_s": 900,
                   "gate": False, "rooms": True, "advisory": False, "network": "", "limits": {}, "env": {}, "check": []}
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -308,6 +333,8 @@ def lint(pack, parsers=None):
             out.append("a built-in pack declares no [suite.*]: its suites are the rig's runners")
         if not pack["suites"]:
             out.append("a built-in pack lists its suite names (pack.suites)")
+        out += ["suite %r is not one the %s runner has (%s)" % (s, pack["runner"], ", ".join(BUILTIN_SUITES.get(pack["runner"], {})))
+                for s in pack["suites"] if s not in BUILTIN_SUITES.get(pack["runner"], {})]
         if fixture:                                    # optional for a built-in pack: a command its fixture runs with in the image
             if not str(fixture.get("cmd", "")).strip() or not str(fixture.get("red_fails", "")).strip():
                 out.append("[fixture] of a built-in pack names the command (cmd) and the test it must fail (red_fails)")
@@ -470,6 +497,76 @@ def resolve_project(tree, decl_root=None, packs=None):
     return resolved, refused
 
 
-__all__ = ["CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "UNPINNED_OK", "allowlist", "allows", "context_files", "declaration",
-           "default_of", "detect", "dockerfile", "installed", "keep_refs", "lint", "pack_named", "pack_of", "packs_dir", "parse_suites", "parse_toolchain", "read_pack",
-           "resolve_project", "tag"]
+def _package_json(root):
+    try:
+        with open(os.path.join(root, "package.json"), encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def test_runner(root):
+    """The unit runner a node project's own files name: `vitest` (the word in its package.json, or a vitest.config.*), `jest`, else ""."""
+    text = _package_json(root)
+    if "vitest" in text or any(os.path.isfile(os.path.join(root, name)) for name in VITEST_CONFIGS):
+        return "vitest"
+    return "jest" if "jest" in text else ""
+
+
+def runner_pack(tree, decl_root=None, packs=None):
+    """The BUILT-IN pack a node or php call of the rig's own runner runs on (sk-run's `tool_of`): the first root line of the declaration
+    (read from `decl_root`, the base) that is not a declarative pack - a name no pack has is returned as it is, for the allowlist to refuse
+    by name - else the first default built-in pack whose `detect` holds at `tree` (node22 before php83: a package with both is a node
+    package), else "". Raises ValueError on a bad declaration."""
+    packs = installed() if packs is None else packs
+    text = declaration(decl_root or tree)
+    if text is not None:
+        for name, folder in parse_toolchain(text):
+            if not folder and (name not in packs or packs[name].get("broken") or packs[name]["runner"]):
+                return name
+        return ""
+    for name, pack in sorted(packs.items()):
+        if not pack.get("broken") and pack["default"] and pack["runner"] and not detect(pack, tree):
+            return name
+    return ""
+
+
+def builtin_suite(pack, suite, tree="", arg=""):
+    """(verb, argument) of a built-in pack's suite on the rig's own runner (BUILTIN_SUITES): `npm test`, `npm typecheck` (the first of
+    `typecheck|type-check` the project's package.json has), `e2e <spec>`, `tests <filter>`. Raises ValueError when the pack has no such suite,
+    or the suite takes no argument and one was given."""
+    spec = BUILTIN_SUITES.get((pack or {}).get("runner", ""), {}).get(suite)
+    if spec is None or suite not in pack["suites"]:
+        raise ValueError("%s has no suite %r (it has: %s)" % ((pack or {}).get("name", "?"), suite, ", ".join((pack or {}).get("suites") or [])))
+    if spec["arg"].startswith("@"):
+        return spec["verb"], arg
+    if arg:
+        raise ValueError("%s %s takes no argument" % (pack["name"], suite))
+    names = spec["arg"].split("|")
+    text = _package_json(tree) if tree and len(names) > 1 else ""
+    return spec["verb"], next((n for n in names if '"%s"' % n in text), names[0])
+
+
+def builtin_suite_of(runner, verb, arg=""):
+    """The other way round: which suite of the runner an sk-run verb call is (`npm test` -> unit, `npm type-check` -> typecheck, `npm
+    vue3:readiness` -> script, `e2e <spec>` -> e2e-desktop), "" when the verb is none of its suites'."""
+    named = [(s, spec) for s, spec in BUILTIN_SUITES.get(runner, {}).items() if spec["verb"] == verb]
+    exact = [s for s, spec in named if not spec["arg"].startswith("@") and arg in spec["arg"].split("|")]
+    return (exact or [s for s, spec in named if spec["arg"].startswith("@")] or [""])[0]
+
+
+def builtin_parser(pack, suite, tree=""):
+    """The registry parser a built-in pack's suite is read with ("" the default reader): the table's, `test-runner` read from the project."""
+    spec = BUILTIN_SUITES.get((pack or {}).get("runner", ""), {}).get(suite) or {}
+    return test_runner(tree) if spec.get("parser") == "test-runner" else spec.get("parser", "")
+
+
+def header_line(pack, suite, parser, tree_sha):
+    """THE first line of a suite's output, whatever runner ran it: `---SUITE pack=<name>@<md5-8> suite=<s> parser=<p|-> tree=<sha|->---`.
+    The rig reads the run with that parser and holds the md5 against its own copy of the manifest (design section 3)."""
+    return "---SUITE pack=%s@%s suite=%s parser=%s tree=%s---" % (pack["name"], pack["md5"], suite, parser or "-", tree_sha or "-")
+
+
+__all__ = ["BUILTIN_SUITES", "CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "UNPINNED_OK", "VITEST_CONFIGS", "allowlist", "allows",
+           "builtin_parser", "builtin_suite", "builtin_suite_of", "context_files", "declaration", "default_of", "detect", "dockerfile", "header_line", "installed", "keep_refs",
+           "lint", "pack_named", "pack_of", "packs_dir", "parse_suites", "parse_toolchain", "read_pack", "resolve_project", "runner_pack", "tag", "test_runner"]

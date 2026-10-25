@@ -35,8 +35,8 @@ def test_a_scoped_package_gets_a_volume_name_docker_accepts(tmp_path):
     assert sh(tmp_path, "dep_volume @foundation; dep_volume pie-js")[1] == "nodedeps__at_foundation\nnodedeps_pie-js\n"
 
 
-@pytest.mark.parametrize("name,image", [("node20", "node:20-slim"), ("node22", "node:22-slim"), ("node24", "node:24-slim"),
-                                         ("php82", "php:8.2-cli"), ("php83", "php:8.3-cli"), ("php84", "php:8.4-cli"),
+@pytest.mark.parametrize("name,image", [("node22", "node:22-slim"), ("php82", "php:8.2-cli"), ("php83", "php:8.3-cli"), ("php84", "php:8.4-cli"),
+                                         ("node20", ""), ("node24", ""),          # dropped with the node move (owner 2026-10-25, s6)
                                          ("node18", ""), ("php83; id", ""), ("", ""), ("ubuntu", "")])
 def test_only_the_allowlisted_toolchains_name_an_image(tmp_path, name, image):
     assert sh(tmp_path, "tool_image '%s'" % name)[1] == image + "\n"
@@ -78,6 +78,11 @@ def test_the_toolchain_is_declared_or_implied_and_a_bad_declaration_is_refused(t
     assert sh(tmp_path, "tool_of %s %s" % (room, base))[1] == "php83\n"
     put(base / ".freellm" / "toolchain", "node20\n")
     assert sh(tmp_path, "tool_of %s %s" % (room, base))[1] == "node20\n"
+    # a declarative pack, or one for a sub-folder, is not the node/php runner's: the first root line of a built-in pack is
+    put(base / ".freellm" / "toolchain", "flutter344\nnode22@frontend\nphp83\n")
+    assert sh(tmp_path, "tool_of %s %s" % (room, base))[1] == "php83\n"
+    put(base / ".freellm" / "toolchain", "flutter344\n")
+    assert sh(tmp_path, "tool_of %s %s" % (room, base))[1] == "\n"
     put(base / ".freellm" / "toolchain", "node 20; id\n")
     rc, _, err = sh(tmp_path, "tool_of %s %s" % (room, base))
     assert rc == 2 and "bad toolchain name" in err

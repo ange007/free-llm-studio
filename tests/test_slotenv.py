@@ -723,29 +723,31 @@ class TestE2eSeats(SlotenvTestCase):
         slotenv.e2e_seat_acquire(on_wait=stop, poll=0.05)
 
     def test_only_e2e_suites_take_a_seat(self):
-        pt = _load_proj_test()
-        pt.PROJECTS = os.path.join(self.tmp, "Domains")
-        with open(os.path.join(os.path.dirname(slotenv.__file__), "proj-test")) as fh:
+        """The node runner of a slot (packnode.py, builtin:node since toolchain packs s6) takes a seat for its e2e suites only."""
+        import packnode
+        with open(os.path.join(os.path.dirname(slotenv.__file__), "packnode.py")) as fh:
             self.assertIn('if suite.startswith("e2e"):', fh.read())
-        self.assertTrue(all(n.startswith("e2e") for n in pt.E2E_PROJECT))
-        self.assertEqual([n for n in pt.NODE_SUITES if n.startswith("e2e")], sorted(pt.E2E_PROJECT))
+        self.assertTrue(all(n.startswith("e2e") for n in packnode.E2E_PROJECTS))
+        self.assertEqual([n for n in packnode.SUITES if n.startswith("e2e")], sorted(packnode.E2E_PROJECTS))
 
 
 class TestMobileSuiteIsCapped(SlotenvTestCase):
-    def test_e2e_mobile_is_a_suite_with_a_hard_memory_cap_and_desktop_is_not(self):
-        pt = _load_proj_test()
-        self.assertIn("e2e-mobile", pt.NODE_SUITES)
-        self.assertEqual(pt.E2E_PROJECT["e2e-mobile"], "mobile")
-        self.assertEqual(pt.E2E_PROJECT["e2e-desktop"], "desktop")
-        self.assertTrue(pt.E2E_MEMORY["e2e-mobile"])
-        self.assertIsNone(pt.E2E_MEMORY["e2e-desktop"])
-        self.assertEqual(pt.NODE_SUITES["e2e-mobile"]["heavy"], "x")
+    def test_both_e2e_suites_run_under_sk_runs_hard_memory_cap(self):
+        """Design D3 (s6): e2e-desktop and e2e-mobile run under the caps sk-run's component e2e has - 3 GB = swap, no swap escape."""
+        import packnode
+        self.assertIn("e2e-mobile", packnode.SUITES)
+        self.assertEqual(packnode.E2E_PROJECTS["e2e-mobile"], "skip")          # pwselect's mobile projects: the ones a room never runs
+        self.assertEqual(packnode.E2E_PROJECTS["e2e-desktop"], "project")
+        caps = list(packnode.E2E_CAPS)
+        self.assertEqual(caps[caps.index("--memory") + 1], caps[caps.index("--memory-swap") + 1])
+        self.assertEqual(packnode.SUITES["e2e-mobile"]["heavy"], "x")
+        self.assertEqual(packnode.SUITES["e2e-mobile"]["verb"], "", "a room never runs the mobile suite")
 
     def test_other_spellings_of_the_mobile_suite_are_refused(self):
         pt = _load_proj_test()
         for name in ("mobile", "e2e:mobile", "test:e2e:mobile"):
             with self.assertRaises(SystemExit):
-                pt.run_node_suite("pie-js", name, "k", None, None, False)
+                pt.main(["pie-js", name, "--slot", "k"])
 
 
 class TestSyncBranchSlot(SlotenvTestCase):

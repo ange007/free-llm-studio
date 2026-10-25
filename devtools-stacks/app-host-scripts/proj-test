@@ -1,57 +1,36 @@
 #!/usr/bin/env python3
 """proj-test — project test suites on the app host (VM 105), through slotenv.py slots.
 
-Design: docs/research/2026-09-30-test-slots.md.
+Design: docs/research/2026-09-30-test-slots.md; the runners are the toolchain packs' (docs/design/2026-10-25-toolchain-packs.md).
 
-  proj-test <project> <suite> --slot <key> [--branch <ref>] [--in <worktree-path>] [--json]
+  proj-test <project> <suite> --slot <key> [--branch <ref>] [--in <worktree-path>] [--json] [--arg A]
             [--spec <file>]... [--grep <title pattern>]      (e2e suites only)
 
-A suite of a DECLARATIVE toolchain pack the project resolves to (kontrl-mobile: flutter344 deps, prepare, analyze, lint, unit, build;
-`<pack>:<suite>` to name the pack) runs through the one executor, packrun.run_suite, in the slot: `--arg` is the suite's argument
-(flutter344 unit: one test file), checked against the pack's pattern; the project may be a top-level directory with no package.json.
+Which runner runs a suite is said by the toolchain packs the project resolves to (read from the canonical checkout: its
+`.freellm/toolchain`, else every default pack whose files are there - kontrl: node22 and php83, pie-js: node22, kontrl-mobile: flutter344);
+`<pack>:<suite>` names the pack, and a declarative pack's suite wins over a built-in one of the same name:
 
---spec / --grep narrow an e2e run to the specs being worked on. Measured 2026-10-12: an operator agent
-re-ran the whole mobile suite (~430 tests, 7-11 min) four times to iterate on 2-5 failing tests. Iterate
-on the narrow run; the full suites still run once before a merge.
+  a DECLARATIVE pack (flutter344: deps, prepare, analyze, lint, unit, build)   the one executor, packrun.run_suite, in the slot; `--arg` is the
+                                                                               suite's argument, checked against the pack's pattern
+  builtin:node (node22: unit, typecheck, build, lint, script, deps,             packnode.run_suite in the slot (the node runner moved out of
+               e2e-desktop, e2e-mobile)                                         this file in s6: neighbours, node_modules cache, e2e caps)
+  builtin:php (php83: tests, phpunit, deps, lint)                               handed to sk-run unchanged: `sk-run <verb> <project> --in=<key>`
+                                                                               (sk-run gives a room's tree a test DB and the heavy semaphore)
 
-<project> is a components/* or libs/* node package (e.g. pie-js). A PHP application (kontrl, vicus,
-...) is not reimplemented here: `proj-test <app> <suite> --slot <key>` delegates straight to
-`sk-run <suite> <app> --in=<key>` unchanged - one mechanism for the PHP side already exists. An app that also has a
-package.json (kontrl, vicus) runs the node suites below here and any other suite name (`tests`, ...) through sk-run.
+--spec / --grep narrow an e2e run to the specs being worked on (measured 2026-10-12: an operator agent re-ran the whole mobile suite, ~430
+tests, 7-11 min, four times to iterate on 2-5 failing tests). Iterate on the narrow run; the full suites still run once before a merge.
 
-Every node container also gets the project's canonical neighbours (`neighbour_mounts`): /components and /libs, and for a project inside
-components/ or libs/ its sibling folders at /<name> - so `../libs/...`, `file:../components/...` and `npm --prefix ../x` resolve as they do
-in the live app containers.
+e2e-mobile (Pixel 5, 2.625 dpr) runs only here, under the same caps as e2e-desktop (3 GB = swap, 3 cpus, 2 workers): an 8 MP fixture at
+2.625 device-pixel-ratio becomes a ~55 MP canvas and has already OOM-killed a host (memory `piejs-mobile-e2e-kills-wsl`). Other spellings
+(`mobile`, `e2e:mobile`) are refused.
 
-Suites for a node project (host 105 has no npm/node of its own - measured 2026-09-30 - so every one of
-these runs in a docker container, never on the bare host). `unit` and `typecheck` (heavy: -s) and
-`build` (heavy: -x) all run on THE node image of the host (the node family's default pack, node22:
-`rig-node22:<hash>`, node:22-slim plus the pinned DejaVu fonts - pie-js's canvas-backed text tests need
-them, a-component-gate-can-go-green 2026-09-24 - plus Chromium's system libraries), the image sk-run uses.
-This is a *second* invocation of the same image sk-run uses, not the same
-mounts or worktree layout - sk-run's own `--in=<key>` is tied to a room's `.worktrees/<cid>/<project>`,
-which a `proj-test` slot (an operator/gate ad-hoc tree, not a room) has no reason to live inside.
-  e2e-desktop   playwright test --project=desktop, on the same image (heavy: -x); the browser is the one this
-                project's own @playwright/test pins, downloaded once per version into the sk_pw_browsers volume
-
-  e2e-mobile    playwright test --project=mobile (Pixel 5, 2.625 dpr), same image and container path,
-                but under `--memory 3g --memory-swap 3g` (PROJ_TEST_MOBILE_MEMORY) and --workers=2, heavy -x.
-                Why capped: an 8 MP fixture at 2.625 device-pixel-ratio becomes a ~55 MP canvas and has
-                already OOM-killed a host (memory `piejs-mobile-e2e-kills-wsl`). The mobile project itself
-                ignores the one spec that loads the 4200x3000 fixture (panels.spec.ts), so the cap is the
-                backstop, not the fixture switch. Other spellings (`mobile`, `e2e:mobile`) are refused.
-
-Node deps: the slot's own node_modules is filled from the shared, lockfile-keyed cache
-(slotenv.nm_cache_get/put) instead of `npm ci` downloading again per slot - a slot whose lockfile
-matches an existing entry gets a copy in seconds; a slot whose lockfile differs installs once and
-publishes its own entry.
+Output contract (every runner): `testing sha: <sha>`, the last 4000 characters of the run (its first line is the suite header
+`---SUITE pack=<name>@<md5> suite= parser= tree=---`), `--- <project> <suite>: PASS|FAIL in Ns ---`; `--json` prints
+`{project, suite, slot, rc, seconds, sha, log}` instead. The whole log is /var/lib/rig-packs/logs/<slot>.log.
 """
 import argparse
 import json
 import os
-import re
-import shlex
-import shutil
 import subprocess
 import sys
 import time
@@ -59,27 +38,12 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))
 import slotenv  # noqa: E402
-import nodedeps  # noqa: E402 - the volume name rule and the check of a neighbour's volume against its lock (also run by sk-run)
-import rigpacks  # noqa: E402 - the toolchain packs: which image a suite runs on, and its one builder
+import rigpacks  # noqa: E402 - the toolchain packs: which runner a suite is, which image it runs on
+from rigpacks import packspec  # noqa: E402
 
 import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
 PROJECTS = os.environ.get("PROJECTS_ROOT") or rigconf.app_host_projects_root()
-
-NODE_SUITES = {
-    "unit": {"script": "test", "heavy": "s"},
-    "typecheck": {"script": None, "heavy": "s"},  # resolved against package.json below
-    "build": {"script": "build", "heavy": "x"},
-    "e2e-desktop": {"script": None, "heavy": "x"},
-    "e2e-mobile": {"script": None, "heavy": "x"},
-}
-# Playwright project by suite, and the container memory cap each runs under. Mobile is capped hard (see
-# the module docstring): the cap turns a runaway canvas into one dead container, not a dead host.
-E2E_PROJECT = {"e2e-desktop": "desktop", "e2e-mobile": "mobile"}
-E2E_MEMORY = {"e2e-desktop": None, "e2e-mobile": os.environ.get("PROJ_TEST_MOBILE_MEMORY", "3g")}
-E2E_WORKERS = {"e2e-mobile": "2"}
-PW_BROWSERS_VOLUME, PW_BROWSERS_PATH = "sk_pw_browsers", "/pw-browsers"      # sk-run's e2e names the same two
-# Other spellings of the mobile suite are not aliases: one name, one cap.
-REFUSED_SUITES = {"e2e:mobile", "mobile", "test:e2e:mobile"}
+SK_RUN = os.environ.get("SK_RUN_BIN", "/usr/local/bin/sk-run")
 
 
 def deny(msg):
@@ -87,19 +51,10 @@ def deny(msg):
     sys.exit(2)
 
 
-def project_dir(project):
-    for base in (project, "components/%s" % project, "libs/%s" % project):
-        d = os.path.join(PROJECTS, base)
-        if os.path.isdir(d) and os.path.exists(os.path.join(d, "package.json")):
-            return d
-    return None
-
-
 def project_slug(project, pdir):
-    """The name every file-system key (slot, lock, ticket, port) uses for a project. `components/pie-js`
-    and its alias `pie-js` are one project and must share one slot, so the components/ and libs/ prefix
-    is dropped (which also keeps the slot names already on disk); any other "/" becomes "__". The real
-    path stays in `pdir` for git."""
+    """The name every file-system key (slot, lock, ticket) uses for a project. `components/pie-js` and its alias `pie-js` are one project
+    and must share one slot, so the components/ and libs/ prefix is dropped (which also keeps the slot names already on disk); any other
+    "/" becomes "__". The real path stays in `pdir` for git."""
     rel = os.path.relpath(pdir, PROJECTS).replace(os.sep, "/")
     for prefix in ("components/", "libs/"):
         if rel.startswith(prefix):
@@ -108,365 +63,64 @@ def project_slug(project, pdir):
     return rel.replace("/", "__")
 
 
-def is_php_app(project, suite=None):
-    """True when `<project> <suite>` is sk-run's to run: a composer.json app. An app that ALSO has a package.json (kontrl, vicus: Laravel
-    with a Vue front end) runs the node suites named in NODE_SUITES here and every other suite name - `tests`, `phpunit`, ... - through
-    sk-run; it used to be refused outright as "a node project", so its PHP suite never ran through proj-test (2026-10-23, kontrl review)."""
-    d = os.path.join(PROJECTS, project)
-    if not (os.path.isdir(d) and os.path.exists(os.path.join(d, "composer.json"))):
-        return False
-    if not os.path.exists(os.path.join(d, "package.json")):
-        return True
-    return suite is not None and suite not in NODE_SUITES and suite not in REFUSED_SUITES
-
-
-def _typecheck_script(pkg):
-    scripts = (pkg.get("scripts") or {})
-    for name in ("typecheck", "type-check"):
-        if name in scripts:
-            return name
-    return None
-
-
-SK_RUN = os.environ.get("SK_RUN_BIN", "/usr/local/bin/sk-run")
-
-
-def run_skrun_delegate(project, suite, key, extra_argv):
-    """A PHP app is not reimplemented here: sk-run already gives it a slot (`--in=<key>`, tied to a real
-    room worktree under `.worktrees/<cid>/<project>`), a test DB (`ensure_test_db`) and the heavy
-    semaphore (`heavy_guard`) - the exact three things this whole mechanism generalises for node
-    projects. Call it exactly as its forced-command callers do: the verb line in
-    $SSH_ORIGINAL_COMMAND, nothing spliced through a shell."""
-    cmd = "%s %s --in=%s%s" % (suite, project, key, (" " + " ".join(extra_argv)) if extra_argv else "")
-    print("delegating to sk-run: %s" % cmd, file=sys.stderr)
-    env = dict(os.environ)
-    env["SSH_ORIGINAL_COMMAND"] = cmd
-    got = subprocess.run([SK_RUN], env=env)
-    return got.returncode
-
-
-def run_node_suite(project, suite, key, branch, in_worktree, json_out, narrow=None):
-    if narrow and suite not in E2E_PROJECT:
-        deny("--spec/--grep narrow an e2e suite only, not '%s'" % suite)
-    _narrow_args(narrow)                       # refuse a bad --spec now, not after waiting for an e2e seat
-    if suite in REFUSED_SUITES:
-        deny("%s is not a suite name - the mobile e2e suite is `e2e-mobile` (memory-capped container)" % suite)
-    if suite not in NODE_SUITES:
-        deny("unknown suite '%s' - want one of: %s" % (suite, ", ".join(sorted(NODE_SUITES))))
-
-    pdir = project_dir(project)
-    if not pdir:
-        deny("'%s' is not a components/* or libs/* node project (no package.json found)" % project)
-
-    with open(os.path.join(pdir, "package.json")) as fh:
-        pkg = json.load(fh)
-
-    project = project_slug(project, pdir)
-    if not in_worktree:
-        # No --branch: the project's own base branch, by the ONE rule (slotenv.working_branch, sk-run-base.sh) - not one project's `future` for all.
-        branch = branch or slotenv.working_branch(pdir)
-        if not branch:
-            deny("no base branch for '%s' (the rule in sk-run-base.sh could not say): pass --branch <ref>" % project)
-    if in_worktree:
-        slot_path = slotenv.create_from_worktree(project, key, in_worktree)
-    else:
-        slot_path = slotenv.create_from_branch(project, key, pdir, branch)
-    real_slot = os.path.realpath(slot_path)
-
-    t0 = time.time()
-    with slotenv.slot_lock(project, key, why=suite):
-        # Every run re-points the slot at the requested branch's current tip (default: the project's base branch) and
-        # reports the sha first, so a result can always cite which code it tested.
-        sha = slotenv.sync_branch_slot(project, key, branch)
-        if not json_out:
-            print("testing sha: %s" % sha, flush=True)
-        _ensure_lockfile(real_slot, pdir)
-        _sync_node_modules_in(real_slot, pdir)
-
-        seat = None
-        if suite.startswith("e2e"):
-            # Parallel e2e runs reset a memory over-committed host: at most E2E_SEATS at once, held for the suite.
-            seat = slotenv.e2e_seat_acquire(
-                on_wait=lambda n: print("waiting for an e2e seat (%d busy)" % n, file=sys.stderr, flush=True))
-            if not json_out:
-                print("e2e seat: %d of %d" % (seat.index + 1, slotenv.e2e_seats()), flush=True)
-        ticket = slotenv.heavy_acquire("proj-test:%s:%s" % (project, suite), mode=NODE_SUITES[suite]["heavy"])
-        try:
-            if suite == "unit":
-                rc, out = _docker_npm_run(real_slot, "test", pdir)
-            elif suite == "typecheck":
-                script = _typecheck_script(pkg)
-                if not script:
-                    deny("%s declares neither 'typecheck' nor 'type-check' in package.json scripts" % project)
-                rc, out = _docker_npm_run(real_slot, script, pdir)
-            elif suite == "build":
-                rc, out = _docker_npm_run(real_slot, "build", pdir)
-            elif suite in E2E_PROJECT:
-                rc, out = _run_e2e(real_slot, pdir, key, suite, narrow)
-        finally:
-            slotenv.heavy_release(ticket)
-            if seat:
-                seat.release()
-
-        _publish_node_modules(real_slot, pdir)
-
-    dt = time.time() - t0
-    # The printout below is the last 4000 characters; a Playwright run with failures lists them after the
-    # counts, so the counts scroll off. The whole output stays in the slot (dist/ is git-ignored).
-    try:
-        with open(os.path.join(real_slot, "dist", "proj-test-last.log"), "w") as fh:
-            fh.write(out)
-    except OSError:
-        pass
-    result = {"project": project, "suite": suite, "slot": slotenv.slot_name(project, key),
-              "rc": rc, "seconds": round(dt, 1), "sha": sha}
-    if json_out:
-        print(json.dumps(result))
-    else:
-        print(out[-4000:])
-        print("--- %s %s: %s in %.1fs ---" % (project, suite, "PASS" if rc == 0 else "FAIL", dt))
-    return rc
-
-
-def _node_image():
-    """THE node image of this host (the node family's default pack, node22; `rigpacks` is its one reader and builder): unit, typecheck, build
-    AND the e2e suites run on it - the pinned DejaVu fonts vitest's canvas text tests measure with
-    (a-component-gate-can-go-green, 2026-09-24) and the system libraries Chromium needs are in it. Built here on first use, under the
-    same lock sk-run takes, so a host that sk-run has not touched yet still has it."""
-    try:
-        return rigpacks.ensure("node", log=lambda text: print("proj-test: " + text, file=sys.stderr))
-    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-        deny("the node image cannot be had: %s" % error)
-
-
-NEIGHBOUR_GROUPS = ("components", "libs")          # the live app containers mount exactly these two, at /components and /libs
-NEIGHBOUR_SKIP = {"work", "bin", "boot", "dev", "etc", "home", "lib", "lib64", "media", "mnt", "opt", "proc", "root", "run", "sbin",
-                  "srv", "sys", "tmp", "usr", "var", "components", "libs"}      # a sibling must not land on one of these at the container's root
-
-
-def _docker_volumes():
-    """{volume name: host mountpoint} of the docker volumes, {} when docker cannot say."""
-    try:
-        names = subprocess.run(["docker", "volume", "ls", "--format", "{{.Name}}"], capture_output=True, text=True, timeout=30).stdout.split()
-        out = {}
-        for name in names:
-            if name.startswith("nodedeps_"):
-                got = subprocess.run(["docker", "volume", "inspect", "-f", "{{.Mountpoint}}", name], capture_output=True, text=True, timeout=30)
-                out[name] = got.stdout.strip()
-        return out
-    except (OSError, subprocess.SubprocessError):
-        return {}
-
-
-def _dep_volume_mounts(own):
-    """A component's dependencies are not in its folder: sk-run keeps them in a docker volume per package (`nodedeps_<name>`) and mounts it,
-    read-only, over /<group>/<name>/node_modules (sk-run-tools.sh, tool_mounts) - the folder's own node_modules is empty. A neighbour's
-    `npm run build:lib` (vue-block-builder's pretest builds ../vue-edit-form-inputs) finds no `vite` without it. The project under test is
-    skipped: the slot's own node_modules is its own. vite writes `.vite` below node_modules at start, so a volume that has one gets a tmpfs there.
-    A volume that was not installed from its package's current lock is refreshed before it is mounted (`nodedeps.ensure`, the check sk-run makes too)."""
-    volumes, args = _docker_volumes(), []
-    if not volumes:
-        return args
-    for group in NEIGHBOUR_GROUPS:
-        base = os.path.join(PROJECTS, group)
-        for pkg in (sorted(os.listdir(base)) if os.path.isdir(base) else []):
-            path = os.path.join(base, pkg)
-            vol = nodedeps.volume_name(pkg)
-            if path == own or vol not in volumes or not os.path.exists(os.path.join(path, "package.json")) \
-                    or not re.fullmatch(r"@?[A-Za-z0-9._-]+", pkg):
-                continue
-            _state, said = nodedeps.ensure(PROJECTS, group, pkg, _node_image, mountpoint=volumes[vol])
-            if said:
-                print(said, file=sys.stderr, flush=True)
-            target = "/%s/%s/node_modules" % (group, pkg)
-            args += ["-v", "%s:%s:ro" % (vol, target)]
-            if os.path.isdir(os.path.join(volumes[vol], ".vite")):
-                args += ["--tmpfs", target + "/.vite"]
-    return args
-
-
-def neighbour_mounts(canonical_dir):
-    """`docker run` -v arguments that give a slot mounted at /work the folders its project has next to it in the canonical layout.
-
-    A project's package.json reaches its neighbours by relative path (`file:../components/vue-block-builder`, `../libs/@foundation/...`
-    in a tsconfig, `npm --prefix ../vue-edit-form-inputs`). The live app containers mount the tree at /app and the two groups at
-    /components and /libs, so `..` is `/`; the slot is at /work, so the same `..` is `/` here and the same mounts make the same paths
-    resolve (sk-run's tool_mounts does the same for its tool containers, read-write like them: a package's `pretest` builds its
-    neighbour in place, as it does on the canonical layout). A project that lives INSIDE components/ or libs/ also gets its sibling
-    folders at /<name>, because for it `..` is the group, not Domains. Without these a slot typechecked kontrl with 3 false errors
-    ("Cannot find module @foundation-types") and could not run its unit suite (no ../components)."""
-    args = []
-    for group in NEIGHBOUR_GROUPS:
-        path = os.path.join(PROJECTS, group)
-        if os.path.isdir(path):
-            args += ["-v", "%s:/%s" % (path, group)]
-    own = os.path.abspath(canonical_dir) if canonical_dir else None
-    args += _dep_volume_mounts(own)
-    if not canonical_dir:
-        return args
-    parent = os.path.dirname(os.path.abspath(canonical_dir))
-    if os.path.dirname(parent) == os.path.abspath(PROJECTS) and os.path.basename(parent) in NEIGHBOUR_GROUPS:
-        own = os.path.basename(os.path.abspath(canonical_dir))
-        for name in sorted(os.listdir(parent)):
-            path = os.path.join(parent, name)
-            if name == own or name.startswith(".") or name in NEIGHBOUR_SKIP or not os.path.isdir(path) \
-                    or not re.fullmatch(r"@?[A-Za-z0-9._-]+", name):
-                continue
-            args += ["-v", "%s:/%s" % (path, name)]
-    return args
-
-
-def _docker_run(slot_dir, script_cmd, image=None, network=None, canonical_dir=None):
-    cmd = ["docker", "run", "--rm", "-v", "%s:/work" % slot_dir, "-w", "/work"] + neighbour_mounts(canonical_dir)
-    if network:
-        cmd += ["--network", network]
-    cmd += [image or _node_image(), "sh", "-c", script_cmd]
-    got = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    return got.returncode, got.stdout
-
-
-def _docker_npm_run(slot_dir, script, canonical_dir=None):
-    return _docker_run(slot_dir, "npm run --if-present %s" % script, canonical_dir=canonical_dir)
-
-
-def _ensure_lockfile(slot_dir, canonical_dir):
-    """pie-js's own package-lock.json (like node_modules) is gitignored - `git ls-files
-    package-lock.json` is empty on every branch (measured 2026-09-30) - so a fresh `git worktree add`
-    never brings one. It is not branch-specific content in practice here (MEGA syncs one copy per
-    project, identically, regardless of which branch a checkout has out): a slot missing its own copy
-    borrows the canonical project's, the same trust a room's node_modules symlink already extends."""
-    dst = os.path.join(slot_dir, "package-lock.json")
-    src = os.path.join(canonical_dir, "package-lock.json")
-    if not os.path.exists(dst) and os.path.exists(src):
-        shutil.copy2(src, dst)
-        print("package-lock.json: borrowed from the canonical checkout (gitignored, not in the branch)",
-              file=sys.stderr)
-
-
-def _sync_node_modules_in(slot_dir, canonical_dir):
-    """Host 105 has no npm/node of its own (measured 2026-09-30) - every node_modules operation here
-    runs inside the same node image sk-run's own tool_of()/tool_image() default to, never on the host."""
-    lockfile = os.path.join(slot_dir, "package-lock.json")
-    if not os.path.exists(lockfile):
-        lockfile = os.path.join(canonical_dir, "package-lock.json")
-    if not os.path.exists(lockfile):
-        return
-    nm = os.path.join(slot_dir, "node_modules")
-    if os.path.isdir(nm) and os.listdir(nm):
-        return  # the slot already has a real install (a room's own agent already ran npm install)
-    cached = slotenv.nm_cache_get(lockfile)
-    if cached:
-        slotenv.nm_cache_copy_in(cached, nm)
-        print("node_modules: shared cache hit (%s)" % os.path.basename(cached), file=sys.stderr)
-        return
-    print("node_modules: shared cache miss - npm ci", file=sys.stderr)
-    rc, out = _docker_run(slot_dir, "npm ci --no-audit --fund=false", canonical_dir=canonical_dir)
-    if rc != 0 and "in sync" in out:
-        # A lockfile borrowed from the canonical checkout (_ensure_lockfile) is only ever consistent
-        # with whatever branch the canonical happens to have checked out; a slot on a different branch
-        # can have a genuinely different package.json (measured 2026-09-30: pie-js's `main` is missing a
-        # workspace `future` added). `npm install` regenerates a lockfile that matches *this* branch, and
-        # that new lockfile becomes this slot's own cache entry (_publish_node_modules, below) rather
-        # than a permanent miss every time this branch is used.
-        print("node_modules: the borrowed lockfile does not match this branch's package.json - "
-              "npm install instead (this becomes the slot's own cache entry)", file=sys.stderr)
-        os.remove(lockfile)
-        rc, out = _docker_run(slot_dir, "npm install --no-audit --fund=false", canonical_dir=canonical_dir)
-    if rc != 0:
-        deny("could not seed node_modules for the slot:\n%s" % out[-2000:])
-
-
-def _publish_node_modules(slot_dir, canonical_dir):
-    lockfile = os.path.join(slot_dir, "package-lock.json")
-    if not os.path.exists(lockfile):
-        lockfile = os.path.join(canonical_dir, "package-lock.json")
-    nm = os.path.join(slot_dir, "node_modules")
-    if os.path.exists(lockfile) and os.path.isdir(nm):
-        try:
-            slotenv.nm_cache_put(nm, lockfile)
-        except RuntimeError as exc:
-            print("node_modules cache publish skipped: %s" % exc, file=sys.stderr)
-
-
-def _narrow_args(narrow):
-    """`--spec`/`--grep` as Playwright arguments, each shell-quoted: they go into the container's `sh -c` line."""
-    spec, grep = (narrow or {}).get("spec") or [], (narrow or {}).get("grep")
-    for s in spec:
-        if not re.fullmatch(r"[\w./-]+", s):
-            deny("--spec '%s': a spec path or file name only (letters, digits, . / - _)" % s)
-    return " ".join([shlex.quote(s) for s in spec] + (["--grep", shlex.quote(grep)] if grep else []))
-
-
-def _run_e2e(slot_dir, canonical_dir, key, suite, narrow=None):
-    image = _node_image()
-    port = slotenv.port_alloc("pie-js-e2e", key)
-    try:
-        # Each suite names its one project at the Playwright CLI level (--project=desktop|mobile), not by
-        # hoping a script skips the other. e2e-mobile also runs under a hard memory cap (--memory equal to
-        # --memory-swap, so no swap escape): the mobile project once OOM-killed a host.
-        pw = "npx playwright test --config packages/element/playwright.config.ts --project=%s" % E2E_PROJECT[suite]
-        if E2E_WORKERS.get(suite):
-            pw += " --workers=%s" % E2E_WORKERS[suite]
-        if narrow:
-            pw += " " + _narrow_args(narrow)
-        mem = E2E_MEMORY[suite]
-        limits = ["--memory", mem, "--memory-swap", mem] if mem else []
-        # The browser is the one this tree's own @playwright/test pins: `playwright install chromium` fetches it into the shared
-        # sk_pw_browsers volume once per version (the volume sk-run's e2e uses), so the image carries only Chromium's libraries.
-        # /dev/shm is 64 MB by default and Chromium crashes on it.
-        cmd = ["docker", "run", "--rm", "--shm-size", "512m"] + limits + neighbour_mounts(canonical_dir) + [
-               "-v", "%s:/work" % slot_dir, "-w", "/work",
-               "-v", "%s:%s" % (PW_BROWSERS_VOLUME, PW_BROWSERS_PATH), "-e", "PLAYWRIGHT_BROWSERS_PATH=" + PW_BROWSERS_PATH,
-               "--network", "host", "-e", "PIE_E2E_PORT=%s" % port,
-               image, "sh", "-c",
-               "npx --no-install playwright install chromium && npm run build --if-present && node packages/element/e2e/prepare.mjs && " + pw]
-        got = subprocess.run(cmd, cwd=slot_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        return got.returncode, got.stdout
-    finally:
-        slotenv.port_release("pie-js-e2e", key)
-
-
-def pack_suite(project, suite):
-    """(project dir, pack, suite, subdir) when a DECLARATIVE toolchain pack the project resolves to has `suite` (`<pack>:<suite>` names the
-    pack), else None: then the suite is the node or php runner's, as before. The project is a top-level directory (a standalone one:
-    kontrl-mobile) or one under components/ or libs/; its declaration is read from the canonical checkout (packspec.resolve_project)."""
+def pick(project, suite):
+    """(project dir, pack, runner, suite, subdir) of the pack that runs `suite` for the project - the first directory of `project`,
+    `components/<project>`, `libs/<project>` there is; a declarative pack before a built-in one. Refused when no pack of it has the suite."""
     wanted, _colon, name = suite.rpartition(":")
     for base in (project, "components/%s" % project, "libs/%s" % project):
         pdir = os.path.join(PROJECTS, base)
         if not os.path.isdir(pdir):
             continue
         try:
-            resolved, _refused = rigpacks.packspec.resolve_project(pdir)
+            resolved, _refused = packspec.resolve_project(pdir)
         except ValueError as error:
             deny("%s: %s" % (base, error))
+        found = []
         for pack_name, subdir in resolved:
-            pack = rigpacks.packspec.pack_named(pack_name)
-            if pack and not pack["runner"] and name in pack["suite"] and wanted in ("", pack_name):
-                return pdir, pack_name, name, subdir
-        return None
-    return None
+            pack = packspec.pack_named(pack_name)
+            if pack is None or wanted not in ("", pack_name):
+                continue
+            if not pack["runner"] and name in pack["suite"]:
+                found.append((0, pdir, pack_name, "", name, subdir))
+            elif pack["runner"] and name in pack["suites"] and not subdir:
+                found.append((1, pdir, pack_name, pack["runner"], name, subdir))
+        if not found:
+            have = ["%s:%s" % (n, s) for n, d in resolved for s in sorted((packspec.pack_named(n) or {}).get("suites") or [])]
+            deny("'%s' has no suite '%s' - its packs have: %s" % (base, suite, " ".join(have) or "none (no pack resolves for it)"))
+        return min(found)[1:]
+    deny("no project '%s' (looked for %s, components/%s, libs/%s)" % (project, project, project, project))
 
 
-def run_pack_suite(project, found, key, branch, in_worktree, json_out, arg=""):
-    """A declarative pack's suite in a slot, through the one executor (packrun.run_suite), with node's output contract: `testing sha:`,
-    the last 4000 characters, `--- <project> <suite>: PASS|FAIL in Ns ---`, or `--json`; the whole log in /var/lib/rig-packs/logs."""
-    import packrun
-    pdir, pack, suite, subdir = found
+def run_skrun_delegate(project, verb, key, arg=""):
+    """A php suite is not reimplemented here: sk-run already gives it a slot (`--in=<key>`, tied to a real room worktree under
+    `.worktrees/<cid>/<project>`), a test DB (`ensure_test_db`) and the heavy semaphore (`heavy_guard`). Call it exactly as its
+    forced-command callers do: the verb line in $SSH_ORIGINAL_COMMAND, nothing spliced through a shell."""
+    cmd = "%s %s%s --in=%s" % (verb, project, " " + arg if arg else "", key)
+    print("delegating to sk-run: %s" % cmd, file=sys.stderr)
+    env = dict(os.environ)
+    env["SSH_ORIGINAL_COMMAND"] = cmd
+    return subprocess.run([SK_RUN], env=env).returncode
+
+
+def in_slot(project, pdir, key, branch, in_worktree, json_out, pack, suite, body):
+    """Run `body(real slot path)` -> (rc, text) in the project's slot, under its lock, on the branch's tip (the project's base branch by
+    the ONE rule, slotenv.working_branch, when none is given), and print the result by the output contract. Returns rc."""
     slug = project_slug(project, pdir)
-    branch = branch or (None if in_worktree else slotenv.working_branch(pdir))
-    if not in_worktree and not branch:
-        deny("no base branch for '%s' (the rule in sk-run-base.sh could not say): pass --branch <ref>" % slug)
+    if not in_worktree:
+        branch = branch or slotenv.working_branch(pdir)
+        if not branch:
+            deny("no base branch for '%s' (the rule in sk-run-base.sh could not say): pass --branch <ref>" % slug)
     slot_path = slotenv.create_from_worktree(slug, key, in_worktree) if in_worktree else slotenv.create_from_branch(slug, key, pdir, branch)
     real_slot, t0 = os.path.realpath(slot_path), time.time()
     with slotenv.slot_lock(slug, key, why=suite):
+        # Every run re-points the slot at the requested branch's current tip and reports the sha first, so a result can always cite which
+        # code it tested.
         sha = slotenv.sync_branch_slot(slug, key, branch) if branch else ""
         if not json_out:
             print("testing sha: %s" % (sha or "the tree as it stands"), flush=True)
-        try:
-            rc, out = packrun.run_suite(real_slot, pack, suite, arg=arg, decl_root=pdir, subdir=subdir)
-        except packrun.Refused as why:
-            deny(str(why))
+        rc, out = body(real_slot)
     dt = time.time() - t0
+    import packrun
     log = os.path.join(packrun.STATE, "logs", "%s.log" % slotenv.slot_name(slug, key))
     try:
         os.makedirs(os.path.dirname(log), exist_ok=True)
@@ -475,9 +129,10 @@ def run_pack_suite(project, found, key, branch, in_worktree, json_out, arg=""):
     except OSError:
         pass
     if json_out:
-        print(json.dumps({"project": slug, "suite": "%s:%s" % (pack, suite), "slot": slotenv.slot_name(slug, key), "rc": rc,
-                          "seconds": round(dt, 1), "sha": sha, "log": log}))
+        print(json.dumps({"project": slug, "suite": "%s:%s" % (pack, suite), "slot": slotenv.slot_name(slug, key), "rc": rc, "seconds": round(dt, 1),
+                          "sha": sha, "log": log}))
     else:
+        # The last 4000 characters: a Playwright run with failures lists them after the counts, so the whole run is in the log.
         print(out[-4000:])
         print("--- %s %s: %s in %.1fs ---" % (slug, suite, "PASS" if rc == 0 else "FAIL", dt))
     return rc
@@ -497,21 +152,40 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     p.add_argument("--spec", action="append", default=[])
     p.add_argument("--grep")
-    p.add_argument("--arg", default="", help="a declarative pack's suite argument (flutter344 unit: a test file), checked by the pack")
+    p.add_argument("--arg", default="", help="the suite's argument (flutter344 unit: a test file; node22 script: a script name)")
     a = p.parse_args(argv)
     narrow = {"spec": a.spec, "grep": a.grep} if (a.spec or a.grep) else None
 
-    if is_php_app(a.project, a.suite):
-        sys.exit(run_skrun_delegate(a.project, a.suite, a.key, []))
-    found = pack_suite(a.project, a.suite)
-    if found:
-        if narrow:
-            deny("--spec/--grep narrow a node e2e suite; a pack's suite takes --arg")
-        sys.exit(run_pack_suite(a.project, found, a.key, a.branch, a.in_worktree, a.json, a.arg))
-    if a.arg:
-        deny("--arg is a declarative pack's suite argument; %s %s is not such a suite" % (a.project, a.suite))
+    import packnode
+    if a.suite in packnode.REFUSED_SUITES:
+        deny("%s is not a suite name - the mobile e2e suite is `e2e-mobile` (memory-capped container)" % a.suite)
+    pdir, pack, runner, suite, subdir = pick(a.project, a.suite)
+    if narrow and not (runner == packnode.RUNNER and suite.startswith("e2e")):
+        deny("--spec/--grep narrow a node e2e suite; another suite takes --arg")
+    if runner == "builtin:php":
+        verb, value = packspec.builtin_suite(packspec.pack_named(pack), suite, pdir, a.arg)
+        sys.exit(run_skrun_delegate(os.path.relpath(pdir, PROJECTS).split("/")[-1], verb, a.key, value))
+    if runner == packnode.RUNNER:
+        try:                                                     # a bad argument is refused before a slot is made or waited for
+            packnode.suite_command(packspec.pack_named(pack), suite, pdir, a.arg)
+            packnode.narrow_args(narrow)
+        except packnode.Refused as why:
+            deny(str(why))
 
-    sys.exit(run_node_suite(a.project, a.suite, a.key, a.branch, a.in_worktree, a.json, narrow))
+        def body(slot):
+            try:
+                return packnode.run_suite(PROJECTS, pdir, slot, suite, a.key, narrow=narrow, arg=a.arg)
+            except packnode.Refused as why:
+                deny(str(why))
+    else:
+        import packrun
+
+        def body(slot):
+            try:
+                return packrun.run_suite(slot, pack, suite, arg=a.arg, decl_root=pdir, subdir=subdir)
+            except packrun.Refused as why:
+                deny(str(why))
+    sys.exit(in_slot(a.project, pdir, a.key, a.branch, a.in_worktree, a.json, pack, suite, body))
 
 
 if __name__ == "__main__":

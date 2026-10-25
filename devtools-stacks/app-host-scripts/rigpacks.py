@@ -5,7 +5,12 @@ rigimages.py, now a shim over this file): a pack is a folder in /usr/local/lib/s
 packspec.py beside this file - the SAME reader the rig side uses, so a pack means one thing on both hosts.
 
     rigpacks.py resolve <project dir> [<declaration dir>]   the packs a project resolves to: `<pack>[@<dir>]` lines, then `refused <pack>: why`
-    rigpacks.py suites <project dir> [<declaration dir>]    the declarative packs' suites the project has, one line each (suite_lines)
+    rigpacks.py suites <project dir> [<declaration dir>] [--all]  the declarative packs' suites the project has, one line each (suite_lines);
+                                                            --all: the built-in packs' suites too (`gate=builtin`)
+    rigpacks.py runner-pack <tree> [<declaration dir>]      the built-in pack the rig's node/php runner runs the tree on (sk-run's tool_of)
+    rigpacks.py runner <pack|family>                        the pack's runner (builtin:node, builtin:php; "" for a declarative pack)
+    rigpacks.py builtin <tree> <declaration dir> <suite> [<arg>]  `<pack> <verb> [<argument>]`: what a built-in suite is as sk-run's own verb
+    rigpacks.py header <pack|family> <suite> <parser|auto> [<tree>]  the `---SUITE ...---` line a run prints first
     rigpacks.py lint [<pack>...]                            what is wrong with each pack (all when none named); exit 1 when anything is
     rigpacks.py base <pack|family>                          the image the pack is built FROM ("" for a name no pack has: the allowlist)
     rigpacks.py tag <pack|family>                           the image to run on, not built: rig-<pack>:<md5-12>, or the base
@@ -155,13 +160,55 @@ def keep(packs=None):
     return packspec.keep_refs(packs), owner_globs()
 
 
-def suite_lines(tree, decl_root=None):
+def tree_sha(root):
+    got = subprocess.run(["git", "-c", "safe.directory=*", "-C", root, "rev-parse", "--short=9", "HEAD"], capture_output=True, text=True)
+    return got.stdout.strip() if got.returncode == 0 and got.stdout.strip() else "-"
+
+
+def header(name, suite, parser, tree):
+    """The header line of a suite of the pack (or family) `name` run on `tree`; `parser` `auto` is the built-in pack's own for the suite.
+    `suite` may be said as the sk-run verb call it is, `<verb>=<argument>` (`npm=type-check` is typecheck, `npm=vue3:readiness` script)."""
+    pack = pack_of(name)
+    if pack is None:
+        raise RuntimeError("%r is not a pack or a family" % name)
+    if "=" in suite:
+        verb, _eq, value = suite.partition("=")
+        suite = packspec.builtin_suite_of(pack["runner"], verb, value) or verb
+    if parser == "auto":
+        parser = packspec.builtin_parser(pack, suite, tree)
+    return packspec.header_line(pack, suite, parser, tree_sha(tree) if tree else "-")
+
+
+def builtin_step(tree, decl_root, suite, arg=""):
+    """(pack, verb, argument) of the BUILT-IN pack's suite the project resolves to (`<pack>:<suite>` names the pack): what sk-run's `suite`
+    verb runs as its own verb. Raises ValueError when no built-in pack of the project has that suite."""
+    wanted, _colon, name = suite.rpartition(":")
+    resolved, _refused = packspec.resolve_project(tree, decl_root)
+    for pack_name, folder in resolved:
+        pack = packspec.pack_named(pack_name)
+        if pack and pack["runner"] and not folder and wanted in ("", pack_name) and name in pack["suites"]:
+            verb, value = packspec.builtin_suite(pack, name, tree, arg)
+            if not verb:
+                raise ValueError("%s %s runs in a proj-test slot only, never in a room's tree" % (pack_name, name))
+            return pack_name, verb, value
+    raise ValueError("no built-in pack of the project has the suite %r" % suite)
+
+
+def suite_lines(tree, decl_root=None, builtin=False):
     """`<pack>[@<dir>] <suite> arg=<name|-> gate=<true|false|fallback> advisory=<yes|no> parser=<name|->` for every suite of every
-    DECLARATIVE pack the project resolves to; nothing for a project of built-in packs only (their suites are the rig's runners)."""
+    DECLARATIVE pack the project resolves to; with `builtin` the built-in packs' suites too (`gate=builtin`: the rig's own gate runs them,
+    never the packs' gate), what a room's list_suites shows."""
     resolved, _refused = packspec.resolve_project(tree, decl_root)
     out = []
     for name, folder in resolved:
         pack = packspec.pack_named(name)
+        if pack is not None and pack["runner"] and builtin and not folder:
+            for suite in pack["suites"]:
+                spec = packspec.BUILTIN_SUITES[pack["runner"]][suite]
+                if spec["verb"]:
+                    out.append("%s %s arg=%s gate=builtin advisory=no parser=%s" % (name, suite, spec["arg"][1:] if spec["arg"].startswith("@") else "-",
+                                                                                  packspec.builtin_parser(pack, suite, tree) or "-"))
+            continue
         if pack is None or pack["runner"]:
             continue
         for suite, spec in sorted(pack["suite"].items()):
@@ -173,7 +220,8 @@ def suite_lines(tree, decl_root=None):
 
 
 def main(argv):
-    verbs = ("resolve", "suites", "lint", "base", "tag", "ref", "ensure", "keep", "run", "validate", "validated", "sandbox")
+    verbs = ("resolve", "suites", "lint", "base", "tag", "ref", "ensure", "keep", "run", "validate", "validated", "sandbox", "runner-pack", "runner",
+             "builtin", "header")
     if not argv or argv[0] not in verbs or (argv[0] not in ("keep", "lint") and len(argv) < 2):
         print(__doc__, file=sys.stderr)
         return 2
@@ -197,13 +245,35 @@ def main(argv):
             print("%s: %s" % (name, "ok" if not problems else "; ".join(problems)))
         return 1 if bad else 0
     if verb == "suites":
+        words = [w for w in rest if w != "--all"]
         try:
-            lines = suite_lines(rest[0], rest[1] if len(rest) > 1 else None)
+            lines = suite_lines(words[0], words[1] if len(words) > 1 else None, builtin="--all" in rest)
         except ValueError as error:
             print("rigpacks: %s" % error, file=sys.stderr)
             return 1
         if lines:
             print("\n".join(lines))
+        return 0
+    if verb in ("runner-pack", "builtin"):
+        try:
+            if verb == "runner-pack":
+                print(packspec.runner_pack(rest[0], rest[1] if len(rest) > 1 else None))
+            else:
+                print(" ".join(filter(None, builtin_step(rest[0], rest[1], rest[2], rest[3] if len(rest) > 3 else ""))))
+        except (ValueError, IndexError) as error:
+            print("rigpacks: %s" % error, file=sys.stderr)
+            return 1
+        return 0
+    if verb == "runner":
+        pack = pack_of(rest[0])
+        print(pack["runner"] if pack else "")
+        return 0
+    if verb == "header":
+        try:
+            print(header(rest[0], rest[1], rest[2], rest[3] if len(rest) > 3 else ""))
+        except (RuntimeError, IndexError) as error:
+            print("rigpacks: %s" % error, file=sys.stderr)
+            return 1
         return 0
     if verb == "resolve":
         try:

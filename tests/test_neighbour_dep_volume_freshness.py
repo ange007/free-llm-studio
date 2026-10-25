@@ -120,14 +120,12 @@ def test_a_scope_name_has_the_volume_name_sk_run_gives_it():
 def test_proj_test_checks_each_neighbours_volume_before_it_mounts_it(world, monkeypatch, capsys):
     loader = importlib.machinery.SourceFileLoader("proj_test_nodedeps", os.path.join(APP_HOST, "proj-test"))
     spec = importlib.util.spec_from_loader("proj_test_nodedeps", loader)
-    pt = importlib.util.module_from_spec(spec)
-    loader.exec_module(pt)
-    monkeypatch.setattr(pt, "PROJECTS", world.projects)
+    loader.exec_module(importlib.util.module_from_spec(spec))
+    import packnode as pt                                    # proj-test's node runner (builtin:node, toolchain packs s6)
     monkeypatch.setattr(pt, "_docker_volumes", lambda: {"nodedeps_vue-edit-form-inputs": str(world.mp)})
-    monkeypatch.setattr(pt, "_node_image", lambda: "node:test")
     seen = []
     monkeypatch.setattr(pt.nodedeps, "ensure", lambda *a, **kw: seen.append((a, kw)) or ("refreshed", "NOTE: refreshed it"))
-    args = pt._dep_volume_mounts(None)
+    args = pt._dep_volume_mounts(world.projects, None, "node:test")
     assert [a for a in args if a.endswith("/components/vue-edit-form-inputs/node_modules:ro")], "still mounted, read-only"
     assert seen and seen[0][0][:3] == (world.projects, "components", "vue-edit-form-inputs") and seen[0][1]["mountpoint"] == str(world.mp)
     assert "NOTE: refreshed it" in capsys.readouterr().err

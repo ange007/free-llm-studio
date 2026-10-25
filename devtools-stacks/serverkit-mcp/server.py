@@ -714,9 +714,10 @@ def run_suite(app: str, suite: str, arg: str = "", worktree: str = "", timeout: 
 
 @mcp.tool()
 def list_suites(app: str, worktree: str = "") -> dict:
-    """The suites of the project's toolchain packs, one line each: `<pack> <suite> arg=<what it takes> gate=<true|false|fallback>
-    advisory=<yes|no> parser=<name>`. The gate runs the `gate=true` ones; an advisory suite only warns. Empty for a project whose
-    packs are node or php: use run_npm_script / run_unit_spec / run_tests / run_phpunit there."""
+    """The suites of the project's toolchain packs, one line each: `<pack> <suite> arg=<what it takes> gate=<true|false|fallback|builtin>
+    advisory=<yes|no> parser=<name>`. The gate runs the `gate=true` ones; an advisory suite only warns. A node or php project's suites
+    (node22 unit, typecheck, build, e2e-desktop; php83 tests, phpunit) say `gate=builtin`: run_suite runs them as run_npm_script /
+    run_e2e / run_tests / run_phpunit would."""
     return _remote("suites", app, "", worktree)
 
 

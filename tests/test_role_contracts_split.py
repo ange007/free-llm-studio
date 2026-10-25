@@ -30,9 +30,10 @@ def test_whole_suite_forms_are_runnable_through_the_rigs_own_runners():
     assert plan("e2e kontrl")[0] == [{"tool": "run_e2e", "args": {}, "text": "e2e kontrl"}]
     assert plan("sk-run e2e kontrl a.spec.ts")[0][0]["args"] == {"spec": "a.spec.ts"}
     assert plan("sk-run tests kontrl")[0][0]["tool"] == "run_tests"
-    assert plan("proj-test kontrl e2e-desktop")[0][0]["tool"] == "run_e2e"
-    assert plan("proj-test kontrl unit")[0][0]["args"] == {"script": "test"}
-    for bad in ("e2e", "e2e kontrl ../x", "proj-test kontrl rm-rf", "sk-run deploy kontrl", "tests kontrl && rm x"):
+    # `proj-test <project> <suite>`: a suite of the project's toolchain packs (s6: node22's are sk-run's own verbs behind run_suite)
+    assert plan("proj-test kontrl e2e-desktop")[0][0] == {"tool": "run_suite", "args": {"suite": "e2e-desktop"}, "text": "proj-test kontrl e2e-desktop"}
+    assert plan("proj-test kontrl unit")[0][0]["args"] == {"suite": "unit"} and plan("proj-test kontrl tests")[0][0]["args"] == {"suite": "tests"}
+    for bad in ("e2e", "e2e kontrl ../x", "proj-test kontrl rm-rf", "proj-test kontrl e2e-mobile", "sk-run deploy kontrl", "tests kontrl && rm x"):
         assert not plan(bad)[0], bad
 
 

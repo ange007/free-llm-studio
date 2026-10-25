@@ -19,6 +19,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 import rigcore.common.checkplan as _plan
+import rigcore.common.packspec as _packspec
 
 JS_EXTS = ("ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts")
 TS_EXTS = ("ts", "tsx", "mts", "cts", "vue")
@@ -29,7 +30,7 @@ _MIN_EVIDENCE = 3                      # tests of one style that must exist, non
 _WALK_CAP = 40000
 _VITEST_DEFAULT = ["**/*.{test,spec}.{js,ts,jsx,tsx,mjs,cjs,mts,cts}"]
 _JEST_DEFAULT = ["**/__tests__/**/*.{js,jsx,ts,tsx}", "**/*.{spec,test}.{js,jsx,ts,tsx}"]
-_VITEST_CONFIGS = tuple("vitest.config." + e for e in ("ts", "mts", "js", "mjs", "cts", "cjs"))
+_VITEST_CONFIGS = _packspec.VITEST_CONFIGS          # the one list (packspec: also what says a node project runs vitest)
 _VITE_CONFIGS = tuple("vite.config." + e for e in ("ts", "mts", "js", "mjs", "cts", "cjs"))
 _JEST_CONFIGS = tuple("jest.config." + e for e in ("ts", "js", "mjs", "cjs", "json"))
 _PW_CONFIG = re.compile(r"(?:^|/)playwright\.config\.[cm]?[jt]s$")

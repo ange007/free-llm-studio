@@ -91,7 +91,7 @@ def fail_to_pass(cid, row, cmd, files, head):
     key = "f2p-%s" % str(cid)[:8]
     tree = _records.tree_checkout("%s/.worktrees/%s" % (_config.CANON_ROOT.rstrip("/"), key), project)
     app = _onbase.app_of(project)
-    only_tests = [s for s in steps if s["tool"] in ("run_unit_spec", "run_e2e") or s["args"].get("filter") or s["args"].get("arg")]
+    only_tests = [s for s in steps if s["tool"] == "run_unit_spec" or _plan.is_e2e_step(s) or s["args"].get("filter") or s["args"].get("arg")]
     try:
         built = _bash(_build_script(repo, tree, base.group(1), head, overlay), timeout=300)
         if built is None or "RIG_F2P:built" not in built:

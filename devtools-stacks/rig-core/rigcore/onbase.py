@@ -219,7 +219,8 @@ def _git_out(root, *args):
 
 
 def _whole_e2e(steps):
-    return any(s["tool"] == "run_e2e" and not s["args"].get("spec") for s in steps)
+    """A whole browser suite (no spec named): `run_e2e`, or a pack's `e2e*` suite through `run_suite` (`proj-test <app> e2e-desktop`)."""
+    return any(_plan.is_e2e_step(s) and not (s["args"].get("spec") or s["args"].get("arg")) for s in steps)
 
 
 def _measure_now(project, steps, want, base, cmd):

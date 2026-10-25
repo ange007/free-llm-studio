@@ -96,9 +96,8 @@ verb_npm() {
     # A frontend build is the heaviest thing run here, and the host is the same one serving the live
     # sites. One such run already took all the memory: load average 137, ServerKit stopped answering,
     # the sites crawled. Hence: do not start without memory; yield the queue; cap node's heap.
+    SK_SUITE="node npm=${arg:-test} auto"
     if is_component "$app"; then
-      # A component's build is as heavy as an application's: same queue, same ceiling.
-      [ "${arg:-test}" = "build" ] && heavy_guard -x
       # rig-bridge-2026-10-03: `npm` needs node. A component with no package.json (poster-gen: composer.json,
       # `.freellm/toolchain` php) has no npm suite, and its php container has no npm - `npm run test` there
       # was "npm: not found", exit 127, which the gate read as a suite that failed to start. Say what npm
@@ -109,6 +108,9 @@ verb_npm() {
         echo "---EXIT:1---"
         exit 1
       fi
+      # A component's build is as heavy as an application's: same queue, same ceiling. Every other script shares the queue (design D5,
+      # as proj-test's unit and typecheck do): a test run waits behind a build instead of running beside it.
+      if [ "${arg:-test}" = "build" ]; then heavy_guard -x; else heavy_guard -s; fi
       tool_run "$app" npm run "${arg:-test}"
     elif [ "${arg:-test}" = "build" ]; then
       # The threshold and the queue are shared by everything heavy: a check of its own saw only the
@@ -224,6 +226,7 @@ verb_unit() {
     is_project_app "$app" || deny "unit runs a project's own spec; '$app' is a stack sk-run created"
     app_deps_guard node
     heavy_guard -s
+    SK_SUITE="node unit vitest"
     if is_component "$app"; then
       tool_run "$app" npx --no-install vitest run "$arg"
     else
@@ -243,8 +246,9 @@ verb_suite() {
   case "$arg" in *:*) su_pack="${arg%%:*}" ;; esac
   su_canon="$(app_source "$app")"
   su_tree="${WT_DIR:-$su_canon}"
-  su_line="$(python3 "$RIG_PACKS_PY" suites "$su_tree" "$su_canon" 2>&1)" || deny "the packs of '$app' cannot be read: $su_line"
-  su_found="$(printf '%s\n' "$su_line" | awk -v p="$su_pack" -v s="$su_name" '$2 == s && (p == "" || $1 == p || index($1, p "@") == 1) { print $1; exit }')"
+  su_line="$(python3 "$RIG_PACKS_PY" suites "$su_tree" "$su_canon" --all 2>&1)" || deny "the packs of '$app' cannot be read: $su_line"
+  # a built-in pack's suite never gets here (suite_builtin_rewrite made it that runner's verb): only a declarative one runs below
+  su_found="$(printf '%s\n' "$su_line" | awk -v p="$su_pack" -v s="$su_name" '$2 == s && $4 != "gate=builtin" && (p == "" || $1 == p || index($1, p "@") == 1) { print $1; exit }')"
   [ -n "$su_found" ] || deny "'$app' has no suite '$arg' - its packs have: $(printf '%s\n' "$su_line" | awk '{print $1 ":" $2}' | tr '\n' ' ')"
   set -- python3 "$RIG_PACKS_PY" run "$su_tree" "${su_found%%@*}" "$su_name" --decl "$su_canon"
   [ -z "$arg2" ] || set -- "$@" --arg "$arg2"
@@ -254,8 +258,31 @@ verb_suite() {
   run "$@"
 }
 
-# `suites <project>`: the declarative packs' suites the project has, one line each (`<pack>[@<dir>] <suite> arg= gate= advisory= parser=`).
+# `suite <project> <suite> [arg]` when the suite is a BUILT-IN pack's (design 2.2, s6/s7): the pack's runner IS sk-run's own verbs, so the
+# call becomes that verb (`rigpacks.py builtin`, from packspec.BUILTIN_SUITES - the one table proj-test and the rig read too): `unit` ->
+# `npm test`, `typecheck` -> `npm typecheck|type-check`, `e2e-desktop <specs>` -> `e2e`, `tests <filter>` -> `tests`, `phpunit` -> `phpunit`,
+# `deps` -> `install`. A declarative pack's suite of the same name wins (verb_suite runs it); a suite neither has is verb_suite's refusal.
+suite_builtin_rewrite() {
+  case "$arg" in ""|*[!a-z0-9:-]*|:*|*:) return 0 ;; esac
+  sb_canon="$(app_source "$app")"
+  sb_have="$(python3 "$RIG_PACKS_PY" suites "$sb_canon" "$sb_canon" 2>/dev/null |
+             awk -v p="${arg%%:*}" -v s="${arg##*:}" -v named="$(case "$arg" in *:*) echo y ;; esac)" \
+                 '$2 == s && (named == "" || $1 == p || index($1, p "@") == 1) { print $1; exit }')"
+  [ -z "$sb_have" ] || return 0
+  sb_step="$(python3 "$RIG_PACKS_PY" builtin "$sb_canon" "$sb_canon" "$arg" "$arg2" 2>/dev/null)" || return 0
+  set -- $sb_step
+  case "$2" in
+    tests) ! is_component "$app" || deny "'$app' is a library: \`tests\` is an application's php artisan suite - its php suite is phpunit" ;;
+    lint) [ -n "${3:-}" ] || deny "suite $app lint takes the paths to lint: suite $app lint <path>"
+          VALIDATE_PATHS="$3" ;;
+  esac
+  log "suite app=$app $arg -> $2 ${3:-}"
+  verb="$2"; arg="${3:-}"; arg2=""
+}
+
+# `suites <project>`: the suites of the project's packs, one line each (`<pack>[@<dir>] <suite> arg= gate= advisory= parser=`): the
+# declarative packs' (the gate runs their gate=true ones) and the built-in packs' (`gate=builtin`: the rig's own gate runs those).
 verb_suites() {
   dir="$(app_source "$app")"
-  run python3 "$RIG_PACKS_PY" suites "$dir" "$dir"
+  run python3 "$RIG_PACKS_PY" suites "$dir" "$dir" --all
 }

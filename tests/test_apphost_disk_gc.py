@@ -55,7 +55,23 @@ def test_the_tags_the_image_table_made_are_unchanged():
     """The Dockerfiles moved byte for byte into their packs: the images on the host are the ones the packs name (design s1's proof)."""
     assert rigpacks.tag("node") == rigpacks.tag("node22") == "rig-node22:52b90476ef42"
     assert rigpacks.tag("php") == "rig-php83:763c3c052138"
-    assert rigpacks.tag("node24") == "node:24-slim"                        # no Dockerfile: the base, exactly as before
+
+
+def _base_only_pack(monkeypatch, tmp_path):
+    """A pack with no Dockerfile (the image runs as published), beside a copy of the checkout's packs: node20/node24/php82/php84 were such
+    packs until the owner dropped them (2026-10-25, s6/s7); the rule stays for any pack made so."""
+    import shutil
+    shutil.copytree(PACKS, str(tmp_path / "packs"))
+    (tmp_path / "packs" / "node26").mkdir()
+    (tmp_path / "packs" / "node26" / "pack.toml").write_text('schema = 1\n[pack]\nname = "node26"\nversion = "26"\nfamily = "node"\n'
+                                                             'runner = "builtin:node"\nbudget_mb = 300\nsuites = ["unit"]\n'
+                                                             '[detect]\nfiles = ["package.json"]\n[image]\nbase = "node:26-slim"\n')
+    monkeypatch.setenv("RIG_TOOLCHAINS", str(tmp_path / "packs"))
+
+
+def test_a_pack_without_a_dockerfile_runs_on_its_base(monkeypatch, tmp_path):
+    _base_only_pack(monkeypatch, tmp_path)
+    assert rigpacks.tag("node26") == "node:26-slim"                        # no Dockerfile: the base, exactly as before
 
 
 def test_the_dockerfiles_are_built_from_the_bases_their_packs_name():
@@ -112,9 +128,10 @@ def test_ensure_builds_a_missing_image_once_from_its_dockerfile_alone_and_moves_
     assert not [c for c in docker.calls if c[:2] == ["docker", "build"]]
 
 
-def test_ensure_of_a_plain_pack_builds_and_tags_nothing(monkeypatch):
+def test_ensure_of_a_plain_pack_builds_and_tags_nothing(monkeypatch, tmp_path):
+    _base_only_pack(monkeypatch, tmp_path)
     docker = _Docker(monkeypatch)
-    assert rigpacks.ensure("node24") == "node:24-slim"
+    assert rigpacks.ensure("node26") == "node:26-slim"
     assert docker.calls == []
 
 
@@ -281,7 +298,7 @@ def test_unused_images_the_table_does_not_name_go_and_nothing_else():
             _row(rigpacks.tag("node"), "g"), _row(rigpacks.tag("php"), "h"), _row("rig-php-demo:8.3", "i"), _row("composer:2", "j"),
             _row("node:22-slim", "k"), _row("php:8.3-cli", "l")]
     assert _plan(rows) == ["mcr.microsoft.com/playwright:v1.63.0-jammy", "mcr.microsoft.com/playwright:v1.63.0-noble", "node:22",
-                           "rig-node22-e2e:1381d55d5e89", "rig-php83:5212451381ce"]
+                           "node:20-slim", "rig-node22-e2e:1381d55d5e89", "rig-php83:5212451381ce"], "node20 is no pack since s6: its base goes"
 
 
 def test_an_image_a_container_uses_is_never_a_candidate_whatever_it_is_called():

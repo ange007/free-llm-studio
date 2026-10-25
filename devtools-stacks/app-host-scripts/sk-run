@@ -353,6 +353,10 @@ fi
 managed=no
 [ -f "$dir/.sk-managed" ] && managed=yes
 
+# `suite <project> <suite> [arg]` of a BUILT-IN pack (node22, php83) is that runner's own verb - `suite pie-js unit` is `npm pie-js test` -
+# rewritten here, before the argument check and the dispatch below, so one verb body runs it however it was asked (suite_builtin_rewrite).
+[ "$verb" != suite ] || [ "$APP_KIND" = standalone ] || suite_builtin_rewrite
+
 # a component's e2e checks its own argument (component_e2e: comma-separated spec paths, @scope dirs) - this general check refused the gate's spec lists
 if [ -n "$arg" ] && ! { [ "$verb" = e2e ] && is_component "$app"; }; then
   case "$arg" in
@@ -456,6 +460,8 @@ TEST_ENV="-e APP_ENV=testing -e BACKUP_NOTIFICATION_EMAIL=tests@example.com \
 run() {
   log "app=$app verb=$verb arg=${arg:-} -> $*"
   cd "$dir" || deny "cannot enter $dir"
+  # A run of the built-in node/php runner says first which pack's suite it is and which parser reads it (SK_SUITE, set by the verb).
+  [ -z "$SK_SUITE" ] || suite_header "$SK_SUITE" "${WT_DIR:-$(app_source "$app")}"
   # A suite names what it tested: the commit, and the uncommitted paths of the tree when there are some (tree_report_head).
   case "$verb" in
     tests|phpunit|unit|e2e|suite)

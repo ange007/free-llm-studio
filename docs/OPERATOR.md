@@ -124,13 +124,24 @@ Where things are:
   run` enforces a host-wide semaphore (default 2), a memory cap and a timeout. After a session crash, check live
   md5 parity before resuming anyone. Check `du -sh /var/lib/rig-slots` after agent batches (unverified, from
   memory, 2026-10-07: the slot GC inside `rig-worktree-gc` was being built then).
-- A suite of an app with both `composer.json` and `package.json` (kontrl, vicus): `proj-test <app> unit|typecheck|build|e2e-*` runs
-  the node suite in a slot, anything else (`tests`, `phpunit`) is handed to `sk-run`. Every node container gets the canonical
-  neighbours, as the live app containers have them: `/components` and `/libs` (read-write, like sk-run's tool containers: a
-  package's `pretest` builds its neighbour in place), each component's `nodedeps_<name>` volume read-only over its
-  `node_modules`, and for a project inside `components/` or `libs/` its sibling folders at `/<name>` (`neighbour_mounts` in
-  proj-test; the volume name rule is `dep_volume` of `sk-run-tools.sh`, `nodedeps.volume_name` for python). Measured on VM 105 2026-10-23: `proj-test kontrl typecheck`
-  PASS (3 false errors before), `proj-test kontrl unit` PASS (608 tests; "no ../components" before).
+- Which runner runs `proj-test <project> <suite>` is the project's toolchain packs' (toolchain packs s6, 2026-10-25): node22's suites
+  (`unit`, `typecheck`, `build`, `lint`, `script --arg <name>`, `deps`, `e2e-desktop`, `e2e-mobile`) run in a slot through `packnode.py`
+  (builtin:node), php83's (`tests`, `phpunit`, `deps`, `lint`) are handed to `sk-run`, a declarative pack's run through `packrun.py`; kontrl and
+  vicus resolve to both node22 and php83. Every node container gets the canonical neighbours, as the live app containers have them:
+  `/components` and `/libs` (read-write, like sk-run's tool containers: a package's `pretest` builds its neighbour in place) and each
+  component's `nodedeps_<name>` volume read-only over its `node_modules` (`packnode.neighbour_mounts`; the volume name rule is `dep_volume`
+  of `sk-run-tools.sh`, `nodedeps.volume_name` for python). The slot sits at the project's own path, as in sk-run's containers: a library
+  at `/components/<name>` or `/libs/<name>`, an application at `/app` (D6: `..` is the same folder in both runners, and a node_modules one
+  runner installed carries links the other resolves; the `/work` path and the sibling mounts at `/<name>` are gone). Measured on VM 105
+  2026-10-23: `proj-test kontrl typecheck` PASS (3 false errors before), `proj-test kontrl unit` PASS (608 tests; "no ../components" before).
+- The node runner's two front-ends are one runner (D1-D7, s6): every node container has `NODE_OPTIONS=--max-old-space-size=1024` and `CI=1`
+  (a php container neither: D8); a suite is `npm run <script>` without `--if-present`, so a project without the script says npm's
+  "Missing script" (no suite, unmeasured) instead of a green nothing; the e2e suites run the project's own `test:e2e` script (or
+  `playwright test --config`) with the projects `pwselect.py` picks - the desktop ones for e2e-desktop, the mobile ones for e2e-mobile
+  (slots only) - under sk-run's caps (3 GB = swap, 3 cpus, `--workers=2`, /dev/shm 512 MB) on docker's own bridge network (no host network,
+  no port lease, no project's file names in the runner); `--spec`/`--grep` stay proj-test's; a component's `npm` script in sk-run takes the
+  shared heavy lock (`-s`; a build `-x`). Every container of a slot run is named `rigsuite-<pack>-<suite>-<pid>` and removed on exit, a
+  signal or the 1800 s timeout. The whole log is `/var/lib/rig-packs/logs/<project>__<slot>.log` (no more `dist/proj-test-last.log`).
 - A neighbour's `nodedeps_<name>` volume is checked against that package's `package-lock.json` before either runner mounts it (`nodedeps.py`, installed
   as `/usr/local/lib/nodedeps.py` on VM 105; sk-run's `tool_mounts` runs it, proj-test imports it): the volume's `.sk-lock-sha` record is the lock's sha256, or the
   volume is rebuilt by `npm ci --ignore-scripts` in the call's node image (into a scratch volume, then copied over, so a failed install changes nothing), and a
@@ -2433,6 +2444,14 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   standalone project is its packs' `gate=true` suites (`gate.packs`; `gate=fallback` when it has no unit suite), never `run_tests`; a run
   whose pack md5 is not the rigcore release's copy is unmeasured. The kind is the app host's (`common.projectkind` reads `sk-run apps` as
   project-shapes publishes it). `.freellm/e2e-smoke` and `e2e-known-red` are read from the merge TARGET's head, not the branch.
+- node22 and php83 are packs on the rig's own runners (builtin:node, builtin:php; s6/s7): what each of their suites is - the sk-run verb, its
+  argument, the parser, the heavy mode - is ONE table, `packspec.BUILTIN_SUITES`, read by sk-run (its `suite` verb rewrites `suite pie-js unit`
+  to `npm pie-js test` before the dispatch: one verb body however it was asked), proj-test (`packnode.py`), checkplan (`proj-test <p> <suite>`
+  is a `run_suite` step of any pack's suite; `_PROJ_SUITES` is gone) and measure (`as_runner_step` asks the kind's verbs and the runner facts
+  of the verb that really runs). `list_suites` shows them as `gate=builtin`. Which built-in pack a library runs on is `packspec.runner_pack`
+  (sk-run's `tool_of`: the declaration's first root line, else the packs' own `[detect]`). Every run of the node/php runner prints the suite
+  header first (`---SUITE pack=node22@<md5> suite=unit parser=vitest|jest|playwright|phpunit|- tree=<sha>---`), so the rig reads it with the
+  parser it names. node20 and node24 are gone (no project named them; owner 2026-10-25); `rig-retired.conf` removes their folders.
 - Installed by the ship, never by hand (G1-G3): a baked server.py (G1, above); `/etc/openhands/worker-tool-profiles.json` written ->
   `canvas-worker-profiles` runs detached; `oh-subagents/*.md` (to `/root/oh-subagents`) and `canvas-workspace/hooks.json` -> `oh-hooks-apply`.
   An agent-canvas restart (between rooms) is still what makes the canvas read a changed sub-agent definition.

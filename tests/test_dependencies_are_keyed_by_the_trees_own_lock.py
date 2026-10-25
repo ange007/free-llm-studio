@@ -250,7 +250,7 @@ def test_the_php83_toolchain_has_composer_and_its_cache_key_is_not_its_tag():
 
 
 def test_node_has_one_key_for_sk_run_and_proj_test():
-    pt = _src("devtools-stacks", "app-host-scripts", "proj-test")
+    pt = _src("devtools-stacks", "app-host-scripts", "packnode.py")          # the node runner of a slot (proj-test, builtin:node)
     sk = skrun_src.text()
     assert "slotenv.nm_cache_get(lockfile)" in pt and "slotenv.nm_cache_put(nm, lockfile)" in pt
     assert 'cache nm-get "$src/package-lock.json"' in sk and 'cache nm-put "$NM_CACHE_PUBLISH_SRC/node_modules"' in sk
