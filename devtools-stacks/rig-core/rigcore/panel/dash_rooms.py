@@ -75,6 +75,7 @@ def dash_rooms():
         # rig-panel-85: room-outcome-audit's own verdict on which rooms it is holding, so a held room
         # can render as held/retrying rather than as bare `error` below.
         held, gave_up = _legacy_panel.room_holds()
+        bridge = _stores.bridge_state()                           # read once: the stall guard's tries of every room come from it (`stores.stall_of`)
 
         def one(conv):
             usage = (((conv.get("stats") or {}).get("usage_to_metrics") or {}).get("default") or {}) \
@@ -228,6 +229,7 @@ def dash_rooms():
                 "held_limit": _legacy_panel.HOLD_LIMIT_DISPLAY,
                 "held_max_age_h": _legacy_panel.HOLD_MAX_AGE_H_DISPLAY,
                 "held_gave_up": conv["id"] in gave_up,
+                **_stores.stall_of(conv["id"], bridge),
                 # rig-panel-90. Four answers the owner could not get off this list before:
                 #   `origin`/`lane` - is this real work, or machinery, or debris nobody will return to;
                 #   `fail_*`        - what killed it, in the canvas's own words, without opening it;

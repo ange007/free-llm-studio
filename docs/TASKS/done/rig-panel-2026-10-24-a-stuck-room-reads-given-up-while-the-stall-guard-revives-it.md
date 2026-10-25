@@ -1,6 +1,9 @@
 ---
 id: rig-panel-2026-10-24-a-stuck-room-reads-given-up-while-the-stall-guard-revives-it
 project: free-llm
+status: done
+resolved_on: 2026-10-25
+outcome: "a room silent past the stuck limit while the stall guard has a try left reads waiting, next actor rig, try n of N; gave-up only after stall_gave_up (the one reader panel.stores.stall_of); tests on the 6b7cf896 timeline"
 source: operator
 severity: minor
 priority: P3

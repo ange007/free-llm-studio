@@ -99,11 +99,21 @@ def _as_stopped(answer, task):
     return _answer("paused", stop["code"], "nobody", who=str(stop.get("who") or "")[:60], why=str(stop.get("why") or "")[:200])
 
 
+def reviving(row):
+    """`{tries, of}` while the bridge's stall guard is working a room that says it runs (its tries are on the row as `stall_tries`, `stall_of`, and it has
+    not given up: `stall_gave_up`; `panel.stores.stall_of` is the one reader), else None. Silence is not the end while the guard still has a try left:
+    the rig acts, nothing is asked of the owner (2026-10-24, room 6b7cf896: given up on the card for 28 minutes of the guard's two revives)."""
+    if str(row.get("status") or "").lower() not in LIVE_STATUSES or row.get("stall_gave_up"):
+        return None
+    tries = int(row.get("stall_tries") or 0)
+    return {"tries": tries, "of": max(int(row.get("stall_of") or 0), tries)} if tries > 0 else None
+
+
 def room_dead(row, now, limits=None):
     """True when a room that still says it runs (`running`, `idle`) has said nothing for the stuck limit (the lane's, else the rig's): the canvas keeps
     the word, and nothing is working. Such a room does not speak for its task - a park or a cap holds it, and a task with none is given up on,
-    the same as `room_state` says of the room itself."""
-    if str(row.get("status") or "").lower() not in LIVE_STATUSES:
+    the same as `room_state` says of the room itself. Not while the stall guard is reviving it (`reviving`): that room is the rig's work."""
+    if str(row.get("status") or "").lower() not in LIVE_STATUSES or reviving(row):
         return False
     limits = limits or DEFAULT_THRESHOLDS
     lane = (limits.get("lanes") or {}).get(str(row.get("queue") or "")) or {}
@@ -196,7 +206,12 @@ def _judge(task, room, open_ids, automerge):
     if status in ("error", "stuck") and not room.get("held"):
         return _answer("gaveup", "room_" + status, fail=str(room.get("fail_code") or ""))
     if status == "paused":
+        if room.get("stall_gave_up"):                       # the guard's ladder is spent and it stopped the room: a person has to look
+            return _answer("gaveup", "stall_gave_up", tries=int(room.get("stall_tries") or room.get("stall_of") or 0))
         return _answer("paused", "paused")
+    revive = reviving(room)
+    if revive:                                              # silent, and the stall guard is still reviving it: the rig's turn, try n of N
+        return _answer("waiting", "reviving", **revive)
     if status in LIVE_STATUSES or room.get("held"):
         return _answer("working", "fix_round" if rounds else "room", rounds=rounds)
     if room.get("review_cid") and not room.get("review_verdict"):
@@ -321,7 +336,8 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
     """The state of one room a `/api/dash/rooms` row describes, or None when it is not live and not worth a card.
 
     `{state, next_actor, reason, silent_min, stuck_in_min, live}`. The reason codes are the liveness words: `alive`,
-    `quiet` (with the minutes left before it counts as stuck), `stuck`, `asks`, `retry`, `paused`, `error`,
+    `quiet` (with the minutes left before it counts as stuck), `stuck`, `reviving` (silent, and the stall guard has a try left: `reviving`),
+    `stall_gave_up` (the guard spent its tries and stopped it), `asks`, `retry`, `paused`, `error`,
     `gave_up`. `live` is true for a room that is running or waiting for a confirmation, and only for those.
 
     Given the room's `task` (an open task row), the task's own answer decides whenever it is anything but plain
@@ -356,8 +372,13 @@ def room_state(row, now=None, limits=None, task=None, ask_open=False, open_ids=(
     if status == "waiting_for_confirmation" or row.get("verdict") == "confirm":
         return done("needs", "asks", what=str(row.get("pending_action") or "")[:120])
     if status == "paused":
+        if row.get("stall_gave_up"):
+            return done("gaveup", "stall_gave_up", tries=int(row.get("stall_tries") or row.get("stall_of") or 0))
         return done("paused", "paused")
     if status in LIVE_STATUSES:
+        revive = reviving(row)
+        if revive:
+            return done("waiting", "reviving", **revive)
         if silent is None or silent < quiet:
             return done("working", "alive")
         if silent < stuck:

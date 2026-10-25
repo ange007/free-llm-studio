@@ -12,6 +12,7 @@ reader at once. Reads only: the writers are the stores' owners (`records`, `stat
 import os
 
 import rigcore.common.filestore as _fs
+import rigcore.common.config as _config
 import rigcore.common.projectlist as _projectlist
 from rigcore import _legacy_panel
 import rigcore.panel.rooms as _rooms
@@ -33,6 +34,19 @@ def goals():
 def goal(cid):
     """One goal record read from the file alone (no canvas-tags fallback, as `records.recall_goal` has), `{}` when absent."""
     return _fs.read_json(os.path.join(_legacy_panel.SNAP_DIR, "%s.goal.json" % cid), {}, dict)
+
+
+def stall_of(cid, bridge=None):
+    """The stall guard's standing with one room, as the fields a room row carries: `{stall_tries, stall_of, stall_gave_up}`. The tries are the bridge's own
+    (`state.json` `stall_guard`, `supervise.stall`), the give-up is its tally's `gave_up` or the goal record's `stall_gave_up`. THE one reader the panel
+    judges a silent room by (`states.reviving`): `bridge` is the state read once for a list of rooms."""
+    bridge = bridge_state() if bridge is None else bridge
+    row = (bridge.get("stall_guard") or {}).get(str(cid)) or {}
+    try:
+        tries = int(row.get("tries") or 0)
+    except (TypeError, ValueError):
+        tries = 0
+    return {"stall_tries": tries, "stall_of": _config.STALL_REVIVE_TRIES, "stall_gave_up": bool(row.get("gave_up") or goal(cid).get("stall_gave_up"))}
 
 
 def card(cid):

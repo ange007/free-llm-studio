@@ -184,6 +184,7 @@ def dash_tasks():
         # `recommended_cid` field - "" rather than an AttributeError - even when the outer canvas call
         # itself fails and `taken` is thrown away below.
         recommended_cid = {}
+        bridge = _stores.bridge_state()                                  # the stall guard's tries and give-ups (`stores.stall_of`)
         try:
             for room in (_legacy_panel.canvas("/api/conversations/search?limit=40", timeout=45).get("items") or []):
                 tag = (room.get("tags") or {}).get("task")
@@ -229,7 +230,8 @@ def dash_tasks():
                               merged=_mergetruth.tags_merged(seen),          # the flag, or git's answer (`mergedgit`)
                               updated=str(room.get("updated_at") or room.get("created_at") or ""),
                               last_step=(_roomadmission.room_last_step(cid, str(room.get("created_at") or ""))
-                                         if exec_status in _places.SILENT_STATES else None))
+                                         if exec_status in _places.SILENT_STATES else None),
+                              **(_stores.stall_of(cid, bridge) if exec_status in ("running", "idle", "paused") else {}))
                     taken[tag] = row
                     room_candidates.setdefault(tag, {})[cid] = row
                     by_tag_project[tag] = str((room.get("tags") or {}).get("project") or "")

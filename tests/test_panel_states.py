@@ -288,3 +288,40 @@ def test_a_room_judged_with_its_task_gives_the_tasks_state_and_adds_only_livenes
     assert (got["state"], got["reason"]["code"], got["live"]) == ("waiting", "quiet", True)
     assert st.room_state(dict(quiet, status="waiting_for_confirmation"), NOW, None, None)["live"] is True
     assert st.room_state({"status": "error", "updated": iso(5), "held": True}, NOW)["live"] is False
+
+
+# ------------------------------------------------------------------ the stall guard's ladder (2026-10-24, reviewer room 6b7cf896)
+
+def test_a_silent_room_the_stall_guard_is_still_reviving_is_the_rigs_work_not_given_up():
+    """6b7cf896 timeline: the canvas said `running`, no event for 33 min; revive 1/2 at 12:16, revive 2/2 at 12:28, stopped at 12:44.
+    The card said given up and the owner's turn for the minutes the guard was acting."""
+    silent = room(silent=33, cid="6b7cf896", stall_tries=0, stall_of=2)
+    assert st.room_state(silent, NOW)["state"] == "gaveup"                       # before the guard's first try nothing acts yet
+    for tries in (1, 2):
+        row = dict(silent, stall_tries=tries)
+        got = st.room_state(row, NOW)
+        assert (got["state"], got["next_actor"], got["reason"]["code"], got["reason"]["vars"]) == ("waiting", "rig", "reviving", {"tries": tries, "of": 2})
+        assert got["dead"] is False and got["live"] is True
+        judged = st.task_state(task(dict(row, room_id="6b7cf896")))
+        assert (judged["state"], judged["next_actor"], judged["reason"]["code"]) == ("waiting", "rig", "reviving")
+        assert st.room_state(row, NOW, None, task())["reason"]["code"] == "reviving"        # judged with its task: the same word
+    stopped = room(status="paused", silent=33, cid="6b7cf896", stall_tries=2, stall_of=2, stall_gave_up=True)
+    got = st.room_state(stopped, NOW)
+    assert (got["state"], got["next_actor"], got["reason"]["code"], got["reason"]["vars"]) == ("gaveup", "owner", "stall_gave_up", {"tries": 2})
+    assert st.task_state(task(dict(stopped, room_id="6b7cf896")))["reason"]["code"] == "stall_gave_up"
+
+
+def test_a_room_that_works_again_after_the_guard_gave_up_is_judged_by_the_clock_again():
+    row = room(silent=0.5, stall_tries=2, stall_of=2, stall_gave_up=True)
+    assert st.room_state(row, NOW)["reason"]["code"] == "alive"
+    assert st.reviving(dict(row, status="paused")) is None and st.reviving(dict(row, stall_gave_up=False, status="error")) is None
+
+
+def test_the_panels_one_reader_of_the_stall_state_takes_the_tries_from_the_bridge_and_the_give_up_from_either_record(monkeypatch):
+    from rigcore.panel import stores
+    monkeypatch.setattr(stores, "goal", lambda cid: {"stall_gave_up": 1.0} if cid == "gone" else {})
+    bridge = {"stall_guard": {"6b7cf896": {"tries": 2, "revived_at": 1.0}, "other": {"tries": 2, "gave_up": True}}}
+    got = stores.stall_of("6b7cf896", bridge)
+    assert (got["stall_tries"], got["stall_gave_up"]) == (2, False) and got["stall_of"] >= 1
+    assert stores.stall_of("other", bridge)["stall_gave_up"] is True and stores.stall_of("gone", bridge)["stall_gave_up"] is True
+    assert stores.stall_of("nobody", {}) == dict(got, stall_tries=0, stall_gave_up=False)
