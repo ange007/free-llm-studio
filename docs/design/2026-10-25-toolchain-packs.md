@@ -1,6 +1,10 @@
 # Toolchain packs: one folder per language or tool (design, rev. 2, 2026-10-25)
 
-Status: DESIGN, nothing implemented. Read-only on code and hosts. *measured* = read on VM 105 or from the publisher on 2026-10-25;
+Status (2026-10-25, evening): s0-s9 built; s6-s8 on a branch of `installed` 1716d297, not shipped - node22 and php83 on the built-in
+runners through one suite table (`packspec.BUILTIN_SUITES`), D1-D8 and P1 taken, node20/24 and php82/84 dropped, the node/php result chain
+moved into the parser registry after the corpus replay, go127 and `prepare_from` with devilboxLauncher's declaration as the example
+(docs/OPERATOR.md, "The app host's images: toolchain packs" and "Tests only on CT 109 / VM 105 slots"); section 13 measured. Below, the
+design as it was written (rev. 2): DESIGN, read-only on code and hosts. *measured* = read on VM 105 or from the publisher on 2026-10-25;
 *estimate* = to be measured in the step that names it. Line references are to the main checkout at `5feaa42d` (the landing gate, `a6cea710`,
 included). Rev. 2 takes in the independent review and the owner's install rule (everything by the repo's own scripts, section 10); where the
 code said otherwise, see "Review answers" at the end.
@@ -590,6 +594,21 @@ The `proof` column below lists the operator's own checks after a ship (read-only
 | s10 | old tool names (7's conditions), table lines, the shim, `e2e-known-red` reading | rig-ship + G5 | grep tests | full suite once (operator); md5 parity on 105 and 109 |
 
 Each step ships alone and leaves the rig working; s0-s2 change no behaviour; node and php move only after Flutter has proven the executor.
+
+Proofs of s6-s8 (VM 105, 2026-10-25, before = the installed proj-test, after = the branch's runner from a scratch copy, slots removed after):
+
+| suite | before | after | note |
+|---|---|---|---|
+| pie-js unit | 115 files, 1216 passed, 1 skipped | the same | 1e28ff81 before, ba68617a after: pie-js moved between the runs |
+| pie-js typecheck | 13 packages, 113 test files OK | the same | |
+| pie-js build | PASS | PASS | |
+| pie-js e2e-desktop (ba68617a both) | 512 tests (desktop): 9 failed, 37 skipped, 466 passed, 9.7 min | 518 tests (desktop 512 + wrappers 6): 8 failed, 37 skipped, 473 passed, 10.9 min | the same 8 fail in all three runs; the 9th is a flaky one (export, then toast before; none after, with CI's retry); wrappers is pwselect's second desktop project (D7) |
+| kontrl unit (18ab2b57) | 1044+1 / 1045 / 1327 / 620+7 / 620+7 (five vitest runs) | the same | D1 (1 GB heap, CI=1) changes nothing here |
+| phpunit php-foundation (8ab70f24) | OK (232 tests, 755 assertions) on rig-php83:763c3c052138 | the same on the P1 build | the P1 build is the same image (id af40169f265b): composer pinned to the digest it was built from |
+| go127 | - | validated (as a scratch `s8go`): 241 MB, 9 fixture runs (root and uid 10001, the red unit named) | a Wails-shaped tree as uid 10001: node22's build in frontend/ first, then deps, vet GOOS=windows with `desktop,production`, unit native (TestAdd), build GOOS=windows; the second analyze skipped both (1 s) |
+
+`tests kontrl` was not run on the app host: it is no slot run (sk-run on the canonical tree, the shared test database), and s7 changes only
+its first output line (the suite header; the fake-host test pins it).
 A fresh install: the app-host installer (G4) places `app-host-scripts/` with `toolchains/`, the rigcore installer the rig side, oh-provision the
 stacks, profiles and skills; the first suite of each pack builds and validates its image. No pack has a step of its own.
 
@@ -659,3 +678,42 @@ Asked: can one image hold php 7.4 + 8.2 + 8.3 (and the same for node etc.) if th
 - Trade-offs to weigh: one image rebuilt when any baked version changes (layer order: one layer per version, newest last), apt-managed php
   needs the image route (or static php builds for the store route); security updates per version; the allowlist then names (family, version).
 - Measure: today's per-version images (`docker images`, shared base layers) vs a sury multi-php image and a node 20/22/24 SDK store.
+
+### 13.1 Measured (VM 105, 2026-10-25 ~16:45, read-only: `docker images`, `docker system df -v`, `docker history`, the sury index)
+
+Today (one version per family is used; node20/24 and php82/84 dropped in s6/s7):
+
+| image | size | shared | unique | layers (`docker history`) |
+|---|---|---|---|---|
+| `rig-php83` (= `rig-php-demo:8.3`) | 703 MB | 532.8 MB (php:8.3-cli) | 170 MB | our extensions 167 MB + composer 3.6 MB |
+| `php:8.3-cli` | 533 MB | | | debian trixie 78.8 MB + **build deps 347 MB** + php itself 93.6 + 13.2 MB |
+| `composer:2` | 225 MB | 0 | 225 MB | kept only as the `COPY --from` stage |
+| `rig-node22` | 272 MB | 227.3 MB (node:22-slim) | 44.8 MB | fonts + Chromium's libraries |
+| `node:22-slim` | 227 MB | | | debian bookworm 74.8 MB + node 145 MB (binary 120, npm 19, headers 6.6) + yarn 7 MB |
+| `rig-flutter344` (current) | 1.6 GB | 358.9 MB | 1.24 GB | the SDK is the unique part |
+| `rig-flutter344` (previous tag, waiting for the 2-day GC) | 1.48 GB | 358.9 MB | 1.12 GB | filed: rig-apphost-2026-10-25-a-packs-superseded-image-waits-two-days-on-a-full-disk |
+| kontrl-* x5, vicus-* x4 (the applications' own) | 1.35 GB each | 1.348 GB | 0 | one copy for all nine |
+
+Layers ARE shared when two images build FROM the same base digest (the two flutter tags share 359 MB; the nine app images share 1.35 GB);
+two official images of different versions share at most the distribution layer (78.8 MB for php, when both were built on the same Debian
+snapshot; php 7.4's last images are on an older Debian and share nothing).
+
+Estimates for three versions of a family (php 7.4 + 8.2 + 8.3, node 20 + 22 + 24):
+
+| | per-version images (today's way) | one family image / SDK store |
+|---|---|---|
+| php | 703 MB + 2 x about 620 MB (another official base about 450 MB + our extension layer about 170 MB) = **about 1.94 GB** | sury on debian bookworm-slim: base 75 MB + shared libs (icu, gd, pq, zip, xml, curl) about 60 MB + git/unzip about 40 MB + composer 4 MB + per version (cli, common, opcache, readline, pgsql, zip, gd, bcmath, intl, mbstring, xml, curl, from the sury index's Installed-Size) **7.4: 15 MB, 8.2: 18 MB, 8.3: 19 MB** = **about 230 MB** |
+| node | 272 MB + 2 x (node 145 + yarn 7 + our 45 MB) = about 670 MB when the debian layer is shared, about 820 MB when not | one runtime image (bookworm-slim + fonts + Chromium's libraries) about 120 MB + per version a node tree of about 146 MB in a rig volume = **about 560 MB** |
+
+### 13.2 Recommendation
+
+- **php: yes, when a second version is needed** - one sury-based php family image with the versions side by side (`/usr/bin/php8.3`, the
+  project's version chosen from composer's `platform`/`require.php` or `.freellm/toolchain`) costs about 18 MB per version instead of about
+  620 MB, because each official php image carries its own 347 MB of build dependencies and its own compiled php. Not now: only php83 is used,
+  and the switch changes how php is built (Debian packages instead of docker-library's compile), so it needs its own parity run (`phpunit
+  php-foundation`, the demo stacks) - one step that replaces `php83`'s Dockerfile, the allowlist already says (family, version).
+- **node: no store for now** - the node binary (120 MB) is the bulk of every version and cannot be shared, so a store saves about 15-30 %
+  for three versions; one image per version stays simpler. Do keep every node version's image FROM one pinned debian digest (as the
+  templates do), so the base is stored once.
+- **go, flutter**: the SDK is the image (go about 0.24 GB, flutter about 1.2 GB) and is per version either way; the win is the same as node's:
+  one pinned base per family, plus removing a pack's superseded tag at once (the filed task: 1.12 GB on 2026-10-25).

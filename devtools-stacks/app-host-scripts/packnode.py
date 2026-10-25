@@ -43,8 +43,9 @@ from rigpacks import packspec  # noqa: E402
 RUNNER = "builtin:node"
 SUITES = packspec.BUILTIN_SUITES[RUNNER]
 NODE_ENV = ("NODE_OPTIONS=--max-old-space-size=1024", "CI=1")          # sk-run's tool_run gives node exactly these (D1, D8)
-# A folder's dependencies from its own lock (`npm ci`), or resolved when it has none: a `prepare_from` step's first half (packrun.prepare_view).
-INSTALL = "if [ -f package-lock.json ]; then npm ci --no-audit --fund=false; else npm install --no-audit --fund=false; fi"
+# A folder's dependencies from its own lock (`npm ci`), or resolved when it has none - without writing a lock into the project's tree (a
+# room's tree would get a file it did not make; measured 2026-10-25 on a scratch Wails tree): a `prepare_from` step's first half.
+INSTALL = "if [ -f package-lock.json ]; then npm ci --no-audit --fund=false; else npm install --no-audit --fund=false --no-package-lock; fi"
 E2E_PROJECTS = {"e2e-desktop": "project", "e2e-mobile": "skip"}       # pwselect's desktop lines, or the mobile ones it skips for a room
 E2E_CAPS = ("--memory", "3g", "--memory-swap", "3g", "--cpus", "3", "--shm-size", "512m")   # sk-run's component e2e (D3)
 E2E_WORKERS = "2"
