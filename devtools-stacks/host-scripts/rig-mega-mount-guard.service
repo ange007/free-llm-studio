@@ -1,5 +1,5 @@
 [Unit]
-Description=Keep /mnt/pve/mega-domains really mounted (rig-host-32: the boot race that wrote 3.7MB to the root disk)
+Description=Keep the projects tree really mounted (rig.conf PROJECTS_MOUNT; rig-host-32: the boot race that wrote 3.7MB to the root disk)
 After=pve-cluster.service
 Wants=pve-cluster.service
 
