@@ -33,6 +33,12 @@
     "source": "pinned",
     "why": "pinned by the lane's tier: min_quality 30"
    },
+   "interactive": {
+    "floor": 51.2,
+    "category": "agentic",
+    "source": "derived",
+    "why": "derived 51.2: the 0.5 quantile of agentic on 27 routes that pass the hard checks (window 25000)"
+   },
    "plan": {
     "floor": 60.0,
     "category": "reasoning",
@@ -80,91 +86,126 @@
     "shape": "loop",
     "tools": true,
     "category": "coding",
-    "why": "an agent loop with tool calls: a person waits on every step"
+    "why": "an agent loop with tool calls: a person waits on every step",
+    "patience": null,
+    "rooms": true
    },
    "plan": {
     "client": "no",
     "shape": "loop",
     "tools": true,
     "category": "reasoning",
-    "why": "closed: its head is sized to the host's own measured demand, not to a person's"
+    "why": "closed: its head is sized to the host's own measured demand, not to a person's",
+    "patience": null,
+    "rooms": true
    },
    "review": {
     "client": "no",
     "shape": "loop",
     "tools": true,
     "category": "overall",
-    "why": "closed: its head is sized to the host's own measured demand, not to a person's"
+    "why": "closed: its head is sized to the host's own measured demand, not to a person's",
+    "patience": null,
+    "rooms": true
    },
    "reasoning": {
     "client": "think",
     "shape": "loop",
     "tools": true,
     "category": "overall",
-    "why": "a hard question: a few calls, a minute may be fine"
+    "why": "a hard question: a few calls, a minute may be fine",
+    "patience": null,
+    "rooms": true
    },
    "strong": {
     "client": "agent",
     "shape": "loop",
     "tools": true,
     "category": "agentic",
-    "why": "an agent loop with tool calls: a person waits on every step"
+    "why": "an agent loop with tool calls: a person waits on every step",
+    "patience": null,
+    "rooms": true
    },
    "plan-paid": {
     "client": "no",
     "shape": "decisive",
     "tools": null,
     "category": "overall",
-    "why": "closed: gated or paid by design"
+    "why": "closed: gated or paid by design",
+    "patience": null,
+    "rooms": true
    },
    "last-chance": {
     "client": "no",
     "shape": "decisive",
     "tools": null,
     "category": "overall",
-    "why": "closed: gated or paid by design"
+    "why": "closed: gated or paid by design",
+    "patience": null,
+    "rooms": true
    },
    "lead": {
     "client": "no",
     "shape": "decisive",
     "tools": null,
     "category": "overall",
-    "why": "closed: a decisive lane, a few calls that decide something"
+    "why": "closed: a decisive lane, a few calls that decide something",
+    "patience": null,
+    "rooms": true
    },
    "review-static": {
     "client": "no",
     "shape": "decisive",
     "tools": false,
     "category": "coding",
-    "why": "closed: a decisive lane, a few calls that decide something"
+    "why": "closed: a decisive lane, a few calls that decide something",
+    "patience": null,
+    "rooms": true
    },
    "arbiter": {
     "client": "no",
     "shape": "decisive",
     "tools": false,
     "category": "reasoning",
-    "why": "closed: a decisive lane, a few calls that decide something"
+    "why": "closed: a decisive lane, a few calls that decide something",
+    "patience": null,
+    "rooms": true
    },
    "fast": {
     "client": "quick",
     "shape": "single_shot",
     "tools": null,
     "category": "overall",
-    "why": "a short chat that needs no tools"
+    "why": "a short chat that needs no tools",
+    "patience": null,
+    "rooms": true
    },
    "bulk": {
     "client": "no",
     "shape": "single_shot",
     "tools": null,
     "category": "overall",
-    "why": "closed: internal short-prompt work"
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": true
    },
    "condense": {
     "client": "no",
     "shape": "single_shot",
     "tools": null,
     "category": "overall",
-    "why": "closed: internal short-prompt work"
+    "why": "closed: internal short-prompt work",
+    "patience": null,
+    "rooms": true
+   },
+   "interactive": {
+    "client": "agent",
+    "shape": "loop",
+    "tools": true,
+    "category": "agentic",
+    "why": "an agent loop with tool calls: a person waits on every step; its chain ends inside the client's 60 s",
+    "patience": 60.0,
+    "rooms": false
    }
   }
  }

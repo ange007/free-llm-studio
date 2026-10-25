@@ -12,6 +12,9 @@ evidence:
 acceptance: "The goldens are re-recorded against the pinned core (reviewing each diff: it must be the pinned core's intended change, not a regression), test_provider_fields is fixed at its cause, and rig/core-pin either re-records the goldens or refuses a pin whose goldens differ, so the next pin cannot leave them red. The testmon baseline is rebuilt (`rig/slot-test <slot> --baseline`) after."
 generated_by: operator
 proposed_on: 2026-10-25
+status: done
+resolved_on: 2026-10-25
+outcome: "Goldens re-recorded on core 698dd978 (diff = the interactive lane 2afa97f, price_class on every row 4355eed, the proxy stagger off 698dd97, the adapt window/failing mark of the 10-23 pin; nothing else), test_provider_fields stubbed paid_is_on with the new (item, pol) shape, rig/core-pin now runs the golden cases on CT 109 and refuses a red pin; state_map still red on a core gap (filed); baseline rebuild left to the operator."
 ---
 
 # The planner goldens are red on the installed line

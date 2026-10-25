@@ -929,6 +929,10 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
      `already live`, one `CORE_PIN ... write core commit <sha12>` row, `skip` lines for core docs. Anything else stops the switch.
   2. `rig/core-pin <core-sha>` (a commit on core `main`; `--allow-unmerged` is for an integration branch only). Read it:
      `git show --stat HEAD` shows `core/**` and `core.pin` only, and `git diff installed HEAD --stat -- devtools-stacks` is empty.
+     The pin runs the planner goldens first (`tests/test_model_plan_golden.py` on CT 109, ~1 min) and REFUSES, rolled back, when they
+     are red (the pin changed the planner's output): `rig/core-pin --no-goldens <core-sha>`, then re-record with `rig/slot-test <slot>
+     tests/test_model_plan_golden.py --golden-update`, copy the slot's `tests/golden/model_plan` back (the refusal prints the command),
+     read `git diff tests/golden` (only the pin's intended changes), commit it with the reason and rebuild the baseline.
   3. In a CT 109 slot: `tests/test_core_pin.py tests/test_core_copy_parity.py tests/test_rig_ship_core_switch.py
      tests/test_rig_ship.py tests/test_core_greps.py tests/test_merge_gate_core_pin.py`. Then the full `rig/slot-test c1c --full`
      once (`/root/suite.sh` is retired), and its "failures not in the baseline" list must be empty.

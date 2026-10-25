@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # rig/core-pin - pin this repo's core/ to one commit of the free-llm-core repo.
 #
-#     rig/core-pin [--dry-run] [--rehearse] [--allow-unmerged] [--no-fetch] [--core DIR] [--from REF] <core-ref>
+#     rig/core-pin [--dry-run] [--rehearse] [--allow-unmerged] [--no-fetch] [--no-goldens] [--core DIR] [--from REF] <core-ref>
 #
 # core/ is a read-only copy of the whole core repo at one commit (docs/research/2026-10-18-core-as-a-dependency-design.md, section 2).
 # This is the one tool that writes it, and core.pin with it. Run it inside WSL, at the root of a rig branch, with no uncommitted change.
@@ -13,6 +13,9 @@
 #               core branch, pin the branch here, test, merge the core, re-pin the merged sha" - design section 4).
 #   3 write     `git rm -r core`, `git read-tree --prefix=core/ -u <tree>`, then core.pin: `commit <sha>`, `tree <sha>`, `subject <text>`.
 #               The tree is the git tree of the whole core commit, which is what tests/test_core_pin.py and rig-ship recompute.
+#   3b goldens  the planner goldens (tests/test_model_plan_golden.py, the planner's output on THIS core) run on CT 109 through rig/slot-test
+#               on the tree just written. Red = the pin is REFUSED and rolled back (git reset --hard HEAD) with the way to re-record:
+#               the pin changed the planner's output, so the goldens are re-recorded and the diff read (--no-goldens, then the recipe).
 #   4 commit    `core: pin <sha8>`, the body listing the core commits since the previous pin.
 #
 # Idempotent: the same commit again says "already pinned" and changes nothing; the same tree under another sha only rewrites core.pin.
@@ -24,6 +27,8 @@
 #               switch would do on the hosts. Nothing is written anywhere; the commit is left for git gc.
 #   --core DIR  the core checkout (default $CORE_PIN_REPO, else ~/Domains/free-llm-core)
 #   --no-fetch  do not run `git fetch origin` in the core checkout first
+#   --no-goldens  pin without the golden check (step 3b), to re-record them after: the next commit must hold the re-recorded goldens.
+#               $CORE_PIN_SLOT_TEST names another slot-test (tests).
 #   --from-synced-tree  operator only: run from a MEGA-synced tree (the main checkout). Without it the tool refuses (exit 2) there, and
 #               whenever this file or rig/guard-committed differs from its blob in HEAD (rig/guard-committed; docs/OPERATOR.md).
 #
@@ -31,22 +36,24 @@
 set -eu
 
 usage() {
-    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
 # The self-check first, before any option is read: this file and rig/guard-committed must be committed and not in a MEGA-synced tree.
 guard_flag=; for a in "$@"; do if [ "$a" = --from-synced-tree ]; then guard_flag=--from-synced-tree; fi; done
 bash "$(dirname "$0")/guard-committed" "$0" $guard_flag || exit 2
-dry=0; rehearse=0; unmerged=0; fetch=1; ref=""; base="installed"
+dry=0; goldens=1; rehearse=0; unmerged=0; fetch=1; ref=""; base="installed"
 core="${CORE_PIN_REPO:-$HOME/Domains/free-llm-core}"
 ship="${CORE_PIN_RIG_SHIP:-$(dirname "$0")/rig-ship}"
+slot_test="${CORE_PIN_SLOT_TEST:-$(dirname "$0")/slot-test}"
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) dry=1 ;;
         --rehearse) rehearse=1 ;;
         --allow-unmerged) unmerged=1 ;;
         --no-fetch) fetch=0 ;;
+        --no-goldens) goldens=0 ;;
         --from-synced-tree) ;;                       # read by the self-check above
         --core) shift; [ $# -gt 0 ] || usage; core="$1" ;;
         --from) shift; [ $# -gt 0 ] || usage; base="$1" ;;
@@ -152,6 +159,20 @@ git add core.pin
 if git diff --cached --quiet; then
     say "nothing to commit: core/ and core.pin already hold $short"
     exit 0
+fi
+# 3b the planner goldens on the tree just written (slot-test snapshots the working tree). Red or unreachable: roll back and refuse.
+if [ "$goldens" = 1 ] && [ -f tests/test_model_plan_golden.py ]; then
+    [ -f "$slot_test" ] || { git reset -q --hard HEAD; die "no rig/slot-test at $slot_test to run the planner goldens (CORE_PIN_SLOT_TEST); --no-goldens pins without them"; }
+    say "running the planner goldens on CT 109 (rig/slot-test, slot core-pin) against core $short..."
+    rc=0; out=$(bash "$slot_test" $guard_flag core-pin tests/test_model_plan_golden.py -k planner_says_and_writes 2>&1) || rc=$?
+    if [ "$rc" != 0 ]; then
+        printf '%s\n' "$out" | grep -E '^(narrow run|[0-9]+ passed|failures:|FAILED|ERROR|cannot reach|CT 109)' | head -n 20 >&2 || true
+        git reset -q --hard HEAD
+        die "REFUSED: the planner goldens are red on core $short (slot-test exit $rc); nothing was pinned. If the planner's output is meant to change, re-record: (1) rig/core-pin --no-goldens $short, (2) rig/slot-test <slot> tests/test_model_plan_golden.py --golden-update, (3) copy the slot's tests/golden/model_plan back (ssh \${RIG_HOST:-root@192.168.1.152} 'pct exec 109 -- tar -C /var/lib/rig-slots/<slot>/tests/golden -cf - model_plan' | tar -xf - -C tests/golden), (4) read git diff tests/golden (only the pin's intended changes), commit it with the reason, (5) rig/slot-test <slot> --baseline. If slot-test could not reach CT 109, retry."
+    fi
+    say "the planner goldens are green on core $short"
+elif [ "$goldens" = 0 ]; then
+    say "WARNING: the planner goldens were NOT checked (--no-goldens): re-record them in the next commit (rig/slot-test <slot> tests/test_model_plan_golden.py --golden-update)"
 fi
 {
     printf 'core: pin %s\n\n' "$short"

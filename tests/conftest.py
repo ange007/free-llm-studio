@@ -28,7 +28,21 @@ import types
 
 import pytest
 
-from suitehealth import pytest_addoption, pytest_collection_modifyitems, pytest_configure  # noqa: F401  - --mem-report, --module-order, see tests/suitehealth.py
+import suitehealth
+from suitehealth import pytest_collection_modifyitems  # noqa: F401  - --mem-report, --module-order, see tests/suitehealth.py
+
+
+def pytest_addoption(parser):
+    suitehealth.pytest_addoption(parser)
+    parser.getgroup("golden").addoption("--golden-update", action="store_true", help="re-record the planner goldens (= MODEL_PLAN_GOLDEN_UPDATE=1; "
+                                        "rig/slot-test cannot set an environment variable on the host)")
+
+
+def pytest_configure(config):
+    if config.getoption("--golden-update"):
+        os.environ["MODEL_PLAN_GOLDEN_UPDATE"] = "1"      # read when tests/test_model_plan_golden.py is imported, after this runs
+    suitehealth.pytest_configure(config)
+
 
 # quota_gate publishes its holds to a file (default /run/litellm/holds.json); no test writes a real host's.
 os.environ.setdefault("QUOTA_GATE_HOLDS_FILE", os.path.join(tempfile.gettempdir(), "quota-gate-holds-test.json"))

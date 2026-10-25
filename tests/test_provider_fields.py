@@ -332,7 +332,7 @@ def test_a_native_provider_is_named_by_hand_from_the_registry(tmp_path, monkeypa
     catalogue.write_text(json.dumps({"models": {}}))
     monkeypatch.setattr(tool, "CATALOGUE", str(catalogue))
     monkeypatch.setattr(tool, "QUALITY_INDEX", str(tmp_path / "none.json"))
-    monkeypatch.setattr(tool, "paid_is_on", lambda item: False)
+    monkeypatch.setattr(tool, "paid_is_on", lambda item, pol=None: False)
     registry = _registry()
     rows, error = tool.discover(_cloudflare(), registry["classes"], True)
     assert error is None and len(rows) == 18

@@ -20,7 +20,10 @@ interpreter the rig's test host has: string hashing is a property of the Python 
 and fail here with nothing wrong in the planner - re-record with `MODEL_PLAN_GOLDEN_UPDATE=1` and read the diff.
 
 The golden changes only when the planner's behaviour is meant to change. Re-record with `MODEL_PLAN_GOLDEN_UPDATE=1 pytest
-tests/test_model_plan_golden.py` and commit the diff with the reason.
+tests/test_model_plan_golden.py` and commit the diff with the reason. On CT 109, where the suite runs, `rig/slot-test <slot>
+tests/test_model_plan_golden.py --golden-update` is the same (slot-test cannot set an environment variable on the host; the option is in
+tests/conftest.py): the slot's `tests/golden/model_plan` is then copied back (the recipe is in rig/core-pin's refusal) and the diff read.
+`rig/core-pin` runs the golden cases on every pin and refuses a pin whose goldens are red, so a core pin cannot leave them behind.
 """
 import ast
 import json

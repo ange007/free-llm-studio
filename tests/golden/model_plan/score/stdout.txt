@@ -1,4 +1,5 @@
   lane condense: not in the policy - planned from the default ({"min_capacity": 800, "min_quality": 45, "min_steps_per_minute": 1, "rating_category": "overall", "tool_calls": false, "want": "speed", "weights": {"rating": 0.6}})
+  lane interactive: not in the policy - planned from the default ({"min_steps_per_minute": 1, "want": "quality"})
 Last chance (queue order): 1 github_copilot, 2 modelscope, 3 opencode-go
 Lead (presiding service, order): 1 github_copilot, 2 modelscope, 3 opencode-go
   cohere has a used-up quota window (day: the provider says spent) until 2026-09-07 16:30 UTC — its models are in no lane until then
@@ -10,6 +11,7 @@ Catalogue: 270 models from the enabled services (cohere, github_copilot, google,
   5 of them are scarce (github_copilot): kept out of every room lane
   40 of them belong to the last-chance queue and are kept out of every other lane
   floor code: derived 39.7: the 0.25 quantile of coding on 17 routes that pass the hard checks (window 55000)
+  floor interactive: derived 48.8: the 0.5 quantile of agentic on 25 routes that pass the hard checks (window 25000)
   floor reasoning: derived 55: the 0.5 quantile of overall on 17 routes that pass the hard checks (window 55000)
   floor review: derived 55: the 0.5 quantile of overall on 17 routes that pass the hard checks (window 55000)
 Reliability: per deployment where the route has its own record (`d`), else its provider (`p`); 7-day window, half-life 2 days, spend log read to 2026-09-14
@@ -274,6 +276,32 @@ Served share read from the spend log (24 h): nothing in the log
    fallback 4 inclusionai/ling-3.0-flash-fin:free  openrouter     score 0.41 | overall    42% bench   —  speed   77% limit    1% reliab   9%d free | p50/p95 -
    fallback 5 gemini-3-flash-preview               google         score 0.71 | overall  ~ 65% bench   25% speed   69% limit   —  reliab 100%p free | p50/p95 -
 
+== interactive  (quality, minimum quality 48.8, 17 models pass the conditions)
+   the benchmark rejected moonshotai/kimi-k3                       2/6 tasks
+   the primary's capacity: from 200 requests/day (the role's default (no measurements))
+   to the fallbacks gemini-3.6-flash                         20 requests/day, and the primary needs 200
+   to the fallbacks gemini-3.5-flash                         20 requests/day, and the primary needs 200
+   to the fallbacks gemini-3.7-flash                         20 requests/day, and the primary needs 200
+   rejected nvidia/nemotron-3-super-120b-a12b        nim            HTTP 503 {"error":{"message":"Service temporarily overloaded
+   the local model is absent from this tier: the local model is not a fallback of a lane whose answer decides (the lane is not marked `local_capable`)
+   deeper into the chain: kimi-k3 (does not call tools)
+   to the tail, after the local one: deepseek-ai/deepseek-v4-pro-0813       does not answer at 30k, or answers wrongly
+   to the tail, after the local one: poolside/laguna-s-2.1:free             does not answer at 30k, or answers wrongly
+   interactive: 3 fallback position(s) dropped - midchain_unsafe google
+   interactive: 5 link(s) reordered so no two in a row share a provider (longest run now 2)
+   interactive: z-ai/glm-5.3-flash leads (75.1) - moonshotai/kimi-k3 was ahead of it (91.0)
+   interactive: no candidate on a provider outside google, nim leads with the same evidence - left alone
+   interactive: 4 link(s) reordered so no two in a row share a provider (longest run now 2)
+   skipped 01-ai/yi-large                               the provider does not serve this model (measured by triage)
+   skipped ai21labs/jamba-1.5-large-instruct            the provider does not serve this model (measured by triage)
+   skipped databricks/dbrx-instruct                     the provider does not serve this model (measured by triage)
+   primary  z-ai/glm-5.3-flash                   nim            score 0.69 | agentic    68% bench   62% speed   37% limit  100% reliab  63%p free | p50/p95 -
+   fallback 1 nvidia/nemotron-3-super-120b-a12b:fr openrouter     score 0.06 | agentic     7% bench   50% speed   63% limit    1% reliab  26%p free | p50/p95 -
+   fallback 2 moonshotai/kimi-k3                   nim            score 0.86 | agentic   100% bench    0% speed    0% limit  100% reliab  63%p free | p50/p95 -
+   fallback 3 poolside/laguna-s-2.1:free           openrouter     score 0.41 | agentic    44% bench   —  speed    0% limit    1% reliab  75%d free | p50/p95 -
+   fallback 4 meta/muse-glimmer-30b                nim            score 0.42 | agentic    21% bench   62% speed   49% limit  100% reliab  63%p free | p50/p95 -
+   fallback 5 deepseek-ai/deepseek-v4-pro-0813     nim            score 0.59 | agentic    53% bench   —  speed    0% limit  100% reliab  63%p free | p50/p95 -
+
 == lead  (presiding service: github_copilot, modelscope, opencode-go; request 80000 tokens; 300 s per call; not probed)
    lead: github_copilot is marked lead but has no usable model (paid switch off or nothing tool-capable at 80000 tokens)
    lead: opencode-go/deepseek-v4-flash-vision-exp skipped: another modality by the route's name
@@ -304,17 +332,18 @@ Served share read from the spend log (24 h): nothing in the log
    then 7   gpt-5-mini                               github_copilot   (scarce: after the free links, no money)
 
   [!!] llm7 is enabled and none of its 3 models is in any lane. Why, by lane checks:
-          14  the key it reads, LLM7_API_KEY, is not in the environment
-          11  answers at 30k but refuses tools (HTTP 400 'does not support tools') and got 0 of 2 answers exact - measured 2026-09-08
-           8  agent_unfit `codestral`: gives up on a task within minutes (2026-09-07, three rooms)
+          15  the key it reads, LLM7_API_KEY, is not in the environment
+          12  answers at 30k but refuses tools (HTTP 400 'does not support tools') and got 0 of 2 answers exact - measured 2026-09-08
+           9  agent_unfit `codestral`: gives up on a task within minutes (2026-09-07, three rooms)
 Agent lane heads (lead penalty 0 = passes every condition to lead; real latency from the spend log, not collected yet - run model-reliability, head bound p95 60 s):
    code       nim              nvidia/nemotron-3-super-120b-a12b        penalty 0  p50/p95 - | fb1 gemini-3.1-flash-lite p50/p95 - | first 3: nim, google, openrouter (3 providers)
    review     google           gemini-3.5-flash                         penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, openrouter (3 providers)
    reasoning  google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b p50/p95 - | first 3: google, nim, openrouter (3 providers)
    plan       google           gemini-3.5-flash-lite                    penalty 0  p50/p95 - | fb1 nvidia/nemotron-3.5-lightning-30b-a3 p50/p95 - | first 3: google, nim, openrouter (3 providers)
    strong     nim              moonshotai/kimi-k3                       penalty 12 p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b:fr p50/p95 - | first 3: nim, openrouter, nim (2 providers) - tool call not measured through the gateway (unrouted: nvidia_nim/moonshotai/kimi-k3 )
+   interactive nim              z-ai/glm-5.3-flash                       penalty 0  p50/p95 - | fb1 nvidia/nemotron-3-super-120b-a12b:fr p50/p95 - | first 3: nim, openrouter, nim (2 providers)
    google leads 3 agent lanes (review, reasoning, plan)
-   nim leads 2 agent lanes (code, strong)
+   nim leads 3 agent lanes (code, strong, interactive)
    code       providers with a head that passes: google, nim, openrouter
    review     providers with a head that passes: google
       nim              best nvidia/nemotron-3-super-120b-a12b - penalty 1: volume reserve - below the lane's quality floor
@@ -326,13 +355,15 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
       nim              best nvidia/nemotron-3.5-lightning-30b-a3 - penalty 4: tool rate 0.67 < 1.0
       openrouter       best poolside/laguna-s-2.1:free - penalty 20: tool rate 0.67 < 1.0; fails at our request size
    strong     providers with a head that passes: google, openrouter
+   interactive providers with a head that passes: google, nim, openrouter
 
    the same model through another provider is the first fallback: nvidia/nemotron-3-nano-omni-30b-a3b-reasonin (openrouter)
    the same model through another provider is the first fallback: nvidia/nemotron-3-super-120b-a12b:free (openrouter)
    pin code refused: it does not pass the tier's own gates (agent_unfit `nemotron-3-nano-omni`: answers with non-text tokens (2026-09-04, 2026-09-07))
    review is led by the pinned flash-lite
    pin plan refused: it does not pass the tier's own gates (the provider's tier does not accept requests of this size)
-   5 lane(s) given a standby inside the group: code + code-fb1, plan + plan-fb1, review + review-fb2, reasoning + reasoning-fb1, strong + strong-fb1
+   37 row(s) not generated here given their price class: agent, auto, cheap, cloud-fast, code-local, code-was, codestral, critic ...
+   6 lane(s) given a standby inside the group: code + code-fb1, plan + plan-fb1, review + review-fb2, reasoning + reasoning-fb1, strong + strong-fb1, interactive + interactive-fb1
    google gemini-2.5-flash: 15 rpm -> by name: flash-25 15; lanes uncapped (none)
    google gemini-2.5-flash-lite: 15 rpm -> by name: none; lanes uncapped (review-static)
    google gemini-3-flash-preview: 15 rpm -> by name: flash-3 7; lanes uncapped (condense)
@@ -353,13 +384,14 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
    mistral codestral-2508: 125 rpm -> by name: codestral 25; lanes uncapped (bulk, condense, fast, snippet)
    mistral ministral-3b-2512: 750 rpm -> by name: ministral 750; lanes uncapped (none)
    mistral ministral-8b-2512: 188 rpm -> by name: ministral8 188; lanes uncapped (none)
-   nim: 40 rpm -> by name: nemo-mistral 2, minimax 2, smart-reserve 2, deep-review 2, nemotron-ultra-nim 2, code-was 2; lanes uncapped (arbiter, bulk, code, condense, fast, lead, plan, reasoning, review, review-static, strong)
-   openrouter: 20 rpm -> by name: none; lanes uncapped (bulk, code, condense, plan, reasoning, review, review-static, strong)
+   nim: 40 rpm -> by name: nemo-mistral 2, minimax 2, smart-reserve 2, deep-review 2, nemotron-ultra-nim 2, code-was 2; lanes uncapped (arbiter, bulk, code, condense, fast, interactive, lead, plan, reasoning, review, review-static, strong)
+   openrouter: 20 rpm -> by name: none; lanes uncapped (bulk, code, condense, interactive, plan, reasoning, review, review-static, strong)
    2 deployment(s) given the policy's per-request cap as max_input_tokens: bulk-fb1 6000, fast-fb1 6000
-   3 stale chain link(s) now resolve to their lane: strong-fb6, strong-fb7, strong-fb8
+   6 stale chain link(s) now resolve to their lane: strong-fb6, strong-fb7, strong-fb8, interactive-fb6, interactive-fb7, interactive-fb8
    rig-model-54: 10 chain link(s) had a stale alias removed - a real deployment now fills that slot and no longer sits behind an alias shadowing it: code-fb2, code-fb3, code-fb4, plan-fb1, plan-fb2, plan-fb3, review-fb3, review-fb4 …
    ollama: 6 deployment(s) carry http://golden.invalid:11434 (6 changed)
    ollama: 2 deployment(s) set to ollama_chat/, num_ctx 8192, max_input_tokens 6144: bulk-fb6, fast-fb5
+   general_settings.scheduled_job_stagger set to {"enabled": false}: the proxy's own job scheduler loops for the whole repeated hour when summer time ends
    local: context_window_fallbacks mirror the ordinary chain for bulk-fb1, fast-fb1 - an oversize prompt moves on instead of answering 400
    skipped snippet          openai/codestral-latest                        - LLM7_API_KEY is not in /etc/litellm/.env
    skipped snippet-fb1      openai/codestral-latest                        - LLM7_API_KEY is not in /etc/litellm/.env
@@ -368,46 +400,46 @@ Agent lane heads (lead penalty 0 = passes every condition to lead; real latency 
 Proposal: /etc/litellm/config.yaml.proposed
 The live config has 12 entries for these aliases — the proposal would replace them with new ones, without your rpm/tpm, timeouts and token limits.
 
-Difference: 1884 lines (the first 40)
+Difference: 2210 lines (the first 40)
   --- /etc/litellm/config.yaml
   +++ /etc/litellm/config.yaml.proposed
-  @@ -29,8 +29,8 @@
+  @@ -5,12 +5,16 @@
+       api_key: os.environ/GEMINI_API_KEY
+       timeout: 180
+       rpm: 15
+  +  model_info:
+  +    price_class: free
+   - model_name: image-pro
+     litellm_params:
+       model: gemini/gemini-3-pro-image
+       api_key: os.environ/GEMINI_API_KEY
+       timeout: 240
+       rpm: 15
+  +  model_info:
+  +    price_class: free
+   - model_name: gemma26
+     litellm_params:
+       model: gemini/gemma-4-26b-a4b-it
+  @@ -23,16 +27,19 @@
+       output_cost_per_token: 0
+     model_info:
+       max_input_tokens: 6000
+  +    price_class: free
+   - model_name: codestral
+     litellm_params:
+       model: mistral/codestral-2508
        max_tokens: 8192
        api_key: os.environ/MISTRAL_API_KEY
        timeout: 120
   -    rpm: 62
   -    tpm: 312500
+  -    input_cost_per_token: 0
+  -    output_cost_per_token: 0
   +    rpm: 25
   +    tpm: 125000
-       input_cost_per_token: 0
-       output_cost_per_token: 0
-   - model_name: ministral8
-  @@ -77,7 +77,7 @@
-     litellm_params:
-       model: gemini/gemini-3.1-flash-lite
-       max_tokens: 8192
-  -    rpm: 15
-  +    rpm: 5
-       tpm: 250000
-       api_key: os.environ/GEMINI_API_KEY
-       timeout: 90
-  @@ -87,7 +87,7 @@
-     litellm_params:
-       model: gemini/gemini-3-flash-preview
-       max_tokens: 8192
-  -    rpm: 15
-  +    rpm: 7
-       tpm: 250000
-       api_key: os.environ/GEMINI_API_KEY
-       timeout: 90
-  @@ -105,7 +105,7 @@
-   - model_name: code-local
-     litellm_params:
-       model: ollama_chat/granite4:tiny-h
-  -    api_base: http://192.168.1.112:11434
-  +    api_base: http://golden.invalid:11434
-       timeout: 300
-       num_retries: 0
-       think: false
+  +    input_cost_per_token: 0
+  +    output_cost_per_token: 0
+  +  model_info:
+  +    price_class: free
 
 The live config was not changed. `model-plan --apply --write` installs the proposal.

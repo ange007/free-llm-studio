@@ -83,7 +83,7 @@ model_list:
     rpm: 15
     tpm: 250000
     api_key: os.environ/GEMINI_API_KEY
-    timeout: 120
+    timeout: 149
     input_cost_per_token: 0
     output_cost_per_token: 0
   model_info:

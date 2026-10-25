@@ -142,6 +142,7 @@
    "alias_stale_links",
    "as_entry",
    "assemble",
+   "callback_rows",
    "measures",
    "pinned_head",
    "role"

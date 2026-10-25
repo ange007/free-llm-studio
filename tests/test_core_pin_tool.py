@@ -175,3 +175,47 @@ def test_a_rehearsal_builds_a_dangling_commit_and_hands_it_to_rig_ship_without_t
     assert "STUB --from main --dry-run" in out and "commit %s" % world.first in out
     assert world.head() == head and world.git(world.rig, "branch", "--list") == branches
     assert world.git(world.rig, "status", "--porcelain") == "" and not os.path.exists(os.path.join(world.rig, "core"))
+
+
+def _with_goldens(world, exit_code):
+    """The rig repo holds the golden test (so core-pin checks it) and a stub slot-test that logs its arguments and exits `exit_code`."""
+    world.write(world.rig, "tests/test_model_plan_golden.py", "# the golden test\n")
+    world.commit(world.rig, "rig: the golden test")
+    log = world.tmp / "slot-test.log"
+    stub = world.tmp / "slot-test-stub"
+    stub.write_text('#!/bin/sh\necho "$@" >> "%s"\necho "narrow run: 1s, exit %d"\necho "FAILED tests/test_model_plan_golden.py::x"\nexit %d\n' % (log, exit_code, exit_code),
+                    encoding="utf-8")
+    stub.chmod(0o755)
+    return {"CORE_PIN_SLOT_TEST": str(stub)}, log
+
+
+def test_a_pin_whose_goldens_are_red_is_refused_and_rolled_back(world):
+    env, log = _with_goldens(world, 1)
+    head = world.head()
+    rc, out = world.pin(world.first, extra_env=env)
+    assert rc == 1 and "REFUSED" in out and "re-record" in out and "--no-goldens" in out and "--golden-update" in out, out
+    assert world.head() == head and world.git(world.rig, "status", "--porcelain") == "" and not os.path.exists(os.path.join(world.rig, "core"))
+    assert not os.path.exists(os.path.join(world.rig, "core.pin"))
+    assert "tests/test_model_plan_golden.py -k planner_says_and_writes" in log.read_text()
+
+
+def test_a_pin_whose_goldens_are_green_is_made(world):
+    env, log = _with_goldens(world, 0)
+    rc, out = world.pin(world.first, extra_env=env)
+    assert rc == 0 and "goldens are green" in out and world.pin_file()["commit"] == world.first, out
+    assert log.read_text().count("\n") == 1
+
+
+def test_no_goldens_pins_without_the_check_and_says_so(world):
+    env, log = _with_goldens(world, 1)
+    rc, out = world.pin(world.first, "--no-goldens", extra_env=env)
+    assert rc == 0 and "NOT checked" in out and world.pin_file()["commit"] == world.first, out
+    assert not log.exists()
+
+
+def test_a_rig_without_the_golden_test_is_pinned_without_a_check(world):
+    stub = world.tmp / "never-run"
+    stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    stub.chmod(0o755)
+    rc, out = world.pin(world.first, extra_env={"CORE_PIN_SLOT_TEST": str(stub)})
+    assert rc == 0 and "goldens" not in out, out

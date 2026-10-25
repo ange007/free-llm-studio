@@ -59,6 +59,9 @@
      "condense-fb1",
      "condense-fb3"
     ],
+    "interactive": [
+     "interactive"
+    ],
     "lead": [
      "lead-fb7"
     ],
@@ -167,6 +170,12 @@
      "fast",
      "fast-fb2"
     ],
+    "interactive": [
+     "interactive",
+     "interactive-fb1",
+     "interactive-fb3",
+     "interactive-fb5"
+    ],
     "lead": [
      "lead-fb6"
     ],
@@ -258,6 +267,10 @@
     ],
     "fast": [
      "fast-fb1"
+    ],
+    "interactive": [
+     "interactive-fb2",
+     "interactive-fb4"
     ],
     "plan": [
      "plan-fb2"
