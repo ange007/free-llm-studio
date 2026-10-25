@@ -783,6 +783,18 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 
 ## 4. Install procedure
 
+### A rig timer that counts from its own service also carries `OnActiveSec` (2026-10-25)
+- Rule: every timer unit in the repo with `OnUnitActiveSec=` or `OnUnitInactiveSec=` also has `OnActiveSec=` (relative to the timer's own
+  activation; the value of its `OnBootSec=`, or `1min` when it has none). The existing lines stay. A new timer is a repo file
+  (`*.timer`), never text inside an installer script: only a repo file is held by the test below. The ten timers of the pinned `core/`
+  are owed the line in the free-llm-core repo (`core/` is never edited here); the test lists them and the list only shrinks at a re-pin.
+- Why: a timer started mid-uptime (rig-layout quiesce/unquiesce, a ship) has its boot point behind it, and when its service has not run
+  since there is nothing for `OnUnitActiveSec` to count from: `SubState=elapsed`, no next elapse, never again. On 2026-10-25
+  `rig-gateway-watch`, `rig-hv-pull` and `mega-revert-watch` sat like that for hours. `OnActiveSec` makes every restart a base.
+- Apply: `tests/test_every_timer_schedules_after_a_restart.py` holds it for `git ls-files '*.timer'`. `rig-failed-units sweep` (every host)
+  reports an enabled, active timer with no next elapse in the same notice as a failed unit, and `rig/rig-layout unquiesce` starts the
+  service of any timer it started that has none. Repair by hand: `systemctl start <the timer's .service>`.
+
 ### Verify by md5, and install from a trusted source
 - Rule: before and after any install, compare the md5 of the live file with the md5 at `installed` (or the commit
   you are installing). Install from git (`git archive` piped over ssh), not from the MEGA mirror.
