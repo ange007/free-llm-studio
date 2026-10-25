@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""rig-mega-repoint - design 2026-10-25 project sources and sync, 8.6 (v2 step s10): every MEGAcmd pair re-pointed from an old spelling of the
+projects root (the alias `/opt/data/cloud/mega/Domains`, a bind of the same directory) to the root itself (`rigconf.app_host_projects_root()`),
+so s11 can drop the alias. PREPARED, NOT APPLIED: the owner and the operator run `apply --apply` together. The rig's own repository's pair
+(KIT_DIR) is not this tool's: rig/rig-rename-kit re-points it once, with its new name (phase B).
+
+    rig/rig-mega-repoint check                        read-only: every pair, the ones on an old spelling, the order the step takes them in,
+                                                      and what would stop it now (exit 1: pairs to re-point)
+    rig/rig-mega-repoint apply [--apply] [--only R]   per pair, smallest first (by its file count), R = one pair's MEGA folder:
+                                                      1. wait until it is Running/Synced with nothing in flight, record its counts and its debris,
+                                                         delete the pair (`mega-sync -d <id>`: the files stay where they are);
+                                                      2. add it again at the new spelling (`mega-sync <root>/<unit> <remote>`): the same inodes,
+                                                         so MEGA pairs the files by fingerprint and moves nothing;
+                                                      3. prove it: Running/Synced within 20 minutes, no transfer seen, the remote files|dirs as
+                                                         before, no new debris. A pair that transfers STOPS the step there: the pairs before it stay
+                                                         moved, and `rollback --only R` puts that one back on the alias.
+    rig/rig-mega-repoint rollback [--apply] [--only R]  the re-pointed pairs (or one) back to the path they had, from the journal, newest first
+    rig/rig-mega-repoint host VERB ...                VM 105's part (what the verbs above pipe to it)
+
+A dry run (no --apply) prints each step. Every applied step is written to rig-layout's journal on VM 105 (/var/lib/rig-layout/journal.json,
+segment `megapairs`) with its undo before the next starts. A `mega-*` command runs only while rig-layout's guard says MEGAcmd's own server is
+active (a client against a stopped unit spawns a stray server, 2026-10-25), and pairs are only ever listed whole: a sync is never named in a
+listing (MEGAcmd 2.5.2 pauses a sync named with --output-cols).
+"""
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+SEGMENT = "megapairs"
+BEFORE_DIR = "/var/lib/rig-layout/megapairs"
+PAIRS = ["mega-sync", "--path-display-size=1000", "--col-separator=|", "--output-cols=ID,LOCALPATH,REMOTEPATH,RUN_STATE,STATUS,FILES,DIRS"]
+PAIR_COLS = ("id", "local", "remote", "run", "status", "files", "dirs")
+SH = ("pl() { %s 2>/dev/null | awk -F'|' -v r=\"$1\" '$3==r'; }\n"
+      "tx() { mega-transfers --path-display-size=1000 2>/dev/null | grep -cF -- \"$1\" || true; }\n"
+      "db() { find \"$1/.debris\" -type f 2>/dev/null | wc -l; }\n" % " ".join(shlex.quote(a) for a in PAIRS))
+
+
+def layout():
+    """rig/rig-layout as the library (the bundle registers it before this runs): its Host, journal, steps and the MEGAcmd guard."""
+    mod = sys.modules.get("rig_layout")
+    if mod is None:
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("rig_layout", os.path.join(os.path.dirname(os.path.abspath(__file__)), "rig-layout"))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("rig_layout", loader))
+        sys.modules["rig_layout"] = mod
+        loader.exec_module(mod)
+    return mod
+
+
+def sh(script):
+    return ["run", ["sh", "-c", SH + script]]
+
+
+def pairs(host):
+    """Every MEGAcmd sync as a dict, from ONE listing of all of them."""
+    _rc, out = host.run(PAIRS)
+    return [dict(zip(PAIR_COLS, cols)) for cols in (line.split("|") for line in out.splitlines()) if len(cols) >= 7 and cols[1].startswith("/")]
+
+
+def moves(rows, target, spellings):
+    """[(row, new local path)] of the pairs whose local path spells the root another way, smallest (file count) first."""
+    out = []
+    for row in rows:
+        local = row["local"].rstrip("/")
+        if local == target or local.startswith(target + "/"):
+            continue
+        old = next((s for s in spellings if local == s or local.startswith(s + "/")), "")
+        if old:
+            out.append((row, target + local[len(old):]))
+    return sorted(out, key=lambda pair: (int(pair[0]["files"]) if str(pair[0]["files"]).isdigit() else 10 ** 9, pair[0]["remote"]))
+
+
+def before_file(remote):
+    return "%s/%s.before" % (BEFORE_DIR, re.sub(r"[^A-Za-z0-9]+", "-", remote).strip("-"))
+
+
+def pair_steps(row, new):
+    """The three journaled steps of one pair (module text). Each finds the pair by its MEGA folder, never by a listed id."""
+    remote, old, keep = row["remote"], row["local"], before_file(row["remote"])
+    q = {"r": shlex.quote(remote), "o": shlex.quote(old), "n": shlex.quote(new), "b": shlex.quote(keep), "d": shlex.quote(BEFORE_DIR)}
+    gate = ("i=0\nwhile :; do\n L=$(pl %(r)s)\n [ -n \"$L\" ] || { echo 'no MEGAcmd pair for %(r)s'; exit 1; }\n"
+            " S=$(echo \"$L\" | cut -d'|' -f4,5)\n [ \"$S\" = 'Running|Synced' ] && [ \"$(tx %(r)s)\" = 0 ] && break\n"
+            " i=$((i+1)); [ $i -lt 90 ] || { echo \"the pair is $S after 15 min, not Running|Synced with nothing in flight\"; exit 1; }\n"
+            " sleep 10\ndone\n[ \"$(echo \"$L\" | cut -d'|' -f2)\" = %(o)s ] || { echo \"the pair's local path is not %(o)s: $L\"; exit 1; }\n"
+            "[ \"$(stat -c %%d:%%i %(o)s)\" = \"$(stat -c %%d:%%i %(n)s)\" ] || { echo '%(o)s and %(n)s are not one directory'; exit 1; }\n"
+            "mkdir -p %(d)s && echo \"$L|$(db %(o)s)\" > %(b)s && mega-sync -d \"$(echo \"$L\" | cut -d'|' -f1)\"") % q
+    prove = ("B=$(cat %(b)s); seen=0; i=0\nwhile :; do\n [ \"$(tx %(r)s)\" = 0 ] || seen=$((seen+1))\n L=$(pl %(r)s)\n"
+             " S=$(echo \"$L\" | cut -d'|' -f4,5)\n [ \"$S\" = 'Running|Synced' ] && [ \"$(tx %(r)s)\" = 0 ] && break\n"
+             " i=$((i+1)); [ $i -lt 120 ] || { echo \"after 20 min the pair is '$S'\"; exit 1; }\n sleep 10\ndone\n"
+             "[ $seen = 0 ] || { echo \"MEGAcmd transferred during the re-pair ($seen polls): rollback --only %(r)s\"; exit 1; }\n"
+             "W=$(echo \"$B\" | cut -d'|' -f6,7); N=$(echo \"$L\" | cut -d'|' -f6,7)\n"
+             "[ \"$W\" = \"$N\" ] || { echo \"files|dirs were $W, now $N: rollback --only %(r)s\"; exit 1; }\n"
+             "D=$(echo \"$B\" | cut -d'|' -f8); [ \"$(db %(n)s)\" -le \"${D:-0}\" ] || { echo 'new files in the debris: rollback --only %(r)s'; exit 1; }\n"
+             "echo \"re-pointed %(r)s: $N files|dirs, zero transfers, no new debris\"") % q
+    return [
+        {"say": "pair %s: wait for Running/Synced, record its counts, delete the pair (files untouched)" % remote, "pair": remote,
+         "do": sh(gate), "undo": sh("[ -n \"$(pl %(r)s)\" ] || mega-sync %(o)s %(r)s" % q)},
+        {"say": "pair %s: add it again at %s" % (remote, new), "pair": remote,
+         "do": sh("mega-sync %(n)s %(r)s" % q), "undo": sh("I=$(pl %(r)s | cut -d'|' -f1); [ -z \"$I\" ] || mega-sync -d \"$I\"" % q)},
+        {"say": "pair %s: prove it (Synced within 20 min, no transfer, the same files|dirs, no new debris)" % remote, "pair": remote,
+         "do": sh(prove), "undo": ["run", ["true"]]}]
+
+
+def facts(host):
+    """(guard, rows or None, [(row, new)], [what would stop the step now])."""
+    lay = layout()
+    guard = lay.mega_server(host)
+    if guard != "active":
+        why = "MEGAcmd's server is %s: no mega-* command runs (start mega-cmd.service%s)" % (
+            guard, ", after `mega-quit` of the stray one" if guard.startswith("stray") else "")
+        return guard, None, [], [why]
+    import rigconf
+    target = rigconf.app_host_projects_root().rstrip("/")
+    rows = pairs(host)
+    todo = moves(rows, target, [s.rstrip("/") for s in rigconf.view_roots() if s.rstrip("/") != target])
+    kit = os.path.basename(rigconf.kit_path())                     # the rig's own repository's pair moves with its rename (rig-rename-kit)
+    kept = [r for r, new in todo if os.path.basename(new) == kit]
+    todo = [(r, new) for r, new in todo if os.path.basename(new) != kit]
+    stops = ["%s is left to rig/rig-rename-kit (phase B re-points the kit's pair with its new name)" % r["remote"] for r in kept]
+    stops += ["%s is %s|%s (it waits up to 15 min for Running|Synced)" % (r["remote"], r["run"], r["status"])
+              for r, _new in todo if (r["run"], r["status"]) != ("Running", "Synced")]
+    return guard, rows, todo, stops
+
+
+def host_main(argv):
+    verb = argv[0]
+    only = argv[argv.index("--only") + 1] if "--only" in argv else ""
+    lay = layout()
+    host = lay.Host("", None, "--apply" in argv)
+    if verb == "check":
+        guard, rows, todo, stops = facts(host)
+        print("MEGAcmd: %s; pairs: %s; to re-point: %d" % (guard, "?" if rows is None else len(rows), len(todo)))
+        for row, new in todo:
+            print("  %-40s %s -> %s  (%s files, %s|%s)" % (row["remote"], row["local"], new, row["files"], row["run"], row["status"]))
+        for why in stops:
+            print("  note  %s" % why)
+        done = [s["pair"] for s in lay.journal_load(host)["segments"].get(SEGMENT, []) if s.get("pair")]
+        if done:
+            print("  journal: %d step(s) of %s applied" % (len(done), ", ".join(sorted(set(done)))))
+        return 1 if todo or rows is None else 0
+    if verb == "apply":
+        guard, rows, todo, _stops = facts(host)
+        if rows is None:
+            raise SystemExit("rig-mega-repoint: MEGAcmd's server is %s - nothing runs" % guard)
+        todo = [(r, n) for r, n in todo if not only or r["remote"] == only]
+        steps = [step for row, new in todo for step in pair_steps(row, new)]
+        lay.run_steps(host, SEGMENT, steps)
+        return 0
+    if verb == "rollback":
+        guard = lay.mega_server(host)
+        if host.apply and guard != "active":
+            raise SystemExit("rig-mega-repoint: MEGAcmd's server is %s - nothing runs" % guard)
+        data = lay.journal_load(host)
+        steps = data["segments"].get(SEGMENT) or []
+        for step in reversed(list(steps)):
+            if only and step.get("pair") != only:
+                continue
+            print("  %s %s" % ("undo " if host.apply else "would undo", step["say"]))
+            if host.apply:
+                lay.act(host, step["undo"])
+                steps.remove(step)
+                lay.journal_save(host, data)
+        if host.apply and not steps:
+            data["segments"].pop(SEGMENT, None)
+            lay.journal_save(host, data)
+        return 0
+    raise SystemExit("rig-mega-repoint host: unknown verb %s" % verb)
+
+
+# ---------------------------------------------------------------------------------------------------- the driver (the operator's machine)
+
+def bundle(argv):
+    """This file, rig-layout and this tree's rigconf (with its two helpers) as one program VM 105 runs from stdin (`python3 - ...`)."""
+    import base64
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = {}
+    for name, rel in (("filestore", ("core", "lib", "filestore.py")), ("envfile", ("core", "lib", "envfile.py")),
+                      ("rigconf", ("devtools-stacks", "host-scripts", "rigconf.py")), ("rig_layout", ("rig", "rig-layout")),
+                      ("__main__", ("rig", "rig-mega-repoint"))):
+        with open(os.path.join(here, "..", *rel), "rb") as fh:
+            src[name] = fh.read()
+    mods = [(n, base64.b64encode(src[n]).decode()) for n in ("filestore", "envfile", "rigconf", "rig_layout")]
+    return "\n".join([
+        "import base64,sys,types", "for n,b in %r:" % mods,
+        " m=types.ModuleType(n);m.__file__='/usr/local/lib/%s.py'%n;sys.modules[n]=m;exec(compile(base64.b64decode(b),n+'.py','exec'),m.__dict__)",
+        "sys.argv=['rig-mega-repoint']+%r" % (argv,),
+        "exec(compile(base64.b64decode(%r),'rig-mega-repoint','exec'),{'__name__':'__main__','__file__':'rig-mega-repoint'})"
+        % base64.b64encode(src["__main__"]).decode()]) + "\n"
+
+
+def main(argv):
+    if argv[:1] == ["host"]:
+        return host_main(argv[1:])
+    if not argv or argv[0] not in ("check", "apply", "rollback", "bundle"):
+        print(__doc__)
+        return 2
+    if argv[0] == "bundle":
+        sys.stdout.write(bundle(["host"] + argv[1:]))
+        return 0
+    app = os.environ.get("RIG_SHIP_APPHOST", "")
+    if not app:
+        raise SystemExit("rig-mega-repoint: set RIG_SHIP_APPHOST (the address rig-ship uses)")
+    done = subprocess.run(["ssh", "root@" + app, "python3 -"], input=bundle(["host"] + argv), text=True, timeout=7200)
+    return done.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
