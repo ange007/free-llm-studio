@@ -203,19 +203,30 @@ def undo_segment(host, segment, keep=lambda say: False):
     return len(steps)
 
 
+def held(host, unit):
+    """True when `unit` cannot start by itself: masked, or (a unit whose file lives in /etc/systemd/system cannot be masked) disabled and stopped."""
+    enabled = host.run(["systemctl", "is-enabled", unit])[1].strip()
+    return enabled == "masked" or (enabled in ("disabled", "static", "indirect") and host.run(["systemctl", "is-active", unit])[1].strip() != "active")
+
+
 def unit_steps(host, units):
-    """Stop + mask each unit that is not masked yet (undo: unmask, and start again when it was active)."""
+    """Stop + mask each unit that is not held yet; a unit whose file is in /etc/systemd/system cannot be masked, so it is stopped + disabled
+    instead (undo: unmask, enable again when it was enabled, start again when it was active)."""
     steps = []
     for unit in units:
         _rc, enabled = host.run(["systemctl", "is-enabled", unit])
-        if enabled.strip() == "masked":
+        if held(host, unit):
             continue
         _rc, active = host.run(["systemctl", "is-active", unit])
-        undo = ["run", ["sh", "-c", "systemctl unmask %s%s" % (shlex.quote(unit), " && systemctl start " + shlex.quote(unit)
-                                                              if active.strip() == "active" else "")]]
+        q = shlex.quote(unit)
+        back = "systemctl unmask %s 2>/dev/null; true" % q
+        if enabled.strip() == "enabled":
+            back += "; systemctl enable %s" % q
+        if active.strip() == "active":
+            back += " && systemctl start %s" % q
         steps.append({"say": "stop+mask %s (was %s)" % (unit, active.strip() or "?"),
-                      "do": ["run", ["sh", "-c", "systemctl stop %s; systemctl mask %s" % (shlex.quote(unit), shlex.quote(unit))]],
-                      "undo": undo})
+                      "do": ["run", ["sh", "-c", "systemctl stop %s; systemctl mask %s 2>/dev/null || systemctl disable %s" % (q, q, q)]],
+                      "undo": ["run", ["sh", "-c", back]]})
     return steps
 
 
@@ -512,13 +523,13 @@ def code_text(text, name):
 def status(host, role):
     """This host's quiesce facts, read-only: what `move --apply` asks of the hosts before it touches anything."""
     import rigconf
-    unmasked = [t for t in rig_timers(host) if host.run(["systemctl", "is-enabled", t])[1].strip() != "masked"]
+    unmasked = [t for t in rig_timers(host) if not held(host, t)]
     facts = {"role": role, "quiesced": bool(journal_load(host).get("quiesced")), "timers_unmasked": unmasked}
     if role == "hv":
-        facts["mount_masked"] = host.run(["systemctl", "is-enabled", rigconf.mount_unit(roots(host)[2])])[1].strip() == "masked"
+        facts["mount_masked"] = held(host, rigconf.mount_unit(roots(host)[2]))
         facts["guest"] = host.run(["pct", "status", GUEST])[1].replace("status:", "").strip()
     if role == "app":
-        facts["mega_cmd"] = host.run(["systemctl", "is-enabled", "mega-cmd.service"])[1].strip()
+        facts["mega_cmd"] = "masked" if held(host, "mega-cmd.service") else host.run(["systemctl", "is-enabled", "mega-cmd.service"])[1].strip()
     return facts
 
 
