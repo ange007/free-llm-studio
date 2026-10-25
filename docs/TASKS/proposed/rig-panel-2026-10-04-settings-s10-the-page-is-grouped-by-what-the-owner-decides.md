@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-settings-s10-the-page-is-grouped-by-what-the-owner-decides
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 status: proposed

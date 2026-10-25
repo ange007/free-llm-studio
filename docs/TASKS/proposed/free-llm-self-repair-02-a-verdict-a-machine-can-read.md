@@ -1,6 +1,6 @@
 ---
 id: free-llm-self-repair-02-a-verdict-a-machine-can-read
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: major
 depends_on: []

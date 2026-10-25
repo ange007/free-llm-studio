@@ -1,6 +1,6 @@
 ---
 id: rig-review-2026-10-22-a-cheap-per-file-pass-finds-the-improvements-so-the-agent-reviewer-keeps-its-calls-for-blocking-questions
-project: free-llm
+project: free-llm-studio
 source: analysis
 severity: minor
 priority: P3

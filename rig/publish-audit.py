@@ -563,7 +563,7 @@ CASES = [
     (PRIVATE, "pct call", False, "devtools-stacks/host-scripts/litellm-usage-push",
      'if ! pct push "$DST_CT" "$TMP" "$DEST" >/dev/null 2>&1; then'),
     (PRIVATE, "pct call", False, "rig/setup-template.sh", "pct exec <id> -- true"),
-    (PRIVATE, "hypervisor path", True, "log.md", "the mirror at /mnt/mega/free-llm"),
+    (PRIVATE, "hypervisor path", True, "log.md", "the mirror at /mnt/mega/free-llm-studio"),
     (PRIVATE, "room uuid", True, "state.json", '"room": "9f2c41ab-7d3e-4b21-8c06-5ea1d7b94f30"'),
     (PRIVATE, "room uuid", False, "docs/api.md", "example id 00000000-0000-0000-0000-000000000000"),
     # --- the language rule's *pattern*, pinned on its own, exactly as `rig-i18n-28` left it. The domain

@@ -28,7 +28,7 @@ import rigconf                     # /etc/rig.conf: what differs between rigs - 
 
 # rig-portability-2026-09-22: PROJECTS_ROOT+KIT_DIR, not a re-derived literal - matches the notes copy's
 # real path on a rig where either differs.
-KEYS_MD = rigconf.projects_root() + "/" + rigconf.get("KIT_DIR", "free-llm") + "/keys.md"
+KEYS_MD = rigconf.projects_root() + "/" + rigconf.get("KIT_DIR", "free-llm-studio") + "/keys.md"
 
 # On the proxy host the key is in its own env file; the notes copy is the fallback for devtools.
 MK = subprocess.check_output(

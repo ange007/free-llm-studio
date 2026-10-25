@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-09-24-an-agents-outbox-reaches-only-a-telegram-topic
-project: free-llm
+project: free-llm-studio
 source: audit
 severity: minor
 evidence:

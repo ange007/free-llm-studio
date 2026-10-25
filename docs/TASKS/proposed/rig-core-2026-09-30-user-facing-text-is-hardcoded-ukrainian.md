@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-09-30-user-facing-text-is-hardcoded-ukrainian
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: minor
 evidence:

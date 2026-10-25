@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-22-close-task-on-verdict-runs-git-on-every-dash-render-for-mergedgit-rooms
-project: free-llm
+project: free-llm-studio
 source: review
 severity: minor
 depends_on: []

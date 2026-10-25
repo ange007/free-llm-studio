@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-10-03-a-finished-conversation-keeps-a-revoked-key-and-every-load-asks-the-gateway-with-it
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

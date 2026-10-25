@@ -21,7 +21,7 @@ and resolves an isolated environment for it on first run.
   "mcpServers": {
     "rig-ops": {
       "command": "wsl",
-      "args": ["-e", "bash", "-c", "exec bash \"$HOME/Domains/free-llm/rig/mcp/run-rig-ops.sh\""]
+      "args": ["-e", "bash", "-c", "exec bash \"$HOME/Domains/free-llm-studio/rig/mcp/run-rig-ops.sh\""]
     }
   }
 }
@@ -40,8 +40,8 @@ The same by hand, for a handshake check (or `npx @modelcontextprotocol/inspector
 Python SDK's own `stdio_client`):
 
 ```
-wsl -e bash -c 'exec bash "$HOME/Domains/free-llm/rig/mcp/run-rig-ops.sh"'
-wsl -e bash -c 'cd ~/Domains/free-llm && ~/.local/bin/uv run --script rig/mcp/rig_ops.py --check'    # prints "rig-ops ok: ..." and exits
+wsl -e bash -c 'exec bash "$HOME/Domains/free-llm-studio/rig/mcp/run-rig-ops.sh"'
+wsl -e bash -c 'cd ~/Domains/free-llm-studio && ~/.local/bin/uv run --script rig/mcp/rig_ops.py --check'    # prints "rig-ops ok: ..." and exits
 ```
 
 ### When the server shows `CONNECTION_CLOSED`
@@ -54,7 +54,7 @@ and the logs, not by running the server):
   "Python was not found" alias (which does bite the operator's Git Bash `python` calls) is not this cause.
 - The one failure the logs hold (2026-10-17) was `ModuleNotFoundError: No module named 'rigcore'` at
   `rig_ops.py`'s load of `taskfile.py`: fixed by the `sys.path` line in `rig_ops.py` (commit e6f55895c, 10-20).
-- At 2026-10-22/23 the checkout `~/Domains/free-llm` matched git byte for byte for every file the server loads
+- At 2026-10-22/23 the checkout `~/Domains/free-llm-studio` matched git byte for byte for every file the server loads
   (`rig_ops.py`, `hosts.toml`, `secretmask.py`, the `rigcore.common` modules), and the same file loads under the test
   suite (`tests/test_mcp_task_hold_2026_10_18.py` executes `rig_ops.py` with the MCP library stubbed), so the code
   at that commit is not what closes it. What is left is the launch itself: `uv` not on PATH or unable to resolve
@@ -64,7 +64,7 @@ and the logs, not by running the server):
 
 The fix is the launcher above: it tells which of these it is, in one line, in `~/.cache/rig-ops-launch.log` and in the
 server's stderr, and it no longer lets the network decide whether a cached environment starts. To see the reason now,
-without the new launcher: `wsl -e bash -c 'cd ~/Domains/free-llm && ~/.local/bin/uv run --script rig/mcp/rig_ops.py --check < /dev/null'`
+without the new launcher: `wsl -e bash -c 'cd ~/Domains/free-llm-studio && ~/.local/bin/uv run --script rig/mcp/rig_ops.py --check < /dev/null'`
 and read the last lines (an older `rig_ops.py` ignores `--check` and serves; with stdin closed it ends at once and prints
 its import error, if it has one). To reconnect after a fix: `/mcp` in Claude Code, `rig-ops`, reconnect.
 
@@ -183,7 +183,7 @@ Task drafts live in this same repo, in `docs/TASKS/`: `proposed/<id>.md` (draft)
 `.claude/skills/rig-proposals/SKILL.md` (on `origin/main`) — these tools mechanise it, not replace
 reading it before a triage pass.
 
-All five proposal tools run **local `git`** against the rig repo checkout (`~/Domains/free-llm` —
+All five proposal tools run **local `git`** against the rig repo checkout (`~/Domains/free-llm-studio` —
 wherever `rig_ops.py` itself lives), not ssh to any host. Reads (`proposals`, `proposal`,
 `proposals_search`) go straight to `origin/main`, because the local checkout "lags and is dirty"
 (it's mid-edit from whatever the operator is doing in Claude Code). Writes (`proposal_edit`,

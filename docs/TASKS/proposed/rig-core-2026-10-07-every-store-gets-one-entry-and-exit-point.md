@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-10-07-every-store-gets-one-entry-and-exit-point
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

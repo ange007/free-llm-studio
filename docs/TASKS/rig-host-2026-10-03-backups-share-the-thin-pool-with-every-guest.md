@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-03-backups-share-the-thin-pool-with-every-guest
-project: free-llm
+project: free-llm-studio
 source: incident
 severity: important
 evidence:

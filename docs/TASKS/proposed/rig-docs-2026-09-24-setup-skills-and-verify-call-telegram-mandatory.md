@@ -1,6 +1,6 @@
 ---
 id: rig-docs-2026-09-24-setup-skills-and-verify-call-telegram-mandatory
-project: free-llm
+project: free-llm-studio
 source: audit
 severity: minor
 evidence:

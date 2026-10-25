@@ -1,6 +1,6 @@
 ---
 id: rig-room-2026-10-19-a-tree-refusal-loses-its-reason-behind-a-long-path
-project: free-llm
+project: free-llm-studio
 source: agent
 severity: minor
 priority: P3

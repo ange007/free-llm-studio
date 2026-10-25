@@ -13,7 +13,7 @@
 # The directory the projects themselves live inside, and the kit directory (documentation, keys, the
 # mirror) inside it.
 PROJECTS_ROOT=/path/to/projects
-KIT_DIR=free-llm
+KIT_DIR=free-llm-studio
 # The directory agent-canvas mounts as /workspace. Normally the projects root itself.
 WORKSPACE_ROOT=/path/to/projects
 # The path the projects have on the app host, when that is not this machine.

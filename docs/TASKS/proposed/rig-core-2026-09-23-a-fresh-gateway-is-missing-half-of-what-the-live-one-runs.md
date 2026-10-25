@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-09-23-a-fresh-gateway-is-missing-half-of-what-the-live-one-runs
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

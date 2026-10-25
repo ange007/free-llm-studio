@@ -1,6 +1,6 @@
 ---
 id: rig-repo-2026-09-27-test-hygiene-finds-nothing-on-a-windows-checkout
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

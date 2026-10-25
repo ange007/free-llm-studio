@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-03-gateway-chains-overrun-and-strong-repeats-the-room-model
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: important
 evidence:

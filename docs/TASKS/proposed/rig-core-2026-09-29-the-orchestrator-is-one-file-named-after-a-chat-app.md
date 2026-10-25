@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-09-29-the-orchestrator-is-one-file-named-after-a-chat-app
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 evidence:

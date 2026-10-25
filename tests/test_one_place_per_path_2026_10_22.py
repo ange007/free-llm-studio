@@ -97,8 +97,8 @@ def test_the_old_names_are_read_in_one_place_only():
 
 def test_the_projects_root_the_kit_and_the_mirror_are_asked_once(clean, monkeypatch):
     assert config.projects_root() == "/mnt/mega"
-    assert config.kit_stacks("litellm", "guard.json") == "/mnt/mega/free-llm/devtools-stacks/litellm/guard.json"
-    assert config.litellm_mirror() == "/mnt/mega/free-llm/devtools-stacks/litellm"
+    assert config.kit_stacks("litellm", "guard.json") == "/mnt/mega/free-llm-studio/devtools-stacks/litellm/guard.json"
+    assert config.litellm_mirror() == "/mnt/mega/free-llm-studio/devtools-stacks/litellm"
     clean.write_text("PROJECTS_ROOT=/srv/projects/\nKIT_DIR=my-rig\n", encoding="utf-8")
     assert config.projects_root() == "/srv/projects"
     assert config.kit_stacks("canvas-workspace", "outline.py") == "/srv/projects/my-rig/devtools-stacks/canvas-workspace/outline.py"
@@ -109,7 +109,7 @@ def test_the_projects_root_the_kit_and_the_mirror_are_asked_once(clean, monkeypa
 
 
 def test_the_readers_that_carried_the_kit_path_follow_the_rig_conf(tmp_path):
-    """review/independence, scout, the dispatcher's knobs and the audit's config no longer spell `/mnt/mega/free-llm/devtools-stacks`.
+    """review/independence, scout, the dispatcher's knobs and the audit's config no longer spell `/mnt/mega/free-llm-studio/devtools-stacks`.
     Run in a process of its own: importing rigcore modules under another rig.conf must not leave them behind for the tests that follow."""
     import subprocess
     import sys

@@ -55,7 +55,7 @@ PROJECT = "free-llm-rig"
 sys.path.insert(0, "/usr/local/lib")
 import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
 
-CANONICAL = os.environ.get("RIG_TEST_ENV_CANONICAL") or os.path.join(rigconf.projects_root(), rigconf.get("KIT_DIR", "free-llm"))
+CANONICAL = os.environ.get("RIG_TEST_ENV_CANONICAL") or os.path.join(rigconf.projects_root(), rigconf.get("KIT_DIR", "free-llm-studio"))
 
 
 def _cache_env(slot_dir):

@@ -1,6 +1,6 @@
 ---
 id: room-delegation-03-the-reviewer-stays-a-separate-conversation
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

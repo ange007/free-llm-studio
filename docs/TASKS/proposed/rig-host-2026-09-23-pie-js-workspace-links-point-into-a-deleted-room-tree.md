@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-23-pie-js-workspace-links-point-into-a-deleted-room-tree
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

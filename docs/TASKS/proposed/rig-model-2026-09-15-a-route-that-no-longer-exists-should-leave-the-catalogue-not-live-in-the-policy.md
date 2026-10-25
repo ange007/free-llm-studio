@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-15-a-route-that-no-longer-exists-should-leave-the-catalogue-not-live-in-the-policy
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: minor
 evidence:

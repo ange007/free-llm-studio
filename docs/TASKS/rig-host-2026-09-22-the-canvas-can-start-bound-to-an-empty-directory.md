@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-22-the-canvas-can-start-bound-to-an-empty-directory
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: critical
 depends_on: []

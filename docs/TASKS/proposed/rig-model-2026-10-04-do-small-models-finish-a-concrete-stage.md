@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-04-do-small-models-finish-a-concrete-stage
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 evidence:

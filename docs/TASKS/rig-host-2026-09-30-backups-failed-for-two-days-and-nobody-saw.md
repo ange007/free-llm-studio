@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-30-backups-failed-for-two-days-and-nobody-saw
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

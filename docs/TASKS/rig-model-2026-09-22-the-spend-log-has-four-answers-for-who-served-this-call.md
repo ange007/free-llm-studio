@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-22-the-spend-log-has-four-answers-for-who-served-this-call
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 depends_on: []

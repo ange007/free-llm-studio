@@ -270,7 +270,7 @@ def plan():
          "the panel: create_room asks it for a room's own gateway key (rig.conf PANEL_URL, else this host's address and the panel port)"),
         ("oh-telegram", "APP_HOST_PROJECTS_ROOT", "fill", app_root,
          "rig.conf APP_HOST_PROJECTS_ROOT - the spelling of every room tree (rigcore.common.config.CANON_ROOT)"),
-        ("oh-telegram", "KIT_MIRROR", "fill", os.path.join(root, rigconf.get("KIT_DIR", "free-llm"), "devtools-stacks"),
+        ("oh-telegram", "KIT_MIRROR", "fill", os.path.join(root, rigconf.get("KIT_DIR", "free-llm-studio"), "devtools-stacks"),
          "rig.conf PROJECTS_ROOT + KIT_DIR - the repository mirror the bridge reads usage.json, quality-index.json and guard.json from"),
         ("oh-telegram", "CANVAS_PROJECT_ROOT", "fill", rigconf.canvas_root(),
          "the canonical path inside a room, fixed by agent-canvas's own mount"),

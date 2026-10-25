@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-29-five-scripts-read-the-panel-token-file-by-hand
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-gate-2026-10-25-a-library-merge-is-held-on-a-red-consumer
-project: free-llm
+project: free-llm-studio
 source: analysis
 severity: major
 depends_on: []

@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-dash-main-says-what-is-burning-first
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 depends_on:

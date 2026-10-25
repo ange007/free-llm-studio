@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-05-six-audits-become-one-outcome-record-and-one-report
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: moderate
 depends_on: []

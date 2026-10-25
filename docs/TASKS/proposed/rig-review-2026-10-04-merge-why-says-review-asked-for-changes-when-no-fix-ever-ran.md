@@ -1,6 +1,6 @@
 ---
 id: rig-review-2026-10-04-merge-why-says-review-asked-for-changes-when-no-fix-ever-ran
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

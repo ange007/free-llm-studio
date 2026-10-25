@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-09-15-a-saved-provider-that-can-never-answer-still-reads-as-saved
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: minor
 evidence:

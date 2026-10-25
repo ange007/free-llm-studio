@@ -1,6 +1,6 @@
 ---
 id: free-llm-panel-2026-10-21-the-inbox-classification-follow-ups
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: low
 generated_by: the agent that made the inbox say who acts (cards / rig / stopped)

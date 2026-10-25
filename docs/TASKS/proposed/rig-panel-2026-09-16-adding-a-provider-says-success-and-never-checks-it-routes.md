@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-09-16-adding-a-provider-says-success-and-never-checks-it-routes
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: minor
 evidence:

@@ -47,7 +47,7 @@ Installed. Nothing to restart: the timer runs rig-autodispatch every 3 minutes. 
        want: `budget: lane <lane> reaches ...; N of M link(s) can take a room now`, or `refusing: lane <lane> has no link a room
        could start on: <model> (<service>) is held until ...` - never `of its day left`.
   2. curl -s http://127.0.0.1:<panel port>/api/now | python3 -c 'import json,sys; print(json.load(sys.stdin)["why"])'   # code lane_held + line, when refused
-  0. before the first tick: md5sum /mnt/mega/free-llm/devtools-stacks/litellm/providers-registry.json against the repo's file at the
+  0. before the first tick: md5sum /mnt/mega/free-llm-studio/devtools-stacks/litellm/providers-registry.json against the repo's file at the
      commit installed (`import provider_map` fails loudly on a registry it cannot read, and the tick then ends with a traceback)
   3. `refusing: the gateway has not said which links it holds` means the gateway script is not installed or usage.json is older than
      its push: install the gateway half first (see its own steps).

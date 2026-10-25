@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-04-a-lane-is-a-role-and-a-variant-is-a-model
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 evidence:

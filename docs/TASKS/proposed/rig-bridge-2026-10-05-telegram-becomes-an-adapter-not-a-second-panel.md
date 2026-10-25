@@ -1,6 +1,6 @@
 ---
 id: rig-bridge-2026-10-05-telegram-becomes-an-adapter-not-a-second-panel
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: moderate
 depends_on: []

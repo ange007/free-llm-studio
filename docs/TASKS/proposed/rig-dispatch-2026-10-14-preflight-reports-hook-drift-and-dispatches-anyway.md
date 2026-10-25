@@ -1,6 +1,6 @@
 ---
 id: rig-dispatch-2026-10-14-preflight-reports-hook-drift-and-dispatches-anyway
-project: free-llm
+project: free-llm-studio
 source: operator-audit
 severity: minor
 depends_on: []

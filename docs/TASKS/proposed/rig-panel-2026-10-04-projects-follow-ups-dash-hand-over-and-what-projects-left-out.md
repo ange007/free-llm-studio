@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-projects-follow-ups-dash-hand-over-and-what-projects-left-out
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on:

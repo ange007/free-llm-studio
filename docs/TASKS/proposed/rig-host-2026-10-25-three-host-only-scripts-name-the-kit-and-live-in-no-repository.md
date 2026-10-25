@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-25-three-host-only-scripts-name-the-kit-and-live-in-no-repository
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 depends_on: []

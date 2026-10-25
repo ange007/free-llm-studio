@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-10-25-node-and-php-suites-run-with-no-network-and-no-capabilities
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P3

@@ -1,6 +1,6 @@
 ---
 id: rig-notify-2026-10-20-a-host-notice-rings-at-every-severity-and-only-the-bridge-has-a-rule-table
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

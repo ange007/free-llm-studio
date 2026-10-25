@@ -846,7 +846,7 @@ def plan_drafts(findings, now, state, index):
                 "> an LLM wrote the reasoning above from a digest, not from the system itself.",
                 ""]
         writes[path] = _taskfile.render_task(
-            [("id", stem), ("project", rigconf.get("KIT_DIR", "free-llm")), ("source", "rig-overseer"),
+            [("id", stem), ("project", rigconf.get("KIT_DIR", "free-llm-studio")), ("source", "rig-overseer"),
              ("severity", _taskfile.severity(finding["severity"]) or "minor"),
              ("evidence", [" ".join(str(item).split()) for item in finding["evidence"]]),
              ("acceptance", " ".join(str(finding["acceptance"]).split())),

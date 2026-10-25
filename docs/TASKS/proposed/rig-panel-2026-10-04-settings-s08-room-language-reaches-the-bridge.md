@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-settings-s08-room-language-reaches-the-bridge
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 status: proposed

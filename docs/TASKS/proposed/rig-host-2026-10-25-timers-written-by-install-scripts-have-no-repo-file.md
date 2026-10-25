@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-25-timers-written-by-install-scripts-have-no-repo-file
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 depends_on: []

@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-03-lanes-serve-their-weakest-model
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: major
 depends_on: []

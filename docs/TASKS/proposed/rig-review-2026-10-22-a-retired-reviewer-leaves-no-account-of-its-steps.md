@@ -1,6 +1,6 @@
 ---
 id: rig-review-2026-10-22-a-retired-reviewer-leaves-no-account-of-its-steps
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

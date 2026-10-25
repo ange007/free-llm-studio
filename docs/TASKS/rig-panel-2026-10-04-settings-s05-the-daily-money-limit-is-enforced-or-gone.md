@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-settings-s05-the-daily-money-limit-is-enforced-or-gone
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 status: proposed

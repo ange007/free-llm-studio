@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-14-three-planner-tests-are-red-on-the-installed-line
-project: free-llm
+project: free-llm-studio
 source: operator-audit
 severity: minor
 depends_on: []

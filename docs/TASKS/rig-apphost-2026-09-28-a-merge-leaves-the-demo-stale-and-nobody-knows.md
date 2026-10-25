@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-09-28-a-merge-leaves-the-demo-stale-and-nobody-knows
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

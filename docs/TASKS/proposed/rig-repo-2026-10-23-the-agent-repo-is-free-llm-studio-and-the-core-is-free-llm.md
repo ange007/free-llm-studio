@@ -1,6 +1,6 @@
 ---
 id: rig-repo-2026-10-23-the-agent-repo-is-free-llm-studio-and-the-core-is-free-llm
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: minor
 depends_on: []

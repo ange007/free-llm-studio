@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-11-vm-105-reset-itself-and-left-no-trace
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: important
 depends_on: []

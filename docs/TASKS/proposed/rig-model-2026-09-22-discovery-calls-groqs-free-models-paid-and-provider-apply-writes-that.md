@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-22-discovery-calls-groqs-free-models-paid-and-provider-apply-writes-that
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 status: proposed

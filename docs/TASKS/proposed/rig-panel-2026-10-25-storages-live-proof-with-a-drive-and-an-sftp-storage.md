@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-25-storages-live-proof-with-a-drive-and-an-sftp-storage
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P2

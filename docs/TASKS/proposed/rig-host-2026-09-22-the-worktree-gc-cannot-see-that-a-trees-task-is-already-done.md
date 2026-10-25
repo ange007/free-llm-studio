@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-22-the-worktree-gc-cannot-see-that-a-trees-task-is-already-done
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

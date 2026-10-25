@@ -1,6 +1,6 @@
 ---
 status: open
-project: free-llm
+project: free-llm-studio
 area: gateway/modelplan
 filed: 2026-10-13
 source: docs/research/2026-10-13-independent-improvement-audit.md §8

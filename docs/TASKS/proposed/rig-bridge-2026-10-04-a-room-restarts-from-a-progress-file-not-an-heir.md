@@ -1,6 +1,6 @@
 ---
 id: rig-bridge-2026-10-04-a-room-restarts-from-a-progress-file-not-an-heir
-project: free-llm
+project: free-llm-studio
 source: research
 severity: high
 evidence:

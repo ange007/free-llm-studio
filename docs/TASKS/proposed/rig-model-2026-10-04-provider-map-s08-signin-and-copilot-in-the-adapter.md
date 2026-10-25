@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-04-provider-map-s08-signin-and-copilot-in-the-adapter
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: normal
 status: proposed

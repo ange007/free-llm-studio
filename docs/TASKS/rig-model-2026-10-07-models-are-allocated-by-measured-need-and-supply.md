@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-07-models-are-allocated-by-measured-need-and-supply
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: major
 depends_on: [rig-model-2026-10-07-a-credits-provider-is-metered-in-dollars-from-its-own-api]

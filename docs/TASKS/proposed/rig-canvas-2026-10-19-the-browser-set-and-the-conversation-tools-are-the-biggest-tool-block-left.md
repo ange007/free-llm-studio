@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-10-19-the-browser-set-and-the-conversation-tools-are-the-biggest-tool-block-left
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 generated_by: rig room feat/tools-on-demand (rig-canvas-2026-10-06-tools-on-demand)

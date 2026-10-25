@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-25-sites-reach-the-gateway-through-a-panel-proxy
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: minor
 priority: P3

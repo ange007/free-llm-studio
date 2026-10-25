@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-19-a-new-project-is-not-ready-for-rooms-until-three-more-things-are-done
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

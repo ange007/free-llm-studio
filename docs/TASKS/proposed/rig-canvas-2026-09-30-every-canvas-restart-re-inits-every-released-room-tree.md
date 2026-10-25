@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-30-every-canvas-restart-re-inits-every-released-room-tree
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-21-the-only-tool-that-can-start-vm-105-runs-on-vm-105
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 depends_on: []

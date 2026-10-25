@@ -21,7 +21,7 @@ set -u
 _rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
 [ -r /etc/rig.conf ] && . /etc/rig.conf
 PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}}"
-MIRROR=${MIRROR:-${PROJECTS_ROOT}/${KIT_DIR:-free-llm}/devtools-stacks}  # rig-host-56: same path stacks-backup writes to (KIT_DIR, not a second literal)
+MIRROR=${MIRROR:-${PROJECTS_ROOT}/${KIT_DIR:-free-llm-studio}/devtools-stacks}  # rig-host-56: same path stacks-backup writes to (KIT_DIR, not a second literal)
 # The gateway half of the rig is the pinned copy of free-llm-core at core/, beside devtools-stacks/ in the same checkout (design
 # 2026-10-18, step 2): its tools and modules are in $CORE_DIR/litellm, its shared libraries in $CORE_DIR/lib, its units in $CORE_DIR/systemd.
 CORE_DIR=${CORE_DIR:-$(dirname "$MIRROR")/core}

@@ -102,7 +102,7 @@ def test_a_changed_file_is_a_difference_and_a_when_section_is_anchored_per_child
 def test_the_seed_is_todays_megacmd_pairs():
     reg = ps.registry(store=os.devnull)
     pairs = {key: unit["path"] for key, unit in reg["units"].items() if unit["kind"] == "megacmd"}
-    assert pairs == {"components": "/Domains/components", "vicus": "/Domains/vicus", "kontrl": "/Domains/kontrl", "free-llm": "/Domains/free-llm",
+    assert pairs == {"components": "/Domains/components", "vicus": "/Domains/vicus", "kontrl": "/Domains/kontrl", "free-llm-studio": "/Domains/free-llm-studio",
                      ".shadow-git": "/Domains/.shadow-git", "libs": "/Domains/libs", "auctia": "/Domains/auctia",
                      "piaro-online": "/Domains/piaro-online", ".rig-backup-offsite": "/rig-backup-offsite",
                      "kontrl-mobile": "/Develop/Flatter/kontrl"}

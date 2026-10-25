@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-23-the-plan-lane-answers-empty-and-a-room-finishes-having-edited-nothing
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

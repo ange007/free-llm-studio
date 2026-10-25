@@ -14,7 +14,7 @@ everything under it), so a session that fixes a bug here cannot get the fix onto
 undeployed for exactly this reason.
 
 The owner's decision: no inbound key, no push. Instead the hypervisor reaches OUT, on its own schedule, to
-the git mirror this repo already pushes to (`/srv/git/free-rig.git`, served from the app host, VM 105) —
+the git mirror this repo already pushes to (`/srv/git/free-llm-studio.git`, served from the app host, VM 105) —
 using a key the hypervisor holds itself, restricted read-only to this one repository (see the forced
 `git-upload-archive` command this needs in 105's authorized_keys, documented in the task file this ships
 with — never a full clone, and never `git-upload-pack`, which would also allow a plain `git clone`/`fetch`
@@ -114,7 +114,7 @@ def _conf(name, fallback=""):
 
 
 # rig-repo-2026-09-27-rig-code-falls-back-to-this-rigs-addresses: this used to be the literal
-# `ssh://root@192.168.1.247/srv/git/free-rig.git` - the address of the rig this file was written on.
+# `ssh://root@192.168.1.247/srv/git/free-llm-studio.git` - the address of the rig this file was written on.
 # On another rig `main()`'s own timer would have pulled hypervisor-file updates from *this* one's
 # private mirror. `APPHOST` is the same rig.conf key `bootstrap.sh`/`oh-verify-infra` already use for
 # the application host (the app host serves this repo's bare mirror, `git-mirrors-on-app-host`); with
@@ -122,7 +122,7 @@ def _conf(name, fallback=""):
 # test or a `--root` rehearsal supply its own remote with no rig.conf involved at all - only a bare
 # run with neither set has anything to fail loudly about.
 _APPHOST = _conf("APPHOST", "")
-REMOTE_DEFAULT = ("ssh://root@%s/srv/git/free-rig.git" % _APPHOST) if _APPHOST else ""
+REMOTE_DEFAULT = ("ssh://root@%s/srv/git/free-llm-studio.git" % _APPHOST) if _APPHOST else ""
 IDENTITY_DEFAULT = "/root/.ssh/free-rig-pull"
 REF = "installed"     # the live line (rig-ship moves it after each install); `main` stopped being the live line and pulling it reverted serv1 every 30 min
 BACKUP_SUFFIX = ".bak-rig-hv-pull"

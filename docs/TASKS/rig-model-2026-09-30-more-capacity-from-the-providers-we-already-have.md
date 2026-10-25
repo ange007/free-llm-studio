@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-30-more-capacity-from-the-providers-we-already-have
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: minor
 evidence:

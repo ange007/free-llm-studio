@@ -1,6 +1,6 @@
 ---
 id: rig-merge-2026-10-22-the-task-close-route-reads-an-attempt-merged-whose-work-never-landed
-project: free-llm
+project: free-llm-studio
 source: review
 severity: minor
 depends_on: []

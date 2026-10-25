@@ -1,6 +1,6 @@
 ---
 id: core-planner-2026-10-24-a-lane-head-that-fails-every-room-call-stays-head
-project: free-llm
+project: free-llm-studio
 source: review
 severity: major
 depends_on: []

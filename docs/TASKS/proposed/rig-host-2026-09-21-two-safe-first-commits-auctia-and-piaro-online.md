@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-21-two-safe-first-commits-auctia-and-piaro-online
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

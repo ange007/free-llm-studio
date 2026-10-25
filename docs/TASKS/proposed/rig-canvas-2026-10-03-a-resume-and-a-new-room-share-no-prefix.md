@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-10-03-a-resume-and-a-new-room-share-no-prefix
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

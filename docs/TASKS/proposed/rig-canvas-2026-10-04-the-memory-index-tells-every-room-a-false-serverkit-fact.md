@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-10-04-the-memory-index-tells-every-room-a-false-serverkit-fact
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 depends_on: []

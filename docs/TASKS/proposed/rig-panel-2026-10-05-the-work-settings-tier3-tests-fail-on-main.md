@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-05-the-work-settings-tier3-tests-fail-on-main
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

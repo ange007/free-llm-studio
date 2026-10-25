@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-room-rows-carry-this-runs-steps-and-the-last-action
-project: free-llm
+project: free-llm-studio
 source: follow-up
 severity: minor
 evidence:

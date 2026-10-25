@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-24-a-rollback-from-pypi-drops-the-local-litellm-fixes
-project: free-llm
+project: free-llm-studio
 source: reading
 severity: minor
 evidence:

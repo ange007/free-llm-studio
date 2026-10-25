@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-27-one-code-index-every-agent-can-search
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: low
 depends_on: []

@@ -1,6 +1,6 @@
 ---
 status: open
-project: free-llm
+project: free-llm-studio
 area: gateway (modelplan ordering / chain_deadline / spend metadata)
 filed: 2026-10-13
 severity: major

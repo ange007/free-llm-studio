@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-30-worker-harness-ab-openhands-opencode-goose
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: minor
 evidence:

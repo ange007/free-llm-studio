@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-23-a-task-filed-by-an-agent-says-so
-project: free-llm
+project: free-llm-studio
 source: review
 severity: minor
 depends_on: []

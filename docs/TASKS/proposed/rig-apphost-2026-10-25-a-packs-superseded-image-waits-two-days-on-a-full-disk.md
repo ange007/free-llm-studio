@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-10-25-a-packs-superseded-image-waits-two-days-on-a-full-disk
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P3

@@ -1,6 +1,6 @@
 ---
 id: rig-state-2026-10-22-the-error-readers-the-one-table-did-not-reach
-project: free-llm
+project: free-llm-studio
 source: audit
 severity: low
 priority: P3

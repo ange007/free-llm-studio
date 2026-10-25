@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-29-a-room-resends-sixteen-million-tokens-per-fix-round
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: important
 evidence:

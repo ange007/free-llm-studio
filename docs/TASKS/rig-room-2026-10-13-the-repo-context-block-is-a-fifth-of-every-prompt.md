@@ -1,6 +1,6 @@
 ---
 status: open
-project: free-llm
+project: free-llm-studio
 area: room prompt (dynamic_context)
 filed: 2026-10-13
 priority: P1

@@ -1,6 +1,6 @@
 ---
 id: rig-sync-2026-10-25-a-symlink-in-a-mega-unit-is-a-standing-sync-issue
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 depends_on: []

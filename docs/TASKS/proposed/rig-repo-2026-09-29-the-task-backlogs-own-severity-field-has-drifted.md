@@ -1,6 +1,6 @@
 ---
 id: rig-repo-2026-09-29-the-task-backlogs-own-severity-field-has-drifted
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

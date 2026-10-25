@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-10-25-rig-writers-take-the-tree-lease
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: major
 priority: P2

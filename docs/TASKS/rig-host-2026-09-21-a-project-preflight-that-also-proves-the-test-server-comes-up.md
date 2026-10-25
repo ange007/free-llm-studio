@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-21-a-project-preflight-that-also-proves-the-test-server-comes-up
-project: free-llm
+project: free-llm-studio
 source: analysis
 severity: minor
 evidence:

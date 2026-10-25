@@ -1,6 +1,6 @@
 ---
 id: rig-tests-2026-10-19-a-no-stall-router-test-fails-on-a-half-second-margin
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

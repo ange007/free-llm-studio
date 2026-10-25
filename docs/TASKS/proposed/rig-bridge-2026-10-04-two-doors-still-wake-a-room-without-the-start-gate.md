@@ -1,6 +1,6 @@
 ---
 id: rig-bridge-2026-10-04-two-doors-still-wake-a-room-without-the-start-gate
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 status: proposed

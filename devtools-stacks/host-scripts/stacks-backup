@@ -15,7 +15,7 @@ _rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the r
 [ -r /etc/rig.conf ] && . /etc/rig.conf
 PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}}"
 # Inside the kit, not hidden beside it: what we share and what we restore from are one tree.
-DEST="${PROJECTS_ROOT}/${KIT_DIR:-free-llm}/devtools-stacks"  # rig-host-56: KIT_DIR, so oh-provision's MIRROR default cannot drift from this again
+DEST="${PROJECTS_ROOT}/${KIT_DIR:-free-llm-studio}/devtools-stacks"  # rig-host-56: KIT_DIR, so oh-provision's MIRROR default cannot drift from this again
 STACKS="oh-telegram serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy
         playwright-mcp"
 

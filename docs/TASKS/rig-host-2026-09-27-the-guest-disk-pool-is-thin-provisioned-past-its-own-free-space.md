@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-27-the-guest-disk-pool-is-thin-provisioned-past-its-own-free-space
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

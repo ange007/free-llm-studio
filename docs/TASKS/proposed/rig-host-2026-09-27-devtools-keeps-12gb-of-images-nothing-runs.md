@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-27-devtools-keeps-12gb-of-images-nothing-runs
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: medium
 depends_on: []

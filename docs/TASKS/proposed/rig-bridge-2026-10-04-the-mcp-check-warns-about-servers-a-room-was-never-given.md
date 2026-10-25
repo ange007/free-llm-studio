@@ -1,6 +1,6 @@
 ---
 id: rig-bridge-2026-10-04-the-mcp-check-warns-about-servers-a-room-was-never-given
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

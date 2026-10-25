@@ -1,6 +1,6 @@
 ---
 id: free-llm-core-2026-10-22-a-measured-pass-is-no-rating
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: low
 priority: P3

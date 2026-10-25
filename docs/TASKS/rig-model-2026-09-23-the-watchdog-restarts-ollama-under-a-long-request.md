@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-23-the-watchdog-restarts-ollama-under-a-long-request
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 depends_on: []

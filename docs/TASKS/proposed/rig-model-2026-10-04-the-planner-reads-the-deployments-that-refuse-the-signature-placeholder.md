@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-04-the-planner-reads-the-deployments-that-refuse-the-signature-placeholder
-project: free-llm
+project: free-llm-studio
 source: agent
 severity: minor
 status: proposed

@@ -1,6 +1,6 @@
 ---
 id: rig-repo-2026-09-27-three-projects-have-no-gitattributes-line-ending-policy
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

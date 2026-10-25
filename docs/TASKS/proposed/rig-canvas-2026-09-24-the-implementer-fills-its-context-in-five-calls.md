@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-24-the-implementer-fills-its-context-in-five-calls
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: [rig-canvas-2026-09-24-a-subtask-with-a-fresh-context-and-its-own-test-loop]

@@ -16,7 +16,7 @@ from test_inbox_page import MEASURE, OPEN_ALL, SIZES, _context
 
 PAIR = {"id": "a1", "local": "/opt/data/projects/kontrl", "remote": "/Domains/kontrl", "run_state": "Running", "status": "Synced", "error": ""}
 STATUS = {"ok": True, "root": "/opt/data/projects", "mega": True, "rollout": {},
-          "units": {"kontrl": {"pair": PAIR, "megaignore": "write_due"}, "free-llm": {"pair": dict(PAIR, remote="/Domains/free-llm"), "megaignore": "in_step"}},
+          "units": {"kontrl": {"pair": PAIR, "megaignore": "write_due"}, "free-llm-studio": {"pair": dict(PAIR, remote="/Domains/free-llm-studio"), "megaignore": "in_step"}},
           "access": {"enabled": True, "user": "projects", "port": 22, "mounts": [{"project": "shop", "mounted": True}]},
           "backup": {"configured": False, "enabled": False, "path": "", "keep_days": 14, "at": "03:30", "last": {}, "projects": {}}}
 

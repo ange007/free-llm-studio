@@ -17,7 +17,7 @@ all of them, each mounted from the host:
 /workspace/libs/php-foundation   shared PHP packages
 /workspace/libs/@foundation      shared frontend packages
 /workspace/components            Vue component packages
-/workspace/free-llm              notes and setup docs for this whole rig
+/workspace/free-llm-studio              notes and setup docs for this whole rig
 ```
 
 `libs/` holds the internal libraries — they are not projects, and grouping them there keeps that

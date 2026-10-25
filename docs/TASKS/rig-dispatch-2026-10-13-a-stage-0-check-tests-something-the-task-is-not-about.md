@@ -1,6 +1,6 @@
 ---
 status: open
-project: free-llm
+project: free-llm-studio
 area: split / stage-0 check
 filed: 2026-10-13
 priority: P1

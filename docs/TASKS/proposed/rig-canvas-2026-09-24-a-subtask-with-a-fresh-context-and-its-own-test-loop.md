@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-24-a-subtask-with-a-fresh-context-and-its-own-test-loop
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: minor
 status: piloted 2026-09-23/24, not enabled - the sub-agent is built, small (~7k first request) and guarded, but

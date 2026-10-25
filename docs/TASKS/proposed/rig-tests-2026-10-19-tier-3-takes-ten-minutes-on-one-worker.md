@@ -1,6 +1,6 @@
 ---
 id: rig-tests-2026-10-19-tier-3-takes-ten-minutes-on-one-worker
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P3

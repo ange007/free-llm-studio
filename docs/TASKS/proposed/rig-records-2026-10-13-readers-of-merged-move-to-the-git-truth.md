@@ -1,6 +1,6 @@
 ---
 status: proposed
-project: free-llm
+project: free-llm-studio
 area: records / merge
 filed: 2026-10-13
 severity: minor

@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-04-a-front-on-the-gateway-port-for-handover-and-later-mirroring
-project: free-llm
+project: free-llm-studio
 source: analysis
 severity: major
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-one-vocabulary-and-a-phone-nav-that-shows-it-scrolls
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-05-back-up-what-cannot-be-rebuilt-not-the-whole-guest
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 evidence:

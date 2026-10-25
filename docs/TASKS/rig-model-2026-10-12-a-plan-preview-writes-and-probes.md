@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-12-a-plan-preview-writes-and-probes
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: important
 depends_on: []

@@ -123,7 +123,7 @@ def view_roots():
 
 def kit_dir():
     """The name of the rig's own repository directory under the projects root (`KIT_DIR`)."""
-    return rig_setting("KIT_DIR", "free-llm")
+    return rig_setting("KIT_DIR", "free-llm-studio")
 
 
 def kit_stacks(*parts):

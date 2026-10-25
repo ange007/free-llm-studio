@@ -72,7 +72,7 @@ def projects_root():
 
 def kit_path(*parts):
     """`<projects root>/<KIT_DIR>[/parts...]` on this host: the rig's own repository checkout (its mirror of devtools-stacks, measurements)."""
-    return os.path.join(projects_root(), get("KIT_DIR", "free-llm"), *parts)
+    return os.path.join(projects_root(), get("KIT_DIR", "free-llm-studio"), *parts)
 
 
 def app_host_projects_root():

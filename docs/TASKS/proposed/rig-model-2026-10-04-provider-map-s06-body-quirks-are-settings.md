@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-04-provider-map-s06-body-quirks-are-settings
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: normal
 status: proposed

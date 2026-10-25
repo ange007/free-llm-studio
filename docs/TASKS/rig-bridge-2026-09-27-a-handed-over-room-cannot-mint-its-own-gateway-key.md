@@ -1,6 +1,6 @@
 ---
 id: rig-bridge-2026-09-27-a-handed-over-room-cannot-mint-its-own-gateway-key
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

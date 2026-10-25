@@ -1,6 +1,6 @@
 ---
 id: rig-bridge-2026-10-03-the-reviewer-is-the-authors-model
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: important
 depends_on: [rig-bridge-2026-10-03-goal-watch-writes-back-a-stale-record]

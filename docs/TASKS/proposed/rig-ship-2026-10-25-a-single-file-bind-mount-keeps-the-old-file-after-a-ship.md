@@ -1,6 +1,6 @@
 ---
 id: rig-ship-2026-10-25-a-single-file-bind-mount-keeps-the-old-file-after-a-ship
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: moderate
 priority: P2

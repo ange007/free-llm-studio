@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-09-24-owner-permissions-only-a-chat-command-can-grant
-project: free-llm
+project: free-llm-studio
 source: audit
 severity: major
 evidence:

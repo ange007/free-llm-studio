@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-23-three-probes-still-ask-ollama-on-the-gateways-loopback
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: low
 depends_on: [rig-model-2026-09-22-the-ollama-address-is-written-in-four-places-and-the-panel-sets-a-fifth]

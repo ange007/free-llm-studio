@@ -30,7 +30,7 @@ def _bash_value(path, name):
 @pytest.fixture
 def conf(tmp_path, monkeypatch):
     path = tmp_path / "rig.conf"
-    path.write_text("# the rig\nPROJECTS_ROOT=/mnt/x   # where\nexport KIT_DIR=free-llm\n")
+    path.write_text("# the rig\nPROJECTS_ROOT=/mnt/x   # where\nexport KIT_DIR=free-llm-studio\n")
     monkeypatch.setattr(rigconf, "CONF", str(path))
     for name in ["PROJECTS_ROOT", "KIT_DIR"] + ["V%d" % i for i in range(len(AWKWARD))]:
         monkeypatch.delenv(name, raising=False)

@@ -1,6 +1,6 @@
 ---
 id: room-delegation-01-a-room-may-hand-work-to-a-subagent
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: major
 depends_on:

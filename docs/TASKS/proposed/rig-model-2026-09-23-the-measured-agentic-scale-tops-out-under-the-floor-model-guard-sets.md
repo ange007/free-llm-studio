@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-23-the-measured-agentic-scale-tops-out-under-the-floor-model-guard-sets
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

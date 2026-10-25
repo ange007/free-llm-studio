@@ -1,6 +1,6 @@
 ---
 status: open
-project: free-llm
+project: free-llm-studio
 area: goal-watch
 filed: 2026-10-13
 severity: major

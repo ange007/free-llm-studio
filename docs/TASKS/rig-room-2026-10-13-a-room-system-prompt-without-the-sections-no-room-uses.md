@@ -1,6 +1,6 @@
 ---
 id: rig-room-2026-10-13-a-room-system-prompt-without-the-sections-no-room-uses
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

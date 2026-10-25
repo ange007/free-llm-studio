@@ -13,7 +13,7 @@ description: Review, verify and act on proposed changes in the free-llm rig - th
 | queued | `docs/TASKS/<id>.md` | `rig-autodispatch` picks ready tasks from here (and the panel lists them) |
 | closed | `docs/TASKS/done/<id>.md` | history. Frontmatter `status: done` or `status: rejected` or `status: superseded`, plus `outcome:` |
 
-These are in the rig repo `~/Domains/free-llm` (read `origin/main`; the local checkout lags).
+These are in the rig repo `~/Domains/free-llm-studio` (read `origin/main`; the local checkout lags).
 Application projects keep their own `docs/TASKS/` too.
 
 **Authors, from `generated_by:`:**
@@ -25,7 +25,7 @@ Application projects keep their own `docs/TASKS/` too.
 Use `rig-ops proposals` when the MCP has it. By hand:
 
 ```bash
-cd ~/Domains/free-llm && git fetch -q
+cd ~/Domains/free-llm-studio && git fetch -q
 for f in $(git ls-tree --name-only origin/main docs/TASKS/proposed/); do
   git show origin/main:$f | awk -v f="${f##*/}" '/^(severity|generated_by|proposed_on):/{printf "%s ", $2} END{print f}'
 done | sort

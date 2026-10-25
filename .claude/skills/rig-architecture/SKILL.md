@@ -84,7 +84,7 @@ Consequences, all of them bitten before:
 
 ## Repositories
 There are two, split on 2026-09-15; the seam is `docs/contract.md` v1.
-- **Rig:** `~/Domains/free-llm`, bare mirror `/srv/git/free-rig.git` on the app host. This repo: canvas, bridge, panel, host scripts, the task pipeline.
+- **Rig:** `~/Domains/free-llm-studio`, bare mirror `/srv/git/free-llm-studio.git` on the app host. This repo: canvas, bridge, panel, host scripts, the task pipeline.
 - **Core:** `~/Domains/free-llm-core`, mirror `/srv/git/free-llm.git`. The gateway tools, `install.sh` for a fresh gateway, publishable.
   - The rig carries the core as a dependency: `core/` is a read-only copy of it pinned to one commit (`core.pin`, written by `rig/core-pin`), and the rig has no other copy of a gateway file (design `docs/research/2026-10-18-core-as-a-dependency-design.md`, step 2). A gateway change is made in `free-llm-core` and arrives by re-pinning (`docs/OPERATOR.md`, "Changing a gateway file"). `devtools-stacks/litellm/` keeps only the rig's own: live records, `rig-*` tools, `hooks.env`, the drop-ins.
 

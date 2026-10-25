@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-22-a-room-cannot-see-how-much-budget-it-has-left
-project: free-llm
+project: free-llm-studio
 source: owner-report
 severity: major
 depends_on: []

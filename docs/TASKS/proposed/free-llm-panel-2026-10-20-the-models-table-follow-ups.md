@@ -1,6 +1,6 @@
 ---
 id: free-llm-panel-2026-10-20-the-models-table-follow-ups
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: low
 generated_by: the agent that built the /providers models table (feat/panel-all-models)

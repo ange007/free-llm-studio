@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-25-secret-shaped-files-in-project-trees-are-world-readable
-project: free-llm
+project: free-llm-studio
 source: review
 severity: major
 priority: P2

@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-22-unstamped-gateway-rows-read-as-money
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P2

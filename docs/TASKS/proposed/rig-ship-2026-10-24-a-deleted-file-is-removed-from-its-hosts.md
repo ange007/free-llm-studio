@@ -1,6 +1,6 @@
 ---
 id: rig-ship-2026-10-24-a-deleted-file-is-removed-from-its-hosts
-project: free-llm
+project: free-llm-studio
 source: review
 severity: minor
 depends_on: []

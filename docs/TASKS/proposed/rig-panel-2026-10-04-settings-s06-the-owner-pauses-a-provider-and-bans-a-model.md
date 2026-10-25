@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-settings-s06-the-owner-pauses-a-provider-and-bans-a-model
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 status: proposed

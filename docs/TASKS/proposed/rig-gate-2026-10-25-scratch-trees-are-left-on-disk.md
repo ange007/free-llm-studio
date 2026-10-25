@@ -1,6 +1,6 @@
 ---
 id: rig-gate-2026-10-25-scratch-trees-are-left-on-disk
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P3

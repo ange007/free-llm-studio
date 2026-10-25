@@ -1,6 +1,6 @@
 ---
 status: open
-project: free-llm
+project: free-llm-studio
 area: merge / sk-run (library deps)
 filed: 2026-10-13
 severity: major

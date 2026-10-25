@@ -1,6 +1,6 @@
 ---
 id: canvas-2026-10-05-a-confirmation-answered-after-a-reload-ends-the-room-in-an-sdk-keyerror
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

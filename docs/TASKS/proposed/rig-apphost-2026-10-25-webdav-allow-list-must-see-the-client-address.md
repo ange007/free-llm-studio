@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-10-25-webdav-allow-list-must-see-the-client-address
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P3

@@ -1295,7 +1295,7 @@ def sh(host: str, script: str, timeout: int = 120, confirm: bool = False) -> dic
 # Proposals: task drafts in this same repo's docs/TASKS/ (proposed/ = draft, docs/TASKS/<id>.md =
 # queued for rig-autodispatch, done/ = closed). See .claude/skills/rig-proposals/SKILL.md (on
 # origin/main) for the full policy this only mechanises. Everything here runs local `git` against
-# REPO_ROOT (this repo checkout, e.g. ~/Domains/free-llm) — no ssh, no host. Reads go straight to
+# REPO_ROOT (this repo checkout, e.g. ~/Domains/free-llm-studio) — no ssh, no host. Reads go straight to
 # origin/main (the local checkout "lags and is dirty" per that skill); writes go through a detached
 # temp worktree on origin/main, committed and pushed there, never in the local checkout.
 # --------------------------------------------------------------------------------------------

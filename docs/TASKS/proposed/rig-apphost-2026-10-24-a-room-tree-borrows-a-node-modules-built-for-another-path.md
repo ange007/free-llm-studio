@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-10-24-a-room-tree-borrows-a-node-modules-built-for-another-path
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: major
 priority: P2

@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-04-provider-map-s05-serving-headers-in-one-place
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: important
 status: proposed

@@ -1,6 +1,6 @@
 ---
 id: rig-state-2026-10-22-the-rest-of-the-task-file-readers-share-taskfile
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

@@ -1,6 +1,6 @@
 ---
 status: open
-project: free-llm
+project: free-llm-studio
 area: agent-canvas
 filed: 2026-10-13
 priority: P2

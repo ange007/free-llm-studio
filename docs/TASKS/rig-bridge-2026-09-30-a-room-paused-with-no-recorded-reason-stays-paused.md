@@ -1,6 +1,6 @@
 ---
 id: rig-bridge-2026-09-30-a-room-paused-with-no-recorded-reason-stays-paused
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 evidence:

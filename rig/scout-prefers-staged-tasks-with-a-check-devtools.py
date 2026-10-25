@@ -64,7 +64,7 @@ index 8e37372..b53b58d 100644
 +PREFER_DIRECT = os.environ.get("AUTODISPATCH_PREFER_DIRECT", "on").strip().lower()
  PROJECTS_ROOT = os.environ.get("PROJECTS_ROOT", "/mnt/mega")
  USAGE_MIRROR = os.environ.get("LITELLM_USAGE_MIRROR",
-                               "/mnt/mega/free-llm/devtools-stacks/litellm/usage.json")
+                               "/mnt/mega/free-llm-studio/devtools-stacks/litellm/usage.json")
 @@ -1759,11 +1761,30 @@ def split_complete_for(task):
      return complete
  

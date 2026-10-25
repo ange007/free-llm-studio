@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-16-forward-the-no-commit-ladder-to-the-panel
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: minor
 depends_on:

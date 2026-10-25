@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-03-five-policy-writers-share-no-lock
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: moderate
 depends_on: []

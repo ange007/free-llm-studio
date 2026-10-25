@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-05-one-policy-loop-on-the-routers-own-features
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: high
 depends_on:

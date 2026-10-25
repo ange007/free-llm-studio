@@ -1,6 +1,6 @@
 ---
 id: rig-repo-2026-10-25-free-llm-and-free-llm-studio-update-themselves-from-release-tags
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: major
 depends_on: [rig-repo-2026-10-23-the-agent-repo-is-free-llm-studio-and-the-core-is-free-llm]

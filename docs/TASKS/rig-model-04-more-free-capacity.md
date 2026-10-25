@@ -1,6 +1,6 @@
 ---
 id: rig-model-04-more-free-capacity
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

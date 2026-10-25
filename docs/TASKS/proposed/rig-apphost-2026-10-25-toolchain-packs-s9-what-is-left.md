@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-10-25-toolchain-packs-s9-what-is-left
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P3

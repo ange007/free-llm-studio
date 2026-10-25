@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-29-the-same-notify-wrapper-is-retyped-in-four-timers
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

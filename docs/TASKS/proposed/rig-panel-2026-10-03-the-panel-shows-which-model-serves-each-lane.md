@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-03-the-panel-shows-which-model-serves-each-lane
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

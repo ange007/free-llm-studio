@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-09-29-sk-run-is-1500-lines-of-bash-behind-a-forced-ssh-command
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

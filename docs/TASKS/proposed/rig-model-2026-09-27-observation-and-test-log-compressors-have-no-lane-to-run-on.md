@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-27-observation-and-test-log-compressors-have-no-lane-to-run-on
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 status: proposal only - no lane built, no model-plan/providers.yaml change made

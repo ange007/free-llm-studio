@@ -1,6 +1,6 @@
 ---
 id: rig-merge-2026-10-25-a-reconcile-merge-the-rig-cannot-start-leaves-the-room-without-a-round
-project: free-llm
+project: free-llm-studio
 source: review
 severity: minor
 depends_on: []

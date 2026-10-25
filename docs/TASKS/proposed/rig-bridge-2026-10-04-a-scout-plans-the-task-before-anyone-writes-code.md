@@ -1,6 +1,6 @@
 ---
 id: rig-bridge-2026-10-04-a-scout-plans-the-task-before-anyone-writes-code
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 evidence:

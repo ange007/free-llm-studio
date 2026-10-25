@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-29-master-key-is-retyped-seven-times-and-disagrees-with-itself
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

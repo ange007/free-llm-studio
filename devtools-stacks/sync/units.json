@@ -303,7 +303,7 @@
    "path": "/Domains/components",
    "rig_owned": false
   },
-  "free-llm": {
+  "free-llm-studio": {
    "ignore_add": [
     "Thumbs.db",
     "desktop.ini",
@@ -391,7 +391,7 @@
    "inherit": false,
    "kind": "megacmd",
    "mode": "bisync",
-   "path": "/Domains/free-llm",
+   "path": "/Domains/free-llm-studio",
    "rig_owned": true
   },
   "free-llm-core": {

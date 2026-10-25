@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-19-every-change-of-a-rooms-served-model-is-a-room-event
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: [rig-model-2026-10-03-a-room-talks-to-three-models]

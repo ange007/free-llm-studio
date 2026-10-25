@@ -1535,7 +1535,7 @@ per project. Not done — it changes the behaviour of a live backend, and Canvas
 "If I change this package, what else breaks" has its answer in a file rather than in somebody's head:
 
 ```
-/workspace/free-llm/shared-map.md              # for the agent
+/workspace/free-llm-studio/shared-map.md              # for the agent
 <PROJECTS_ROOT>/free-llm/shared-map.md         # on the host, synced to the mirror
 ```
 

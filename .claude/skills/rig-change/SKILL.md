@@ -196,7 +196,7 @@ So: run `rig/run-tests` on Windows, and trust a green result - every tier (1-3) 
 (936/28/26/27+1-skip on both, 2026-09-28). Still run Linux too when you can (WSL, or a scratch dir on
 109 through `pct exec 109`) as the second, independent proof a platform-specific harness fix asks for -
 carry the tree over as a `git bundle`, not a plain tarball, so tests that call `git show <ref>` against
-real history still work, since 109 cannot reach the app host's `/srv/git/free-rig.git` over the network
+real history still work, since 109 cannot reach the app host's `/srv/git/free-llm-studio.git` over the network
 (only the WSL key is trusted there). A platform-specific behavior (real Linux-only semantics: symlinks,
 POSIX permissions, `/proc`) still gets `pytest.mark.skipif(sys.platform == "win32", reason="...")`,
 never a silent pass - and if neither platform is reachable, say so, and let the operator run the suite.

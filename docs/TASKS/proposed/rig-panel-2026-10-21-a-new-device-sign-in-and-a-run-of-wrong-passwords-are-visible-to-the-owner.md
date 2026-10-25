@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-21-a-new-device-sign-in-and-a-run-of-wrong-passwords-are-visible-to-the-owner
-project: free-llm
+project: free-llm-studio
 source: agent
 severity: minor
 evidence:

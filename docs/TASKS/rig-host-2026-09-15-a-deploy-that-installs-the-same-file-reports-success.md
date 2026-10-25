@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-15-a-deploy-that-installs-the-same-file-reports-success
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-19-a-money-ceiling-holds-what-costs-money-and-holds-at-once
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

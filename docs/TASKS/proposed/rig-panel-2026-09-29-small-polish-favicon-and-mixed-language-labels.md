@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-09-29-small-polish-favicon-and-mixed-language-labels
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-repo-2026-09-27-rooms-can-use-the-owners-shared-mcp-servers-and-skills
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: low
 depends_on: []

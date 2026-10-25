@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-09-24-a-rooms-ending-decisions-exist-only-as-telegram-buttons
-project: free-llm
+project: free-llm-studio
 source: audit
 severity: major
 depends_on:

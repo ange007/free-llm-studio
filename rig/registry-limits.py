@@ -21,7 +21,7 @@ daily money ceiling instead of a token allowance, because that is the limit that
 import io
 import json
 
-REGISTRY = "/mnt/mega/free-llm/docs/providers-registry.json"
+REGISTRY = "/mnt/mega/free-llm-studio/docs/providers-registry.json"
 
 # provider id -> its limits, with where each number came from
 LIMITS = {

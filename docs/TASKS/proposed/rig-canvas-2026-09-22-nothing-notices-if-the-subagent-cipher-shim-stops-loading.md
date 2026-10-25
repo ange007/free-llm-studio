@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-22-nothing-notices-if-the-subagent-cipher-shim-stops-loading
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: [room-delegation-04-the-subagent-runs-and-gets-the-encrypted-key]

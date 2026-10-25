@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-09-23-a-panel-room-can-start-without-its-branch-tag-and-then-never-reaches-its-ending
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

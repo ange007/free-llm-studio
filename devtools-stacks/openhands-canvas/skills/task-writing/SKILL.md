@@ -12,7 +12,7 @@ A task file is carried out by a weaker model in a room that sees one project's t
 how to submit it are written once, for every agent that files a task (the operator, its subagents, the reviewers and you):
 
 ```
-cat /workspace/free-llm/.claude/skills/rig-task-writing/SKILL.md
+cat /workspace/free-llm-studio/.claude/skills/rig-task-writing/SKILL.md
 ```
 
 Read it before you write the first line. Do not write a file under `docs/TASKS/` and commit it by hand: a task enters the

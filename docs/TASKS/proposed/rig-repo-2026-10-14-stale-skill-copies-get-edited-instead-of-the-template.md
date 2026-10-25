@@ -1,6 +1,6 @@
 ---
 id: rig-repo-2026-10-14-stale-skill-copies-get-edited-instead-of-the-template
-project: free-llm
+project: free-llm-studio
 source: operator-audit
 severity: minor
 depends_on: []

@@ -1,6 +1,6 @@
 ---
 id: free-llm-self-repair-00-can-a-room-fix-this-rig
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: major
 depends_on:

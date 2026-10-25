@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-27-rooms-run-their-tests-on-a-soft-nfs-mount-that-stalls
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

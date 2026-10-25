@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-29-the-rig-does-not-rate-models-by-what-their-rooms-achieve
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 status: proposed

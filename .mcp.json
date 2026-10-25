@@ -6,7 +6,7 @@
         "-e",
         "bash",
         "-c",
-        "exec bash \"$HOME/Domains/free-llm/rig/mcp/run-rig-ops.sh\""
+        "exec bash \"$HOME/Domains/free-llm-studio/rig/mcp/run-rig-ops.sh\""
       ]
     }
   }

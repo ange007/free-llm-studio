@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-04-the-shared-checkout-watch-blames-a-room-that-never-wrote
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: important
 evidence:

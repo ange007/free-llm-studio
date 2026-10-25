@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-21-a-lane-that-times-out-moves-to-its-next-link
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: major
 priority: P2

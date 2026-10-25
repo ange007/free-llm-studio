@@ -1,6 +1,6 @@
 ---
 id: rig-settings-2026-10-22-the-knobs-f13-left-and-the-core-empty-value-rule
-project: free-llm
+project: free-llm-studio
 source: audit
 severity: low
 priority: P3

@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-03-a-failed-unit-on-devtools-tells-nobody
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: moderate
 depends_on: []

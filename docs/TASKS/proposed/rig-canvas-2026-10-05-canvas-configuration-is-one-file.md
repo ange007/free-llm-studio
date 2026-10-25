@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-10-05-canvas-configuration-is-one-file
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: moderate
 depends_on: []

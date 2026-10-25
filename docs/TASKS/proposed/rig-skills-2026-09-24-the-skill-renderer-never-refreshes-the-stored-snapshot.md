@@ -1,6 +1,6 @@
 ---
 id: rig-skills-2026-09-24-the-skill-renderer-never-refreshes-the-stored-snapshot
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 status: proposed

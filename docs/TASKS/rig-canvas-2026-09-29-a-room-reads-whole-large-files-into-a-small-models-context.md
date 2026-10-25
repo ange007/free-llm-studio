@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-29-a-room-reads-whole-large-files-into-a-small-models-context
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: important
 evidence:

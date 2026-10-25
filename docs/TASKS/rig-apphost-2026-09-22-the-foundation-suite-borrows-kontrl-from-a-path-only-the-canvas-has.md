@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-09-22-the-foundation-suite-borrows-kontrl-from-a-path-only-the-canvas-has
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 evidence:

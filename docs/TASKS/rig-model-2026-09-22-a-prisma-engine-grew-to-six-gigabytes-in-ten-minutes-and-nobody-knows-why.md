@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-22-a-prisma-engine-grew-to-six-gigabytes-in-ten-minutes-and-nobody-knows-why
-project: free-llm
+project: free-llm-studio
 source: incident
 severity: major
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-provider-map-s09-adapter-visible-in-the-panel
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: normal
 status: proposed

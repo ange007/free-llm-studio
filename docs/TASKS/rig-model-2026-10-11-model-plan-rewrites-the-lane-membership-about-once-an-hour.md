@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-11-model-plan-rewrites-the-lane-membership-about-once-an-hour
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: important
 depends_on: []

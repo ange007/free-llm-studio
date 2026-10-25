@@ -1,6 +1,6 @@
 ---
 id: rig-prompts-2026-10-14-the-room-brief-asks-stage-0-for-a-green-check
-project: free-llm
+project: free-llm-studio
 source: operator-audit
 severity: major
 depends_on: []

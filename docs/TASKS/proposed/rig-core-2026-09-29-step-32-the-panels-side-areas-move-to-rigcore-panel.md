@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-09-29-step-32-the-panels-side-areas-move-to-rigcore-panel
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 depends_on:

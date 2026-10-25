@@ -1,6 +1,6 @@
 ---
 id: free-llm-core-2026-10-22-a-model-one-word-short-of-its-rating-key-is-not-merged
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: low
 priority: P3

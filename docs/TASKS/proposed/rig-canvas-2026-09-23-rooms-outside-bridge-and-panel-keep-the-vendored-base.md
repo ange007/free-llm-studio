@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-09-23-rooms-outside-bridge-and-panel-keep-the-vendored-base
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

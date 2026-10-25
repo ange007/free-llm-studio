@@ -2,7 +2,7 @@
 # rig/guard-committed <tool-file> [--from-synced-tree] [<helper-file>...] - the self-check of the operator tools that hold root keys
 # (rig/rig-ship, rig/core-pin, rig/slot-test). Each calls it first and stops when it exits non-zero.
 #
-# Why: the main checkout (~/Domains/free-llm) is synced by MEGA with CT 109, where agents work, so whoever can write that tree
+# Why: the main checkout (~/Domains/free-llm-studio) is synced by MEGA with CT 109, where agents work, so whoever can write that tree
 # can change what runs next with the operator's root ssh keys. Git objects (the .git directory is MEGA-ignored) cannot be written that way.
 #
 #   1  the tool file, this file and every helper file named after them (a module the tool imports) must be byte-equal to their blob in HEAD of the checkout they live in (an edited, staged-only

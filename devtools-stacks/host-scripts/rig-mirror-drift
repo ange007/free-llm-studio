@@ -1,12 +1,12 @@
 #!/bin/bash
 # rig-mirror-drift - say out loud when the repo stops matching the rig.
 #
-# `rig-carry-tools` keeps /mnt/mega/free-llm/devtools-stacks/litellm current with LXC 104, hourly.
+# `rig-carry-tools` keeps /mnt/mega/free-llm-studio/devtools-stacks/litellm current with LXC 104, hourly.
 # Nothing commits it. On 2026-09-13 that gap was four days and 267 lines in `model-plan` alone, and
 # no mechanism on this rig would have mentioned it. This is that mechanism.
 set -u
 
-REPO="${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}/${KIT_DIR:-free-llm}"
+REPO="${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}/${KIT_DIR:-free-llm-studio}"
 MIRROR="$REPO/devtools-stacks"
 BRIDGE_ENV=/opt/stacks/oh-telegram/.env
 NTFY=http://localhost:8934/openhands

@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-settings-s04-review-and-merge-knobs-leave-the-env
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 status: proposed

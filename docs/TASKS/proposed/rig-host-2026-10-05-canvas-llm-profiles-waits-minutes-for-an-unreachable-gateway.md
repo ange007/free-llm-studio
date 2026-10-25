@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-05-canvas-llm-profiles-waits-minutes-for-an-unreachable-gateway
-project: free-llm
+project: free-llm-studio
 source: audit
 severity: minor
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-23-the-four-task-bench-is-measured-weekly-and-kept-by-nobody
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

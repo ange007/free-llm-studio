@@ -1,6 +1,6 @@
 ---
 id: free-llm-core-2026-10-22-measured-rating-spends-calls-on-ids-that-are-not-chat-models
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: low
 priority: P3

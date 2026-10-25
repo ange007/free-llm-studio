@@ -22,7 +22,7 @@ ones, including `llm7` which needs no key at all and is therefore the honest fir
 import io
 import json
 
-REGISTRY = "/mnt/mega/free-llm/docs/providers-registry.json"
+REGISTRY = "/mnt/mega/free-llm-studio/docs/providers-registry.json"
 
 CLASSES = {
     "openai_compatible": {

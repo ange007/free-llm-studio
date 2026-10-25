@@ -280,7 +280,7 @@ LITELLM_LEFT = [
 DEFAULTS = [
     ("devtools-stacks/host-scripts/rig.conf", r"^PROJECTS_ROOT=.*$", "PROJECTS_ROOT=/srv/projects",
      "this rig's projects live on an NFS mount; a reader's do not"),
-    ("devtools-stacks/host-scripts/rig.conf", r"^KIT_DIR=.*$", "KIT_DIR=free-llm",
+    ("devtools-stacks/host-scripts/rig.conf", r"^KIT_DIR=.*$", "KIT_DIR=free-llm-studio",
      "the directory name is the same for anybody who clones this, so it stays"),
     ("devtools-stacks/host-scripts/rig.conf", r"^DEFAULT_LANG=.*$", "DEFAULT_LANG=",
      "empty is what a fresh rig should get: mirror the user's language and add nothing (rig-i18n-28)"),

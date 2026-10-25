@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-settings-s11-a-secret-is-never-accepted-in-clear
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 status: proposed

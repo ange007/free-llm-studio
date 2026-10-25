@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-03-a-room-talks-to-three-models
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: important
 depends_on: [rig-model-2026-10-03-lanes-serve-their-weakest-model]

@@ -1,6 +1,6 @@
 ---
 status: open
-project: free-llm
+project: free-llm-studio
 area: review / records
 filed: 2026-10-13
 source: docs/research/2026-10-13-independent-improvement-audit.md, "Follow-up measurements"

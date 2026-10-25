@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-10-05-incident-history-leaves-the-code
-project: free-llm
+project: free-llm-studio
 source: independent-review
 severity: moderate
 depends_on: []

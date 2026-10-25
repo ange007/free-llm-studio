@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-21-a-probe-asks-a-model-that-just-answered-a-real-request
-project: free-llm
+project: free-llm-studio
 source: owner-report
 severity: major
 evidence:

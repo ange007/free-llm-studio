@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-15-widening-the-pool-is-a-nightly-habit-not-an-answer-to-a-collapse
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: minor
 evidence:

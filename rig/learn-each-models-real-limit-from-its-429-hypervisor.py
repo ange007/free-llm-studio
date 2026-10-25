@@ -40,7 +40,7 @@ STEPS = """
 Installed. The timer picks it up on its next run (every 15 minutes); to see it now, on the hypervisor:
   1. systemctl start litellm-usage-push ; journalctl -u litellm-usage-push --since "-2min" --no-pager | grep -E "model-limits|!!"
        want: "model-limits.json refreshed (N bytes)", or "(model-limits.json not on 104 yet)" before the first 429 that names a limit.
-  2. pct exec 109 -- ls -l /mnt/mega/free-llm/devtools-stacks/litellm/model-limits.json
+  2. pct exec 109 -- ls -l /mnt/mega/free-llm-studio/devtools-stacks/litellm/model-limits.json
 Rollback:  python3 this.py --rollback --apply
 """
 ROLLBACK_STEPS = """

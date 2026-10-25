@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-09-29-step-19-tests-and-goal-watch-import-rigcore-directly
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 depends_on:

@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-15-the-coding-axis-is-the-thinnest-slice-of-the-quality-index
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

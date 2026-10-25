@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-19-a-goal-record-says-nothing-about-commits
-project: free-llm
+project: free-llm-studio
 source: agent (Sonnet 5.5)
 severity: minor
 status: proposed

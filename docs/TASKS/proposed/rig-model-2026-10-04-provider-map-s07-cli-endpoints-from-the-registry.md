@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-04-provider-map-s07-cli-endpoints-from-the-registry
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: normal
 status: proposed

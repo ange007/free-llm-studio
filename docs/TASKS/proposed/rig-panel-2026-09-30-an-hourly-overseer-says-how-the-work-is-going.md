@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-09-30-an-hourly-overseer-says-how-the-work-is-going
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 evidence:

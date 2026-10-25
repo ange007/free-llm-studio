@@ -1,6 +1,6 @@
 ---
 id: rig-review-2026-10-22-improvement-tasks-may-fill-an-empty-queue
-project: free-llm
+project: free-llm-studio
 source: analysis
 severity: moderate
 priority: P3

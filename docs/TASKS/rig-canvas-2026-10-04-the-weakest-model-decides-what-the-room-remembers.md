@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-10-04-the-weakest-model-decides-what-the-room-remembers
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: important
 evidence:

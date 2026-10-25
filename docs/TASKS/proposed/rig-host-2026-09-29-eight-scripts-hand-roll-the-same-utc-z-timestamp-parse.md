@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-29-eight-scripts-hand-roll-the-same-utc-z-timestamp-parse
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

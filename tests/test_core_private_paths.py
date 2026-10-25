@@ -13,7 +13,7 @@ import pytest
 import conftest
 
 LITELLM = conftest.GATEWAY_DIR
-RIG_METER = "/mnt/mega/free-llm/measurements/context-meter.tsv"
+RIG_METER = "/mnt/mega/free-llm-studio/measurements/context-meter.tsv"
 
 if LITELLM not in sys.path:
     sys.path.insert(0, LITELLM)

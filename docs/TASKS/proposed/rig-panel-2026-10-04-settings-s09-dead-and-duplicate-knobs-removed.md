@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-settings-s09-dead-and-duplicate-knobs-removed
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 status: proposed

@@ -651,7 +651,7 @@
   {
    "path": "devtools-stacks/host-scripts/rig.conf",
    "match": "^KIT_DIR=.*$",
-   "replace": "KIT_DIR=free-llm",
+   "replace": "KIT_DIR=free-llm-studio",
    "why": "the directory name is the same for anybody who clones this, so it stays"
   },
   {

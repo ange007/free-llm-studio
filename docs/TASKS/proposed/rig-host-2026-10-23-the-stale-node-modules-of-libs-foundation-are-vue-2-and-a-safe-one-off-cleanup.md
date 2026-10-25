@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-10-23-the-stale-node-modules-of-libs-foundation-are-vue-2-and-a-safe-one-off-cleanup
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 estimate_h: 2

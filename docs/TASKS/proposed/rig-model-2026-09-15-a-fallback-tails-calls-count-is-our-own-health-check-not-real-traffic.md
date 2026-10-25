@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-15-a-fallback-tails-calls-count-is-our-own-health-check-not-real-traffic
-project: free-llm
+project: free-llm-studio
 source: owner-report
 severity: minor
 depends_on:

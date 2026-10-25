@@ -38,7 +38,7 @@ It replaces the hand-written per-change install scripts (5-10 minutes each, wron
   4 verify    a table (target, old md5 -> new md5 == source md5), Tracebacks in the oh-telegram and review-server
               logs since the ship started, the panel's /api/now HTTP code, the gateway's liveliness.
   5 record    `git branch -f installed <sha>`, push it to origin, `git reset --mixed installed` in the main
-              checkout, and the same move for CT 109's /mnt/mega/free-llm checkout through a git bundle.
+              checkout, and the same move for CT 109's /mnt/mega/free-llm-studio checkout through a git bundle.
               It is REFUSED (before anything moves, and already before the ship writes a host) unless the main checkout's HEAD is
               the old `installed` (detached, as it normally is) and the checkout has no index.lock: `reset --mixed` would
               otherwise move whatever branch is checked out there. A failing step (branch, push, reset, bundle) is named and
@@ -189,7 +189,7 @@ PANEL_NOW = "http://127.0.0.1:8099/api/now"
 PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
 # The rig's own checkout on CT 109, as a shell word CT 109 expands: its projects root and KIT_DIR through rigconf, the one reader (design
 # 2026-10-25 s2: renaming the root changes rig.conf, not this file). A test sets a plain path.
-MEGA_CHECKOUT = '"$(python3 /usr/local/lib/rigconf.py root)/$(python3 /usr/local/lib/rigconf.py get KIT_DIR free-llm)"'
+MEGA_CHECKOUT = '"$(python3 /usr/local/lib/rigconf.py root)/$(python3 /usr/local/lib/rigconf.py get KIT_DIR free-llm-studio)"'
 HELPER_NAME = "rigship_journal.py"      # beside this file: the lock, the journal, the exit codes (guard-committed checks it too)
 
 # ======================================================================================================
@@ -2875,7 +2875,7 @@ def heal_empty_files(main_checkout):
     return healed
 
 
-# The same for CT 109's checkout (/mnt/mega/free-llm): after `reset --mixed`, each path deleted between the checkout's old HEAD ($OLD) and the new
+# The same for CT 109's checkout (/mnt/mega/free-llm-studio): after `reset --mixed`, each path deleted between the checkout's old HEAD ($OLD) and the new
 # one is removed when its bytes are still the old blob's. One line each: "removed, deleted in the commit: <path>" or "kept, edited locally: <path> ...".
 REMOVE_DELETED_SH = (
     'git diff --name-only --no-renames --diff-filter=D "$OLD" HEAD | while IFS= read -r p; do\n'

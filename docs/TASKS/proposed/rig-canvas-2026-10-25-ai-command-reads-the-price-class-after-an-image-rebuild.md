@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-10-25-ai-command-reads-the-price-class-after-an-image-rebuild
-project: free-llm
+project: free-llm-studio
 source: operator
 severity: minor
 priority: P3

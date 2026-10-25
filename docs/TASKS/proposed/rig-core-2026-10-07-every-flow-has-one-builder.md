@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-10-07-every-flow-has-one-builder
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:

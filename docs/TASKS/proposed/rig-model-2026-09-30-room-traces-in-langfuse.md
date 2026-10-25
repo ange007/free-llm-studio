@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-09-30-room-traces-in-langfuse
-project: free-llm
+project: free-llm-studio
 source: owner
 severity: minor
 evidence:

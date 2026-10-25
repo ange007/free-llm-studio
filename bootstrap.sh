@@ -182,7 +182,7 @@ rig_conf_stanza() {          # rig_conf_stanza <NAME> — the prose and the line
         echo "PROJECTS_ROOT=$RIG_ROOT" ;;
     KIT_DIR)
         echo "# The directory with this rig's documentation and keys, inside the projects root."
-        echo "KIT_DIR=free-llm" ;;
+        echo "KIT_DIR=free-llm-studio" ;;
     LITELLM_URL)
         echo "# The model gateway this rig routes through — the address the core's LiteLLM answers on. Everything"
         echo "# that talks to it reads this one value: the panel, the model bench, the per-room keys and the"

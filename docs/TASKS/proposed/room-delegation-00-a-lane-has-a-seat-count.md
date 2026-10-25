@@ -1,6 +1,6 @@
 ---
 id: room-delegation-00-a-lane-has-a-seat-count
-project: free-llm
+project: free-llm-studio
 source: owner-request
 severity: major
 depends_on: []

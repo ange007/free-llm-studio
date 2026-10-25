@@ -1,6 +1,6 @@
 ---
 id: rig-canvas-2026-10-15-every-bash-call-scans-all-bash-events
-project: free-llm
+project: free-llm-studio
 source: operator-audit
 severity: major
 depends_on: []

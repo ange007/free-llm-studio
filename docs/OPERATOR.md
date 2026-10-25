@@ -487,8 +487,8 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `git cat-file HEAD:` - the bytes the guard compared - not from the disk again, and its shebang is `python3 -I` while `python3 rig/rig-ship`
   re-executes itself isolated before importing anything, so a planted `rig/json.py` is never imported), or (2) the checkout is MEGA-synced: anything under `~/Domains` (or under
   `$RIG_SYNCED_ROOT`, or with a `/Domains/` path component) except a linked worktree under `.claude/worktrees` (MEGA-ignored,
-  `.megaignore`), so the main checkout `~/Domains/free-llm` is refused.
-- Why: the main checkout is synced with CT 109's `/mnt/mega/free-llm`, where agents work, and the devtools container mounts
+  `.megaignore`), so the main checkout `~/Domains/free-llm-studio` is refused.
+- Why: the main checkout is synced with CT 109's `/mnt/mega/free-llm-studio`, where agents work, and the devtools container mounts
   the projects root; whoever could write that tree could change what runs with the operator's keys at the next ship. Git
   objects (`.git` is MEGA-ignored) are not reachable that way.
 - Apply: ship from a worktree: `git worktree add .claude/worktrees/ship-<n> <sha>` (or a detached worktree outside
@@ -543,7 +543,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   through the bare mirrors on the app host, `/srv/git/<project>.git`.
 - Why: without them the server and local copies drift into unrelated histories (vicus once had a 20-day gap and
   no common ancestor). GitHub is deliberately not in the path.
-- Apply: this repo (the rig) pushes to `free-rig.git` (`origin`, verified). The core is `free-llm-core`, mirrored at
+- Apply: this repo (the rig) pushes to `free-llm-studio.git` (`origin`, verified). The core is `free-llm-core`, mirrored at
   `free-llm.git`. Other mirrors: vicus, kontrl, php-foundation, pie-js, vue-block-builder (unverified, from memory,
   2026-09-09). `mirror-sync` keeps them level (next section). If histories are unrelated, never use
   `--allow-unrelated-histories`; branch the local state aside and `git checkout -B master rig/master`.
@@ -860,7 +860,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
     later step failed (push, main checkout, CT 109), finish that step by hand.
   - **Record step.** It is refused (exit 2 before any host is written; exit 8 if it happens at the end) unless the main checkout's HEAD is
     the old `installed` and detached - `git reset --mixed installed` there moves whatever branch is checked out - and the checkout has no
-    `index.lock`. Put it right with `git -C ~/Domains/free-llm checkout --detach installed`. "The main checkout" is the first entry of
+    `index.lock`. Put it right with `git -C ~/Domains/free-llm-studio checkout --detach installed`. "The main checkout" is the first entry of
     `git worktree list`: ship from a worktree of the main repo. From a standalone clone that entry is the clone itself - the tree rig-ship
     runs from - and the refusal says so (its note names the fix: `git -C <main repo> worktree add --detach .claude/worktrees/ship-<n> <sha>`).
   - **Dead-man timer.** Before `rig-autodispatch.timer` on CT 109 is stopped for a ship that changes CT 109, rig-ship arms a transient
@@ -1008,7 +1008,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   rig-core paths the same targets, and the rigcore installer still runs for a change of the rig-core one only.
 - The record step removes what a commit deleted: `git reset --mixed` only moves HEAD and `git checkout installed -- <path>` cannot
   restore a path that is not in `installed`, so without this the 155 copies would have stayed on disk as untracked files in
-  `~/Domains/free-llm` and, through MEGA, in `/mnt/mega/free-llm` (rig-mirror-drift alarms, rooms reading stale code, an installer
+  `~/Domains/free-llm-studio` and, through MEGA, in `/mnt/mega/free-llm-studio` (rig-mirror-drift alarms, rooms reading stale code, an installer
   laying a stale copy after `core/`). rig-ship now removes each path the shipped commit deleted, in the main checkout
   (`refresh_checkout_files`) and in CT 109's checkout (`REMOVE_DELETED_SH` in the bundle script), when its bytes are still the old blob
   (line endings aside), and prints `removed ... (deleted in the commit)`; a file someone edited is kept and listed. Tests:
@@ -2474,7 +2474,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   or the run-snapshots path in rigcore fails `tests/test_one_place_per_path_2026_10_22.py` unless it is in its `ALLOWED` table with the reason. `sk-run` reads
   `SK_CANON` / `SK_ROOT`, the names its sibling `sk-worktree` (which makes the trees) already reads.
 - Why: the goal directory had nine names (one per script that grew its own, the default of one of them a different directory), the canvas root was spelled 21 times
-  in rigcore and its translation to this host's path eight times (`workdir.replace("/workspace", PROJECTS_ROOT, 1)`), and `/mnt/mega/free-llm/devtools-stacks` was
+  in rigcore and its translation to this host's path eight times (`workdir.replace("/workspace", PROJECTS_ROOT, 1)`), and `/mnt/mega/free-llm-studio/devtools-stacks` was
   hard-coded where `KIT_DIR` and `LITELLM_MIRROR` already said the same.
 - Left (filed): `docs/TASKS/proposed/rig-host-2026-10-22-canvas-and-projects-root-literals-kept-by-hosts-without-rigcore.md`.
 

@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-09-23-sk-run-export-serverkit-template
-project: free-llm
+project: free-llm-studio
 source: owner request
 severity: minor
 status: proposed

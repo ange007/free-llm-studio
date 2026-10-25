@@ -1,6 +1,6 @@
 ---
 id: rig-model-2026-10-19-a-declared-model-capacity-follows-the-model-name-to-every-provider
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

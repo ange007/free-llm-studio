@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-04-the-task-page-cannot-show-lead-spend-and-review-server-keeps-the-old-lists-reasons
-project: free-llm
+project: free-llm-studio
 source: analysis
 severity: minor
 generated_by: claude-opus-5.5

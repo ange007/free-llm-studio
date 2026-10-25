@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-29-the-shared-python-modules-install-to-three-different-places
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 depends_on: []

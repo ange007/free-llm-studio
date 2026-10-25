@@ -1,6 +1,6 @@
 ---
 id: rig-panel-2026-10-19-the-mcp-hold-tools-cannot-pause-without-an-end
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 evidence:

@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-14-kontrl-npm-ci-arborist-loadvirtual-crash
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: minor
 depends_on: []

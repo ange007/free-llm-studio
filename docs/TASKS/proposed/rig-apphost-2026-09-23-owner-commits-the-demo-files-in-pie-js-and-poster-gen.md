@@ -1,6 +1,6 @@
 ---
 id: rig-apphost-2026-09-23-owner-commits-the-demo-files-in-pie-js-and-poster-gen
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 status: proposed

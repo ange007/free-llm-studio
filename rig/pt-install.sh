@@ -31,7 +31,7 @@ fi
 for p in '.testmondata*' '.slot-used' '.tmp/' '.pytest_cache/' '__pycache__/'; do
   grep -qxF "$p" /srv/rig-test.git/info/exclude || echo "$p" >> /srv/rig-test.git/info/exclude
 done
-git -C /srv/rig-test.git fetch -q /mnt/mega/free-llm +refs/heads/installed:refs/heads/installed
+git -C /srv/rig-test.git fetch -q /mnt/mega/free-llm-studio +refs/heads/installed:refs/heads/installed
 if [ ! -x /root/rig-test-venv/bin/python ]; then
   uv venv -q --system-site-packages /root/rig-test-venv
   uv pip install -q --python /root/rig-test-venv/bin/python pytest==9.1.1 pytest-xdist==3.8.0 pytest-testmon==2.2.0

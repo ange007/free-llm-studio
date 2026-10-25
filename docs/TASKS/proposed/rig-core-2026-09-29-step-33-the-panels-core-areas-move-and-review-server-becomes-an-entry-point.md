@@ -1,6 +1,6 @@
 ---
 id: rig-core-2026-09-29-step-33-the-panels-core-areas-move-and-review-server-becomes-an-entry-point
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: moderate
 depends_on:

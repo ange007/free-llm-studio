@@ -1,6 +1,6 @@
 ---
 id: rig-host-2026-09-21-twelve-directories-that-cannot-hold-a-room-and-one-lane-that-cannot-answer
-project: free-llm
+project: free-llm-studio
 source: measurement
 severity: major
 evidence:
