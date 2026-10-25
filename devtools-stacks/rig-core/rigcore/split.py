@@ -11,6 +11,7 @@ The format follows the stage files the owner split by hand (pie-js-24-s15-s1.., 
 `parent:`, `depends_on:` (the previous stage), `files:`, `check:`, `acceptance:`, `generated_by: split` and a short
 `## Steps`; the parent gets one `blocked_on:` line, which `rig-autodispatch` and the panel already read.
 """
+import fcntl
 import io
 import json
 import os
@@ -824,6 +825,10 @@ def _note_rig_writes(root, files):
             pass
 
 
+ADVANCE_LOCK = "rig-advance.lock"     # in the checkout's .git: one rig write into a checkout at a time
+ADVANCE_WAIT_S = 300
+
+
 def commit_files(root, scratch_base, key, files, message, rig=False, author=None):
     """Write `files` ({rel path: text; None removes the file}) into the project's working branch as ONE commit, through a scratch
     worktree and `merge --ff-only` - the owner's checkout is never written by hand. Returns (sha, "") or ("", why).
@@ -835,8 +840,31 @@ def commit_files(root, scratch_base, key, files, message, rig=False, author=None
 
     Refuses when the checkout is not on its working branch or when a file it would change has uncommitted edits.
     """
+    # One writer at a time per checkout (2026-10-25: five panel splits at once, three in pie-js - two `merge --ff-only` raced, HEAD took one
+    # commit and the index the other's tree, and every later write refused the "uncommitted edits"). flock: the writers share one host.
     if not os.path.isdir(os.path.join(root, ".git")):
         return "", "not a git checkout"
+    try:
+        fh = open(os.path.join(root, ".git", ADVANCE_LOCK), "a")
+    except OSError as e:
+        return "", "the advance lock cannot be opened: %s" % str(e)[:120]
+    with fh:
+        deadline = time.time() + ADVANCE_WAIT_S
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.time() > deadline:
+                    return "", "another rig write into this checkout held it for %d s" % ADVANCE_WAIT_S
+                time.sleep(1)
+        try:
+            return _commit_files_unlocked(root, scratch_base, key, files, message, rig, author)
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def _commit_files_unlocked(root, scratch_base, key, files, message, rig, author):
     branch = working_branch(root)
     if not branch:
         return "", "the checkout is not on the project's working branch"
