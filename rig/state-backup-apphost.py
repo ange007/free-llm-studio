@@ -233,6 +233,28 @@ def find(text):
     """The key-shaped strings in `text`, each cut at 24 characters: what the commit gate refuses (empty means none)."""
     text = str(text if text is not None else "")
     return [hit[:24] for shape in _COMPILED for hit in shape.findall(text)]
+
+
+# Secret-shaped FILE names (design 2026-10-25 project sources and sync, 3.5): what a guard narrows to owner + group (never other users), what
+# a sync to a third-party storage never carries, what a check lists as a finding when it is open to others. A name, not a path; fnmatch shapes.
+FILE_SHAPES = (".env", ".env.*", "*.env", "*.key", "*.pem", "id_*", "keys.md")
+# Names of those shapes that hold nothing secret: an example file, an ssh public key. A `*.key` stays in even when it is a public half (an
+# oauth-public.key open to others can be REPLACED, and the app then trusts tokens somebody else signed).
+FILE_NOT_SECRET = ("*example*", "*.pub")
+
+
+def _name_glob(shapes):
+    """One regex for a tuple of name shapes (`*` any run of characters, everything else literal)."""
+    return re.compile("^(?:%s)$" % "|".join(re.escape(shape).replace(r"\*", ".*") for shape in shapes))
+
+
+_SECRET_NAME, _NOT_SECRET_NAME = _name_glob(FILE_SHAPES), _name_glob(FILE_NOT_SECRET)
+
+
+def is_secret_file(name):
+    """True when the file NAME has a secret's shape (`FILE_SHAPES`) and is not an example or an ssh public key (`FILE_NOT_SECRET`)."""
+    name = str(name or "")
+    return bool(_SECRET_NAME.match(name)) and not _NOT_SECRET_NAME.match(name)
 ''',
     "devtools-stacks/litellm/rig-notify": r'''
 #!/usr/bin/env python3
@@ -3333,7 +3355,8 @@ WantedBy=timers.target
 # mirrors and the owner's PC clones are all there is. Plain files, not bundles: the packs dedup.
 schema = 1
 component = "app-host"
-description = "git mirrors, rig stacks (compose, .env, traefik), rclone and mcp keys"
+description = "git mirrors, rig stacks (compose, .env, traefik) and mcp keys"
+# The old rclone stack (/opt/stacks/rclone, /root/.config/rclone) is retired with its MEGA credentials (rig-retired.conf; design 2026-10-25 s1).
 
 [[path]]
 path = "/srv/git"
@@ -3352,17 +3375,10 @@ path = "/opt/stacks/server-mcp"
 exclude = ["*.bak*", "__pycache__", "*.py", "Dockerfile", ".env.example"]
 class = "secret"
 [[path]]
-path = "/opt/stacks/rclone"
-exclude = ["*.bak*", "data"]
-class = "secret"                        # .env holds the MEGA account password; sealed in the repository, never in clear on MEGA
-[[path]]
 path = "/opt/stacks/serverkit/.env"
 class = "secret"
 [[path]]
 path = "/opt/stacks/serverkit/compose.yaml"
-[[path]]
-path = "/root/.config/rclone"
-class = "secret"
 [[path]]
 path = "/root/.ssh/authorized_keys"
 class = "secret"
@@ -3427,7 +3443,7 @@ note = [
 CONTENT = {k: v[1:] for k, v in CONTENT.items()}
 CONTENT.update(GENERATED)
 TO_MD5 = {
-    "devtools-stacks/rig-core/rigcore/common/secretmask.py": "7fbe95ee60002bf378ee1a292ba55fe6",
+    "devtools-stacks/rig-core/rigcore/common/secretmask.py": "c4a4712866579bbdcd6d59d682761cf2",
     "devtools-stacks/litellm/rig-notify": "84fe5c1ceb71901da24794034f520623",
     "devtools-stacks/host-scripts/rig-backup": "1450f55080ce78152870b820da0397be",
     "devtools-stacks/host-scripts/rig-backup.service": "3119383962d72922ba2656f3484fcb91",
@@ -3436,7 +3452,7 @@ TO_MD5 = {
     "devtools-stacks/host-scripts/rig-backup-verify.timer": "2ea76de2f5c65b76f6517b01f97910a2",
     "devtools-stacks/host-scripts/rig-backup-offsite-watch.service": "a4720c9945984b0b0832e3ad07eaa84d",
     "devtools-stacks/host-scripts/rig-backup-offsite-watch.timer": "9fbbd1314d372710782966c03a9a2659",
-    "devtools-stacks/rig-backup.d/app-host.toml": "dd1168e5b1e2b4c19d5c29caf362a40b",
+    "devtools-stacks/rig-backup.d/app-host.toml": "d344328f28929893b90e41f19bca62cd",
 }
 
 # ---- shared installer: identical in every rig/state-backup-<host>.py (assembled by rig/state-backup/build.sh; a test compares them)

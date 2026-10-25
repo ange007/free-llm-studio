@@ -17,7 +17,9 @@ Every run (hourly), as before:
                   and `docker image prune -f` (dangling images only; docker itself keeps any image a container uses).
   3. retired      the paths of rig-retired.conf (beside the libraries) for this host that are still there: rig-ship never removes a live file,
                   so a file a change replaced is named in that repo list and moved here to /var/backups/rig-retired/<date>/<path> (a copy
-                  to put back by hand). Only under /usr/local/lib and /usr/local/bin, never a link out of them.
+                  to put back by hand). Only under /usr/local/lib and /usr/local/bin, never a link out of them; or a whole stack directory
+                  /opt/stacks/<name> (no compose file left in it, no container of its project): deleted with its compose networks, since a
+                  retired stack's credentials go with it (design 2026-10-25 s1: the old rclone stack).
      pack volumes the toolchain packs' volumes no container uses: a `rigcache_<pack>_<name>` over its pack's cap_mb (or of a pack
                   that is gone), and the room-tree overlays `rigtree_*`, least recently used first, until they fit in OVERLAYS_MAX_GB.
 
@@ -92,6 +94,7 @@ HOST = "105"                                                    # the host colum
 RETIRED = os.environ.get("RIG_RETIRED", os.path.join(os.environ.get("SLOTENV_LIB", "/usr/local/lib"), "rig-retired.conf"))
 RETIRED_BACKUP = os.environ.get("RIG_RETIRED_BACKUP", "/var/backups/rig-retired")
 RETIRED_ROOTS = ("/usr/local/lib/", "/usr/local/bin/")
+STACKS_ROOT = os.environ.get("RIG_RETIRED_STACKS", "/opt/stacks") + "/"   # a retired STACK: a whole /opt/stacks/<name> directory (design 2026-10-25 s1)
 
 
 def conf_int(name, default):
@@ -382,34 +385,70 @@ def retired_rows(text):
 
 
 def retired_ok(path):
-    """True when `path` is a path this script may move away: absolute, normalised, strictly below one of RETIRED_ROOTS, with no `..`."""
-    return (path == os.path.normpath(path) and ".." not in path.split("/")
-            and any(path.startswith(root) and len(path) > len(root) for root in RETIRED_ROOTS))
+    """True when `path` is a path this script may retire: absolute, normalised, with no `..`, strictly below one of RETIRED_ROOTS, or a stack
+    directory directly under STACKS_ROOT."""
+    if path != os.path.normpath(path) or ".." in path.split("/"):
+        return False
+    if path.startswith(STACKS_ROOT):
+        return "/" not in path[len(STACKS_ROOT):] and len(path) > len(STACKS_ROOT)
+    return any(path.startswith(root) and len(path) > len(root) for root in RETIRED_ROOTS)
 
 
-def plan_retired(rows, exists=os.path.lexists):
-    """[(path, why)] of this host's rows whose path is still there and may be moved."""
-    return [(path, why) for host, path, why in rows if host == HOST and retired_ok(path) and exists(path)]
+def stack_live(path, box):
+    """Why a retired stack directory is still in use ("" when it is not): a compose file a `docker compose up` would read, or a container of
+    its compose project (`box`: containers(), None when docker cannot say - then it counts as in use)."""
+    live = [name for name in COMPOSE_FILES if os.path.exists(os.path.join(path, name))]
+    if live:
+        return "it still has %s" % ", ".join(live)
+    if box is None:
+        return "docker cannot list the containers"
+    held = [c["name"] for c in box if c["project"] == os.path.basename(path)]
+    return ("its containers exist: %s" % ", ".join(held)) if held else ""
+
+
+def plan_retired(rows, exists=os.path.lexists, box=()):
+    """[(path, why)] of this host's rows whose path is still there and may be retired; a stack still in use is said and skipped."""
+    out = []
+    for host, path, why in rows:
+        if host != HOST or not retired_ok(path) or not exists(path):
+            continue
+        busy = stack_live(path, box) if path.startswith(STACKS_ROOT) else ""
+        if busy:
+            print("rig-apphost-gc: kept %s (retired, but %s)" % (path, busy), file=sys.stderr)
+            continue
+        out.append((path, why))
+    return out
 
 
 def apply_retired(dry_run=False, now=None):
-    """Move what rig-retired.conf retires to RETIRED_BACKUP/<date>/<path>. Returns True when a move failed."""
+    """Move what rig-retired.conf retires to RETIRED_BACKUP/<date>/<path>; a retired stack directory is deleted, with its compose networks (its
+    credentials go with it: the owner's decision for the old rclone stack, design 2026-10-25 Q10). Returns True when a step failed."""
     try:
         with open(RETIRED, encoding="utf-8") as handle:
             rows = retired_rows(handle.read())
     except OSError:
         return False
+    box = containers() if any(path.startswith(STACKS_ROOT) for _host, path, _why in rows) else ()
     failed, stamp = False, time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
-    for path, why in plan_retired(rows):
-        print("rig-apphost-gc: %s %s (retired: %s)" % ("would move away" if dry_run else "moved away", path, why))
+    for path, why in plan_retired(rows, box=box):
+        stack = path.startswith(STACKS_ROOT)
+        verb = ("would delete" if dry_run else "deleted") if stack else ("would move away" if dry_run else "moved away")
+        print("rig-apphost-gc: %s %s (retired: %s)" % (verb, path, why))
+        nets = [net for net, project in networks() if project == os.path.basename(path)] if stack else []
+        for net in nets:
+            print("rig-apphost-gc: %s network %s of the retired stack" % ("would remove" if dry_run else "removed", net))
         if dry_run:
             continue
-        target = os.path.join(RETIRED_BACKUP, stamp, path.lstrip("/"))
         try:
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            shutil.move(path, target)
+            if stack:
+                shutil.rmtree(path)
+                failed = any(run(["docker", "network", "rm", net]) != 0 for net in nets) or failed
+            else:
+                target = os.path.join(RETIRED_BACKUP, stamp, path.lstrip("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.move(path, target)
         except OSError as error:
-            print("rig-apphost-gc: cannot move %s away: %s" % (path, error), file=sys.stderr)
+            print("rig-apphost-gc: cannot retire %s: %s" % (path, error), file=sys.stderr)
             failed = True
     return failed
 

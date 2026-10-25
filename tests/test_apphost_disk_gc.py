@@ -494,3 +494,34 @@ def test_the_packs_caches_keep_their_caps_and_the_room_overlays_fit_together_old
     assert "over its cap of 600 MB" in plan["rigcache_flutter344_pub"] and "rigcache_flutter344_pub_u10001" not in plan
     assert plan["rigcache_gone_x"] == "its pack is gone" and "nodedeps_pie-js" not in plan
     assert [v for v in plan if v.startswith("rigtree_")] == ["rigtree_b_dart_tool"], "the oldest goes until 1400 MB fit in 2048"
+
+
+def test_a_retired_stack_is_deleted_with_its_networks_only_when_nothing_uses_it(tmp_path, monkeypatch, capsys):
+    """design 2026-10-25 project sources and sync, s1: the old /opt/stacks/rclone (compose file disabled by hand, .env and config left) goes
+    by a row of rig-retired.conf. A stack with a compose file or a container of its project is kept and said; a deleted stack takes its
+    credentials with it (no backup copy) and its compose networks."""
+    mod = _gc()
+    stacks = tmp_path / "stacks"
+    old = stacks / "rclone"
+    (old / "config").mkdir(parents=True)
+    (old / ".env").write_text("x\n")
+    (old / "compose.yaml.disabled-2026-10-25").write_text("services: {}\n")
+    monkeypatch.setattr(mod, "STACKS_ROOT", str(stacks) + "/")
+    rows = mod.retired_rows("105 %s  old mirror\n105 %s/rclone/config  inside a stack\n" % (old, stacks))
+    assert mod.plan_retired(rows, box=[]) == [(str(old), "old mirror")], "a path inside a stack is not a stack"
+    assert mod.plan_retired(rows, box=[{"name": "rclone", "project": "rclone"}]) == []
+    assert mod.plan_retired(rows, box=None) == [], "docker cannot say: kept"
+    (old / "compose.yaml").write_text("services: {}\n")
+    assert mod.plan_retired(rows, box=[]) == []
+    (old / "compose.yaml").unlink()
+    conf = tmp_path / "rig-retired.conf"
+    conf.write_text("105 %s  old mirror\n" % old)
+    removed = []
+    monkeypatch.setattr(mod, "RETIRED", str(conf))
+    monkeypatch.setattr(mod, "containers", lambda: [])
+    monkeypatch.setattr(mod, "networks", lambda: [("n1", "rclone"), ("n2", "kontrl")])
+    monkeypatch.setattr(mod, "run", lambda cmd: removed.append(cmd) or 0)
+    assert mod.apply_retired(dry_run=True) is False and old.exists() and removed == []
+    assert "would delete %s (retired: old mirror)" % old in capsys.readouterr().out
+    assert mod.apply_retired(now=NOW) is False and not old.exists()
+    assert removed == [["docker", "network", "rm", "n1"]]
