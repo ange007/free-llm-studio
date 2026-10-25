@@ -52,8 +52,11 @@ MEGA_START = "start %s for the pair steps" % MEGA_UNIT
 GUEST = "109"
 GUEST_START = "pct start %s (the dev part runs inside it)" % GUEST
 STACK_FILES = ("docker-compose.yml", "docker-compose.worktree.yml", "compose.yaml", "compose.yml", "docker-compose.yaml")
+# Host files that name the kit by path. On VM 105 two daily scripts are in no repository (task
+# rig-host-2026-10-25-three-host-only-scripts-name-the-kit-and-live-in-no-repository):
+# left alone, sk-backup-copies' `mkdir -p` would make a new, empty `free-llm` in the projects root the night after the window.
 CONFIGS = {"app": ("/etc/exports", "/etc/rig-notify.conf", "/etc/rig-backup/config.toml", "/var/lib/rig/secret-files-are-narrow.json",
-                   "/etc/mirror-sync.conf"),
+                   "/etc/mirror-sync.conf", "/usr/local/bin/sk-backup-copies", "/usr/local/bin/app-stacks-backup"),
            "hv": ("/etc/rig-notify.conf",),
            "dev": ("/root/.openhands-canvas/workspaces.json", "/root/.openhands-canvas/settings.json", "/var/lib/rig/settings.json")}
 GITCONFIGS = {"app": ("/root/.gitconfig",), "hv": (), "dev": ("/root/.gitconfig", "/root/.openhands-canvas/gitconfig")}

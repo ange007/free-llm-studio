@@ -108,6 +108,8 @@ def _app_tree(root):
     _write(root, "/etc/rig-notify.conf", "METER=%s/free-llm/measurements/m.tsv\nCORE=%s/free-llm-core\n" % (ROOT, ROOT))
     _write(root, "/opt/stacks/kontrl/docker-compose.yml", "    - %s/free-llm/devtools-stacks/x:/x:ro\n    - %s/kontrl:/app\n" % (ROOT, ROOT))
     _write(root, "/root/.gitconfig", "[safe]\n\tdirectory = %s/free-llm\n" % ROOT)
+    _write(root, "/usr/local/bin/sk-backup-copies", "#!/bin/bash\nDEST=/opt/data/cloud/mega/Domains/free-llm/devtools-stacks/app-host-scripts\n")
+    os.chmod(os.path.join(str(root), "usr/local/bin/sk-backup-copies"), 0o755)
 
 
 def test_a_move_refuses_an_unquiesced_rig_and_a_stray_megacmd_and_a_dry_run_changes_nothing(scratch):
@@ -158,7 +160,9 @@ def test_the_app_host_move_then_rollback_gives_the_same_tree_back(scratch, capsy
     gitconfig = _read(root, "/root/.gitconfig")
     assert "directory = %s/free-llm\n" % ROOT in gitconfig and "directory = %s/free-llm-agent\n" % ROOT in gitconfig
     assert "KIT_DIR=free-llm-agent" in _read(root, "/etc/rig.conf")
-    journal = _read(root, "/var/lib/rig-layout/journal.json")
+    assert "Domains/free-llm-agent/devtools-stacks/app-host-scripts" in _read(root, "/usr/local/bin/sk-backup-copies")
+    assert os.stat(p("/usr/local/bin/sk-backup-copies")).st_mode & 0o777 == 0o755, "a script keeps its mode"
+    journal =_read(root, "/var/lib/rig-layout/journal.json")
     assert "AAAAtwo" not in journal and "<?php" not in journal, "the journal holds paths and names, never a file's text"
     assert _run(mod, root, answers, "app", "rollback", "--apply") == 0
     assert _snapshot(root) == before, "a rollback is renames, re-pointed links and restored files: the same tree"

@@ -578,6 +578,17 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: the rename touched ~500 lines in 199 files; with one reader it is a change of rig.conf on three hosts plus one `mv -T`, and a
   rollback is renames and restored files. The registry and the generated filters replace 15 hand-kept `.megaignore` files and the
   operator's hand steps (owner rule 2026-10-25: everything installs through the repo's scripts).
+- Rule: this repository's directory rename (`free-llm` -> `free-llm-agent`, phase B) is `rig/rig-rename-kit` and nothing else. Its verbs:
+  - `check`: read-only, covering the repository, the owner's PC and four hosts;
+  - `move`, `rollback`: journaled as the `kit` segment of rig-layout's journal, and refused unless rig-layout quiesced the rig;
+  - `repo`: the live literals, as one commit;
+  - `pc`: the owner's checkout and Claude folders.
+
+  The steps, the gate and the rollback are in `docs/rig/rename-kit-runbook.md`. Never run a `mega-*` command while mega-cmd.service is
+  stopped: the client spawns a server outside systemd (2026-10-25). Never name a sync in a `mega-sync` listing: with `--output-cols` it
+  pauses that sync.
+- Why: no filesystem alias is left. Every root scan would list the kit twice, and the core takes the name `free-llm` in the next window.
+  The old names live on only as `ALIASES` in the tool: the mirror's old name, a symlink in `/srv/git`, for one release.
 
 ### Project sources, MEGA folders, SFTP and the projects' backup come from the panel (design 2026-10-25 v1, owner's answers 12)
 - Rule: the panel changes VM 105 through ONE door, `rig-projects serve`, a forced command on the panel's own key
