@@ -26,6 +26,7 @@ import urllib.parse
 import urllib.request
 
 import rigcore.actions.parsers as _parsers
+import rigcore.actions.result as _result
 import rigcore.common.config as _config
 import rigcore.common.filestore as _fs
 import rigcore.common.i18n as _i18n
@@ -54,7 +55,6 @@ def _pack_say(code, **named):
 
 
 # ---- where things are ----------------------------------------------------------------------------------------------------------------
-
 def rig_repo_root():
     """The rig's own repository on this host (the projects root's KIT_DIR): where an admitted pack is committed."""
     return os.path.join(_legacy_panel.PROJECTS_ROOT, _config.kit_dir())
@@ -92,7 +92,6 @@ def _pack_drop(name):
 
 
 # ---- the app host ----------------------------------------------------------------------------------------------------------------
-
 def pack_host(action, name="", token="", timeout=HOST_TIMEOUT):
     """(answer, "") of `sk-run pack-check <action> [name] [form]` through serverkit's plain /pack-check route, or (None, why)."""
     base = _legacy_panel.SERVERKIT_MCP.rstrip("/")
@@ -106,8 +105,9 @@ def pack_host(action, name="", token="", timeout=HOST_TIMEOUT):
     output = str(got.get("output") or "")
     if got.get("error"):
         return None, str(got["error"])[:300]
-    if output.startswith("DENIED:"):
-        return None, output[len("DENIED:"):].strip()[:300]
+    refusal = _result.denied_lines(output)                           # sk-run refused before it ran (its own marker, one owner)
+    if refusal:
+        return None, refusal[0][len(_result.DENIED):].strip()[:300]
     try:
         return json.loads(output[output.index("{"):]), ""
     except ValueError:
@@ -134,7 +134,6 @@ def _pack_spec(desc):
 
 
 # ---- what the page shows ---------------------------------------------------------------------------------------------------------
-
 def _pack_project_dirs(root):
     out = []
     for parent, prefix in ((root, ""), (os.path.join(root, "components"), "components/"), (os.path.join(root, "libs"), "libs/")):
@@ -194,7 +193,6 @@ def packs_answer():
 
 
 # ---- the form, and following its check ----------------------------------------------------------------------------------------------
-
 def pack_check(data, by=""):
     """`POST /api/packs` action=check: `(body, status)`. The form is checked here against the template the app host has (the same file
     checks it there again), the name it makes must be free, then the app host starts the sandbox."""
@@ -272,7 +270,6 @@ def pack_poll_loop():
 
 
 # ---- the owner's card, admit, discard --------------------------------------------------------------------------------------------
-
 def _pack_budget(files):
     try:
         return tomllib.loads(files.get("pack.toml", "")).get("pack", {}).get("budget_mb")

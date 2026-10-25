@@ -583,7 +583,8 @@ def test_sk_run_dispatches_the_verb_and_takes_nothing_but_its_three_flags():
     assert 'is_component "$app" || refresh_app_deps "$arg" "$arg2"' in branch
     assert 'are for an application' in branch, "a library has no service that mounts its tree"
     assert branch.index("refresh_app_deps") < branch.index("tool_image_built"), "an application never reaches the library path"
-    assert '[ "$verb" = "refresh-deps" ] || [ "$verb" = "suite" ] || deny "too many arguments"' in sk, "the verb takes a project and two flags"
+    assert '[ "$verb" = "refresh-deps" ] || [ "$verb" = "suite" ] || [ "$verb" = "pack-check" ] || deny "too many arguments"' in sk, \
+        "the verb takes a project and two flags"
 
 
 # --- the unit, the table, the notice ------------------------------------------------------------------------

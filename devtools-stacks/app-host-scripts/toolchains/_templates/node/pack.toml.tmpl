@@ -10,7 +10,7 @@ family = "node"
 default = false
 runner = "builtin:node"
 summary = "Node %%version%% (slim) with DejaVu fonts and Chromium's libraries: unit, typecheck, build, npm scripts, Playwright e2e"
-budget_mb = 450
+budget_mb = 900               # node 26 measured 477 MB with no extra package, 752 MB with python3, make and g++ (2026-10-25)
 suites = ["deps", "unit", "typecheck", "build", "lint", "script", "e2e-desktop", "e2e-mobile"]
 
 [detect]

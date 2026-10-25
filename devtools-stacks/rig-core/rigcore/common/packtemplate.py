@@ -95,7 +95,6 @@ def describe(spec):
 
 
 # ---- values -------------------------------------------------------------------------------------------------------------------------
-
 def check_values(spec, given):
     """(values, [problem]): the form's values checked against the template - every field the template declares and nothing else, a version
     against its pattern (and the one safe shape every version has), a choice in its list, a multi a subset of its list. A missing field
@@ -167,7 +166,6 @@ def pack_name(spec, values):
 
 
 # ---- pins ---------------------------------------------------------------------------------------------------------------------------
-
 def pin_requests(spec, values):
     """{KEY: {"image": ref} | {"git": url, "tag": tag}}: what must be pinned for these values, the references filled."""
     tokens, out = _template_tokens(spec, values), {}
@@ -234,7 +232,6 @@ def resolve_pins(spec, values, given=None, fetcher=None):
 
 
 # ---- the template itself ------------------------------------------------------------------------------------------------------------
-
 def template_files(spec):
     """[(relative path of the rendered pack, full path in the template, rendered?)]: every file but template.toml, sorted."""
     out = []

@@ -138,7 +138,7 @@ def test_a_check_travels_as_one_token_of_the_checked_values_and_is_followed_to_i
     assert record["state"] == "ready" and ("clean", "node26", "") in host.calls       # the app host forgets it once the panel holds it
     [card] = packforms.pack_inbox_cards(now=10 + 600)
     assert (card["kind"], card["group"], card["id"], card["href"]) == ("pack", "decide", "pack:node26", "/toolchains#pack-node26")
-    assert card["reason"] == {"code": "pack_ready", "vars": {"name": "node26", "template": "node", "version": "26", "size": 301, "budget": 450}}
+    assert card["reason"] == {"code": "pack_ready", "vars": {"name": "node26", "template": "node", "version": "26", "size": 301, "budget": 900}}
     assert [(a["key"], a["on"]) for a in card["actions"]] == [("admit_pack", True), ("discard_pack", True)]
     assert card["pack"]["files"] == len(files) and "b/devtools-stacks/app-host-scripts/toolchains/node26/Dockerfile" in card["pack"]["diff"]
     assert "+FROM node:26-slim@" + DIGEST in card["pack"]["diff"] and card["waiting_min"] == 10
@@ -179,7 +179,7 @@ def test_a_red_check_is_no_card_and_cannot_be_admitted_and_discard_forgets_it(pa
 def test_an_admit_whose_files_do_not_lint_commits_nothing(panel):
     host, repo, _notes = panel
     packforms.packs_post({"action": "check", "template": "node", "values": {"version": "26"}})
-    files = dict(rendered_files(), **{"pack.toml": rendered_files()["pack.toml"].replace('budget_mb = 450', 'budget_mb = "lots"')})
+    files = dict(rendered_files(), **{"pack.toml": rendered_files()["pack.toml"].replace('budget_mb = 900', 'budget_mb = "lots"')})
     host.status = {"state": "done", "ok": True, "files": files, "runs": []}
     packforms.pack_refresh("node26")
     head = git(repo, "rev-parse", "HEAD")
