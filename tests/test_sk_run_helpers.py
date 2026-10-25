@@ -35,8 +35,8 @@ def test_a_scoped_package_gets_a_volume_name_docker_accepts(tmp_path):
     assert sh(tmp_path, "dep_volume @foundation; dep_volume pie-js")[1] == "nodedeps__at_foundation\nnodedeps_pie-js\n"
 
 
-@pytest.mark.parametrize("name,image", [("node22", "node:22-slim"), ("php82", "php:8.2-cli"), ("php83", "php:8.3-cli"), ("php84", "php:8.4-cli"),
-                                         ("node20", ""), ("node24", ""),          # dropped with the node move (owner 2026-10-25, s6)
+@pytest.mark.parametrize("name,image", [("node22", "node:22-slim"), ("php83", "php:8.3-cli"), ("php82", ""), ("php84", ""),
+                                         ("node20", ""), ("node24", ""),          # dropped with the node and php moves (owner 2026-10-25, s6/s7)
                                          ("node18", ""), ("php83; id", ""), ("", ""), ("ubuntu", "")])
 def test_only_the_allowlisted_toolchains_name_an_image(tmp_path, name, image):
     assert sh(tmp_path, "tool_image '%s'" % name)[1] == image + "\n"

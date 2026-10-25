@@ -483,6 +483,7 @@ case "$verb" in
   tree-rm) verb_tree_rm ;;
   validate|lint|fix) verb_validate ;;
   tests)
+    SK_SUITE="php tests phpunit"            # builtin:php's `tests` (packspec.BUILTIN_SUITES): php artisan test, read as phpunit output
     app_deps_guard composer
     heavy_guard -s
     ensure_test_db
@@ -493,6 +494,7 @@ case "$verb" in
     fi
     ;;
   phpunit)
+    SK_SUITE="php phpunit phpunit"          # builtin:php's `phpunit`, a suite of its own beside `tests` (design 2.1, M8)
     if is_component "$app"; then
       # a-php-package-has-no-way-to-run-phpunit: a package (composer.json + phpunit.xml, no artisan, no compose
       # stack) runs its own `vendor/bin/phpunit` in the php toolchain container and the room's own tree - the

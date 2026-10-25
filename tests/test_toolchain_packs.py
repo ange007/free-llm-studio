@@ -67,7 +67,7 @@ GOOD_DOCKERFILE = "FROM debian:bookworm-slim@sha256:" + "a" * 64 + "\nRUN curl -
 
 def test_every_pack_of_the_repository_lints_clean_and_one_default_per_family():
     packs = packspec.installed()
-    assert set(packs) >= {"node22", "php83", "flutter344"} and not set(packs) & {"node20", "node24"}, "node20/24 dropped (owner, s6)"
+    assert set(packs) >= {"node22", "php83", "flutter344"} and not set(packs) & {"node20", "node24", "php82", "php84"}, "dropped (owner, s6/s7)"
     for name, pack in packs.items():
         assert packspec.lint(pack) == [], name
     defaults = {}
@@ -88,7 +88,7 @@ def test_the_tag_is_the_dockerfile_md5_alone_without_args_and_context_else_every
     assert packspec.tag(packspec.read_pack(str(tmp_path / "demo"))) != first, "a context file is part of what the image is built from"
     (tmp_path / "demo" / "pack.toml").write_text(DECLARATIVE.replace('V = "1"', 'V = "2"'))
     assert packspec.tag(packspec.read_pack(str(tmp_path / "demo"))) not in (first,)
-    assert packspec.tag(packspec.pack_named("node22")) == "rig-node22:52b90476ef42" and packspec.tag(packspec.pack_named("php83")) == "rig-php83:763c3c052138"
+    assert packspec.tag(packspec.pack_named("node22")) == "rig-node22:52b90476ef42" and packspec.tag(packspec.pack_named("php83")) == "rig-php83:4057690fe32e"   # s7: composer pinned (P1), the tag moved once
 
 
 def test_a_good_declarative_pack_lints_clean_and_every_rule_catches_its_own_fault(tmp_path):
@@ -120,7 +120,7 @@ def test_a_good_declarative_pack_lints_clean_and_every_rule_catches_its_own_faul
     renamed = _pack(tmp_path, name="other", toml=DECLARATIVE, dockerfile=GOOD_DOCKERFILE)
     assert any("the folder's own name" in p for p in packspec.lint(renamed))
     php = packspec.pack_named("php83")
-    assert packspec.lint(php) == [] and ("php83", "composer:2") in packspec.UNPINNED_OK, "P1 is a named exception until s7"
+    assert packspec.lint(php) == [] and not hasattr(packspec, "UNPINNED_OK"), "P1 pinned composer in s7: no image may be named without a digest"
 
 
 def test_a_built_in_pack_is_an_image_and_detection_only():
@@ -182,7 +182,8 @@ def test_a_versioned_detection_refuses_a_project_whose_own_constraint_excludes_t
 
 def test_the_keep_set_holds_every_packs_tag_base_aliases_and_stages():
     keep = packspec.keep_refs()
-    assert {"rig-node22:52b90476ef42", "node:22-slim", "rig-php83:763c3c052138", "php:8.3-cli", "rig-php-demo:8.3", "composer:2"} <= keep
+    assert {"rig-node22:52b90476ef42", "node:22-slim", "rig-php83:4057690fe32e", "php:8.3-cli", "rig-php-demo:8.3", "composer:2",
+            "composer:2@sha256:b6dcd72ca98fa19d0e5b8476de179859704891fad06dd9e0b96833d4c430a5fc"} <= keep, "a pinned build stage keeps its tag too"
 
 
 def test_the_rigcore_installer_lays_the_manifests_in_the_release_as_package_data(tmp_path):

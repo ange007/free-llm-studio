@@ -239,6 +239,20 @@ def test_a_built_in_packs_suite_is_its_runners_own_verb_and_says_its_header_firs
     (host / "projects" / "kontrl" / "composer.json").write_text("{}")
     rc, out, _ = sk(host, "suite kontrl php83:tests SomeTest --in=ff00ff00")
     assert rc == 0 and "-e DB_DATABASE=kontrl_test_ff00ff00 app php artisan test --filter SomeTest" in calls(host)[-1]
+    head = next(line for line in out.splitlines() if line.startswith("---SUITE "))       # after ensure_test_db's own notice
+    assert head.startswith("---SUITE pack=php83@") and " suite=tests parser=phpunit " in head
+    rc, out, _ = sk(host, "phpunit kontrl")
+    assert rc == 0 and " suite=phpunit parser=phpunit " in next(l for l in out.splitlines() if l.startswith("---SUITE ")), "two suites (M8)"
+    assert "vendor/bin/phpunit" in calls(host)[-1] and "NODE_OPTIONS" not in calls(host)[-1]
+    lib = host / "projects" / "libs" / "php-foundation"
+    (lib / "vendor" / "bin").mkdir(parents=True)
+    (lib / "vendor" / "bin" / "phpunit").write_text("")
+    (lib / "composer.json").write_text("{}")
+    (lib / "phpunit.xml").write_text("<phpunit/>")
+    rc, out, _ = sk(host, "suite php-foundation phpunit BillingTest")
+    assert rc == 0 and out.splitlines()[0].startswith("---SUITE pack=php83@"), out
+    assert calls(host)[-1].endswith("php:8.3-cli php -d memory_limit=1G vendor/bin/phpunit --filter BillingTest")
+    assert "NODE_OPTIONS" not in calls(host)[-1] and "CI=1" not in calls(host)[-1], "node's heap cap and CI are node's (D8)"
     rc, _out, err = sk(host, "suite pie-js tests")
     assert rc == 2 and "has no suite 'tests'" in err, "pie-js has no php pack: no built-in suite of that name"
     rc, out, _ = sk(host, "suites pie-js")

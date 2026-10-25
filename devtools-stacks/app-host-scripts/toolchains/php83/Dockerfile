@@ -13,7 +13,9 @@
 # 2026-10-23: this is also the demo image. `rig-php-demo:8.3` (php:8.3-cli plus GD with FreeType, images/php-demo, 542 MB) was a second php
 # image beside this one; GD is now configured with FreeType and JPEG too (a demo that calls imagettftext needs them), the dev packages stay
 # installed on purpose (an earlier demo image purged them and apt took libpng16 along), and the stable tag rig-php-demo:8.3 that the demo
-# stacks name is moved onto this build by rigimages.py (rig-images.conf: ALIAS_php83).
+# stacks name is moved onto this build by rigpacks.py ensure (the pack's image.aliases).
+# 2026-10-25 (toolchain packs s7, P1): composer is pinned by the digest of the composer:2 this host built the image from (2026-10-21), so
+# a rebuild takes exactly that composer; the tag moved once with this edit, rig-php-demo:8.3 with it.
 FROM php:8.3-cli@sha256:83024befab01665378619a348cee57009de2a4fa5e8513179e440369c2c036ab
 RUN set -eux; \
     apt-get update; \
@@ -21,4 +23,4 @@ RUN set -eux; \
     docker-php-ext-configure gd --with-freetype --with-jpeg; \
     docker-php-ext-install pdo_pgsql pgsql zip gd bcmath intl pcntl; \
     rm -rf /var/lib/apt/lists/*
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer:2@sha256:b6dcd72ca98fa19d0e5b8476de179859704891fad06dd9e0b96833d4c430a5fc /usr/bin/composer /usr/local/bin/composer

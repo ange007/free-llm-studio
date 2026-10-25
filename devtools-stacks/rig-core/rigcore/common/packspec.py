@@ -29,8 +29,6 @@ HEAVY = ("s", "x")
 MAX_MEMORY_MB, MAX_CPUS, MAX_TIMEOUT_S = 4096, 3, 1800
 CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID")                      # what a package manager may be given back, nothing else
 DECL_DIRS = (".freellm", ".rig")
-# A Dockerfile line that pulls an image without a digest, allowed by name until its step pins it (design P1: s7 pins composer:2).
-UNPINNED_OK = {("php83", "composer:2"): "P1: pinned with the php83 move (s7)"}
 # What a BUILT-IN pack's suite is on the rig's own runner (design 2.2, s6/s7): the sk-run verb it becomes and that verb's argument, the parser
 # its output is read with and its heavy-lock mode. ONE table for both hosts: sk-run's `suite` verb and proj-test on the app host, checkplan's
 # `proj-test <p> <suite>` form and measure's runner facts on the rig. `arg`: "@<name>" the suite's own argument (a spec, a filter, a script), `a|b` the first npm script of the
@@ -189,7 +187,7 @@ def context_files(pack):
 def tag(pack):
     """The image a pack runs on: `rig-<name>:<md5-12>` when it has a Dockerfile, else its base image. The md5 is over the Dockerfile's bytes
     alone when the pack has no build args and no context files (so the tags the image table made, rig-node22:52b90476ef42 and
-    rig-php83:763c3c052138, are unchanged), else over the Dockerfile, the sorted args and every context file (path and bytes)."""
+    rig-php83:763c3c052138 until its composer pin in s7, were unchanged), else over the Dockerfile, the sorted args and every context file (path and bytes)."""
     path = dockerfile(pack)
     if not path:
         return pack["image"]["base"]
@@ -215,7 +213,8 @@ def keep_refs(packs=None):
             continue
         image = pack["image"]
         base = image["base"]
-        out.update(filter(None, [tag(pack), base, base.split("@", 1)[0]] + image["aliases"] + image["build_stages"]))
+        stages = image["build_stages"] + [s.split("@", 1)[0] for s in image["build_stages"]]      # a pinned stage keeps its tag too
+        out.update(filter(None, [tag(pack), base, base.split("@", 1)[0]] + image["aliases"] + stages))
     return out
 
 
@@ -237,12 +236,12 @@ def _dockerfile_problems(pack):
             if first and ref.split("@", 1)[0] != pack["image"]["base"].split("@", 1)[0]:
                 out.append("the first FROM %s is not the pack's base %s" % (ref, pack["image"]["base"]))
             first = False
-            if not DIGEST.search(ref) and (pack["name"], ref) not in UNPINNED_OK and ref.lower() not in stages:
+            if not DIGEST.search(ref) and ref.lower() not in stages:
                 out.append("FROM %s names no digest (@sha256:...)" % ref)
         for word in words:
             if word.startswith("--from="):
                 ref = word[len("--from="):]
-                if ref.lower() not in stages and not DIGEST.search(ref) and (pack["name"], ref) not in UNPINNED_OK:
+                if ref.lower() not in stages and not DIGEST.search(ref):
                     out.append("COPY --from=%s names no digest" % ref)
         if verb == "RUN":
             if re.search(r"\b(curl|wget)\b[^&|;]*https?://", line) and "sha256sum" not in line:
@@ -567,6 +566,6 @@ def header_line(pack, suite, parser, tree_sha):
     return "---SUITE pack=%s@%s suite=%s parser=%s tree=%s---" % (pack["name"], pack["md5"], suite, parser or "-", tree_sha or "-")
 
 
-__all__ = ["BUILTIN_SUITES", "CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "UNPINNED_OK", "VITEST_CONFIGS", "allowlist", "allows",
+__all__ = ["BUILTIN_SUITES", "CAPS", "DECL_DIRS", "DIR_RE", "NAME", "RUNNERS", "SCHEMA", "SUITE_NAMES", "VITEST_CONFIGS", "allowlist", "allows",
            "builtin_parser", "builtin_suite", "builtin_suite_of", "context_files", "declaration", "default_of", "detect", "dockerfile", "header_line", "installed", "keep_refs",
            "lint", "pack_named", "pack_of", "packs_dir", "parse_suites", "parse_toolchain", "read_pack", "resolve_project", "runner_pack", "tag", "test_runner"]

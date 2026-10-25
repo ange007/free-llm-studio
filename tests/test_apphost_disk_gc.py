@@ -54,7 +54,7 @@ def test_one_node_and_one_php_pack_are_the_defaults_and_nothing_else_is_an_image
 def test_the_tags_the_image_table_made_are_unchanged():
     """The Dockerfiles moved byte for byte into their packs: the images on the host are the ones the packs name (design s1's proof)."""
     assert rigpacks.tag("node") == rigpacks.tag("node22") == "rig-node22:52b90476ef42"
-    assert rigpacks.tag("php") == "rig-php83:763c3c052138"
+    assert rigpacks.tag("php") == "rig-php83:4057690fe32e"
 
 
 def _base_only_pack(monkeypatch, tmp_path):
@@ -155,7 +155,7 @@ def test_the_cli_answers_for_bash_and_the_shim_answers_the_same(monkeypatch, cap
 
 def test_the_keep_set_is_a_superset_of_the_image_tables():
     exact, globs = rigpacks.keep()
-    table_kept = {"rig-node22:52b90476ef42", "rig-php83:763c3c052138", "node:22-slim", "php:8.3-cli", "rig-php-demo:8.3", "composer:2"}
+    table_kept = {"rig-node22:52b90476ef42", "rig-php83:4057690fe32e", "node:22-slim", "php:8.3-cli", "rig-php-demo:8.3", "composer:2"}
     assert table_kept <= exact
     assert "mcr.microsoft.com/playwright:v1.63.0-jammy" not in exact
     for owner in ("lampac*", "louislam/dockge*", "rustdesk/*", "ghcr.io/rekklesna/*", "jhd3197/serverkit*", "traefik*", "postgres*", "axllent/mailpit*", "nginx*",
