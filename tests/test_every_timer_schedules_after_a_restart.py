@@ -27,6 +27,8 @@ CORE_PENDING = {                                    # pinned core timers that st
     "core/systemd/model-refusals.timer", "core/systemd/model-repair.timer", "core/systemd/ollama-watchdog.timer",
     "core/systemd/quota-watch.timer",
 }
+# Rig copies of a core unit that rig-ship never installs (no row: the core manifest owns them, `no` = installed by hand). They follow the core fix.
+UNSHIPPED_COPIES = {"devtools-stacks/systemd/ollama-watchdog.timer"}
 UNITS = {"us": 1e-6, "usec": 1e-6, "ms": 1e-3, "msec": 1e-3, "s": 1.0, "sec": 1.0, "second": 1.0, "seconds": 1.0, "": 1.0,
          "m": 60.0, "min": 60.0, "minute": 60.0, "minutes": 60.0, "h": 3600.0, "hr": 3600.0, "hour": 3600.0, "hours": 3600.0,
          "d": 86400.0, "day": 86400.0, "days": 86400.0}
@@ -72,7 +74,7 @@ def _bare():
 
 
 def test_every_timer_that_counts_from_its_own_service_also_counts_from_its_own_start():
-    bare = [p for p in _bare() if p not in CORE_PENDING]
+    bare = [p for p in _bare() if p not in CORE_PENDING and p not in UNSHIPPED_COPIES]
     assert not bare, "no OnActiveSec= (a restart mid-uptime schedules nothing): " + " ".join(bare)
 
 
@@ -80,6 +82,7 @@ def test_the_core_timers_still_owed_the_line_are_exactly_the_ones_listed():
     """core/ is the pinned copy of the free-llm-core repo and is never edited here (tests/test_core_pin.py): its timers get the line in
     the core repository and arrive with the next `rig/core-pin`. The list is a ratchet: it may only shrink, and it must say what is true."""
     assert [p for p in _bare() if p.startswith("core/")] == sorted(CORE_PENDING)
+    assert UNSHIPPED_COPIES <= set(_bare()), "a copy that has the line now is no longer owed: drop it from the list"
     assert all(p.startswith("core/") for p in CORE_PENDING)
 
 

@@ -3,7 +3,6 @@ Description=Probe Ollama every 10 minutes
 
 [Timer]
 OnBootSec=5min
-OnActiveSec=5min
 OnUnitActiveSec=10min
 AccuracySec=1min
 
