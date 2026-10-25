@@ -2,6 +2,7 @@
 Description=Back up .env files hourly
 [Timer]
 OnBootSec=5min
+OnActiveSec=5min
 OnUnitActiveSec=1h
 Persistent=true
 [Install]

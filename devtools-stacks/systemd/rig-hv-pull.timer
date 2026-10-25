@@ -3,6 +3,7 @@ Description=Check the git mirror for hypervisor-file updates every 30 minutes
 
 [Timer]
 OnBootSec=5min
+OnActiveSec=5min
 OnUnitActiveSec=30min
 AccuracySec=1min
 Persistent=true

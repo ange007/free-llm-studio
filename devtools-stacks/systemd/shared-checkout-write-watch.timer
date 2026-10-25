@@ -5,6 +5,7 @@ Description=Catch a room's writes landing in the tree the live containers serve
 # Often enough that a running room is still running when this names it - the one moment the write can
 # be stopped rather than only mourned. The scan is two `git status` calls per active project.
 OnBootSec=6min
+OnActiveSec=6min
 OnUnitActiveSec=15min
 AccuracySec=1min
 

@@ -3,6 +3,7 @@ Description=Snapshot serv1's per-guest memory and GTT into CT 104 every 10 minut
 
 [Timer]
 OnBootSec=3min
+OnActiveSec=3min
 OnUnitActiveSec=10min
 AccuracySec=30s
 Unit=rig-host-memory.service

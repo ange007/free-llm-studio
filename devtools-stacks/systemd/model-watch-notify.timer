@@ -14,6 +14,7 @@ Description=Read the day's model measurement and decide who to tell
 # and nothing else. That guard is in `model-watch-notify` and is what makes this safe - the same guard
 # that lets the `ExecStartPost=` drop-in and this timer coexist on a single-host rig.
 OnBootSec=10min
+OnActiveSec=10min
 OnUnitActiveSec=1h
 AccuracySec=1min
 

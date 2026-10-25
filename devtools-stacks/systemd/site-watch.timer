@@ -3,6 +3,7 @@ Description=Check project sites every 5 minutes
 
 [Timer]
 OnBootSec=4min
+OnActiveSec=4min
 OnUnitActiveSec=5min
 AccuracySec=30s
 

@@ -3,6 +3,7 @@ Description=Щочверть години перевіряти, чи canvas не
 
 [Timer]
 OnBootSec=12min
+OnActiveSec=12min
 OnUnitActiveSec=15min
 Persistent=true
 

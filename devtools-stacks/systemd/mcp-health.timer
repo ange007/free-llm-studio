@@ -3,6 +3,7 @@ Description=Щогодини перевіряти, чи MCP-сервери по�
 
 [Timer]
 OnBootSec=10min
+OnActiveSec=10min
 OnUnitActiveSec=1h
 Persistent=true
 

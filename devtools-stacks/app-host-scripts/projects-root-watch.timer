@@ -3,6 +3,7 @@ Description=Run projects-root-watch every 10 minutes
 
 [Timer]
 OnBootSec=3min
+OnActiveSec=3min
 OnUnitActiveSec=10min
 AccuracySec=30s
 

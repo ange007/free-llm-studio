@@ -3,6 +3,7 @@ Description=Probe the app host VM every minute
 
 [Timer]
 OnBootSec=3min
+OnActiveSec=3min
 OnUnitActiveSec=1min
 AccuracySec=10s
 

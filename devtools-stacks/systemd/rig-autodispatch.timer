@@ -3,6 +3,7 @@ Description=Every 3 minutes, consider opening a room (events start a pass sooner
 
 [Timer]
 OnBootSec=15min
+OnActiveSec=15min
 OnUnitActiveSec=3min
 AccuracySec=30s
 # Persistent= is deliberately absent. A missed tick is worth nothing to catch up on - the rig is

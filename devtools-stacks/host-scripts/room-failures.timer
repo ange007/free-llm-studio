@@ -3,6 +3,7 @@ Description=Hourly pass over settled rooms for room-failures
 
 [Timer]
 OnBootSec=12min
+OnActiveSec=12min
 OnUnitActiveSec=1h
 AccuracySec=2min
 

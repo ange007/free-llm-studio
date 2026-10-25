@@ -3,6 +3,7 @@ Description=Every two minutes, check that the canvas sees the real project tree
 
 [Timer]
 OnBootSec=2min
+OnActiveSec=2min
 OnUnitActiveSec=2min
 
 [Install]

@@ -3,6 +3,7 @@ Description=Follow the gateway lane verdict
 
 [Timer]
 OnBootSec=5min
+OnActiveSec=5min
 OnUnitActiveSec=10min
 AccuracySec=1min
 

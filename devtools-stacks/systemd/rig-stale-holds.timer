@@ -3,6 +3,7 @@ Description=Check every hold for staleness once an hour - "it will be caught wit
 
 [Timer]
 OnBootSec=10min
+OnActiveSec=10min
 OnUnitActiveSec=1h
 AccuracySec=5min
 Persistent=true

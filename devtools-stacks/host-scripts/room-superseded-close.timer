@@ -3,6 +3,7 @@ Description=Hourly close of superseded idle attempts
 
 [Timer]
 OnBootSec=20min
+OnActiveSec=20min
 OnUnitActiveSec=1h
 AccuracySec=2min
 

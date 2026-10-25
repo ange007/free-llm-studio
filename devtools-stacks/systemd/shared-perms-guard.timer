@@ -3,6 +3,7 @@ Description=Check shared project file permissions every 5 minutes
 
 [Timer]
 OnBootSec=3min
+OnActiveSec=3min
 OnUnitActiveSec=5min
 AccuracySec=30s
 

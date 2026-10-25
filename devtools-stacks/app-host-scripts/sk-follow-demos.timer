@@ -3,6 +3,7 @@ Description=Check every few minutes whether a project demo is behind its base br
 
 [Timer]
 OnBootSec=5min
+OnActiveSec=5min
 OnUnitActiveSec=3min
 AccuracySec=15s
 

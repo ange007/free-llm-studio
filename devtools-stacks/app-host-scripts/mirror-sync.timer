@@ -3,6 +3,7 @@ Description=Every minute: the git mirrors follow the canonical trees (the net un
 
 [Timer]
 OnBootSec=2min
+OnActiveSec=2min
 OnUnitActiveSec=1min
 AccuracySec=10s
 

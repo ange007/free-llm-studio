@@ -3,6 +3,7 @@ Description=Every three hours, refresh the model outcome table from the goal rec
 
 [Timer]
 OnBootSec=15min
+OnActiveSec=15min
 OnUnitActiveSec=3h
 AccuracySec=2min
 

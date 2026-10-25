@@ -7,6 +7,7 @@ Description=Refresh the roster of live rooms for the application host's worktree
 # every 20 minutes, so a roster much staler than that would start naming rooms that no longer exist
 # while missing ones that do.
 OnBootSec=3min
+OnActiveSec=3min
 OnUnitActiveSec=5min
 AccuracySec=30s
 

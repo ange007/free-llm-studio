@@ -3,6 +3,7 @@ Description=Reap idle OpenHands sandboxes every 15 minutes
 
 [Timer]
 OnBootSec=10min
+OnActiveSec=10min
 OnUnitActiveSec=15min
 AccuracySec=1min
 
