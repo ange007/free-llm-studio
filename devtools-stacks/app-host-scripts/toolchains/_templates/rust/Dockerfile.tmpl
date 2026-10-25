@@ -1,0 +1,5 @@
+# The %%name%% pack's image: the official rust %%version%% slim image, pinned by digest. Nothing is added: crates come from the registry
+# into the cargo cache volume (deps), never from the image. CARGO_HOME is that volume at run time; the toolchain stays in RUSTUP_HOME and
+# the image's own cargo bin directory, both on PATH.
+FROM %%BASE%%
+RUN cargo --version && rustc --version

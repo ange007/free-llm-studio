@@ -1,0 +1,1 @@
+# The fixture needs no package: the deps suite still reads this file, as it reads a project's.

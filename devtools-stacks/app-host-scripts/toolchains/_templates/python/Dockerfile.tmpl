@@ -1,0 +1,5 @@
+# The %%name%% pack's image: the official python %%version%% slim image, pinned by digest. Nothing is added: a project's packages go into its
+# own virtualenv (.venv, the deps suite) from the pip cache volume, never into the image.
+FROM %%BASE%%
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
+RUN python -V

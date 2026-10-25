@@ -1,0 +1,11 @@
+# The %%name%% pack's image: php:%%version%%-cli (pinned by digest) plus composer (pinned) and the extensions kontrl's and vicus's own images
+# have - php83's image, so one image both installs a PHP package's dependencies and runs its tests. GD is built with FreeType and JPEG.
+# Added on request (the form's allowlist): %%extensions%%
+FROM %%BASE%%
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends git unzip libpq-dev libzip-dev libpng-dev libicu-dev libfreetype6-dev libjpeg62-turbo-dev; \
+    docker-php-ext-configure gd --with-freetype --with-jpeg; \
+    docker-php-ext-install pdo_pgsql pgsql zip gd bcmath intl pcntl %%extensions%%; \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=%%COMPOSER%% /usr/bin/composer /usr/local/bin/composer

@@ -1,0 +1,49 @@
+# The %%name%% pack: Rust %%version%%, made from the rust template (rig/toolchain new, or the panel's form). deps fetches the crates the
+# project's Cargo.lock names into the rigcache_%%name%%_cargo volume; unit runs `cargo test` offline, its build output in the tree's
+# target/ (a generated directory, writable on top of a read-only tree).
+schema = 1
+
+[pack]
+name = "%%name%%"
+version = "%%version%%"
+family = "rust"
+default = false
+summary = "Rust %%version%%: cargo fetch, cargo test (offline, --locked)"
+budget_mb = 1400
+
+[detect]
+files = ["Cargo.toml"]
+
+[image]
+base = "%%BASE_REF%%"                    # the Dockerfile's FROM pins the digest
+dockerfile = "Dockerfile"
+
+[run]
+network = "none"
+limits = { memory = "3g", swap = "3g", cpus = 2, pids = 2048 }
+env = { HOME = "/tmp", CARGO_HOME = "/rigcache/cargo", CARGO_TERM_COLOR = "never", CARGO_INCREMENTAL = "0" }
+
+[deps]
+lock = "Cargo.lock"
+volumes = [{ name = "cargo", path = "/rigcache/cargo", cap_mb = 800 }]
+overlay = ["target"]
+
+[suite.deps]
+cmd = "cargo fetch --locked"
+inputs = ["Cargo.toml", "Cargo.lock"]
+network = "bridge"
+timeout_s = 600
+
+[suite.unit]
+cmd = "cargo test --offline --locked @spec@"
+arg = { name = "spec", pattern = '^[A-Za-z_][A-Za-z0-9_:]{0,120}$' }
+after = ["deps"]
+parser = "cargo-test"
+heavy = "x"
+timeout_s = 1200
+gate = true
+check = [ { form = "cargo test", arg = "spec" } ]
+
+[fixture]
+red_suite = "unit"
+red_fails = "fixture_red_adds_wrongly"

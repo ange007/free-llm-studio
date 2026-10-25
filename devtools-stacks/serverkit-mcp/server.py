@@ -545,7 +545,7 @@ def _remote(verb: str, app: str, arg: str = "", worktree: str = "", timeout: int
         # hooks directory): head, tail, every failing test name and the first error, the summary and the exit
         # code are kept; the untouched log is saved under SK_RAW_DIR and its path is named in the output.
         out, raw_log = obs_trim.trim(out, RAW_DIR, label=verb, command=command, exit_code=exit_code)
-    elif len(out) > 12000:
+    elif len(out) > 12000 and verb != "pack-check":         # pack-check answers one JSON document (a candidate's files): never cut
         # the tail carries the failures; keep the payload small enough to reason about
         out = out[:2000] + "\n...[output truncated]...\n" + out[-9000:]
     result["output"] = out
@@ -908,6 +908,29 @@ async def refresh_deps_http(request):
     if not app or not all(c.isalnum() or c in "._-" for c in app):
         return JSONResponse({"app": app, "exit_code": None, "error": "bad app name", "output": ""}, status_code=400)
     res = await run_in_threadpool(_remote, "refresh-deps", app, "", "", 1800)
+    return JSONResponse(res)
+
+
+# NOT an MCP tool either: the panel's "new toolchain pack" form (toolchain packs design 2026-10-25, s9). A candidate pack made from a template
+# is built and validated in a scratch place on the app host (`sk-run pack-check`, packsandbox.py) - only the owner's panel asks, never a room.
+_PACK_ACTIONS = ("list", "start", "status", "clean")
+
+
+@mcp.custom_route("/pack-check", methods=["POST"])
+async def pack_check_http(request):
+    import re as _re
+    from urllib.parse import parse_qs
+
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse
+
+    form = parse_qs((await request.body())[:8192].decode("utf-8", "replace"))
+    action, name, token = [(form.get(k) or [""])[0] for k in ("action", "name", "form")]
+    if (action not in _PACK_ACTIONS or (action != "list" and not _re.fullmatch(r"[a-z][a-z0-9]{1,15}", name))
+            or (action == "list" and name) or (token and (action != "start" or not _re.fullmatch(r"[A-Za-z0-9_-]{1,4096}", token)))):
+        return JSONResponse({"exit_code": None, "error": "action list | start <name> <form> | status <name> | clean <name>", "output": ""},
+                            status_code=400)
+    res = await run_in_threadpool(_remote, "pack-check", action, name, "", 180, token)
     return JSONResponse(res)
 
 

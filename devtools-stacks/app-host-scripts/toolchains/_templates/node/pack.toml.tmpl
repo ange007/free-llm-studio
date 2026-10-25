@@ -1,0 +1,25 @@
+# The %%name%% pack: Node %%version%%, made from the node template (rig/toolchain new, or the panel's form). Its suites are the rig's own node
+# runner (sk-run, proj-test), as node22's are; a project takes it by naming it in `.freellm/toolchain` (node22 stays the family's default).
+# The fixture is node's own test runner (no package to install, no network): validation runs it in the image as root and as uid 10001.
+schema = 1
+
+[pack]
+name = "%%name%%"
+version = "%%version%%"
+family = "node"
+default = false
+runner = "builtin:node"
+summary = "Node %%version%% (slim) with DejaVu fonts and Chromium's libraries: unit, typecheck, build, npm scripts, Playwright e2e"
+budget_mb = 450
+suites = ["deps", "unit", "typecheck", "build", "lint", "script", "e2e-desktop", "e2e-mobile"]
+
+[detect]
+files = ["package.json"]
+
+[image]
+base = "%%BASE_REF%%"                    # the Dockerfile's FROM pins the digest
+dockerfile = "Dockerfile"
+
+[fixture]
+cmd = "node --test"
+red_fails = "fixture red: adds wrongly"

@@ -262,6 +262,20 @@ def run_suite(root, pack_name, name, arg="", decl_root=None, overlay_key="", sub
     pack = packspec.pack_named(pack_name)
     if pack is None or pack["runner"]:
         raise Refused("%r is not a declarative pack of this host" % pack_name)
+    return run_pack_suite(pack, root, name, arg, decl_root, overlay_key, subdir, validating)
+
+
+def fixture_view(pack):
+    """A built-in pack's `[fixture] cmd` as a declarative pack of one suite, `unit`: what validation runs on its fixtures, in its image, with
+    the declarative defaults (no network, the tree read-only, no capabilities, 2 GB) - the built-in runners themselves are not run."""
+    suite = dict(packspec.SUITE_DEFAULTS, cmd=pack["fixture"]["cmd"], timeout_s=600)
+    run = dict(pack["run"], network="none", limits=pack["run"]["limits"] or {"memory": 2048, "swap": 2048, "cpus": 2, "pids": 1024})
+    return dict(pack, runner="", suite={"unit": suite}, run=run, deps={}, fixture=dict(pack["fixture"], red_suite="unit"))
+
+
+def run_pack_suite(pack, root, name, arg="", decl_root=None, overlay_key="", subdir="", validating=False):
+    """run_suite on a pack already read (a built-in pack's fixture_view among them)."""
+    pack_name = pack["name"]
     order = suite_order(pack, name)
     params, problems = packspec.parse_suites(packspec.declaration(decl_root or root, "suites"), pack)
     if problems:
@@ -352,7 +366,7 @@ def _fixture_copy(pack, which, owner, work):
 def fixture_runs(pack, work, run=None):
     """[(owner, suite, rc, ok, why)] of every suite on fixture/ as root and as uid 10001, then the red suite on fixture-red/. A suite is
     ok green (advisory ones are only reported); the red one is ok when it is red AND names the test the manifest says must fail."""
-    run = run or (lambda root, suite: run_suite(root, pack["name"], suite, validating=True))
+    run = run or (lambda root, suite: run_pack_suite(pack, root, suite, validating=True))
     out = []
     for owner in ((0, 0), (ROOM_UID, ROOM_UID)):
         root = _fixture_copy(pack, "fixture", owner, work)
@@ -388,30 +402,34 @@ def write_record(pack, ok, why, **extra):
     return body
 
 
-def validate(pack_name):
-    """(ok, why): may this pack run here? Recorded either way; a failure is said once to rig-notify."""
+def validate(pack_name, notify_fail=True, gc=True):
+    """(ok, why): may this pack run here? Recorded either way; a failure is said once to rig-notify. A built-in pack is lint and its image;
+    one that carries a `[fixture]` is held to what a declarative pack is (space, size, its fixture green as both owners, red named).
+    The sandbox (packsandbox.py: a candidate made from a template) passes notify_fail=False - its result goes to the panel, not to a
+    notice - and gc=False: the disk GC reads the INSTALLED packs, and a sandbox's environment names only its candidate."""
     pack = packspec.pack_named(pack_name) or packspec.read_pack(os.path.join(packspec.packs_dir(), pack_name))
 
     def fail(why, **extra):
         if pack and not pack.get("broken"):
             write_record(pack, False, why, **extra)
-        notify("The toolchain pack %s is not allowed to run on the app host: %s" % (pack_name, why), pack_name)
+        if notify_fail:
+            notify("The toolchain pack %s is not allowed to run on the app host: %s" % (pack_name, why), pack_name)
         _say("rigpacks: %s NOT validated: %s" % (pack_name, why))
         return False, why
     problems = packspec.lint(pack)
     if problems:
         return fail("lint: " + "; ".join(problems))
-    if pack["runner"]:
+    if pack["runner"] and not pack["fixture"]:
         rigpacks.ensure(pack_name)
         write_record(pack, True, "built-in pack: lint and image")
         return True, ""
     ok, free = space_ok(pack)
-    if not ok:
+    if not ok and gc:
         _say("rigpacks: %.1f GB free is short for %s (%.1f GB with its caches): rig-apphost-gc --deep first" % (free, pack_name, space_need_gb(pack)))
         subprocess.run([APPHOST_GC, "--deep"], timeout=1800)
         ok, free = space_ok(pack)
-        if not ok:
-            return fail("%.1f GB free, the pack needs %.1f GB and %d GB must stay free" % (free, space_need_gb(pack), _min_free_gb()))
+    if not ok:
+        return fail("%.1f GB free, the pack needs %.1f GB and %d GB must stay free" % (free, space_need_gb(pack), _min_free_gb()))
     try:
         image = rigpacks.ensure(pack_name, log=_say)
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
@@ -422,7 +440,7 @@ def validate(pack_name):
         return fail("the image is %d MB, over its budget of %d MB (removed)" % (size, pack["budget_mb"]), size_mb=size)
     work = os.path.join(STATE, "validate", "%s-%d" % (pack_name, os.getpid()))
     try:
-        runs = fixture_runs(pack, work)
+        runs = fixture_runs(fixture_view(pack) if pack["runner"] else pack, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     rows = [{"uid": uid, "suite": suite, "exit": rc, "ok": good, "why": why} for uid, suite, rc, good, why in runs]

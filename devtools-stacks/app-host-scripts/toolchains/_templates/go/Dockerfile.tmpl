@@ -1,0 +1,6 @@
+# The %%name%% pack's image: the official golang %%version%% image on Alpine, pinned by digest. Nothing is added: CGO is off (the pack's
+# run.env), so no C toolchain is needed for a native or a Windows build, and modules come from the proxy into a cache volume (deps), never
+# from the image. A suite runs as the tree's owner with HOME=/tmp and its caches in the rigcache volumes.
+FROM %%BASE%%
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+RUN go version

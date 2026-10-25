@@ -1,0 +1,8 @@
+[package]
+name = "rigfixture"
+version = "0.1.0"
+edition = "2021"
+description = "A rust pack's validation fixture: every suite of the pack is green on it."
+publish = false
+
+[dependencies]

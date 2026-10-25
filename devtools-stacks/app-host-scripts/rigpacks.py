@@ -14,6 +14,7 @@ packspec.py beside this file - the SAME reader the rig side uses, so a pack mean
                                                             --stable: the pack's stable name (image.aliases) a compose file may name
     rigpacks.py keep                                        what rig-apphost-gc must not remove: exact refs, then the owner's globs
     rigpacks.py run | validate | validated ...              a declarative pack's suite, and the validation that allows it (packrun.py)
+    rigpacks.py sandbox list | start | run | status | clean  a candidate made from a template, checked in a scratch place (packsandbox.py)
 
 A family (`node`, `php`) means its default pack (`default = true`: node22, php83) - what the old ROLE lines said. Stdlib only. Environment:
 RIG_TOOLCHAINS (the packs), RIG_IMAGES_CONF (the owner's KEEP_IMAGES globs, rig-images.conf), SK_IMAGE_LOCKDIR (default /var/lock).
@@ -172,11 +173,14 @@ def suite_lines(tree, decl_root=None):
 
 
 def main(argv):
-    verbs = ("resolve", "suites", "lint", "base", "tag", "ref", "ensure", "keep", "run", "validate", "validated")
+    verbs = ("resolve", "suites", "lint", "base", "tag", "ref", "ensure", "keep", "run", "validate", "validated", "sandbox")
     if not argv or argv[0] not in verbs or (argv[0] not in ("keep", "lint") and len(argv) < 2):
         print(__doc__, file=sys.stderr)
         return 2
     verb, rest = argv[0], argv[1:]
+    if verb == "sandbox":
+        import packsandbox                               # a candidate from a template, beside this file
+        return packsandbox.main(rest)
     if verb in ("run", "validate", "validated"):
         import packrun                                   # the executor and the validation, beside this file
         return packrun.main(argv)

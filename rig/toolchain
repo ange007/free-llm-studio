@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""rig/toolchain - make a toolchain pack folder from a template, in this repository (toolchain packs design 2026-10-25, section 4, s9).
+
+    rig/toolchain list                                        the templates, the fields each one asks for, and the packs already here
+    rig/toolchain new <name> --from <template> [--version V] [--set field=value]... [--pin KEY=sha256:...|commit]... [--dry-run]
+
+An AUTHORING tool: it writes devtools-stacks/app-host-scripts/toolchains/<name>/ (pack.toml, Dockerfile, fixture/, fixture-red/) and nothing
+else - no host is touched. Commit the folder; rig-ship installs it on the app host and validates it there (lint, space, build within budget,
+the fixtures green as root and as uid 10001, the red fixture red). The panel's "new pack" form renders with the same file
+(rigcore/common/packtemplate.py) and checks its candidate in a sandbox on the app host before the owner admits it.
+
+The values are checked against the template (a version against its pattern, a choice against its list); <name> must be the name those
+values make (node26 for the node template at 26) and must not be a pack or a (family, version) the repository already has. Pins (a base
+image's digest, a release tag's commit) are looked up from Docker Hub and GitHub unless given with --pin.
+"""
+import argparse
+import os
+import shutil
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PACKS = os.path.join(ROOT, "devtools-stacks", "app-host-scripts", "toolchains")
+sys.path.insert(0, os.path.join(ROOT, "devtools-stacks", "rig-core", "rigcore", "common"))
+import packspec  # noqa: E402 - the one reader of a pack
+import packtemplate  # noqa: E402 - the one renderer of a template
+
+
+def parser_names():
+    """The rig side's result parsers, so lint checks a suite's `parser =` as the rig will; None when rigcore cannot be imported here."""
+    sys.path.append(os.path.join(ROOT, "devtools-stacks", "rig-core"))
+    try:
+        from rigcore.actions import parsers
+        return parsers.names()
+    except Exception:                                  # noqa: BLE001 - lint without the parser check, said below
+        return None
+
+
+def pairs(items, what):
+    out = {}
+    for item in items or []:
+        key, eq, value = item.partition("=")
+        if not eq or not key:
+            sys.exit("rig/toolchain: %s %r is not KEY=VALUE" % (what, item))
+        out[key.strip()] = value.strip()
+    return out
+
+
+def cmd_list():
+    packs = packspec.installed(PACKS)
+    for name, spec in packtemplate.templates(PACKS).items():
+        problems = packtemplate.lint_template(spec)
+        print("%s  (%s%s)%s" % (name, spec["family"], ", " + spec["runner"] if spec["runner"] else "", "  BROKEN: " + "; ".join(problems) if problems else ""))
+        print("    %s" % spec["summary"])
+        for field in packtemplate.describe(spec)["fields"]:
+            print("    --%s %-10s %s default %s%s" % ("version" if field["key"] == "version" else "set " + field["key"] + "=",
+                                                 field["kind"], field["pattern"] or "", field["default"],
+                                                 "  choices: " + ", ".join(field["choices"]) if field["choices"] else ""))
+    print("packs here: %s" % ", ".join("%s (%s %s)" % (n, p["family"], p["version"]) for n, p in sorted(packs.items()) if not p.get("broken")))
+    return 0
+
+
+def cmd_new(args):
+    spec = packtemplate.templates(PACKS).get(args.template)
+    if spec is None:
+        sys.exit("rig/toolchain: no template %r (rig/toolchain list)" % args.template)
+    problems = packtemplate.lint_template(spec)
+    if problems:
+        sys.exit("rig/toolchain: the %s template is broken: %s" % (args.template, "; ".join(problems)))
+    given = pairs(args.set, "--set")
+    if args.version:
+        given["version"] = args.version
+    values, problems = packtemplate.check_values(spec, given)
+    if problems:
+        sys.exit("rig/toolchain: %s" % "; ".join(problems))
+    made = packtemplate.pack_name(spec, values)
+    if made != args.name:
+        sys.exit("rig/toolchain: these values make the pack %s, not %s" % (made, args.name))
+    packs = packspec.installed(PACKS)
+    target = os.path.join(PACKS, args.name)
+    taken = packspec.allowlist(packs).get((spec["family"], values["version"]))
+    if os.path.exists(target) or taken:
+        sys.exit("rig/toolchain: %s is already here%s" % (args.name, " as %s" % taken if taken else ""))
+    pins, problems = packtemplate.resolve_pins(spec, values, pairs(args.pin, "--pin"))
+    if problems:
+        sys.exit("rig/toolchain: %s (or give them with --pin KEY=...)" % "; ".join(problems))
+    files = packtemplate.render_pack(spec, values, pins)
+    if args.dry_run:
+        for rel, text in sorted(files.items()):
+            print("==> %s/%s (%d bytes)" % (args.name, rel, len(text)))
+        print(files.get("pack.toml", ""))
+        return 0
+    packtemplate.write_pack(files, target)
+    names = parser_names()
+    problems = packspec.lint(packspec.read_pack(target), names)
+    if problems:
+        shutil.rmtree(target, ignore_errors=True)
+        sys.exit("rig/toolchain: the rendered pack does not lint, nothing written: %s" % "; ".join(problems))
+    print("wrote %s (%d files)%s" % (os.path.relpath(target, ROOT), len(files), "" if names is not None else " - lint ran without the parser registry"))
+    for key, pin in sorted(pins.items()):
+        print("  pinned %s = %s" % (key, pin["value"]))
+    print("next: commit it; rig-ship installs it on the app host and validates it there (lint, space, build, fixtures).")
+    return 0
+
+
+def main(argv):
+    top = argparse.ArgumentParser(prog="rig/toolchain", description=__doc__.split("\n\n")[0])
+    sub = top.add_subparsers(dest="verb", required=True)
+    sub.add_parser("list")
+    new = sub.add_parser("new")
+    new.add_argument("name")
+    new.add_argument("--from", dest="template", required=True)
+    new.add_argument("--version")
+    new.add_argument("--set", action="append", metavar="FIELD=VALUE")
+    new.add_argument("--pin", action="append", metavar="KEY=PIN")
+    new.add_argument("--dry-run", action="store_true")
+    args = top.parse_args(argv)
+    try:
+        return cmd_list() if args.verb == "list" else cmd_new(args)
+    except packtemplate.Refused as why:
+        sys.exit("rig/toolchain: %s" % why)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

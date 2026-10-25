@@ -1,0 +1,26 @@
+# The %%name%% pack: PHP %%version%%, made from the php template (rig/toolchain new, or the panel's form). Its suites are the rig's own php
+# runner (sk-run), as php83's are; a project takes it by naming it in `.freellm/toolchain` (php83 stays the family's default). The fixture is
+# a plain php script (no composer install, no network): validation runs it in the image as root and as uid 10001.
+schema = 1
+
+[pack]
+name = "%%name%%"
+version = "%%version%%"
+family = "php"
+default = false
+runner = "builtin:php"
+summary = "PHP %%version%% CLI with composer and the applications' extensions: install, tests (artisan), phpunit, lint"
+budget_mb = 900
+suites = ["deps", "tests", "phpunit", "lint"]
+
+[detect]
+files = ["composer.json"]
+
+[image]
+base = "%%BASE_REF%%"                    # the Dockerfile's FROM pins the digest
+dockerfile = "Dockerfile"
+build_stages = ["%%COMPOSER%%"]          # COPY --from in the Dockerfile; kept so a rebuild pulls nothing
+
+[fixture]
+cmd = "php test/run.php"
+red_fails = "fixture red: adds wrongly"

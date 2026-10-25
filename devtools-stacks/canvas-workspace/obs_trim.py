@@ -59,6 +59,12 @@ PARSER_KEEP = {
                     r"|\.dart \d+:\d+|\.dart:\d+:\d+: Error|^No tests ran|Test directory \"[^\"]+\" not found",
     "go-test": r"\"Action\":\"(?:fail|build-fail)\"|--- FAIL:|^FAIL\b|\.go:\d+:|\[build failed\]|\[setup failed\]|^panic:|rig: no test files",
     "go-vet": r"^\s*(?:vet: )?\S+\.go:\d+:\d+: |^# \S+",
+    "cargo-test": r"^test \S+ \.\.\. FAILED$|^test result: |panicked at |^error(?:\[E\d+\])?: |^\s+--> \S+\.rs:\d+|could not compile"
+                  r"|^---- \S+ stdout ----$|^running 0 tests$",
+    "pytest": r"^(?:FAILED|ERROR) \S|^=+ .*(?:passed|failed|error|no tests ran).* =+$|^\d+ (?:passed|failed)|^E\s+\S"
+              r"|^[\w./-]+\.py:\d+: |no tests ran|rig: no test files|^ERROR collecting ",
+    "unittest": r"^(?:FAIL|ERROR): |^Ran \d+ tests? |^(?:OK|FAILED)\b|\.\.\. (?:FAIL|ERROR)$|^\w*Error: |File \"[^\"]+\.py\", line \d+"
+                r"|rig: no test files",
 }
 PARSER_KEEP_RE = re.compile(r"^---SUITE |" + "|".join("(?:%s)" % pattern for _name, pattern in sorted(PARSER_KEEP.items())))
 WARNING_RE = re.compile(r"\bWARN(?:ING)?\b|\bdeprecat", re.IGNORECASE)

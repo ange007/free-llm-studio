@@ -19,13 +19,17 @@ Output without a header (node and php today: their runners move onto packs in s6
 import re
 
 import rigcore.actions.parsers.build as _build
+import rigcore.actions.parsers.cargo_test as _cargo_test
 import rigcore.actions.parsers.dart_analyze as _dart_analyze
 import rigcore.actions.parsers.dart_format as _dart_format
 import rigcore.actions.parsers.flutter_test as _flutter_test
 import rigcore.actions.parsers.go_test as _go_test
 import rigcore.actions.parsers.go_vet as _go_vet
+import rigcore.actions.parsers.py_test as _py_test
+import rigcore.actions.parsers.unittest_run as _unittest_run
 
-REGISTRY = {module.NAME: module for module in (_flutter_test, _dart_analyze, _dart_format, _go_test, _go_vet, _build)}
+REGISTRY = {module.NAME: module for module in (_flutter_test, _dart_analyze, _dart_format, _go_test, _go_vet, _build, _py_test, _unittest_run,
+                                               _cargo_test)}
 HEADER = re.compile(r"(?m)^---SUITE (?P<body>[^\n]*?)---\s*$")
 FIELD = re.compile(r"(\w+)=(\S+)")
 

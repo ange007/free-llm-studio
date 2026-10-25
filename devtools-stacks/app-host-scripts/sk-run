@@ -233,7 +233,7 @@ case "$verb" in validate|lint|fix)
 esac
 # Four is only for `new-app <name> <kind> <subdir>`; everything else still takes at most three.
 [ $# -le 4 ] || deny "too many arguments"
-[ $# -le 3 ] || [ "$verb" = "new-app" ] || [ "$verb" = "npm" ] || [ "$verb" = "refresh-deps" ] || [ "$verb" = "suite" ] || deny "too many arguments"
+[ $# -le 3 ] || [ "$verb" = "new-app" ] || [ "$verb" = "npm" ] || [ "$verb" = "refresh-deps" ] || [ "$verb" = "suite" ] || [ "$verb" = "pack-check" ] || deny "too many arguments"
 # `npm <component> <script> <package>`: the script in ONE package of a workspace library (a directory directly under it), so a red
 # package elsewhere in the workspace cannot hide the one a diff touched (rigcore.gate.tests.component_gate_run).
 if [ "$verb" = "npm" ] && [ -n "$arg2" ]; then
@@ -318,6 +318,7 @@ case "$verb" in
   apps) verb_apps ;;
   mem) verb_mem ;;
   mem-free) verb_mem_free ;;
+  pack-check) verb_pack_check ;;
 esac
 
 allowed=no
@@ -657,6 +658,6 @@ case "$verb" in
     run docker compose logs --tail 60
     ;;
   *)
-    deny "unknown verb '$verb' (allowed: tests phpunit unit e2e suite suites migrate migrate-status seed routes npm up restart status rebuild-demo follow-demos room-projects refresh-deps php-version new-app remove-app php-cli logs mem mem-free apps init-demo preview validate lint fix; new-app <project>-demo serves the project's compose.demo.yaml, or takes its kind and subdirectory from .freellm/deploy (.rig/deploy) when they are not given; preview <project> <worktree-id> serves a room's tree the same way for 60 minutes; new-app ... --for=20m makes a stack that removes itself; expire sweeps them; lint runs the project's own configured linter (warnings only), fix runs its own fixer in a room's own tree)"
+    deny "unknown verb '$verb' (allowed: tests phpunit unit e2e suite suites migrate migrate-status seed routes npm up restart status rebuild-demo follow-demos room-projects refresh-deps php-version new-app remove-app php-cli logs mem mem-free apps pack-check init-demo preview validate lint fix; new-app <project>-demo serves the project's compose.demo.yaml, or takes its kind and subdirectory from .freellm/deploy (.rig/deploy) when they are not given; preview <project> <worktree-id> serves a room's tree the same way for 60 minutes; new-app ... --for=20m makes a stack that removes itself; expire sweeps them; lint runs the project's own configured linter (warnings only), fix runs its own fixer in a room's own tree)"
     ;;
 esac

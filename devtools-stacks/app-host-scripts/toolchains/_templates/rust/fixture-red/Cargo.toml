@@ -1,0 +1,8 @@
+[package]
+name = "rigfixture"
+version = "0.1.0"
+edition = "2021"
+description = "A rust pack's red fixture: its unit suite is red, the test named in pack.toml [fixture] fails."
+publish = false
+
+[dependencies]

@@ -1,0 +1,24 @@
+# The node template: a NEW node version as a pack on the rig's own node runner (builtin:node, as node20/22/24 are): the official node slim
+# image pinned by digest, plus the fonts a canvas test measures with and the libraries a Playwright Chromium needs (node22's image). A
+# person picks the major version and, when a project builds native addons (node-gyp: bcrypt, better-sqlite3, canvas without a prebuilt
+# binary), the build tools - an allowlist, nothing typed.
+schema = 1
+
+[template]
+family = "node"
+runner = "builtin:node"
+name = "node%%major%%"                      # 26 -> node26
+summary = "Node (slim) with DejaVu fonts and Chromium's libraries, on the rig's node runner"
+
+[fields.version]
+kind = "version"
+pattern = '^(1[89]|[2-9][0-9])$'
+default = "26"
+
+[fields.apt]                             # the Debian packages node-gyp needs to build a native addon; nothing else may be added
+kind = "multi"
+choices = ["python3", "make", "g++"]
+default = []
+
+[pins]
+BASE = { image = "node:%%version%%-slim" }

@@ -1,0 +1,8 @@
+{
+  "name": "rig-fixture",
+  "private": true,
+  "description": "A node pack's validation fixture: node's own test runner is green on it.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

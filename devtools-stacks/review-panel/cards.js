@@ -74,6 +74,12 @@ addDict({
     c_clear: "Зняти паузу з {task}? У файл задачі буде дописано cleared_on із сьогоднішньою датою, і rig спробує ще раз.",
     c_split: "Попросити lead розбити {task} ще раз? Модель думає кілька хвилин; позначку «розбиття людиною» буде знято.",
     c_whole: "Запустити {task} цілою? Позначку «розбиття людиною» буде знято з файлу, і почнеться кімната.",
+    i_k_pack: "набір інструментів", a_admit_pack: "допустити", a_discard_pack: "відкинути",
+    r_pack_ready: "Набір {name} (шаблон {template}, версія {version}) перевірено в пісочниці на хості застосунків: образ {size} МБ із дозволених {budget} МБ, зелені фікстури зелені, червона червона й називає свій тест. «Допустити» комітить його теку в репозиторій rig; встановить і ще раз перевірить його наступне розгортання, не панель.",
+    i_packRuns: "прогони фікстур · {n}", i_packRun: "{suite}, uid {uid}: вихід {exit}", i_packDiff: "що буде закомічено · файлів: {n}",
+    i_packOk: "як треба", i_packBad: "не так",
+    c_admit_pack: "Закомітити набір {task} у репозиторій rig? На хости його поставить наступне розгортання (rig-ship), панель нічого не встановлює.",
+    c_discard_pack: "Відкинути кандидата {task}? Його результат буде забуто; зробити такий самий можна знову з форми.",
   },
   en: {
     i_k_ask: "room question", i_k_confirm: "permission", i_k_merge: "merge", i_k_changes: "changes after review",
@@ -146,6 +152,12 @@ addDict({
     c_clear: "Lift the park on {task}? cleared_on with today's date is written into the task file and the rig tries again.",
     c_split: "Ask the lead to split {task} again? The model thinks for a few minutes; the \"split by a person\" mark is removed.",
     c_whole: "Run {task} whole? The \"split by a person\" mark is removed from the file and a room starts.",
+    i_k_pack: "toolchain pack", a_admit_pack: "admit", a_discard_pack: "discard",
+    r_pack_ready: "Pack {name} (template {template}, version {version}) was checked in a sandbox on the app host: the image is {size} MB of the {budget} MB allowed, the green fixtures are green, the red one is red and names its test. \"Admit\" commits its folder into the rig repository; the next ship installs it and checks it again, not the panel.",
+    i_packRuns: "fixture runs · {n}", i_packRun: "{suite}, uid {uid}: exit {exit}", i_packDiff: "what will be committed · files: {n}",
+    i_packOk: "as expected", i_packBad: "not as expected",
+    c_admit_pack: "Commit the {task} pack into the rig repository? The next ship (rig-ship) puts it on the hosts; the panel installs nothing.",
+    c_discard_pack: "Discard the {task} candidate? Its result is forgotten; the same one can be made again from the form.",
   },
 });
 
@@ -191,8 +203,9 @@ const Cards = (() => {
     return "";
   }
 
-  // Where a task or room is opened: its room's page when it has a room, else the task's.
-  const href = c => c.room ? "/task?cid=" + encodeURIComponent(c.room) : "/task?" + new URLSearchParams({project: c.project, task: c.task});
+  // Where a task or room is opened: the card's own place when the server names one (a toolchain pack's), its room's page when it has a
+  // room, else the task's.
+  const href = c => c.href || (c.room ? "/task?cid=" + encodeURIComponent(c.room) : "/task?" + new URLSearchParams({project: c.project, task: c.task}));
 
   // The room's own words, in the language it wrote them, folded: they are evidence, not the card's message.
   const says = c => c.why ? "<details class=says><summary>" + esc(t("i_roomSays")) + "</summary><div class=why>" + foreign(c.why) + "</div></details>" : "";
@@ -230,8 +243,23 @@ const Cards = (() => {
       (tr.rooms > (tr.list || []).length ? esc(t("i_triedMore", {n: tr.rooms - tr.list.length})) : "") + "</div></details>";
   }
 
+  // A toolchain pack to admit (rigcore.panel.packforms): every fixture run of its check, and the files an admit commits, as a diff. Both
+  // are folds: the reason above says the result in one sentence.
+  function packHtml(c){
+    const p = c.pack || {}, runs = p.runs || [];
+    const rows = runs.map(r => "<li>" + stateChip(r.ok ? "merged" : "gaveup", "", t(r.ok ? "i_packOk" : "i_packBad")) + " " +
+      esc(t("i_packRun", {suite: r.suite, uid: r.uid, exit: r.exit})) + (r.why ? "<div class=sub>" + foreign(r.why) + "</div>" : "") + "</li>").join("");
+    return "<details class=says><summary>" + esc(t("i_packRuns", {n: runs.length})) + "</summary><ul class=why>" + rows + "</ul></details>" +
+      "<details class=says><summary>" + esc(t("i_packDiff", {n: p.files || 0})) + "</summary><pre class='diff scrollx' tabindex=0 aria-label='" + esc(t("i_packDiff", {n: p.files || 0})) + "'>" + esc(p.diff || "") +
+      "</pre></details>";
+  }
+
   function bodyHtml(c, href, own){
     if(c.kind === "ask") return optionsHtml(c, href);
+    if(c.kind === "pack"){
+      const acts = actionsHtml(c.actions, x => t("a_" + x.key));
+      return "<div class=rs>" + reasonWords(c.reason) + "</div>" + packHtml(c) + (acts ? "<div class=acts>" + acts + "</div>" : "");
+    }
     const text = reasonText(c);
     const body = (c.kind === "confirm" && c.pending ? "<div class=q><code>" + esc(c.pending) + "</code></div>" : "") +
       (text ? "<div class=rs>" + text + "</div>" : "") + (c.kind !== "confirm" ? taskSays(c.reason) : "") +
@@ -292,10 +320,12 @@ const Cards = (() => {
     note: (c, el, text) => edit(c, {action: "note", text}),
     reopen: (c, el, text) => edit(c, {action: "note", text, reopen: true}),
     override: (c, el, text, index) => edit(c, {action: "assume", index, text}),
+    admit_pack: c => post("/api/packs", {action: "admit", name: c.task}),
+    discard_pack: c => post("/api/packs", {action: "discard", name: c.task}),
   };
   // Taking these back is not possible once the room has them, so they ask first; answers have the undo window instead.
   const CONFIRM = {merge: "c_merge", overrule: "c_overrule", mark_merged: "c_mark_merged", scratch: "c_scratch", clear: "c_clear", close: "c_close", accept: "c_close",
-                   resplit: "c_split", split: "c_split", whole: "c_whole"};
+                   resplit: "c_split", split: "c_split", whole: "c_whole", admit_pack: "c_admit_pack", discard_pack: "c_discard_pack"};
   // These need the owner's own words first: [dialog title, placeholder]. The text is what the file gets.
   const WRITES = {note: ["i_noteTitle", "i_notePh"], reopen: ["i_reopenTitle", "i_reopenPh"], override: ["i_assumeTitle", "i_assumePh"]};
   const HOLD = {allow: true, refuse: true};
@@ -363,7 +393,7 @@ const Cards = (() => {
       const old = key === "override" ? (c.assumptions || [])[index] : "";
       text = await ask({action: button.textContent, target: c.task, what: t(WRITES[key][0]), input: {placeholder: t(WRITES[key][1]), value: old || ""}});
       if(!text) return;
-    } else if(CONFIRM[key] && !(await ask({action: button.textContent, target: c.task, what: t(CONFIRM[key], {task: c.task}), danger: key !== "merge" && key !== "whole"}))) return;
+    } else if(CONFIRM[key] && !(await ask({action: button.textContent, target: c.task, what: t(CONFIRM[key], {task: c.task}), danger: key !== "merge" && key !== "whole" && key !== "admit_pack"}))) return;
     button.disabled = true;
     let reply;
     try{ reply = await SEND[key](c, el, text, index); } catch(error){ reply = {ok: false, error: String(error)}; }

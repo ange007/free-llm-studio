@@ -682,10 +682,10 @@ const OUT = [[PANEL_DEFAULTS.canvas_ui || "", "navCanvas"], [PANEL_DEFAULTS.code
 
 // The section a page's own <title> and tab underline both name - the same lookup both use, so a
 // path that gets one right gets the other right too.
-// A task page (`/task`) belongs to the projects section.
+// A task page (`/task`) belongs to the projects section, and so do the toolchain packs (`/toolchains`): what a project runs on.
 function pathHere(){
   const here = location.pathname.replace(/\/+$/, "") || "/";
-  return here === "/task" ? "/projects" : here;
+  return here === "/task" || here === "/toolchains" ? "/projects" : here;
 }
 function navHere(){
   const here = pathHere();

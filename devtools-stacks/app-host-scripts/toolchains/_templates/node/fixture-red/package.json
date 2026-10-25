@@ -1,0 +1,8 @@
+{
+  "name": "rig-fixture",
+  "private": true,
+  "description": "A node pack's red fixture: the test named in pack.toml [fixture] fails.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

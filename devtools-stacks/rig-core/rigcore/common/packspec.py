@@ -302,12 +302,20 @@ def lint(pack, parsers=None):
         out.append("image.base is not an image name")
     if pack["image"]["dockerfile"]:
         out += _dockerfile_problems(pack)
+    fixture = pack["fixture"]
     if pack["runner"]:
         if pack["suite"]:
             out.append("a built-in pack declares no [suite.*]: its suites are the rig's runners")
         if not pack["suites"]:
             out.append("a built-in pack lists its suite names (pack.suites)")
+        if fixture:                                    # optional for a built-in pack: a command its fixture runs with in the image
+            if not str(fixture.get("cmd", "")).strip() or not str(fixture.get("red_fails", "")).strip():
+                out.append("[fixture] of a built-in pack names the command (cmd) and the test it must fail (red_fails)")
+            if not all(os.path.isdir(os.path.join(pack["dir"], d)) for d in ("fixture", "fixture-red")):
+                out.append("a pack with a [fixture] carries fixture/ (green) and fixture-red/ (its red test)")
     else:
+        if fixture.get("cmd"):
+            out.append("[fixture] cmd is a built-in pack's: a declarative pack's fixture runs its own suites")
         if not pack["suite"]:
             out.append("a declarative pack declares at least one [suite.<name>]")
         if not pack["image"]["dockerfile"]:
@@ -325,7 +333,6 @@ def lint(pack, parsers=None):
         for ext, spec in pack["validate"].items():
             if not re.fullmatch(r"\.[a-z0-9]{1,8}", ext) or not isinstance(spec, dict) or spec.get("suite") not in pack["suite"]:
                 out.append("validate.%s must name a suite of this pack" % ext)
-        fixture = pack["fixture"]
         if not all(os.path.isdir(os.path.join(pack["dir"], d)) for d in ("fixture", "fixture-red")):
             out.append("a declarative pack carries fixture/ (every suite green) and fixture-red/ (its red suite red)")
         if fixture.get("red_suite", "unit") not in pack["suite"] or not str(fixture.get("red_fails", "")).strip():

@@ -422,7 +422,8 @@ def now_answer(sources, mirror, autodispatch_dir, now=None):
     asks = _try(sources, "asks", errors, {})
     deciding = _try(sources, "deciding", errors, {})
     # the inbox first: it is the one judgement of every open task, and the room cards below say what it says
-    inbox = _inbox.inbox_answer(tasks, asks, rooms, automerge=_try(sources, "automerge", errors, ()), now=now, deciding=deciding, limits=limits)
+    inbox = _inbox.inbox_answer(tasks, asks, rooms, automerge=_try(sources, "automerge", errors, ()), now=now, deciding=deciding, limits=limits,
+                                extra=_try(sources, "packcards", errors, []))
     rows = room_rows(rooms, now, limits, tasks, asks, deciding, judged=_inbox.task_answers(inbox))
     why = lanes_agree(why_line(last, pause, now), sum(1 for r in rows if r["live"]))
     shown = [r for r in rows if shown_row(r)]

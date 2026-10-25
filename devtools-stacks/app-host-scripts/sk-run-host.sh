@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # sk-run-host.sh - the verbs that take no application: expire, rebuild-demo, room-projects, follow-demos, apps,
-# mem, mem-free (sourced by sk-run, never run alone). Each is one function; sk-run's dispatch calls it.
+# mem, mem-free, pack-check (sourced by sk-run, never run alone). Each is one function; sk-run's dispatch calls it.
 # Installed beside sk-validate.py as /usr/local/lib/sk-run-host.sh.
 
 verb_expire() {
@@ -177,6 +177,36 @@ verb_mem_free() {
     case "$level" in light|deep|hard) : ;; *) deny "mem-free level must be light, deep or hard" ;; esac
     log "mem-free level=$level"
     timeout 900 /usr/local/bin/sk-mem free "$level"
+    rc=$?
+    echo "---EXIT:$rc---"
+    exit 0
+}
+
+# `pack-check list | start <pack> <form> | status <pack> | clean <pack>` (toolchain packs design 2026-10-25, step s9): a CANDIDATE pack made
+# from a template with the panel's form, built and validated in a scratch place by packsandbox.py (through rigpacks.py) and removed after -
+# never an installed pack, never a project. `start` returns at once (the job is its own transient unit); `status` is the job's record.
+# <form> is base64url JSON ({template, values}) the sandbox checks against the template itself; here only its alphabet is checked.
+verb_pack_check() {
+    case "$app" in
+      list) [ -z "$arg" ] || deny "pack-check list takes no arguments" ;;
+      start) [ -n "$arg" ] && [ -n "$arg2" ] || deny "pack-check start <pack> <form>" ;;
+      status|clean) [ -n "$arg" ] && [ -z "$arg2" ] || deny "pack-check $app <pack>" ;;
+      *) deny "pack-check list | start <pack> <form> | status <pack> | clean <pack>" ;;
+    esac
+    if [ -n "$arg" ]; then
+      case "$arg" in [a-z]*) : ;; *) deny "bad pack name" ;; esac
+      case "$arg" in *[!a-z0-9]*) deny "bad pack name" ;; esac
+    fi
+    case "$arg2" in *[!A-Za-z0-9_-]*) deny "the form is not a base64url token" ;; esac
+    [ -z "$WT_KEY" ] && [ -z "$SERVE_FOR" ] || deny "pack-check takes no --in or --for"
+    log "pack-check $app $arg"
+    if [ -n "$arg2" ]; then
+      timeout 120 python3 "$RIG_PACKS_PY" sandbox "$app" "$arg" "$arg2" 2>&1
+    elif [ -n "$arg" ]; then
+      timeout 120 python3 "$RIG_PACKS_PY" sandbox "$app" "$arg" 2>&1
+    else
+      timeout 120 python3 "$RIG_PACKS_PY" sandbox "$app" 2>&1
+    fi
     rc=$?
     echo "---EXIT:$rc---"
     exit 0

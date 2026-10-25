@@ -16,6 +16,12 @@ def relative(path):
     return "/".join(parts)
 
 
+def in_tree(path):
+    """A path a suite printed from inside its container (`/src/<project>/tests/x.py`, the executor's mount) as the project's own
+    (`tests/x.py`); any other path as `relative` reads it."""
+    return relative(re.sub(r"^/src/[^/]+/", "", str(path or "")))
+
+
 def diagnostics(text, pattern=DIAG):
     """[{id, file, line, message}] of every diagnostic line of `text`, once each, in order."""
     out, seen = [], set()

@@ -62,6 +62,8 @@ PANEL_KEY_ACTION = {
     "run": ("/api/dash/room", "run"), "continue": ("/api/dash/room", "continue"), "requeue": ("/api/dash/room", "requeue"),
     "delete": ("/api/dash/room", "delete"), "review": ("/api/dash/room", "review"), "stop": ("/api/dash/room", "stop"),
     "abandon": ("/api/dash/room", "abandon"), "open": None,
+    # a toolchain pack's card (panel.packforms): no task and no room, so never "working"; not in ACTION_INVENTORY, whose endpoints are a task's
+    "admit_pack": ("/api/packs", "admit"), "discard_pack": ("/api/packs", "discard"),
 }
 
 

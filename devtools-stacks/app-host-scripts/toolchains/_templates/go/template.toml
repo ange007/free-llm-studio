@@ -1,0 +1,22 @@
+# The go template: one Go release (the official golang image on Alpine, pinned by digest), CGO off: vet, test (`go test -json`, native),
+# build (linux or a Windows cross-build). A person picks the version and the default build target; a project may still set its own target
+# in `.freellm/suites` (`<pack>.target_os: windows`).
+schema = 1
+
+[template]
+family = "go"
+name = "go%%major%%%%minor%%"                # 1.27.3 -> go127
+summary = "Go (the golang image, Alpine), CGO off: vet, test, build for linux or windows"
+
+[fields.version]
+kind = "version"
+pattern = '^1\.(2[1-9]|[3-9][0-9])\.[0-9]{1,2}$'
+default = "1.27.3"
+
+[fields.target_os]                       # what analyze and build compile for unless the project says otherwise; unit is always native
+kind = "choice"
+choices = ["linux", "windows"]
+default = "linux"
+
+[pins]
+BASE = { image = "golang:%%version%%-alpine" }

@@ -284,7 +284,7 @@ TARGET_LISTS = {
             nodedeps.py projects-root-watch projects-root-watch.service projects-root-watch.timer rig-apphost-gc
             rig-apphost-gc.service rig-apphost-gc.timer shared-perms-guard shared-perms-guard.service
             shared-perms-guard.timer sk-demo.py sk-follow-demos.service sk-follow-demos.timer sk-mem sk-run
-            rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
+            rig-images.conf rig-retired.conf rigimages.py rigpacks.py packrun.py packsandbox.py sk-run-base.sh sk-run-deps.sh sk-run-e2e.sh sk-run-host.sh sk-run-newapp.sh sk-run-stacks.sh sk-run-tools.sh sk-run-verbs.sh
             sk-serve-expire.service sk-serve-expire.timer sk-traefik-route.py sk-validate-ts.cjs sk-validate.py
             sk-worktree sk_wsprep.py slotenv.py""",
     },
@@ -569,6 +569,9 @@ EXACT[ROOT_PREFIX + "rig-core/rigcore/common/secretmask.py"] = Res("files", [
 # The one reader of a toolchain pack's manifest (rigcore/common/packspec.py, stdlib only), placed byte for byte beside the app host's rigpacks.py,
 # which imports it by bare name; rigcore imports the source itself. The two hosts read a pack through the same file (design 2026-10-25).
 EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packspec.py"] = Res("files", [Target("105", "/usr/local/lib/packspec.py", "write")], ("rigcore",), "")
+# The one renderer of a pack from a template (rigcore/common/packtemplate.py): the app host's sandbox (packsandbox.py) renders a panel form's
+# candidate with it, the panel checks the same form with it, `rig/toolchain new` writes a pack folder with it.
+EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packtemplate.py"] = Res("files", [Target("105", "/usr/local/lib/packtemplate.py", "write")], ("rigcore",), "")
 EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
 EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")

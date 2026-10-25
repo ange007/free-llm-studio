@@ -2351,6 +2351,26 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `fixture/` as root and as uid 10001, the red suite red on `fixture-red/` naming the test the manifest says. rig-ship starts it detached
   after it writes a pack folder (`journalctl -u rigpack-validate-<pack>`); the first suite run does it when no record matches. A failure is
   one rig-notify. The allowlist is said as (family, version) (`packspec.allowlist`), so several versions may later share an image.
+- A NEW pack is made from a template, never written by hand from nothing (s9, 2026-10-25): `toolchains/_templates/<t>/` (node, php: a new
+  version on the built-in runner; flutter, go, python, rust: declarative) = `template.toml` (the fields a person may set, each a version
+  pattern or an allowlist, and the pins), `pack.toml.tmpl`, `Dockerfile.tmpl`, `fixture/`, `fixture-red/`. ONE renderer for everyone:
+  `rigcore.common.packtemplate` (on 105 `/usr/local/lib/packtemplate.py`). The name is the version's (`node26`, `php85`, `go127`); a pack
+  or a (family, version) that exists is refused. Pins (base image digest from Docker Hub, release commit from GitHub) are looked up, never
+  typed. A new version is never the family's default: a project takes it by naming it in `.freellm/toolchain`.
+  - Operator: `rig/toolchain list`; `rig/toolchain new <name> --from <t> [--version V] [--set field=value] [--pin KEY=...] [--dry-run]`
+    writes the folder into the repo (lint with the parser registry, or nothing is left); commit, rig-ship installs and validates it.
+  - Owner (panel): Проєкти -> «набори інструментів» (`/toolchains`): the packs (validated, image size, projects using each), and the form
+    (template + its fields only; no free-form Dockerfile). «перевірити» = `sk-run pack-check start <name> <form>` through serverkit's plain
+    `/pack-check` route (never an MCP tool): `packsandbox.py` checks the form again with the same renderer, then a detached
+    `rigpack-sandbox-<name>` unit renders it into `/var/lib/rig-packs/sandbox/<name>/` and runs `packrun.validate` there with
+    RIG_TOOLCHAINS/RIG_PACKS_STATE pointing at the scratch folder ONLY (no installed pack or project in reach, no disk GC, no notice); one
+    job at a time; afterwards its `rig-<name>:*` images, `rigcache_<name>_*` volumes, the base it pulled (unless an installed pack keeps it)
+    and the scratch folder are removed - nothing of the docker side if a pack of that name is installed by then. A green result is ONE
+    inbox card (kind `pack`, group decide: diff, size, every fixture run); «допустити» commits the folder into the rig repository through
+    `split.commit_files` (one commit, `toolchains: <name> from the <t> template, admitted in the panel`) and installs NOTHING: the operator
+    ships it like any change. A red result stays on the page with its log; «відкинути» forgets a candidate.
+  - A built-in pack may carry `[fixture] cmd` (+ `red_fails`, fixture dirs): validation then runs it in the pack's image as a one-suite
+    declarative view (space, budget, root + uid 10001, red named) - the node/php templates do (`node --test`, `php test/run.php`).
 - A changed `rig-apphost-gc` starts its deep run DETACHED after the ship (`RUN_ON_WRITE` in rig-ship: `systemd-run --unit=rig-apphost-gc-deep`; its log is
   `journalctl -u rig-apphost-gc-deep`): new GC rules apply at install, not a week later. The build cache is held to `DOCKER_BUILD_CACHE_GB` 1 (was 3).
 - The GC: `rig-apphost-gc` (hourly timer, the one owner of the app host's disk bound) also runs a DEEP pass when less than `DISK_GC_MIN_FREE_GB` (15) is free, or 7 days after the last (`DISK_GC_DEEP_DAYS`), or with `--deep`. It removes

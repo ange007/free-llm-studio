@@ -1,0 +1,11 @@
+# The %%name%% pack's image: node:%%version%%-slim (pinned by digest) plus what node22's image has - DejaVu as fontconfig's first choice (a
+# canvas test measures text with real faces) and the system libraries Playwright lists for Chromium; the browser itself is the project's
+# own Playwright version's, in the sk_pw_browsers volume. The package names are those of Debian bookworm; on a newer Debian the old names
+# of the t64 libraries are provided by their successors, so one list serves both. Added on request (the form's allowlist): %%apt%%
+FROM %%BASE%%
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates fontconfig-config fonts-dejavu-core fonts-liberation \
+        libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcairo2 libcups2 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0 \
+        libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 %%apt%%; \
+    rm -rf /var/lib/apt/lists/*

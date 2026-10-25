@@ -56,7 +56,8 @@ KIND_OF = {"ask": ("ask", "ask"), "confirm": ("confirm", "ask"),
            "merge_ok": ("merge", "merge"), "changes_returned": ("changes", "merge"),
            "merge_refused": ("merge", "merge"), "merge_conflict": ("conflict", "merge"), "split": ("split", "decide"), "contradiction": ("contradiction", "decide"),
            "verdict": ("verdict", "decide"), "decision": ("decision", "decide"),
-           "dep_rejected": ("decision", "decide")}      # a task that waits for a rejected one: the owner edits its file or closes it (a room is never started on it)
+           "dep_rejected": ("decision", "decide"),      # a task that waits for a rejected one: the owner edits its file or closes it (a room is never started on it)
+           "pack_ready": ("pack", "decide")}            # a toolchain pack made from the panel's form came back green: admit it into the repository or not (panel.packforms)
 GAVEUP = ("gaveup", "gaveup")                 # every code of the `gaveup` state
 GROUPS = ("ask", "merge", "decide", "gaveup")
 INFO = "info"                                 # what the owner may override and nobody is waiting for
@@ -80,6 +81,8 @@ ACTIONS = {
     "assumptions": [("override", "pri", "task"), ("open", "", "task")],
     # a question on a room that cannot run any more: nothing can be answered, so the card closes the task or starts a new room on it
     "ask_dead": [("close", "warn", "task"), ("newroom", "go", "dispatch")],
+    # a candidate toolchain pack checked green on the app host: admit commits its folder into the rig repository (shipped like any change)
+    "pack": [("admit_pack", "go", ""), ("discard_pack", "warn", "")],
 }
 MARK_MERGED = ("mark_merged", "", "decide")      # offered beside a merge or changes card whose branch the rig could not see (`merge_missing`)
 # What can never work on this card, whatever happens next: there is no room, no task, the room's tree is gone or the room is over, the endpoint
@@ -170,6 +173,11 @@ def _actions(kind, card, gates, hold=""):
             off, why = _working.WORKING_OFF, _working.WORKING_WHY
         out.append({"key": key, "style": style, "on": off is None, "off": off, "why": why})
     return out
+
+
+def actions_of_card(kind, card, gates=None):
+    """The actions of a card another module builds (a toolchain pack's, `panel.packforms`), from this one table."""
+    return _actions(kind, card, gates or {})
 
 
 def _waiting_min(row, room, now):
@@ -277,7 +285,7 @@ def _line(project, row, answer, cid, parent_of, stages_of):
     return line
 
 
-def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None):
+def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=None, gates=None, limits=None, extra=()):
     """`{cards, info, rig, stopped, closed, count, gaveup, open, groups}`.
 
     `tasks` is `/api/dash/tasks` (`{project: {open: [row...]}}`), `asks` the open questions
@@ -291,6 +299,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
     `gates` are the host's three questions (see the module text); `closed` lists the cards not shown because their task is done or gone. `limits` are
     the rig's room limits (`states.room_limits`): past the stuck one, a room that says it runs does not speak for its task. `stopped` is the tasks the rig opens
     no room on by itself, a line each like `rig`'s (`states.STOP_CODES`, `stop` the code), and `rig` holds only the tasks the rig acts on.
+    `extra` are cards of the owner's that are not a task's (a toolchain pack to admit, `panel.packforms.cards`): sorted and counted with the rest.
     """
     gates = gates or {}
     now = time.time() if now is None else now
@@ -363,6 +372,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
             info.append(_stale_ask(project, task, cid, ask))
             continue
         cards.append(card)
+    cards += [c for c in extra or () if c.get("group") in GROUPS]
     cards.sort(key=lambda c: (GROUPS.index(c["group"]), -c["waiting_min"], c["id"]))
     groups = {name: sum(1 for c in cards if c["group"] == name) for name in GROUPS}
     return dict({"cards": cards, "info": info, "rig": rig, "stopped": stopped, "closed": closed, "groups": groups}, **counts(cards, rig + stopped))

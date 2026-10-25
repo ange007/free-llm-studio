@@ -134,9 +134,19 @@ def panel_inbox():
         return {"error": "rigcore.panel.inbox is not installed on this host: " + _legacy_panel.RIGCORE_NOW_WHY}
     answer = _legacy_panel._rigcore_inbox.inbox_answer(
         _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"),
-        automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now())
+        automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now(), extra=owner_pack_cards())
     inbox_say_closed(answer.get("closed"))
     return answer
+
+
+def owner_pack_cards():
+    """The owner's toolchain pack cards (rigcore.panel.packforms): a candidate checked green, to admit or not. [] when the module is not here."""
+    try:
+        import rigcore.panel.packforms as _packforms
+        return _packforms.pack_inbox_cards()
+    except Exception as error:                                 # noqa: BLE001 - a broken pack store costs its own cards, never the inbox
+        _legacy_panel.note_action("pack cards NOT read", "-", str(error)[:160])
+        return []
 
 
 def panel_projects():
@@ -162,7 +172,8 @@ def panel_now():
          "units": _legacy_panel._rigcore_now.failed_units_here, "marks": _throughput.throughput_audit_marks,
          "asks": bridge_asks, "deciding": deciding_now, "automerge": lambda: automerging_now(),
          "dispatches": lambda: _throughput.throughput_actions_log_dispatches(1),
-         "goals": lambda: _rooms.cause_stores()[0]},           # the goal records, read once per 5 s: the merges auto-merge has scheduled
+         "goals": lambda: _rooms.cause_stores()[0],            # the goal records, read once per 5 s: the merges auto-merge has scheduled
+         "packcards": owner_pack_cards},                              # the toolchain packs to admit: counted on the badge as the inbox counts them
         _legacy_panel.MIRROR, _legacy_panel.AUTODISPATCH_STATE))
     return dict(answer, holds=task_holds_listed(), proposed=_proposed.proposed_count()) if isinstance(answer, dict) else answer      # `proposed`: the top bar's badge on the Proposals page
 
@@ -356,4 +367,4 @@ def task_owner_action(data):
     return out, 200
 
 
-__all__ = ['_SPLIT_JOBS', '_room_ref', '_task_ref_ok', 'bridge_asks', 'deciding_now', 'inbox_gates', 'inbox_room_run', 'inbox_say_closed', 'inbox_task_closed', 'panel_inbox', 'panel_now', 'panel_projects', 'room_limits_now', 'project_hold_action', 'task_dispatch_hold', 'task_hold_action', 'task_holds_listed', 'task_owner_action', 'task_page_answer', 'task_parks_listed', 'task_split_start', 'working_rows']
+__all__ = ['_SPLIT_JOBS', '_room_ref', '_task_ref_ok', 'bridge_asks', 'deciding_now', 'inbox_gates', 'inbox_room_run', 'inbox_say_closed', 'inbox_task_closed', 'owner_pack_cards', 'panel_inbox', 'panel_now', 'panel_projects', 'room_limits_now', 'project_hold_action', 'task_dispatch_hold', 'task_hold_action', 'task_holds_listed', 'task_owner_action', 'task_page_answer', 'task_parks_listed', 'task_split_start', 'working_rows']

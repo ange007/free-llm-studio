@@ -1095,6 +1095,13 @@ try:
 except Exception as _rigcore_improvefile_error:                    # noqa: BLE001
     _rigcore_improvefile = None
     RIGCORE_IMPROVEFILE_WHY = str(_rigcore_improvefile_error)[:200]
+# The toolchain packs page and its "new pack" form (rigcore.panel.packforms): a candidate checked in a sandbox on the app host, admitted by the owner
+# into the rig repository. Its own guard too.
+try:
+    import rigcore.panel.packforms as _rigcore_packforms
+except Exception as _rigcore_packforms_error:                      # noqa: BLE001
+    _rigcore_packforms = None
+    RIGCORE_PACKFORMS_WHY = str(_rigcore_packforms_error)[:200]
 # A room that is working now: the panel's "busy" (rigcore.panel.states) is the only place that says which statuses those are.
 try:
     from rigcore.panel.states import BUSY_STATUSES as ROOM_BUSY
@@ -1906,7 +1913,7 @@ def working_refusal(path, action, project="", task="", cid=""):
 # Pages only. `/api/*` and `/static/*` answer on 8099 exactly as before, which is what keeps
 # `canvas-lane-follow` and `room-outcome-audit` working: they post to `http://localhost:8099` and would
 # need this host's internal CA in their trust store to follow a redirect that buys them nothing.
-PAGE_PATHS = ("/", "/inbox", "/projects", "/task", "/review", "/dash", "/providers", "/settings", "/login")
+PAGE_PATHS = ("/", "/inbox", "/projects", "/task", "/review", "/dash", "/providers", "/settings", "/login", "/toolchains")
 
 # The settings a browser keeps per origin. A hand-over changes the origin, so without this the operator's
 # theme, language, filter and diff mode would silently reset to the defaults on their first visit to the
@@ -2204,6 +2211,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_page("projects")
         if parts.path == "/proposed":
             return self.send_page("proposed")
+        if parts.path == "/toolchains":
+            return self.send_page("toolchains")
+        if parts.path == "/api/packs":
+            # The toolchain packs: installed, in the repository, the templates and the candidates being checked (rigcore.panel.packforms).
+            if _rigcore_packforms is None:
+                return self._json({"ok": False, "error": "rigcore.panel.packforms is not installed on this host: " + RIGCORE_PACKFORMS_WHY}, 501)
+            return self._json(_rigcore_packforms.packs_answer())
         if parts.path == "/api/dash/proposed":
             # Every project's proposed tasks, read-only (rigcore.panel.proposed); the moves are POST /api/dash/task-edit, the owner's commit path.
             if _rigcore_proposed is None:
@@ -2381,6 +2395,14 @@ class Handler(BaseHTTPRequestHandler):
             if str(data.get("action") or "") != "read":
                 return self._json({"ok": False, "error": "action must be read"}, 400)
             body, status = notices_mark_read(data, caller=caller)
+            return self._json(body, status)
+        if parts.path == "/api/packs":
+            # The new pack form and the owner's card (check | refresh | admit | discard): an admit is one commit in the rig repository, never an install.
+            if _rigcore_packforms is None:
+                return self._json({"ok": False, "error": "rigcore.panel.packforms is not installed on this host: " + RIGCORE_PACKFORMS_WHY}, 501)
+            body, status = _rigcore_packforms.packs_post(data, by=caller)
+            note_action("packs " + str(data.get("action") or "")[:20], str(data.get("name") or data.get("template") or "")[:40],
+                        body.get("error") or body.get("commit") or body.get("state") or "ok", caller=caller)
             return self._json(body, status)
         if parts.path == "/api/dash/demo":
             action = str(data.get("action") or "")
@@ -3043,5 +3065,7 @@ if __name__ == "__main__":
         threading.Thread(target=_rigcore_improvefile.improvements_loop, daemon=True, name="improvements").start()
     else:
         print("improvement tasks are not filed: %s" % RIGCORE_IMPROVEFILE_WHY, flush=True)
+    if _rigcore_packforms is not None:         # a toolchain pack's sandbox check followed while no page looks, so its card reaches the inbox
+        threading.Thread(target=_rigcore_packforms.pack_poll_loop, daemon=True, name="pack-checks").start()
     _nudge.serve_nudges_here()                  # this process owns the dispatcher unit: its own events schedule a pass directly
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -1,0 +1,25 @@
+# The php template: a NEW php version as a pack on the rig's own php runner (builtin:php, as php82/83/84 are): the official php CLI image
+# pinned by digest, composer (pinned) and the extensions the applications' own images have (php83's image). A person picks the minor
+# version and, when a project needs more, extensions from an allowlist - each one that docker-php-ext-install builds from the php sources
+# with no library beyond what the image already installs. Nothing typed reaches the Dockerfile.
+schema = 1
+
+[template]
+family = "php"
+runner = "builtin:php"
+name = "php%%major%%%%minor%%"              # 8.5 -> php85
+summary = "PHP CLI with composer and the applications' extensions, on the rig's php runner"
+
+[fields.version]
+kind = "version"
+pattern = '^8\.[1-9]$'
+default = "8.5"
+
+[fields.extensions]
+kind = "multi"
+choices = ["pdo_mysql", "mysqli", "exif", "sockets", "calendar", "shmop", "sysvsem"]
+default = []
+
+[pins]
+BASE = { image = "php:%%version%%-cli" }
+COMPOSER = { image = "composer:2" }

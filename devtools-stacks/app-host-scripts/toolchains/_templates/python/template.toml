@@ -1,0 +1,35 @@
+# The python template: one CPython release (the official python slim image, pinned by digest) for a PROJECT's tests - the rig's own tests
+# have rig-test-env on CT 109 and never run here. deps makes a virtualenv in the tree's .venv (a generated directory, writable on top of a
+# read-only tree) from the project's requirements files; unit runs the runner a person picks, with no network.
+schema = 1
+
+[template]
+family = "python"
+name = "python%%major%%%%minor%%"           # 3.13 -> python313
+summary = "Python (the python slim image): a virtualenv from requirements*.txt, then pytest or unittest"
+
+[fields.version]
+kind = "version"
+pattern = '^3\.(1[0-9]|[2-9][0-9])$'
+default = "3.13"
+
+[fields.unit]                            # the suite command a person picks; each option is the template's own text, never typed
+kind = "choice"
+default = "pytest"
+
+[fields.unit.options.pytest]
+cmd = ".venv/bin/python -m pytest -q -rfE -p no:cacheprovider @spec@"
+parser = "pytest"
+installs = "pytest"
+spec = '^tests?/[A-Za-z0-9_./-]+\.py(::[A-Za-z0-9_]+){0,2}$'
+form = "pytest"
+
+[fields.unit.options.unittest]
+cmd = ".venv/bin/python -m unittest -v @spec@"
+parser = "unittest"
+installs = ""
+spec = '^tests?/[A-Za-z0-9_./-]+\.py$'
+form = "python -m unittest"
+
+[pins]
+BASE = { image = "python:%%version%%-slim" }

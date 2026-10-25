@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>набори інструментів</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* Only this page's layout. The table, the chips, the cards, the fields and the buttons are panel.css and panel.js's. */
+.cards{display:grid;gap:var(--s-3)}
+#packs .rt td:first-child{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;white-space:nowrap}
+#form fieldset{border:1px solid var(--line);border-radius:var(--r-md);padding:var(--s-2) var(--s-3);margin:var(--s-3) 0}
+#form legend{font-size:var(--fs-xs);color:var(--dim);padding:0 var(--s-1)}
+#form fieldset label{display:inline-flex;align-items:center;gap:var(--s-2);margin:0 var(--s-4) 0 0;min-height:var(--ctl-h)}
+#form .bad{color:var(--bad)}
+#f-name{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600}
+.pcard .log{max-height:16em;overflow:auto;margin:0;padding:var(--s-2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);white-space:pre-wrap;overflow-wrap:anywhere}
+@media (pointer:coarse),(max-width:720px){#form fieldset label{min-height:44px}}
+</style>
+<body>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <header class=page-head><div><h1 id=h1></h1>
+    <p class=sub id=sub></p></div>
+    <div class=acts><a class=btn id=back href="/projects"></a></div></header>
+  <div class=err id=err role=alert hidden></div>
+
+  <section aria-labelledby=h-packs><h2 id=h-packs></h2><div id=packs class=scrollx><div class=sk></div><div class=sk style="width:62%"></div></div></section>
+  <section id=s-cands aria-labelledby=h-cands hidden><h2 id=h-cands></h2><div class=cards id=cands aria-live=polite></div></section>
+  <section aria-labelledby=h-new><h2 id=h-new></h2><p class=sub id=new-sub></p>
+    <form id=form class=pcard novalidate>
+      <div class=field><label for=f-template id=l-template></label><select id=f-template></select><div class=hint id=f-template-hint></div></div>
+      <div id=f-fields></div>
+      <div class=field><span class=hint id=l-name></span> <output id=f-name for="f-template f-version"></output></div>
+      <div class=acts><button type=submit class='btn go' id=f-go></button></div>
+      <p class=sub id=f-why role=status aria-live=polite></p>
+    </form>
+  </section>
+</main>
+
+<script>
+addDict({
+  uk: {
+    tl_title: "Набори інструментів",
+    tl_sub: "Набір - це образ і рецепт прогонів для однієї мови чи інструмента однієї версії; проєкт називає свій у .freellm/toolchain. Новий набір робиться з шаблону: форма → автоматична перевірка в пісочниці на хості застосунків → твоє «допустити» → коміт у репозиторій rig. Встановлює його лише розгортання, не панель.",
+    tl_back: "до проєктів", tl_packs: "Набори", tl_cands: "Перевірки нових наборів", tl_new: "Новий набір з шаблону",
+    tl_newSub: "Вільного Dockerfile тут немає: шаблон задає базовий образ і кроки встановлення, форма лише вибирає те, що шаблон дозволяє. Версію перевіряє шаблон; базовий образ і реліз закріплюються за дайджестом і комітом.",
+    tl_h_name: "Набір", tl_h_tool: "Інструмент", tl_h_state: "Стан", tl_h_size: "Образ / ліміт", tl_h_projects: "Проєкти",
+    tl_ok: "перевірено", tl_bad: "не перевірено", tl_repo: "у репозиторії, чекає розгортання", tl_default: "типовий",
+    tl_builtin: "вбудований прогін rig", tl_none: "—", tl_mb: "{n} МБ",
+    tl_template: "Шаблон", tl_broken: "{t} (зламаний)", tl_name: "Назва набору:", tl_go: "перевірити",
+    tl_f_version: "Версія", tl_f_apt: "Додаткові пакети Debian (для node-gyp)", tl_f_extensions: "Додаткові розширення PHP",
+    tl_f_target_os: "Типова ціль збирання", tl_f_unit: "Чим запускати тести",
+    tl_versionHint: "Шаблон приймає {pattern}; за замовчуванням {d}.", tl_badVersion: "Версія {v} не підходить шаблону ({pattern}).",
+    tl_started: "Перевірка {name} почалася: збирання й фікстури тривають хвилини, сторінка оновлюється сама.", tl_fail: "Не запущено: {e}",
+    tl_hostErr: "Хост застосунків не відповідає, тож видно лише те, що в репозиторії: {why}",
+    tl_st_checking: "перевіряється", tl_st_ready: "чекає на допуск", tl_st_failed: "не пройшов", tl_st_admitted: "закомічено",
+    tl_ph_queued: "у черзі", tl_ph_pins: "закріплює образ і реліз", tl_ph_render: "генерує теку", tl_ph_build: "збирає образ",
+    tl_ph_fixtures: "проганяє фікстури", tl_ph_cleanup: "прибирає пісочницю", tl_ph_done: "готово",
+    tl_readyText: "Перевірка зелена: образ {size} МБ. Рішення - на картці в «Потребує мене».", tl_toInbox: "відкрити картку",
+    tl_admittedText: "Закомічено ({commit}): встановить і ще раз перевірить наступне розгортання.",
+    tl_failedText: "Не пройшов перевірку:", tl_log: "журнал перевірки", tl_discard: "відкинути", tl_forget: "прибрати зі списку",
+    tl_askDiscard: "Відкинути кандидата {name}? Його результат буде забуто.", tl_done: "Зроблено.",
+    tl_values: "{template}: {values}", tl_empty: "Наборів ще немає.",
+  },
+  en: {
+    tl_title: "Toolchain packs",
+    tl_sub: "A pack is an image and the recipe of its runs for one language or tool at one version; a project names its own in .freellm/toolchain. A new pack is made from a template: the form → an automatic check in a sandbox on the app host → your \"admit\" → a commit in the rig repository. Only a ship installs it, never the panel.",
+    tl_back: "to the projects", tl_packs: "Packs", tl_cands: "Checks of new packs", tl_new: "A new pack from a template",
+    tl_newSub: "There is no free-form Dockerfile here: the template fixes the base image and the install steps, the form only picks what the template allows. The template checks the version; the base image and the release are pinned by digest and commit.",
+    tl_h_name: "Pack", tl_h_tool: "Tool", tl_h_state: "State", tl_h_size: "Image / limit", tl_h_projects: "Projects",
+    tl_ok: "validated", tl_bad: "not validated", tl_repo: "in the repository, waiting for a ship", tl_default: "default",
+    tl_builtin: "the rig's built-in runner", tl_none: "—", tl_mb: "{n} MB",
+    tl_template: "Template", tl_broken: "{t} (broken)", tl_name: "Pack name:", tl_go: "check",
+    tl_f_version: "Version", tl_f_apt: "Extra Debian packages (for node-gyp)", tl_f_extensions: "Extra PHP extensions",
+    tl_f_target_os: "Default build target", tl_f_unit: "What runs the tests",
+    tl_versionHint: "The template takes {pattern}; the default is {d}.", tl_badVersion: "Version {v} does not fit the template ({pattern}).",
+    tl_started: "The check of {name} has started: the build and the fixtures take minutes, the page follows it by itself.", tl_fail: "Not started: {e}",
+    tl_hostErr: "The app host does not answer, so only what is in the repository is shown: {why}",
+    tl_st_checking: "being checked", tl_st_ready: "waiting for admit", tl_st_failed: "did not pass", tl_st_admitted: "committed",
+    tl_ph_queued: "queued", tl_ph_pins: "pinning the image and the release", tl_ph_render: "generating the folder", tl_ph_build: "building the image",
+    tl_ph_fixtures: "running the fixtures", tl_ph_cleanup: "cleaning the sandbox", tl_ph_done: "done",
+    tl_readyText: "The check is green: the image is {size} MB. The decision is on the card in Needs me.", tl_toInbox: "open the card",
+    tl_admittedText: "Committed ({commit}): the next ship installs it and checks it again.",
+    tl_failedText: "It did not pass the check:", tl_log: "the check's log", tl_discard: "discard", tl_forget: "remove from the list",
+    tl_askDiscard: "Discard the {name} candidate? Its result is forgotten.", tl_done: "Done.",
+    tl_values: "{template}: {values}", tl_empty: "No pack yet.",
+  },
+});
+
+const TC = {data: null, timer: 0};
+const CHIP = {checking: "working", ready: "needs", failed: "gaveup", admitted: "merged"};
+const words = v => Array.isArray(v) ? v.join(", ") : String(v === undefined || v === null ? "" : v);
+const tmpl = () => ((TC.data || {}).templates || []).find(x => x.name === $("f-template").value);
+
+function packsHtml(rows){
+  if(!rows.length) return "<p class=sub>" + esc(t("tl_empty")) + "</p>";
+  return table([t("tl_h_name"), t("tl_h_tool"), t("tl_h_state"), t("tl_h_size"), t("tl_h_projects")], rows.map(p => {
+    const state = p.where === "in_repo" ? stateChip("queued", "", t("tl_repo"))
+      : stateChip(p.validated ? "merged" : "gaveup", "", t(p.validated ? "tl_ok" : "tl_bad")) + (p.validated || !p.why ? "" : "<div class=sub>" + foreign(p.why) + "</div>");
+    const tool = esc(p.family + " " + p.version) + (p.default ? " · " + esc(t("tl_default")) : "") + (p.runner ? "<div class=sub>" + esc(t("tl_builtin")) + "</div>" : "") +
+      (p.summary ? "<div class=sub>" + foreign(p.summary) + "</div>" : "");
+    const size = (p.size_mb == null ? t("tl_none") : t("tl_mb", {n: p.size_mb})) + " / " + (p.budget_mb == null ? t("tl_none") : t("tl_mb", {n: p.budget_mb}));
+    return ["<td>" + esc(p.name) + "</td>", "<td>" + tool + "</td>", "<td>" + state + "</td>", "<td class=num>" + esc(size) + "</td>",
+            "<td>" + (p.projects.length ? esc(p.projects.join(", ")) : esc(t("tl_none"))) + "</td>"];
+  }), {name: "packs"});
+}
+
+function candHtml(c){
+  const chip = stateChip(CHIP[c.state] || "queued", "", t("tl_st_" + c.state));
+  let body = "";
+  if(c.state === "checking") body = "<div class=rs>" + esc(t("tl_ph_" + (c.phase || "queued"))) + "</div>";
+  if(c.state === "ready") body = "<div class=rs>" + esc(t("tl_readyText", {size: c.size_mb})) + "</div>";
+  if(c.state === "admitted") body = "<div class=rs>" + esc(t("tl_admittedText", {commit: String(c.commit || "").slice(0, 12)})) + "</div>";
+  if(c.state === "failed") body = "<div class=rs>" + esc(t("tl_failedText")) + "</div><div class=why>" + foreign(c.why || "") + "</div>";
+  const log = (c.log || []).length ? "<details class=says><summary>" + esc(t("tl_log")) + "</summary><pre class=log tabindex=0>" + esc(c.log.join("\n")) + "</pre></details>" : "";
+  const values = Object.keys(c.values || {}).map(k => k + "=" + words(c.values[k])).join(" · ");
+  const acts = c.state === "checking" ? "" : "<div class=acts>" + (c.state === "ready" ? "<a class='btn go' href='/inbox'>" + esc(t("tl_toInbox")) + "</a>" : "") +
+    "<button type=button class=btn data-discard='" + esc(c.name) + "'>" + esc(t(c.state === "admitted" ? "tl_forget" : "tl_discard")) + "</button></div>";
+  return "<article class='pcard " + (CHIP[c.state] || "queued") + "' id='pack-" + esc(c.name) + "'><div class=hd>" + chip + "<span>" +
+    esc(t("tl_values", {template: c.template, values})) + "</span><span class=age>" + esc(at(c.at)) + "</span></div><div class=tt>" + esc(c.name) + "</div>" +
+    body + log + acts + "</article>";
+}
+
+function fieldHtml(f){
+  const label = t("tl_f_" + f.key) === "tl_f_" + f.key ? f.key : t("tl_f_" + f.key), id = "f-" + f.key;
+  if(f.kind === "version") return "<div class=field><label for=" + id + ">" + esc(label) + "</label><input id=" + id + " data-k=" + f.key +
+    " inputmode=decimal autocomplete=off required value='" + esc(f.default || "") + "' aria-describedby=" + id + "-hint><div class=hint id=" + id + "-hint>" +
+    esc(t("tl_versionHint", {pattern: f.pattern, d: f.default})) + "</div></div>";
+  if(f.kind === "choice") return "<div class=field><label for=" + id + ">" + esc(label) + "</label><select id=" + id + " data-k=" + f.key + ">" +
+    f.choices.map(c => "<option" + (c === f.default ? " selected" : "") + ">" + esc(c) + "</option>").join("") + "</select></div>";
+  return "<fieldset data-k=" + f.key + " data-multi=1><legend>" + esc(label) + "</legend>" + f.choices.map(c =>
+    "<label><input type=checkbox value='" + esc(c) + "'" + ((f.default || []).indexOf(c) >= 0 ? " checked" : "") + "> " + esc(c) + "</label>").join("") + "</fieldset>";
+}
+
+function formValues(){
+  const out = {};
+  document.querySelectorAll("#f-fields [data-k]").forEach(node => {
+    out[node.dataset.k] = node.dataset.multi ? Array.prototype.map.call(node.querySelectorAll("input:checked"), x => x.value) : node.value.trim();
+  });
+  return out;
+}
+
+// The name the server will give (packtemplate.pack_name): the template's pattern filled with the version's parts. A preview only.
+function namePreview(){
+  const tp = tmpl(), v = (formValues().version || "").split(".");
+  $("f-name").textContent = tp ? tp.name_pattern.replace(/%%major%%/g, v[0] || "").replace(/%%minor%%/g, v[1] || "").replace(/%%patch%%/g, v[2] || "") : "";
+}
+
+function drawForm(){
+  const list = (TC.data || {}).templates || [], keep = $("f-template").value;
+  $("f-template").innerHTML = list.map(x => "<option value='" + esc(x.name) + "'" + ((x.problems || []).length ? " disabled" : "") + ">" +
+    esc((x.problems || []).length ? t("tl_broken", {t: x.name}) : x.name) + "</option>").join("");
+  if(keep && list.some(x => x.name === keep)) $("f-template").value = keep;
+  drawFields();
+  $("f-go").disabled = !list.length;
+}
+function drawFields(){
+  const tp = tmpl();
+  $("f-template-hint").innerHTML = tp ? foreign(tp.summary) : "";
+  $("f-fields").innerHTML = tp ? tp.fields.map(fieldHtml).join("") : "";
+  namePreview();
+}
+
+function draw(){
+  const d = TC.data || {packs: [], candidates: []};
+  document.title = t("tl_title") + " · FreeLLM";
+  $("h1").textContent = t("tl_title");
+  $("sub").textContent = t("tl_sub");
+  $("back").textContent = t("tl_back");
+  $("h-packs").textContent = t("tl_packs");
+  $("h-cands").textContent = t("tl_cands");
+  $("h-new").textContent = t("tl_new");
+  $("new-sub").textContent = t("tl_newSub");
+  $("l-template").textContent = t("tl_template");
+  $("l-name").textContent = t("tl_name");
+  $("f-go").textContent = t("tl_go");
+  $("err").hidden = !d.host_error;
+  $("err").textContent = d.host_error ? t("tl_hostErr", {why: d.host_error}) : "";
+  $("packs").innerHTML = packsHtml(d.packs || []);
+  const cands = d.candidates || [];
+  $("s-cands").hidden = !cands.length;
+  keepFolds(() => { $("cands").innerHTML = cands.map(candHtml).join(""); });
+  if(!$("form").contains(document.activeElement)) drawForm();
+}
+
+async function load(){
+  try{
+    const d = await get("/api/packs");
+    if(d.error && !d.packs){ $("err").hidden = false; $("err").textContent = d.error; return; }
+    TC.data = d;
+    draw();
+  } catch(error){
+    $("err").hidden = false; $("err").textContent = String(error);
+  }
+  clearTimeout(TC.timer);
+  const busy = ((TC.data || {}).candidates || []).some(c => c.state === "checking");
+  TC.timer = setTimeout(() => { if(!document.hidden) load(); else TC.timer = setTimeout(load, 5000); }, busy ? 5000 : 30000);
+}
+function onLang(){ if(TC.data) draw(); }
+
+$("f-template").addEventListener("change", drawFields);
+$("f-fields").addEventListener("input", namePreview);
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const tp = tmpl(), values = formValues(), version = tp && tp.fields.find(f => f.kind === "version");
+  $("f-why").classList.remove("bad");
+  if(version && !(new RegExp(version.pattern)).test(values[version.key] || "")){
+    $("f-why").classList.add("bad");
+    $("f-why").textContent = t("tl_badVersion", {v: values[version.key] || "", pattern: version.pattern});
+    $("f-" + version.key).focus();
+    return;
+  }
+  $("f-go").disabled = true;
+  let reply;
+  try{ reply = await post("/api/packs", {action: "check", template: tp.name, values}); } catch(error){ reply = {ok: false, error: String(error)}; }
+  $("f-go").disabled = false;
+  if(!reply || !reply.ok){
+    $("f-why").classList.add("bad");
+    $("f-why").textContent = t("tl_fail", {e: (reply && reply.error) || "?"});
+    return;
+  }
+  $("f-why").textContent = t("tl_started", {name: reply.name});
+  load();
+});
+$("cands").addEventListener("click", async event => {
+  const button = event.target.closest("[data-discard]");
+  if(!button) return;
+  const name = button.dataset.discard;
+  if(!(await ask({action: button.textContent, target: name, what: t("tl_askDiscard", {name}), danger: true}))) return;
+  button.disabled = true;
+  let reply;
+  try{ reply = await post("/api/packs", {action: "discard", name}); } catch(error){ reply = {ok: false, error: String(error)}; }
+  toast(reply && reply.ok ? t("tl_done") : t("tl_fail", {e: (reply && reply.error) || "?"}), reply && reply.ok ? "" : "bad");
+  load();
+});
+
+applyAppearance();
+drawTopbar();
+loadBadges();
+load();
+</script>
