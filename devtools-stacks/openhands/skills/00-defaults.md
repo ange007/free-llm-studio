@@ -60,7 +60,7 @@ work — compare with carriage returns stripped, and report rather than act.
 ## Shared code has consumers you cannot see
 
 Projects under `/workspace` share packages with each other. Before editing anything outside the project
-you were asked about, read `/workspace/free-llm-studio/shared-map.md` — it is generated from the projects and
+you were asked about, read `/workspace/free-llm/shared-map.md` — it is generated from the projects and
 lists every consumer of every shared package — then verify each consumer it names, not just the one you
 started in.
 

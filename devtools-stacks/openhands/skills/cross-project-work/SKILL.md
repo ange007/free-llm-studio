@@ -15,7 +15,7 @@ once** — so the first question is never "how do I change this", it is "who els
 ## STOP. Read the map before your first shell command
 
 ```
-cat /workspace/free-llm-studio/shared-map.md
+cat /workspace/free-llm/shared-map.md
 ```
 
 That is your first tool call on any question about shared code, dependencies or who uses what.
