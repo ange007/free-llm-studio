@@ -64,6 +64,9 @@ PANEL_KEY_ACTION = {
     "abandon": ("/api/dash/room", "abandon"), "open": None,
     # a toolchain pack's card (panel.packforms): no task and no room, so never "working"; not in ACTION_INVENTORY, whose endpoints are a task's
     "admit_pack": ("/api/packs", "admit"), "discard_pack": ("/api/packs", "discard"),
+    # a sync conflict's card (panel.projsync): a unit's files, no task and no room, so never "working" either
+    "keep_server": ("/api/sync", "conflict-keep-server"), "keep_far": ("/api/sync", "conflict-keep-far"),
+    "keep_both": ("/api/sync", "conflict-keep-both"),
 }
 
 
