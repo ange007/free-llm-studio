@@ -498,8 +498,8 @@ def test_rig_mirror_drift_exits_zero_after_reporting_and_one_only_when_strict(tm
     src = _read("host-scripts", "rig-mirror-drift").replace("/usr/local/bin/rig-notify", str(tmp_path / "notify"))
     script = tmp_path / "rig-mirror-drift"
     script.write_text(src, encoding="utf-8")
-    (tmp_path / "root" / "free-llm" / ".git").mkdir(parents=True)
-    (tmp_path / "root" / "free-llm" / "devtools-stacks" / "litellm").mkdir(parents=True)
+    (tmp_path / "root" / "free-llm-studio" / ".git").mkdir(parents=True)
+    (tmp_path / "root" / "free-llm-studio" / "devtools-stacks" / "litellm").mkdir(parents=True)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     _shim(bindir / "git", 'case "$*" in *" diff "*) echo devtools-stacks/litellm/model-plan;; esac\n')

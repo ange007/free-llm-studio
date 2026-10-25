@@ -108,7 +108,7 @@ def test_an_rclone_unit_is_one_rule_with_the_verb_never_the_kit_never_mega_bisyn
     door = Door(_status({"plain": {"bisync_ok": False}, "drive": {"bisync_ok": True}}))
     monkeypatch.setattr(projsync, "host_call", door)
     unit = {"action": "rclone-set", "remote": "drive", "path": "work/shop", "mode": "pull", "every": "1h"}
-    assert projsync.sync_post(dict(unit, unit="free-llm"))[0]["code"] == "no_project"             # the rig's own repository: never listed
+    assert projsync.sync_post(dict(unit, unit="free-llm-studio"))[0]["code"] == "no_project"             # the rig's own repository: never listed
     assert projsync.sync_post(dict(unit, unit="kontrl"))[0]["code"] == "on_mega"                  # a MEGAcmd unit stays on MEGAcmd
     assert projsync.sync_post(dict(unit, unit="libs/@foundation"))[0]["code"] == "on_mega"        # inside a MEGAcmd container too
     assert projsync.sync_post(dict(unit, unit="shop", every="hourly"))[0]["code"] == "bad_rclone"

@@ -43,7 +43,7 @@ def test_rigconf_round_trips_awkward_values(conf):
     for name, value in values.items():
         assert rigconf.get(name) == value, name
     assert rigconf.get("PROJECTS_ROOT") == "/mnt/x"                 # untouched lines still read
-    assert rigconf.get("KIT_DIR") == "free-llm"
+    assert rigconf.get("KIT_DIR") == "free-llm-studio"
     assert "# the rig" in conf.read_text()                          # and are still there, comment and all
 
 

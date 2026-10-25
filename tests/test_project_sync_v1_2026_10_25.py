@@ -22,7 +22,7 @@ from rigcore import _legacy_panel
 
 SCRIPT = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "app-host-scripts", "rig-projects")
 TOKEN = "ghp_" + "FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE"            # made up; built from pieces so no scanner reads it as a leak
-KNOWN = ["components/pie-js", "free-llm", "kontrl", "libs/@foundation", "shop"]
+KNOWN = ["components/pie-js", "free-llm-studio", "kontrl", "libs/@foundation", "shop"]
 
 
 # ---------------------------------------------------------------------------------------------------- the panel half
@@ -55,7 +55,7 @@ class Door:
 
 def test_the_listed_projects_leave_out_the_rig_repository_and_its_rig_owned_units(panel):
     listed = projsync.listed_projects()
-    assert "free-llm" not in listed and "kontrl" in listed and "libs/@foundation" in listed and "shop" in listed
+    assert "free-llm-studio" not in listed and "kontrl" in listed and "libs/@foundation" in listed and "shop" in listed
     assert not [p for p in listed if p.startswith(".")]
     members = projsync.host_members()
     assert set(members) == {"sync_units", "sync_projects", "sync_ignore", "listed", "zone"} and members["listed"] == listed
@@ -76,11 +76,11 @@ def test_the_door_carries_the_members_and_a_secret_on_stdin_never_in_an_argument
     assert TOKEN not in " ".join(seen["argv"]) and seen["argv"][-1] == "secret-set git-github.com-bob" and "root@192.0.2.5" in seen["argv"]
     assert "BatchMode=yes" in seen["argv"] and "-i" in seen["argv"]
     body = json.loads(seen["input"])
-    assert body["secret"] == TOKEN and "kontrl" in body["sync_units"] and "free-llm" not in body["listed"]
+    assert body["secret"] == TOKEN and "kontrl" in body["sync_units"] and "free-llm-studio" not in body["listed"]
 
 
 def test_a_unit_change_refuses_a_rig_unit_and_a_bad_line_and_the_env_switch_is_one_line(panel):
-    body, status = projsync.sync_post({"action": "unit-save", "unit": "free-llm", "ignore_add": ["x/"]})
+    body, status = projsync.sync_post({"action": "unit-save", "unit": "free-llm-studio", "ignore_add": ["x/"]})
     assert status == 409 and body["code"] == "rig_owned"
     body, status = projsync.sync_post({"action": "unit-save", "unit": "kontrl", "ignore_add": "a/**/b\n"})
     assert status == 400 and body["code"] == "bad_lines"
@@ -136,7 +136,7 @@ def test_a_new_pair_is_checked_recorded_then_made_by_the_app_host(panel, monkeyp
     assert status == 200 and door.calls[-1][0] == ["ensure", "--apply", "shop"]
     unit = projsync.sync_registry()["units"]["shop"]
     assert unit["kind"] == "megacmd" and unit["path"] == "/Develop/Shop App" and unit["inherit"] is True
-    assert projsync.sync_post({"action": "pair-pause", "unit": "free-llm"})[0]["code"] == "bad_unit"
+    assert projsync.sync_post({"action": "pair-pause", "unit": "free-llm-studio"})[0]["code"] == "bad_unit"
     projsync.sync_post({"action": "pair-pause", "unit": "shop"})
     assert door.calls[-1][0] == ["megacmd", "pause", "shop"]
 

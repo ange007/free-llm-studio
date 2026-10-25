@@ -63,7 +63,7 @@ def git(path, *args):
 @pytest.fixture
 def panel(tmp_path, monkeypatch):
     projects, state = tmp_path / "projects", tmp_path / "panel-state"
-    repo = projects / "free-llm"
+    repo = projects / "free-llm-studio"
     (repo / "devtools-stacks" / "app-host-scripts" / "toolchains" / "node22").mkdir(parents=True)
     (repo / "devtools-stacks" / "app-host-scripts" / "toolchains" / "node22" / "pack.toml").write_text(
         open(os.path.join(PACKS, "node22", "pack.toml"), encoding="utf-8").read(), encoding="utf-8")

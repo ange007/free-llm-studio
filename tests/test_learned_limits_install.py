@@ -38,7 +38,7 @@ def _module(name):
 
 
 def _shipped(name):
-    done = subprocess.run(["git", "log", "-n1", "--format=%H", "--", "rig/" + os.path.basename(SCRIPT[name])],
+    done = subprocess.run(["git", "log", "-n1", "--format=%H", "--diff-filter=A", "--", "rig/" + os.path.basename(SCRIPT[name])],
                           cwd=conftest.REPO_ROOT, capture_output=True, text=True)
     return done.stdout.strip()
 

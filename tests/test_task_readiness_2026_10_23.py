@@ -90,20 +90,20 @@ def test_a_task_names_a_check_in_its_acceptance_its_body_or_a_check_field(tmp_pa
 # ---------------------------------------------------------------------------------------------------------------- nothing the room cannot see
 
 def test_a_scratch_directory_is_refused_wherever_it_is_named(tmp_path):
-    assert _codes(tmp_path, ["free-llm/.scratch/shot.png shows it"]) == [("scratch", "free-llm/.scratch/shot.png")]
+    assert _codes(tmp_path, ["free-llm-studio/.scratch/shot.png shows it"]) == [("scratch", "free-llm-studio/.scratch/shot.png")]
     assert _codes(tmp_path, [], body="# T\n\nSee .scratch/review.md for the review.\n") == [("scratch", ".scratch/review.md")]
     assert _codes(tmp_path, [".scratch/a.png:3"]) == [("scratch", ".scratch/a.png")]
 
 
 def test_another_repository_is_refused_in_the_evidence_and_the_acceptance(tmp_path):
     assert _codes(tmp_path, ["../other/src/a.py:3"]) == [("other_repo", "../other/src/a.py")]
-    assert _codes(tmp_path, ["free-llm/rigcore/x.py:3"]) == [("other_repo", "free-llm/rigcore/x.py")], "the rig's own tree is another repository for a project"
+    assert _codes(tmp_path, ["free-llm-studio/rigcore/x.py:3"]) == [("other_repo", "free-llm-studio/rigcore/x.py")], "the rig's own tree is another repository for a project"
     assert _codes(tmp_path, [], acceptance=CHECK + " and ../other/README.md matches") == [("other_repo", "../other/README.md")]
     side = tmp_path / "beside"
     (side / "mine").mkdir(parents=True)
     (side / "beside-sibling" / ".git").mkdir(parents=True)
     assert _codes(side / "mine", ["beside-sibling/src/a.py:3"]) == [("other_repo", "beside-sibling/src/a.py")], "a git repository beside the project is another repository"
-    assert ready.check_ready(str(tmp_path), *_task(["free-llm/x.py:3"], project="free-llm")) == [{"code": "evidence_missing", "detail": {"path": "free-llm/x.py"}}], "the rig's own project is not another"
+    assert ready.check_ready(str(tmp_path), *_task(["free-llm-studio/x.py:3"], project="free-llm-studio")) == [{"code": "evidence_missing", "detail": {"path": "free-llm-studio/x.py"}}], "the rig's own project is not another"
 
 
 def test_an_absolute_host_path_outside_the_project_is_refused_unless_it_is_inside_it(tmp_path):

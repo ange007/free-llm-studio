@@ -95,7 +95,7 @@ def test_the_registry_is_not_a_record_this_carrier_moves(tmp_path):
 
 
 def test_mirror_drift_ignores_mode_and_crlf(tmp_path):
-    repo = tmp_path / "mnt" / "free-llm"
+    repo = tmp_path / "mnt" / "free-llm-studio"
     tool = repo / "devtools-stacks" / "host-scripts" / "tool"
     tool.parent.mkdir(parents=True)
     tool.write_text("#!/bin/sh\necho hi\n")
@@ -115,7 +115,7 @@ def test_mirror_drift_ignores_mode_and_crlf(tmp_path):
 
 
 def test_mirror_drift_counts_rig_written_state_as_rolling(tmp_path):
-    repo = tmp_path / "mnt" / "free-llm"
+    repo = tmp_path / "mnt" / "free-llm-studio"
     (repo / "devtools-stacks" / "litellm").mkdir(parents=True)
     (repo / "devtools-stacks" / "host-scripts").mkdir(parents=True)
     (repo / "devtools-stacks" / "host-scripts" / "tool").write_text("#!/bin/sh\n")

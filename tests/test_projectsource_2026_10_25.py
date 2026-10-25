@@ -106,7 +106,7 @@ def test_the_seed_is_todays_megacmd_pairs():
                      ".shadow-git": "/Domains/.shadow-git", "libs": "/Domains/libs", "auctia": "/Domains/auctia",
                      "piaro-online": "/Domains/piaro-online", ".rig-backup-offsite": "/rig-backup-offsite",
                      "kontrl-mobile": "/Develop/Flatter/kontrl"}
-    assert {key for key, unit in reg["units"].items() if unit["rig_owned"]} == {".rig-backup-offsite", ".shadow-git", ".stacks-devtools", "free-llm"}
+    assert {key for key, unit in reg["units"].items() if unit["rig_owned"]} == {".rig-backup-offsite", ".shadow-git", ".stacks-devtools", "free-llm-studio"}
     assert all(unit["inherit"] is False for unit in reg["units"].values())        # imported: today's file is the unit's own list
     assert "-dnG:.dart_tool" not in str(reg) and ".dart_tool/" in reg["units"]["kontrl-mobile"]["ignore_add"]   # the hand step (3) is data
     assert reg["projects"]["kontrl-mobile"] == {"unit": "kontrl-mobile", "source": {"kind": "git", "from": "mirror", "branch": "main"}}
