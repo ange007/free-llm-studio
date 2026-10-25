@@ -370,7 +370,8 @@ def failing_ids(said):
     return ids
 
 
-# ---- the registry's interface over the reader (vitest, jest, playwright, phpunit import these) -----------------------------------------
+# ---- the registry's interface over the reader (vitest, jest, playwright, phpunit name these) -------------------------------------------
+
 
 def summary(text):
     counts = shape(text)["counts"]
