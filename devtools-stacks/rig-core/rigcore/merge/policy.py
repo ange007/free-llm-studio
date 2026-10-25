@@ -725,12 +725,15 @@ def publish_merge_gate(cid):
 def republish_unpublished_gates():
     """One pass at bridge start: ask `publish_merge_gate` again for every open room whose gate was published BEFORE the gate carried a code
     (`merge_ok` on the record, no `merge_code`). The panel reads the code and nothing else, so such a room would read as waiting for a review
-    until something else republished it. Idempotent: a room whose code is there, a merged one, a reviewer, a room with no branch is not asked;
-    the second pass finds nothing. Returns how many it asked."""
+    until something else republished it. An OPEN gate is asked again too: it was judged by the rules of the code that ran then, and a rule
+    added since (2026-10-25: a run or check must name the head it measured) left two efi rooms "mergeable" on the panel for 42 h while the
+    bridge refused them. A merged room, a reviewer, a room with no branch is not asked. Returns how many it asked."""
     asked = 0
     for cid, row in list(_records.iter_goals()):
-        if "merge_ok" not in row or row.get("merge_code") or not row.get("branch") or row.get("review_of") or _mergetruth.is_merged(row):
+        if "merge_ok" not in row or (row.get("merge_code") and row.get("merge_ok") is not True) or not row.get("branch") or row.get("review_of") or _mergetruth.is_merged(row):
             continue
+        if row.get("merge_ok") is True and not _git.row_head(cid, row):
+            continue                                              # a canvas not up yet is no verdict: an open gate is not closed on "unread"
         try:
             publish_merge_gate(cid)
             asked += 1
@@ -880,20 +883,25 @@ JUNK_REFUSAL = "у гілці сміття"
 # cleaned (or a leftover been moved aside) since the refusal was written.
 REMEASURABLE_REFUSALS = (OVERLAP_UNMEASURED, JUNK_REFUSAL, "останній прогін червоний", NO_GREEN_RUN,
                          _dirt.PERSON_PREFIX, "злиття торкається файлів з незакоміченою")
+# The same for a refusal by its code (`merge_code`, the record's): "no measured run for this head" is one code however it is worded
+# (no green run, a run with no recorded head, a task check measured on an unknown head), and the rig can run it itself.
+REMEASURABLE_CODES = (_code.NO_RUN,)
 MEASURE_RETRY_S = _waits.MEASURE_UNKNOWN_AGAIN_S        # a measurement that said "unknown" is not repeated more often than this per head
 _BUSY_STATES = ("running", "waiting_for_confirmation")
 
 
-def self_heal_refusal(cid, why, force=False):
+def self_heal_refusal(cid, why, force=False, code=None):
     """Do what a refusal is waiting for, once: "no green run" starts the measured run (`gate_run`, which also brings a
     released tree back), "junk in the branch" runs the hygiene auto-clean (`hygiene_check` -> `hygiene_clean_branch`).
     "Unknown is not green" stays: this only measures, the gate then judges what it measured. True when it measured.
 
     Throttled per branch head (`merge_heal_head`/`merge_heal_ts`, MEASURE_RETRY_S) so a run that cannot be measured is
     not started on every pass; `force` (a person pressed merge) skips the throttle and the busy-room guard.
+    `code` is the refusal's gate code (a `GateWhy` carries its own): a run is due for every `NO_RUN` refusal, whatever its words.
     """
+    code = code or getattr(why, "code", "")
     why = str(why or "")
-    kind = "run" if NO_GREEN_RUN in why else "junk" if JUNK_REFUSAL in why else ""
+    kind = "run" if code in REMEASURABLE_CODES or NO_GREEN_RUN in why else "junk" if JUNK_REFUSAL in why else ""
     if not kind:
         return False
     row = _records.recall_goal(cid) or {}
@@ -937,9 +945,9 @@ def republish_remeasurable_refusal(cid):
     row = _records.recall_goal(cid) or {}
     if _mergetruth.is_merged(row) or row.get("merge_ok") is not False:
         return False
-    if not any(m in str(row.get("merge_why") or "") for m in REMEASURABLE_REFUSALS):
+    if row.get("merge_code") not in REMEASURABLE_CODES and not any(m in str(row.get("merge_why") or "") for m in REMEASURABLE_REFUSALS):
         return False
-    self_heal_refusal(cid, row.get("merge_why"))
+    self_heal_refusal(cid, row.get("merge_why"), code=row.get("merge_code"))
     publish_merge_gate(cid)
     return True
 
@@ -1078,4 +1086,4 @@ AUTOMERGE_DENY_RE = re.compile(
 # edit worth blocking a merge over.
 _CRLF_ALLOWLISTED_UNTRACKED = ("PROJECT-MAP.md",)
 
-__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'JUNK_REFUSAL', 'MEASURE_RETRY_S', 'NO_GREEN_RUN', 'OVERLAP_UNMEASURED', 'REMEASURABLE_REFUSALS', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']
+__all__ = ['AUTOMERGE_BLOCK_AFTER_S', 'AUTOMERGE_DENY_RE', 'AUTOMERGE_STICKY_HOLDS', 'JUNK_REFUSAL', 'MEASURE_RETRY_S', 'NO_GREEN_RUN', 'OVERLAP_UNMEASURED', 'REMEASURABLE_CODES', 'REMEASURABLE_REFUSALS', '_CRLF_ALLOWLISTED_UNTRACKED', 'automerge_clear_failure', 'automerge_conditions', 'automerge_diff_check', 'automerge_held_for', 'automerge_hold', 'automerge_key_shape_check', 'automerge_runaway_cap', 'automerge_track_failure', 'branch_without_source_change', 'carried_stage0', 'carry_hold', 'core_pin_gate', 'core_pin_problem', 'crlf_only_dirt', 'diff_is_docs_only', 'merge_allowed', 'merge_failure_text', 'merge_gate', 'merge_tree_clean', 'merge_verdict', 'owner_merge_overlap', 'owner_real_dirt', 'publish_merge_gate', 'readable_subject', 'republish_remeasurable_refusal', 'review_approval_stale', 'room_outcome_blocks', 'self_heal_refusal']

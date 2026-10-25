@@ -154,3 +154,37 @@ def test_a_room_in_the_middle_of_a_turn_is_not_measured_behind_its_back(world, m
     monkeypatch.setattr(mods["rigcore.gate.tests"], "gate_run", lambda cid: (True, "ok"))
     monkeypatch.setattr(mods["rigcore.records"], "update_goal", lambda cid, fn: fn(row))
     assert policy.self_heal_refusal(CID, "зеленого прогону не зафіксовано - x", force=True) is True   # a pressed button
+
+
+def test_every_no_run_refusal_starts_the_measured_run_whatever_its_words(world, monkeypatch):
+    """Two efi rooms (bbb2fe7b, e74a57c1, 2026-10-25) were refused "the record has no head the run measured" and "the task check:
+    unknown head - a new run is needed": both carry the code NO_RUN, and the rig runs that itself, as it does for "no green run"."""
+    mods, row = world
+    policy = mods["rigcore.merge.policy"]
+    code = mods["rigcore.common.mergecode"]
+    calls, asked = [], []
+    monkeypatch.setattr(mods["rigcore.gate.tests"], "gate_run", lambda cid: calls.append("run") or (True, "ok"))
+    monkeypatch.setattr(mods["rigcore.records"], "update_goal", lambda cid, fn: fn(row))
+    monkeypatch.setattr(mods["rigcore.canvas"], "conversation_status", lambda cid: "finished")
+    monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
+    row.update({"merge_ok": False, "merge_why": "у записі немає голови, яку виміряв прогін", "merge_code": code.NO_RUN})
+    assert policy.republish_remeasurable_refusal(CID) is True and calls == ["run"] and asked == [CID]
+    row.update({"merge_heal_head": ""})
+    assert policy.self_heal_refusal(CID, code.GateWhy("перевірка задачі: невідомо, на якій голові", code.NO_RUN), force=True) is True
+    assert calls == ["run", "run"]
+    row.update({"merge_why": "рев'ю не проходило", "merge_code": code.NEEDS_REVIEW, "merge_heal_head": ""})
+    assert policy.republish_remeasurable_refusal(CID) is False and calls == ["run", "run"]      # a verdict, not a gap
+
+
+def test_an_open_gate_is_asked_again_at_start_unless_its_head_cannot_be_read(world, monkeypatch):
+    """An open gate was judged by the rules of its day: the start pass asks it again, but a canvas that is not up yet closes nothing."""
+    mods, row = world
+    policy = mods["rigcore.merge.policy"]
+    rows = {"open": {"merge_ok": True, "merge_code": "ok", "branch": "task/a", "projects": ["proj"]},
+            "closed": {"merge_ok": False, "merge_code": "red", "branch": "task/b"}}
+    asked = []
+    monkeypatch.setattr(policy._records, "iter_goals", lambda *a, **kw: iter(list(rows.items())))
+    monkeypatch.setattr(policy, "publish_merge_gate", lambda cid: asked.append(cid))
+    assert policy.republish_unpublished_gates() == 1 and asked == ["open"]
+    monkeypatch.setattr(mods["rigcore.git"], "branch_head", lambda cid, project: None)
+    assert policy.republish_unpublished_gates() == 0 and asked == ["open"]
