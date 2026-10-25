@@ -33,3 +33,14 @@ by themselves; the lists in the evidence are every one found on 2026-10-22.
 
 ## Out of scope
 The base-branch rule (F6) and the key shapes (F5): done in their own changes.
+
+## Done (2026-10-25, design docs/design/2026-10-25-project-sources-and-sync.md s2)
+- (1) `rigconf` holds the one default and the alias list (`PROJECTS_ROOT_DEFAULT`, `APP_HOST_PROJECTS_ROOT_DEFAULT`, `CANVAS_ROOT_DEFAULT`,
+  `ROOT_ALIASES`, `PROJECTS_MOUNT_DEFAULT`) and the readers `projects_root`, `app_host_projects_root`, `canvas_root`, `view_roots`,
+  `projects_mount`, `kit_path` (CLI: `rigconf.py root|app-root|canvas-root|view-roots|mount|kit`); every script of the evidence calls them;
+  `tests/test_projects_root_one_place.py` holds rigconf, `rigcore.common.config` and `canvasroots` equal and greps every live file.
+- (2) the canvas hooks read `SHARED_ROOTS` through one module beside them (`canvas-workspace/canvasroots.py`); rig-stack-env writes it into
+  agent-canvas/.env and the compose file passes it. Its fallback is the alias list, not empty: an empty list makes every guard fail open.
+- (3) the app-host scripts read the root through rigconf (python: `rigconf.app_host_projects_root()`; shell: `rigconf.py app-root`), the one
+  reader on every host, instead of a sourced shell part: one reader for both languages.
+- (4) rig-worktree-gc, sk-worktree and rigcore.git take the view roots from `view_roots()`; no list is held equal by hand any more.

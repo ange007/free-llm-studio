@@ -539,6 +539,33 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   operator runs `systemctl enable --now mirror-sync.timer` once and `mirror-sync` once by hand (first sync of pie-js' room
   branches is large). A tree that must not mirror every room branch is not supported: the old hooks pushed `--all` too.
 
+### The projects tree: one reader of where it is, one registry of its syncs, one tool that moves it (design 2026-10-25, s1-s4)
+- Rule: no script, unit or compose file spells the projects root. Python asks `rigconf` (`projects_root()` this host's view,
+  `app_host_projects_root()` the app host's path and every room tree's spelling, `canvas_root()`, `view_roots()` every spelling,
+  `projects_mount()` the hypervisor's NFS mount, `kit_path()`), a shell asks `python3 /usr/local/lib/rigconf.py root|app-root|view-roots|mount|kit`,
+  a compose file reads `${PROJECTS_ROOT}` (sk-run exports it) or a value rig-stack-env writes. The defaults and the alias list
+  (`ROOT_ALIASES`: the target `/opt/data/projects` and today's two spellings) live in rigconf, in `rigcore.common.config` (the bridge container
+  has no rigconf) and in `canvas-workspace/canvasroots.py` (the hooks' container has no rig.conf); `tests/test_projects_root_one_place.py`
+  holds the three equal and fails on any other live literal. rigconf is on every host now, serv1 included (rig-ship, with envfile).
+- Rule: which project syncs where is ONE registry, `rigcore.common.projectsource` (seed `devtools-stacks/sync/units.json`: today's ten MEGAcmd
+  pairs, kontrl-mobile <- /Develop/Flatter/kontrl, the rig-owned units read-only; later the panel's `sync_units`). A `.megaignore` is generated
+  from the unit's list and the global list `devtools-stacks/sync/ignore.default` (regenerable things only: never `.env`, keys, locks); an
+  imported unit has `inherit: false` (today's file is its own list) until the owner moves it onto the global list, one unit at a time. Before
+  any write, `projectsource.py check-ignore` (or `rig-projects check-ignore` on VM 105) compares every file BY MEANING; on 2026-10-25 all 15
+  were equal, writes needed 0. Nothing writes a `.megaignore` by hand.
+- Rule: a new MEGAcmd pair, a bare mirror and a canonical tree's git are made by `rig-projects ensure [--apply] [name]` (VM 105) from a
+  registry entry and a mirror-sync.conf line; never by hand (the 2026-10-24/25 kontrl-mobile steps). Dry run first; it re-points nothing.
+- Rule: a secret-shaped file (`secretmask.FILE_SHAPES`: `.env`, `.env.*`, `*.env`, `*.key`, `*.pem`, `id_*`, `keys.md`; not an example,
+  not an ssh `.pub`) under the projects root is never open to other users: shared-perms-guard narrows it to owner rw + group (www-data) r,
+  0640 at most, copies in MEGA's `.debris` too. `shared-perms-guard --secrets --dry-run` lists every one still open.
+- Rule: a retired stack (a whole `/opt/stacks/<name>` on VM 105) is a row of `rig-retired.conf`; rig-apphost-gc deletes it with its compose
+  networks once no compose file and no container of it is left, credentials included (the old rclone stack, owner Q10).
+- Rule: the root rename is `rig/rig-layout` and nothing else (check / quiesce / move / rollback / unquiesce, each host journaled in
+  `/var/lib/rig-layout/journal.json`); `rig/rig-layout check` is read-only and runs any time. `move --apply` refuses an unquiesced rig.
+- Why: the rename touched ~500 lines in 199 files; with one reader it is a change of rig.conf on three hosts plus one `mv -T`, and a
+  rollback is renames and restored files. The registry and the generated filters replace 15 hand-kept `.megaignore` files and the
+  operator's hand steps (owner rule 2026-10-25: everything installs through the repo's scripts).
+
 ### The task store `refs/rig/tasks` (bookkeeping design 2026-10-23, steps 1-4: built, INERT)
 - Rule: a project's task files may live in the git reference `refs/rig/tasks` of its own repository (not a branch: clone, `push --all` and
   `branch` never see it), written ONLY by `rigcore.common.taskstore` (private index, `commit-tree`, one compare-and-swap `update-ref`; every
