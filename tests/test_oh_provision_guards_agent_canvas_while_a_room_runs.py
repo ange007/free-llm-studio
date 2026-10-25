@@ -54,7 +54,7 @@ def _stub_bin(tmp_path, canvas_up, rooms_json):
 
 def _run(tmp_path, canvas_up, rooms_json, extra_args=()):
     root = tmp_path / "root"
-    (root / "free-llm" / "devtools-stacks").mkdir(parents=True)
+    (root / "free-llm-studio" / "devtools-stacks").mkdir(parents=True)
     stub = _stub_bin(tmp_path, canvas_up, rooms_json)
     env = dict(os.environ)
     env["PATH"] = stub + os.pathsep + env.get("PATH", "")

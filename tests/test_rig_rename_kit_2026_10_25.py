@@ -217,6 +217,7 @@ def test_the_hypervisor_and_devtools_parts_roll_back_and_keep_no_secret_in_the_j
     assert '"path": "/workspace/free-llm-studio"' in _read(dev, "/root/.openhands-canvas/workspaces.json")
     assert "sk-test-secret" not in _read(dev, "/var/lib/rig-layout/journal.json")
     assert _run(mod, dev, answers, "dev", "rollback", "--apply") == 0
+    assert mod.layout().host_main(["dev", "unquiesce", "--apply", "--prefix", str(dev), "--run", answers]) == 0   # the quiesce hold goes with it
     assert _snapshot(dev) == before
 
 

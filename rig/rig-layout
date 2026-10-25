@@ -146,11 +146,15 @@ def act(host, action):
                     os.rmdir(host.p(made))
         else:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            mode = os.stat(path).st_mode & 0o7777 if os.path.exists(path) else 0o644
+            # The mode AND the owner are kept: on 2026-10-26 the kit's rewrite of the canvas's settings.json (0600, owner 10001) left it
+            # owned by root, the canvas could no longer read its own settings, and no room could be built until the owner was put back.
+            before = os.stat(path) if os.path.exists(path) else None
             tmp = path + ".rig-layout-tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
                 fh.write(action[2])
-            os.chmod(tmp, mode)
+            os.chmod(tmp, before.st_mode & 0o7777 if before else 0o644)
+            if before and (before.st_uid, before.st_gid) != (os.getuid(), os.getgid()):
+                os.chown(tmp, before.st_uid, before.st_gid)
             os.replace(tmp, path)
     elif kind == "rename":                                            # mv -T: the destination must not exist (B2)
         src, dst = host.p(action[1]), host.p(action[2])

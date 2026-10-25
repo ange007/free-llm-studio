@@ -316,3 +316,20 @@ def test_unquiesce_on_a_host_with_no_rig_timers_checks_nothing(host, capsys):
     capsys.readouterr()
     assert _run(mod, root, answers, "app", "unquiesce", "--apply") == 0
     assert "once (" not in capsys.readouterr().out and _journal(root)["segments"] == {}
+
+
+def test_a_rewritten_file_keeps_its_owner_and_mode(tmp_path):
+    """2026-10-26: the kit's rewrite of the canvas's settings.json (0600, owner 10001) left it owned by root - the canvas could not read
+    its own settings and no room could be built. A write keeps the mode and the owner of the file it replaces."""
+    if os.getuid() != 0:
+        pytest.skip("needs root to give the file another owner")
+    mod = _layout()
+    path = tmp_path / "root" / "settings.json"
+    _write(tmp_path, "/root/settings.json", "{}\n")
+    os.chmod(str(path), 0o600)
+    os.chown(str(path), 10001, 10001)
+    host = mod.Host(prefix=str(tmp_path), apply=True)
+    mod.act(host, ["write", "/root/settings.json", '{"a": 1}\n'])
+    st = os.stat(str(path))
+    assert (st.st_uid, st.st_gid, st.st_mode & 0o7777) == (10001, 10001, 0o600)
+    assert path.read_text() == '{"a": 1}\n'
