@@ -494,6 +494,8 @@ def assemble(run):
               % (entry["id"], len(changed), entry.get("route_prefix") or entry.get("prefix"), window,
                  window - int((entry.get("adapter") or {}).get("output_reserve") or 0), ", ".join(changed)))
     hook_callbacks(cfg)
+    for sentence in _rows.proxy_general_settings(cfg):
+        print(sentence)
     mirrored = _rows.local_context_fallbacks(cfg)
     if mirrored:
         print("   local: context_window_fallbacks mirror the ordinary chain for %s - an oversize prompt "

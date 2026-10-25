@@ -3,6 +3,34 @@
 Changes to the gateway, the policy and the tools. Dates are when the change was measured, not when it was
 written. Anything without a number behind it does not belong here.
 
+## 2026-10-25 (g) — the proxy's job stagger is off
+
+* **`modelplan.rows.proxy_general_settings`: `general_settings.scheduled_job_stagger: {enabled: false}` unless the operator wrote the key.**
+  Measured 2026-10-25 on one gateway: at 01:00 UTC, the start of the repeated hour at the end of summer time, the running proxy grew from about 1 GB to its 4.5 GB limit within two
+  minutes and was OOM-killed, and so was every restart in that hour (3 kills; readiness unanswered for minutes). A stack sample showed the event loop in the scheduler's catch-up loop
+  (`Job._get_run_times`) under LiteLLM's offset trigger, which adds its offset to a zone-aware fire time in wall-clock arithmetic: in the repeated hour that lands an hour early, so
+  every next fire time is in the past and the loop never ends. A stagger spreads replicas apart; one process gains nothing from it. `tests/proxy-stagger-off.py` holds it.
+
+## 2026-10-25 (f) — a parked model whose count still reaches its limit is not restored
+
+* **`model-daily-cap`: `still_spent`.**
+  Measured 2026-10-24 on one gateway: a block dated in its provider's day (which ends 7 h after UTC midnight) was read back in the UTC day of another provider of the same catalogue id
+  (`route_for` takes the first), so every 30-minute pass from UTC midnight restored it and parked it again ("21 of 20 in a day"), rewrote the policy and re-planned with an urgent
+  reload: 14 passes, 11 gateway restarts, until the provider's own day ended. A block whose route still reaches the limit its provider named stays. `tests/daily-cap-restore-holds.py`
+  holds it.
+
+## 2026-10-25 (e) — a changed lane member goes in live; restarts get a daily budget
+
+* **`litellm-reload`: `apply_live` (`/model/new`, ids `free-llm-live-<row digest>`), `sync_live` (`/model/delete`), `--publish` stamps the start and empties the database of them; `RELOAD_LIVE_APPLY` (1), `RELOAD_DAILY_RESTARTS` (6), `RELOAD_DRAIN_POLL_SECONDS` (2).**
+  Measured 2026-10-25 on one gateway over 24 h: 39 starts of the proxy, 33 of them asked by the planner, and every one of those 33 changed rows alone (a new `-fbN` link, a head that
+  changed model); nothing else in the config, its `.env` or its callbacks had changed. 34 of the 35 drains before them ran out at 150 s with requests in flight, so each restart cut
+  live calls. A row the running proxy lacks now goes in through the proxy's own model API (it keeps models in its database, `STORE_MODEL_IN_DB`), is checked on `/model/info`, and the
+  config that was read becomes the running copy; the proxy's 30 s reconcile drops what the new config left out. Anything less is taken back and the old path (lazy hold, coalesced,
+  drained restart) runs. A live row the config later drops is deleted; at the next start the file carries them all. What is left to restart for is bounded: once the proxy has
+  started `RELOAD_DAILY_RESTARTS` times in 24 h, churn (rows that could not go in live, the rpm/tpm drift) waits for the window; a change outside the rows (an install, a new callback),
+  an urgent one, a forced one and a repair a room depends on never wait, and all count. A deferred urgent restart stays urgent in its callback; a deferred restart asks every 2 s,
+  not 30 s, for a quiet moment. `tests/reload-live-rows.py` holds it.
+
 ## 2026-10-25 (d) — a lane for a person's own client: `interactive`
 
 * **`lane_roles`: role `interactive` (fields `patience`, `rooms`, `prefer_vision`; rank `[latency, floor]`), a default lane (`settings.DEFAULT_TIERS`); `room_gate` (new callback).**

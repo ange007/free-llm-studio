@@ -29,7 +29,7 @@ nothing.
 | `quota-watch.timer` | every 5 min | read every provider's allowance into one state; pause a spent free band, switch a paid purse off before it runs out |
 | `quota-replan.timer` | every 5 min | nothing in the policy: when a spent or paused provider is due back it runs `model-plan --apply --write` once; the same tick runs `model-plan --adapt` (each row's timeout and slow mark follow its last 30 minutes in the spend log, and a deployment that fails most of its calls on a lane in the last hour is marked failing there and steps down from heading it: `docs/policy.md`) |
 | `last-chance-scrub.timer` | every 10 min | nothing itself: if a last-chance provider stands in another lane it asks the planner to take it out |
-| `litellm-reload-recheck.timer` | every 5 min | nothing while no restart is held; otherwise lets a held, lazy restart go once its limit has passed |
+| `litellm-reload-recheck.timer` | every 5 min | nothing while no restart is held and no live row waits for removal; otherwise lets a held restart go once its limit (lazy hold, daily budget) has passed, and takes live rows the config dropped out of the proxy |
 | `litellm-memory-watch.service` | a loop, every 30 s | reloads the proxy, drained, at 70% of the unit's `MemoryMax`; with no `MemoryMax` it does nothing |
 | `litellm-engine-watch.service` | a loop, every 5 s | writes a snapshot under `/var/log/litellm-engine-watch/` when the Prisma engine passes 1 GB; changes nothing |
 | `measured-rating.timer` | hourly, **off by default** | measures free models with no public rating and records it; the planner ignores the record until `measured_rating_shadow` is switched off in the policy |

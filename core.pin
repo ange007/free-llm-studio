@@ -1,3 +1,3 @@
-commit 2afa97f097db5f5fcab823208693f4c772d209a0
-tree 9eab4bf3eb72ba9e7d683dddc5603868a6f1e853
-subject interactive lane: fastest route above a floor, 60 s clock, no rooms
+commit 698dd978a1d26f0c26e9538cd9589e1d06934922
+tree 5f422eb25c0a9a7a8ab6ec4c1ba8c30c941c9b37
+subject modelplan: the proxy's job stagger is off - it looped through the repeated DST hour

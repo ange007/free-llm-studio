@@ -6,6 +6,8 @@ import `settings`, `state` and `stores`, and no module of its own level.
 They move to `write`, the phase that lists them.
 """
 
+import copy
+import json
 import os
 
 import provider_map
@@ -72,6 +74,32 @@ def ensure_callback(cfg, module_file, handler, replace=None, first=False):
         callbacks.insert(0, handler) if first else callbacks.append(handler)
     settings["callbacks"] = callbacks
     return True
+
+
+# `general_settings` the proxy process needs whatever the plan, each with why. A key the operator wrote stays as written.
+#
+# scheduled_job_stagger: LiteLLM shifts each scheduled job by a hash-derived offset (`_OffsetTrigger`), adding it to a zone-aware
+# fire time in wall-clock arithmetic. In the repeated hour at the end of summer time that addition lands an hour early, every next
+# fire time is again in the past, and the scheduler's catch-up loop (`Job._get_run_times`) never ends: it holds the event loop and
+# grows a list until the kernel kills the proxy. Measured 2026-10-25 on the reference gateway: the running proxy went from about
+# 1 GB to its 4.5 GB limit within two minutes of 01:00 UTC, the start of the repeated hour, and every restart in that hour did the
+# same (3 OOM kills, readiness unanswered for minutes) until the hour ended. A stagger spreads replicas apart; one process gains
+# nothing from it.
+PROXY_GENERAL_SETTINGS = {"scheduled_job_stagger": {"enabled": False}}
+
+
+def proxy_general_settings(cfg):
+    """Put the PROXY_GENERAL_SETTINGS keys `general_settings` does not have into it. Returns the sentences to say, one per key added."""
+    settings = cfg.get("general_settings")
+    if not isinstance(settings, dict):
+        settings = cfg["general_settings"] = {}
+    said = []
+    for key, value in PROXY_GENERAL_SETTINGS.items():
+        if key not in settings:
+            settings[key] = copy.deepcopy(value)
+            said.append("   general_settings.%s set to %s: the proxy's own job scheduler loops for the whole repeated hour "
+                        "when summer time ends" % (key, json.dumps(value)))
+    return said
 
 
 def local_context_fallbacks(cfg):

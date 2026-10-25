@@ -98,7 +98,7 @@ never overwritten by an install. See [docs/policy.md](docs/policy.md).
 | **`model-refusals`**, **`model-health`** | deny routes that refuse our request size, and rest routes that break; a rate limit is neither |
 | **`model-daily-cap`**, **`quota-watch`**, **`quota-replan`** | allowances, free bands and paid purses, each with its own clock |
 | **`provider-discover`**, **`provider-audit`**, **`provider-apply`** | what a provider serves; whether every entry is configured right; apply a provider request a panel left in a directory |
-| **`litellm-reload`** and its watchers | restart only when something changed, drained and coalesced; reload before the kernel does (`litellm-memory-watch`); photograph the Prisma engine when it grows (`litellm-engine-watch`) |
+| **`litellm-reload`** and its watchers | a changed lane member goes in live through the proxy's model API (`/model/new`, needs `STORE_MODEL_IN_DB`); restart only for what cannot, drained, coalesced and at most `RELOAD_DAILY_RESTARTS` (6) a day unless urgent; reload before the kernel does (`litellm-memory-watch`); photograph the Prisma engine when it grows (`litellm-engine-watch`) |
 | **`workstation-key`** | a virtual key for a laptop: the free lanes only, its own rate limit and budget |
 | **`install/manifest.tsv`** | every installable file, where it goes and how; `install.sh` and the tests read it |
 

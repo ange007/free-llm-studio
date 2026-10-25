@@ -824,6 +824,22 @@ def day_limit_reached(used, limit):
     return isinstance(limit, int) and limit > 0 and used >= limit
 
 
+def still_spent(name, counts, said):
+    """True when a route of the parked catalogue id `name` has, in its own provider's day so far (`counts`, `counts_today`), reached
+    the per-day limit its provider named (`said`, `learned_day_limits`) - the test that parks a model in the first place.
+
+    A block is dated in the day of the route that was capped; `block_day` reads it back through `route_for`, the first catalogue
+    entry with that id, which can belong to another provider with another day. Measured 2026-10-24 on the reference gateway: a block
+    dated in a provider's day that ends 7 h after UTC midnight was read in the UTC day, so every pass from UTC midnight on restored
+    it ("blocked since" the day before) and parked it again ("21 of 20 in a day") - 14 passes, 11 gateway restarts, until the
+    provider's own day ended. Whatever the dates say, a model whose count still reaches its limit stays parked."""
+    for route, used in counts.items():
+        if not route.startswith("--") and already_parked(route, {name}) \
+                and day_limit_reached(used, said.get(route.rsplit("/", 1)[-1])):
+            return True
+    return False
+
+
 def learned_day_limits(now=None):
     """{model name tail: requests a day} the providers' own 429s named, from `plan_limits` (believed rows only).
 
@@ -2130,9 +2146,12 @@ def main():
     changed += [n for n in probe_notes if "was parked" in n]
 
     counts = counts_today()
+    said = learned_day_limits()
 
     for model, day in current_blocks(policy_text).items():
         if day != block_day(model):                      # the provider's own date, not the UTC one: its allowance renews at ITS midnight
+            if still_spent(model, counts, said):
+                continue                                 # restored now, it would be parked again below in this same pass
             policy_text, dropped = drop_block(policy_text, model)
             if dropped:
                 changed.append("restored %s (blocked since %s)" % (model, day))
@@ -2166,7 +2185,6 @@ def main():
                   % (provider, used, cap, used * 100.0 / cap))
 
     blocked_now = set(current_blocks(policy_text))
-    said = learned_day_limits()
     for model, used in sorted(counts.items(), key=lambda kv: -kv[1]):
         if model.startswith("--") or already_parked(model, blocked_now):
             continue
