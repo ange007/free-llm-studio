@@ -69,8 +69,7 @@ addDict({
 
 const INBOX = {data: null, filter: "all", held: 0, gone: {}};
 const SHOWN_GAVEUP = 3;       // the rig-gave-up group shows this many; the rest fold behind "ще N"
-const GROUP_OF = {ask: "ask", confirm: "ask", merge: "merge", changes: "merge", split: "decide", contradiction: "decide",
-                  verdict: "decide", decision: "decide", gaveup: "gaveup"};
+// A card's group is the server's (panel/inbox.py): a kind the page does not list (a new one, `conflict`) still lands in its group.
 const cardHtml = c => Cards.html(c, Cards.href(c));
 const infoHtml = c => Cards.infoHtml(c, Cards.href(c));
 
@@ -78,15 +77,15 @@ const infoHtml = c => Cards.infoHtml(c, Cards.href(c));
 const GONE_MS = 60000;
 const isGone = c => Date.now() - (INBOX.gone[c.id] || 0) < GONE_MS;
 const liveCards = () => (INBOX.data.cards || []).filter(c => !isGone(c));
-const shownCards = () => liveCards().filter(c => INBOX.filter === "all" || GROUP_OF[c.kind] === INBOX.filter);
+const shownCards = () => liveCards().filter(c => INBOX.filter === "all" || c.group === INBOX.filter);
 // The badge counts what the owner decides; the tasks the rig gave up on are counted apart (rigcore.panel.inbox `counts`).
-const gaveupCount = () => liveCards().filter(c => GROUP_OF[c.kind] === "gaveup").length;
+const gaveupCount = () => liveCards().filter(c => c.group === "gaveup").length;
 const openCount = () => Math.max(0, liveCards().length - gaveupCount() - INBOX.held);
 const paintBadge = () => setBadges(Object.assign({}, BADGES, {inbox: openCount()}));
 
 function drawFilters(){
   const all = liveCards();
-  const n = g => all.filter(c => GROUP_OF[c.kind] === g).length;
+  const n = g => all.filter(c => c.group === g).length;
   if(INBOX.filter !== "all" && !n(INBOX.filter)) INBOX.filter = "all";
   const chips = [["all", all.length]].concat(["ask", "merge", "decide", "gaveup"].map(g => [g, n(g)])).filter(p => p[0] === "all" || p[1]);
   $("filters").innerHTML = chips.map(p => "<button type=button class='fchip" + (INBOX.filter === p[0] ? " on" : "") + "' data-f='" + p[0] +
@@ -129,9 +128,9 @@ function drawAll(){
   const cap = INBOX.filter === "gaveup" ? Infinity : SHOWN_GAVEUP;
   const folded = new Set(cards.filter(c => c.kind === "gaveup").slice(cap === Infinity ? 0 : cap).map(c => c.id));
   patchKeyed(cards, {parents: ["ask", "merge", "decide", "gaveup", "gaveup-more"].map(g => $("g-" + g)), key: c => c.id, html: cardHtml,
-    parentOf: c => $(folded.has(c.id) ? "g-gaveup-more" : "g-" + GROUP_OF[c.kind]), keep: el => el.dataset.busy === "1" || el.contains(document.activeElement)});
+    parentOf: c => $(folded.has(c.id) ? "g-gaveup-more" : "g-" + c.group), keep: el => el.dataset.busy === "1" || el.contains(document.activeElement)});
   ["ask", "merge", "decide", "gaveup"].forEach(g => {
-    const n = cards.filter(c => GROUP_OF[c.kind] === g).length;
+    const n = cards.filter(c => c.group === g).length;
     $("s-" + g).hidden = !n;
     $("h-" + g).textContent = t("i_g_" + g);
     $("n-" + g).textContent = n;
