@@ -283,3 +283,19 @@ def test_rooms_of_a_paused_project_are_left_alone_unless_their_task_is_done(monk
     assert {e[0] for e in ended} == {"a1fa90f1", "fb821caa", "cd6f0ac8"}, "a done task has nothing to resume; an open one is superseded"
     note = dict(notes)["cd6f0ac8-0000-4000-8000-000000000003"][2]
     assert "task/pie-js-32-s2-cd6f0ac8" in note, "the note names the branch the room leaves"
+
+
+def test_continue_reads_the_tree_of_a_component_room_where_it_stands(tmp_path, monkeypatch):
+    """d793857c / 6d1c6ec6: the panel read `<tree>/components/vue-edit-form-inputs` (the project) instead of `<tree>/vue-edit-form-inputs` (its
+    leaf), so "continue" said "its tree ... is gone" on rooms whose tree stood."""
+    import types
+    from rigcore.panel import roomadmission as ra
+    held = {"worktree": "/workspace/.worktrees/" + OUT_OF_STEPS, "projects": [EFI], "task": "efi-api-server-errors-channel"}
+    monkeypatch.setattr(ra, "_legacy_panel", types.SimpleNamespace(_rigcore_records=types.SimpleNamespace(peek_goal=lambda cid, folder: held),
+                                                                   SNAP_DIR=str(tmp_path / "snap"), PROJECTS_ROOT=str(tmp_path)))
+    monkeypatch.setattr(ra._config, "canvas_to_host", lambda path, root=None: str(tmp_path) + path[len("/workspace"):])
+    leaf = tmp_path / ".worktrees" / OUT_OF_STEPS / "vue-edit-form-inputs"
+    leaf.mkdir(parents=True)
+    assert ra.room_run_check(OUT_OF_STEPS, {}, False)[0] == "no_tree", "no .git link: really gone"
+    (leaf / ".git").write_text("gitdir: /x\n", encoding="utf-8")
+    assert ra.room_run_check(OUT_OF_STEPS, {}, False) == ("", ""), "the leaf holds the checkout: the room may run"

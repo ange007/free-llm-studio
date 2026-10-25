@@ -21,6 +21,7 @@ import rigcore.common.taskdone as _taskdone
 import rigcore.common.taskfile as _taskfile
 import rigcore.gate.tree as _rigcore_tree
 import rigcore.git as _rigcore_git
+import rigcore.records as _rigcore_records
 import rigcore.panel.roomstops as _roomstops
 import rigcore.panel.stores as _stores
 from rigcore import _legacy_panel
@@ -194,7 +195,9 @@ def room_run_check(cid, info, operator):
     try:
         held = (_legacy_panel._rigcore_records.peek_goal(cid, _legacy_panel.SNAP_DIR) if _legacy_panel._rigcore_records is not None else None) or {}
         if not where and held.get("worktree") and held.get("projects"):
-            where = os.path.join(str(held["worktree"]), str(held["projects"][0]))
+            # `<tree>/<leaf>`, never `<tree>/<project>`: for components/* and libs/* the latter names a directory that never existed, and the
+            # inbox greyed out "continue" as "its tree is gone" on rooms whose tree stood (2026-10-25: d793857c, 6d1c6ec6)
+            where = _rigcore_records.tree_checkout(str(held["worktree"]), str(held["projects"][0]))
         where = _config.canvas_to_host(where, _legacy_panel.PROJECTS_ROOT)
         ok, why = _rigcore_tree.room_may_run(cid, held, tags, operator=operator, local_dir=where)
     except Exception:                                          # noqa: BLE001 - a check that cannot read refuses nothing

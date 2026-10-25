@@ -1119,6 +1119,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   36 h for a merge while the card showed the newer d793857c (out of steps, tree gone) with "continue" greyed out; pie-js-30-s4's card named the old
   3059ae98 and said "merge" on a branch that conflicts while 2e79ccc0's reconcile round waited for a place; "from a clean base" on two
   `check_green_on_base` tasks with no room answered "no branch"; 47b80640's held mark outlived the park and its reconcile round never came.
+- Rule: the panel reads a room's tree at `records.tree_checkout(<tree>, <project>)` (`<tree>/<leaf>`) when the canvas gives no working dir
+  (`panel.roomadmission.room_run_check`); `<tree>/<project>` named a directory that never existed for every components/* and libs/* room, and
+  "continue" said "its tree is gone" on d793857c and 6d1c6ec6 whose trees stood.
 - Check: `rig/slot-test cards tests/test_a_card_offers_only_what_works_2026_10_25.py tests/test_panel_inbox.py`.
 
 ### Every pause the rig makes records who and why; a pause with no reason is resumed once
