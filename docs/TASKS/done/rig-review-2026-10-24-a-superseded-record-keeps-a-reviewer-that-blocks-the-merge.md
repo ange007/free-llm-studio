@@ -6,6 +6,9 @@ severity: major
 priority: P1
 estimate_h: 2
 depends_on: []
+status: done
+resolved_on: 2026-10-25
+outcome: "9561ce60: gate.tree.superseded_review_why stops a review (and ends a running reviewer) of a record a newer strongly approved one supersedes; panel.working KIND_LAND lets the merge wait only for a room that can change the branch; tests/test_a_superseded_record_keeps_no_reviewer_2026_10_24.py uses the three records of the evidence."
 evidence:
   - "2026-10-24, efi-a11y-aria-on-wrapper-div-s2: three goal records on ONE branch (task/components-vue-edit-form-efi-a11y-aria-on-wrapper-div-258b48ae): 258b48ae, 45ef214d (weak ok, second review `asked`) and 549ef54e (created 13:03, review ok STRONG on head f36d053, merge_ok)."
   - "At 19:28 the rig started reviewer room def453d8 (review_of 45ef214d) - a second review of a record whose branch head was already strongly approved by 549ef54e. The panel merge of 549ef54e was then refused: 'a room is working on this task' (code `working`) - the reviewer room counted as work. The operator stopped def453d8 by hand and merged."
