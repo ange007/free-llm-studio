@@ -52,7 +52,10 @@ PROJECT = "free-llm-rig"
 # The rig's own checkout on 109 (NFS-mounted project tree; memory: domains-tree-is-a-wsl-symlink notes
 # the same tree is a WSL symlink on the owner's PC, but this is the real Linux mount `git worktree add`
 # needs). Override with RIG_TEST_ENV_CANONICAL on a host laid out differently.
-CANONICAL = os.environ.get("RIG_TEST_ENV_CANONICAL", "/mnt/mega/free-llm")
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+
+CANONICAL = os.environ.get("RIG_TEST_ENV_CANONICAL") or os.path.join(rigconf.projects_root(), rigconf.get("KIT_DIR", "free-llm"))
 
 
 def _cache_env(slot_dir):

@@ -6,7 +6,7 @@
 # no mechanism on this rig would have mentioned it. This is that mechanism.
 set -u
 
-REPO="${PROJECTS_ROOT:-/mnt/mega}/free-llm"
+REPO="${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}/${KIT_DIR:-free-llm}"
 MIRROR="$REPO/devtools-stacks"
 BRIDGE_ENV=/opt/stacks/oh-telegram/.env
 NTFY=http://localhost:8934/openhands

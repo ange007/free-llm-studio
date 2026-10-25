@@ -165,14 +165,17 @@ def test_safe_prune_never_touches_a_locked_worktree(tmp_path):
     assert locked_dir.is_dir()
 
 
-def test_prune_view_roots_defaults_match_the_rigs_four_known_spellings():
-    """`VIEW_ROOTS_DEFAULT`/`prune_view_roots()` must match sk-worktree's own `PRUNE_VIEW_ROOTS` and
-    rig-worktree-gc's own `VIEW_ROOTS` defaults (49441df) - one rule, three implementations."""
+def test_prune_view_roots_defaults_match_the_rigs_known_spellings():
+    """`VIEW_ROOTS_DEFAULT`/`prune_view_roots()` is `config.view_roots()`: the four spellings of 49441df first, then every alias of the
+    projects root (design 2026-10-25: the root rename keeps the old spellings valid). sk-worktree and rig-worktree-gc read the same list
+    from `rigconf.view_roots()` (tests/test_projects_root_one_place.py holds the two owners equal)."""
     sys.path.insert(0, RIGCORE_PKG_ROOT)
     conftest._purge_rigcore()
     from rigcore import git as _rigcore_git
-    assert _rigcore_git.VIEW_ROOTS_DEFAULT == (
+    import rigcore.common.config as _cfg
+    assert _rigcore_git.VIEW_ROOTS_DEFAULT[:4] == (
         "/workspace", "/projects", "/opt/data/cloud/mega/Domains", "/mnt/mega")
+    assert set(_cfg.ROOT_ALIASES) <= set(_rigcore_git.VIEW_ROOTS_DEFAULT)
     assert _rigcore_git.prune_view_roots() == _rigcore_git.VIEW_ROOTS_DEFAULT
 
 

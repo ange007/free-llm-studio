@@ -118,7 +118,7 @@ MODEL_REPAIR_BIN = _env("RIG_STALE_HOLDS_MODEL_REPAIR_BIN", "/usr/local/bin/mode
 # devtools (109)
 BRIDGE_STATE = _env("RIG_STALE_HOLDS_BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json")
 GOAL_SNAP_DIR = _config.goal_dir() if _config else ""                 # RIG_GOAL_DIR (RIG_STALE_HOLDS_GOAL_DIR is an old name of it); no rigcore (104): no goal records are read here
-PROJECTS_ROOT = _env("RIG_STALE_HOLDS_PROJECTS_ROOT", _config.projects_root() if _config else "/mnt/mega")
+PROJECTS_ROOT = _env("RIG_STALE_HOLDS_PROJECTS_ROOT", _config.projects_root() if _config else "")      # no rigcore (104): no project trees here
 AUTODISPATCH_STATE = _env("RIG_STALE_HOLDS_AUTODISPATCH_STATE", "/var/lib/rig-autodispatch/state.json")
 PANEL_URL = _env("RIG_STALE_HOLDS_PANEL_URL", "http://127.0.0.1:8099")
 PANEL_TOKEN_FILE = _env("RIG_STALE_HOLDS_PANEL_TOKEN_FILE", "/var/lib/review-server/panel-token")

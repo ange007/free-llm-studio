@@ -22,7 +22,7 @@ OUT = "/opt/stacks/oh-telegram/data/project-notes.json"
 
 
 def projects_root():
-    return rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+    return rigconf.projects_root()
 
 
 def manual_hash(path):

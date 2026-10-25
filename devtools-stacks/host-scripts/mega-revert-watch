@@ -98,7 +98,10 @@ import sys
 import time
 
 GIT_DIR = os.environ.get("DRIFT_GIT_DIR", "/srv/git/free-rig.git")
-WORK_TREE = os.environ.get("DRIFT_WORK_TREE", "/opt/data/cloud/mega/Domains/free-llm")
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+
+WORK_TREE = os.environ.get("DRIFT_WORK_TREE") or os.path.join(rigconf.app_host_projects_root(), rigconf.get("KIT_DIR", "free-llm"))
 REF = os.environ.get("DRIFT_REF", "main")
 STATE = os.environ.get("DRIFT_STATE", "/var/lib/mega-revert-watch/state.json")
 REPORT_PATH = os.environ.get("DRIFT_REPORT",

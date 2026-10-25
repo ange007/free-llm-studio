@@ -17,7 +17,8 @@
     "copies": {
       "109": ["/usr/local/lib/envfile.py"],
       "104": ["/etc/litellm/envfile.py", "/usr/local/lib/free-llm/envfile.py"],
-      "105": ["/usr/local/lib/envfile.py"]
+      "105": ["/usr/local/lib/envfile.py"],
+      "serv1": ["/usr/local/lib/envfile.py"]
     }
   },
   "secretmask.py": {
@@ -39,12 +40,13 @@
   },
   "rigconf.py": {
     "source": "devtools-stacks/host-scripts/rigconf.py",
-    "why": "the one reader and writer of /etc/rig.conf; imports envfile from the file beside it (an unguarded import in sk-traefik-route.py on 105, in most 109 host scripts and, since the private rig.conf parsers went, in model-score, oh-model-bench and rig-api on 104)",
+    "why": "the one reader and writer of /etc/rig.conf; imports envfile from the file beside it (an unguarded import in sk-traefik-route.py on 105, in most 109 host scripts and, since the private rig.conf parsers went, in model-score, oh-model-bench and rig-api on 104, and the projects-root readers of the hypervisor (rig-mega-mount-guard, rig-health-daily, the pve-container@109 drop-in; design 2026-10-25 s2))",
     "imports": ["envfile.py"],
     "copies": {
       "109": ["/usr/local/lib/rigconf.py"],
       "104": ["/etc/litellm/rigconf.py"],
-      "105": ["/usr/local/lib/rigconf.py"]
+      "105": ["/usr/local/lib/rigconf.py"],
+      "serv1": ["/usr/local/lib/rigconf.py"]
     }
   }
 }

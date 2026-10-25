@@ -4,10 +4,10 @@
 SHADOW=/root/shadow-git
 _rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
 [ -r /etc/rig.conf ] && . /etc/rig.conf
-PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}}"
 # An empty mount point looks like the project tree, and writing into it is worse than staying silent.
 PROJECTS_ROOT="$PROJECTS_ROOT" /usr/local/bin/rig-root-sane || exit 0
-DEST="${PROJECTS_ROOT:-/mnt/mega}/.shadow-git"
+DEST="${PROJECTS_ROOT}/.shadow-git"
 mkdir -p "$DEST"
 n=0; failed=0
 for gd in "$SHADOW"/*.git; do

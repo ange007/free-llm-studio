@@ -180,7 +180,9 @@ AUTODISPATCH_TIMER = "rig-autodispatch.timer"
 PROXY_PORT_LIVELINESS = "http://127.0.0.1:4000/health/liveliness"
 PANEL_NOW = "http://127.0.0.1:8099/api/now"
 PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
-MEGA_CHECKOUT = "/mnt/mega/free-llm"
+# The rig's own checkout on CT 109, as a shell word CT 109 expands: its projects root and KIT_DIR through rigconf, the one reader (design
+# 2026-10-25 s2: renaming the root changes rig.conf, not this file). A test sets a plain path.
+MEGA_CHECKOUT = '"$(python3 /usr/local/lib/rigconf.py root)/$(python3 /usr/local/lib/rigconf.py get KIT_DIR free-llm)"'
 HELPER_NAME = "rigship_journal.py"      # beside this file: the lock, the journal, the exit codes (guard-committed checks it too)
 
 # ======================================================================================================
@@ -200,7 +202,8 @@ TARGET_LISTS = {
             rig-host-memory rig-hv-pull rig-inventory
             rig-nfs-stall-proof rig-notify-unit-failed rig-rest-server.service rig-serial-log rig-serial-log@.service rig-storage-guard
             rig-storage-guard.service rig-storage-guard.timer rig-test-cap rig-update rig-update-status.service
-            rig-update-status.timer rig-vhost-nfs-guard rig-watchdog-module.service rigguests.py""",
+            rig-update-status.timer rig-vhost-nfs-guard rig-watchdog-module.service rigguests.py
+            rig-mega-mount-guard rig-mega-mount-guard.service rig-mega-mount-guard.timer rigconf.py envfile.py""",
         "109": """ai baked-files bridge-apply canvas-agent-profiles canvas-lane-follow canvas-llm-profiles
             canvas-mcp-servers canvas-verify canvas-watch canvas-worker-profiles canvas-workspace-guard container-limits env-backup
             envfile.py rig-failed-units goal-watch-quiesce goal-watch-run infra_fault.py kit-export last-chance-key merge-crosscheck
@@ -292,7 +295,7 @@ TARGET_LISTS = {
         "109": """obs-cap.py hooks-dispatch.py skill-on-tool.py git-guard.py record-dirt.py deny-npm-install.py
             deny-test-runner.py deny-main-tree-writes.py deny-db-reset.py obs-cap-guard.py
             deny-canonical-tree-writes.py deny-shared-checkout-writes.py deny-git-writes.py deny-generated-reads.py
-            outline.py dedupe-reads.py deny-project-root-ops.py obs_trim.py big-read-guard.py oh-model-bench""",
+            outline.py dedupe-reads.py deny-project-root-ops.py obs_trim.py big-read-guard.py oh-model-bench canvasroots.py""",
     },
 }
 
@@ -315,6 +318,8 @@ LIVE_DIR_OVERRIDE = {
     ("app-host-scripts", "105", "rig-retired.conf"): "/usr/local/lib",     # beside rig-apphost-gc's libraries, its one applier
     ("host-scripts", "105", "envfile.py"): "/usr/local/lib",
     ("host-scripts", "105", "rigconf.py"): "/usr/local/lib",
+    ("host-scripts", "serv1", "rigconf.py"): "/usr/local/lib",       # the root reader of the hypervisor's scripts (design 2026-10-25 s2)
+    ("host-scripts", "serv1", "envfile.py"): "/usr/local/lib",       # rigconf imports it from beside itself
     ("litellm", "109", "provider_map.py"): "/usr/local/lib/free-llm",
     ("litellm", "109", "identity.py"): "/usr/local/lib/free-llm",         # provider_map imports it (merge_registry, the endpoint rule); beside it, the dispatcher finds it
     ("litellm", "104", "budget_gate.py"): "/usr/local/lib/free-llm",
@@ -2621,7 +2626,7 @@ def record(g, sha, base, tr):
     for line in lines[:-1] if rc == 0 else []:
         say("  CT 109: " + line)                                     # the files the commit deleted that the checkout still held
     steps["ct109"] = lines[-1] if rc == 0 and lines else "FAILED " + out.strip()
-    say("  CT 109 %s -> %s" % (MEGA_CHECKOUT, steps["ct109"]))
+    say("  CT 109 kit checkout -> %s" % steps["ct109"])
     if rc == 0 and lines and not sha.startswith(lines[-1]):
         steps["ct109"] = "FAILED CT 109 is at %s, not at %s" % (steps["ct109"], sha[:8])
     return steps
@@ -2726,7 +2731,7 @@ def script_record_109():
     a reader of that name sees an old line otherwise); the files the commit deleted go (REMOVE_DELETED_SH). The last line is the new HEAD."""
     return ("cat > /root/inst.bundle && cd %s && OLD=$(git rev-parse HEAD) && git fetch -q /root/inst.bundle installed"
             " && git reset -q --mixed FETCH_HEAD && { %s\n} && git update-ref refs/heads/installed FETCH_HEAD && git rev-parse --short HEAD\n"
-            % (shlex.quote(MEGA_CHECKOUT), REMOVE_DELETED_SH))
+            % (MEGA_CHECKOUT, REMOVE_DELETED_SH))
 
 
 def cli(argv):

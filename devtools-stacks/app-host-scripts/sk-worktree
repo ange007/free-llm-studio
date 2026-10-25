@@ -17,8 +17,8 @@ set -u
 #
 # The path is identical on both hosts and in the canvas container — otherwise a git worktree, which holds
 # absolute paths, would be unusable from the other side.
-ROOT="${SK_ROOT:-/opt/data/cloud/mega/Domains/.worktrees}"
-CANON="${SK_CANON:-/opt/data/cloud/mega/Domains}"
+CANON="${SK_CANON:-$(python3 "${SK_LIB:-/usr/local/lib}/rigconf.py" app-root)}"   # rigconf: the one reader of where the projects are
+ROOT="${SK_ROOT:-$CANON/.worktrees}"
 STACKS="${SK_STACKS:-/opt/stacks}"
 # Where `sk-run`'s e2e verb records that it has pointed a project's persistent app/web at a room's tree.
 # Durable on purpose - /var/lib, not /run: a reboot keeps a container's bind mount, so the pin outlives
@@ -606,7 +606,7 @@ ensure_path_aliases() {
 # path either, is the only kind `safe_worktree_prune` will clear - and it clears it the same way
 # `rm` of an orphaned tree already does elsewhere in this file: by its own recorded path, one entry
 # at a time, never a blind sweep of the whole project.
-PRUNE_VIEW_ROOTS="${SK_PRUNE_VIEW_ROOTS:-$CANON $WORKTREE_PATH_ALIASES /mnt/mega}"
+PRUNE_VIEW_ROOTS="${SK_PRUNE_VIEW_ROOTS:-$CANON $WORKTREE_PATH_ALIASES $(python3 "${SK_LIB:-/usr/local/lib}/rigconf.py" view-roots)}"
 
 # Never a bare `git worktree prune`: see the comment above PRUNE_VIEW_ROOTS. `git worktree remove
 # --force <path>` on a directory that is already missing needs no special case - proven live

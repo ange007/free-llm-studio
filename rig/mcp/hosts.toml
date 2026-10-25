@@ -56,7 +56,8 @@ cards_dir = "/opt/stacks/oh-telegram/data/run-snapshots/cards"
 # {cid} is the room's dashed uuid; {cid_nodash} the same uuid with the dashes stripped, which is
 # how agent-canvas names its own conversation directories.
 canvas_events_dir = "/root/.openhands-canvas/agent-canvas/conversations/{cid_nodash}/events"
-worktrees_glob = "/opt/data/cloud/mega/Domains/.worktrees/{cid}/*"
+# relative to the projects root, which the panel host reads through rigconf (one reader; design 2026-10-25 s2)
+worktrees_glob = ".worktrees/{cid}/*"
 
 [gateway]
 host = "gateway"

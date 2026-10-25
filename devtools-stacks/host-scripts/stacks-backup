@@ -13,9 +13,9 @@ set -u
 SRC=/opt/stacks
 _rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
 [ -r /etc/rig.conf ] && . /etc/rig.conf
-PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}}"
 # Inside the kit, not hidden beside it: what we share and what we restore from are one tree.
-DEST="${PROJECTS_ROOT:-/mnt/mega}/${KIT_DIR:-free-llm}/devtools-stacks"  # rig-host-56: KIT_DIR, so oh-provision's MIRROR default cannot drift from this again
+DEST="${PROJECTS_ROOT}/${KIT_DIR:-free-llm}/devtools-stacks"  # rig-host-56: KIT_DIR, so oh-provision's MIRROR default cannot drift from this again
 STACKS="oh-telegram serverkit-mcp conversation-mcp websearch-mcp searxng ntfy agent-canvas proxy
         playwright-mcp"
 
@@ -162,7 +162,7 @@ mkdir -p "$DEST/openhands-canvas"
 # already tracked where they are (host-scripts/), so this keeps a COPY of them outside the repo tree, never in
 # `$DEST/systemd/`: moving them there created 34 untracked duplicates that rig-mirror-drift counted as drift
 # (2026-10-15), and a copy inside the tree is a duplicate by definition.
-UNIT_COPIES="${STACKS_BACKUP_UNITS:-${PROJECTS_ROOT:-/mnt/mega}/.stacks-backup/systemd}"
+UNIT_COPIES="${STACKS_BACKUP_UNITS:-${PROJECTS_ROOT}/.stacks-backup/systemd}"
 for f in "$DEST/host-scripts"/*.service "$DEST/host-scripts"/*.timer; do
   [ -f "$f" ] || continue
   mkdir -p "$UNIT_COPIES"

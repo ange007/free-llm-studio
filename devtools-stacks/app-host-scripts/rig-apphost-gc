@@ -366,7 +366,7 @@ def plan_volumes(unused, projects):
 
 
 def projects_root():
-    return os.environ.get("SK_CANON") or rigconf.get("PROJECTS_ROOT") or "/opt/data/cloud/mega/Domains"
+    return rigconf.app_host_projects_root()             # SK_CANON first (rigconf reads it as an older name of the same root)
 
 
 # ---- retired files (design 2026-10-25, G5) ------------------------------------------------------------------------------------------

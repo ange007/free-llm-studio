@@ -19,6 +19,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import rigguests  # noqa: E402
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - the one reader of where the projects are (serv1: PROJECTS_ROOT names the devtools guest's view)
 
 DEVTOOLS, GATEWAY, APPHOST = rigguests.guest("devtools"), rigguests.guest("gateway"), rigguests.guest("apphost")
 HOSTS = [
@@ -82,7 +84,7 @@ def report(name, data, args):
 
 def from_shared():
     """The app host's own copy, read through the container that mounts the shared tree."""
-    path = "/mnt/mega/free-llm/devtools-stacks"
+    path = rigconf.kit_path("devtools-stacks")          # the devtools guest's view (rig.conf PROJECTS_ROOT on the hypervisor)
     listing = subprocess.run(["pct", "exec", DEVTOOLS, "--", "sh", "-c",
                               "ls -t %s/inventory-*.json 2>/dev/null | head -1" % path],
                              capture_output=True, text=True, timeout=60, check=False)

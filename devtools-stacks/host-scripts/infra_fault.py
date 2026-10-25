@@ -44,7 +44,8 @@ CANVAS = "http://localhost:8000"
 # 22:53 UTC, gateway restarted 22:46:51). Such a room is the gateway's fault when the interrupt falls inside the
 # window of a recorded restart. The record is `gateway-restarts.json` beside guard.json: `litellm-reload --publish`
 # (the unit's ExecStartPre, so every start, whoever asked) appends the time, and it syncs to 109 with the guard.
-RESTARTS_FILE = "/mnt/mega/free-llm/devtools-stacks/litellm/gateway-restarts.json"
+from rigcore.common import config as _config  # noqa: E402 - where the repository mirror is (the one reader)
+RESTARTS_FILE = _config.kit_stacks("litellm", "gateway-restarts.json")
 RESTART_BEFORE = 600       # the stop (and the drain before it) comes a little before the start the record holds
 RESTART_AFTER = 1800       # a room whose call was cut still has to fail its retries before it ends `error`
 NOISE_KINDS = _last.NOISE_KINDS

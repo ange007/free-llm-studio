@@ -22,7 +22,8 @@ set -u
 umask 077
 
 STACKS=/opt/stacks
-PROJECTS="${SK_CANON:-/opt/data/cloud/mega/Domains}"           # the one name sk-worktree reads for the same directory
+PROJECTS="${SK_CANON:-$(python3 /usr/local/lib/rigconf.py app-root)}"   # the one name sk-worktree reads for the same directory; else rigconf, the one reader
+export PROJECTS_ROOT="$PROJECTS"        # the stacks' compose files mount ${PROJECTS_ROOT}/<project> (devtools-stacks/app-stacks)
 # Which stacks the key may touch is derived, not listed: a stack is a development project when it has source
 # under $PROJECTS. Infrastructure sharing this host — traefik, dnsmasq, rclone, serverkit — has no such
 # directory and therefore stays out of reach, on any rig, with nothing to configure.

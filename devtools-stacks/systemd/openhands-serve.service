@@ -15,6 +15,7 @@ ExecStartPre=-/usr/bin/docker rm -f openhands-app
 # is derived here too, into a transient file systemd's own `EnvironmentFile=` line below reads. `-` on
 # both lines: a host where `hostname -I` answers nothing still starts, just without that one substitution.
 ExecStartPre=-/bin/sh -c 'set -- $(hostname -I); echo "OH_HOST_ADDR=$1" >/run/openhands-serve.env'
+EnvironmentFile=-/etc/rig.conf
 EnvironmentFile=-/run/openhands-serve.env
 # SANDBOX_VOLUMES: projects are mounted INDIVIDUALLY on purpose, and /workspace itself
 # stays image-local. That is what makes working_dir=/workspace safe: mounting /mnt/mega AT
@@ -49,7 +50,7 @@ ExecStart=/usr/bin/docker run --rm --name openhands-app \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -e SANDBOX_USER_ID=0 \
   -e LOG_ALL_EVENTS=true \
-  -e SANDBOX_VOLUMES=/mnt/mega/kontrl:/workspace/kontrl:rw,/mnt/mega/libs:/workspace/libs:rw,/mnt/mega/vicus:/workspace/vicus:rw,/mnt/mega/components:/workspace/components:rw,/mnt/mega/free-llm:/workspace/free-llm:rw,/root/oh-workspace/conversations:/oh-state/conversations:rw,/root/oh-workspace/bash_events:/oh-state/bash_events:rw,/root/.openhands-sandbox-home:/home/openhands/.openhands:rw,/root/.openhands/skills:/home/openhands/.openhands/skills:ro,/root/oh-workspace/no-git:/workspace/.git:ro,/root/shadow-git:/shadow-git:ro \
+  -e SANDBOX_VOLUMES=${PROJECTS_ROOT}/kontrl:/workspace/kontrl:rw,${PROJECTS_ROOT}/libs:/workspace/libs:rw,${PROJECTS_ROOT}/vicus:/workspace/vicus:rw,${PROJECTS_ROOT}/components:/workspace/components:rw,${PROJECTS_ROOT}/free-llm:/workspace/free-llm:rw,/root/oh-workspace/conversations:/oh-state/conversations:rw,/root/oh-workspace/bash_events:/oh-state/bash_events:rw,/root/.openhands-sandbox-home:/home/openhands/.openhands:rw,/root/.openhands/skills:/home/openhands/.openhands/skills:ro,/root/oh-workspace/no-git:/workspace/.git:ro,/root/shadow-git:/shadow-git:ro \
   -e OH_WEB_URL=http://${OH_HOST_ADDR}:3000 \
   -e OH_PERMITTED_CORS_ORIGINS_0=http://openhands.local \
   -e OH_PERMITTED_CORS_ORIGINS_1=https://openhands.local \

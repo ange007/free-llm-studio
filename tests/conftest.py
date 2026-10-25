@@ -261,6 +261,10 @@ for _lib in (GATEWAY_LIB,):
     if _lib in sys.path:
         sys.path.remove(_lib)
     sys.path.insert(1, _lib)
+# Loaded now, from this checkout (envfile is in core/lib, just put on the path): a host script that puts /usr/local/lib first (where 109 keeps
+# the INSTALLED rigconf) and then imports it must get this tree's copy, the one that has what the script under test calls (projects_root, design
+# 2026-10-25 s2).
+import rigconf  # noqa: E402,F401
 
 # The shared libraries a gateway tool imports by bare name (`env`, `notify`, `filestore`, `envfile`, `pkginstall`, `budget_gate`, ...) are found
 # beside the tool or in $FREE_LLM_LIB (/usr/local/lib/free-llm on a host), and in the core's layout they sit in core/lib, not beside core/litellm
@@ -1261,3 +1265,14 @@ def _the_registry_is_the_repos(monkeypatch):
     provider = sys.modules.get("provider_map")
     if provider is not None:
         provider.reset()
+
+
+def host_lib(tmp_path):
+    """A stand-in for a host's /usr/local/lib with this checkout's rigconf, envfile, filestore and secretmask (the bare-name libraries a host
+    script imports from there): a script run as a subprocess is pointed at it with SLOTENV_LIB, so it never loads a host's older install."""
+    lib = os.path.join(str(tmp_path), "host-lib")
+    os.makedirs(lib, exist_ok=True)
+    for source in (os.path.join(REPO_ROOT, "devtools-stacks", "host-scripts", "rigconf.py"), os.path.join(GATEWAY_LIB, "envfile.py"),
+                   os.path.join(GATEWAY_LIB, "filestore.py"), os.path.join(RIGCORE_PKG_ROOT, "rigcore", "common", "secretmask.py")):
+        shutil.copyfile(source, os.path.join(lib, os.path.basename(source)))
+    return lib

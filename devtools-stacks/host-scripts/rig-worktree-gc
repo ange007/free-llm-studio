@@ -80,7 +80,7 @@ import urllib.request
 sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
 
-PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")          # this host's own path to the projects; not `rigcore.common.config.CANON_ROOT` (the application host's path)
+PROJECTS_ROOT = rigconf.projects_root()          # this host's own path to the projects; not `rigcore.common.config.CANON_ROOT` (the application host's path)
 WORKTREES_ROOT = os.environ.get("RIG_WORKTREE_GC_ROOT", os.path.join(PROJECTS_ROOT, ".worktrees"))
 CANVAS = os.environ.get("CANVAS_API", "http://127.0.0.1:8000")
 SALVAGE_DIR = os.environ.get("RIG_WORKTREE_GC_SALVAGE_DIR", "/root")
@@ -100,10 +100,7 @@ RESTORED_GRACE_S = int(os.environ.get("RIG_WORKTREE_GC_RESTORED_GRACE_S", str(6 
 # was never gone in any view, only unreadable from whichever view wrote the recorded path. The same
 # three (plus /projects) are what sk-worktree's own `ensure_path_aliases()` already treats as one
 # identity, for the same reason (rig-host-2026-09-14, rig-canvas-2026-09-23).
-VIEW_ROOTS = [root for root in os.environ.get(
-    "RIG_WORKTREE_GC_VIEW_ROOTS",
-    "/workspace /projects /opt/data/cloud/mega/Domains /mnt/mega",
-).split() if root]
+VIEW_ROOTS = [root for root in (os.environ.get("RIG_WORKTREE_GC_VIEW_ROOTS") or " ".join(rigconf.view_roots())).split() if root]   # every spelling (rigconf)
 
 # rig-autodispatch's own BUSY_STATES, plus "error": a project lock this rig already treats as "not
 # free to redispatch" is not free to garbage-collect either - see the module docstring above.

@@ -29,8 +29,11 @@ import stat
 import sys
 import time
 
+sys.path.insert(0, os.environ.get("SLOTENV_LIB", "/usr/local/lib"))      # the app host's libraries (a test names its own)
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+
 CONF = "/etc/shared-perms-guard.conf"
-DEFAULT_ROOTS = ["/opt/data/cloud/mega/Domains"]
+DEFAULT_ROOTS = [rigconf.app_host_projects_root()]
 STAMP = "/var/lib/shared-perms-guard.stamp"
 # The group that reads a project's `.env` besides its owner: php-fpm's worker in the app containers (the master, queue,
 # scheduler and reverb run as root and need nothing). Set `secret-group = <name>` in the config to change it.

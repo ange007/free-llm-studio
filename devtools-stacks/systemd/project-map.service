@@ -6,5 +6,5 @@ Type=oneshot
 ExecStart=/usr/local/bin/project-map
 # Копія в спільному дереві: пісочниця агента бачить лише /workspace, і карту вона
 # мусить уміти перегенерувати сама, у своєму дереві задачі.
-ExecStartPost=/usr/bin/install -m 755 /usr/local/bin/project-map /mnt/mega/.tools/project-map
+ExecStartPost=/bin/sh -c '/usr/bin/install -m 755 /usr/local/bin/project-map "$$(python3 /usr/local/lib/rigconf.py root)/.tools/project-map"'
 TimeoutStartSec=600

@@ -34,10 +34,10 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+ROOT = rigconf.projects_root()
 OUT = os.environ.get("SHARED_MAP_OUT",
                      os.path.join(ROOT, rigconf.get("KIT_DIR", "free-llm"), "shared-map.md"))
-SANDBOX_ROOT = "/workspace"
+SANDBOX_ROOT = rigconf.canvas_root()
 
 SKIP_TOP = {"free-llm", "shadow-git", "lost+found"}
 SKIP_ANY = {"node_modules", "vendor", "dist", "build", ".git", "storage"}

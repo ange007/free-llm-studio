@@ -25,7 +25,8 @@ for _lib in (os.path.dirname(os.path.abspath(__file__)), "/usr/local/lib", "/usr
         sys.path.append(_lib)
 import secretmask  # noqa: E402 - the rig's one table of key shapes (rigcore/common/secretmask.py, a byte-equal copy)
 
-SRC = os.environ.get("KIT_SRC", "/mnt/mega/free-llm")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+SRC = os.environ.get("KIT_SRC") or rigconf.kit_path()
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/kit-public"
 
 # Never copied. `.debris` is MEGA's own version history — dozens of stale copies of the same documents,

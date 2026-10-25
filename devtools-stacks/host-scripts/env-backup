@@ -24,8 +24,8 @@ done
 
 _rig_env_root="${PROJECTS_ROOT:-}"      # exported value wins; the file is the rig's answer
 [ -r /etc/rig.conf ] && . /etc/rig.conf
-PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
-for d in "${PROJECTS_ROOT:-/mnt/mega}"/*/; do
+PROJECTS_ROOT="${_rig_env_root:-${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}}"
+for d in "${PROJECTS_ROOT}"/*/; do
   d="${d%/}"; proj=$(basename "$d")
   for f in "$d"/.env "$d"/.env.local "$d"/.env.testing "$d"/.env.backup; do
     [ -f "$f" ] || continue

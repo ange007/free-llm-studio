@@ -15,9 +15,16 @@ therefore keep sourcing the file. `set_values` is the only writer and quotes wha
 space or a quote in it cannot break a script that sources the file.
 
     import rigconf
-    ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+    ROOT = rigconf.projects_root()                      # where the projects are on THIS host
     rigconf.set_values({"DEFAULT_LANG": "uk"})          # "" when written, else why not
     # a program that cannot import it:  python3 /usr/local/lib/rigconf.py get NAME [fallback]
+    #                                    python3 /usr/local/lib/rigconf.py root | app-root | canvas-root | view-roots | mount | kit
+
+Where the projects are is read HERE and nowhere else on a host (design 2026-10-25 project sources and sync, s2): every host script asks
+`projects_root()` (this host's view), `app_host_projects_root()` (the app host's path, the one git worktrees record), `canvas_root()` or
+`view_roots()`, and a shell script asks the CLI. The defaults below are today's values; the window that renames the root writes the new one
+into /etc/rig.conf on each host, so it changes configuration, not code. `rigcore.common.config` holds the same defaults for the bridge
+container, which has no rigconf (tests/test_projects_root_one_place.py holds the two equal and greps every other literal away).
 """
 import os
 import sys
@@ -41,6 +48,73 @@ def first_set(*values):
 def get(name, fallback=""):
     """One setting, by name: the environment, then the file, then `fallback`; an empty value is unset (`first_set`)."""
     return first_set(os.environ.get(name), envfile.read(CONF).get(name)) or fallback
+
+
+# ---- where the projects are (the alias list: the only place a root is spelled) --------------------------------------------------
+# Every spelling the projects tree has or had during the move from the MEGA-named root to /opt/data/projects (owner 2026-10-25: one name on
+# both hosts after the window). A git worktree registration may carry any of them, so a prune or a "is this the shared tree" check reads all.
+ROOT_ALIASES = ("/opt/data/projects", "/opt/data/cloud/mega/Domains", "/mnt/mega")
+PROJECTS_ROOT_DEFAULT = "/mnt/mega"                          # this host's view on the devtools host today (rig.conf PROJECTS_ROOT)
+APP_HOST_PROJECTS_ROOT_DEFAULT = "/opt/data/cloud/mega/Domains"   # the app host's path, the one `git worktree add` records there
+CANVAS_ROOT_DEFAULT = "/workspace"                           # the tree inside the canvas container (its own mount target)
+CANVAS_VIEWS = ("/projects",)                                # the canvas's second mount of the same tree (the UI's workspace picker)
+PROJECTS_MOUNT_DEFAULT = "/mnt/pve/mega-domains"             # the hypervisor's NFS mount of the app host's export (rig.conf PROJECTS_MOUNT)
+
+
+def _root(value):
+    return str(value or "").rstrip("/") or "/"
+
+
+def projects_root():
+    """The directory the projects live in, as THIS host sees it (`PROJECTS_ROOT`; `ROOM_AUDIT_PROJECTS` is an old name of it)."""
+    return _root(get("PROJECTS_ROOT") or get("ROOM_AUDIT_PROJECTS") or PROJECTS_ROOT_DEFAULT)
+
+
+def kit_path(*parts):
+    """`<projects root>/<KIT_DIR>[/parts...]` on this host: the rig's own repository checkout (its mirror of devtools-stacks, measurements)."""
+    return os.path.join(projects_root(), get("KIT_DIR", "free-llm"), *parts)
+
+
+def app_host_projects_root():
+    """The projects root as the app host spells it (`APP_HOST_PROJECTS_ROOT`; `SK_CANON` and `CANON_ROOT` are its older names): the app
+    host's own root, and the path every room tree is registered under."""
+    return _root(get("APP_HOST_PROJECTS_ROOT") or get("SK_CANON") or get("CANON_ROOT") or APP_HOST_PROJECTS_ROOT_DEFAULT)
+
+
+def canvas_root():
+    """The tree inside the canvas container (`CANVAS_PROJECT_ROOT`)."""
+    return _root(get("CANVAS_PROJECT_ROOT") or CANVAS_ROOT_DEFAULT)
+
+
+def projects_mount():
+    """Where the hypervisor mounts the app host's export of the projects tree (`PROJECTS_MOUNT`); a guest binds it as its `PROJECTS_ROOT`."""
+    return _root(get("PROJECTS_MOUNT") or PROJECTS_MOUNT_DEFAULT)
+
+
+def mount_unit(path):
+    """The systemd mount unit of `path` (`systemd-escape --path --suffix=mount`): `/mnt/pve/mega-domains` -> `mnt-pve-mega\\x2ddomains.mount`."""
+    out = []
+    for i, ch in enumerate(path.strip("/")):
+        if ch == "/":
+            out.append("-")
+        elif ch.isascii() and (ch.isalnum() or ch in "_:" or (ch == "." and i > 0)):
+            out.append(ch)
+        else:
+            out.append("".join("\\x%02x" % b for b in ch.encode("utf-8")))
+    return ("".join(out) or "-") + ".mount"
+
+
+def view_roots():
+    """Every spelling of the projects tree a path or a git registration may carry, this host's own first: the canvas's two mounts, the app
+    host's path, this host's path, then every alias (`SHARED_ROOTS`, colon-separated, replaces the list: a test, or a container given its own)."""
+    named = get("SHARED_ROOTS")
+    if named:
+        return tuple(p.rstrip("/") for p in named.split(":") if p.strip("/"))
+    out = []
+    for root in (canvas_root(),) + CANVAS_VIEWS + (app_host_projects_root(), projects_root()) + ROOT_ALIASES:
+        if root not in out:
+            out.append(root)
+    return tuple(out)
 
 
 CANVAS_ENV_FILE = os.environ.get("CANVAS_ENV_FILE", "/opt/stacks/agent-canvas/.env")
@@ -75,7 +149,11 @@ def set_values(values, path=None):
 
 
 if __name__ == "__main__":
+    _PLACES = {"root": projects_root, "app-root": app_host_projects_root, "canvas-root": canvas_root,
+               "view-roots": lambda: " ".join(view_roots()), "mount": projects_mount, "kit": kit_path}
     if len(sys.argv) >= 3 and sys.argv[1] == "get":
         print(get(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""))
+    elif len(sys.argv) == 2 and sys.argv[1] in _PLACES:
+        print(_PLACES[sys.argv[1]]())
     else:
-        sys.exit("usage: rigconf.py get NAME [fallback]")
+        sys.exit("usage: rigconf.py get NAME [fallback] | root | app-root | canvas-root | view-roots | mount | kit")

@@ -14,11 +14,11 @@
 #   rig-publish check                             print each tree's origin push setting; exit 1 when one is not the base alone
 #   rig-publish <project> [--yes] [--force-with-lease]   push the base to origin (without --yes: print the command only)
 #
-# <project> is a name under the canonical projects root or a path. Environment: RIG_PUBLISH_ROOT (/opt/data/cloud/mega/Domains),
+# <project> is a name under the canonical projects root or a path. Environment: RIG_PUBLISH_ROOT (the app host's projects root, rigconf),
 # MIRROR_SYNC_CONF (/etc/mirror-sync.conf), SK_LIB (/usr/local/lib, where sk-run-base.sh is).
-ROOT=${RIG_PUBLISH_ROOT:-/opt/data/cloud/mega/Domains}
-CONF=${MIRROR_SYNC_CONF:-/etc/mirror-sync.conf}
 SK_LIB=${SK_LIB:-/usr/local/lib}
+ROOT=${RIG_PUBLISH_ROOT:-$(python3 "$SK_LIB/rigconf.py" app-root)}      # rigconf: the one reader of where the projects are
+CONF=${MIRROR_SYNC_CONF:-/etc/mirror-sync.conf}
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 
 die() { echo "rig-publish: $*" >&2; exit "${2:-2}"; }

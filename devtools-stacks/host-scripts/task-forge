@@ -38,6 +38,8 @@ import sys
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 import rigcore.common.taskfile as _taskfile  # noqa: E402
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
 import rigcore.common.filestore as _fs  # noqa: E402
 import rigcore.records as _records  # noqa: E402  - the one reader of a goal record
 import rigcore.common.config as _config  # noqa: E402  - where things are
@@ -196,7 +198,7 @@ def from_plan(root, project):
 
 def from_brief(root, project):
     """Orientation debt: no brief, an unfinished one, or one describing a shape that has moved."""
-    tool = "/mnt/mega/.tools/project-brief"
+    tool = os.path.join(rigconf.projects_root(), ".tools", "project-brief")
     if not os.path.exists(tool):
         tool = "project-brief"
     said = sh(["python3", tool, "--path", root, "--check"]) or ""

@@ -5,6 +5,7 @@ the host's /mnt/mega was the NFS on top. The healthcheck made that visible and n
 the filesystem each bind of the project root is on against the host's, and recreates the container when they differ; the two
 "wait for the tree" drop-ins keep the race from happening in the first place.
 """
+import os
 import re
 import subprocess
 import types
@@ -147,13 +148,16 @@ def test_the_host_and_the_docker_drop_ins_wait_a_bounded_time_and_never_require(
 def test_the_docker_drop_in_waits_for_the_marker_then_starts_anyway(tmp_path):
     text = open(SD + "docker.service.d/10-wait-for-mega.conf", encoding="utf-8").read()
     pre = re.search(r"ExecStartPre=/bin/sh -c '(.*)'$", text, re.M).group(1).replace("$$", "$")
-    pre = pre.replace("/etc/rig.conf", str(tmp_path / "rig.conf")).replace("seq 60", "seq 2").replace("sleep 5", "sleep 0")
+    rigconf_py = os.path.join(conftest.REPO_ROOT, "devtools-stacks", "host-scripts", "rigconf.py")      # the root is read through the one reader
+    pre = pre.replace("/usr/local/lib/rigconf.py", rigconf_py).replace("seq 60", "seq 2").replace("sleep 5", "sleep 0")
     (tmp_path / "rig.conf").write_text("PROJECTS_ROOT=%s\n" % (tmp_path / "tree"))
     (tmp_path / "tree").mkdir()
-    gone = subprocess.run(["sh", "-c", pre], capture_output=True, text=True)
+    env = {k: v for k, v in os.environ.items() if k != "PROJECTS_ROOT"}
+    env["RIG_CONF"] = str(tmp_path / "rig.conf")
+    gone = subprocess.run(["sh", "-c", pre], capture_output=True, text=True, env=env)
     assert gone.returncode == 0 and "starting docker anyway" in gone.stderr            # no marker: waits out, then starts
     (tmp_path / "tree" / ".keepme").write_text("")
-    there = subprocess.run(["sh", "-c", pre], capture_output=True, text=True)
+    there = subprocess.run(["sh", "-c", pre], capture_output=True, text=True, env=env)
     assert there.returncode == 0 and there.stderr == ""                                # the real tree: straight through
 
 

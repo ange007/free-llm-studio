@@ -27,7 +27,9 @@ import subprocess
 import sys
 
 STORE = "/root/.openhands-canvas/agent-canvas/conversations"
-OUT = "/mnt/mega/free-llm/measurements/context-meter.tsv"
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+OUT = rigconf.kit_path("measurements", "context-meter.tsv")
 HEADER = "коли\tрозмова\tмодель\tвикликів\tсереднє_вх\tостанній_крок\tвартість\tскіли\n"
 
 

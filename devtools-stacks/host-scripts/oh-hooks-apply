@@ -25,7 +25,7 @@ import sys
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")                    # appended: a checkout's own rigcore still wins
 
-ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+ROOT = rigconf.projects_root()
 SOURCE = os.environ.get("HOOKS_SOURCE", "/root/canvas-workspace/hooks.json")
 # Not projects: agent state, backups and the notes tree that no agent edits under a guard.
 SKIP = {"shadow-git", "devtools", "project", "backup"}

@@ -46,7 +46,8 @@ def test_a_hypervisor_script_goes_to_serv1_and_a_library_to_its_own_directory():
 def test_a_shared_library_has_a_directory_per_host():
     assert targets("host-scripts/rigconf.py") == [("104", "/etc/litellm/rigconf.py", "write"),
                                                   ("105", "/usr/local/lib/rigconf.py", "write"),
-                                                  ("109", "/usr/local/lib/rigconf.py", "write")]
+                                                  ("109", "/usr/local/lib/rigconf.py", "write"),
+                                                  ("serv1", "/usr/local/lib/rigconf.py", "write")]      # the hypervisor's root reader (design 2026-10-25 s2)
 
 
 def test_a_script_installed_on_every_host_goes_to_every_host():
@@ -120,7 +121,8 @@ def test_the_gateway_helpers_are_beside_the_proxy_modules_and_in_free_llm_lib():
     assert targets("host-scripts/envfile.py") == [("104", "/etc/litellm/envfile.py", "write"),
                                                   ("104", "/usr/local/lib/free-llm/envfile.py", "write"),
                                                   ("105", "/usr/local/lib/envfile.py", "write"),
-                                                  ("109", "/usr/local/lib/envfile.py", "write")]
+                                                  ("109", "/usr/local/lib/envfile.py", "write"),
+                                                  ("serv1", "/usr/local/lib/envfile.py", "write")]
     res = rs.resolve(DS + "rig-core/rigcore/common/filestore.py")
     assert res.installers == ("rigcore",)
     assert targets("rig-core/rigcore/common/filestore.py") == [("104", "/etc/litellm/filestore.py", "write"),

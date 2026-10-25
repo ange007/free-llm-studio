@@ -94,7 +94,8 @@ def sk(host, command, **env):
     """Run the rewritten sk-run as the forced command would. Returns (rc, stdout, stderr)."""
     root = str(host)
     environ = {"PATH": root + "/bin:/usr/bin:/bin", "HOME": root, "HEAVY_FLOOR_MB": "1", "STUB_LOG": root + "/stub.log",
-               "SSH_ORIGINAL_COMMAND": command, "LC_ALL": "C.UTF-8", "SK_IMAGE_LOCKDIR": root + "/lock"}
+               "SSH_ORIGINAL_COMMAND": command, "LC_ALL": "C.UTF-8", "SK_IMAGE_LOCKDIR": root + "/lock",
+               "SK_CANON": root + "/projects"}      # the root sk-run reads (else rigconf's answer; design 2026-10-25 s2)
     environ.update(env)
     r = subprocess.run(["bash", root + "/bin/sk-run"], cwd=root + "/cwd", env=environ, capture_output=True, text=True,
                        timeout=60)

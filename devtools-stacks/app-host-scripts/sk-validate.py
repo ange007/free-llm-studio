@@ -39,7 +39,8 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sk_wsprep  # noqa: E402  (workspace packages' build output; sits beside this script)
 import rigpacks  # noqa: E402  (the toolchain packs; sits beside this script)
 
-PROJECTS = "/opt/data/cloud/mega/Domains"
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are (beside this file)
+PROJECTS = rigconf.app_host_projects_root()
 TS_HELPER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "sk-validate-ts.cjs")   # installed: /usr/local/lib
 MAX_FILES = 300          # a directory expands to at most this many checkable files
 MAX_ERR = 12

@@ -98,7 +98,7 @@ def _install_user_agent():
 
 _install_user_agent()
 
-RIG = os.environ.get("RIG_ROOT", "/mnt/mega/free-llm")
+RIG = os.environ.get("RIG_ROOT") or rigconf.kit_path()
 LITELLM_DIR = os.path.join(RIG, "devtools-stacks", "litellm")
 GUARD = os.path.join(LITELLM_DIR, "guard.json")
 HEALTH = os.path.join(LITELLM_DIR, "health.json")
@@ -107,7 +107,7 @@ BENCH_BIG = os.path.join(LITELLM_DIR, "bench-big.json")
 # Where task files are read from: git, never the working tree of the MEGA-synced checkout (a sync brings back stale
 # copies of closed tasks, and an untracked file is not a decision). The refs are the rig repo's lines - the owner's
 # triage lands on `main`, the live tree stands on `installed` - set `OVERSEER_REFS` in rig.conf for another layout.
-PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+PROJECTS_ROOT = rigconf.projects_root()
 REFS = rigconf.get("OVERSEER_REFS", overseer_drafts.DEFAULT_REFS)
 # The confirmation gate: a draft is committed on the branch `overseer-drafts` and nowhere else. It was written
 # straight into the synced checkout before (never `git add`ed: 20 untracked drafts by 2026-10-18, 20 of 20 unreal).

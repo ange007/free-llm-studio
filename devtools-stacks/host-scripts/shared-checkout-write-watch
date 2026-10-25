@@ -47,11 +47,9 @@ import urllib.request
 
 if "/usr/local/lib/free-llm" not in sys.path:
     sys.path.append("/usr/local/lib/free-llm")          # appended: a checkout's own rigcore (the tests') wins over the install
-try:
-    import rigconf                                    # /etc/rig.conf: where this rig keeps its projects
-except Exception:                                     # noqa: BLE001 - a missing config is not a crash
-    rigconf = None
-ROOT = (rigconf.get("PROJECTS_ROOT", "/mnt/mega") if rigconf else None) or "/mnt/mega"
+sys.path.insert(0, "/usr/local/lib")
+import rigconf                                        # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+ROOT = rigconf.projects_root()
 PANEL = os.environ.get("PANEL_URL", "http://127.0.0.1:8099")
 PANEL_TOKEN_FILE = "/var/lib/review-server/panel-token"
 NOTIFY = os.environ.get("RIG_NOTIFY", "/usr/local/bin/rig-notify")
@@ -64,7 +62,7 @@ NOTIFY_ENV = os.environ.get("LITELLM_ENV", "")
 BRIDGE_ENV = "/opt/stacks/oh-telegram/.env"
 STATE = os.environ.get("SHARED_WRITE_STATE", "/var/lib/shared-checkout-write-watch/state.json")
 # The canvas calls the projects root /workspace; the panel reports a room's directory in that spelling.
-CANVAS_ROOT = "/workspace"
+CANVAS_ROOT = rigconf.canvas_root()
 
 # How far back to look at all. A room's own window is what actually decides a hit; this only keeps the
 # scan cheap and stops a months-old edit being re-reported after a state file is lost.

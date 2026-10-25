@@ -36,7 +36,8 @@ def _run_guard(tmp_path, root, *flags):
     assert patched != source
     script = tmp_path / "guard-patched.py"
     script.write_text(patched, encoding="utf-8")
-    got = subprocess.run([sys.executable, str(script)] + list(flags), capture_output=True, text=True, timeout=60)
+    env = dict(os.environ, SLOTENV_LIB=conftest.host_lib(tmp_path))     # the app host's /usr/local/lib, from this checkout
+    got = subprocess.run([sys.executable, str(script)] + list(flags), capture_output=True, text=True, timeout=60, env=env)
     assert got.returncode == 0, got.stderr
     return got
 

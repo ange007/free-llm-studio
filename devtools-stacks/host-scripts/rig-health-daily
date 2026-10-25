@@ -36,13 +36,15 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import rigguests  # noqa: E402
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - the one reader of where the projects are
 
 PANEL_CT = rigguests.guest("devtools")
 GATEWAY_CT = rigguests.guest("gateway")
 OUT = "/var/lib/rig/health-daily.jsonl"
 KEEP_DAYS = 400
 WINDOW = 86400
-PROJECTS_ROOT = rigguests.conf("PROJECTS_ROOT", "/mnt/mega")      # the devtools guest's path to the projects (this host has no rigconf.py: rigguests.conf reads rig.conf in the same order)
+PROJECTS_ROOT = rigconf.projects_root()      # the devtools guest's path to the projects (rig.conf PROJECTS_ROOT: on the hypervisor it names the guest's view)
 BURN = "/opt/stacks/oh-telegram/data/run-snapshots/room-burn.jsonl"
 USAGE = "/etc/litellm/usage.json"
 ROOMS_URL = "http://127.0.0.1:8099/api/dash/rooms"

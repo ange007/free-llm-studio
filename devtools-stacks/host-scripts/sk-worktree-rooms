@@ -46,7 +46,7 @@ sys.path.insert(0, "/usr/local/lib")
 import rigconf                     # /etc/rig.conf: what differs between rigs
 
 
-TREES = os.environ.get("SK_TREES", "/mnt/mega/.worktrees")
+TREES = os.environ.get("SK_TREES") or os.path.join(rigconf.projects_root(), ".worktrees")
 ROSTER = os.path.join(TREES, ".live-rooms")
 KEPT = os.path.join(TREES, ".kept-trees")
 SEEN = os.environ.get("SK_ROOMS_SEEN", "/var/lib/sk-worktree-rooms/told")
@@ -166,7 +166,7 @@ def report(rows):
         lines.append("%s  %s" % (key[:8], leaf))
         lines.append("   branch %s" % branch)
         lines.append("   %s uncommitted, %s commit(s) unmerged - %s" % (changed, ahead, why))
-        lines.append("   /opt/data/cloud/mega/Domains/.worktrees/%s/%s" % (key, leaf))
+        lines.append("   %s/.worktrees/%s/%s" % (rigconf.app_host_projects_root(), key, leaf))
         lines.append("")
     where = (" on %s" % APPHOST) if APPHOST else ""
     lines.append("Take the work or drop the tree: sk-worktree rm <project> <key>%s." % where)

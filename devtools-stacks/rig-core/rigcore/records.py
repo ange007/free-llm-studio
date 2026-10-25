@@ -192,8 +192,9 @@ def sweep_gone_records():
 def worktree_here(path):
     """The path to a tree in the form in which both canvas and the sandbox will open it."""
     text = str(path or "")
-    if text.startswith(WORKTREE_ROOT_WAS):
-        return _config.WORKTREE_ROOT + text[len(WORKTREE_ROOT_WAS):]
+    for was in WORKTREE_ROOT_WAS:
+        if text == was or text.startswith(was + "/"):
+            return _config.WORKTREE_ROOT + text[len(was):]
     return text
 
 
@@ -1619,7 +1620,8 @@ def task_list(cid):
 
 # -- tables and state this module reads, moved here from bridge.py
 _SWEEP_DUE = [0.0]
-WORKTREE_ROOT_WAS = "/opt/data/cloud/mega/Domains/.worktrees"
+# The worktree root under every spelling a record may hold (the app host's path, each alias of the projects root): read as the canvas's.
+WORKTREE_ROOT_WAS = tuple(dict.fromkeys(root + "/.worktrees" for root in (_config.CANON_ROOT,) + _config.ROOT_ALIASES))
 PLAN_CANDIDATES = ("PLAN.md", "plan.md", "TODO.md", "todo.md", "docs/PLAN.md",
                    "docs/OPEN_WORK.md", "NOTES.md")
 

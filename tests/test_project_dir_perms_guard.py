@@ -20,6 +20,8 @@ import sys
 
 import pytest
 
+import conftest
+
 SCRIPT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "devtools-stacks", "app-host-scripts", "project-dir-perms-guard")
@@ -70,7 +72,8 @@ def test_fixes_directories_missing_o_plus_rwx_and_skips_the_named_trees(tmp_path
     patched_path = tmp_path / "project-dir-perms-guard-patched.py"
     patched_path.write_text(patched_source, encoding="utf-8")
 
-    result = subprocess.run([sys.executable, str(patched_path)], capture_output=True, text=True, timeout=60)
+    result = subprocess.run([sys.executable, str(patched_path)], capture_output=True, text=True, timeout=60,
+                            env=dict(os.environ, SLOTENV_LIB=conftest.host_lib(tmp_path)))
     assert result.returncode == 0, result.stderr
 
     assert _mode(good) == 0o777, "an already-o+rwx directory must not be touched"
@@ -102,7 +105,8 @@ def test_a_clean_tree_reports_zero_and_changes_nothing(tmp_path):
     patched_path = tmp_path / "patched.py"
     patched_path.write_text(patched_source, encoding="utf-8")
 
-    result = subprocess.run([sys.executable, str(patched_path)], capture_output=True, text=True, timeout=60)
+    result = subprocess.run([sys.executable, str(patched_path)], capture_output=True, text=True, timeout=60,
+                            env=dict(os.environ, SLOTENV_LIB=conftest.host_lib(tmp_path)))
     assert result.returncode == 0, result.stderr
     assert "каталогів виправлено: 0" in result.stdout, result.stdout
     for p, mode in before.items():

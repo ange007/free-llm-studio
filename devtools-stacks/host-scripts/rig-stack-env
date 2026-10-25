@@ -206,7 +206,7 @@ def mint_gateway_key(report):
 
 def plan():
     """Every stack, every variable: (stack, name, how, value_or_none, why). `how` is fill/declare."""
-    root = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+    root = rigconf.projects_root()
     workspace = rigconf.get("WORKSPACE_ROOT", "") or root
     # The canvas mounts this path *at itself* (`${PROJECTS_ROOT}:${PROJECTS_ROOT}`) so that a git
     # worktree, which stores absolute paths, resolves identically on both sides. On a rig whose projects
@@ -233,6 +233,8 @@ def plan():
          "rig.conf WORKSPACE_ROOT - without it the mount spec is `:/workspace` and compose refuses"),
         ("agent-canvas", "PROJECTS_ROOT", "fill", app_root,
          "rig.conf APP_HOST_PROJECTS_ROOT - the path a worktree must resolve under on both sides"),
+        ("agent-canvas", "SHARED_ROOTS", "fill", ":".join(rigconf.view_roots()),
+         "rigconf.view_roots() - every spelling of the projects tree, which the canvas hooks guard (canvasroots.py)"),
         ("agent-canvas", "OPENROUTER_API_KEY", "declare", "",
          "yours: `gen-image` is the only user, and we have no free image model"),
 
@@ -250,7 +252,11 @@ def plan():
          "a docker service name: the bridge shares proxy_default with the canvas"),
         ("oh-telegram", "PANEL_BASE_URL", "fill", panel_url,
          "the panel: create_room asks it for a room's own gateway key (rig.conf PANEL_URL, else this host's address and the panel port)"),
-        ("oh-telegram", "CANVAS_PROJECT_ROOT", "fill", "/workspace",
+        ("oh-telegram", "APP_HOST_PROJECTS_ROOT", "fill", app_root,
+         "rig.conf APP_HOST_PROJECTS_ROOT - the spelling of every room tree (rigcore.common.config.CANON_ROOT)"),
+        ("oh-telegram", "KIT_MIRROR", "fill", os.path.join(root, rigconf.get("KIT_DIR", "free-llm"), "devtools-stacks"),
+         "rig.conf PROJECTS_ROOT + KIT_DIR - the repository mirror the bridge reads usage.json, quality-index.json and guard.json from"),
+        ("oh-telegram", "CANVAS_PROJECT_ROOT", "fill", rigconf.canvas_root(),
          "the canonical path inside a room, fixed by agent-canvas's own mount"),
         ("oh-telegram", "CANVAS_SESSION_KEY", "fill", session_key,
          "mirrored from agent-canvas/.env (oh-provision step 5b) - one key, not a second one"),

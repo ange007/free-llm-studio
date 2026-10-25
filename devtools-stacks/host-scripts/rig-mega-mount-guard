@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Make sure /mnt/pve/mega-domains is really mounted, and say so when it is not.
+
+On the 02:12 boot of 13.09 this mount was attempted at boot+12s, gave up at boot+42s, and VM 105 - the
+machine that serves the export - was not started until boot+65s. `nofail` let the boot continue with an
+empty directory on the root filesystem; two containers bind-mounted it and 3.7 MB went onto the wrong
+disk before anybody noticed, 52 minutes later.
+
+This runs a minute after boot and every minute after, and is deliberately narrow about acting:
+  activating              -> leave systemd alone, it is already trying
+  not mounted             -> `systemctl start --no-block` (never `restart`: a healthy mount is not torn
+                             down, and --no-block means this tool never blocks for the mount timeout)
+  mounted but empty/hung  -> report only. Unmounting a hung NFS mount is how you join the deadlock.
+  not mounted + files under the mountpoint -> say it at once; that is data landing on the root disk now.
+
+Mount state is read from /proc/self/mountinfo, which is procfs and cannot block. Only the directory
+listing touches NFS, and that is done in a forked child with a hard deadline.
+
+Exit codes: 0 healthy, 1 not mounted (a start was requested), 2 mounted but unusable, 3 still settling.
+"""
+import argparse
+import errno
+import io
+import json
+import os
+import select
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects tree is mounted
+
+MOUNTPOINT = os.environ.get("RIG_MOUNTPOINT") or rigconf.projects_mount()
+UNIT = rigconf.mount_unit(MOUNTPOINT)
+SERVER = rigconf.get("APPHOST")
+MOUNTINFO = os.environ.get("RIG_MOUNTINFO", "/proc/self/mountinfo")
+STATE_DIR = os.environ.get("RIG_MOUNT_STATE", "/var/lib/rig-mega-mount-guard")
+STATE = os.path.join(STATE_DIR, "state.json")
+
+BIND_CONTAINERS = ["101", "109"]     # the only guests with an `mp` for this export (measured 13.09)
+CONTAINER_PATH = rigconf.projects_root()      # the mp0 target inside the guests (rig.conf PROJECTS_ROOT names the devtools guest's view)
+
+IO_TIMEOUT = 15                      # a listing that takes longer than this is a hung mount
+ALERT_AFTER = 3                      # consecutive failed minutes before anyone is paged
+RENOTIFY_SECONDS = 1800
+NOTIFY_CT = "104"
+NOTIFY_BIN = "/usr/local/bin/rig-notify"
+NOTIFY_TIMEOUT = 45
+
+
+def run(command, timeout=30):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError) as error:
+        return subprocess.CompletedProcess(command, 255, "", str(error))
+
+
+def in_child(work, seconds):
+    """Run `work()` in a forked child with a hard deadline; None means it never came back.
+
+    NFS I/O on a wedged mount is exactly what must not hang this guard, and a child stuck in an
+    uninterruptible call is abandoned rather than waited for.
+    """
+    try:
+        read_fd, write_fd = os.pipe()
+    except OSError:
+        return None
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(read_fd)
+            os.write(write_fd, json.dumps(work()).encode("utf-8"))
+        except BaseException:
+            pass
+        finally:
+            try:
+                os.close(write_fd)
+            except OSError:
+                pass
+            os._exit(0)
+    os.close(write_fd)
+    chunks, deadline, timed_out = [], time.time() + seconds, False
+    while True:
+        left = deadline - time.time()
+        if left <= 0:
+            timed_out = True
+            break
+        try:
+            ready = select.select([read_fd], [], [], left)[0]
+        except (OSError, select.error):
+            timed_out = True
+            break
+        if not ready:
+            timed_out = True
+            break
+        try:
+            chunk = os.read(read_fd, 1 << 16)
+        except OSError:
+            break
+        if not chunk:
+            break
+        chunks.append(chunk)
+    try:
+        os.close(read_fd)
+    except OSError:
+        pass
+    if timed_out:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except OSError as error:
+        if error.errno != errno.ECHILD:
+            pass
+    if timed_out:
+        return None
+    try:
+        return json.loads(b"".join(chunks).decode("utf-8"))
+    except ValueError:
+        return None
+
+
+def mount_record():
+    """The mountpoint's line from /proc/self/mountinfo: (major:minor, fstype, source) or None.
+
+    procfs, so this cannot block however dead the NFS server is - which is the whole point of not
+    using `stat` or `findmnt` here.
+    """
+    try:
+        with io.open(MOUNTINFO, encoding="utf-8") as handle:
+            lines = handle.readlines()
+    except OSError:
+        return None
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 10 or fields[4] != MOUNTPOINT:
+            continue
+        try:
+            separator = fields.index("-")
+        except ValueError:
+            continue
+        fstype = fields[separator + 1] if len(fields) > separator + 1 else "?"
+        source = fields[separator + 2] if len(fields) > separator + 2 else "?"
+        return {"devno": fields[2], "fstype": fstype, "source": source}
+    return None
+
+
+def listing():
+    try:
+        return sorted(os.listdir(MOUNTPOINT))[:5]
+    except OSError as error:
+        return {"error": str(error)}
+
+
+def unit_state():
+    done = run(["systemctl", "show", UNIT, "-p", "ActiveState", "-p", "SubState"], timeout=20)
+    values = {}
+    for line in (done.stdout or "").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            values[key] = value
+    return values.get("ActiveState", "unknown"), values.get("SubState", "unknown")
+
+
+def container_binds(host_devno):
+    """Are CT 101/109 bound to the real mount, or to the empty directory they inherited at boot?
+
+    The host side comes from mountinfo (no I/O). st_dev inside the container is compared against it.
+    """
+    expected = None
+    if host_devno and ":" in host_devno:
+        major, minor = host_devno.split(":", 1)
+        try:
+            expected = int(major) * 256 + int(minor)
+        except ValueError:
+            expected = None
+    findings = []
+    for ct in BIND_CONTAINERS:
+        done = run(["pct", "exec", ct, "--", "stat", "-c", "%d", CONTAINER_PATH], timeout=25)
+        got = (done.stdout or "").strip()
+        if done.returncode != 0 or not got.isdigit():
+            findings.append((ct, None, "could not read: %s" % ((done.stderr or got).strip()[:60])))
+        elif expected is not None and int(got) != expected:
+            findings.append((ct, int(got), "BOUND TO THE WRONG DEVICE"))
+        else:
+            findings.append((ct, int(got), "ok"))
+    return expected, findings
+
+
+def prio(level):
+    """A `<N>` prefix systemd turns into a real journal priority (SyslogLevelPrefix, on by default).
+
+    Only when stderr really is the journal (systemd sets JOURNAL_STREAM), so `--check` stays readable.
+    A missing mount is then findable with `journalctl -p err`.
+    """
+    return "<%d>" % level if os.environ.get("JOURNAL_STREAM") else ""
+
+
+def load():
+    try:
+        with io.open(STATE, encoding="utf-8") as handle:
+            found = json.load(handle)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(data):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with io.open(STATE + ".tmp", "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=1, sort_keys=True)
+        os.replace(STATE + ".tmp", STATE)
+    except OSError as error:
+        print("could not write %s: %s" % (STATE, error), file=sys.stderr)
+
+
+def tell(text, to_chats=None):
+    command = ["pct", "exec", NOTIFY_CT, "--", NOTIFY_BIN, "--urgent"]
+    for chat in (to_chats or []):
+        command += ["--to", chat]
+    command.append(text)
+    done = run(command, timeout=NOTIFY_TIMEOUT)
+    if done.returncode == 0:
+        return True, ((done.stdout or "").strip()[:200] or "sent")
+    return False, ((done.stderr or done.stdout or "").strip()[:200] or "exit %s" % done.returncode)
+
+
+def assess():
+    """The whole verdict, with no side effects. Returns (code, headline, detail dict)."""
+    active, sub = unit_state()
+    record = mount_record()
+    detail = {"unit": "%s/%s" % (active, sub), "mount": record}
+    if record is None:
+        if active == "activating":
+            return "settling", "the mount unit is still trying (%s/%s)" % (active, sub), detail
+        stray = in_child(listing, IO_TIMEOUT)     # local dir, so this returns at once
+        detail["under_mountpoint"] = stray
+        if isinstance(stray, list) and stray:
+            return ("damage",
+                    "NOT MOUNTED and there are files under %s - they are going to the root disk"
+                    % MOUNTPOINT, detail)
+        return "absent", "%s is not mounted (unit %s/%s)" % (MOUNTPOINT, active, sub), detail
+    entries = in_child(listing, IO_TIMEOUT)
+    detail["listing"] = entries
+    if entries is None:
+        return "hung", "mounted from %s but a listing did not return in %ss" % (
+            record.get("source"), IO_TIMEOUT), detail
+    if isinstance(entries, dict):
+        return "hung", "mounted but unreadable: %s" % entries.get("error"), detail
+    if not entries:
+        return "empty", "mounted from %s but the directory is empty" % record.get("source"), detail
+    return "ok", "mounted from %s, %s visible" % (record.get("source"), entries[0]), detail
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", help="report and exit; never acts, never alerts")
+    parser.add_argument("--to", action="append", default=[], help="route alerts elsewhere (rig-notify --to)")
+    parser.add_argument("--no-containers", action="store_true", help="skip the CT 101/109 bind check")
+    parser.add_argument("--quiet", action="store_true", help="print nothing when healthy")
+    args = parser.parse_args()
+
+    node = socket.gethostname().split(".")[0]
+    now = int(time.time())
+    code, headline, detail = assess()
+
+    if args.check:
+        print("mountpoint : %s" % MOUNTPOINT)
+        print("unit       : %s" % detail.get("unit"))
+        print("mountinfo  : %s" % json.dumps(detail.get("mount")))
+        print("verdict    : %s - %s" % (code.upper(), headline))
+        if detail.get("listing") is not None:
+            print("listing    : %s" % json.dumps(detail.get("listing")))
+        if detail.get("under_mountpoint") is not None:
+            print("stray files: %s" % json.dumps(detail.get("under_mountpoint")))
+        if not args.no_containers and code == "ok":
+            expected, findings = container_binds((detail.get("mount") or {}).get("devno"))
+            print("host devno : %s (st_dev %s)" % ((detail.get("mount") or {}).get("devno"), expected))
+            for ct, got, note in findings:
+                print("  CT %-4s  st_dev %-8s %s" % (ct, got, note))
+        print("state      : %s" % (json.dumps(load(), sort_keys=True) or "(none)"))
+        return {"ok": 0, "settling": 3, "absent": 1, "damage": 1, "hung": 2, "empty": 2}[code]
+
+    state = load()
+    failures = int(state.get("failures", 0))
+    alerted_at = float(state.get("alerted_at", 0) or 0)
+    notes = []
+
+    if code == "settling":
+        save({"failures": failures, "alerted_at": alerted_at, "last_check": now, "last": code})
+        if not args.quiet:
+            print("settling: %s" % headline)
+        return 3
+
+    if code == "ok":
+        if alerted_at:
+            ok, sent = tell("%s: %s is mounted again (%s)." % (node, MOUNTPOINT, headline), args.to)
+            notes.append("recovery %s (%s)" % ("sent" if ok else "not sent", sent))
+            alerted_at = 0
+        failures = 0
+        if not args.no_containers:
+            expected, findings = container_binds((detail.get("mount") or {}).get("devno"))
+            wrong = [ct for ct, _got, note in findings if note == "BOUND TO THE WRONG DEVICE"]
+            if wrong and (now - float(state.get("bind_alerted_at", 0) or 0)) > 6 * 3600:
+                ok, sent = tell(
+                    "%s: CT %s still has %s bound to the local disk, not to the NFS mount - they bound "
+                    "the mountpoint at boot before it was a mount. Nothing is being written to the "
+                    "mirror from there. Remedy: pct reboot %s"
+                    % (node, "/".join(wrong), CONTAINER_PATH, " ".join(wrong)), args.to)
+                notes.append("bind divergence %s (%s)" % ("reported" if ok else "NOT reported", sent))
+                state["bind_alerted_at"] = now
+        save({"failures": 0, "alerted_at": alerted_at, "last_check": now, "last": code,
+              "bind_alerted_at": state.get("bind_alerted_at", 0)})
+        if not args.quiet or notes:
+            print("ok: %s%s" % (headline, "; " + "; ".join(notes) if notes else ""))
+        return 0
+
+    failures += 1
+
+    if code in ("absent", "damage"):
+        done = run(["systemctl", "start", "--no-block", UNIT], timeout=25)
+        notes.append("requested start of %s (exit %s)" % (UNIT, done.returncode))
+
+    urgent_now = code == "damage"                       # data is landing on the root disk right now
+    if (urgent_now or failures >= ALERT_AFTER) and (now - alerted_at) > RENOTIFY_SECONDS:
+        ok, sent = tell(
+            "%s: %s. This is the 13.09 boot race - the mount is attempted 53s before VM 105 is even "
+            "started. %s attempt(s) so far; the guard keeps retrying every minute. If CT 101/109 were "
+            "started while it was empty they are bound to the local disk and need `pct reboot`."
+            % (node, headline, failures), args.to)
+        alerted_at = now
+        notes.append("alert %s (%s)" % ("sent" if ok else "COULD NOT BE SENT", sent))
+
+    save({"failures": failures, "alerted_at": alerted_at, "last_check": now, "last": code,
+          "bind_alerted_at": state.get("bind_alerted_at", 0)})
+    print("%s%s: %s%s" % (prio(3 if code in ("absent", "damage") else 4), code.upper(), headline,
+                          "; " + "; ".join(notes) if notes else ""), file=sys.stderr)
+    return 1 if code in ("absent", "damage") else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

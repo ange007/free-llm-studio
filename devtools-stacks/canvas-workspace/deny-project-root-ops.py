@@ -43,8 +43,10 @@ import re
 import shlex
 import sys
 
-ROOTS = tuple(p for p in os.environ.get(
-    "SHARED_ROOTS", "/workspace:/projects:/opt/data/cloud/mega/Domains").split(":") if p)
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import canvasroots  # noqa: E402 - the one list of the tree's spellings, beside the hooks
+ROOTS = canvasroots.shared_roots()
 CONTAINERS = ("libs", "components")
 WORKTREE = re.compile(r"^(?P<root>.*?)/\.worktrees/(?P<room>[^/]+)(?:/(?P<leaf>[^/]+))?/?$")
 

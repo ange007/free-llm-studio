@@ -20,7 +20,10 @@ import argparse
 import io
 import os
 
-METER = "/mnt/mega/free-llm/measurements/context-meter.tsv"
+import sys
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+METER = rigconf.kit_path("measurements", "context-meter.tsv")
 
 # name: (in, out, cache_read, exact?, agentic)
 PRICES = {

@@ -76,7 +76,7 @@ except Exception as _infra_fault_error:                           # noqa: BLE001
 else:
     INFRA_FAULT_WHY = ""
 
-GUARD = "/mnt/mega/free-llm/devtools-stacks/litellm/guard.json"
+GUARD = rigconf.kit_path("devtools-stacks", "litellm", "guard.json")
 CONTRACT_VERSION = 1                         # docs/contract.md, guard.json
 BASE = "http://localhost:8000/api"
 PROFILES = ("default", "backend", "frontend", "lite")

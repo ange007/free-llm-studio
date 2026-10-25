@@ -40,7 +40,7 @@ BASE = rigconf.get("CANVAS_URL", "http://localhost:8000") + "/api"
 CONF = os.environ.get("WORKER_TOOL_PROFILES", "/etc/openhands/worker-tool-profiles.json")
 SUFFIX_PATCH = "/usr/local/lib/oh-suffix-patch.py"
 SUFFIX_MARK = "{{DEFAULT_LANG_CLAUSE}}"
-PROJECTS_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+PROJECTS_ROOT = rigconf.projects_root()
 
 
 def req(path, method="GET", body=None, tolerate=()):

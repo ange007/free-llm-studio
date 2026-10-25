@@ -167,8 +167,6 @@ LITERALS = ("/workspace", "/mnt/mega", "/opt/data/cloud/mega", "/opt/stacks/oh-t
 # rigcore file -> (substring of the literal, why it stays). `common/config.py` is the owner and holds every default.
 ALLOWED = {
     "common/config.py": (("",), "the owner: every default of a place is spelled here, once"),
-    "records.py": (("/opt/data/cloud/mega/Domains/.worktrees",), "WORKTREE_ROOT_WAS: the name of the root an old record was written under (a historical value, matched as it was written)"),
-    "git.py": (("/workspace", "/projects", "/opt/data/cloud/mega/Domains", "/mnt/mega"), "VIEW_ROOTS_DEFAULT: the rig's known SPELLINGS of the tree (a registration may carry any of them whatever this process is configured with), held equal to sk-worktree's and rig-worktree-gc's lists by test_rigcore_git_safe_prune"),
 }
 
 

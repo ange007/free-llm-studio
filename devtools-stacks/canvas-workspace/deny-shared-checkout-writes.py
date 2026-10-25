@@ -53,8 +53,10 @@ import sys
 
 # The same tree is mounted at each of these inside the canvas container (docker inspect agent-canvas).
 # A path under any of them is the shared checkout; `/workspace` is only the most familiar name for it.
-ROOTS = tuple(p for p in os.environ.get(
-    "SHARED_ROOTS", "/workspace:/projects:/opt/data/cloud/mega/Domains").split(":") if p)
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import canvasroots  # noqa: E402 - the one list of the tree's spellings, beside the hooks
+ROOTS = canvasroots.shared_roots()
 
 # Directories that hold packages rather than being one - the same list `oh-hooks-apply` walks. A room on
 # `libs/@foundation` gets a worktree whose leaf is `@foundation`, so the shared checkout has to be looked

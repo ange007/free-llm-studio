@@ -30,7 +30,10 @@ import shutil
 import subprocess
 import sys
 
-DEFAULT_ROOT = "/opt/data/cloud/mega/Domains" if os.path.isdir("/opt/data/cloud/mega/Domains") else "/mnt/mega"
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+
+DEFAULT_ROOT = rigconf.app_host_projects_root()           # this runs on the app host: its own path to the projects
 SCRATCH_PREFIX = "_"                 # the rig's own scratch trees (`_merge-`, `_cfapply-`, the gate's `_<cid7>`): the mark rig-worktree-gc reads too
 SKIP_WALK = {"node_modules", "vendor", ".worktrees"}
 

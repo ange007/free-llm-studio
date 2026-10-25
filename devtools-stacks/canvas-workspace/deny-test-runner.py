@@ -25,8 +25,10 @@ import re
 import shlex
 import sys
 
-ROOTS = tuple(p for p in os.environ.get(
-    "SHARED_ROOTS", "/workspace:/projects:/opt/data/cloud/mega/Domains").split(":") if p)
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import canvasroots  # noqa: E402 - the one list of the tree's spellings, beside the hooks
+ROOTS = canvasroots.shared_roots()
 CONTAINERS = ("libs", "components")
 STATE_DIR = os.environ.get("HOOKS_STATE_DIR", "/home/openhands/.openhands/hooks-state")
 MAX_REFUSALS = 8

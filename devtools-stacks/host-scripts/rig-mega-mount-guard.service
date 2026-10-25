@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep the projects tree really mounted (rig.conf PROJECTS_MOUNT; rig-host-32: the boot race that wrote 3.7MB to the root disk)
+After=pve-cluster.service
+Wants=pve-cluster.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rig-mega-mount-guard --quiet
+# The guard never blocks on the mount itself (`systemctl start --no-block`, and every NFS read is done
+# in a forked child with a 15s deadline), so this ceiling should never be reached.
+TimeoutStartSec=180
+# "not mounted" is a non-zero exit and is the normal case while it retries; it is not a unit failure.
+SuccessExitStatus=0 1 2 3

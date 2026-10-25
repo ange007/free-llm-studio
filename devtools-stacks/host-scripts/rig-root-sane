@@ -7,7 +7,7 @@
 # it worked, and how many there are now. Half of them gone is not work, it is the wrong tree.
 _rig_env_root="${PROJECTS_ROOT:-}"
 [ -r /etc/rig.conf ] && . /etc/rig.conf
-ROOT="${_rig_env_root:-${PROJECTS_ROOT:-/mnt/mega}}"
+ROOT="${_rig_env_root:-${PROJECTS_ROOT:-$(python3 /usr/local/lib/rigconf.py root)}}"
 STATE=/var/lib/rig/root-entries
 mkdir -p "$(dirname "$STATE")"
 

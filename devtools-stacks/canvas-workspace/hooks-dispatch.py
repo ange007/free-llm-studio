@@ -38,7 +38,10 @@ ORDER = ("deny-project-root-ops", "deny-shared-checkout-writes", "deny-canonical
 
 GIT_GUARD = "deny-git-writes"
 MAIN_GUARD = "deny-main-tree-writes"
-ROOTS = tuple(p for p in os.environ.get("SHARED_ROOTS", "/workspace:/projects:/opt/data/cloud/mega/Domains").split(":") if p)
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import canvasroots  # noqa: E402 - the one list of the tree's spellings, beside the hooks
+ROOTS = canvasroots.shared_roots()
 BUDGET_S = 12                                  # under the canvas's 15 s hook timeout, which fails open
 _MODULES = {}
 BROKEN = set()                                 # guards that could not run for this event

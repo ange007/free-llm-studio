@@ -51,7 +51,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import rigpacks  # noqa: E402 - the host's toolchain packs, beside this file
 
-PROJECTS = "/opt/data/cloud/mega/Domains"
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are (beside this file)
+PROJECTS = rigconf.app_host_projects_root()
 STACKS = "/opt/stacks"
 DEMO_FILE = "compose.demo.yaml"
 OVERRIDE = "freellm.override.yaml"

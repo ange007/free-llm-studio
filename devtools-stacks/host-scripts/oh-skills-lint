@@ -14,7 +14,7 @@ Two rules, both learned from real breakage:
 """
 import rigconf
 
-_ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")                      # /etc/rig.conf: where this rig keeps its project root
+_ROOT = rigconf.projects_root()                      # /etc/rig.conf: where this rig keeps its project root
 import glob
 import io
 import os

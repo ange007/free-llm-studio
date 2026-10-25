@@ -91,13 +91,34 @@ def goal_dir(default=None):
 
 
 # The projects root as THIS host sees it (`/mnt/mega` on the devtools host). `ROOM_AUDIT_PROJECTS`, the audit's own name for it, is its alias.
+# The alias list and the three defaults are `rigconf`'s (the one reader on a host); the bridge container has no rigconf, so they are spelled
+# here too and tests/test_projects_root_one_place.py holds the two blocks equal. The root rename (design 2026-10-25) changes rig.conf, not these.
+ROOT_ALIASES = ("/opt/data/projects", "/opt/data/cloud/mega/Domains", "/mnt/mega")
 PROJECTS_ROOT_DEFAULT = "/mnt/mega"
+APP_HOST_PROJECTS_ROOT_DEFAULT = "/opt/data/cloud/mega/Domains"
+CANVAS_ROOT_DEFAULT = "/workspace"
+CANVAS_VIEWS = ("/projects",)
 PROJECTS_ROOT_ALIASES = ("ROOM_AUDIT_PROJECTS",)
 
 
 def projects_root():
     """The directory the projects live in, on this host (read at call time, so a test or a one-off run that names it is seen)."""
     return rig_setting_any(("PROJECTS_ROOT",) + PROJECTS_ROOT_ALIASES, PROJECTS_ROOT_DEFAULT).rstrip("/") or "/"
+
+
+def app_host_projects_root():
+    """The projects root as the app host spells it (`APP_HOST_PROJECTS_ROOT`, older names `SK_CANON`, `CANON_ROOT`): what `git worktree add`
+    records there, and so the spelling of every room tree."""
+    return rig_setting_any(("APP_HOST_PROJECTS_ROOT", "SK_CANON", "CANON_ROOT"), APP_HOST_PROJECTS_ROOT_DEFAULT).rstrip("/") or "/"
+
+
+def view_roots():
+    """Every spelling of the tree a path or a git registration may carry: the canvas's mounts, the app host's path, this host's, every alias."""
+    out = []
+    for root in (CANVAS_PROJECT_ROOT,) + CANVAS_VIEWS + (app_host_projects_root(), projects_root()) + ROOT_ALIASES:
+        if root not in out:
+            out.append(root)
+    return tuple(out)
 
 
 def kit_dir():
@@ -180,7 +201,7 @@ BACKENDS = {
 # talk to the old GUI, which no longer exists: everything would answer 404 and the reason would be obscure.
 DEFAULT_BACKEND = _setting("OH_BACKEND", "canvas").strip().lower()
 # Where the projects are mounted inside the Canvas container, so /project sets a real working_dir.
-CANVAS_PROJECT_ROOT = _setting("CANVAS_PROJECT_ROOT", "/workspace").rstrip("/")
+CANVAS_PROJECT_ROOT = _setting("CANVAS_PROJECT_ROOT", CANVAS_ROOT_DEFAULT).rstrip("/")
 TOKEN = _setting("TG_BOT_TOKEN", "").strip()
 ALLOWED = {c.strip() for c in _setting("TG_ALLOWED_CHATS", "").split(",") if c.strip()}
 # The same shape as TG_ALLOWED_CHATS, for the sender rather than the room. Empty means the per-user gate
@@ -305,7 +326,7 @@ RECORD_SWEEP_SECONDS = float(_setting("RECORD_SWEEP_SECONDS", "600"))
 # The canonical path, identical on all three sides (the application host, devtools, the canvas container).
 # `git worktree add` remembers the repository's path **absolutely**, so a tree created through
 # `/workspace/...` would not be readable where the tests run: no such path exists on the application host.
-CANON_ROOT = _setting("CANON_ROOT", "/opt/data/cloud/mega/Domains")
+CANON_ROOT = app_host_projects_root()
 # The root of the trees by exactly this path, because it means the same directory both in canvas and in the
 # agent's sandbox: canvas mounts /mnt/mega as /workspace, and the sandbox gets /mnt/mega/.worktrees as
 # /workspace/.worktrees. The application host's absolute path does not exist in the sandbox, and a working_dir

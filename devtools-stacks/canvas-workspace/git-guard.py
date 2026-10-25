@@ -42,8 +42,10 @@ import os
 import subprocess
 import sys
 
-ROOTS = tuple(p for p in os.environ.get(
-    "GIT_GUARD_ROOTS", "/workspace:/projects:/opt/data/cloud/mega/Domains").split(":") if p)
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import canvasroots  # noqa: E402 - the one list of the tree's spellings, beside the hooks
+ROOTS = canvasroots.shared_roots("GIT_GUARD_ROOTS")
 ALLOWED_REF_PREFIXES = ("refs/remotes/",)
 GUARDED = {"reference-transaction", "pre-push"}
 # The hook names of githooks(5) (git 2.47) that a repository here can have, so its own hook still runs.

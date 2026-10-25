@@ -18,6 +18,11 @@ KIT_DIR=free-llm
 WORKSPACE_ROOT=/path/to/projects
 # The path the projects have on the app host, when that is not this machine.
 APP_HOST_PROJECTS_ROOT=/path/on/the/app/host
+# Hypervisor only: where it mounts the app host's export of the projects tree (a guest binds it as its PROJECTS_ROOT). On the hypervisor
+# PROJECTS_ROOT names the devtools guest's view of the tree. These keys are the ONE place every script reads (rigconf.py: projects_root,
+# app_host_projects_root, projects_mount; `python3 /usr/local/lib/rigconf.py root|app-root|mount|kit` from a shell), so moving the tree is
+# a change of these lines (rig/rig-layout), not of code.
+#PROJECTS_MOUNT=/mnt/pve/projects
 # The language of an answer when the request gives no signal. Empty = only mirror the user's language.
 DEFAULT_LANG=
 # The owner's time zone, an IANA name (Europe/Kyiv, America/New_York): every time shown to him and every per-day count of his is read in it.

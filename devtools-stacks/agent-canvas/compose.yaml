@@ -38,6 +38,8 @@ services:
       # to the agent is appended to its system message. The root must be the same directory the
       # application host sees (/opt/data/cloud/mega/Domains/.worktrees), or a run would measure other code.
       - OH_CONVERSATION_WORKTREE_ROOT=/workspace/.worktrees
+      # Every spelling of the projects tree, for the canvas hooks (`canvasroots.py`): written into .env by rig-stack-env from rigconf.view_roots().
+      - SHARED_ROOTS=${SHARED_ROOTS:-}
       # Events come to the bridge by webhook. Polling produced 98% of the load on this API and a delay of
       # several seconds; the server knows the moment of an action and posts the batch at once. `flush_delay`
       # is small because we need freshness, not fewer requests: the batch goes to the same container over

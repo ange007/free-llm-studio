@@ -64,7 +64,7 @@ def stale_builds():
     theirs, and that comparison is the whole check. vicus served the previous version of two screens for six
     hours while answering 200 — this is what would have caught it.
     """
-    root = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
+    root = rigconf.projects_root()
     try:
         with open(SHAPES, encoding="utf-8") as fh:
             shapes = json.load(fh) or {}

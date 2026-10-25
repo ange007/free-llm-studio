@@ -12,8 +12,8 @@ services:
       # the entry `sk-run install kontrl --in=<key>` installed from the tree's own lock. No default on purpose: a run
       # that did not choose one must fail to parse, not borrow packages that may be for another lock.
       - ${SK_VENDOR:?sk-run sets SK_VENDOR}:/app/vendor:ro
-      - /opt/data/cloud/mega/Domains/kontrl/node_modules:/app/node_modules:ro
+      - ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/kontrl/node_modules:/app/node_modules:ro
       # The Vite manifest (public/build) is not tracked, so a tree does not have it — and every template with
       # @vite throws, while the test sees a 500. Measured: without this line, 6 failures where master is
       # green. UI work needs a build of its own — that is the e2e slot's business, not a unit run's.
-      - /opt/data/cloud/mega/Domains/kontrl/public/build:/app/public/build:ro
+      - ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/kontrl/public/build:/app/public/build:ro

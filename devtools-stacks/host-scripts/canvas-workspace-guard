@@ -23,11 +23,8 @@ import sys
 import time
 
 sys.path.insert(0, "/usr/local/lib")
-try:
-    import rigconf                 # /etc/rig.conf: what differs between rigs
-    ROOT = rigconf.get("PROJECTS_ROOT", "/mnt/mega")
-except ImportError:                # the literal this rig was written with (rigconf.get reads the environment first)
-    ROOT = "/mnt/mega"
+import rigconf                     # /etc/rig.conf: what differs between rigs (the one reader of where the projects are)
+ROOT = rigconf.projects_root()
 
 MARKER = os.environ.get("CANVAS_GUARD_MARKER", ".keepme")
 CONTAINER = os.environ.get("CANVAS_GUARD_CONTAINER", "agent-canvas")

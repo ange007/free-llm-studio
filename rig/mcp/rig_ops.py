@@ -357,7 +357,7 @@ def sh(cmd, timeout=8):
 out = {}
 out["containers"] = sh("docker ps --format '{{.Names}}|{{.Status}}' | grep -E '^(oh-telegram|agent-canvas)\\|'")
 out["panel_http_code"] = sh("curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8099/")
-out["nfs_mount"] = sh("findmnt -no FSTYPE,OPTIONS /mnt/mega 2>/dev/null || findmnt -no FSTYPE,OPTIONS /opt/data/cloud/mega/Domains 2>/dev/null")
+out["nfs_mount"] = sh('findmnt -no FSTYPE,OPTIONS "$(python3 /usr/local/lib/rigconf.py root)" 2>/dev/null')
 out["disk_free"] = sh("df -h / | tail -1")
 out["autodispatch_mode"] = sh("rig-setting dispatch.mode 2>&1")
 out["autodispatch_last_lines"] = sh("journalctl -u rig-autodispatch --no-pager -n 40 2>/dev/null | grep -E 'mode:|refusing|dispatch' | tail -5")
@@ -616,7 +616,10 @@ if os.path.exists(card_path):
 out["card"] = card
 
 worktree = {{}}
-matches = glob.glob({json.dumps(worktrees_glob)})
+import sys
+sys.path.insert(0, "/usr/local/lib")
+import rigconf
+matches = glob.glob(os.path.join(rigconf.projects_root(), {json.dumps(worktrees_glob)}))
 if matches:
     wt = matches[0]
     worktree["path"] = wt

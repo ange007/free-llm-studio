@@ -39,7 +39,7 @@ def _conf(name, fallback):
 
 # The rig's repository mirror as each side spells it: the devtools host's `PROJECTS_ROOT`, the application host's `APP_HOST_PROJECTS_ROOT`.
 SHARED = [os.path.join(root, _conf("KIT_DIR", "free-llm"), "devtools-stacks")
-          for root in (_conf("PROJECTS_ROOT", "/mnt/mega"), _conf("APP_HOST_PROJECTS_ROOT", "/opt/data/cloud/mega/Domains"))]
+          for root in ((rigconf.projects_root(), rigconf.app_host_projects_root()) if rigconf else ())]       # no rigconf (serv1): no mirror here
 
 
 def sh(*cmd):

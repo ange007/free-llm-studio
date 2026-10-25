@@ -29,8 +29,10 @@ import subprocess
 import sys
 import time
 
-ROOTS = tuple(p for p in os.environ.get(
-    "SHARED_ROOTS", "/workspace:/projects:/opt/data/cloud/mega/Domains").split(":") if p)
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import canvasroots  # noqa: E402 - the one list of the tree's spellings, beside the hooks
+ROOTS = canvasroots.shared_roots()
 LEDGER_DIR = os.environ.get("DIRT_LEDGER_DIR", "/home/openhands/.openhands/dirt-writes")
 STATE_DIR = os.environ.get("DIRT_STATE_DIR", "/home/openhands/.openhands/hooks-state")
 EDITOR_WRITES = {"create", "str_replace", "insert", "write", "append", "overwrite", "edit", "undo_edit"}

@@ -36,7 +36,10 @@ import subprocess
 import sys
 import time
 
-ROOT = os.environ.get("MIRROR_SYNC_ROOT", "/opt/data/cloud/mega/Domains")
+sys.path.insert(0, "/usr/local/lib")
+import rigconf  # noqa: E402 - /etc/rig.conf: the one reader of where the projects are
+
+ROOT = os.environ.get("MIRROR_SYNC_ROOT") or rigconf.app_host_projects_root()
 MIRRORS = os.environ.get("MIRROR_SYNC_MIRRORS", "/srv/git")
 CONF = os.environ.get("MIRROR_SYNC_CONF", "/etc/mirror-sync.conf")
 BIN = os.environ.get("MIRROR_SYNC_BIN", "/usr/local/bin/mirror-sync")

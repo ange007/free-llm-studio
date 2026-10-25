@@ -18,7 +18,7 @@ set -u
 
 SRC_CT="${PROVIDER_PANEL_CT:-109}"
 DST_CT="${PROVIDER_GATEWAY_CT:-104}"
-MIRROR="${PROVIDER_MIRROR:-/mnt/mega/free-llm}"
+MIRROR="${PROVIDER_MIRROR:-$(python3 /usr/local/lib/rigconf.py kit)}"      # CT 109's view of the rig's checkout (rigconf)
 REQ_DIR="$MIRROR/devtools-stacks/litellm/requests"
 INBOX="/var/lib/provider-requests"
 DRY=0

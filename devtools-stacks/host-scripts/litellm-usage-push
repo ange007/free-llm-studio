@@ -8,7 +8,9 @@ set -u
 
 SRC_CT=104
 DST_CT=109
-DEST=/mnt/mega/free-llm/devtools-stacks/litellm/usage.json
+KIT=$(python3 /usr/local/lib/rigconf.py kit)       # the rig's checkout as CT 109 sees it (rig.conf PROJECTS_ROOT + KIT_DIR, the one reader)
+TREES=$(python3 /usr/local/lib/rigconf.py root)/.worktrees
+DEST=$KIT/devtools-stacks/litellm/usage.json
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
 
@@ -115,7 +117,7 @@ echo "  usage snapshot copied: $(wc -c < "$TMP") bytes, version $ver -> $DST_CT:
 # providers-registry.merged.json is the gateway's MERGED registry (shipped + the host overlay, with its `_hash`: provider_map.publish): the one registry the panel reads - carried instead of providers-registry.json, which the panel no longer reads.
 for f in config.yaml providers.yaml guard.json quality-index.json providers-registry.merged.json; do
   T=$(mktemp)
-  if pct pull "$SRC_CT" "/etc/litellm/$f" "$T" >/dev/null 2>&1 && [ -s "$T" ] && pct push "$DST_CT" "$T" "/mnt/mega/free-llm/devtools-stacks/litellm/$f" >/dev/null 2>&1; then
+  if pct pull "$SRC_CT" "/etc/litellm/$f" "$T" >/dev/null 2>&1 && [ -s "$T" ] && pct push "$DST_CT" "$T" "$KIT/devtools-stacks/litellm/$f" >/dev/null 2>&1; then
     echo "  $f refreshed ($(wc -c < "$T") bytes)"
   else
     echo "  [!!] $f not refreshed"
@@ -242,7 +244,7 @@ if [ -s /var/lib/rig-notify/notices.jsonl ]; then
 fi
 # VM 105's file is read inside 109, over the NFS mount 109 already reads the trees root through, and under
 # a timeout: a slow mount costs this run one file, not the run.
-if pct exec "$DST_CT" -- sh -c "test -f /mnt/mega/.worktrees/.rig-notices-app-host.jsonl && timeout 30 cp /mnt/mega/.worktrees/.rig-notices-app-host.jsonl $NOTICES_DIR/.app-host.jsonl.new && chmod 644 $NOTICES_DIR/.app-host.jsonl.new && mv -f $NOTICES_DIR/.app-host.jsonl.new $NOTICES_DIR/app-host.jsonl" >/dev/null 2>&1; then
+if pct exec "$DST_CT" -- sh -c "test -f $TREES/.rig-notices-app-host.jsonl && timeout 30 cp $TREES/.rig-notices-app-host.jsonl $NOTICES_DIR/.app-host.jsonl.new && chmod 644 $NOTICES_DIR/.app-host.jsonl.new && mv -f $NOTICES_DIR/.app-host.jsonl.new $NOTICES_DIR/app-host.jsonl" >/dev/null 2>&1; then
   echo "  notices (app-host) carried"
 else
   echo "  (no notices file from the app host, or it could not be read in 30 s)"
