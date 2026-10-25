@@ -35,7 +35,7 @@ def test_each_line_shape(line, rule):
 
 @pytest.mark.parametrize("line", ["a/**/b", "[Dd]esktop.ini", "\\#*\\#", "/"])
 def test_a_shape_no_engine_reads_alike_is_refused(line):
-    with pytest.raises(ps.Refused):
+    with pytest.raises(ps.SourceRefused):
         ps.parse_line(line)
 
 

@@ -45,7 +45,7 @@ HARD_RCLONE = (".git/", "RCLONE_TEST", "*.conflict*", ".rig-sync-backup/")
 _MEGA = re.compile(r"^([-+])([adfs]?)([nNpP]?)([GR]?):(.*)$")
 
 
-class Refused(ValueError):
+class SourceRefused(ValueError):
     """A line of the list format that no engine can say the same way (the reason is the message)."""
 
 
@@ -93,7 +93,7 @@ def global_lines():
 
 
 def parse_line(line, section=("", "")):
-    """One line of the list format -> a rule, or None for a blank or a comment line. Raises Refused."""
+    """One line of the list format -> a rule, or None for a blank or a comment line. Raises SourceRefused."""
     text = line.strip()
     if not text or text.startswith("#"):
         return None
@@ -107,14 +107,14 @@ def parse_line(line, section=("", "")):
     if text.endswith("/**"):
         text = text[:-2]
     if "**" in text:
-        raise Refused("a `**` inside a path: no engine reads it the same way (%s)" % line.strip())
+        raise SourceRefused("a `**` inside a path: no engine reads it the same way (%s)" % line.strip())
     if "[" in text or "]" in text or "\\" in text:
-        raise Refused("a character class or an escape: write each name out (%s)" % line.strip())
+        raise SourceRefused("a character class or an escape: write each name out (%s)" % line.strip())
     anchored = text.startswith("/")
     is_dir = text.endswith("/")
     core = text.strip("/")
     if not core:
-        raise Refused("an empty pattern (%s)" % line.strip())
+        raise SourceRefused("an empty pattern (%s)" % line.strip())
     if anchored or "/" in core:
         return (sign, "dirpath" if is_dir else "path", core, section)
     return (sign, "dir" if is_dir else "name", core, section)
@@ -146,8 +146,8 @@ def parse_list(lines, includes=True):
         try:
             rule = parse_line(text, section)
             if rule is not None and rule[0] == "+" and not includes:
-                raise Refused("`!` belongs to a unit's own list (%s)" % text)
-        except Refused as error:
+                raise SourceRefused("`!` belongs to a unit's own list (%s)" % text)
+        except SourceRefused as error:
             refused.append(str(error))
             continue
         if rule is not None:
