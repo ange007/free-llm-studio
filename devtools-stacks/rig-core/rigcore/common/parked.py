@@ -226,10 +226,13 @@ def rejected_hold(rows, project, task, since=None):
     return "rejected", _i18n.t("common.parked.rejected", n=len(rejected), names=names)
 
 
-def carried_findings(rows, project, task):
+def carried_findings(rows, project, task, since=None):
     """`(findings, row)`: the open findings of the task's newest room its own review rejected - what a new room of the task must
-    read first, whatever branch it starts on; `([], None)` when there are none, or a later room's own review approved."""
-    rooms = _since_last_approval(task_rooms(rows, project, task))
+    read first, whatever branch it starts on; `([], None)` when there are none, or a later room's own review approved. Only the rooms made
+    since `since` (the epoch the brief last changed: `brief_since`) speak: a room that worked an older brief judged scope the new one
+    may have moved to later stages, and its findings would ask for it (pie-js-30-s3, cut to one helper at 20:05 and briefed with the
+    findings against the wider brief at 20:08, 2026-10-21)."""
+    rooms = _since_last_approval([r for r in task_rooms(rows, project, task) if since is None or (_parks_epoch(r.get("created")) or 0.0) > since])
     for row in reversed(rooms):
         found = [f for f in (row.get("review_findings") or []) if isinstance(f, dict) and str(f.get("what") or "").strip()]
         if rejected_by_review(row) and found:

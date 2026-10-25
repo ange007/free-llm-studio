@@ -62,7 +62,7 @@ def ladder_split_extra(project, task):
     what every new stage file carries in its body (`split.run_split(burned=)`), so the stage's room starts from what was done and found
     (`handover_note.burned_sections`) - "" when the rooms left nothing to say."""
     rows = run_read("rows")
-    found, source = _parked.carried_findings(rows, project, task)
+    found, source = _parked.carried_findings(rows, project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task))
     last = source or _parked.newest_rejected(rows, project, task) or {}
     branch = str(last.get("branch") or "")
     work = None

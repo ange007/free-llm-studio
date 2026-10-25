@@ -2643,6 +2643,9 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   levers on a burned stage are an edit of the brief, "let the lead split again" (`resplit`), "run it whole", or "from scratch"; a `cleared_on` still lifts the
   other parks and the caps. A stored `ladder` park also lifts on an edit; a `ladder` park of a stage the rules now cut (parked before this) lifts by
   itself and the stage is cut.
+- The findings a new room is briefed with are the same reading: `parked.carried_findings(..., since=parked.brief_since(...))` takes only rooms made since the brief
+  last changed, at the room's brief (`panel.dispatching`), the planner's failure text (`dispatcher.scouting`) and the splitter's account (`taskstate.ladder_split_extra`). A
+  stage the operator narrowed (pie-js-30-s3, 2026-10-21: briefed with the findings against its old, wider scope) is told none of the old scope's findings.
 - Why: pie-js-30-s3 burned 8 rooms (~1400 calls) on one brief; its park was cleared and cost three more; the operator then cut s3 into s3-s5 by hand. 96ad2c31
   (efi-a11y-combobox-...-s2) was ended by the action budget at 322 of 258 and parked for the owner. 30 days of goal records (CT 109, 2026-09-29..10-24, 179
   records, 90 tasks, 156 task rooms): 12 tasks had two or more failed rooms (3 stages); they cost 43 rooms, 9932 successful calls; 13 of those rooms (2975 calls)

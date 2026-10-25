@@ -205,7 +205,7 @@ def before_room(project, task, root, state, live, called):
                 return False, False                                      # not enough of the tick left: its plan waits for the next one, nothing was changed
             elif wanted:
                 newest = _parked.newest_rejected(rows, project, task) if failed else None
-                findings = _parked.carried_findings(rows, project, task)[0] if failed else []
+                findings = _parked.carried_findings(rows, project, task, since=_parked.brief_since(_knobs.GOAL_DIR, project, task))[0] if failed else []
                 _explain.say_line("planning %s/%s before its room (%s)" % (project, task, plan_why))
                 res = plans.run_plan(root, project, task, plan_complete_for(task, policy), policy, failed=failed, failure=plans.failure_text(newest, findings))
                 used = res["status"] in ("planned",) + tuple(plans.FAILED_STATUSES)

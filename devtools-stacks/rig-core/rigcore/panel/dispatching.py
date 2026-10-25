@@ -408,9 +408,11 @@ def dispatch_task(task, project, from_scratch=False, lane_choice="", owner=False
     # once the canvas has answered and the rename above has run. Nothing else moves with it: the brief
     # was never in the create body (see the comment there) and is not sent until the statement below.
     # The task's findings go to every room of it, not only to an heir of the same branch: the review's open findings on the task's
-    # last rejected room, verbatim (`parked.carried_findings`). A fresh attempt that was told none of them repeated them (2026-10-10).
+    # last rejected room, verbatim (`parked.carried_findings`), of the rooms made since the brief last changed. A fresh attempt that was told
+    # none of them repeated them (2026-10-10).
     try:
-        carried, source = _parked.carried_findings(_parked.load_rows(_legacy_panel.SNAP_DIR), project, task)
+        carried, source = _parked.carried_findings(_parked.load_rows(_legacy_panel.SNAP_DIR), project, task,
+                                                   since=_parked.brief_since(_legacy_panel.SNAP_DIR, project, task))
     except Exception as error:                                     # noqa: BLE001 - the brief goes either way
         carried, source = [], None
         _legacy_panel.note_action("room brief: earlier findings NOT read", cid[:8], str(error)[:160])
