@@ -1,0 +1,71 @@
+# The go127 pack: Go 1.27.3, made from the go template (rig/toolchain new, or the panel's form). CGO is off: every suite is pure Go,
+# so a Windows build (`target_os = windows`) is a cross-build here; `unit` always runs natively (a Windows test binary cannot run on this host).
+# Every suite but deps reads the tree read-only and has no network: modules come from the rigcache_go127_gomod volume deps fills.
+schema = 1
+
+[pack]
+name = "go127"
+version = "1.27.3"
+family = "go"
+default = false
+summary = "Go 1.27.3, CGO off: vet, test (native), build (default target linux)"
+budget_mb = 450
+
+[detect]
+files = ["go.mod"]
+version = { file = "go.mod", regex = '(?m)^go (\d+\.\d+)', at_most = "1.27" }
+
+[image]
+base = "golang:1.27.3-alpine"                    # the Dockerfile's FROM pins the digest
+dockerfile = "Dockerfile"
+
+[run]
+network = "none"
+limits = { memory = "2g", swap = "2g", cpus = 2, pids = 4096 }
+env = { GOTOOLCHAIN = "local", GOFLAGS = "-mod=readonly", GOPROXY = "off", CGO_ENABLED = "0", HOME = "/tmp", GOMODCACHE = "/rigcache/gomod", GOCACHE = "/rigcache/gobuild" }
+params = { target_os = { pattern = '^(linux|windows)$', default = "linux" }, build_tags = { pattern = '^[a-z0-9_]+(,[a-z0-9_]+)*$', default = "" }, unit_tags = { pattern = '^[a-z0-9_]+(,[a-z0-9_]+)*$', default = "" }, prepare_from = { pattern = '^[a-z][a-z0-9]{1,15}@[a-z0-9][a-z0-9_-]{0,31}:build$', default = "" } }
+# prepare_from (a Wails app: `<node pack>@frontend:build`): that built-in node pack's build in the folder runs before any suite of this pack,
+# again only when the folder's inputs changed - `//go:embed all:frontend/dist` needs dist even to vet (packrun.prepare).
+
+[deps]
+lock = "go.sum"
+volumes = [{ name = "gomod", path = "/rigcache/gomod", cap_mb = 1000 }, { name = "gobuild", path = "/rigcache/gobuild", cap_mb = 500 }]
+
+[suite.deps]
+cmd = "go mod download"
+inputs = ["go.mod", "go.sum"]
+env = { GOPROXY = "https://proxy.golang.org,direct", GOFLAGS = "-mod=mod" }
+network = "bridge"
+timeout_s = 600
+
+[suite.analyze]                          # type-checks the test files too, for the target OS
+cmd = "GOOS=@target_os@ go vet -tags=@build_tags@ @packages@"
+arg = { name = "packages", pattern = '^\./(([A-Za-z0-9_-]+/)*\.\.\.|[A-Za-z0-9_/-]+)$', default = "./..." }
+after = ["deps"]
+parser = "go-vet"
+gate = true
+check = [ { form = "go vet", arg = "packages" } ]
+
+[suite.unit]                             # always native linux; build constraints leave out what only builds for another OS
+cmd = 'p=$(go list -tags=@unit_tags@ -f "{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}" @packages@); [ -n "$p" ] || { echo "rig: no test files"; exit 5; }; exec go test -json -count=1 -tags=@unit_tags@ $p'
+arg = { name = "packages", pattern = '^\./(([A-Za-z0-9_-]+/)*\.\.\.|[A-Za-z0-9_/-]+)$', default = "./..." }
+after = ["deps"]
+parser = "go-test"
+gate = true
+check = [ { form = "go test", arg = "packages" } ]
+
+[suite.build]
+cmd = "mkdir -p /tmp/rig-out && GOOS=@target_os@ GOARCH=amd64 go build -tags=@build_tags@ -o /tmp/rig-out/ @packages@"
+arg = { name = "packages", pattern = '^\./(([A-Za-z0-9_-]+/)*\.\.\.|[A-Za-z0-9_/-]+)$', default = "./..." }
+after = ["deps"]
+parser = "build"
+heavy = "x"
+gate = "fallback"
+check = [ { form = "go build", arg = "packages" } ]
+
+[validate]
+".go" = { suite = "analyze", files = "dirs" }
+
+[fixture]
+red_suite = "unit"
+red_fails = "TestFixtureRedAddsWrongly"

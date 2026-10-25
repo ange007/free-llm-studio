@@ -135,7 +135,7 @@ def _pack_steps(tokens, packs=None):
         rest = tokens[len(form):]
         if not rest:
             return [{"tool": "run_suite", "args": {"suite": "%s:%s" % (pack, suite)}}], ""
-        if not arg or len(rest) != 1 or not re.fullmatch(arg["pattern"], rest[0]) or ".." in rest[0]:
+        if not arg or len(rest) != 1 or not re.fullmatch(arg["pattern"], rest[0]) or ".." in rest[0].split("/"):   # `./...` (go: every package) is no step up
             return None, "`%s` takes %s" % (" ".join(form), "no argument" if not arg else "one %s matching %s" % (arg["name"], arg["pattern"]))
         return [{"tool": "run_suite", "args": {"suite": "%s:%s" % (pack, suite), "arg": rest[0]}}], ""
     return None

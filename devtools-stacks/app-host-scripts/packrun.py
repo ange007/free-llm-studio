@@ -201,6 +201,9 @@ def docker_argv(pack, name, root, leaf, image, owner, cmd, container, overlay_ke
                 os.makedirs(path, exist_ok=True)
                 os.chown(path, uid, gid)
             argv += ["-v", "%s:%s" % (path, target)]
+    for folder in pack["deps"].get("read_only") or []:             # what a prepare_from step made: in a room tree, its volume
+        if overlay_key:
+            argv += ["-v", "%s:%s/%s:ro" % (owned_volume(overlay_name(overlay_key, folder), image, uid, gid), work, folder)]
     for volume in pack["deps"].get("volumes") or []:
         argv += ["-v", "%s:%s" % (owned_volume(cache_name(pack, volume["name"], uid), image, uid, gid), volume["path"])]
     return argv + ["-w", work + ("/" + subdir if subdir else ""), image, "sh", "-c", cmd]
@@ -267,6 +270,48 @@ def fixture_view(pack):
     return dict(pack, runner="", suite={"unit": suite}, run=run, deps={}, fixture=dict(pack["fixture"], red_suite="unit"))
 
 
+# `prepare_from` (a pack's param, `.freellm/suites`: go127.prepare_from: node22@frontend:build): a built-in node pack's suite in a sub-folder,
+# run before any suite of the pack that names it - a Wails app's `//go:embed all:frontend/dist` needs dist even to vet (design 2.6).
+PREPARE = re.compile(r"^(?P<pack>[a-z][a-z0-9]{1,15})@(?P<dir>[a-z0-9][a-z0-9_-]{0,31}):(?P<suite>build)$")
+PREPARE_INPUTS = ["package.json", "package-lock.json", "index.html", "*.config.*", "tsconfig*.json", "src/**", "public/**", "wailsjs/**"]
+PREPARE_MADE = ("node_modules", "dist")              # what the step writes in the folder: in place in a slot, volumes of a room tree's key
+
+
+def prepare_view(node_pack, suite):
+    """The node pack's `suite` as a one-suite declarative view the executor runs in the project's sub-folder: the folder's dependencies
+    (`npm ci` from its lock, `npm install` without one: the one step here that reaches the network), then the node runner's own command for
+    the suite (packspec.BUILTIN_SUITES: build is `npm run build`), as the tree's owner, with the node runner's env (packnode.NODE_ENV)."""
+    import packnode                                  # the node runner (it imports this file: imported here, when a step needs it)
+    _verb, script = packspec.builtin_suite(node_pack, suite)
+    step = dict(packspec.SUITE_DEFAULTS, cmd="%s && npm run %s" % (packnode.INSTALL, shlex.quote(script)), writes=True, network="bridge",
+                heavy="x", timeout_s=1200, inputs=list(PREPARE_INPUTS))
+    env = dict(pair.split("=", 1) for pair in packnode.NODE_ENV)
+    return dict(node_pack, runner="", suite={"prepare": step}, deps={"overlay": list(PREPARE_MADE)},
+                run={"network": "none", "limits": {"memory": 3072, "swap": 3072, "cpus": 2, "pids": 4096}, "env": env, "params": {}, "cap_add": []})
+
+
+def prepare(spec, root, leaf, owner, overlay_key=""):
+    """(exit code, output, [folder/dist ...]) of a `prepare_from` step on the tree; the exit code is None when its stamp says the folder's
+    inputs did not change since its last green run (and what it made is still there). Refused when the value is not a built-in node pack's
+    build in a real folder of the project."""
+    found = PREPARE.fullmatch(spec or "")
+    node = packspec.pack_named(found.group("pack")) if found else None
+    if node is None or node["runner"] != "builtin:node":
+        raise Refused("prepare_from %r: the build of a built-in node pack in a folder of the project (node22@frontend:build)" % spec)
+    folder = found.group("dir")
+    path = os.path.join(root, folder)
+    if os.path.islink(path) or not os.path.isdir(path) or not os.path.realpath(path).startswith(os.path.realpath(root) + os.sep):
+        raise Refused("prepare_from: @%s is not a directory of the project" % folder)
+    view, made = prepare_view(node, found.group("suite")), ["%s/dist" % folder]
+    if fresh(path, view, "prepare", overlay_key):
+        return None, "", made
+    image = rigpacks.ensure(node["name"], log=lambda text: print("rigpacks: " + text, file=sys.stderr))
+    rc, out = _one(view, "prepare", root, leaf, image, owner, view["suite"]["prepare"]["cmd"], overlay_key, folder)
+    if rc == 0:
+        mark(path, view, "prepare", overlay_key)
+    return rc, out, made
+
+
 def run_pack_suite(pack, root, name, arg="", decl_root=None, overlay_key="", subdir="", validating=False):
     """run_suite on a pack already read (a built-in pack's fixture_view among them)."""
     pack_name = pack["name"]
@@ -290,6 +335,14 @@ def run_pack_suite(pack, root, name, arg="", decl_root=None, overlay_key="", sub
     owner, leaf = (info.st_uid, info.st_gid), os.path.basename(os.path.normpath(root))
     base = os.path.join(root, subdir) if subdir else root
     lines = [header(pack, name, root)]
+    if params.get("prepare_from"):
+        rc, out, made = prepare(params["prepare_from"], root, leaf, owner, overlay_key)
+        if rc is not None:
+            lines.append("rig: %s ran first (exit %d)" % (params["prepare_from"], rc))
+            if rc != 0:
+                lines += ["rig: %s needs %s, which failed - its output:" % (name, params["prepare_from"]), out.rstrip()]
+                return rc, "\n".join(lines) + "\n"
+        pack = dict(pack, deps=dict(pack["deps"], read_only=made))      # what it made, read-only in every suite of the pack
     for suite in order[:-1]:
         if fresh(base, pack, suite, overlay_key):
             continue

@@ -61,7 +61,7 @@ def test_start_checks_the_form_and_the_name_then_starts_one_job(tmp_path):
     assert rc == 0 and answer["ok"] and spawned == ["node26"]
     record = packsandbox.read("node26")
     assert record["state"] == "queued" and record["values"] == {"version": "26", "apt": ["python3"]} and record["template"] == "node"
-    rc, answer = packsandbox.start("go127", token("go", version="1.27.3"), spawn=spawned.append)
+    rc, answer = packsandbox.start("go128", token("go", version="1.28.0"), spawn=spawned.append)   # go127 is a pack since s8
     assert rc == 2 and "one at a time" in answer["error"] and spawned == ["node26"]
 
 
@@ -123,14 +123,14 @@ def test_the_job_sees_only_its_candidate_and_cleans_up_after(tmp_path):
 
 
 def test_a_failed_job_is_a_result_and_still_cleans_up(tmp_path):
-    packsandbox.start("go127", token("go", version="1.27.3"), spawn=lambda n: None)
+    packsandbox.start("go128", token("go", version="1.28.0"), spawn=lambda n: None)
     docker = Docker()
-    assert packsandbox.run("go127", validate=lambda n, notify_fail, gc: (False, "the image is 999 MB, over its budget"), docker=docker,
+    assert packsandbox.run("go128", validate=lambda n, notify_fail, gc: (False, "the image is 999 MB, over its budget"), docker=docker,
                            fetcher=fake_fetch) == 1
-    record = packsandbox.read("go127")
+    record = packsandbox.read("go128")
     assert record["state"] == "done" and record["ok"] is False and "over its budget" in record["why"]
-    assert not os.path.exists(os.path.join(packsandbox.ROOT, "go127"))
-    record = packsandbox.read("go127")
+    assert not os.path.exists(os.path.join(packsandbox.ROOT, "go128"))
+    record = packsandbox.read("go128")
     assert packsandbox.start("rust190", token("rust", version="1.90"), spawn=lambda n: None)[0] == 0      # a finished job holds nothing
 
 

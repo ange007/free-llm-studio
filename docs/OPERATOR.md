@@ -2457,6 +2457,16 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   named them; owner 2026-10-25); `rig-retired.conf` removes their folders. Every image a pack builds from is named by digest (P1, s7: php83's
   `COPY --from=composer:2@sha256:...`; `packspec.lint` has no exception list any more), and a pinned build stage keeps its plain tag in the GC's
   keep set.
+- A Go project runs on `go127` (s8: the go template rendered at 1.27.3, CGO off; not a family default - a project names it in
+  `.freellm/toolchain`). A Wails v2 app (devilboxLauncher, the owner's PC; taken in through the panel's MEGA-folder flow, never copied by
+  hand) declares two lines and three parameters - the example is `tests/fixtures/devilboxlauncher/.freellm/`:
+  `.freellm/toolchain` = `go127` + `node22@frontend`; `.freellm/suites` = `go127.target_os: windows` (analyze and build compile the Windows
+  app; unit stays native), `go127.build_tags: desktop,production`, `go127.prepare_from: node22@frontend:build`. `prepare_from` makes the
+  executor run node22's build in `frontend/` (`npm ci`, or `npm install` without a lock, then `npm run build`, the one step that reaches the
+  network) before any go127 suite, again only when the folder's inputs changed (`packrun.prepare`); in a room's tree its `node_modules` and
+  `dist` are volumes of the tree's key and every go suite mounts that `dist` read-only. Its checks are go's own words: `go test ./...`,
+  `go vet ./x/...`, `go build ./cmd/app` -> `run_suite go127:<suite>` with the package set as the argument (a package set is no test file:
+  the base class is `regression`). The real window is not run here (design Q8: logic, builds and the frontend only).
 - Installed by the ship, never by hand (G1-G3): a baked server.py (G1, above); `/etc/openhands/worker-tool-profiles.json` written ->
   `canvas-worker-profiles` runs detached; `oh-subagents/*.md` (to `/root/oh-subagents`) and `canvas-workspace/hooks.json` -> `oh-hooks-apply`.
   An agent-canvas restart (between rooms) is still what makes the canvas read a changed sub-agent definition.

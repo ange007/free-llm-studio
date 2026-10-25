@@ -23,7 +23,9 @@ dockerfile = "Dockerfile"
 network = "none"
 limits = { memory = "2g", swap = "2g", cpus = 2, pids = 4096 }
 env = { GOTOOLCHAIN = "local", GOFLAGS = "-mod=readonly", GOPROXY = "off", CGO_ENABLED = "0", HOME = "/tmp", GOMODCACHE = "/rigcache/gomod", GOCACHE = "/rigcache/gobuild" }
-params = { target_os = { pattern = '^(linux|windows)$', default = "%%target_os%%" }, build_tags = { pattern = '^[a-z0-9_]+(,[a-z0-9_]+)*$', default = "" }, unit_tags = { pattern = '^[a-z0-9_]+(,[a-z0-9_]+)*$', default = "" } }
+params = { target_os = { pattern = '^(linux|windows)$', default = "%%target_os%%" }, build_tags = { pattern = '^[a-z0-9_]+(,[a-z0-9_]+)*$', default = "" }, unit_tags = { pattern = '^[a-z0-9_]+(,[a-z0-9_]+)*$', default = "" }, prepare_from = { pattern = '^[a-z][a-z0-9]{1,15}@[a-z0-9][a-z0-9_-]{0,31}:build$', default = "" } }
+# prepare_from (a Wails app: `<node pack>@frontend:build`): that built-in node pack's build in the folder runs before any suite of this pack,
+# again only when the folder's inputs changed - `//go:embed all:frontend/dist` needs dist even to vet (packrun.prepare).
 
 [deps]
 lock = "go.sum"

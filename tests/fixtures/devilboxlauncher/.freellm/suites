@@ -1,0 +1,4 @@
+# The go127 pack's parameters for a Wails app. Parsed, never sourced: only keys go127 declares, each value matched by its pattern.
+go127.target_os: windows                      # analyze and build compile the Windows app (a cross-build, CGO off); unit stays native
+go127.build_tags: desktop,production          # what `wails build` passes; unit_tags stays empty, so a Linux test build never pulls the GUI
+go127.prepare_from: node22@frontend:build     # the frontend's build runs first, again only when frontend's inputs changed

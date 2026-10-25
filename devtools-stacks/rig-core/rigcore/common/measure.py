@@ -224,11 +224,17 @@ def specs_of(cmd, files):
         args = step["args"]
         if step["tool"] in ("run_unit_spec", "run_e2e") and args.get("spec"):
             out.append(args["spec"])
-        elif step["tool"] == "run_suite" and args.get("arg") and "/" in args["arg"]:
+        elif step["tool"] == "run_suite" and _names_a_file(args.get("arg", "")):
             out.append(args["arg"])                       # a pack suite's file argument (flutter344 unit: test/x_test.dart)
         elif args.get("filter"):
             out += [f for f in files if os.path.splitext(os.path.basename(f))[0] == args["filter"]]
     return list(dict.fromkeys(out))
+
+
+def _names_a_file(arg):
+    """True when a pack suite's argument is a test FILE (flutter344 unit: `test/x_test.dart`), not a package set (go127: `./...`, `./cmd/x`)."""
+    leaf = os.path.basename(str(arg or ""))
+    return "/" in str(arg or "") and "." in leaf.strip(".") and not str(arg).endswith("...")
 
 
 def base_class(cmd, files, exists):
@@ -240,7 +246,7 @@ def base_class(cmd, files, exists):
     if not steps:
         return CLASS_UNKNOWN
     named = specs_of(cmd, files)
-    wants_file = any(s["tool"] in ("run_unit_spec", "run_e2e") or s["args"].get("filter") or (s["tool"] == "run_suite" and "/" in s["args"].get("arg", ""))
+    wants_file = any(s["tool"] in ("run_unit_spec", "run_e2e") or s["args"].get("filter") or (s["tool"] == "run_suite" and _names_a_file(s["args"].get("arg", "")))
                      for s in steps)
     if not wants_file:
         return CLASS_REGRESSION

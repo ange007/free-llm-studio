@@ -1,0 +1,4 @@
+# devilboxLauncher: a Wails v2 app (the owner's PC, D:\Develop\Go\devilboxLauncher) - Go logic and a Vue frontend in frontend/.
+# Taken in through the panel's MEGA-folder flow; on the app host it is a STANDALONE project (no stack): its packs run it.
+go127                 # vet, test (native linux), build (GOOS=windows, CGO off) - .freellm/suites says which
+node22@frontend       # the frontend: its build makes frontend/dist, which `//go:embed all:frontend/dist` needs even to vet
