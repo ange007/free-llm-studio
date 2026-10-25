@@ -265,7 +265,7 @@ def test_take_now_offers_only_the_lanes_a_client_is_told_to_call_the_tool_lanes_
 
 
 def test_the_lanes_a_client_may_call_are_the_cores_role_data_else_the_one_list():
-    assert am.client_lanes(None) == set(am.CLIENT_LANES) == {"code", "strong", "reasoning", "fast"}
+    assert am.client_lanes(None) == set(am.CLIENT_LANES) == {"interactive", "code", "strong", "reasoning", "fast"}
     assert am.client_lanes({"lanes": {"plan": {"shape": "loop"}}}) == set(am.CLIENT_LANES), "role data that says nothing of clients leaves the list"
     roles = {"version": 1, "lanes": {"code": {"client": "agent"}, "plan": {"client": "no"}, "solo": {"client": "quick"}, "odd": {}}}
     assert am.client_lanes(roles) == {"code", "solo"}, "once the core publishes the role it is the role: `no` is not a client lane"
