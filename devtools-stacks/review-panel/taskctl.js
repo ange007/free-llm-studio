@@ -46,6 +46,9 @@ addDict({
     tc_np_mirror: "Дзеркало в /srv/git: {mirror} (mirror-sync зробить його сам).", tc_np_cred: "Токен користувача {user} - у сховище секретів, не в адресу.",
     tc_np_clone: "клонувати", tc_np_cloning: "Клоную на хості застосунків…", tc_np_cloned: "Проєкт {name} склоновано.",
     tc_np_upload: "Файли - через SFTP (сторінка «Синхронізація і файли»), коли доступ увімкнено.",
+    tc_np_src_storage: "зі сховища (скопіювати)", tc_np_remote: "Сховище (назва зі сторінки «Сховища»)", tc_np_rpath: "Шлях у сховищі",
+    tc_np_will_copy: "Скопіювати {spec} ({mb} МБ, файлів: {files}) на хост застосунків (вільно {free} ГБ); далі - pull за розкладом, який задаси.",
+    tc_np_copy: "скопіювати", tc_c_no_storage: "Потрібна назва сховища зі сторінки «Сховища» і шлях у ньому без `..`.", tc_c_too_big: "{name} не вміститься: {why}",
     tc_ad_exists: "Тека {name} уже є. Її можна взяти в rig як є: додається лише те, чого бракує.", tc_ad_git_init: "git init, гілка {branch}, перший коміт усієї теки; нічого не відправляється.",
     tc_ad_git_present: "git уже є: один коміт лише файлів ігнорування, решта змін лишається як є.", tc_ad_add: "{file}: додати {lines}",
     tc_ad_nothing: "Тут уже є все потрібне: нічого не зміниться.", tc_ad_go: "взяти в rig", tc_ad_done: "{name}: узято.", tc_ad_same: "{name}: нічого не змінено.",
@@ -104,6 +107,9 @@ addDict({
     tc_np_mirror: "Mirror in /srv/git: {mirror} (mirror-sync makes it by itself).", tc_np_cred: "The token of {user} goes to the secret store, not into the address.",
     tc_np_clone: "clone", tc_np_cloning: "Cloning on the app host…", tc_np_cloned: "Project {name} cloned.",
     tc_np_upload: "The files: over SFTP (the \"Sync and files\" page) once access is on.",
+    tc_np_src_storage: "from a storage (copy)", tc_np_remote: "Storage (a name from the Storages page)", tc_np_rpath: "Path in the storage",
+    tc_np_will_copy: "Copy {spec} ({mb} MB, {files} files) to the app host ({free} GB free); then pull on the schedule you set.",
+    tc_np_copy: "copy", tc_c_no_storage: "A storage name from the Storages page and a path in it with no `..`.", tc_c_too_big: "{name} does not fit: {why}",
     tc_ad_exists: "The folder {name} exists. It can be taken in as it is: only what is missing is added.", tc_ad_git_init: "git init, branch {branch}, a first commit of the whole folder; nothing is pushed.",
     tc_ad_git_present: "git is there: one commit of the ignore files only, every other change stays as it is.", tc_ad_add: "{file}: add {lines}",
     tc_ad_nothing: "Everything needed is already here: nothing will change.", tc_ad_go: "take in", tc_ad_done: "{name}: taken in.", tc_ad_same: "{name}: nothing changed.",
@@ -336,9 +342,10 @@ const TaskCtl = (() => {
       " autocomplete=off autocapitalize=none spellcheck=false " + (extra || "type=text") + ">";
     box.body("<label class=f for=tc-np-name>" + esc(t("tc_np_name")) + "</label><input type=text id=tc-np-name data-f=name maxlength=41 autocomplete=off autocapitalize=none spellcheck=false placeholder='shop-api'>" +
       "<label class=f for=tc-np-source>" + esc(t("tc_np_source")) + "</label><select id=tc-np-source data-f=source><option value=empty>" + esc(t("tc_np_src_empty")) +
-      "</option><option value=git>" + esc(t("tc_np_src_git")) + "</option></select>" +
+      "</option><option value=git>" + esc(t("tc_np_src_git")) + "</option><option value=storage>" + esc(t("tc_np_src_storage")) + "</option></select>" +
       "<div data-git hidden>" + text("url", "tc_np_url", "type=url placeholder='https://github.com/owner/repo.git'") + text("branch", "tc_np_branch") +
       text("user", "tc_np_user") + (location.protocol === "https:" ? text("token", "tc_np_token", "type=password") : "<p class=sub>" + esc(t("tc_np_token_https")) + "</p>") + "</div>" +
+      "<div data-storage hidden>" + text("remote", "tc_np_remote", "type=text placeholder='gdrive'") + text("path", "tc_np_rpath", "type=text placeholder='work/shop-api'") + "</div>" +
       "<p class=sub>" + esc(t("tc_np_hint")) + "</p><div data-plan></div>");
     const name = box.f("name"), slot = box.el.querySelector("[data-plan]"), source = box.f("source"), gitBox = box.el.querySelector("[data-git]");
     const gitFields = () => ({url: box.f("url").value.trim(), branch: box.f("branch").value.trim(), user: box.f("user").value.trim()});
@@ -362,8 +369,28 @@ const TaskCtl = (() => {
         done(opts, t("tc_np_cloned", {name: made.name}));
       }}]);
     }
-    source.onchange = () => { gitBox.hidden = source.value !== "git"; ask1(); };
+    // From a storage: preview (the app host's size check), then the project is made and its first pull starts there.
+    const storeBox = box.el.querySelector("[data-storage]");
+    const storeFields = () => ({remote: box.f("remote").value.trim(), path: box.f("path").value.trim()});
+    async function copyPreview(){
+      box.say(esc(t("tc_loading")), true);
+      const reply = await call("copy-preview", storeFields());
+      if(!reply.ok) return box.say(said(reply));
+      const plan = reply.plan;
+      slot.innerHTML = "<p class=what>" + esc(t("tc_np_path")) + ": <span class=target>" + esc(plan.path) + "</span></p><ul class=plan><li>" +
+        esc(t("tc_np_will_copy", {spec: plan.spec, mb: Math.round((plan.bytes || 0) / 1048576), files: plan.count || 0, free: Math.round((plan.free || 0) / 1073741824)})) + "</li></ul>";
+      box.say("", true);
+      box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_np_copy"), cls: "go", run: async () => {
+        box.say(esc(t("tc_loading")), true);
+        const made = await call("copy", Object.assign(storeFields(), {confirm: plan.digest}));
+        if(!made.ok) return box.say(said(made));
+        box.close();
+        done(opts, made.sentence || t("tc_np_done", {name: made.name}));
+      }}]);
+    }
+    source.onchange = () => { gitBox.hidden = source.value !== "git"; storeBox.hidden = source.value !== "storage"; ask1(); };
     gitBox.addEventListener("input", () => ask1());
+    storeBox.addEventListener("input", () => ask1());
     const ask1 = () => {
       slot.innerHTML = "";
       box.say("", true);
@@ -391,6 +418,7 @@ const TaskCtl = (() => {
     }
     async function preview(){
       if(source.value === "git") return clonePreview();
+      if(source.value === "storage") return copyPreview();
       box.say(esc(t("tc_loading")), true);
       const reply = await call("preview");
       if(!reply.ok && reply.code === "exists") return adopt();

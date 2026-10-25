@@ -685,7 +685,7 @@ const OUT = [[PANEL_DEFAULTS.canvas_ui || "", "navCanvas"], [PANEL_DEFAULTS.code
 // A task page (`/task`) belongs to the projects section, and so do the toolchain packs (`/toolchains`): what a project runs on.
 function pathHere(){
   const here = location.pathname.replace(/\/+$/, "") || "/";
-  return here === "/task" || here === "/toolchains" || here === "/sync" ? "/projects" : here;
+  return here === "/task" || here === "/toolchains" || here === "/sync" || here === "/storages" ? "/projects" : here;
 }
 function navHere(){
   const here = pathHere();

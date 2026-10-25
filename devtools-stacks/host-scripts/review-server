@@ -1920,7 +1920,7 @@ def working_refusal(path, action, project="", task="", cid=""):
 # Pages only. `/api/*` and `/static/*` answer on 8099 exactly as before, which is what keeps
 # `canvas-lane-follow` and `room-outcome-audit` working: they post to `http://localhost:8099` and would
 # need this host's internal CA in their trust store to follow a redirect that buys them nothing.
-PAGE_PATHS = ("/", "/inbox", "/projects", "/task", "/review", "/dash", "/providers", "/settings", "/login", "/toolchains", "/sync")
+PAGE_PATHS = ("/", "/inbox", "/projects", "/task", "/review", "/dash", "/providers", "/settings", "/login", "/toolchains", "/sync", "/storages")
 
 # The settings a browser keeps per origin. A hand-over changes the origin, so without this the operator's
 # theme, language, filter and diff mode would silently reset to the defaults on their first visit to the
@@ -2226,6 +2226,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_page("toolchains")
         if parts.path == "/sync":
             return self.send_page("sync")
+        if parts.path == "/storages":                     # the Storages page (rigcore.panel.storages); its requests go to /api/sync
+            return self.send_page("storages")
         if parts.path == "/api/sync":
             # The project sources and sync page (rigcore.panel.projsync): the units, their pairs and ignore state, the backup, SFTP access.
             if _rigcore_projsync is None:
@@ -2645,7 +2647,7 @@ class Handler(BaseHTTPRequestHandler):
             if _rigcore_projsync is None:
                 return self._json({"ok": False, "error": "rigcore.panel.projsync is not installed on this host: " + RIGCORE_PROJSYNC_WHY}, 501)
             action = str(data.get("action") or "")
-            if action in ("access-show", "backup-set") and self.auth_needs_tls():
+            if action in ("access-show", "backup-set", "storage-create", "storage-answer", "oauth-relay") and self.auth_needs_tls():
                 return None
             body, status = _rigcore_projsync.sync_post(data, self.panel_password_set(), self.secure)
             note_action("sync " + action[:24] + ("" if body.get("ok") else " REFUSED"), str(data.get("unit") or "")[:60],

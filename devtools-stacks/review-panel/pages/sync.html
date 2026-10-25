@@ -25,7 +25,7 @@
 
 <main class=redo>
   <header class=page-head><div><h1 id=h1></h1><p class=sub id=sub></p></div>
-    <div class=acts><a class=btn id=back href="/projects"></a></div></header>
+    <div class=acts><a class=btn id=storages href="/storages"></a> <a class=btn id=back href="/projects"></a></div></header>
   <div class=err id=err role=alert hidden></div>
 
   <section aria-labelledby=h-units><h2 id=h-units></h2><p class=sub id=units-sub></p>
@@ -40,6 +40,9 @@
       <div class=acts><button type=submit class='btn go' id=p-go></button></div>
       <p class=sub id=p-why role=status aria-live=polite></p>
     </form></section>
+
+  <section aria-labelledby=h-rclone><h2 id=h-rclone></h2><p class=sub id=rclone-sub></p>
+    <form id=rclone class=pcard novalidate></form></section>
 
   <section aria-labelledby=h-backup><h2 id=h-backup></h2><p class=sub id=backup-sub></p>
     <div class=pcard id=backup></div></section>
@@ -83,6 +86,20 @@ addDict({
     sy_a_https: "Пароль показується лише через https - відкрий цю сторінку за адресою {url}",
     sy_a_rotateAsk: "Новий пароль для SFTP? Старий одразу перестане працювати.", sy_a_disableAsk: "Вимкнути доступ SFTP? Монтування буде знято, обліковий запис заблоковано.",
     sy_fail: "Не вдалося: {e}", sy_hostErr: "Хост застосунків: {why}", sy_none: "—",
+    sy_storages: "сховища", sy_rclone: "Проєкт і сховище (rclone)",
+    sy_rcloneSub: "Проєкт, що не на MEGA, синхронізується зі сховищем зі сторінки «Сховища»: pull - звідти сюди, push - звідси туди (обидва нічого не видаляють), backup - копія звідси з версіями, bisync - в обидва боки (лише для сховища, що зберігає час зміни чи має спільний хеш, і поки що лише на одному юніті-канарці). Репозиторій rig і юніти MEGA rclone не бере.",
+    sy_r_unit: "Проєкт", sy_r_remote: "Сховище", sy_r_path: "Шлях у сховищі", sy_r_mode: "Режим", sy_r_every: "Розклад (manual, 15m, 1h, 6h або daily 03:30 - у вашому поясі)",
+    sy_r_maxdel: "bisync: найбільше видалень за запуск, % (більше - запуск зупиняється)", sy_r_secrets: "Ці секрети їдуть у стороннє сховище (за замовчуванням ні):",
+    sy_r_save: "зберегти", sy_r_drop: "прибрати rclone з проєкту", sy_r_dropAsk: "Прибрати rclone з {unit}? Файли лишаються; розклад зупиняється.", sy_r_noStorage: "Спершу додай сховище на сторінці «Сховища».",
+    sy_mode_none: "none - нічого", sy_mode_pull: "pull - звідти сюди", sy_mode_push: "push - звідси туди", sy_mode_backup: "backup - копія з версіями", sy_mode_bisync: "bisync - в обидва боки",
+    sy_j_title: "Синхронізація", sy_j_run: "запустити", sy_j_dry: "пробний запуск", sy_j_resync: "resync", sy_j_resyncDry: "пробний resync", sy_j_stop: "зупинити",
+    sy_j_last: "Останній запуск: {state} о {at}; передано {transfers} ({mb} МБ), видалено {deletes}, помилок {errors}.", sy_j_never: "Ще не запускався.",
+    sy_j_dryLast: "Пробний {op}: {state}; передав би {transfers}, видалив би {deletes}.", sy_j_err: "Помилка: {e}", sy_j_started: "{unit}: запущено.",
+    sy_js_ok: "гаразд", sy_js_failed: "помилка", sy_js_running: "іде", sy_js_queued: "у черзі", sy_js_idle: "чекає", sy_js_blocked: "зупинено: забагато видалень",
+    sy_js_needs_resync: "потрібен resync (спершу пробний)",
+    sy_c_title: "Конфлікти: файл змінено з обох боків ({n})", sy_c_what: "Копія сервера лишила назву; копія з далекого боку - поруч, з .conflictN. Що лишити?",
+    sy_c_server: "лишити серверну", sy_c_far: "лишити з далекого боку", sy_c_both: "лишити обидві", sy_r_pair: "{mode} · {state}",
+    sy_a_webdav: "WebDAV",
   },
   en: {
     sy_title: "Sync and files",
@@ -117,6 +134,20 @@ addDict({
     sy_a_https: "The password is shown only over https - open this page at {url}",
     sy_a_rotateAsk: "A new SFTP password? The old one stops working at once.", sy_a_disableAsk: "Turn SFTP access off? The mounts go and the account is locked.",
     sy_fail: "Failed: {e}", sy_hostErr: "App host: {why}", sy_none: "—",
+    sy_storages: "storages", sy_rclone: "A project and a storage (rclone)",
+    sy_rcloneSub: "A project that is not on MEGA syncs with a storage of the Storages page: pull - from there to here, push - from here to there (neither deletes), backup - a copy from here with versions, bisync - both ways (only for a storage that keeps modification times or shares a hash, and for now on one canary unit only). The rig repository and MEGA units are not rclone's.",
+    sy_r_unit: "Project", sy_r_remote: "Storage", sy_r_path: "Path in the storage", sy_r_mode: "Mode", sy_r_every: "Schedule (manual, 15m, 1h, 6h or daily 03:30 - in your zone)",
+    sy_r_maxdel: "bisync: most deletions per run, % (more stops the run)", sy_r_secrets: "These secrets travel to a third-party storage (by default none):",
+    sy_r_save: "save", sy_r_drop: "take rclone off the project", sy_r_dropAsk: "Take rclone off {unit}? The files stay; the schedule stops.", sy_r_noStorage: "Add a storage on the Storages page first.",
+    sy_mode_none: "none - nothing", sy_mode_pull: "pull - from there to here", sy_mode_push: "push - from here to there", sy_mode_backup: "backup - a copy with versions", sy_mode_bisync: "bisync - both ways",
+    sy_j_title: "Sync", sy_j_run: "run", sy_j_dry: "dry run", sy_j_resync: "resync", sy_j_resyncDry: "dry resync", sy_j_stop: "stop",
+    sy_j_last: "Last run: {state} at {at}; {transfers} transferred ({mb} MB), {deletes} deleted, {errors} errors.", sy_j_never: "Not run yet.",
+    sy_j_dryLast: "Dry {op}: {state}; would transfer {transfers}, would delete {deletes}.", sy_j_err: "Error: {e}", sy_j_started: "{unit}: started.",
+    sy_js_ok: "ok", sy_js_failed: "failed", sy_js_running: "running", sy_js_queued: "queued", sy_js_idle: "waiting", sy_js_blocked: "stopped: too many deletions",
+    sy_js_needs_resync: "needs a resync (dry run first)",
+    sy_c_title: "Conflicts: changed on both sides ({n})", sy_c_what: "The server's copy kept the name; the far side's lies beside it as .conflictN. Which to keep?",
+    sy_c_server: "keep the server's", sy_c_far: "keep the far side's", sy_c_both: "keep both", sy_r_pair: "{mode} · {state}",
+    sy_a_webdav: "WebDAV",
   },
 });
 
@@ -134,7 +165,10 @@ async function act(body, done){
   return reply || {};
 }
 
+function jobState(job){ return t("sy_js_" + ((job || {}).state || "idle")); }
+
 function pairWord(u){
+  if(u.kind === "rclone") return t("sy_r_pair", {mode: u.mode, state: jobState(u.job)});
   if(u.kind !== "megacmd") return t("sy_none");
   if(!u.pair) return t("sy_noPair");
   const p = u.pair;
@@ -143,7 +177,7 @@ function pairWord(u){
 
 function unitsHtml(units){
   const rows = units.map(u => ["<td>" + esc(u.key) + (u.rig_owned ? " <span class='st chip queued'>" + esc(t("sy_rig")) + "</span>" : "") + "</td>",
-    "<td class=mono>" + esc(u.path || t("sy_none")) + "</td>", "<td>" + esc(pairWord(u)) + "</td>",
+    "<td class=mono>" + esc(u.kind === "rclone" ? u.remote + ":" + u.path : u.path || t("sy_none")) + "</td>", "<td>" + esc(pairWord(u)) + "</td>",
     "<td>" + esc(t("sy_mi_" + u.megaignore)) + "</td>", "<td>" + esc(t(u.inherit ? "sy_global" : "sy_own")) + "</td>",
     "<td><button type=button class=btn data-open='" + esc(u.key) + "'>" + esc(t("sy_open")) + "</button></td>"]);
   return table([t("sy_h_unit"), t("sy_h_far"), t("sy_h_pair"), t("sy_h_ignore"), t("sy_h_list"), ""], rows, {name: "units"});
@@ -170,7 +204,52 @@ function unitCard(u){
     "<div class=field><label for=u-add>" + esc(t("sy_u_add")) + "</label><textarea id=u-add data-f=ignore_add spellcheck=false>" + esc(linesOf(u.ignore_add)) + "</textarea></div>" +
     "<div class=field><label for=u-rm>" + esc(t("sy_u_remove")) + "</label><textarea id=u-rm data-f=ignore_remove spellcheck=false>" + esc(linesOf(u.ignore_remove)) + "</textarea></div>" +
     (u.refused.length ? "<p class='sub bad'>" + esc(u.refused.join("; ")) + "</p>" : "") +
-    "<div class=acts><button type=submit class='btn go'>" + esc(t("sy_u_save")) + "</button></div></form>";
+    "<div class=acts><button type=submit class='btn go'>" + esc(t("sy_u_save")) + "</button></div></form>" + (u.kind === "rclone" ? syncTab(u) : "");
+}
+
+// The fields of an rclone unit: the "project and storage" form and each unit's own Sync tab draw the same ones.
+function rcloneFields(u){
+  const d = SY.data || {}, names = Object.keys(d.storages || {}).sort(), sel = (v, w) => v === w ? " selected" : "";
+  const secrets = (d.secret_shapes || []).map(s => "<label class='switch red'><input type=checkbox data-secret='" + esc(s) + "'" +
+    ((u.secrets_sync || []).includes(s) ? " checked" : "") + "> " + esc(s) + "</label>").join(" ");
+  return "<div class=field><label>" + esc(t("sy_r_remote")) + "</label><select data-r=remote>" + names.map(n => "<option" + sel(n, u.remote) + ">" + esc(n) + "</option>").join("") + "</select></div>" +
+    "<div class=field><label>" + esc(t("sy_r_path")) + "</label><input data-r=path class=mono autocomplete=off spellcheck=false value='" + esc(u.path || "") + "'></div>" +
+    "<div class=field><label>" + esc(t("sy_r_mode")) + "</label><select data-r=mode>" + (d.modes || []).map(m => "<option value=" + m + sel(m, u.mode || "pull") + ">" + esc(t("sy_mode_" + m)) + "</option>").join("") + "</select></div>" +
+    "<div class=field><label>" + esc(t("sy_r_every")) + "</label><input data-r=every class=mono autocomplete=off value='" + esc(u.every || "manual") + "'></div>" +
+    "<div class=field><label>" + esc(t("sy_r_maxdel")) + "</label><input data-r=max_delete_pct type=number min=1 max=50 value='" + esc(u.max_delete_pct || 10) + "'></div>" +
+    "<p class='sub red'>" + esc(t("sy_r_secrets")) + "</p><div>" + secrets + "</div>";
+}
+
+function rcloneBody(root, unit){
+  const body = {action: "rclone-set", unit, secrets_sync: [...root.querySelectorAll("[data-secret]:checked")].map(el => el.dataset.secret)};
+  root.querySelectorAll("[data-r]").forEach(el => { body[el.dataset.r] = el.value.trim(); });
+  return body;
+}
+
+function syncTab(u){
+  const job = u.job || {}, st = job.stats || {}, dry = job.dry_result || {}, files = job.conflicts || [];
+  const last = job.finished && job.op ? t("sy_j_last", {state: jobState(job), at: fmtAt(job.finished * 1000, DATE_TIME), transfers: st.transfers || 0,
+    mb: Math.round((st.bytes || 0) / 1048576), deletes: st.deletes || 0, errors: st.errors || 0}) : t("sy_j_never");
+  const drySaid = dry.op ? "<p class=sub>" + esc(t("sy_j_dryLast", {op: dry.op, state: t("sy_js_" + dry.state), transfers: (dry.stats || {}).transfers || 0,
+    deletes: (dry.stats || {}).deletes || 0})) + "</p>" : "";
+  const button = (op, label, cls) => "<button type=button class='btn " + (cls || "") + "' data-job=" + op + ">" + esc(t(label)) + "</button>";
+  const jobs = job.running ? button("stop", "sy_j_stop", "danger") : button("run", "sy_j_run", "go") + " " + button("dry", "sy_j_dry") +
+    (u.mode === "bisync" ? " " + button("resync-dry", "sy_j_resyncDry") + " " + button("resync", "sy_j_resync", "danger") : "");
+  const conflicts = files.length ? "<h3>" + esc(t("sy_c_title", {n: files.length})) + "</h3><p class=sub>" + esc(t("sy_c_what")) + "</p><ul class=mono>" +
+    files.slice(0, 50).map(f => "<li>" + esc(f) + "</li>").join("") + "</ul><div class=acts>" +
+    ["server", "far", "both"].map(c => "<button type=button class=btn data-keep=" + c + ">" + esc(t("sy_c_" + c)) + "</button>").join(" ") + "</div>" : "";
+  return "<form class=pcard data-rclone='" + esc(u.key) + "' id='unit-" + esc(u.key) + "' novalidate><h2>" + esc(t("sy_j_title")) + "</h2>" +
+    "<p class=sub>" + esc(last) + "</p>" + (job.error ? "<p class='sub bad'>" + esc(t("sy_j_err", {e: job.error})) + "</p>" : "") + drySaid +
+    "<div class=acts>" + jobs + "</div>" + conflicts + rcloneFields(u) +
+    "<div class=acts><button type=submit class='btn go'>" + esc(t("sy_r_save")) + "</button> <button type=button class='btn danger' data-job=drop>" + esc(t("sy_r_drop")) + "</button></div></form>";
+}
+
+function rcloneFormHtml(d){
+  const taken = new Set((d.units || []).filter(u => u.kind === "megacmd" || u.kind === "rclone").map(u => u.key));
+  const free = (d.listed || []).filter(p => !taken.has(p) && !taken.has(p.split("/")[0]));
+  if(!Object.keys(d.storages || {}).length) return "<p class=hint>" + esc(t("sy_r_noStorage")) + " <a href=/storages>" + esc(t("sy_storages")) + "</a></p>";
+  return "<div class=field><label for=r-unit>" + esc(t("sy_r_unit")) + "</label><select id=r-unit>" + free.map(p => "<option>" + esc(p) + "</option>").join("") + "</select></div>" +
+    rcloneFields({}) + "<div class=acts><button type=submit class='btn go'>" + esc(t("sy_r_save")) + "</button></div>";
 }
 
 function backupHtml(d){
@@ -196,6 +275,7 @@ function accessHtml(d){
     : "<span id=a-pass>••••••••</span> <button type=button class=btn data-a=show>" + esc(t("sy_a_show")) + "</button>";
   return "<p>" + esc(t(a.enabled ? "sy_a_on" : "sy_a_off")) + "</p>" + (a.enabled ? "<dl class=kv>" + kv("sy_a_host", esc(host)) + kv("sy_a_port", esc(a.port || 22)) +
     kv("sy_a_user", esc(a.user || "projects")) + kv("sy_a_address", esc("sftp://" + (a.user || "projects") + "@" + host + "/")) +
+    kv("sy_a_webdav", esc((a.webdav || {}).url || "-") + ((a.webdav || {}).enabled && !(a.webdav || {}).running ? " (!)" : "")) +
     kv("sy_a_password", show) + kv("sy_a_projects", esc((a.mounts || []).map(m => m.project + (m.mounted ? "" : " (!)")).join(", ") || t("sy_none"))) + "</dl>" : "") +
     "<div class=acts>" + (a.enabled ? "<button type=button class=btn data-a=apply>" + esc(t("sy_a_apply")) + "</button> <button type=button class=btn data-a=rotate>" +
       esc(t("sy_a_rotate")) + "</button> <button type=button class='btn danger' data-a=disable>" + esc(t("sy_a_disable")) + "</button>"
@@ -210,6 +290,8 @@ function draw(){
   $("h-pair").textContent = t("sy_pair"); $("pair-sub").textContent = t("sy_pairSub");
   $("l-p-unit").textContent = t("sy_p_unit"); $("l-p-far").textContent = t("sy_p_far"); $("p-go").textContent = t("sy_p_go");
   $("h-backup").textContent = t("sy_backup"); $("h-access").textContent = t("sy_access"); $("access-sub").textContent = t("sy_accessSub");
+  $("storages").textContent = t("sy_storages"); $("h-rclone").textContent = t("sy_rclone"); $("rclone-sub").textContent = t("sy_rcloneSub");
+  if(!$("rclone").contains(document.activeElement)) $("rclone").innerHTML = rcloneFormHtml(d);
   $("err").hidden = !d.host_error;
   $("err").textContent = d.host_error ? t("sy_hostErr", {why: d.host_error}) : "";
   $("units").innerHTML = unitsHtml(d.units || []);
@@ -227,6 +309,7 @@ function draw(){
 async function load(){
   try{
     SY.data = await get("/api/sync");
+    if(!SY.open && location.hash.startsWith("#unit-")) SY.open = decodeURIComponent(location.hash.slice(6));   // an inbox card's link
     draw();
   } catch(error){
     $("err").hidden = false; $("err").textContent = String(error);
@@ -244,6 +327,14 @@ $("units").addEventListener("click", event => {
   $("unit").scrollIntoView({block: "nearest"});
 });
 $("unit").addEventListener("click", async event => {
+  const job = event.target.closest("[data-job]"), keep = event.target.closest("[data-keep]");
+  if(job || keep){                                             // the Sync tab: a run, a stop, the conflicts' answer, rclone off
+    const unit = SY.open, what = job ? job.dataset.job : "conflict-keep-" + keep.dataset.keep;
+    if(what === "drop" && !(await ask({action: job.textContent, target: unit, what: t("sy_r_dropAsk", {unit}), danger: true}))) return;
+    if(what === "resync" && !(await ask({action: job.textContent, target: unit, what: t("sy_js_needs_resync"), danger: true}))) return;
+    (job || keep).disabled = true;
+    return act({action: what === "drop" ? "rclone-drop" : job ? "job-" + what : what, unit}, job && what !== "drop" && what !== "stop" ? t("sy_j_started", {unit}) : "");
+  }
   const button = event.target.closest("[data-do]");
   if(!button) return;
   const unit = SY.open, what = button.dataset.do;
@@ -251,9 +342,14 @@ $("unit").addEventListener("click", async event => {
   button.disabled = true;
   await act(what === "ignore-overwrite" ? {action: "ignore-write", unit, force: true} : {action: what, unit});
 });
+$("rclone").addEventListener("submit", async event => {
+  event.preventDefault();
+  if($("r-unit")) await act(rcloneBody($("rclone"), $("r-unit").value), t("sy_u_saved", {unit: $("r-unit").value}));
+});
 $("unit").addEventListener("submit", async event => {
   event.preventDefault();
   const form = event.target, f = name => form.querySelector("[data-f=" + name + "]");
+  if(form.dataset.rclone) return act(rcloneBody(form, form.dataset.rclone), t("sy_u_done", {unit: form.dataset.rclone}));
   await act({action: "unit-save", unit: form.dataset.unit, inherit: f("inherit").checked, env: f("env").checked, secrets_backup: f("secrets_backup").checked,
              ignore_add: f("ignore_add").value, ignore_remove: f("ignore_remove").value}, t("sy_u_saved", {unit: form.dataset.unit}));
 });

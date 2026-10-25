@@ -80,6 +80,9 @@ addDict({
     i_packOk: "як треба", i_packBad: "не так",
     c_admit_pack: "Закомітити набір {task} у репозиторій rig? На хости його поставить наступне розгортання (rig-ship), панель нічого не встановлює.",
     c_discard_pack: "Відкинути кандидата {task}? Його результат буде забуто; зробити такий самий можна знову з форми.",
+    i_k_sync_conflict: "конфлікт синхронізації", a_keep_server: "лишити серверну", a_keep_far: "лишити з далекого боку", a_keep_both: "лишити обидві",
+    r_sync_conflict: "Юніт {unit}: {count} файл(ів) змінено і тут, і в сховищі ({files}). Серверна копія лишила назву, копія зі сховища лежить поруч як .conflictN. Що лишити? Інша копія збережеться в резервній теці 14 днів.",
+    c_keep_server: "Лишити серверні копії в {task}? Копії зі сховища підуть у резервну теку.", c_keep_far: "Лишити копії зі сховища в {task}? Серверні підуть у резервну теку.",
   },
   en: {
     i_k_ask: "room question", i_k_confirm: "permission", i_k_merge: "merge", i_k_changes: "changes after review",
@@ -158,6 +161,9 @@ addDict({
     i_packOk: "as expected", i_packBad: "not as expected",
     c_admit_pack: "Commit the {task} pack into the rig repository? The next ship (rig-ship) puts it on the hosts; the panel installs nothing.",
     c_discard_pack: "Discard the {task} candidate? Its result is forgotten; the same one can be made again from the form.",
+    i_k_sync_conflict: "sync conflict", a_keep_server: "keep the server's", a_keep_far: "keep the far side's", a_keep_both: "keep both",
+    r_sync_conflict: "Unit {unit}: {count} file(s) changed both here and in the storage ({files}). The server's copy kept the name, the storage's lies beside it as .conflictN. Which to keep? The other is kept in the backup folder for 14 days.",
+    c_keep_server: "Keep the server's copies in {task}? The storage's go to the backup folder.", c_keep_far: "Keep the storage's copies in {task}? The server's go to the backup folder.",
   },
 });
 
@@ -322,10 +328,14 @@ const Cards = (() => {
     override: (c, el, text, index) => edit(c, {action: "assume", index, text}),
     admit_pack: c => post("/api/packs", {action: "admit", name: c.task}),
     discard_pack: c => post("/api/packs", {action: "discard", name: c.task}),
+    keep_server: c => post("/api/sync", {action: "conflict-keep-server", unit: c.task}),
+    keep_far: c => post("/api/sync", {action: "conflict-keep-far", unit: c.task}),
+    keep_both: c => post("/api/sync", {action: "conflict-keep-both", unit: c.task}),
   };
   // Taking these back is not possible once the room has them, so they ask first; answers have the undo window instead.
   const CONFIRM = {merge: "c_merge", overrule: "c_overrule", mark_merged: "c_mark_merged", scratch: "c_scratch", clear: "c_clear", close: "c_close", accept: "c_close",
-                   resplit: "c_split", split: "c_split", whole: "c_whole", admit_pack: "c_admit_pack", discard_pack: "c_discard_pack"};
+                   resplit: "c_split", split: "c_split", whole: "c_whole", admit_pack: "c_admit_pack", discard_pack: "c_discard_pack",
+                   keep_server: "c_keep_server", keep_far: "c_keep_far"};
   // These need the owner's own words first: [dialog title, placeholder]. The text is what the file gets.
   const WRITES = {note: ["i_noteTitle", "i_notePh"], reopen: ["i_reopenTitle", "i_reopenPh"], override: ["i_assumeTitle", "i_assumePh"]};
   const HOLD = {allow: true, refuse: true};

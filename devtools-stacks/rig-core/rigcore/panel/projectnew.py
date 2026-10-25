@@ -9,6 +9,9 @@ Two sources (design 2026-10-25 project sources and sync, 5; owner's answers 12.1
   token goes only over the TLS listener, straight to the app host's credential store (`rig-projects secret-set`, stdin); the registry gets the
   URL, the branch and the credential's NAME, and the app host clones it (`rig-projects ensure`, the one owner of a canonical tree's git), with
   its /srv/git mirror line.
+* "from a storage" (v2 s9): `copy-preview` and `copy` - a storage of the Storages page and a path in it. The preview asks the app host's
+  preflight (the far path's size against its free space less the reserve); `copy` makes the project as `create` does, records it with an
+  rclone unit in `pull` mode, manual, and starts the first pull (a job on the app host; the files land as uncommitted changes, as an upload's).
 
 The name rule, the refusals and the work are `rigcore.common.newproject`, the module the Telegram door shares its name rule and its promise of
 a minimal folder with. This wires it to the host: the projects root, the known projects, the sentence in the language in effect. A refusal is
@@ -24,10 +27,11 @@ from rigcore import _legacy_panel
 
 # What the rig still needs for the project and this does not do: each is the page's word and a step somebody takes next.
 NOT_DONE = ("hooks", "suite", "stack", "automation")
-BAD_SOURCE, TLS, HOST = "bad_source", "tls", "host"
+BAD_SOURCE, TLS, HOST, NO_STORAGE, TOO_BIG = "bad_source", "tls", "host", "no_storage", "too_big"
 STATUS = {_newproject.INVALID: 400, _newproject.RESERVED_NAME: 400, _newproject.EXISTS: 409, _newproject.NO_ROOT: 503,
-          _newproject.STALE: 409, _newproject.FAILED: 500, _newproject.MISSING: 404, BAD_SOURCE: 400, TLS: 409, HOST: 502}
-ACTIONS = ("preview", "create", "adopt-preview", "adopt", "clone-preview", "clone")
+          _newproject.STALE: 409, _newproject.FAILED: 500, _newproject.MISSING: 404, BAD_SOURCE: 400, TLS: 409, HOST: 502, NO_STORAGE: 400,
+          TOO_BIG: 409}
+ACTIONS = ("preview", "create", "adopt-preview", "adopt", "clone-preview", "clone", "copy-preview", "copy")
 
 
 def _refused(code, name, **named):
@@ -93,6 +97,45 @@ def _clone(action, root, known, name, data, secure, host):
             "sentence": _i18n.t("panel.newproject.cloned", name=name, url=shown["url"])}, 200
 
 
+def copy_plan(root, name, known, data, host):
+    """What `copy` would do (v2 s9, "from a storage"), written nowhere: the new project's plan, the storage and path, and the app host's
+    preflight (the far path's size against its free space less the reserve). {name, path, spec, bytes, count, free, refused, why, digest}."""
+    remote, path = str((data or {}).get("remote") or "").strip(), str((data or {}).get("path") or "").strip().rstrip("/")
+    made = _newproject.plan(root, name, known)
+    plan = {"name": name, "path": made["path"], "spec": "%s:%s" % (remote, path), "refused": made["refused"], "why": ""}
+    if not plan["refused"] and (not _ps.REMOTE_NAME.match(remote) or not _ps.FAR_PATH.match(path) or ".." in path.split("/")):
+        plan["refused"] = NO_STORAGE
+    if not plan["refused"]:
+        got, code = host.host_call(["preflight"], payload={"spec": plan["spec"]})
+        plan.update({k: (got or {}).get(k) for k in ("bytes", "count", "free", "reserve")})
+        if got is None or ((got.get("problems") or []) and got.get("bytes") is None):
+            plan.update(refused=HOST, why="; ".join((got or {}).get("problems") or [code or "-"])[:300])
+        elif not got.get("ok"):
+            plan.update(refused=TOO_BIG, why="; ".join(got.get("problems") or [])[:300])
+    plan["digest"] = hashlib.sha1(json.dumps([made["digest"], plan["spec"]]).encode("utf-8")).hexdigest()[:16]
+    plan["create_digest"] = made["digest"]
+    return plan
+
+
+def _copy(action, root, known, name, data, host):
+    shown = copy_plan(root, name, known, data, host)
+    if shown["refused"]:
+        return _refused(shown["refused"], name, why=shown["why"])
+    if action == "copy-preview":
+        return {"ok": True, "plan": {k: v for k, v in shown.items() if k != "create_digest"}}, 200
+    if str((data or {}).get("confirm") or "") != shown["digest"]:
+        return _refused(_newproject.STALE, name)
+    made, why = _newproject.create(root, name, shown["create_digest"], known)
+    if not made:
+        return _refused(why, name)
+    _legacy_panel._CACHE.pop("dash_tasks", None)
+    remote, path = shown["spec"].split(":", 1)
+    got, code = host.record_storage_project(made["name"], remote, path)
+    if got is None or not got.get("ok"):
+        return _refused(HOST, name, why="; ".join((got or {}).get("problems") or [code or "-"])[:400])
+    return {"ok": True, "name": made["name"], "path": made["path"], "sentence": _i18n.t("panel.newproject.copying", name=made["name"], spec=shown["spec"])}, 200
+
+
 def new_project(data, secure=False, host=None):
     """`(answer, http status)` for a `preview` or a `create` of the project `name`, an `adopt-preview` / `adopt` of the existing folder `name`,
     or a `clone-preview` / `clone` from a git URL. `create`, `adopt` and `clone` need the `confirm` digest their preview returned. `secure`: the
@@ -108,6 +151,8 @@ def new_project(data, secure=False, host=None):
         return _adopt(action, root, known, name, data)
     if action.startswith("clone"):
         return _clone(action, root, known, name, data, secure, host)
+    if action.startswith("copy"):
+        return _copy(action, root, known, name, data, host)
     shown = _newproject.plan(root, name, known)
     if shown["refused"]:
         return _refused(shown["refused"], name)

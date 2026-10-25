@@ -134,7 +134,7 @@ def panel_inbox():
         return {"error": "rigcore.panel.inbox is not installed on this host: " + _legacy_panel.RIGCORE_NOW_WHY}
     answer = _legacy_panel._rigcore_inbox.inbox_answer(
         _dash_tables.dash_tasks(), bridge_asks(), (_dash_rooms.dash_rooms() or {}).get("rows"),
-        automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now(), extra=owner_pack_cards())
+        automerging_now(), deciding=deciding_now(), gates=inbox_gates(), limits=room_limits_now(), extra=owner_pack_cards() + owner_sync_cards())
     inbox_say_closed(answer.get("closed"))
     return answer
 
@@ -146,6 +146,16 @@ def owner_pack_cards():
         return _packforms.pack_inbox_cards()
     except Exception as error:                                 # noqa: BLE001 - a broken pack store costs its own cards, never the inbox
         _legacy_panel.note_action("pack cards NOT read", "-", str(error)[:160])
+        return []
+
+
+def owner_sync_cards():
+    """The owner's sync conflict cards (rigcore.panel.projsync): a bisync unit with files changed on both sides. [] when the module is not here."""
+    try:
+        import rigcore.panel.projsync as _projsync
+        return _projsync.sync_inbox_cards()
+    except Exception as error:                                 # noqa: BLE001 - an app host that does not answer costs its own cards, never the inbox
+        _legacy_panel.note_action("sync cards NOT read", "-", str(error)[:160])
         return []
 
 

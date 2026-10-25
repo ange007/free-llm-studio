@@ -14,6 +14,11 @@ THE PAGE. Units with their MEGAcmd pair (add, pause, resume), each unit's own ad
 opt-in (red); the .megaignore state under the last-written rule (in step / write due / edited elsewhere: adopt or overwrite; one unit at a time);
 the projects' backup (a storage as an rclone section, sealed on the app host; status per project); SFTP access (host, port, user; the password
 behind "show" only when a panel password is set, owner Q8b). Settings > Sync ignore edits the global list.
+
+V2 (s9-s10). An rclone unit for a listed project that is not on MEGAcmd (`rclone-set`: storage, path, mode, schedule, max-delete, the red
+secret opt-ins; one rule with the verb, `projectsource.rclone_problems`), its Sync tab (run, dry run, resync, stop; the last run and its
+conflicts), the conflict cards of the inbox (`sync_inbox_cards`: keep the server's copy, the far side's, or both), and the Storages page's
+requests (`rigcore.panel.storages`). WebDAV is part of the Access section: same switch, account and password as SFTP.
 """
 import json
 import os
@@ -75,10 +80,12 @@ def listed_projects(known=None, reg=None):
 
 def host_members(reg=None, lines=None, known=None):
     """What every call to the app host carries: the registry, the global list and the listed projects."""
+    import rigcore.common.clock as _clock                      # noqa: PLC0415 - the owner's zone: a daily HH:MM schedule is his
     reg = reg or sync_registry()
     _ps.STORE = _settings.STORE
     out = _ps.copy_members(reg, lines if lines is not None else _ps.global_lines())
     out["listed"] = listed_projects(known, reg)
+    out["zone"] = _clock.zone_name()
     return out
 
 
@@ -149,27 +156,34 @@ def host_status(fresh=False):
 # ---------------------------------------------------------------------------------------------------- the page
 
 
-def _unit_row(key, unit, host_units):
+def _unit_row(key, unit, host_units, jobs=None):
     held = (host_units or {}).get(key) or {}
     _rules, refused = _ps.parse_list(unit.get("ignore_add") or [])
-    return {"key": key, "kind": unit.get("kind", "none"), "path": unit.get("path", ""), "rig_owned": bool(unit.get("rig_owned")),
-            "inherit": bool(unit.get("inherit", True)), "ignore_add": list(unit.get("ignore_add") or []), "ignore_remove": list(unit.get("ignore_remove") or []),
-            "env": _ps.env_carried(unit), "secrets_backup": bool(unit.get("secrets_backup")), "refused": refused,
-            "pair": held.get("pair"), "megaignore": held.get("megaignore", "unknown" if unit.get("kind") == "megacmd" else "none")}
+    row = {"key": key, "kind": unit.get("kind", "none"), "path": unit.get("path", ""), "rig_owned": bool(unit.get("rig_owned")),
+           "inherit": bool(unit.get("inherit", True)), "ignore_add": list(unit.get("ignore_add") or []), "ignore_remove": list(unit.get("ignore_remove") or []),
+           "env": _ps.env_carried(unit), "secrets_backup": bool(unit.get("secrets_backup")), "refused": refused,
+           "pair": held.get("pair"), "megaignore": held.get("megaignore", "unknown" if unit.get("kind") == "megacmd" else "none")}
+    if unit.get("kind") == "rclone":                    # the Sync tab: what runs, when, and how its last run went
+        row.update(remote=unit.get("remote", ""), mode=unit.get("mode", "none"), every=unit.get("every", "manual"),
+                   max_delete_pct=int(unit.get("max_delete_pct") or 10), secrets_sync=list(unit.get("secrets_sync") or []),
+                   job=(jobs or {}).get(key) or {})
+    return row
 
 
 def sync_page(password_set=False, secure=False):
     """`GET /api/sync`: everything the page draws. The app host's part is `host` (None with `host_error` when it did not answer)."""
     reg = sync_registry()
     got, why = host_status()
-    units = [_unit_row(key, unit, (got or {}).get("units")) for key, unit in sorted(reg["units"].items())]
+    units = [_unit_row(key, unit, (got or {}).get("units"), (got or {}).get("jobs")) for key, unit in sorted(reg["units"].items())]
     lines = _ps.global_lines()
     base = _ps.default_lines()
     return {"ok": True, "units": units, "projects": reg["projects"], "listed": listed_projects(None, reg),
             "ignore": {"lines": lines, "custom": lines != base, "refused": _ps.parse_list(lines, includes=False)[1],
                        "added": [l for l in lines if l.strip() and l not in base], "removed": [l for l in base if l.strip() and l not in lines]},
             "host": got, "host_error": _i18n.t("panel.sync." + why) if why else "", "app_host": sync_app_host(),
-            "rollout": (got or {}).get("rollout") or {}, "password_set": bool(password_set), "secure": bool(secure)}
+            "rollout": (got or {}).get("rollout") or {}, "password_set": bool(password_set), "secure": bool(secure),
+            "storages": (got or {}).get("storages") or {}, "secret_shapes": list(_ps.SYNC_SECRET_SHAPES), "modes": list(_ps.RCLONE_MODES),
+            "kit": _config.kit_dir(), "bisync_canary": _ps.BISYNC_CANARY}
 
 
 def _typed_lines(value):
@@ -288,7 +302,87 @@ def sync_post(data, password_set=False, secure=False):
             import rigcore.common.clock as _clock                  # noqa: PLC0415 - the owner's zone: the daily 03:30 is his
             payload = {"secret": str(data.get("storage") or ""), "path": str(data.get("path") or ""), "zone": _clock.zone_name()}
         return _host_answer(*host_call(["backup", verb], payload=payload, timeout=LONG_TIMEOUT if verb != "start" else HOST_TIMEOUT))
+    if action.startswith(("storage-", "oauth-")):
+        import rigcore.panel.storages as _storages                 # noqa: PLC0415 - the Storages page's half of this door
+        used = lambda name: sorted(k for k, u in reg["units"].items() if u.get("kind") == "rclone" and u.get("remote") == name)   # noqa: E731
+        body, status = _storages.storages_post(data, secure, host_call, used, lambda code: _sync_refusal(code))
+        with _LOCK:
+            _CACHE.pop("status", None)
+        return body, status
+    if action == "rclone-set":
+        return _rclone_set(reg, key, data)
+    if action == "rclone-drop":
+        if (reg["units"].get(key) or {}).get("kind") != "rclone":
+            return _sync_refusal("bad_unit", unit=key)
+        reg["units"].pop(key)
+        why = put_sync(reg)
+        return _sync_refusal("store", why=why) if why else _host_answer(*host_call(["sync", "apply"], reg=reg))
+    if action in ("job-run", "job-dry", "job-resync", "job-resync-dry", "job-stop"):
+        if (reg["units"].get(key) or {}).get("kind") != "rclone":
+            return _sync_refusal("bad_unit", unit=key)
+        op = action[len("job-"):]
+        return _host_answer(*host_call(["job", "stop", key] if op == "stop" else ["job", "start", key, op]))
+    if action in ("conflict-keep-server", "conflict-keep-far", "conflict-keep-both"):
+        if (reg["units"].get(key) or {}).get("mode") != "bisync":
+            return _sync_refusal("bad_unit", unit=key)
+        return _host_answer(*host_call(["conflict", key, action[len("conflict-"):]], timeout=LONG_TIMEOUT))
     return _sync_refusal("bad_action")
+
+
+def _rclone_set(reg, key, data):
+    """An rclone unit for a listed project made or changed (`rclone-set`): storage, path, mode, schedule, max-delete, the red secret opt-ins.
+    The same rule as the app host's verb (`projectsource.rclone_problems`); bisync only on a storage whose test showed modtimes or a hash
+    shared with the app host's disk. The app host then switches its schedule's timer on or off (`sync apply`)."""
+    old = reg["units"].get(key) or {}
+    if key not in listed_projects(None, reg):
+        return _sync_refusal("no_project", unit=key)
+    if old.get("kind") == "megacmd" or (reg["units"].get(key.split("/", 1)[0]) or {}).get("kind") == "megacmd":
+        return _sync_refusal("on_mega", unit=key)
+    unit = dict(old or {"inherit": True, "ignore_add": [], "ignore_remove": []}, kind="rclone", rig_owned=False)
+    for name in ("remote", "path", "mode", "every"):
+        if name in data:
+            unit[name] = str(data.get(name) or "").strip()
+    unit["path"] = unit.get("path", "").rstrip("/")                 # a leading / is the storage's root on a disk or SFTP (far_spec)
+    for name in ("max_delete_pct", "timeout_min"):
+        if str(data.get(name) or "").isdigit():
+            unit[name] = int(data[name])
+    if "secrets_sync" in data:
+        unit["secrets_sync"] = [s for s in data.get("secrets_sync") or [] if s in _ps.SYNC_SECRET_SHAPES]
+    problems = _ps.rclone_problems(key, unit, _config.kit_dir(), {k: u for k, u in reg["units"].items() if k != key})
+    got, _why = host_status()
+    storage = ((got or {}).get("storages") or {}).get(unit.get("remote", "")) or {}
+    if not problems and unit.get("mode") == "bisync" and not storage.get("bisync_ok"):
+        return _sync_refusal("no_bisync", name=unit.get("remote", ""))
+    if problems:
+        return _sync_refusal("bad_rclone", why="; ".join(problems))
+    reg["units"][key] = unit
+    why = put_sync(reg)
+    if why:
+        return _sync_refusal("store", why=why)
+    return _host_answer(*host_call(["sync", "apply"], reg=reg), extra={"unit": _unit_row(key, unit, {})})
+
+
+def sync_inbox_cards(now=None):
+    """The owner's cards of the sync units: a bisync unit with files changed on both sides (kind `sync_conflict`, group decide; the actions keep
+    the server's copy, the far side's, or both). [] with no bisync unit in the registry: the inbox then never calls the app host."""
+    import rigcore.panel.inbox as _inbox                           # noqa: PLC0415 - its one table of actions
+    reg = sync_registry()
+    if not any(u.get("kind") == "rclone" and u.get("mode") == "bisync" for u in reg["units"].values()):
+        return []
+    got, _why = host_status()
+    now = time.time() if now is None else now
+    out = []
+    for key, job in sorted(((got or {}).get("jobs") or {}).items()):
+        files = list(job.get("conflicts") or [])
+        if not files:
+            continue
+        card = {"id": "sync:%s" % key, "kind": "sync_conflict", "group": "decide", "state": "needs", "project": key, "task": key, "room": "",
+                "room_status": "", "why": "", "blocked_on": "", "task_open": False, "working": False, "writing": False, "merge_missing": "",
+                "href": "/sync#unit-%s" % key, "waiting_min": max(0, int((now - float(job.get("finished") or now)) / 60)),
+                "reason": {"code": "sync_conflict", "vars": {"unit": key, "count": len(files), "files": ", ".join(files[:5])}}}
+        card["actions"] = _inbox.actions_of_card("sync_conflict", card)
+        out.append(card)
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------- the new-project door's two sources
@@ -312,6 +406,26 @@ def record_project(name, source, mirror=""):
     return got, code
 
 
+def record_storage_project(name, remote, path):
+    """A project the panel made "from a storage": in the registry with an rclone unit (pull, manual), then the app host told (its timer, and
+    the first pull started). (answer or None, code)."""
+    reg = sync_registry()
+    reg = {"units": dict(reg["units"]), "projects": dict(reg["projects"])}
+    reg["projects"][name] = {"unit": name, "source": {"kind": "rclone", "remote": remote, "path": path}}
+    reg["units"][name] = {"kind": "rclone", "remote": remote, "path": path, "mode": "pull", "every": "manual", "rig_owned": False,
+                          "inherit": True, "ignore_add": [], "ignore_remove": []}
+    why = put_sync(reg)
+    if why:
+        return None, "store"
+    got, code = host_call(["sync", "apply"], reg=reg)
+    if got is None or not got.get("ok"):
+        return got, code
+    got, code = host_call(["job", "start", name, "run"], reg=reg)
+    if got is not None and got.get("ok"):
+        host_call(["access", "apply", "--if-enabled"], timeout=LONG_TIMEOUT, reg=reg)
+    return got, code
+
+
 def drop_project(name):
     """Take a project the panel recorded back out of the registry (a clone that failed)."""
     reg = sync_registry()
@@ -320,4 +434,5 @@ def drop_project(name):
         put_sync(reg)
 
 
-__all__ = ["host_call", "host_members", "listed_projects", "sync_page", "sync_post", "record_project", "drop_project"]
+__all__ = ["host_call", "host_members", "listed_projects", "sync_page", "sync_post", "record_project", "record_storage_project", "drop_project",
+           "sync_inbox_cards"]

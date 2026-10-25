@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>сховища</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* Only this page's layout. Tables, chips, cards, fields and buttons are panel.css and panel.js's. */
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.help{color:var(--dim);font-size:var(--fs-xs);white-space:pre-line;margin:var(--s-1) 0 0}
+.req{color:var(--bad)}
+details.adv{margin:var(--s-2) 0}
+pre.cmd{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-2)}
+</style>
+<body>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <header class=page-head><div><h1 id=h1></h1><p class=sub id=sub></p></div>
+    <div class=acts><a class=btn id=back href="/sync"></a></div></header>
+  <div class=err id=err role=alert hidden></div>
+
+  <section aria-labelledby=h-list><h2 id=h-list></h2>
+    <div id=list class=scrollx><div class=sk></div></div></section>
+
+  <section aria-labelledby=h-add><h2 id=h-add></h2><p class=sub id=add-sub></p>
+    <form id=add class=pcard novalidate>
+      <div class=field><label for=s-name id=l-name></label><input id=s-name class=mono autocomplete=off spellcheck=false placeholder="gdrive"></div>
+      <div class=field><label for=s-type id=l-type></label><select id=s-type></select></div>
+      <div id=fields></div>
+      <div class=acts><button type=submit class='btn go' id=s-go></button></div>
+    </form>
+    <div class=pcard id=question hidden aria-live=polite></div></section>
+</main>
+
+<script>
+addDict({
+  uk: {
+    st_title: "Сховища", st_back: "до синхронізації",
+    st_sub: "Сховища rclone, з якими працюють юніти синхронізації та проєкти «зі сховища». Їх налаштування лежить на хості застосунків, зашифроване; панель його не бачить. Форма - це опції самого rclone для обраного типу.",
+    st_list: "Сховища", st_h_name: "Назва", st_h_type: "Тип", st_h_test: "Перевірка", st_h_bisync: "Двостороння", st_h_used: "Юніти",
+    st_none: "Сховищ ще немає.", st_yes: "так", st_no: "ні", st_untested: "не перевірено", st_test_ok: "гаразд, {at}", st_test_bad: "помилка: {e}",
+    st_test: "перевірити", st_delete: "видалити", st_deleteAsk: "Видалити сховище {name}? Його налаштування й токени на хості застосунків буде стерто.",
+    st_add: "Нове сховище", st_addSub: "Обери тип: поля - опції rclone (обов'язкові позначено *, рідкісні згорнуто). Паролі й токени йдуть лише через https і лише на хост застосунків.",
+    st_name: "Назва (літери, цифри, . _ -)", st_type: "Тип", st_pick: "— обери тип —", st_go: "створити", st_adv: "Додаткові опції",
+    st_https: "Сховище вводиться лише через https - відкрий цю сторінку за адресою {url}",
+    st_q: "rclone питає далі", st_answer: "відповісти", st_done: "Сховище {name} створено. Натисни «перевірити»: так стане відомо, чи доступна двостороння синхронізація.",
+    st_oauth: "Вхід через обліковий запис", st_oauthHow: "Два способи, обидва закінчуються тут. 1) На ПК з rclone виконай команду нижче й встав сюди те, що вона надрукує. 2) Або натисни «увійти через хост застосунків», увійди за посиланням, а коли браузер не відкриє адресу 127.0.0.1:53682, скопіюй її з адресного рядка й встав сюди.",
+    st_oauthGo: "увійти через хост застосунків", st_oauthLink: "Відкрий і увійди: {url}", st_paste: "Токен або адреса, яку браузер не відкрив",
+    st_fail: "Не вдалося: {e}", st_hostErr: "Хост застосунків: {why}", st_deleted: "Сховище {name} видалено.",
+  },
+  en: {
+    st_title: "Storages", st_back: "to sync",
+    st_sub: "The rclone storages the sync units and the projects \"from a storage\" use. Their config lives on the app host, encrypted; the panel never sees it. The form is rclone's own options for the chosen type.",
+    st_list: "Storages", st_h_name: "Name", st_h_type: "Type", st_h_test: "Test", st_h_bisync: "Two-way", st_h_used: "Units",
+    st_none: "No storage yet.", st_yes: "yes", st_no: "no", st_untested: "not tested", st_test_ok: "ok, {at}", st_test_bad: "failed: {e}",
+    st_test: "test", st_delete: "delete", st_deleteAsk: "Delete the storage {name}? Its config and tokens on the app host are erased.",
+    st_add: "A new storage", st_addSub: "Pick a type: the fields are rclone's options (required ones marked *, rare ones folded). Passwords and tokens go over https only, and only to the app host.",
+    st_name: "Name (letters, digits, . _ -)", st_type: "Type", st_pick: "— pick a type —", st_go: "create", st_adv: "More options",
+    st_https: "A storage is typed only over https - open this page at {url}",
+    st_q: "rclone asks next", st_answer: "answer", st_done: "Storage {name} made. Press \"test\": it tells whether two-way sync is offered for it.",
+    st_oauth: "Sign in with the account", st_oauthHow: "Two ways, both end here. 1) On a PC with rclone, run the command below and paste what it prints. 2) Or press \"sign in through the app host\", sign in at the link, and when the browser cannot open 127.0.0.1:53682, copy that address from the address bar and paste it here.",
+    st_oauthGo: "sign in through the app host", st_oauthLink: "Open and sign in: {url}", st_paste: "The token, or the address the browser could not open",
+    st_fail: "Failed: {e}", st_hostErr: "App host: {why}", st_deleted: "Storage {name} deleted.",
+  },
+});
+
+const ST = {types: [], fields: [], question: null, name: "", list: []};
+const SECURE_URL = "https://" + location.hostname + ":8100" + location.pathname;
+const why = reply => reply && (reply.error || (reply.problems || []).join("; ")) || "?";
+const call = body => post("/api/sync", body).catch(error => ({ok: false, error: String(error)}));
+
+// One renderer for rclone's options: the form's fields and every question rclone asks back.
+function fieldHtml(f, id){
+  const label = "<label for=" + id + ">" + esc(f.name) + (f.required ? " <span class=req>*</span>" : "") + "</label>";
+  const help = "<p class=help>" + esc(f.help) + "</p>";
+  const opts = f.examples.map(e => "<option value='" + esc(e.value) + "'>" + esc(e.value + (e.help ? " - " + e.help.split("\n")[0] : "")) + "</option>");
+  let input;
+  if(f.type === "bool") input = "<select id=" + id + " data-n='" + esc(f.name) + "'><option value=''></option><option>true</option><option>false</option></select>";
+  else if(f.exclusive) input = "<select id=" + id + " data-n='" + esc(f.name) + "'><option value=''></option>" + opts.join("") + "</select>";
+  else input = "<input id=" + id + " data-n='" + esc(f.name) + "' class=mono autocomplete=off spellcheck=false type=" + (f.password ? "password" : "text") +
+    (f.default ? " placeholder='" + esc(f.default) + "'" : "") + (opts.length ? " list=" + id + "-x" : "") + ">" + (opts.length ? "<datalist id=" + id + "-x>" + opts.join("") + "</datalist>" : "");
+  return "<div class=field>" + label + input + help + "</div>";
+}
+
+function drawFields(){
+  const main = ST.fields.filter(f => !f.advanced), adv = ST.fields.filter(f => f.advanced);
+  $("fields").innerHTML = main.map((f, i) => fieldHtml(f, "f-" + i)).join("") +
+    (adv.length ? "<details class=adv><summary>" + esc(t("st_adv")) + " (" + adv.length + ")</summary>" + adv.map((f, i) => fieldHtml(f, "a-" + i)).join("") + "</details>" : "");
+}
+
+async function loadForm(provider){
+  const kind = $("s-type").value;
+  ST.fields = [];
+  if(!kind){ $("fields").innerHTML = ""; return; }
+  const reply = await call({action: "storage-form", type: kind, provider: provider || ""});
+  if(!reply.ok) return toast(t("st_fail", {e: why(reply)}), "bad");
+  ST.fields = reply.fields;
+  drawFields();
+  // A type with rclone's `provider` option: its choice filters the other options (their `Provider` field), so the form is drawn again for it.
+  const choice = $("fields").querySelector("[data-n=provider]");
+  if(reply.provider_choice && choice){
+    if(provider) choice.value = provider;
+    choice.addEventListener("change", () => loadForm(choice.value));
+  }
+}
+
+function drawQuestion(){
+  const q = ST.question, box = $("question");
+  if(!q || q.done){ box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  const field = q.question || {name: "?", help: "", examples: []};
+  box.innerHTML = "<h2>" + esc(t("st_q")) + ": " + esc(ST.name) + "</h2>" + (q.authorize
+    ? "<p class=sub>" + esc(t("st_oauthHow")) + "</p><pre class=cmd>" + esc(q.authorize) + "</pre><div class=acts><button type=button class=btn id=q-start>" +
+      esc(t("st_oauthGo")) + "</button></div><p class=sub id=q-link></p><div class=field><label for=q-v>" + esc(t("st_paste")) + "</label><input id=q-v class=mono autocomplete=off spellcheck=false></div>"
+    : fieldHtml(field, "q-v").replace("data-n=", "data-q=")) +
+    (q.error ? "<p class='sub bad'>" + esc(q.error) + "</p>" : "") + "<div class=acts><button type=button class='btn go' id=q-go>" + esc(t("st_answer")) + "</button></div>";
+  const input = box.querySelector("#q-v");
+  if(q.authorize) $("q-start").onclick = async () => {
+    const reply = await call({action: "oauth-start", help: field.help});
+    if(!reply.ok) return toast(t("st_fail", {e: why(reply)}), "bad");
+    $("q-link").innerHTML = esc(t("st_oauthLink", {url: ""})) + "<a href='" + esc(reply.url) + "' target=_blank rel=noopener>" + esc(reply.url.slice(0, 80)) + "…</a>";
+  };
+  $("q-go").onclick = async () => {
+    const value = input.value.trim();
+    input.value = "";                                   // a token leaves the page with this one request
+    const relay = /^https?:\/\/(127\.0\.0\.1|localhost):53682\//.test(value);
+    const reply = await call(relay ? {action: "oauth-relay", name: ST.name, state: q.state, url: value} : {action: "storage-answer", name: ST.name, state: q.state, result: value});
+    answered(reply);
+  };
+}
+
+function answered(reply){
+  if(!reply.ok && !reply.state){ toast(t("st_fail", {e: why(reply)}), "bad"); return; }
+  ST.question = reply;
+  drawQuestion();
+  if(reply.done){ toast(t("st_done", {name: ST.name})); loadList(); }
+}
+
+function listHtml(rows){
+  if(!rows.length) return "<p class=sub>" + esc(t("st_none")) + "</p>";
+  return table([t("st_h_name"), t("st_h_type"), t("st_h_test"), t("st_h_bisync"), t("st_h_used"), ""], rows.map(r => [
+    "<td class=mono>" + esc(r.name) + "</td>", "<td>" + esc(r.type) + "</td>",
+    "<td>" + esc(!r.tested_at ? t("st_untested") : r.ok ? t("st_test_ok", {at: fmtAt(r.tested_at * 1000, DATE_TIME)}) : t("st_test_bad", {e: r.error || "?"})) + "</td>",
+    "<td>" + esc(r.tested_at ? t(r.bisync_ok ? "st_yes" : "st_no") : "—") + "</td>", "<td>" + esc((r.used_by || []).join(", ") || "—") + "</td>",
+    "<td><button type=button class=btn data-test='" + esc(r.name) + "'>" + esc(t("st_test")) + "</button> " +
+      ((r.used_by || []).length ? "" : "<button type=button class='btn danger' data-del='" + esc(r.name) + "'>" + esc(t("st_delete")) + "</button>") + "</td>"]), {name: "storages"});
+}
+
+async function loadList(){
+  const reply = await call({action: "storage-list"});
+  $("err").hidden = !!reply.ok;
+  $("err").textContent = reply.ok ? "" : t("st_hostErr", {why: why(reply)});
+  ST.list = reply.storages || [];
+  $("list").innerHTML = listHtml(ST.list);
+}
+
+function draw(){
+  document.title = t("st_title") + " · FreeLLM";
+  $("h1").textContent = t("st_title"); $("sub").textContent = t("st_sub"); $("back").textContent = t("st_back");
+  $("h-list").textContent = t("st_list"); $("h-add").textContent = t("st_add"); $("add-sub").textContent = t("st_addSub");
+  $("l-name").textContent = t("st_name"); $("l-type").textContent = t("st_type"); $("s-go").textContent = t("st_go");
+  if(location.protocol !== "https:"){ $("add").innerHTML = "<p class=hint>" + esc(t("st_https", {url: SECURE_URL})) + "</p>"; }
+}
+function onLang(){ draw(); $("list").innerHTML = listHtml(ST.list); }
+
+async function init(){
+  draw();
+  loadList();
+  if(location.protocol !== "https:") return;
+  const reply = await call({action: "storage-types"});
+  ST.types = reply.types || [];
+  $("s-type").innerHTML = "<option value=''>" + esc(t("st_pick")) + "</option>" + ST.types.map(k => "<option value='" + esc(k.name) + "'>" + esc(k.name + " - " + k.description) + "</option>").join("");
+  $("s-type").addEventListener("change", () => loadForm(""));
+}
+
+$("add").addEventListener("submit", async event => {
+  event.preventDefault();
+  const parameters = {};
+  $("fields").querySelectorAll("[data-n]").forEach(el => { if(el.value.trim()) parameters[el.dataset.n] = el.value.trim(); });
+  ST.name = $("s-name").value.trim();
+  $("s-go").disabled = true;
+  const reply = await call({action: "storage-create", name: ST.name, type: $("s-type").value, parameters});
+  $("s-go").disabled = false;
+  $("fields").querySelectorAll("input[type=password]").forEach(el => { el.value = ""; });
+  answered(reply);
+});
+$("list").addEventListener("click", async event => {
+  const test = event.target.closest("[data-test]"), del = event.target.closest("[data-del]");
+  if(test){
+    test.disabled = true;
+    const reply = await call({action: "storage-test", name: test.dataset.test});
+    toast(reply.ok ? t("st_test_ok", {at: ""}) : t("st_fail", {e: why(reply)}), reply.ok ? "" : "bad");
+    return loadList();
+  }
+  if(del && await ask({action: del.textContent, target: del.dataset.del, what: t("st_deleteAsk", {name: del.dataset.del}), danger: true})){
+    const reply = await call({action: "storage-delete", name: del.dataset.del});
+    toast(reply.ok ? t("st_deleted", {name: del.dataset.del}) : t("st_fail", {e: why(reply)}), reply.ok ? "" : "bad");
+    loadList();
+  }
+});
+
+applyAppearance();
+drawTopbar();
+loadBadges();
+init();
+</script>

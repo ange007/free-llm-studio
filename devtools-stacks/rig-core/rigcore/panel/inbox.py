@@ -83,6 +83,8 @@ ACTIONS = {
     "ask_dead": [("close", "warn", "task"), ("newroom", "go", "dispatch")],
     # a candidate toolchain pack checked green on the app host: admit commits its folder into the rig repository (shipped like any change)
     "pack": [("admit_pack", "go", ""), ("discard_pack", "warn", "")],
+    # a bisync unit with files changed on both sides (panel.projsync): which copy keeps the name; the other is kept in the backup dir
+    "sync_conflict": [("keep_server", "", ""), ("keep_far", "", ""), ("keep_both", "go", "")],
 }
 MARK_MERGED = ("mark_merged", "", "decide")      # offered beside a merge or changes card whose branch the rig could not see (`merge_missing`)
 # What can never work on this card, whatever happens next: there is no room, no task, the room's tree is gone or the room is over, the endpoint
