@@ -136,3 +136,18 @@ def test_a_fill_that_derives_to_nothing_leaves_the_value_it_has(monkeypatch, cap
     mod.main()
     out = capsys.readouterr().out
     assert lines_of(env) == ["SK_MCP_URL=http://kept"] and last_line(out) == "CHANGED-STACKS:"
+
+
+def test_the_bridge_token_resolves_the_compose_reference_from_the_canvas_env(monkeypatch, tmp_path):
+    """2026-10-25: the compose file says `"X-Bridge-Token":"${BRIDGE_TOKEN}"`; taken as written, the bridge's token became those 15
+    characters and every canvas webhook was refused. The reference is resolved from agent-canvas/.env, as compose does."""
+    canvas = tmp_path / "agent-canvas"
+    canvas.mkdir()
+    (canvas / "compose.yaml").write_text('      - OH_WEBHOOKS={"headers":{"X-Bridge-Token":"${BRIDGE_TOKEN}"}}\n')
+    (canvas / ".env").write_text("BRIDGE_TOKEN=" + "t" * 32 + "\n")
+    mod = load(monkeypatch, tmp_path)
+    assert mod.bridge_token() == "t" * 32
+    (canvas / ".env").write_text("OTHER=1\n")
+    assert mod.bridge_token() == ""                                     # unresolved: a fill that derives nothing keeps its value
+    (canvas / "compose.yaml").write_text('      - OH_WEBHOOKS={"headers":{"X-Bridge-Token":"plain-token"}}\n')
+    assert mod.bridge_token() == "plain-token"

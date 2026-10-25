@@ -164,13 +164,20 @@ def bridge_token():
     header against `WEBHOOK_TOKEN`, accepting anything when that is empty. Generating a fresh random
     token here would therefore not tighten anything - it would make the canvas's own webhooks the ones
     rejected. The value is read from the compose file that sends it, or left empty if it is not there.
+    A `${NAME}` there is resolved from agent-canvas/.env, as compose resolves it: taken as written, it once replaced the bridge's
+    32-character token with the 15 characters `${BRIDGE_TOKEN}`, and every canvas webhook was refused (2026-10-25). A reference
+    that does not resolve gives "": a fill that derives nothing keeps the value it has.
     """
     path = os.path.join(STACKS, "agent-canvas", "compose.yaml")
     try:
         found = re.search(r'X-Bridge-Token"\s*:\s*"([^"]+)"', io.open(path, encoding="utf-8").read())
     except OSError:
         return ""
-    return found.group(1) if found else ""
+    value = found.group(1) if found else ""
+    ref = re.match(r"^\$\{?([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}?$", value)
+    if ref:
+        return env_read(os.path.join(STACKS, "agent-canvas", ".env")).get(ref.group(1)) or ref.group(2) or ""
+    return value
 
 
 def mint_gateway_key(report):
