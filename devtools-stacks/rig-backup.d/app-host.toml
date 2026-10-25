@@ -5,8 +5,7 @@
 # mirrors and the owner's PC clones are all there is. Plain files, not bundles: the packs dedup.
 schema = 1
 component = "app-host"
-description = "git mirrors, rig stacks (compose, .env, traefik) and mcp keys"
-# The old rclone stack (/opt/stacks/rclone, /root/.config/rclone) is retired with its MEGA credentials (rig-retired.conf; design 2026-10-25 s1).
+description = "git mirrors, rig stacks (compose, .env, traefik), rclone and mcp keys"
 
 [[path]]
 path = "/srv/git"
@@ -25,10 +24,17 @@ path = "/opt/stacks/server-mcp"
 exclude = ["*.bak*", "__pycache__", "*.py", "Dockerfile", ".env.example"]
 class = "secret"
 [[path]]
+path = "/opt/stacks/rclone"
+exclude = ["*.bak*", "data"]
+class = "secret"                        # .env holds the MEGA account password; sealed in the repository, never in clear on MEGA
+[[path]]
 path = "/opt/stacks/serverkit/.env"
 class = "secret"
 [[path]]
 path = "/opt/stacks/serverkit/compose.yaml"
+[[path]]
+path = "/root/.config/rclone"
+class = "secret"
 [[path]]
 path = "/root/.ssh/authorized_keys"
 class = "secret"

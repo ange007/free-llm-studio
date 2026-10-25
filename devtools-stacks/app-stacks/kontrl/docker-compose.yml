@@ -23,16 +23,16 @@ services:
     user: 0:0
     volumes:
       - type: bind
-        source: ${SRC:-${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/kontrl}
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
         target: /app
         bind: {create_host_path: false}
       - playwright_browsers:/root/.cache/ms-playwright
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/components
+        source: /opt/data/cloud/mega/Domains/components
         target: /components
         bind: {create_host_path: false}
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/libs
+        source: /opt/data/cloud/mega/Domains/libs
         target: /libs
         bind: {create_host_path: false}
     environment:
@@ -61,16 +61,16 @@ services:
     command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600 --timeout=90
     volumes:
       - type: bind
-        source: ${SRC:-${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/kontrl}
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
         target: /app
         bind: {create_host_path: false}
       - playwright_browsers:/root/.cache/ms-playwright
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/components
+        source: /opt/data/cloud/mega/Domains/components
         target: /components
         bind: {create_host_path: false}
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/libs
+        source: /opt/data/cloud/mega/Domains/libs
         target: /libs
         bind: {create_host_path: false}
     environment:
@@ -99,16 +99,16 @@ services:
     command: php artisan schedule:work
     volumes:
       - type: bind
-        source: ${SRC:-${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/kontrl}
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
         target: /app
         bind: {create_host_path: false}
       - playwright_browsers:/root/.cache/ms-playwright
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/components
+        source: /opt/data/cloud/mega/Domains/components
         target: /components
         bind: {create_host_path: false}
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/libs
+        source: /opt/data/cloud/mega/Domains/libs
         target: /libs
         bind: {create_host_path: false}
     environment:
@@ -149,16 +149,16 @@ services:
     command: php artisan reverb:start --host=0.0.0.0 --port=8082
     volumes:
       - type: bind
-        source: ${SRC:-${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/kontrl}
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
         target: /app
         bind: {create_host_path: false}
       - playwright_browsers:/root/.cache/ms-playwright
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/components
+        source: /opt/data/cloud/mega/Domains/components
         target: /components
         bind: {create_host_path: false}
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/libs
+        source: /opt/data/cloud/mega/Domains/libs
         target: /libs
         bind: {create_host_path: false}
     environment:
@@ -198,16 +198,16 @@ services:
     command: sh -c '[ -f dist/server/server-entry.js ] || npm run build; exec npm run ssr:serve'
     volumes:
       - type: bind
-        source: ${SRC:-${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/kontrl}
+        source: ${SRC:-/opt/data/cloud/mega/Domains/kontrl}
         target: /app
         bind: {create_host_path: false}
       - playwright_browsers:/root/.cache/ms-playwright
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/components
+        source: /opt/data/cloud/mega/Domains/components
         target: /components
         bind: {create_host_path: false}
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/libs
+        source: /opt/data/cloud/mega/Domains/libs
         target: /libs
         bind: {create_host_path: false}
     environment:
@@ -232,7 +232,7 @@ services:
     image: nginx:alpine
     volumes:
       - type: bind
-        source: ${PROJECTS_ROOT:?sk-run exports PROJECTS_ROOT}/kontrl
+        source: /opt/data/cloud/mega/Domains/kontrl
         target: /app
         read_only: true
         bind: {create_host_path: false}
