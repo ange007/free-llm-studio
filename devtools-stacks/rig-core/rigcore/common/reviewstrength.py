@@ -36,6 +36,7 @@ import rigcore.common.i18n as _i18n
 STRONG, WEAK = "strong", "weak"
 BELOW_FLOOR, BELOW_AUTHOR, UNKNOWN = "below_floor", "below_author", "unknown"
 SAME_FRESH = "same_model_fresh"     # not a weakness: the clause of a strong approval whose reader is the author's own model, in a room that holds none of the author's context
+SAME_FIRST = "same_model_first"   # weak: a FIRST review a lane handed to the author's own model through a fallback link - the author approving its own work
 AUTHOR_TOLERANCE = 5.0    # `overall` points a reviewer may stand under the author's and still count (`tolerance_of`); data: the planner's `lane_floors` entry or RIG_AUTHOR_TOLERANCE override it (`independence.author_tolerance`)
 OPEN_SHOWN = 3            # findings the refusal names
 REASK_MAX = 2             # times one head's second review is asked again because the model asked did not answer it (`reask_second`)
@@ -132,6 +133,8 @@ def bar_text(info):
         return _i18n.t("merge.weak_bar_author", rating="%g" % rating, author="%g" % author, tolerance="%g" % tolerance_of(info))
     if clause == BELOW_FLOOR:
         return _i18n.t("merge.weak_bar_floor", rating="%g" % rating, floor="%g" % floor)
+    if clause == SAME_FIRST:
+        return _i18n.t("merge.weak_bar_same")
     return _i18n.t("merge.weak_bar_unknown")
 
 
@@ -145,6 +148,9 @@ def note_strength(prow, entry, pick):
         prow.pop("review_strength_info", None)
         return None
     got = assess(pick)
+    if got["strength"] == STRONG and isinstance(pick, dict) and pick.get("same_model") and not prow.get("review_second_same"):
+        # SAME_FRESH is the second review's last resort only (`review_second_same`); a first round that fell to the author's model goes to the second review
+        got = dict(got, strength=WEAK, clause=SAME_FIRST, why="the author's own model answered a first review (a lane fell to it)")
     entry["strength"] = got["strength"]
     entry.update(reviewer_rating=got["rating"], floor=got["floor"], author_rating=got["author_rating"], strength_clause=got["clause"])
     prow["review_strength"] = got["strength"]
@@ -236,6 +242,6 @@ def waiting_for_second(row):
                 and second_state(row) in ("asked", "pending"))
 
 
-__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "REASK_MAX", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "answered_under_ask", "assess", "bar_text",
+__all__ = ["AUTHOR_TOLERANCE", "BELOW_AUTHOR", "BELOW_FLOOR", "OPEN_SHOWN", "REASK_MAX", "SAME_FIRST", "SAME_FRESH", "STRONG", "UNKNOWN", "WEAK", "answered_under_ask", "assess", "bar_text",
            "give_up_second", "lift_refusal", "needed_rating", "next_key", "note_strength", "reask_second", "second_state", "still_open",
            "tolerance_of", "unanswered_models", "waiting_for_second", "weak_refusal"]

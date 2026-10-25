@@ -305,6 +305,7 @@
  "merge.weak_bar_floor": "rated {rating}, under the review lane's floor {floor}",
  "merge.weak_bar_author": "rated {rating}, under the author's {author} by more than {tolerance} (the model that wrote the work)",
  "merge.weak_bar_unknown": "its rating is unknown",
+ "merge.weak_bar_same": "it is the author's own model, reached as a first review through a fallback",
  "merge.weak_no_findings": "no findings recorded",
  "merge.weak_asked": "A second review is running on a model rated at or over both the floor and the author's rating less the tolerance; its word decides.",
  "merge.weak_pending": "A second review, on a model rated at or over both the floor and the author's rating less the tolerance, will be asked as soon as a place for it is free; nothing is needed from you now.",
