@@ -3,6 +3,9 @@ id: rig-merge-2026-10-24-a-reconcile-round-asks-a-merge-the-room-may-not-make
 project: free-llm
 source: operator
 severity: major
+status: done
+resolved_on: 2026-10-25
+outcome: "the rig starts the base merge (git merge --no-commit) in the room's tree before a reconcile round and commits it only when no marker is left; the resolver is no longer refused for having no directory; tested on real git repos on CT 109"
 priority: P2
 estimate_h: 4
 depends_on: []

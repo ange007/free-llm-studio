@@ -1118,7 +1118,10 @@ def start_conversation(text, title=None, projects=None, tools_profile=None, tier
         # A conversation started in a released tree's path gets the directory made and `git init` run in
         # it by the agent server, and everything after reads an empty repository on master. Refuse first.
         given_dir = _records.parent_working_dir(parent) or work_dir
-        if reviewer and not _git._tree_of(given_dir or ""):
+        # A resolver is `reviewer` for admission only (no task, no place): it edits files, so it is given no directory - the server makes it a
+        # tree of its own, cut from the base (`native_tree`), where `merge.conflicts.prepare_conflict_tree` squash-merges the branch before its brief.
+        # A directory handed from above is what the guard is about; this one has none to hand, and the guard refused it ("no directory", 2e79ccc0).
+        if reviewer and not (native_tree and role == "resolver") and not _git._tree_of(given_dir or ""):
             # A reviewer in a project's main tree can switch what every merge starts from with one `git checkout`.
             raise RuntimeError("a reviewer without a tree of its own (%s): not starting in the project's main tree" % (given_dir or "no directory"))
         if given_dir and _git.tree_missing(given_dir):

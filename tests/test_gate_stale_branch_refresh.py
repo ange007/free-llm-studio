@@ -112,6 +112,51 @@ def test_a_conflict_is_aborted_not_left_half_merged_and_names_the_files(bridge, 
     assert [r[0] for r in cause.red_gate_reason(dict(row, check_head="other"))] == ["check"], "a head that moved on is not the one that conflicted"
 
 
+def test_a_reconcile_round_starts_from_the_merge_the_rig_made_and_ends_with_a_clean_merge_tree(bridge, monkeypatch, repo):
+    """rig-merge-2026-10-24: the room may not `git merge`, and editing its own side never clears a three-way conflict. The rig starts
+    `git merge --no-commit` in the room's tree; the rig's commit makes the merge commit only when no marker is left."""
+    canon, tree = repo
+    put(canon, "app/own.php", "<?php v3;\n", "base: touched the room's file too")
+    rig = Rig(bridge, monkeypatch, repo)
+    git_mod = importlib.import_module("rigcore.git")
+    before, base = git(tree, "rev-parse", "HEAD"), git(canon, "rev-parse", "master")
+    assert subprocess.run(["git", "-C", str(canon), "merge-tree", "--write-tree", "master", "task/x"], capture_output=True).returncode == 1
+    mark = rig.refresh.reconcile_branch(rig.cid, rig.row)
+    assert mark["state"] == "marked" and mark["files"] == ["app/own.php"] and git(tree, "rev-parse", "HEAD") == before
+    assert git(tree, "rev-parse", "MERGE_HEAD") == base, "the base head is merging into the room's tree"
+    assert "<<<<<<<" in open(os.path.join(str(tree), "app/own.php")).read()
+    assert rig.refresh.reconcile_branch(rig.cid, rig.row)["state"] == "marked", "asked again, the open merge is told again, not restarted"
+    row = dict(rig.row, check_cmd="x", check_green=False, check_head=before)
+    assert [r[0] for r in cause.red_gate_reason(row)] == ["check", "base"], "the round stays red with the files while the merge is open"
+
+    monkeypatch.setattr(git_mod._records, "task_root", lambda c, p: str(tree))
+    assert git_mod.git_commit_task(["vicus"], "t", cid=rig.cid) == [("vicus", None, None)], "a marker is left: no commit"
+    assert git(tree, "rev-parse", "HEAD") == before and git(tree, "rev-parse", "MERGE_HEAD") == base
+
+    with open(os.path.join(str(tree), "app/own.php"), "w") as handle:                    # the room resolves the hunk, keeping both intents
+        handle.write("<?php v2; v3;\n")
+    made = git_mod.git_commit_task(["vicus"], "t", cid=rig.cid)
+    assert made[0][1] not in (None, "?")
+    parents = git(tree, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+    assert parents == [before, base], "a merge commit of the branch and the base"
+    assert subprocess.run(["git", "-C", str(canon), "merge-tree", "--write-tree", "master", "task/x"], capture_output=True).returncode == 0, "the branch merges clean now"
+
+
+def test_a_reconcile_of_a_clean_base_commits_the_merge_itself_and_a_dirty_tree_is_committed_first(bridge, monkeypatch, repo):
+    canon, tree = repo
+    rig = Rig(bridge, monkeypatch, repo)
+    git_mod = importlib.import_module("rigcore.git")
+    monkeypatch.setattr(git_mod._records, "task_root", lambda c, p: str(tree))
+    with open(os.path.join(str(tree), "app/own.php"), "a") as handle:                    # the room's finished work, not committed yet
+        handle.write("// more\n")
+    before = git(tree, "rev-parse", "HEAD")
+    mark = rig.refresh.reconcile_branch(rig.cid, rig.row)
+    assert mark["state"] == "merged", "no conflict: the rig makes the merge commit, nothing is left open"
+    assert git(tree, "rev-parse", "HEAD") != before and git(tree, "status", "--porcelain") == ""
+    assert "// more" in open(os.path.join(str(tree), "app/own.php")).read(), "the dirty work was committed first, not lost"
+    assert subprocess.run(["git", "-C", str(tree), "rev-parse", "-q", "--verify", "MERGE_HEAD"], capture_output=True).returncode != 0
+
+
 def test_a_room_that_is_working_is_never_touched(bridge, monkeypatch, repo):
     rig = Rig(bridge, monkeypatch, repo)
     before = git(rig.tree, "rev-parse", "HEAD")
@@ -265,8 +310,13 @@ def test_the_red_gate_round_waits_for_the_refreshed_head_and_names_a_conflict(br
         importlib.import_module("rigcore.records").update_goal(c, lambda fresh: fresh.update(base_refresh=conflict) or fresh)
         return "conflict"
     monkeypatch.setattr(reviewer._refresh, "before_round", conflicts)
+    state = {"state": "busy"}
+    monkeypatch.setattr(reviewer._refresh, "reconcile_branch", lambda c, r: state)
+    assert reviewer.red_gate_fix_round("rf-m") is False and sent == [], "the rig could not start the merge now: no round that asks the room for it"
+    state["state"] = "marked"
     assert reviewer.red_gate_fix_round("rf-m") is True
     assert len(sent) == 1 and "app/own.php" in sent[0] and "boom" in sent[0]
+    assert "rig has started the merge" in sent[0] and "<<<<<<<" in sent[0]
 
 
 def test_a_resume_asks_the_base_refresh_first_and_never_depends_on_it(bridge, monkeypatch):

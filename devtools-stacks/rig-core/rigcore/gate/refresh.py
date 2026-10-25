@@ -17,7 +17,8 @@ the base repaired after the branch was cut is never charged to it and the room's
 `stale_run` path, which merged the base into the branch after a red run, is gone with it).
 
 Only a clean merge lands: `git merge-tree` names the conflicts without touching the tree, and a merge that still fails is aborted - never a half-merge.
-A conflict is told once (card note) and carried into the next fix round's brief (`cause.red_gate_reason`, source `base`), naming the files. Never for a
+A conflict is told once (card note) and carried into the next fix round's brief (`cause.red_gate_reason`, source `base`), naming the files. The one place
+a half-merge is left on purpose is `reconcile_branch`, right before that round: the room may not run `git merge`, so the rig starts it and the room only resolves the markers. Never for a
 room that is working this moment (`REGATE_BUSY_STATES`, or a rig step other than the caller's own on its record): it waits, asked again after
 `RETRY_S`. One attempt per (base head, branch head): the verdict is kept on the record (`base_refresh`).
 """
@@ -39,14 +40,25 @@ from rigcore import records as _records
 
 RETRY_S = _waits.REFRESH_RETRY_S                                  # a refresh that waited (the room was working, the tree had edits) is asked again after this
 WAITING = ("busy", "dirty")
-FINAL = ("merged", "conflict", "failed")       # kept per (base head, branch head): not tried twice
-SCRIPT = r'''t=@T@; b=@B@; h=@H@; msg=@M@
+FINAL = ("merged", "conflict", "marked", "failed")       # kept per (base head, branch head): not tried twice
+SCRIPT = r'''t=@T@; b=@B@; h=@H@; msg=@M@; keep=@K@
 [ "$(git -C "$t" branch --show-current)" = "$b" ] || { echo "RIG_REFRESH:skipped:the tree does not stand on $b"; exit 0; }
 git -C "$t" cat-file -e "$h^{commit}" 2>/dev/null || { echo "RIG_REFRESH:skipped:$h is not a commit of this repository"; exit 0; }
+if [ "$keep" = 1 ] && git -C "$t" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+  git -C "$t" -c core.quotepath=off diff --name-only --diff-filter=U | sed 's/^/RIG_REFRESH_FILE:/'; echo RIG_REFRESH:marked; exit 0   # the merge the rig started is still open
+fi
 git -C "$t" merge-base --is-ancestor "$h" HEAD && { echo RIG_REFRESH:current; exit 0; }
 [ -z "$(git -C "$t" status --porcelain --untracked-files=no)" ] || { echo RIG_REFRESH:dirty; exit 0; }
 out=$(git -C "$t" merge-tree --write-tree --name-only --no-messages HEAD "$h" 2>&1); rc=$?
-if [ $rc -eq 1 ]; then echo "$out" | tail -n +2 | grep -v '^$' | sed 's/^/RIG_REFRESH_FILE:/'; echo RIG_REFRESH:conflict; exit 0; fi
+if [ $rc -eq 1 ]; then
+  if [ "$keep" = 1 ]; then   # the merge a room may not make (`deny-git-writes`): the rig starts it, the conflicted files stand marked in the tree
+    git -C "$t" -c user.name=agent -c user.email=agent@local merge --no-commit --no-ff "$h" >/dev/null 2>&1
+    files=$(git -C "$t" -c core.quotepath=off diff --name-only --diff-filter=U)
+    if [ -n "$files" ]; then echo "$files" | sed 's/^/RIG_REFRESH_FILE:/'; echo RIG_REFRESH:marked; exit 0; fi
+    git -C "$t" merge --abort >/dev/null 2>&1
+  fi
+  echo "$out" | tail -n +2 | grep -v '^$' | sed 's/^/RIG_REFRESH_FILE:/'; echo RIG_REFRESH:conflict; exit 0
+fi
 [ $rc -eq 0 ] || { echo "RIG_REFRESH:failed:merge-tree: $(echo "$out" | tail -n 1)"; exit 0; }
 if out=$(git -C "$t" -c user.name=agent -c user.email=agent@local merge --no-edit -m "$msg" "$h" 2>&1); then
   echo "RIG_REFRESH:merged:$(git -C "$t" rev-parse HEAD)"
@@ -62,12 +74,13 @@ def behind_max():
     return int(_config.rig_setting("BASE_REFRESH_BEHIND", "25"))
 
 
-def refresh_script(root, branch, base_head):
+def refresh_script(root, branch, base_head, keep=False):
     """Shell text that merges `base_head` into `branch` in the tree `root` when that is clean; it prints `RIG_REFRESH:<verdict>` (`current`, `dirty`,
-    `merged:<head>`, `conflict` after `RIG_REFRESH_FILE:<path>` lines, `failed:<why>`, `skipped:<why>`) and leaves no half-merge behind."""
+    `merged:<head>`, `conflict` after `RIG_REFRESH_FILE:<path>` lines, `failed:<why>`, `skipped:<why>`) and leaves no half-merge behind - except with
+    `keep`: a conflict is then left in the tree as the merge the rig started (`git merge --no-commit`, the files marked), verdict `marked`."""
     msg = "rig: merge the base %s into %s (the base repaired a file after this branch was cut)" % (str(base_head)[:12], branch)
     body = SCRIPT.replace("@T@", shlex.quote(root)).replace("@B@", shlex.quote(branch)).replace("@H@", shlex.quote(str(base_head)))
-    return body.replace("@M@", shlex.quote(msg))
+    return body.replace("@M@", shlex.quote(msg)).replace("@K@", "1" if keep else "0")
 
 
 def read_verdict(text):
@@ -131,9 +144,10 @@ def _told(prior, mark):
     return isinstance(prior, dict) and (prior.get("state"), prior.get("base_head")) == (mark["state"], mark["base_head"])
 
 
-def refresh_branch(cid, row, site=None, own=()):
+def refresh_branch(cid, row, site=None, own=(), keep=False):
     """Merge the current base head into the room's branch. Returns the verdict record `{state, base_head, head, files, file, why, at}` - `state` is
-    `merged`, `conflict`, `current` (the base is already in), `busy`/`dirty` (not now), `failed` or `skipped`; "" when there is nothing to do it with.
+    `merged`, `conflict`, `marked` (`keep`: the conflict stands in the tree as an open merge), `current` (the base is already in), `busy`/`dirty`
+    (not now), `failed` or `skipped`; "" when there is nothing to do it with.
     `site`: the file the check died in (named in the notes), `own`: rig-step kinds on the record that belong to the caller."""
     row = row or {}
     project, branch = (_records.row_projects(row) or [""])[0], str(row.get("branch") or "")
@@ -142,20 +156,20 @@ def refresh_branch(cid, row, site=None, own=()):
     if not (project and branch and base_head and head and row.get("worktree")):
         return {"state": ""}
     prior = row.get("base_refresh") if isinstance(row.get("base_refresh"), dict) else {}
-    if prior.get("state") in FINAL and prior.get("base_head") == base_head and prior.get("head") == head:
-        return prior                                              # one attempt per (base head, branch head)
+    if prior.get("state") in FINAL and prior.get("base_head") == base_head and prior.get("head") == head and not (keep and prior["state"] == "conflict"):
+        return prior                                              # one attempt per (base head, branch head); a told conflict is still to be marked
     mark = {"state": "busy", "base_head": base_head, "head": head, "files": [], "file": (site or {}).get("file", ""), "why": "", "at": time.time()}
     if working_now(cid, row, own):
         mark["why"] = "the room is working"
         _keep(cid, mark)
         return mark
     try:
-        out = _canvas.oh_post("/bash/execute_bash_command", {"command": refresh_script(_records.task_root(cid, project), branch, base_head),
+        out = _canvas.oh_post("/bash/execute_bash_command", {"command": refresh_script(_records.task_root(cid, project), branch, base_head, keep),
                                                                 "timeout": 300}) or {}
         state, detail, files = read_verdict(out.get("stdout"))
     except Exception as e:                                        # noqa: BLE001
         state, detail, files = "failed", "git did not answer: %s" % str(e)[:100], []
-    if state not in ("merged", "conflict", "current", "dirty", "skipped"):
+    if state not in ("merged", "conflict", "marked", "current", "dirty", "skipped"):
         state, detail = "failed", detail or "no readable answer"
     mark.update(state=state, why="" if state == "merged" else detail[:200], files=files[:20], at=time.time())
     if state == "merged" and detail:
@@ -180,6 +194,21 @@ def _tell(cid, prior, mark, site):
         pass
 
 
+def reconcile_branch(cid, row):
+    """The merge a reconcile round answers, started by the rig: `refresh_branch(keep=True)` leaves the base head merging into the room's branch in the
+    room's own tree (`git merge --no-commit`), the conflicted files marked. A room cannot make that merge itself (`deny-git-writes` refuses `git merge`),
+    and editing its own side never clears a three-way conflict (`git merge-tree` still conflicts). The rig's commit of the room's work makes the merge
+    commit only when no marker is left (`git.git_commit_task`). Returns the verdict record: `marked` (the round goes, naming `files`), `merged` (the base
+    came in clean and the rig committed it: the head moved), anything else - the round waits (`busy`, `dirty`, `failed`, `skipped`: asked again by the sweep).
+    A tree that holds the room's finished work, uncommitted, is committed first, as at every ending."""
+    mark = refresh_branch(cid, row, keep=True)
+    if mark.get("state") == "dirty":
+        project = (_records.row_projects(row) or [""])[0]
+        _git.git_commit_task([project], "робота перед узгодженням з базою", cid=cid)
+        mark = refresh_branch(cid, _records.recall_goal(cid) or row, keep=True)
+    return mark
+
+
 def before_round(cid, row):
     """The state `refresh_branch` reached ("" when nothing was tried) for a room that is about to get a fix round or a resume, when its branch is
     more than `behind_max()` commits behind the base and its red check died loading a file outside its task's FILES. On `merged` the head has moved:
@@ -199,4 +228,4 @@ def before_round(cid, row):
 _hooks.set_before_resume(before_round)             # `room.resume_or_push` (a lower layer) asks it through the hook
 
 
-__all__ = ["before_round", "behind", "refresh_due", "read_verdict", "refresh_branch", "refresh_script", "stale_site", "working_now"]
+__all__ = ["before_round", "behind", "reconcile_branch", "refresh_due", "read_verdict", "refresh_branch", "refresh_script", "stale_site", "working_now"]

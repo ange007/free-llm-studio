@@ -2597,6 +2597,17 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   `unstarted`, never `pending`.
 - Why: 2e79ccc0 (overruled, approved) conflicted with the base; the resolver did not start ("a reviewer without a tree of its own"), the entry stayed `pending` and every merge press said
   "the resolver is still working" for nobody.
+- Rule: a reconcile round never asks the room for a merge: `deny-git-writes` refuses `git merge`, and editing the room's own side leaves the three-way conflict (`git merge-tree`
+  still conflicts; 1270df07 got the round four times on 2026-10-24 and the conflict stayed). The RIG starts the merge before the round (`gate.refresh.reconcile_branch`: `git merge
+  --no-commit --no-ff <base head>` in the room's own tree, only when the room is idle; a dirty tree is committed first, a clean base is merged and committed by the rig), the round
+  (`redgate.red_gate_note` `base`, `fixround.review_fix_note` conflict item) names the files with markers, and a round whose merge could not be started waits (`busy`, `dirty`, `failed`,
+  `skipped`) - it is never sent with the old "merge the base" order. The round stays in the room (no clean-round heir: an open merge lives in this tree). The rig's commit of the room's work
+  (`git.git_commit_task`) makes the merge commit only when no `<<<<<<<`/`>>>>>>>` line is left in the conflicted files (`git.merge_state`); else it makes no commit and the gate finds the
+  conflict again. Measured on a real two-branch repository: after the round `git merge-tree` is clean.
+- Rule: a conflict resolver (`role=resolver`) is `reviewer=True` for admission only (no task, no place) and is handed no directory: its tree is the server's native tree, cut from the base
+  (`dispatch.start_conversation`, `native_tree`), where `prepare_conflict_tree` squash-merges the branch before its brief. The "a reviewer without a tree of its own" guard is about a directory
+  handed from above and does not apply to it; a resolver with no native tree (`NATIVE_WORKTREE` off) is still refused.
+- Why: the guard refused every resolver (it passed no directory and the guard counted `reviewer=True`), so the entry stayed `unstarted` and the room's round was the only way out - an impossible one.
 ### A stage that burns rooms is cut once more, not reopened, and not handed to the owner (owner, 2026-10-24)
 - Rule: a stage whose rooms burned is cut into smaller stages by the rig, each with its own check, like a whole task whose ladder ended - never another room
   on the same brief and not the owner's card. Burned means its ladder ended (every rung rejected, out of steps on the last rung, no money for the one

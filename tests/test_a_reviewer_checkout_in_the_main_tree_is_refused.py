@@ -149,3 +149,26 @@ def test_dispatch_refuses_a_reviewer_started_in_a_main_tree(monkeypatch):
         with pytest.raises(RuntimeError, match="a reviewer without a tree of its own"):
             dispatch.start_conversation("brief", projects=["vicus"], reviewer=True, needs_claim=False,
                                         work_dir=given, role="reviewer", no_topic=True, force=True)
+
+
+class _Reached(Exception):
+    pass
+
+
+def test_a_resolver_is_given_a_tree_of_its_own_by_the_server_not_refused(monkeypatch):
+    """rig-merge-2026-10-24: the resolver is `reviewer=True` for admission and has no directory to hand over; the guard above refused it
+    ("a reviewer without a tree of its own (no directory)", 2e79ccc0). Its tree is the server's native one, cut from the base."""
+    import rigcore.dispatch as dispatch
+    monkeypatch.setattr(dispatch._backend, "is_canvas", lambda: True)
+    monkeypatch.setattr(dispatch._records, "parent_working_dir", lambda p: None)
+    monkeypatch.setattr(dispatch._config, "NATIVE_WORKTREE", True)
+
+    def reached(spec, *a, **k):
+        assert spec.native_tree and spec.role == "resolver"
+        raise _Reached()
+    monkeypatch.setattr(dispatch, "create_room", reached)
+    with pytest.raises(_Reached):
+        dispatch.start_conversation("brief", projects=["vicus"], reviewer=True, needs_claim=False, no_topic=True, role="resolver", force=True)
+    monkeypatch.setattr(dispatch._config, "NATIVE_WORKTREE", False)               # no native tree: nothing makes it a tree of its own
+    with pytest.raises(RuntimeError, match="a reviewer without a tree of its own"):
+        dispatch.start_conversation("brief", projects=["vicus"], reviewer=True, needs_claim=False, no_topic=True, role="resolver", force=True)

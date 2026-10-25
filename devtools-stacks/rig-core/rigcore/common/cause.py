@@ -240,8 +240,8 @@ def red_gate_reason(goal_row):
     if row.get("check_cmd") and row.get("check_green") is False and not by_design and not row.get("check_base_broken") and not row.get("base_red"):
         out.append(("check", str(row.get("check_line") or ""), str(row.get("check_excerpt") or "")))
         refresh = row.get("base_refresh") if isinstance(row.get("base_refresh"), dict) else {}
-        if refresh.get("state") == "conflict" and refresh.get("files") and refresh.get("head") == row.get("check_head"):
-            # the rig tried to bring the base's repair into the stale branch and it conflicts (nothing was merged): the files go into the brief
+        if refresh.get("state") in ("conflict", "marked") and refresh.get("files") and refresh.get("head") == row.get("check_head"):
+            # the base's repair conflicts with the stale branch (`conflict`: nothing merged; `marked`: the rig left the merge open in the room's tree): the files go into the brief
             out.append(("base", "the base %s does not merge into your branch, it conflicts in: %s" % (str(refresh.get("base_head") or "")[:12],
                                                                                                  ", ".join(refresh["files"])[:300]),
                         "\n".join(refresh["files"])))

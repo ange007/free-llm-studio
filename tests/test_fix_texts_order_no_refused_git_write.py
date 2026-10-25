@@ -72,6 +72,11 @@ def _model_fix_texts(m):
         "minors": m.minors_fix_note(["rename x"], ["a removed early return"]),
         "review_fix": m.review_fix_note({"review_findings": [{"severity": "major", "where": "a.ts:3", "what": "x"}]}),
         "gave_up": m.GAVE_UP_EARLY_RULE,
+        # rig-merge-2026-10-24: the reconcile round used to say "Merge the base into your branch"; the rig starts that merge, the room resolves markers
+        "review_fix_conflict": m.review_fix_note({"review_findings": [{"severity": "major", "where": "a.ts:3", "what": "x"}]},
+                                                 conflict="conflicts in: src/a.ts"),
+        "red_gate_base": __import__("rigcore.review.redgate", fromlist=["x"]).red_gate_note(
+            [("base", "the base abc does not merge into your branch, it conflicts in: src/a.ts", "src/a.ts")]),
     }
 
 
@@ -88,6 +93,9 @@ def test_the_fix_texts_give_the_commands_that_work_instead(bridge):
     assert "install_deps(app, worktree)" in texts["pre_review"]
     assert "The rig already squash-merged branch" in texts["conflict_brief"]
     assert "git diff --name-only --diff-filter=U" in texts["conflict_brief"]
+    for name in ("review_fix_conflict", "red_gate_base"):                  # the rig made the merge: the room is not told to
+        assert "rig has started the merge" in texts[name] and "Merge the base into your branch" not in texts[name], name
+        assert "Run no git merge or commit" in texts[name], name
     for name in ("hygiene", "pre_review"):
         assert "подай знову" not in texts[name] and "submit again" not in texts[name].lower()
 

@@ -17,6 +17,7 @@ import rigcore.common.ladder as _ladder
 import rigcore.common.prompts as _prompts
 from rigcore import dispatch as _dispatch
 import rigcore.gate.check as _check
+import rigcore.gate.refresh as _refresh
 from rigcore import findings as _findings
 from rigcore import git as _git
 from rigcore import lanes as _lanes
@@ -159,8 +160,9 @@ def review_fix_note(row, extra_text=None, conflict=""):
         items = [prose[:1500] if prose else
                  "The review asked for changes and named no finding. Re-read the diff against DONE WHEN."]
     if conflict:                  # the branch cannot merge into its base: one more thing to fix, not a reason to skip the round
-        items.append("The branch no longer merges into the base cleanly (%s). Merge the base into your branch and resolve "
-                     "the conflicts, keeping your work." % str(conflict)[:200])
+        items.append("The branch no longer merges into the base cleanly (%s). The rig has started the merge of the base into your branch in your tree: "
+                     "resolve the conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) in the files named, with your file editor, keeping your work and the base's. "
+                     "Run no git merge or commit: the rig commits the merge once no marker is left." % str(conflict)[:300])
     note = _prompts.numbered(items)
     if failing:
         note += (_common.NL + "```" + _common.NL
@@ -248,6 +250,16 @@ def auto_fix_round(parent, prow=None, spoken=None, conflict=""):
         return False
     if not has_place(parent, prow):
         return False
+    marked = False
+    if conflict:
+        # the room may not run `git merge` (`deny-git-writes`): the rig starts the merge of the base in its tree, and the round names the files with markers
+        mark = _refresh.reconcile_branch(parent, prow)
+        if mark.get("state") == "marked":
+            marked, conflict = True, "conflicts in: %s" % ", ".join(mark.get("files") or [])
+        elif mark.get("state") == "merged":
+            conflict = ""                                         # the base came in clean and the rig committed it: the findings are the whole round
+        else:
+            return False                                          # not now (the room is working, git failed): the sweep asks again
     status, target = _lanes.rotate_worker(parent, prow, rounds)
     if status in (_ladder.RUNG_SPLIT, _ladder.RUNG_PARK):
         # every rung of the ladder rejected the task: no round goes out, the task is split into stages (a stage once more; a stage of a stage is parked)
@@ -277,8 +289,9 @@ def auto_fix_round(parent, prow=None, spoken=None, conflict=""):
     # just switched; the hook returns None for "stay here", and then nothing changes from before.
     # A switch that did not take is the same case seen from the other side: this room cannot change model, so
     # the heir is created on the target lane instead (the heir cap, parking and hold rules apply as for any heir).
-    heir = _hooks.request_clean_round(parent, note, status == "switched" or bool(switch_failed),
-                                      switch_failed or target)
+    # an open merge lives in this room's tree: a clean-round heir stands in a tree of its own, so the round stays in the room
+    heir = None if marked else _hooks.request_clean_round(parent, note, status == "switched" or bool(switch_failed),
+                                                          switch_failed or target)
     if heir and switch_failed:
         lane = switch_failed
     where = heir or parent

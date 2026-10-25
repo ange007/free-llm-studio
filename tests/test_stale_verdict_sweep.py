@@ -190,3 +190,28 @@ def test_the_sweep_asks_room_tree_ready_which_repairs_instead_of_skipping(bridge
     monkeypatch.setattr(tree, "room_tree_ready", lambda c, row=None: asked.append(c) or (True, ""))
     _wire_room_status(bridge.module, {cid: "finished"})
     assert [c for c, _r in bridge.module.stale_changes_candidates()] == [cid] and asked == [cid]
+
+
+def test_a_conflicting_branch_gets_its_round_only_once_the_rig_has_started_the_merge(bridge, monkeypatch):
+    """rig-merge-2026-10-24: the round used to tell the room to merge the base (`deny-git-writes` refuses `git merge`). The rig starts the merge in
+    the room's tree; the round names the files with markers and stays in the room (an open merge cannot move to a clean-round heir's tree)."""
+    import rigcore.review.fixround as fixround
+    cid = "conflicting-room"
+    bridge.module.save_goal(cid, _changes_row())
+    bridge.module.recommended_attempt_cids = lambda: {"fix-thing": cid}
+    bridge.module.may_start = lambda projects, task, replaces="", grant=True, **kw: (True, "")
+    bridge.module.merge_tree_clean = lambda projects, branch: (False, "demo-proj: conflicts with the base")
+    _tree_is(monkeypatch, True)
+    _wire_room_status(bridge.module, {cid: "finished"})
+    delivered, heirs = [], []
+    bridge.module.deliver_review = lambda cid_, branch, note, projects=None: delivered.append(note) or True
+    bridge.module.project_policy = lambda projects: "auto-review"
+    bridge.module.card_note = lambda cid_, text: None
+    monkeypatch.setattr(fixround._hooks, "request_clean_round", lambda *a: heirs.append(a) or None)
+    mark = {"state": "dirty"}
+    monkeypatch.setattr(fixround._refresh, "reconcile_branch", lambda c, row: mark)
+    assert bridge.module.sweep_stale_changes_verdicts() == 0 and delivered == [], "the merge could not be started now: no round asking the room for it"
+    mark.update(state="marked", files=["app/a.php", "app/b.php"])
+    assert bridge.module.sweep_stale_changes_verdicts() == 1
+    assert "app/a.php, app/b.php" in delivered[0] and "rig has started the merge" in delivered[0] and "Merge the base" not in delivered[0]
+    assert heirs == [], "the open merge stays in this room's tree"

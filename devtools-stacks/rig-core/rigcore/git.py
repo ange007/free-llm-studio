@@ -400,6 +400,21 @@ def tree_dirty(cid, projects):
 
 
 TREE_REPEAT_COMMITS = 20      # a commit whose tree equals one of the branch's last N is not made
+# The state of a merge the rig started in a room's tree (`gate.refresh.reconcile_branch`): `MERGING` when one is open, then one `MARKED:<file>` per file
+# of it that still holds a conflict marker line.
+MERGE_STATE_SH = ('cd %s || exit 0; git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || exit 0; echo MERGING; '
+                  'git -c core.quotepath=off diff --name-only --diff-filter=U | while IFS= read -r f; do '
+                  'grep -qE "^(<{7}|>{7}) " -- "$f" 2>/dev/null && echo "MARKED:$f"; done')
+
+
+def merge_state(root):
+    """`(merging, files)` of the tree `root`: whether a merge is open in it and which of its conflicted files still hold a conflict marker. Unreadable: `(False, [])`."""
+    try:
+        said = str((_canvas.oh_post("/bash/execute_bash_command", {"command": MERGE_STATE_SH % shlex.quote(root), "timeout": 60}) or {}).get("stdout") or "")
+    except Exception:                                             # noqa: BLE001
+        return False, []
+    lines = said.splitlines()
+    return "MERGING" in lines, [ln[len("MARKED:"):] for ln in lines if ln.startswith("MARKED:")]
 
 
 def git_commit_task(projects, title, cid=None, extra=None):
@@ -429,6 +444,13 @@ def git_commit_task(projects, title, cid=None, extra=None):
                     % (project, stands, want))
                 continue
         try:
+            # A merge the rig started in this tree for a reconcile round: the commit is its merge commit, made only when no marker is left -
+            # a marker committed would land in the branch for good. The tree stays as it is, and the gate reads the conflict again.
+            merging, marked = merge_state(root)
+            if marked:
+                _common.log("коміт:", "%s: у файлах лишились маркери конфлікту (%s) - не комітю" % (project, ", ".join(marked[:5])))
+                made.append((project, None, None))
+                continue
             _canvas.oh_post("/bash/execute_bash_command",
                     {"command": "git -C %s add -A" % root, "timeout": 180})
             # a-finished-room-commits-what-it-left: a run's leftovers are not the room's work.
@@ -440,13 +462,13 @@ def git_commit_task(projects, title, cid=None, extra=None):
                              {"command": "git -C %s diff --cached --numstat | wc -l" % root,
                               "timeout": 90}) or {}
             count = str(staged.get("stdout") or "0").split()
-            if not count or not count[0].isdigit() or int(count[0]) == 0:
+            if not merging and (not count or not count[0].isdigit() or int(count[0]) == 0):      # an open merge is committed even when it adds nothing
                 _common.log("коміт:", "%s — нічого не змінено" % project)
                 continue
             # a-room-task-file-flips-every-pass: two rooms on one branch each see the other's commit as a reversal
             # in their own tree and commit it back, for ever. A staged tree equal to one the branch already had
             # (its last TREE_REPEAT_COMMITS) is that undo, never new work: no commit (the tree is left as it is: it may be a deliberate revert).
-            echo = _canvas.oh_post("/bash/execute_bash_command",
+            echo = {} if merging else _canvas.oh_post("/bash/execute_bash_command",
                            {"command": "git -C %s log -%d --format=%%T HEAD | grep -qx \"$(git -C %s write-tree)\""
                                        " && git -C %s reset -q && echo UNDO"
                                        % (root, TREE_REPEAT_COMMITS, root, root),
@@ -1628,4 +1650,4 @@ HYGIENE_JUNK_DEFAULT = (
 HYGIENE_TASK_AWARE = ("PROJECT-MAP.md",)
 BASE_RULE_SH = _basebranch.RULE_SH          # the one base-branch rule (rigcore.common.basebranch): its shell form, for the canvas shell
 _hooks.set_task_done(task_done_sentence)
-__all__ = ['VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'commit_tree', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'git_secrets_in_staged', 'git_start_branch', 'head_contains', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'row_head', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']
+__all__ = ['VIEW_ROOTS_DEFAULT', '_discover_projects', '_hygiene_to_pathspec', '_subdirs', 'attach_branch', 'base_branch_cmd', 'base_branch_name', 'branch_head', 'branch_is_empty', 'branch_load', 'branch_name', 'branch_state', 'branch_summary', 'claim_of', 'claim_projects', 'claim_stale', 'ROOM_RETIRED_MARK', 'room_tree_retired', 'checkpoint_commit', 'commit_tree', 'claims_dir', 'conversation_projects', 'detach_branch', 'diff_range', 'drop_empty_branch', 'ensure_task_tree', 'lock_tree_script', 'unlock_tree_script', 'TREE_LOCK_PREFIX', 'git_changes', 'git_commit_changes', 'git_commit_task', 'git_commits', 'git_diff', 'merge_state', 'git_secrets_in_staged', 'git_start_branch', 'head_contains', 'home_exists', 'hygiene_junk_lines', 'hygiene_project_overrides', 'hygiene_project_setting', 'hygiene_task_names_file', 'is_project_root', 'junk_pathspecs', 'known_projects', 'mentioned_projects', 'merge_target', 'preview_stack_name', 'project_demo', 'prune_view_roots', 'release_claims', 'restore_tree_script', 'room_progress', 'row_head', 'safe_prune_command', 'snapshot_tree', 'switch_to_branch', 'task_branches', 'task_done_check', 'task_done_sentence', 'task_home', 'task_repo', 'tree_dirty', 'tree_missing', 'tree_state', 'tree_teardown', 'warm_tree', 'worktree_brief', 'worktree_rebase_to_local', 'PROJECT_CONTAINERS', 'PROJECT_SKIP', 'SECRET_SHAPES', 'HYGIENE_JUNK_DEFAULT', 'HYGIENE_TASK_AWARE', 'BASE_RULE_SH']

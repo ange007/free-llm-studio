@@ -35,7 +35,9 @@ def red_gate_note(reasons):
     what = {"validate": "validate_code fails on the files you changed, and that blocks the merge",
             "check": "The task check is red, and that blocks the merge",
             "run": "The test run is red, and that blocks the merge",
-            "base": "The base branch changed the same files after you branched - reconcile your versions of them with the base's (`git show <base>:<file>`), keeping both intents"}
+            "base": ("The base branch changed the same files after you branched - reconcile your versions with the base's, keeping both intents. The rig has started "
+                     "the merge of the base into your branch in your tree: the files below hold conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`). "
+                     "Resolve every marker with your file editor, in those files only. Run no git merge or commit: the rig commits the merge once no marker is left")}
     items, blocks = [], []
     for source, line, excerpt in reasons:
         items.append("%s: %s" % (what.get(source, source), str(line or "")[:200]))
@@ -186,6 +188,11 @@ def red_gate_fix_round(parent, prow=None, reasons=None):
     key = red_gate_key(prow)
     if prow.get("red_gate_told") == key or not _revfixround.has_place(parent, prow):
         return False
+    if any(r[0] == "base" for r in reasons):
+        # the room may not run `git merge` (`deny-git-writes`): the rig starts the merge of the base in its tree and the round only resolves the markers
+        if _refresh.reconcile_branch(parent, prow).get("state") != "marked":
+            return False                                         # `merged`: the head moved, the gate measures again; else not now - the sweep asks again
+        reasons = _cause.red_gate_reason(_records.recall_goal(parent) or prow) or reasons
     if (_records.recall_goal(parent) or {}).get("task_parked") or not _room.deliver_review(parent, prow["branch"], red_gate_note(reasons)):
         return False
     def count(fresh):
