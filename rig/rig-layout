@@ -419,7 +419,7 @@ def quiesce_steps(host, role):
         steps = unit_steps(host, rig_timers(host))
         _rc, status = host.run(["pct", "status", GUEST])
         if "stopped" not in status:
-            steps.append({"say": "pct shutdown %s" % GUEST, "do": ["run", ["pct", "shutdown", GUEST]], "undo": ["run", ["pct", "start", GUEST]]})
+            steps.append({"say": "pct shutdown %s" % GUEST, "do": ["run", ["pct", "shutdown", GUEST]], "undo": ["run", ["sh", "-c", "pct status %s | grep -q running || pct start %s" % (GUEST, GUEST)]]})
         import rigconf
         steps += unit_steps(host, [rigconf.mount_unit(roots(host)[2])])
         return steps, True
