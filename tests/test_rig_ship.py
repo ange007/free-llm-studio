@@ -1347,3 +1347,15 @@ def test_g2_g3_the_room_profiles_subagents_and_guard_config_are_applied_after_th
                ("109", "/root/canvas-workspace/hooks.json", False)]
     assert rs.post_runs(changed) == [("109", "canvas-worker-profiles-apply", "/usr/local/bin/canvas-worker-profiles"),
                                      ("109", "oh-hooks-apply-run", "/usr/local/bin/oh-hooks-apply")]
+
+
+def test_the_sync_data_and_its_reader_reach_the_app_host_and_the_rigcore_release():
+    """design 2026-10-25 project sources and sync, s4: the ignore list and the unit seed beside the app host's projectsource.py (rig-sync/), and
+    rigcore package data through the installer (rigcore/sync/); the serv1 mount guard is a shipped file now, not a hand-installed one."""
+    for name in ("ignore.default", "units.json"):
+        res = rs.resolve(DS + "sync/" + name)
+        assert res.kind == "files" and res.installers == ("rigcore",), res
+        assert [(t.host, t.live) for t in res.targets] == [("105", "/usr/local/lib/rig-sync/" + name)]
+    assert targets("rig-core/rigcore/common/projectsource.py") == [("105", "/usr/local/lib/projectsource.py", "write")]
+    assert targets("host-scripts/rig-mega-mount-guard") == [("serv1", "/usr/local/bin/rig-mega-mount-guard", "write")]
+    assert targets("canvas-workspace/canvasroots.py") == [("109", "/root/.openhands-canvas/hooks/canvasroots.py", "write")]

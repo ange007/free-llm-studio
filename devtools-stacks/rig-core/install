@@ -126,6 +126,20 @@ def add_pack_manifests(tmp, rigcore_dir):
     return laid
 
 
+def add_sync_data(tmp, rigcore_dir):
+    """The sync data as package data of the release, `rigcore/sync/` (design 2026-10-25 project sources and sync, s4): the global ignore list
+    and the unit registry's seed, read by `rigcore.common.projectsource` (`../sync` beside it) - the very files the app host reads beside its
+    copy of projectsource.py. rig-ship stages `devtools-stacks/sync` beside rig-core for this; a source without it adds nothing. Returns the names laid in."""
+    source = os.path.join(tmp, "devtools-stacks", "sync")
+    laid = []
+    for name in sorted(os.listdir(source)) if os.path.isdir(source) else []:
+        if os.path.isfile(os.path.join(source, name)) and not name.startswith("."):
+            os.makedirs(os.path.join(rigcore_dir, "sync"), exist_ok=True)
+            shutil.copyfile(os.path.join(source, name), os.path.join(rigcore_dir, "sync", name))
+            laid.append(name)
+    return laid
+
+
 def load_host_safe(release_dir):
     """`HOST_SAFE` from the *staged* release's own `rigcore/__init__.py` - never a copy hardcoded into
     this installer, which would drift the moment the design's set changes."""
@@ -219,6 +233,7 @@ def do_install(args):
     tmp, rigcore_dir, moves_json_src, bridge_src, goal_watch_src = load_source_tree(args)
     try:
         add_pack_manifests(tmp, rigcore_dir)
+        add_sync_data(tmp, rigcore_dir)
         new_manifest = manifest_of(rigcore_dir, args.ref)
         current_manifest = read_current_manifest(live_link)
 

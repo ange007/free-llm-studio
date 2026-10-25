@@ -38,6 +38,13 @@
       "105": ["/usr/local/lib/packspec.py"]
     }
   },
+  "projectsource.py": {
+    "source": "devtools-stacks/rig-core/rigcore/common/projectsource.py",
+    "why": "the one reader of the sync-unit registry and the global ignore list, and their translators to .megaignore and rclone filters (design 2026-10-25 project sources and sync, s4); stdlib only, so the app host's rig-projects imports this same file by bare name and reads its data from rig-sync/ beside it",
+    "copies": {
+      "105": ["/usr/local/lib/projectsource.py"]
+    }
+  },
   "rigconf.py": {
     "source": "devtools-stacks/host-scripts/rigconf.py",
     "why": "the one reader and writer of /etc/rig.conf; imports envfile from the file beside it (an unguarded import in sk-traefik-route.py on 105, in most 109 host scripts and, since the private rig.conf parsers went, in model-score, oh-model-bench and rig-api on 104, and the projects-root readers of the hypervisor (rig-mega-mount-guard, rig-health-daily, the pve-container@109 drop-in; design 2026-10-25 s2))",

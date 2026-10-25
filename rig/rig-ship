@@ -170,6 +170,9 @@ SK_TOOLCHAINS = "/usr/local/lib/sk-toolchains"   # the app host's toolchain pack
 TOOLCHAINS_PREFIX = "app-host-scripts/toolchains/"
 TOOLCHAINS_SOURCE = "devtools-stacks/" + TOOLCHAINS_PREFIX.rstrip("/")   # staged beside rig-core for the rigcore installer (package data)
 PACK_MANIFEST = "pack.toml"
+SYNC_PREFIX = "sync/"                         # the sync data (design 2026-10-25 project sources and sync, s4): the global ignore list, the unit seed
+SYNC_SOURCE = "devtools-stacks/sync"          # staged beside rig-core for the rigcore installer (package data, rigcore/sync/)
+SYNC_LIVE_105 = "/usr/local/lib/rig-sync"     # beside the app host's projectsource.py, its one reader there
 SUBAGENTS_SOURCE = "/root/oh-subagents"     # oh-hooks-apply's SUBAGENTS_SRC: it renders the canvas's agents from here
 RETIRED_LIST = "devtools-stacks/app-host-scripts/rig-retired.conf"      # what the shipped code moves away on a host (G5)
 CANVAS_SKILLS = "/root/.openhands-canvas/skills"   # the rooms' skills: oh-provision copies openhands-canvas/skills here last, so this tree wins
@@ -577,6 +580,8 @@ EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packspec.py"] = Res("files", [Targe
 # The one renderer of a pack from a template (rigcore/common/packtemplate.py): the app host's sandbox (packsandbox.py) renders a panel form's
 # candidate with it, the panel checks the same form with it, `rig/toolchain new` writes a pack folder with it.
 EXACT[ROOT_PREFIX + "rig-core/rigcore/common/packtemplate.py"] = Res("files", [Target("105", "/usr/local/lib/packtemplate.py", "write")], ("rigcore",), "")
+# The sync registry's and the ignore list's one reader (rigcore/common/projectsource.py, stdlib only), beside the app host's rig-projects.
+EXACT[ROOT_PREFIX + "rig-core/rigcore/common/projectsource.py"] = Res("files", [Target("105", "/usr/local/lib/projectsource.py", "write")], ("rigcore",), "")
 EXACT[ROOT_PREFIX + "oh-skills/01-workspace.md.tmpl"] = Res("files", [Target("109", "/usr/local/share/oh-skills/01-workspace.md.tmpl", "write")], (), "")
 EXACT[ROOT_PREFIX + "openhands-canvas/skills/01-workspace.md"] = Res(
     "skip", [], (), "a record of what oh-workspace-skill renders from oh-skills/01-workspace.md.tmpl; run oh-workspace-skill on CT 109")
@@ -741,6 +746,9 @@ def resolve(path):
         return Res("files", [Target("109", PANEL_PAGES + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
     if rel.startswith("canvas-workspace/rig-tools/") and rel.count("/") == 2:
         return Res("files", [Target("109", CANVAS_RIG_TOOLS + "/" + rel.rsplit("/", 1)[1], "write")], (), "")
+    if rel.startswith(SYNC_PREFIX) and rel.count("/") == 1:
+        # The sync data: read on the app host by projectsource.py (rig-projects) and on the rig side as rigcore package data, the same file twice.
+        return Res("files", [Target("105", SYNC_LIVE_105 + "/" + rel[len(SYNC_PREFIX):], "write")], ("rigcore",), "")
     if rel.startswith(TOOLCHAINS_PREFIX) and rel.count("/") >= 3:
         # A toolchain pack's file goes where rigpacks.py reads and builds from; its image is rebuilt by `rigpacks.py ensure <pack>` (the tag
         # is the md5 of what the image is built from, so a change is a new image and the old one is left for the disk GC). A manifest is
@@ -2237,6 +2245,8 @@ def ship(g, tr, sha, base, plan, items, state, live, new_blob, base_blob, restar
             extra = [ROOT_PREFIX + "rig-core", ROOT_PREFIX + "oh-telegram/bridge.py", ROOT_PREFIX + "oh-telegram/goal-watch.py"]
             if g.tree(sha, TOOLCHAINS_SOURCE) is not None:
                 extra.append(TOOLCHAINS_SOURCE)            # the packs' manifests: package data of the release (rig-core/install)
+            if g.tree(sha, SYNC_SOURCE) is not None:
+                extra.append(SYNC_SOURCE)                  # the sync data: package data of the release (rig-core/install add_sync_data)
         if host == "104" and "modelplan" in plan.installers:
             extra, core_tree = modelplan_sources(g.tree(sha, "core") is not None)
         rc, out = tr.run(host, script_stage_reset(sha), timeout=60)
