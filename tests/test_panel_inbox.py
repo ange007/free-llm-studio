@@ -147,23 +147,24 @@ def test_a_given_up_task_offers_from_scratch_continue_clear_split_open_the_file_
                              "open": (True, None), "close": (True, None)}
 
 
-def test_an_action_that_does_not_fit_the_room_is_off_with_the_reason_as_a_code():
+def test_an_action_that_does_not_fit_the_room_now_is_off_with_the_reason_and_one_that_never_can_is_not_offered():
     live = row("busy", owner_hold={"kind": "empty", "reason": "x"}, room={"room_id": CID_A, "status": "running", "held_gave_up": True})
     none = row("nobody", owner_hold={"kind": "empty", "reason": "x"})
     out = by_task(ib.inbox_answer(tasks_of(live, none), now=NOW))
-    assert actions(out["busy"])["continue"] == (False, "room_busy")
-    assert actions(out["nobody"])["continue"] == (False, "no_room")
+    assert actions(out["busy"])["continue"] == (False, "room_busy"), "a passing reason stays a greyed-out button"
+    assert "continue" not in actions(out["nobody"]), "no room to continue: the button is not drawn (2026-10-25)"
     merge = by_task(ib.inbox_answer(tasks_of(row("m", room={"merge_ok": True})), now=NOW))["m"]
-    assert actions(merge)["merge"] == (False, "no_room"), "a merge names a room"
+    assert actions(merge) == {"scratch": (True, None), "open": (True, None), "close": (True, None)}, \
+        "a merge card with no room to name offers the task's own way out, never a card of dead buttons"
 
 
-def test_every_action_the_panel_does_not_build_yet_is_off_and_every_other_is_on():
+def test_every_action_the_panel_does_not_build_yet_is_left_out_and_every_other_is_on():
     tasks = tasks_of(row("split", blocked_on="wants a split by a person: x"), row("v", todo=0),
                      row("c", blocked_on="needs a person: a vs b"), row("d", kind="decision"))
     out = by_task(ib.inbox_answer(tasks, now=NOW))
     assert actions(out["split"]) == {"resplit": (True, None), "open": (True, None), "whole": (True, None)}
     assert actions(out["v"]) == {"accept": (True, None), "reopen": (True, None)}
-    assert actions(out["c"]) == {"clarify": (False, "later"), "open": (True, None)}, "the scout's questions are a later slice"
+    assert actions(out["c"]) == {"open": (True, None)}, "the scout's questions are a later slice: no button until it is built"
     assert actions(out["d"]) == {"note": (True, None), "close": (True, None)}, "a decision is the owner's: a room is never offered on it"
 
 

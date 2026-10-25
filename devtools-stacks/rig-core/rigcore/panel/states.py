@@ -172,6 +172,11 @@ def _judge(task, room, open_ids, automerge):
             return _answer("queued", "fix_round_pending", rounds=rounds)
         if cause.get("gate") == "review_stale":               # the review approved another head than the branch has: the rig reviews the new head
             return _answer("queued", "review_again", why=str(cause.get("why") or "")[:200])
+        if cause.get("conflict"):                             # the merge found the branch conflicts with the base: a plain merge cannot land it
+            files = ", ".join(cause["conflict"])[:200]
+            if cause.get("reconcile_due"):                    # the room's reconcile round (`redgate.round_due`) goes out as soon as it has a place
+                return _answer("queued", "reconcile_pending", files=files)
+            return _answer("needs", "merge_conflict", files=files, why=str(cause.get("why") or "")[:200])     # the owner's merge starts the resolver
         # work is green but the merge was refused for a reason the owner decides: it stays in "needs you". Not a stage 0 carried to a later stage:
         # its refusal IS the carrying (`merge.carried`) and there is nothing to decide - it waits below, with the stage that lands it
         if cause.get("gate") == "merge_refused_other" and not room.get("carried_ok"):
@@ -251,13 +256,33 @@ def latest_rooms_by_task(rooms):
     return out
 
 
-def task_room(task, project, speaking):
+def ready_room(task, rooms):
+    """The room row (of `rooms`, `/api/dash/rooms` rows) whose green, approved, unmerged branch the task waits on (`owner_hold` kind `ready_unmerged`,
+    its `cid`), else None. That attempt is the task's decision, whatever a newer attempt that failed says."""
+    hold = (task or {}).get("owner_hold") or {}
+    cid = str(hold.get("cid") or "").replace("-", "")[:8]
+    if hold.get("kind") != _parked.READY or not cid:
+        return None
+    for row in rooms or ():
+        if not row.get("review_of") and str(row.get("cid") or "").replace("-", "")[:8] == cid:
+            return dict(row, room_id=str(row.get("room_id") or row.get("cid") or ""))
+    return None
+
+
+def task_room(task, project, speaking, rooms=None):
     """The room a task is judged by (`speaking` is `speaking_rooms_by_task`): an active room (a newer attempt than the file's
-    recommended one), a failed room that is the recommended one or newer (the rooms list knows it is held for a retry, the task copy does not), else the recommended one. Every page that states a task's
-    state asks this, so none can disagree."""
+    recommended one), else the attempt whose green, approved branch waits for its merge (`ready_room`: a newer attempt that ran out of steps or
+    lost its tree does not hide the one decision that works - 2026-10-25, efi-api-server-errors-channel, pie-js-30-s4), else a failed room that is
+    the recommended one or newer (the rooms list knows it is held for a retry, the task copy does not), else the recommended one. Every page
+    that states a task's state asks this, so none can disagree."""
     row = speaking.get((project, (task or {}).get("id")))
     chosen = (task or {}).get("room") or {}
-    if row and (str(row.get("status") or "").lower() in ACTIVE_STATUSES or str(row.get("updated") or "") >= str(chosen.get("updated") or "")):
+    if row and str(row.get("status") or "").lower() in ACTIVE_STATUSES:
+        return dict(row, room_id=str(row.get("cid") or ""))
+    ready = ready_room(task, rooms)
+    if ready:
+        return ready
+    if row and str(row.get("updated") or "") >= str(chosen.get("updated") or ""):
         return dict(row, room_id=str(row.get("cid") or ""))
     return chosen
 

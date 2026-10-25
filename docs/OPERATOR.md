@@ -1092,6 +1092,34 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
 - Why: 2026-10-18 nine rooms sat paused for days on merged or superseded tasks and the panel counted them as work.
 - Apply: `STALE_SWEEP_DRY_RUN` defaults to 1 (the pass only lists "would end"); read it with
   `journalctl -u room-superseded-close`, then set `STALE_SWEEP_DRY_RUN=0` in `/etc/rig.conf`.
+- Rule (2026-10-25): "holds uncommitted work" has one reading, `rigcore.common.treekeep.holds_work`: `git status` with `safe.directory=*`
+  (the trees belong to the canvas user, the service has no `$HOME`), an untracked `node_modules` alone is not work, a directory with no `.git`
+  holding nothing but an install is not work, anything git cannot read that holds files is. A task whose file says it was split into stages counts
+  as done for its rooms (`split_why`). Rooms of a project the owner paused or held are left alone by the superseded and stale passes unless
+  their task is done or merged; every note an ended room gets names the branch it leaves (`stale_sweep.*` `{branch}`).
+- Why: 2026-10-25 the passes skipped 34 of 34 candidates as "uncommitted work": git answered 128 "dubious ownership" on every room tree, so
+  nothing was ever ended (25 of them were clean, 4 held only `node_modules`, 2 had no `.git`). Read `journalctl -u room-superseded-close | grep skipped`:
+  a skip should now be a real change in a tree.
+
+### A card offers only what works; the attempt whose branch waits for its merge speaks for its task (2026-10-25)
+- Rule: an action that can never work on a card is not drawn (`panel.inbox.NEVER`: no room, no task, the room's tree is gone or the room is
+  over, an endpoint not built, a "clear" for a hold a `cleared_on` does not lift - `parked.NO_CLEAR`, the one list `panel.rungates` reads too). A
+  passing reason (a room works, a hold) stays a greyed-out button with its why. A card of an open task none of whose own actions can work offers
+  the task's way out (`WAY_OUT`: from a clean base, edit the file, close); a question no room can take on a task with no open file is not a card
+  (info, stale). "From a clean base" on a task with no branch is the plain start (`worktrees.reset_task_branch`), never "no branch, nothing to reset".
+- Rule: when the task's owner hold is `ready_unmerged` (a green, approved, unmerged branch: `parked.ready_unmerged`), THAT attempt is the room the
+  task is judged by (`states.task_room` / `ready_room`; the hold carries its `cid`, and the task's `cause` is that record's), unless a room is
+  active. A newer attempt that failed or lost its tree does not hide it, on the inbox or on Now.
+- Rule: a merge conflict nobody has in hand (`cause.open_merge_conflicts`) is not a plain merge card: `cause.conflict` lists the files; when the
+  rig owes the room its reconcile round (`review.redgate.round_due`, the one reading the red-gate sweep uses too) the task is the rig's
+  (`queued`, `reconcile_pending`); else it is the owner's `conflict` card: "merge" starts the resolver, "park", "from a clean base".
+- Rule: the `task_parked: held` mark a refused heir leaves on its predecessor (`admission.HELD_MARK`) is lifted by the red-gate sweep once nothing
+  holds a room continuing it (`admission.held_mark_lifted`); the mark only stopped a pass from asking again, it must not outlive the hold.
+- Why: 2026-10-25 the owner saw "no branch" and "no room" and could do nothing: efi-api-server-errors-channel's strongly approved green bbb2fe7b waited
+  36 h for a merge while the card showed the newer d793857c (out of steps, tree gone) with "continue" greyed out; pie-js-30-s4's card named the old
+  3059ae98 and said "merge" on a branch that conflicts while 2e79ccc0's reconcile round waited for a place; "from a clean base" on two
+  `check_green_on_base` tasks with no room answered "no branch"; 47b80640's held mark outlived the park and its reconcile round never came.
+- Check: `rig/slot-test cards tests/test_a_card_offers_only_what_works_2026_10_25.py tests/test_panel_inbox.py`.
 
 ### Every pause the rig makes records who and why; a pause with no reason is resumed once
 - Rule: a pause the rig makes (goal-watch reaping a hung reviewer, `room.stop_conversation`, a hand-over, the stuck, commit and

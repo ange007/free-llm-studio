@@ -14,6 +14,7 @@ import rigcore.common.config as _config
 import rigcore.common.editsig as _editsig
 import rigcore.common.fixbudget as _fixbudget
 import rigcore.common.i18n as _i18n
+import rigcore.common.mergetruth as _mergetruth
 import rigcore.common.parked as _parked
 import rigcore.common.prompts as _prompts
 import rigcore.gate.refresh as _refresh
@@ -55,7 +56,22 @@ def red_gate_key(prow):
     return key + ("|m:%s" % ",".join(merged) if merged else "")
 
 
-RED_GATE_SAME_VERDICTS = 2                                       # the second identical red verdict is not answered with another round: it blocks the room
+def round_due(prow, reasons=None):
+    """True when the rig itself owes this room a red-gate round (a red check, a base that conflicts, a merge conflict nobody has in hand) and will
+    send it once the room has a place: a red reason (`cause.red_gate_reason`), not a reviewer's or a merged record, not parked, the `check`
+    budget not spent, this measured state not answered yet (`red_gate_key`), the ladder not ended. THE reading the sweep
+    (`sweeps.red_gate_candidates`) and the panel's card (`panel.rooms.task_cause_fields`: "the rig reconciles" or the owner's merge) share."""
+    prow = prow or {}
+    if prow.get("review_of") or _mergetruth.is_merged(prow) or prow.get("task_parked"):
+        return False
+    reasons = reasons if reasons is not None else _cause.red_gate_reason(prow)
+    if not reasons or _fixbudget.spent(prow, "check") or prow.get("red_gate_told") == red_gate_key(prow):
+        return False
+    ladder_state = prow.get("ladder_state") if isinstance(prow.get("ladder_state"), dict) else {}
+    return ladder_state.get("rung") not in ("split", "park")
+
+
+RED_GATE_SAME_VERDICTS = 2                                      # the second identical red verdict is not answered with another round: it blocks the room
 
 
 def _failure_identity(excerpt):
@@ -188,4 +204,4 @@ def red_gate_fix_round(parent, prow=None, reasons=None):
     return True
 
 
-__all__ = ['RED_GATE_EXCERPT_CHARS', 'RED_GATE_LINES', 'RED_GATE_SAME_VERDICTS', 'block_on_repeated_red_gate', 'red_gate_block_lifted', 'red_gate_fix_round', 'red_gate_key', 'red_gate_note', 'red_gate_repeated', 'red_gate_signature']
+__all__ = ['RED_GATE_EXCERPT_CHARS', 'RED_GATE_LINES', 'RED_GATE_SAME_VERDICTS', 'block_on_repeated_red_gate', 'round_due', 'red_gate_block_lifted', 'red_gate_fix_round', 'red_gate_key', 'red_gate_note', 'red_gate_repeated', 'red_gate_signature']

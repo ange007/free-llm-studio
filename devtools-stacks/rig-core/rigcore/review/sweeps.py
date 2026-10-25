@@ -184,14 +184,12 @@ def red_gate_candidates():
             row = _records.recall_goal(cid) or row               # the owner lifted the park: the block is gone from the record
         elif row and row.get("task_parked") == _cause.PARK_BASE_RED and _basered.base_red_lifted(cid, row):
             row = _records.recall_goal(cid) or row               # the base moved on (or the owner cleared it): the check is measured again
-        if not row or row.get("review_of") or _mergetruth.is_merged(row) or row.get("task_parked"):
-            continue
-        reasons = _cause.red_gate_reason(row)
-        if not reasons or _fixbudget.spent(row, "check") or row.get("red_gate_told") == _revredgate.red_gate_key(row):
-            continue
-        ladder_state = row.get("ladder_state") if isinstance(row.get("ladder_state"), dict) else {}
-        if ladder_state.get("rung") in ("split", "park"):
-            continue                              # the ladder ended: the dispatcher splits it or the owner has it
+        elif (row and row.get("task_parked") == _admission.HELD_MARK and not row.get("review_of") and not _mergetruth.is_merged(row)
+              and _cause.red_gate_reason(row) and _admission.held_mark_lifted(cid, row)):
+            row = _records.recall_goal(cid) or row               # the hold that refused its heir is gone: the room's own rounds go on (one file read, only for a red record)
+        reasons = _cause.red_gate_reason(row) if row else []
+        if not _revredgate.round_due(row, reasons):
+            continue                              # nothing red, parked, spent, answered, or the ladder ended (the dispatcher splits it or the owner has it)
         if recommended is None:
             recommended = recommended_attempt_cids()
         # rig-worktree-2026-10-21: `room_may_run` re-adds a released tree (`git worktree add`), so it is asked only of a room that will really get a

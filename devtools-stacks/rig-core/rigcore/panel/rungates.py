@@ -17,6 +17,7 @@ import os
 import time
 
 import rigcore.common.filestore as _fs
+import rigcore.common.parked as _parked
 import rigcore.panel.dash_tables as _dash_tables
 import rigcore.panel.dispatching as _dispatching
 import rigcore.panel.pageactions as _pageactions
@@ -26,15 +27,13 @@ import rigcore.panel.worktrees as _worktrees
 from rigcore import _legacy_panel
 
 GATES = ("paused", "task", "hold", "ticked", "check", "room", "preflight")     # the order `dispatch_task` asks them in (its later gates only refuse a broken host)
-NO_CLEAR = frozenset({"held", "carried", "ready_unmerged", "attempts", "split_person", "check_green_on_base", "file", "decision",
-                      "operator_stop"})   # holds a `cleared_on` does not lift
 OVERRIDES = ("clear", "owner")
 
 
 def override_of(refusal):
     """The override the dispatcher has for this refusal (`clear`, `owner`), else "". `refusal` is `dispatch_task`'s body or one of `gates`."""
     gate, kind, code = refusal.get("gate"), str(refusal.get("kind") or ""), refusal.get("code")
-    if gate == "hold" and kind and kind not in NO_CLEAR:
+    if gate == "hold" and kind and kind not in _parked.NO_CLEAR:
         return "clear"
     if gate == "room" and code == "fix_first":
         return "owner"
@@ -111,4 +110,4 @@ def run_now(data):
     return body, status
 
 
-__all__ = ["GATES", "NO_CLEAR", "OVERRIDES", "gates", "options", "override_of", "run_now"]
+__all__ = ["GATES", "OVERRIDES", "gates", "options", "override_of", "run_now"]

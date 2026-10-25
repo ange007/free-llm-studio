@@ -310,7 +310,7 @@ def room_rows(rooms, now, limits, tasks=None, asks=None, deciding=None, judged=N
     for row in rooms:
         cid = str(row.get("cid") or "")
         task, ids = index.get((row.get("project") or "", row.get("task")), (None, ()))
-        if task is not None and cid != str(_states.task_room(task, row.get("project") or "", live).get("room_id") or ""):
+        if task is not None and cid != str(_states.task_room(task, row.get("project") or "", live, rooms).get("room_id") or ""):
             continue
         got = _states.room_state(dict(row, deciding=(deciding or {}).get(cid)), now, limits, task, cid in asks, ids,
                                  answer=judged.get((row.get("project") or "", row.get("task"))) if task is not None else None)

@@ -86,13 +86,13 @@ def test_a_decision_card_never_offers_dispatch():
     assert not [k for k, _s, _n in ib.ACTIONS["decision"] if k == "dispatch"]
 
 
-def test_continue_on_a_gave_up_card_is_off_when_the_room_may_not_run_and_on_when_it_may():
+def test_continue_on_a_gave_up_card_is_not_offered_when_the_room_may_not_run_and_on_when_it_may():
     task = row("demo-gaveup", room={"room_id": CID_A, "status": "finished"}, owner_hold={"kind": "empty", "reason": "empty"})
     rooms = [{"cid": CID_A, "project": "demo", "task": "demo-gaveup", "status": "finished"}]
     dead = ib.inbox_answer(tasks_of(task), None, rooms, now=NOW, gates=gates(room_run=lambda cid: GONE))
     card = next(c for c in dead["cards"] if c["kind"] == "gaveup")
-    go = acts(card)["continue"]
-    assert (go["on"], go["off"]) == (False, "no_tree") and "is gone" in go["why"]
+    assert "continue" not in acts(card), "its tree is gone: nothing can ever continue there (2026-10-25: d793857c, 6d1c6ec6)"
+    assert list(acts(card)) == ["scratch", "clear", "split", "open", "close"] and all(a["on"] for a in card["actions"])
     live = ib.inbox_answer(tasks_of(task), None, rooms, now=NOW, gates=gates())
     assert acts(next(c for c in live["cards"] if c["kind"] == "gaveup"))["continue"]["on"] is True
 

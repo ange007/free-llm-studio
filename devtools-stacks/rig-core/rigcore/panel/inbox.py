@@ -44,6 +44,7 @@ import time
 from collections import Counter
 
 import rigcore.panel.ending as _ending
+import rigcore.common.parked as _parked
 import rigcore.common.projectmode as _projectmode
 import rigcore.common.scrub as _scrub
 import rigcore.panel.stages as _stages
@@ -53,7 +54,7 @@ import rigcore.panel.states as _states
 # reason code -> (card kind, group). The groups are the page's headings, in this order.
 KIND_OF = {"ask": ("ask", "ask"), "confirm": ("confirm", "ask"),
            "merge_ok": ("merge", "merge"), "changes_returned": ("changes", "merge"),
-           "merge_refused": ("merge", "merge"), "split": ("split", "decide"), "contradiction": ("contradiction", "decide"),
+           "merge_refused": ("merge", "merge"), "merge_conflict": ("conflict", "merge"), "split": ("split", "decide"), "contradiction": ("contradiction", "decide"),
            "verdict": ("verdict", "decide"), "decision": ("decision", "decide"),
            "dep_rejected": ("decision", "decide")}      # a task that waits for a rejected one: the owner edits its file or closes it (a room is never started on it)
 GAVEUP = ("gaveup", "gaveup")                 # every code of the `gaveup` state
@@ -69,6 +70,7 @@ ACTIONS = {
     "confirm": [("allow", "go", "room"), ("refuse", "warn", "room")],
     "merge": [("merge", "go", "decide"), ("park", "", "decide"), ("reviewer", "", "decide")],
     "changes": [("fix", "pri", "decide"), ("overrule", "", "decide"), ("park", "", "decide")],
+    "conflict": [("merge", "go", "decide"), ("park", "", "decide"), ("scratch", "", "task")],     # the merge starts the conflict resolver
     "split": [("resplit", "pri", "task"), ("open", "", "task"), ("whole", "", "task")],
     "contradiction": [("clarify", "pri", "later"), ("open", "", "task")],
     "verdict": [("accept", "go", "task"), ("reopen", "", "task")],
@@ -80,6 +82,13 @@ ACTIONS = {
     "ask_dead": [("close", "warn", "task"), ("newroom", "go", "dispatch")],
 }
 MARK_MERGED = ("mark_merged", "", "decide")      # offered beside a merge or changes card whose branch the rig could not see (`merge_missing`)
+# What can never work on this card, whatever happens next: there is no room, no task, the room's tree is gone or the room is over, the endpoint
+# is not built, a `cleared_on` does not lift this park. Such an action is not offered at all (2026-10-25: given-up cards showed "continue" greyed
+# out as "no room" / "its tree is gone" and the owner saw buttons that let him do nothing); a passing reason (a room works, a hold) stays a
+# greyed-out button with its why.
+NEVER = ("no_room", "no_task", "no_tree", "room_over", "later", "no_clear")
+# A card of an open task none of whose own actions can work (a merge card whose room is gone): start the task again from a clean base, edit it, close it.
+WAY_OUT = (("scratch", "pri", "task"), ("open", "", "task"), ("close", "warn", "task"))
 MISSING_KINDS = ("merge", "changes")
 AUTOMERGE = "auto-merge"
 WHY_LIMIT = 200
@@ -116,11 +125,14 @@ def _room_run(card, gates):
     return gates["room_run"](card["room"]) or ("", "")
 
 
-def _off(needs, card, gates):
-    """`(code, why)`: why an action cannot be used now, as a code and the endpoint's own sentence; `(None, "")` when it can."""
+def _off(needs, card, gates, key="", hold=""):
+    """`(code, why)`: why an action cannot be used now, as a code and the endpoint's own sentence; `(None, "")` when it can. `hold` is the kind of the
+    owner's hold on the task (`parked.owner_hold_detail`): "clear" writes a `cleared_on`, which lifts none of `parked.NO_CLEAR`."""
     room = card["room"]
     if needs == "later":
         return "later", ""
+    if key == "clear" and hold in _parked.NO_CLEAR:
+        return "no_clear", ""
     if needs == "task" and not (card["project"] and card["task"] and card["task_open"]):
         return "no_task", ""
     if needs in ("room", "decide", "continue", "answer") and not room:
@@ -140,15 +152,20 @@ def _off(needs, card, gates):
     return None, ""
 
 
-def _actions(kind, card, gates):
+def _actions(kind, card, gates, hold=""):
+    """The card's actions, each `{key, style, on, off, why}`: only those that can work (`NEVER` leaves the rest out)."""
     out = []
     if kind == "ask" and not card["ask"]["can_answer"]:
         kind = "ask_dead"
     entries = list(ACTIONS.get(kind, []))
     if card.get("merge_missing") and kind in MISSING_KINDS:          # a branch nothing could prove merged: the owner may say it was
         entries.append(MARK_MERGED)
+    if not any(_off(needs, card, gates, key, hold)[0] not in NEVER for key, _style, needs in entries):
+        entries = list(WAY_OUT)                  # nothing the card's kind offers can work (its room is gone): the task's own way out
     for key, style, needs in entries:
-        off, why = _off(needs, card, gates)
+        off, why = _off(needs, card, gates, key, hold)
+        if off in NEVER:
+            continue
         if off is None and _working.working_key_off(key, card.get("working"), card.get("writing")):      # a room is working on the task: only a look, an answer or the brake (the merge: a room that can change the branch)
             off, why = _working.WORKING_OFF, _working.WORKING_WHY
         out.append({"key": key, "style": style, "on": off is None, "off": off, "why": why})
@@ -206,12 +223,12 @@ def _card(kind, group, row, room, project, answer, now, ask=None, last=None, gat
         card["waiting_min"] = int(max(0, now - ask["asked_at"]) / 60) if ask["asked_at"] else card["waiting_min"]
     if kind == "confirm":
         card["pending"] = _scrub.scrub(room.get("pending_action"), WHY_LIMIT)
-    if kind in ("gaveup", "merge", "changes"):
+    if kind in ("gaveup", "merge", "changes", "conflict"):
         card["rounds"] = int(room.get("auto_fix_rounds") or 0)
     if kind == "gaveup":
         card["ended"] = _ending.ended(last, answer)
         card["tried"] = _tried(tried)
-    card["actions"] = _actions(kind, card, gates or {})
+    card["actions"] = _actions(kind, card, gates or {}, str((row.get("owner_hold") or {}).get("kind") or ""))
     return card
 
 
@@ -296,7 +313,7 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
         rows = [row if row.get("carried_by") or row.get("id") not in carriers else dict(row, carried_by=carriers[row["id"]]) for row in rows]
         judged = []
         for row in rows:
-            room = dict(_states.task_room(row, project, live))
+            room = dict(_states.task_room(row, project, live, rooms))
             cid = str(room.get("room_id") or "")
             ask = asks.pop(cid, None) if cid else None
             room["deciding"] = (deciding or {}).get(cid)
@@ -340,8 +357,12 @@ def inbox_answer(tasks, asks=None, rooms=None, automerge=(), now=None, deciding=
             closed.append({"room": cid, "project": project, "task": task, "kind": "ask", "why": gone})
             continue
         answer = {"state": "needs", "next_actor": "owner", "reason": {"code": "ask", "vars": {}}}
-        cards.append(_card("ask", "ask", {"id": task}, {"room_id": cid, "status": status_of.get(cid, "")}, project, answer, now, ask,
-                           gates=gates, task_open=False, working=(project, task) in busy, writing=(project, task) in writing))
+        card = _card("ask", "ask", {"id": task}, {"room_id": cid, "status": status_of.get(cid, "")}, project, answer, now, ask,
+                     gates=gates, task_open=False, working=(project, task) in busy, writing=(project, task) in writing)
+        if not card["actions"]:                            # a room that cannot take the answer, on no open task: nothing to decide
+            info.append(_stale_ask(project, task, cid, ask))
+            continue
+        cards.append(card)
     cards.sort(key=lambda c: (GROUPS.index(c["group"]), -c["waiting_min"], c["id"]))
     groups = {name: sum(1 for c in cards if c["group"] == name) for name in GROUPS}
     return dict({"cards": cards, "info": info, "rig": rig, "stopped": stopped, "closed": closed, "groups": groups}, **counts(cards, rig + stopped))

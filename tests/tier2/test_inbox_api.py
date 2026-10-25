@@ -75,7 +75,7 @@ def test_the_inbox_lists_exactly_the_owners_items_and_the_badge_is_its_length(re
     assert now["inbox"] == body["count"], "one list, one count"
 
 
-def test_a_disabled_action_is_marked_off_in_the_answer_so_the_page_draws_a_real_disabled_button(review_server_live):
+def test_an_action_that_is_not_built_is_not_offered_and_a_built_one_is_on(review_server_live):
     base_url, _token, rs, tmp_path = review_server_live
     _fixtures(rs, tmp_path)
     _task(tmp_path, "demo", "demo-clarify", front="blocked_on: \"needs a person: a vs b\"\n")
@@ -83,7 +83,7 @@ def test_a_disabled_action_is_marked_off_in_the_answer_so_the_page_draws_a_real_
     split = next(c for c in body["cards"] if c["kind"] == "split")
     assert {a["key"]: a["off"] for a in split["actions"]} == {"resplit": None, "open": None, "whole": None}, "built: the task page's endpoints"
     clarify = next(c for c in body["cards"] if c["kind"] == "contradiction")
-    assert {a["key"]: a["off"] for a in clarify["actions"]} == {"clarify": "later", "open": None}, "the scout's questions are a later slice"
+    assert {a["key"]: a["off"] for a in clarify["actions"]} == {"open": None}, "the scout's questions are a later slice: no button until then"
 
 
 def test_an_answer_in_the_panel_leaves_a_file_for_the_bridge_and_only_for_an_open_question(review_server_live):

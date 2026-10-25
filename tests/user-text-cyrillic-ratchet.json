@@ -37,7 +37,7 @@
 "devtools-stacks/rig-core/rigcore/panel/taskrows.py": 5,
 "devtools-stacks/rig-core/rigcore/panel/taskwrite.py": 10,
 "devtools-stacks/rig-core/rigcore/panel/throughput.py": 7,
-"devtools-stacks/rig-core/rigcore/panel/worktrees.py": 16,
+"devtools-stacks/rig-core/rigcore/panel/worktrees.py": 15,
 "devtools-stacks/rig-core/rigcore/records.py": 25,
 "devtools-stacks/rig-core/rigcore/review/anchors.py": 1,
 "devtools-stacks/rig-core/rigcore/review/verdict.py": 1,
@@ -57,5 +57,5 @@
 "devtools-stacks/rig-core/rigcore/telegram/topics.py": 49,
 "devtools-stacks/rig-core/rigcore/telegram/transport.py": 5
 },
-"total": 1730
+"total": 1729
 }

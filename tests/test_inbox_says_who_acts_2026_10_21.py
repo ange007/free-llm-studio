@@ -81,7 +81,8 @@ def test_a_parked_task_behind_a_room_that_is_idle_since_yesterday_is_the_owners_
     done = card["tried"]["list"][1]
     assert (done["outcome"], done["verdict"], done["rounds"], done["status"]) == ("done", "changes", 1, "finished") and "sharedProps" in done["note"]
     on = {a["key"]: a["on"] for a in card["actions"]}
-    assert on == {"scratch": True, "continue": True, "clear": True, "split": True, "open": True, "close": True}, "try again, edit, split or close it"
+    assert on == {"scratch": True, "continue": True, "split": True, "open": True, "close": True}, \
+        "try again, edit, split or close it; no 'clear': a cleared_on does not lift the attempts cap (`parked.NO_CLEAR`)"
     assert (out["count"], out["gaveup"]) == (0, 1) and out["open"] == {"gaveup": 1}
     assert ib.task_answers(out)[(PIE, S3)]["next_actor"] == "owner"
 

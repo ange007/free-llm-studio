@@ -820,7 +820,9 @@ def reset_task_branch(project, task):
     """
     branch, _source_cid = existing_task_branch(project, task)
     if not branch:
-        return False, "у цієї задачі ще немає гілки - скидати нема чого"
+        # no branch yet: a new room already starts from the clean base, so "from a clean base" is that start - not a refusal (2026-10-25: the
+        # owner's "from a clean base" on two given-up tasks that never had a room answered "no branch, nothing to reset")
+        return True, "no branch yet: the room starts from the base"
     base = _legacy_panel.base_branch(project)
     if not base:
         return False, "не визначив базову гілку проєкту %s" % project

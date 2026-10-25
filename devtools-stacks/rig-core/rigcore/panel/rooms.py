@@ -417,6 +417,10 @@ def task_cause_fields(project, task, cleared_on, room, now=None, recommended=Non
     owner_hold = {"kind": kind, "reason": why[:300]} if kind else None
     rooms = _parked.task_rooms(goal_rows, project, task)
     newest = rooms[-1] if rooms else {}
+    ready = _parked.ready_unmerged(goal_rows, project, task) if kind == _parked.READY else None
+    if ready:                                                      # the task waits on THAT branch: its room is judged (`states.task_room`), its gate is the cause
+        owner_hold["cid"] = str(ready.get("_cid") or "")
+        newest = ready
     judged = ((audit or {}).get("judged") or {}).get(task) or {}
     own = bool(newest) and str(judged.get("cid") or "")[:8] == str(newest.get("_cid") or "")[:8]
     ended = _places.epoch((room or {}).get("updated"))
@@ -430,7 +434,11 @@ def task_cause_fields(project, task, cleared_on, room, now=None, recommended=Non
              "kind": str(judged.get("kind") or "") if own else (str(mark.get("kind") or "") if str(mark.get("cid") or "")[:8] == str(newest.get("_cid") or "")[:8] else ""),
              "next": str(judged.get("next") or "") if own else "", "claim": str(mark.get("claim") or "") if own else "", "pending": pending}
     cause.update(cause_voided(project, task, newest, gate))
-    if gate == _cause.REVIEW_CHANGES:                              # the one rule the sweep and the dispatcher use: will the rig send the round itself?
+    conflicts = _cause.open_merge_conflicts(newest) if newest else []
+    if conflicts:                                                  # the merge found a conflict nobody has in hand: the room's reconcile round, if the rig sends it
+        cause["conflict"] = sorted({str(f) for _project, entry in conflicts for f in entry.get("files") or ()})[:20]
+        cause["reconcile_due"] = reconcile_due(newest)
+    if gate == _cause.REVIEW_CHANGES:                             # the one rule the sweep and the dispatcher use: will the rig send the round itself?
         try:
             # `projects` is left empty: the task-done probe is a shell call per row, and a row of the open-task list is not done on the base by definition
             startable = _admission.fix_round_startable({"cid": str(newest.get("_cid") or ""), "task": task, "projects": []},
@@ -439,6 +447,16 @@ def task_cause_fields(project, task, cleared_on, room, now=None, recommended=Non
             startable = False
         cause["fix_pending"] = _parked.auto_round_coming(newest, startable)
     return owner_hold, cause
+
+
+def reconcile_due(row):
+    """Whether the rig itself sends room `row` (a goal record) its round for the merge conflict on it (`review.redgate.round_due`, the sweep's own
+    reading). Imported when asked: the panel loads without the review layer, and unknown is "no" - the owner's merge card, which starts the resolver."""
+    try:
+        import rigcore.review.redgate as redgate                  # noqa: PLC0415 - lazy: the panel must load without it
+        return bool(redgate.round_due(row))
+    except Exception:                                              # noqa: BLE001
+        return False
 
 
 def project_stop(project, now=None):
@@ -469,4 +487,4 @@ def cause_voided(project, task, newest, gate):
 
 
 BRIDGE_STATE = os.environ.get("BRIDGE_STATE", "/opt/stacks/oh-telegram/data/state.json")
-__all__ = ['BRIDGE_STATE', 'CANVAS_UI', 'FIX_INPUTS_TTL', 'MAIN_TIERS', 'ROOMS_NO', 'ROOMS_REFUSAL', 'ROOMS_STATUS', 'ROOMS_SWITCH', 'ROOMS_YES', 'ROOM_ALIVE', 'ROOM_FAIL_TTL', 'ROOM_PATHS', 'ROOM_PENDING_TTL', 'ROOM_WORK_TAGS', 'RoomsAbsent', '_FIX_INPUTS', 'cause_stores', 'cause_voided', 'fix_inputs_of', 'remember_fix_inputs', 'room_fail', 'room_lane', 'room_origin', 'room_pending', 'rooms_page', 'rooms_present', 'rooms_refusal', 'rooms_state', 'task_cause_fields', 'topic_links']
+__all__ = ['reconcile_due', 'BRIDGE_STATE', 'CANVAS_UI', 'FIX_INPUTS_TTL', 'MAIN_TIERS', 'ROOMS_NO', 'ROOMS_REFUSAL', 'ROOMS_STATUS', 'ROOMS_SWITCH', 'ROOMS_YES', 'ROOM_ALIVE', 'ROOM_FAIL_TTL', 'ROOM_PATHS', 'ROOM_PENDING_TTL', 'ROOM_WORK_TAGS', 'RoomsAbsent', '_FIX_INPUTS', 'cause_stores', 'cause_voided', 'fix_inputs_of', 'remember_fix_inputs', 'room_fail', 'room_lane', 'room_origin', 'room_pending', 'rooms_page', 'rooms_present', 'rooms_refusal', 'rooms_state', 'task_cause_fields', 'topic_links']

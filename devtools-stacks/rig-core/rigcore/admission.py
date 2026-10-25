@@ -184,6 +184,7 @@ def fix_round_startable(entry, recommended=None, root="", rooms=None, policy=Non
 
 
 HOLD_REFUSALS = "task-hold-refusals.json"      # `{"<project>/<task>": signature}`: a refusal already told, until the file or the park changes
+HELD_MARK = "held"                             # `task_parked` on the room whose heir a task hold refused (`task_hold_refusal`), until `held_mark_lifted`
 
 
 def task_file_state(project, task):
@@ -258,13 +259,40 @@ def task_hold_refusal(projects, task, replaces="", reviewer=False, operator=Fals
         return why
     _common.log("gate:", "%s: no further room - %s" % (key, why))
     if replaces and not by_hand and not why.startswith("room "):    # "room X's branch ...": that hold IS the predecessor's record, marking it would lift it
-        _records.update_goal(replaces, lambda row: row.__setitem__("task_parked", row.get("task_parked") or "held"))
+        _records.update_goal(replaces, lambda row: row.__setitem__("task_parked", row.get("task_parked") or HELD_MARK))
         try:
             _records.card_record_outcome(replaces, "held", "held", _i18n.t("admission.task_held", why=why[:300]), "bridge")
         except Exception as e:                                   # noqa: BLE001 - the refusal stands whether or not the card was told
             _common.log("gate:", "the card was not told: %s" % str(e)[:80])
     _fs.update_json(path, lambda store: (store.__setitem__(key, signature), store)[1], default={})
     return why
+
+
+def held_mark_lifted(cid, row):
+    """True (and the mark cleared from the record) when room `cid` carries the `task_parked: held` mark `task_hold_refusal` put on it when its heir
+    was refused, and nothing holds a room continuing it any more (`task_hold_detail(..., continuing=cid)`). The mark only stops a pass from asking
+    again; it must not outlive the hold. 47b80640 (2026-10-23..25): a `check_green_on_base` park refused its heir and marked it; the next install
+    stopped that park from holding an approved branch, but the mark stayed, and the reconcile round its merge conflict needed never came. A task
+    file that cannot be read lifts nothing."""
+    project = next((p for p in list(_records.row_projects(row)) + [(row or {}).get("project")] if p), "")
+    task = str((row or {}).get("task") or "")
+    if (row or {}).get("task_parked") != HELD_MARK or not project or not task:
+        return False
+    fields, text, in_done = task_file_state(project, task)
+    if fields is None and not in_done:
+        return False
+    _kind, why = task_hold_detail(project, task, fields, in_done, row, _parked.read_parks(_config.SNAP_DIR),
+                                  [] if in_done else _parked.load_rows(_config.SNAP_DIR), text, continuing=cid)
+    if why:
+        return False
+
+    def clear(fresh):
+        if fresh.get("task_parked") == HELD_MARK:
+            fresh.pop("task_parked", None)
+        return fresh
+    _records.update_goal(cid, clear)
+    _common.log("gate:", "%s: %s/%s is no longer held for a room continuing it - its held mark is lifted" % (str(cid)[:8], project, task))
+    return True
 
 
 NOT_A_PARK = ("carried", "ready_unmerged", "rejected")    # holds on a NEW room only: a room already working there is the loop's own, not given up on
@@ -418,4 +446,4 @@ def room_holds_nothing_why(held, tags, project, task, workdir, projects_root):
     return _places.holds_nothing_why(held, tags, task_done=done, tree_gone=worktree_missing_on_disk(workdir))
 
 
-__all__ = ['fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']
+__all__ = ['HELD_MARK', 'held_mark_lifted', 'fix_round_startable', 'worktree_missing_on_disk', 'room_holds_nothing_why', 'PLACE_GRANT_S', 'UNREADABLE', 'OPERATOR_STOPPED', 'stopped_by_operator', 'may_resume', 'may_start', 'rooms', 'task_done_refusal', 'task_file_state', 'task_hold_detail', 'task_hold_why', 'task_hold_refusal', 'HOLD_REFUSALS']

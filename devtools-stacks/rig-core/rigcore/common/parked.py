@@ -43,7 +43,10 @@ SPLIT_PERSON = "split_person"          # the park kind of a split that ended wit
 # dispatcher holds such a task on every pass and no room, base or `cleared_on` changes that answer: only an edit of the file (a stricter check) or
 # closing the task does. Unparked it read "queued" on every page while it waited for nobody (pie-js-40-s1, 2026-10-19..21, its stage 2 behind it).
 CHECK_GREEN = "check_green_on_base"
+READY = "ready_unmerged"                 # the hold of a task whose branch is green, approved and unmerged: it waits for the owner's merge (`ready_unmerged`)
 FILE_KINDS = (SPLIT_PERSON, CHECK_GREEN)   # parks tied to the file's raw content (`task_sig`): held while the file is that version, whatever `cleared_on` says
+# The holds a `cleared_on` does not lift: the panel's "clear" offers nothing for them (its run gate, `panel.rungates`, and the owner's card, `panel.inbox`)
+NO_CLEAR = frozenset({"held", "carried", READY, "attempts", "file", "decision", "operator_stop"} | set(FILE_KINDS))
 CHAIN_LIMIT = 30
 FIX_HOLD_S = 3 * 3600                  # how long a verdict that asked for changes keeps its project for the round
 # What differs between two runs of the same failure and is not the failure: clock times, dates, durations.
@@ -776,7 +779,7 @@ def owner_hold_detail(rows, parks, project, task, cleared, root="", folder="", s
                            % (str(carried.get("_cid") or "?")[:8], carried.get("branch")))
     ready = ready_unmerged(rows, project, task)
     if ready:
-        return "ready_unmerged", ("room %s's branch %s is green and review-approved but not merged - the task waits for the owner's merge, "
+        return READY, ("room %s's branch %s is green and review-approved but not merged - the task waits for the owner's merge, "
                                   "not another attempt" % (str(ready.get("_cid") or "?")[:8], ready.get("branch")))
     return "", ""
 
@@ -821,6 +824,6 @@ def umbrella_wait(task, blocked, fields, stages):
     return "waits for its stages: %s (closes itself when they merge)" % (", ".join(labels[:STAGES_SHOWN]) + (", +%d" % more if more > 0 else ""))
 
 
-__all__ = ["approved_after", "approved_room", "dispatch_base", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
+__all__ = ["approved_after", "approved_room", "dispatch_base", "NO_CLEAR", "READY", "attempt_decision", "brief_since", "cleared_since", "cut_possible", "cut_state", "real_attempts", "auto_round_coming", "cleared_epoch", "owner_hold", "owner_hold_detail", "SIG_KINDS", "task_sig", "SPLIT_PERSON", "CHECK_GREEN", "FILE_KINDS", "file_hold", "BROKEN_FILE", "clear_base_broken", "note_base_broken", "read_base_broken", "FILE", "CLOSED", "FIX_HOLD_S", "MAX_HEIRS", "MAX_REJECTED", "awaiting_fix_round", "waiting_rounds", "blockers", "carried_findings", "chain_of", "failed_file_count", "handovers_word", "ladder_end",
            "has_own_review", "is_base_red", "lifted", "load_rows", "newest_rejected", "note_base_red", "park", "read_base_red", "read_parks",
            "ready_unmerged", "STAGE0_EXPECT", "carried_branches", "carried_from_names", "merged_carries", "open_carry_names", "carried_room", "carried_sha", "commit_exists", "is_carried", "red_signature", "rejected_by_review", "rejected_hold", "should_park", "task_rooms", "umbrella_wait", "BLOCKED_SAYS", "waits_for_merge"]
