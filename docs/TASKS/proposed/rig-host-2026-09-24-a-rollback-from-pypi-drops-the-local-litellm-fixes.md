@@ -4,6 +4,7 @@ project: free-llm
 source: reading
 severity: minor
 evidence:
+  - "2026-10-25 evening, rig-update litellm --dry-run on serv1 (installed 1.99.0, latest 1.106.4): the gateway database has NO prisma migration ledger and its live schema differs from 1.99.0's schema.prisma (LiteLLM_ProxyWorkerHeartbeat, LiteLLM_DailyGuardrailUsageUnits and columns of the ShadowEval tables). So even a same-version --reinstall writes the ledger (baseline step) and creates tables (migrate deploy), and a forced failure restores the database from the dump. The live proof was NOT run: it is a database change, and the owner had agreed to a restart only. Do it as the first step of the next real LiteLLM upgrade, in an idle window."
   - "Read from `devtools-stacks/host-scripts/rig-update` (`c_rollback`, 2026-09-24): the rollback first
     puts back the hard-linked tool environment from the backup, and that copy still carries the local
     fixes. If that copy does not give back the expected version, it `uv tool install`s the old version
