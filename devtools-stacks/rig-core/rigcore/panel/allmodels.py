@@ -35,7 +35,7 @@ LAST_RESORT = ("last", "strong_last")               # a paid lane setting that l
 # The lanes a CLIENT (an IDE agent) is told to call: docs/research/2026-10-22-client-access-belongs-to-the-core-design.md section 3.1 (clients get
 # these four; never `plan`, `review`, the judges, `bulk`, `condense`, `lead`, `last-chance`, `plan-paid`). This is the ONE place the panel names them,
 # until the core publishes the role (`guard.json` `lane_roles.lanes{lane: {client}}`, section 3.2): `client_lanes` then reads that and this list goes.
-CLIENT_LANES = ("code", "strong", "reasoning", "fast")
+CLIENT_LANES = ("interactive", "code", "strong", "reasoning", "fast")
 ALIASES_SHOWN = 6
 _num = _allowance._number          # a number, or None (a bool is no number)
 _tail = _models._tail              # the last part of a model id: a model is named with or without its vendor path

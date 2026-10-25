@@ -1685,6 +1685,7 @@ Static facts (unverified, from memory, 2026-08-31 to 2026-10-12):
   read with it now). Telegram buttons never touch the panel (they go through the bridge). Nothing on 104, serv1 or 105 calls the panel. A new caller on
   another host sends `X-Panel-Token`; one on 109 needs nothing. Tests: `tests/test_panel_auth.py`, `tests/tier2/test_panel_auth_api.py`,
   `tests/tier2/test_panel_auth_machine_callers.py`, `tests/tier3/test_panel_auth_pages.py`.
+- Interactive lane (core 2afa97f, 2026-10-25): IDEs and the browser assistant (pie-js plugin-ai) use the lane `interactive` - free tool-calling routes at or above the median agentic rating, ordered by expected wait (p90 and failure share), head cut at 25 s inside a 60 s chain; the ONLY lane where latency outranks the rating. Rooms never get it: the core's `room_gate` refuses a room key with 403 and `CANVAS_LANES` does not list it. `code`/`strong` stay for long agent runs.
 - IDE key: `rigcore.panel.idekey`, `GET/POST /api/dash/ide-key`. One LiteLLM virtual key, alias `rig-ide`, every model, `max_budget` per `24h` (a new key
   starts at the house 2.00; the owner changes it on the page; the gateway enforces it) and `rpm_limit` 30 requests a minute (editable beside it, carried
   across a reissue): the dollar limit bounds only PRICED spend, a free model costs nothing however often it is asked and the free-tier quotas are shared
