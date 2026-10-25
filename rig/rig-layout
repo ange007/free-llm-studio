@@ -13,7 +13,8 @@ tool is that window, journaled, and the read-only check before it:
                                                git worktree registrations; refuses unless every host is quiesced
     rig/rig-layout rollback  [--apply]         the move undone from each host's journal, in reverse (still quiesced)
     rig/rig-layout unquiesce [--apply]         everything quiesce stopped is unmasked and started again (the old mount unit stays masked
-                                               after a move), the stacks recreated; the journal is closed
+                                               after a move), the stacks recreated; the journal is closed; then every timer started again
+                                               must have a next elapse - one with none gets its service started once (journaled)
     rig/rig-layout host ROLE VERB [--apply] [--prefix DIR] [--run FILE] [--hv JSON]   one host's part (what the verbs above pipe to it)
 
 A dry run (no --apply) prints each step it would take. Each applied step is written to the host's journal
@@ -239,6 +240,36 @@ def unit_steps(host, units):
         steps.append({"say": "stop+mask %s (was %s)" % (unit, active.strip() or "?"),
                       "do": ["run", ["sh", "-c", "systemctl stop %s; systemctl mask %s 2>/dev/null || systemctl disable %s" % (q, q, q)]],
                       "undo": ["run", ["sh", "-c", back]]})
+    return steps
+
+
+NO_NEXT = ("", "0", "infinity", "n/a")      # what `systemctl show` prints for a next-elapse point that does not exist
+
+
+def timer_stalled(host, timer):
+    """True when `timer` is active, not waiting on a run of its service, has no next elapse on either clock and has a unit-relative trigger:
+    a timer started mid-uptime whose boot point is past and whose service has no activation to count from never elapses again
+    (rig-host-2026-10-25-a-timer-restarted-mid-uptime-never-fires-again). The same rule as rig-failed-units' stalled_timers (the host part
+    runs from stdin, so it cannot import that tool). A one-shot timer that has run is finished, not stalled."""
+    if host.run(["systemctl", "is-active", timer])[1].strip() != "active":
+        return False
+    for prop in ("SubState", "NextElapseUSecRealtime", "NextElapseUSecMonotonic"):
+        value = host.run(["systemctl", "show", "-p", prop, "--value", timer])[1].strip()
+        if (prop == "SubState" and value == "running") or (prop != "SubState" and value not in NO_NEXT):
+            return False
+    return "OnUnit" in host.run(["systemctl", "show", "-p", "TimersMonotonic", "--value", timer])[1]
+
+
+def timer_restart_steps(host, timers):
+    """After the timers were started again: one step per timer that has no next elapse, starting its service once (what the operator did by
+    hand on 2026-10-25) - the service's own activation is then the base its OnUnitActiveSec counts from."""
+    steps = []
+    for timer in timers:
+        if not timer_stalled(host, timer):
+            continue
+        service = host.run(["systemctl", "show", "-p", "Unit", "--value", timer])[1].strip() or timer[:-6] + ".service"
+        steps.append({"say": "start %s once (%s has no next elapse)" % (service, timer),
+                      "do": ["run", ["systemctl", "start", "--no-block", service]], "undo": ["run", ["true"]]})
     return steps
 
 
@@ -588,6 +619,25 @@ def refusal(role, facts, hv):
     return ""
 
 
+def kick_stalled_timers(host, timers):
+    """The timers unquiesce started again each have a next elapse, or their service is started once (journaled in segment `unquiesce`); a
+    timer still without one afterwards is said loudly and never turns the exit code (the driver would stop before the other hosts)."""
+    steps = timer_restart_steps(host, timers)
+    if not steps:
+        return
+    data = journal_load(host)
+    data["segments"].pop("unquiesce", None)                          # one record: this run's
+    journal_save(host, data)
+    run_steps(host, "unquiesce", steps)
+    for _attempt in range(1 if host.answers is not None else 10):    # the service's activation sets the next elapse a moment after the start
+        left = [t for t in timers if timer_stalled(host, t)]
+        if not left:
+            return
+        if host.answers is None:
+            time.sleep(1)
+    print("  [!!] still no next elapse after the start: %s" % " ".join(left))
+
+
 def host_main(argv):
     role, verb = argv[0], argv[1]
     opt = {k: argv[argv.index(k) + 1] for k in ("--prefix", "--run", "--hv") if k in argv}
@@ -620,11 +670,16 @@ def host_main(argv):
     if verb == "unquiesce":
         moved = "move" in journal_load(host)["segments"]
         keep = lambda say: moved and role == "hv" and say.startswith("stop+mask ") and ".mount " in say      # the old mount stays masked (s11)
+        stopped = [m.group(1) for step in journal_load(host)["segments"].get("quiesce") or []
+                   for m in [re.match(r"^stop\+mask (\S+\.timer) ", step["say"])] if m]
         undo_segment(host, "quiesce", keep)
         if host.apply:
             data = journal_load(host)
             data.pop("quiesced", None)
             journal_save(host, data)
+            kick_stalled_timers(host, stopped)
+        elif stopped:
+            print("  would check that each of the %d timers started again has a next elapse, and start its service once when it has none" % len(stopped))
         return 0
     raise SystemExit("rig-layout host: unknown verb %s" % verb)
 

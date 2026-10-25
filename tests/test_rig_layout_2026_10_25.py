@@ -223,3 +223,95 @@ def test_a_check_asks_megacmd_only_while_the_units_own_server_runs(host, capsys)
             assert "megacmd  1 pairs; under the old root: 1" in out, out
         else:
             assert "megacmd  not asked: the server is %s" % state in out, out
+
+
+# ---- rig-host-2026-10-25-a-timer-restarted-mid-uptime-never-fires-again: unquiesce leaves every timer with a next run ----------------------
+
+STALLED = {"is-active": "active", "SubState": "elapsed", "NextElapseUSecRealtime": "", "NextElapseUSecMonotonic": "infinity",
+           "TimersMonotonic": "{ OnBootUSec=5min ; next_elapse=0 } { OnUnitActiveUSec=30min ; next_elapse=0 }"}
+
+
+def _timer_answers(answers, timers):
+    """Record `timers` ({name: {fact: value}}) as the rig's timers on the host: each runs a program under /usr/local and each fact is one
+    answer (is-active, SubState, NextElapseUSec*, TimersMonotonic); a fact not given is a healthy timer's."""
+    healthy = {"is-active": "active", "SubState": "waiting", "NextElapseUSecRealtime": "", "NextElapseUSecMonotonic": "4min 10s",
+               "TimersMonotonic": "{ OnBootUSec=5min ; next_elapse=0 } { OnUnitActiveUSec=30min ; next_elapse=4min }"}
+    said = json.loads(open(answers).read())
+    said["systemctl list-unit-files --type=timer --no-legend --plain"] = [0, "".join("%s.timer enabled\n" % n for n in timers)]
+    for name, facts in timers.items():
+        unit, service = name + ".timer", name + ".service"
+        facts = dict(healthy, **facts)
+        said["systemctl is-enabled " + unit] = [0, "enabled"]
+        said["systemctl show -p Unit --value " + unit] = [0, service]
+        said["systemctl show -p ExecStart --value " + service] = [0, "{ path=/usr/local/bin/%s ; argv[]=/usr/local/bin/%s }" % (name, name)]
+        said["systemctl is-active " + unit] = [0, facts["is-active"]]
+        for prop in ("SubState", "NextElapseUSecRealtime", "NextElapseUSecMonotonic", "TimersMonotonic"):
+            said["systemctl show -p %s --value %s" % (prop, unit)] = [0, facts[prop]]
+    with open(answers, "w") as fh:
+        json.dump(said, fh)
+
+
+def _quiesced(host, timers):
+    root, answers = host
+    _timer_answers(answers, timers)
+    mod = _layout()
+    assert _run(mod, root, answers, "dev", "quiesce", "--apply") == 0
+    return mod, root, answers
+
+
+def _journal(root):
+    return json.load(open(os.path.join(str(root), "var/lib/rig-layout/journal.json")))
+
+
+def test_unquiesce_starts_the_service_of_a_timer_that_has_no_next_elapse_and_journals_it(host, capsys):
+    mod, root, answers = _quiesced(host, {"rig-autodispatch": {}, "rig-hv-pull": STALLED, "mega-revert-watch": {}})
+    capsys.readouterr()
+    assert _run(mod, root, answers, "dev", "unquiesce", "--apply") == 0
+    out = capsys.readouterr().out
+    assert "do  start rig-hv-pull.service once (rig-hv-pull.timer has no next elapse)" in out
+    assert out.count("once (") == 1, out                                  # the two healthy timers are left alone
+    data = _journal(root)
+    assert [s["say"] for s in data["segments"]["unquiesce"]] == ["start rig-hv-pull.service once (rig-hv-pull.timer has no next elapse)"]
+    assert data["segments"]["unquiesce"][0]["do"] == ["run", ["systemctl", "start", "--no-block", "rig-hv-pull.service"]]
+    assert "quiesced" not in data and "quiesce" not in data["segments"]    # the window itself is closed as before
+
+
+def test_unquiesce_says_loudly_when_the_start_did_not_give_the_timer_a_next_elapse(host, capsys):
+    """The fixture's answers do not change, so the timer is still without one after the start: said, and never a failing exit (the driver
+    would stop before the next host's unquiesce)."""
+    mod, root, answers = _quiesced(host, {"rig-hv-pull": STALLED})
+    capsys.readouterr()
+    assert _run(mod, root, answers, "dev", "unquiesce", "--apply") == 0
+    assert "[!!] still no next elapse after the start: rig-hv-pull.timer" in capsys.readouterr().out
+
+
+def test_unquiesce_leaves_alone_a_timer_that_is_running_finished_or_was_not_started(host, capsys):
+    mod, root, answers = _quiesced(host, {
+        "rig-autodispatch": {},
+        "goal-watch": dict(STALLED, SubState="running"),                                       # its service runs: the next point is set when it ends
+        "boot-once": dict(STALLED, TimersMonotonic="{ OnBootUSec=5min ; next_elapse=0 }"),      # a one-shot that has run
+        "stays-off": dict(STALLED, **{"is-active": "inactive"}),                                # unquiesce did not start it
+        "dated": dict(STALLED, NextElapseUSecRealtime="Mon 2026-10-26 04:00:00 EET")})          # a calendar point is ahead
+    capsys.readouterr()
+    assert _run(mod, root, answers, "dev", "unquiesce", "--apply") == 0
+    out = capsys.readouterr().out
+    assert "once (" not in out and "[!!]" not in out and "unquiesce" not in _journal(root)["segments"]
+
+
+def test_a_dry_run_of_unquiesce_starts_nothing_and_says_what_it_would_check(host, capsys):
+    mod, root, answers = _quiesced(host, {"rig-hv-pull": STALLED})
+    capsys.readouterr()
+    assert _run(mod, root, answers, "dev", "unquiesce") == 0
+    out = capsys.readouterr().out
+    assert "would check that each of the 2 timers started again has a next elapse" in out      # rig-autodispatch (always) and rig-hv-pull
+    assert "start rig-hv-pull.service" not in out
+    assert "unquiesce" not in _journal(root)["segments"] and _journal(root).get("quiesced")
+
+
+def test_unquiesce_on_a_host_with_no_rig_timers_checks_nothing(host, capsys):
+    root, answers = host
+    mod = _layout()
+    assert _run(mod, root, answers, "app", "quiesce", "--apply") == 0
+    capsys.readouterr()
+    assert _run(mod, root, answers, "app", "unquiesce", "--apply") == 0
+    assert "once (" not in capsys.readouterr().out and _journal(root)["segments"] == {}
