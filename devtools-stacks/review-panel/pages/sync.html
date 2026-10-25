@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="panel-token" content="__PANEL_TOKEN__">
+<meta name="panel-defaults" content="__PANEL_DEFAULTS__">
+<title>синхронізація і файли</title>
+<link rel="stylesheet" href="/static/panel.css">
+<script src="/static/panel.js"></script>
+<script>applyAppearance()</script>
+<style>
+/* Only this page's layout. Tables, chips, cards, fields and buttons are panel.css and panel.js's. */
+.cards{display:grid;gap:var(--s-3)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+#units .rt td:first-child{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;white-space:nowrap}
+.pcard textarea{width:100%;min-height:8em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);background:var(--bg);color:var(--ink);
+  border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-2);box-sizing:border-box}
+.red{color:var(--bad)} .red input{accent-color:var(--bad)}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:var(--s-1) var(--s-3);font-size:var(--fs-sm);margin:var(--s-2) 0}
+.kv dt{color:var(--dim)} .kv dd{margin:0}
+.bad{color:var(--bad)}
+</style>
+<body>
+<nav class=topbar id=topbar></nav>
+
+<main class=redo>
+  <header class=page-head><div><h1 id=h1></h1><p class=sub id=sub></p></div>
+    <div class=acts><a class=btn id=back href="/projects"></a></div></header>
+  <div class=err id=err role=alert hidden></div>
+
+  <section aria-labelledby=h-units><h2 id=h-units></h2><p class=sub id=units-sub></p>
+    <div id=units class=scrollx><div class=sk></div><div class=sk style="width:62%"></div></div>
+    <p class=sub id=rollout role=status></p>
+    <div class=cards id=unit aria-live=polite></div></section>
+
+  <section aria-labelledby=h-pair><h2 id=h-pair></h2><p class=sub id=pair-sub></p>
+    <form id=pair class=pcard novalidate>
+      <div class=field><label for=p-unit id=l-p-unit></label><select id=p-unit></select></div>
+      <div class=field><label for=p-far id=l-p-far></label><input id=p-far class=mono autocomplete=off spellcheck=false placeholder="/Domains/shop-api"></div>
+      <div class=acts><button type=submit class='btn go' id=p-go></button></div>
+      <p class=sub id=p-why role=status aria-live=polite></p>
+    </form></section>
+
+  <section aria-labelledby=h-backup><h2 id=h-backup></h2><p class=sub id=backup-sub></p>
+    <div class=pcard id=backup></div></section>
+
+  <section aria-labelledby=h-access><h2 id=h-access></h2><p class=sub id=access-sub></p>
+    <div class=pcard id=access></div></section>
+</main>
+
+<script>
+addDict({
+  uk: {
+    sy_title: "Синхронізація і файли",
+    sy_sub: "Що з дерева проєктів синхронізується з MEGA, що в резервних копіях і як до файлів дістатися через SFTP. Усе змінюється тут; на хості застосунків це робить rig-projects, руками - нічого.",
+    sy_back: "до проєктів", sy_units: "Юніти синхронізації", sy_unitsSub: "Юніт - тека в корені проєктів, яку синхронізує одна пара MEGAcmd. Юніти rig лише показано.",
+    sy_h_unit: "Юніт", sy_h_far: "Тека MEGA", sy_h_pair: "Пара", sy_h_ignore: ".megaignore", sy_h_list: "Список",
+    sy_noPair: "немає пари", sy_paused: "на паузі", sy_rig: "rig", sy_global: "глобальний + свій", sy_own: "лише свій (імпорт)",
+    sy_mi_in_step: "збігається", sy_mi_write_due: "треба записати", sy_mi_edited: "змінено деінде", sy_mi_unknown: "не перевірено", sy_mi_no_dir: "немає теки", sy_mi_none: "—",
+    sy_rollout: "Останній записаний: {unit} о {at}. Наступний юніт запишеться, коли цей буде Synced.",
+    sy_open: "відкрити", sy_pause: "пауза", sy_resume: "відновити",
+    sy_u_add: "Свої додатки (рядок - шаблон; формат як у глобальному списку)", sy_u_remove: "Що прибрати з глобального списку для цього юніта",
+    sy_u_inherit: "брати глобальний список (Налаштування > Ігнор синхронізації)", sy_u_env: ".env їде із синхронізацією MEGA",
+    sy_u_secrets: "секрети (.env, ключі) потрапляють у резервну копію в стороннє сховище", sy_u_save: "зберегти",
+    sy_u_saved: "{unit}: збережено. Файл .megaignore зміниться, лише коли натиснеш «записати».",
+    sy_u_state: "Стан .megaignore: {state}.", sy_u_write: "записати", sy_u_check: "перевірити за змістом", sy_u_adopt: "взяти файл у список юніта",
+    sy_u_overwrite: "перезаписати файл", sy_u_editedWhat: "Файл змінили не з панелі (на ПК чи вручну). Його можна взяти в список юніта або перезаписати згенерованим.",
+    sy_u_overwriteAsk: "Перезаписати .megaignore юніта {unit} згенерованим? Зміни, зроблені деінде, пропадуть (MEGA збереже стару версію).",
+    sy_u_done: "{unit}: зроблено.", sy_u_rig: "Юніт rig: його список і пару тут не змінюють.",
+    sy_pair: "Нова пара MEGA", sy_pairSub: "Локальна тека проєкту <- тека в MEGA (може зватися інакше, як kontrl-mobile <- /Develop/Flatter/kontrl). Спершу пишеться .megaignore, потім створюється пара.",
+    sy_p_unit: "Проєкт або контейнер", sy_p_far: "Тека в MEGA", sy_p_go: "створити пару", sy_p_done: "{unit}: пару створено.",
+    sy_backup: "Резервні копії проєктів", sy_backupSub: "restic через rig-backup у сховище rclone: щодня о {at}, перезаписане зберігається {days} днів. Секрети не їдуть у стороннє сховище, якщо юніт не дозволив (червоним).",
+    sy_b_none: "Сховище не задане: резервні копії не робляться.", sy_b_off: "Сховище задане, але копіювання вимкнено.",
+    sy_b_on: "Увімкнено: {path}. Останній запуск: {at}, успішно {ok}, з помилкою {failed}.", sy_b_never: "ще не запускалось",
+    sy_b_storage: "Сховище: розділ конфігурації rclone (рядки key = value одного remote; [назва] не обов'язкова)",
+    sy_b_path: "Шлях у сховищі", sy_b_set: "задати сховище", sy_b_test: "перевірити", sy_b_start: "запустити зараз", sy_b_stop: "вимкнути",
+    sy_b_https: "Сховище вводиться лише через https - відкрий цю сторінку за адресою {url}", sy_b_started: "Резервну копію запущено.",
+    sy_b_h_project: "Проєкт", sy_b_h_state: "Остання копія", sy_bs_ok: "успішно", sy_bs_failed: "помилка", sy_bs_incomplete: "неповна", sy_bs_never: "ще ні",
+    sy_access: "Доступ до файлів (SFTP)", sy_accessSub: "Лише з локальної мережі, лише зареєстровані проєкти (без .worktrees, .shadow-git, резервних копій і репозиторію rig). Клієнт: WinSCP, FileZilla, будь-який SFTP.",
+    sy_a_off: "Доступ вимкнено.", sy_a_on: "Доступ увімкнено.", sy_a_host: "Хост", sy_a_port: "Порт", sy_a_user: "Користувач", sy_a_address: "Адреса", sy_a_password: "Пароль",
+    sy_a_projects: "Проєкти", sy_a_enable: "увімкнути", sy_a_disable: "вимкнути", sy_a_apply: "оновити список", sy_a_rotate: "новий пароль", sy_a_show: "показати",
+    sy_a_noPassword: "Кнопка «показати» з'явиться, коли в панелі буде власний пароль (Налаштування > Доступ).",
+    sy_a_https: "Пароль показується лише через https - відкрий цю сторінку за адресою {url}",
+    sy_a_rotateAsk: "Новий пароль для SFTP? Старий одразу перестане працювати.", sy_a_disableAsk: "Вимкнути доступ SFTP? Монтування буде знято, обліковий запис заблоковано.",
+    sy_fail: "Не вдалося: {e}", sy_hostErr: "Хост застосунків: {why}", sy_none: "—",
+  },
+  en: {
+    sy_title: "Sync and files",
+    sy_sub: "What of the projects tree syncs with MEGA, what is in the backups and how to reach the files over SFTP. Everything changes here; on the app host rig-projects does it, nothing by hand.",
+    sy_back: "to the projects", sy_units: "Sync units", sy_unitsSub: "A unit is a folder of the projects root one MEGAcmd pair syncs. The rig's own units are shown only.",
+    sy_h_unit: "Unit", sy_h_far: "MEGA folder", sy_h_pair: "Pair", sy_h_ignore: ".megaignore", sy_h_list: "List",
+    sy_noPair: "no pair", sy_paused: "paused", sy_rig: "rig", sy_global: "global + own", sy_own: "own only (imported)",
+    sy_mi_in_step: "in step", sy_mi_write_due: "write due", sy_mi_edited: "edited elsewhere", sy_mi_unknown: "not checked", sy_mi_no_dir: "no folder", sy_mi_none: "—",
+    sy_rollout: "Last written: {unit} at {at}. The next unit is written once this one is Synced.",
+    sy_open: "open", sy_pause: "pause", sy_resume: "resume",
+    sy_u_add: "Own additions (one pattern a line; the global list's format)", sy_u_remove: "What to drop from the global list for this unit",
+    sy_u_inherit: "use the global list (Settings > Sync ignore)", sy_u_env: ".env travels with the MEGA sync",
+    sy_u_secrets: "secrets (.env, keys) go into the backup on a third-party storage", sy_u_save: "save",
+    sy_u_saved: "{unit}: saved. The .megaignore file changes only when you press \"write\".",
+    sy_u_state: "The .megaignore is {state}.", sy_u_write: "write", sy_u_check: "check by meaning", sy_u_adopt: "take the file into the unit's list",
+    sy_u_overwrite: "overwrite the file", sy_u_editedWhat: "The file was changed outside the panel (on the PC or by hand). Take it into the unit's list, or overwrite it with the generated one.",
+    sy_u_overwriteAsk: "Overwrite the .megaignore of {unit} with the generated one? Changes made elsewhere are lost (MEGA keeps the old version).",
+    sy_u_done: "{unit}: done.", sy_u_rig: "A rig unit: its list and pair are not changed here.",
+    sy_pair: "A new MEGA pair", sy_pairSub: "The project's local folder <- a folder in MEGA (it may have another name, like kontrl-mobile <- /Develop/Flatter/kontrl). The .megaignore is written first, then the pair is made.",
+    sy_p_unit: "Project or container", sy_p_far: "Folder in MEGA", sy_p_go: "make the pair", sy_p_done: "{unit}: pair made.",
+    sy_backup: "Backups of the projects", sy_backupSub: "restic through rig-backup into an rclone storage: daily at {at}, what was overwritten kept {days} days. Secrets do not go to a third-party storage unless a unit allows it (in red).",
+    sy_b_none: "No storage is set: no backups are made.", sy_b_off: "A storage is set, but backups are off.",
+    sy_b_on: "On: {path}. Last run: {at}, {ok} ok, {failed} failed.", sy_b_never: "not run yet",
+    sy_b_storage: "Storage: an rclone config section (the key = value lines of one remote; a [name] is optional)",
+    sy_b_path: "Path in the storage", sy_b_set: "set the storage", sy_b_test: "test", sy_b_start: "run now", sy_b_stop: "turn off",
+    sy_b_https: "The storage is typed only over https - open this page at {url}", sy_b_started: "Backup started.",
+    sy_b_h_project: "Project", sy_b_h_state: "Last backup", sy_bs_ok: "ok", sy_bs_failed: "failed", sy_bs_incomplete: "incomplete", sy_bs_never: "not yet",
+    sy_access: "Files access (SFTP)", sy_accessSub: "From the local network only, registered projects only (no .worktrees, .shadow-git, backups or the rig repository). Client: WinSCP, FileZilla, any SFTP.",
+    sy_a_off: "Access is off.", sy_a_on: "Access is on.", sy_a_host: "Host", sy_a_port: "Port", sy_a_user: "User", sy_a_address: "Address", sy_a_password: "Password",
+    sy_a_projects: "Projects", sy_a_enable: "turn on", sy_a_disable: "turn off", sy_a_apply: "refresh the list", sy_a_rotate: "new password", sy_a_show: "show",
+    sy_a_noPassword: "\"Show\" appears once the panel has a password of its own (Settings > Access).",
+    sy_a_https: "The password is shown only over https - open this page at {url}",
+    sy_a_rotateAsk: "A new SFTP password? The old one stops working at once.", sy_a_disableAsk: "Turn SFTP access off? The mounts go and the account is locked.",
+    sy_fail: "Failed: {e}", sy_hostErr: "App host: {why}", sy_none: "—",
+  },
+});
+
+const SY = {data: null, open: "", timer: 0};
+const SECURE_URL = "https://" + location.hostname + ":8100" + location.pathname;
+const enc = encodeURIComponent;
+const linesOf = list => (list || []).join("\n");
+
+async function act(body, done){
+  let reply;
+  try{ reply = await post("/api/sync", body); } catch(error){ reply = {ok: false, error: String(error)}; }
+  const why = reply && (reply.error || (reply.problems || []).join("; "));
+  toast(reply && reply.ok ? (done || t("sy_u_done", {unit: body.unit || ""})) : t("sy_fail", {e: why || "?"}), reply && reply.ok ? "" : "bad");
+  await load();
+  return reply || {};
+}
+
+function pairWord(u){
+  if(u.kind !== "megacmd") return t("sy_none");
+  if(!u.pair) return t("sy_noPair");
+  const p = u.pair;
+  return p.run_state === "Running" ? p.status + (p.error ? " · " + p.error : "") : t("sy_paused") + " (" + p.run_state + ")";
+}
+
+function unitsHtml(units){
+  const rows = units.map(u => ["<td>" + esc(u.key) + (u.rig_owned ? " <span class='st chip queued'>" + esc(t("sy_rig")) + "</span>" : "") + "</td>",
+    "<td class=mono>" + esc(u.path || t("sy_none")) + "</td>", "<td>" + esc(pairWord(u)) + "</td>",
+    "<td>" + esc(t("sy_mi_" + u.megaignore)) + "</td>", "<td>" + esc(t(u.inherit ? "sy_global" : "sy_own")) + "</td>",
+    "<td><button type=button class=btn data-open='" + esc(u.key) + "'>" + esc(t("sy_open")) + "</button></td>"]);
+  return table([t("sy_h_unit"), t("sy_h_far"), t("sy_h_pair"), t("sy_h_ignore"), t("sy_h_list"), ""], rows, {name: "units"});
+}
+
+function unitCard(u){
+  if(!u) return "";
+  const head = "<h2>" + esc(u.key) + " <small>" + esc(u.path || "") + "</small></h2>";
+  const state = "<p class=sub>" + esc(t("sy_u_state", {state: t("sy_mi_" + u.megaignore)})) + "</p>";
+  if(u.rig_owned) return "<div class=pcard>" + head + state + "<p class=sub>" + esc(t("sy_u_rig")) + "</p></div>";
+  const paused = u.pair && u.pair.run_state !== "Running";
+  // Not checked yet: "check by meaning" takes the file as the rig's when it means what the list generates; when it does not, the same two
+  // ways out as for a file edited elsewhere.
+  const either = "<button type=button class=btn data-do=ignore-adopt>" + esc(t("sy_u_adopt")) + "</button> <button type=button class='btn danger' data-do=ignore-overwrite>" +
+    esc(t("sy_u_overwrite")) + "</button>";
+  const fix = u.megaignore === "write_due" ? "<button type=button class='btn go' data-do=ignore-write>" + esc(t("sy_u_write")) + "</button>"
+    : u.megaignore === "unknown" ? "<button type=button class=btn data-do=ignore-accept>" + esc(t("sy_u_check")) + "</button> " + either
+    : u.megaignore === "edited" ? "<p class=sub>" + esc(t("sy_u_editedWhat")) + "</p>" + either : "";
+  return "<form class=pcard data-unit='" + esc(u.key) + "' novalidate>" + head + state + "<div class=acts>" + fix +
+    (u.pair ? " <button type=button class=btn data-do=" + (paused ? "pair-resume>" + esc(t("sy_resume")) : "pair-pause>" + esc(t("sy_pause"))) + "</button>" : "") + "</div>" +
+    "<label class=switch><input type=checkbox data-f=inherit" + (u.inherit ? " checked" : "") + "> " + esc(t("sy_u_inherit")) + "</label>" +
+    "<label class=switch><input type=checkbox data-f=env" + (u.env ? " checked" : "") + "> " + esc(t("sy_u_env")) + "</label>" +
+    "<label class='switch red'><input type=checkbox data-f=secrets_backup" + (u.secrets_backup ? " checked" : "") + "> " + esc(t("sy_u_secrets")) + "</label>" +
+    "<div class=field><label for=u-add>" + esc(t("sy_u_add")) + "</label><textarea id=u-add data-f=ignore_add spellcheck=false>" + esc(linesOf(u.ignore_add)) + "</textarea></div>" +
+    "<div class=field><label for=u-rm>" + esc(t("sy_u_remove")) + "</label><textarea id=u-rm data-f=ignore_remove spellcheck=false>" + esc(linesOf(u.ignore_remove)) + "</textarea></div>" +
+    (u.refused.length ? "<p class='sub bad'>" + esc(u.refused.join("; ")) + "</p>" : "") +
+    "<div class=acts><button type=submit class='btn go'>" + esc(t("sy_u_save")) + "</button></div></form>";
+}
+
+function backupHtml(d){
+  const b = (d.host || {}).backup || {}, last = b.last || {};
+  $("backup-sub").textContent = t("sy_backupSub", {at: b.at || "03:30", days: b.keep_days || 14});
+  const line = !b.configured ? t("sy_b_none") : !b.enabled ? t("sy_b_off") :
+    t("sy_b_on", {path: b.path, at: last.at ? fmtAt(last.at * 1000, DATE_TIME) : t("sy_b_never"), ok: last.ok || 0, failed: last.failed || 0});
+  const per = Object.keys(b.projects || {}).sort().map(p => ["<td>" + esc(p) + "</td>", "<td>" + esc(t("sy_bs_" + b.projects[p])) + "</td>"]);
+  const form = d.secure ? "<form id=b-form novalidate><div class=field><label for=b-storage>" + esc(t("sy_b_storage")) + "</label><textarea id=b-storage autocomplete=off spellcheck=false></textarea></div>" +
+      "<div class=field><label for=b-path>" + esc(t("sy_b_path")) + "</label><input id=b-path class=mono autocomplete=off value='" + esc(b.path || "rig-projects") + "'></div>" +
+      "<div class=acts><button type=submit class='btn go'>" + esc(t("sy_b_set")) + "</button></div></form>"
+    : "<p class=hint>" + esc(t("sy_b_https", {url: SECURE_URL})) + "</p>";
+  return "<p>" + esc(line) + "</p>" + (b.configured ? "<div class=acts><button type=button class=btn data-b=test>" + esc(t("sy_b_test")) + "</button>" +
+    (b.enabled ? " <button type=button class=btn data-b=start>" + esc(t("sy_b_start")) + "</button> <button type=button class='btn danger' data-b=off>" + esc(t("sy_b_stop")) + "</button>" : "") +
+    "</div>" : "") + (per.length ? table([t("sy_b_h_project"), t("sy_b_h_state")], per, {name: "backup"}) : "") + form;
+}
+
+function accessHtml(d){
+  const a = (d.host || {}).access || {}, host = d.app_host || "?";
+  const kv = (k, v) => "<dt>" + esc(t(k)) + "</dt><dd class=mono>" + v + "</dd>";
+  const show = !a.enabled ? "" : !d.password_set ? "<p class=hint>" + esc(t("sy_a_noPassword")) + "</p>"
+    : !d.secure ? "<p class=hint>" + esc(t("sy_a_https", {url: SECURE_URL})) + "</p>"
+    : "<span id=a-pass>••••••••</span> <button type=button class=btn data-a=show>" + esc(t("sy_a_show")) + "</button>";
+  return "<p>" + esc(t(a.enabled ? "sy_a_on" : "sy_a_off")) + "</p>" + (a.enabled ? "<dl class=kv>" + kv("sy_a_host", esc(host)) + kv("sy_a_port", esc(a.port || 22)) +
+    kv("sy_a_user", esc(a.user || "projects")) + kv("sy_a_address", esc("sftp://" + (a.user || "projects") + "@" + host + "/")) +
+    kv("sy_a_password", show) + kv("sy_a_projects", esc((a.mounts || []).map(m => m.project + (m.mounted ? "" : " (!)")).join(", ") || t("sy_none"))) + "</dl>" : "") +
+    "<div class=acts>" + (a.enabled ? "<button type=button class=btn data-a=apply>" + esc(t("sy_a_apply")) + "</button> <button type=button class=btn data-a=rotate>" +
+      esc(t("sy_a_rotate")) + "</button> <button type=button class='btn danger' data-a=disable>" + esc(t("sy_a_disable")) + "</button>"
+      : "<button type=button class='btn go' data-a=enable>" + esc(t("sy_a_enable")) + "</button>") + "</div>";
+}
+
+function draw(){
+  const d = SY.data || {units: []};
+  document.title = t("sy_title") + " · FreeLLM";
+  $("h1").textContent = t("sy_title"); $("sub").textContent = t("sy_sub"); $("back").textContent = t("sy_back");
+  $("h-units").textContent = t("sy_units"); $("units-sub").textContent = t("sy_unitsSub");
+  $("h-pair").textContent = t("sy_pair"); $("pair-sub").textContent = t("sy_pairSub");
+  $("l-p-unit").textContent = t("sy_p_unit"); $("l-p-far").textContent = t("sy_p_far"); $("p-go").textContent = t("sy_p_go");
+  $("h-backup").textContent = t("sy_backup"); $("h-access").textContent = t("sy_access"); $("access-sub").textContent = t("sy_accessSub");
+  $("err").hidden = !d.host_error;
+  $("err").textContent = d.host_error ? t("sy_hostErr", {why: d.host_error}) : "";
+  $("units").innerHTML = unitsHtml(d.units || []);
+  const r = d.rollout || {};
+  $("rollout").textContent = r.unit ? t("sy_rollout", {unit: r.unit, at: fmtAt(r.at * 1000, DATE_TIME)}) : "";
+  if(!$("unit").contains(document.activeElement)) $("unit").innerHTML = unitCard((d.units || []).find(u => u.key === SY.open));
+  const paired = new Set((d.units || []).filter(u => u.kind === "megacmd").map(u => u.key));
+  if(!$("pair").contains(document.activeElement))
+    $("p-unit").innerHTML = ["libs", "components"].concat(d.listed || []).filter(p => !paired.has(p) && !paired.has(p.split("/")[0]))
+      .map(p => "<option>" + esc(p) + "</option>").join("");
+  if(!$("backup").contains(document.activeElement)) $("backup").innerHTML = backupHtml(d);
+  $("access").innerHTML = accessHtml(d);
+}
+
+async function load(){
+  try{
+    SY.data = await get("/api/sync");
+    draw();
+  } catch(error){
+    $("err").hidden = false; $("err").textContent = String(error);
+  }
+  clearTimeout(SY.timer);
+  SY.timer = setTimeout(() => { if(!document.hidden) load(); }, 30000);
+}
+function onLang(){ if(SY.data) draw(); }
+
+$("units").addEventListener("click", event => {
+  const button = event.target.closest("[data-open]");
+  if(!button) return;
+  SY.open = button.dataset.open;
+  $("unit").innerHTML = unitCard((SY.data.units || []).find(u => u.key === SY.open));
+  $("unit").scrollIntoView({block: "nearest"});
+});
+$("unit").addEventListener("click", async event => {
+  const button = event.target.closest("[data-do]");
+  if(!button) return;
+  const unit = SY.open, what = button.dataset.do;
+  if(what === "ignore-overwrite" && !(await ask({action: button.textContent, target: unit, what: t("sy_u_overwriteAsk", {unit}), danger: true}))) return;
+  button.disabled = true;
+  await act(what === "ignore-overwrite" ? {action: "ignore-write", unit, force: true} : {action: what, unit});
+});
+$("unit").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.target, f = name => form.querySelector("[data-f=" + name + "]");
+  await act({action: "unit-save", unit: form.dataset.unit, inherit: f("inherit").checked, env: f("env").checked, secrets_backup: f("secrets_backup").checked,
+             ignore_add: f("ignore_add").value, ignore_remove: f("ignore_remove").value}, t("sy_u_saved", {unit: form.dataset.unit}));
+});
+$("pair").addEventListener("submit", async event => {
+  event.preventDefault();
+  const unit = $("p-unit").value, far = $("p-far").value.trim();
+  $("p-go").disabled = true;
+  const reply = await act({action: "pair-add", unit, far}, t("sy_p_done", {unit}));
+  $("p-go").disabled = false;
+  $("p-why").textContent = reply.ok ? (reply.lines || []).join("\n") : (reply.error || (reply.problems || []).join("; "));
+});
+$("backup").addEventListener("click", async event => {
+  const button = event.target.closest("[data-b]");
+  if(!button) return;
+  if(button.dataset.b === "off" && !(await ask({action: button.textContent, what: t("sy_b_none"), danger: true}))) return;
+  button.disabled = true;
+  await act({action: "backup-" + button.dataset.b}, button.dataset.b === "start" ? t("sy_b_started") : t("sy_u_done", {unit: ""}));
+});
+$("backup").addEventListener("submit", async event => {
+  event.preventDefault();
+  const storage = $("b-storage").value;
+  $("b-storage").value = "";                                   // the secret leaves the page with this one request and is not kept in it
+  await act({action: "backup-set", storage, path: $("b-path").value.trim()});
+});
+$("access").addEventListener("click", async event => {
+  const button = event.target.closest("[data-a]");
+  if(!button) return;
+  const what = button.dataset.a;
+  if(what === "rotate" && !(await ask({action: button.textContent, what: t("sy_a_rotateAsk")}))) return;
+  if(what === "disable" && !(await ask({action: button.textContent, what: t("sy_a_disableAsk"), danger: true}))) return;
+  if(what === "show"){
+    const reply = await post("/api/sync", {action: "access-show"}).catch(error => ({ok: false, error: String(error)}));
+    if(reply.ok){ $("a-pass").textContent = reply.password; return; }
+    return toast(t("sy_fail", {e: reply.error || (reply.problems || []).join("; ") || "?"}), "bad");
+  }
+  button.disabled = true;
+  await act({action: "access-" + what});
+});
+
+applyAppearance();
+drawTopbar();
+loadBadges();
+load();
+</script>

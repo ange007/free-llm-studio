@@ -240,7 +240,7 @@ SETTINGS = (
             page={"section": "appearance"}),
 )
 BY_KEY = {item.key: item for item in SETTINGS}
-RESERVED = ("projects", "history")
+RESERVED = ("projects", "history", "sync_units", "sync_projects", "sync_ignore")
 
 
 # ------------------------------------------------------------------------------------------------ reading
@@ -461,6 +461,33 @@ def _write(changes, who, project=None):
             except OSError as error:
                 return {}, dict(refused, **{"the file": str(error)[:120]})
     return changed, refused
+
+
+MEMBERS = ("sync_units", "sync_projects", "sync_ignore")     # reserved members a module owns in full (rigcore.common.projectsource reads them)
+
+
+def put_members(values, who):
+    """Replace whole reserved members (`MEMBERS`: the sync registry and the global ignore list) in one atomic write under the store's lock; a
+    value of None removes the member. Each change is one `history` line with the member's name, never its value. "" when written, else why not."""
+    try:
+        with _locked():
+            store = dict(read_store())
+            trail = list(store.get("history") or [])
+            for name, value in (values or {}).items():
+                if name not in MEMBERS:
+                    return "no such member: %s" % name
+                if store.get(name) == value:
+                    continue
+                if value is None:
+                    store.pop(name, None)
+                else:
+                    store[name] = value
+                trail.append({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "who": str(who)[:20], "key": name, "was": "", "now": "changed"})
+            store["history"] = trail[-HISTORY_MAX:]
+            _save(store)
+    except (OSError, TimeoutError) as error:
+        return str(error)[:120]
+    return ""
 
 
 def list_project(project, level, who):

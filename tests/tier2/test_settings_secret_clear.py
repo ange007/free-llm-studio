@@ -230,6 +230,32 @@ def test_a_plaintext_provider_key_and_a_key_typed_into_the_wrong_field_are_refus
     assert _files_holding(tmp_path, LEAK, skip=set()) == []
 
 
+# ------------------------------------------------------------------------------------------------ the project sources' doors (design 2026-10-25)
+
+GIT_TOKEN = "ghp_" + "FAKEgitFAKEgitFAKEgitFAKEgitFAKE1"
+STORAGE_KEY = "FAKEs3" + "FAKEs3FAKEs3FAKEs3FAKE"
+
+
+def test_a_git_token_and_a_backup_storage_go_only_over_https_and_are_said_back_nowhere(panel):
+    """A clone's token and the backup storage are refused on the plain port; over https they go on to the app host's door, which this tree has
+    no key for (so the request ends there) - and in neither case is the value in an answer, a page, the log or any file."""
+    plain, secure, token, _rs, _env, tmp_path = panel
+    clone = {"action": "clone", "name": "shop-api", "url": "https://github.com/owner/shop.git", "user": "bob", "token": GIT_TOKEN, "confirm": "x"}
+    storage = {"action": "backup-set", "storage": "type = s3\nsecret_access_key = " + STORAGE_KEY, "path": "rig"}
+    for base in (plain, secure):
+        status, text = _post(base, clone, token, "/api/dash/new-project")
+        assert status in (409, 502) and GIT_TOKEN not in text, (base, status, text)
+        status, text = _post(base, storage, token, "/api/sync")
+        assert status in (409, 503) and STORAGE_KEY not in text, (base, status, text)
+    _status, preview = _post(secure, dict(clone, action="clone-preview"), token, "/api/dash/new-project")
+    status, text = _post(secure, dict(clone, confirm=json.loads(preview)["plan"]["digest"]), token, "/api/dash/new-project")
+    assert status == 502 and GIT_TOKEN not in text and "shop-api" in text
+    for base in (plain, secure):
+        for path in ("/api/sync", "/api/dash/notices"):
+            assert GIT_TOKEN not in _get(base, path)[1] and STORAGE_KEY not in _get(base, path)[1], path
+    assert _files_holding(tmp_path, GIT_TOKEN, skip=set()) == [] and _files_holding(tmp_path, STORAGE_KEY, skip=set()) == []
+
+
 # ------------------------------------------------------------------------------------------------ the pure parts
 
 def test_mask_known_takes_out_held_values_and_key_shapes_and_leaves_ids_alone():

@@ -2,22 +2,37 @@
 `create` (made only for the plan the owner was shown); and to an EXISTING folder: `adopt-preview` and `adopt` (the same two steps, for a folder
 that is there already - kontrl-mobile's hand work of 2026-10-24 is this action now).
 
+Two sources (design 2026-10-25 project sources and sync, 5; owner's answers 12.1):
+* "upload": `create` makes the empty project, records it in the sync registry (`source: upload`) and the app host exposes it over SFTP when files
+  access is on - the owner fills it from there;
+* "from git": `clone-preview` and `clone` - the URL (no user or password in it), an optional branch, and optionally a user and a token. The
+  token goes only over the TLS listener, straight to the app host's credential store (`rig-projects secret-set`, stdin); the registry gets the
+  URL, the branch and the credential's NAME, and the app host clones it (`rig-projects ensure`, the one owner of a canonical tree's git), with
+  its /srv/git mirror line.
+
 The name rule, the refusals and the work are `rigcore.common.newproject`, the module the Telegram door shares its name rule and its promise of
 a minimal folder with. This wires it to the host: the projects root, the known projects, the sentence in the language in effect. A refusal is
 `{ok: False, code, error}`, the code being the page's key for its own words."""
+import hashlib
+import json
+import re
+
 import rigcore.common.i18n as _i18n
 import rigcore.common.newproject as _newproject
+import rigcore.common.projectsource as _ps
 from rigcore import _legacy_panel
 
 # What the rig still needs for the project and this does not do: each is the page's word and a step somebody takes next.
 NOT_DONE = ("hooks", "suite", "stack", "automation")
+BAD_SOURCE, TLS, HOST = "bad_source", "tls", "host"
 STATUS = {_newproject.INVALID: 400, _newproject.RESERVED_NAME: 400, _newproject.EXISTS: 409, _newproject.NO_ROOT: 503,
-          _newproject.STALE: 409, _newproject.FAILED: 500, _newproject.MISSING: 404}
-ACTIONS = ("preview", "create", "adopt-preview", "adopt")
+          _newproject.STALE: 409, _newproject.FAILED: 500, _newproject.MISSING: 404, BAD_SOURCE: 400, TLS: 409, HOST: 502}
+ACTIONS = ("preview", "create", "adopt-preview", "adopt", "clone-preview", "clone")
 
 
-def _refused(code, name):
-    return {"ok": False, "code": code, "values": {"name": name}, "error": _i18n.t("panel.newproject." + code, name=name)}, STATUS.get(code, 400)
+def _refused(code, name, **named):
+    values = dict(named, name=name)
+    return {"ok": False, "code": code, "values": values, "error": _i18n.t("panel.newproject." + code, **values)}, STATUS.get(code, 400)
 
 
 def _adopt(action, root, known, name, data):
@@ -35,16 +50,64 @@ def _adopt(action, root, known, name, data):
     return dict(made, ok=True, sentence=_i18n.t(key, name=made["name"], path=made["path"], commit=made["commit"])), 200
 
 
-def new_project(data):
-    """`(answer, http status)` for a `preview` or a `create` of the project `name`, or an `adopt-preview` / `adopt` of the existing folder `name`.
-    `create` and `adopt` need the `confirm` digest their preview returned."""
+def clone_plan(root, name, known, data):
+    """What `clone` would do, written nowhere: {name, path, url, branch, user, mirror, refused, digest}."""
+    url, branch, user = (str((data or {}).get(k) or "").strip() for k in ("url", "branch", "user"))
+    why = _newproject.refusal(root, name, known)
+    if not why and (not _ps.git_url_ok(url) or not _ps.branch_ok(branch) or (user and not _ps.CRED_USER.match(user))):
+        why = BAD_SOURCE
+    mirror = re.sub(r"[^a-z0-9._-]+", "-", name).strip("-")
+    plan = {"name": name, "path": "%s/%s" % (root, name), "url": url, "branch": branch, "user": user, "mirror": mirror, "refused": why}
+    plan["digest"] = hashlib.sha1(json.dumps([name, url, branch, user], sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    return plan
+
+
+def _clone(action, root, known, name, data, secure, host):
+    shown = clone_plan(root, name, known, data)
+    if shown["refused"]:
+        return _refused(shown["refused"], name)
+    if action == "clone-preview":
+        return {"ok": True, "plan": shown}, 200
+    if str((data or {}).get("confirm") or "") != shown["digest"]:
+        return _refused(_newproject.STALE, name)
+    token = str((data or {}).get("token") or "")
+    if token and not shown["user"]:                                 # a token is stored under its user's name: without one it would go nowhere
+        return _refused(BAD_SOURCE, name)
+    cred = _ps.cred_name(shown["url"], shown["user"]) if token else ""
+    if token and not secure:
+        return _refused(TLS, name)
+    if cred:
+        got, _code = host.host_call(["secret-set", cred], payload={"secret": token})
+        if got is None or not got.get("ok"):
+            return _refused(HOST, name, why="; ".join((got or {}).get("problems") or []) or "-")
+    source = {"kind": "git", "url": shown["url"], "branch": shown["branch"]}
+    if cred:
+        source["cred"] = cred
+    got, code = host.record_project(name, source, shown["mirror"])
+    if got is None or not got.get("ok"):
+        host.drop_project(name)
+        lines = (got or {}).get("problems") or [code or "-"]
+        return _refused(HOST, name, why="; ".join(lines)[:400])
+    _legacy_panel._CACHE.pop("dash_tasks", None)
+    return {"ok": True, "name": name, "path": shown["path"], "lines": got.get("lines") or [],
+            "sentence": _i18n.t("panel.newproject.cloned", name=name, url=shown["url"])}, 200
+
+
+def new_project(data, secure=False, host=None):
+    """`(answer, http status)` for a `preview` or a `create` of the project `name`, an `adopt-preview` / `adopt` of the existing folder `name`,
+    or a `clone-preview` / `clone` from a git URL. `create`, `adopt` and `clone` need the `confirm` digest their preview returned. `secure`: the
+    request came over the TLS listener (a token is accepted only then). `host`: the app host's door (`rigcore.panel.projsync`)."""
     action = str((data or {}).get("action") or "")
     if action not in ACTIONS:
         return {"ok": False, "code": "bad_action", "error": _i18n.t("panel.newproject.bad_action")}, 400
+    if host is None:
+        import rigcore.panel.projsync as host                      # noqa: PLC0415 - the panel's door to the app host
     root, known = _legacy_panel.PROJECTS_ROOT, _legacy_panel.known_projects()
     name = _newproject.normalize((data or {}).get("name"))
     if action.startswith("adopt"):
         return _adopt(action, root, known, name, data)
+    if action.startswith("clone"):
+        return _clone(action, root, known, name, data, secure, host)
     shown = _newproject.plan(root, name, known)
     if shown["refused"]:
         return _refused(shown["refused"], name)
@@ -54,7 +117,8 @@ def new_project(data):
     if not made:
         return _refused(why, name)
     _legacy_panel._CACHE.pop("dash_tasks", None)
+    host.record_project(made["name"], {"kind": "upload"})        # the SFTP path appears when files access is on; a host that is away changes nothing made
     return dict(made, ok=True, not_done=list(NOT_DONE), sentence=_i18n.t("panel.newproject.created", name=made["name"], path=made["path"], commit=made["commit"])), 200
 
 
-__all__ = ["ACTIONS", "NOT_DONE", "STATUS", "new_project"]
+__all__ = ["ACTIONS", "NOT_DONE", "STATUS", "clone_plan", "new_project"]

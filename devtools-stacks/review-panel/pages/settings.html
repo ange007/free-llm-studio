@@ -38,6 +38,7 @@ dialog.ask button{min-height:44px}
 details.how{margin-top:2px}
 details.how>summary{cursor:pointer;color:var(--dim);font-size:var(--fs-xs);min-height:24px;display:flex;align-items:center}
 details.how>div{font-size:var(--fs-xs);color:var(--dim);overflow-wrap:anywhere}
+#si-lines{width:100%;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);background:var(--bg);color:var(--ink);border:1px solid var(--border-ctl);border-radius:var(--r-md);padding:var(--s-2)}
 @media (max-width:640px){
   details.how>summary{min-height:44px}
 }
@@ -59,6 +60,13 @@ details.how>div{font-size:var(--fs-xs);color:var(--dim);overflow-wrap:anywhere}
   <section id=access>
     <h2><span id=acc-h></span> <span id=acc-s></span></h2>
     <div class=card id=acc-card></div>
+  </section>
+
+  <!-- The global sync ignore list (rigcore.common.projectsource, design 2026-10-25 3.3): one list every unit on it inherits; a unit's own
+       additions and removals are on /sync. A list of lines, not a registry card: it is saved and checked on its own. -->
+  <section id=syncignore>
+    <h2><span id=si-h></span> <span id=si-s></span></h2>
+    <div class=card id=si-card></div>
   </section>
 
   <!-- One save for the page: it says how many fields differ from what is stored, writes only those, and
@@ -580,17 +588,69 @@ $("acc-card").addEventListener("click", async event => {
   }
 });
 
+// ---------------------------------------------------------------- the global sync ignore list (rigcore.panel.projsync)
+//
+// Regenerable things only (dependency trees, build output, caches): never .env, keys or locks. A unit on the global list gets a change on
+// /sync, one unit at a time ("write"); an imported unit keeps its own list until it is switched onto this one there.
+addDict({
+  uk: {
+    h_syncignore: "Ігнор синхронізації", s_syncignore: "один глобальний список того, що не синхронізується (лише те, що відновлюється)",
+    siHint: "Рядок - шаблон: x (ім'я будь-де), x/ (тека будь-де), a/b (шлях від кореня юніта), !x (повернути, лише в списку юніта), [when файл] (лише в проєкті з цим файлом). Свої додатки юніта - на сторінці «Синхронізація і файли»; юніти отримують зміну по одному, кнопкою «записати».",
+    siSave: "зберегти список", siReset: "повернути типовий", siCustom: "Змінено проти типового: додано {added}, прибрано {removed}.",
+    siDefault: "Типовий список (devtools-stacks/sync/ignore.default).", siRefused: "Ці рядки не у форматі: {lines}",
+    siAskReset: "Повернути типовий список? Твої зміни в ньому пропадуть.", siDone: "збережено", siFail: "не вдалося: {why}", siSync: "до юнітів",
+  },
+  en: {
+    h_syncignore: "Sync ignore", s_syncignore: "one global list of what is not synced (regenerable things only)",
+    siHint: "A line is a pattern: x (a name anywhere), x/ (a folder anywhere), a/b (a path from the unit's root), !x (bring back, in a unit's list only), [when file] (only in a project holding that file). A unit's own additions are on the \"Sync and files\" page; units get a change one at a time, with \"write\".",
+    siSave: "save the list", siReset: "back to the default", siCustom: "Changed against the default: {added} added, {removed} removed.",
+    siDefault: "The default list (devtools-stacks/sync/ignore.default).", siRefused: "These lines are not in the format: {lines}",
+    siAskReset: "Back to the default list? Your changes to it are lost.", siDone: "saved", siFail: "not done: {why}", siSync: "to the units",
+  }
+});
+
+const SI = {data: null};
+function siDraw(){
+  $("si-h").textContent = t("h_syncignore");
+  $("si-s").textContent = t("s_syncignore");
+  const d = SI.data;
+  if(!d){ $("si-card").innerHTML = "<div class=sk></div>"; return; }
+  if($("si-card").contains(document.activeElement)) return;
+  $("si-card").innerHTML = "<div class=hint>" + esc(t("siHint")) + "</div>" +
+    "<div class=field><textarea id=si-lines rows=14 spellcheck=false>" + esc(d.lines.join("\n")) + "</textarea></div>" +
+    "<div class=sub>" + esc(d.custom ? t("siCustom", {added: d.added.length, removed: d.removed.length}) : t("siDefault")) + "</div>" +
+    (d.refused.length ? "<div class=err>" + esc(t("siRefused", {lines: d.refused.join("; ")})) + "</div>" : "") +
+    "<div class=field><button type=button class='btn go' data-si=save>" + esc(t("siSave")) + "</button> " +
+    (d.custom ? "<button type=button class='btn warn' data-si=reset>" + esc(t("siReset")) + "</button> " : "") +
+    "<a class='btn quiet' href=/sync>" + esc(t("siSync")) + "</a></div>";
+}
+async function siLoad(){
+  try { SI.data = (await get("/api/sync")).ignore || null; } catch(error){ SI.data = null; }
+  siDraw();
+}
+$("si-card").addEventListener("click", async event => {
+  const button = event.target.closest("[data-si]");
+  if(!button) return;
+  if(button.dataset.si === "reset" && !(await ask({action: button.textContent, what: t("siAskReset"), danger: true}))) return;
+  const reply = await post("/api/sync", button.dataset.si === "reset" ? {action: "global-reset"} : {action: "global-save", lines: $("si-lines").value})
+    .catch(error => ({ok: false, error: String(error)}));
+  toast(reply.ok ? t("siDone") : t("siFail", {why: reply.error || "?"}), reply.ok ? "" : "bad");
+  if(reply.ok){ document.activeElement.blur(); await siLoad(); }
+});
+
 // panel.js switches the language and calls this back.
 async function onLang(){
   FORCE = true;
   try { await draw(); } finally { FORCE = false; }
   accDraw();
+  siDraw();
 }
 
 async function boot(){
   applyAppearance();
   drawTopbar();
   accLoad();
+  siLoad();
   try {
     await draw();
   } catch(error){

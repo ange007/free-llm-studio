@@ -40,6 +40,12 @@ addDict({
     tc_np_git: "git init, гілка {branch}, перший коміт; нічого не відправляється.", tc_np_auto: "Автоматизація проєкту вимкнена, поки її не ввімкнено в налаштуваннях проєкту.",
     tc_np_later: "Тут не робиться, потрібне окремо:", tc_np_nd_hooks: "охоронні хуки кімнат (oh-hooks-apply)", tc_np_nd_suite: "набір тестів проєкту",
     tc_np_nd_stack: "стек на VM 105 (sk-run)", tc_np_nd_automation: "рівень автоматизації (поки вимкнено)", tc_np_done: "Проєкт {name} створено.",
+    tc_np_source: "Звідки", tc_np_src_empty: "порожній: файли завантажу через SFTP", tc_np_src_git: "з git (клонувати)", tc_np_url: "Адреса git (https://, ssh:// або git@host:; без пароля в ній)",
+    tc_np_branch: "Гілка (не обов'язково)", tc_np_user: "Користувач для токена (не обов'язково)", tc_np_token: "Токен (не обов'язково; йде лише в сховище секретів хоста застосунків)",
+    tc_np_token_https: "Токен для приватного репозиторію вводиться лише через https.", tc_np_will_clone: "Клонувати {url}, гілка {branch}, на хості застосунків.",
+    tc_np_mirror: "Дзеркало в /srv/git: {mirror} (mirror-sync зробить його сам).", tc_np_cred: "Токен користувача {user} - у сховище секретів, не в адресу.",
+    tc_np_clone: "клонувати", tc_np_cloning: "Клоную на хості застосунків…", tc_np_cloned: "Проєкт {name} склоновано.",
+    tc_np_upload: "Файли - через SFTP (сторінка «Синхронізація і файли»), коли доступ увімкнено.",
     tc_ad_exists: "Тека {name} уже є. Її можна взяти в rig як є: додається лише те, чого бракує.", tc_ad_git_init: "git init, гілка {branch}, перший коміт усієї теки; нічого не відправляється.",
     tc_ad_git_present: "git уже є: один коміт лише файлів ігнорування, решта змін лишається як є.", tc_ad_add: "{file}: додати {lines}",
     tc_ad_nothing: "Тут уже є все потрібне: нічого не зміниться.", tc_ad_go: "взяти в rig", tc_ad_done: "{name}: узято.", tc_ad_same: "{name}: нічого не змінено.",
@@ -48,6 +54,7 @@ addDict({
     tc_c_reserved: "{name} не може бути назвою проєкту: це контейнер або службова тека.", tc_c_exists: "{name} уже є: поверх нічого не створюю.",
     tc_c_no_root: "Корінь проєктів на цьому хості недоступний.", tc_c_stale: "Те, що буде створено, змінилося після перегляду: переглянь ще раз.",
     tc_c_failed: "Проєкт {name} створити не вдалося; усе зроблене прибрано.",
+    tc_c_bad_source: "Джерело git не таке, яке rig клонує: https:// без пароля в адресі, ssh:// або git@host:.", tc_c_tls: "Токен вводиться лише через https.", tc_c_host: "Хост застосунків не створив {name}: {why}",
     tc_c_working: "Над цією задачею працює кімната: зміни зараз заборонені.", tc_c_bad_ref: "Яка задача в якому проєкті?",
     tc_c_no_task: "Такого файлу задачі в проєкті немає.", tc_c_duplicate: "Ідентифікатор задачі є більш ніж в одному місці: {names}. Прибери зайве вручну.",
     tc_c_bad_target: "Перенести можна лише в: {values}.", tc_c_bad_title: "Потрібна назва: один рядок, не довший за {limit} символів.",
@@ -91,6 +98,12 @@ addDict({
     tc_np_git: "git init, branch {branch}, a first commit; nothing is pushed.", tc_np_auto: "The project's automation is off until it is switched on in the project's settings.",
     tc_np_later: "Not done here, needed separately:", tc_np_nd_hooks: "the rooms' guard hooks (oh-hooks-apply)", tc_np_nd_suite: "the project's test suite",
     tc_np_nd_stack: "the stack on VM 105 (sk-run)", tc_np_nd_automation: "the automation level (off for now)", tc_np_done: "Project {name} created.",
+    tc_np_source: "Source", tc_np_src_empty: "empty: I will upload the files over SFTP", tc_np_src_git: "from git (clone)", tc_np_url: "Git address (https://, ssh:// or git@host:; no password in it)",
+    tc_np_branch: "Branch (optional)", tc_np_user: "User of the token (optional)", tc_np_token: "Token (optional; it goes only to the app host's secret store)",
+    tc_np_token_https: "A token for a private repository is typed only over https.", tc_np_will_clone: "Clone {url}, branch {branch}, on the app host.",
+    tc_np_mirror: "Mirror in /srv/git: {mirror} (mirror-sync makes it by itself).", tc_np_cred: "The token of {user} goes to the secret store, not into the address.",
+    tc_np_clone: "clone", tc_np_cloning: "Cloning on the app host…", tc_np_cloned: "Project {name} cloned.",
+    tc_np_upload: "The files: over SFTP (the \"Sync and files\" page) once access is on.",
     tc_ad_exists: "The folder {name} exists. It can be taken in as it is: only what is missing is added.", tc_ad_git_init: "git init, branch {branch}, a first commit of the whole folder; nothing is pushed.",
     tc_ad_git_present: "git is there: one commit of the ignore files only, every other change stays as it is.", tc_ad_add: "{file}: add {lines}",
     tc_ad_nothing: "Everything needed is already here: nothing will change.", tc_ad_go: "take in", tc_ad_done: "{name}: taken in.", tc_ad_same: "{name}: nothing changed.",
@@ -99,6 +112,7 @@ addDict({
     tc_c_reserved: "{name} cannot be a project name: it is a container or a tool folder.", tc_c_exists: "{name} already exists: nothing is created over it.",
     tc_c_no_root: "The projects root is not available on this host.", tc_c_stale: "What would be created has changed since the preview: preview again.",
     tc_c_failed: "The project {name} could not be created; whatever was made has been removed.",
+    tc_c_bad_source: "The git source is not one the rig clones: https:// with no password in the address, ssh:// or git@host:.", tc_c_tls: "A token is typed only over https.", tc_c_host: "The app host did not make {name}: {why}",
     tc_c_working: "A room is working on this task: changes are off for now.", tc_c_bad_ref: "Which task, in which project?",
     tc_c_no_task: "The project has no such task file.", tc_c_duplicate: "The task id exists in more than one place: {names}. Remove one by hand.",
     tc_c_bad_target: "It can only be moved to: {values}.", tc_c_bad_title: "A title is needed: one line, at most {limit} characters.",
@@ -318,9 +332,38 @@ const TaskCtl = (() => {
   // ------------------------------------------------------------ a new project: preview, then confirm
   function newProject(opts){
     const box = modal(t("tc_np_title"));
+    const text = (id, key, extra) => "<label class=f for=tc-np-" + id + ">" + esc(t(key)) + "</label><input id=tc-np-" + id + " data-f=" + id +
+      " autocomplete=off autocapitalize=none spellcheck=false " + (extra || "type=text") + ">";
     box.body("<label class=f for=tc-np-name>" + esc(t("tc_np_name")) + "</label><input type=text id=tc-np-name data-f=name maxlength=41 autocomplete=off autocapitalize=none spellcheck=false placeholder='shop-api'>" +
+      "<label class=f for=tc-np-source>" + esc(t("tc_np_source")) + "</label><select id=tc-np-source data-f=source><option value=empty>" + esc(t("tc_np_src_empty")) +
+      "</option><option value=git>" + esc(t("tc_np_src_git")) + "</option></select>" +
+      "<div data-git hidden>" + text("url", "tc_np_url", "type=url placeholder='https://github.com/owner/repo.git'") + text("branch", "tc_np_branch") +
+      text("user", "tc_np_user") + (location.protocol === "https:" ? text("token", "tc_np_token", "type=password") : "<p class=sub>" + esc(t("tc_np_token_https")) + "</p>") + "</div>" +
       "<p class=sub>" + esc(t("tc_np_hint")) + "</p><div data-plan></div>");
-    const name = box.f("name"), slot = box.el.querySelector("[data-plan]");
+    const name = box.f("name"), slot = box.el.querySelector("[data-plan]"), source = box.f("source"), gitBox = box.el.querySelector("[data-git]");
+    const gitFields = () => ({url: box.f("url").value.trim(), branch: box.f("branch").value.trim(), user: box.f("user").value.trim()});
+    // From git: preview what is cloned where, then the app host clones it (a token, when given, goes once to its credential store, never into the URL).
+    async function clonePreview(){
+      box.say(esc(t("tc_loading")), true);
+      const reply = await call("clone-preview", gitFields());
+      if(!reply.ok) return box.say(said(reply));
+      const plan = reply.plan;
+      slot.innerHTML = "<p class=what>" + esc(t("tc_np_path")) + ": <span class=target>" + esc(plan.path) + "</span></p><ul class=plan>" +
+        "<li>" + esc(t("tc_np_will_clone", {url: plan.url, branch: plan.branch || "-"})) + "</li><li>" + esc(t("tc_np_mirror", {mirror: plan.mirror})) + "</li>" +
+        (plan.user ? "<li>" + esc(t("tc_np_cred", {user: plan.user})) + "</li>" : "") + "</ul>";
+      box.say("", true);
+      box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_np_clone"), cls: "go", run: async () => {
+        box.say(esc(t("tc_np_cloning")), true);
+        const token = box.f("token") ? box.f("token").value : "";
+        const made = await call("clone", Object.assign(gitFields(), {confirm: plan.digest}, token ? {token} : {}));
+        if(box.f("token")) box.f("token").value = "";
+        if(!made.ok) return box.say(said(made));
+        box.close();
+        done(opts, t("tc_np_cloned", {name: made.name}));
+      }}]);
+    }
+    source.onchange = () => { gitBox.hidden = source.value !== "git"; ask1(); };
+    gitBox.addEventListener("input", () => ask1());
     const ask1 = () => {
       slot.innerHTML = "";
       box.say("", true);
@@ -347,13 +390,15 @@ const TaskCtl = (() => {
       }}]));
     }
     async function preview(){
+      if(source.value === "git") return clonePreview();
       box.say(esc(t("tc_loading")), true);
       const reply = await call("preview");
       if(!reply.ok && reply.code === "exists") return adopt();
       if(!reply.ok) return box.say(said(reply));
       const plan = reply.plan;
       slot.innerHTML = "<p class=what>" + esc(t("tc_np_path")) + ": <span class=target>" + esc(plan.path) + "</span></p><ul class=plan>" +
-        "<li>" + esc(t("tc_np_files", {files: plan.files.map(f => f.path).join(", ")})) + "</li><li>" + esc(t("tc_np_git", {branch: plan.branch})) + "</li><li>" + esc(t("tc_np_auto")) + "</li></ul>" +
+        "<li>" + esc(t("tc_np_files", {files: plan.files.map(f => f.path).join(", ")})) + "</li><li>" + esc(t("tc_np_git", {branch: plan.branch})) + "</li><li>" + esc(t("tc_np_auto")) + "</li>" +
+        "<li>" + esc(t("tc_np_upload")) + "</li></ul>" +
         "<p class=sub>" + esc(t("tc_np_later")) + " " + reply.not_done.map(k => esc(t("tc_np_nd_" + k))).join("; ") + ".</p>";
       box.say("", true);
       box.acts([{label: t("tc_cancel"), run: box.close}, {label: t("tc_np_create"), cls: "go", run: async () => {

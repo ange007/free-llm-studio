@@ -75,7 +75,7 @@
 <main class=redo>
   <header class=page-head><div><h1 id=h1></h1>
     <p class=sub id=sub></p></div>
-    <div class=acts><a class=btn id=tools href="/toolchains"></a><button type=button class=btn id=newp></button><button type=button class='btn ok' id=add></button></div></header>
+    <div class=acts><a class=btn id=sync href="/sync"></a><a class=btn id=tools href="/toolchains"></a><button type=button class=btn id=newp></button><button type=button class='btn ok' id=add></button></div></header>
   <div class=err id=err hidden></div>
   <div class=phead id=phead aria-hidden=true></div>
   <div id=list><div class=sk></div><div class=sk style="width:62%"></div></div>
@@ -86,7 +86,7 @@
 <script>
 addDict({
   uk: {
-    pj_title: "Проєкти", pj_add: "додати задачу", pj_tools: "набори інструментів", pj_sub: "Відкритих задач: {tasks} · проєктів: {n} · потребує мене: {count} · rig здався: {gaveup}",
+    pj_title: "Проєкти", pj_add: "додати задачу", pj_tools: "набори інструментів", pj_sync: "синхронізація і файли", pj_sub: "Відкритих задач: {tasks} · проєктів: {n} · потребує мене: {count} · rig здався: {gaveup}",
     pj_h_proj: "Проєкт", pj_h_open: "Відкриті задачі", pj_h_run: "Зараз працює", pj_h_merge: "Останнє злиття", pj_h_wait: "Найдовше чекає на мене",
     pj_held_pause: "кімнати призупинено", pj_open: "відкритих: {n}",pj_noopen: "відкритих немає", pj_noproject: "без проєкту", pj_empty: "Проєктів із задачами немає.",
     pj_more: "і ще {n}", pj_you: "тобі", pj_umbrella: "парасолька, етапів: {n}", pj_now: "щойно", pj_changed: "змінено {t}",
@@ -107,7 +107,7 @@ addDict({
     at_needProject: "Виберіть проєкт.", at_needName: "Потрібна назва.", at_needAccept: "Приймання обов'язкове: одне речення, яке можна перевірити.",
   },
   en: {
-    pj_title: "Projects", pj_add: "add a task", pj_tools: "toolchain packs", pj_sub: "Open tasks: {tasks} · projects: {n} · needs me: {count} · the rig gave up: {gaveup}",
+    pj_title: "Projects", pj_add: "add a task", pj_tools: "toolchain packs", pj_sync: "sync and files", pj_sub: "Open tasks: {tasks} · projects: {n} · needs me: {count} · the rig gave up: {gaveup}",
     pj_h_proj: "Project", pj_h_open: "Open tasks", pj_h_run: "Running now", pj_h_merge: "Last merge", pj_h_wait: "Waiting longest for me",
     pj_held_pause: "running rooms paused", pj_open: "open: {n}",pj_noopen: "nothing open", pj_noproject: "no project", pj_empty: "No project has tasks.",
     pj_more: "and {n} more", pj_you: "you", pj_umbrella: "umbrella, stages: {n}", pj_now: "just now", pj_changed: "changed {t}",
@@ -198,6 +198,7 @@ function drawAll(){
   $("h1").textContent = t("pj_title");
   $("add").textContent = t("pj_add");
   $("tools").textContent = t("pj_tools");
+  $("sync").textContent = t("pj_sync");
   $("newp").textContent = t("tc_np_btn");
   $("sub").textContent = t("pj_sub", {tasks: d.tasks, n: d.projects.length, count: d.count, gaveup: d.gaveup});
   $("phead").innerHTML = ["proj", "open", "run", "merge", "wait"].map(k => "<span>" + esc(t("pj_h_" + k)) + "</span>").join("") + "<span></span>";
