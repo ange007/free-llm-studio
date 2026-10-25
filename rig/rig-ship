@@ -1317,7 +1317,7 @@ def script_write(sha, writes):
         "  src=\"$S/$1\"; dst=\"$2\"; mode=\"$3\"\n"
         "  [ -f \"$src\" ] || { echo \"NOSRC $src\"; return 1; }\n"
         "  [ -d \"$(dirname \"$dst\")\" ] || case \"$dst\" in\n"
-        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
+        "    /etc/systemd/system/*.d/*.conf|/root/.openhands-canvas/skills/*|/usr/local/lib/sk-toolchains/*|/usr/local/lib/rig-sync/*) mkdir -p -- \"$(dirname \"$dst\")\" ;;\n"   # a new room skill is a new folder\n
         "    *) echo \"NODIR $dst\"; return 1 ;;\n"
         "  esac\n"
         "  if [ -e \"$dst\" ]; then cp -p -- \"$dst\" \"$dst.bak-$D-$K\" || return 1; fi\n"
