@@ -504,6 +504,10 @@ surfaces. s11 releases.
 - **Signing:** one SSH ed25519 key, added to GitHub as a signing key.
 - **Core on a studio rig:** only together with studio (the release pins it). `free-llm update` is for core-only installs and belongs in the
   core repository.
+- **Live rooms during an update (2026-10-26):** every update first sets the rig-wide room hold (the one `rig-layout quiesce` sets, task
+  rig-host-2026-10-26-a-quiesce-waits-for-rooms-the-bridge-keeps-starting): no new room of any kind starts. An update that restarts the canvas
+  or CT 109 then pauses the live rooms at their next step boundary and continues exactly those rooms after verify (or after the rollback);
+  an update that touches neither leaves the live rooms running. This replaces "wait up to 60 min, then postpone" (Q4 of rev. 2).
 
 ## Review 1 (2026-10-25) and answers
 
